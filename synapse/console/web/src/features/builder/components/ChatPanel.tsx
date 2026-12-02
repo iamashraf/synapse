@@ -16,18 +16,19 @@ function sendError(error: unknown): string {
 }
 
 /** Where the last turn stands, read from the thread: the assistant's own code says limit or unavailable. */
-export function jobOf(items: ChatMessages['items']): 'working' | 'done' | 'refused' | 'unavailable' | 'unconfigured' | null {
+export function jobOf(items: ChatMessages['items']): 'working' | 'done' | 'refused' | 'unavailable' | 'unconfigured' | 'failed' | null {
   const last = items[items.length - 1];
   if (last === undefined) return null;
-  if (last.role === 'admin') return 'working';
-  return last.code === 'limit' ? 'refused' : last.code === 'unavailable' ? 'unavailable' : last.code === 'no_key' ? 'unconfigured' : 'done';
+  if (last.role === 'admin' || last.role === 'tool') return 'working';
+  const lastStep = items.findLast((i) => i.role === 'tool');  // failed only when the turn's last step was refused: a later step that worked means it recovered
+  return last.code === 'limit' ? 'refused' : last.code === 'unavailable' ? 'unavailable' : last.code === 'no_key' ? 'unconfigured' : lastStep?.ok === false && lastStep.id > (items.findLast((i) => i.role === 'admin')?.id ?? 0) ? 'failed' : 'done';
 }
 
 function Job({ items }: { readonly items: ChatMessages['items'] }) {
   const job = jobOf(items);
   if (job === null) return null;
   const last = items[items.length - 1];
-  const text = { working: m.jobWorking, done: m.jobDone, refused: m.jobRefused, unavailable: m.jobUnavailable, unconfigured: m.jobUnconfigured }[job];
+  const text = { working: m.jobWorking, done: m.jobDone, refused: m.jobRefused, unavailable: m.jobUnavailable, unconfigured: m.jobUnconfigured, failed: m.jobFailed }[job];
   return (
     <div role="status" aria-label={m.jobLabel} className="builder-job">
       <Pill tone={job === 'done' ? 'verified' : job === 'working' ? 'unverified' : 'danger'}>{m.job[job]}</Pill> <span className="sm">{text}</span>
@@ -80,10 +81,11 @@ export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaitin
         ) : (
           <div role="log" aria-live="polite" aria-label={m.logLabel} tabIndex={0} className="builder-log">
             <ol className="builder-turns">
-              {thread.data.items.map((item) => (
+              {thread.data.items.filter((i) => i.role !== 'tool' || i.ok === false).map((item) => (
                 <li key={item.id} data-who={item.role} className="builder-turn">
                   <b>{item.role === 'admin' ? m.you : m.assistant}</b>
-                  <UntrustedText text={item.text} />
+                  <UntrustedText text={item.role === 'tool' ? m.toolRefused(item.text) : item.text} />
+                  {item.role === 'tool' && item.code != null && <code className="xs">{item.code}</code>}
                   {item.attachments !== undefined && item.attachments.length > 0 && (
                     <span className="xs muted"><UntrustedText text={m.attached(item.attachments)} /></span>
                   )}

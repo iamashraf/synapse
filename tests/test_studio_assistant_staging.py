@@ -125,6 +125,13 @@ def test_risk_mark_present_whatever_the_explanation_says(env):
     assert env.staging.propose(env.ctx(), "template", "t_one", None, {"title": "y"}).risk == "R0"
 
 
+def test_propose_with_an_empty_diff_is_refused(env):
+    with pytest.raises(StoreError) as e:
+        env.staging.propose(env.ctx(), "agent", "card_agent", None, {})  # nothing to change against an empty base
+    assert e.value.code == "invalid" and "no_change" in str(e.value)
+    assert env.rows("assistant_proposals") == 0
+
+
 def test_propose_over_three_fix_rounds_refused(env):
     ctx = env.ctx()
     for _ in range(3):

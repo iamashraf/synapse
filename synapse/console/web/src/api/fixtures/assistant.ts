@@ -1,5 +1,5 @@
 /** Fake builder assistant, in wire shape (snake_case). In memory: reloading the page or calling resetAssistantFixture starts clean. */
-interface Message { readonly id: number; readonly role: 'admin' | 'assistant'; readonly text: string; readonly attachments?: readonly string[]; readonly code?: string | null }
+interface Message { readonly id: number; readonly role: 'admin' | 'assistant' | 'tool'; readonly text: string; readonly attachments?: readonly string[]; readonly code?: string | null; readonly ok?: boolean }
 interface Proposal {
   readonly id: string; readonly kind: string; readonly name: string; readonly base_rev: number | null;
   readonly diff: Record<string, unknown>; readonly risk: string; readonly risk_raising: boolean;
@@ -102,7 +102,10 @@ export const assistantFixture = {
       : /go down/i.test(text) ? say('The assistant is unavailable right now. Nothing was changed.', 'unavailable')
       : /no key/i.test(text) ? say('The assistant is not set up: ask an admin to configure the assistant key. Nothing was changed.', 'no_key')
       : /hold the answer/i.test(text) ? [] : null;
-    messages = [...messages, { id, role: 'admin', text }, ...(refused ?? say(`I drafted a change for: ${text}`))];
+    const noChange = /change nothing/i.test(text);
+    messages = [...messages, { id, role: 'admin', text },
+      ...(noChange ? [{ id: id + 1, role: 'tool' as const, text: 'draft.propose', code: 'no_change', ok: false }, ...(/recover/i.test(text) ? [{ id: id + 2, role: 'tool' as const, text: 'catalogue.read', ok: true }] : []), ...say('I could not stage that: it changes nothing.').map((x) => ({ ...x, id: id + 3 }))]
+        : refused ?? say(`I drafted a change for: ${text}`))];
     if (/over the cap/i.test(text)) session = { ...session, status: 'limit' };
     if (refused === null && !proposals.some((p) => p.status === 'staged')) proposals = [...proposals, { ...fixtureProposal, id: proposals.some((p) => p.id === 'p1') ? `p1-${String(proposals.length)}` : 'p1' }];
     if (/invalid/i.test(text) && !proposals.some((p) => p.id === 'p2')) proposals = [...proposals, { ...fixtureInvalidProposal }];

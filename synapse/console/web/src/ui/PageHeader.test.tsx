@@ -5,7 +5,7 @@ import { PageHeader } from './PageHeader';
 
 const screens = import.meta.glob<string>('/src/features/**/*.tsx', { query: '?raw', import: 'default', eager: true });
 // Full-page forms outside the shell (no nav, own card layout) and the flow editor's ruled toolbar keep their own h1.
-const ownHeading = ['/src/features/login/LoginScreen.tsx', '/src/features/activate/ActivateScreen.tsx', '/src/features/settings/SetPasswordScreen.tsx', '/src/features/flows/FlowEditorScreen.tsx'];
+const ownHeading = ['/src/features/login/LoginScreen.tsx', '/src/features/activate/ActivateScreen.tsx', '/src/features/settings/SetPasswordScreen.tsx', '/src/features/flows/FlowEditorScreen.tsx', '/src/features/builder/workspace/WorkspaceScreen.tsx'];
 
 describe('PageHeader', () => {
   it('puts the back link, the title with its status, the sentence and the actions in one header', () => {

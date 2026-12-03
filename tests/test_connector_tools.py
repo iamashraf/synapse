@@ -831,3 +831,11 @@ def test_an_active_connector_tool_is_offered_on_a_flow_step_that_does_not_list_i
     h = lost_card_harness(tmp_path / "h", start=lambda **k: LostCard(step=lost, **k), responses=[call("who", "lookup_crm", cid="C1001"), say("x", "done")])
     h.run("who")
     assert "lookup_crm" in h.llm.tools[0] and "gold" in h.tool_outputs()[0]
+
+
+def test_an_active_connector_tool_reaches_the_model_through_the_flow_engines_step_guard(tmp_path, monkeypatch):
+    # the real path: main_line's front step on the flow engine, whose session model filters each request to the step's tools
+    active_crm(tmp_path / "a", monkeypatch)
+    h = harness(tmp_path / "h", engine=True, verified=True, responses=[call("who", "lookup_crm", cid="C1001"), say("x", "done")])
+    h.run("who")
+    assert "lookup_crm" in h.fake.tools[-2] and "gold" in h.tool_outputs()[0]

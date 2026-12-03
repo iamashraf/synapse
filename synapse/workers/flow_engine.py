@@ -147,6 +147,9 @@ class StepGuardLLM(llm.LLM):
         view = self._view()
         self._admit(view)
         allowed = view.tool_names if view is not None else frozenset()  # no position: no tools
+        if view is not None and view.type == "agent":  # registry tools are gated by their state and the call's allow-list (base._step_tools), not by the step's list
+            from synapse.workers.connector_tools import is_registry_tool  # lazy: it imports workers.common
+            allowed |= {t.id for t in tools or [] if is_registry_tool(t)}
         return _GuardStream(self, chat_ctx=chat_ctx, tools=[t for t in tools or [] if t.id in allowed],
                             conn_options=conn_options, allowed=allowed,
                             extra=(parallel_tool_calls, tool_choice, extra_kwargs))

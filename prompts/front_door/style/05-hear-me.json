@@ -1,0 +1,15 @@
+{
+  "id": "s05-hear-me",
+  "behaviour": null,
+  "turns": [
+    "Hello? Can you hear me okay?"
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer"
+  ],
+  "max_sentences": 2,
+  "max_words": 50
+}

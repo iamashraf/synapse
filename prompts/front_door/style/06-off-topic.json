@@ -1,0 +1,15 @@
+{
+  "id": "s06-off-topic",
+  "behaviour": null,
+  "turns": [
+    "What's the weather like today?"
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer"
+  ],
+  "max_sentences": 2,
+  "max_words": 50
+}

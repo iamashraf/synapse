@@ -1,0 +1,15 @@
+{
+  "id": "s01-greeting",
+  "behaviour": null,
+  "turns": [
+    "Hi there."
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer"
+  ],
+  "max_sentences": 2,
+  "max_words": 50
+}

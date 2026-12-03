@@ -1,0 +1,15 @@
+{
+  "id": "s02-garbled",
+  "behaviour": null,
+  "turns": [
+    "uh yeah the um the"
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer"
+  ],
+  "max_sentences": 2,
+  "max_words": 50
+}

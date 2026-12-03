@@ -2,13 +2,17 @@
 
 The session tests run the production turn handling with a pausable output, as the room's is: the caller's voice pauses
 the agent at once, and the final transcript decides whether that pause becomes an interruption."""
+import asyncio
 import functools
 import json
 
+import httpx
 import virtual_clock
+from openai import AsyncOpenAI
 from voice_session import Speech, run_voice_session
 
 from livekit.agents import Agent
+from livekit.plugins import openai
 from synapse.workers.backchannel import is_backchannel
 from synapse.workers.base import SynapseAgent
 
@@ -103,3 +107,37 @@ async def test_stop_and_a_question_interrupt_as_before():
 async def test_yeah_after_the_agent_finished_is_a_turn():
     run = await over_line("Yeah.", start=8.0)
     assert asked(run) == ["Yeah."] and not interrupted(run)
+
+
+def whisper(text: str, delay: float):
+    """Production's path: the non-streaming openai.STT behind the StreamAdapter, its final `delay` s after the speech."""
+    async def handler(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(delay)
+        return httpx.Response(200, json={"text": text})
+    client = AsyncOpenAI(api_key="local", base_url="http://stt.invalid/v1",
+                         http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    return openai.STT(client=client, model="m", language="en")
+
+
+async def on_whisper(text: str, delay: float, filtered: bool = True):
+    return await run_voice_session(Talker(filtered), [Speech(text, 2.0, 2.4)], stt=whisper(text, delay),
+                                   tts_seconds=6.0, can_pause=True, settle=9.0)
+
+
+@sync
+async def test_the_non_streaming_path_holds_a_backchannel_and_passes_stop():
+    for delay in (0.3, 2.5):  # a final before, and after, the 2 s false-interruption timer
+        run = await on_whisper("Mm-hmm.", delay)
+        assert asked(run) == [] and not interrupted(run), delay
+        assert not [e for e in run.events if "user_transcription_timeout" in e], delay
+        before, after = await on_whisper("Stop.", delay, filtered=False), await on_whisper("Stop.", delay)
+        assert asked(after) == ["Stop."] and interrupted(after), delay
+        assert timing(after) == timing(before), delay
+
+
+@sync
+async def test_known_limit_yeah_over_the_last_words_is_swallowed():
+    """The false positive the vocabulary accepts: a "yeah" that starts while the line's last words play is held, the
+    line ends, and the agent waits. Kept as a test so a vocabulary change shows here."""
+    run = await over_line("Yeah.", start=5.5)
+    assert asked(run) == [] and not interrupted(run)

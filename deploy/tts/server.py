@@ -6,6 +6,7 @@ import asyncio
 import io
 import json
 import logging
+import math
 import os
 import socket
 import ssl
@@ -214,11 +215,26 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def quota_threads(cpu_max: Path = Path("/sys/fs/cgroup/cpu.max")) -> int:
+    """CPUs the cgroup quota allows, rounded up; 0 (the ONNX Runtime default) when there is no quota."""
+    try:
+        quota, period = cpu_max.read_text().split()
+    except FileNotFoundError:
+        return 0
+    return 0 if quota == "max" else math.ceil(int(quota) / int(period))
+
+
 def load_model() -> None:
     global kokoro
+    import onnxruntime as ort
     from kokoro_onnx import EspeakConfig, Kokoro
-    model = Kokoro(f"{MODEL_DIR}/kokoro-v1.0.onnx", f"{MODEL_DIR}/voices-v1.0.bin",
-                   espeak_config=EspeakConfig(data_path=os.environ.get("ESPEAK_DATA_PATH")))
+    options = ort.SessionOptions()
+    # ORT sizes its pool to the machine's CPUs, not the quota: the extra spinning threads get throttled every period
+    options.intra_op_num_threads = quota_threads()
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    session = ort.InferenceSession(f"{MODEL_DIR}/kokoro-v1.0.onnx", options, providers=["CPUExecutionProvider"])
+    model = Kokoro.from_session(session, f"{MODEL_DIR}/voices-v1.0.bin",
+                                espeak_config=EspeakConfig(data_path=os.environ.get("ESPEAK_DATA_PATH")))
     model.create("Hello.", voice=DEFAULT_VOICE, speed=1.0, lang="en-us")  # first-use set-up happens here, before /healthz says ok
     kokoro = model
 

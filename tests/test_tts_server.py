@@ -304,9 +304,28 @@ def test_tts_dockerfile_copies_every_synapse_module_the_server_imports():
                         todo.append(f)
 
 
-def test_load_model_warms_the_model_before_it_is_published(monkeypatch):
+def fake_model_modules(monkeypatch, kokoro_cls):
+    """Stand-ins for onnxruntime and kokoro_onnx, which load_model() imports."""
     import sys
     import types
+    ort = types.ModuleType("onnxruntime")
+    ort.SessionOptions = lambda: types.SimpleNamespace(add_session_config_entry=lambda *a: None)
+    ort.InferenceSession = lambda *a, **k: None
+    mod = types.ModuleType("kokoro_onnx")
+    mod.Kokoro, mod.EspeakConfig = types.SimpleNamespace(from_session=kokoro_cls), lambda **k: None
+    monkeypatch.setitem(sys.modules, "onnxruntime", ort)
+    monkeypatch.setitem(sys.modules, "kokoro_onnx", mod)
+
+
+@pytest.mark.parametrize("text,threads", [("100000 100000\n", 1), ("200000 100000\n", 2), ("150000 100000\n", 2),
+                                          ("max 100000\n", 0), (None, 0)])
+def test_threads_follow_the_cgroup_cpu_quota(tmp_path, text, threads):
+    if text is not None:
+        (tmp_path / "cpu.max").write_text(text)
+    assert server.quota_threads(tmp_path / "cpu.max") == threads
+
+
+def test_load_model_warms_the_model_before_it_is_published(monkeypatch):
     seen = []
 
     class Warm(StubKokoro):
@@ -317,18 +336,13 @@ def test_load_model_warms_the_model_before_it_is_published(monkeypatch):
             seen.append(server.kokoro)  # nothing is published while the warm-up runs
             return super().create(text, voice, speed, lang)
 
-    mod = types.ModuleType("kokoro_onnx")
-    mod.Kokoro, mod.EspeakConfig = Warm, lambda **k: None
-    monkeypatch.setitem(sys.modules, "kokoro_onnx", mod)
+    fake_model_modules(monkeypatch, Warm)
     monkeypatch.setattr(server, "kokoro", None)
     server.load_model()
     assert seen == [None] and server.kokoro.created == 1
 
 
 def test_load_model_warm_up_failure_crashes_and_never_publishes(monkeypatch):
-    import sys
-    import types
-
     class Broken(StubKokoro):
         def __init__(self, *a, **k):
             super().__init__()
@@ -336,9 +350,7 @@ def test_load_model_warm_up_failure_crashes_and_never_publishes(monkeypatch):
         def create(self, text, voice, speed, lang):
             raise RuntimeError("warm-up failed")
 
-    mod = types.ModuleType("kokoro_onnx")
-    mod.Kokoro, mod.EspeakConfig = Broken, lambda **k: None
-    monkeypatch.setitem(sys.modules, "kokoro_onnx", mod)
+    fake_model_modules(monkeypatch, Broken)
     monkeypatch.setattr(server, "kokoro", None)
     with pytest.raises(RuntimeError):
         server.load_model()

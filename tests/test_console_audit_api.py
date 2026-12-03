@@ -56,7 +56,7 @@ def test_rows_are_whitelisted_and_masked(tmp_path):  # mutant: mask_display drop
         f.write(json.dumps({"ts": "2026-01-01T00:00:00Z", "actor": "worker", "action": "tools.call", "resource": "customer:C1001",
                             "outcome": "success", "reason": "4111 1111 1111 1111", "call_id": "a" * 32,
                             "payload": "SECRET-PAYLOAD", "call_text": "my pin is 1234"}) + "\n")
-    r = e.sup.get("/api/audit?actor=worker")
+    r = client(e, "superuser").get("/api/audit?actor=worker")  # no calls.watch: the call id stays masked
     assert r.status_code == 200
     (row,) = r.json()["items"]
     assert set(row) == {"ts", "actor", "actor_name", "action", "resource", "outcome", "reason", "call_id"}
@@ -64,6 +64,18 @@ def test_rows_are_whitelisted_and_masked(tmp_path):  # mutant: mask_display drop
     raw = r.text
     assert "C1001" not in raw and "4111" not in raw and "SECRET" not in raw and "1234" not in raw and "a" * 32 not in raw
     assert row["resource"] == "[customer]" and row["ts"] == "2026-01-01T00:00:00Z"
+
+
+def test_a_call_id_is_shown_only_to_who_may_open_the_call(tmp_path):  # mutants: id shown to all, id always masked, a non-id string passed through
+    e = plain(tmp_path)
+    call = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+    with open(tmp_path / "audit.jsonl", "a") as f:
+        for cid in (call, "not-a-call-id-1234567890123456"):
+            f.write(json.dumps({"ts": "2026-01-01T00:00:00Z", "actor": "worker", "action": "turn.model", "resource": "agent:front_door",
+                                "outcome": "error", "reason": "first_token_deadline", "call_id": cid}) + "\n")
+    ids = lambda c: sorted(i["call_id"] for i in c.get("/api/audit?action=turn.model").json()["items"])  # noqa: E731
+    assert ids(e.sup) == sorted([call, "[token]"])  # a supervisor opens any call, so the id is a reference, not a secret
+    assert call not in ids(client(e, "superuser")) and "[token]" in ids(client(e, "superuser"))
 
 
 def test_a_staff_actor_is_shown_by_name_and_found_by_id_or_name(tmp_path):  # mutants: name not resolved, filter on id only

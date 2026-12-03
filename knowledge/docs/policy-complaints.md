@@ -12,7 +12,7 @@ If something has gone wrong, we want to hear about it and put it right. This pol
 
 You can complain in whichever way suits you:
 
-- by phone on 020 7946 0100, Monday to Friday 8am to 8pm and Saturday 9am to 5pm;
+- by phone on 020 7946 0100, Monday to Friday 8am to 8pm and Saturday 9am to 5pm, closed on Sundays;
 - in the app, using the chat and choosing Make a complaint;
 - by letter to Synapse Bank Complaints, PO Box 0000, Exampleton EX1 0AA.
 

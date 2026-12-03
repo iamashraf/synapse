@@ -10,7 +10,7 @@ This guide lists the ways to reach Synapse Bank and when each one is open. Lines
 
 ## When are you open? Weekend hours
 
-We are open on Saturdays: the phone line is open 9am to 5pm and service centres (our branches) are open 9am to 1pm. The phone line and service centres are closed on Sundays. On Sundays you can still use app chat, staffed every day from 7am to 11pm, and the 24 hour lines for lost cards, fraud and Premier. We close at 8pm on weekdays on the phone line and 5pm on Saturdays. Service centres close at 5pm on weekdays and 1pm on Saturdays.
+We are open on Saturdays: the phone line is open 9am to 5pm and service centres (our branches) are open 9am to 1pm. We are closed on Sundays, except for app chat, which is staffed every day from 7am to 11pm, and the 24 hour lines for lost cards, fraud and Premier. We close at 8pm on weekdays on the phone line and 5pm on Saturdays. Service centres close at 5pm on weekdays and 1pm on Saturdays.
 
 ## How do I contact you? What is your phone number?
 

@@ -7,11 +7,12 @@ from pydantic import BaseModel, ConfigDict
 State = Literal["queued", "offered", "connecting", "live", "returned", "unstaffed", "closed"]
 Priority = Literal["normal", "high"]
 Trigger = Literal["caller_request", "ai_flag", "supervisor_flag", "hop_limit", "account_locked",
-                  "knowledge_refused", "regulated_topic", "low_confidence", "flow_step", "consult_take_call"]
+                  "knowledge_refused", "regulated_topic", "low_confidence", "flow_step", "consult_take_call",
+                  "context_limit"]  # a long call the worker could not keep inside its context budget (compaction.py)
 # a stored row and its event may also say "transfer"; the worker's Escalate body takes Trigger, so a worker cannot send it
 RowTrigger = Literal[Trigger, "transfer"]
 Reason = Literal["asked_for_person", "complaint", "cannot_help", "hop_limit", "account_locked", "guard_flag",
-                 "supervisor", "knowledge_refused", "regulated_topic", "low_confidence", "flow",
+                 "supervisor", "knowledge_refused", "regulated_topic", "low_confidence", "flow", "context_limit", "context_overflow",
                  # the knowledge worker's regulated topics (synapse/knowledge/escalation.py REGULATED_TOPICS), sent as the reason
                  "bereavement", "fraud", "financial_difficulty", "vulnerability", "legal", "investment"]
 PresenceState = Literal["offline", "ready", "not_ready", "reserved", "on_call", "wrap_up"]

@@ -284,3 +284,10 @@ def test_guard_flag_injection_with_nobody_staffed_leaves_a_not_queued_row_and_a_
 def test_directives_mode_must_be_a_known_mode(w, bad):
     cid, h = call_of(w)
     assert w.c.get(f"/calls/{cid}/directives", params={"mode": bad}, headers=h).status_code == 422
+
+
+@pytest.mark.parametrize("reason", ["context_limit", "context_overflow"])
+def test_the_long_call_hand_over_is_accepted(w, reason):
+    """compaction.py: code hands a long call to a person with its own trigger and reason, never a model's words."""
+    cid, h = call_of(w)
+    assert esc(w, cid, h, trigger="context_limit", reason=reason).status_code == 200

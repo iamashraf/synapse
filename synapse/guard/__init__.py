@@ -434,6 +434,7 @@ def mask_display(text: str, call_id: str | None = None, *, years: bool = False) 
 
 # a word at the end that may still become part of a number or a date ("the fourteenth of", "March", "two hundred and")
 _HELD_WORD = re.compile(rf"(?i)\w*\d\w*|{_ONES}|{_TEENS}|{_TENS}|hundred|thousand|double|triple|{_ORD}|{_DMONTH}|of|the|and")
+_HELD_NUMBER = re.compile(rf"(?i)\w*\d\w*|{_ONES}|{_TEENS}|{_TENS}|hundred|thousand|double|triple|{_ORD}")
 _DATE_WORD = re.compile(rf"(?i){_B}(?:{_ORD}|{_DMONTH}){_E}")
 
 
@@ -467,7 +468,7 @@ def mask_partial(raw: str, secrets=()) -> tuple[str, bool]:
         if j == i or not _HELD_WORD.fullmatch(stripped[j:]):
             break
         tail = stripped[:j]
-    held = tail.rstrip() != kept.rstrip() and bool(re.search(r"\w", kept[len(tail):])) or lost_digit
+    held = lost_digit or any(_HELD_NUMBER.fullmatch(w) for w in re.findall(r"\w+", kept[len(tail):]))  # "the", "March" alone: not a number
     # every line as if it named a secret, dates as inside a cue window, every run from one digit: stricter than any final
     text = mask_output(redact_keypad(tail, 1, dates=True, cued=True)).rstrip()
     # a line that withholds a number withholds its ordinals and month words too: which of them a final joins to a date

@@ -142,6 +142,8 @@ def test_never_touches_cue_state():
     ("it costs 250 pounds today", "it costs [number withheld] pounds", False),  # a finished number is masked, not held
     ("it costs 250 pounds", "it costs", True),             # "pounds" may still grow, so 250 is the tail again
     ("", "", False),
+    ("I can explain the ", "I can explain", False),       # a held "the" or month is not a number being heard
+    ("we sent it in March ", "we sent it in", False),
 ])
 def test_hold_back(raw, text, held):
     assert mask_partial(raw) == (text, held)

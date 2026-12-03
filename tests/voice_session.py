@@ -98,10 +98,11 @@ async def _feed(audio_input: FakeAudioInput, speeches: list[Speech], duration: f
 
 async def run_voice_session(agent: Agent, speeches: list[Speech], *, llm: FakeLLM | None = None, userdata=None,
                             stt=None, settle: float = 2.0, tts_seconds: float = 0.05,
-                            can_pause: bool = False) -> VoiceRun:
+                            can_pause: bool = False, after_start=None) -> VoiceRun:
     """Start `agent` in a real AgentSession, play `speeches`, wait `settle` seconds after the last one, close.
     `stt` replaces the streaming FakeSTT (pass a non-streaming engine to test the StreamAdapter path).
-    `tts_seconds` is the length of each synthesised line; `can_pause` gives the output the room's pause (talk-over tests)."""
+    `tts_seconds` is the length of each synthesised line; `can_pause` gives the output the room's pause (talk-over tests).
+    `after_start(session)` runs right after the session starts."""
     assert virtual_clock.is_virtual(), "run the test with virtual_clock.run: on the wall clock it is slow and races"
     run = VoiceRun(llm=llm or FakeLLM())
     fakes = [FakeUserSpeech(start_time=s.start, end_time=s.end, transcript=s.transcript, stt_delay=STT_DELAY)
@@ -133,6 +134,8 @@ async def run_voice_session(agent: Agent, speeches: list[Speech], *, llm: FakeLL
     root.setLevel(logging.DEBUG)
     try:
         await session.start(agent)
+        if after_start is not None:  # as the worker does right after start (live_transcript.install)
+            after_start(session)
         duration = max([s.end for s in speeches], default=0.0) + settle
         await _feed(audio_input, speeches, duration)
         await session.aclose()

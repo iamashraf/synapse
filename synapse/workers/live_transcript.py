@@ -97,6 +97,9 @@ class MaskedSink(io.TextOutput):
         self.seg: str | None = None
         self.text = ""
         self.flushed: deque[str] = deque(maxlen=8)  # segs played and not yet matched to their final line
+        self.claimed: str | None = None  # a seg a final took before its flush came: the flush must not queue it again
+        self.sync: TranscriptSynchronizer | None = None  # closed with the job
+        self.tap: GeneratedTap | None = None
 
     async def capture_text(self, text: str) -> None:
         if self.seg is None:
@@ -105,13 +108,47 @@ class MaskedSink(io.TextOutput):
         self.poster.put(self.who, self.seg, self.text)
 
     def flush(self) -> None:
-        if self.seg is not None:
+        if self.seg is not None and self.seg != self.claimed:
             self.flushed.append(self.seg)
         self.seg, self.text = None, ""
 
     def take_seg(self) -> str | None:
-        """The seg of the oldest played segment without a final: the one this final line ends."""
-        return self.flushed.popleft() if self.flushed else self.seg
+        """The seg of the oldest played segment without a final: the one this final line ends. Consumed: a segment
+        still being forwarded when its final comes is claimed, so its later flush does not hand it to the next final."""
+        if self.flushed:
+            return self.flushed.popleft()
+        self.claimed = self.seg
+        return self.seg
+
+    def take_generated(self) -> str | None:
+        """The whole text generated for the oldest finished segment, played or not (for the cue window only, never shown)."""
+        return self.tap.take() if self.tap is not None else None
+
+    async def aclose(self) -> None:
+        if self.sync is not None:
+            await self.sync.aclose()
+
+
+class GeneratedTap(io.TextOutput):
+    """In front of the synchroniser: keeps the whole generated text of each segment, so a reply cut off before its "say
+    your PIN" still opens the cue window, as it did when the item held the whole generated text. Never posted."""
+
+    def __init__(self, next_in_chain: io.TextOutput):
+        super().__init__(label="SynapseGeneratedTap", next_in_chain=next_in_chain)
+        self.text = ""
+        self.done: deque[str] = deque(maxlen=8)
+
+    async def capture_text(self, text: str) -> None:
+        self.text += str(text)
+        await self.next_in_chain.capture_text(text)
+
+    def flush(self) -> None:
+        self.done.append(self.text)
+        self.text = ""
+        self.next_in_chain.flush()
+
+    def take(self) -> str | None:
+        return self.done.popleft() if self.done else (self.text or None)
 
 
 def install(session, poster: PartialPoster) -> MaskedSink | None:
@@ -123,9 +160,10 @@ def install(session, poster: PartialPoster) -> MaskedSink | None:
     if audio is None:
         return None
     sink = MaskedSink(poster)
-    sync = TranscriptSynchronizer(next_in_chain_audio=audio, next_in_chain_text=sink)
-    session.output.audio = sync.audio_output
-    session.output.transcription = sync.text_output
+    sink.sync = TranscriptSynchronizer(next_in_chain_audio=audio, next_in_chain_text=sink)
+    sink.tap = GeneratedTap(sink.sync.text_output)
+    session.output.audio = sink.sync.audio_output
+    session.output.transcription = sink.tap
     return sink
 
 

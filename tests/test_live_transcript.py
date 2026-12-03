@@ -193,7 +193,7 @@ async def _install_sends_nothing():
     while out is not None:
         chain.append(type(out).__name__)
         out = out.next_in_chain
-    assert chain == ["_SyncedTextOutput", "MaskedSink"]
+    assert chain == ["GeneratedTap", "_SyncedTextOutput", "MaskedSink"]
     assert install(SimpleNamespace(output=SimpleNamespace()), None) is None  # no audio output: nothing to pace
 
 
@@ -217,3 +217,68 @@ def test_the_worker_wires_speaking_edges_partials_and_the_final_seg(monkeypatch)
     ctx = run(go())
     assert ("caller", True) in ctx.speaking and ctx.speaking.count(("caller", True)) == 1 and ("caller", False) in ctx.speaking
     assert [(w, t) for w, _, _, t, _ in ctx.partials] == [("caller", "I lost my card")]
+
+
+class _TwoLines:
+    FIRST = "Hello, thanks for calling the bank today."
+    LINE = "Here is a long answer that the agent reads out for several seconds before the caller stops it."
+
+
+def test_on_a_real_session_each_final_gets_its_own_seg_and_a_cut_line_is_the_played_text():
+    """install() on a real AgentSession (virtual clock): two lines, the caller stops the second. Each assistant item takes
+    the seg its own partials used, and the interrupted item's text is what was played: every partial shown for it is a
+    prefix of it, and it never holds the line's unplayed end."""
+    import virtual_clock
+    from voice_session import Speech, run_voice_session
+
+    from livekit.agents import Agent
+
+    puts: list[tuple[str, str]] = []
+    finals: list[tuple[str, bool, str | None]] = []
+    generated: list[str | None] = []
+
+    class Talker(Agent):
+        def __init__(self):
+            super().__init__(instructions="test")
+
+        async def on_enter(self):
+            await asyncio.sleep(0.3)  # after install: the worker's greeting may race it, this test's lines do not
+            self.session.say(_TwoLines.FIRST)
+            self.session.say(_TwoLines.LINE)
+
+    def after_start(session):
+        sink = install(session, SimpleNamespace(put=lambda who, seg, raw: puts.append((seg, raw))))
+
+        @session.on("conversation_item_added")
+        def _(ev):
+            if ev.item.type == "message" and ev.item.role == "assistant":
+                finals.append((ev.item.text_content, bool(ev.item.interrupted), sink.take_seg()))
+                generated.append(sink.take_generated())
+
+    async def go():
+        return await run_voice_session(Talker(), [Speech("Stop.", 8.5, 8.9)], tts_seconds=6.0, can_pause=True, settle=6.0,
+                                       after_start=after_start)
+    virtual_clock.run(go())
+    assert [(t == _TwoLines.FIRST, cut) for t, cut, _ in finals] == [(True, False), (False, True)]
+    (first, _, seg1), (cut_text, _, seg2) = finals
+    assert seg1 and seg2 and seg1 != seg2
+    assert cut_text and _TwoLines.LINE.startswith(cut_text.strip()) and len(cut_text) < len(_TwoLines.LINE) - 20
+    for seg, text in ((seg1, first), (seg2, cut_text)):
+        shown = [mask_partial(raw)[0] for s, raw in puts if s == seg]
+        assert shown and all(text.startswith(x) for x in shown), (seg, shown[-2:], text)
+    assert not any("caller stops it" in raw for _, raw in puts)
+    assert [g.strip() if g else g for g in generated] == [_TwoLines.FIRST, _TwoLines.LINE]  # the cue window reads the whole reply
+
+
+def test_a_final_that_comes_before_its_flush_claims_its_seg():
+    sink = MaskedSink(SimpleNamespace(put=lambda *a: None))
+
+    async def go():
+        await sink.capture_text("one segment ")
+        seg = sink.take_seg()  # the item came while the words were still being forwarded
+        sink.flush()
+        await sink.capture_text("the next ")
+        sink.flush()
+        return seg, sink.take_seg()
+    first, second = run(go())
+    assert first and second and first != second

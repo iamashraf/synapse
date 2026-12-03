@@ -128,3 +128,18 @@ def test_the_stream_ends_with_the_call(tmp_path):
     threading.Timer(0.2, end).start()
     r, f = frames(env, env.sup, after=3.0)
     assert f[-1]["event"] == "call.ended"
+
+
+def test_an_agent_stream_ends_when_call_state_cannot_confirm_access(tmp_path):
+    """Never allowed by default: a failed re-check ends the stream with reset, so the reconnect is checked again."""
+    env = setup(tmp_path, readers=["ann"])
+
+    def fail():
+        env.cs.fail_get = True
+        env.cs.emit("escalation", CALL, qid="cards", state="offered", priority="normal", trigger="caller_asked")
+        env.cs.emit("call.transcript_partial", CALL, who="agent", seg="abc", rev=9, text="after the check ", held=False, channel="voice")
+        asyncio.run(env.app.state.hub.poll_once())
+
+    threading.Timer(0.2, fail).start()
+    r, f = frames(env, env.agent, after=3.0)
+    assert f[-1]["event"] == "reset" and "after the check" not in r.text

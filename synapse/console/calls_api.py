@@ -543,11 +543,12 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
             lease.release()
             raise
 
-        async def still_allowed() -> bool:
+        async def still_allowed() -> bool | None:
+            """True or False; None when call-state cannot say. Never allowed by default: the caller ends the stream."""
             try:
                 r = await client.get_call(call_id)
             except Exception:
-                return True  # call-state down: the stream stays quiet, as /events does; the next check decides
+                return None
             return r is not None and may_follow(who, r)
 
         async def gen():
@@ -557,26 +558,28 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
                 pinged = checked = time.monotonic()
                 while ctx.sessions.peek(who.sid) and ctx.users.get(who.user.id):
                     sub.wake.clear()
-                    recheck = False
-                    for ev in sub.drain():
+                    drained = sub.drain()
+                    mine = [ev for ev in drained if ev.kind == "reset" or ev.data.get("id") == call_id]
+                    # an agent's access is checked before any frame of this batch: one after a lost offer never goes out
+                    if not watch and (any(ev.kind == "escalation" for ev in mine) or time.monotonic() - checked >= LIVE_RECHECK):
+                        checked = time.monotonic()
+                        allowed = await still_allowed()
+                        if allowed is None:  # call-state cannot say: end it, the reconnect goes through the checks again
+                            yield _sse(events.Event(None, "reset", {}))
+                            return
+                        if not allowed:
+                            yield _sse(events.Event(None, "revoked", {}))
+                            return
+                    for ev in mine:
                         if ev.kind == "reset":
                             yield _sse(ev)
                             return
-                        if ev.data.get("id") != call_id:
-                            continue
-                        if ev.kind == "escalation":
-                            recheck = not watch
-                        elif ev.kind in LIVE_FRAMES:
+                        if ev.kind in LIVE_FRAMES:
                             yield _sse(ev)
                             if ev.kind == "call.ended":
                                 return
                     if sub.closed:
                         return
-                    if not watch and (recheck or time.monotonic() - checked >= LIVE_RECHECK):
-                        checked = time.monotonic()
-                        if not await still_allowed():
-                            yield _sse(events.Event(None, "revoked", {}))
-                            return
                     if time.monotonic() - pinged >= calls.ping_interval:
                         pinged = time.monotonic()
                         yield ": ping\n\n"

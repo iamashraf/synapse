@@ -159,6 +159,7 @@ class Store:
         self.conn.execute(EVENTS)
         self.conn.execute(CHAT_INBOUND)
         self.conn.execute("CREATE INDEX IF NOT EXISTS chat_inbound_call ON chat_inbound(call_id, id)")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS call_events_call ON call_events(call_id, kind)")  # replaces and live rows read by call
         self.conn.execute("CREATE INDEX IF NOT EXISTS chat_inbound_ts ON chat_inbound(ts)")  # the retention purge reads by age
         # an existing customer id a call typed and missed (or met locked): the separation of duties binds the call's person to it.
         # An unknown id is never stored; nothing but that guard reads it. It goes with its call, the customer's forget and retention

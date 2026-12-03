@@ -305,6 +305,7 @@ async def entrypoint(ctx: JobContext):
     client.on_fenced = memory.on_fenced = leave
     failures = deps.failures
     session = None  # set once the caller has joined
+    live_sink = None  # set right after session.start: our own synchroniser's text end (live_transcript.install)
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
     summary = None  # the rolling record summary, set with the session
     background: set[asyncio.Task] = set()
@@ -355,6 +356,8 @@ async def entrypoint(ctx: JobContext):
             if save:
                 after.push_async_callback(bounded, "memory save", SAVE_BUDGET, save)
             after.push_async_callback(close_out)
+            if live_sink is not None:
+                after.push_async_callback(bounded, "live transcript", 1, live_sink.aclose)
             for t in background:
                 t.cancel()
 
@@ -474,7 +477,6 @@ async def entrypoint(ctx: JobContext):
     background.add(t)
     t.add_done_callback(background.discard)
     interim = CallerInterim(partials, deps, call_id)
-    live_sink = None  # set right after session.start: our own synchroniser's text end
     evidence.attach(session)
     checkpointer = Checkpointer(client, memory, session, before)
     summary = RollingSummary(session, client, evidence.ledger, background, prior=prior)  # the handoff note's summary (ADR 0083)
@@ -545,9 +547,12 @@ async def entrypoint(ctx: JobContext):
         # taken once, before the line is queued: the turn's timings go with the line and on the metrics line below
         answered = evidence.answers(item)
         failed, timed = (failures.take(), evidence.take(item)) if answered else (None, None)
+        # an assistant item holds the played text (our synchroniser); the cue and the digit pace read what was generated,
+        # as they did before, so a reply cut off before its "say your PIN" still opens the window
+        generated = (live_sink.take_generated() if live_sink is not None and item.type == "message" and item.role == "assistant" else None) or getattr(item, "text_content", None)
         if item.type == "agent_handoff":
             deps.digit_pace.release()  # a new agent: the pace belongs to the step that asked
-        elif item.type == "message" and item.role == "assistant" and item.text_content in lines.DIGIT_PROMPTS:
+        elif item.type == "message" and item.role == "assistant" and generated in lines.DIGIT_PROMPTS:
             deps.digit_pace.arm()  # exact match on our own fixed line, never a pattern on the model's reply
         if item.type == "message" and item.role in ("user", "assistant") and (text := getattr(item, "text_content", None)):
             origin = client.origin  # an agent line's: the reader sets chat when a typed turn starts
@@ -577,7 +582,7 @@ async def entrypoint(ctx: JobContext):
                 log.warning("call %s: transcript line dropped, the queue is full", call_id)
             if item.role == "assistant":  # after the put: a bad line can never cost the transcript its row
                 try:
-                    cue_state.step(call_id, text)  # the agent's "say your PIN" opens the window the caller's pieces are masked under (guard_turn steps the caller's lines)
+                    cue_state.step(call_id, generated or text)  # the agent's "say your PIN" opens the window the caller's pieces are masked under (guard_turn steps the caller's lines)
                 except Exception as e:
                     log.warning("call %s: cue step failed: %s", call_id, type(e).__name__)
         if item.type == "message":  # timings only, never the text; Task 7 reads these lines

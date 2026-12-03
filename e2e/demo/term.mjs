@@ -78,6 +78,7 @@ export function terminalDemo(cfg) {
     try {
       await t.setContent('<!doctype html><title>Terminal</title><body style="margin:0"></body>');
       await t.bringToFront();
+      await pause(t, 2000); // after a long cmds run the new window's first frames are not full size yet, so the black marker would read grey
       await n.marker();
       await test.step('open', async () => {
         if (cfg.intro.cold) await card(t, { title: cfg.intro.coldTitle, subtitle: cfg.intro.coldSubtitle }, { n, say: cfg.intro.cold });

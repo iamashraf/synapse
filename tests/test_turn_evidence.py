@@ -181,3 +181,31 @@ def test_timing_a_tool_leaves_what_the_model_is_told_about_it_unchanged():
                                 "verify_caller": ("Verify the caller. Call it when a transfer was refused because the caller must verify first. Use level voice", ["level"])}
     assert got["LostCard"]["list_cards"] == ("List the caller's cards.", []) and got["LostCard"]["request_freeze"][1] == ["card"]
     assert got["LostCard"]["recall_memory"][1] == ["query"] and got["LostCard"]["transfer"][1] == ["target"]
+
+
+def test_each_end_of_turn_prediction_is_logged_with_numbers_only(caplog):
+    """The SDK keeps the per-turn end-of-turn score in a DEBUG line and an internal hook; the worker logs it at INFO so the
+    turns that waited the long endpointing delay (probability under the threshold) can be counted from the log."""
+    from livekit.agents.voice.agent_activity import AgentActivity
+    from livekit.agents.voice.events import EotPredictionEvent
+
+    from synapse.workers.common import log_eot_predictions
+
+    seen = []
+    original = AgentActivity.on_eot_prediction
+    try:
+        AgentActivity.on_eot_prediction = lambda self, ev: seen.append(ev)  # stands in for the SDK's own body
+        log_eot_predictions()
+        log_eot_predictions()  # idempotent: one line per prediction, not two
+        act = SimpleNamespace(_session=SimpleNamespace(userdata=SimpleNamespace(call_id="c1")))
+        ev = EotPredictionEvent(probability=0.2, threshold=0.36, inference_duration=0.012, delay=0.41)
+        caplog.set_level("INFO", logger="synapse.workers.common")
+        AgentActivity.on_eot_prediction(act, ev)
+        AgentActivity.on_eot_prediction(SimpleNamespace(), ev)  # no session: still calls through, never raises
+    finally:
+        AgentActivity.on_eot_prediction = original
+    assert seen == [ev, ev]  # the SDK's hook always runs
+    lines = [json.loads(r.getMessage()) for r in caplog.records if r.getMessage().startswith('{"event": "eot_prediction"')]
+    assert lines[0] == {"event": "eot_prediction", "call_id": "c1", "probability": 0.2, "threshold": 0.36, "long_wait": True,
+                        "delay_s": 0.41, "inference_s": 0.012}
+    assert len(lines) == 2 and lines[1]["call_id"] is None

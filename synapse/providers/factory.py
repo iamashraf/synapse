@@ -302,6 +302,8 @@ def _scrubbed(e: Exception) -> Exception | None:
     status = getattr(e, "status_code", None) or getattr(root, "status_code", None)
     retryable = getattr(e, "retryable", True)
     text = f"provider error: {type(root).__name__}" + (f" [status {status}]" if status is not None else "")
+    if isinstance(phase := root.__cause__, httpx2.TransportError):  # ConnectTimeout vs ReadTimeout: the class name only
+        text += f" ({type(phase).__name__})"
     facts = getattr(getattr(root, "response", None), "extensions", {}).get("synapse_facts", {})
     if isinstance(e, APITimeoutError):
         clean = APITimeoutError(text, retryable=retryable)

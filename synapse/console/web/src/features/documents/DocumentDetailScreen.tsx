@@ -27,7 +27,7 @@ const NONE = '';
 /** The approved uploads this draft may replace; the bank's own documents are read only. Shown only to someone who may withdraw. */
 function useReplaceable(enabled: boolean) {
   const list = useDocumentList();
-  return { rows: enabled ? (list.data ?? []).filter((r) => r.status === 'approved' && !r.builtin) : [], failed: enabled && list.isError };
+  return { rows: enabled ? (list.data?.documents ?? []).filter((r) => r.status === 'approved' && !r.builtin) : [], failed: enabled && list.isError };
 }
 
 function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void }) {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { isApiError } from '@/api';
 import { useCan } from '@/auth';
-import { Banner, Button, EmptyState, Field, formatDate, href, IdText, Input, PageHeader, Panel, Segmented, SkeletonRows, Table, UntrustedText, useRouter, type Column } from '@/ui';
+import { Banner, Button, DroppedNote, EmptyState, Field, formatDate, href, IdText, Input, PageHeader, Panel, Segmented, SkeletonRows, Table, UntrustedText, useRouter, type Column } from '@/ui';
 import { messages as m } from './messages';
 import { AudiencePill, StatusPill } from './pills';
 import { Problem } from './Problem';
@@ -103,7 +103,7 @@ export default function DocumentsListScreen() {
   const { navigate } = useRouter();
   const can = useCan();
   const query = useDocumentList();
-  const rows = query.data;
+  const rows = query.data?.documents;
   return (
     <div className="dc">
       <PageHeader title={m.list.title}>{m.list.note}</PageHeader>
@@ -120,6 +120,7 @@ export default function DocumentsListScreen() {
             onActivate={(r) => { navigate(href('/knowledge/documents/:doc', { doc: r.id })); }}
             empty={<EmptyState title={m.list.empty.title}>{m.list.empty.body}</EmptyState>}
           />
+          <DroppedNote count={query.data?.dropped} />
         </div>
       ) : query.isError ? null : <SkeletonRows label={m.list.loading} />}
     </div>

@@ -18,7 +18,7 @@ function mountList() {
   render(<QueryClientProvider client={testQueryClient()}><RouterProvider><ToastProvider><ParamsProvider pattern="/knowledge/answers" params={{}}><AnswersListScreen /></ParamsProvider></ToastProvider></RouterProvider></QueryClientProvider>);
 }
 function ListWatch({ filter, id }: { readonly filter: ListFilter; readonly id: string }) {
-  const rows = useAnswerList(filter).data ?? [];
+  const rows = useAnswerList(filter).data?.answers ?? [];
   return <output data-testid={`list-${id}`}>{rows.map((a) => `${a.answer_id}:${a.review === null ? 'none' : a.review.verdict}`).join(' ')}</output>;
 }
 function mountDetailWithLists(n: number) {

@@ -87,6 +87,11 @@ export function rowsOf<T>(item: Parser<T>): Parser<T[]> {
   };
 }
 
+/** How many rows `rowsOf(item)` drops, read from the same wire key, so the screen can say so: `dropped: field('items', droppedOf(row))`. */
+export function droppedOf(item: Parser<unknown>): Parser<number> {
+  return (value) => (Array.isArray(value) ? (value as unknown[]).length - rowsOf(item)(value).length : 0);
+}
+
 /** A value or JSON null. */
 export function nullable<T>(inner: Parser<T>): Parser<T | null> {
   return (value, path = '$') => (value === null ? null : inner(value, path));

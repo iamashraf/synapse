@@ -1,6 +1,6 @@
 import { isApiError } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
-import { Banner, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, formatVersion, href, type Column } from '@/ui';
+import { Banner, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, formatVersion, href, type Column } from '@/ui';
 import { messages } from './messages';
 import { useAgents, type AgentRow } from './queries';
 import './prompts.css';
@@ -36,7 +36,7 @@ function AgentList() {
     return <ErrorState title={messages.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(query.error) ? query.error.ref : undefined}>{messages.error.body}</ErrorState>;
   }
   if (!query.data) return <SkeletonRows label={messages.loading} />;
-  const { agents, evidence, writable } = query.data;
+  const { agents, dropped, evidence, writable } = query.data;
   const columns: readonly Column<AgentRow>[] = [
     {
       id: 'agent', header: m.columns.agent, sortValue: (a) => a.agent,
@@ -61,6 +61,7 @@ function AgentList() {
           stickyFirstColumn
           empty={<EmptyState title={m.emptyTitle}>{m.emptyBody}</EmptyState>}
         />
+        <DroppedNote count={dropped} />
       </Panel>
     </div>
   );

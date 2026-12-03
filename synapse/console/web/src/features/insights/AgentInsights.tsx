@@ -1,6 +1,6 @@
 import { isApiError } from '@/api';
 import { useCan } from '@/auth';
-import { EmptyState, ErrorState, ForbiddenState, Link, Pill, SkeletonRows, UntrustedText, formatVersion, href } from '@/ui';
+import { DroppedNote, EmptyState, ErrorState, ForbiddenState, Link, Pill, SkeletonRows, UntrustedText, formatVersion, href } from '@/ui';
 import { messages } from './messages';
 import { useMisses, usePromptDetail, type Misses, type PromptDetail } from './queries';
 import './insights.css';
@@ -49,6 +49,7 @@ export function MissesBody({ data }: { readonly data: Misses }) {
           </ul>
         </>
       )}
+      <DroppedNote count={data.dropped} />
       {can('document.read') && tags.length === 0 && <Link to={docsLink(undefined)}>{m.misses.addDocument}</Link>}
     </div>
   );

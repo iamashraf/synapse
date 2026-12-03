@@ -49,7 +49,7 @@ describe('health aggregation', () => {
 
   it('null cost stays null: no day cost means no sum, never 0', () => {
     expect(byVersion([vr({ costUsd: null })])[0]?.costUsd).toBeNull();
-    const s = summarise({ days: 7, budgetUsd: 0.05, evidence: { calls: 'ok', cost: 'ok', deadlines: 'ok' }, worstTurns: [], rows: [vr({ costUsd: null }), vr({ day: '2026-11-12', costUsd: 0.2 })] });
+    const s = summarise({ days: 7, budgetUsd: 0.05, evidence: { calls: 'ok', cost: 'ok', deadlines: 'ok' }, worstTurns: [], worstTurnsDropped: 0, rows: [vr({ costUsd: null }), vr({ day: '2026-11-12', costUsd: 0.2 })] });
     expect(s.spendUsd).toBeCloseTo(0.2);
     expect(s.spendPartial).toBe(true);
   });

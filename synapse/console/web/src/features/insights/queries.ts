@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { addFixtureLayer, apiQuery, arrayOf, bool, field, literal, nullable, num, object, optional, request, str, type Endpoint } from '@/api';
+import { addFixtureLayer, apiQuery, arrayOf, bool, droppedOf, field, literal, nullable, num, object, optional, request, rowsOf, str, type Endpoint } from '@/api';
 import { recordOf } from '@/api/validate';
 
 /** Closed lists the server sends (prompts_api.insights_sync, knowledge/answerlog.py MISS_REASONS). An unknown word shows as sent. */
@@ -10,12 +10,12 @@ const agentRow = object({
   agent: str, running: nullable(str), pendingRollout: field('pending_rollout', nullable(bool)), candidates: num,
   feedback: object({ total: num, improve: num }), attention: arrayOf(str),
 });
-const agents = object({ agents: arrayOf(agentRow), evidence: literal('ok', 'off', 'unavailable'), window: str });
+const agents = object({ agents: rowsOf(agentRow), dropped: field('agents', droppedOf(agentRow)), evidence: literal('ok', 'off', 'unavailable'), window: str });
 const missRow = object({
   answerId: field('answer_id', str), agent: nullable(str), reason: str, sub: nullable(str), tags: arrayOf(str),
   gateScore: field('gate_score', nullable(num)), createdAt: field('created_at', nullable(str)), question: nullable(str), repeats: num,
 });
-const misses = object({ days: num, total: num, byReason: field('by_reason', recordOf(num)), byTag: field('by_tag', recordOf(num)), rows: arrayOf(missRow) });
+const misses = object({ days: num, total: num, byReason: field('by_reason', recordOf(num)), byTag: field('by_tag', recordOf(num)), rows: rowsOf(missRow), dropped: field('rows', droppedOf(missRow)) });
 
 // The part of GET /api/prompts/{agent} this panel reads. Features never import each other, so the prompts page's parser is not reused.
 const count = optional(num);

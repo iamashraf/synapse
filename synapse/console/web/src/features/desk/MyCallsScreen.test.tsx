@@ -16,6 +16,13 @@ beforeEach(() => { setFixtureUser('agent'); });
 afterEach(() => { resetMyCallsFixture(); });
 
 describe('My calls', () => {
+  it('drops one unreadable row, lists the rest and says one entry could not be shown', async () => {
+    myCallsControl.scenario = 'unreadable';
+    await open();
+    expect(await bodyRows()).toHaveLength(8);
+    expect(screen.getByText('1 entry could not be shown.')).toBeTruthy();
+  });
+
   it('lists the handled calls newest first, with the id tail and how each ended (mutant: the desk screen mounted here)', async () => {
     await open();
     const rows = await bodyRows();

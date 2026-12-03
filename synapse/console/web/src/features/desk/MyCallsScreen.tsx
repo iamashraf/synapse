@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { isApiError } from '@/api';
 import { rolesFor, roleName, useMe } from '@/auth';
-import { Button, EmptyState, ErrorState, ForbiddenNotice, PageHeader, Panel, Pill, SkeletonRows, Table, formatDateTime, formatDurationWords, type Column, type IconName, type Tone } from '@/ui';
+import { Button, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, PageHeader, Panel, Pill, SkeletonRows, Table, formatDateTime, formatDurationWords, type Column, type IconName, type Tone } from '@/ui';
 import { PAGE, useMyCalls, type HandledCall } from './myCalls';
 import { m } from './myCallsMessages';
 import './MyCallsScreen.css';
@@ -53,7 +53,7 @@ export default function MyCallsScreen() {
         {total > PAGE && (
           <div className="mycalls-pager">
             <Button size="sm" {...(offset === 0 ? { disabledReason: m.firstPage } : {})} onClick={() => { setOffset(Math.max(0, offset - PAGE)); }}>{m.previous}</Button>
-            <span aria-live="polite">{m.range(offset + 1, offset + rows.length, total)}</span>
+            <span aria-live="polite">{m.range(offset + 1, offset + rows.length + q.data.dropped, total)}</span>
             <Button size="sm" {...(offset + PAGE >= total ? { disabledReason: m.lastPage } : {})} onClick={() => { setOffset(offset + PAGE); }}>{m.next}</Button>
           </div>
         )}
@@ -63,7 +63,7 @@ export default function MyCallsScreen() {
   return (
     <div className="col g4">
       <PageHeader title={m.title}>{m.intro}</PageHeader>
-      <Panel title={m.tableLabel} headingLevel={2} body="flat">{body}</Panel>
+      <Panel title={m.tableLabel} headingLevel={2} body="flat">{body}<DroppedNote count={q.data?.dropped} /></Panel>
     </div>
   );
 }

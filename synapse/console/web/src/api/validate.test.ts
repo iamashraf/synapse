@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrayOf, bool, field, literal, num, object, optional, ShapeError, str } from './validate';
+import { arrayOf, bool, droppedOf, field, literal, num, object, optional, rowsOf, ShapeError, str } from './validate';
 
 describe('validators', () => {
   it('accept the right primitive and reject the wrong one with the path', () => {
@@ -23,6 +23,13 @@ describe('validators', () => {
     expect(maybe(null)).toBeUndefined();
     expect(maybe('x')).toBe('x');
     expect(() => maybe(5)).toThrow(ShapeError);
+  });
+
+  it('rowsOf drops a bad row and droppedOf counts it from the same wire key', () => {
+    const page = object({ items: rowsOf(object({ id: str })), dropped: field('items', droppedOf(object({ id: str }))) });
+    expect(page({ items: [{ id: 'a' }, { id: 7 }, { id: 'b' }] })).toEqual({ items: [{ id: 'a' }, { id: 'b' }], dropped: 1 });
+    expect(page({ items: [] })).toEqual({ items: [], dropped: 0 });
+    expect(() => page({ items: 'x' })).toThrow(ShapeError);
   });
 
   it('object checks every key, ignores extra keys, and names the failing path', () => {

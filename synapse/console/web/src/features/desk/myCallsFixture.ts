@@ -2,7 +2,7 @@ import { ApiError } from '@/api';
 import { routeLayer } from '@/api/fixtures/layer';
 import type { HandledCall } from './myCalls';
 
-export type MyCallsScenario = 'ok' | 'empty' | 'error' | 'many';
+export type MyCallsScenario = 'ok' | 'empty' | 'error' | 'many' | 'unreadable';
 
 const ROWS: HandledCall[] = [
   { call: '7c21', channel: 'chat', line: 'lost_card_line', at: '2026-11-13T13:55:02Z', seconds: null, state: 'live', disposition: null, taken_over: false, not_connected: false, summary: true, transferred_to: null },
@@ -25,6 +25,7 @@ export const myCallsLayer = routeLayer([{ method: 'GET', path: /^\/api\/agent\/c
   const offset = Number(new URL(r.url, 'http://x').searchParams.get('offset') ?? 0);
   myCallsControl.seen.push(offset);
   if (myCallsControl.scenario === 'error') throw new ApiError('http', 'fixture 503', 503, 'dependency_down', 'e-fixture');
-  const all = myCallsControl.scenario === 'empty' ? [] : myCallsControl.scenario === 'many' ? many : ROWS;
+  const all = myCallsControl.scenario === 'empty' ? [] : myCallsControl.scenario === 'many' ? many
+    : myCallsControl.scenario === 'unreadable' ? [...ROWS, { ...ROWS[1], call: 'bad1', channel: 'fax' } as unknown as HandledCall] : ROWS;
   return { items: all.slice(offset, offset + 20), total: all.length, offset, limit: 20 };
 } }]);

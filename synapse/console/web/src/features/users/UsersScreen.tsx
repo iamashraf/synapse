@@ -1,6 +1,6 @@
 import { isApiError, type Scenario } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
-import { Button, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, PanelErrorBoundary, SkeletonRows, Table, useRouter, type Column } from '@/ui';
+import { Button, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, PanelErrorBoundary, SkeletonRows, Table, useRouter, type Column } from '@/ui';
 import { useUserActions, topRole } from './actions';
 import { messages } from './messages';
 import { useFixtureSession, useUsers, type UserItem } from './queries';
@@ -66,6 +66,7 @@ export default function UsersScreen({ scenario }: { readonly scenario?: Scenario
     <div className="users col g4">
       <PageHeader title={messages.title} actions={forbidden ? undefined : actions.headerActions()}>{messages.intro}</PageHeader>
       <PanelErrorBoundary what="users">{body}</PanelErrorBoundary>
+      <DroppedNote count={query.data?.dropped} />
       {actions.element}
     </div>
   );

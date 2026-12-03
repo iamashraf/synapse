@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { addFixtureLayer, arrayOf, literal, nullable, num, object, request, str, type Endpoint } from '@/api';
+import { addFixtureLayer, arrayOf, droppedOf, field, literal, nullable, num, object, request, rowsOf, str, type Endpoint } from '@/api';
 import { checkKeys } from './messages';
 
 export type ListFilter = 'review' | 'all';
@@ -9,7 +9,7 @@ const item = {
   answer_id: str, call_id: str, created_at: nullable(str), agent: nullable(str), question: str, status: str,
   gate_score: nullable(num), cited: arrayOf(str), tags: arrayOf(str), review,
 };
-const parseList = object({ answers: arrayOf(object(item)) });
+const parseList = object({ answers: rowsOf(object(item)), dropped: field('answers', droppedOf(object(item))) });
 const parseDetail = object({
   ...item,
   trace_id: nullable(str), spoken: str, failures: arrayOf(str),
@@ -31,7 +31,7 @@ const reviewPost: Endpoint<'/api/answers/{answer_id}/review', ReviewBody, Return
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).answersLayer(r));
 
 export function useAnswerList(filter: ListFilter) {
-  return useQuery({ queryKey: ['answers', 'list', filter], queryFn: ({ signal }) => request(listEndpoint(filter), { signal }).then((r) => r.answers) });
+  return useQuery({ queryKey: ['answers', 'list', filter], queryFn: ({ signal }) => request(listEndpoint(filter), { signal }) });
 }
 
 export function useAnswer(aid: string) {

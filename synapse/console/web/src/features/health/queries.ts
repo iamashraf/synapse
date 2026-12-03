@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { addFixtureLayer, apiQuery, arrayOf, field, literal, nullable, num, object, str, type Endpoint } from '@/api';
+import { addFixtureLayer, apiQuery, arrayOf, droppedOf, field, literal, nullable, num, object, rowsOf, str, type Endpoint } from '@/api';
 
 const healthRow = object({
   day: str,
@@ -23,7 +23,8 @@ const fleet = object({
   budgetUsd: field('budget_usd', num),
   evidence: object({ calls: literal('ok', 'off', 'unavailable'), cost: literal('ok', 'off', 'unavailable'), deadlines: literal('ok', 'off', 'unreadable') }),
   rows: arrayOf(healthRow),
-  worstTurns: field('worst_turns', arrayOf(worstTurn)),
+  worstTurns: field('worst_turns', rowsOf(worstTurn)),
+  worstTurnsDropped: field('worst_turns', droppedOf(worstTurn)),
 });
 export type FleetHealth = ReturnType<typeof fleet>;
 export type HealthRow = FleetHealth['rows'][number];

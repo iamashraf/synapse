@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
-  Banner, Button, EmptyState, ErrorState, ForbiddenState, PageHeader, Pill, SkeletonRows, Timer, UntrustedText,
+  Banner, Button, DroppedNote, EmptyState, ErrorState, ForbiddenState, PageHeader, Pill, SkeletonRows, Timer, UntrustedText,
   cx, formatClock, href, useRouter,
 } from '@/ui';
 import { isApiError } from '@/api';
@@ -177,6 +177,7 @@ export default function AlertsScreen() {
         </div>
       )}
       {data?.truncated === true && <p className="xs muted">{messages.truncated}</p>}
+      <DroppedNote count={data?.dropped} />
       {body}
     </>
   );

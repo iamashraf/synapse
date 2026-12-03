@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { addFixtureLayer, apiQuery, request, arrayOf, bool, field, isApiError, nullable, num, object, optional, str, type Endpoint, type JsonValue, type Parser } from '@/api';
+import { addFixtureLayer, apiQuery, request, arrayOf, bool, droppedOf, field, isApiError, nullable, num, object, optional, rowsOf, str, type Endpoint, type JsonValue, type Parser } from '@/api';
 
 /** The studio's object kinds (synapse/studio/store.py KINDS). */
 export const KINDS = ['tool', 'guardrail', 'policy', 'template', 'agent', 'flow', 'binding'] as const;
@@ -23,7 +23,7 @@ const summaryFields = {
   gate: nullable(str),
 };
 const summary = object(summaryFields);
-const listOf = object({ items: arrayOf(summary), next: nullable(str) });
+const listOf = object({ items: rowsOf(summary), dropped: field('items', droppedOf(summary)), next: nullable(str) });
 const issue = object({ code: text, path: text, message: text });
 const version = object({
   version: str, sha256: str, state: str, parent: optional(str),

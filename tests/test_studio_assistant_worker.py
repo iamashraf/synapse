@@ -471,6 +471,15 @@ def test_daily_cap_is_an_env_setting():
             AssistantLimits.from_env({"ASSISTANT_DAILY_TOKENS_PER_ADMIN": bad})
 
 
+def test_session_cap_is_an_env_setting():
+    assert AssistantLimits.from_env({}).session_tokens == 60_000
+    assert AssistantLimits.from_env({"ASSISTANT_SESSION_TOKENS": "200000"}).session_tokens == 200_000
+    for bad in ("0", "-5", "lots", "", "9e5"):
+        with pytest.raises(ValueError) as e:
+            AssistantLimits.from_env({"ASSISTANT_SESSION_TOKENS": bad})
+        assert bad not in str(e.value) or bad == ""
+
+
 def test_history_tells_the_model_what_a_saved_proposal_replaced(env):
     """An undo needs the old values (body and description): earlier tool rounds are not replayed, so code states them."""
     from synapse.studio.assistant.tools import ToolContext

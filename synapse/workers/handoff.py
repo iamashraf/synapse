@@ -102,7 +102,8 @@ class RollingSummary:
         return self._off or bool(getattr(getattr(self._session, "userdata", None), "forgotten", False))
 
     def _spoken(self) -> list[str]:  # never a system note: no summary of a summary
-        return [f"{m.role}: {m.text_content}" for m in self._session.history.messages()
+        # Caller/Agent, not user/assistant: a summary that echoes "assistant:" trips the screen's role_marker rule
+        return [f"{'Caller' if m.role == 'user' else 'Agent'}: {m.text_content}" for m in self._session.history.messages()
                 if m.role in ("user", "assistant") and m.text_content]
 
     def restart(self) -> None:

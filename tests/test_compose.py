@@ -579,6 +579,15 @@ def test_base_compose_keeps_its_own_limits():
     assert (svc("langfuse-clickhouse")["cpus"], svc("langfuse-clickhouse")["mem_limit"]) == (1, "1536m")
 
 
+def test_agent_cpus_default_two_per_replica_and_env_tunable():  # at 0.5 the VAD ran up to 27 s behind real time
+    assert svc("agent")["cpus"] == "${AGENT_CPUS:-2.0}" and svc("agent")["deploy"] == {"replicas": 2}
+    class Loader(yaml.SafeLoader):  # compose's own tags (!override, !reset) read as plain values
+        pass
+    Loader.add_multi_constructor("!", lambda loader, tag, node: None)
+    overlays = [(f.name, yaml.load(f.read_text(), Loader)) for f in (ROOT / "deploy").glob("compose.*.yaml")]
+    assert not [n for n, d in overlays if "cpus" in ((d.get("services") or {}).get("agent") or {})]  # no overlay overrides it
+
+
 def demo_customer() -> dict:
     return yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())["services"]["customer"]
 

@@ -338,7 +338,7 @@ services:
   # one worker, two replicas: each call is one voice session (front door and specialists inside it)
   agent:
     <<: *worker
-    cpus: 0.5
+    cpus: ${AGENT_CPUS:-2.0}  # per replica; at 0.5 the VAD ran up to 27 s behind real time and the call audio broke
     mem_limit: 1g
     command: ["python", "-m", "synapse.workers.agent", "start"]  # never `dev`: the worker refuses it
     deploy: {replicas: 2}

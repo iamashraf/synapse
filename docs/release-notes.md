@@ -2,6 +2,14 @@
 
 Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
 
+## Agent CPU raised to 2.0 per replica (`AGENT_CPUS`)
+
+Each of the two agent replicas was capped at 0.5 CPU. The agent logged its VAD up to 27 s slower than real time, which broke the call audio. The cap is now `${AGENT_CPUS:-2.0}` per replica; no overlay overrides it.
+
+- Upgrade: recreate the agent services. Both replicas together may now take 4 CPUs.
+- Rollback: set `AGENT_CPUS=0.5` in the stack's env file and recreate the agent services.
+- Memory is unchanged: 1g in the base file, 2g in the demo overlay. The base 1g has a recorded OOM under an active job, so it is the next limit to watch.
+
 ## Room transcription stream off (branch `fix/room-text-stream-off`)
 
 The agent no longer streams text into the call's LiveKit room. Before, the SDK default sent the raw, unmasked caller speech-to-text and agent text on the `lk.transcription` topic to every room subscriber: the caller's browser, a supervisor listening hidden, and staff who take over. Masked text was only ever on the console and call-state; this closes the raw copy.

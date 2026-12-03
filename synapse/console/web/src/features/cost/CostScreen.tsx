@@ -21,7 +21,7 @@ export default function CostScreen() {
       {q.data && q.data.byDay.length > 0 && (
         <Panel title="Cost per day" headingLevel={2}>
           <CostChart days={q.data.byDay} label="Cost per day, USD" />
-          <p className="sm muted">Cost per day, USD. A day with no priced usage shows unpriced.</p>
+          <p className="sm muted cost-legend">Cost per day, USD</p>
         </Panel>
       )}
       <Panel title="By role" headingLevel={2}>

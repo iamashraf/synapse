@@ -1,4 +1,5 @@
 .cost-chart { display: grid; grid-template-columns: var(--hl-yaxis-w) minmax(0, 1fr); grid-template-rows: var(--hl-chart-h) auto; padding-top: var(--s-5); }
+.cost-legend { margin-top: var(--s-3); }
 .cost-yaxis { position: relative; }
 .cost-yaxis span { position: absolute; right: var(--s-2); transform: translateY(50%); font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .cost-plot { position: relative; border-bottom: var(--bw-2) solid var(--line-strong); }

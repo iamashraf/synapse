@@ -100,7 +100,7 @@ const worstColumns: readonly Column<WorstTurn>[] = [
 
 function Loaded({ d }: { readonly d: FleetHealth }) {
   if (d.rows.length === 0 && d.worstTurns.length === 0) {
-    return <Panel title={messages.empty.title} headingLevel={2}><EmptyState title={messages.empty.title}>{messages.empty.body}</EmptyState></Panel>;
+    return <Panel title={messages.versions.title} headingLevel={2}><EmptyState title={messages.empty.title}>{messages.empty.body}</EmptyState></Panel>;
   }
   return (
     <>

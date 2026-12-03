@@ -97,7 +97,7 @@ async def _feed(audio_input: FakeAudioInput, speeches: list[Speech], duration: f
 
 
 async def run_voice_session(agent: Agent, speeches: list[Speech], *, llm: FakeLLM | None = None, userdata=None,
-                            stt=None, settle: float = 2.0) -> VoiceRun:
+                            stt=None, settle: float = 2.0, tts_seconds: float = 0.05, can_pause: bool = False) -> VoiceRun:
     """Start `agent` in a real AgentSession, play `speeches`, wait `settle` seconds after the last one, close.
     `stt` replaces the streaming FakeSTT (pass a non-streaming engine to test the StreamAdapter path)."""
     assert virtual_clock.is_virtual(), "run the test with virtual_clock.run: on the wall clock it is slow and races"
@@ -108,7 +108,7 @@ async def run_voice_session(agent: Agent, speeches: list[Speech], *, llm: FakeLL
         vad=FakeVAD(fake_user_speeches=fakes),
         stt=stt or FakeSTT(fake_user_speeches=fakes),
         llm=run.llm,
-        tts=(tts := FakeTTS(0.05)),
+        tts=(tts := FakeTTS(tts_seconds)),
         turn_handling=turn_handling(),  # the production values: a fake that skips them would prove nothing
         aec_warmup_duration=None,
         userdata=userdata,
@@ -116,7 +116,7 @@ async def run_voice_session(agent: Agent, speeches: list[Speech], *, llm: FakeLL
     run.session = session
     audio_input, text_output = FakeAudioInput(), FakeTextOutput()
     session.input.audio = audio_input
-    session.output.audio = FakeAudioOutput()
+    session.output.audio = FakeAudioOutput(can_pause=can_pause)  # the room's output can pause (room_io/_output.py:51)
     session.output.transcription = text_output
     for name in EVENTS:
         session.on(name, lambda ev: run.events.append(repr(ev)))

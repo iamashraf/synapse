@@ -12,7 +12,7 @@ In the flow workspace (`/builder/flows/<name>`: the canvas beside the builder ch
 | 2 Proposal | Admin | Under Proposals, the card "Proposed change to <name>" with its list of changes and the Save as draft button | AS1, FE15 |
 | 3 Draft | Admin | Save as draft; the canvas redraws and the label reads "Draft rev N"; the card moves under "Saved (1)"; the Submit button, not pressed | AS1, AS2 |
 
-The spec asserts structure before each line: the proposal card with the flow name, the assistant job Done, the draft toast, the draft over the API, the "Draft rev N" label, "Saved (1)" and the Submit button. It never checks the assistant's words. The workspace card has no status label, so the narration does not read one.
+The spec asserts structure before each line: the proposal card with the flow name, the assistant job Done, the draft over the API, the "Draft rev N" label, "Saved (1)" and the Submit button. It never checks the assistant's words. The workspace card has no status label, so the narration does not read one.
 
 ## What it does not show
 
@@ -81,5 +81,5 @@ Synapse Bank is fictional. A "Demo data" tag stays on screen. No customer data i
 - UNVERIFIED: every selector. They come from `features/builder/workspace` and its vitest cases and the live shots in `~/synapse-run/shots/workspace/`; no live spec has driven the workspace.
 - UNVERIFIED: that the assistant proposes a flow with the requested name from this prompt. If it asks a question instead, the spec fails at the proposal card; retake.
 - UNVERIFIED: that a name with no draft opens the workspace on "No draft yet" with a Start chat button, and that the canvas shows the draft within 30 seconds of Save (the page polls every 3 seconds).
-- A narrated claim: the Draft label. The page makes no "not live" claim of its own; only the toast after Save says the draft "is not a flow yet".
+- A narrated claim: the Draft label. The page makes no "not live" claim of its own, and the workspace card shows no toast on Save.
 - Waits for the assistant can run 1 to 3 minutes of still screen. The wait line covers the first part. Check in review (`check_demo_gaps.mjs`).

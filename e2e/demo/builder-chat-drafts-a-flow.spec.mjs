@@ -37,7 +37,7 @@ test(`${ID} describe a flow in chat, review the proposal, save it as a draft`, a
     // the workspace of a flow that has no draft yet: an empty canvas, and the chat beside it (opened by its address, off camera)
     const start = page.getByRole('button', { name: 'Start chat' });
     await expect(start).toBeVisible();
-    const empty = page.getByText('No draft yet', { exact: true });
+    const empty = page.getByRole('region', { name: 'Flow workspace' }).getByText('No draft yet', { exact: true });
     await expect(empty).toBeVisible();
     await n.marker();
 
@@ -67,7 +67,7 @@ test(`${ID} describe a flow in chat, review the proposal, save it as a draft`, a
     await n.point('changes', changes, { hold: 1500 });
 
     logWrite(`Save as draft clicked on the proposal for ${NAME}`);
-    await n.show('save', save, async () => { await clearPointer(page); await save.click(); await expect(page.getByText('Draft saved.')).toBeVisible({ timeout: 30000 }); }, { actAt: 1500, hold: 1000 });
+    await n.show('save', save, async () => { await clearPointer(page); await save.click(); }, { actAt: 1500, hold: 1000 });
     // the canvas follows the saved revision (the workspace polls the draft every 3 seconds)
     const pill = page.getByRole('region', { name: 'Flow workspace' }).getByText(/^Draft rev \d+$/);
     await expect(pill, 'the canvas shows the saved draft').toBeVisible({ timeout: 30000 });

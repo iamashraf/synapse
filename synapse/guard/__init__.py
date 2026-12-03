@@ -236,9 +236,15 @@ def chat_secret(text: str) -> bool:
 _PLAIN_YEAR = re.compile(r"19\d\d|20\d\d|2100")
 # Not a year when a word that names an identifier comes in the few characters before it ("ID 2025", "account ending 2025", "last 4 are 2025"); "card" and "code" runs are _NEAR_CUE and _CODE_CUE.
 _ID_WORD = re.compile(r"(?i)(?<![a-z])(?:ending|ends|last|id|account|acct|ref|reference|no|nr|number|customer|phone|tel|ext|extension)(?![a-z])")
+# A duration for `durations=True`: the whole run is 4 or 5 digits, a whole number of minutes (so at most 1 in 60 of 4-digit
+# factors could ever pass), and "sec(s)" or "second(s)" follows it after one space or hyphen on the same line ("1800 seconds",
+# "1800-second timeout"; "1800s" is withheld).
+_DURATION = re.compile(r"\d{4,5}")
+_SECONDS = re.compile(r"[ -](?:secs?|seconds?)(?!\w)")
 
 
-def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool = False, years: bool = False) -> str:
+def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool = False, years: bool = False,
+                  durations: bool = False) -> str:
     """Mask a keypad factor (a card's last 4, a PIN) before text is stored or recalled.
 
     The text is normalised first (NFKC, so fullwidth digits become ASCII; a digit of any other script, such as Arabic-Indic,
@@ -262,7 +268,11 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     ("my PIN is" / "the 1990 rule"), after words that are not cues ("secret 1990", "pass 2024", "postcode 2024"), and in any
     digit form NFKC turns into ASCII (a full-width "２０２５" shows as "2025"). Acceptable only because the callers are the
     document title and preview (knowledge `docstore._meta` and the console's `DocMasked`, pinned by a test), and the knowledge
-    /documents* routes are console-only and their text is uploaded by an admin. Do not pass it for anything else."""
+    /documents* routes are console-only and their text is uploaded by an admin. Do not pass it for anything else.
+    `durations` keeps a timeout in seconds readable ("1800 seconds") under the same line conditions as `years`, and only
+    for a multiple of 60 seconds written as 4 or 5 digits. A 4-digit factor that is a multiple of 60 and written before
+    "seconds" would show, so it is only for the console's studio routes (staff-written definitions and the builder
+    assistant, which has no route to caller data; pinned by a test). Do not pass it for anything else."""
     text = _normalise(text)
 
     starts, facts = [], []  # per line of the final text: its start, offset of its first date-context word (or None), whether it talks about a birth
@@ -313,15 +323,18 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
             return "\n".join("[number withheld]" if "[number withheld]" in seg or _ITEM_RE.search(seg) else ""
                              for seg in m.group().split("\n"))
         return final
-    if not years:
+    if not (years or durations):
         return _MARK_RUN.sub(joined(mask), text)
     near =[bool(_NEAR_CUE.search(line)) for line in text.split("\n")]  # once per line: the pass stays linear
 
     def year_or_mask(m):  # only the final pass: a cued line ("PIN 2025", "code 2025") lost its numbers above
         i, a, b = bisect_right(starts, m.start()) - 1, m.start(), m.end()
         alone = not (a and (text[a - 1].isalnum() or text[a - 1] == "_")) and not (b < len(text) and (text[b].isalnum() or text[b] == "_"))
-        plain = alone and _PLAIN_YEAR.fullmatch(m.group()) and not facts[i][1] and not near[i] and not _ID_WORD.search(text, max(0, a - 24), a)
-        return m.group() if plain else mask(m)
+        clean = alone and not facts[i][1] and not near[i] and not _ID_WORD.search(text, max(0, a - 24), a)
+        year = years and _PLAIN_YEAR.fullmatch(m.group())
+        duration = (durations and _DURATION.fullmatch(m.group()) and int(m.group()) % 60 == 0 and _SECONDS.match(text, b)
+                    and (a == 0 or text[a - 1] not in "£$€#"))
+        return m.group() if clean and (year or duration) else mask(m)
     return _MARK_RUN.sub(joined(year_or_mask), text)
 
 
@@ -409,18 +422,19 @@ class _CueState:
 cue_state = _CueState()
 
 
-def mask_display(text: str, call_id: str | None = None, *, years: bool = False) -> str:
+def mask_display(text: str, call_id: str | None = None, *, years: bool = False, durations: bool = False) -> str:
     """The one masker for text shown to a person (the console, the wall, the transcript view): mask_output(redact_keypad(text)),
     the chain the stored call summary, the transcript and the trace export use. Tokens, keys and customer ids are withheld whole (redact_secrets). A PIN, a card's last four and a card number
     are withheld in any written or spoken form; ordinary words and short names ("lost_card", "unverified", "step 2") are
     unchanged. Do not pass ids (a 32-hex call id would be partly rewritten): show those as they are, by key.
     With a call_id, call it ONCE per final line of that call (it counts lines): while a cue (pin, otp, cvv, card number...) is
     live for the call, every number or number word in the line is withheld, whoever said it. Without one, bare short numbers stay readable.
-    `years`: see redact_keypad (staff-facing document titles and previews only)."""
+    `years`, `durations`: see redact_keypad (staff-facing document titles and previews; the console's studio routes)."""
     try:
         strict = bool(call_id) and cue_state.step(call_id, text)
     except Exception:  # unknown state: mask (fail closed); nothing about the text is logged
         strict = True
     if text in FIXED:  # the assistant's own fixed line: its numbers are examples (the cue above still ran, so the caller's next line stays strict)
         return text
-    return mask_output(redact_keypad(redact_secrets(text), 1 if strict else 4, dates=strict, years=years and not strict))
+    return mask_output(redact_keypad(redact_secrets(text), 1 if strict else 4, dates=strict, years=years and not strict,
+                                     durations=durations and not strict))

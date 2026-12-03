@@ -119,6 +119,15 @@ async def test_only_spoken_lines_go_to_the_model(monkeypatch):
 
 
 @sync
+async def test_lines_are_labelled_caller_and_agent_never_a_role_marker(monkeypatch):
+    sdk = FakeSdk()
+    r, _ = rolling(monkeypatch, sdk, HANDOFF_TURNS + 1)
+    r.turn(); await settle(r)
+    assert "Caller: line 1" in sdk.prompts[0] and "Agent: line 0" in sdk.prompts[0]
+    assert "user:" not in sdk.prompts[0] and "assistant:" not in sdk.prompts[0]
+
+
+@sync
 @pytest.mark.parametrize("sdk_fails,save_fails", [(True, False), (False, True)])
 async def test_a_failure_leaves_the_summary_empty_and_the_handoff_working(monkeypatch, sdk_fails, save_fails):
     client = Client(fail=save_fails)

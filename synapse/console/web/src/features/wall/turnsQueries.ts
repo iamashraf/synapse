@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiQuery, arrayOf, field, nullable, num, object, str, type Endpoint } from '@/api';
+import { apiQuery, arrayOf, field, literal, nullable, num, object, optional, str, type Endpoint } from '@/api';
 
 const secondsList = arrayOf(num);
-/** Also the timing of an Explain turn (explainQueries). */
+/** Also the timing of an Explain turn (explainQueries). Token counts are absent on a turn with no model request. */
 export const turnTiming = object({
   seq: num,
   at: nullable(str),
@@ -11,10 +11,16 @@ export const turnTiming = object({
   sttS: field('stt_s', secondsList),
   llmTtftS: field('llm_ttft_s', secondsList),
   ttsTtfbS: field('tts_ttfb_s', secondsList),
+  inputTokens: field('input_tokens', optional(num)),
+  cacheReadTokens: field('cache_read_tokens', optional(num)),
+  cacheCreationTokens: field('cache_creation_tokens', optional(num)),
 });
-const callTurns = object({ callId: field('call_id', str), items: arrayOf(turnTiming) });
+/** The worker compacted an agent's context (audit row turn.context): summarised, or cut when the summary failed. */
+const contextEvent = object({ at: nullable(str), kind: literal('compacted', 'truncated') });
+const callTurns = object({ callId: field('call_id', str), items: arrayOf(turnTiming), context: optional(arrayOf(contextEvent)) });
 export type CallTurns = ReturnType<typeof callTurns>;
 export type TurnTiming = CallTurns['items'][number];
+export type ContextEvent = NonNullable<CallTurns['context']>[number];
 
 /** Defined here because src/api/endpoints.ts is shared. */
 export const callTurnsEndpoint: Endpoint<'/api/calls/{id}/turns', never, CallTurns> = {

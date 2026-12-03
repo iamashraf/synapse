@@ -83,9 +83,13 @@ def groundings(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:
 
 
 TIMING_KEYS = ("stt_s", "llm_ttft_s", "tts_ttfb_s")
+TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens")
 
 
 def turns(lines: list[dict]) -> list[dict]:
-    """Each timed agent line's turn, oldest first: its seq, time and timings. Numbers only, never the line's text."""
-    return [{"seq": l["seq"], "at": l["at"], "end_of_turn_s": l["timings"].get("end_of_turn_s"), "first_audio_s": l["timings"].get("first_audio_s"),
-             **{k: l["timings"].get(k, []) for k in TIMING_KEYS}} for l in lines if l.get("timings")]
+    """Each timed agent line's turn, oldest first: its seq, time, timings and token counts (None: not measured). Numbers
+    only, never the line's text."""
+    return [{"seq": l["seq"], "at": l["at"], "end_of_turn_s": l["timings"].get("end_of_turn_s"),
+             "first_audio_s": l["timings"].get("first_audio_s"),
+             **{k: l["timings"].get(k, []) for k in TIMING_KEYS}, **{k: l["timings"].get(k) for k in TOKEN_KEYS}}
+            for l in lines if l.get("timings")]

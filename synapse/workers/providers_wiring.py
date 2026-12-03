@@ -35,6 +35,11 @@ def check_providers(registry: Providers | None = None) -> StartReport:
                              "model": r.model, "data_leaves_machine": r.data_leaves_machine}))
         for why in report.reasons(role):
             log.warning("provider role %s not ok: %s", role, why)
+        if role.split(".")[0] == "voice":
+            from synapse.workers import compaction  # lazy: compaction imports base, which imports this
+            if not compaction.fits(window := r.capabilities.context_window):
+                raise ValueError(f"CONTEXT_HISTORY_BUDGET {compaction.CONTEXT_HISTORY_BUDGET} does not fit role {role}'s context_window "
+                                 f"{window}: twice the budget plus the prompt must fit; lower the budget")
     for role in own:
         log.warning("role %s has its own entry, but one model serves every agent of a call until the per-agent model "
                     "lands; the call uses the entry of voice.%s", role, specialists.FRONT_DOOR)

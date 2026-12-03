@@ -29,6 +29,7 @@ from .auth import Subject, audit, require
 from .authz import authorize
 from .callstate_client import CallState, CallStateDown, NotConfigured
 from .errors import ApiError
+from .tools_api import ToolsConfig, _chain_iter, tail_rows
 from .masking import Masked, safe
 
 log = logging.getLogger("synapse.console")
@@ -156,10 +157,11 @@ class CallRefusals(BaseModel):
 
 
 Seconds = Annotated[float, Field(ge=0, le=86400)]
+Tokens = Annotated[int, Field(strict=True, ge=0, le=10_000_000)]
 
 
 class TurnTiming(BaseModel):
-    """One agent turn's timings (call-state's `turns`): seconds only."""
+    """One agent turn's timings (call-state's `turns`): seconds and token counts only."""
     seq: Seq
     at: Stamp = None
     end_of_turn_s: Seconds | None = None
@@ -167,11 +169,28 @@ class TurnTiming(BaseModel):
     stt_s: list[Seconds] = Field(max_length=8)
     llm_ttft_s: list[Seconds] = Field(max_length=8)
     tts_ttfb_s: list[Seconds] = Field(max_length=8)
+    # the turn's model input tokens: uncached, read from the provider's cache, written to it; None: not measured
+    input_tokens: Tokens | None = None
+    cache_read_tokens: Tokens | None = None
+    cache_creation_tokens: Tokens | None = None
+
+
+# The worker's audit row when it compacts an agent's context: action turn.context, the kind in its reason (the chain
+# sink stores only success, refused or error as the outcome, so the outcome is not read).
+CONTEXT_ACTION = "turn.context"
+CONTEXT_KINDS = {"context_budget": "compacted", "summary_failed": "truncated"}  # reason -> kind; truncated: summary failed, oldest turns cut
+CONTEXT_MAX = 100  # markers kept per call, the newest
+
+
+class ContextEvent(BaseModel):
+    at: Stamp = None
+    kind: Literal["compacted", "truncated"]
 
 
 class CallTurns(BaseModel):
     call_id: Id
     items: list[TurnTiming]
+    context: list[ContextEvent] = Field(default_factory=list, max_length=CONTEXT_MAX)  # oldest first
 
 
 class CallList(BaseModel):
@@ -314,6 +333,22 @@ def _turns(call_id: str, row: dict) -> dict:
     return CallTurns.model_validate({"call_id": call_id, "items": row.get("turns") or []}).model_dump()
 
 
+def _context_events(tools: ToolsConfig, call_id: str) -> list[dict]:
+    """The call's context compactions from the worker's audit rows (files and verified chain), oldest first: time and
+    kind only. Blocking: run off the event loop. An unreadable chain shows none, and says so in the log.
+    shortcut: every poll re-reads the 2 MB file tails and verifies the whole chain (as the health page does), so an old
+    call's markers can fall out of the tail; upgrade with an index by call id when the trail grows."""
+    rows = list(tail_rows(tools.audit_files))
+    try:
+        if tools.audit_chain:
+            rows += [r for _, r in _chain_iter(*tools.audit_chain)]
+    except ApiError as e:
+        log.warning(json.dumps({"event": "turns_context_unreadable", "code": e.code}))
+    got = [{"at": r.get("ts"), "kind": CONTEXT_KINDS[r["reason"]]} for r in rows
+           if r.get("action") == CONTEXT_ACTION and r.get("call_id") == call_id and isinstance(r.get("reason"), str) and r["reason"] in CONTEXT_KINDS]
+    return [ContextEvent.model_validate(e).model_dump() for e in sorted(got, key=lambda e: str(e["at"]))[-CONTEXT_MAX:]]
+
+
 class Watcher:
     """calls.watch reads of one call from call-state, shared by every router that serves one (this module, explain_api), so
     a call's first view in a console session writes one audit row whichever panel asked first (ADR 0094)."""
@@ -352,7 +387,7 @@ class Watcher:
         return out
 
 
-def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher) -> APIRouter:
+def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, tools: ToolsConfig = ToolsConfig()) -> APIRouter:
     r = APIRouter(prefix="/api")
     client = calls.client
     _watched = watcher.read
@@ -410,8 +445,10 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher) -> 
 
     @r.get("/calls/{call_id}/turns", response_model=CallTurns)
     async def call_turns(call_id: str, request: Request, who: Subject = Depends(require("calls.watch"))):
-        """Per-turn timings of one call, oldest first: speech-to-text, model first token, speech first byte, first audio."""
-        return await _watched(call_id, request, who, client and client.get_call, _turns)
+        """Per-turn timings of one call, oldest first: speech-to-text, model first token, speech first byte, first audio,
+        input tokens; and when the worker compacted an agent's context (`context`)."""
+        out = await _watched(call_id, request, who, client and client.get_call, _turns)
+        return {**out, "context": await asyncio.to_thread(_context_events, tools, call_id)}
 
     @r.get("/events", response_class=Response, responses={200: {"description": "Server-sent events", "content": {
         "text/event-stream": {"schema": {"type": "string"}}}}})

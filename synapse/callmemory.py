@@ -9,7 +9,7 @@ from synapse.specialists import FRONT_DOOR, TIERS
 
 MAX_ITEMS, MAX_KEY, MAX_VALUE = 20, 40, 200
 RECALL_ITEMS, RECALL_ITEM_MAX = 12, 300  # earlier calls and customer facts, one line each (ADR 0100)
-SUMMARY_MAX = 800  # about the summariser's 200 output tokens; the service cuts to it after masking (ADR 0083)
+SUMMARY_MAX = 1200  # about the running summary's 300 output tokens; the service cuts to it after masking (ADR 0083)
 
 
 class CallMemory(BaseModel):

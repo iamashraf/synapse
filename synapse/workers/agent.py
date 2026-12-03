@@ -38,6 +38,7 @@ from synapse.livekit_grants import AGENT_PREFIX
 from synapse.workers.human import StaffOnCall, end_call_no_colleague, relay_staff_media, staff_audio_identity
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
+from synapse.workers.compaction import Compactor
 from synapse.workers.handoff import RollingSummary
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
 from synapse.workers.waiting import DirectivePump, on_pump_done, person_held, set_mode
@@ -446,6 +447,7 @@ async def entrypoint(ctx: JobContext):
     evidence.attach(session)
     checkpointer = Checkpointer(client, memory, session, before)
     summary = RollingSummary(session, client, evidence.ledger, background, prior=prior)  # the handoff note's summary (ADR 0083)
+    deps.compactor = Compactor(session, summary, evidence.ledger, background)  # keeps a long call's context in budget
 
     async def save_all():
         extra = {"prefix": await before} if before else {}
@@ -469,6 +471,8 @@ async def entrypoint(ctx: JobContext):
     def _(ev):
         if deps.engine is not None:
             deps.engine.agent_state(ev)  # a reply started: the next transition waits (briefly) for its report
+        if ev.new_state == "listening" and _running():
+            deps.compactor.idle()  # the call is between turns: the only time the context may be rebuilt
 
     watch_finals(session, client, background)  # every final transcript is screened, even when the agent's hook is skipped
 

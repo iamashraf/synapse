@@ -211,7 +211,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
             app.state.tools_publish = tools_router.publish
             app.state.tools_every = tools.export_every
         watcher = Watcher(calls, hub)  # one: a call's first view is audited once, whichever of its routes asked
-        app.include_router(build_calls_router(calls, hub, watcher))
+        app.include_router(build_calls_router(calls, hub, watcher, tools or tools_api.ToolsConfig()))
         app.include_router(explain_api.build_router(calls, watcher))
         app.include_router(agent_api.build_router(calls))
         app.include_router(reviews_api.build_router(calls, db, clock))

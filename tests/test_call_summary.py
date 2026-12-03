@@ -226,3 +226,37 @@ def test_entrypoint_seeds_the_summary_from_the_record(monkeypatch, meta):
     ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", **meta})
     asyncio.run(agent.entrypoint(ctx))
     assert seen == ["Earlier: a lost card."]
+
+
+@sync
+async def test_each_summary_builds_on_the_last_so_the_head_of_a_long_call_is_kept(monkeypatch):
+    """A running summary: the next request sends the stored text and only the lines after it, never the whole call again."""
+    sdk = FakeSdk(reply="Turn two: the caller moved to Leeds.")
+    r, msgs = rolling(monkeypatch, sdk, HANDOFF_TURNS + 1)
+    r.turn(); await settle(r)
+    msgs += [SimpleNamespace(role="user", text_content=f"later {i}") for i in range(HANDOFF_TURNS)]
+    r.turn(); await settle(r)
+    assert "moved to Leeds" in sdk.prompts[1] and "line 0" not in sdk.prompts[1] and "later 0" in sdk.prompts[1]
+
+
+def test_the_running_summary_asks_for_more_room_than_the_end_of_call_one():
+    from synapse.callmemory import SUMMARY_MAX
+    assert SUMMARY_MAX == 1200
+
+
+@sync
+async def test_now_says_whether_the_stored_summary_and_the_tail_cover_the_call(monkeypatch):
+    sdk, client = FakeSdk(), Client()
+    r, msgs = rolling(monkeypatch, sdk, 20, client)
+    assert await r.now(8) is True and len(sdk.prompts) == 1  # a fresh request covers every line
+    assert await r.now(8) is True and len(sdk.prompts) == 1  # nothing new: no second request
+    msgs += [SimpleNamespace(role="user", text_content="x")] * 9
+    client.fail = True
+    assert await r.now(8) is False  # the write failed: the stored summary is behind the tail
+
+
+@sync
+async def test_now_makes_no_request_after_a_forget(monkeypatch):
+    sdk = FakeSdk()
+    r, _ = rolling(monkeypatch, sdk, 20, forgotten=True)
+    assert await r.now(8) is False and sdk.prompts == []

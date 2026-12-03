@@ -31,6 +31,7 @@ class Grounding(BaseModel):
 
 Seconds = Annotated[float, Field(ge=0, le=86400)]
 Timed = Field(default_factory=list, max_length=8)  # TurnEvidence.MAX: the worker keeps no more per list
+Tokens = Annotated[int, Field(ge=0, le=10_000_000, strict=True)]  # workers/common.py TOKENS_MAX
 
 
 class Timings(BaseModel):
@@ -41,6 +42,10 @@ class Timings(BaseModel):
     stt_s: list[Seconds] = Timed
     llm_ttft_s: list[Seconds] = Timed  # one per model request of the turn
     tts_ttfb_s: list[Seconds] = Timed
+    # the turn's model input: uncached, read from the provider's cache, written to it (absent: no model request)
+    input_tokens: Tokens | None = None
+    cache_read_tokens: Tokens | None = None
+    cache_creation_tokens: Tokens | None = None
 
 
 class LineBody(BaseModel):

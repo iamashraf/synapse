@@ -118,6 +118,19 @@ def _strip_cc(b: Any) -> Any:
     return out
 
 
+def _history_marked(messages: list[dict]) -> list[dict]:
+    """The last block of the last assistant message marked: the newest part of the history the next request sends
+    unchanged. The caller's newest line (and a note for this request only) comes after it. A cache entry is invalidated
+    once by anything that changes what comes before it: the caller section (a tier change, recall arriving), the step's
+    tools, and a context compaction, which rewrites the history (the next request writes the cache again)."""
+    for i in range(len(messages) - 1, -1, -1):
+        m = messages[i]
+        c = [{"type": "text", "text": m["content"]}] if isinstance(m.get("content"), str) else m.get("content")
+        if m.get("role") == "assistant" and c:
+            return [*messages[:i], {**m, "content": [*c[:-1], {**c[-1], "cache_control": _CC}]}, *messages[i + 1:]]
+    return messages
+
+
 class _RequestDefaults:
     """The client's `messages` resource with the role's thinking, effort and static caching added to every request the
     caller did not set them on. A proxy, not an httpx hook: the SDK still builds, streams and parses the request
@@ -125,16 +138,18 @@ class _RequestDefaults:
     Paths that would skip the defaults are wrapped (raw and streaming response) or refused (batches)."""
     _WRAPPED = ("with_raw_response", "with_streaming_response")
 
-    def __init__(self, inner: Any, defaults: dict, static: bool = False):
-        self._inner, self._defaults, self._static = inner, defaults, static
+    def __init__(self, inner: Any, defaults: dict, static: bool = False, history: bool = False):
+        self._inner, self._defaults, self._static, self._history = inner, defaults, static, history
 
     def _kw(self, kw: dict) -> dict:
         out = {**self._defaults, **kw}
         if "output_config" in self._defaults and "output_config" in kw:
             out["output_config"] = {**self._defaults["output_config"], **(kw["output_config"] or {})}
-        if self._static:  # system up to CALLER_SECTION and the last tool; never a message, never caller data
+        if self._static:  # system up to CALLER_SECTION and the last tool; a message only with history (_history_marked)
             if m := out.get("messages"):
                 out["messages"] = [{**x, "content": [_strip_cc(b) for b in x["content"]]} if isinstance(x.get("content"), list) else x for x in m]
+                if self._history:
+                    out["messages"] = _history_marked(out["messages"])
             if s := out.get("system"):
                 out["system"] = _cached_system([{"type": "text", "text": s}] if isinstance(s, str) else list(s))
             if t := out.get("tools"):
@@ -157,13 +172,14 @@ class _RequestDefaults:
         if name == "batches":
             _refuse()
         got = getattr(self._inner, name)
-        return _RequestDefaults(got, self._defaults, self._static) if name in self._WRAPPED else got
+        return _RequestDefaults(got, self._defaults, self._static, self._history) if name in self._WRAPPED else got
 
 
 def _with_role_settings(client: Any, r: Resolved, caching: Any = None) -> Any:
     """The client unchanged unless the role sets thinking, effort or caching. `caching` is the one in force (a
     caller's choice over the role's): None means the role's own. True and "static" are the same cached shape: the proxy
-    marks the fixed system prefix and the last tool, and the livekit plugin is never given caching of its own."""
+    marks the fixed system prefix and the last tool, and the livekit plugin is never given caching of its own. "history"
+    adds the conversation (_history_marked): the caller's words and the caller section then enter the provider's cache."""
     caching = r.caching if caching is None else caching
     d: dict[str, Any] = {}
     if r.thinking == "disabled":
@@ -172,9 +188,10 @@ def _with_role_settings(client: Any, r: Resolved, caching: Any = None) -> Any:
         d["output_config"] = {"effort": r.effort}
     # cache_control only for an entry that declares ephemeral caching: another one may reject the field (an explicit `caching`
     # argument skips the startup check, which refuses the role's own setting on such an entry)
-    static = caching in (True, "static") and r.capabilities.caching == "ephemeral"
+    static = caching in (True, "static", "history") and r.capabilities.caching == "ephemeral"
     if d or static:
-        client.messages = _RequestDefaults(client.messages, d, static)  # messages is a cached_property: an instance value wins
+        # messages is a cached_property: an instance value wins
+        client.messages = _RequestDefaults(client.messages, d, static, static and caching == "history")
     return client
 
 

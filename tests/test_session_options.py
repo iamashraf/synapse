@@ -424,7 +424,7 @@ def test_a_fast_call_does_not_use_up_a_variant(tmp_path, monkeypatch):
 def test_the_variants_are_fixed_lines_in_the_warm_set_without_a_promise():
     from synapse.workers import fixed_audio
     assert set(lines.FILLER_FIRST) <= set(lines.fixed_lines()) and set(lines.FILLER_FIRST) <= set(fixed_audio.sentences())
-    assert len(fixed_audio.fixed_keys()) <= 117  # +2 the take-over line; was 70 before voice-auth added its lines (100), then +5 voice opt-in (caller-stack-1) and +9 escalation/waiting (escalation-waiting-r), +1 the escalation cap line (ADR 0097); caps warm-up size, and a fixed line is cached audio, so more of them means less live synthesis
+    assert len(fixed_audio.fixed_keys()) <= 119  # +2 TURN_LIMIT; +2 the take-over line; was 70 before voice-auth added its lines (100), then +5 voice opt-in (caller-stack-1) and +9 escalation/waiting (escalation-waiting-r), +1 the escalation cap line (ADR 0097); caps warm-up size, and a fixed line is cached audio, so more of them means less live synthesis
     for text in lines.FILLER_FIRST:
         assert not any(w in text.lower() for w in _PROMISE)
 

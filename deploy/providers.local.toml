@@ -5,6 +5,7 @@
 # deploy/local-models.toml; the smallest that does each job, grounded by retrieval and the callers' own schema checks.
 # Ollama /v1 has no tool_choice, so a forced tool goes as a JSON-schema reply (forced_tool_via). qwen3 thinks unless
 # reasoning_effort is "none"; gpt-oss runs at "low". Prices are zero ("free"): the spend caps count tokens at no cost.
+# context_window is the server's one setting, not sent per request: run Ollama with OLLAMA_CONTEXT_LENGTH=16384.
 default = "ollama-t2"
 
 [policy]
@@ -17,7 +18,7 @@ base_url = "http://127.0.0.1:11434/v1"
 prices = "free"
 reasoning_effort = "none"
 forced_tool_via = "response_format"
-capabilities = { usage = "exact" }
+capabilities = { usage = "exact", context_window = 16384 }
 
 [providers.ollama-t1-plus]  # T1+: the next step for T1 work; not bound yet (no T1 role has its escalation point wired)
 kind = "openai-compatible"
@@ -26,7 +27,7 @@ base_url = "http://127.0.0.1:11434/v1"
 prices = "free"
 reasoning_effort = "none"
 forced_tool_via = "response_format"
-capabilities = { usage = "exact" }
+capabilities = { usage = "exact", context_window = 16384 }
 
 [providers.ollama-t2]  # T2: the voice agents and the observers (guardrail, quality, sentiment for now)
 kind = "openai-compatible"
@@ -34,7 +35,7 @@ model = "llama3.1:8b"
 base_url = "http://127.0.0.1:11434/v1"
 prices = "free"
 forced_tool_via = "response_format"
-capabilities = { streaming = true, tools = true, usage = "exact" }
+capabilities = { streaming = true, tools = true, usage = "exact", context_window = 16384 }
 
 [providers.ollama-t3]  # T3: judge and builder, batch only (13 GB: never during live calls)
 kind = "openai-compatible"
@@ -44,7 +45,7 @@ prices = "free"
 reasoning_effort = "low"
 forced_tool_via = "response_format"
 timeout_s = 120.0
-capabilities = { usage = "exact" }
+capabilities = { usage = "exact", context_window = 16384 }
 
 [roles.summariser]
 provider = "ollama-t1"

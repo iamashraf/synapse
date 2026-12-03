@@ -119,6 +119,16 @@ def speak_answer(deps, session, answer, only=False) -> bool:
     return gone
 
 
+async def hand_to_person(deps, session, reason: str) -> bool:
+    """Code, not the model, queues the caller for a person when a long call outgrew its context (compaction.py) and says
+    call-state's lines. False, with nothing said, when no person is coming: the caller decides what is said then."""
+    try:
+        return not speak_answer(deps, session, await deps.client.escalate("context_limit", reason, None), only=True)
+    except Exception as e:  # the type only
+        log.warning("hand to a person failed: %s", type(e).__name__)
+        return False
+
+
 def make_request_human_tool():
     @function_tool(name="request_human", description=DESCRIPTION)
     async def request_human(context: RunContext, reason: Literal["asked_for_person", "complaint", "cannot_help"]) -> None:

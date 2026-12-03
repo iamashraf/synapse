@@ -209,6 +209,8 @@ class TurnEvidence:
 
 
 TIMING_MAX_S = 86400.0  # call-state's bound on one timing; a value past it, or not finite, is left out
+TOKENS_MAX = 10_000_000  # call-state's bound on one turn's token count
+TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens")  # input is the uncached part (TurnEvidence)
 
 
 def _seconds(v) -> bool:
@@ -217,15 +219,18 @@ def _seconds(v) -> bool:
 
 def turn_timings(evidence: dict) -> dict:
     """The transcript post's share of a turn's evidence (TurnEvidence.take): the speech-to-text, model first-token and
-    speech first-byte split, the end-of-turn delay, and the gap from the turn decision to the first audio. Seconds only.
-    Total: any value call-state would refuse (a no-output -1.0, a negative, NaN, past the bound) is left out, so a timing
-    can never cost the line its post."""
+    speech first-byte split, the end-of-turn delay, the gap from the turn decision to the first audio, and the turn's
+    input tokens (uncached, read from the cache, written to it) when it made a model request. Numbers only. Total: any
+    value call-state would refuse (a no-output -1.0, a negative, NaN, past the bound) is left out, so a timing can never
+    cost the line its post."""
     def kept(key: str) -> list[float]:
         return [v for v in evidence.get(key, []) if _seconds(v)][:TurnEvidence.MAX]
     out = {"stt_s": kept("stt_s"), "llm_ttft_s": kept("model_ttft"), "tts_ttfb_s": kept("tts_ttfb_s")}
     for key in ("first_audio_s", "end_of_turn_s"):
         if _seconds(gap := evidence.get(key)):
             out[key] = gap
+    if evidence.get("model_requests"):
+        out.update({k: v for k in TOKEN_KEYS if type(v := evidence.get(k)) is int and 0 <= v <= TOKENS_MAX})
     return out
 
 
@@ -847,9 +852,13 @@ async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedge
         log.warning("summary not saved for call %s: %s", memory.call_id, type(e).__name__)
 
 
-async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger | None = None) -> str | None:
-    """Two sentences over a masked transcript from the summariser role, masked again; None when the reply has no text.
-    Raises on any failure: the caller decides what a missing summary means."""
+SUMMARY_ASK = "in two sentences: what the caller needed and what was done"
+
+
+async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger | None = None, ask: str = SUMMARY_ASK,
+                    max_tokens: int = 200) -> str | None:
+    """A summary (`ask` says how long) over a masked transcript from the summariser role, masked again; None when the
+    reply has no text. Raises on any failure: the caller decides what a missing summary means."""
     require_ok(session, "summariser")  # the start-up check refused this role: no model request
     sdk = make_async_sdk("summariser")  # the entry, key and numbers (3.5 s, one retry) come from the role table
     # two tries of 3.5 s fit the worker's 10 s shutdown window with room left for the memory save
@@ -861,9 +870,9 @@ async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger 
         try:
             r = await sdk.messages.create(
                 # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
-                max_tokens=200, thinking={"type": "disabled"},
-                messages=[{"role": "user", "content": "Summarise this bank call in two sentences: what the caller "
-                           "needed and what was done. Facts only.\n" + quote_untrusted(transcript, "caller_speech")}])
+                max_tokens=max_tokens, thinking={"type": "disabled"},
+                messages=[{"role": "user", "content": f"Summarise this bank call {ask}. Facts only.\n"
+                           + quote_untrusted(transcript, "caller_speech")}])
         except Exception as e:  # the type only: an exception text can quote the caller
             span.set_status(Status(StatusCode.ERROR, type(e).__name__))
             raise
@@ -1105,12 +1114,17 @@ def turn_faults(failures: dict) -> list[tuple[str, str, str]]:
 def audit_turn(call_id: str, agent: str, failures: dict) -> None:
     """One row per fault of the turn, on the worker's audit sink (the one tools.call writes). Closed codes only, never
     the reply or an error's text. Best effort: a missing or broken sink is logged and the call goes on."""
-    if not (faults := turn_faults(failures)):
-        return
+    if faults := turn_faults(failures):
+        audit_rows(call_id, agent, faults)
+
+
+def audit_rows(call_id: str, agent: str, rows: list[tuple[str, str, str]]) -> None:
+    """(action, outcome, reason) rows on the worker's audit sink, closed codes only. Best effort: a missing or broken sink
+    is logged and the call goes on."""
     from synapse.workers.connector_tools import audit_sink  # imported here: it imports this module
     try:
         sink = audit_sink(os.environ)
-        for action, outcome, reason in faults:
+        for action, outcome, reason in rows:
             sink.write("worker", action, f"agent:{agent}" if _AGENT.fullmatch(agent) else None, outcome,
                        call_id=call_id, reason=reason)
     except Exception as e:  # the type only

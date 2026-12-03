@@ -9,7 +9,7 @@ export const turnsMessages = {
   forbidden: 'Turn timings are visible to supervisors.',
   errorTitle: 'Turn timings are not available',
   errorBody: 'The timings could not be read. The call itself is not affected.',
-  footer: 'Seconds, measured by the agent worker for each reply. A reply with tool calls makes more than one model request. End-of-turn wait: from the caller going quiet to the agent deciding the turn is over.',
+  footer: 'Seconds and tokens, measured by the agent worker for each reply. A reply with tool calls makes more than one model request; its model input adds them up, with the share read from the prompt cache. End-of-turn wait: from the caller going quiet to the agent deciding the turn is over.',
   columns: {
     time: 'Time',
     endOfTurn: 'End-of-turn wait (s)',
@@ -17,7 +17,11 @@ export const turnsMessages = {
     stt: 'Speech to text (s)',
     llm: 'Model first token (s)',
     tts: 'Voice first audio (s)',
+    tokens: 'Model input (tokens)',
   },
+  tokens: (total: string, cachedPercent: number, written: string | null) =>
+    `${total} · ${String(cachedPercent)}% cached${written === null ? '' : ` · ${written} written`}`,
+  context: { compacted: 'Context summarised', truncated: 'Context cut' },
   none: '-',
   unknownTime: 'Unknown',
   summary: (turns: number, median: string, slowest: string) => `${count(turns)}. First audio: median ${median} s, slowest ${slowest} s.`,

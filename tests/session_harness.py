@@ -641,7 +641,7 @@ def openai_providers(srv, root, *, roles=None, extra=None, **entry):
     from synapse.providers.config import ProvidersConfig
     from synapse.providers.probe import run_probe
     from synapse.providers.registry import Providers
-    caps = {"streaming": True, "tools": True, "forced_tool": True, "usage": "exact"}
+    caps = {"streaming": True, "tools": True, "forced_tool": True, "usage": "exact", "context_window": 32768}
     base = {"kind": "openai-compatible", "model": "fake-model", "base_url": srv.base_url, "capabilities": caps}
     cfg = ProvidersConfig.model_validate({"default": "fake", "roles": roles or {}, "providers": {
         "fake": {**base, **entry}, **{k: {**base, **v} for k, v in (extra or {}).items()}}})

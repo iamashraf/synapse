@@ -1102,12 +1102,17 @@ def turn_faults(failures: dict) -> list[tuple[str, str, str]]:
 def audit_turn(call_id: str, agent: str, failures: dict) -> None:
     """One row per fault of the turn, on the worker's audit sink (the one tools.call writes). Closed codes only, never
     the reply or an error's text. Best effort: a missing or broken sink is logged and the call goes on."""
-    if not (faults := turn_faults(failures)):
-        return
+    if faults := turn_faults(failures):
+        audit_rows(call_id, agent, faults)
+
+
+def audit_rows(call_id: str, agent: str, rows: list[tuple[str, str, str]]) -> None:
+    """(action, outcome, reason) rows on the worker's audit sink, closed codes only. Best effort: a missing or broken sink
+    is logged and the call goes on."""
     from synapse.workers.connector_tools import audit_sink  # imported here: it imports this module
     try:
         sink = audit_sink(os.environ)
-        for action, outcome, reason in faults:
+        for action, outcome, reason in rows:
             sink.write("worker", action, f"agent:{agent}" if _AGENT.fullmatch(agent) else None, outcome,
                        call_id=call_id, reason=reason)
     except Exception as e:  # the type only

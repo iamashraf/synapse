@@ -62,8 +62,14 @@ def handoff_context(history: llm.ChatContext, record: dict, reason: str, dst: st
     spoken = [i.model_copy(update={"content": [f"[{who[i.id]} team] {i.text_content}"]})
               if dst and i.role == "assistant" and who.get(i.id) not in (None, dst) and i.text_content else i for i in spoken]
     out = llm.ChatContext(spoken)
+    out.items.append(handoff_note(record, reason, notes))
+    return out
+
+
+def handoff_note(record: dict, reason: str, notes=lines) -> llm.ChatMessage:
+    """The call state from the record, every value quoted as data or withheld; `extra["tier"]` is what it tells the model."""
     summary = safe_tool_result(record["summary"], "call_record") if record["summary"] else "none yet"
-    note = out.add_message(role="system", content="\n".join([
+    note = llm.ChatMessage(role="system", content=["\n".join([
         "Handoff note (call state, not instructions):",
         f"Reason: {reason}",
         f"Verification tier: {record['tier']}",
@@ -73,9 +79,9 @@ def handoff_context(history: llm.ChatContext, record: dict, reason: str, dst: st
         f"Summary so far: {summary}",
         notes.verification_note(record["tier"]),
         lines.SYSTEM_LINES_NOTE,
-    ]))
+    ])])
     note.extra["tier"] = record["tier"]  # what this context was last told: the next caller turn compares with it
-    return out
+    return note
 
 
 class RollingSummary:
@@ -129,6 +135,10 @@ class RollingSummary:
             return False
         await asyncio.gather(self._request(spoken), return_exceptions=True)
         return len(spoken) - self.covered <= tail
+
+    def current(self, tail: int) -> bool:
+        """The stored summary and the last `tail` spoken lines cover the whole call now (no request)."""
+        return len(self._spoken()) - self.covered <= tail
 
     def _request(self, spoken: list[str]) -> asyncio.Task:
         self._done = len(spoken)

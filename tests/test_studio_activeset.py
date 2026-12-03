@@ -49,10 +49,26 @@ def test_builtin_activeset_has_one_tooldef_per_impl():
 
 def test_builtin_catalogue_equals_the_4b_default():
     cat = A.builtin_activeset().to_flow_catalogue()
-    awaiting_67 = {"verify_caller", "forget_me"}  # 61's front_door tools: in 4b's default, no studio Impl yet
-    assert {t.name: (t.agents, t.call_actions) for t in cat.tools} == {t.name: (t.agents, t.call_actions) for t in DEFAULT.tools if t.name not in awaiting_67}
-    assert cat.line_ids == DEFAULT.line_ids and cat.runnable_actions == DEFAULT.runnable_actions
+    assert {t.name: (t.agents, t.call_actions) for t in cat.tools} == {t.name: (t.agents, t.call_actions) for t in DEFAULT.tools}
+    assert cat.line_ids == DEFAULT.line_ids and cat.runnable_actions == DEFAULT.runnable_actions and cat.built == DEFAULT.built
 
+
+def test_every_shipped_flow_version_checks_the_same_in_the_studio_as_in_4b():
+    """Call-state's studio check gives each committed flow version the issues 4b's default gives it (main_line v002,
+    retired, names a tool 4b never had: that one fails both ways)."""
+    import json
+    from flow_registry_fixtures import head_flows
+    from synapse.callstate.studiosnap import flow_check
+    from synapse.flow import loader
+    from synapse.flow.validate import validate
+    from synapse.prompts.registry import PROMPTS_ROOT
+    check, aset = flow_check(PROMPTS_ROOT), A.builtin_activeset()
+    paths = sorted(head_flows().glob("*/v*.yaml"))
+    assert len(paths) >= 16
+    for p in paths:
+        doc = loader.load_text(p.read_text(), fmt="yaml")
+        want = set(validate(doc, DEFAULT, prompts_root=PROMPTS_ROOT).issues)
+        assert set(check(json.loads(loader.canonical(doc)), aset)) == want, p
 
 def test_flow_catalogue_accepted_by_unchanged_4b_validate_policy():
     s = full()

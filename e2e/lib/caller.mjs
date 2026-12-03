@@ -101,23 +101,31 @@ export function watchLines(callId, { every = 250, read = null } = {}) {
       w.error = null;
     } catch (e) { w.error = String(e?.message ?? e); }
   };
-  const loop = (async () => { while (live) { await w.poll(); await sleep(every); } })();
-  w.stop = async () => { live = false; await loop; await api?.request.dispose(); };
+  const nap = new AbortController();
+  const loop = (async () => { while (live) { await w.poll(); await sleep(every, null, { signal: nap.signal }).catch(() => {}); } })();
+  w.stop = async () => { live = false; nap.abort(); await loop; await api?.request.dispose(); };
   return w;
 }
 
 // window.__synapse: { transport, quic, agents, states: [t, id, state], seen: [t, agents], ended, error,
 // active: [t, agent label] (the agent attribute), audio: [t, "on" | "off"] (the agent's audio as the page hears it) },
 // with lines: [t, who, text] from watchLines (openCall starts it; system lines left out, the room stream carried speech only) and
-// linesError when the transcript could not be read. Each read polls once first, so a line already posted is in it.
+// linesError when the transcript could not be read; reading `lines` then throws, so an empty list never passes a check.
+// Each read polls once first, so a line already posted is in it.
 export async function state(page) {
   const w = WATCHERS.get(page);
   if (w) await w.poll();
-  return { ...(await page.evaluate(() => window.__synapse)), lines: (w?.lines ?? []).filter(([, who]) => who !== 'system').map((l) => [...l]),
-    linesError: w ? w.error : 'no transcript watcher: open the call with openCall()' };
+  return withLines(await page.evaluate(() => window.__synapse), (w?.lines ?? []).filter(([, who]) => who !== 'system').map((l) => [...l]),
+    w ? w.error : 'no transcript watcher: open the call with openCall()');
 }
 
-const linesOf = (s) => { if (s.linesError) throw new Error(`transcript not read: ${s.linesError}`); return s.lines; };
+export function withLines(s, lines, linesError) {
+  return Object.defineProperty({ ...s, linesError }, 'lines', {
+    enumerable: true,
+    get() { if (linesError) throw new Error(`transcript not read: ${linesError}`); return lines; },
+  });
+}
+const linesOf = (s) => s.lines;
 
 // Waits until the console transcript has a caller line seen after `since` (page-clock ms); false on timeout.
 export async function callerLineAfter(page, since, timeout) {

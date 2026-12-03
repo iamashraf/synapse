@@ -4,7 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { agentText, callerText, joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav, watchLines } from '../lib/caller.mjs';
+import { agentText, callerText, joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav, watchLines, withLines } from '../lib/caller.mjs';
 import { AGENT_DESTINATIONS, SOCKETS, clearSuiteMemory, bankSince, hasPin, intruderToken, lsof, redact, testResetToken, unexpectedDestinations } from '../lib/stack.mjs';
 import { leaks, parseSse, streamingProblems } from '../lib/console.mjs';
 import { THRESHOLDS, compare, percentile, splitTurn, summarize, verdict } from '../lib/first-speech.mjs';
@@ -28,9 +28,12 @@ test('watchLines stamps each console line when first seen, updates a line in pla
   await w.poll();
   expect(w.error).toBe('GET answered 403');
   await w.stop();
-  const s = { lines: w.lines, linesError: null };
+  const s = withLines({ audio: [] }, w.lines, null);
   expect([agentText(s, first - 1), callerText(s, first - 1)]).toEqual(['Hello there.', 'my card']);
-  expect(() => agentText({ lines: [], linesError: 'GET answered 403' }, 0)).toThrow('transcript not read: GET answered 403');
+  const bad = withLines({ audio: [] }, [], 'GET answered 403');
+  expect(bad.audio).toEqual([]);
+  expect(() => bad.lines.length).toThrow('transcript not read: GET answered 403');
+  expect(() => agentText(bad, 0)).toThrow('transcript not read: GET answered 403');
 });
 
 test('lsof keeps the lines of a status-1 exit and treats empty output as none', async () => {

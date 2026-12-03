@@ -49,12 +49,13 @@ class Index:
     lines: dict[str, tuple[str, Resolved]]
     numbers: dict[str, str]
     bundle: bundle.VerifiedBundle
+    dropped: dict[str, str]  # the bundle's drops, plus each line whose locked agent the bundle does not hold
 
 log = logging.getLogger(__name__)
 
 
 def index(vb: bundle.VerifiedBundle) -> Index:
-    out, numbers = {}, {}
+    out, numbers, dropped = {}, {}, dict(vb.dropped)
     for line_id, rec in vb.bindings.items():
         b = rec["line"]
         if {f"binding/{line_id}/{rec['version']}", f"flow/{b.flow}/{b.version}"} & vb.disabled:
@@ -64,6 +65,7 @@ def index(vb: bundle.VerifiedBundle) -> Index:
         try:
             agents = pin_agents(entry.locks, vb.activeset)
         except (PinError, KeyError, ValueError):  # a locked agent the bundle does not hold as active: the line is unavailable
+            dropped[f"binding/{line_id}"] = "agent_unpinned"
             continue
         if any(f"agent/{n}/{a['version']}" in vb.disabled for n, a in agents.items()):
             continue
@@ -72,7 +74,7 @@ def index(vb: bundle.VerifiedBundle) -> Index:
                                              agents=agents or None))
         if b.number and b.exposure == "public":
             numbers[lines.norm(b.number)] = line_id
-    return Index(vb.manifest.seq, out, numbers, vb)
+    return Index(vb.manifest.seq, out, numbers, vb, dropped)
 
 
 class StudioSnapshot:
@@ -188,8 +190,8 @@ class StudioSnapshot:
         self._loaded_at = self._clock()
         log.info("studio bundle loaded: seq %s, %d lines%s", vb.manifest.seq, len(new.lines), " (kill)" if vb.kill else "")
         self._audit("studio_store", "loaded", f"seq {vb.manifest.seq}" + (" kill" if vb.kill else ""))
-        if vb.dropped:  # a block, flow or line that failed its own checks: only it (and what needs it) is unavailable, and it says why
-            why = "; ".join(f"{k} {r}" for k, r in sorted(vb.dropped.items()))
+        if new.dropped:  # a block, flow or line that failed its own checks: only it (and what needs it) is unavailable, and it says why
+            why = "; ".join(f"{k} {r}" for k, r in sorted(new.dropped.items()))
             log.warning("studio bundle seq %s dropped: %s", vb.manifest.seq, why)
             self._audit("studio_store", "dropped", why)
 
@@ -227,7 +229,7 @@ class StudioSnapshot:
         idx = self.index
         return {"configured": self.root is not None, "kill": self.kill, "seq": idx.seq if idx else None,
                 "age_s": None if self._loaded_at is None else round(self._clock() - self._loaded_at, 1),
-                "refused": self._last_refusal, "dropped": dict(idx.bundle.dropped) if idx else {},
+                "refused": self._last_refusal, "dropped": dict(idx.dropped) if idx else {},
                 "shadowed": self.shadowed(),
                 "lines": {k: {"flow": r.flow, "version": r.version, "exposure": exp, "binding_version": r.binding_version}
                           for k, (exp, r) in (idx.lines.items() if idx else ())}}

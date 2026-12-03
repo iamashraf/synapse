@@ -31,7 +31,7 @@ PY='import sys,json,ssl,urllib.request as u
 x=ssl.create_default_context(cafile="/tls/ca.crt") if sys.argv[1].startswith("https") else None
 if x: x.load_cert_chain("/tls/tls.crt","/tls/tls.key")
 b=json.dumps({"model":"kokoro","input":sys.stdin.read(),"voice":sys.argv[2],"speed":float(sys.argv[3]),"response_format":"wav"}).encode()
-sys.stdout.buffer.write(u.urlopen(u.Request(sys.argv[1]+"/audio/speech",b,{"content-type":"application/json"}),timeout=60,context=x).read())'
+sys.stdout.buffer.write(u.urlopen(u.Request(sys.argv[1]+"/audio/speech",b,{"content-type":"application/json","X-Synapse-Priority":"warm"}),timeout=60,context=x).read())'
 speak() { # out dir, name, text on stdin
   podman run --rm -i ${PKI:+-v "$PKI:/tls:ro"} --network "$NET" --read-only --tmpfs /tmp --user app --cap-drop all --security-opt no-new-privileges \
     --entrypoint python "$IMAGE" -c "$PY" "$URL" "$VOICE" "$SPEED" > "$1/$2.raw"

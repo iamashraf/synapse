@@ -182,7 +182,7 @@ export const callerText = (s, since) => [...new Set(s.lines.filter(([t, w]) => t
 export function synth(text) {
   const code = 'import json,sys,urllib.request as u\n'
     + 'b=json.dumps({"model":"kokoro","input":sys.argv[1],"voice":"am_michael","response_format":"wav"}).encode()\n'
-    + 'r=u.urlopen(u.Request("http://127.0.0.1:8712/v1/audio/speech",b,{"content-type":"application/json"}),timeout=60)\n'
+    + 'r=u.urlopen(u.Request("http://127.0.0.1:8712/v1/audio/speech",b,{"content-type":"application/json","X-Synapse-Priority":"warm"}),timeout=60)\n'
     + 'sys.stdout.buffer.write(r.read())';
   const wav = execFileSync('podman', ['exec', 'synapse-tts-1', 'python', '-c', code, text], { timeout: 90000, maxBuffer: 64 << 20 });
   if (wav.subarray(0, 4).toString() !== 'RIFF') throw new Error(`text-to-speech returned no wav for "${text}"`);

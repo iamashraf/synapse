@@ -205,6 +205,7 @@ class KnowledgeAgent(SynapseAgent):
         self._block: llm.ChatMessage | None = None  # the current reply's passage message
         self._refusal = lines.knowledge_refusal()
         self._searches = self._model_calls = 0
+        self._fillers = 0  # filler lines said this turn: the prefetch and the search tool share one sequence
         self._cfg = RetrievalSettings()  # the service's settings for this agent, from the last search
         self._asked = ""  # the caller's words for the reply being answered, before any quoting
         self._began: float | None = None  # monotonic time the reply began
@@ -368,18 +369,26 @@ class KnowledgeAgent(SynapseAgent):
 
     # --- retrieval
 
-    async def _filler_after_delay(self) -> None:
-        if self.session.userdata.lines is lines.CHAT:  # a typed turn: nothing is spoken
-            return
+    def _filler(self, _step: int = 0) -> str | None:
+        """The turn's next filler line (with_filler's step is ignored), so the lookup and the tool never both say the first."""
         s = pace.settings()
-        await asyncio.sleep(s.filler_delay)
-        if line := lines.filler_source(self.session.userdata, s.filler_variants)(0):
+        line = lines.filler_source(self.session.userdata, s.filler_variants, s.filler_delay)(self._fillers)
+        self._fillers += line is not None
+        return line
+
+    def _say_filler(self) -> None:
+        if self.session.userdata.lines is not lines.CHAT and (line := self._filler()):  # a typed turn: nothing is spoken
             self.session.say(line)
 
-    async def prefetch(self, text: str) -> Formatted | str:
-        """Search with the caller's words. A passage block, or NOT_IN_CONTEXT or UNAVAILABLE for a fixed line."""
+    async def _filler_after_delay(self) -> None:
+        await asyncio.sleep(pace.settings().filler_delay)
+        self._say_filler()
+
+    async def prefetch(self, text: str, filler: bool = True) -> Formatted | str:
+        """Search with the caller's words. A passage block, or NOT_IN_CONTEXT or UNAVAILABLE for a fixed line. `filler`
+        is False inside llm_node: a line said there queues behind the reply it is waiting for and plays after the answer."""
         deps: CallDeps = self.session.userdata
-        filler = asyncio.create_task(self._filler_after_delay())
+        filler = asyncio.create_task(self._filler_after_delay()) if filler else None
         try:
             if deps.knowledge is None:
                 return UNAVAILABLE
@@ -388,16 +397,17 @@ class KnowledgeAgent(SynapseAgent):
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             return UNAVAILABLE
         finally:
-            filler.cancel()
+            if filler:
+                filler.cancel()
         self._observe(body)
         if body["status"] == NOT_IN_CONTEXT:
             return NOT_IN_CONTEXT
         formatted = self.sources.number(select_current(body["passages"], asks_about_past(self._asked or text, date.today())))  # the raw words: the model's copy has the year masked
         return formatted if formatted.text else NOT_IN_CONTEXT
 
-    async def _look_up(self, message_id: str, texts: set[str], raw: str) -> Formatted | str | None:
+    async def _look_up(self, message_id: str, texts: set[str], raw: str, filler: bool = True) -> Formatted | str | None:
         """The prefetch for this question, kept so a repeat call for the same message does not search again."""
-        result = await self.prefetch(raw) if worth_searching(raw) and not asks_for_human(raw) else None  # a request for a person is no question for the documents
+        result = await self.prefetch(raw, filler) if worth_searching(raw) and not asks_for_human(raw) else None  # a request for a person is no question for the documents
         self._prefetched = {"id": message_id, "texts": texts, "result": result}
         return result
 
@@ -417,12 +427,12 @@ class KnowledgeAgent(SynapseAgent):
         await self._answer_offer(new_message)  # before the flush: a yes links the escalation to the record still waiting to be posted
         self._flush_soon()
         self._reset_draft()
-        self._refusal, self._searches, self._model_calls = lines.knowledge_refusal(), 0, 0
+        self._refusal, self._searches, self._model_calls, self._fillers = lines.knowledge_refusal(), 0, 0, 0
         if is_ack(raw):
             self.session.say(lines.ACK_LINE)
             self._record("ack", spoken=lines.ACK_LINE)
             raise StopResponse()
-        if asks_for_advice(raw):
+        if advice := asks_for_advice(raw):
             self.session.say(lines.ADVICE_DISCLOSURE)
         if PLACEMENT != "prefetch":
             return
@@ -433,6 +443,8 @@ class KnowledgeAgent(SynapseAgent):
             self._record("refused_in_code" if result == NOT_IN_CONTEXT else UNAVAILABLE, spoken=line)
             raise StopResponse()
         if isinstance(result, Formatted):
+            if not (self._fillers or advice):  # the model's wait (seconds) is ahead, and a line said once the reply starts plays after it
+                self._say_filler()
             turn_ctx.insert(self._passage_message(new_message.id, result, new_message.created_at - 1e-6))
 
     @staticmethod
@@ -450,6 +462,7 @@ class KnowledgeAgent(SynapseAgent):
 
     async def llm_node(self, chat_ctx, tools, model_settings):
         ctx = chat_ctx.copy()
+        ctx.items[:] = [i for i in ctx.items if not (i.type == "message" and i.role == "assistant" and i.text_content in lines.FILLERS)]  # code's waiting lines: not the model's words
         at = self._last_user(ctx.items)
         for i in range(at or 0):  # passages live for one reply: an earlier search's output is not sent again
             if ctx.items[i].type == "function_call_output" and ctx.items[i].name == "search_knowledge":
@@ -477,7 +490,7 @@ class KnowledgeAgent(SynapseAgent):
                         yield line
                         return
                     self._question = self._asked = asked
-                result = await self._look_up(question.id, {self._question}, asked)
+                result = await self._look_up(question.id, {self._question}, asked, filler=False)
             else:
                 result = None
             self._started = True
@@ -573,7 +586,7 @@ class KnowledgeAgent(SynapseAgent):
         deps: CallDeps = context.userdata
         body = None
         try:
-            async with self.checking(context):
+            async with self.checking(context, self._filler):
                 if deps.knowledge is None:
                     raise KnowledgeUnavailable("no client")
                 body = await deps.knowledge.search(q, tags=self.tags)

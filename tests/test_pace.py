@@ -181,7 +181,9 @@ def test_the_knowledge_agents_own_filler_follows_the_speech_settings(monkeypatch
 
     from synapse.workers import knowledge
     said = []
-    stub = SimpleNamespace(session=SimpleNamespace(say=said.append, userdata=SimpleNamespace(filler_fired=0, lines=lines)))
+    stub = SimpleNamespace(session=SimpleNamespace(say=said.append, userdata=SimpleNamespace(filler_fired=0, lines=lines)), _fillers=0)
+    stub._filler = lambda step=0: knowledge.KnowledgeAgent._filler(stub, step)
+    stub._say_filler = lambda: knowledge.KnowledgeAgent._say_filler(stub)
 
     async def go(delay):
         monkeypatch.setenv("SPEECH_FILLER_DELAY", delay)

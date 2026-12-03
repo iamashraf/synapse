@@ -26,6 +26,7 @@ from synapse.providers.factory import make_async_sdk
 from synapse.providers.registry import span_tags
 from synapse import otel
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider, use_moments
+from synapse.workers import lines
 from synapse.workers.providers_wiring import check_providers, require_ok
 
 log = logging.getLogger(__name__)
@@ -119,6 +120,11 @@ class TurnEvidence:
         self.ledger = UsageLedger()  # the call's tokens and cost, never reset; the worker logs it once at shutdown
         self.model = MODEL
         self.reset()
+
+    @staticmethod
+    def answers(item) -> bool:
+        """An assistant line that answers the turn. A filler only fills the wait: the turn's timings stay for the answer."""
+        return item.type == "message" and item.role == "assistant" and item.text_content not in lines.FILLERS
 
     def reset(self) -> None:
         self.model_ttft: list[float] = []  # -1.0: the request produced no output

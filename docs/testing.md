@@ -65,6 +65,7 @@ Each takes seconds even on an idle machine, so only the full tier runs them. Lis
 |-------|----------------|
 | `test_audit_chain_concurrency.py` (all) | Worker subprocesses racing on one audit chain |
 | `test_filler_timing.py` (all) | Fillers and slow bank calls on the real clock |
+| `test_knowledge_filler.py`, slow searches (2) | Slow knowledge searches on the real clock |
 | `test_knowledge_agents.py`, a yes spoken over the offer | 1.5 s of fake speech a sentence on the real clock |
 | `test_session_options.py`, filler variants (2) | Slow bank calls on the real clock |
 | `test_session_options.py`, prewarm imports | Imports the plugins in a fresh interpreter |

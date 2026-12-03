@@ -1,4 +1,4 @@
-"""A short acknowledgement ("mm-hm", "yeah") said over the agent is not a turn; "stop" or a question still is.
+"""A short acknowledgement sound ("mm-hm", "uh-huh") said over the agent is not a turn; "stop" or a question still is.
 
 The session tests run the production turn handling with a pausable output, as the room's is: the caller's voice pauses
 the agent at once, and the final transcript decides whether that pause becomes an interruption."""
@@ -13,6 +13,10 @@ from voice_session import Speech, run_voice_session
 
 from livekit.agents import Agent
 from livekit.plugins import openai
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from synapse.tracing import MaskingExporter, use_moments
 from synapse.workers.backchannel import is_backchannel
 from synapse.workers.base import SynapseAgent
 
@@ -71,11 +75,12 @@ def timing(run) -> tuple:
 
 
 def test_vocabulary():
-    for text in ["Mm-hmm.", "mhm", "Uh-huh.", "uh huh", "Yeah.", "Yeah, yeah.", "Okay.", "Right.", "I see.", "Got it.",
-                 "Mm.", "Hmm.", "Oh, okay.", "All right."]:
+    for text in ["Mm-hmm.", "Mm-hm.", "mhm", "Uh-huh.", "uh huh", "Um-hum.", "Mm.", "Mmm.", "Hmm.", "Hm.",
+                 "Mm-hmm, mm-hmm."]:
         assert is_backchannel(text), text
-    for text in ["Stop.", "Wait.", "No.", "Yes.", "Yeah?", "Right?", "Okay, stop.", "Yeah, but what about fees?",
-                 "Hold on.", "Sorry?", "", "okay okay okay okay", "What's my balance?", "Yeah I lost my card."]:
+    for text in ["Yeah.", "Yep.", "Okay.", "Right.", "Sure.", "All right.", "Oh.", "I see.", "Got it.", "Yeah, yeah.",
+                 "Stop.", "Wait.", "No.", "Yes.", "Hmm?", "Um.", "Mm-hmm, stop.", "", "mm mm mm mm",
+                 "What's my balance?", "Mm-hmm, I lost my card."]:
         assert not is_backchannel(text), text
 
 
@@ -88,7 +93,15 @@ async def test_unfiltered_backchannel_takes_the_turn():
 
 @sync
 async def test_backchannel_over_the_agent_is_not_a_turn():
-    run = await over_line("Mm-hmm.", then="What's my balance?")
+    mem = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(MaskingExporter(mem)))
+    use_moments(provider)  # the worker's moment tracer (common.py), exported with the call's traces
+    try:
+        run = await over_line("Mm-hmm.", then="What's my balance?")
+    finally:
+        use_moments(None)
+    assert [sp.name for sp in mem.get_finished_spans()] == ["turn.backchannel"]
     assert asked(run) == ["What's my balance?"] and len(run.llm.requests) == 1  # the next turn is alone and answered
     assert not interrupted(run)
     assert any("AgentFalseInterruptionEvent" in e and "resumed=True" in e for e in run.events)
@@ -136,8 +149,10 @@ async def test_the_non_streaming_path_holds_a_backchannel_and_passes_stop():
 
 
 @sync
-async def test_known_limit_yeah_over_the_last_words_is_swallowed():
-    """The false positive the vocabulary accepts: a "yeah" that starts while the line's last words play is held, the
-    line ends, and the agent waits. Kept as a test so a vocabulary change shows here."""
-    run = await over_line("Yeah.", start=5.5)
-    assert asked(run) == [] and not interrupted(run)
+async def test_yeah_over_the_agent_is_a_turn_as_today():
+    """Sounds only: "yeah" mid-line, or over a question's last words, interrupts and reaches the model as before, so an
+    answer is never swallowed. Both moments match the unfiltered run on the simulated clock."""
+    for start in (2.0, 5.5):
+        before, after = await over_line("Yeah.", filtered=False, start=start), await over_line("Yeah.", start=start)
+        assert asked(after) == ["Yeah."] and interrupted(after), start
+        assert timing(after) == timing(before), start

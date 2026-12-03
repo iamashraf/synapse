@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { OUT, ROOT, agentText, callerText, longestSilenceMs, openCall, say, speechBounds, state, synth, synthPaused, waitQuiet } from '../lib/caller.mjs';
 import { audit } from '../lib/stack.mjs';
-import { boundMisses, creds, endUnended, freezeTurns, freezeWindow, gapAfterLine, hangUp, keypadVerify, last4Re, modelTrips, parseTurnMetrics, replyStats, resetBank, serviceLogs } from '../lib/flow.mjs';
+import { boundMisses, creds, endUnended, freezeTurns, freezeWindow, gapAfterLine, hangUp, keypadVerify, last4Shown, modelTrips, parseTurnMetrics, replyStats, resetBank, serviceLogs } from '../lib/flow.mjs';
 
 const lineSrc = readFileSync(`${ROOT}/synapse/workers/lines.py`, 'utf8');
 const fixed = (name) => lineSrc.match(new RegExp(`^${name} = "([^"]*)"`, 'm'))[1];
@@ -93,7 +93,9 @@ test('verified caller: the specialist acts on the cards with no model list_cards
     expect(work.trips, 'model round trips: the transfer, then one request that ends in request_freeze').toBe(2);
     const at = agentLines.findIndex((x) => /^Sure, I'll put you through/.test(x));
     expect(at, 'the transfer line was spoken').toBeGreaterThanOrEqual(0);
-    expect(agentLines[at + 1], 'the specialist\'s first words act on the card').toMatch(new RegExp(`^I'll freeze your debit card ending (?:${last4Re(C.last4).source})\\. Shall I go ahead\\?$`, 'i'));
+    expect(agentLines[at + 1], 'the specialist\'s first words act on the card').toMatch(new RegExp(`^I'll freeze your debit card ending (?:${last4Shown(C.last4).source})\\. Shall I go ahead\\?$`, 'i'));
+    // the transcript withholds the digits: the card read back is the debit card (ending C.last4 in the seed) by the call-state audit
+    expect(gate(rows).map((r) => `${r.action} ${r.card_id}`), 'the card read back, by the call-state audit').toEqual([`request_freeze ${C.debit}`]);
     expect(gapMs, 'the transfer line has a measured gap to the specialist\'s first audio').not.toBeNull();
     expect(gapMs, `the gap after the transfer line stays within ${GAP_BOUND_MS} ms (the line overlaps the specialist's first words)`).toBeLessThanOrEqual(GAP_BOUND_MS);
 
@@ -146,7 +148,9 @@ test('paused yes: "yes ... actually no, wait" freezes nothing, and a plain yes s
     console.log(`plain yes: agent said "${agentText(s, yes.end)}"; freeze_card rows ${frozen.length}; path: ${asked ? 'asked again' : 'declined, asked for the freeze again'}`);
     expect(frozen.length, 'a plain yes freezes the card, once').toBe(1);
     expect(Date.parse(frozen[0].ts) + 1000, 'the freeze came after the plain yes').toBeGreaterThan(yes.start);
-    expect(agentText(s, yes.end)).toMatch(new RegExp(`^Done\\. Your debit card ending (?:${last4Re(C.last4).source}) is now frozen\\.$`, 'i'));
+    expect(agentText(s, yes.end)).toMatch(new RegExp(`^Done\\. Your debit card ending (?:${last4Shown(C.last4).source}) is now frozen\\.$`, 'i'));
+    // the transcript withholds the digits: the card frozen is the debit card (ending C.last4 in the seed) by the call-state audit
+    expect(frozen[0].card_id, 'the card frozen, by the call-state audit').toBe(C.debit);
     const { outcome } = freezeTurns((await save('paused-yes', c, { lost: 'handoff-verified', pausedYes: 'confirm-unclear', freeze: 'freeze', yes: 'confirm' })).metrics);
     expect(outcome && modelTrips(outcome), 'model round trips between the plain yes and the outcome line').toBe(0);
     await hangUp(c.page);

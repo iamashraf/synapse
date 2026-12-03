@@ -268,6 +268,12 @@ export function lineSpan(spans, t) {
   return at >= 0 ? at : spans.findLastIndex(([on, off]) => t >= on - 100 && t <= off + 250 + LINE_LAG_MS);
 }
 
+// The console transcript withholds digits: call-state masks them as it stores a line, so a read-back or outcome line reads
+// "... card ending [number withheld] ...". The last four in a card line as the transcript shows it: the mark, or the digits should the
+// mask ever stop. Which card it was comes from the call-state audit row of that action (card_id), never from the transcript.
+export const MASKED = '[number withheld]';
+export const last4Shown = (last4) => new RegExp(`(?:${last4Re(last4).source})|\\[number withheld\\]`, 'i');
+
 // [on, off] spans of the agent's audio from the page's window.__synapse.audio; a span still open at the end has off = Infinity.
 export function audioSpans(audio) {
   const out = [];

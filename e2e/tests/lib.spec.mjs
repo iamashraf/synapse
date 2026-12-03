@@ -9,7 +9,7 @@ import { AGENT_DESTINATIONS, SOCKETS, clearSuiteMemory, bankSince, hasPin, intru
 import { leaks, parseSse, streamingProblems } from '../lib/console.mjs';
 import { THRESHOLDS, compare, percentile, splitTurn, summarize, verdict } from '../lib/first-speech.mjs';
 import { summaryText } from '../lib/summary-reporter.mjs';
-import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, resetBank, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
+import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, last4Shown, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, resetBank, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
 test('watchLines stamps each console line when first seen, updates a line in place, and keeps the last read error', async () => {
   let items = [], fail = null;
@@ -253,6 +253,13 @@ test('last4Re finds the digits or the words for them, and nothing longer or shor
   for (const yes of ['card ending 1111.', 'ending one one one one.', 'ending One, one, one, one', 'ending one-one-one-one']) expect(re.test(yes), yes).toBe(true);
   for (const no of ['ending 11111', 'ending 21111', 'one one one', 'one two one one', 'one card', 'ending [number withheld]']) expect(re.test(no), no).toBe(false);
   expect(last4Re('4821').test('four eight two one')).toBe(true);
+});
+
+test('last4Shown finds the last four as the console transcript shows them (withheld) or as spoken, and nothing else', () => {
+  // the masked text is pinned by tests/test_fixed_lines_unmasked.py::test_card_lines_reach_the_transcript_with_the_digits_withheld
+  const re = new RegExp(`^Done\\. Your debit card ending (?:${last4Shown('1111').source}) is now frozen\\.$`, 'i');
+  for (const yes of ['Done. Your debit card ending [number withheld] is now frozen.', 'Done. Your debit card ending one one one one is now frozen.']) expect(re.test(yes), yes).toBe(true);
+  for (const no of ['Done. Your debit card ending two two two two is now frozen.', 'Done. Your debit card is now frozen.']) expect(re.test(no), no).toBe(false);
 });
 
 test('replyStats, silenceUntil and fillersOverFixed read the page\'s audio spans and lines', () => {

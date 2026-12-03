@@ -24,8 +24,8 @@ export function jobOf(items: ChatMessages['items']): 'working' | 'done' | 'refus
   // the studio can end a turn with no words once a proposal is staged (a retry finds it staged), so a staged proposal after the last message ends the wait
   const staged = items.some((i) => i.role === 'tool' && i.ok !== false && i.text === 'draft.propose' && i.id > (items.findLast((a) => a.role === 'admin')?.id ?? 0));
   if (last.role === 'tool') return staged ? null : 'working';
-  const lastStep = items.findLast((i) => i.role === 'tool');  // failed only when the turn's last step was refused: a later step that worked means it recovered
-  return last.code === 'limit' ? 'refused' : last.code === 'unavailable' ? 'unavailable' : last.code === 'no_key' ? 'unconfigured' : lastStep?.ok === false && lastStep.id > (items.findLast((i) => i.role === 'admin')?.id ?? 0) ? 'failed' : 'done';
+  const lastStep = items.findLast((i) => i.role === 'tool');  // failed only when the turn's last step was refused and it staged nothing: a later step that worked, or a staged proposal, means it recovered
+  return last.code === 'limit' ? 'refused' : last.code === 'unavailable' ? 'unavailable' : last.code === 'no_key' ? 'unconfigured' : !staged && lastStep?.ok === false && lastStep.id > (items.findLast((i) => i.role === 'admin')?.id ?? 0) ? 'failed' : 'done';
 }
 
 function Job({ items }: { readonly items: ChatMessages['items'] }) {

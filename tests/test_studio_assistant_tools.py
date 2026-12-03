@@ -131,7 +131,7 @@ def test_designer_session_cannot_gate_request_other_authors_version(env):
     assert env.stager.calls == []
     assert call_tool(d, "gate.request", {"kind": "agent", "name": "b"}).ok
     assert call_tool(env.ctx(), "gate.request", {"kind": "agent", "name": "a"}).ok
-    assert call_tool(env.ctx(), "gate.request", {"kind": "agent", "name": "ghost"}).code == "not_found"
+    assert call_tool(env.ctx(), "gate.request", {"kind": "agent", "name": "ghost"}).code == "not_saved"
     # an auditor holds studio.read only
     aud = env.ctx("erin", "auditor")
     assert call_tool(aud, "catalogue.read", {}).ok

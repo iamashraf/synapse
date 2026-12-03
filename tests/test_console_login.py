@@ -104,7 +104,7 @@ def test_login_me_logout_cycle(env):
 
 NAV = {
     "admin": ["agents", "audit", "builder", "documents", "flows", "lines", "overview", "policies", "privacy", "prompts", "settings", "simulator", "tools", "users", "workflows"],  # v1.6b: no calls view for an admin; audit and privacy: ADR 0157
-    "supervisor": ["alerts", "answers", "approvals", "audit", "calls", "cost", "customers", "desk", "flows", "lines", "mycalls", "prompts", "quality", "queue", "settings", "team", "users", "workflows"],  # no simulator: a test call is a real call, only flow drafters place one. desk: a take-over (ADR 0098). mycalls: their own handled calls (ADR 0141). settings: Call routing (routing.mode)
+    "supervisor": ["alerts", "answers", "approvals", "audit", "calls", "cost", "customers", "desk", "flows", "health", "lines", "mycalls", "prompts", "quality", "queue", "settings", "team", "users", "workflows"],  # no simulator: a test call is a real call, only flow drafters place one. desk: a take-over (ADR 0098). mycalls: their own handled calls (ADR 0141). settings: Call routing (routing.mode)
     "agent": ["approvals", "desk", "mycalls"],
 }
 

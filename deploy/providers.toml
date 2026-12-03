@@ -45,8 +45,11 @@ retries = 2
 # tools + system, over the model's minimum (512 tokens on haiku-5-5), and repeats within 5 minutes. voice carries every
 # agent turn; observer repeats per caller turn; builder is the studio assistant; eval.judge the harness and judges. A prefix
 # under the minimum is not cached and costs nothing extra. Not set for summariser, simcaller, optimiser: unique prompts.
+# "history" (voice) also marks the last assistant message, so each request reads the call so far from the cache: input
+# cost grows with the call's length, not its square. The caller's words then sit in the provider cache for 5 minutes,
+# as they sit in the request. A compaction rewrites the history, so the request after it writes the cache once again.
 [roles.voice]
-caching = "static"
+caching = "history"
 
 [roles.builder]
 caching = "static"

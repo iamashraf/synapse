@@ -83,24 +83,47 @@ def test_compatible_entry_has_no_builtin_capabilities():
 
 
 def test_compatible_entry_declared_but_not_probed_is_refused_for_tools(tmp_path):
-    p = providers({"loc": compat(**FULL)}, roles={"voice": {"provider": "loc"}}, root=tmp_path)
+    p = providers({"loc": compat(**FULL, context_window=16384)}, roles={"voice": {"provider": "loc"}}, root=tmp_path)
     (why,) = p.startup_check(["voice"]).reasons("voice")
     assert "has not been probed" in why and "python -m synapse.providers probe loc" in why
     assert p.startup_check(["summariser"]).ok("summariser")  # the default entry still serves the other roles
 
 
 def test_probed_entry_passes_and_a_failed_check_refuses(tmp_path):
-    cfg = compat(**FULL)
-    write_probe(tmp_path, "loc", cfg, streaming=True, tools=True, forced_tool=True, usage=True)
+    cfg = compat(**FULL, context_window=16384)
+    write_probe(tmp_path, "loc", cfg, streaming=True, tools=True, forced_tool=True, usage=True, context_window=True)
     p = providers({"loc": cfg}, roles={"voice": {"provider": "loc"}, "observer": {"provider": "loc"}}, root=tmp_path)
     assert p.startup_check(["voice", "observer"]).failed() == {}
-    write_probe(tmp_path, "loc", cfg, streaming=True, tools=True, forced_tool=False, usage=True)
+    write_probe(tmp_path, "loc", cfg, streaming=True, tools=True, forced_tool=False, usage=True, context_window=True)
     report = p.startup_check(["voice", "observer"])
     assert report.ok("voice") and "forced_tool" in report.reasons("observer")[0]
 
 
-def test_probe_record_for_another_config_hash_is_ignored(tmp_path):
+def test_a_declared_context_window_must_pass_its_probe(tmp_path):
+    cfg = compat(**FULL, context_window=16384)
+    p = providers({"loc": cfg}, roles={"voice": {"provider": "loc"}}, root=tmp_path)
+    write_probe(tmp_path, "loc", cfg, streaming=True, tools=True, forced_tool=True, usage=True, context_window=True)
+    assert p.startup_check(["voice"]).ok("voice")
+    write_probe(tmp_path, "loc", cfg, streaming=True, tools=True, forced_tool=True, usage=True, context_window=False)
+    assert "failed its probe for context_window" in p.startup_check(["voice"]).reasons("voice")[0]
+
+
+def test_voice_on_a_compatible_entry_without_a_context_window_is_refused(tmp_path):
+    # the server's own window is unknown: it may cut the prompt from the front, system text and guard rules first
     cfg = compat(**FULL)
+    write_probe(tmp_path, "loc", cfg, streaming=True, tools=True, forced_tool=True, usage=True)
+    p = providers({"loc": cfg}, roles={"voice": {"provider": "loc"}, "observer": {"provider": "loc"}}, root=tmp_path)
+    report = p.startup_check(["voice", "observer"])
+    assert "declares no context_window" in report.reasons("voice")[0] and report.ok("observer")
+
+
+def test_the_local_profile_declares_one_context_window_on_every_entry():
+    cfg = load_config(env={"SYNAPSE_MODEL_PROFILE": "local"})
+    assert {n: e.capabilities.context_window for n, e in cfg.providers.items()} == dict.fromkeys(cfg.providers, 16384)
+
+
+def test_probe_record_for_another_config_hash_is_ignored(tmp_path):
+    cfg = compat(**FULL, context_window=16384)
     write_probe(tmp_path, "loc", cfg, streaming=True, tools=True, forced_tool=True, usage=True)
     edited = {**cfg, "model": "other-model"}
     p = providers({"loc": edited}, roles={"voice": {"provider": "loc"}}, root=tmp_path)
@@ -137,8 +160,8 @@ def test_forbid_remote_stops_every_caller_content_role_on_a_remote_entry():
 
 
 def test_forbid_remote_allows_a_loopback_entry(tmp_path):
-    cfg = compat(**FULL)
-    write_probe(tmp_path, "loc", cfg, streaming=True, tools=True, forced_tool=True, usage=True)
+    cfg = compat(**FULL, context_window=16384)
+    write_probe(tmp_path, "loc", cfg, streaming=True, tools=True, forced_tool=True, usage=True, context_window=True)
     p = providers({"loc": cfg}, roles={"voice": {"provider": "loc"}}, policy={"remote_for_caller_content": "forbid"},
                   root=tmp_path)
     assert p.startup_check(["voice"]).ok("voice")

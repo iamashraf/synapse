@@ -467,7 +467,8 @@ class SynapseAgent(Agent):
             return
         facts = await self._facts(tier)
         recall = recall_note(record) if record.get("recall") else ""  # the one place recall reaches the model, for every agent
-        # caller data goes after CALLER_SECTION: with caching on only the text before it enters the provider cache
+        # caller data goes after CALLER_SECTION: the cached text before it is shared by every call (with "history" caching
+        # the section enters this call's own cache entry too, so it must stay the same from request to request)
         text = self._base_instructions + CALLER_SECTION + "\n\n".join(filter(None, (deps.lines.verification_note(tier), facts, recall)))
         if self.instructions != text:
             await self.update_instructions(text)  # the agent's context and `instructions`, for later requests

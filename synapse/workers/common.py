@@ -203,6 +203,8 @@ class TurnEvidence:
 
 
 TIMING_MAX_S = 86400.0  # call-state's bound on one timing; a value past it, or not finite, is left out
+TOKENS_MAX = 10_000_000  # call-state's bound on one turn's token count
+TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens")  # input is the uncached part (TurnEvidence)
 
 
 def _seconds(v) -> bool:
@@ -211,14 +213,17 @@ def _seconds(v) -> bool:
 
 def turn_timings(evidence: dict) -> dict:
     """The transcript post's share of a turn's evidence (TurnEvidence.take): the speech-to-text, model first-token and
-    speech first-byte split, and the gap from the end of the caller's turn to the first audio. Seconds only. Total: any
-    value call-state would refuse (a no-output -1.0, a negative, NaN, past the bound) is left out, so a timing can never
-    cost the line its post."""
+    speech first-byte split, the gap from the end of the caller's turn to the first audio, and the turn's input tokens
+    (uncached, read from the cache, written to it) when it made a model request. Numbers only. Total: any value
+    call-state would refuse (a no-output -1.0, a negative, NaN, past the bound) is left out, so a timing can never cost
+    the line its post."""
     def kept(key: str) -> list[float]:
         return [v for v in evidence.get(key, []) if _seconds(v)][:TurnEvidence.MAX]
     out = {"stt_s": kept("stt_s"), "llm_ttft_s": kept("model_ttft"), "tts_ttfb_s": kept("tts_ttfb_s")}
     if _seconds(gap := evidence.get("first_audio_s")):
         out["first_audio_s"] = gap
+    if evidence.get("model_requests"):
+        out.update({k: v for k in TOKEN_KEYS if type(v := evidence.get(k)) is int and 0 <= v <= TOKENS_MAX})
     return out
 
 

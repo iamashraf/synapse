@@ -220,7 +220,11 @@ class Providers:
         if lacks:
             return f"role {role}: entry {name} (model {e.model}) lacks {', '.join(lacks)}, which the role needs"
         if e.kind == "openai-compatible":
-            probe_needs = sorted(rd.needs & {"tools", "forced_tool"})
+            if role.split(".")[0] == "voice" and not caps.context_window:  # its history grows all call
+                return (f"role {role}: entry {name} declares no context_window; the server may cut a long call's prompt "
+                        f"from the front, system text first. Declare it and probe it")
+            # a declared window is a claim about the server's setting (Ollama: OLLAMA_CONTEXT_LENGTH): the probe measures it
+            probe_needs = sorted(rd.needs & {"tools", "forced_tool"} | ({"context_window"} if caps.context_window else set()))
             if probe_needs:
                 rec = read_probe(name, e, self.root)
                 if rec is None:

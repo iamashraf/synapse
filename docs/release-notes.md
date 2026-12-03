@@ -2,6 +2,15 @@
 
 Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
 
+## Room transcription stream off (branch `fix/room-text-stream-off`)
+
+The agent no longer streams text into the call's LiveKit room. Before, the SDK default sent the raw, unmasked caller speech-to-text and agent text on the `lk.transcription` topic to every room subscriber: the caller's browser, a supervisor listening hidden, and staff who take over. Masked text was only ever on the console and call-state; this closes the raw copy.
+
+- The record is unchanged: the masked call-state transcript lines.
+- No console or customer screen read the room stream. The old test page (`synapse/web/index.html`) did, so live e2e specs that read `window.__synapse.lines` (lost-card, one-session, memory-recall, silent-mic) get no lines until they read the call-state record instead.
+- Upgrade: restart the agent services. No config change.
+- Check: during a call, `.venv/bin/python scripts/room_text_probe.py <call_id>` prints all zeros and exits 0.
+
 ## Short first chunk built, off until a live A/B (`SPEECH_FIRST_CHUNK_CHARS`, branch `feat/tts-streaming`)
 
 The owner reversed the 2026-11-14 ruling that kept the three speech streaming flags off. Each flag was judged on its own evidence. Only the first-chunk flag showed a gain on a host bench, but under load (12 to 28) the rest of the sentence can synthesise slower than the head plays, leaving 1.5 to 7 s of silence after the first clause. It ships off until a live A/B at real load decides; set `SPEECH_FIRST_CHUNK_CHARS=60` to turn it on.

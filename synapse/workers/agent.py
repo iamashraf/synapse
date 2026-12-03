@@ -143,9 +143,12 @@ def room_options(call_id: str, channel: str = "voice") -> room_io.RoomOptions:
     accept `lk.chat` messages as turns), no video, no other kind of participant, no pre-connect audio buffer (the
     default handler takes a buffer from any participant), no noise-cancellation service (the default is none).
     Chat calls get no room text input either: their text arrives through the inbound-chat reader, not the room's
-    text stream. Their audio input and output exist but entrypoint starts them disabled, so a later switch to chat+voice only enables them (the STT and TTS plugins are built either way)."""
+    text stream. Their audio input and output exist but entrypoint starts them disabled, so a later switch to chat+voice only enables them (the STT and TTS plugins are built either way).
+    No room text output: the default streams raw, unmasked STT and agent text on `lk.transcription` to every
+    subscriber in the room (room_io/room_io.py:157-184); the masked call-state transcript is the record."""
     return room_io.RoomOptions(
-        text_input=False, audio_input=room_io.AudioInputOptions(pre_connect_audio=False), video_input=False,
+        text_input=False, text_output=False,
+        audio_input=room_io.AudioInputOptions(pre_connect_audio=False), video_input=False,
         participant_identity=f"caller-{call_id}", participant_kinds=[rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD])
 
 

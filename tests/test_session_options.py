@@ -214,6 +214,38 @@ def test_room_input_is_the_callers_audio_only():
     assert o.get_audio_input_options().noise_cancellation is None
 
 
+@pytest.mark.parametrize("channel", ["voice", "chat"])
+def test_no_room_text_output(channel):
+    # on, the SDK streams raw STT and agent text on `lk.transcription` to every subscriber (room_io/types.py:157-160)
+    assert room_options(CALL_ID, channel).get_text_output_options() is None
+
+
+def room_text_writers(options):
+    """A real RoomIO on an unconnected room, fed a caller transcript with digits. Returns every object that would write
+    text to the room: the user and agent transcription outputs, the user transcript channel, the session's text output."""
+    class Room(rtc.Room):  # the SDK's text outputs read the agent's identity, which a real room has only once connected
+        local_participant = SimpleNamespace(identity="agent-x", track_publications={})
+
+    async def go():
+        s = AgentSession(llm=__import__("fake_llm").FakeLLM())
+        try:
+            await asyncio.wait_for(s.start(agent=Agent(instructions="x"), room=Room(),
+                                           room_options=replace(options, audio_output=False), **SESSION_START), 5)
+        except Exception:
+            pass  # an unconnected room fails after RoomIO has built its outputs
+        rio = s._room_io
+        rio._on_user_input_transcribed(SimpleNamespace(transcript="my pin is 4 7 1 9", is_final=True))
+        writers = [rio._user_tr_output, rio._agent_tr_output, rio._user_transcript_ch, s.output.transcription]
+        await s.aclose()
+        return writers
+    return asyncio.run(go())
+
+
+def test_a_turn_creates_no_room_text_writer():
+    assert all(w is not None for w in room_text_writers(room_io.RoomOptions(participant_identity="caller-x")))  # control
+    assert room_text_writers(room_options("x")) == [None, None, None, None]
+
+
 def test_entrypoint_starts_with_room_options(monkeypatch):
     ctx = fake_job_ctx(monkeypatch)
     asyncio.run(agent.entrypoint(ctx))

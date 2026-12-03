@@ -628,12 +628,17 @@ def _session_tts(monkeypatch, **env):
     return asyncio.run(build()), tts_lib.StreamAdapter
 
 
-def test_the_stream_adapter_is_off_by_default_and_on_only_with_a_min_sentence_length(monkeypatch):
+def test_the_stream_adapter_is_on_by_default_for_the_first_chunk(monkeypatch):
     tts, adapter = _session_tts(monkeypatch)
+    assert isinstance(tts, adapter)
+
+
+def test_without_a_first_chunk_the_adapter_is_on_only_with_a_min_sentence_length(monkeypatch):
+    tts, adapter = _session_tts(monkeypatch, SPEECH_FIRST_CHUNK_CHARS="0")
     assert not isinstance(tts, adapter)
-    tts, adapter = _session_tts(monkeypatch, SPEECH_STREAM_TTS="1")
+    tts, adapter = _session_tts(monkeypatch, SPEECH_FIRST_CHUNK_CHARS="0", SPEECH_STREAM_TTS="1")
     assert not isinstance(tts, adapter)  # the adapter is keyed on SPEECH_MIN_SENTENCE_LEN alone
-    tts, adapter = _session_tts(monkeypatch, SPEECH_MIN_SENTENCE_LEN="8")
+    tts, adapter = _session_tts(monkeypatch, SPEECH_FIRST_CHUNK_CHARS="0", SPEECH_MIN_SENTENCE_LEN="8")
     assert isinstance(tts, adapter)
 
 

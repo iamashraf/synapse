@@ -57,11 +57,15 @@ def stream_settings() -> tuple[bool, int | None]:
     return flag == "1", int(raw)
 
 
+FIRST_CHUNK_DEFAULT = 60  # Kokoro time grows with length: a 39-char head is about a third of a 136-char sentence
+
+
 def first_chunk_chars() -> int:
-    """SPEECH_FIRST_CHUNK_CHARS: a reply's first chunk to the voice is cut near this many characters (0 or empty: off)."""
+    """SPEECH_FIRST_CHUNK_CHARS: a reply's first chunk to the voice is cut near this many characters (unset or empty:
+    FIRST_CHUNK_DEFAULT; 0: off)."""
     raw = os.environ.get("SPEECH_FIRST_CHUNK_CHARS", "")
     if not raw:
-        return 0
+        return FIRST_CHUNK_DEFAULT
     if not raw.isdecimal() or not (0 == int(raw) or 20 <= int(raw) <= 200):
         raise ValueError(f"SPEECH_FIRST_CHUNK_CHARS must be 0, or an integer from 20 to 200, not {raw!r}")
     return int(raw)

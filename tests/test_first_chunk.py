@@ -1,9 +1,11 @@
 """SPEECH_FIRST_CHUNK_CHARS: the first sentence of a reply is cut once and early; nothing else changes."""
 import asyncio
+import os
 
 import pytest
 
 from synapse.workers import fixed_audio as fa
+from synapse.workers import lines
 
 LONG = "I can help you with your card today, including blocking it, ordering a replacement, or checking recent activity."
 
@@ -34,7 +36,11 @@ def run(text, n=50, pieces=None):
             return [t.strip() for t in out]
 
 
-def test_defaults_off_and_validated(monkeypatch):
+def test_defaults_on_at_60_zero_turns_it_off_and_validated(monkeypatch):
+    assert fa.first_chunk_chars() == fa.FIRST_CHUNK_DEFAULT == 60
+    monkeypatch.setenv("SPEECH_FIRST_CHUNK_CHARS", "")
+    assert fa.first_chunk_chars() == 60  # compose passes an unset variable as empty
+    monkeypatch.setenv("SPEECH_FIRST_CHUNK_CHARS", "0")
     assert fa.first_chunk_chars() == 0
     monkeypatch.setenv("SPEECH_FIRST_CHUNK_CHARS", "50")
     assert fa.first_chunk_chars() == 50
@@ -114,6 +120,77 @@ def test_a_fixed_prefix_arriving_token_by_token_stays_whole():
     fixed = max(fa.sentences(), key=len)
     assert run(fixed, n=20, pieces=1) == [fixed]
     assert run(fixed, n=20, pieces=3) == [fixed]
+
+
+REPLY = ("I'm sorry to hear your card is missing, and I can freeze it for you right now so nobody else can use it "
+         "while we sort out a replacement. Shall I go ahead?")
+MASKED = ("I can see the card ending [number withheld] and the card ****1234 on your account, so tell me which one "
+          "you would like me to freeze for you today.")
+PER_CHAR = 0.036  # Kokoro seconds per character, measured on the host at load about 12 (2 threads, kokoro-onnx 0.4.7)
+
+
+def speak(text: str, first: str | None) -> tuple[float, list[str]]:
+    """Seconds from the reply's first token to its first audio frame, and the text of every synthesis request, through
+    the library's StreamAdapter with the session's tokenizer and a voice whose synthesis takes PER_CHAR a character.
+    The text arrives in model-sized pieces, as the checked reply does."""
+    import time
+
+    import virtual_clock
+    from fake_audio import FakeTTS
+    from livekit.agents import tts as tts_lib
+
+    class SlowVoice(FakeTTS):
+        def synthesize(self, text, *, conn_options=None):
+            stream = super().synthesize(text)
+            run = stream._run
+
+            async def slow(emitter):
+                await asyncio.sleep(len(text) * PER_CHAR)
+                await run(emitter)
+            stream._run = slow
+            return stream
+
+    if first is not None:
+        os.environ["SPEECH_FIRST_CHUNK_CHARS"] = first
+
+    async def go():
+        voice = SlowVoice(seconds=0.05)
+        adapter = tts_lib.StreamAdapter(tts=voice, sentence_tokenizer=fa.sentence_tokenizer())
+        start = time.monotonic()
+        first_audio = None
+        async with adapter.stream() as stream:
+            for i in range(0, len(text), 6):
+                stream.push_text(text[i:i + 6])
+            stream.end_input()
+            async for _ in stream:
+                first_audio = first_audio or time.monotonic() - start
+        return first_audio, voice.requests
+    try:
+        return virtual_clock.run(go())
+    finally:
+        os.environ.pop("SPEECH_FIRST_CHUNK_CHARS", None)
+
+
+def test_the_default_first_chunk_brings_the_first_audio_forward_with_the_text_exact():
+    whole, asked_whole = speak(REPLY, "0")
+    cut, asked_cut = speak(REPLY, None)  # the default
+    assert len(asked_whole[0]) > 120 and len(asked_cut[0]) <= 60
+    assert asked_cut[0].strip() == "I'm sorry to hear your card is missing,"
+    assert whole - cut > 2.5 and cut < 1.6  # 136 characters synthesised whole against a 39-character head
+    assert " ".join(s.strip() for s in asked_cut[:2]) == REPLY.split(" Shall")[0]
+
+
+def test_a_masked_value_is_never_split_by_the_first_chunk():
+    _, asked = speak(MASKED, None)
+    assert " ".join(" ".join(asked).split()) == MASKED
+    assert any("[number withheld]" in a for a in asked) and any("****1234" in a for a in asked)
+
+
+def test_the_read_back_is_one_request_under_the_default():
+    for kind in ("debit", "credit"):
+        line = lines.readback(kind, "1111")
+        _, asked = speak(line, None)
+        assert asked[0].strip() == line.split(" Shall")[0], asked  # its first sentence is not cut
 
 
 def test_chunks_joined_equal_the_original_over_random_streams():

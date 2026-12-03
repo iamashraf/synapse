@@ -105,7 +105,9 @@ def _stack_prefix(ctx: Ctx) -> str | None:
     if r.rc != 0 or not any(n.startswith("synapse-") for n in up):
         return None
     want = [k for k, name in (("STACK_DEMO", "synapse-demo-crm-1"), ("STACK_MTLS", "synapse-langfuse-tls-1"),
-                              ("STACK_CONSOLE_TLS", "synapse-console-tls-1")) if name in up]
+                              ("STACK_CONSOLE_TLS", "synapse-console-tls-1"))
+            # a flagged shell is not refused for a missing sidecar: a failed recreate leaves none, and recreating console makes it again
+            if name in up or (k == "STACK_CONSOLE_TLS" and os.environ.get(k) == "1")]
     if want == [k for k in ("STACK_DEMO", "STACK_MTLS", "STACK_CONSOLE_TLS") if os.environ.get(k) == "1"]:
         return None
     return " ".join(f"{k}=1" for k in want) + (" STUDIO_USE_ANT_LOGIN=1" if os.environ.get("STUDIO_USE_ANT_LOGIN") == "1" else "")

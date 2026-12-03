@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[1]
 STACK = REPO / "scripts" / "stack.sh"
 
@@ -259,23 +261,87 @@ def test_recreate_refuses_a_netns_parent_before_stopping_anything_even_without_t
     assert not (root / ".secrets").exists()  # refused before ensure_secret_files rewrites livekit/keys
 
 
-def test_console_is_recreated_with_the_flag_until_its_tls_sidecar_exists(tmp_path):
+CONSOLE_TLS = {"STACK_MTLS": "1", "STACK_CONSOLE_TLS": "1"}
+RM_SIDECAR = "rm -f synapse-console-tls-1"
+
+
+def console_podman(tmp_path, *, sidecar=True, fail=""):
+    """A podman where console cannot be recreated while console-tls exists, as the real one; `fail` names the compose up that breaks."""
+    log, there = tmp_path / "podman.log", tmp_path / "sidecar"
+    if sidecar:
+        there.touch()
+    (tmp_path / "bin" / "podman").write_text(f"""#!/bin/sh
+[ "$1 $2" = "volume ls" ] && exit 0
+[ "$1 $2" = "image inspect" ] && {{ echo "${{FAKE_IMAGE_LABEL-src1}}"; exit 0; }}
+echo "$*" >> "{log}"
+if [ "$1" = ps ]; then echo synapse-console-1; echo synapse-langfuse-tls-1; [ -f "{there}" ] && echo synapse-console-tls-1; exit 0; fi
+[ "$*" = "{RM_SIDECAR}" ] && {{ [ "{fail}" = rm ] && exit 125; rm -f "{there}"; exit 0; }}
+case "$*" in
+  *"--force-recreate"*" console-tls") [ "{fail}" = sidecar ] && exit 125; touch "{there}" ;;
+  *"--force-recreate"*) [ "{fail}" = parent ] && exit 125; [ -f "{there}" ] && {{ echo "has dependent containers" >&2; exit 125; }} ;;
+esac
+exit 0
+""")
+    return log
+
+
+def changes(log):
+    """The podman calls that change something, compose calls cut to the services they name."""
+    return [c.split("--force-recreate ")[1] if "--force-recreate" in c else c for c in log.read_text().splitlines() if not c.startswith("ps ")]
+
+
+@pytest.mark.parametrize("sidecar", [True, False])
+@pytest.mark.parametrize("args", [("console",), ("callstate", "console", "console-tls")])
+def test_recreate_of_console_removes_and_recreates_only_its_sidecar(tmp_path, sidecar, args):
     root, env, _ = make_root(tmp_path)
-    flags = {"STACK_MTLS": "1", "STACK_CONSOLE_TLS": "1"}
-    log = podman_like(tmp_path, ["synapse-console-1"])  # first deploy: no sidecar yet
-    assert run(root, env, "precheck", "console", **flags).returncode == 0
-    assert run(root, env, "precheck", "console-tls", **flags).returncode == 0
-    assert run(root, env, "precheck", "console-tls", STACK_MTLS="1").returncode == 2  # without the flag there is no such service
-    log.unlink()
-    podman_like(tmp_path, ["synapse-console-1", "synapse-console-tls-1"])
-    for extra in (flags, {}):
-        r = run(root, env, "recreate", "console", **extra)
-        assert r.returncode == 2 and "console-tls shares console's network namespace" in r.stderr, r.stderr
-    assert "up -d" not in log.read_text()
-    podman_like(tmp_path, [])  # no list at all: fails closed only for a shell that uses console-tls
-    r = run(root, env, "precheck", "console", **flags)
+    log = console_podman(tmp_path, sidecar=sidecar)
+    r = run(root, env, "recreate", *args, **CONSOLE_TLS)
+    assert r.returncode == 0, r.stderr
+    parents = " ".join(a for a in args if a != "console-tls")
+    assert changes(log) == [*([RM_SIDECAR] if sidecar else []), parents, "console-tls"]
+
+
+def test_precheck_and_the_refusals_of_other_sidecars_remove_nothing(tmp_path):
+    root, env, _ = make_root(tmp_path)
+    log = console_podman(tmp_path)
+    assert run(root, env, "precheck", "console", **CONSOLE_TLS).returncode == 0
+    r = run(root, env, "recreate", "console", "livekit", **CONSOLE_TLS)
+    assert r.returncode == 2 and "livekit-tls shares livekit's network namespace" in r.stderr
+    r = run(root, env, "recreate", "console", FAKE_IMAGE_LABEL="old", **CONSOLE_TLS)
+    assert r.returncode == 1 and "stale synapse-app image" in r.stderr
+    r = run(root, env, "recreate", "console", STACK_MTLS="1")  # the shell forgot the flag: it could not create the sidecar again
+    assert r.returncode == 2 and "STACK_CONSOLE_TLS=1" in r.stderr
+    assert changes(log) == []
+
+
+@pytest.mark.parametrize("fail,message,done", [
+    ("rm", "nothing was recreated", [RM_SIDECAR]),
+    ("parent", "https://console.localhost:8943 is down. Fix the error above", [RM_SIDECAR, "console"]),
+    ("sidecar", "Run: stack.sh recreate console-tls", [RM_SIDECAR, "console", "console-tls"])])
+def test_a_failed_step_says_what_is_left(tmp_path, fail, message, done):
+    root, env, _ = make_root(tmp_path)
+    log = console_podman(tmp_path, fail=fail)
+    r = run(root, env, "recreate", "console", **CONSOLE_TLS)
+    assert r.returncode == 1 and message in r.stderr, r.stderr
+    assert changes(log) == done
+
+
+def test_console_tls_without_a_podman_list_fails_closed_only_under_its_flag(tmp_path):
+    root, env, _ = make_root(tmp_path)
+    podman_like(tmp_path, [])
+    r = run(root, env, "precheck", "console", **CONSOLE_TLS)
     assert r.returncode == 2 and "whether console-tls" in r.stderr
     assert run(root, env, "precheck", "console").returncode == 0
+    assert run(root, env, "precheck", "console-tls", STACK_MTLS="1").returncode == 2  # without the flag there is no such service
+
+
+def test_down_from_a_shell_without_the_flag_removes_the_console_sidecar_first(tmp_path):
+    root, env, log = make_root(tmp_path)
+    (root / ".env").write_text("LIVEKIT_API_KEY=x\n")
+    run(root, env, "down", STACK_CONFIRM_DESTROY="1")
+    calls = [c for c in log.read_text().splitlines() if not c.startswith("ENV ")]
+    down = next(i for i, c in enumerate(calls) if c.startswith("compose ") and c.endswith(" down"))
+    assert calls.index(RM_SIDECAR) < down
 
 
 def test_recreate_warns_about_an_orphan_container_and_removes_nothing(tmp_path):
@@ -376,6 +442,28 @@ def test_rotate_of_a_netns_parent_refuses_before_writing_the_value(tmp_path, mon
         assert rc == 1 and f"{side} shares" in err and "nothing written, nothing restarted" in err, (name, err)
         assert f.read_text() == "old-value-NOT-A-SECRET\n", name
     assert not re.search(r"\b(up|stop|rm|restart|compose)\b", log.read_text())
+
+
+@pytest.mark.parametrize("flag,sidecar,rotated", [("1", True, True), ("1", False, True), (None, True, False)])
+def test_rotate_of_a_console_secret_goes_through_the_sidecar_handling(tmp_path, monkeypatch, flag, sidecar, rotated):
+    root, env, _ = make_root(tmp_path)
+    log = console_podman(tmp_path, sidecar=sidecar)  # no sidecar: what a failed recreate leaves
+    monkeypatch.setenv("PATH", env["PATH"])
+    monkeypatch.setenv("STACK_MTLS", "1")
+    for k in ("STACK_DEMO", "STUDIO_USE_ANT_LOGIN", "STACK_CONSOLE_TLS"):
+        monkeypatch.delenv(k, raising=False)
+    if flag:
+        monkeypatch.setenv("STACK_CONSOLE_TLS", flag)
+    f = _secret(root, "../results/stack/staff_token", "old-value-NOT-A-SECRET\n")
+    rc, err = _rotate(root, "staff-token")
+    done = [c for c in changes(log) if c == RM_SIDECAR or "console" in c and not c.startswith("compose ")]
+    if rotated:
+        assert rc == 0, err
+        assert done == [*([RM_SIDECAR] if sidecar else []), "callstate console memory observer", "console-tls"]
+        assert f.read_text() != "old-value-NOT-A-SECRET\n"
+    else:
+        assert rc != 0 and "STACK_CONSOLE_TLS=1" in err, err
+        assert done == [] and f.read_text() == "old-value-NOT-A-SECRET\n"
 
 
 def test_recreate_and_precheck_of_an_otel_service_need_the_owners_gate(tmp_path):

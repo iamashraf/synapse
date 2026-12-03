@@ -584,8 +584,10 @@ down() {
   rc=0
   if [ ! -f "$ENV_FILE" ]; then
     echo "no .env, so compose cannot stop the containers; stopping Whisper only" >&2; rc=1
-  elif ! compose down; then
-    echo "compose down failed (is the Podman VM running?); stopping Whisper anyway" >&2; rc=1
+  else
+    # a shell without STACK_CONSOLE_TLS gives compose no console-tls, and console cannot be removed while that sidecar exists
+    if command podman container exists synapse-console-tls-1 2>/dev/null; then command podman rm -f synapse-console-tls-1 >/dev/null || true; fi
+    compose down || { echo "compose down failed (is the Podman VM running?); stopping Whisper anyway" >&2; rc=1; }
   fi
   if pid="$(stt_pid)"; then
     kill "$pid"
@@ -871,6 +873,8 @@ netns_sharers() {
 }
 
 # Additive: only `up -d --no-deps --force-recreate` on the named services, so new secret files and env values reach them.
+# One exception: console under STACK_CONSOLE_TLS=1 first has its stateless console-tls sidecar removed by name, then both are created,
+# parent first (restart_langfuse.sh's order; a restart would not do here, since podman cannot replace a parent its sidecar holds).
 # Any compose service name works ($SERVICES omits console and observer). The caller's STACK_DEMO, STACK_MTLS and STUDIO_USE_ANT_LOGIN pick the overlays.
 recreate() {
   [ $# -gt 0 ] || usage
@@ -888,7 +892,7 @@ recreate() {
     layered="$layered $(sed -n '/^services:/,/^[a-z]/s/^  \([a-z][a-z-]*\):$/\1/p' "$ROOT/deploy/$f" | tr '\n' ' ')"
   done
   known=" livekit-tls langfuse-tls$layered"
-  # console-tls stays out of $layered: console is then refused only while the sidecar container exists, so the first deploy can recreate it
+  # console-tls stays out of $layered: without the flag console is refused only while the sidecar container exists
   if [ "${STACK_CONSOLE_TLS:-0}" = 1 ]; then known="$known console-tls "; fi
   prof=""; list=""
   for s in "$@"; do
@@ -913,8 +917,13 @@ recreate() {
       echo "warning: orphan container $o (a failed recreate's leftover); not removed, ask the owner" >&2
     done
   done
+  # console-tls is the one sidecar this command handles itself (stateless, ours): under its flag, recreating console removes it first and
+  # creates it again after. Every other netns parent in the list is still refused, before anything is removed.
+  tls=""
+  case " $list " in *" console "*) if [ "${STACK_CONSOLE_TLS:-0}" = 1 ]; then tls=1; fi ;; esac
   netns_sharers | while read -r parent side; do
     case " $list " in *" $parent "*) ;; *) continue ;; esac
+    if [ "$side" = console-tls ] && [ -n "$tls" ] && [ -n "$ps_ok" ]; then continue; fi
     # podman refuses because the sidecar container exists, so a sidecar left from an earlier mTLS up counts too
     case " $layered " in *" $side "*) ;; *)
       # console-tls is opt-in: without its flag an unreadable list does not block console (a listed sidecar is still refused below)
@@ -927,7 +936,11 @@ recreate() {
     esac
     echo "recreate: $side shares $parent's network namespace (network_mode: service:$parent). Podman cannot remove $parent while $side exists," >&2
     echo "so compose would stop $parent and then fail, leaving it down and an orphan container behind. Nothing done." >&2
-    echo "Recreating $side alone is fine. Recreating $parent needs an owner window: docs/runbooks/secrets-rollout.md." >&2
+    if [ "$side" = console-tls ]; then
+      echo "Re-run with STACK_MTLS=1 STACK_CONSOLE_TLS=1 (and the stack's other flags): recreate then handles $side itself." >&2
+    else
+      echo "Recreating $side alone is fine. Recreating $parent needs an owner window: docs/runbooks/secrets-rollout.md." >&2
+    fi
     exit 2
   done || exit 2
   [ "${RECREATE_PRECHECK:-}" = 1 ] && { echo "precheck ok: recreate $list would not be refused"; exit 0; }
@@ -939,6 +952,17 @@ recreate() {
   export SYNAPSE_TEST_POSTURE=  # as in up
   console_trace_url
   set -- $list
+  if [ -z "$tls" ]; then recreate_up "$@"; return; fi
+  # console-tls comes last, on its own, so it joins the new console's network namespace
+  for s in "$@"; do shift; [ "$s" = console-tls ] || set -- "$@" "$s"; done
+  if printf '%s\n' "$names" | grep -qx synapse-console-tls-1; then
+    command podman rm -f synapse-console-tls-1 >/dev/null || { echo "recreate: could not remove synapse-console-tls-1; nothing was recreated" >&2; exit 1; }
+  fi
+  recreate_up "$@" || { echo "recreate: failed with console-tls removed, so https://console.localhost:8943 is down. Fix the error above and run the same recreate again." >&2; exit 1; }
+  recreate_up console-tls || { echo "recreate: $* done, but console-tls was not created, so https://console.localhost:8943 is down. Run: stack.sh recreate console-tls (same flags)." >&2; exit 1; }
+}
+
+recreate_up() {  # $prof is set by recreate
   if [ -n "$prof" ]; then compose --profile studio-assistant up -d --no-deps --force-recreate "$@"; else compose up -d --no-deps --force-recreate "$@"; fi
 }
 

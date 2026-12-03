@@ -1138,6 +1138,34 @@ def load_voice_embedder():
     return load_embedder()  # None when the model is unusable (bad hash): voice verification is then unavailable
 
 
+def log_eot_predictions() -> None:
+    """One INFO line per end-of-turn prediction: probability, threshold, and long_wait (under the threshold, so the turn
+    waited the endpointing max_delay; audio_recognition.py:1698-1704). Numbers only. The SDK logs it at DEBUG and has no
+    public event, so its activity hook is wrapped; the wrapper never raises into the SDK and always calls through.
+    A prediction that timed out is not here: the SDK logs that at WARNING."""
+    from livekit.agents.voice.agent_activity import AgentActivity
+
+    original = AgentActivity.on_eot_prediction
+    if getattr(original, "_synapse_logged", False):
+        return
+
+    def on_eot_prediction(self, ev):
+        try:
+            call_id = self._session.userdata.call_id
+        except Exception:  # no session or no userdata yet (the property raises)
+            call_id = None
+        try:
+            log.info(json.dumps({"event": "eot_prediction", "call_id": call_id, "probability": round(ev.probability, 3),
+                                 "threshold": ev.threshold, "long_wait": ev.probability < ev.threshold,
+                                 "delay_s": round(ev.delay, 3), "inference_s": round(ev.inference_duration, 3)}))
+        except Exception:  # a log line must never cost the turn
+            pass
+        return original(self, ev)
+
+    on_eot_prediction._synapse_logged = True
+    AgentActivity.on_eot_prediction = on_eot_prediction
+
+
 def prewarm(proc):
     from livekit import local_inference
     from livekit.plugins import anthropic, openai, silero  # noqa: F401  # build_session imports them per call, 461 ms on the loop
@@ -1155,6 +1183,7 @@ def prewarm(proc):
     proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=vad_min_silence())
     proc.userdata["embedder"] = load_voice_embedder()
     local_inference.init_eot()  # the end-of-turn weights are inside the installed package: load them before the first call
+    log_eot_predictions()
     setup_tracing(proc)
 
 

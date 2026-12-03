@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { isApiError } from '@/api';
-import { EmptyState, ErrorState, ForbiddenState, Link, PageHeader, Panel, Pill, Segmented, Skeleton, SkeletonRows, StatTile, Table, formatDateTime, href, type Column } from '@/ui';
+import { DroppedNote, EmptyState, ErrorState, ForbiddenState, Link, PageHeader, Panel, Pill, Segmented, Skeleton, SkeletonRows, StatTile, Table, formatDateTime, href, type Column } from '@/ui';
 import { byVersion, summarise, type Summary, type VersionRow } from './aggregate';
 import { messages } from './messages';
 import { PERIODS, useFleetHealth, type FleetHealth, type Period, type WorstTurn } from './queries';
@@ -99,7 +99,7 @@ const worstColumns: readonly Column<WorstTurn>[] = [
 ];
 
 function Loaded({ d }: { readonly d: FleetHealth }) {
-  if (d.rows.length === 0 && d.worstTurns.length === 0) {
+  if (d.rows.length === 0 && d.worstTurns.length === 0 && d.worstTurnsDropped === 0) {
     return <Panel title={messages.versions.title} headingLevel={2}><EmptyState title={messages.empty.title}>{messages.empty.body}</EmptyState></Panel>;
   }
   return (
@@ -110,6 +110,7 @@ function Loaded({ d }: { readonly d: FleetHealth }) {
       </Panel>
       <Panel title={messages.worst.title} headingLevel={2} body="flat" actions={<span className="sm muted">{messages.worst.hint}</span>}>
         <Table label={messages.worst.table} columns={worstColumns} rows={d.worstTurns} getRowId={(r) => `${r.callId}-${String(r.seq)}`} empty={<p className="sm muted hl-pad">{messages.worst.empty}</p>} />
+        <DroppedNote count={d.worstTurnsDropped} />
       </Panel>
     </>
   );

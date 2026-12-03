@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { isApiError, request } from '@/api';
 import { Can, StepUpProvider, roleName, rolesFor, useMe } from '@/auth';
-import { Button, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, formatVersion, href, type Column } from '@/ui';
+import { Button, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, formatVersion, href, type Column } from '@/ui';
 import { ActionDialog, type Action } from './ActionDialog';
 import { Badges, GateBadge, LiveNote } from './Badges';
 import { messages } from './messages';
@@ -37,9 +37,12 @@ function ObjectList() {
   const all = query.data.items;
   if (all.length === 0) {
     return (
-      <EmptyState title={m.emptyTitle} action={<Can action="studio.chat"><Link to="/builder" className="btn sm">{m.toBuilder}</Link></Can>}>
-        {m.emptyBody}
-      </EmptyState>
+      <>
+        <EmptyState title={m.emptyTitle} action={<Can action="studio.chat"><Link to="/builder" className="btn sm">{m.toBuilder}</Link></Can>}>
+          {m.emptyBody}
+        </EmptyState>
+        <DroppedNote count={query.data.dropped} />
+      </>
     );
   }
   const rows = kind === 'all' ? all : all.filter((o) => o.kind === kind);
@@ -81,6 +84,7 @@ function ObjectList() {
         stickyFirstColumn
         empty={<EmptyState title={m.emptyKindTitle}>{m.emptyKindBody}</EmptyState>}
       />
+      <DroppedNote count={query.data.dropped} />
     </Panel>
   );
 }

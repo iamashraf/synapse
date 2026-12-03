@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { addFixtureLayer, ApiError, arrayOf, literal, nullable, num, object, request, ShapeError, speaker, str, type Endpoint, type Parser } from '@/api';
+import { addFixtureLayer, ApiError, arrayOf, droppedOf, field, literal, nullable, num, object, request, rowsOf, ShapeError, speaker, str, type Endpoint, type Parser } from '@/api';
 import { itemKeys, type ItemKey } from './messages';
 
 export type Result = 'yes' | 'partly' | 'no';
@@ -15,15 +15,8 @@ const row = object({
 });
 export type ReviewRow = ReturnType<typeof row>;
 
-const arrayOfUnknown: Parser<unknown[]> = (value, path = '$') => {
-  if (!Array.isArray(value)) throw new ShapeError(path, 'array');
-  return value as unknown[];
-};
-/** A bad row is dropped, not the whole list (design 7). */
-const parseList: Parser<ReviewRow[]> = (value, path) =>
-  object({ reviews: arrayOfUnknown })(value, path).reviews.flatMap((entry) => {
-    try { return [row(entry)]; } catch { return []; }
-  });
+/** A bad row is dropped, not the whole list (design 7); `dropped` says how many. */
+const parseList = object({ reviews: rowsOf(row), dropped: field('reviews', droppedOf(row)) });
 
 /** Exactly the five items, each once. */
 const scorecard: Parser<{ item: ItemKey; score: Result | null; comment: string }[]> = (value, path = '$') => {
@@ -58,7 +51,7 @@ export interface ScoreBody {
   readonly scores: readonly { readonly item: ItemKey; readonly score: Result; readonly comment: string }[];
 }
 
-const listEndpoint = (state: ListState): Endpoint<'/api/reviews', never, ReviewRow[]> => ({ key: 'qualityList', method: 'GET', path: '/api/reviews', parse: parseList, search: `state=${state}` });
+const listEndpoint = (state: ListState): Endpoint<'/api/reviews', never, ReturnType<typeof parseList>> => ({ key: 'qualityList', method: 'GET', path: '/api/reviews', parse: parseList, search: `state=${state}` });
 const reviewEndpoint: Endpoint<'/api/reviews/{cid}', never, Review> = { key: 'qualityReview', method: 'GET', path: '/api/reviews/{cid}', parse: parseReview };
 const scoreEndpoint: Endpoint<'/api/reviews/{cid}/score', ScoreBody, Saved> = { key: 'qualityScore', method: 'PUT', path: '/api/reviews/{cid}/score', parse: parseSaved };
 

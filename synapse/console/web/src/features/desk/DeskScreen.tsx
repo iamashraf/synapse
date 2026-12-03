@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, request, type AcceptHandoff, type Offer } from '@/api';
 import { useCan, useMe } from '@/auth';
-import { Banner, ConfirmDialog, EmptyState, Field, Select, ErrorState, ForbiddenState, matchPath, PageHeader, PanelErrorBoundary, SkeletonRows, useRouter } from '@/ui';
+import { Banner, ConfirmDialog, DroppedNote, EmptyState, Field, Select, ErrorState, ForbiddenState, matchPath, PageHeader, PanelErrorBoundary, SkeletonRows, useRouter } from '@/ui';
 import { ActiveCall } from './ActiveCall';
 import { messages as m } from './messages';
 import { OfferCard } from './OfferCard';
@@ -165,7 +165,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   } else if (offers.isPending) {
     body = <SkeletonRows label={m.offers.title} rows={2} />;
   } else if (list.length === 0) {
-    body = <EmptyState title={m.offers.emptyTitle}>{m.offers.emptyBody}</EmptyState>;
+    body = <><EmptyState title={m.offers.emptyTitle}>{m.offers.emptyBody}</EmptyState><DroppedNote count={offers.data.dropped} /></>;
   } else {
     body = (
       <div className="col g3 desk-offers">
@@ -180,6 +180,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
             onDecline={(o) => { if (busy) return; setBusy(o.eid); decline.mutate(o); }}
           />
         ))}
+        <DroppedNote count={offers.data.dropped} />
       </div>
     );
   }

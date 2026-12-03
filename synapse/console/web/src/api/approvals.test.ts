@@ -24,7 +24,7 @@ describe('approval parsers', () => {
   });
 
   it('drops a row with an unknown action, card kind or state and keeps the rest', () => {
-    const { approvals } = parseApprovalList({ approvals: [
+    const { approvals, dropped } = parseApprovalList({ approvals: [
       { ...row, id: 'bad-tool', tool: 'transfer_money' },
       { ...row, id: 'bad-card', card: { card: 'card-1', kind: 'gold', status: 'active' } },
       { ...row, id: 'bad-state', state: 'approved' },
@@ -32,6 +32,7 @@ describe('approval parsers', () => {
       { ...row, id: 'good', card: null, claimed_by: 'sam', lease_in: 20, state: 'claimed' },
     ] });
     expect(approvals.map((a) => a.id)).toEqual(['good']);
+    expect(dropped).toBe(4);
   });
 
   it('still rejects a list that is not an array', () => {

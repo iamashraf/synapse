@@ -1,6 +1,6 @@
 /** Validators for every modelled response. Add one when you add an endpoint. */
 import {
-  arrayOf, bool, field, jsonValue, literal, nullable, num, object, optional, recordOf, ShapeError, str,
+  arrayOf, bool, droppedOf, field, jsonValue, literal, nullable, num, object, optional, recordOf, rowsOf, ShapeError, str,
   type Infer, type JsonValue, type Parser,
 } from './validate';
 
@@ -166,22 +166,18 @@ export const parseCatalogue = object({
 
 const FLOW_STATES = ['candidate', 'active', 'retired', 'rejected'] as const;
 
-export const parseFlowList = object({
-  items: arrayOf(
-    object({
-      name: str,
-      description: str,
-      active: nullable(str),
-      versions: arrayOf(
-        object({ version: str, state: literal(...FLOW_STATES), sha256: str, createdAt: field('created_at', str), by: str }),
-      ),
-      /** Phone numbers bound to this flow (v1.5). Absent from an older server. */
-      bindings: optional(arrayOf(object({ line: str, version: str, testOnly: field('test_only', bool) }))),
-      can: arrayOf(str),
-    }),
+const parseFlowSummary = object({
+  name: str,
+  description: str,
+  active: nullable(str),
+  versions: arrayOf(
+    object({ version: str, state: literal(...FLOW_STATES), sha256: str, createdAt: field('created_at', str), by: str }),
   ),
-  next: nullable(str),
+  /** Phone numbers bound to this flow (v1.5). Absent from an older server. */
+  bindings: optional(arrayOf(object({ line: str, version: str, testOnly: field('test_only', bool) }))),
+  can: arrayOf(str),
 });
+export const parseFlowList = object({ items: rowsOf(parseFlowSummary), dropped: field('items', droppedOf(parseFlowSummary)), next: nullable(str) });
 
 /** A step: `id` and `type` plus whatever fields the catalogue gives that type. */
 export type FlowNode = { readonly id: string; readonly type: string } & Readonly<Record<string, JsonValue>>;
@@ -263,7 +259,7 @@ export const parseRetrievalList = object({
 });
 export const parseRetrievalSaved = object({ scope: str, settings: parseRetrievalSettings });
 
-export const parseLineList = object({ items: arrayOf(parseLine), next: nullable(str) });
+export const parseLineList = object({ items: rowsOf(parseLine), dropped: field('items', droppedOf(parseLine)), next: nullable(str) });
 
 /* The agent desk (gateway /api/agent/*, synapse/console/agent_api.py). Wire names are snake_case. */
 const parseHandoffKind = literal('voice', 'chat');
@@ -281,20 +277,8 @@ export const parseOffer = object({
   kind: parseHandoffKind,
 });
 
-/** One bad row is dropped, not the list, so a single odd offer never blanks the desk. */
-export const parseOfferList: Parser<{ offers: Infer<typeof parseOffer>[] }> = (value, path = '$') => {
-  const { rows } = object({ rows: field('offers', arrayOf((row: unknown) => row)) })(value, path);
-  return {
-    offers: rows.flatMap((row, index) => {
-      try {
-        return [parseOffer(row, `${path}.offers[${String(index)}]`)];
-      } catch (error) {
-        if (error instanceof ShapeError) return [];
-        throw error;
-      }
-    }),
-  };
-};
+/** One bad row is dropped, not the list, so a single odd offer never blanks the desk; `dropped` says how many. */
+export const parseOfferList = object({ offers: rowsOf(parseOffer), dropped: field('offers', droppedOf(parseOffer)) });
 
 const parseHandoffBase = { eid: str, state: str, room: str, identity: str };
 const parseHistoryLine = object({ seq: num, role: literal('caller', 'agent', 'person'), text: str, ts: str });
@@ -365,20 +349,8 @@ export const parseApproval = object({
   version: num,
 });
 
-/** One bad row is dropped, not the list: an unknown action or card kind never blanks the screen. */
-export const parseApprovalList: Parser<{ approvals: Infer<typeof parseApproval>[] }> = (value, path = '$') => {
-  const { rows } = object({ rows: field('approvals', arrayOf((row: unknown) => row)) })(value, path);
-  return {
-    approvals: rows.flatMap((row, index) => {
-      try {
-        return [parseApproval(row, `${path}.approvals[${String(index)}]`)];
-      } catch (error) {
-        if (error instanceof ShapeError) return [];
-        throw error;
-      }
-    }),
-  };
-};
+/** One bad row is dropped, not the list: an unknown action or card kind never blanks the screen; `dropped` says how many. */
+export const parseApprovalList = object({ approvals: rowsOf(parseApproval), dropped: field('approvals', droppedOf(parseApproval)) });
 export const parseDecideAck = object({ id: str, state: literal('approved', 'rejected', 'edited') });
 
 // A person corrects a captured field of the assistant's pending action (call-state review_routes.py). Card handles only, never digits.

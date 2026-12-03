@@ -1,6 +1,6 @@
 import { isApiError } from '@/api';
 import { useCan } from '@/auth';
-import { EmptyState, ErrorState, ForbiddenState, Link, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, UntrustedText, href, type Column } from '@/ui';
+import { DroppedNote, EmptyState, ErrorState, ForbiddenState, Link, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, UntrustedText, href, type Column } from '@/ui';
 import { MissesBody } from './AgentInsights';
 import { messages } from './messages';
 import { useInsightAgents, useMisses, type InsightAgent } from './queries';
@@ -31,6 +31,7 @@ export function NeedsAttention() {
         {rows.length === 0
           ? <EmptyState title={m.empty}>{m.emptyBody}</EmptyState>
           : <Table label={m.table} columns={columns} rows={rows} getRowId={(r) => r.agent} />}
+        <DroppedNote count={agents.data.dropped} />
         <h3 className="ins-sub">{messages.misses.title}</h3>
         {misses.data && <MissesBody data={misses.data} />}
         {!misses.data && misses.isError && (isApiError(misses.error) && misses.error.forbidden

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { addFixtureLayer, apiQuery, arrayOf, bool, literal, nullable, num, object, str, type Endpoint, type Parser, type Scenario } from '@/api';
+import { addFixtureLayer, apiQuery, arrayOf, bool, droppedOf, field, literal, nullable, num, object, rowsOf, str, type Endpoint, type Parser, type Scenario } from '@/api';
 
 export const STATES = ['draft', 'approved', 'canary', 'active'] as const;
 export type ToolState = (typeof STATES)[number];
@@ -28,8 +28,8 @@ const post = <P extends string, B, R>(key: string, path: P, parse: (v: unknown, 
 
 /** Defined here because src/api/endpoints.ts is shared with other pages. Keys are unique to this feature. */
 export const toolsEndpoints = {
-  tools: get('tools', '/api/tools', object({ items: arrayOf(tool) })),
-  connectors: get('connectors', '/api/connectors', object({ items: arrayOf(connector) })),
+  tools: get('tools', '/api/tools', object({ items: rowsOf(tool), dropped: field('items', droppedOf(tool)) })),
+  connectors: get('connectors', '/api/connectors', object({ items: rowsOf(connector), dropped: field('items', droppedOf(connector)) })),
   approve: post<'/api/tools/{name}/approve', never, ReturnType<typeof moved>>('toolApprove', '/api/tools/{name}/approve', moved),
   canary: post<'/api/tools/{name}/canary', never, ReturnType<typeof moved>>('toolCanary', '/api/tools/{name}/canary', moved),
   activate: post<'/api/tools/{name}/activate', never, ReturnType<typeof moved>>('toolActivate', '/api/tools/{name}/activate', moved),

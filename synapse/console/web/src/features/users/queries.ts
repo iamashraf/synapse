@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiQuery, arrayOf, endpoints, bool, literal, nullable, object, optional, rowsOf, setTransport, str, type Endpoint, type Parser, type Scenario } from '@/api';
+import { apiQuery, arrayOf, droppedOf, endpoints, bool, literal, nullable, object, optional, rowsOf, setTransport, str, type Endpoint, type Parser, type Scenario } from '@/api';
 import { ROLES } from '@/api/schemas';
 import { field } from '@/api/validate';
 
@@ -27,7 +27,7 @@ const user = object({
 });
 export type UserItem = ReturnType<typeof user>;
 
-const userList = object({ items: rowsOf(user) });
+const userList = object({ items: rowsOf(user), dropped: field('items', droppedOf(user)) });
 const userOne = object({ user });
 const invited = object({ user, invite: object({ code: str, expiresAt: field('expires_at', str) }) });
 const teamList = object({ items: arrayOf(team) });

@@ -7,6 +7,7 @@ export { Button } from './Button';
 export { ConfirmDialog } from './ConfirmDialog';
 export { cx } from './cx';
 export { Dialog, DialogBody, DialogFooter } from './Dialog';
+export { DroppedNote } from './DroppedNote';
 export { ExternalLink } from './ExternalLink';
 export { Field, Input, type FieldControlProps } from './Field';
 export { Grid } from './Grid';

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { isApiError, type Line, type Role, type Scenario } from '@/api';
 import { Can, roleName, rolesFor, useMe } from '@/auth';
 import { isLiveStale, useLiveState } from '@/live';
-import { Button, EmptyState, ErrorState, ForbiddenNotice, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, UntrustedText, formatDateTime, formatVersion, type Column } from '@/ui';
+import { Button, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, UntrustedText, formatDateTime, formatVersion, type Column } from '@/ui';
 import { BindDialog } from './BindDialog';
 import { messages } from './messages';
 import { useFlowVersions, useLines } from './queries';
@@ -74,6 +74,7 @@ function LinesPanel({ scenario }: { readonly scenario?: Scenario }) {
         )}
         <Panel title={messages.title} body="flat">
           <Table label={messages.tableLabel} columns={columns} rows={lines} getRowId={(line) => line.id} stale={stale} />
+          <DroppedNote count={query.data.dropped} />
         </Panel>
         {dialog && chosen && flows.data && (
           <BindDialog key={dialog.n} open={dialog.open} line={chosen} flows={flows.data.items} onClose={() => { setDialog((d) => d && { ...d, open: false }); }} />

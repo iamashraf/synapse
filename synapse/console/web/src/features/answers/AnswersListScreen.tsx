@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { EmptyState, formatClock, formatDateTime, href, Icon, PageHeader, Segmented, SkeletonRows, Table, UntrustedText, useRouter, type Column } from '@/ui';
+import { DroppedNote, EmptyState, formatClock, formatDateTime, href, Icon, PageHeader, Segmented, SkeletonRows, Table, UntrustedText, useRouter, type Column } from '@/ui';
 import { messages as m } from './messages';
 import { isRefused, Outcome, ReviewPill, score } from './outcome';
 import { Problem } from './Problem';
@@ -22,7 +22,7 @@ export default function AnswersListScreen() {
   const { navigate } = useRouter();
   const [filter, setFilter] = useState<ListFilter>('review');
   const query = useAnswerList(filter);
-  const rows = query.data;
+  const rows = query.data?.answers;
   return (
     <div className="an">
       <PageHeader title={m.list.title}>{m.list.note}</PageHeader>
@@ -43,6 +43,7 @@ export default function AnswersListScreen() {
             onActivate={(r) => { navigate(href('/knowledge/answers/:aid', { aid: r.answer_id })); }}
             empty={<EmptyState title={m.list.empty[filter].title}>{m.list.empty[filter].body}</EmptyState>}
           />
+          <DroppedNote count={query.data?.dropped} />
         </div>
       ) : query.isError ? null : (
         <SkeletonRows label={m.list.loading} />

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { addFixtureLayer, apiQuery, arrayOf, bool, field, literal, nullable, num, object, optional, request, str, type Endpoint, type Parser } from '@/api';
+import { addFixtureLayer, apiQuery, arrayOf, bool, droppedOf, field, literal, nullable, num, object, optional, request, rowsOf, str, type Endpoint, type Parser } from '@/api';
 import { recordOf } from '@/api/validate';
 
 /** The closed list of feedback reasons (synapse/console/prompts_api.py CODES). */
@@ -19,7 +19,7 @@ const agentRow = object({
   agent: str, active: nullable(str), running: nullable(str), pendingRollout: field('pending_rollout', nullable(bool)),
   candidates: num, safetyCritical: field('safety_critical', bool),
 });
-const agents = object({ agents: arrayOf(agentRow), evidence: evidenceStatus, writable: bool });
+const agents = object({ agents: rowsOf(agentRow), dropped: field('agents', droppedOf(agentRow)), evidence: evidenceStatus, writable: bool });
 
 const feedback = object({
   id: num, version: str, callId: field('call_id', nullable(str)), code: str, note: str, score: nullable(num),

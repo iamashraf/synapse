@@ -22,6 +22,7 @@ describe('GET /api/users parsing', () => {
   it('drops one row it cannot read instead of failing the whole list', () => {
     const items = usersEndpoints.users.parse({ items: [other, { ...row27, role: 'auditor', roles: ['auditor'] }] }).items;
     expect(items.map((u) => u.name)).toEqual(['demo-admin-1']);
+    expect(usersEndpoints.users.parse({ items: [other, { ...row27, role: 'auditor' }] }).dropped).toBe(1);
   });
 
   it('still fails when the envelope itself is wrong', () => {

@@ -50,6 +50,13 @@ describe('audit page', () => {
     expect(within(table).getByText('tool:t2')).toBeTruthy();
   });
 
+  it('fails the whole page on one unreadable row: a gap in a hash-chained log must not pass as the full log', async () => {
+    ok([row(1), { ...row(2), outcome: 7 }]);
+    open();
+    expect(await screen.findByText('The audit log is not available')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Audit log' })).toBeNull();
+  });
+
   it('has loading, empty, error and forbidden states', async () => {  // mutant: error shown as empty
     ok([]);
     const a = open();

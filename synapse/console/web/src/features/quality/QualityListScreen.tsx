@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Banner, Button, EmptyState, formatClock, formatDateTime, Icon, PageHeader, Pill, Segmented, SkeletonRows, Table, UntrustedText, href, useRouter, type Column } from '@/ui';
+import { Banner, Button, DroppedNote, EmptyState, formatClock, formatDateTime, Icon, PageHeader, Pill, Segmented, SkeletonRows, Table, UntrustedText, href, useRouter, type Column } from '@/ui';
 import { itemKeys, messages as m } from './messages';
 import { Problem } from './Problem';
 import { useReviewList, type ListState, type ReviewRow } from './queries';
@@ -41,7 +41,7 @@ export default function QualityListScreen() {
   const query = useReviewList(state);
   // The rows on screen. A refetch updates them in place but never reorders or adds: new calls wait behind the banner.
   const [snap, setSnap] = useState<{ readonly state: ListState; readonly rows: readonly ReviewRow[] } | null>(null);
-  const latest = query.data;
+  const latest = query.data?.reviews;
   if (latest && snap?.state !== state) setSnap({ state, rows: order(latest) });
 
   const fresh = latest ? new Map(latest.map((r) => [r.call_id, r])) : new Map<string, ReviewRow>();
@@ -78,6 +78,7 @@ export default function QualityListScreen() {
       ) : query.isError ? null : (
         <SkeletonRows label={m.list.loading} />
       )}
+      <DroppedNote count={query.data?.dropped} />
     </div>
   );
 }

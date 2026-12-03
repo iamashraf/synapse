@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isApiError, request, type Scenario } from '@/api';
 import { Can, roleName, rolesFor, useMe } from '@/auth';
 import { isLiveStale, useLiveState } from '@/live';
-import { Banner, Button, ConfirmDialog, EmptyState, ErrorState, Field, ForbiddenNotice, IdText, Input, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, UntrustedText, useToast, type Column } from '@/ui';
+import { Banner, Button, ConfirmDialog, DroppedNote, EmptyState, ErrorState, Field, ForbiddenNotice, IdText, Input, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, UntrustedText, useToast, type Column } from '@/ui';
 import ToolDetail from './ToolDetail';
 import { messages } from './messages';
 import { STATES, toolsEndpoints, toolsKey, useConnectors, useTools, type Connector, type GroundResult, type Tool } from './queries';
@@ -92,6 +92,7 @@ function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly 
       <Panel title={messages.title} body="flat">
         <Table label={messages.tableLabel} columns={columns} rows={tools} getRowId={(t) => t.name} stale={stale} />
       </Panel>
+      <DroppedNote count={query.data.dropped} />
       {picked && (
         <ToolDetail key={picked.name} tool={picked} onClose={() => { setSelected(null); }} />
       )}
@@ -213,6 +214,7 @@ function ConnectorsPanel({ log }: { readonly log: (t: string) => void }) {
     <Panel title={c.title} body="flat" actions={<Can action="tools.draft"><Button size="sm" onClick={() => { setDialog((d) => ({ open: true, n: (d?.n ?? 0) + 1 })); }}>{c.add}</Button></Can>}>
       <p className="tools-note">{c.owner}</p>
       {body}
+      <DroppedNote count={query.data?.dropped} />
       {dialog && <AddHostDialog key={dialog.n} open={dialog.open} log={log} onClose={() => { setDialog((d) => d && { ...d, open: false }); }} />}
     </Panel>
   );

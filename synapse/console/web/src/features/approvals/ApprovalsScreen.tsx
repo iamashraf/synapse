@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, request, type Approval, type DecideBody } from '@/api';
 import { useMe } from '@/auth';
 import {
-  Banner, Button, EmptyState, ErrorState, ForbiddenState, Icon, PageHeader, Pill, SkeletonRows, UntrustedText, cx, formatDuration,
+  Banner, Button, DroppedNote, EmptyState, ErrorState, ForbiddenState, Icon, PageHeader, Pill, SkeletonRows, UntrustedText, cx, formatDuration,
 } from '@/ui';
 import { messages as m } from './messages';
 import { approvalsTestIds } from './testIds';
@@ -211,6 +211,7 @@ export default function ApprovalsScreen() {
       </div>
       {data && query.isError && <div className="appr-notice"><Banner tone="warning" title={m.stale.title}>{m.stale.body}</Banner></div>}
       {body}
+      <DroppedNote count={data?.dropped} />
     </>
   );
 }

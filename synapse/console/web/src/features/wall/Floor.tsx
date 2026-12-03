@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError } from '@/api';
 import { useCan } from '@/auth';
-import { Button, EmptyState, Panel, PanelErrorBoundary, Pill, Segmented, SkeletonRows, StatTile, UntrustedText, formatDuration, href, presenceTone, useRouter } from '@/ui';
+import { Button, DroppedNote, EmptyState, Panel, PanelErrorBoundary, Pill, Segmented, SkeletonRows, StatTile, UntrustedText, formatDuration, href, presenceTone, useRouter } from '@/ui';
 import { useFloorAlerts, useFloorTeam, type FloorTeam, type FloorWindow } from './floorQueries';
 import { messages } from './messages';
 
@@ -92,6 +92,7 @@ function Attention({ team }: { readonly team: FloorTeam | undefined }) {
             ))}
           </ul>
         )}
+        <DroppedNote count={approvals.data?.dropped} />
       </Panel>
     </PanelErrorBoundary>
   );

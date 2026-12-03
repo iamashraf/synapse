@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { isApiError, type FlowSummary, type Role, type Scenario } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
 import { isLiveStale, useLiveState } from '@/live';
-import { Button, EmptyState, ErrorState, ForbiddenNotice, Icon, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, UntrustedText, flowStateLabel, formatVersion, type Column } from '@/ui';
+import { Button, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, Icon, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, UntrustedText, flowStateLabel, formatVersion, type Column } from '@/ui';
 import { formatWhen, latestVersion, stateTone } from '../format';
 import { messages } from '../messages';
 import { useFlows } from '../queries';
@@ -77,6 +77,7 @@ export function FlowsPanel({ scenario }: { readonly scenario?: Scenario }) {
         <PanelErrorBoundary what="the flows list">
           <Panel title={messages.listLabel} body="flat">
             <Table label={messages.tableLabel} columns={columns} rows={flows} getRowId={(flow) => flow.name} {...(open === null ? {} : { selectedId: open })} stale={stale} />
+            <DroppedNote count={query.data.dropped} />
           </Panel>
         </PanelErrorBoundary>
         {selected && (

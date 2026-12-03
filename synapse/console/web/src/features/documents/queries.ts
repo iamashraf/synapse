@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { addFixtureLayer, arrayOf, bool, isApiError, literal, nullable, num, object, request, str, type Endpoint } from '@/api';
+import { addFixtureLayer, arrayOf, bool, droppedOf, field, isApiError, literal, nullable, num, object, request, rowsOf, str, type Endpoint } from '@/api';
 
 const item = {
   id: str, title: str, audience: literal('public', 'verified'), effective_date: str, chars: num, sha256: str, status: literal('draft', 'approved', 'withdrawn'), builtin: bool, tags: arrayOf(str),
 };
 const detail = { ...item, approved_by: str, sections: num, preview: str, withdrawn_by: nullable(str), withdrawn_at: nullable(str), superseded_by: nullable(str) };
-const parseList = object({ documents: arrayOf(object(item)) });
+const parseList = object({ documents: rowsOf(object(item)), dropped: field('documents', droppedOf(object(item))) });
+export type DocList = ReturnType<typeof parseList>;
 const parseDetail = object(detail);
 const parseUploaded = object({ ...detail, upload_sha256: str, upload_bytes: num });
 const parseRejected = object({ rejected: bool });
@@ -31,7 +32,7 @@ const rejectDelete: Endpoint<'/api/documents/{doc_id}', never, ReturnType<typeof
 // The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).documentsLayer(r));
 
-export const useDocumentList = () => useQuery({ queryKey: ['documents', 'list'], queryFn: ({ signal }) => request(listGet, { signal }).then((r) => r.documents) });
+export const useDocumentList = () => useQuery({ queryKey: ['documents', 'list'], queryFn: ({ signal }) => request(listGet, { signal }) });
 export const useDocument = (id: string) => useQuery({ queryKey: ['documents', 'detail', id], queryFn: ({ signal }) => request(detailGet, { params: { doc_id: id }, signal }) });
 
 // Above the console's 45 s wait on the knowledge service (synapse/console/__main__.py), so the server's own answer comes first.
@@ -60,9 +61,9 @@ export const useUpload = () => {
   const client = useQueryClient();
   return useChanging((body: UploadBody) => {
     const id = body.filename.replace(/\.[a-z]+$/, '');
-    const before = client.getQueryData<DocRow[]>(['documents', 'list']);
+    const before = client.getQueryData<DocList>(['documents', 'list']);
     // A draft under this name is this upload only if the name was not listed before: names are never reused.
-    const absent = before !== undefined && !before.some((r) => r.id === id);
+    const absent = before?.dropped === 0 && !before.documents.some((r) => r.id === id);  // an unreadable row may be that name
     return settle(request(uploadPost, { body, timeoutMs: WRITE_TIMEOUT_MS }), id, (d) => absent && d.status === 'draft');
   });
 };

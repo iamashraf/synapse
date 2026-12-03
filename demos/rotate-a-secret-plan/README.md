@@ -1,6 +1,6 @@
 # Rotate a secret: the plan
 
-> Status: not recorded (PL12). The spec and `narration.json` are authored against the current product (2026-11-30); nothing has run against the live stack.
+> Status: take 1 staged 2026-12-02 (stack main 717d636e), waiting for owner approval.
 
 `synapse rotate` prints a plan first. It names the class, what changes and which services it recreates, ends with "nothing changed; re-run with --yes to apply", and writes nothing without `--yes`. A file count proves it. About 1:15, 9 lines (111 words), one seat.
 

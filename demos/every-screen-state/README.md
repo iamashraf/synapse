@@ -1,6 +1,6 @@
 # Every screen state
 
-> Status: not recorded. The spec ran once as a fixture dry run (it passes, 1.7 min on fallback timings). Clips are not made and no take exists. Times are filled in after the first accepted take.
+> Status: take 1 staged 2026-12-02 (stack main 717d636e), waiting for owner approval.
 
 The console's Panel states page shows one panel in every state: loading, empty, error, disconnected, permission denied, live data by role, hidden or disabled, masked reveal and feedback. Every real screen uses these same panels. One seat (the fixture console), about 1.5 minutes, 15 narrated lines.
 

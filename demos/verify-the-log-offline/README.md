@@ -1,6 +1,6 @@
 # Verify a signed log offline
 
-> Status: not recorded (PL07). The spec and `narration.json` are authored against the current product (2026-11-30); nothing has run against the live stack.
+> Status: take 1 staged 2026-12-02 (stack main 717d636e), waiting for owner approval.
 
 A signed audit log is checked on a machine that runs nothing else, with only the log and its key folder. One changed word on a copy breaks the check, and the check names the file, line and row. About 1:00, 9 lines (119 words), one seat.
 

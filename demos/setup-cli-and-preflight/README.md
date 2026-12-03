@@ -29,7 +29,8 @@ The spec asserts every narrated claim: OK lines in doctor, `running healthy` in 
 ## Owner steps before each take
 
 1. DEMO_REPO has `.venv`, `.secrets`, `.pki` and the console web build (`synapse/console/web/dist`).
-2. `DEMO_PREFLIGHT_REPO`: a clean linked worktree of main with `.venv` linked (`git worktree add --detach ~/synapse-run/preflight-clean main; ln -s $HOME/github_space/synapse/.venv ~/synapse-run/preflight-clean/.venv`). Preflight FAILs "repo flows/ untouched" when `git status flows/` shows any change, and the main checkout's `flows/` changes whenever a demo publishes a flow (it does today). The spec refuses otherwise.
+2. The worktree also needs `e2e/node_modules` and `synapse/console/web/{node_modules,dist}` linked from the main checkout (browser steps FAIL without them).
+   `DEMO_PREFLIGHT_REPO`: a clean linked worktree of main with `.venv` linked (`git worktree add --detach ~/synapse-run/preflight-clean main; ln -s $HOME/github_space/synapse/.venv ~/synapse-run/preflight-clean/.venv`). Preflight FAILs "repo flows/ untouched" when `git status flows/` shows any change, and the main checkout's `flows/` changes whenever a demo publishes a flow (it does today). The spec refuses otherwise.
 3. Ports 18901 and 18902 free.
 4. Clips made (see Reproduce).
 

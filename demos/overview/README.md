@@ -1,6 +1,6 @@
 # The overview
 
-> Status: not recorded (PL04). The spec and `narration.json` are authored against the current product (2026-11-30); nothing has run against the live stack.
+> Status: take 1 staged 2026-12-02 (stack main 717d636e), waiting for owner approval.
 
 The overview is one page with a card for each area: flows, phone numbers, specialist agents, the seven-day model cost, quality and the recent audit rows. Each card opens its page. About 1:00, 9 lines (113 words), one seat.
 

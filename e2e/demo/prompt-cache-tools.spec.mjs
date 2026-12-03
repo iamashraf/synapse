@@ -13,8 +13,8 @@ test(`${ID} token count and cache replay per call`, async ({ kase }) => {
   test.setTimeout(10 * 60 * 1000);
   needEnv('DEMO_CONFIRM', 'DEMO_CREDIT_CONFIRM');
   const shots = {
-    count: sh(`PYTHONPATH=. ${PY} scripts/cache_count_tokens.py`, { timeout: 300000, show: '.venv/bin/python scripts/cache_count_tokens.py' }),
-    replay: sh(`PYTHONPATH=. ${PY} scripts/cache_replay.py --simulate`, { show: '.venv/bin/python scripts/cache_replay.py --simulate' }),
+    count: sh(`PYTHONPATH=. ${PY} scripts/cache_count_tokens.py`, { timeout: 300000, show: 'PYTHONPATH=. .venv/bin/python scripts/cache_count_tokens.py' }),
+    replay: sh(`PYTHONPATH=. ${PY} scripts/cache_replay.py --simulate`, { show: 'PYTHONPATH=. .venv/bin/python scripts/cache_replay.py --simulate' }),
   };
   const rows = shots.count.out.trim().split('\n');
   need(shots.count.code === 0 && rows.length >= 8 && rows.every((l) => /^\S+\s+claude-\S+\s+\d+\s+(UNDER|over)\b/.test(l)), 'the count is not at least 8 rows of "<site> <model> <n> over|UNDER"');

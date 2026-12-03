@@ -1,6 +1,6 @@
 # One console, four roles
 
-> Status: not recorded (PL01). The spec and `narration.json` are authored against the current product (2026-11-30); nothing has run against the live stack.
+> Status: take 1 staged 2026-12-02 (stack main 717d636e), waiting for owner approval.
 
 One console serves four kinds of staff. Each role sees only its own pages, and any other page says "Not available" and names the role it needs. This video signs in as an agent, a supervisor, a flow designer and an admin, then as one person who is both admin and supervisor. About 1:15, 13 lines (172 words), 5 seats.
 
@@ -51,7 +51,7 @@ export DEMO_OUT=$HOME/synapse-run/demo-out D=$HOME/synapse-run/demo-out/one-cons
 scripts/demo_narration.sh one-console-four-roles
 cd e2e && DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md perl -e 'alarm 420; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/one-console-four-roles.spec.mjs
 cd .. && node scripts/check_demo_gaps.mjs $D
-node scripts/demo_narrated_mux.mjs $D $D/one-console-four-roles-demo.mp4 --seat agent=$D/agent.webm --seat supervisor=$D/supervisor.webm --seat admin=$D/admin.webm --seat stacked=$D/stacked.webm
+node scripts/demo_narrated_mux.mjs $D $D/one-console-four-roles-demo.mp4 --seat agent=$D/agent.webm --seat supervisor=$D/supervisor.webm --seat designer=$D/designer.webm --seat admin=$D/admin.webm --seat stacked=$D/stacked.webm
 python3 scripts/check_demo_assets.py
 ```
 

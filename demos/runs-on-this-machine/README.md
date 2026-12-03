@@ -1,6 +1,6 @@
 # Where each model runs
 
-> Status: not recorded (PL09). The spec and `narration.json` are authored against the current product (2026-11-30); nothing has run against the live stack.
+> Status: take 1 staged 2026-12-02 (stack main 717d636e), waiting for owner approval.
 
 `synapse.providers status` prints every role, its model, and whether its data leaves the machine. The cloud profile says yes for every role. The local profile says no for every role and refuses any cloud entry on load. About 1:15, 9 lines (112 words), one seat.
 

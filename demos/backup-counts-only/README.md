@@ -1,6 +1,6 @@
 # Backup, counts only
 
-> Status: not recorded. The spec and narration are written; no live take or dry run has run. Times are filled in after the first accepted take.
+> Status: take 1 staged 2026-12-02 (stack main 717d636e), waiting for owner approval.
 
 The nightly backup copies every store and prints only names and statuses. The terminal shows that it ran, that each store and each audit log is ok, and that no credential went in. One seat (operator), about 45 seconds, 11 narrated lines.
 

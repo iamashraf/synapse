@@ -1,6 +1,6 @@
 # Prompt cache tools
 
-> Status: not recorded. The spec and narration are written; no live take or dry run has run. Times are filled in after the first accepted take.
+> Status: take 1 staged 2026-12-02 (stack main 717d636e), waiting for owner approval.
 
 Two scripts show whether each Claude call site's repeated prefix is long enough to cache, and what a cache would save. The first counts tokens with the free count endpoint. The second replays a simulated cache and makes no API call. One seat (operator), about 45 seconds, 11 narrated lines.
 

@@ -1,6 +1,6 @@
 # One-machine stack
 
-> Status: not recorded. The spec and narration are written; no live take or dry run has run. Times are filled in after the first accepted take.
+> Status: take 1 staged 2026-12-02 (stack main 717d636e), waiting for owner approval.
 
 Every service, Langfuse included, runs from one compose stack on one machine. Extras (demo accounts, mutual TLS, telemetry, local models, the observer) are overlays and profiles that stay off until a variable turns them on. One seat (operator), about 1 minute, 9 narrated lines.
 

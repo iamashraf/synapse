@@ -1,6 +1,6 @@
 # Your own settings
 
-> Status: not recorded (PL03). The spec and `narration.json` are authored against the current product (2026-11-30); nothing has run against the live stack.
+> Status: take 1 staged 2026-12-02 (stack main 717d636e), waiting for owner approval.
 
 Settings holds a person's own password and how the console looks. The video switches the theme and the density, shows the password rules, and then repeats a wrong current password until the console says "Too many attempts." About 1:00, 10 lines (121 words), one seat.
 

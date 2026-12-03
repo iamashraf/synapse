@@ -88,7 +88,7 @@ def front_step_harness(tmp_path, **kw):
 
 def test_front_step_hides_lost_card_tools(tmp_path):
     h = front_step_harness(tmp_path)
-    assert tool_ids(h) == {"check_verification", "transfer", "end_call", STEP_REFUSED_TOOL}
+    assert tool_ids(h) == {"check_verification", "transfer", STEP_REFUSED_TOOL}
 
 
 def test_verify_caller_survives_under_the_bound_main_line_v004_front_step(tmp_path):  # c0 M3: it was stripped under a bound flow
@@ -99,7 +99,7 @@ def test_verify_caller_survives_under_the_bound_main_line_v004_front_step(tmp_pa
 
 def test_lost_card_step_tools_are_exactly_its_list(tmp_path):
     h = lost_card_harness(tmp_path, start=lambda **k: LostCard(step=LOST, **k))
-    assert tool_ids(h) == {*LOST.tools, "transfer", "end_call", STEP_REFUSED_TOOL}
+    assert tool_ids(h) == {*LOST.tools, "transfer", STEP_REFUSED_TOOL}
 
 
 def test_transfer_to_target_not_in_step_gives_no_such_agent_without_service_call(tmp_path):
@@ -332,7 +332,7 @@ def test_default_line_starts_front_door_with_greeting(tmp_path):
     assert isinstance(agent, FrontDoor) and agent._step == FRONT and h.engine.view.step == "front"
     assert h.assistant_texts() == [LINES["GREETING"]]
     assert flow_now(h)["effects_done"] is True  # posted once the greeting had been spoken
-    assert {t.id for t in agent.tools} == {"check_verification", "transfer", "end_call", STEP_REFUSED_TOOL}
+    assert {t.id for t in agent.tools} == {"check_verification", "transfer", STEP_REFUSED_TOOL}
 
 
 def test_greeting_text_equals_lines_greeting(tmp_path):
@@ -413,7 +413,7 @@ def test_assistant_reply_length_is_posted_as_spoken(tmp_path):
 def test_model_sees_only_the_steps_tools(tmp_path):
     h = harness(tmp_path, engine=True, flows_root=flows_for(tmp_path), responses=[say("hello", "Hi there.")])
     h.run("hello")
-    assert h.fake.tools[-1] == ["check_verification", "end_call", "transfer"]
+    assert h.fake.tools[-1] == ["check_verification", "transfer"]
 
 
 # --- agent.py

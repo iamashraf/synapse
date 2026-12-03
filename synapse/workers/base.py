@@ -27,7 +27,7 @@ from synapse.interventions import COACH_NOTES, handback_note
 from synapse.tracing import emit_span
 from synapse.workers import lines, memory_offer, pace
 from synapse.workers.backchannel import hold_backchannels
-from synapse.workers.closing import make_end_call_tool
+from synapse.workers.closing import enabled as closing_enabled, make_end_call_tool
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query)
 from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
@@ -253,8 +253,9 @@ class SynapseAgent(Agent):
         # id= is the label, so the handoff item names the agent the registry and call-state know
         humans = humans or (step is not None and "handoff_human" in step.on)  # a person edge needs the tool even with the flag off: its failure says "unavailable"
         self._base_instructions = (system_prompt(self.label).text if instructions is None else instructions) + studio_teams(step)
+        self._closes = self.closes_calls and closing_enabled()  # off: the tool list is exactly as before
         super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label,
-                         tools=[*([make_request_human_tool()] if humans else []), *([make_end_call_tool()] if self.closes_calls else [])])
+                         tools=[*([make_request_human_tool()] if humans else []), *([make_end_call_tool()] if self._closes else [])])
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
         self._cold_prompt = by_handoff  # its first model call has the longer deadline
         self._humans = humans
@@ -269,7 +270,7 @@ class SynapseAgent(Agent):
             self._chat_ctx = self._chat_ctx.copy(tools=self._tools)
 
     def _step_tools(self, step: AgentStep) -> list:
-        keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") and e != "handoff_human" for e in step.on) else set()) | ({"request_human"} if self._humans else set()) | ({"end_call"} if self.closes_calls else set())
+        keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") and e != "handoff_human" for e in step.on) else set()) | ({"request_human"} if self._humans else set()) | ({"end_call"} if self._closes else set())
         # registry tools are gated by their state and the call's allow-list (connector_tools), not by the step's own tool list
         return [t for t in self._all_tools if t.id in keep] + self._connector_tools + [step_refused]
 

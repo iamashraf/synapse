@@ -211,6 +211,8 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
         # create token's life still works; nothing is cached here (ADR 0096)
         r = await up("POST", f"/calls/{s.call_id}/voice-leg" if s.channel == "chat" else f"/calls/{s.call_id}/token", s)
         if r.status_code == 404:  # call-state answers an unknown, ended or chat-only call alike: no voice token for this call
+            if s.channel != "chat":  # the call is over (the agent ended it and the page's rejoin lands here): end it as /customer/end does, so the one feedback post works
+                s.ended, s.fb_keypad, s.keypad = True, s.keypad, ""
             raise Fail(409, "conflict")
         if r.status_code != 200:
             raise _fail_from(r)

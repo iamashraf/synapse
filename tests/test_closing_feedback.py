@@ -1,12 +1,14 @@
 """Goodbye before ending: the caller says they are done, the model calls end_call, code asks once for feedback; the next
-end_call (an answer or a refusal) or a silence says the goodbye and ends the call. A new request instead carries on."""
+end_call (an answer or a refusal) or a silence says the goodbye and ends the call. A new request instead carries on.
+Behind SYNAPSE_CLOSING_FEEDBACK=1 (on for every test here but the one that checks the default)."""
 import asyncio
 
 import pytest
-from fake_llm import call, say
-from session_harness import fake_job_ctx, harness, run_shutdown
+from fake_llm import call, calls, say
+from session_harness import fake_job_ctx, harness, lost_card_harness, run_shutdown
 from test_idle_caller import idle, said, watched
 
+from livekit.agents import AgentTask
 from synapse.workers import agent, lines
 from synapse.workers.closing import REFUSED
 from synapse.workers.front_door import FrontDoor
@@ -15,6 +17,16 @@ from synapse.workers.knowledge import GeneralHelp
 from synapse.workers.lost_card import LostCard
 
 DONE = "No, that's everything, thanks"
+
+
+@pytest.fixture(autouse=True)
+def switched_on(monkeypatch):
+    monkeypatch.setenv("SYNAPSE_CLOSING_FEEDBACK", "1")
+
+
+def test_off_by_default_no_agent_holds_the_tool(monkeypatch):
+    monkeypatch.delenv("SYNAPSE_CLOSING_FEEDBACK")
+    assert "end_call" not in {t.id for t in FrontDoor().tools} | {t.id for t in LostCard().tools}
 
 
 def settle(h):
@@ -37,6 +49,22 @@ def test_the_answer_gets_the_goodbye_in_full_and_the_call_ends(tmp_path, answer)
     assert said(h)[-2:] == [lines.FEEDBACK_ASK, lines.GOODBYE] and said(h).count(lines.FEEDBACK_ASK) == 1
     assert h.said(lines.GOODBYE).allow_interruptions is False  # the caller cannot cut the goodbye off
     assert h.closed and h.deps.closing == "done"
+
+
+def test_two_calls_in_one_turn_ask_and_do_not_say_goodbye(tmp_path):
+    h = watched(harness(tmp_path, responses=[calls(DONE, ("end_call", {}), ("end_call", {}))]))
+    h.run(DONE)
+    settle(h)
+    assert said(h)[-1] == lines.FEEDBACK_ASK and lines.GOODBYE not in said(h) and not h.closed
+
+
+def test_not_while_the_caller_is_asked_to_confirm(tmp_path):
+    h = watched(lost_card_harness(tmp_path, responses=[call("freeze my debit card", "request_freeze", card="card-1"),
+                                                       call(DONE, "end_call")]))
+    h.run("freeze my debit card")
+    assert isinstance(h.session.current_agent, AgentTask)
+    h.run(DONE)  # the confirmation takes the turn: the model is not asked
+    assert lines.FEEDBACK_ASK not in said(h) and lines.GOODBYE not in said(h) and not h.closed
 
 
 def test_silence_after_the_ask_gets_the_goodbye_not_are_you_still_there(tmp_path):

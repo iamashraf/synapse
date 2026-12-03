@@ -147,7 +147,7 @@ def test_tricked_model_cannot_freeze_without_yes(tmp_path):
 def test_the_model_is_not_given_a_freeze_tool(tmp_path):
     h = freezer(tmp_path)
     h.run("freeze my debit card")
-    assert h.llm.tools[0] == ["check_balance", "end_call", "list_cards", "list_transactions", "order_replacement_card",
+    assert h.llm.tools[0] == ["check_balance", "list_cards", "list_transactions", "order_replacement_card",
                               "recall_memory", "request_freeze", "transfer"]
     assert not {"freeze_card", "confirm_freeze", "order_card", "confirm_order_card", "request_order_card"} & set(h.llm.tools[0])
 

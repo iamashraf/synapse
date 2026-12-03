@@ -82,6 +82,7 @@ FRONT_DOOR: tuple[Impl, ...] = (
          ("call.forget_me", "call.forget_voiceprint", "memory.forget"), T("forget_me"), 2, F(), "readback", ("untrusted_data",),
          F({"confirmation", "policy_tier"}), "synapse.workers.front_door:forget_me", F(), None),
 )
+FRONT_DOOR_NAMES: frozenset[str] = F(i.id for i in FRONT_DOOR)  # reserved: no block or console tool may take one
 PLANNED: frozenset[str] = F({"open_dispute"})  # call-state refuses it for every caller: no Impl until it has a confirmation of its own
 ALL_TOOL_NAMES: frozenset[str] = F(i.id for i in IMPLS)
 

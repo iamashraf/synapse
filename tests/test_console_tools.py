@@ -100,7 +100,7 @@ def test_ground_check_reasons_and_never_activates(env):
 def test_builtin_tools_unchanged_and_listed_active(env):
     items = env.admin.get("/api/tools").json()["items"]
     assert {"name": "list_cards", "title": "List the caller's cards", "connector": None, "state": "active", "builtin": True} in items
-    assert mk(env.admin, name="list_cards").status_code == 422  # cannot shadow a built-in
+    assert mk(env.admin, name="list_cards").status_code == 422 == mk(env.admin, name="forget_me").status_code  # cannot shadow a built-in
 
 
 def test_ui_contract_canary_body_and_audit_fields(tmp_path):

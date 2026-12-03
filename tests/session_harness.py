@@ -484,7 +484,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
 
     ctx = FakeJobCtx(participant)
     ctx.checkpoints, ctx.save_kwargs, ctx.checkpoint_cancelled, ctx.seeded, ctx.lines = [], {}, False, [], []
-    ctx.timings = []
+    ctx.timings, ctx.cuts = [], []
     if metadata is not None:
         ctx.job.metadata = json.dumps(metadata)
 
@@ -554,6 +554,11 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
         async def transcript(self, who, text, final=True, origin=None, grounding=None, timings=None):
             ctx.lines.append((who, text, origin or self.origin))
             ctx.timings.append((who, timings))
+            return len(ctx.lines) - 1  # a seq, as the real client's 204
+
+        async def transcript_cut(self, who):
+            ctx.cuts.append((who, len(ctx.lines) - 1))
+            return True
 
         def seed_seq(self, rec):
             ctx.seeded.append(rec.get("transcript_next_seq"))

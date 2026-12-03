@@ -107,7 +107,8 @@ _DOC = {
     "tags.read": "Read knowledge tags and at most three short excerpts.",
     "draft.propose": "Stage one complete body for the admin to accept. It writes nothing.",
     "sandbox.run": "Run one sandbox turn on a draft or version.",
-    "gate.request": "Ask the admin to submit a draft for the gate. Only the admin can confirm it.",
+    "gate.request": ("Ask the admin to submit a saved draft for the gate. Only the admin can confirm it. A proposal is not a "
+                     "saved draft until the admin accepts it: before that the request is refused with not_saved."),
     "results.read": "Read the scores and issue codes of a gate run.",
     "say": ("Say one short message to the admin. This ends your turn. Set question to true when it asks the admin something; "
             "a second question before any proposal is refused with propose_first."),
@@ -362,7 +363,7 @@ def _sandbox(ctx: ToolContext, a: _Sandbox) -> dict:
 
 def _gate(ctx: ToolContext, a: _Draft) -> dict:
     if ctx.store.get_draft(a.kind, a.name) is None:
-        raise StoreError("not_found", "draft")
+        raise StoreError("not_saved", "draft")  # a staged proposal is not a draft yet: the code tells the model what is missing
     _need(ctx, "gate.request", {"created_by": _owner(ctx, a.kind, a.name)})
     if ctx.stager is None:
         raise StoreError("state", "stager")

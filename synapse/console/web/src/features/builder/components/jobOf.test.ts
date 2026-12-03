@@ -24,4 +24,13 @@ describe('jobOf', () => {
   it('is done after an answer', () => {
     expect(jobOf(items(admin, tool(2, 'draft.propose'), said))).toBe('done');
   });
+  it('fails when the last step was refused and the turn staged nothing', () => {
+    expect(jobOf(items(admin, tool(2, 'draft.propose', false), said))).toBe('failed');
+  });
+  it('is done when a proposal was staged, even if a later step was refused (gate.request before the draft is saved)', () => {
+    expect(jobOf(items(admin, tool(2, 'draft.propose'), tool(3, 'gate.request', false), said))).toBe('done');
+  });
+  it('a proposal from an earlier turn does not save a refused one from failing', () => {
+    expect(jobOf(items(admin, tool(2, 'draft.propose'), said, { ...admin, id: 10 }, tool(11, 'gate.request', false), { ...said, id: 12 }))).toBe('failed');
+  });
 });

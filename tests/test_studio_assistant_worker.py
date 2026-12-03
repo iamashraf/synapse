@@ -202,6 +202,23 @@ def _staged(env):
     return env.store._db.execute("SELECT kind, name, status FROM assistant_proposals").fetchall()
 
 
+def test_a_gate_request_on_a_proposal_not_yet_accepted_is_refused_with_an_actionable_code(env):
+    """The live run: the model staged a flow, then asked for the gate on it before the admin accepted it. There is no saved
+    draft yet, so the request is refused with not_saved (not a bare not_found), the model reads that and says so, and the
+    turn ends said: the staged proposal stands."""
+    _real_validators(env)
+    m = Model([ModelReply("draft.propose", {"kind": "flow", "name": "greet_line", "body": GREET_AND_HAND_OVER}, 10),
+               ModelReply("gate.request", {"kind": "flow", "name": "greet_line"}, 10), say("Accept the proposal, then ask for the gate.")])
+    r = env.turn(m, env.ask("build a greeting flow and send it to the gate"))
+    assert r.status == "said" and _staged(env) == [("flow", "greet_line", "staged")]
+    steps = [x["payload"] for x in env.assistant.messages(env.session.id).items if x["role"] == "tool"]
+    assert steps == [{"tool": "draft.propose", "ok": True, "code": None, "staged": True},
+                     {"tool": "gate.request", "ok": False, "code": "not_saved", "staged": False}]
+    assert m.inputs[2][1][-1]["content"][0]["content"] == json.dumps({"error": "not_saved"})
+    assert "accept" in next(t["description"] for t in tools.wire_schemas() if t["name"] == "gate_request")
+    assert env.store._db.execute("SELECT count(*) FROM assistant_gate_requests").fetchone() == (0,)
+
+
 def test_a_vague_create_stages_a_draft_and_says_the_assumptions(env):
     """'greets the caller and hands over to a person' names no agent, queue or flow: the defaults go in the draft (a built-in
     agent, the example's limits) and the reply lists them; the turn is not a question."""

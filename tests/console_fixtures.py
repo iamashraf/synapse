@@ -209,6 +209,10 @@ class FakeCallState:
         self._go(("prompt_usage", call_id))
         return self.usage
 
+    async def health_calls(self):
+        self._go(("health_calls",))
+        return self.health
+
     async def events(self, after=None, limit=200):
         self._go(("events", after))
         if after is None:

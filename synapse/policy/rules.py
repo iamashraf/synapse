@@ -94,7 +94,7 @@ RULES: tuple[Rule, ...] = (
     # The call reads may write one system flow row (lazy expiry), flows_reload writes one flow_store/reloaded row and changes no call
     Rule("P30", F({"staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload",
                    "staff.demo_simulator", "staff.call_actions_read", "staff.customer_locks", "staff.refusals_read",
-                   "staff.prompt_usage_read", "staff.customer_ref", "staff.call_explain_read"}),  # demo_simulator: the demo seed's caller list, route present only with SYNAPSE_DEMO_SEED=1
+                   "staff.prompt_usage_read", "staff.customer_ref", "staff.call_explain_read", "staff.health_calls_read"}),  # demo_simulator: the demo seed's caller list, route present only with SYNAPSE_DEMO_SEED=1
 
          listeners=INTERNAL, identities=F({"console"})),
     Rule("P31", F({"staff.call_state_read", "staff.voice_status", "staff.voice_summary"}), listeners=INTERNAL, identities=F({"console", "e2e"})),

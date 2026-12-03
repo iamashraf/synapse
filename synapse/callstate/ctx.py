@@ -45,6 +45,7 @@ class Ctx:
     call_explain: Callable[[str], dict] | None = None  # call id -> {"items", "truncated"} (explain.read_call_explain); None: 503
     refusals: Callable[[int], dict] | None = None  # limit -> {"items"} across calls (refusals.read_refusals); None: 503
     prompt_usage: Callable[[str | None], dict] | None = None  # per prompt version counts and the image's active versions (prompt_usage.py); None: 503
+    call_health: Callable[[], dict] | None = None  # -> {"items"}: per call day, agent, version, counts and turn timings (health_calls.py); None: 503
     call_owner: Callable[[str], str | None] | None = None  # call id -> the staff user who took it (internal; the console never forwards it)
     call_handlers: Callable[[str], list[str]] | None = None  # call id -> every staff user who ever owned a row of it (internal, as call_owner)
     # (call id, directive seq) -> None | "open" | "taken" | "stale" (its author no longer holds the row) for a person_say; and the call-state side of a person line's

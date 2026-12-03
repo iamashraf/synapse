@@ -23,7 +23,7 @@ class GuardrailDef(Strict):
     blocked_topics: list[Name] = Field(max_length=4)
     refusal: Name
     max_reply_sentences: int = Field(ge=1, le=floor.FLOOR_MAX_SENTENCES)
-    escalate_on: list[Name] = Field(max_length=3)
+    escalate_on: list[Name] = Field(max_length=len(floor.ESCALATIONS))  # like masks and topics: at most the whole table
     knowledge: KnowledgeAnswers
 
 

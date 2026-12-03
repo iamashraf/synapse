@@ -50,7 +50,7 @@ def _validator(model, check, arg=None):
         try:
             m = model.model_validate(body)
         except ValidationError as e:
-            return [BlockIssue("schema", ".".join(str(p) for p in e.errors()[0]["loc"])[:40], "does not match the block's schema")]
+            return [BlockIssue("schema", ".".join(str(p) for p in e.errors()[0]["loc"])[:40], e.errors()[0]["msg"][:80])]
         return list(check(m) if arg is None else check(m, arg(active)))
     return run
 

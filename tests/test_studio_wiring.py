@@ -393,6 +393,21 @@ def test_an_image_hash_change_republishes_without_any_operation(w, monkeypatch):
     assert start(w.callstate(), line=LINE, test=True).status_code == 200
 
 
+def test_a_failing_publish_logs_once_per_reason_not_every_run(w, monkeypatch, caplog):
+    faults = iter([bundle.BundleError("body_invalid")] * 3 + [bundle.BundleError("publish_locked"), None,
+                                                              bundle.BundleError("publish_locked")])
+
+    def reconcile(*a, **k):
+        if (e := next(faults)) is not None:
+            raise e
+    monkeypatch.setattr(bundle, "reconcile", reconcile)
+    for _ in range(6):
+        w.publisher.run()
+    got = [r.getMessage() for r in caplog.records if "publish failed" in r.getMessage()]
+    assert got == ["studio bundle publish failed: BundleError body_invalid", "studio bundle publish failed: BundleError publish_locked",
+                   "studio bundle publish failed: BundleError publish_locked"]  # the success between resets it
+
+
 def test_build_service_wires_the_publisher_and_the_store_activeset(tmp_path, monkeypatch):
     monkeypatch.setattr(staff, "TEST_ENABLED", True)
     from test_studio_api_foundation import Chain

@@ -148,6 +148,7 @@ class Publisher:
     def __init__(self, store: Store, root: Path, keys: KeyRing, *, lock_timeout: float = 2.0):
         self.store, self.root, self.keys, self.lock_timeout = store, root, keys, lock_timeout
         self._mutex = threading.Lock()
+        self._fault: str | None = None  # the last failure logged: the 5 s retry logs a fault once, then on change
 
     def run(self) -> None:
         with self._mutex:  # the hook and the loop never publish at once in this process (bundle.py locks across processes)
@@ -157,8 +158,11 @@ class Publisher:
                     self.store.transaction(self._bump)
                 bundle.reconcile(self.store, self.root, self.keys, now=datetime.now(timezone.utc), lock_timeout=self.lock_timeout,
                                  check=(_flow, bundle.locks_check))
+                self._fault = None
             except Exception as e:  # the next run retries; the type name (and a bundle code) only, never a path or key material
-                log.warning("studio bundle publish failed: %s %s", type(e).__name__, getattr(e, "code", ""))
+                if (fault := f"{type(e).__name__} {getattr(e, 'code', '')}") != self._fault:
+                    self._fault = fault
+                    log.warning("studio bundle publish failed: %s", fault)
 
     def _stale(self) -> bool:
         """The CURRENT bundle's manifest (not verified here: the reader verifies) is signed by an older key or carries

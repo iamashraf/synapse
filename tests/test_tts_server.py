@@ -35,6 +35,7 @@ def test_non_string_fields_raise_value_error(body):
 
 # mutual TLS: a real ThreadingHTTPServer subclass on loopback, with a stub in place of the Kokoro model
 
+import re
 import socket
 import threading
 import time
@@ -271,7 +272,17 @@ def test_the_stream_is_off_unless_tts_stream_is_exactly_1(monkeypatch):
 def test_tts_logs_only_the_char_count(tts, caplog):
     caplog.set_level("INFO", logger="tts")
     assert call(tts, "agent-client", body=b'{"input":"secret words"}').status_code == 200
-    assert [r.getMessage() for r in caplog.records if r.name == "tts"] == ["speech chars=12"]
+    assert [re.sub(r"\d+\.\d\d", "N", r.getMessage()) for r in caplog.records if r.name == "tts"] == ["speech chars=12 wait=N synth=N"]
+
+
+def test_tts_logs_the_wait_for_the_lock_apart_from_the_synthesis(tts, caplog):
+    """A slow first audio is either queueing behind another request on the one lock or a slow synthesis: the line says which."""
+    caplog.set_level("INFO", logger="tts")
+    server.synth_lock.acquire()
+    threading.Timer(0.4, server.synth_lock.release).start()  # another request holds the lock for 0.4 s
+    assert call(tts, "agent-client", body=b'{"input":"secret words"}').status_code == 200
+    m = re.fullmatch(r"speech chars=12 wait=(\d+\.\d\d) synth=(\d+\.\d\d)", [r.getMessage() for r in caplog.records if r.name == "tts"][0])
+    assert float(m.group(1)) >= 0.35 and float(m.group(2)) < 0.35
 
 
 def test_tts_dockerfile_copies_every_synapse_module_the_server_imports():

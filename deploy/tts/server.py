@@ -10,6 +10,7 @@ import os
 import socket
 import ssl
 import threading
+import time
 import wave
 from collections.abc import Collection
 from contextlib import contextmanager
@@ -159,13 +160,16 @@ class Handler(BaseHTTPRequestHandler):
         warm = self.headers.get(WARM_HEADER[0]) == WARM_HEADER[1]
         if STREAM and fmt == "pcm":
             return self._stream(text, voice, speed, warm)
-        log.info("speech chars=%d", len(text))
+        asked = time.monotonic()
         try:
             with synth_slot(warm):
+                got = time.monotonic()
                 samples, rate = kokoro.create(text, voice=voice, speed=speed, lang="en-us")
             audio, ctype = encode(samples, rate, fmt)
         except Exception:
             return self._error(500, "synthesis failed")
+        done = time.monotonic()  # wait: queued behind another request on the one lock; synth: Kokoro itself
+        log.info("speech chars=%d wait=%.2f synth=%.2f", len(text), got - asked, done - got)
         self._send(200, audio, ctype)
 
     def _stream(self, text: str, voice: str, speed: float, warm: bool) -> None:

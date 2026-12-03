@@ -491,7 +491,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
 
     ctx = FakeJobCtx(participant)
     ctx.checkpoints, ctx.save_kwargs, ctx.checkpoint_cancelled, ctx.seeded, ctx.lines = [], {}, False, [], []
-    ctx.timings, ctx.cuts = [], []
+    ctx.timings, ctx.cuts, ctx.partials, ctx.speaking = [], [], [], []
     if metadata is not None:
         ctx.job.metadata = json.dumps(metadata)
 
@@ -559,13 +559,19 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             if aclose_raises:
                 raise RuntimeError("close failed")
 
-        async def transcript(self, who, text, final=True, origin=None, grounding=None, timings=None):
+        async def transcript(self, who, text, final=True, origin=None, grounding=None, timings=None, seg=None, truncated=False):
             ctx.lines.append((who, text, origin or self.origin))
             ctx.timings.append((who, timings))
+            if truncated:
+                ctx.cuts.append((who, len(ctx.lines) - 1))
             return len(ctx.lines) - 1  # a seq, as the real client's 204
 
-        async def transcript_cut(self, who):
-            ctx.cuts.append((who, len(ctx.lines) - 1))
+        async def partial(self, who, seg, rev, text, held):
+            ctx.partials.append((who, seg, rev, text, held))
+            return 204
+
+        async def speaking(self, who, on):
+            ctx.speaking.append((who, on))
             return True
 
         def seed_seq(self, rec):
@@ -583,11 +589,12 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             self.input = SimpleNamespace(audio_enabled=True, set_audio_enabled=lambda v: setattr(self.input, "audio_enabled", v))
             self.output = SimpleNamespace(audio_enabled=True, set_audio_enabled=lambda v: setattr(self.output, "audio_enabled", v))
 
-        def on(self, name):
+        def on(self, name, fn=None):  # both forms, every handler kept (as the SDK): handlers[name] calls them in order
             def reg(fn):
-                self.handlers[name] = fn
+                prev = self.handlers.get(name)
+                self.handlers[name] = fn if prev is None else (lambda ev, a=prev, b=fn: (a(ev), b(ev))[0])
                 return fn
-            return reg
+            return reg(fn) if fn is not None else reg
 
         llm = FakeLLM()
         stt = None  # AgentSession.stt: the chat gate hears a spoken answer with it

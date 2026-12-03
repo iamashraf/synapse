@@ -3287,6 +3287,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               call_health=lambda: read_call_health(audit_path, fresh_all()),
               call_owner=lambda cid: e.store.owner_of_call(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,
               call_handlers=lambda cid: e.store.handlers_of(cid) if (e := getattr(app.state, "escalation", None)) is not None else [],
+              call_live_readers=lambda cid: e.store.live_readers_of(cid) if (e := getattr(app.state, "escalation", None)) is not None else [],
               directive_state=lambda cid, n: e.directive_state(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else None,
               take_directive=lambda cid, n: e.take_person_directive(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else False,
               person_state=lambda cid: e.person_state(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,

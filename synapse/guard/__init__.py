@@ -401,6 +401,12 @@ class _CueState:
                     self.d.popitem(last=False)
             return live is not None
 
+    def live(self, call_id: str) -> bool:
+        """Whether a cue window is open for the call now. Reads only: it never counts a line."""
+        with self.lock:
+            live = self.d.get(call_id)
+            return live is not None and live[2] > self.clock()
+
     def end(self, call_id: str) -> None:
         with self.lock:
             self.d.pop(call_id, None)

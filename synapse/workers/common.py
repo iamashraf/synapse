@@ -396,14 +396,15 @@ class CallStateClient:
                 raise
             return await self._read("state", {"state": "unverified"})  # call-state dropped the verification on this request: the state now says so
 
-    async def transcript(self, who, text, final=True, origin=None, grounding=None, timings=None) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
+    async def transcript(self, who, text, final=True, origin=None, grounding=None, timings=None, seg=None, truncated=False) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
         seq, self._line_seq = self._line_seq, self._line_seq + 1  # a failed send leaves a gap, which the server accepts
         self._last_seq[who] = seq
         try:
             r = await self._http.post(f"/calls/{self.call_id}/transcript",
                                       json={"who": who, "text": text[:2000], "seq": seq, "final": final,
                                             "channel": origin or self.origin, **({"grounding": grounding} if grounding else {}),
-                                            **({"timings": timings} if timings else {})},
+                                            **({"timings": timings} if timings else {}), **({"seg": seg} if seg else {}),
+                                            **({"truncated": True} if truncated else {})},  # with seg: the line and its partial's end are one write
                                       headers=self._sid())
         except Exception:
             return None
@@ -440,6 +441,14 @@ class CallStateClient:
         except Exception:
             return False
         return r.status_code == 204
+
+    async def partial(self, who, seg, rev, text, held) -> int:  # one live partial, already masked (mask_partial); the status, 0 when unsent; never raises, no retry
+        try:
+            r = await self._http.post(f"/calls/{self.call_id}/partial", json={"who": who, "seg": seg, "rev": rev, "text": text[:2000], "held": held},
+                                      headers=self._sid())
+        except Exception:
+            return 0
+        return r.status_code
 
     async def speaking(self, who, on) -> bool:  # who started or stopped speaking; never raises, no retry
         try:

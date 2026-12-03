@@ -47,6 +47,7 @@ class Ctx:
     prompt_usage: Callable[[str | None], dict] | None = None  # per prompt version counts and the image's active versions (prompt_usage.py); None: 503
     call_health: Callable[[], dict] | None = None  # -> {"items"}: per call day, agent, version, counts and turn timings (health_calls.py); None: 503
     call_owner: Callable[[str], str | None] | None = None  # call id -> the staff user who took it (internal; the console never forwards it)
+    call_live_readers: Callable[[str], list[str]] | None = None  # call id -> who may follow it live now: the offered agent, the holder (internal)
     call_handlers: Callable[[str], list[str]] | None = None  # call id -> every staff user who ever owned a row of it (internal, as call_owner)
     # (call id, directive seq) -> None | "open" | "taken" | "stale" (its author no longer holds the row) for a person_say; and the call-state side of a person line's
     # delivery: (call id, seq) -> True once. Both None without ESCALATION_HUMANS.

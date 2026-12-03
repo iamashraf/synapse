@@ -43,12 +43,15 @@ Sha = safe(r"[0-9a-f]{64}")
 Chan = safe(r"(?=.{1,16}$)[a-z]+(\+[a-z]+)?", lenient=True)
 # 2**31-1, not 2**53-1: mask_value does not mask ints, and a 13-19 digit card number fits under 2**53 but not under this
 SEQ_MAX = 2 ** 31 - 1
+LIVE_FRAMES = ("call.transcript", "call.transcript_cut", "call.transcript_partial", "call.speaking", "call.ended")
+LIVE_RECHECK = 10.0  # seconds between an agent's access checks on a live view, besides one on every escalation event
 SEEN_MAX = 10_000  # (session, call) views remembered so a poll is not audited again; the oldest drops out and is audited on its next view
 Seq = Annotated[int, Field(strict=True, ge=0, le=SEQ_MAX)]  # strict: a bool or "3" is an error, not a coerced 1 or 3
 # detail items from older rows lack these; a missing or wrong-typed value is null, never an error that drops the line
 LenientSeq = Annotated[int | None, BeforeValidator(lambda v: v if type(v) is int and 0 <= v <= SEQ_MAX else None)]
 LenientBool = Annotated[bool | None, BeforeValidator(lambda v: v if type(v) is bool else None)]
 Can = safe(r"[a-z]+\.[a-z]+")
+Seg = safe(r"[a-z]{1,16}", lenient=True)  # a live segment id (call-state SEG): letters only, so no digit run is ever in it
 READBACK = ("playing", "heard")
 Readback = Annotated[Literal["playing", "heard"] | None, BeforeValidator(lambda v: v if isinstance(v, str) and v in READBACK else None)]
 
@@ -94,6 +97,7 @@ class TranscriptItem(BaseModel):
     flag: None = None
     seq: LenientSeq = None
     truncated: LenientBool = None
+    seg: Seg = None
 
 
 class PathItem(BaseModel):
@@ -214,6 +218,37 @@ class TranscriptEvent(BaseModel):
     seq: Seq | None = None
     final: bool | None = None
     channel: Chan = None
+    seg: Seg = None  # the live segment this final ends: the page swaps that partial for it
+    truncated: LenientBool = None  # the caller cut the line off; its text is what was played
+
+
+class PartialItem(BaseModel):
+    """A line still being spoken: masked by the worker, by call-state, by this model and again on the wire."""
+    who: Literal["caller", "agent", "person"]
+    seg: Seg
+    rev: Seq
+    text: Masked
+    held: bool
+
+
+class PartialEvent(PartialItem):
+    id: Id
+    at: Stamp = None
+    channel: Chan = None
+
+
+class SpeakingEvent(BaseModel):
+    id: Id
+    at: Stamp = None
+    who: Literal["caller", "agent", "person"]
+    on: bool
+
+
+class LiveSnapshot(BaseModel):
+    """The first frame of a live view: the record so far, the current partials and who is speaking."""
+    transcript: list[TranscriptItem]
+    partials: list[PartialItem]
+    speaking: dict[Literal["caller", "agent", "person"], bool]
 
 
 class TranscriptCutEvent(BaseModel):
@@ -251,12 +286,14 @@ class LineBound(BaseModel):
     version: Name = None
 
 
-MODELS = [CallList, CallDetail, CallActions, CallRefusals, CallTurns, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, EscalationEvent, FlowPublished, LineBound]
+MODELS = [CallList, CallDetail, CallActions, CallRefusals, CallTurns, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, EscalationEvent, FlowPublished, LineBound,
+          PartialEvent, SpeakingEvent, LiveSnapshot]
 masking.check_models(MODELS)  # at import: a free-text field nobody marked stops the gateway from starting
 
 
 class _Models:
     CallBase, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, EscalationEvent = CallBase, StepEvent, TranscriptEvent, TranscriptCutEvent, EndedEvent, EscalationEvent
+    PartialEvent, SpeakingEvent = PartialEvent, SpeakingEvent
     SEQ_MAX = SEQ_MAX
 
 
@@ -376,15 +413,21 @@ class Watcher:
         except (CallStateDown, ValidationError, TypeError, KeyError) as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
             raise _down(request, who, call_id, _cause(e), action="calls.watch") from None
-        key = (hashlib.sha256(who.sid.encode()).hexdigest(), call_id)  # the session's hash, as the session store keeps it; never in the row
+        self.note(request, who, call_id)
+        return out
+
+    def note(self, request: Request, who: Subject, call_id: str, action: str = "calls.watch", reason: str = "ok") -> None:
+        """One audit row for the first view of a call in a console session, per action; later views are not audited again.
+        A failed write raises (a 503): the caller sends nothing."""
+        seen = self.seen
+        key = (hashlib.sha256(who.sid.encode()).hexdigest(), call_id, action)  # the session's hash, as the session store keeps it; never in the row
         if key in seen:
             seen.move_to_end(key)
-            return out
-        audit(request.app.state.ctx, who.user.id, "calls.watch", request.url.path, "success", "ok", call_id=call_id)  # who viewed; a failed write is a 503 and nothing is returned
+            return
+        audit(request.app.state.ctx, who.user.id, action, request.url.path, "success", reason, call_id=call_id)  # who viewed
         seen[key] = None  # only after the write: a failed write leaves the next view to be audited
         if len(seen) > SEEN_MAX:
             seen.popitem(last=False)
-        return out
 
 
 def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, tools: ToolsConfig = ToolsConfig()) -> APIRouter:
@@ -449,6 +492,104 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
         input tokens; and when the worker compacted an agent's context (`context`)."""
         out = await _watched(call_id, request, who, client and client.get_call, _turns)
         return {**out, "context": await asyncio.to_thread(_context_events, tools, call_id)}
+
+    def may_follow(who: Subject, row: dict) -> bool:
+        """Deny by default: a supervisor follows any call; an agent only one offered to them or held by them now."""
+        return authorize(who.user, "calls.watch").allowed or who.user.name in (row.get("live_readers") or [])
+
+    async def fetch(request: Request, who: Subject, call_id: str) -> dict | None:
+        try:
+            with _trace(request):
+                return await client.get_call(call_id)
+        except CallStateDown as e:
+            log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
+            raise _down(request, who, call_id, _cause(e)) from None
+
+    def snapshot(row: dict) -> dict:
+        speaking = row.get("speaking") if isinstance(row.get("speaking"), dict) else {}
+        return LiveSnapshot.model_validate({
+            "transcript": [{**t, "flag": None} for t in row.get("transcript") or []],
+            "partials": row.get("partials") or [],
+            "speaking": {k: v for k, v in speaking.items() if k in ("caller", "agent", "person") and type(v) is bool}},
+            context={"call_id": row.get("id")}).model_dump()
+
+    @r.get("/calls/{call_id}/live", response_class=Response, responses={200: {"description": "Server-sent events", "content": {
+        "text/event-stream": {"schema": {"type": "string"}}}}})
+    async def live(call_id: str, request: Request, who: Subject = Depends(require("calls.read"))):
+        """One followed call's live transcript: a snapshot, then this call's finals, cuts, partials, who is speaking and
+        its end. Partials never go on /events. An agent's stream is checked again on every escalation of the call (and
+        every LIVE_RECHECK seconds) and ends with `revoked` when the call is no longer offered to or held by them."""
+        ctx = request.app.state.ctx
+        watch = authorize(who.user, "calls.watch").allowed
+        if not CALL_ID.fullmatch(call_id) or not (watch or authorize(who.user, "calls.read", {"owner_id": who.user.id}).allowed):
+            raise ApiError(404, "not_found", "Nothing was found here.")
+        if hub.cause or client is None:
+            raise _down(request, who, call_id, hub.cause or "missing")
+        lease = hub.lease(who.sid)
+        sub, _, _ = hub.subscribe(None)  # before the read: nothing between the snapshot and the stream is missed
+        sub.call_id = call_id
+        try:
+            row = await fetch(request, who, call_id)
+            if row is None or not may_follow(who, row):
+                raise ApiError(404, "not_found", "Nothing was found here.")  # not yours: the same answer as no such call
+            try:
+                first = snapshot(row)
+            except (ValidationError, TypeError, AttributeError) as e:
+                log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
+                raise _down(request, who, call_id) from None
+            watcher.note(request, who, call_id, "calls.watch" if watch else "calls.read", "ok" if watch else "live_view")
+        except BaseException:
+            hub.unsubscribe(sub)
+            lease.release()
+            raise
+
+        async def still_allowed() -> bool:
+            try:
+                r = await client.get_call(call_id)
+            except Exception:
+                return True  # call-state down: the stream stays quiet, as /events does; the next check decides
+            return r is not None and may_follow(who, r)
+
+        async def gen():
+            try:
+                yield "retry: 2000\n\n"
+                yield _sse(events.Event(None, "snapshot", first))
+                pinged = checked = time.monotonic()
+                while ctx.sessions.peek(who.sid) and ctx.users.get(who.user.id):
+                    sub.wake.clear()
+                    recheck = False
+                    for ev in sub.drain():
+                        if ev.kind == "reset":
+                            yield _sse(ev)
+                            return
+                        if ev.data.get("id") != call_id:
+                            continue
+                        if ev.kind == "escalation":
+                            recheck = not watch
+                        elif ev.kind in LIVE_FRAMES:
+                            yield _sse(ev)
+                            if ev.kind == "call.ended":
+                                return
+                    if sub.closed:
+                        return
+                    if not watch and (recheck or time.monotonic() - checked >= LIVE_RECHECK):
+                        checked = time.monotonic()
+                        if not await still_allowed():
+                            yield _sse(events.Event(None, "revoked", {}))
+                            return
+                    if time.monotonic() - pinged >= calls.ping_interval:
+                        pinged = time.monotonic()
+                        yield ": ping\n\n"
+                    try:
+                        await asyncio.wait_for(sub.wake.wait(), calls.tick)
+                    except asyncio.TimeoutError:
+                        pass
+            finally:
+                hub.unsubscribe(sub)
+                lease.release()
+
+        return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+                                 background=BackgroundTask(lease.release))
 
     @r.get("/events", response_class=Response, responses={200: {"description": "Server-sent events", "content": {
         "text/event-stream": {"schema": {"type": "string"}}}}})

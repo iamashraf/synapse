@@ -40,6 +40,7 @@ from synapse.workers.front_door import FrontDoor
 from synapse.livekit_grants import AGENT_PREFIX
 from synapse.workers.human import StaffOnCall, end_call_no_colleague, relay_staff_media, staff_audio_identity
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
+from synapse.workers.live_transcript import CallerInterim, PartialPoster, install as install_live
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
 from synapse.workers.compaction import Compactor
 from synapse.workers.handoff import RollingSummary
@@ -59,7 +60,8 @@ class QueuedLine(NamedTuple):
     origin: str
     grounding: dict | None = None
     timings: dict | None = None  # an agent line's turn timings (turn_timings)
-    cut: bool = False  # the library's `interrupted`: the reply was cut off, its text is what it estimates was played
+    cut: bool = False  # the library's `interrupted`: the reply was cut off, its text is what our synchroniser saw played
+    seg: str | None = None  # the live segment this line ends: call-state drops its partial in the same write
 TRANSCRIPT_CHARS = 2000  # the most call-state accepts; it masks the whole line first and cuts to 500 itself, so a number is never split by a cut here
 
 # shortcut: plain HTTP on loopback to the call-state and memory services; upgrade before leaving localhost
@@ -366,9 +368,8 @@ async def entrypoint(ctx: JobContext):
         while True:
             line = await transcript.get()
             try:
-                seq = await client.transcript(line.who, line.text, origin=line.origin, grounding=line.grounding, timings=line.timings)
-                if line.cut and seq is not None:  # the cut marks the speaker's last line: this one, as the queue keeps order
-                    await client.transcript_cut(line.who)
+                await client.transcript(line.who, line.text, origin=line.origin, grounding=line.grounding, timings=line.timings,
+                                        seg=line.seg, truncated=line.cut)  # the cut travels with the line: one write, nothing to lose
             except Exception as e:  # the type only, never the text
                 log.warning("call %s: transcript post failed: %s", call_id, type(e).__name__)
             transcript.task_done()  # hang_up waits on join(): the goodbye is in the record before the call ends
@@ -468,6 +469,12 @@ async def entrypoint(ctx: JobContext):
         deps.engine.session = session
     poster = asyncio.create_task(post_transcript())
     background.add(poster)
+    partials = PartialPoster(client, token)  # the live transcript: masked partials, separate from the finals queue
+    t = asyncio.create_task(partials.run())
+    background.add(t)
+    t.add_done_callback(background.discard)
+    interim = CallerInterim(partials, deps, call_id)
+    live_sink = None  # set right after session.start: our own synchroniser's text end
     evidence.attach(session)
     checkpointer = Checkpointer(client, memory, session, before)
     summary = RollingSummary(session, client, evidence.ledger, background, prior=prior)  # the handoff note's summary (ADR 0083)
@@ -516,6 +523,18 @@ async def entrypoint(ctx: JobContext):
             deps.compactor.idle()  # the call is between turns: the only time the context may be rebuilt
 
     watch_finals(session, client, background)  # every final transcript is screened, even when the agent's hook is skipped
+    session.on("user_input_transcribed", interim.heard)  # interim text only; none with batch Whisper
+    speaking_now: dict[str, bool] = {}
+
+    def speaking(who: str, on: bool) -> None:  # edges only; never the text
+        if speaking_now.get(who, False) == on:
+            return
+        speaking_now[who] = on
+        t = asyncio.create_task(client.speaking(who, on))
+        background.add(t)
+        t.add_done_callback(background.discard)
+    session.on("user_state_changed", lambda ev: speaking("caller", ev.new_state == "speaking"))
+    session.on("agent_state_changed", lambda ev: speaking("agent", ev.new_state == "speaking"))
 
     heard = False  # a caller item was recorded since the last agent line
 
@@ -548,9 +567,12 @@ async def entrypoint(ctx: JobContext):
                     grounding, deps.grounding = deps.grounding, None
                 if item.role == "user":  # a flagged turn is quoted for the model only: people read the (masked) words
                     text = unquote_caller(text)
-                transcript.put_nowait(QueuedLine("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], origin, grounding,
+                who = "caller" if item.role == "user" else "agent"
+                seg = interim.take_seg() if who == "caller" else live_sink.take_seg() if live_sink is not None else None
+                partials.finish(who, seg)  # the final is queued: its partial is never sent again
+                transcript.put_nowait(QueuedLine(who, text[:TRANSCRIPT_CHARS], origin, grounding,
                                                  turn_timings(timed) if timed is not None else None,
-                                                 item.role == "assistant" and bool(getattr(item, "interrupted", False))))
+                                                 item.role == "assistant" and bool(getattr(item, "interrupted", False)), seg))
             except asyncio.QueueFull:
                 log.warning("call %s: transcript line dropped, the queue is full", call_id)
             if item.role == "assistant":  # after the put: a bad line can never cost the transcript its row
@@ -590,6 +612,7 @@ async def entrypoint(ctx: JobContext):
         switch()  # a voice leg set the metadata before this listener existed: no event comes for it
     await session.start(agent=Agent(instructions="") if down else first, room=ctx.room,
                         room_options=room_options(call_id, channel), **SESSION_START)
+    live_sink = install_live(session, partials)  # paced, masked partials; the room gets no text (room_options)
     if down:
         deps.end_reason = "agent_fault"  # the closed report says why; call-state then ends the call and its room
         await say_unavailable_and_end(session, ctx)

@@ -25,6 +25,7 @@ CALL_ID = re.compile(r"[0-9a-f]{32}")
 WATCH_KINDS = ("presence", "queue.counts", "alert.raised", "alert.cleared")  # supervisor-only, ids and counts
 ALERT_EVERY = 5.0  # seconds between alert checks, and only while someone is streaming
 CALL_KINDS = ("call.started", "call.step", "call.transcript", "call.transcript_cut", "call.ended", "escalation")
+LIVE_KINDS = ("call.transcript_partial", "call.speaking")  # per-call live view only: never in the ring, never on /api/events
 
 
 class Event(NamedTuple):
@@ -38,6 +39,7 @@ class Subscriber:
 
     def __init__(self, size: int, last_id: int = -1):
         self.size, self.last_id, self.closed = size, last_id, False
+        self.call_id: str | None = None  # a live view of one call: it also gets that call's LIVE_KINDS
         self.frames: list[Event] = []
         self.wake = asyncio.Event()
 
@@ -119,6 +121,21 @@ class EventHub:
         # ids only, never content
         log.info(json.dumps({"event": "hub_emit", "kind": kind, "call_id": data.get("id") if kind in CALL_KINDS else None,
                              "event_id": ev.id}))
+        return ev.id
+
+    def publish_live(self, kind: str, data: dict) -> int:
+        """A partial or who is speaking: masked, given an id from the same counter, delivered only to the live views of
+        its call. Never kept in the ring, so it can never push a final out of a replay and never reaches /api/events."""
+        data = masking.mask_value(data)
+        with self.lock:
+            ev = Event(self.next_id, kind, data)
+            self.next_id += 1
+        loop = self.loop
+        deliver = lambda: [s.put(ev.id, ev.kind, ev.data) for s in list(self.subs) if s.call_id == data.get("id")]  # noqa: E731
+        if loop is not None and loop.is_running():
+            loop.call_soon_threadsafe(deliver)
+        else:
+            deliver()
         return ev.id
 
     def _deliver(self, ev: Event) -> None:
@@ -240,6 +257,12 @@ class EventHub:
                 if not isinstance(d, dict):
                     raise ValueError("event")
                 return self._relay_staff(kind, d)
+            if kind in LIVE_KINDS and CALL_ID.fullmatch(id) and isinstance(d, dict):
+                m = self.m.PartialEvent if kind == "call.transcript_partial" else self.m.SpeakingEvent
+                payload = m.model_validate({**{k: d.get(k) for k in m.model_fields if k not in ("id", "at")}, "id": id, "at": item["at"]},
+                                           context={"call_id": id})
+                self.publish_live(kind, payload.model_dump())
+                return
             if not CALL_ID.fullmatch(id) or kind not in CALL_KINDS or not isinstance(d, dict):
                 raise ValueError("event")
             at = item["at"]
@@ -260,7 +283,8 @@ class EventHub:
                 seq, final = d.get("seq"), d.get("final")  # a bad seq or final is dropped, the line still shows
                 payload = self.m.TranscriptEvent.model_validate({
                     "id": id, "at": at, "who": d["who"], "text": d["text"], "channel": d.get("channel"),
-                    "seq": seq if type(seq) is int and 0 <= seq <= self.m.SEQ_MAX else None, "final": final if type(final) is bool else None},
+                    "seq": seq if type(seq) is int and 0 <= seq <= self.m.SEQ_MAX else None, "final": final if type(final) is bool else None,
+                    "seg": d.get("seg"), "truncated": d.get("truncated")},
                     context={"call_id": id})
             elif kind == "call.transcript_cut":
                 payload = self.m.TranscriptCutEvent.model_validate({"id": id, "at": at, "who": d["who"], "seq": d["seq"]}, context={"call_id": id})

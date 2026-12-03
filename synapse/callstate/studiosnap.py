@@ -88,6 +88,9 @@ class StudioSnapshot:
         self._loaded_at: float | None = None
         self.index: Index | None = None
         self.kill = False
+        self._shell: tuple[frozenset[str], dict[str, str]] = (frozenset(), {})  # flows/'s line ids, number -> line
+        self._shadows: dict[str, str] = {}  # the shadowed set last said
+        self._shadow_mutex = threading.Lock()
         if root is not None:
             self.check_reload(force=True)
 
@@ -127,8 +130,35 @@ class StudioSnapshot:
                 return
             self._stamp = stamp
             self._load()
+            self._note_shadows()
         finally:
             self._mutex.release()
+
+    def set_shell(self, line_ids, numbers: dict[str, str]) -> None:
+        """flows/'s line ids and public numbers (normalised number -> line), at start and after every flows/ load."""
+        self._shell = (frozenset(line_ids), dict(numbers))
+        self._note_shadows()
+
+    def shadowed(self) -> dict[str, str]:
+        """Studio lines flows/ shadows, as start_call resolves: line -> "line_id" (flows/ binds the same id and keeps it) or
+        "number (<flows line>)" (flows/ answers the number first; the studio line still serves by its id)."""
+        ids, numbers = self._shell
+        idx = self.index
+        if idx is None or self.kill:
+            return {}
+        out = {line: "line_id" for line in idx.lines if line in ids}
+        return out | {line: f"number ({numbers[n]})" for n, line in idx.numbers.items() if n in numbers and line not in out}
+
+    def _note_shadows(self) -> None:
+        """A shadow is never silent: one audit row and one log line per change, and one more when it ends."""
+        with self._shadow_mutex:
+            now = self.shadowed()
+            if now == self._shadows:
+                return
+            self._shadows = now
+        why = "; ".join(f"line/{k} {r}" for k, r in sorted(now.items())) or "none"
+        log.warning("studio lines shadowed by flows/: %s", why)
+        self._audit("studio_store", "shadowed", why)
 
     def _refuse(self, reason: str) -> None:
         if reason != self._last_refusal:  # once per change, not once per call
@@ -198,5 +228,6 @@ class StudioSnapshot:
         return {"configured": self.root is not None, "kill": self.kill, "seq": idx.seq if idx else None,
                 "age_s": None if self._loaded_at is None else round(self._clock() - self._loaded_at, 1),
                 "refused": self._last_refusal, "dropped": dict(idx.bundle.dropped) if idx else {},
+                "shadowed": self.shadowed(),
                 "lines": {k: {"flow": r.flow, "version": r.version, "exposure": exp, "binding_version": r.binding_version}
                           for k, (exp, r) in (idx.lines.items() if idx else ())}}

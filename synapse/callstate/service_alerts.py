@@ -95,6 +95,9 @@ class Facts:
     first_audio: tuple[float, ...] = ()  # recent turns' first-audio gaps, seconds
     queued: tuple[int, ...] = ()  # callers waiting per queue
     observer_behind: bool = False
+    studio_refused: bool = False  # call-state refuses the newest studio bundle: the last good one serves (studiosnap)
+    studio_dropped: bool = False  # a studio block, flow or line failed its own check and does not serve
+    studio_shadowed: bool = False  # flows/ keeps a line id or number a studio line also has
 
 
 def agent_unavailable(f: Facts, s: Settings) -> str | None:
@@ -117,11 +120,26 @@ def observer_quiet(f: Facts, s: Settings) -> str | None:
     return "observer_silent" if f.observer_behind else None
 
 
+def studio_bundle(f: Facts, s: Settings) -> str | None:
+    return "studio_bundle_refused" if f.studio_refused else None
+
+
+def studio_dropped(f: Facts, s: Settings) -> str | None:
+    return "studio_items_dropped" if f.studio_dropped else None
+
+
+def studio_shadowed(f: Facts, s: Settings) -> str | None:
+    return "studio_lines_shadowed" if f.studio_shadowed else None
+
+
 CHECKS: dict[str, Callable[[Facts, Settings], str | None]] = {  # alert kind -> check; a new check is one entry
     "agent_unavailable": agent_unavailable,
     "slow_answers": slow_answers,
     "queue_backlog": queue_backlog,
     "observer_quiet": observer_quiet,
+    "studio_bundle": studio_bundle,
+    "studio_dropped": studio_dropped,
+    "studio_shadowed": studio_shadowed,
 }
 
 
@@ -132,9 +150,12 @@ def _epoch(at: str) -> float | None:
         return None
 
 
-def facts(s: Settings, starts: AgentStarts, calls: list[dict], queued: Iterable[int], signals: Iterable[tuple], now: float) -> Facts:
+def facts(s: Settings, starts: AgentStarts, calls: list[dict], queued: Iterable[int], signals: Iterable[tuple], now: float,
+          studio: dict | None = None) -> Facts:
     """One snapshot from what the monitor read already: call snapshots (live and recently ended), the waiting count per
-    queue, the observer's newest signals (call_id, name, value, at), and the wall clock."""
+    queue, the observer's newest signals (call_id, name, value, at), the wall clock, and the studio bundle as call-state
+    adopted it (StudioSnapshot.adopted: its audit rows and log name the lines)."""
+    studio = studio or {}
     gaps, newest_caller = [], None
     for c in calls:
         for line in c.get("transcript") or []:
@@ -149,7 +170,9 @@ def facts(s: Settings, starts: AgentStarts, calls: list[dict], queued: Iterable[
     observed = [t for *_, at in signals if (t := _epoch(at)) is not None]
     behind = bool(observed) and newest_caller is not None and newest_caller - max(observed) > s.observer_quiet_s
     return Facts(agent_misses=starts.misses + starts.waiting(s.agent_join_s), agent_reason=starts.reason,
-                 first_audio=tuple(gaps), queued=tuple(queued), observer_behind=behind)
+                 first_audio=tuple(gaps), queued=tuple(queued), observer_behind=behind,
+                 studio_refused=bool(studio.get("refused")), studio_dropped=bool(studio.get("dropped")),
+                 studio_shadowed=bool(studio.get("shadowed")))
 
 
 def _iso(t: float) -> str:
@@ -195,11 +218,12 @@ class ServiceAlerts:
     settings: Settings
     starts: AgentStarts
     tracker: Tracker
+    studio: Callable[[], dict] = dict  # StudioSnapshot.adopted, set once call-state has its snapshot
 
     @classmethod
     def create(cls, settings: Settings, clock: Callable[[], float] = time.monotonic) -> "ServiceAlerts":
         return cls(settings, AgentStarts(clock), Tracker(settings.clear_s))
 
     def alerts(self, calls: list[dict], queued: Iterable[int], signals: Iterable[tuple], now: float) -> list[dict]:
-        f = facts(self.settings, self.starts, calls, queued, signals, now)
+        f = facts(self.settings, self.starts, calls, queued, signals, now, self.studio())
         return self.tracker.update({kind: check(f, self.settings) for kind, check in CHECKS.items()}, now)

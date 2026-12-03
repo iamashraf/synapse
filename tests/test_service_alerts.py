@@ -100,6 +100,16 @@ def test_service_alerts_runs_every_check():
         "agent_unavailable": "dispatch_failing", "queue_backlog": "queue_backed_up"}
 
 
+def test_studio_lines_that_do_not_serve_as_published_raise_a_service_alert():
+    sa = ServiceAlerts.create(S, Clock())
+    assert sa.alerts([], [], [], T0) == []
+    sa.studio = lambda: {"refused": "stale_image", "dropped": {"flow/f/v001": "lock_unresolved"}, "shadowed": {"x": "line_id"}}
+    assert {a["kind"]: a["detail_code"] for a in sa.alerts([], [], [], T0 + 1)} == {
+        "studio_bundle": "studio_bundle_refused", "studio_dropped": "studio_items_dropped", "studio_shadowed": "studio_lines_shadowed"}
+    sa.studio = lambda: {"refused": None, "dropped": {}, "shadowed": {}}  # fixed: each resolves after clear_s
+    assert len(sa.alerts([], [], [], T0 + 2)) == 3 and sa.alerts([], [], [], T0 + 2 + S.clear_s) == []
+
+
 def test_settings_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("ALERT_AGENT_MISSES", "7")
     assert Settings.from_env().agent_misses == 7 and Settings.from_env().clear_s == S.clear_s

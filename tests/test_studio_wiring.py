@@ -146,6 +146,27 @@ def test_a_studio_binding_cannot_take_a_shell_line(w):
     c = w.callstate()
     f = pinned(w, start(c))
     assert f["name"] == "lost_card_line" and "studio" not in f
+    assert ("studio_store", "shadowed", "line/main line_id") in w.rows  # flows/ keeps it, and says so
+    assert w.snap.adopted()["shadowed"] == {"main": "line_id"}
+
+
+def test_a_studio_number_flows_also_holds_stays_with_flows_and_says_so_once(w, caplog):
+    w.live_flow()
+    w.live_binding(binding(exposure="public", number="15550000001"))  # flows/ line main's number, spelt without the +
+    c = w.callstate()
+    for _ in range(2):
+        w.tick()
+        assert pinned(w, start(c, to_number="+15550000001"))["line"] == "main"  # as built: flows/ answers the number
+    assert [r for r in w.rows if r[1] == "shadowed"] == [("studio_store", "shadowed", f"line/{LINE} number (main)")]
+    assert w.snap.adopted()["shadowed"] == {LINE: "number (main)"}
+    assert f"studio lines shadowed by flows/: line/{LINE} number (main)" in caplog.text
+    alerts = w.app.state.service.alerts([], [], [], 2_000_000_000.0)  # what the staff alerts feed shows
+    assert [(a["kind"], a["detail_code"]) for a in alerts] == [("studio_shadowed", "studio_lines_shadowed")]
+    lines.bind("main", "lost_card_line", "v001", number="+15550000002", label="main", exposure="public", actor=ACTOR,
+               channel=CHANNEL, approval=None, now=clock, root=w.flows)
+    w.tick()
+    assert pinned(w, start(c, to_number="+15550000001"))["line"] == LINE  # the next call re-reads flows/
+    assert [r for r in w.rows if r[1] == "shadowed"][-1] == ("studio_store", "shadowed", "none")  # the end is said too
 
 
 def test_dialled_public_studio_number(w):

@@ -1106,6 +1106,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def flow_store_audit(action, outcome, reason):
         if outcome == "loaded":
             loads.append(reason)
+            if getattr(app.state, "studio", None) is not None:  # unset during the first load: the start passes the shell itself
+                shell_to(app.state.studio)
         else:
             store_row(outcome, reason)
 
@@ -1118,7 +1120,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     allow_test_lines = os.environ.get("CALL_ALLOW_TEST_LINES") == "1"
     app.state.flows = flows  # exposed for tests
 
-    def studio_store_audit(action, outcome, reason):  # one row per load or per changed refusal, never per call
+    def shell_to(snap):  # flows/ wins a line id or number it shares with a studio line (start_call); the studio says so
+        s = flows.snapshot
+        snap.set_shell(s.lines if s else (), s.numbers if s else {})
+
+    def studio_store_audit(action, outcome, reason):  # one row per load or per changed refusal or shadow, never per call
         write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": None, "customer_id": None,
                      "action": action, "outcome": outcome, "reason": reason}])
 
@@ -1126,6 +1132,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     studio = studio_snapshot or StudioSnapshot.from_env(prompts_root=Path(prompts_root or PROMPTS_ROOT),
                                                          audit=studio_store_audit, clock=clock)
     app.state.studio = studio
+    shell_to(studio)
+    service.studio = studio.adopted  # a refused bundle, a dropped item or a shadowed line is a staff service alert
     for c in calls.values():  # a restart: a stored flow must still be what it was pinned as; its window starts again
         if c.get("flow") is not None:
             if flowstate.verified(c["flow"]):

@@ -21,7 +21,7 @@ DECISIONS = [
     {"at": "2026-12-01T10:00:30Z", "action": "freeze_card", "outcome": "allowed"},
     {"at": "2026-12-01T10:00:31Z", "action": "not_a_decision", "outcome": "allowed"},
 ]
-TIMING = {"seq": 3, "at": "2026-12-01T10:00:20Z", "first_audio_s": 1.2, "stt_s": [0.3], "llm_ttft_s": [0.8], "tts_ttfb_s": [0.1]}
+TIMING = {"seq": 3, "at": "2026-12-01T10:00:20Z", "end_of_turn_s": 0.6, "first_audio_s": 1.2, "stt_s": [0.3], "llm_ttft_s": [0.8], "tts_ttfb_s": [0.1]}
 GROUNDING = {"seq": 3, "status": "answered", "gate_score": 0.82,
              "sources": [{"passage_id": "p-1", "document": "Card fees", "heading_path": "Cards > Lost", "effective_date": "2026-01-01"}]}
 

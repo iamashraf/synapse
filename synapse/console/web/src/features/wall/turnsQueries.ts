@@ -6,6 +6,7 @@ const secondsList = arrayOf(num);
 export const turnTiming = object({
   seq: num,
   at: nullable(str),
+  endOfTurnS: field('end_of_turn_s', nullable(num)),
   firstAudioS: field('first_audio_s', nullable(num)),
   sttS: field('stt_s', secondsList),
   llmTtftS: field('llm_ttft_s', secondsList),

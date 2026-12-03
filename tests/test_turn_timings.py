@@ -11,7 +11,7 @@ from synapse.callstate.transcript import add_line, turns
 from synapse.workers.common import CallStateClient, turn_timings
 from test_callstate_staff_wiring import H, build, new, w
 
-TIMINGS = {"first_audio_s": 1.25, "stt_s": [0.31], "llm_ttft_s": [0.8, 0.4], "tts_ttfb_s": [0.12]}
+TIMINGS = {"end_of_turn_s": 0.7, "first_audio_s": 1.25, "stt_s": [0.31], "llm_ttft_s": [0.8, 0.4], "tts_ttfb_s": [0.12]}
 
 
 # ---------- worker: the wire shape
@@ -20,19 +20,20 @@ TIMINGS = {"first_audio_s": 1.25, "stt_s": [0.31], "llm_ttft_s": [0.8, 0.4], "tt
 def test_turn_timings_picks_the_split_from_the_evidence_and_drops_the_no_output_sentinel():
     evidence = {"model_requests": 3, "model_ttft": [0.8, -1.0, 0.4], "model_cancelled": 1, "input_tokens": 9,
                 "cache_read_tokens": 4, "cache_creation_tokens": 0, "tts_ttfb_s": [0.12], "stt_s": [0.31],
-                "tool_s": {"list_cards": [0.2]}, "call_s": {"record": [0.01]}, "first_audio_s": 1.25}
+                "tool_s": {"list_cards": [0.2]}, "call_s": {"record": [0.01]}, "first_audio_s": 1.25, "end_of_turn_s": 0.7}
     assert turn_timings(evidence) == TIMINGS
 
 
+@pytest.mark.parametrize("key", ["first_audio_s", "end_of_turn_s"])
 @pytest.mark.parametrize("gap", [None, -0.5])
-def test_a_missing_or_negative_first_audio_gap_is_left_out(gap):
-    evidence = {"model_ttft": [], "tts_ttfb_s": [], "stt_s": [], **({} if gap is None else {"first_audio_s": gap})}
+def test_a_missing_or_negative_gap_is_left_out(gap, key):
+    evidence = {"model_ttft": [], "tts_ttfb_s": [], "stt_s": [], **({} if gap is None else {key: gap})}
     assert turn_timings(evidence) == {"stt_s": [], "llm_ttft_s": [], "tts_ttfb_s": []}
 
 
 def test_turn_timings_is_total_so_a_bad_value_never_costs_the_line():
     evidence = {"stt_s": [-1.0, float("nan"), 0.2], "model_ttft": [float("inf"), 0.5], "tts_ttfb_s": [-0.1, 90000.0, 0.1],
-                "first_audio_s": float("nan")}
+                "first_audio_s": float("nan"), "end_of_turn_s": float("inf")}
     got = turn_timings(evidence)
     assert got == {"stt_s": [0.2], "llm_ttft_s": [0.5], "tts_ttfb_s": [0.1]}
     from synapse.callstate.transcript_routes import Timings
@@ -99,7 +100,7 @@ def test_add_line_keeps_timings_on_a_final_agent_line_only():
 def test_turns_fills_a_missing_gap_with_none():
     lines = []
     add_line(lines, "agent", "hello", 0, "2026-12-01T10:00:02Z", timings={"stt_s": [], "llm_ttft_s": [0.5], "tts_ttfb_s": []})
-    assert turns(lines) == [{"seq": 0, "at": "2026-12-01T10:00:02Z", "first_audio_s": None, "stt_s": [], "llm_ttft_s": [0.5], "tts_ttfb_s": []}]
+    assert turns(lines) == [{"seq": 0, "at": "2026-12-01T10:00:02Z", "end_of_turn_s": None, "first_audio_s": None, "stt_s": [], "llm_ttft_s": [0.5], "tts_ttfb_s": []}]
 
 
 def _post(c, call, body):
@@ -127,6 +128,7 @@ def test_a_call_with_no_timed_line_serves_an_empty_list(tmp_path, monkeypatch):
     {**TIMINGS, "note": "my PIN is 4821"},  # text never rides in the timings
     {**TIMINGS, "stt_s": [0.1] * 9},  # more than the evidence keeps
     {**TIMINGS, "first_audio_s": -1},
+    {**TIMINGS, "end_of_turn_s": -1},
     {**TIMINGS, "llm_ttft_s": ["0.5s"]},
 ])
 def test_a_bad_timings_object_is_refused(tmp_path, monkeypatch, bad):

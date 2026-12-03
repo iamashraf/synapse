@@ -138,8 +138,8 @@ const routes: readonly Route[] = [
   route('GET', '/api/calls/{id}/turns', ({ params, empty }) => ({
     status: 200,
     body: { call_id: params['id'], items: empty ? [] : [
-      { seq: 1, at: '2026-11-22T10:00:08Z', first_audio_s: 1.42, stt_s: [0.28], llm_ttft_s: [0.91], tts_ttfb_s: [0.11] },
-      { seq: 3, at: '2026-11-22T10:00:31Z', first_audio_s: 2.87, stt_s: [0.33], llm_ttft_s: [1.12, 0.74], tts_ttfb_s: [0.12] },
+      { seq: 1, at: '2026-11-22T10:00:08Z', end_of_turn_s: 0.68, first_audio_s: 1.42, stt_s: [0.28], llm_ttft_s: [0.91], tts_ttfb_s: [0.11] },
+      { seq: 3, at: '2026-11-22T10:00:31Z', end_of_turn_s: 2.51, first_audio_s: 2.87, stt_s: [0.33], llm_ttft_s: [1.12, 0.74], tts_ttfb_s: [0.12] },
     ] },
   }), 'calls.watch'),
   route('GET', '/api/calls/{id}/explain', ({ params, empty }) => {
@@ -152,7 +152,7 @@ const routes: readonly Route[] = [
         turns: empty ? [] : [
           turn(1, '2026-11-22T10:00:08Z', {
             decisions: [{ at: '2026-11-22T10:00:07Z', action: 'otp_verify', outcome: 'refused', reason: 'code wrong', rules: [], step: null, policy_sha256: null }],
-            timing: { seq: 1, at: '2026-11-22T10:00:08Z', first_audio_s: 1.42, stt_s: [0.28], llm_ttft_s: [0.91], tts_ttfb_s: [0.11] },
+            timing: { seq: 1, at: '2026-11-22T10:00:08Z', end_of_turn_s: 0.68, first_audio_s: 1.42, stt_s: [0.28], llm_ttft_s: [0.91], tts_ttfb_s: [0.11] },
           }),
           turn(3, '2026-11-22T10:00:31Z', {
             prompt: { ...pin, agent: 'lost_card' },

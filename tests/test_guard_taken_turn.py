@@ -23,7 +23,7 @@ def wire(agent_cls, text, monkeypatch, taken=True):
     async def guard_flag(kind, rules=()):
         flags.append(kind)
     deps = SimpleNamespace(mode="active", digit_pace=None, offer_open=None, call_id="c1", client=SimpleNamespace(guard_flag=guard_flag),
-                           evidence=SimpleNamespace(turn_ended=lambda: None),
+                           evidence=SimpleNamespace(turn_ended=lambda _message: None),
                            engine=SimpleNamespace(turn_completed=lambda t: taken))
     monkeypatch.setattr(agent_cls, "session", SimpleNamespace(userdata=deps, _conversation_item_added=lambda m: None))
     return agent_cls(), llm.ChatMessage(role="user", content=[text]), flags

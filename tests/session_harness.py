@@ -104,6 +104,7 @@ def _is_handoff(item) -> bool:
 # reply (the ask-again line only restarts the 20 s silence timer, which ends with nothing done). A stray freeze 0.4 s
 # or 1.5 s later (the cases tests inject) falls inside 2 s. The window runs on the loop's skipping clock (below).
 OBSERVE = 2.0
+END_OF_TURN_S = 0.42  # the library's end_of_turn_delay the harness puts on each turn's message, as a spoken turn has it
 
 
 class _SkippingLoop(asyncio.SelectorEventLoop):
@@ -273,7 +274,7 @@ class Harness:
         StopResponse ends the turn there (no model step, as in the framework); the harness then waits for what that
         set going (a confirmation task finishing, its lines being said) to settle."""
         async def go():
-            msg = llm.ChatMessage(role="user", content=[text])
+            msg = llm.ChatMessage(role="user", content=[text], metrics={"end_of_turn_delay": END_OF_TURN_S})  # as a spoken turn's
             try:
                 await self.session.current_agent.on_user_turn_completed(self.session.history.copy(), msg)
             except StopResponse:
@@ -484,7 +485,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
 
     ctx = FakeJobCtx(participant)
     ctx.checkpoints, ctx.save_kwargs, ctx.checkpoint_cancelled, ctx.seeded, ctx.lines = [], {}, False, [], []
-    ctx.timings = []
+    ctx.timings, ctx.cuts = [], []
     if metadata is not None:
         ctx.job.metadata = json.dumps(metadata)
 
@@ -554,6 +555,11 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
         async def transcript(self, who, text, final=True, origin=None, grounding=None, timings=None):
             ctx.lines.append((who, text, origin or self.origin))
             ctx.timings.append((who, timings))
+            return len(ctx.lines) - 1  # a seq, as the real client's 204
+
+        async def transcript_cut(self, who):
+            ctx.cuts.append((who, len(ctx.lines) - 1))
+            return True
 
         def seed_seq(self, rec):
             ctx.seeded.append(rec.get("transcript_next_seq"))

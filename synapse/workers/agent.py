@@ -55,6 +55,7 @@ class QueuedLine(NamedTuple):
     origin: str
     grounding: dict | None = None
     timings: dict | None = None  # an agent line's turn timings (turn_timings)
+    cut: bool = False  # the library's `interrupted`: the reply was cut off, its text is what it estimates was played
 TRANSCRIPT_CHARS = 2000  # the most call-state accepts; it masks the whole line first and cuts to 500 itself, so a number is never split by a cut here
 
 # shortcut: plain HTTP on loopback to the call-state and memory services; upgrade before leaving localhost
@@ -341,7 +342,9 @@ async def entrypoint(ctx: JobContext):
         while True:
             line = await transcript.get()
             try:
-                await client.transcript(line.who, line.text, origin=line.origin, grounding=line.grounding, timings=line.timings)
+                seq = await client.transcript(line.who, line.text, origin=line.origin, grounding=line.grounding, timings=line.timings)
+                if line.cut and seq is not None:  # the cut marks the speaker's last line: this one, as the queue keeps order
+                    await client.transcript_cut(line.who)
             except Exception as e:  # the type only, never the text
                 log.warning("call %s: transcript post failed: %s", call_id, type(e).__name__)
 
@@ -501,7 +504,8 @@ async def entrypoint(ctx: JobContext):
                 if item.role == "user":  # a flagged turn is quoted for the model only: people read the (masked) words
                     text = unquote_caller(text)
                 transcript.put_nowait(QueuedLine("caller" if item.role == "user" else "agent", text[:TRANSCRIPT_CHARS], origin, grounding,
-                                                 turn_timings(timed) if timed is not None else None))
+                                                 turn_timings(timed) if timed is not None else None,
+                                                 item.role == "assistant" and bool(getattr(item, "interrupted", False))))
             except asyncio.QueueFull:
                 log.warning("call %s: transcript line dropped, the queue is full", call_id)
             if item.role == "assistant":  # after the put: a bad line can never cost the transcript its row

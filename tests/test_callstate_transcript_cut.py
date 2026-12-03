@@ -144,3 +144,28 @@ def test_staff_item_carries_its_int_seq_and_a_cut_line_is_truncated_with_that_se
     t = c.get(f"/staff/calls/{call['call_id']}", headers=H).json()["transcript"]
     assert [(x["seq"], x["truncated"]) for x in t] == [(0, True), (1, False)]
     assert all(type(x["seq"]) is int for x in t) and "4111" not in json.dumps(t)  # seq added, masking unchanged
+
+
+def test_the_worker_marks_an_interrupted_agent_line_cut_right_after_posting_it(monkeypatch):
+    """The library adds an interrupted reply with `interrupted=True`; the poster marks that line cut, so staff see
+    '… interrupted'. A line the item does not flag is never cut."""
+    from types import SimpleNamespace
+
+    from session_harness import fake_job_ctx
+    from synapse.workers import agent
+
+    async def go():
+        ctx = fake_job_ctx(monkeypatch)
+        ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": "voice"})
+        await agent.entrypoint(ctx)
+        fire = ctx.session.handlers["conversation_item_added"]
+        for n, (role, cut_off) in enumerate((("user", None), ("assistant", True), ("user", None), ("assistant", False))):
+            item = SimpleNamespace(id=f"i{n}", type="message", role=role, text_content=f"words {n}", metrics={})
+            if cut_off is not None:
+                item.interrupted = cut_off
+            fire(SimpleNamespace(item=item))
+        await asyncio.sleep(0.05)
+        return ctx
+    ctx = asyncio.run(go())
+    assert [w for w, *_ in ctx.lines] == ["caller", "agent", "caller", "agent"]
+    assert ctx.cuts == [("agent", 1)]  # after its own line was posted, before the next one

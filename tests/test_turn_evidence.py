@@ -7,7 +7,7 @@ import pytest
 from types import SimpleNamespace
 
 from fake_llm import call, say
-from session_harness import harness, lost_card_harness
+from session_harness import END_OF_TURN_S, harness, lost_card_harness
 
 from synapse.guard import mask_display, quote_untrusted
 from synapse.workers.common import TurnEvidence, log_turn_metrics
@@ -42,6 +42,7 @@ def test_a_tool_turn_carries_every_request_each_ones_first_output_the_tool_time_
     assert "list_cards" in line["call_s"]  # the worker's own call to call-state, under the route's name
     assert line["tts_ttfb_s"] and line["first_audio_s"] >= 0 and line["model_cancelled"] == 0
     assert set(line) >= {"model_requests", "model_ttft", "model_cancelled", "tts_ttfb_s", "stt_s", "tool_s", "call_s", "first_audio_s"}
+    assert line["end_of_turn_s"] == END_OF_TURN_S  # the agent's own turn hook (base.py) read it off the caller's message
 
 
 def test_the_line_has_no_text_and_no_call_id_in_a_route_name(tmp_path, caplog):
@@ -82,6 +83,34 @@ def test_a_line_is_attached_to_the_assistant_message_and_the_evidence_starts_aga
     assert out["tool_s"] == {"list_cards": [0.25]} and out["call_s"] == {"record": [0.004]} and out["first_audio_s"] == 1.5
     again = e.take(SimpleNamespace(metrics={"started_speaking_at": 5.0}))
     assert again["tool_s"] == {} and again["call_s"] == {} and "first_audio_s" not in again and again["model_requests"] == 0
+
+
+def test_a_spoken_turn_hands_the_hook_its_end_of_turn_delay():
+    """The library contract the worker reads: in a real session the caller's message has its end_of_turn_delay
+    before on_user_turn_completed runs (where base.py and confirm.py call turn_ended)."""
+    import virtual_clock
+    from voice_session import Speech, run_voice_session
+
+    from livekit.agents import Agent
+
+    e = TurnEvidence()
+
+    class Host(Agent):
+        async def on_user_turn_completed(self, turn_ctx, new_message):
+            e.turn_ended(new_message)
+
+    virtual_clock.run(run_voice_session(Host(instructions="plain"), [Speech("what are your hours", 0.2, 0.8)], settle=3.0))
+    assert e.end_of_turn is not None and 0 <= e.end_of_turn < 3.0
+
+
+def test_the_end_of_turn_delay_rides_on_the_first_line_after_the_turn_only():
+    e = TurnEvidence()
+    e.turn_ended(SimpleNamespace(metrics={"end_of_turn_delay": 0.7123}))
+    assert e.take(SimpleNamespace(metrics={}))["end_of_turn_s"] == 0.712
+    assert "end_of_turn_s" not in e.take(SimpleNamespace(metrics={}))
+    for message in (None, SimpleNamespace(metrics=None), SimpleNamespace(metrics={"end_of_turn_delay": "0.5"})):
+        e.turn_ended(message)  # no message (a hook run alone), a typed turn's empty metrics, a non-number
+        assert "end_of_turn_s" not in e.take(SimpleNamespace(metrics={}))
 
 
 def test_the_library_metrics_are_read_by_type_and_a_cancelled_request_is_counted():

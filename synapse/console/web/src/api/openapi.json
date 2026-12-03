@@ -4088,6 +4088,19 @@
             ],
             "title": "At"
           },
+          "end_of_turn_s": {
+            "anyOf": [
+              {
+                "maximum": 86400.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Of Turn S"
+          },
           "first_audio_s": {
             "anyOf": [
               {

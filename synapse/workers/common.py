@@ -130,6 +130,7 @@ class TurnEvidence:
         self.calls: dict[str, list[float]] = {}
         self.more = 0
         self.turn_ended_at: float | None = None
+        self.end_of_turn: float | None = None  # the library's end_of_turn_delay: end of speech to the turn decision
         self.memory_ids: list[str] = []  # "<kind>:<id>" of the memory items fetched this turn: opaque ids, never their text
 
     def attach(self, session) -> None:
@@ -184,9 +185,12 @@ class TurnEvidence:
         ids = [f"{kind}:{i}"[:80] for x in items if (i := x.get("id")) is not None]
         self.memory_ids += ids[:self.MAX - len(self.memory_ids)]
 
-    def turn_ended(self) -> None:
-        """The caller's turn was accepted: the first audio of its answer is timed from here."""
+    def turn_ended(self, message=None) -> None:
+        """The caller's turn was accepted: the first audio of its answer is timed from here. `message` is the turn's
+        own: the library put its end-of-turn delay on it before the hook ran (a typed turn has none)."""
         self.turn_ended_at = time.time()
+        delay = (getattr(message, "metrics", None) or {}).get("end_of_turn_delay")
+        self.end_of_turn = round(float(delay), 3) if isinstance(delay, int | float) else None
 
     def take(self, item) -> dict:
         """What the assistant line `item` follows, then start again. `first_audio_s` is on the first line spoken after
@@ -198,6 +202,8 @@ class TurnEvidence:
                "tool_s": self.tools, "call_s": self.calls, "memory_ids": self.memory_ids}
         if isinstance(started, int | float) and self.turn_ended_at is not None:
             out["first_audio_s"] = round(started - self.turn_ended_at, 3)
+        if self.end_of_turn is not None:
+            out["end_of_turn_s"] = self.end_of_turn
         self.reset()
         return out
 
@@ -211,14 +217,15 @@ def _seconds(v) -> bool:
 
 def turn_timings(evidence: dict) -> dict:
     """The transcript post's share of a turn's evidence (TurnEvidence.take): the speech-to-text, model first-token and
-    speech first-byte split, and the gap from the end of the caller's turn to the first audio. Seconds only. Total: any
-    value call-state would refuse (a no-output -1.0, a negative, NaN, past the bound) is left out, so a timing can never
-    cost the line its post."""
+    speech first-byte split, the end-of-turn delay, and the gap from the turn decision to the first audio. Seconds only.
+    Total: any value call-state would refuse (a no-output -1.0, a negative, NaN, past the bound) is left out, so a timing
+    can never cost the line its post."""
     def kept(key: str) -> list[float]:
         return [v for v in evidence.get(key, []) if _seconds(v)][:TurnEvidence.MAX]
     out = {"stt_s": kept("stt_s"), "llm_ttft_s": kept("model_ttft"), "tts_ttfb_s": kept("tts_ttfb_s")}
-    if _seconds(gap := evidence.get("first_audio_s")):
-        out["first_audio_s"] = gap
+    for key in ("first_audio_s", "end_of_turn_s"):
+        if _seconds(gap := evidence.get(key)):
+            out[key] = gap
     return out
 
 

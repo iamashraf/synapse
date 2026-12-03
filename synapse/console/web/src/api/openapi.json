@@ -520,6 +520,21 @@
             "title": "Path",
             "type": "array"
           },
+          "readback": {
+            "anyOf": [
+              {
+                "enum": [
+                  "playing",
+                  "heard"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readback"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -752,6 +767,21 @@
               }
             ],
             "title": "Line"
+          },
+          "readback": {
+            "anyOf": [
+              {
+                "enum": [
+                  "playing",
+                  "heard"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readback"
           },
           "started_at": {
             "anyOf": [

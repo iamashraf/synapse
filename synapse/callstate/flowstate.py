@@ -136,6 +136,11 @@ def entered(part: dict) -> Position:
     return pos
 
 
+def started(part: dict) -> None:
+    """The step's line (a confirm step's read-back) started playing: kept for this visit of the step only (its seq)."""
+    part["started"] = position(part).transitions
+
+
 def spoken(part: dict, interrupted: bool, chars: int, wall: float) -> None:
     """What the caller heard of a reply: a count only, never text."""
     entry = {"step": part["pos"]["step"], "event": "spoken", "interrupted": interrupted, "chars": chars, "at": int(wall)}

@@ -613,6 +613,9 @@ class CallStateClient:
     async def flow_entered(self, step):
         return await self._flow("POST", "flow/entered", json={"step": step})
 
+    async def flow_started(self, step):  # the step's line started playing: not done yet
+        return await self._flow("POST", "flow/entered", json={"step": step, "started": True})
+
     async def flow_spoken(self, step, interrupted, chars):
         return await self._flow("POST", "flow/spoken", json={"step": step, "interrupted": interrupted, "chars": chars})
 

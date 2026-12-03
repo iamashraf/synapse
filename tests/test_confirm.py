@@ -775,3 +775,23 @@ def test_prewarm_imports_the_first_use_modules(monkeypatch):
     monkeypatch.setattr(common, "setup_tracing", lambda proc: None)
     common.prewarm(SimpleNamespace(userdata={}))
     assert all(n in sys.modules for n in ("httpcore", "ssl", "synapse.workers.connector_tools"))
+
+
+def test_when_playing_waits_for_its_own_speech():
+    """on_playing fires once, when the session starts speaking with the read-back as its current speech: an earlier
+    line that starts speaking does not count."""
+    from livekit.rtc import EventEmitter
+    session, readback_speech, fired = EventEmitter(), SimpleNamespace(done_cbs=[]), []
+    readback_speech.add_done_callback = readback_speech.done_cbs.append
+    task = SimpleNamespace(session=session)
+    ConfirmedAction._when_playing(task, readback_speech, lambda: fired.append(1))
+    speaking = SimpleNamespace(new_state="speaking")
+    session.current_speech = object()  # an earlier line
+    session.emit("agent_state_changed", speaking)
+    assert fired == []
+    session.current_speech = readback_speech
+    session.emit("agent_state_changed", SimpleNamespace(new_state="listening"))
+    assert fired == []
+    session.emit("agent_state_changed", speaking)
+    session.emit("agent_state_changed", speaking)
+    assert fired == [1]

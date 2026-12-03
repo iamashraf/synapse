@@ -215,8 +215,9 @@ class DirectEngine:
         except Exception as e:
             log.warning("call %s: confirmation outcome not posted: %s", self.client.call_id, type(e).__name__)
 
-    def entered_after(self, text: str) -> None:
-        """Post /flow/entered for the current step once the session has finished saying `text` (the read-back)."""
+    def entered_after(self, text: str) -> Callable[[], None]:
+        """Post /flow/entered for the current step once the session has finished saying `text` (the read-back).
+        Returns the call that posts, for the same step, that the read-back has started playing."""
         step, session = self.view.step, self.session
 
         def item(ev):
@@ -226,6 +227,7 @@ class DirectEngine:
                 if not i.interrupted:
                     self.realiser.spawn(self.realiser.entered(step))
         session.on("conversation_item_added", item)
+        return lambda: self.realiser.spawn(self.realiser.line_started(step))
 
     async def agent_entered(self, agent) -> None:
         """An agent just entered: its entry line, when due (a redispatch to a step already entered says nothing)."""

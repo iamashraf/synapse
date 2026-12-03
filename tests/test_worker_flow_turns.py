@@ -6,7 +6,8 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from fake_llm import call, calls, say
+import fake_audio
+from fake_llm import Response, call, calls, say
 from session_harness import harness, lost_card_harness
 from test_worker_flow import events, flow_now, flows_for, settle_posts
 from test_worker_flow_engine import CALL, clock, d, engine, tick  # noqa: F401 (clock is a fixture)
@@ -16,6 +17,7 @@ from test_worker_flow_steps import fixture as steps_fixture
 
 from livekit.agents import AgentTask
 from synapse.callstate import app as callstate_app
+from synapse.callstate import flowstate, staff
 from synapse.flow import loader
 from synapse.flow.graphview import graph_view
 from synapse.flow.validate import validate
@@ -309,6 +311,55 @@ def test_confirm_no_returns_to_agent_with_tools(tmp_path):
     h.run("no")
     back_with_tools(h)
     assert events(h)[-2:] == ["confirm_request_freeze", "no"] and h.card() == "active"
+
+
+class SlowTTS(fake_audio.FakeTTS):
+    """Each sentence's audio comes `wait` seconds after the request, as the live service answers a whole sentence."""
+
+    def __init__(self, wait: float, seconds: float) -> None:
+        super().__init__(seconds)
+        self.wait = wait
+
+    def synthesize(self, text, *, conn_options=fake_audio.DEFAULT_API_CONNECT_OPTIONS):
+        self.requests.append(text)
+        return _Slow(tts=self, input_text=text, conn_options=conn_options)
+
+
+class _Slow(fake_audio._Chunked):
+    async def _run(self, output_emitter) -> None:
+        await asyncio.sleep(self._tts.wait)
+        await super()._run(output_emitter)
+
+
+def test_readback_playing_is_recorded_from_its_own_audio_until_heard(tmp_path):
+    """The model says a line before it asks for the freeze, and each line's audio comes late (the voice answers a whole
+    sentence): call-state is on the confirm step while the model line plays and through the silence after it. The staff
+    record says "playing" only once the read-back's own audio started, then "heard" once it ended."""
+    h = freezer(tmp_path, tts=SlowTTS(0.3, 0.3), responses=[Response("freeze my debit card", content="Sorry to hear that.", tool_calls=call(
+        "x", "request_freeze", card="card-1").tool_calls)])
+    seen = []  # (time.monotonic(), step type, the record's readback value), every 5 ms
+
+    async def go():
+        async def sample():
+            while True:
+                part = h.app.state.calls[h.call_id]["flow"]
+                fv = flowstate.view(part, 0.0)
+                seen.append((time.monotonic(), fv["type"], staff.readback(part, fv)))
+                await asyncio.sleep(0.005)
+        s = asyncio.create_task(sample())
+        await h.session.run(user_input="freeze my debit card")
+        await asyncio.sleep(0.2)
+        s.cancel()
+    h.runner.run(go())
+    frames = [t for k, t in h.speaker.log if k == "first_frame"]
+    ends = [t for k, t in h.speaker.log if k == "playout_end"]
+    assert len(frames) >= 2, "the model line, then the read-back"
+    assert any(kind == "confirm" and rb is None and t < ends[0] for t, kind, rb in seen), "the confirm step began while the model line played"
+    playing = [t for t, kind, rb in seen if rb == "playing"]
+    heard = [t for t, kind, rb in seen if rb == "heard"]
+    assert playing and heard and frames[1] <= playing[0] < heard[0]
+    assert ends[0] <= playing[0], "never playing while the model line plays"
+    assert playing[-1] < heard[0] and all(rb is None for _, kind, rb in seen if kind != "confirm")
 
 
 def test_confirm_silence_returns_to_agent(tmp_path, monkeypatch):

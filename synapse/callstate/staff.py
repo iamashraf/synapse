@@ -33,6 +33,16 @@ def channel_of(call: dict) -> str:
     return c if (c := call.get("channel")) in CHANNELS else "voice"
 
 
+def readback(part: dict | None, fv: dict | None) -> str | None:
+    """A confirm step's read-back: "playing" once its audio started, "heard" once it played to the end; None before
+    that and on any other step. A cut-off read-back stays "playing" until the call leaves the step."""
+    if not fv or fv["type"] != "confirm":
+        return None
+    if fv["effects_done"]:
+        return "heard"
+    return "playing" if part.get("started") == fv["seq"] else None
+
+
 def _item(ctx: Ctx, call: dict) -> dict:
     flow, fv = call.get("flow"), ctx.flow_view(call)
     moves = _moves(call)
@@ -42,7 +52,7 @@ def _item(ctx: Ctx, call: dict) -> dict:
             "agent": call["record"].active if step_type == "agent" else None, "tier": call["record"].tier,
             "state": "ended" if call["state"] == "ended" else "live", "started_at": _iso(call["created_at"]),
             "step_entered_at": _iso(moves[-1]["at"] if moves else call["created_at"]) if flow else None,
-            "trace_id": call.get("trace_id")}
+            "trace_id": call.get("trace_id"), "readback": readback(flow, fv)}
 
 
 def _ended_key(call: dict) -> float:

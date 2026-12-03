@@ -474,6 +474,16 @@ def test_entered_marks_effects_done(env):
     assert c.post(url(call, "/flow/entered"), json={"step": "front"}, headers=w(call)).json()["effects_done"] is True
 
 
+def test_entered_started_marks_the_line_playing_not_done(env):
+    app, c, _, _ = env
+    call = new(c)
+    r = c.post(url(call, "/flow/entered"), json={"step": "front", "started": True}, headers=w(call))
+    part = app.state.calls[call["call_id"]]["flow"]
+    assert r.status_code == 200 and r.json()["effects_done"] is False and part["started"] == r.json()["seq"]
+    assert c.post(url(call, "/flow/entered"), json={"step": "front", "started": "x"}, headers=w(call)).status_code == 422
+    assert c.post(url(call, "/flow/entered"), json={"step": "front", "chars": 1}, headers=w(call)).status_code == 422
+
+
 def test_trace_capped_at_200_and_view_has_path_last_50(env):
     app, c, _, _ = env
     call = new(c)

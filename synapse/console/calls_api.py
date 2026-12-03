@@ -48,6 +48,8 @@ Seq = Annotated[int, Field(strict=True, ge=0, le=SEQ_MAX)]  # strict: a bool or 
 LenientSeq = Annotated[int | None, BeforeValidator(lambda v: v if type(v) is int and 0 <= v <= SEQ_MAX else None)]
 LenientBool = Annotated[bool | None, BeforeValidator(lambda v: v if type(v) is bool else None)]
 Can = safe(r"[a-z]+\.[a-z]+")
+READBACK = ("playing", "heard")
+Readback = Annotated[Literal["playing", "heard"] | None, BeforeValidator(lambda v: v if isinstance(v, str) and v in READBACK else None)]
 
 
 @dataclass
@@ -77,6 +79,7 @@ class CallBase(BaseModel):
     started_at: Stamp = None
     step_entered_at: Stamp = None
     trace_id: TraceId = None
+    readback: Readback = None  # a confirm step's read-back: "playing" once its audio started, "heard" once it ended
 
 
 class CallItem(CallBase):

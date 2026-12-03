@@ -11,7 +11,7 @@ from test_console_masking import SPOKEN, leaked
 from synapse.console.callstate_client import CallStateDown, HttpCallState
 
 ITEM = {"id", "channel", "line", "flow", "version", "step", "step_type", "agent", "tier", "state", "started_at", "step_entered_at",
-        "trace_id", "can"}
+        "trace_id", "readback", "can"}
 DETAIL = ITEM | {"trace_ref", "trace_url", "transcript", "path", "graph_ref", "ended_reason", "ended_at", "memory"}
 
 
@@ -274,6 +274,14 @@ def test_spoken_forms_never_reach_list_or_detail(tmp_path, text):
     env.cs.calls[CALL]["path"].append({"step": text, "event": text, "at": "2026-11-13T16:31:30Z"})
     out = env.sup.get("/api/calls?state=all").text + env.sup.get(f"/api/calls/{CALL}").text
     assert not leaked(out), out
+
+
+@pytest.mark.parametrize("value,shown", [("playing", "playing"), ("heard", "heard"), (None, None), ("4821", None), (True, None)])
+def test_detail_shows_the_readback_state_from_a_closed_set(tmp_path, value, shown):
+    env = calls_env(tmp_path)
+    env.cs.start(CALL)
+    env.cs.calls[CALL].update(step_type="confirm", readback=value)
+    assert env.sup.get(f"/api/calls/{CALL}").json()["readback"] == shown
 
 
 def test_expired_session_is_401_on_every_calls_route(tmp_path):

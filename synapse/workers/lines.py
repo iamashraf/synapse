@@ -38,8 +38,9 @@ STILL_THERE = "Are you still there?"  # the first SPEECH_AWAY_TIMEOUT of silence
 MODEL_UNAVAILABLE = "Sorry, we can't take your call right now. Please try again in a few minutes."
 FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
 FILLER_FIRST = (SPOKEN["ONE_MOMENT"], "Let me check that.", "Just a moment.")  # first-fire variants, used only with SPEECH_FILLER_VARIANTS=1
+FILLERS = frozenset((*FILLER, *FILLER_FIRST))  # every waiting line: never a turn's answer
 DIGIT_PROMPTS: frozenset[str] = frozenset()  # fixed lines that ask the caller to read digits; hearing one arms the digit pace. None yet: voice-auth adds them
-FILLER_DELAY = 0.6  # seconds of silence before the first filler (SPEECH_FILLER_DELAY)
+FILLER_DELAY = 0.6  # seconds of silence before the first filler (SPEECH_FILLER_DELAY); a knowledge turn that goes to the model says it at once
 FILLER_INTERVAL = 3.4  # seconds between fillers
 from synapse.workers.escalation_lines import ESCALATION, UNAVAILABLE, escalation_line  # noqa: F401  (re-exported)
 RESUME_LINE = "Sorry, I lost the line for a moment. I'm back."

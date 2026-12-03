@@ -500,15 +500,16 @@ class SynapseAgent(Agent):
         return ""
 
     @staticmethod
-    def checking(context: RunContext):
+    def checking(context: RunContext, source=None):
         """Wrap a slow bank or memory call: if the session stays idle that long, code speaks a fixed filler line (never
         model text, never a promise). The scheduler waits for the session to be idle, so it never talks over a fixed
-        line or the confirmation's read-back, and it stops when the call returns or the turn is interrupted."""
+        line or the confirmation's read-back, and it stops when the call returns or the turn is interrupted. `source`
+        replaces the default line sequence (a knowledge agent's per-turn one)."""
         deps = context.session.userdata
         if deps.lines is lines.CHAT:  # a typed turn: nothing is spoken, and "one moment" is not chat wording
             return contextlib.nullcontext()
         s = pace.settings()
-        return context.with_filler(lines.filler_source(deps, s.filler_variants, s.filler_delay), delay=s.filler_delay,
+        return context.with_filler(source or lines.filler_source(deps, s.filler_variants, s.filler_delay), delay=s.filler_delay,
                                    interval=lines.FILLER_INTERVAL, max_steps=len(lines.FILLER))
 
     def _claim_turn(self, kind: str) -> bool:

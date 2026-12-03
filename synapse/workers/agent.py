@@ -488,7 +488,7 @@ async def entrypoint(ctx: JobContext):
         nonlocal heard
         item = ev.item
         # taken once, before the line is queued: the turn's timings go with the line and on the metrics line below
-        answered = item.type == "message" and item.role == "assistant"
+        answered = evidence.answers(item)
         failed, timed = (failures.take(), evidence.take(item)) if answered else (None, None)
         if item.type == "agent_handoff":
             deps.digit_pace.release()  # a new agent: the pace belongs to the step that asked

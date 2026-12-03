@@ -61,7 +61,7 @@ if [ "$SET" = builder ]; then # the admin's spoken requests in the builder chat 
 bd16-create|Make a new flow called $F. It greets the caller, answers branch opening hours from the approved documents, and hands the caller to a person if they ask for one.
 bd17-edit|Change the $F flow. If the caller is still not helped after two turns, hand them to a person. Set max turns on the help step to two, and send that exit to a person.
 bd17-undo|Undo that.
-bd18-update|Change the $F flow. If the caller is still not helped after three turns, hand them to a person.
+bd18-update|Change the $F flow. If the caller is still not helped after three turns, hand them to a person. Use the agent step's max turns setting of three, and send that exit to a person.
 EOF
   exit 0
 fi

@@ -59,7 +59,7 @@ python3 scripts/check_demo_assets.py
 
 From a worktree, set `DEMO_CALLERS` (the WAV maker checks the file exists) and `DEMO_ROSTER` to the main checkout's files. There is no fixture run.
 
-Retake: the studio keeps every flow, so a retake needs a new name. Export `BUILDER_FLOW_WORDS="opening hours line"` for both the WAVs and the spec: the spec expects the flow the WAV names (`opening_hours_line`) and refuses before any spend if it exists.
+Retake: the studio keeps every flow, so a retake needs a new name. Use one plain word (`BUILDER_FLOW_WORDS=concierge`): the model shortens or Whisper merges multi-word names, and the workspace saves only the flow it was opened on. Export `BUILDER_FLOW_WORDS="opening hours line"` for both the WAVs and the spec: the spec expects the flow the WAV names (`opening_hours_line`) and refuses before any spend if it exists.
 
 ## Demo data
 

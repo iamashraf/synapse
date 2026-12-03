@@ -8,7 +8,7 @@
 import { test, expect, signIn, chatCloser, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { pause, demoTag, clearPointer } from './ui.mjs';
-import { MIXER_INIT, saveCallAudio, builderChat, workflow, wavsReady, saveFlow, FLOW_WORDS, FLOW_NAME } from './console-voice.mjs';
+import { MIXER_INIT, saveCallAudio, builderChat, workflow, wavsReady, saveFlow, FLOW_NAME } from './console-voice.mjs';
 
 const ID = 'build-a-flow-by-voice';
 const SEAT = 'demo-admin-sup'; // admin (studio.chat, studio.draft)
@@ -43,7 +43,7 @@ test(`${ID} speak a new flow into a checked draft`, async ({ kase }) => {
     await n.point('listening', b.voice, { hold: 800, pad: 4 });
 
     const heard = await b.speak('bd16-create');
-    await expect(heard, 'Whisper heard the flow name').toContainText(new RegExp(FLOW_WORDS.trim().split(/\s+/).join('[\\s_-]*'), 'i'));
+    await expect(heard, 'Whisper heard the request').toContainText(/new flow/i); // never the flow name: Whisper and the model both vary it
     await n.point('heard', heard, { hold: 800, pad: 4 });
     await n.point('working', b.job, { hold: 600, pad: 4 });
     await n.say('rules');
@@ -54,7 +54,8 @@ test(`${ID} speak a new flow into a checked draft`, async ({ kase }) => {
     const p = items.filter((x) => x.kind === 'flow').at(-1);
     expect(p, 'the assistant proposed a flow').toBeTruthy();
     expect(before.has(p.name), `the proposal is a new flow, not an edit of ${p.name}`).toBe(false);
-    expect(p.name, 'the proposal uses the name the admin spoke').toBe(EXPECT);
+    // the workspace saves only the flow it was opened on; a different name means the model renamed it (product/model drift, not a spec fix)
+    expect(p.name, `the model kept the flow name the workspace was opened on (${EXPECT})`).toBe(EXPECT);
     expect(p.base_rev, 'a new flow has no base revision').toBeNull();
     expect(p.issues, 'the proposal has no problems').toEqual([]);
     saveFlow(p.name);

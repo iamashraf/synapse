@@ -19,6 +19,12 @@ afterEach(() => {
 });
 
 describe('Toast', () => {
+  it('sits in a Notifications landmark', async () => {
+    render(<ToastProvider><Pusher tone="success" /></ToastProvider>);
+    await userEvent.click(screen.getByRole('button', { name: 'go' }));
+    expect(screen.getByRole('region', { name: 'Notifications' }).textContent).toContain('Published.');
+  });
+
   it('is a status, and an error is an alert', () => {
     render(
       <>

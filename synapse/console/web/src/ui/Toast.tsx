@@ -85,7 +85,7 @@ export function ToastProvider({ children }: { readonly children: ReactNode }) {
   return (
     <ToastContext value={api}>
       {children}
-      <div className="toasts" aria-label="Notifications">
+      <div className="toasts" role="region" aria-label="Notifications">
         {items.map(({ id, ...toast }) => (
           <Toast key={id} {...toast} />
         ))}

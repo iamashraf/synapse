@@ -7,7 +7,7 @@ import pytest
 from types import SimpleNamespace
 
 from fake_llm import call, say
-from session_harness import harness, lost_card_harness
+from session_harness import END_OF_TURN_S, harness, lost_card_harness
 
 from synapse.guard import mask_display, quote_untrusted
 from synapse.workers.common import TurnEvidence, log_turn_metrics
@@ -42,6 +42,7 @@ def test_a_tool_turn_carries_every_request_each_ones_first_output_the_tool_time_
     assert "list_cards" in line["call_s"]  # the worker's own call to call-state, under the route's name
     assert line["tts_ttfb_s"] and line["first_audio_s"] >= 0 and line["model_cancelled"] == 0
     assert set(line) >= {"model_requests", "model_ttft", "model_cancelled", "tts_ttfb_s", "stt_s", "tool_s", "call_s", "first_audio_s"}
+    assert line["end_of_turn_s"] == END_OF_TURN_S  # the agent's own turn hook (base.py) read it off the caller's message
 
 
 def test_the_line_has_no_text_and_no_call_id_in_a_route_name(tmp_path, caplog):

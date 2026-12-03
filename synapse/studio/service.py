@@ -78,6 +78,8 @@ def _binding(store: Store) -> Callable[[dict, ActiveSet], list[BlockIssue]]:
             return [BlockIssue("flow_unknown", "flow", "no such flow version")]
         if v.state not in lines.BINDABLE:
             return [BlockIssue("flow_not_bindable", "version", "only an active or retired flow version can be bound")]
+        if _flow(v.body, active):  # a retired version is not exempt: bound, it serves, and the reader would drop its line
+            return [BlockIssue("flow_invalid", "version", "the flow version does not pass the check against the active set")]
         # one line per number across the active bindings (the bundle's rule), so activate refuses what the reader would drop
         held = {lines.norm(o.body["number"]) for o in store.all_active() if o.kind == "binding" and not o.regate
                 and o.name != body["line"] and isinstance(o.body, dict) and isinstance(o.body.get("number"), str)}
@@ -148,25 +150,37 @@ class Publisher:
     def __init__(self, store: Store, root: Path, keys: KeyRing, *, lock_timeout: float = 2.0):
         self.store, self.root, self.keys, self.lock_timeout = store, root, keys, lock_timeout
         self._mutex = threading.Lock()
+        self._fault: str | None = None  # the last failure logged: the 5 s retry logs a fault once, then on change
 
     def run(self) -> None:
         with self._mutex:  # the hook and the loop never publish at once in this process (bundle.py locks across processes)
             try:
                 self.keys.reload()  # a key added by `stack.sh rotate-bundle-key` signs from the next publish
-                if self._signed_by() not in (None, self.keys.current_kid):  # rotation: publish again now, under the new key
-                    self.store.transaction(lambda: self.store.meta_incr("desired_seq"))
+                if self._stale():  # rotation or a new image: publish again now, under the new key and hashes (fpv2 F3)
+                    self.store.transaction(self._bump)
                 bundle.reconcile(self.store, self.root, self.keys, now=datetime.now(timezone.utc), lock_timeout=self.lock_timeout,
                                  check=(_flow, bundle.locks_check))
+                self._fault = None
             except Exception as e:  # the next run retries; the type name (and a bundle code) only, never a path or key material
-                log.warning("studio bundle publish failed: %s %s", type(e).__name__, getattr(e, "code", ""))
+                if (fault := f"{type(e).__name__} {getattr(e, 'code', '')}") != self._fault:
+                    self._fault = fault
+                    log.warning("studio bundle publish failed: %s", fault)
 
-    def _signed_by(self) -> str | None:
-        """The key id of the CURRENT bundle's manifest (not verified here: the reader verifies); None when there is none."""
+    def _stale(self) -> bool:
+        """The CURRENT bundle's manifest (not verified here: the reader verifies) is signed by an older key or carries
+        another image's catalogue, floor or packs hash, which call-state refuses as stale_image. False when there is none."""
         try:
             name = (self.root / "CURRENT").read_text().split()[0]
-            return json.loads((self.root / name / "manifest.json").read_bytes()).get("kid")
+            m = json.loads((self.root / name / "manifest.json").read_bytes())
+            got = (m.get("kid"), m.get("catalogue_sha256"), m.get("floor_sha256"), m.get("packs_sha256"))
         except (OSError, ValueError, IndexError, AttributeError):
-            return None
+            return False
+        return got != (self.keys.current_kid, bundle.CATALOGUE_SHA, bundle.FLOOR_SHA256, bundle.PACKS_SHA256)
+
+    def _bump(self) -> None:
+        """One new seq per stale bundle: while that publish is still pending (or failing), no further bump."""
+        if int(self.store.meta_get("desired_seq") or 0) == int(self.store.meta_get("published_seq") or 0):
+            self.store.meta_incr("desired_seq")
 
     def loop(self, stop: threading.Event) -> None:
         while not stop.is_set():

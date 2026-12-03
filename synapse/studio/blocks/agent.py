@@ -116,7 +116,7 @@ def validate_agent(a: AgentDef, d: Directory) -> list[BlockIssue]:
 
 def _checks(a: AgentDef, d: Directory) -> list[tuple[str, str]]:
     f: list[tuple[str, str]] = []
-    if a.name in (specialists.FRONT_DOOR, *specialists.names(), *d.tools, *d.guardrails, *d.policies):
+    if a.name in (specialists.FRONT_DOOR, *specialists.names(), *catalogue.FRONT_DOOR_NAMES, *d.tools, *d.guardrails, *d.policies):
         f.append(("name_reserved", "name"))
     f += [("tool_note_not_granted", f"prompt.tool_notes.{k}") for k in a.prompt.tool_notes if k not in a.grants]
     if a.guardrail is not None and a.guardrail not in d.guardrails:

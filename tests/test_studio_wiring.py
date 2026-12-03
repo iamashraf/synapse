@@ -146,6 +146,27 @@ def test_a_studio_binding_cannot_take_a_shell_line(w):
     c = w.callstate()
     f = pinned(w, start(c))
     assert f["name"] == "lost_card_line" and "studio" not in f
+    assert ("studio_store", "shadowed", "line/main line_id") in w.rows  # flows/ keeps it, and says so
+    assert w.snap.adopted()["shadowed"] == {"main": "line_id"}
+
+
+def test_a_studio_number_flows_also_holds_stays_with_flows_and_says_so_once(w, caplog):
+    w.live_flow()
+    w.live_binding(binding(exposure="public", number="15550000001"))  # flows/ line main's number, spelt without the +
+    c = w.callstate()
+    for _ in range(2):
+        w.tick()
+        assert pinned(w, start(c, to_number="+15550000001"))["line"] == "main"  # as built: flows/ answers the number
+    assert [r for r in w.rows if r[1] == "shadowed"] == [("studio_store", "shadowed", f"line/{LINE} number (main)")]
+    assert w.snap.adopted()["shadowed"] == {LINE: "number (main)"}
+    assert f"studio lines shadowed by flows/: line/{LINE} number (main)" in caplog.text
+    alerts = w.app.state.service.alerts([], [], [], 2_000_000_000.0)  # what the staff alerts feed shows
+    assert [(a["kind"], a["detail_code"]) for a in alerts] == [("studio_shadowed", "studio_lines_shadowed")]
+    lines.bind("main", "lost_card_line", "v001", number="+15550000002", label="main", exposure="public", actor=ACTOR,
+               channel=CHANNEL, approval=None, now=clock, root=w.flows)
+    w.tick()
+    assert pinned(w, start(c, to_number="+15550000001"))["line"] == LINE  # the next call re-reads flows/
+    assert [r for r in w.rows if r[1] == "shadowed"][-1] == ("studio_store", "shadowed", "none")  # the end is said too
 
 
 def test_dialled_public_studio_number(w):
@@ -374,6 +395,38 @@ def test_rotation_signs_with_the_new_key_without_any_operation(w):
     assert json.loads((cur / "manifest.json").read_text())["kid"] == "k0002"
     w.tick()
     assert start(c, line=LINE, test=True).status_code == 200
+
+
+def test_an_image_hash_change_republishes_without_any_operation(w, monkeypatch):
+    """fpv2 F3: a new image moves the catalogue hash; call-state refuses the old bundle as stale_image until the publisher
+    signs one with the new hash, which the 5 s loop does once, by itself."""
+    w.live_flow()
+    w.live_binding()
+    seq = int(w.env.store.meta_get("published_seq"))
+    from synapse.callstate import studiosnap
+    monkeypatch.setattr(bundle, "CATALOGUE_SHA", "1" * 64)
+    monkeypatch.setattr(studiosnap, "EXPECT", bundle.Expected("1" * 64, bundle.FLOOR_SHA256, bundle.PACKS_SHA256))
+    w.publisher.run()
+    w.publisher.run()  # the second run finds the hash current: no further bump
+    assert int(w.env.store.meta_get("published_seq")) == int(w.env.store.meta_get("desired_seq")) == seq + 1
+    cur = w.pub / (w.pub / "CURRENT").read_text().split()[0]
+    assert json.loads((cur / "manifest.json").read_text())["catalogue_sha256"] == "1" * 64
+    assert start(w.callstate(), line=LINE, test=True).status_code == 200
+
+
+def test_a_failing_publish_logs_once_per_reason_not_every_run(w, monkeypatch, caplog):
+    faults = iter([bundle.BundleError("body_invalid")] * 3 + [bundle.BundleError("publish_locked"), None,
+                                                              bundle.BundleError("publish_locked")])
+
+    def reconcile(*a, **k):
+        if (e := next(faults)) is not None:
+            raise e
+    monkeypatch.setattr(bundle, "reconcile", reconcile)
+    for _ in range(6):
+        w.publisher.run()
+    got = [r.getMessage() for r in caplog.records if "publish failed" in r.getMessage()]
+    assert got == ["studio bundle publish failed: BundleError body_invalid", "studio bundle publish failed: BundleError publish_locked",
+                   "studio bundle publish failed: BundleError publish_locked"]  # the success between resets it
 
 
 def test_build_service_wires_the_publisher_and_the_store_activeset(tmp_path, monkeypatch):

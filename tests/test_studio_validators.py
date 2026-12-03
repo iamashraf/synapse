@@ -82,6 +82,18 @@ def test_binding_to_a_candidate_version_is_refused(validators, store):
     assert codes(validators["binding"](BIND, ACTIVE)) == ["flow_not_bindable"]
 
 
+@pytest.mark.parametrize("state", ["active", "retired"])
+def test_binding_to_a_version_that_no_longer_checks_is_refused(validators, store, state):
+    """A bound version serves calls whatever its state: the reader runs the flow check on it and drops the line when it
+    fails (no exemption for a retired version), so binding refuses it first."""
+    def open_dispute(d):  # what retired main_line v002 does: a tool 4b never had
+        next(s for s in d["steps"].values() if s["type"] == "agent")["tools"].append("open_dispute")
+    v = store.add_version("flow", "lost_card_flow", bad_flow(open_dispute), parent=None, locks=None, compiled_sha256=None,
+                          actor="alice")
+    store.set_state("flow", "lost_card_flow", v.version, state, None)
+    assert codes(validators["binding"](BIND, ACTIVE)) == ["flow_invalid"]
+
+
 @pytest.mark.parametrize("over", [{"line": "Bad Line"}, {"label": ""}, {"number": "abc"}, {"exposure": "world"}, {"extra": 1}])
 def test_binding_with_a_bad_shape_is_refused(validators, store, over):
     seed(store)

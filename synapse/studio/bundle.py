@@ -1,7 +1,7 @@
 """The published bundle: a signed, read-only copy of every active block (and what active flows lock) that call-state reads
 instead of the database. write_bundle builds a directory and swings the CURRENT pointer atomically; read_bundle verifies
-everything and raises BundleError(code) on the first bundle-wide failure, while a flow or line that fails alone is
-dropped with its reason (VerifiedBundle.dropped). Call-state imports this module: no langgraph here, and a flow
+everything and raises BundleError(code) on the first bundle-wide failure, while a block, flow or line that fails alone is
+dropped with its reason (VerifiedBundle.dropped), and so is everything that depends on it. Call-state imports this module: no langgraph here, and a flow
 is checked only through the injected validate_flow_body and verify_locks, never compiled."""
 import contextlib
 import fcntl
@@ -50,8 +50,8 @@ log = logging.getLogger(__name__)
 
 
 class BundleError(Exception):
-    """code: current_missing, manifest_mac, file_hash, extra_file, stale_image, body_invalid (a block or the bindings file;
-    a flow or line alone is dropped, not raised), flow_unchecked (flows are present and no flow validator was injected), pointer_stale (the pointer is older than one
+    """code: current_missing, manifest_mac, file_hash, extra_file, stale_image, body_invalid (a file that is not JSON, an unknown
+    path, a listed block with no file, or a bindings file that is not an object; a block, flow or line alone is dropped, not raised), flow_unchecked (flows are present and no flow validator was injected), pointer_stale (the pointer is older than one
     the reader already saw), pointer_inconsistent (the pointer names a bundle whose manifest has another seq),
     publish_locked (another publisher held the lock past the timeout).
     `manifest` is set once the MAC verified. Its kill switch is then trustworthy even though a body failed to load, so
@@ -118,7 +118,7 @@ class VerifiedBundle:
     disabled: frozenset[str]
     generation: int = 0  # of the CURRENT pointer this was read through
     kill: bool = False  # the KILL record or the manifest says kill
-    dropped: Mapping[str, str] = field(default_factory=dict)  # "flow/<name>/<version>" or "binding/<line>" -> why it cannot serve
+    dropped: Mapping[str, str] = field(default_factory=dict)  # "<kind>/<name>/<version>" or "binding/<line>" -> why it cannot serve
 
 
 FlowCheck = Callable[[dict, ActiveSet], list]  # returns the issues; empty means valid
@@ -363,7 +363,8 @@ def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, loc
 
 def store_activeset(store: Store) -> ActiveSet:
     """The studio's own view of what is active, built by the same models and checks the reader uses (so a flow the studio
-    validates against its agents is checked the same way in call-state). Built-ins only when a stored block fails."""
+    validates against its agents is checked the same way in call-state). A block that fails its own check is left out, as
+    the reader leaves it out; built-ins only on a bundle-wide fault."""
     _, active, versions, _, _, _ = _snapshot(store)
     names = {(v.kind, v.name, v.version) for v in active if v.kind not in ("flow", "binding")}
     data = {f"blocks/{k}/{n}/{v}.json": canonical_json(x.body) for (k, n, v), x in versions.items() if (k, n, v) in names}
@@ -464,6 +465,10 @@ def _verify(d: Path, m: Manifest, expect: Expected, vfb: FlowCheck | None, vl: F
     return _build(m, data, vfb, vl)
 
 
+def _why(issues) -> str:
+    return f"body_invalid ({', '.join(sorted({str(getattr(i, 'code', i)) for i in issues}))})"
+
+
 def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowCheck | None) -> VerifiedBundle:
     try:
         bodies = {p: json.loads(b) for p, b in data.items()}
@@ -471,28 +476,36 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
         raise BundleError("body_invalid") from None
     models: dict[tuple[str, str, str], object] = {}
     shas: dict[tuple[str, str, str], str] = {}
+    bad: dict[tuple[str, str, str], str] = {}  # a block that fails its own check -> why; dropped, never the bundle
     for p, body in bodies.items():
         if (mt := _BLOCK_PATH.fullmatch(p)):
             key = mt.groups()
+            shas[key] = version_sha(body, None)
             try:
                 models[key] = _MODELS[key[0]].model_validate(body)
             except ValidationError:
-                raise BundleError("body_invalid") from None
-            shas[key] = version_sha(body, None)
+                bad[key] = "body_invalid"
         elif p != "bindings.json" and not _FLOW_PATH.fullmatch(p) and not _LOCKS_PATH.fullmatch(p):
             raise BundleError("body_invalid")
     active = {tuple(r.split("/")) for r in m.active}
-    if not active <= set(models) | {k for k in active if k[0] == "flow"}:
+    if not active <= set(shas) | {k for k in active if k[0] == "flow"}:  # a manifest that lists a block it does not carry
         raise BundleError("body_invalid")
     base = builtin_activeset()
-    pick = {kind: {n: (Locked(n, v, shas[(k, n, v)]), models[(k, n, v)]) for (k, n, v) in sorted(active) if k == kind}
-            for kind in _MODELS}
-    tools = {**base.tools, **pick["tool"]}
-    if any(validate_tool(td) for _, td in pick["tool"].values()):
-        raise BundleError("body_invalid")
-    if any(validate_guardrail(g) for _, g in pick["guardrail"].values()) or \
-            any(validate_policy_def(p) for _, p in pick["policy"].values()):
-        raise BundleError("body_invalid")
+    pick = {kind: {n: (Locked(n, v, shas[(k, n, v)]), models[(k, n, v)]) for (k, n, v) in sorted(active)
+                   if k == kind and (k, n, v) in models} for kind in _MODELS}
+
+    def keep(kind: str, check: Callable) -> None:
+        for n, (lk, body) in list(pick[kind].items()):
+            if (issues := check(body)):
+                bad[(kind, n, lk.version)] = _why(issues)
+                del pick[kind][n]
+    keep("tool", validate_tool)
+    keep("guardrail", validate_guardrail)
+    keep("policy", validate_policy_def)
+    # a dropped tool takes its name with it: a tightened override of a built-in never falls back to the looser built-in,
+    # so every agent that grants it, and every flow that locks it or that agent, drops too
+    gone = {k[1] for k in bad if k[0] == "tool" and k in active}
+    tools = {**{n: t for n, t in base.tools.items() if n not in gone}, **pick["tool"]}
     agents = pick["agent"]
     # Ruling: tags and queues are not blocks yet and the manifest does not carry them, so the agents' own
     # references define the set at read time (tag_unknown and queue_unknown cannot fire here; the console checks them).
@@ -500,15 +513,16 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
                   agents={n: a for n, (_, a) in agents.items()},
                   tags={t for _, a in agents.values() for t in a.knowledge_tags},
                   queues={a.routing.queue for _, a in agents.values() if a.routing})
-    if any(validate_agent(a, d) for _, a in agents.values()):
-        raise BundleError("body_invalid")
-    aset = ActiveSet(tools=tools, guardrails=pick["guardrail"], policies=pick["policy"], agents=agents,
+    keep("agent", lambda a: validate_agent(a, d))  # one pass: an agent names other agents only for intent overlap
+    aset = ActiveSet(tools=tools, guardrails=pick["guardrail"], policies=pick["policy"], agents=pick["agent"],
                      templates=pick["template"], catalogue_sha256=m.catalogue_sha256, floor_sha256=m.floor_sha256,
                      packs_sha256=m.packs_sha256, tags=frozenset(d.tags), queues=frozenset(d.queues))
-    cat = aset.to_flow_catalogue()
-    if any(validate_template(t, cat) for _, t in pick["template"].values()):
-        raise BundleError("body_invalid")
-    flows, dropped = {}, {}
+    cat = aset.to_flow_catalogue()  # made of tools and agents, never templates
+    keep("template", lambda t: validate_template(t, cat))
+    aset = replace(aset, templates=pick["template"])
+    for key in bad:
+        shas.pop(key, None)  # a flow that locks a dropped block cannot resolve it: lock_unresolved
+    flows, dropped = {}, {"/".join(k): r for k, r in bad.items()}
     # every flow file is under the MAC: the active versions and the retired ones a binding still names.
     # A flow that fails its own checks is dropped with its reason, so it takes only its own lines down (fpv2 F2).
     for (n, v) in sorted({mt.groups() for p in bodies if (mt := _FLOW_PATH.fullmatch(p))} | {(n, v) for (k, n, v) in active if k == "flow"}):
@@ -537,7 +551,7 @@ def _flow_fault(doc, locks, shas, base: ActiveSet, aset: ActiveSet, vfb: FlowChe
         if not builtin and shas.get((kind, name, ver)) != sha:
             return "lock_unresolved"
     if (issues := vfb(doc, aset)):
-        return f"body_invalid ({', '.join(sorted({str(getattr(i, 'code', i)) for i in issues}))})"
+        return _why(issues)
     if vl(locks, aset):
         return "lock_unresolved"
     return None

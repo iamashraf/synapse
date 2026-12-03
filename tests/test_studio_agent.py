@@ -38,7 +38,7 @@ def test_valid_card_replacement_agent():
     assert ag.validate_agent(mk(), directory()) == []
 
 
-@pytest.mark.parametrize("name", ["front_door", "lost_card"])
+@pytest.mark.parametrize("name", ["front_door", "lost_card", "verify_caller", "forget_me"])
 def test_name_reserved_front_door_builtin_and_clash(name):
     assert "name_reserved" in codes(mk(name=name))
     assert "name_reserved" in codes(mk(name="list_cards"))  # a tool id is another block's name

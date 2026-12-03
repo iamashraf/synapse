@@ -70,6 +70,19 @@ IMPLS: tuple[Impl, ...] = (
          ("verify_via_keypad", "go_by_tool_result"), F({"confirmation", "output_mask", "policy_ownership"}),
          "synapse.workers.tools.order:make_order_replacement_card", F(), "request_order_card"),
 )
+# 4b's front_door tools: code on the FrontDoor host, catalogued so the studio's flow catalogue and CATALOGUE_SHA come from
+# here, but never grantable. get(), ALL_TOOL_NAMES and the built-in ToolDefs cover IMPLS only, so no tool block can
+# use one as its impl or take its name, and no agent can grant one. Their max_calls and frozen_blocks only describe them for
+# the hash: the FrontDoor host's own code caps and prompts them, never the studio composer.
+FRONT_DOOR: tuple[Impl, ...] = (
+    Impl("verify_caller", "session", "Verify the caller by voice, or voice and date of birth", F(),
+         ("call.voice_verify", "call.dob_verify"), "unverified", 3, F(), None, ("verify_via_keypad",),
+         F({"voice_auth", "dob_diverted", "policy_tier"}), "synapse.workers.front_door:verify_caller", F(), None),
+    Impl("forget_me", "memory", "Delete the caller's saved data or voice profile", F(),
+         ("call.forget_me", "call.forget_voiceprint", "memory.forget"), T("forget_me"), 2, F(), "readback", ("untrusted_data",),
+         F({"confirmation", "policy_tier"}), "synapse.workers.front_door:forget_me", F(), None),
+)
+FRONT_DOOR_NAMES: frozenset[str] = F(i.id for i in FRONT_DOOR)  # reserved: no block or console tool may take one
 PLANNED: frozenset[str] = F({"open_dispute"})  # call-state refuses it for every caller: no Impl until it has a confirmation of its own
 ALL_TOOL_NAMES: frozenset[str] = F(i.id for i in IMPLS)
 
@@ -105,6 +118,6 @@ def catalogue_sha(impls: Iterable[Impl]) -> str:
     return hashlib.sha256(canonical_json({"impls": rows})).hexdigest()
 
 
-CATALOGUE_SHA = catalogue_sha(IMPLS)
-assert not check_complete(), check_complete()
+CATALOGUE_SHA = catalogue_sha(IMPLS + FRONT_DOOR)
+assert not check_complete(IMPLS + FRONT_DOOR), check_complete(IMPLS + FRONT_DOOR)
 register_tool_names(ALL_TOOL_NAMES)

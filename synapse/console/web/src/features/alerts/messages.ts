@@ -21,6 +21,7 @@ export const messages = {
   kinds: {
     long_wait: 'Long wait', guard_lock: 'Locked by the guard',
     agent_unavailable: 'Agents not answering', slow_answers: 'Slow answers', queue_backlog: 'Queue backed up', observer_quiet: 'Observer quiet',
+    studio_bundle: 'Studio publish not applied', studio_dropped: 'Studio item not served', studio_shadowed: 'Studio line overlap',
   } as Readonly<Record<string, string>>,
   unknownKind: 'Needs attention',
   details: {
@@ -32,6 +33,9 @@ export const messages = {
     slow_first_audio: 'Callers are waiting longer than usual for the assistant to answer.',
     queue_backed_up: 'Many callers are waiting for a person in one queue.',
     observer_silent: 'The observer has stopped scoring calls, so mood alerts may be missing.',
+    studio_bundle_refused: 'Call-state did not accept the newest studio publish. Callers still get the one before it.',
+    studio_items_dropped: 'A studio agent, tool, flow or line failed its checks and is not served. Other lines still work.',
+    studio_lines_shadowed: 'A studio line shares its name or number with a registry line. Callers reach the registry line.',
   } as Readonly<Record<string, string>>,
   unknownDetail: 'See the call for details',
   empty: {

@@ -90,6 +90,7 @@ def test_pin_holds_when_the_agent_is_promoted_again(w):
     w.tick()
     # the flow still locks v001, which is no longer active: new calls are refused until the flow is published again
     assert start(c, line=LINE, test=True).status_code == 503
+    assert w.snap.adopted()["dropped"][f"binding/{LINE}"] == "agent_unpinned"  # never silent: said with the other drops
     first = pinned(w, r)["studio"]["agents"][AGENT]
     assert first["version"] == "v001" and first["definition"]["title"] == "Card replacement"  # the running call is untouched
     w.live_flow(studio_flow() | {"description": "relocked"})

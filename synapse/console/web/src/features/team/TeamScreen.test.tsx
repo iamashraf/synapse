@@ -183,6 +183,7 @@ describe('team screen: metrics', () => {
     await screen.findAllByTestId(teamTestIds.agent);
     expect(screen.queryByText('Zed')).toBeNull();
     expect(screen.getByText('Sam')).toBeTruthy();
+    expect(screen.getByText('1 entry could not be shown.')).toBeTruthy();
   });
 });
 

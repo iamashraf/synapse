@@ -122,6 +122,7 @@ class FakeCallState:
         self.gap_before = 0
         self.requests, self.traceparents = [], []
         self.verified, self.lines_map = True, {}
+        self.studio_shadowed = {}
         self.actions, self.call_refusals_map, self.refusal_rows, self.explain_map = {}, {}, {"items": []}, {}
         self.usage = {"running": {}, "items": []}
         self.health = {"items": []}
@@ -253,7 +254,8 @@ class FakeCallState:
 
     async def reload_flows(self):
         self._go(("reload",))
-        return {"verified": self.verified, "set_sha": "0" * 64, "head": "x", "lines": self.lines_map}
+        return {"verified": self.verified, "set_sha": "0" * 64, "head": "x", "lines": self.lines_map,
+                "studio_shadowed": self.studio_shadowed}
 
     adopted = reload_flows
 

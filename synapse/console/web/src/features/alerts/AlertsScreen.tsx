@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Banner, Button, DroppedNote, EmptyState, ErrorState, ForbiddenState, PageHeader, Pill, SkeletonRows, Timer, UntrustedText,
-  cx, formatClock, href, useRouter,
+  Link, cx, formatClock, href, useRouter,
 } from '@/ui';
 import { isApiError } from '@/api';
 import { useQueryClient } from '@tanstack/react-query';
@@ -20,8 +20,8 @@ const whereOf = (alert: Alert): string => (alert.call ? `${alert.call.callerLabe
 /** A guard lock or a service problem interrupts; everything else waits its turn. */
 const urgent = (alert: Alert): boolean => alert.kind === 'guard_lock' || alert.call === null;
 
-function Row({ alert, resolved, receivedAt, stale, tabIndex, coach, onOpen }: {
-  readonly alert: Alert; readonly resolved: boolean; readonly receivedAt: number; readonly stale: boolean; readonly tabIndex: number; readonly coach: boolean; readonly onOpen: () => void;
+function Row({ alert, resolved, receivedAt, stale, tabIndex, coach, lines, onOpen }: {
+  readonly alert: Alert; readonly resolved: boolean; readonly receivedAt: number; readonly stale: boolean; readonly tabIndex: number; readonly coach: boolean; readonly lines: boolean; readonly onOpen: () => void;
 }) {
   const locked = alert.kind === 'guard_lock';
   const call = alert.call;
@@ -45,6 +45,7 @@ function Row({ alert, resolved, receivedAt, stale, tabIndex, coach, onOpen }: {
           {formatClock(alert.raisedAt)}
           {alert.waitedSeconds !== null && <> · {messages.waited} <Timer since={receivedAt - alert.waitedSeconds * 1000} frozen={stale || resolved} /></>}
         </span>
+        {alert.kind === 'studio_shadowed' && lines && !resolved && <Link className="sm" to={`${href('/lines', {})}#shadowed`}>{messages.showShadowed}</Link>}
         {call && coach && !resolved && <CoachControl callId={call.id} caller={call.callerLabel} />}
       </div>
       {call && (
@@ -63,7 +64,8 @@ export default function AlertsScreen() {
   // A raised or cleared alert asks for the list again; the 10 s poll stays as the safety net.
   useLiveEvents((event) => { if (event.type === 'alert.raised' || event.type === 'alert.cleared') void client.invalidateQueries({ queryKey: ['alerts'] }); });
   const { navigate } = useRouter();
-  const canCoach = useCan()('calls.coach');
+  const can = useCan();
+  const canCoach = can('calls.coach');
   const list = useRef<HTMLUListElement>(null);
   const [active, setActive] = useState(0);
   const [pinned, setPinned] = useState<readonly Alert[]>();
@@ -139,6 +141,7 @@ export default function AlertsScreen() {
             stale={stale}
             tabIndex={openable.indexOf(alert) === Math.min(active, openable.length - 1) ? 0 : -1}
             coach={canCoach}
+            lines={can('lines.read')}
             onOpen={() => { if (alert.call) navigate(href('/wall/:cid', { cid: alert.call.id })); }}
           />
         ))}

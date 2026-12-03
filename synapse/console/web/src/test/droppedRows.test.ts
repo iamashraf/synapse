@@ -12,6 +12,7 @@ const cases: [string, Parser<{ readonly dropped: number }>, string, unknown, obj
   ['flows', endpoints.flows.parse, 'items', { name: 'f', description: '', active: null, versions: [], can: [] }, { next: null }],
   ['lines', endpoints.lines.parse, 'items',
     { id: 'l', label: 'L', number: null, flow: 'f', version: 'v1', test_only: false, bound_at: null, by: null, can: [] }, { next: null }],
+  ['shadowed lines', endpoints.shadowedLines.parse, 'items', { line: 'l', reason: 'number', reaches: 'main' }, {}],
   ['offers', endpoints.agentOffers.parse, 'offers',
     { eid: 'e', call_id: 'c', priority: 'high', trigger: 't', reason: 'r', offer_expires: 1, summary: 's', kind: 'voice' }, {}],
   ['alerts', parseAlerts, 'alerts',

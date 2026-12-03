@@ -8,7 +8,7 @@ const CONTRACT = [
   'POST /api/login', 'POST /api/logout', 'GET /api/me', 'GET /api/catalogue', 'GET /api/flows',
   'GET /api/flows/{name}/versions/{version}', 'POST /api/flows/validate', 'POST /api/flows/{name}/drafts',
   'POST /api/flows/{name}/versions/{version}/publish', 'POST /api/flows/{name}/versions/{version}/reject',
-  'GET /api/lines', 'POST /api/lines/{id}/bind', 'GET /api/calls', 'GET /api/calls/{id}', 'GET /api/events',
+  'GET /api/lines', 'GET /api/lines/shadowed', 'POST /api/lines/{id}/bind','GET /api/calls', 'GET /api/calls/{id}', 'GET /api/events',
 ];
 
 const label = (route: { method: string; path: string }) => `${route.method} ${route.path}`;

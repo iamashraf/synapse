@@ -5,6 +5,7 @@ import { isLiveStale, useLiveState } from '@/live';
 import { Button, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, UntrustedText, formatDateTime, formatVersion, type Column } from '@/ui';
 import { BindDialog } from './BindDialog';
 import { messages } from './messages';
+import { ShadowedLines } from './ShadowedLines';
 import { useFlowVersions, useLines } from './queries';
 import './LinesScreen.css';
 
@@ -15,6 +16,9 @@ export default function LinesScreen({ scenario }: { readonly scenario?: Scenario
       <PageHeader title={messages.title}>{messages.intro}</PageHeader>
       <PanelErrorBoundary what="phone numbers">
         <LinesPanel {...(scenario === undefined ? {} : { scenario })} />
+      </PanelErrorBoundary>
+      <PanelErrorBoundary what="the shadowed studio lines">
+        <ShadowedLines />
       </PanelErrorBoundary>
     </>
   );

@@ -936,6 +936,14 @@
             "title": "Call Id",
             "type": "string"
           },
+          "context": {
+            "items": {
+              "$ref": "#/components/schemas/ContextEvent"
+            },
+            "maxItems": 100,
+            "title": "Context",
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/TurnTiming"
@@ -1165,6 +1173,34 @@
           }
         },
         "title": "Consults",
+        "type": "object"
+      },
+      "ContextEvent": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "outcome": {
+            "enum": [
+              "compacted",
+              "truncated"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "ContextEvent",
         "type": "object"
       },
       "Correct": {
@@ -4075,7 +4111,7 @@
         "type": "object"
       },
       "TurnTiming": {
-        "description": "One agent turn's timings (call-state's `turns`): seconds only.",
+        "description": "One agent turn's timings (call-state's `turns`): seconds and token counts only.",
         "properties": {
           "at": {
             "anyOf": [
@@ -4087,6 +4123,32 @@
               }
             ],
             "title": "At"
+          },
+          "cache_creation_tokens": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Creation Tokens"
+          },
+          "cache_read_tokens": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Read Tokens"
           },
           "first_audio_s": {
             "anyOf": [
@@ -4100,6 +4162,19 @@
               }
             ],
             "title": "First Audio S"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
           },
           "llm_ttft_s": {
             "items": {
@@ -6545,7 +6620,7 @@
     },
     "/api/calls/{call_id}/turns": {
       "get": {
-        "description": "Per-turn timings of one call, oldest first: speech-to-text, model first token, speech first byte, first audio.",
+        "description": "Per-turn timings of one call, oldest first: speech-to-text, model first token, speech first byte, first audio,\ninput tokens; and when the worker compacted an agent's context (`context`).",
         "operationId": "call_turns_api_calls__call_id__turns_get",
         "parameters": [
           {

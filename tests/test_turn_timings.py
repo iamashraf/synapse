@@ -12,16 +12,30 @@ from synapse.workers.common import CallStateClient, turn_timings
 from test_callstate_staff_wiring import H, build, new, w
 
 TIMINGS = {"first_audio_s": 1.25, "stt_s": [0.31], "llm_ttft_s": [0.8, 0.4], "tts_ttfb_s": [0.12]}
+TOKENS = {"input_tokens": 9, "cache_read_tokens": 4, "cache_creation_tokens": 0}
+NO_TOKENS = dict.fromkeys(TOKENS)
 
 
 # ---------- worker: the wire shape
 
 
 def test_turn_timings_picks_the_split_from_the_evidence_and_drops_the_no_output_sentinel():
-    evidence = {"model_requests": 3, "model_ttft": [0.8, -1.0, 0.4], "model_cancelled": 1, "input_tokens": 9,
-                "cache_read_tokens": 4, "cache_creation_tokens": 0, "tts_ttfb_s": [0.12], "stt_s": [0.31],
+    evidence = {"model_requests": 3, "model_ttft": [0.8, -1.0, 0.4], "model_cancelled": 1, **TOKENS,
+                "tts_ttfb_s": [0.12], "stt_s": [0.31],
                 "tool_s": {"list_cards": [0.2]}, "call_s": {"record": [0.01]}, "first_audio_s": 1.25}
-    assert turn_timings(evidence) == TIMINGS
+    assert turn_timings(evidence) == {**TIMINGS, **TOKENS}
+
+
+def test_a_turn_with_no_model_request_sends_no_token_counts():  # a zero would read as measured
+    assert set(turn_timings({"model_requests": 0, **TOKENS})) == {"stt_s", "llm_ttft_s", "tts_ttfb_s"}
+
+
+@pytest.mark.parametrize("bad", [-1, 1.5, True, "9", 10**9])
+def test_a_bad_token_count_is_left_out_and_the_rest_kept(bad):
+    got = turn_timings({"model_requests": 1, **TOKENS, "input_tokens": bad})
+    assert "input_tokens" not in got and got["cache_read_tokens"] == 4
+    from synapse.callstate.transcript_routes import Timings
+    Timings.model_validate(got)
 
 
 @pytest.mark.parametrize("gap", [None, -0.5])
@@ -93,13 +107,14 @@ def test_add_line_keeps_timings_on_a_final_agent_line_only():
     add_line(lines, "agent", "partial", 1, "2026-12-01T10:00:01Z", final=False, timings=TIMINGS)
     add_line(lines, "agent", "hello", 2, "2026-12-01T10:00:02Z", timings=TIMINGS)
     assert ["timings" in l for l in lines] == [False, False, True]
-    assert turns(lines) == [{"seq": 2, "at": "2026-12-01T10:00:02Z", **TIMINGS}]
+    assert turns(lines) == [{"seq": 2, "at": "2026-12-01T10:00:02Z", **TIMINGS, **NO_TOKENS}]
 
 
-def test_turns_fills_a_missing_gap_with_none():
+def test_turns_fills_a_missing_gap_and_missing_token_counts_with_none():
     lines = []
     add_line(lines, "agent", "hello", 0, "2026-12-01T10:00:02Z", timings={"stt_s": [], "llm_ttft_s": [0.5], "tts_ttfb_s": []})
-    assert turns(lines) == [{"seq": 0, "at": "2026-12-01T10:00:02Z", "first_audio_s": None, "stt_s": [], "llm_ttft_s": [0.5], "tts_ttfb_s": []}]
+    assert turns(lines) == [{"seq": 0, "at": "2026-12-01T10:00:02Z", "first_audio_s": None, "stt_s": [], "llm_ttft_s": [0.5],
+                             "tts_ttfb_s": [], **NO_TOKENS}]
 
 
 def _post(c, call, body):
@@ -110,9 +125,9 @@ def test_the_route_stores_timings_and_the_staff_detail_serves_them_apart_from_th
     app, c, _ = build(tmp_path, monkeypatch)
     call = new(c, app)
     assert _post(c, call, {"who": "caller", "text": "my card 4111 1111 1111 1111", "seq": 0}).status_code == 204
-    assert _post(c, call, {"who": "agent", "text": "Let me check.", "seq": 1, "timings": TIMINGS}).status_code == 204
+    assert _post(c, call, {"who": "agent", "text": "Let me check.", "seq": 1, "timings": {**TIMINGS, **TOKENS}}).status_code == 204
     d = c.get(f"/staff/calls/{call['call_id']}", headers=H).json()
-    assert [{k: v for k, v in t.items() if k != "at"} for t in d["turns"]] == [{"seq": 1, **TIMINGS}]
+    assert [{k: v for k, v in t.items() if k != "at"} for t in d["turns"]] == [{"seq": 1, **TIMINGS, **TOKENS}]
     assert all("timings" not in l for l in d["transcript"])  # the transcript view stays words only
     assert "4111" not in json.dumps(d["turns"])
 
@@ -128,6 +143,8 @@ def test_a_call_with_no_timed_line_serves_an_empty_list(tmp_path, monkeypatch):
     {**TIMINGS, "stt_s": [0.1] * 9},  # more than the evidence keeps
     {**TIMINGS, "first_audio_s": -1},
     {**TIMINGS, "llm_ttft_s": ["0.5s"]},
+    {**TIMINGS, "input_tokens": -1},
+    {**TIMINGS, "cache_read_tokens": 1.5},
 ])
 def test_a_bad_timings_object_is_refused(tmp_path, monkeypatch, bad):
     app, c, _ = build(tmp_path, monkeypatch)

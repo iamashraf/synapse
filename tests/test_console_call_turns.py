@@ -1,6 +1,9 @@
 """GET /api/calls/{id}/turns: per-turn timings of one call (calls.watch), numbers only, one audit row per view."""
+import json
+
 from console_fixtures import CALL, PW, calls_env
 from synapse.console.routes_table import ROUTES
+from synapse.console.tools_api import ToolsConfig
 
 TURNS = [{"seq": 1, "at": "2026-12-01T10:00:02Z", "first_audio_s": 1.25, "stt_s": [0.31], "llm_ttft_s": [0.8, 0.4], "tts_ttfb_s": [0.12]},
          {"seq": 3, "at": "2026-12-01T10:00:09Z", "first_audio_s": None, "stt_s": [], "llm_ttft_s": [0.5], "tts_ttfb_s": []}]
@@ -27,18 +30,19 @@ def test_gating(tmp_path):
 
 def test_shape(tmp_path):
     r = env_with(tmp_path).sup.get(f"/api/calls/{CALL}/turns")
-    assert r.status_code == 200 and r.json() == {"call_id": CALL, "items": TURNS}
+    no_tokens = dict.fromkeys(("input_tokens", "cache_read_tokens", "cache_creation_tokens"))
+    assert r.status_code == 200 and r.json() == {"call_id": CALL, "items": [{**t, **no_tokens} for t in TURNS], "context": []}
 
 
 def test_an_older_call_state_without_turns_is_an_empty_list(tmp_path):
     r = env_with(tmp_path, turns=None).sup.get(f"/api/calls/{CALL}/turns")
-    assert r.status_code == 200 and r.json() == {"call_id": CALL, "items": []}
+    assert r.status_code == 200 and r.json() == {"call_id": CALL, "items": [], "context": []}
 
 
 def test_extra_upstream_fields_and_text_never_leave(tmp_path):
     env = env_with(tmp_path, [{**TURNS[0], "text": "my PIN is 4821", "customer_id": "C0001"}])
     r = env.sup.get(f"/api/calls/{CALL}/turns")
-    assert r.status_code == 200 and set(r.json()["items"][0]) == set(TURNS[0])
+    assert r.status_code == 200 and set(r.json()["items"][0]) == set(TURNS[0]) | {"input_tokens", "cache_read_tokens", "cache_creation_tokens"}
     assert "4821" not in r.text and "C0001" not in r.text
 
 
@@ -75,3 +79,42 @@ def test_one_audit_row_per_session_and_call(tmp_path):
 
 def test_route_table_lists_turns():
     assert ("GET", "/api/calls/{call_id}/turns", "calls.watch") in ROUTES
+
+
+# ---------- token counts and the context compaction marker
+
+TOKENS = {"input_tokens": 120, "cache_read_tokens": 2048, "cache_creation_tokens": 96}
+
+
+def context_row(outcome="compacted", reason="context_budget", call_id=CALL, ts="2026-12-01T10:00:05Z", action="turn.context"):
+    """The worker's audit row for a context compaction (spec 2026-12-02-long-call-context: turn.context)."""
+    return json.dumps({"ts": ts, "actor": "worker", "action": action, "resource": "agent:general_help",
+                       "outcome": outcome, "reason": reason, "call_id": call_id}) + "\n"
+
+
+def env_with_audit(tmp_path, rows, turns=TURNS):
+    audit = tmp_path / "tools-audit.jsonl"
+    audit.write_text("".join(rows))
+    env = calls_env(tmp_path, tools=ToolsConfig(audit_files=(audit,)))
+    env.cs.start()
+    env.cs.calls[CALL]["turns"] = turns
+    return env
+
+
+def test_token_counts_pass_and_an_older_turn_without_them_is_none(tmp_path):
+    env = env_with(tmp_path, [{**TURNS[0], **TOKENS}, TURNS[1]])
+    items = env.sup.get(f"/api/calls/{CALL}/turns").json()["items"]
+    assert {k: items[0][k] for k in TOKENS} == TOKENS and all(items[1][k] is None for k in TOKENS)
+
+
+def test_compaction_rows_of_this_call_only_are_listed_oldest_first_with_no_reason_or_text(tmp_path):
+    env = env_with_audit(tmp_path, [context_row(ts="2026-12-01T10:00:07Z", outcome="truncated", reason="summary_failed"),
+                                    context_row(), context_row(call_id="b" * 32),
+                                    context_row(action="turn.model", outcome="error", reason="model_failed"),
+                                    context_row(outcome="dropped my PIN 4821")])
+    got = env.sup.get(f"/api/calls/{CALL}/turns").json()["context"]
+    assert got == [{"at": "2026-12-01T10:00:05Z", "outcome": "compacted"}, {"at": "2026-12-01T10:00:07Z", "outcome": "truncated"}]
+
+
+def test_no_audit_files_means_no_markers(tmp_path):
+    assert env_with(tmp_path).sup.get(f"/api/calls/{CALL}/turns").json()["context"] == []

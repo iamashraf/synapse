@@ -266,3 +266,14 @@ def test_a_json_version_is_adopted_on_reload(tmp_path, monkeypatch):
     r = c.post("/staff/flows/reload", headers=H).json()
     assert r["verified"] is True and r["lines"]["second"]["version"] == "v002"
     assert pinned(app, c, "second")[0] == "v002"
+
+
+def test_a_set_that_fails_to_verify_logs_why(tmp_path, caplog):
+    from synapse.callstate import flowsnap
+    root, prompts = roots(tmp_path)
+    add(root, prompts)
+    publish(root, prompts, "v001")
+    (root / "registry.json").write_text("{")
+    with caplog.at_level("WARNING", logger=flowsnap.__name__):
+        assert flowsnap.load(root, prompts) is None
+    assert any(r.message.startswith("flows/ not verified: FlowRegistryError") for r in caplog.records)

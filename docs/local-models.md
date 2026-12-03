@@ -65,6 +65,17 @@ Per-model options are entry data, not code:
 | `reasoning_effort` | `none`, `low`, `medium`, `high` | sent as is; `none` turns qwen3 thinking off |
 | `forced_tool_via` | `tool_choice`, `auto`, `response_format` | how a forced tool reaches the model |
 | `prices` | `free` | the ledger counts zero cost, not "unpriced" |
+| `capabilities.context_window` | `16384` on every entry | the window the server is set to; the probe measures it |
+
+## Context window
+
+Ollama `/v1` takes no per-request context size. The server sets one window for every model, and a longer prompt is cut from the front, system text first. So start Ollama with the window the entries declare:
+
+```sh
+OLLAMA_CONTEXT_LENGTH=16384 ollama serve
+```
+
+The start-up check refuses a voice role on an `openai-compatible` entry that declares no `context_window`. A declared window must pass its probe check, which sends about three quarters of it and fails when the server counts less than half. Changing the value makes the old probe records stale: probe each entry again.
 
 Ollama `/v1` has no `tool_choice`. With `response_format`, the tool's schema goes as a JSON-schema reply and comes back as a `tool_use` block. The caller's own schema check still refuses a bad reply.
 
@@ -89,7 +100,6 @@ Known gaps:
 
 - The studio assistant still requires an Anthropic entry (spec B3). Under `local` it answers every ask with its outage line.
 - Voice prompts are gated for Haiku only. The voice agents refuse to start until each prompt is regated on `ollama-t2`. `SYNAPSE_UNGATED_AGENTS` is not passed into the agent container today.
-- The entries declare no `context_window`, so the probe does not measure Ollama's real context. Set `OLLAMA_CONTEXT_LENGTH` and declare it before long calls.
 - Cold loads take seconds. `qwen3:1.7b` took about 3 s for its first summary, close to the 3.5 s summary timeout. Warm the models before calls.
 - `observer.<name>` bindings are not applied yet: sentiment runs on `ollama-t2` with guardrail and quality.
 - Observer escalation is off in the file: to `gpt-oss:20b` it would load 13 GB during a call and delay the guard verdict.

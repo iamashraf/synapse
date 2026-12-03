@@ -112,3 +112,22 @@ def test_validating_never_activates_or_writes(validators, store, tmp_path, monke
     validators["binding"](BIND, ACTIVE)
     assert not (tmp_path / "flows").exists() and not (tmp_path / "flows").is_dir() and before == [(v.kind, v.name, v.version, v.state) for v in store.all_active()]
     assert store.list_drafts("flow", after=None, limit=10).items == ()
+
+
+def live_binding(store, line, number):
+    v = store.add_version("binding", line, BIND | {"line": line, "number": number}, parent=None, locks=None,
+                          compiled_sha256=None, actor="alice")
+    store.set_state("binding", line, v.version, "active", None)
+
+
+def test_binding_whose_number_another_active_line_holds_is_refused(validators, store):
+    seed(store)
+    live_binding(store, "other", "+15550000009")
+    assert codes(validators["binding"](BIND | {"number": "15550000009"}, ACTIVE)) == ["number_clash"]
+    assert validators["binding"](BIND | {"number": "15550000008"}, ACTIVE) == []
+
+
+def test_a_new_version_of_the_same_line_may_keep_its_number(validators, store):
+    seed(store)
+    live_binding(store, "main", "+15550000009")
+    assert validators["binding"](BIND | {"number": "+15550000009"}, ACTIVE) == []

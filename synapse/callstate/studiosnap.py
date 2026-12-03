@@ -42,13 +42,6 @@ def flow_check(prompts_root: Path) -> bundle.FlowCheck:
     return run
 
 
-def locks_check(locks: dict, aset: ActiveSet) -> list:
-    """Every lock is of a block kind. read_bundle has already matched each lock's sha to a MAC'd file. Whether the locked
-    version is still the active one is decided per line (studiopin.pin_agents): a flow left on a superseded agent makes
-    its own line unavailable, never the whole bundle (one stale flow must not wedge every later publish)."""
-    return [key for key in locks if key.partition(":")[0] not in ("tool", "guardrail", "policy", "agent", "template")]
-
-
 @dataclass(frozen=True)
 class Index:
     """One verified bundle as call-state uses it: line -> (exposure, Resolved), number -> line."""
@@ -148,7 +141,7 @@ class StudioSnapshot:
         except (ValueError, OSError):
             return self._refuse("key_ring")
         try:
-            vb = bundle.read_bundle(self.root, keys, expect=EXPECT, validate_flow_body=self._vfb, verify_locks=locks_check,
+            vb = bundle.read_bundle(self.root, keys, expect=EXPECT, validate_flow_body=self._vfb, verify_locks=bundle.locks_check,
                                     min_generation=self._generation, watermark=self._watermark)
             new = index(vb)
         except bundle.BundleError as e:
@@ -165,6 +158,10 @@ class StudioSnapshot:
         self._loaded_at = self._clock()
         log.info("studio bundle loaded: seq %s, %d lines%s", vb.manifest.seq, len(new.lines), " (kill)" if vb.kill else "")
         self._audit("studio_store", "loaded", f"seq {vb.manifest.seq}" + (" kill" if vb.kill else ""))
+        if vb.dropped:  # a flow or line that failed its own checks: only it is unavailable, and it says why
+            why = "; ".join(f"{k} {r}" for k, r in sorted(vb.dropped.items()))
+            log.warning("studio bundle seq %s dropped: %s", vb.manifest.seq, why)
+            self._audit("studio_store", "dropped", why)
 
     def _lines(self) -> dict:
         idx = self.index
@@ -200,6 +197,6 @@ class StudioSnapshot:
         idx = self.index
         return {"configured": self.root is not None, "kill": self.kill, "seq": idx.seq if idx else None,
                 "age_s": None if self._loaded_at is None else round(self._clock() - self._loaded_at, 1),
-                "refused": self._last_refusal,
+                "refused": self._last_refusal, "dropped": dict(idx.bundle.dropped) if idx else {},
                 "lines": {k: {"flow": r.flow, "version": r.version, "exposure": exp, "binding_version": r.binding_version}
                           for k, (exp, r) in (idx.lines.items() if idx else ())}}

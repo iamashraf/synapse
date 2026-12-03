@@ -49,10 +49,31 @@ def test_builtin_activeset_has_one_tooldef_per_impl():
 
 def test_builtin_catalogue_equals_the_4b_default():
     cat = A.builtin_activeset().to_flow_catalogue()
-    awaiting_67 = {"verify_caller", "forget_me"}  # 61's front_door tools: in 4b's default, no studio Impl yet
-    assert {t.name: (t.agents, t.call_actions) for t in cat.tools} == {t.name: (t.agents, t.call_actions) for t in DEFAULT.tools if t.name not in awaiting_67}
-    assert cat.line_ids == DEFAULT.line_ids and cat.runnable_actions == DEFAULT.runnable_actions
+    assert {t.name: (t.agents, t.call_actions) for t in cat.tools} == {t.name: (t.agents, t.call_actions) for t in DEFAULT.tools}
+    assert cat.line_ids == DEFAULT.line_ids and cat.runnable_actions == DEFAULT.runnable_actions and cat.built == DEFAULT.built
 
+
+def test_every_shipped_flow_version_checks_the_same_in_the_studio_as_in_4b():
+    """Call-state's studio check passes every active or bound committed flow version, and gives every other version the
+    issues 4b's default gives it (retired main_line v002 names a tool 4b never had: it fails both ways)."""
+    import json
+    from flow_registry_fixtures import head_flows
+    from synapse.callstate.studiosnap import flow_check
+    from synapse.flow import loader
+    from synapse.flow.validate import validate
+    from synapse.prompts.registry import PROMPTS_ROOT
+    root = head_flows()
+    reg = json.loads((root / "registry.json").read_text())["flows"]
+    serving = {(n, v) for n, e in reg.items() for v, x in e["versions"].items() if x["state"] == "active"}
+    serving |= {(x["flow"], x["version"]) for x in json.loads((root / "entrypoints.json").read_text())["lines"].values()}
+    check, aset = flow_check(PROMPTS_ROOT), A.builtin_activeset()
+    paths = sorted(root.glob("*/v*.yaml"))
+    assert len(paths) >= 16 and len(serving) >= 9
+    for p in paths:
+        doc = loader.load_text(p.read_text(), fmt="yaml")
+        got = set(check(json.loads(loader.canonical(doc)), aset))
+        assert got == set(validate(doc, DEFAULT, prompts_root=PROMPTS_ROOT).issues), p
+        assert not got or (p.parent.name, p.stem) not in serving, p
 
 def test_flow_catalogue_accepted_by_unchanged_4b_validate_policy():
     s = full()

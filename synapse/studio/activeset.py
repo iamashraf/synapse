@@ -56,13 +56,15 @@ class ActiveSet:
             builtin = DEFAULT.tool(name) if td.impl == name else None  # the built-in agents that implement it
             granting = {n for n, (_, a) in self.agents.items() if name in a.grants}
             tools.append(Tool(name, frozenset(granting | (builtin.agents if builtin else set())), impl.call_actions))
+        tools += [t for t in DEFAULT.tools if t.name not in self.tools]  # 4b's front_door tools with no studio Impl (verify_caller, forget_me)
         runnable = frozenset().union(*(catalogue.get(td.impl).call_actions for _, td in self.tools.values()
                                        if catalogue.get(td.impl).kind == "lookup")) & DEFAULT.runnable_actions  # 4b has vetted no more
         # 4b's state-changing step actions (freeze_card): flow validate still demands a confirmed yes before the step,
         # and call-state still applies the tier and confirmed_in_window rules when it runs
         present = frozenset().union(*(catalogue.get(td.impl).call_actions for _, td in self.tools.values()))
         runnable |= DEFAULT.runnable_actions & present
-        return Catalogue(tools=tuple(tools), line_ids=DEFAULT.line_ids, runnable_actions=runnable, agents=frozenset(self.agents))
+        return Catalogue(tools=tuple(tools), line_ids=DEFAULT.line_ids, runnable_actions=runnable, built=DEFAULT.built,
+                         agents=frozenset(self.agents))
 
     def agent_names(self) -> frozenset[str]:
         return frozenset(self.agents)

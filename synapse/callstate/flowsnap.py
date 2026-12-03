@@ -2,6 +2,7 @@
 and the whole set verifies. A bad edit keeps the last verified copy of the same version serving; it never falls back
 to another version. With no verified copy at all (a cold start with bad files) every line is unavailable."""
 import hashlib
+import logging
 import os
 import tempfile
 import threading
@@ -18,6 +19,7 @@ FLOWS_LOCK_WAIT = 2.0  # seconds a new call waits for the flows lock before serv
 RELOAD_WAIT = TIMEOUT  # the staff reload is the staff's own request: it may wait the full lock timeout
 
 Audit = Callable[[str, str, str], None]  # (action, outcome, reason)
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -39,7 +41,8 @@ def load(root: Path, prompts_root: Path = PROMPTS_ROOT) -> Snapshot | None:
             found = {k: (v.exposure, lines.resolve_line(k, test=True, root=root, prompts_root=prompts_root))
                      for k, v in ep.lines.items()}
             return Snapshot(head, ep.default, found, {lines.norm(v.number): k for k, v in ep.lines.items() if v.number and v.exposure == "public"})
-    except Exception:  # any fault in the files means "not verified"; the reason is in the flow CLI, not here
+    except Exception as e:  # any fault in the files means "not verified"; the log says which
+        log.warning("flows/ not verified: %s: %s", type(e).__name__, str(e)[:200])
         return None
 
 

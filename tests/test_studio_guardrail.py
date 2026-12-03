@@ -105,3 +105,17 @@ def test_title_screened():
 def test_messages_are_fixed_and_short():
     for i in g.validate_guardrail(make(extra_masks=["x" * 31])):
         assert len(i.message) < 80 and "x" * 31 not in i.message
+
+
+def test_every_offered_escalation_fits_the_schema():
+    # the assistant catalogue offers floor.ESCALATIONS, so a profile choosing all of them must validate
+    d = make(escalate_on=sorted(floor.ESCALATIONS))
+    assert g.validate_guardrail(d) == []
+    with pytest.raises(ValidationError):
+        make(escalate_on=sorted(floor.ESCALATIONS) + ["extra"])
+
+
+def test_schema_issue_says_what_is_wrong():
+    from synapse.studio.service import VALIDATORS
+    issues = VALIDATORS["guardrail"]({**VALID, "escalate_on": ["a"] * (len(floor.ESCALATIONS) + 1)}, None)
+    assert issues[0].code == "schema" and issues[0].path == "escalate_on" and "at most" in issues[0].message

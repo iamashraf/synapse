@@ -54,6 +54,10 @@ export default function WorkspaceScreen() {
   const last = useRef<number | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const chatPane = useRef<HTMLDivElement>(null);
+  /** The chat owns the microphone and stays mounted behind the canvas: press its own stop button. */
+  const stopVoice = () => {
+    [...(chatPane.current?.querySelectorAll('button') ?? [])].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === chat.voice.stop)?.click();
+  };
   const rev = shown?.rev;
   useEffect(() => {
     if (rev === undefined) { last.current = null; return; }
@@ -136,6 +140,8 @@ export default function WorkspaceScreen() {
       tabs, strips, saveLabel: m.save, onDockOpen, oneToolbar: true,
       // the 75 percent floor crops a wide flow once the dock opens; it stays for the narrow layout, where the canvas pans
       ...(layout === 'narrow' ? {} : { fitFloor: 0.5 }),
+      // the chat tab is off screen at this width: the strip carries the way out
+      ...(voice && layout === 'narrow' ? { lockAction: <Button size="sm" onClick={stopVoice}>{chat.voice.stopShort}</Button> } : {}),
       ...(lost !== null || behind !== null ? { saveBlocked: m.saveBlocked } : {}),
       ...(layout === 'mid' ? { dockSlot: midSlot } : layout === 'narrow' ? { dockSlot: narrowSlot } : {}),
     };

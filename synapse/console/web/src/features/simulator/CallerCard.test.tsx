@@ -61,6 +61,6 @@ describe('caller card', () => {
     await u.click(screen.getByRole('button', { name: /Copy/ }));
     expect(writeText).toHaveBeenCalledWith('482917');
     await screen.findAllByText('Copied');
-    expect(within(screen.getByRole('region')).getByRole('status').textContent).toContain('Copied');
+    expect(within(screen.getByRole('region', { name: 'Pretend to be' })).getByRole('status').textContent).toContain('Copied');
   });
 });

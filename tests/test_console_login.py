@@ -476,6 +476,7 @@ def test_reason_is_a_closed_set():
                             "withdrawn", "in use", "rollback failed", "reviewed", "superseded",  # emitted by documents_api (withdraw, edition) and answers_api (review)
                             "too large", "too many pages", "archive too large", "encrypted", "corrupt", "invalid document", "already exists", "not found",
                             "own_call_unlock", "own_call_score",  # separation of duties refusals (ADR 0081, 0098)
+                            "context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld",  # workers/compaction.py
                      "200", "201", "202", "400", "401", "403", "404", "409", "412", "413", "415", "422", "428", "429", "500", "502", "503"}
 
 

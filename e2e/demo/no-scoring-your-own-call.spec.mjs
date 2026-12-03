@@ -39,7 +39,7 @@ test(`${ID} no scoring your own call: the score panel is read only`, async ({ ka
     }
     await s.goto(`${CONSOLE}/wall`);
     await useRole(s, 'supervisor');
-    await expect(s.getByRole('heading', { name: 'Live wall' })).toBeVisible({ timeout: 30000 });
+    await expect(s.getByRole('heading', { name: 'Floor', level: 1 })).toBeVisible({ timeout: 30000 });
     await s.evaluate(() => { document.body.style.paddingBottom = '64px'; });
     await demoTag(s);
     await n.marker();

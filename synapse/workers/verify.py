@@ -332,7 +332,8 @@ async def offer_enrolment(deps: "CallDeps", session, *, tier: str | None = None)
 
 class DateOfBirthTask(_Step):
     def __init__(self, deps: "CallDeps"):
-        # Task 1 spike (decision stt-node-diversion): "vad" turn detection, or the text detector waits the full max_delay
+        # "vad": a pause ends the turn and _carry joins the date back up. The spike's reason (a text detector waiting the
+        # full max_delay on the "[date of birth]" placeholder) is stale: the session's v1-mini scores audio, not text.
         super().__init__(deps, {"turn_detection": "vad", **_NO_REPLY}, "Confirm the caller's date of birth")
         self._carry = ""  # the last turn's text when it did not parse: a pause can end a turn in the middle of a date
 

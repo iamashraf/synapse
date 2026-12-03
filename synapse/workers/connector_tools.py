@@ -196,8 +196,15 @@ class ConnectorRuntime:
                       "parameters": {"type": "object", "additionalProperties": False, "required": [k for k, _ in c.params],
                                      "properties": {k: {"type": "string"} for k, _ in c.params}}}
 
-            out.append(function_tool(self._runner(n, call_id), raw_schema=schema))
+            t = function_tool(self._runner(n, call_id), raw_schema=schema)
+            t.registry_tool = True  # the flow's step guard passes it: the registry gates it, not the step's list
+            out.append(t)
         return out
+
+
+def is_registry_tool(t) -> bool:
+    """A tool this module built from the registry (set by code only, never from the model or the export)."""
+    return getattr(t, "registry_tool", False) is True
 
 
 def canary_percent(raw: str) -> int:

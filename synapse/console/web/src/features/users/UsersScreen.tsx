@@ -46,7 +46,7 @@ export default function UsersScreen({ scenario }: { readonly scenario?: Scenario
   } else if (!query.data) body = <SkeletonRows label={messages.loading} />;
   else if (query.data.items.length === 0) {
     const empty = messages.empty(viewer);
-    body = <EmptyState title={empty.title} action={<Button size="sm" onClick={actions.openAdd}>{messages.add(actions.createsRole ?? 'agent')}</Button>}>{empty.body}</EmptyState>;
+    body = <EmptyState title={empty.title} action={<Button size="sm" onClick={actions.openAdd}>{messages.add(actions.createsRole ?? ['agent'])}</Button>}>{empty.body}</EmptyState>;
   } else {
     body = (
       <Panel title={messages.panelTitle} body="flat">

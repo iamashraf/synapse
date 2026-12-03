@@ -126,6 +126,13 @@ def test_an_admin_who_is_also_supervisor_creates_supervisors_and_agents_but_not_
     assert c.post("/api/users", json={"name": "newadm", "role": "admin"}, headers=c.h).status_code == 403
 
 
+def test_an_admin_grants_flow_designer_but_never_admin_or_superuser_in_any_combination(w):
+    assert w.post("admin", "/api/users", {"name": "designer", "roles": ["flow_designer"]}).status_code == 201
+    assert w.post("admin", "/api/users", {"name": "designer2", "roles": ["flow_designer", "supervisor"]}).status_code == 201
+    for roles in (["superuser"], ["admin"], ["flow_designer", "admin"], ["supervisor", "superuser"]):
+        assert w.post("admin", "/api/users", {"name": "escalate", "roles": roles}).status_code == 403, roles
+
+
 @pytest.mark.parametrize("name", ["ab", "x" * 33, "Upper", "sp ace", "né", "a/b", ""])
 def test_invalid_names(w, name):
     r = w.post("admin", "/api/users", {"name": name, "role": "supervisor"})

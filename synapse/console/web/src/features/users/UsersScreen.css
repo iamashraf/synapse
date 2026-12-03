@@ -1,6 +1,6 @@
 .users-actions { display: inline-flex; flex-wrap: wrap; gap: var(--s-1); justify-content: flex-end; }
 .users-also { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
-.users-also legend { padding: 0; font-size: var(--fs-sm); color: var(--text-2); margin-bottom: var(--s-1); }
+.users-also legend, .users-also-legend { padding: 0; font-size: var(--fs-sm); color: var(--text-2); margin-bottom: var(--s-1); }
 .users-invite { display: flex; flex-direction: column; gap: var(--s-3); }
 .users-invite > .btn { order: 3; align-self: flex-start; }
 .users-invite > .alert { order: 4; }

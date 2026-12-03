@@ -170,6 +170,7 @@ def test_catalogue_read_carries_the_block_index_and_a_loadable_flow_example(env)
     assert set(data["blocks"]) == set(KINDS) and "x" not in json.dumps(data["blocks"])
     assert set(data["flow"]) == {"agents", "agent_tools", "lines", "example", "step_types", "note"} and "general_help" in data["flow"]["agents"]
     load_text(json.dumps(data["flow"]["example"]), fmt="json")
+    assert "max_turns" in data["flow"]["note"] and "after N turns" in data["flow"]["note"]  # the model must not ask what a turn limit is
 
 
 def test_catalogue_read_lists_every_flow_step_type_so_a_handover_is_buildable(env):

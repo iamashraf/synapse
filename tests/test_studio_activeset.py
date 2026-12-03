@@ -54,21 +54,26 @@ def test_builtin_catalogue_equals_the_4b_default():
 
 
 def test_every_shipped_flow_version_checks_the_same_in_the_studio_as_in_4b():
-    """Call-state's studio check gives each committed flow version the issues 4b's default gives it (main_line v002,
-    retired, names a tool 4b never had: that one fails both ways)."""
+    """Call-state's studio check passes every active or bound committed flow version, and gives every other version the
+    issues 4b's default gives it (retired main_line v002 names a tool 4b never had: it fails both ways)."""
     import json
     from flow_registry_fixtures import head_flows
     from synapse.callstate.studiosnap import flow_check
     from synapse.flow import loader
     from synapse.flow.validate import validate
     from synapse.prompts.registry import PROMPTS_ROOT
+    root = head_flows()
+    reg = json.loads((root / "registry.json").read_text())["flows"]
+    serving = {(n, v) for n, e in reg.items() for v, x in e["versions"].items() if x["state"] == "active"}
+    serving |= {(x["flow"], x["version"]) for x in json.loads((root / "entrypoints.json").read_text())["lines"].values()}
     check, aset = flow_check(PROMPTS_ROOT), A.builtin_activeset()
-    paths = sorted(head_flows().glob("*/v*.yaml"))
-    assert len(paths) >= 16
+    paths = sorted(root.glob("*/v*.yaml"))
+    assert len(paths) >= 16 and len(serving) >= 9
     for p in paths:
         doc = loader.load_text(p.read_text(), fmt="yaml")
-        want = set(validate(doc, DEFAULT, prompts_root=PROMPTS_ROOT).issues)
-        assert set(check(json.loads(loader.canonical(doc)), aset)) == want, p
+        got = set(check(json.loads(loader.canonical(doc)), aset))
+        assert got == set(validate(doc, DEFAULT, prompts_root=PROMPTS_ROOT).issues), p
+        assert not got or (p.parent.name, p.stem) not in serving, p
 
 def test_flow_catalogue_accepted_by_unchanged_4b_validate_policy():
     s = full()

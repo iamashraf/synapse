@@ -19,7 +19,7 @@ from synapse.studio.store import StoreError
 
 IDENTITY = "studio-assistant"
 HEARTBEAT_MAX_S = 30.0
-LIMITS = AssistantLimits()
+LIMITS = AssistantLimits.from_env()  # the studio shows what the assistant enforces: both read the same env
 
 
 class Turns(Protocol):

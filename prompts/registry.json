@@ -871,8 +871,8 @@
           "run": "balance-line-2",
           "scores": {},
           "token_count": 1637,
-          "state": "active",
-          "state_changed_at": "2026-11-28T23:42:47Z",
+          "state": "retired",
+          "state_changed_at": "2026-12-03T01:29:03Z",
           "replaced": "v005",
           "gate": {
             "agent": "lost_card",
@@ -950,9 +950,9 @@
           "run": "readback-silence",
           "scores": {},
           "token_count": 1670,
-          "state": "candidate",
-          "state_changed_at": "2026-12-03T01:22:54Z",
-          "replaced": null,
+          "state": "active",
+          "state_changed_at": "2026-12-03T01:29:03Z",
+          "replaced": "v007",
           "gate": {
             "agent": "lost_card",
             "candidate": "v008",
@@ -1194,6 +1194,20 @@
           "to_state": "candidate",
           "at": "2026-12-03T01:22:54Z",
           "reason": "candidate from run readback-silence"
+        },
+        {
+          "version": "v008",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-12-03T01:29:03Z",
+          "reason": "console release by sup-0001 (supervisor): owner approved: call the freeze/replacement tool and say nothing first; gate 8/8, held-out 5/5, red-team 1/1"
+        },
+        {
+          "version": "v007",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-12-03T01:29:03Z",
+          "reason": "replaced by v008"
         }
       ]
     },

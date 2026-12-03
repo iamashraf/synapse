@@ -379,6 +379,15 @@ def test_the_closed_report_is_tried_again_on_a_5xx_and_final_on_a_4xx(answers, t
     assert len(seen) == tries and seen[0] == {"reason": "lapse"}
 
 
+def test_the_closed_report_log_says_it_is_the_workers_view_not_the_recorded_end(caplog):
+    """The hang-up button's end is recorded as `hangup`; the worker only sees the caller gone and must not claim otherwise."""
+    import httpx
+    from synapse.workers.common import report_closed
+    with caplog.at_level("INFO"):
+        asyncio.run(report_closed(_client(lambda request: httpx.Response(200, json={"state": "ended"})), "caller_left"))
+    assert "call c1: worker reports the end as: caller_left" in caplog.text and "ended: caller_left" not in caplog.text
+
+
 def _shutdown(monkeypatch, *, reason, mode="active"):
     ctx = fake_job_ctx(monkeypatch, closed_raises=True)  # call-state never takes the report
     box, built = [], agent.build_session

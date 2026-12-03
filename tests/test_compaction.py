@@ -10,7 +10,7 @@ from fake_llm import FakeLLM, say
 from session_harness import harness
 from test_model_failure import ScriptedStream
 
-from livekit.agents import APIConnectOptions
+from livekit.agents import APIConnectOptions, llm
 from synapse.callstate import transcript_routes
 from synapse.tracing import _span_value_ok
 from synapse.workers import common, compaction, lines
@@ -196,11 +196,48 @@ def test_no_swap_while_a_confirmation_runs(tmp_path, monkeypatch):
     assert h.evidence.ledger.counters["compactions"] == before
 
 
-def test_a_card_number_or_pin_from_the_summariser_never_reaches_the_model(tmp_path, monkeypatch):
+def model_text(requests):
+    """Every string in the requests' items, joined. Left out: the item and call ids (random hex, which can hold any four
+    digits) and the numbers (the metrics' timestamps)."""
+    def strings(v):
+        if isinstance(v, str):
+            yield v
+        elif isinstance(v, dict):
+            for k, x in v.items():
+                if k not in ("id", "call_id"):
+                    yield from strings(x)
+        elif isinstance(v, list):
+            for x in v:
+                yield from strings(x)
+    return "\n".join(strings([r.to_dict() for r in requests]))
+
+
+def summarised_call(tmp_path, monkeypatch):
     h = long_call(tmp_path, monkeypatch, summariser=Summariser(extra="Card 4111 1111 1111 1111, PIN 4821."), turns=30)
     assert h.evidence.ledger.counters["compactions"] >= 1
-    sent = json.dumps([r.to_dict() for r in h.fake.requests])
+    return model_text(h.fake.requests)
+
+
+def test_a_card_number_or_pin_from_the_summariser_never_reaches_the_model(tmp_path, monkeypatch):
+    sent = summarised_call(tmp_path, monkeypatch)
     assert "4111" not in sent and "4821" not in sent
+
+
+def test_the_number_check_sees_an_unmasked_summary(tmp_path, monkeypatch):
+    """The check above is not blind: with both maskers off (the worker's and call-state's), both numbers are found."""
+    monkeypatch.setattr(common, "mask_display", lambda text, *a, **kw: text)
+    monkeypatch.setattr(transcript_routes, "mask", lambda text, *a, **kw: text)
+    sent = summarised_call(tmp_path, monkeypatch)
+    assert "4111" in sent and "4821" in sent
+
+
+def test_the_number_check_reads_every_text_field_but_no_id():
+    ctx = llm.ChatContext()
+    ctx.add_message(role="user", content="hello", id="item_41114821")
+    assert "4111" not in model_text([ctx]) and "4821" not in model_text([ctx])
+    ctx.items.append(llm.FunctionCall(call_id="c1", name="t", arguments='{"pin": "4821"}'))
+    ctx.items.append(llm.FunctionCallOutput(call_id="c1", name="t", output="card 4111", is_error=False))
+    assert "4111" in model_text([ctx]) and "4821" in model_text([ctx])
 
 
 def test_an_injected_summary_is_never_placed_and_the_turns_are_still_cut_whole(tmp_path, monkeypatch):

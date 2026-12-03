@@ -8,7 +8,6 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from fake_llm import call as llm_call
 from fastapi.testclient import TestClient
 from session_harness import fake_job_ctx, harness, run_shutdown
 from test_callstate_staff_wiring import ORIGIN, Clock

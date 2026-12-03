@@ -134,3 +134,16 @@ def test_the_worker_start_check_names_the_failed_rule_for_a_broken_file(tmp_path
     monkeypatch.setenv("SYNAPSE_PROVIDERS_FILE", str(bad))
     with pytest.raises(ConfigError, match="providers.c"):
         pw.check_providers()
+
+
+def test_the_history_budget_must_fit_the_voice_models_declared_window(monkeypatch):
+    from synapse.workers import compaction
+    assert compaction.fits(None) and compaction.fits(16384, 4000) and not compaction.fits(16384, 7000)
+    entry = {"kind": "anthropic-login", "model": "claude-haiku-5-5"}
+    r = reg({"c": entry})
+    monkeypatch.setattr(compaction, "CONTEXT_HISTORY_BUDGET", 7000)
+    real = r.resolve
+    monkeypatch.setattr(r, "resolve", lambda role: types.SimpleNamespace(**{**vars(real(role)), "capabilities": types.SimpleNamespace(context_window=16384)})
+                        if role == "voice" else real(role))
+    with pytest.raises(ValueError, match="CONTEXT_HISTORY_BUDGET 7000 does not fit role voice"):
+        pw.check_providers(r)

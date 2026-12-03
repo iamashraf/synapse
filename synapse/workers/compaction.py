@@ -29,7 +29,14 @@ HARD_STOP = 2.0  # history at this many budgets, or this many failed compactions
 FAILED_STOP = 2
 TAIL_TURNS = 4  # whole caller turns kept word for word (about 8 spoken lines)
 REASON = "earlier turns summarised"
+PROMPT_ROOM = 4000  # tokens a request takes besides history: prefixes measured 930-1546, real requests up to 3042 (cache/04)
 BLOCK_ID = "knowledge-block:"  # knowledge.BLOCK_ID: a passage message is not a caller turn (knowledge imports base, not this)
+
+
+def fits(window: int | None, budget: int | None = None) -> bool:
+    """History may reach HARD_STOP budgets before the hand-over: that and the prompt must fit the model's declared window
+    (None: not declared, the provider's own limit applies and an overflow is handled on the reply path)."""
+    return window is None or HARD_STOP * (budget or CONTEXT_HISTORY_BUDGET) + PROMPT_ROOM <= window
 
 
 def _requests(ledger) -> int:

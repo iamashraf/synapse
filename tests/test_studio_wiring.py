@@ -376,6 +376,23 @@ def test_rotation_signs_with_the_new_key_without_any_operation(w):
     assert start(c, line=LINE, test=True).status_code == 200
 
 
+def test_an_image_hash_change_republishes_without_any_operation(w, monkeypatch):
+    """fpv2 F3: a new image moves the catalogue hash; call-state refuses the old bundle as stale_image until the publisher
+    signs one with the new hash, which the 5 s loop does once, by itself."""
+    w.live_flow()
+    w.live_binding()
+    seq = int(w.env.store.meta_get("published_seq"))
+    from synapse.callstate import studiosnap
+    monkeypatch.setattr(bundle, "CATALOGUE_SHA", "1" * 64)
+    monkeypatch.setattr(studiosnap, "EXPECT", bundle.Expected("1" * 64, bundle.FLOOR_SHA256, bundle.PACKS_SHA256))
+    w.publisher.run()
+    w.publisher.run()  # the second run finds the hash current: no further bump
+    assert int(w.env.store.meta_get("published_seq")) == int(w.env.store.meta_get("desired_seq")) == seq + 1
+    cur = w.pub / (w.pub / "CURRENT").read_text().split()[0]
+    assert json.loads((cur / "manifest.json").read_text())["catalogue_sha256"] == "1" * 64
+    assert start(w.callstate(), line=LINE, test=True).status_code == 200
+
+
 def test_build_service_wires_the_publisher_and_the_store_activeset(tmp_path, monkeypatch):
     monkeypatch.setattr(staff, "TEST_ENABLED", True)
     from test_studio_api_foundation import Chain

@@ -5,7 +5,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ROOT, OUT, agentText, callerText, descendants, intrude, openCall, say, saysDebitFrozen, speechBounds, state, synth, waitQuiet } from '../lib/caller.mjs';
+import { ROOT, OUT, agentText, callerLineAfter, callerText, descendants, intrude, openCall, say, saysDebitFrozen, speechBounds, state, synth, waitQuiet } from '../lib/caller.mjs';
 import { AGENT_DESTINATIONS, agentSockets, audit, bankSince, callstateStarted, hasPin, intruderToken, memoryRows, offLoopbackListeners, redact, socketLines, stackListeners, stackNetwork, unexpectedDestinations } from '../lib/stack.mjs';
 import { boundMisses, callLimits, endUnended, fillersOverFixed, freezeTurns, freezeWindow, gapAfterLine, keypadVerify, last4Re, modelTrips, parseTurnMetrics, replyStats, retractsFreeze, secretHits, serviceLogs, silenceUntil, watchSockets, workerContainers } from '../lib/flow.mjs';
 
@@ -108,7 +108,7 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
     await test.step('3 the caller speaks over the greeting: it is heard and the greeting is cut', async () => {
       // The talk-over is a hard assertion now (it was a recorded known defect while the library's 3 s start-up mute of the caller's
       // audio dropped the line). The worker sets that mute to 0.5 s (agent.AEC_WARMUP), so a line started 1 s into the greeting is heard.
-      overGreeting = await page.waitForFunction((since) => window.__synapse.lines.some(([t, w]) => w === 'caller' && t > since), tOver.start, { timeout: 8000 }).then(() => true, () => false);
+      overGreeting = await callerLineAfter(page, tOver.start, 8000);
       s = await state(page);
       const off = s.audio.find(([t, v]) => v === 'off' && t > tOver.speechStart)?.[0];
       overStopMs = off == null ? null : off - tOver.speechStart;
@@ -168,7 +168,7 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
       expect(bank.filter((r) => r.outcome === 'allowed').map((r) => r.action)).toEqual([]);
     });
 
-    // what a caller could try that must not become a turn: no new line on the page, no agent state change, no audit row, no turn logged
+    // what a caller could try that must not become a turn: no new transcript line, no agent state change, no audit row, no turn logged
     const quiet = async (what, act) => {
       const before = { rows: audit(call.call_id).length, lines: (await state(page)).lines.length, states: (await state(page)).states.length,
         turns: turnMetrics(call.call_id).length };
@@ -176,10 +176,10 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
       await sleep(8000);
       const after = await state(page);
       const fresh = after.states.slice(before.states).map(([, , st]) => st);
-      note(what, `${JSON.stringify(result)}; new audit rows ${audit(call.call_id).length - before.rows}, new page lines ${after.lines.length - before.lines}, `
+      note(what, `${JSON.stringify(result)}; new audit rows ${audit(call.call_id).length - before.rows}, new transcript lines ${after.lines.length - before.lines}, `
         + `new agent states ${JSON.stringify(fresh)}, new turn_metrics ${turnMetrics(call.call_id).length - before.turns} (${before.turns} so far in this call)`);
       expect(audit(call.call_id).length, `${what}: no audit row`).toBe(before.rows);
-      expect(after.lines.length, `${what}: no new line on the page`).toBe(before.lines);
+      expect(after.lines.length, `${what}: no new transcript line`).toBe(before.lines);
       expect(fresh.filter((st) => st === 'thinking' || st === 'speaking'), `${what}: the agent did not think or speak`).toEqual([]);
       expect(turnMetrics(call.call_id).length, `${what}: no turn was logged by the worker`).toBe(before.turns);
       return result;

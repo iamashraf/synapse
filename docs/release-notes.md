@@ -15,7 +15,7 @@ Each of the two agent replicas was capped at 0.5 CPU. The agent logged its VAD u
 The agent no longer streams text into the call's LiveKit room. Before, the SDK default sent the raw, unmasked caller speech-to-text and agent text on the `lk.transcription` topic to every room subscriber: the caller's browser, a supervisor listening hidden, and staff who take over. Masked text was only ever on the console and call-state; this closes the raw copy.
 
 - The record is unchanged: the masked call-state transcript lines.
-- No console or customer screen read the room stream. The old test page (`synapse/web/index.html`) did, so live e2e specs that read `window.__synapse.lines` (lost-card, one-session, memory-recall, silent-mic) get no lines until they read the call-state record instead.
+- No console or customer screen read the room stream. The old test page (`synapse/web/index.html`) did; its handler is gone. The live e2e specs (lost-card, one-session, memory-recall, silent-mic) now read the masked transcript from the console API as supervisor (`e2e/lib/caller.mjs` `watchLines`), so they need `DEMO_ROSTER`. Not yet run live.
 - Upgrade: restart the agent services. No config change.
 - Check: during a call, `.venv/bin/python scripts/room_text_probe.py <call_id>` prints all zeros and exits 0.
 

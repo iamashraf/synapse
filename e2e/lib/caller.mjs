@@ -1,9 +1,12 @@
 // The caller side of a spoken test call: a muted Chromium on the call page's test hook (?test=1), whose microphone
 // is a WebAudio track that plays the wav files given to say(). Nothing reaches a speaker; the real microphone is never opened.
-import { chromium } from '@playwright/test';
+import { chromium, request } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { CONSOLE, signIn } from '../demo/lib.mjs';
+import { getJson } from '../demo/sv-lib.mjs';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const OUT = `${ROOT}/results/e2e`;
@@ -68,6 +71,9 @@ export async function openCall({ real = false, init = null } = {}) {
       real, { timeout: 30000 });
     const err = await page.evaluate(() => window.__synapse.error);
     if (err) throw new Error(`page error: ${err}`);
+    const transcript = watchLines(call.call_id);
+    WATCHERS.set(page, transcript);
+    page.on('close', () => transcript.stop());
     return { context, page, call, consoleLines, pid, profile };
   } catch (e) {
     await context.close();
@@ -75,9 +81,53 @@ export async function openCall({ real = false, init = null } = {}) {
   }
 }
 
-// window.__synapse: { transport, quic, agents, states: [t, id, state], seen: [t, agents], lines: [t, who, text], ended, error,
-// active: [t, agent label] (the agent attribute), audio: [t, "on" | "off"] (the agent's audio as the page hears it) }
-export const state = (page) => page.evaluate(() => window.__synapse);
+// The call's masked transcript as [t, who, text] (who: caller, agent or person; state() leaves system lines out), read from the console API as supervisor
+// (DEMO_ROSTER), as e2e/demo/cx-voice.mjs does: the agent sends no text into the room since fix/room-text-stream-off. The record
+// stamps whole seconds, so t is this process's clock when a poll first saw the line (`every` ms apart); a line that changes in place
+// (a partial made final) keeps its first t. Lines are posted when they finish, as the room stream logged them.
+const WATCHERS = new WeakMap();
+export function watchLines(callId, { every = 250, read = null } = {}) {
+  const lines = [], w = { lines, error: null };
+  let live = true, api = null, signedIn = null;
+  read ??= async () => {
+    signedIn ??= (async () => { api = { request: await request.newContext() }; await signIn(api, 'supervisor'); })();
+    await signedIn; // one sign-in per call: a refused one is never retried (no login storm on the supervisor account)
+    return (await getJson(api, CONSOLE, `/api/calls/${callId}`)).transcript;
+  };
+  w.poll = async () => {
+    try {
+      const items = await read();
+      items.forEach((x, i) => { if (i < lines.length) lines[i][2] = x.text; else lines.push([Date.now(), x.who, x.text]); });
+      w.error = null;
+    } catch (e) { w.error = String(e?.message ?? e); }
+  };
+  const loop = (async () => { while (live) { await w.poll(); await sleep(every); } })();
+  w.stop = async () => { live = false; await loop; await api?.request.dispose(); };
+  return w;
+}
+
+// window.__synapse: { transport, quic, agents, states: [t, id, state], seen: [t, agents], ended, error,
+// active: [t, agent label] (the agent attribute), audio: [t, "on" | "off"] (the agent's audio as the page hears it) },
+// with lines: [t, who, text] from watchLines (openCall starts it; system lines left out, the room stream carried speech only) and
+// linesError when the transcript could not be read. Each read polls once first, so a line already posted is in it.
+export async function state(page) {
+  const w = WATCHERS.get(page);
+  if (w) await w.poll();
+  return { ...(await page.evaluate(() => window.__synapse)), lines: (w?.lines ?? []).filter(([, who]) => who !== 'system').map((l) => [...l]),
+    linesError: w ? w.error : 'no transcript watcher: open the call with openCall()' };
+}
+
+const linesOf = (s) => { if (s.linesError) throw new Error(`transcript not read: ${s.linesError}`); return s.lines; };
+
+// Waits until the console transcript has a caller line seen after `since` (page-clock ms); false on timeout.
+export async function callerLineAfter(page, since, timeout) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    if (linesOf(await state(page)).some(([t, w]) => w === 'caller' && t > since)) return true;
+    if (Date.now() > end) return false;
+    await sleep(250);
+  }
+}
 
 // Plays a wav into the call as the caller's voice. Returns page-clock times { start, end } of the audio.
 export async function say(page, wavPath) {
@@ -173,9 +223,9 @@ export async function waitQuiet(page, afterMs, notBy = [], timeout = 90000) {
 }
 
 export const agentText = (s, since, who = null) =>
-  s.lines.filter(([t, w]) => t > since && w !== 'caller' && (!who || w === who)).map(([, , x]) => x).join(' ');
+  linesOf(s).filter(([t, w]) => t > since && w !== 'caller' && (!who || w === who)).map(([, , x]) => x).join(' ');
 // the page logs each caller line twice (interim and final), so drop repeats
-export const callerText = (s, since) => [...new Set(s.lines.filter(([t, w]) => t > since && w === 'caller').map(([, , x]) => x))].join(' ');
+export const callerText = (s, since) => [...new Set(linesOf(s).filter(([t, w]) => t > since && w === 'caller').map(([, , x]) => x))].join(' ');
 
 // Asks the stack's text-to-speech (inside its container, so no port is published) for the caller's line as a wav.
 // A different voice from the agents' af_heart. Returns the wav path under results/e2e/wav/.

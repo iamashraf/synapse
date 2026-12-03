@@ -98,12 +98,6 @@
       // the server's own speaker detection named this caller: their audio reached the server above silence (observation only)
       room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => { if (speakers.some((p) => p.isLocal)) info.heard.push(Date.now()); });
       room.on(RoomEvent.Disconnected, () => { flag('connected', false); release(); });
-      room.registerTextStreamHandler('lk.transcription', async (reader, from) => {
-        const text = await reader.readAll();
-        // user speech comes back as a transcription of the caller's own track
-        const mine = [...room.localParticipant.trackPublications.values()].map((t) => t.trackSid);
-        if (text.trim()) line(mine.includes(reader.info.attributes?.['lk.transcribed_track_id']) ? 'caller' : from.identity, text);
-      });
       const lk = call.livekit;
       // no ICE servers: everything is on this machine, and the server's list would otherwise be used
       await room.connect(lk.ws_url, call.token, { rtcConfig: { iceServers: [] },

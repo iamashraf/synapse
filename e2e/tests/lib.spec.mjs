@@ -4,12 +4,34 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav } from '../lib/caller.mjs';
+import { agentText, callerText, joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav, watchLines } from '../lib/caller.mjs';
 import { AGENT_DESTINATIONS, SOCKETS, clearSuiteMemory, bankSince, hasPin, intruderToken, lsof, redact, testResetToken, unexpectedDestinations } from '../lib/stack.mjs';
 import { leaks, parseSse, streamingProblems } from '../lib/console.mjs';
 import { THRESHOLDS, compare, percentile, splitTurn, summarize, verdict } from '../lib/first-speech.mjs';
 import { summaryText } from '../lib/summary-reporter.mjs';
 import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, resetBank, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
+
+test('watchLines stamps each console line when first seen, updates a line in place, and keeps the last read error', async () => {
+  let items = [], fail = null;
+  const w = watchLines('c1', { every: 10_000, read: async () => { if (fail) throw new Error(fail); return items; } });
+  items = [{ who: 'agent', text: 'Hello.' }];
+  const t0 = Date.now();
+  await w.poll();
+  expect(w.lines).toEqual([[expect.any(Number), 'agent', 'Hello.']]);
+  expect(w.lines[0][0]).toBeGreaterThanOrEqual(t0);
+  const first = w.lines[0][0];
+  items = [{ who: 'agent', text: 'Hello there.' }, { who: 'caller', text: 'my card' }];
+  await w.poll();
+  expect(w.lines.map(([, who, x]) => [who, x])).toEqual([['agent', 'Hello there.'], ['caller', 'my card']]);
+  expect(w.lines[0][0]).toBe(first);
+  fail = 'GET answered 403';
+  await w.poll();
+  expect(w.error).toBe('GET answered 403');
+  await w.stop();
+  const s = { lines: w.lines, linesError: null };
+  expect([agentText(s, first - 1), callerText(s, first - 1)]).toEqual(['Hello there.', 'my card']);
+  expect(() => agentText({ lines: [], linesError: 'GET answered 403' }, 0)).toThrow('transcript not read: GET answered 403');
+});
 
 test('lsof keeps the lines of a status-1 exit and treats empty output as none', async () => {
   const fail = (stdout, status = 1) => () => { throw Object.assign(new Error('exit'), { status, stdout }); };

@@ -13,12 +13,13 @@ function Seconds({ values }: { readonly values: readonly number[] }) {
   return values.length === 0 ? none : <span className="mono">{values.map(secs).join(' + ')}</span>;
 }
 
-/** The turn's whole model input (uncached, cache read, cache write) and the share read from the cache. */
+/** The turn's whole model input (uncached, cache read, cache write), the share read from the cache, and what it wrote. */
 function Tokens({ t }: { readonly t: TurnTiming }) {
   if (t.inputTokens === undefined) return none;
   const read = t.cacheReadTokens ?? 0;
-  const total = t.inputTokens + read + (t.cacheCreationTokens ?? 0);
-  return <span className="mono">{m.tokens(count.format(total), total === 0 ? 0 : Math.round((read / total) * 100))}</span>;
+  const written = t.cacheCreationTokens ?? 0;
+  const total = t.inputTokens + read + written;
+  return <span className="mono">{m.tokens(count.format(total), total === 0 ? 0 : Math.round((read / total) * 100), written === 0 ? null : count.format(written))}</span>;
 }
 
 /** A turn, or a marker where the worker compacted the agent's context. */
@@ -27,13 +28,13 @@ const when = (at: string | null) => <span className="mono">{at === null ? m.unkn
 const onTurn = (cell: (t: TurnTiming) => ReactNode) => (r: Row) => ('turn' in r ? cell(r.turn) : null);
 
 const columns: Column<Row>[] = [
-  { id: 'time', header: m.columns.time, cell: (r) => when('turn' in r ? r.turn.at : r.context.at) },
   {
-    id: 'firstAudio', header: m.columns.firstAudio, align: 'end',
-    cell: (r) => ('turn' in r
-      ? <Seconds values={r.turn.firstAudioS === null ? [] : [r.turn.firstAudioS]} />
-      : <Pill tone={r.context.outcome === 'compacted' ? 'ai' : 'warning'}>{m.context[r.context.outcome]}</Pill>),
+    id: 'time', header: m.columns.time,
+    cell: (r) => ('turn' in r ? when(r.turn.at) : (
+      <>{when(r.context.at)} <Pill tone={r.context.kind === 'compacted' ? 'ai' : 'warning'}>{m.context[r.context.kind]}</Pill></>
+    )),
   },
+  { id: 'firstAudio', header: m.columns.firstAudio, align: 'end', cell: onTurn((t) => <Seconds values={t.firstAudioS === null ? [] : [t.firstAudioS]} />) },
   { id: 'stt', header: m.columns.stt, align: 'end', cell: onTurn((t) => <Seconds values={t.sttS} />) },
   { id: 'llm', header: m.columns.llm, align: 'end', cell: onTurn((t) => <Seconds values={t.llmTtftS} />) },
   { id: 'tts', header: m.columns.tts, align: 'end', cell: onTurn((t) => <Seconds values={t.ttsTtfbS} />) },

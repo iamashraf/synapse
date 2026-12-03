@@ -86,16 +86,22 @@ def test_route_table_lists_turns():
 TOKENS = {"input_tokens": 120, "cache_read_tokens": 2048, "cache_creation_tokens": 96}
 
 
-def context_row(outcome="compacted", reason="context_budget", call_id=CALL, ts="2026-12-01T10:00:05Z", action="turn.context"):
-    """The worker's audit row for a context compaction (spec 2026-12-02-long-call-context: turn.context)."""
-    return json.dumps({"ts": ts, "actor": "worker", "action": action, "resource": "agent:general_help",
-                       "outcome": outcome, "reason": reason, "call_id": call_id}) + "\n"
+def context_row(reason="context_budget", call_id=CALL, ts="2026-12-01T10:00:05Z", action="turn.context", outcome="success"):
+    """The worker's audit row for a context compaction (spec 2026-12-02-long-call-context: turn.context, its reason
+    context_budget, or summary_failed when the oldest turns were cut instead). The outcome is the sink's own."""
+    return {"ts": ts, "actor": "worker", "action": action, "outcome": outcome, "reason": reason, "call_id": call_id}
 
 
-def env_with_audit(tmp_path, rows, turns=TURNS):
+ROWS = [context_row(ts="2026-12-01T10:00:07Z", reason="summary_failed", outcome="error"), context_row(),
+        context_row(call_id="b" * 32), context_row(action="turn.model", outcome="error", reason="model_failed"),
+        context_row(reason="dropped my PIN 4821"), context_row(reason=["context_budget"])]
+WANT = [{"at": "2026-12-01T10:00:05Z", "kind": "compacted"}, {"at": "2026-12-01T10:00:07Z", "kind": "truncated"}]
+
+
+def env_with_audit(tmp_path, rows, turns=TURNS, **tools):
     audit = tmp_path / "tools-audit.jsonl"
-    audit.write_text("".join(rows))
-    env = calls_env(tmp_path, tools=ToolsConfig(audit_files=(audit,)))
+    audit.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    env = calls_env(tmp_path, tools=ToolsConfig(audit_files=(audit,), **tools))
     env.cs.start()
     env.cs.calls[CALL]["turns"] = turns
     return env
@@ -108,12 +114,24 @@ def test_token_counts_pass_and_an_older_turn_without_them_is_none(tmp_path):
 
 
 def test_compaction_rows_of_this_call_only_are_listed_oldest_first_with_no_reason_or_text(tmp_path):
-    env = env_with_audit(tmp_path, [context_row(ts="2026-12-01T10:00:07Z", outcome="truncated", reason="summary_failed"),
-                                    context_row(), context_row(call_id="b" * 32),
-                                    context_row(action="turn.model", outcome="error", reason="model_failed"),
-                                    context_row(outcome="dropped my PIN 4821")])
-    got = env.sup.get(f"/api/calls/{CALL}/turns").json()["context"]
-    assert got == [{"at": "2026-12-01T10:00:05Z", "outcome": "compacted"}, {"at": "2026-12-01T10:00:07Z", "outcome": "truncated"}]
+    r = env_with_audit(tmp_path, ROWS).sup.get(f"/api/calls/{CALL}/turns")
+    assert r.json()["context"] == WANT and "4821" not in r.text
+
+
+def test_compaction_rows_on_the_verified_chain_count_and_a_broken_chain_shows_none(tmp_path, monkeypatch):
+    from synapse.console import calls_api
+    from synapse.console.errors import ApiError
+    chain = (tmp_path / "chain", tmp_path / "keys")
+    monkeypatch.setattr(calls_api, "_chain_iter", lambda *a: ((None, r) for r in ROWS) if a == chain else iter(()))
+    env = env_with_audit(tmp_path, [], audit_chain=chain)
+    assert env.sup.get(f"/api/calls/{CALL}/turns").json()["context"] == WANT
+
+    def broken(*_a):
+        raise ApiError(503, "audit_chain_broken", "x")
+        yield
+    monkeypatch.setattr(calls_api, "_chain_iter", broken)
+    r = env.sup.get(f"/api/calls/{CALL}/turns")
+    assert r.status_code == 200 and r.json()["context"] == [] and len(r.json()["items"]) == 2
 
 
 def test_no_audit_files_means_no_markers(tmp_path):

@@ -142,7 +142,7 @@ const routes: readonly Route[] = [
         input_tokens: 1412, cache_read_tokens: 0, cache_creation_tokens: 1318 },
       { seq: 3, at: '2026-11-22T10:00:31Z', first_audio_s: 2.87, stt_s: [0.33], llm_ttft_s: [1.12, 0.74], tts_ttfb_s: [0.12],
         input_tokens: 96, cache_read_tokens: 5460, cache_creation_tokens: 210 },
-    ], context: empty ? [] : [{ at: '2026-11-22T10:00:20Z', outcome: 'compacted' }] },
+    ], context: empty ? [] : [{ at: '2026-11-22T10:00:20Z', kind: 'compacted' }] },
   }), 'calls.watch'),
   route('GET', '/api/calls/{id}/explain', ({ params, empty }) => {
     const pin = { agent: 'front_door', version: 'v007', sha256: '3f'.repeat(32), flow: 'lost_card_line@3' };

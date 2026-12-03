@@ -18,7 +18,8 @@ export const turnsMessages = {
     tts: 'Voice first audio (s)',
     tokens: 'Model input (tokens)',
   },
-  tokens: (total: string, cachedPercent: number) => `${total} · ${String(cachedPercent)}% cached`,
+  tokens: (total: string, cachedPercent: number, written: string | null) =>
+    `${total} · ${String(cachedPercent)}% cached${written === null ? '' : ` · ${written} written`}`,
   context: { compacted: 'Context summarised', truncated: 'Context cut' },
   none: '-',
   unknownTime: 'Unknown',

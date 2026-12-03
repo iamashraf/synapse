@@ -1188,17 +1188,17 @@
             ],
             "title": "At"
           },
-          "outcome": {
+          "kind": {
             "enum": [
               "compacted",
               "truncated"
             ],
-            "title": "Outcome",
+            "title": "Kind",
             "type": "string"
           }
         },
         "required": [
-          "outcome"
+          "kind"
         ],
         "title": "ContextEvent",
         "type": "object"

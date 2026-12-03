@@ -15,7 +15,7 @@ export const turnTiming = object({
   cacheCreationTokens: field('cache_creation_tokens', optional(num)),
 });
 /** The worker compacted an agent's context (audit row turn.context): summarised, or cut when the summary failed. */
-const contextEvent = object({ at: nullable(str), outcome: literal('compacted', 'truncated') });
+const contextEvent = object({ at: nullable(str), kind: literal('compacted', 'truncated') });
 const callTurns = object({ callId: field('call_id', str), items: arrayOf(turnTiming), context: optional(arrayOf(contextEvent)) });
 export type CallTurns = ReturnType<typeof callTurns>;
 export type TurnTiming = CallTurns['items'][number];

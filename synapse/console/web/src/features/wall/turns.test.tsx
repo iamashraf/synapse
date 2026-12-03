@@ -84,30 +84,36 @@ describe('turns panel', () => {
     expect(() => callTurnsEndpoint.parse({ call_id: ID, items: [{ ...rows[0], stt_s: ['my PIN 4821'] }] })).toThrow();
   });
 
-  it('shows each turn its model input tokens and the cached share, and a dash for a turn with none', async () => {
-    answer({ call_id: ID, items: [{ ...rows[0], input_tokens: 120, cache_read_tokens: 2048, cache_creation_tokens: 96 }, rows[1]] });
+  it('shows each turn its model input tokens, the cached share and any cache write, and a dash for a turn with none', async () => {
+    answer({ call_id: ID, items: [
+      { ...rows[0], input_tokens: 120, cache_read_tokens: 2048, cache_creation_tokens: 96 },
+      rows[1],
+      { ...rows[1], seq: 5, input_tokens: 40, cache_read_tokens: 0, cache_creation_tokens: 0 },
+    ] });
     renderWithProviders(<TurnsPanel callId={ID} />);
     const table = await screen.findByRole('table', { name: 'Turn timings' });
     expect(within(table).getByRole('columnheader', { name: 'Model input (tokens)' })).toBeTruthy();
-    expect(within(row('1')).getByText('2,264 · 90% cached')).toBeTruthy();
+    expect(within(row('1')).getByText('2,264 · 90% cached · 96 written')).toBeTruthy();
     expect(within(row('3')).getAllByText('-')).toHaveLength(4);
+    expect(within(row('5')).getByText('40 · 0% cached')).toBeTruthy();
   });
 
-  it('puts a marker row where the context was compacted or cut, by time', async () => {
+  it('puts a marker row where the context was compacted or cut, by time, in the time cell', async () => {
     answer({
       call_id: ID,
       items: [rows[0], { ...rows[1], at: '2026-12-01T10:00:20Z' }],
-      context: [{ at: '2026-12-01T10:00:05Z', outcome: 'compacted' }, { at: null, outcome: 'truncated' }],
+      context: [{ at: '2026-12-01T10:00:05Z', kind: 'compacted' }, { at: null, kind: 'truncated' }],
     });
     renderWithProviders(<TurnsPanel callId={ID} />);
     const table = await screen.findByRole('table', { name: 'Turn timings' });
     const order = within(table).getAllByRole('row').slice(1).map((r) => r.dataset['seq'] ?? r.textContent);
     expect(order).toEqual(['1', expect.stringContaining('Context summarised'), '3', expect.stringContaining('Context cut')]);
-    expect(screen.getAllByTestId('call-turns-context')).toHaveLength(2);
+    const [first] = screen.getAllByTestId('call-turns-context');
+    expect(first?.querySelector('td')?.textContent).toContain('Context summarised');
   });
 
   it('rejects a marker outside the closed set', () => {
-    expect(() => callTurnsEndpoint.parse({ call_id: ID, items: [], context: [{ at: null, outcome: 'my PIN 4821' }] })).toThrow();
+    expect(() => callTurnsEndpoint.parse({ call_id: ID, items: [], context: [{ at: null, kind: 'my PIN 4821' }] })).toThrow();
   });
 
   it('takes the median of an even count as the mean of the middle two', () => {

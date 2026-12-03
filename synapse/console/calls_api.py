@@ -174,14 +174,16 @@ class TurnTiming(BaseModel):
     cache_creation_tokens: Tokens | None = None
 
 
-CONTEXT_ACTION = "turn.context"  # the worker's audit row when it compacts an agent's context (outcome compacted or truncated)
-ContextOutcome = Literal["compacted", "truncated"]
+# The worker's audit row when it compacts an agent's context: action turn.context, the kind in its reason (the chain
+# sink stores only success, refused or error as the outcome, so the outcome is not read).
+CONTEXT_ACTION = "turn.context"
+CONTEXT_KINDS = {"context_budget": "compacted", "summary_failed": "truncated"}  # reason -> kind; truncated: summary failed, oldest turns cut
 CONTEXT_MAX = 100  # markers kept per call, the newest
 
 
 class ContextEvent(BaseModel):
     at: Stamp = None
-    outcome: ContextOutcome
+    kind: Literal["compacted", "truncated"]
 
 
 class CallTurns(BaseModel):
@@ -332,15 +334,17 @@ def _turns(call_id: str, row: dict) -> dict:
 
 def _context_events(tools: ToolsConfig, call_id: str) -> list[dict]:
     """The call's context compactions from the worker's audit rows (files and verified chain), oldest first: time and
-    outcome only. Blocking: run off the event loop. An unreadable chain shows none, and says so in the log."""
+    kind only. Blocking: run off the event loop. An unreadable chain shows none, and says so in the log.
+    shortcut: every poll re-reads the 2 MB file tails and verifies the whole chain (as the health page does), so an old
+    call's markers can fall out of the tail; upgrade with an index by call id when the trail grows."""
     rows = list(tail_rows(tools.audit_files))
     try:
         if tools.audit_chain:
             rows += [r for _, r in _chain_iter(*tools.audit_chain)]
     except ApiError as e:
         log.warning(json.dumps({"event": "turns_context_unreadable", "code": e.code}))
-    got = [{"at": r.get("ts"), "outcome": r["outcome"]} for r in rows
-           if r.get("action") == CONTEXT_ACTION and r.get("call_id") == call_id and r.get("outcome") in ("compacted", "truncated")]
+    got = [{"at": r.get("ts"), "kind": CONTEXT_KINDS[r["reason"]]} for r in rows
+           if r.get("action") == CONTEXT_ACTION and r.get("call_id") == call_id and isinstance(r.get("reason"), str) and r["reason"] in CONTEXT_KINDS]
     return [ContextEvent.model_validate(e).model_dump() for e in sorted(got, key=lambda e: str(e["at"]))[-CONTEXT_MAX:]]
 
 

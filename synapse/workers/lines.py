@@ -35,7 +35,6 @@ MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this ca
 TTS_DOWN_TEXT = "Sorry, I'm having trouble with my voice. Please hold the line or call back shortly."  # played from a recording
 STT_DOWN_TEXT = "Sorry, I'm having trouble hearing you. Please call back in a few minutes."
 LAPSE = "I haven't heard from you, so I'm going to end the call now. Goodbye."  # before a hang-up after silence
-TURN_CAP = "We've covered a lot on this call, so I'm going to end it here. Please call back if you need anything else. Goodbye."  # a step's turn cap
 MODEL_UNAVAILABLE = "Sorry, we can't take your call right now. Please try again in a few minutes."
 FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
 FILLER_FIRST = ("One moment.", "Let me check that.", "Just a moment.")  # first-fire variants, used only with SPEECH_FILLER_VARIANTS=1
@@ -318,7 +317,7 @@ def fixed_lines() -> tuple[str, ...]:
     targets = [specialists.FRONT_DOOR, *sorted(specialists.names())]
     return (GREETING, *(transfer_line(t) for t in targets), BACK_AT_MENU, ENTRY_FAILED, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
-            FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE, TURN_CAP,
+            FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, RESUME_FAILED, STT_DOWN_TEXT, LAPSE,
             FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK, VOICE_OK_AS_STRONG,
             VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_VOICE_READBACK, FORGET_VOICE_OK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, BANK_DOWN, WAITING_NOTICE, ACK_LINE, MODEL_UNAVAILABLE,
             ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, ENTRY_ASK, *(t for t in ESCALATION.values() if "{" not in t), *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))

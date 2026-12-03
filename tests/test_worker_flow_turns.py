@@ -711,7 +711,7 @@ def test_timeout_to_an_end_step_without_a_line_says_the_lapse_line_then_hangs_up
     assert e.session.said == [lines.LAPSE] and e.session.shut == [{"drain": True}]
 
 
-def test_max_turns_to_an_end_step_without_a_line_says_the_turn_cap_line_not_lapse_then_hangs_up(clock):
+def test_max_turns_to_an_end_step_without_a_line_says_the_lapse_line_then_hangs_up(clock):
     async def go():
         c = QuietClient(quiet_doc())
         e, _ = engine(client=c)
@@ -723,8 +723,7 @@ def test_max_turns_to_an_end_step_without_a_line_says_the_turn_cap_line_not_laps
         c.flow_turn = over
         e.turn_completed()
         await tick(20)
-        assert e.session.said == [lines.TURN_CAP] and e.session.shut == [{"drain": True}]
-        assert lines.TURN_CAP in lines.fixed_lines() and "heard from you" not in lines.TURN_CAP
+        assert e.session.said == [lines.LAPSE] and e.session.shut == [{"drain": True}]
         await e.aclose()
     asyncio.run(go())
 

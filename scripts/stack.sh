@@ -6,6 +6,9 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 # STACK_MTLS is strict like SYNAPSE_REQUIRE_TLS (synapse/tls/switch.py): "true" or "yes" must not silently give the plaintext stack. Unset, 0 or 1 only.
 case "${STACK_MTLS-0}" in 0 | 1) ;; *) echo "STACK_MTLS must be unset, 0 or 1 (got '$STACK_MTLS'); nothing started" >&2; exit 1 ;; esac
+# STACK_CONSOLE_TLS=1 (with STACK_MTLS=1 only) adds the console at https://console.localhost:8943; strict like STACK_MTLS
+case "${STACK_CONSOLE_TLS-0}" in 0 | 1) ;; *) echo "STACK_CONSOLE_TLS must be unset, 0 or 1 (got '$STACK_CONSOLE_TLS'); nothing started" >&2; exit 1 ;; esac
+if [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && [ "${STACK_MTLS:-0}" != 1 ]; then echo "STACK_CONSOLE_TLS=1 needs STACK_MTLS=1; nothing started" >&2; exit 1; fi
 # SYNAPSE_MODEL_PROFILE=local: every model call goes to Ollama on this Mac (deploy/providers.local.toml, compose.local-models.yaml)
 case "${SYNAPSE_MODEL_PROFILE-cloud}" in cloud | local | "") ;; *) echo "SYNAPSE_MODEL_PROFILE must be unset, cloud or local; nothing started" >&2; exit 1 ;; esac
 if [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ]; then
@@ -58,6 +61,7 @@ compose() {
   if [ "${STACK_DEMO:-0}" = 1 ] && [ -f "$ROOT/results/stack/connectors/connectors.json" ]; then export TOOLS_CONNECTORS_FILE=/run/connectors/connectors.json; fi
   [ "${STACK_DEMO:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo-mtls.yaml" "$@"  # last: restores the https values the demo file replaces
   [ "${STACK_DEMO:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo.yaml" "$@"
+  [ "${STACK_MTLS:-0}" = 1 ] && [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.console-tls.yaml" "$@"
   [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.mtls.yaml" "$@"
   # the test posture (`up --test`) only: mounts call-state's bank-reset token; a recreate or plain up runs without it
   [ "${SYNAPSE_TEST_POSTURE:-}" = 1 ] && set -- -f "$ROOT/deploy/compose.test.yaml" "$@"
@@ -78,6 +82,7 @@ connectors_line() {
 project_containers() { command podman ps -aq --filter label=com.docker.compose.project=synapse 2>/dev/null | wc -l | tr -d ' '; }
 [ "${STACK_MTLS:-0}" = 1 ] && SERVICES="livekit livekit-tls ${SERVICES#livekit } stt-relay"  # stt-relay: builder voice input; listed so status shows it missing
 [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && SERVICES="$SERVICES model-relay"
+[ "${STACK_CONSOLE_TLS:-0}" = 1 ] && SERVICES="$SERVICES console-tls"
 PKI_PIDFILE="$OUT/pki-watch.pid"
 
 # mTLS (STACK_MTLS=1 only): issue short-lived certificates from the local CA, check them, keep a renewer running.
@@ -569,6 +574,7 @@ ready() {
     seed_langfuse_viewer
     echo "Langfuse shows every masked trace to every login (no per-role limit); use the viewer login for demos." ;; esac
   echo "Console: http://127.0.0.1:8900 (open this exact address)"
+  [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && echo "Console (HTTPS): https://console.localhost:8943 (trust the local CA: scripts/synapse trust-ca)"
   echo "First admin: podman exec -it synapse-console-1 python -m synapse.console users add NAME --role admin (needs a terminal)"
   echo "Test customer: C1001, PIN 4821, card ending 1111"
 }
@@ -578,8 +584,10 @@ down() {
   rc=0
   if [ ! -f "$ENV_FILE" ]; then
     echo "no .env, so compose cannot stop the containers; stopping Whisper only" >&2; rc=1
-  elif ! compose down; then
-    echo "compose down failed (is the Podman VM running?); stopping Whisper anyway" >&2; rc=1
+  else
+    # a shell without STACK_CONSOLE_TLS gives compose no console-tls, and console cannot be removed while that sidecar exists
+    if command podman container exists synapse-console-tls-1 2>/dev/null; then command podman rm -f synapse-console-tls-1 >/dev/null || true; fi
+    compose down || { echo "compose down failed (is the Podman VM running?); stopping Whisper anyway" >&2; rc=1; }
   fi
   if pid="$(stt_pid)"; then
     kill "$pid"
@@ -692,10 +700,15 @@ logs() {
 
 # seed: verify the bank and knowledge data, load the demo roster. Never resets or downloads; the script writes no database itself.
 # 60s (SEED_WAIT_SECS) in total for the services to answer; exit 2 on not-ready, 1 on a failure, 0 when all is loaded or present.
+# STACK_CONSOLE_TLS=1: the host's own request through console-tls (a published port can be dead while the container is healthy)
+console_tls_ok() {
+  [ "${STACK_CONSOLE_TLS:-0}" != 1 ] || curl -sf -o /dev/null -m 2 --cacert "$live_pki/ops-client/ca.crt" \
+    --resolve console.localhost:8943:127.0.0.1 https://console.localhost:8943/api/health
+}
 seed_ready() {
   case "$1" in
     callstate) curl -sf -o /dev/null -m 2 http://127.0.0.1:8800/ ;;
-    console) curl -sf -o /dev/null -m 2 http://127.0.0.1:8900/api/health ;;
+    console) curl -sf -o /dev/null -m 2 http://127.0.0.1:8900/api/health && console_tls_ok ;;
     *) case "$(service_line "$1-1")" in "running healthy "*) return 0 ;; *) return 1 ;; esac ;;  # memory, knowledge, tts publish no host port
   esac
 }
@@ -860,6 +873,8 @@ netns_sharers() {
 }
 
 # Additive: only `up -d --no-deps --force-recreate` on the named services, so new secret files and env values reach them.
+# One exception: console under STACK_CONSOLE_TLS=1 first has its stateless console-tls sidecar removed by name, then both are created,
+# parent first (restart_langfuse.sh's order; a restart would not do here, since podman cannot replace a parent its sidecar holds).
 # Any compose service name works ($SERVICES omits console and observer). The caller's STACK_DEMO, STACK_MTLS and STUDIO_USE_ANT_LOGIN pick the overlays.
 recreate() {
   [ $# -gt 0 ] || usage
@@ -877,6 +892,8 @@ recreate() {
     layered="$layered $(sed -n '/^services:/,/^[a-z]/s/^  \([a-z][a-z-]*\):$/\1/p' "$ROOT/deploy/$f" | tr '\n' ' ')"
   done
   known=" livekit-tls langfuse-tls$layered"
+  # console-tls stays out of $layered: without the flag console is refused only while the sidecar container exists
+  if [ "${STACK_CONSOLE_TLS:-0}" = 1 ]; then known="$known console-tls "; fi
   prof=""; list=""
   for s in "$@"; do
     [ -n "$(printf %s "$s" | tr -d ' \t')" ] || { echo "recreate: empty service name; nothing done" >&2; exit 2; }
@@ -900,10 +917,17 @@ recreate() {
       echo "warning: orphan container $o (a failed recreate's leftover); not removed, ask the owner" >&2
     done
   done
+  # console-tls is the one sidecar this command handles itself (stateless, ours): under its flag, recreating console removes it first and
+  # creates it again after. Every other netns parent in the list is still refused, before anything is removed.
+  tls=""
+  case " $list " in *" console "*) if [ "${STACK_CONSOLE_TLS:-0}" = 1 ]; then tls=1; fi ;; esac
   netns_sharers | while read -r parent side; do
     case " $list " in *" $parent "*) ;; *) continue ;; esac
+    if [ "$side" = console-tls ] && [ -n "$tls" ] && [ -n "$ps_ok" ]; then continue; fi
     # podman refuses because the sidecar container exists, so a sidecar left from an earlier mTLS up counts too
     case " $layered " in *" $side "*) ;; *)
+      # console-tls is opt-in: without its flag an unreadable list does not block console (a listed sidecar is still refused below)
+      [ -z "$ps_ok" ] && [ "$side" = console-tls ] && [ "${STACK_CONSOLE_TLS:-0}" != 1 ] && continue
       if [ -z "$ps_ok" ]; then  # fail closed: without a container list a leftover sidecar cannot be ruled out
         echo "recreate: podman ps -a gave no container list, so whether $side (shares $parent's network namespace) exists is unknown. Nothing done." >&2
         exit 2
@@ -912,7 +936,11 @@ recreate() {
     esac
     echo "recreate: $side shares $parent's network namespace (network_mode: service:$parent). Podman cannot remove $parent while $side exists," >&2
     echo "so compose would stop $parent and then fail, leaving it down and an orphan container behind. Nothing done." >&2
-    echo "Recreating $side alone is fine. Recreating $parent needs an owner window: docs/runbooks/secrets-rollout.md." >&2
+    if [ "$side" = console-tls ]; then
+      echo "Re-run with STACK_MTLS=1 STACK_CONSOLE_TLS=1 (and the stack's other flags): recreate then handles $side itself." >&2
+    else
+      echo "Recreating $side alone is fine. Recreating $parent needs an owner window: docs/runbooks/secrets-rollout.md." >&2
+    fi
     exit 2
   done || exit 2
   [ "${RECREATE_PRECHECK:-}" = 1 ] && { echo "precheck ok: recreate $list would not be refused"; exit 0; }
@@ -924,6 +952,17 @@ recreate() {
   export SYNAPSE_TEST_POSTURE=  # as in up
   console_trace_url
   set -- $list
+  if [ -z "$tls" ]; then recreate_up "$@"; return; fi
+  # console-tls comes last, on its own, so it joins the new console's network namespace
+  for s in "$@"; do shift; [ "$s" = console-tls ] || set -- "$@" "$s"; done
+  if printf '%s\n' "$names" | grep -qx synapse-console-tls-1; then
+    command podman rm -f synapse-console-tls-1 >/dev/null || { echo "recreate: could not remove synapse-console-tls-1; nothing was recreated" >&2; exit 1; }
+  fi
+  recreate_up "$@" || { echo "recreate: failed with console-tls removed, so https://console.localhost:8943 is down. Fix the error above and run the same recreate again." >&2; exit 1; }
+  recreate_up console-tls || { echo "recreate: $* done, but console-tls was not created, so https://console.localhost:8943 is down. Run: stack.sh recreate console-tls (same flags)." >&2; exit 1; }
+}
+
+recreate_up() {  # $prof is set by recreate
   if [ -n "$prof" ]; then compose --profile studio-assistant up -d --no-deps --force-recreate "$@"; else compose up -d --no-deps --force-recreate "$@"; fi
 }
 

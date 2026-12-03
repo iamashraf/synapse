@@ -16,6 +16,10 @@ def fn(name, end):
 def test_up_studio_and_the_rest_never_tear_down():
     # everything except the explicit down() and reset()
     safe = TEXT.replace(fn("down", "data_dir() {"), "").replace(fn("reset", "status() {"), "")
+    # one named exception: recreate removes the stateless console-tls sidecar, by its exact name, and creates it again
+    sidecar = "command podman rm -f synapse-console-tls-1 >/dev/null ||"
+    assert safe.count(sidecar) == 1 and sidecar in fn("recreate", "recreate_up() {")
+    safe = safe.replace(sidecar, "")
     assert not DESTRUCTIVE.search(safe), DESTRUCTIVE.search(safe)
     assert "compose down" in fn("down", "data_dir() {")  # the explicit path still exists
 

@@ -13,7 +13,7 @@ from synapse import serving
 from synapse.providers.secrets import check_secret_env
 from .answers_api import AnswersConfig
 from .documents_api import DocumentsConfig
-from .app import create_app
+from .app import create_app, public_hosts
 from .calls_api import CallsConfig
 from .callstate_client import HttpCallState
 from .flows_api import FlowsConfig
@@ -201,7 +201,12 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
             print(f"refused to start: {n} enabled demo account(s) exist outside the demo posture (SYNAPSE_DEMO_SEED=1, "
                   f"CONSOLE_INSECURE_LOOPBACK_COOKIES=1, no TLS, not prod); check {blame}, or run seed --forget", file=sys.stderr)
             raise SystemExit(2)
-    app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure,
+    public = os.environ.get("CONSOLE_PUBLIC_ORIGINS", "")
+    try:
+        public_hosts(public)
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
+    app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure, public_origins=public,
                      flows=FlowsConfig(), calls=calls_config(), sim=sim_config(), port=port, studio=studio_client(),
                      bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None, retrieval=retrieval_config(), answers=answers_config(), documents=documents_config(), transcribe=transcribe_config(),
                      tools=ToolsConfig(load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE") or None),  # owner-managed file

@@ -607,8 +607,8 @@ class CallStateClient:
     async def flow_turn(self):
         return await self._flow("POST", "flow/turn")
 
-    async def flow_event(self, event, from_step, seq):
-        return await self._flow("POST", "flow/event", json={"event": event, "from_step": from_step, "seq": seq})
+    async def flow_event(self, event, from_step, seq, away=False):
+        return await self._flow("POST", "flow/event", json={"event": event, "from_step": from_step, "seq": seq, **({"away": True} if away else {})})
 
     async def flow_entered(self, step):
         return await self._flow("POST", "flow/entered", json={"step": step})

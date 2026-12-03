@@ -16,6 +16,7 @@ BAD = {
     "SPEECH_DIGIT_MAX": ["", "1", "7", "inf"],
     "SPEECH_DIGIT_WINDOW": ["", "1", "61", "nan"],
     "SPEECH_FILLER_DELAY": ["", "0.1", "3.5", "nan", "inf"],
+    "SPEECH_AWAY_TIMEOUT": ["", "4", "121", "nan", "inf"],
 }
 
 
@@ -23,6 +24,7 @@ def test_unset_is_todays_behaviour():
     s = settings({})
     assert s == Settings() and s.endpointing == "fixed" and (s.endpoint_min, s.endpoint_max) == (0.3, 2.5)
     assert s.digit_pace is False and s.filler_variants is False and s.filler_delay == lines.FILLER_DELAY
+    assert s.away_timeout == 15.0  # the library's user_away_timeout default
 
 
 def test_good_values_are_read():

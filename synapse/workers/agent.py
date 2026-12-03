@@ -23,6 +23,7 @@ from synapse.usage import log_usage_summary
 from synapse.tls.clients import openai_client
 from synapse.tracing import emit_span, make_provider
 from synapse.workers import fixed_audio, lines, pace, studio_agent
+from synapse.workers.away import watch_away
 from synapse.workers.base import RECORD_WAIT, CallDeps, expect_input, resolve, settle_expect
 from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.chat_verify import chat_verify_gate
@@ -231,6 +232,7 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
         tts=tts,
         turn_handling=turn_handling(),
         aec_warmup_duration=AEC_WARMUP,  # explicit: an unset value is also reset to 3.0 s when the caller's track links
+        user_away_timeout=pace.settings().away_timeout,  # the silence before away.py asks if the caller is still there
         conn_options=SessionConnectOptions(llm_conn_options=LLM_CONN),
         userdata=deps,
     )
@@ -544,6 +546,7 @@ async def entrypoint(ctx: JobContext):
     if down:
         await say_unavailable_and_end(session, ctx)
         return
+    staff = None
     if humans:  # speaks call-state's directives and follows its mode; a new worker starts in the mode call-state reports
         def on_mode(mode: str) -> None:
             was = deps.mode
@@ -595,6 +598,7 @@ async def entrypoint(ctx: JobContext):
             ctx.shutdown("call ended")
         deps.chat_gate = chat_verify_gate(channel, client, post, session.stt)
         background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate, on_ended=call_over).run()))
+    watch_away(session, deps, staff)
 
 
 async def person_turn(session, client, seq: int, text: str) -> bool:

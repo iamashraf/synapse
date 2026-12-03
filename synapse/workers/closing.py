@@ -35,7 +35,10 @@ def can_close(deps, session) -> bool:
 
 
 def person_has_call(deps) -> bool:
-    return deps.mode == "passive" or (deps.staff is not None and deps.staff.live)
+    """A person has the call: taken over or live (passive), a staff voice in the room, or one accepted and connecting."""
+    pump = getattr(deps, "pump", None)
+    return (deps.mode == "passive" or (deps.staff is not None and deps.staff.live)
+            or (pump is not None and getattr(pump, "coming", False)))
 
 
 def note_end(deps, reason: str) -> None:

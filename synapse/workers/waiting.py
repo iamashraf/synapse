@@ -57,6 +57,7 @@ class DirectivePump:
         self.wait, self.fail_safe, self.clock, self.backoff = wait, fail_safe, clock, backoff
         self.after = 0
         self.mode = "active"
+        self.coming = False  # a person accepted and is connecting (escalation "connecting"): the call is theirs (closing.person_has_call)
         self._failing_since: float | None = None
         self._tripped = False
         self.malformed = 0
@@ -173,6 +174,10 @@ class DirectivePump:
                         self.after = d["seq"]
                         continue
                     self.after = d["seq"]
+                    if d["key"] == "accepted":
+                        self.coming = True
+                    elif d["key"] == "reassure":  # the person did not connect in time: back in the queue (R9)
+                        self.coming = False
                     if d["key"] in DEAD_ENDS and self.dead_end is not None and await self.dead_end():
                         continue
                     line = escalation_line(d["key"], d.get("display_name"))
@@ -194,6 +199,7 @@ class DirectivePump:
                     await self._speak(*line)
             if isinstance(answer, dict) and answer.get("mode") in MODES and not early:
                 self.mode = answer["mode"]
+                self.coming = self.coming and self.mode == "waiting"  # live (passive) or back with the assistant: not connecting
                 self.on_mode(self.mode)
             if retry:
                 await asyncio.sleep(self._delay)
@@ -203,7 +209,7 @@ class DirectivePump:
         if self._failing_since is None:
             self._failing_since = now
         if not self._tripped and self.mode != "active" and now - self._failing_since >= self.fail_safe:
-            self._tripped, self.mode = True, "active"
+            self._tripped, self.mode, self.coming = True, "active", False
             log.warning("directive polls failing, back to active: %s", type(e).__name__)
             self.on_mode("active")
         await asyncio.sleep(self.backoff)

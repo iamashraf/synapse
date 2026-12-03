@@ -2933,8 +2933,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if fold_left(n):
                     fold_chat(c, r, fold_left(n))
             audit(c, action, "allowed", detail or reason)
-            if reason == "expired":
-                system(c, "call.end", "expired")
+            system(c, "call.end", reason)  # the chain's one row per end: who ended the call and why
         store.wake_inbound(call["id"])  # the worker's parked chat poll answers 409 now: its job ends with the call
         if delete := getattr(dispatcher, "delete_room", None):
             # every channel: a chat room lives up to CHAT_MAX_SECONDS, and a voice caller whose agent is gone hears silence

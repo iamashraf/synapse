@@ -80,6 +80,8 @@ _TEMPLATES = [
     "output_filtered", "first_token_deadline", "model_failed",
     # a long call's context rebuilt or handed to a person (synapse/workers/compaction.py)
     "context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld",
+    # why a call ended (synapse/callstate/store.py END_REASONS; "expired" is above): the chain's call.end row
+    "hangup", "caller_left", "goodbye", "lapse", "turn_limit", "no_colleague", "flow_end", "agent_fault", "observer_end", "closed",
     # studio job queue (synapse/studio/jobs.py): one row per transition
     "job queued", "job claimed", "job reclaimed", "job said", "job limit", "job unavailable", "job ended", "job done", "job abandoned",
 ]

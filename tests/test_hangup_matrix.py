@@ -356,3 +356,209 @@ def test_the_console_knows_every_end_reason():
     for r in END_REASONS:
         assert re.fullmatch(pattern, r), r
         assert re.search(rf"\b{r}: '", labels), r
+
+
+# --- (a) a closed report that never lands: retried, then the room goes so no worker is redispatched to greet again
+
+def _client(handler):
+    import httpx
+    from synapse.workers.common import CallStateClient
+    return CallStateClient("c1", "t", agent="front_door", base_url="http://cs", transport=httpx.MockTransport(handler))
+
+
+@pytest.mark.parametrize("answers, told, tries", [([503, 200], True, 2), ([403], True, 1), ([404], True, 1), ([503, 503, 503], False, 3)])
+def test_the_closed_report_is_tried_again_on_a_5xx_and_final_on_a_4xx(answers, told, tries):
+    import httpx
+    from synapse.workers.common import report_closed
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(answers[len(seen) - 1], json={})
+    assert asyncio.run(report_closed(_client(handler), "lapse")) is told
+    assert len(seen) == tries and seen[0] == {"reason": "lapse"}
+
+
+def _shutdown(monkeypatch, *, reason, mode="active"):
+    ctx = fake_job_ctx(monkeypatch, closed_raises=True)  # call-state never takes the report
+    box, built = [], agent.build_session
+    monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
+
+    async def go():
+        await agent.entrypoint(ctx)
+        box[0].end_reason, box[0].mode = reason, mode
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    return ctx
+
+
+def test_an_assistant_end_call_state_never_heard_deletes_the_room_itself(monkeypatch):
+    ctx = _shutdown(monkeypatch, reason="goodbye")
+    assert ctx.events.count("closed") == 3 and ctx.events.index("closed") < ctx.events.index("room deleted")
+
+
+@pytest.mark.parametrize("reason, mode", [("caller_left", "active"), ("", "active"), ("lapse", "passive")])
+def test_no_room_delete_for_a_caller_end_or_while_a_person_has_the_call(monkeypatch, reason, mode):
+    ctx = _shutdown(monkeypatch, reason=reason, mode=mode)
+    assert "room deleted" not in ctx.events
+
+
+def test_a_deleted_room_is_never_redispatched_the_watcher_ends_it_as_caller_left(tmp_path):
+    from test_watcher import Rig
+    rig = Rig(tmp_path)
+    rig.lister.set(rig.cid)
+    rig.tick(0)
+    rig.lister.rooms.clear()  # the worker deleted the room: no caller, no agent
+    rig.tick(5)
+    rig.tick(25)
+    assert rig.app.state.calls[rig.cid]["ended_reason"] == "caller_left" and len(rig.d.calls) == 1  # the first dispatch only
+
+
+# --- (b) a person who accepted and is connecting has the call
+
+class Directives:
+    def __init__(self, answers):
+        self.answers = list(answers)
+
+    async def directives(self, after, wait, mode=None):
+        if not self.answers:
+            await asyncio.Event().wait()
+        return self.answers.pop(0)
+
+
+def _pump(answers):
+    from synapse.workers.waiting import DirectivePump
+
+    async def go():
+        async def say(line, **kw):
+            pass
+        pump = DirectivePump(Directives(answers), say, lambda m: None, wait=0)
+        t = asyncio.create_task(pump.run())
+        await asyncio.sleep(0.05)
+        t.cancel()
+        return pump
+    return asyncio.run(go())
+
+
+ACCEPTED = {"mode": "waiting", "directives": [{"seq": 1, "key": "accepted", "display_name": "Ann"}]}
+
+
+@pytest.mark.parametrize("after, coming", [
+    ([], True),
+    ([{"mode": "waiting", "directives": [{"seq": 2, "key": "reassure"}]}], False),  # did not connect in time (R9)
+    ([{"mode": "passive", "directives": []}], False),  # live: passive says it
+    ([{"mode": "active", "directives": [{"seq": 2, "key": "back_to_ai"}]}], False),
+])
+def test_the_pump_knows_a_person_is_connecting(after, coming):
+    assert _pump([ACCEPTED, *after]).coming is coming
+
+
+def test_the_assistant_never_ends_a_call_a_person_is_connecting_to(tmp_path):
+    h = watched(harness(tmp_path))
+    h.deps.mode, h.deps.pump = "waiting", SimpleNamespace(coming=True)
+
+    async def go():
+        return end(h.session, "no_colleague", lines.LAPSE)
+    assert h.runner.run(go()) is False
+    idle(h, 2)
+    assert not h.closed and h.deps.end_reason == ""
+
+
+# --- (c) one chain row per end, with a registered reason
+
+def test_every_end_reason_is_a_registered_audit_reason():
+    from synapse.audit.reasons import registered
+    assert all(registered(r) for r in END_REASONS)
+
+
+@pytest.mark.parametrize("how, reason", [("closed", "lapse"), ("keypad", "hangup"), ("observer", "observer_end"), ("watcher", "caller_left")])
+def test_each_end_writes_one_chain_row_with_its_reason(tmp_path, how, reason):
+    from test_callstate_policy import make_chain
+    chain = make_chain(tmp_path)
+    app = create_app(dispatcher=Rooms(), audit_path=str(tmp_path / "audit.jsonl"), clock=Clock(), audit_chain=chain)
+    c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+    call = c.post("/calls").json()
+    cid = call["call_id"]
+    call["worker_token"] = app.state.calls[cid]["worker_token"]
+    c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=wk(call))
+    if how == "closed":
+        c.post(f"/calls/{cid}/closed", json={"reason": reason}, headers=wk(call))
+    elif how == "keypad":
+        c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
+    elif how == "observer":
+        from test_callstate_staff_wiring import peer_client
+        peer_client(app, "observer").post(f"/calls/{cid}/interventions", json={"kind": "end", "turn": 1})
+    else:
+        app.state.watcher.end_call(cid, "caller left")
+    c.post(f"/calls/{cid}/closed", json={"reason": "goodbye"}, headers=wk(call))  # a later report changes nothing
+    rows = [json.loads(line) for f in sorted(chain.log_dir.glob("audit-*.jsonl")) for line in f.read_text().splitlines()]
+    ends = [r["reason"] for r in rows if r["kind"] == "system" and r["action"] == "call.end"]
+    assert ends == [reason]
+
+
+# --- (d) the evals read caller_left as the caller leaving
+
+def test_caller_left_is_the_caller_leaving_for_the_naturalness_checks():
+    from synapse.evals.naturalness import CALLER_LEFT
+    assert set(CALLER_LEFT) == {r for r, who in END_REASONS.items() if who == "caller"}
+
+
+# --- (f) the remaining assistant ends, a chat, and an act in flight when the caller hangs up
+
+def test_a_resume_that_failed_says_its_line_in_full_and_ends_as_agent_fault(tmp_path):
+    from synapse.workers.resume import ResumeFailed
+    h = watched(harness(tmp_path, start=ResumeFailed))
+    idle(h, 2)
+    assert said(h)[-1] == lines.RESUME_FAILED and h.said(lines.RESUME_FAILED).allow_interruptions is False
+    assert h.closed and h.deps.end_reason == "agent_fault"
+
+
+def test_a_compaction_with_nobody_free_ends_as_agent_fault(tmp_path, monkeypatch):
+    from livekit.agents import APIConnectOptions
+    from synapse.workers import compaction
+    from test_compaction import LINE, long_call, talk
+    h = long_call(tmp_path, monkeypatch, turns=4)
+    h.session.conn_options.llm_conn_options = APIConnectOptions(max_retry=0, timeout=5.0)
+    monkeypatch.setattr(compaction, "TRIGGER", 0.0)
+
+    async def nobody(*a):
+        raise RuntimeError("no route")
+    h.deps.client.escalate = nobody
+    h.fake.overflow = 1
+    talk(h, LINE.format(n=4))
+    assert h.assistant_texts()[-1] == lines.MODEL_CLOSING and h.deps.end_reason == "agent_fault"
+
+
+def test_a_chat_the_assistant_ends_ends_the_job_with_its_reason(monkeypatch):
+    ctx = fake_job_ctx(monkeypatch, metadata={"call_id": "c1", "worker_token": "t", "channel": "chat"})
+    box, built = [], agent.build_session
+    monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
+
+    async def go():
+        await agent.entrypoint(ctx)
+        assert box[0].channel == "chat"
+        box[0].end_reason = "agent_fault"  # MODEL_CLOSING's chat line was said and the session closed
+        ctx.session.handlers["close"](None)
+        await asyncio.sleep(0.01)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert ctx.shutdown_reason == "agent ended" and ctx.closed_reason == "agent_fault"
+
+
+def test_a_freeze_on_its_way_when_the_caller_hangs_up_is_refused_and_nothing_changes(tmp_path):
+    from test_confirm import freezer
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    plain = h.deps.client.freeze_card
+
+    async def hung_up_meanwhile(*a, **kw):  # the caller's yes was heard; they hang up before the act reaches call-state
+        r = await h.http.post(f"/calls/{h.call_id}/end", headers={"X-Keypad-Token": h.keypad_token})
+        assert r.status_code == 200
+        return await plain(*a, **kw)
+    h.deps.client.freeze_card = hung_up_meanwhile
+    try:
+        h.run("Yes please")
+    except Exception:
+        pass  # the session may already be closing: what matters is the bank
+    assert h.card() == "active" and "freeze_card" not in h.allowed_actions()
+    assert h.app.state.calls[h.call_id]["ended_reason"] == "hangup"

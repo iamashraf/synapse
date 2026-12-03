@@ -27,7 +27,7 @@ describe('turns panel', () => {
     answer({ call_id: ID, items: rows });
     renderWithProviders(<TurnsPanel callId={ID} />);
     const table = await screen.findByRole('table', { name: 'Turn timings' });
-    for (const h of ['Time', 'End-of-turn wait (s)', 'Caller stop to first audio (s)', 'Speech to text (s)', 'Model first token (s)', 'Voice first audio (s)']) {
+    for (const h of ['Time', 'End-of-turn wait (s)', 'Turn decision to first audio (s)', 'Speech to text (s)', 'Model first token (s)', 'Voice first audio (s)']) {
       expect(within(table).getByRole('columnheader', { name: h })).toBeTruthy();
     }
     expect(screen.getAllByTestId('call-turns-row').map((r) => r.dataset['seq'])).toEqual(['1', '3']);

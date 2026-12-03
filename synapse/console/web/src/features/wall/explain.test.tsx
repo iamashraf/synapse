@@ -69,6 +69,8 @@ describe('explain panel', () => {
     expect(within(section('Knowledge used')).getByText('Answered from the knowledge base, gate score 0.82')).toBeTruthy();
     expect(within(section('Knowledge used')).getByText('Card help')).toBeTruthy();
     expect(within(section('Timings')).getByText('0.80 + 0.40 s')).toBeTruthy();
+    expect(within(section('Timings')).getByText('End-of-turn wait').nextSibling?.textContent).toBe('0.60 s');
+    expect(within(section('Timings')).getByText('Turn decision to first audio').nextSibling?.textContent).toBe('1.20 s');
     expect(within(section('Timings')).getByText('-')).toBeTruthy(); // nothing measured is a dash, never 0
     expect(within(section('For the whole call')).getByText('Memory gave 2 facts and 1 open item.')).toBeTruthy();
     expect(within(dialog).getByTestId('explain-cost').textContent).toBe('LLM cost $0.00400 across all roles. Cost per reply is not recorded yet.');

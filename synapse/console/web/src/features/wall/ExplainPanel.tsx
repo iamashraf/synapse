@@ -90,7 +90,7 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
       <Section title={m.sections.timing}>
         {timing === null ? <NotRecorded /> : (
           <dl className="kv">
-            {([[m.timings.firstAudio, timing.firstAudioS === null ? [] : [timing.firstAudioS]], [m.timings.stt, timing.sttS], [m.timings.llm, timing.llmTtftS], [m.timings.tts, timing.ttsTtfbS]] as const).map(([label, values]) => (
+            {([[m.timings.endOfTurn, timing.endOfTurnS === null ? [] : [timing.endOfTurnS]], [m.timings.firstAudio, timing.firstAudioS === null ? [] : [timing.firstAudioS]], [m.timings.stt, timing.sttS], [m.timings.llm, timing.llmTtftS], [m.timings.tts, timing.ttsTtfbS]] as const).map(([label, values]) => (
               <Fragment key={label}><dt>{label}</dt><dd className="mono">{values.length === 0 ? '-' : m.timings.seconds(secs(values))}</dd></Fragment>
             ))}
           </dl>

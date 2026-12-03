@@ -64,7 +64,8 @@ export const explainMessages = {
     refused_below_floor: (score: string | null) => (score === null ? 'Declined: no passage was close enough' : `Declined: no passage was close enough, gate score ${score}`),
   },
   timings: {
-    firstAudio: 'Caller stop to first audio',
+    endOfTurn: 'End-of-turn wait',
+    firstAudio: 'Turn decision to first audio',
     stt: 'Speech to text',
     llm: 'Model first token',
     tts: 'Voice first audio',

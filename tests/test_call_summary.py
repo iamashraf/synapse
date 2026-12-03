@@ -260,3 +260,28 @@ async def test_now_makes_no_request_after_a_forget(monkeypatch):
     sdk = FakeSdk()
     r, _ = rolling(monkeypatch, sdk, 20, forgotten=True)
     assert await r.now(8) is False and sdk.prompts == []
+
+
+class Screened(Client):
+    def __init__(self, status, headers, body):
+        super().__init__()
+        self.status, self.headers, self.body = status, headers, body
+
+    async def save_summary(self, text):
+        import httpx
+        req = httpx.Request("PUT", "http://x/calls/c1/summary")
+        raise httpx.HTTPStatusError("x", request=req, response=httpx.Response(self.status, headers=self.headers, json=self.body, request=req))
+
+
+@pytest.mark.parametrize("status, headers, body, logged", [
+    (422, {"X-Refused": "flagged"}, {"detail": "summary refused"}, "HTTPStatusError 422 flagged"),
+    (422, {"X-Refused": "blank"}, {"detail": "summary refused"}, "HTTPStatusError 422 blank"),
+    (422, {"X-Refused": "zebra"}, {"detail": "summary refused"}, "HTTPStatusError 422"),  # only the fixed codes
+    (422, {}, {"detail": [{"input": "zebra-marker summary"}]}, "HTTPStatusError 422"),  # a validation 422 echoes the text
+])
+@sync
+async def test_a_refused_summary_logs_the_status_and_code_only(monkeypatch, caplog, status, headers, body, logged):
+    r, _ = rolling(monkeypatch, FakeSdk(reply="zebra-marker summary"), HANDOFF_TURNS + 1, Screened(status, headers, body))
+    with caplog.at_level("WARNING", logger="synapse.workers.handoff"):
+        r.turn(); await settle(r)
+    assert caplog.text.rstrip().endswith(f"summary not updated: {logged}") and "zebra" not in caplog.text

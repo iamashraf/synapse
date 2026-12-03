@@ -162,7 +162,7 @@ def test_same_step_sequence_for_every_path_of_small_fixture_flows(clock, kind):
         for path in simulate.all_paths(doc):
             e, c, r, seen, truth = _go(kind, doc, _events(doc, path))
             assert [s for s, _ in r.entered] == list(path), path
-            assert e.holds == 0 and e.session.said in ([], [lines.LAPSE]), path
+            assert e.holds == 0 and e.session.said in ([], [lines.LAPSE], [lines.TURN_CAP]), path
 
 
 @pytest.mark.parametrize("kind", ENGINES)

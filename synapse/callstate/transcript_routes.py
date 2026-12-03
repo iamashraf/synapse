@@ -1,3 +1,4 @@
+import logging
 import threading
 from datetime import datetime, timezone
 from typing import Annotated, Literal
@@ -11,6 +12,8 @@ from synapse.specialists import tier_ok
 
 from .ctx import Ctx
 from .transcript import add_line, mark_truncated, mask, update_line
+
+log = logging.getLogger(__name__)
 
 
 class Source(BaseModel):
@@ -209,8 +212,11 @@ def router(ctx: Ctx) -> APIRouter:
             if call.get("summary_off"):  # the caller's data was forgotten on this call: a late write must not land
                 raise HTTPException(409, "summary off")
             text = mask(body.text, (call.get("keypad_token", ""), call.get("worker_token", "")), call_id=call_id)
-            if not text.strip() or screen(text).flagged:  # a blank one would erase the summary it replaces
-                raise HTTPException(422, "summary refused")
+            rules = [] if not text.strip() else screen(text).reasons  # a blank one would erase the summary it replaces
+            if not text.strip() or rules:
+                code = "flagged" if rules else "blank"  # a fixed code and the closed rule ids only, never the text
+                log.warning("call %s: summary refused: %s %s", call_id, code, ",".join(rules))
+                raise HTTPException(422, "summary refused", headers={"X-Refused": code})
             call["record"].summary = text[:SUMMARY_MAX]  # cut after masking: a half number cannot leak
         return Response(status_code=204)
 

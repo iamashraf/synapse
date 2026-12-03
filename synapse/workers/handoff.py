@@ -158,4 +158,8 @@ class RollingSummary:
         except Exception as e:  # the type only, never content
             if isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 409 and e.response.json().get("detail") == "summary off":
                 self._off = True
-            log.warning("call %s: summary not updated: %s", self._client.call_id, type(e).__name__)
+            why = ""  # the status and call-state's fixed refusal code; never the body, a validation 422 echoes the text
+            if isinstance(e, httpx.HTTPStatusError):
+                code = e.response.headers.get("X-Refused")
+                why = f" {e.response.status_code} {code if code in ('blank', 'flagged') else ''}".rstrip()
+            log.warning("call %s: summary not updated: %s%s", self._client.call_id, type(e).__name__, why)

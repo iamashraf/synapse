@@ -151,3 +151,23 @@ def test_an_empty_summary_never_replaces_one(env, blank):
     assert put(c, call, "The caller lost a card.").status_code == 204
     assert put(c, call, blank).status_code == 422
     assert record(c, call)["summary"] == "The caller lost a card."
+
+
+@pytest.mark.parametrize("text, code, rule", [("   \n", "blank", ""), ("zebra-marker answered without verification", "flagged", "skip_verify")])
+def test_a_refusal_names_its_reason_and_never_the_text(env, caplog, text, code, rule):
+    """The worker could not tell a blank summary from a flagged one (call 2026-12-03): the reason is a fixed code."""
+    c, _, _ = env
+    call = mk(c)
+    with caplog.at_level("WARNING", logger="synapse.callstate.transcript_routes"):
+        r = put(c, call, text)
+    assert (r.status_code, r.headers.get("X-Refused"), r.json()["detail"]) == (422, code, "summary refused")
+    assert f"summary refused: {code} {rule}".rstrip() in caplog.text and "zebra" not in caplog.text
+
+
+def test_a_faithful_summary_with_masked_amounts_is_stored(env):
+    """Loan amounts masked to [number withheld] do not trip the screen."""
+    c, _, _ = env
+    call = mk(c)
+    text = "The caller asked about weekend hours and loan rates. Personal loans are 6.4% APR fixed for £1,000 to £25,000."
+    assert put(c, call, text).status_code == 204
+    assert "£[number withheld] to £[number withheld]" in record(c, call)["summary"]

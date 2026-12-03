@@ -88,6 +88,8 @@ def test_no_prompt_while_the_caller_is_asked_to_confirm(tmp_path):
     idle(h)
     assert h.aways and all(isinstance(a, AgentTask) for a in h.aways)  # the library did raise it, inside the confirmation
     assert lines.STILL_THERE not in said(h) and isinstance(h.session.current_agent, AgentTask)
+    h.run("Yes")  # the confirmation still takes its answer after the silence
+    assert h.card("card-1") == "frozen" and lines.FREEZE_ASK_AGAIN not in said(h)
 
 
 def test_no_prompt_on_a_chat(tmp_path):
@@ -110,3 +112,20 @@ def test_no_prompt_while_a_person_has_the_call_or_the_caller_is_busy(tmp_path, s
     idle(h)
     idle(h)
     assert len(h.aways) >= 2 and lines.STILL_THERE not in said(h) and not h.closed
+
+
+def test_a_quiet_stretch_after_the_prompt_starts_the_count_again(tmp_path):
+    h = watched(harness(tmp_path))
+    idle(h)
+    h.deps.mode = "passive"
+    idle(h)
+    h.deps.mode = "active"
+    idle(h)
+    assert said(h).count(lines.STILL_THERE) == 2 and lines.LAPSE not in said(h) and not h.closed
+
+
+def test_the_worker_attaches_the_watcher_to_every_call():
+    import inspect
+
+    from synapse.workers import agent
+    assert "watch_away(session, deps, staff)" in inspect.getsource(agent.entrypoint)

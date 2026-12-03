@@ -28,12 +28,13 @@ def watch_away(session, deps, staff=None) -> None:
         if ev.new_state != "away":
             return
         if quiet():
+            count = 0  # back to active later: a silent caller is asked again before the call ends
             session.reset_away_timer()  # away only re-arms from listening (agent_session.py:2326): watch the next silence too
             return
         count += 1
         if count == 1:
-            session.say(lines.STILL_THERE)
             session.reset_away_timer()
+            session.say(lines.STILL_THERE)
         else:
             closing = asyncio.create_task(_close(session, deps))  # held: the loop keeps only a weak reference
 

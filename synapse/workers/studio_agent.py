@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 FACTORIES: dict[str, str] = {"list_cards": "list_cards", "request_freeze": "request_freeze", "recall_memory": "recall_memory",
                              "order_replacement_card": "order_replacement_card", "check_balance": "check_balance",
                              "list_transactions": "list_transactions"}
-ALWAYS = frozenset({"transfer", "request_human"})  # the base agent's own tools; the step decides whether they are offered
+ALWAYS = frozenset({"transfer", "request_human", "end_call"})  # the base agent's own tools; the step decides whether they are offered
 
 
 class StudioRefused(Exception):

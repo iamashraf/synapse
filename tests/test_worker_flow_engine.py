@@ -90,7 +90,7 @@ def test_same_agent_other_step_keeps_the_live_agent_and_follows_its_tools(tmp_pa
     r.engine = StubEngine(other)
     enter(h, r, pv("lost_card", effects_done=True, seq=3))
     assert h.session.current_agent is live
-    assert {t.id for t in live.tools} == {"list_cards", "transfer", "step_refused"}
+    assert {t.id for t in live.tools} == {"list_cards", "transfer", "end_call", "step_refused"}
 
 
 def test_position_on_another_agent_builds_that_agent_once_with_its_step(tmp_path):
@@ -99,7 +99,7 @@ def test_position_on_another_agent_builds_that_agent_once_with_its_step(tmp_path
     enter(h, r, pv("lost_card", effects_done=True, seq=2))
     agent = h.session.current_agent
     assert isinstance(agent, LostCard) and agent._step == DOC.steps["lost_card"]
-    assert {t.id for t in agent.tools} == {"list_cards", "request_freeze", "recall_memory", "transfer", "step_refused"}
+    assert {t.id for t in agent.tools} == {"list_cards", "request_freeze", "recall_memory", "transfer", "end_call", "step_refused"}
 
 
 def test_first_step_builds_the_session_start_agent(tmp_path):

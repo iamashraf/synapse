@@ -65,7 +65,9 @@ TRANSCRIPT_CHARS = 2000  # the most call-state accepts; it masks the whole line 
 CALLER_JOIN_TIMEOUT = env_setting("CALLER_JOIN_TIMEOUT", "60", float, 10, 600)  # seconds a dispatched call waits for its caller
 # The supervisor gives a job's shutdown 10 s (the SDK's shutdown_process_timeout). Worst case here: the closed report
 # 2 + the memory save 5 + the trace flush 2 = 9 s, so the report and the flush always fit; the clients close at once.
+# After the agent's goodbye the room delete adds 1 (10 s), but that save started at the session close, before the job's end.
 CLOSED_BUDGET = 2.0
+DELETE_BUDGET = 1.0
 SAVE_BUDGET = 5.0
 ANSWER_BUDGET = 5.0  # the last answer record: two tries of 2 s
 
@@ -334,6 +336,8 @@ async def entrypoint(ctx: JobContext):
                 after.push_async_callback(deps.engine.aclose)
             if save:
                 after.push_async_callback(bounded, "memory save", SAVE_BUDGET, save)
+            if deps.closing == "done":  # the agent said goodbye (closing.py): after the closed report, so the page's one rejoin is refused
+                after.push_async_callback(bounded, "room delete", DELETE_BUDGET, ctx.delete_room)  # the caller's page sees the room end
             after.push_async_callback(bounded, "closed report", CLOSED_BUDGET, lambda: report_closed(client))
             for t in background:
                 t.cancel()
@@ -353,6 +357,7 @@ async def entrypoint(ctx: JobContext):
                     await client.transcript_cut(line.who)
             except Exception as e:  # the type only, never the text
                 log.warning("call %s: transcript post failed: %s", call_id, type(e).__name__)
+            transcript.task_done()  # hang_up waits on join(): the goodbye is in the record before the call ends
 
     # Nothing is spoken and no model is called until the caller is in the room: the session starts only after this.
     # A chat call is the exception: POST /calls mints it no room token, so nobody joins; its typed text needs only the room.
@@ -461,10 +466,18 @@ async def entrypoint(ctx: JobContext):
     # (the summary takes a Claude request) before it closes the memory client
     save = once(save_all)
 
+    async def hang_up() -> None:  # the goodbye played (closing.py): its line reaches the record, then the job ends
+        await bounded("last lines", CLOSED_BUDGET, transcript.join)
+        ctx.shutdown("caller done")
+
     @session.on("close")
     def _(ev):
         deps.digit_pace.release()  # the window timer must not outlive the call
         save()
+        if deps.closing == "done":  # a session close alone leaves the job, and the caller, in the room
+            t = asyncio.create_task(hang_up())
+            background.add(t)
+            t.add_done_callback(background.discard)
 
     install_fault_handlers(session, fixed_frames())
 
@@ -567,7 +580,7 @@ async def entrypoint(ctx: JobContext):
                     session.interrupt(force=True)
                 except Exception as e:  # nothing was speaking, or the session is closing: the turn gate still drops its turns
                     log.warning("call %s: interrupt on take-over failed: %s", call_id, type(e).__name__)
-        staff = StaffOnCall()
+        staff = deps.staff = StaffOnCall()
         deps.pump = DirectivePump(client, fixed_line_say(session, staff), on_mode, dead_end=lambda: end_call_no_colleague(deps, session),
                                   person=lambda seq, text: person_turn(session, client, seq, text), catch_up=directive_after > 0)
         deps.pump.consumed(directive_after)  # before the task runs: a person turn typed while no worker was up is still ahead of it

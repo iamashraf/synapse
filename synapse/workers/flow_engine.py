@@ -87,10 +87,11 @@ class PositionView:
     @property
     def tool_names(self) -> frozenset[str]:
         """What the model may be offered at this step: its tools, plus `transfer` when it has a handoff edge, plus
-        `request_human` (the agent holds that tool only when a person edge or the humans flag gave it one)."""
+        `request_human` (the agent holds that tool only when a person edge or the humans flag gave it one), plus `end_call`
+        (held by every agent but a knowledge one: closing.py)."""
         if self.type in ("action", "confirm", "review"):  # call-state runs these; the model only answers a caller who talks
             return frozenset()
-        return frozenset(self.tools) | ({"transfer"} if self.handoffs else frozenset()) | ({"request_human"} if self.agent else frozenset())
+        return frozenset(self.tools) | ({"transfer"} if self.handoffs else frozenset()) | ({"request_human", "end_call"} if self.agent else frozenset())
 
 
 class FlowRefused(Exception):

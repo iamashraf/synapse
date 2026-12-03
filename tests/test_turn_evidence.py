@@ -171,6 +171,7 @@ def test_timing_a_tool_leaves_what_the_model_is_told_about_it_unchanged():
     """Tool names, descriptions and parameters are model input: compared at 7b174b9 (before 7a) by hand, pinned here."""
     from livekit.agents.llm import ToolContext
 
+    from synapse.workers.closing import DESCRIPTION
     from synapse.workers.front_door import FrontDoor
     from synapse.workers.lost_card import LostCard
     got = {cls.__name__: {t["function"]["name"]: (t["function"]["description"].split("\n")[0], sorted(t["function"]["parameters"]["properties"]))
@@ -178,6 +179,7 @@ def test_timing_a_tool_leaves_what_the_model_is_told_about_it_unchanged():
     assert got["FrontDoor"] == {"check_verification": ("Check how far the caller has verified. Returns only unverified, voice_verified or strong_verified.", []),
                                 "forget_me": ('Call when the caller asks to delete their saved data or their voice profile. Use scope voice for "forget my voice", "delete my voiceprint", "stop recognising my voice" (deletes only the voice profile and the consent to it). Use scope everything for "forget me" (deletes the saved data from earlier calls and the voice profile). Both ask for a spoken yes first.', ["scope"]),
                                 "transfer": ("Hand the caller to another team: a team name from your Tools section, or front_door for the main menu.", ["target"]),
+                                "end_call": (DESCRIPTION, []),  # closing.py
                                 "verify_caller": ("Verify the caller. Call it when a transfer was refused because the caller must verify first. Use level voice", ["level"])}
     assert got["LostCard"]["list_cards"] == ("List the caller's cards.", []) and got["LostCard"]["request_freeze"][1] == ["card"]
     assert got["LostCard"]["recall_memory"][1] == ["query"] and got["LostCard"]["transfer"][1] == ["target"]

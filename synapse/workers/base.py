@@ -27,6 +27,7 @@ from synapse.interventions import COACH_NOTES, handback_note
 from synapse.tracing import emit_span
 from synapse.workers import lines, memory_offer, pace
 from synapse.workers.backchannel import hold_backchannels
+from synapse.workers.closing import make_end_call_tool
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query)
 from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
@@ -100,6 +101,8 @@ class CallDeps:
     offer_open: str | None = None  # the item asked about, until the caller's next words answer it
     coach_seq: int = 0  # the newest coach note already added to a turn (hitl_interventions row id)
     compactor: Any = None  # the call's Compactor (compaction.py); None: the context is never compacted
+    closing: str = ""  # end_call (closing.py): "" not asked, "asked" waiting for the caller, "answered", "done" the goodbye is said
+    staff: Any = None  # the call's StaffOnCall (agent.py, with the humans flag); None: no staff voice can be on the call
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
     def __post_init__(self):
@@ -234,6 +237,7 @@ def assert_strict_schemas(tools: list) -> None:
 
 class SynapseAgent(Agent):
     label: ClassVar[str] = specialists.FRONT_DOOR  # the registry name; subclasses set their own
+    closes_calls: ClassVar[bool] = True  # holds end_call (closing.py); an agent whose caller turns code answers first sets False
 
     def __init__(self, *, chat_ctx: llm.ChatContext | None = None, by_handoff: bool = False,
                  instructions: str | None = None, previous: tuple[str, llm.ChatContext] | None = None,
@@ -250,7 +254,7 @@ class SynapseAgent(Agent):
         humans = humans or (step is not None and "handoff_human" in step.on)  # a person edge needs the tool even with the flag off: its failure says "unavailable"
         self._base_instructions = (system_prompt(self.label).text if instructions is None else instructions) + studio_teams(step)
         super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label,
-                         tools=[make_request_human_tool()] if humans else None)
+                         tools=[*([make_request_human_tool()] if humans else []), *([make_end_call_tool()] if self.closes_calls else [])])
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
         self._cold_prompt = by_handoff  # its first model call has the longer deadline
         self._humans = humans
@@ -265,7 +269,7 @@ class SynapseAgent(Agent):
             self._chat_ctx = self._chat_ctx.copy(tools=self._tools)
 
     def _step_tools(self, step: AgentStep) -> list:
-        keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") and e != "handoff_human" for e in step.on) else set()) | ({"request_human"} if self._humans else set())
+        keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") and e != "handoff_human" for e in step.on) else set()) | ({"request_human"} if self._humans else set()) | ({"end_call"} if self.closes_calls else set())
         # registry tools are gated by their state and the call's allow-list (connector_tools), not by the step's own tool list
         return [t for t in self._all_tools if t.id in keep] + self._connector_tools + [step_refused]
 
@@ -398,6 +402,8 @@ class SynapseAgent(Agent):
             if (engine := getattr(self.session.userdata, "engine", None)) is not None:
                 # counted in call-state in the background, never awaited here; a waiting collect step may take the words
                 taken = engine.turn_completed(new_message.text_content)
+            if getattr(self.session.userdata, "closing", "") == "asked":  # the caller spoke after the feedback question (closing.py)
+                self.session.userdata.closing = "answered"  # so a silence now is the usual idle path, not the goodbye
         except Exception:  # no session (a hook run alone): nothing to time
             pass
         if taken:  # the answer was for a flow step, not for the model; the screen still reads it, so an injection locks the call

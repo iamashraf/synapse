@@ -7,7 +7,7 @@
   {"id": "ask-a", "text": "That caller asks for a branch lookup.", "caption": "The listed caller asks"},
   {"id": "row-a", "text": "The audit trail shows the call succeeded. It went out through the egress proxy, to a registered host.", "caption": "The call succeeded"},
   {"id": "ask-b", "text": "Another caller, not on the list, asks the same.", "caption": "An unlisted caller asks"},
-  {"id": "row-b", "text": "That call is refused: the tool is not active for it.", "caption": "Refused: not active for this call"},
+  {"id": "row-b", "text": "The audit trail still holds one call. The tool was never offered to this caller.", "caption": "Not offered to this call"},
   {"id": "activate", "text": "Now the admin activates the tool for everyone.", "caption": "Active"},
   {"id": "ask-b2", "text": "The same caller asks again.", "caption": "The same caller asks again"},
   {"id": "row-b2", "text": "This time the call succeeds.", "caption": "The call succeeds"},

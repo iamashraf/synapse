@@ -2,14 +2,14 @@
 
 > Status: authored, not recorded. The spec and narration are written against the current console. No live take and no fixture dry run has run. Times are filled in after the first accepted take.
 
-A connector tool goes live in stages. The admin approves it, starts its canary and puts one call on the allow-list. That caller's lookup works, and an unlisted caller's is refused. After Activate, the same unlisted caller's lookup works. The proof is the tool's own audit trail. One narrated seat, about 2.5 minutes, 13 narrated lines.
+A connector tool goes live in stages. The admin approves it, starts its canary and puts one call on the allow-list. That caller's lookup works, and an unlisted caller is not offered the tool. After Activate, the same unlisted caller's lookup works. The proof is the tool's own audit trail. One narrated seat, about 2.5 minutes, 13 narrated lines.
 
 ## What it shows
 
 | Chapter | Seat | On screen | Function ids |
 |---|---|---|---|
 | 1 Stages | Admin with supervisor rights | The Tools page; the tool's row as Draft; Approve; Start canary; the Canary allow-list with one call id and share 0 | FE12, FE17, F6 |
-| 2 Canary | Admin; two callers in their own windows (not on screen) | The tool's audit trail: `tools.call` success `tool_ok` for the listed call; `tools.call` refused `tool_inactive` for the unlisted call | FE12, FE17 |
+| 2 Canary | Admin; two callers in their own windows (not on screen) | The tool's audit trail: `tools.call` success `tool_ok` for the listed call; no `tools.call` row for the unlisted call (the tool is never offered to it) | FE12, FE17 |
 | 3 Active | Admin | Activate; the same unlisted caller's call succeeds; the row is Active | FE12, FE17 |
 
 The spec asserts every claim before its line: each state change (the success toast and the pill), the saved allow-list, and the audit rows by API and on screen. It finds each caller's call id itself, from the live calls, so nothing is hard-coded.

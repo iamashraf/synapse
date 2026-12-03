@@ -1,5 +1,5 @@
 // Demo canary-then-live-tool: narrated, one seat (demo-admin-sup). A connector tool moves draft -> approved -> canary -> active on the Tools page. In the canary
-// the allow-list names one call: that caller's lookup works, an unlisted caller's is refused (tools.call, tool_inactive), and after Activate the same unlisted
+// the allow-list names one call: that caller's lookup works, an unlisted caller is not offered the tool (no tools.call row), and after Activate the same unlisted
 // caller's lookup works. The evidence is the tool's own audit trail. Storyboard: demos/canary-then-live-tool/README.md. Written against the current console
 // (features/tools: ToolsScreen, ToolDetail) and workers/connector_tools.py, not run live.
 // The two callers are anonymous chats in their own windows (not muxed, not narrated): opened and greeted BEFORE the marker so their call ids are known, and asked
@@ -103,9 +103,12 @@ test(`${ID} a connector tool goes canary, then active, and each call is on the r
     await refresh('tool_ok');
     await n.point('row-a', sawRows('tool_ok').first(), { hold: 1500 });
 
-    await n.show('ask-b', table(), async () => { await say(callB, ASK(NAME)); await waitRow(/refused tool_inactive/, 1); }, { actAt: 600, hold: 300 });
-    await refresh('tool_inactive');
-    await n.point('row-b', sawRows('tool_inactive').first(), { hold: 1800 });
+    await n.show('ask-b', table(), async () => { await say(callB, ASK(NAME)); }, { actAt: 600, hold: 300 });
+    // the canary tool is not offered to a call that is not listed, so there is no tools.call row for it (not a refusal row)
+    expect((await trail(NAME)).filter((r) => r.action === 'tools.call'), 'no tools.call row for call B').toHaveLength(1);
+    await reopen();
+    await expect(sawRows('tools.call'), 'still one tools.call row: the listed call').toHaveCount(1);
+    await n.point('row-b', table(), { hold: 1800 });
 
     await n.show('activate', row.getByRole('button', { name: `Activate ${TITLE}` }), async () => { await clearPointer(page); await move('Active', 'Activate'); }, { actAt: 1500 });
     await n.show('ask-b2', table(), async () => { await say(callB, ASK(NAME)); await waitRow(/success tool_ok/, 2); }, { actAt: 600, hold: 300 });

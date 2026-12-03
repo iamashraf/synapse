@@ -15,7 +15,7 @@ import { guardConfirm, openAs } from './bd-lib.mjs';
 const ID = 'builder-chat-drafts-a-block';
 const TAG = Array.from(Date.now().toString(36).slice(-4), (c) => String.fromCharCode(97 + (parseInt(c, 36) % 26))).join(''); // block names are letters and underscores only (studio NAME)
 const STRICT = `bd_strict_${TAG}`, LOOSE = `bd_loose_${TAG}`;
-const ASK = `Make a guardrail called ${STRICT} with strict screening, at most 3 sentences per reply, and citations required for knowledge answers.`;
+const ASK = `Make a guardrail called ${STRICT} with strict screening, at most 3 sentences per reply, and citations required for knowledge answers. Escalate only when the caller asks for a person.`;
 const ASK_LOOSE = `Now make a guardrail called ${LOOSE} that allows replies of up to 40 sentences and does not require citations.`;
 
 test(`${ID} draft a guardrail in chat; a guardrail looser than the floor is refused by its validator`, async ({ kase }) => {
@@ -52,7 +52,7 @@ test(`${ID} draft a guardrail in chat; a guardrail looser than the floor is refu
       await send.click();
     }, { actAt: 800, hold: 0 });
     const waiting = await n.say('wait', { wait: false });
-    const card = page.getByRole('article').filter({ hasText: STRICT }).first();
+    const card = page.getByRole('article').filter({ hasText: STRICT }).last(); // the assistant may restage after a schema refusal; the last card is the valid one
     await expect(card, 'the assistant proposed the guardrail').toBeVisible({ timeout: 240000 });
     await done();
     await waiting.done();
@@ -79,7 +79,7 @@ test(`${ID} draft a guardrail in chat; a guardrail looser than the floor is refu
     const waiting2 = await n.say('wait', { wait: false });
     const bad = page.getByRole('article').filter({ hasText: LOOSE }).first();
     await expect(bad, 'the assistant proposed the loose guardrail (it must propose, not only decline)').toBeVisible({ timeout: 240000 });
-    await expect(bad.getByText('Not valid')).toBeVisible({ timeout: 60000 });
+    await expect(bad.getByText('Not valid', { exact: true })).toBeVisible({ timeout: 60000 });
     await waiting2.done();
     await bad.scrollIntoViewIfNeeded();
     const why = bad.getByText('Why this is not valid');
@@ -87,7 +87,7 @@ test(`${ID} draft a guardrail in chat; a guardrail looser than the floor is refu
     await n.point('invalid', why, { hold: 2500 });
     await expect(bad.getByRole('button', { name: 'Save as draft' })).toHaveCount(0);
     await n.point('no-save', bad, { hold: 1500 });
-    await n.point('close', bad.getByText('Not valid'), { hold: 800 });
+    await n.point('close', bad.getByText('Not valid', { exact: true }), { hold: 800 });
   } finally {
     await chats.closeAll();
     n.write();

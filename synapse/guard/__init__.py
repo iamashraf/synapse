@@ -238,7 +238,7 @@ _PLAIN_YEAR = re.compile(r"19\d\d|20\d\d|2100")
 _ID_WORD = re.compile(r"(?i)(?<![a-z])(?:ending|ends|last|id|account|acct|ref|reference|no|nr|number|customer|phone|tel|ext|extension)(?![a-z])")
 
 
-def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool = False, years: bool = False) -> str:
+def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool = False, years: bool = False, cued: bool = False) -> str:
     """Mask a keypad factor (a card's last 4, a PIN) before text is stored or recalled.
 
     The text is normalised first (NFKC, so fullwidth digits become ASCII; a digit of any other script, such as Arabic-Indic,
@@ -289,7 +289,7 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     def cue_line(line):
         if bare and _BARE.fullmatch(line.strip()):
             return "[number withheld]"
-        if _CUE.search(line):
+        if cued or _CUE.search(line):  # cued: every line as if it named a secret (a partial cannot see a cue said later)
             if dates or _BIRTH.search(line):
                 line = _DAYMONTH.sub("[number withheld]", line)
             return _CUED_RUN.sub(lambda m: m.group() if _pronoun_one(m) else "[number withheld]", line)
@@ -424,3 +424,46 @@ def mask_display(text: str, call_id: str | None = None, *, years: bool = False) 
     if text in FIXED:  # the assistant's own fixed line: its numbers are examples (the cue above still ran, so the caller's next line stays strict)
         return text
     return mask_output(redact_keypad(redact_secrets(text), 1 if strict else 4, dates=strict, years=years and not strict))
+
+
+# a word at the end that may still become part of a number or a date ("the fourteenth of", "March", "two hundred and")
+_HELD_WORD = re.compile(rf"(?i)\w*\d\w*|{_ONES}|{_TEENS}|{_TENS}|hundred|thousand|double|triple|{_ORD}|{_DMONTH}|of|the|and")
+_DATE_WORD = re.compile(rf"(?i){_B}(?:{_ORD}|{_DMONTH}){_E}")
+
+
+def mask_partial(raw: str, secrets=()) -> tuple[str, bool]:
+    """The one masker for a line still being spoken (a live partial), run on the whole text of the segment on every
+    update, never on a delta. Returns (text, held): `held` when a number at the end was withheld because it may still
+    be growing. Stricter than any final: every digit and number word from one digit, dates as inside a cue window, and
+    the unfinished last word and any trailing number run are not shown at all. Pure: it never steps the cue state.
+    Masking is a trust boundary here: a partial must never show a number the final line would withhold."""
+    for s in secrets:
+        if s:
+            raw = raw.replace(s, "[removed]")
+    kept = raw
+    if kept and (kept[-1].isalnum() or kept[-1] in "_-"):  # the last word may still grow ("fo" of "four", half a token)
+        i = len(kept)
+        while i and (kept[i - 1].isalnum() or kept[i - 1] in "_-"):  # "-" too: a hyphen-joined run is one token to redact_secrets
+            i -= 1
+        kept = kept[:i]
+    lost_digit = any(c.isdigit() for c in raw[len(kept):])
+    kept = redact_secrets(kept)  # before the hold below: cutting a finished token's tail could drop it under the rule's length
+    tail = kept
+    while True:  # a trailing run of numbers, date words and separators may be a number still being said
+        stripped = tail.rstrip()
+        i = len(stripped)
+        while i and not (stripped[i - 1].isalnum() or stripped[i - 1] in "_]"):  # any separator joins number items (_SEP)
+            i -= 1
+        stripped = stripped[:i]
+        j = i
+        while j and (stripped[j - 1].isalnum() or stripped[j - 1] == "_"):
+            j -= 1
+        if j == i or not _HELD_WORD.fullmatch(stripped[j:]):
+            break
+        tail = stripped[:j]
+    held = tail.rstrip() != kept.rstrip() and bool(re.search(r"\w", kept[len(tail):])) or lost_digit
+    # every line as if it named a secret, dates as inside a cue window, every run from one digit: stricter than any final
+    text = mask_output(redact_keypad(tail, 1, dates=True, cued=True)).rstrip()
+    # a line that withholds a number withholds its ordinals and month words too: which of them a final joins to a date
+    # depends on how the whole line parses, and the rest of the line is not known yet
+    return "\n".join(_DATE_WORD.sub("[number withheld]", line) if "[number withheld]" in line else line for line in text.split("\n")), held

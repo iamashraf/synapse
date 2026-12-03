@@ -748,7 +748,9 @@ def new_events(before: dict, work: dict) -> list[tuple[str, dict]]:
     n = next(n for n in range(len(now) + 1) if now[:len(now) - n] == old[max(0, len(old) - len(now) + n):])
     out += [("call.step", {"step": t["step"], "event": t["event"]}) for t in now[len(now) - n:]]
     last = (before.get("transcript") or [{"seq": -1}])[-1]["seq"]
-    out += [("call.transcript", {"who": l["who"], "text": l["text"], "seq": l["seq"], "final": l.get("final", True), **_chan(l)}) for l in work.get("transcript") or [] if l["seq"] > last]
+    out += [("call.transcript", {"who": l["who"], "text": l["text"], "seq": l["seq"], "final": l.get("final", True), **_chan(l),
+                                 **({"seg": l["seg"]} if l.get("seg") else {}), **({"truncated": True} if l.get("truncated") else {})})
+            for l in work.get("transcript") or [] if l["seq"] > last]
     was = {l["seq"]: bool(l.get("truncated")) for l in before.get("transcript") or []}
     out += [("call.transcript_cut", {"who": l["who"], "seq": l["seq"]}) for l in work.get("transcript") or []
             if l.get("truncated") and was.get(l["seq"]) is False]
@@ -1629,6 +1631,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                            "kind": k, "data": {"channel": work.get("channel", "voice"), **d}, **({"replaces": "seq"} if k == "call.transcript_update" else {})}
                                           for k, d in new_events(before, work)])
                         store.save_call(work)
+                        if work["state"] == "ended" and before["state"] != "ended":
+                            store.drop_partials(call_id)  # a live line with no final yet is gone with the call
             except sqlite3.Error:
                 set_outcome("refused", "state unavailable")
                 raise HTTPException(503, "state unavailable") from None

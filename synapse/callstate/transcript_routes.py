@@ -7,11 +7,11 @@ from fastapi import APIRouter, Header, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.callmemory import RECALL_ITEM_MAX, RECALL_ITEMS, SUMMARY_MAX
-from synapse.guard import screen
+from synapse.guard import mask_partial, screen
 from synapse.specialists import tier_ok
 
 from .ctx import Ctx
-from .transcript import add_line, mark_truncated, mask, update_line
+from .transcript import MAX_TEXT, add_line, mark_truncated, mask, update_line
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +32,7 @@ class Grounding(BaseModel):
     sources: list[Source] = Field(default_factory=list, max_length=6)
 
 
+SEG = r"^[a-z]{1,16}$"  # letters only: the console masks digit runs in any field it does not know
 Seconds = Annotated[float, Field(ge=0, le=86400)]
 Timed = Field(default_factory=list, max_length=8)  # TurnEvidence.MAX: the worker keeps no more per list
 Tokens = Annotated[int, Field(ge=0, le=10_000_000, strict=True)]  # workers/common.py TOKENS_MAX
@@ -61,6 +62,18 @@ class LineBody(BaseModel):
     grounding: Grounding | None = None  # an agent line's retrieval evidence; masked like the text
     directive: int | None = Field(None, ge=0, le=2**62)  # a person line: the person_say directive it delivers, taken in the same step
     timings: Timings | None = None  # an agent line's turn timings
+    seg: str | None = Field(None, pattern=SEG)  # the live segment this final ends: its partial row goes in the same step
+    truncated: bool = False  # the caller cut the line off: its text is what was played
+
+
+class PartialBody(BaseModel):
+    """A line still being spoken, masked by the worker (guard.mask_partial) and again here. Never stored on the call."""
+    model_config = ConfigDict(extra="forbid")
+    who: Literal["caller", "agent", "person"]
+    seg: str = Field(pattern=SEG)
+    rev: int = Field(ge=0, le=2**31)  # rises within a seg
+    text: str = Field(max_length=2000)
+    held: bool  # a number at the end is withheld while it may still grow
 
 
 class UpdateBody(BaseModel):
@@ -114,6 +127,7 @@ class Window:
 def router(ctx: Ctx) -> APIRouter:
     r = APIRouter()
     updates, finals, speaking = Window(5, 1.0), Window(20, 1.0), Window(10, 1.0)  # all per call: a rotating seq is no new key
+    partials = Window(10, 1.0)  # both speakers at the worker's 4/s each stay under it
     summaries = Window(2, 1.0)  # the worker writes one about every three exchanges
     busy = HTTPException(429, "too many requests", headers={"Retry-After": "1"})
 
@@ -139,7 +153,10 @@ def router(ctx: Ctx) -> APIRouter:
             line = add_line(call.setdefault("transcript", []), body.who, body.text, body.seq, at,
                             secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), final=body.final, call_id=call_id,
                             grounding=body.grounding.model_dump() if body.grounding else None,
-                            timings=body.timings.model_dump(exclude_none=True) if body.timings else None)
+                            timings=body.timings.model_dump(exclude_none=True) if body.timings else None,
+                            seg=body.seg, truncated=body.truncated)
+            if (line or body.seg) and ctx.store is not None:  # the same transaction: no moment shows the final and its partial together
+                ctx.store.drop_partials(call_id, body.who, body.seg)
             if line and (chan := "chat" if call.get("channel") == "chat" else body.channel if call.get("channel") == "chat+voice" else None):
                 line["channel"] = chan  # a chat call's lines are chat; chat+voice takes the worker's per-turn tag; a voice call's lines stay untagged
             if body.directive is not None:
@@ -196,6 +213,32 @@ def router(ctx: Ctx) -> APIRouter:
             at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.speaking",
                                    "data": {"who": body.who, "on": body.on}, "replaces": "who"}])  # nothing is stored on the call
+        return Response(status_code=204)
+
+    @r.post("/calls/{call_id}/partial", status_code=204)
+    def partial(call_id: str, body: PartialBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+                _gate=ctx.gate("call.transcript_write")):
+        """One live partial: an event row replaced per speaker, never a line of the record. 409 once its seg has a final
+        or the call ended; an older rev of the current seg is ignored (204, nothing written)."""
+        ctx.worker_call(call_id, authorization)
+        if not partials.admit(call_id, ctx.clock()):
+            raise busy
+        with ctx.mutate(call_id) as call:
+            if call.get("channel") != "chat":
+                ctx.check_caller(call, x_caller_sid)
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            if any(l.get("seg") == body.seg for l in call.get("transcript") or []):
+                raise HTTPException(409, "segment is final")
+            if any(r["kind"] == "call.transcript_partial" and r["data"].get("who") == body.who and r["data"].get("seg") == body.seg
+                   and r["data"].get("rev", -1) >= body.rev for r in ctx.store.live_rows(call_id)):
+                return Response(status_code=204)
+            secrets = (call.get("keypad_token", ""), call.get("worker_token", ""))
+            text, held = mask_partial(body.text + " ", secrets)  # again here: whatever the worker sent, the stored form is masked
+            at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.transcript_partial",
+                                   "data": {"who": body.who, "seg": body.seg, "rev": body.rev, "text": text[-MAX_TEXT:],
+                                            "held": body.held or held, "channel": call.get("channel", "voice")}, "replaces": "who"}])
         return Response(status_code=204)
 
     @r.put("/calls/{call_id}/summary", status_code=204)

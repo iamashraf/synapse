@@ -568,7 +568,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         **{f"POST /calls/{{call_id}}/{n}": (a, ("internal",), False)
            for n, a in (("flow/event", "call.flow_event"), ("flow/turn", "call.flow_turn"), ("flow/entered", "call.flow_entered"),
                         ("flow/spoken", "call.flow_spoken"), ("flow/hold", "call.flow_hold"), ("transcript", "call.transcript_write"),
-                        ("transcript/{seq}/cut", "call.transcript_write"), ("speaking", "call.transcript_write"))},
+                        ("transcript/{seq}/cut", "call.transcript_write"), ("speaking", "call.transcript_write"), ("partial", "call.transcript_write"))},
         "PATCH /calls/{call_id}/transcript/{seq}": ("call.transcript_write", ("internal",), False),
         "PUT /calls/{call_id}/summary": ("call.summary_write", ("internal",), False),
         "PUT /calls/{call_id}/recall": ("call.recall_write", ("internal",), False),

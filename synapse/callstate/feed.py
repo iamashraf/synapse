@@ -37,7 +37,7 @@ def router(ctx: Ctx) -> APIRouter:
             raise HTTPException(503, "state unavailable") from None
         items = [{"seq": e["seq"], "id": e["call_id"], "trace_id": e["trace_id"], "at": e["at"], "kind": e["kind"],
                   "data": {**e["data"], "text": mask(e["data"]["text"], [auth.token] if auth.token else [])}
-                  if e["kind"] in ("call.transcript", "call.transcript_update") else e["data"]} for e in rows]  # shortcut: masks the staff token only, not per-call tokens; they are masked on write
+                  if e["kind"] in ("call.transcript", "call.transcript_update", "call.transcript_partial") else e["data"]} for e in rows]  # shortcut: masks the staff token only, not per-call tokens; they are masked on write
         return {"items": items, "next": nxt, "gap": gap}
 
     return r

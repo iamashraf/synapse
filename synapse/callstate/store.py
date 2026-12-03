@@ -217,6 +217,21 @@ class Store:
             with self.tx():
                 write()
 
+    def drop_partials(self, call_id: str, who: str | None = None, seg: str | None = None) -> None:
+        """Delete a call's live partial rows: all, one speaker's, or one speaker's segment. Joins an open tx."""
+        sql, args = "DELETE FROM call_events WHERE call_id=? AND kind='call.transcript_partial'", [call_id]
+        if who is not None:
+            sql, args = sql + " AND json_extract(data, '$.who')=?", args + [who]
+        if seg is not None:
+            sql, args = sql + " AND json_extract(data, '$.seg')=?", args + [seg]
+        self.conn.execute(sql, args)
+
+    def live_rows(self, call_id: str) -> list[dict]:
+        """A call's current partial and speaking rows (at most one per kind and speaker: they replace by who), oldest first."""
+        return [{"at": a, "kind": k, "data": json.loads(d)} for a, k, d in self.conn.execute(
+            "SELECT at, kind, data FROM call_events WHERE call_id=? AND kind IN ('call.transcript_partial', 'call.speaking') ORDER BY seq",
+            (call_id,))]
+
     def events_after(self, seq: int, limit: int = 200) -> tuple[list[dict], int, bool]:
         limit = max(1, min(limit, 1000))
         rows = self.conn.execute("SELECT seq, call_id, trace_id, at, kind, data FROM call_events WHERE seq > ? "

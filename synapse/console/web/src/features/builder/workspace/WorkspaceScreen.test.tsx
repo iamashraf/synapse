@@ -155,6 +155,26 @@ describe('the flow workspace', () => {
     expect(screen.getByRole('button', { name: 'Submit' }).getAttribute('aria-disabled')).toBeNull();
   });
 
+  it('at 900 the lock strip has a Stop voice button for the off-screen chat; wider, the composer is the only one', async () => {
+    at(900);
+    await open();
+    await userEvent.click(screen.getByRole('tab', { name: 'Chat' }));
+    await startChat();
+    await userEvent.click(await screen.findByRole('button', { name: 'Start voice input' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Canvas' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop voice' }));
+    expect(mic.stop).toHaveBeenCalled();
+    await waitFor(() => { expect(screen.queryByText(/Voice is editing this draft/)).toBeNull(); });
+  });
+
+  it('at 1440 the lock strip has no Stop voice button', async () => {
+    await open();
+    await startChat();
+    await userEvent.click(await screen.findByRole('button', { name: 'Start voice input' }));
+    await screen.findByText(/Voice is editing this draft/);
+    expect(screen.queryByRole('button', { name: 'Stop voice' })).toBeNull();
+  });
+
   it('voice cannot start over unsaved hand edits', async () => {
     await open();
     await startChat();

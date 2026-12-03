@@ -70,6 +70,8 @@ export interface EditorShell {
   readonly fitFloor?: number;
   /** Why Save waits while one of the host's strips needs an answer first. */
   readonly saveBlocked?: string;
+  /** A button on the read-only strip, for a host whose way out of the lock is off screen. */
+  readonly lockAction?: ReactNode;
 }
 const noSelection: CanvasSelection = { kind: null, id: null };
 
@@ -409,7 +411,7 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
           )}
           <div className="flows-stage-float">
             {inChanges && dirty && <Strip tone="warning" icon="alert">{messages.diff.unsaved}</Strip>}
-            {readOnly && !inChanges && <Strip tone="neutral" icon="lock"><b>{messages.editor.readOnly.strip}</b> {readOnlyReason}</Strip>}
+            {readOnly && !inChanges && <Strip tone="neutral" icon="lock" actions={shell?.lockAction}><b>{messages.editor.readOnly.strip}</b> {readOnlyReason}</Strip>}
             {!inChanges && conflict && (
               <Strip
                 tone="warning"

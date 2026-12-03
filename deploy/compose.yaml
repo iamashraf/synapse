@@ -364,7 +364,7 @@ services:
       SPEECH_FILLER_DELAY: ${SPEECH_FILLER_DELAY:-0.6}
       SPEECH_STREAM_TTS: ${SPEECH_STREAM_TTS:-}
       SPEECH_MIN_SENTENCE_LEN: ${SPEECH_MIN_SENTENCE_LEN:-}
-      SPEECH_FIRST_CHUNK_CHARS: ${SPEECH_FIRST_CHUNK_CHARS:-60}  # 20-200 cuts a reply's first chunk near that many chars; 0 is off
+      SPEECH_FIRST_CHUNK_CHARS: ${SPEECH_FIRST_CHUNK_CHARS:-0}  # 20-200 cuts a reply's first chunk near that many chars; 0 is off
       FLOW_ENGINE: ${FLOW_ENGINE:-direct}  # direct or langgraph; an empty value is refused at start, so the default is spelled out
       # langsmith ships with langgraph; its tracing stays off (tests/test_langgraph_guards.py)
       LANGSMITH_TRACING: "false"

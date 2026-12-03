@@ -2,13 +2,13 @@
 
 Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
 
-## Short first chunk on by default (`SPEECH_FIRST_CHUNK_CHARS=60`, branch `feat/tts-streaming`)
+## Short first chunk built, off until a live A/B (`SPEECH_FIRST_CHUNK_CHARS`, branch `feat/tts-streaming`)
 
-The owner reversed the 2026-11-14 ruling that kept the three speech streaming flags off. Each flag was judged on its own evidence. Only the first-chunk flag showed a gain, so only it changes.
+The owner reversed the 2026-11-14 ruling that kept the three speech streaming flags off. Each flag was judged on its own evidence. Only the first-chunk flag showed a gain on a host bench, but under load (12 to 28) the rest of the sentence can synthesise slower than the head plays, leaving 1.5 to 7 s of silence after the first clause. It ships off until a live A/B at real load decides; set `SPEECH_FIRST_CHUNK_CHARS=60` to turn it on.
 
 | Flag | What it does | Default now | Why |
 |---|---|---|---|
-| `SPEECH_FIRST_CHUNK_CHARS` (worker) | Cuts the first sentence of each reply once, at the first clause after half of N characters, so Kokoro starts on a short head | `60` (was off) | Kokoro time grows with length. A 136-character first sentence took 5.9 s whole against 2.0 s for its 39-character head (median of 5, host load 12 to 19) |
+| `SPEECH_FIRST_CHUNK_CHARS` (worker) | Cuts the first sentence of each reply once, at the first clause after half of N characters, so Kokoro starts on a short head | `0` (off; `60` after the live A/B) | Kokoro time grows with length. A 136-character first sentence took 5.9 s whole against 2.0 s for its 39-character head (median of 5, host load 12 to 19) |
 | `TTS_STREAM` (tts) | Sends PCM in chunks, one per Kokoro phoneme batch | off | kokoro-onnx 0.4.7 batches at 510 phonemes, so one sentence is one batch. First batch equals whole synthesis (20, 51 and 136 characters) |
 | `SPEECH_STREAM_TTS` (worker) | Asks for PCM instead of WAV on live synthesis | off | Only useful with `TTS_STREAM` |
 

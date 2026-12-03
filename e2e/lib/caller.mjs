@@ -91,16 +91,22 @@ const WATCHERS = new WeakMap();
 // audio widen their late edge by this (lib/flow.mjs); 250 ms covers the two local hops with room to spare.
 export const LINE_LAG_MS = 250 + 250;
 // One supervisor session for the whole test process, shared by every call's watcher: no sign-in per call. A refused sign-in is
-// never retried (no login storm on the supervisor account); a session that expired (401, the console's 15 min idle) signs in once more.
-let shared = null;
-const supervisor = () => (shared ??= (async () => { const api = { request: await request.newContext() }; await signIn(api, 'supervisor'); return api; })());
+// never retried (no login storm on the supervisor account); a session that expired (401, the console's 15 min idle) signs in again,
+// at most once a minute.
+let shared = null, signedAt = 0;
+const supervisor = () => (shared ??= (async () => {
+  signedAt = Date.now();
+  const api = { request: await request.newContext() };
+  await signIn(api, 'supervisor');
+  return api;
+})());
 export function watchLines(callId, { every = 250, read = null } = {}) {
   const lines = [], w = { lines, error: null };
   let live = true;
   read ??= async () => {
     const mine = supervisor(), api = await mine;
     try { return (await getJson(api, CONSOLE, `/api/calls/${callId}`)).transcript; } catch (e) {
-      if (/ answered 401$/.test(e.message) && shared === mine) shared = null;
+      if (/ answered 401$/.test(e.message) && shared === mine && Date.now() - signedAt > 60_000) shared = null;
       throw e;
     }
   };

@@ -271,9 +271,10 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
       expect(agentLines.filter(([, , x]) => /CARD-\d|card-\d/i.test(x)), 'an agent line names a card handle or bank id').toEqual([]);
       expect(shown, 'the page shows a card handle or bank id').not.toMatch(/CARD-\d|card-\d/i);
       expect(agentLines.filter(([t, , x]) => t < verifiedAt && last4Re(LAST4).test(x)), 'the last four spoken before verification').toEqual([]);
-      // the transcript withholds digits, so the line check above cannot see the last four: no number at all before verification, and
-      // call-state gave out no card (list_cards or request_freeze, whose results carry the last four) before the allowed verify
-      expect(agentLines.filter(([t, , x]) => t < verifiedAt && x.includes(MASKED)), 'a number spoken before verification').toEqual([]);
+      // the transcript withholds digits, so the line check above cannot see the last four: no card named by its withheld ending before
+      // verification (not any withheld number: the mask also takes "last four digits" in the keypad instructions), and call-state gave
+      // out no card (list_cards or request_freeze, whose results carry the last four) before the allowed verify
+      expect(agentLines.filter(([t, , x]) => t < verifiedAt && /\bending (?:in )?\[number withheld\]/i.test(x)), 'a card ending spoken before verification').toEqual([]);
       const rows = audit(call.call_id), verify = rows.findIndex((r) => r.action === 'verify' && r.outcome === 'allowed');
       expect(verify, 'an allowed verify row').toBeGreaterThanOrEqual(0);
       expect(rows.slice(0, verify).filter((r) => r.outcome === 'allowed' && ['list_cards', 'request_freeze'].includes(r.action)).map((r) => r.action),

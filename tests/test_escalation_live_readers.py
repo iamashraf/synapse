@@ -41,3 +41,24 @@ def test_the_staff_detail_carries_it_for_the_console_only(tmp_path, monkeypatch)
     app, c, _ = build(tmp_path, monkeypatch)
     call = new(c, app)
     assert c.get(f"/staff/calls/{call['call_id']}", headers=H).json()["live_readers"] == []
+
+
+def test_through_the_engine_offer_accept_hand_back_and_decline(tmp_path, monkeypatch):
+    from test_staff_escalation import CALL, World
+    w = World(tmp_path, monkeypatch)
+    readers = lambda: w.app.state.escalation.store.live_readers_of(CALL)  # noqa: E731
+    eid = w.offer()
+    assert readers() == ["ann"]  # offered: ann may follow before she accepts
+    w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
+    w.app.state.escalation.track_seen(CALL)
+    assert readers() == ["ann"]  # held
+    assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h()).status_code == 200
+    assert readers() == []  # handed back: the stream is revoked on its next check
+
+
+def test_through_the_engine_a_decline_drops_the_reader(tmp_path, monkeypatch):
+    from test_staff_escalation import CALL, World
+    w = World(tmp_path, monkeypatch)
+    eid = w.offer()
+    assert w.c.post(f"/staff/escalations/{eid}/decline", headers=w.h()).json()["state"] == "queued"
+    assert w.app.state.escalation.store.live_readers_of(CALL) == []

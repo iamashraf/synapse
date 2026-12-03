@@ -16,6 +16,7 @@ _NUM = {
     "digit_max": ("SPEECH_DIGIT_MAX", 4.0, 2.0, 6.0),
     "digit_window": ("SPEECH_DIGIT_WINDOW", 20.0, 5.0, 60.0),
     "filler_delay": ("SPEECH_FILLER_DELAY", 0.6, 0.3, 3.0),
+    "away_timeout": ("SPEECH_AWAY_TIMEOUT", 15.0, 5.0, 120.0),  # the library's user_away_timeout: silence before "Are you still there?"
 }
 _FLAGS = {"digit_pace": "SPEECH_DIGIT_PACE", "filler_variants": "SPEECH_FILLER_VARIANTS"}
 
@@ -31,6 +32,7 @@ class Settings:
     digit_window: float = 20.0
     filler_variants: bool = False
     filler_delay: float = 0.6
+    away_timeout: float = 15.0
 
 
 def settings(env=None) -> Settings:

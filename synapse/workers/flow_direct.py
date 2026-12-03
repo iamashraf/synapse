@@ -107,9 +107,11 @@ class DirectEngine:
 
     # --- the position
 
-    async def deliver(self, event: str, detail: Mapping[str, str] | None = None, *, speak: bool = True, said: bool = False) -> PositionView:
+    async def deliver(self, event: str, detail: Mapping[str, str] | None = None, *, speak: bool = True, said: bool = False,
+                      away: bool = False) -> PositionView:
         """A worker event: written ahead to call-state, then realised. 409: the position moved or the event was not
-        due, so it is read again and nothing is said. 403: this worker is stale (a redispatch took the call)."""
+        due, so it is read again and nothing is said. 403: this worker is stale (a redispatch took the call). `away`: the
+        caller stayed silent after STILL_THERE, so call-state takes a timeout into an end step before its deadline."""
         if self._stopped:
             return self.view
         if not worker_deliverable(event):  # handoff_*, confirm_* and yes are call-state's own: refused here, as it would be there
@@ -119,7 +121,7 @@ class DirectEngine:
         await self._after_report()
         before = self.view
         try:
-            r = await self.client.flow_event(event, before.step, before.seq)
+            r = await self.client.flow_event(event, before.step, before.seq, **({"away": True} if away else {}))
         except Exception as e:
             raise FlowRefused(f"call_state_{type(e).__name__}") from None
         match r.get("status"):

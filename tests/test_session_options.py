@@ -424,7 +424,7 @@ def test_a_fast_call_does_not_use_up_a_variant(tmp_path, monkeypatch):
 def test_the_variants_are_fixed_lines_in_the_warm_set_without_a_promise():
     from synapse.workers import fixed_audio
     assert set(lines.FILLER_FIRST) <= set(lines.fixed_lines()) and set(lines.FILLER_FIRST) <= set(fixed_audio.sentences())
-    assert len(fixed_audio.fixed_keys()) <= 119  # +2 TURN_LIMIT; +2 the take-over line; was 70 before voice-auth added its lines (100), then +5 voice opt-in (caller-stack-1) and +9 escalation/waiting (escalation-waiting-r), +1 the escalation cap line (ADR 0097); caps warm-up size, and a fixed line is cached audio, so more of them means less live synthesis
+    assert len(fixed_audio.fixed_keys()) <= 120  # +1 STILL_THERE; +2 TURN_LIMIT; +2 the take-over line; was 70 before voice-auth added its lines (100), then +5 voice opt-in (caller-stack-1) and +9 escalation/waiting (escalation-waiting-r), +1 the escalation cap line (ADR 0097); caps warm-up size, and a fixed line is cached audio, so more of them means less live synthesis
     for text in lines.FILLER_FIRST:
         assert not any(w in text.lower() for w in _PROMISE)
 
@@ -544,6 +544,19 @@ def test_the_echo_warm_up_is_set_explicitly_to_half_a_second(monkeypatch, no_llm
     assert agent.AEC_WARMUP == 0.5 and s.options.aec_warmup_duration == 0.5  # the library default is 3.0
     # only an explicit value survives the caller's track linking: an unset one is put back to 3.0 s there
     assert s._aec_warmup_duration_explicit is True and s._aec_warmup_remaining == 0.5
+
+
+@pytest.mark.parametrize("value,seconds", [(None, 15.0), ("30", 30.0)])
+def test_the_away_timeout_is_set_from_speech_away_timeout(monkeypatch, no_llm_prewarm, value, seconds):
+    monkeypatch.setenv("STT_URL", "http://127.0.0.1:1/v1")
+    monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.delenv("SPEECH_AWAY_TIMEOUT", raising=False)
+    value is None or monkeypatch.setenv("SPEECH_AWAY_TIMEOUT", value)
+
+    async def build():
+        return agent.build_session(None, SimpleNamespace())
+    assert asyncio.run(build()).options.user_away_timeout == seconds  # unset: the library's own 15 s, spelled out
 
 
 def test_the_greeting_can_be_interrupted_once_the_warm_up_is_over(tmp_path):

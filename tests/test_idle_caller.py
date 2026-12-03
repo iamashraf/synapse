@@ -1,0 +1,131 @@
+"""The idle caller: the library's `user_state_changed` "away" (SPEECH_AWAY_TIMEOUT of silence) gets one fixed prompt, and a
+second one the closing line and the end of the call. Nothing is said while the call is in a state where silence is expected."""
+import asyncio
+
+import pytest
+from fake_llm import call
+from session_harness import harness, lost_card_harness
+
+from livekit.agents import AgentTask
+from synapse.workers import lines
+from synapse.workers.away import watch_away
+from synapse.workers.human import StaffOnCall
+
+AWAY = 15.0  # the library's default, which SPEECH_AWAY_TIMEOUT keeps
+
+
+def watched(h, staff=None):
+    """The watcher, as agent.entrypoint attaches it, plus a log of every away the library raised."""
+    watch_away(h.session, h.deps, staff)
+    h.aways = []
+    h.session.on("user_state_changed", lambda ev: ev.new_state == "away" and h.aways.append(h.session.current_agent))
+    h.closed = []
+    h.session.on("close", lambda ev: h.closed.append(ev))
+    return h
+
+
+def idle(h, seconds=AWAY + 1):
+    """The caller says nothing for `seconds`, on the harness loop's skipping clock."""
+    async def go():
+        loop = asyncio.get_running_loop()
+        loop.skip = True
+        try:
+            await asyncio.sleep(seconds)
+        finally:
+            loop.skip = False
+    h.runner.run(go())
+
+
+def said(h):
+    return [s.text for s in h.says]
+
+
+def speaks(h):
+    """The caller says something (as the VAD or the chat reader marks a user turn)."""
+    async def go():
+        async with h.session._claim_user_turn():
+            await asyncio.sleep(0)
+    h.runner.run(go())
+
+
+def test_idle_once_asks_if_the_caller_is_still_there(tmp_path):
+    h = watched(harness(tmp_path))
+    idle(h)
+    assert said(h).count(lines.STILL_THERE) == 1 and lines.LAPSE not in said(h) and not h.closed
+
+
+def test_idle_twice_says_the_lapse_line_and_ends_the_call(tmp_path):
+    h = watched(harness(tmp_path))
+    idle(h)
+    idle(h)
+    assert said(h)[-2:] == [lines.STILL_THERE, lines.LAPSE] and h.closed
+
+
+@pytest.mark.parametrize("engine", ["direct", "langgraph"])
+def test_idle_twice_on_a_flow_call_ends_through_call_state_with_the_reason(tmp_path, monkeypatch, engine):
+    monkeypatch.setenv("FLOW_ENGINE", engine)
+    h = watched(harness(tmp_path, engine=True))
+    idle(h)
+    idle(h)
+    assert said(h)[-2:] == [lines.STILL_THERE, lines.LAPSE] and said(h).count(lines.LAPSE) == 1 and h.closed
+    moves = [t["event"] for t in h.app.state.calls[h.call_id]["flow"]["trace"] if t["event"] != "spoken"]
+    assert h.engine.view.step == "bye" and moves[-1] == "timeout"
+    assert ("flow", "away", "caller away") in [(r["action"], r["outcome"], r["reason"]) for r in h.audit()]
+
+
+def test_speech_between_two_silences_starts_the_count_again(tmp_path):
+    h = watched(harness(tmp_path))
+    idle(h)
+    speaks(h)
+    idle(h)
+    assert said(h).count(lines.STILL_THERE) == 2 and lines.LAPSE not in said(h) and not h.closed
+
+
+def test_no_prompt_while_the_caller_is_asked_to_confirm(tmp_path):
+    h = watched(lost_card_harness(tmp_path, responses=[call("freeze my debit card", "request_freeze", card="card-1")]))
+    h.run("freeze my debit card").expect.contains_function_call(name="request_freeze")
+    assert lines.readback("debit", "1111") in said(h)
+    idle(h)
+    assert h.aways and all(isinstance(a, AgentTask) for a in h.aways)  # the library did raise it, inside the confirmation
+    assert lines.STILL_THERE not in said(h) and isinstance(h.session.current_agent, AgentTask)
+    h.run("Yes")  # the confirmation still takes its answer after the silence
+    assert h.card("card-1") == "frozen" and lines.FREEZE_ASK_AGAIN not in said(h)
+
+
+def test_no_prompt_on_a_chat(tmp_path):
+    h = watched(harness(tmp_path, channel="chat"))
+    idle(h)
+    idle(h)
+    assert h.aways and lines.STILL_THERE not in said(h) and lines.LAPSE not in said(h) and not h.closed
+
+
+@pytest.mark.parametrize("state", ["passive", "waiting", "pin", "staff"])
+def test_no_prompt_while_a_person_has_the_call_or_the_caller_is_busy(tmp_path, state):
+    staff = StaffOnCall()
+    h = watched(harness(tmp_path), staff)
+    if state == "pin":
+        h.deps.expecting = "pin"  # typing the PIN on the keypad is silent
+    elif state == "staff":
+        staff.joined("agent-human-ann")
+    else:
+        h.deps.mode = state  # taken over, or waiting for the hand-off to a person
+    idle(h)
+    idle(h)
+    assert len(h.aways) >= 2 and lines.STILL_THERE not in said(h) and not h.closed
+
+
+def test_a_quiet_stretch_after_the_prompt_starts_the_count_again(tmp_path):
+    h = watched(harness(tmp_path))
+    idle(h)
+    h.deps.mode = "passive"
+    idle(h)
+    h.deps.mode = "active"
+    idle(h)
+    assert said(h).count(lines.STILL_THERE) == 2 and lines.LAPSE not in said(h) and not h.closed
+
+
+def test_the_worker_attaches_the_watcher_to_every_call():
+    import inspect
+
+    from synapse.workers import agent
+    assert "watch_away(session, deps, staff)" in inspect.getsource(agent.entrypoint)

@@ -80,7 +80,7 @@ def test_set_mode_refuses_an_unknown_mode():
 def test_every_constant_escalation_line_is_a_fixed_line():
     constant = [t for t in ESCALATION.values() if "{" not in t]
     assert len(constant) == 9 and set(constant) <= set(lines.fixed_lines())
-    assert len(fixed_audio.fixed_keys()) == 119  # TURN_LIMIT adds two (119); the take-over line adds two sentences (117); was 105, then 114; the escalation cap line adds one (115, ADR 0097); FILTER_APOLOGY now reuses MODEL_TROUBLE (112); "transferred" adds one new sentence, its second is the queued line's (113); ENTRY_ASK joins the set (114); the multi-sentence lines are cached per sentence
+    assert len(fixed_audio.fixed_keys()) == 120  # STILL_THERE adds one (120); TURN_LIMIT adds two (119); the take-over line adds two sentences (117); was 105, then 114; the escalation cap line adds one (115, ADR 0097); FILTER_APOLOGY now reuses MODEL_TROUBLE (112); "transferred" adds one new sentence, its second is the queued line's (113); ENTRY_ASK joins the set (114); the multi-sentence lines are cached per sentence
 
 
 # 5. "queued" is not spoken twice

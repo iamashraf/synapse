@@ -6,7 +6,7 @@ from synapse.audit import reasons
 FLOW = ("graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit",  # POST /flow/hold
         "unknown_step", "event_not_in_step", "not_due", "too_many_transitions",  # the machine's refusals
         "not a worker event", "stale position", "line unavailable", "stored flow failed verification",
-        "lock busy", "reloaded", "no flow", "caller sid mismatch", "not the current step", "invalid query", "staff access unavailable", "forbidden", "new participant; verification dropped", "caller not joined", "caller sid required", "reverify")
+        "lock busy", "reloaded", "no flow", "caller sid mismatch", "not the current step", "invalid query", "staff access unavailable", "forbidden", "new participant; verification dropped", "caller not joined", "caller sid required", "reverify", "caller away")
 
 
 @pytest.mark.parametrize("reason", FLOW)

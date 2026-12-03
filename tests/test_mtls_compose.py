@@ -53,7 +53,7 @@ def test_flag_on_layers_the_overlay_after_the_base(tmp_path):
 #   shasum -a 256 deploy/compose.yaml deploy/livekit.yaml
 # and paste the two digests below. An edit without re-pinning fails the test, which is the point: the mTLS wiring lives in the overlay.
 PINNED = {
-    "deploy/compose.yaml": "86045a233ab14bc09ec9dd78fc40eadd8c3443f857f1525cd72faa81c69c1525",
+    "deploy/compose.yaml": "cfaa763fbda126f6c5786ba4f7b337235b9f4f4bfa14b49d3e373572648d84fd",
     "deploy/livekit.yaml": "6c155889746020d40bb270984c247a9432ee0ad60d6cedb5ef44060cbccc129f",
 }
 

@@ -152,14 +152,14 @@ export const fixtureCallDetails: readonly CallDetail[] = wallCalls.map((w, index
 export const wireCall = ({ stepType, stepEnteredAt, startedAt, traceId, endedReason, endedAt, ...rest }: CallSummary) => ({
   ...rest, step_type: stepType, step_entered_at: stepEnteredAt, started_at: startedAt, trace_id: traceId, ended_reason: endedReason, ended_at: endedAt,
 });
-export const wireCallList = (list: CallList) => ({ ...list, items: list.items.map(wireCall) });
+export const wireCallList = ({ items, next }: CallList) => ({ items: items.map(wireCall), next });
 export const wireCallDetail = ({ traceRef, traceUrl, graphRef, memory, ...item }: CallDetail) => ({
   ...wireCall(item), trace_ref: traceRef, trace_url: traceUrl, graph_ref: graphRef,
   ...(memory == null ? {} : { memory: { facts: memory.facts, open_items: memory.openItems } }),
 });
 
 export function callList(items: readonly CallSummary[]): CallList {
-  return { items: [...items], next: null };
+  return { items: [...items], next: null, dropped: 0 };
 }
 
 export const fixtureCatalogue: Catalogue = {

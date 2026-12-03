@@ -3,7 +3,7 @@ import { isApiError } from '@/api';
 import { useQueryClient } from '@tanstack/react-query';
 import { isLiveStale, useLiveEvents, useLiveState } from '@/live';
 import {
-  EmptyState, ErrorState, ForbiddenState, PageHeader, Panel, PanelErrorBoundary, Pill, Segmented, SkeletonRows, Table, Timer,
+  DroppedNote, EmptyState, ErrorState, ForbiddenState, PageHeader, Panel, PanelErrorBoundary, Pill, Segmented, SkeletonRows, Table, Timer,
   Link, StatTile, cx, formatDuration, href, presenceTone, formatClock, timeMs, useRouter, type Column, type Spine, type Tone,
 } from '@/ui';
 import type { IconName } from '@/ui';
@@ -131,6 +131,7 @@ function Body({ data, skew, frozen }: { readonly data: TeamPresence; readonly sk
             onActivate={(a) => { if (a.callId !== null) navigate(href('/wall/:cid', { cid: a.callId })); }}
             empty={<EmptyState title={messages.agents.empty.title}>{messages.agents.empty.body}</EmptyState>}
           />
+          <DroppedNote count={data.dropped} />
         </Panel>
       </PanelErrorBoundary>
       <PanelErrorBoundary what="the queues">

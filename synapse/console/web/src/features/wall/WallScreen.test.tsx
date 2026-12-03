@@ -107,6 +107,7 @@ describe('live wall', () => {
     renderApp('/wall', { createSource: () => source });
     await screen.findByRole('table', { name: 'Live calls' });
     expect(rowIds()).toEqual(['nul1', 'nul2', ...fixtureCalls.map((c) => c.id)]);
+    expect(screen.getByText('1 entry could not be shown.')).toBeTruthy();
     const row = within(table()).getAllByRole('row')[1];
     expect(row?.textContent).toContain('Unknown');
     // A nulled step or time is a dash in its cell, never the "Could not load" error state.

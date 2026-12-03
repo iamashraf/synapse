@@ -106,13 +106,13 @@ export const parseCall = object(callFields);
 
 /** GET /api/calls?state=live. `next` follows flows and lines. */
 const parseCallListWire = object({ items: arrayOf((value) => value), next: nullable(str) });
-export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: string | null }> = (value, path = '$') => {
+export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: string | null; dropped: number }> = (value, path = '$') => {
   const { items, next } = parseCallListWire(value, path);
   // A row whose id the gateway nulled is dropped; any other bad row still fails the list.
   const good = items.flatMap((entry, index) =>
     typeof entry === 'object' && entry !== null && (entry as { id?: unknown }).id === null ? [] : [parseCall(entry, `${path}.items[${String(index)}]`)],
   );
-  return { items: good, next };
+  return { items: good, next, dropped: items.length - good.length };
 };
 
 /** GET /api/calls/{id}: the item plus trace_ref, the masked transcript, the path taken and the graph it ran. */

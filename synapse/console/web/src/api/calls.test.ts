@@ -80,6 +80,7 @@ describe('call parsers: nulls from the gateway', () => {
   it('keeps the good items when one has a null id; a wrong type is still a failure', () => {
     const list = parseCallList({ items: [{ ...item, id: 'g1' }, { ...item, id: null }, { ...item, id: 'g2' }], next: null });
     expect(list.items.map((c) => c.id)).toEqual(['g1', 'g2']);
+    expect(list.dropped).toBe(1);
     expect(() => parseCallList({ items: [{ ...item, id: 5 }], next: null })).toThrow(ShapeError);
     expect(() => parseCall({ ...item, id: null })).toThrow(ShapeError);
     expect(() => parseCallDetail({ ...detail, id: null })).toThrow(ShapeError);

@@ -56,8 +56,8 @@ class Agent:
 
 def setup(step=HUMAN_ONLY, **kw):
     said, engine = [], Engine()
-    deps = SimpleNamespace(client=Client(**kw), mode="active", pump=None, engine=engine)
-    session = SimpleNamespace(say=said.append, current_agent=Agent(step))
+    deps = SimpleNamespace(client=Client(**kw), mode="active", pump=None, engine=engine, end_reason="")
+    session = SimpleNamespace(say=lambda text, **kw: said.append(text), current_agent=Agent(step))
     return SimpleNamespace(userdata=deps, session=session), said, engine
 
 

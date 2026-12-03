@@ -9,6 +9,7 @@ from livekit.agents import Agent, llm
 from synapse.guard import mask_output, redact_keypad
 from synapse.workers import lines
 from synapse.workers.base import SynapseAgent, resolve
+from synapse.workers.closing import end
 from synapse.workers.handoff import handoff_context
 
 log = logging.getLogger(__name__)
@@ -57,8 +58,7 @@ class ResumeFailed(Agent):
         super().__init__(instructions="The call is ending. Say nothing.")
 
     async def on_enter(self) -> None:
-        self.session.say(lines.RESUME_FAILED, allow_interruptions=False)
-        self.session.shutdown(drain=True)  # drains: the line is heard first
+        end(self.session, "agent_fault", lines.RESUME_FAILED)  # drains: the line is heard first
 
 
 class Checkpointer:

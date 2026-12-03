@@ -237,6 +237,7 @@ class FakeClient:
 class FakeSession:
     def __init__(self, agent=None):
         self.said, self.shut, self.agent, self.handlers = [], [], agent, {}
+        self.userdata = SimpleNamespace(call_id="c1", mode="active", staff=None, end_reason="")  # closing.end reads it
 
     @property
     def current_agent(self):

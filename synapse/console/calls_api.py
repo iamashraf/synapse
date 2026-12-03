@@ -37,7 +37,7 @@ CALL_ID = re.compile(r"[0-9a-f]{32}")
 Id = safe(r"[0-9a-f]{32}")
 Stamp = safe(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z", lenient=True)  # RFC 3339 UTC
 Name = safe(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}", lenient=True, mask=True)
-Reason = safe(r"hangup|closed|expired", lenient=True)
+Reason = safe(r"hangup|caller_left|goodbye|lapse|turn_limit|no_colleague|flow_end|agent_fault|observer_end|closed|expired", lenient=True)  # call-state store.END_REASONS
 TraceId = safe(r"[0-9a-f]{32}", lenient=True)
 Sha = safe(r"[0-9a-f]{64}")
 Chan = safe(r"(?=.{1,16}$)[a-z]+(\+[a-z]+)?", lenient=True)

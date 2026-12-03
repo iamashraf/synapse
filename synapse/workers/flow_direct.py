@@ -11,6 +11,7 @@ from synapse.callstate.flowstate import worker_deliverable
 from synapse.flow.model import AgentStep
 from synapse.tracing import call_attributes
 from synapse.workers import lines
+from synapse.workers.closing import end, note_end
 from synapse.workers.flow_engine import FlowRefused, PositionView, StepGuardLLM
 from synapse.workers.flow_steps import LINES, StepRealiser
 
@@ -179,9 +180,11 @@ class DirectEngine:
     async def _take(self, new: PositionView, event: str | None = None, said: bool = False) -> None:
         self.view, self._idle = new, 0
         self._arm(new)
+        if new.type == "end" and event in LAPSE_EVENTS:  # why the end step closes the call (the first reason set stands)
+            note_end(self.session, "turn_limit" if event == "max_turns" else "lapse")
         if new.type == "end" and not new.line and not said and event in LAPSE_EVENTS:
             # a hang-up is never silent; the end step then drains and closes
-            self.session.say(lines.TURN_LIMIT if event == "max_turns" else lines.LAPSE)
+            self.session.say(lines.TURN_LIMIT if event == "max_turns" else lines.LAPSE, allow_interruptions=False)
         await self._enter(new)
 
     async def _reread(self) -> None:
@@ -253,8 +256,7 @@ class DirectEngine:
         else:
             log.warning("call %s: hold_limit, the call ends", self.client.call_id)
             await asyncio.wait([self._report("hold_limit")], timeout=HOLD_POST_WAIT)  # before the closing
-            self.session.say(lines.MODEL_CLOSING)
-            self.session.shutdown(drain=True)
+            end(self.session, "agent_fault", lines.MODEL_CLOSING)
 
     def _report(self, reason: str) -> asyncio.Task:
         """Tell call-state (fire and forget, bounded): a failure or a False answer never disturbs the call."""

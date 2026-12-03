@@ -1,16 +1,20 @@
 """The end_call tool: the caller is done. The model decides that, as it decides a transfer. The first call asks once for
 brief feedback; the next call (after the caller answers or declines) says goodbye and ends the call. Code speaks both
 lines. A caller silent after the ask gets the goodbye from away.py. The goodbye plays in full, the session closes, and
-agent.py then ends the job and deletes the room, so the caller's page shows the end. The spoken answer is kept in the
-call's transcript only; nothing else stores it.
+agent.py then ends the job; its closed report ends the call in call-state, which deletes the room, so the caller's page
+shows the end. The spoken answer is kept in the call's transcript only; nothing else stores it.
 
-Off unless SYNAPSE_CLOSING_FEEDBACK=1: the tool is model input, so it changes what the registry's recorded token counts
-describe and what the evals graded. Off, every agent is built exactly as before."""
+The tool is off unless SYNAPSE_CLOSING_FEEDBACK=1: it is model input, so it changes what the registry's recorded token
+counts describe and what the evals graded. Off, every agent is built exactly as before. end() is not behind the flag: it is
+every end the assistant makes (goodbye, silence, turn cap, no colleague, flow end, model failure)."""
+import logging
 import os
 
 from livekit.agents import AgentTask, RunContext, StopResponse, function_tool
 
 from synapse.workers import lines
+
+log = logging.getLogger(__name__)
 
 
 def enabled() -> bool:
@@ -30,13 +34,42 @@ def can_close(deps, session) -> bool:
             and not (deps.staff is not None and deps.staff.live) and not isinstance(session.current_agent, AgentTask))
 
 
+def person_has_call(deps) -> bool:
+    return deps.mode == "passive" or (deps.staff is not None and deps.staff.live)
+
+
+def note_end(session, reason: str) -> None:
+    """Why the call is ending (store.END_REASONS, an agent's), before the step that ends it. The first reason stands."""
+    session.userdata.end_reason = session.userdata.end_reason or reason
+
+
+def keep_reply(session) -> None:
+    """The reply being generated carries a closing line (base.py's MODEL_CLOSING): the caller cannot cut it off."""
+    if (h := session.current_speech) is not None and not h.interrupted:
+        h.allow_interruptions = False
+
+
+def end(session, reason: str, line: str | None = None) -> bool:
+    """Every end the assistant makes: `line` (or the closing line already queued) plays in full, uninterruptible; the
+    session drains and closes, and agent.py then ends the job and reports the reason. Never while a person has the call:
+    False, nothing said, and the call stays theirs."""
+    deps = session.userdata
+    if person_has_call(deps):
+        log.warning("call %s: the assistant's end (%s) refused: a person has the call", deps.call_id, reason)
+        return False
+    if line:
+        session.say(line, allow_interruptions=False)
+    note_end(session, reason)
+    session.shutdown(drain=True)
+    return True
+
+
 def say_goodbye(session, deps) -> None:
     """The goodbye, uninterruptible so it plays in full; drain closes the session after it. Once only."""
     if deps.closing == "done":
         return
-    deps.closing = "done"  # agent.py reads it when the session closes: end the job and delete the room
-    session.say(lines.GOODBYE, allow_interruptions=False)
-    session.shutdown(drain=True)
+    deps.closing = "done"
+    end(session, "goodbye", lines.GOODBYE)
 
 
 def make_end_call_tool():

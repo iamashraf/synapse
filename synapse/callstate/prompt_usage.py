@@ -9,6 +9,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
+from synapse.callstate.store import END_REASONS
 from synapse.prompts.registry import prompt_pin
 
 TAIL_BYTES = 4_000_000  # shortcut: the newest 4 MB of AUDIT_LOG only; older calls drop out of the counts. Upgrade: a per-version index
@@ -72,8 +73,8 @@ def read_prompt_usage(path: Path, prompts_root: Path, ended_reason: Callable[[st
         ended = {"hangup": 0, "closed": 0, "expired": 0}
         person, examples = 0, []
         for cid, marks in v["calls"].items():
-            if (r := ended_reason(cid)) in ended:
-                ended[r] += 1
+            if (r := ended_reason(cid)) in END_REASONS:  # the panel's three counts: the caller, timed out, every other end
+                ended["hangup" if END_REASONS[r] == "caller" else r if r == "expired" else "closed"] += 1
             if handled(cid):
                 person += 1
                 marks.add("person")

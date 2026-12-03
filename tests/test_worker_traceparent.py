@@ -133,7 +133,7 @@ def test_shutdown_callback_spans_nest_under_the_call(monkeypatch, mem):
     ctx.job.metadata = meta(TP)
     monkeypatch.setattr(agent, "CALLER_JOIN_TIMEOUT", 0.05)
 
-    async def closed(client):
+    async def closed(client, reason="closed"):
         provider.get_tracer("t").start_span("summarise").end()
     monkeypatch.setattr(agent, "report_closed", closed)
 

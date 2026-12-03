@@ -10,7 +10,7 @@ import logging
 from livekit.agents import AgentTask
 
 from synapse.workers import lines
-from synapse.workers.closing import say_goodbye
+from synapse.workers.closing import end, say_goodbye
 
 log = logging.getLogger(__name__)
 
@@ -52,5 +52,4 @@ async def _close(session, deps) -> None:
                 return
         except Exception as e:  # the type only
             log.warning("call %s: away not delivered: %s", deps.call_id, type(e).__name__)
-    session.say(lines.LAPSE)
-    session.shutdown(drain=True)
+    end(session, "lapse", lines.LAPSE)

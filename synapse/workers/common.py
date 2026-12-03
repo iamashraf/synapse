@@ -552,9 +552,9 @@ class CallStateClient:
     async def caller_joined(self, sid):  # the caller is in the room; an unjoined call loses its line when its room token expires
         return await self._call("POST", "caller_joined", json={"sid": sid})  # the sid tells call-state a different participant took the identity
 
-    async def closed(self):  # the call is over for this worker; frees the call's line in call-state
+    async def closed(self, reason: str = "closed"):  # the call is over for this worker, and why; frees the call's line in call-state
         cue_state.end(self.call_id)
-        return await self._call("POST", "closed")
+        return await self._call("POST", "closed", json={"reason": reason})
 
     async def directives(self, after: int, wait: float, mode: str | None = None):  # long poll: returns on a new directive or when the call's mode differs from `mode`
         params = {"after": after, "wait": wait} | ({"mode": mode} if mode else {})
@@ -735,10 +735,11 @@ def answer(text, kind: str, last4: str) -> str:
     return "unclear"
 
 
-async def report_closed(client):
-    """At hang-up: tell call-state the call is over. A failure is logged and never blocks shutdown."""
+async def report_closed(client, reason: str = "closed"):
+    """At hang-up: tell call-state the call is over, and why (store.END_REASONS). A failure is logged and never blocks shutdown."""
+    log.info("call %s: ended: %s", client.call_id, reason)  # a closed-vocabulary word, never caller data
     try:
-        await client.closed()
+        await client.closed(reason)
     except Exception as e:
         log.warning("call %s: could not report the end of the call: %s", client.call_id, type(e).__name__)
 

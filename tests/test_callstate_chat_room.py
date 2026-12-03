@@ -53,14 +53,15 @@ def test_chat_room_is_created_with_the_chat_life_before_the_agent_and_deleted_at
     assert deleted(d, room)
 
 
-def test_voice_room_is_left_to_livekit(tmp_path):
+def test_voice_room_is_created_by_livekit_and_deleted_at_the_end(tmp_path):
+    # the end deletes a voice room too (hang-up matrix): a caller whose agent is gone must not sit in a silent room
     d = RoomDispatcher()
     app = make_app(tmp_path, dispatcher=d)
     call = client(app).post("/calls").json()
     room = f"call-{call['call_id']}"
     assert d.log == [("dispatch", room)]
     assert end(app, call).status_code == 200
-    assert not deleted(d, room, wait=0.3)
+    assert deleted(d, room)
 
 
 @pytest.mark.parametrize("fail", ["create", "delete"])

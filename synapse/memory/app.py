@@ -113,7 +113,7 @@ class ResultBody(BaseModel):
 
 
 def _outcome(ep: dict) -> str:  # code-derived from the record, never model text
-    if ep.get("ended_reason") == "expired":  # call-state's ENDED_REASONS: hangup, closed, expired
+    if ep.get("ended_reason") in ("expired", "caller_left"):  # call-state's store.END_REASONS: the call was cut off, not finished
         return "dropped"
     return "open" if ep.get("pending") else "resolved" if ep.get("done") else "no action"
 

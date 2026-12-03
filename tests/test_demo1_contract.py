@@ -176,7 +176,7 @@ def test_ended_call_has_state_reason_and_leaves_the_live_list(world):
     assert world.end(call).status_code == 200
     d = gw.get(f"/api/calls/{call['call_id']}").json()
     must(d, CALL_DETAIL, world.notes)
-    assert d["state"] == "ended" and d["ended_reason"] in ("hangup", "closed", "expired")
+    assert d["state"] == "ended" and d["ended_reason"] == "hangup"  # the test caller pressed hang up
     assert call["call_id"] not in [i["id"] for i in live(gw, world)]
 
 

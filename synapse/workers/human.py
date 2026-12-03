@@ -87,7 +87,8 @@ async def end_call_no_colleague(deps, session) -> bool:
     engine = getattr(deps, "engine", None)
     if engine is None or not human_only(session.current_agent):
         return False
-    session.say(NO_COLLEAGUE)
+    session.say(NO_COLLEAGUE, allow_interruptions=False)  # the call's last line: heard in full
+    deps.end_reason = deps.end_reason or "no_colleague"  # the bye step's end says why (closing.note_end, as flow_direct does)
     try:
         d = await deps.client.get_flow()  # the escalation that just lapsed may have left call-state on its escalate step
         if "refused" not in d:

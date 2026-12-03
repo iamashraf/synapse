@@ -2,6 +2,7 @@
 no network. The fixture flows are built through the repo's loader and validator."""
 import asyncio
 import logging
+from types import SimpleNamespace
 
 import pytest
 
@@ -63,6 +64,7 @@ class FakeSession:
     def __init__(self, cuts=()):
         self.said, self.cuts = [], list(cuts)
         self.llm = self.generate_reply = self._model
+        self.userdata = SimpleNamespace(call_id="c1", mode="active", staff=None, end_reason="")  # closing.end reads it
 
     def _model(self, *a, **kw):
         raise AssertionError("the model must not be called on a say, collect or action step")

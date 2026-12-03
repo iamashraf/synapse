@@ -93,6 +93,6 @@ async def reachable(reg: Providers | None = None, role: str = "voice", agent: st
 
 async def say_unavailable_and_end(session, ctx) -> None:
     try:
-        await session.say(lines.MODEL_UNAVAILABLE)
+        await session.say(lines.MODEL_UNAVAILABLE, allow_interruptions=False)
     finally:
         ctx.shutdown("model unavailable")

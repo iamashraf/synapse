@@ -840,9 +840,13 @@ async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedge
         log.warning("summary not saved for call %s: %s", memory.call_id, type(e).__name__)
 
 
-async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger | None = None) -> str | None:
-    """Two sentences over a masked transcript from the summariser role, masked again; None when the reply has no text.
-    Raises on any failure: the caller decides what a missing summary means."""
+SUMMARY_ASK = "in two sentences: what the caller needed and what was done"
+
+
+async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger | None = None, ask: str = SUMMARY_ASK,
+                    max_tokens: int = 200) -> str | None:
+    """A summary (`ask` says how long) over a masked transcript from the summariser role, masked again; None when the
+    reply has no text. Raises on any failure: the caller decides what a missing summary means."""
     require_ok(session, "summariser")  # the start-up check refused this role: no model request
     sdk = make_async_sdk("summariser")  # the entry, key and numbers (3.5 s, one retry) come from the role table
     # two tries of 3.5 s fit the worker's 10 s shutdown window with room left for the memory save
@@ -854,9 +858,9 @@ async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger 
         try:
             r = await sdk.messages.create(
                 # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
-                max_tokens=200, thinking={"type": "disabled"},
-                messages=[{"role": "user", "content": "Summarise this bank call in two sentences: what the caller "
-                           "needed and what was done. Facts only.\n" + quote_untrusted(transcript, "caller_speech")}])
+                max_tokens=max_tokens, thinking={"type": "disabled"},
+                messages=[{"role": "user", "content": f"Summarise this bank call {ask}. Facts only.\n"
+                           + quote_untrusted(transcript, "caller_speech")}])
         except Exception as e:  # the type only: an exception text can quote the caller
             span.set_status(Status(StatusCode.ERROR, type(e).__name__))
             raise

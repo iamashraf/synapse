@@ -11,11 +11,15 @@ import httpx
 from livekit.agents import llm
 
 from synapse import specialists
+from synapse.callmemory import SUMMARY_MAX
 from synapse.guard import mask_display
 from synapse.workers import lines
 from synapse.workers.common import safe_tool_result, summarise
 
 HANDOFF_TURNS = 6  # spoken messages carried across; starting value, Task 7 measures it
+# the running summary's size: about 150 words fit SUMMARY_MAX (1200 characters) in about 300 output tokens
+SUMMARY_ASK = "in at most 150 words: what the caller needed, every fact they gave or were told, and what was done or is still open"
+SUMMARY_TOKENS = 320
 log = logging.getLogger(__name__)
 
 
@@ -75,16 +79,18 @@ def handoff_context(history: llm.ChatContext, record: dict, reason: str, dst: st
 
 
 class RollingSummary:
-    """Keeps call-state's record summary current while the call runs, so a handoff or resume note covers the turns it does
-    not carry word for word (ADR 0083). One model request per HANDOFF_TURNS new spoken lines, one at a time, in the
+    """Keeps call-state's record summary current while the call runs, so a handoff or resume note, and a compacted context
+    (compaction.py), cover the turns they do not carry word for word (ADR 0083). A running summary: each request sends the
+    last stored summary and the lines after it. One request per HANDOFF_TURNS new spoken lines, one at a time, in the
     background: never on the reply or handoff path, never raises. A failure leaves the last summary (or none) in place."""
 
     def __init__(self, session, client, ledger=None, background: set | None = None, prior: str = ""):
         self._session, self._client, self._ledger = session, client, ledger
-        self._prior = prior  # the stored summary a resumed worker starts from: its history has none of the earlier turns
+        self._prior = prior  # the stored summary: a resumed worker starts from the record's, its history has none of the earlier turns
         self._off = False  # call-state fenced the call (a forget, possibly by staff): no more requests
         self._background = background if background is not None else set()
         self._start, self._done, self._task = 0, 0, None  # first line of this participant; lines the last request covered; the request in flight
+        self.covered = 0  # spoken lines the stored summary covers
 
     def _forgotten(self) -> bool:
         return self._off or bool(getattr(getattr(self._session, "userdata", None), "forgotten", False))
@@ -99,7 +105,7 @@ class RollingSummary:
         if self._task is not None:
             self._task.cancel()
             self._task = None
-        self._start = self._done = len(self._spoken())
+        self._start = self._done = self.covered = len(self._spoken())
         self._prior = ""
 
     def turn(self) -> None:
@@ -109,18 +115,36 @@ class RollingSummary:
         spoken = self._spoken()
         if len(spoken) - self._start <= HANDOFF_TURNS or len(spoken) - self._done < HANDOFF_TURNS:
             return  # the carried turns still cover everything since the last summary
+        self._request(spoken)
+
+    async def now(self, tail: int) -> bool:
+        """True when the stored summary and the last `tail` spoken lines cover the whole call, after one request if they
+        do not (the one in flight is waited for first). False after a forget or a failed request."""
+        if self._task is not None and not self._task.done():
+            await asyncio.gather(self._task, return_exceptions=True)
+        spoken = self._spoken()
+        if len(spoken) - self.covered <= tail:
+            return True
+        if self._forgotten():
+            return False
+        await asyncio.gather(self._request(spoken), return_exceptions=True)
+        return len(spoken) - self.covered <= tail
+
+    def _request(self, spoken: list[str]) -> asyncio.Task:
         self._done = len(spoken)
-        # keypad factors and card numbers out before the model sees them; shortcut: the newest 20000 characters only, a running summary as input if calls outgrow it
+        # keypad factors and card numbers out before the model sees them; the newest 20000 characters at most
         prior = [f"summary of the call before these lines: {self._prior}"] if self._prior else []
-        self._task = asyncio.create_task(self._write(mask_display("\n".join(prior + spoken[self._start:]))[-20000:]))
+        self._task = asyncio.create_task(self._write(mask_display("\n".join(prior + spoken[self.covered:]))[-20000:], len(spoken)))
         self._background.add(self._task)
         self._task.add_done_callback(self._background.discard)
+        return self._task
 
-    async def _write(self, transcript: str) -> None:
+    async def _write(self, transcript: str, lines_in: int) -> None:
         try:
-            text = await summarise(self._session, transcript, self._client.call_id, self._ledger)
+            text = await summarise(self._session, transcript, self._client.call_id, self._ledger, SUMMARY_ASK, SUMMARY_TOKENS)
             if text and not self._forgotten():  # a forget during the request: nothing more of this call is written
                 await self._client.save_summary(text)
+                self._prior, self.covered = text[:SUMMARY_MAX], lines_in  # what call-state stored (it cuts after masking)
         except Exception as e:  # the type only, never content
             if isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 409 and e.response.json().get("detail") == "summary off":
                 self._off = True

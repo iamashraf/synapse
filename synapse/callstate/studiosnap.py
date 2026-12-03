@@ -42,13 +42,6 @@ def flow_check(prompts_root: Path) -> bundle.FlowCheck:
     return run
 
 
-def locks_check(locks: dict, aset: ActiveSet) -> list:
-    """Every lock is of a block kind. read_bundle has already matched each lock's sha to a MAC'd file. Whether the locked
-    version is still the active one is decided per line (studiopin.pin_agents): a flow left on a superseded agent makes
-    its own line unavailable, never the whole bundle (one stale flow must not wedge every later publish)."""
-    return [key for key in locks if key.partition(":")[0] not in ("tool", "guardrail", "policy", "agent", "template")]
-
-
 @dataclass(frozen=True)
 class Index:
     """One verified bundle as call-state uses it: line -> (exposure, Resolved), number -> line."""
@@ -148,7 +141,7 @@ class StudioSnapshot:
         except (ValueError, OSError):
             return self._refuse("key_ring")
         try:
-            vb = bundle.read_bundle(self.root, keys, expect=EXPECT, validate_flow_body=self._vfb, verify_locks=locks_check,
+            vb = bundle.read_bundle(self.root, keys, expect=EXPECT, validate_flow_body=self._vfb, verify_locks=bundle.locks_check,
                                     min_generation=self._generation, watermark=self._watermark)
             new = index(vb)
         except bundle.BundleError as e:

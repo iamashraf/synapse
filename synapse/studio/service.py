@@ -155,9 +155,10 @@ class Publisher:
                 self.keys.reload()  # a key added by `stack.sh rotate-bundle-key` signs from the next publish
                 if self._signed_by() not in (None, self.keys.current_kid):  # rotation: publish again now, under the new key
                     self.store.transaction(lambda: self.store.meta_incr("desired_seq"))
-                bundle.reconcile(self.store, self.root, self.keys, now=datetime.now(timezone.utc), lock_timeout=self.lock_timeout)
-            except Exception as e:  # the next run retries; the type name only, never a path or key material
-                log.warning("studio bundle publish failed: %s", type(e).__name__)
+                bundle.reconcile(self.store, self.root, self.keys, now=datetime.now(timezone.utc), lock_timeout=self.lock_timeout,
+                                 check=(_flow, bundle.locks_check))
+            except Exception as e:  # the next run retries; the type name (and a bundle code) only, never a path or key material
+                log.warning("studio bundle publish failed: %s %s", type(e).__name__, getattr(e, "code", ""))
 
     def _signed_by(self) -> str | None:
         """The key id of the CURRENT bundle's manifest (not verified here: the reader verifies); None when there is none."""

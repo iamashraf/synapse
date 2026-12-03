@@ -1,12 +1,14 @@
 """The published bundle: a signed, read-only copy of every active block (and what active flows lock) that call-state reads
 instead of the database. write_bundle builds a directory and swings the CURRENT pointer atomically; read_bundle verifies
-everything and raises BundleError(code) on the first failure. Call-state imports this module: no langgraph here, and a flow
+everything and raises BundleError(code) on the first bundle-wide failure, while a flow or line that fails alone is
+dropped with its reason (VerifiedBundle.dropped). Call-state imports this module: no langgraph here, and a flow
 is checked only through the injected validate_flow_body and verify_locks, never compiled."""
 import contextlib
 import fcntl
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import shutil
@@ -44,11 +46,12 @@ _MODELS = {"tool": ToolDef, "guardrail": GuardrailDef, "policy": PolicyDef, "tem
 _LEFTOVER = re.compile(r"\.(tmp-kill-|tmp-current-|old-bundle-|tmp-bundle-)")
 _KILL_PREFIX = b"synapse.studio.kill.v1\0"
 _RETRIES = 4  # a reader that loses the race with retention re-reads CURRENT
+log = logging.getLogger(__name__)
 
 
 class BundleError(Exception):
-    """code: current_missing, manifest_mac, file_hash, extra_file, stale_image, body_invalid, lock_unresolved,
-    flow_unchecked (flows are present and no flow validator was injected), pointer_stale (the pointer is older than one
+    """code: current_missing, manifest_mac, file_hash, extra_file, stale_image, body_invalid (a block or the bindings file;
+    a flow or line alone is dropped, not raised), flow_unchecked (flows are present and no flow validator was injected), pointer_stale (the pointer is older than one
     the reader already saw), pointer_inconsistent (the pointer names a bundle whose manifest has another seq),
     publish_locked (another publisher held the lock past the timeout).
     `manifest` is set once the MAC verified. Its kill switch is then trustworthy even though a body failed to load, so
@@ -119,6 +122,13 @@ class VerifiedBundle:
 
 
 FlowCheck = Callable[[dict, ActiveSet], list]  # returns the issues; empty means valid
+
+
+def locks_check(locks: dict, aset: ActiveSet) -> list:
+    """Every lock is of a block kind. The reader has already matched each lock's sha to a MAC'd file. Whether the locked
+    version is still the active one is decided per line (studiopin.pin_agents): a flow left on a superseded agent makes
+    its own line unavailable, never the whole bundle (one stale flow must not wedge every later publish)."""
+    return [key for key in locks if key.partition(":")[0] not in ("tool", "guardrail", "policy", "agent", "template")]
 
 
 def _mac(key: bytes, m: dict) -> str:
@@ -203,7 +213,7 @@ def _snapshot(store: Store):
                         continue  # a built-in ToolDef: it comes from code
                     locked = store.get_version(kind, name, ver) if ver and kind in _MODELS else None  # no flow or binding locks
                     if locked is None or locked.sha256 != lock.get("sha256"):
-                        continue  # a row from before the check: the reader reports lock_unresolved and honours kill
+                        continue  # a row from before the check: the reader drops that flow (lock_unresolved)
                     blocks[(kind, name, ver)] = locked
         bindings = {}
         for v in active:
@@ -259,13 +269,17 @@ def _publisher_lock(root: Path, timeout: float):
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
-def write_bundle(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, lock_timeout: float = 10.0) -> Manifest:
+def write_bundle(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, lock_timeout: float = 10.0,
+                 check: tuple[FlowCheck, FlowCheck] | None = None) -> Manifest:
+    """check: (validate_flow_body, verify_locks). With it the publisher reads its own output as the reader will, and a
+    bundle the reader would refuse raises here and never replaces CURRENT."""
     out_root.mkdir(parents=True, exist_ok=True)
     with _publisher_lock(out_root, lock_timeout):
-        return _publish(store, out_root, keys, now)
+        return _publish(store, out_root, keys, now, check)
 
 
-def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime) -> Manifest:
+def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime,
+             check: tuple[FlowCheck, FlowCheck] | None = None) -> Manifest:
     seq, active, versions, disabled, kill, bindings = _snapshot(store)
     _write_kill(out_root, keys, kill, seq)  # first: a failed bundle build must not lose a kill
     files: dict[str, bytes] = {"bindings.json": canonical_json(bindings)}  # line -> {version, sha256, body}
@@ -286,6 +300,8 @@ def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime) -> Mani
     final, tmp = out_root / f"bundle-{seq:06d}", out_root / f".tmp-bundle-{uuid.uuid4().hex}"
     if int(store.meta_get("published_seq") or 0) >= seq and _names_intact(out_root, final.name):
         return _manifest(json.loads((final / "manifest.json").read_bytes()))  # already published: rewrite nothing
+    if check is not None and (dropped := _build(_manifest(m), files, *check).dropped):
+        log.warning("studio bundle seq %s drops: %s", seq, "; ".join(f"{k} {r}" for k, r in sorted(dropped.items())))
     aside = None
     try:
         for p, data in files.items():
@@ -332,7 +348,8 @@ def _manifest(m: dict) -> Manifest:
     return Manifest(**{**m, "disabled": tuple(m["disabled"]), "active": tuple(m["active"]), "files": dict(m["files"])})
 
 
-def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, lock_timeout: float = 10.0) -> Manifest | None:
+def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, lock_timeout: float = 10.0,
+              check: tuple[FlowCheck, FlowCheck] | None = None) -> Manifest | None:
     desired = int(store.meta_get("desired_seq") or 0)
     if desired == int(store.meta_get("published_seq") or 0) and _names_intact(out_root, f"bundle-{desired:06d}"):
         rec = _kill_record(out_root, keys)
@@ -341,7 +358,7 @@ def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, loc
                 seq, kill = store.transaction(lambda: (int(store.meta_get("desired_seq") or 0), store.meta_get("kill_switch") == "1"))
                 _write_kill(out_root, keys, kill, seq)
         return None  # an unreadable or old-format pointer counts as unpublished
-    return write_bundle(store, out_root, keys, now=now, lock_timeout=lock_timeout)
+    return write_bundle(store, out_root, keys, now=now, lock_timeout=lock_timeout, check=check)
 
 
 def store_activeset(store: Store) -> ActiveSet:

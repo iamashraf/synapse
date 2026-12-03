@@ -159,7 +159,7 @@ def test_flow_without_injected_validator_is_refused(env):
     assert code(env.read) == "flow_unchecked"
 
 
-def test_unresolved_lock_refused_at_write_and_at_read(env):
+def test_unresolved_lock_drops_the_flow_at_read(env):
     env.put("flow", "f_one", {"nodes": []}, locks={"policy:p_one": {"version": "v001", "sha256": "0" * 64}})
     env.bump()
     env.write()  # a row from before the check no longer stops publishing; the reader drops that flow alone
@@ -181,7 +181,7 @@ def test_unresolved_lock_refused_at_write_and_at_read(env):
 
 
 @pytest.mark.parametrize("kind", ["flow", "binding"])
-def test_a_flow_or_binding_lock_does_not_stop_publishing_and_the_reader_refuses_it(env, kind):
+def test_a_flow_or_binding_lock_does_not_stop_publishing_and_the_reader_drops_the_flow(env, kind):
     other = env.put(kind, "x_one", {"nodes": []}, locks={})
     env.put("flow", "f_one", {"nodes": []}, locks=locks_for(other, f"{kind}:x_one"))
     env.bump()
@@ -197,6 +197,15 @@ def test_kill_switch_survives_a_bundle_whose_bodies_fail_to_load(env):
     with pytest.raises(BundleError) as e:
         env.read()
     assert e.value.code == "body_invalid" and e.value.kill is True and e.value.manifest.kill_switch is True
+
+
+def test_the_publisher_checks_its_own_output_and_keeps_current_when_the_reader_would_refuse_it(env):
+    env.write()
+    env.put("tool", "t_bad", {"name": "t_bad", "impl": "no_such_impl", "title": "x", "config": {"min_tier": "anonymous", "max_calls": 1}})
+    env.bump()
+    with pytest.raises(BundleError) as e:
+        reconcile(env.store, env.root, env.keys, now=NOW, check=(OK_FLOW, B.locks_check))
+    assert e.value.code == "body_invalid" and env.read().manifest.seq == 1 and env.store.meta_get("published_seq") == "1"
 
 
 def test_a_failed_read_without_a_verified_manifest_does_not_claim_kill(env):

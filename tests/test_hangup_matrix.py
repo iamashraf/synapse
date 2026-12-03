@@ -12,7 +12,7 @@ from fake_llm import call as llm_call
 from fastapi.testclient import TestClient
 from session_harness import fake_job_ctx, harness, run_shutdown
 from test_callstate_staff_wiring import ORIGIN, Clock
-from test_idle_caller import idle, said, speaks, watched
+from test_idle_caller import idle, said, watched
 from test_worker_flow_engine import engine, tick
 
 from livekit.agents import CloseReason
@@ -214,9 +214,17 @@ def test_silence_says_the_lapse_line_uninterruptible_and_ends_as_lapse(tmp_path)
 
 def test_the_caller_speaking_over_the_lapse_line_does_not_cut_it(tmp_path):
     h = watched(harness(tmp_path, audio=1.0))  # a second a sentence
-    idle(h)
-    idle(h, 30)  # the second silence: LAPSE starts
-    speaks(h)
+    idle(h)  # STILL_THERE (a second), then 15 s of silence: LAPSE starts
+    idle(h, 16.5)
+    speech = h.session.current_speech
+    assert speech is not None and lines.LAPSE in [s.text for s in h.says][-1:]
+
+    async def barge_in():  # what the caller's speech does to the line being played (the SDK's interrupt, not forced)
+        try:
+            speech.interrupt()
+        except RuntimeError:  # "does not allow interruptions"
+            pass
+    h.runner.run(barge_in())
     idle(h, 10)
     last = [i for i in h.session.history.items if i.type == "message" and i.role == "assistant"][-1]
     assert last.text_content == lines.LAPSE and not last.interrupted and h.closed

@@ -78,6 +78,11 @@ def _binding(store: Store) -> Callable[[dict, ActiveSet], list[BlockIssue]]:
             return [BlockIssue("flow_unknown", "flow", "no such flow version")]
         if v.state not in lines.BINDABLE:
             return [BlockIssue("flow_not_bindable", "version", "only an active or retired flow version can be bound")]
+        # one line per number across the active bindings (the bundle's rule), so activate refuses what the reader would drop
+        held = {lines.norm(o.body["number"]) for o in store.all_active() if o.kind == "binding" and not o.regate
+                and o.name != body["line"] and isinstance(o.body, dict) and isinstance(o.body.get("number"), str)}
+        if rest.get("number") and lines.norm(rest["number"]) in held:
+            return [BlockIssue("number_clash", "number", "another active line has this number")]
         return []
     return run
 

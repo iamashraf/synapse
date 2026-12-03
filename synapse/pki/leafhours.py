@@ -54,5 +54,6 @@ def apply_to_env(root: Path, env: MutableMapping[str, str]) -> str:
 def record_env(root: Path, env: MutableMapping[str, str]) -> None:
     """Keep a lifetime that so far lives only in the environment, so a restarted renewer reads it back. Never replaces a recorded one."""
     if env.get(ENV) and not read_leaf_hours(root):
-        write_leaf_hours(root, validate_hours(env[ENV]))
-        print(f"leaf hours {env[ENV]} recorded in {leaf_hours_path(root)}", flush=True)
+        hours = validate_hours(env[ENV])
+        write_leaf_hours(root, hours)
+        print(f"leaf hours {hours} recorded in {leaf_hours_path(root)}", flush=True)

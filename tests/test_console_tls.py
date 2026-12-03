@@ -134,7 +134,6 @@ def test_overlay_adds_one_loopback_port_one_origin_and_one_sidecar():
 
 @pytest.mark.parametrize("mtls,flag,layered", [("1", "1", True), ("1", None, False), ("1", "0", False), (None, "1", False)])
 def test_overlay_is_layered_only_under_both_flags(mtls, flag, layered, tmp_path, monkeypatch):
-    monkeypatch.delenv("STACK_CONSOLE_TLS", raising=False)
     if flag is not None:
         monkeypatch.setenv("STACK_CONSOLE_TLS", flag)
     args = compose_args(mtls, tmp_path)

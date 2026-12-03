@@ -6,7 +6,7 @@ export { ApiError, isApiError, type ApiErrorKind } from './errors';
 export { issuesOf, reasonsOf, staleBase, staleBinding } from './flowErrors';
 export { fixtureMode } from './mode';
 export { lenientSeq, parseCall, parseCallDetail, seqNum, speaker } from './schemas';
-export { arrayOf, bool, field, literal, nullable, num, object, optional, str, ShapeError, type JsonValue, type Parser } from './validate';
+export { arrayOf, bool, field, literal, nullable, num, object, optional, rowsOf, str, ShapeError, type JsonValue, type Parser } from './validate';
 export type { Scenario, Transport, TransportRequest } from './transport';
 export type {
   AcceptBody,

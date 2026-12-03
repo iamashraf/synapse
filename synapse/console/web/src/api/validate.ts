@@ -77,6 +77,16 @@ export function object<S extends Record<string, Parser<unknown>>>(spec: S): Pars
   };
 }
 
+/** A list whose bad rows are dropped, not the whole list (one odd row must not blank a page). The list itself must be an array. */
+export function rowsOf<T>(item: Parser<T>): Parser<T[]> {
+  return (value, path = '$') => {
+    if (!Array.isArray(value)) return fail(path, 'array');
+    return (value as unknown[]).flatMap((entry, index) => {
+      try { return [item(entry, `${path}[${String(index)}]`)]; } catch { return []; }
+    });
+  };
+}
+
 /** A value or JSON null. */
 export function nullable<T>(inner: Parser<T>): Parser<T | null> {
   return (value, path = '$') => (value === null ? null : inner(value, path));

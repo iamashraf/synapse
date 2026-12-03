@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiQuery, arrayOf, endpoints, bool, literal, nullable, object, optional, setTransport, str, type Endpoint, type Parser, type Scenario } from '@/api';
+import { apiQuery, arrayOf, endpoints, bool, literal, nullable, object, optional, rowsOf, setTransport, str, type Endpoint, type Parser, type Scenario } from '@/api';
+import { ROLES } from '@/api/schemas';
 import { field } from '@/api/validate';
 
-/** The backend's role order, lowest first. The SPA's own `Role` has no superuser, so the screen keeps its own list. */
-export const ROLE_ORDER = ['agent', 'supervisor', 'flow_designer', 'admin', 'superuser'] as const;
+/** The backend's role order, lowest first (the shared list; queries.test.ts pins it to the openapi Role enum). */
+export const ROLE_ORDER = ROLES;
 export type UserRole = (typeof ROLE_ORDER)[number];
 const role = literal(...ROLE_ORDER);
 
@@ -26,7 +27,7 @@ const user = object({
 });
 export type UserItem = ReturnType<typeof user>;
 
-const userList = object({ items: arrayOf(user) });
+const userList = object({ items: rowsOf(user) });
 const userOne = object({ user });
 const invited = object({ user, invite: object({ code: str, expiresAt: field('expires_at', str) }) });
 const teamList = object({ items: arrayOf(team) });

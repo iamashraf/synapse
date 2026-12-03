@@ -704,6 +704,7 @@ def test_lapse_line_is_a_fixed_line_everywhere_the_fixed_lines_are_listed():
     from synapse.flow.catalogue import DEFAULT
     assert lines.LAPSE == "I haven't heard from you, so I'm going to end the call now. Goodbye."
     assert lines.LAPSE in lines.fixed_lines() and "LAPSE" in DEFAULT.line_ids and LINES["LAPSE"] == lines.LAPSE
+    assert lines.TURN_LIMIT in lines.fixed_lines() and "heard" not in lines.TURN_LIMIT  # a talkative caller was not silent
 
 
 def test_timeout_to_an_end_step_without_a_line_says_the_lapse_line_then_hangs_up():
@@ -711,7 +712,7 @@ def test_timeout_to_an_end_step_without_a_line_says_the_lapse_line_then_hangs_up
     assert e.session.said == [lines.LAPSE] and e.session.shut == [{"drain": True}]
 
 
-def test_max_turns_to_an_end_step_without_a_line_says_the_lapse_line_then_hangs_up(clock):
+def test_max_turns_to_an_end_step_without_a_line_says_the_turn_limit_line_then_hangs_up(clock):
     async def go():
         c = QuietClient(quiet_doc())
         e, _ = engine(client=c)
@@ -723,7 +724,7 @@ def test_max_turns_to_an_end_step_without_a_line_says_the_lapse_line_then_hangs_
         c.flow_turn = over
         e.turn_completed()
         await tick(20)
-        assert e.session.said == [lines.LAPSE] and e.session.shut == [{"drain": True}]
+        assert e.session.said == [lines.TURN_LIMIT] and e.session.shut == [{"drain": True}]
         await e.aclose()
     asyncio.run(go())
 

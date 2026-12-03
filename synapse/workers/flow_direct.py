@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 sleep = asyncio.sleep  # a name of this module, so a test can run the timer on a fake clock
 RETRY_FLOOR = 0.5  # seconds before a timer that call-state answered "not due" tries again
 SPOKEN_WAIT = 1.0  # seconds deliver() waits at most for the report of a reply that started and is not yet reported
-LAPSE_EVENTS = ("timeout", "max_turns")  # an `end` step reached by one of these, with no line of its own, says LAPSE first
+LAPSE_EVENTS = ("timeout", "max_turns")  # an `end` step reached by one of these, with no line of its own, says LAPSE or TURN_LIMIT first
 HOLD_REASONS = ("graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit")  # the closed list
 HOLD_POST_WAIT = 1.0  # seconds a report of the closing hold is waited for, and the longest any report may run
 NO_PROGRESS_LIMIT = 3  # firings in a row that moved nothing: the timer stops (call-state's own clock still applies)
@@ -178,7 +178,8 @@ class DirectEngine:
         self.view, self._idle = new, 0
         self._arm(new)
         if new.type == "end" and not new.line and not said and event in LAPSE_EVENTS:
-            self.session.say(lines.LAPSE)  # a hang-up after silence is never silent; the end step then drains and closes
+            # a hang-up is never silent; the end step then drains and closes
+            self.session.say(lines.TURN_LIMIT if event == "max_turns" else lines.LAPSE)
         await self._enter(new)
 
     async def _reread(self) -> None:

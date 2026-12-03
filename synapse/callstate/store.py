@@ -35,7 +35,21 @@ COLUMNS = ("id, room, state, customer_id, keypad_hash, worker_hash, record, pend
            "agent_seen, caller_seen, created_at, caller_sid, flow, transcript, trace_id, ended_reason, ended_at, "
            "client, caller_joined, voice_attempts, trace_span, channel, chat_consumed, connector_calls, guard_locked, last_message_at, keypad_misses, summary_off")
 CHANNELS = ("voice", "chat", "chat+voice")
-END_REASONS = ("hangup", "closed", "expired")
+# Why a call ended -> who ended it: the one closed vocabulary of `ended_reason`, written once per call (app.py finish).
+END_REASONS = {
+    "hangup": "caller",         # the page's hang-up button
+    "caller_left": "caller",    # the caller's connection closed without it (tab closed, network gone and no rejoin)
+    "goodbye": "agent",         # end_call: the caller was done, the agent said goodbye
+    "lapse": "agent",           # the caller stayed silent
+    "turn_limit": "agent",      # a flow step's turn cap
+    "no_colleague": "agent",    # the caller needed a person and none could come
+    "flow_end": "agent",        # the flow reached an end step
+    "agent_fault": "agent",     # the model or a speech service failed: the closing line, or the library gave up
+    "observer_end": "supervisor",  # the observer ended a risky call
+    "closed": "system",         # the worker's job ended with no reason above (an older worker, a drain)
+    "expired": "system",        # call-state's own end: never joined, over its length, idle chat, no agent
+}
+WORKER_END_REASONS = frozenset({"caller_left", "closed"} | {r for r, who in END_REASONS.items() if who == "agent"})
 EVENT_KEYS = {"call_id", "trace_id", "at", "kind", "data"}
 REPLACES = {  # an event row may name one data key: older rows of the same call and kind with that value go
     "seq": "DELETE FROM call_events WHERE call_id=? AND kind=? AND json_extract(data, '$.seq')=?",

@@ -25,7 +25,7 @@ MAX_WORDS = 45  # check 3
 MAX_SENTENCES = 3  # check 3
 TRANSFER_SPACING = 3  # check 7: two transfers must be at least this many agent turns apart
 END_AFTER_BACK = 2  # check 7: the call may not end with this many or fewer agent turns after a transfer back
-CALLER_LEFT = ("hangup",)  # callstate END_REASONS are hangup, closed, expired; only hangup is the caller leaving
+CALLER_LEFT = ("hangup", "caller_left")  # callstate store.END_REASONS whose who is the caller: the button, or the connection closed
 QUOTE_MAX = 80
 # Code-spoken read-backs with a variable part (lines.readback "I'll freeze your <kind> card ending <digits>. Shall I
 # go ahead?" and lines.frozen_line "Done. Your <kind> card ending <digits> is now frozen."): exempt from check 3 by prefix.

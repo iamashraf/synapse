@@ -127,18 +127,19 @@ def _entry(monkeypatch):
     return ctx, box
 
 
-def test_after_the_goodbye_the_job_ends_and_the_room_goes_after_the_closed_report(monkeypatch):
+def test_after_the_goodbye_the_job_ends_and_the_closed_report_says_goodbye(monkeypatch):
     ctx, box = _entry(monkeypatch)
 
     async def go():
         await agent.entrypoint(ctx)
-        box[0].closing = "done"  # closing.say_goodbye: the goodbye played and the session closed
+        box[0].closing, box[0].end_reason = "done", "goodbye"  # closing.say_goodbye: the goodbye played and the session closed
         ctx.session.handlers["close"](None)
         await asyncio.sleep(0.01)
-        assert ctx.shutdown_reason == "caller done"
+        assert ctx.shutdown_reason == "agent ended"
         await run_shutdown(ctx)
     asyncio.run(go())
-    assert ctx.events.index("closed") < ctx.events.index("room deleted")  # the page's one rejoin is refused, then the room ends
+    # call-state ends the call on the report and deletes the room (test_hangup_matrix): the worker no longer deletes it
+    assert ctx.closed_reason == "goodbye" and "room deleted" not in ctx.events
 
 
 def test_a_caller_hang_up_is_unchanged(monkeypatch):

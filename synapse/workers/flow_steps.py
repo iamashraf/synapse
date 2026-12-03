@@ -10,6 +10,7 @@ from synapse.flow.catalogue import DEFAULT as CATALOGUE
 from synapse.workers import lines, pace
 from synapse.guard import screen
 from synapse.workers.base import SynapseAgent, resolve
+from synapse.workers.closing import end
 from synapse.workers.common import guard_kind, guard_rules
 from synapse.workers.common import guard_kind, screen
 from synapse.workers.flow_engine import PositionView
@@ -130,9 +131,7 @@ class StepRealiser:
         self.spawn(self.entered(view.step, session.say(text) if text else None))
 
     async def _end(self, view: PositionView, session) -> None:
-        if text := LINES.get(view.line):
-            await session.say(text)
-        session.shutdown(drain=True)
+        end(session, "flow_end", LINES.get(view.line))  # a lapse or turn cap that led here was noted first (flow_direct._take)
 
     async def _speak(self, session, line_id: str, *, repeat: bool = False) -> None:
         """Say a fixed line and wait for the speech. `repeat`: say it once more if the caller cut it off."""

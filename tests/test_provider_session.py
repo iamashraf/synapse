@@ -66,6 +66,7 @@ def test_provider_down_at_call_start_speaks_model_unavailable_then_ends(monkeypa
         await run_shutdown(ctx)
     asyncio.run(go())
     assert ctx.said == [lines.MODEL_UNAVAILABLE] and ctx.shutdown_reason == "model unavailable"
+    assert ctx.closed_reason == "agent_fault"  # call-state ends the call on it and deletes the room the caller is left in
     assert ctx.start_kwargs["agent"].__class__.__name__ == "Agent"  # not the front door: no greeting, no model call
 
 

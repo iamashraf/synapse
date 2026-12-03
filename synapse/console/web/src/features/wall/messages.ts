@@ -96,7 +96,13 @@ export const detailMessages = {
   forbidden: 'Your role cannot view the live wall.',
 } as const;
 
-const endedReasons: Readonly<Record<string, string>> = { hangup: 'Caller hung up', closed: 'Closed by the system', expired: 'Timed out' };
+// call-state's store.END_REASONS: who ended the call, and why
+const endedReasons: Readonly<Record<string, string>> = {
+  hangup: 'Caller hung up', caller_left: 'Caller left (connection closed)', goodbye: 'Agent said goodbye',
+  lapse: 'Agent ended: caller silent', turn_limit: 'Agent ended: turn limit', no_colleague: 'Agent ended: no colleague free',
+  flow_end: 'Agent ended: flow finished', agent_fault: 'Agent ended: system fault', observer_end: 'Ended by the observer',
+  closed: 'Closed by the system', expired: 'Timed out',
+};
 const chatEndedReasons: Readonly<Record<string, string>> = { ...endedReasons, hangup: 'Customer ended the chat' };
 /** Why a call ended, in plain words. An unknown or missing reason is just "Ended". */
 export const endedReasonText = (reason: string | null | undefined, channel?: string): string => {

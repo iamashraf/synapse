@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 import httpx
 
 from flow_registry_fixtures import ACTOR, CHANNEL, add, publish, roots
+from synapse.callstate.store import END_REASONS
 from flow_registry_fixtures import clock as _flow_clock
 from synapse.callstate.app import create_app as callstate_app
 from synapse.callstate.limits import InMemoryCallLimiter
@@ -93,7 +94,7 @@ CAN = [str]
 CALL_ITEM = {"id": HEX32, "line": str, "flow": str, "version": str, "step": str, "step_type": str, "agent": (str, NONE),
              "tier": str, "state": {"live", "ended"}, "started_at": ISO, "step_entered_at": ISO,
              "trace_id": (HEX32, NONE), "can": CAN}
-CALL_DETAIL = {**CALL_ITEM, "trace_ref": (str, NONE), "ended_reason": (NONE, {"hangup", "closed", "expired"}),
+CALL_DETAIL = {**CALL_ITEM, "trace_ref": (str, NONE), "ended_reason": (NONE, set(END_REASONS)),
                "transcript": [{"at": ISO, "who": {"caller", "agent", "system"}, "text": str}],
                "path": [{"step": str, "event": str, "at": ISO}], "graph_ref": {"flow": str, "version": str}}
 ME = {"user": {"id": str,  # v1.4: every id on the wire is a JSON string

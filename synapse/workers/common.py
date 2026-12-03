@@ -552,9 +552,9 @@ class CallStateClient:
     async def caller_joined(self, sid):  # the caller is in the room; an unjoined call loses its line when its room token expires
         return await self._call("POST", "caller_joined", json={"sid": sid})  # the sid tells call-state a different participant took the identity
 
-    async def closed(self):  # the call is over for this worker; frees the call's line in call-state
+    async def closed(self, reason: str = "closed"):  # the call is over for this worker, and why; frees the call's line in call-state
         cue_state.end(self.call_id)
-        return await self._call("POST", "closed")
+        return await self._call("POST", "closed", json={"reason": reason})
 
     async def directives(self, after: int, wait: float, mode: str | None = None):  # long poll: returns on a new directive or when the call's mode differs from `mode`
         params = {"after": after, "wait": wait} | ({"mode": mode} if mode else {})
@@ -735,12 +735,27 @@ def answer(text, kind: str, last4: str) -> str:
     return "unclear"
 
 
-async def report_closed(client):
-    """At hang-up: tell call-state the call is over. A failure is logged and never blocks shutdown."""
-    try:
-        await client.closed()
-    except Exception as e:
-        log.warning("call %s: could not report the end of the call: %s", client.call_id, type(e).__name__)
+CLOSED_TRIES, CLOSED_PAUSE = 3, 0.1  # the caller bounds the whole (agent.py CLOSED_BUDGET): fast failures get tried again
+
+
+async def report_closed(client, reason: str = "closed") -> bool:
+    """At hang-up: tell call-state the call is over, and why (store.END_REASONS). A transport error or a 5xx is tried again;
+    a 4xx is final (403: a newer worker owns the call; 404: call-state no longer has it). False when call-state never got
+    the report. A failure is logged (its type only) and never raises."""
+    log.info("call %s: ended: %s", client.call_id, reason)  # a closed-vocabulary word, never caller data
+    for attempt in range(1, CLOSED_TRIES + 1):
+        try:
+            await client.closed(reason)
+            return True
+        except httpx.HTTPStatusError as e:
+            log.warning("call %s: could not report the end of the call: %s", client.call_id, type(e).__name__)
+            if e.response.status_code < 500:
+                return True
+        except Exception as e:
+            log.warning("call %s: could not report the end of the call (try %d): %s", client.call_id, attempt, type(e).__name__)
+        if attempt < CLOSED_TRIES:
+            await asyncio.sleep(CLOSED_PAUSE * attempt)
+    return False
 
 
 async def report_caller_joined(client, sid) -> bool:

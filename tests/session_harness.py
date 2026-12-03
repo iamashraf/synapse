@@ -521,8 +521,9 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
             ctx.client_calls.append("caller_joined")
             ctx.sids.append(sid)
 
-        async def closed(self):
+        async def closed(self, reason="closed"):
             ctx.events.append("closed")
+            ctx.closed_reason = reason
             ctx.client_calls.append("closed")
             if closed_hangs:
                 await asyncio.Event().wait()

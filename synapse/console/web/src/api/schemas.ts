@@ -71,7 +71,7 @@ export const speaker: Parser<'caller' | 'agent' | 'system' | 'person' | 'other'>
   return s === 'caller' || s === 'agent' || s === 'system' || s === 'person' ? s : 'other';
 };
 
-/** Why a call ended: `hangup`, `closed` or `expired`; any other string is kept and shown generically. Null while live or when absent. */
+/** Why a call ended: one of call-state's store.END_REASONS (labelled in features/wall/messages.ts); any other string is kept and shown generically. Null while live or when absent. */
 const endedReason = field('ended_reason', (value, path = '$') => (value === undefined ? null : nullable(str)(value, path)));
 /** When the call ended. Only the detail sends it (null while live and on an older row); the list has none, a call.ended event sets it. */
 const endedAt = field('ended_at', (value, path = '$') => (value === undefined ? null : nullable(str)(value, path)));

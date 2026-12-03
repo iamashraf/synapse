@@ -70,7 +70,7 @@ from .studiosnap import StudioSnapshot
 from synapse.policy.agent_view import BUILTIN as BUILTIN_AGENTS, AgentView
 from .otp_sender import DEMO_CONTACTS, CodeSender, sender_from_env
 from .scores import ScoreSink, score_sink as langfuse_score_sink
-from .store import Store
+from .store import END_REASONS, WORKER_END_REASONS, Store
 from synapse.guard.email import mask_email
 from synapse.escalation.model import Queue
 
@@ -110,7 +110,7 @@ OTP_TTL, MAX_OTP_ATTEMPTS, MAX_OTP_ISSUES = 300.0, 3, 3  # seconds a code lives;
 MAX_DOB_FAILURES_PER_CUSTOMER, DOB_WINDOW = 5, 86400.0  # inside a rolling day, then locked until staff unlock; no decay
 MAX_VOICE_BODY = 65536  # a probe is 256 floats and an enrolment up to five; only the voice routes get this cap
 VOICE_ROUTE = re.compile(r"/calls/[^/]+/voice/(verify|enrol)")
-ENDED_REASONS = frozenset({"hangup", "closed", "expired"})  # closed: the staff routes return it unmasked
+ENDED_REASONS = frozenset(END_REASONS)  # store.py's closed vocabulary: the staff routes return it unmasked
 MAX_BODY = 4096  # the largest legitimate body is a verify of about 100 bytes
 ESCALATE_MAX_BODY = 16384  # attachment up to 12288 bytes plus the trigger and reason
 CHAT_VOICE_RATE = 16000  # a spoken chat answer: 16 kHz mono PCM16, from 0.5 s to 8 s
@@ -417,6 +417,18 @@ def http_memory_delete(base_url: str | None = None, transport: httpx.BaseTranspo
         r.raise_for_status()
         return int(r.json()["deleted"])
     return delete
+
+
+class ClosedBody(BaseModel):
+    """Why the worker's call ended. Only the worker's own reasons: never the caller's hang-up or the observer's end."""
+    reason: str = Field(max_length=32)
+
+    @field_validator("reason")
+    @classmethod
+    def _known(cls, v: str) -> str:
+        if v not in WORKER_END_REASONS:
+            raise ValueError("not a worker end reason")
+        return v
 
 
 class VerifyBody(BaseModel):
@@ -2907,6 +2919,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if reason not in ENDED_REASONS:
             raise ValueError("ended reason must be one of " + ", ".join(sorted(ENDED_REASONS)))
         with mutate(call["id"]) as c:
+            if c["state"] == "ended":  # one end per call: the first reason stands and a later end changes nothing
+                return {"state": "ended"}
             c["state"], c["ended_reason"], c["ended_at"] = "ended", reason, time.time()
             c["record"].summary, c["record"].recall = "", []  # nothing reads them after the end: the stored row never keeps them (ADR 0083)
             c.pop("chat_expect", None)
@@ -2918,12 +2932,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             for r, n in (c.get("chat") or {}).pop("refused", {}).items():  # before the end's own row, which sets the span outcome
                 if fold_left(n):
                     fold_chat(c, r, fold_left(n))
-            audit(c, action, "allowed", detail)
-            if reason == "expired":
-                system(c, "call.end", "expired")
+            audit(c, action, "allowed", detail or reason)
+            try:  # the chain's one row per end: who ended the call and why
+                system(c, "call.end", reason)
+            except ValueError as e:  # a row its own checks refuse (an id outside the bank's form) never keeps a call open
+                log.error("call %s: end row refused: %s", call["id"], type(e).__name__)
         store.wake_inbound(call["id"])  # the worker's parked chat poll answers 409 now: its job ends with the call
-        if call.get("channel", "voice") != "voice" and (delete := getattr(dispatcher, "delete_room", None)):
-            # a chat room lives up to CHAT_MAX_SECONDS: delete it now, off the request (some callers hold the lock), never failing the end
+        if delete := getattr(dispatcher, "delete_room", None):
+            # every channel: a chat room lives up to CHAT_MAX_SECONDS, and a voice caller whose agent is gone hears silence
+            # until they hang up. The delete ends the page's call (its one rejoin is refused, the call being ended). Off the
+            # request (some callers hold the lock), never failing the end
             threading.Thread(target=_best_effort, args=(delete, call["room"], call["id"]), daemon=True).start()
         limiter.release(call["id"])  # not reached when the write failed, so the line stays with the call that still exists
         return {"state": "ended"}
@@ -3222,13 +3240,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {"state": "sent"}
 
     @app.post("/calls/{call_id}/closed")
-    def closed(call_id: str, _gate=worker_gate("call.closed")):
-        # the worker reports the call is over, so an abandoned tab cannot hold a line; repeat reports change nothing
+    def closed(call_id: str, body: ClosedBody | None = None, _gate=worker_gate("call.closed")):
+        # the worker reports the call is over (and why), so an abandoned tab cannot hold a line; repeat reports change nothing
         call = get_call(call_id)
         with lock:
             if call["state"] == "ended":
                 return {"state": "ended"}
-            out = finish(call, "closed", "closed")
+            out = finish(call, "closed", body.reason if body is not None else "closed")
         call_ended(call_id)  # after the lock is released: the engine takes it itself and runs its media hooks outside it
         return out
 
@@ -3278,7 +3296,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.router.routes.extend(flow_admin.router(ctx, flows, store_row).routes)
 
     def end_by_intervention(call_id, detail):
-        finish(get_call(call_id), "intervention", "closed", detail)
+        finish(get_call(call_id), "intervention", "observer_end", detail)
         call_ended(call_id)
 
     def remove_caller(call):
@@ -3408,8 +3426,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def end_call(call_id, detail):
         if (call := calls.get(call_id)) and call["state"] != "ended":
-            # MERGE-QUESTION: the watcher's end (caller left, no agent) is recorded with ended_reason "expired" (no request ended it) and its text as the audit reason
-            finish(call, "end", "expired", detail)
+            # the watcher's end: the caller left (the worker reports the same end as caller_left), or no agent came (expired)
+            finish(call, "end", "caller_left" if detail == "caller left" else "expired", detail)
             if detail == "no agent":
                 service.starts.no_agent(call_id)
             call_ended(call_id)

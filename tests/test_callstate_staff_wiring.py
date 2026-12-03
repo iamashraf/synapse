@@ -459,10 +459,11 @@ def test_the_feed_masks_stored_transcript_text_on_read(tmp_path, monkeypatch):
     assert not any(ch.isdigit() for ch in texts[0]) and STAFF not in texts[2]
 
 
-def test_the_ended_reason_sets_are_exactly_the_three_values():
+def test_the_ended_reason_sets_are_the_one_vocabulary():
     from synapse.callstate import app as app_mod, store
-    assert app_mod.ENDED_REASONS == {"hangup", "closed", "expired"}
-    assert set(store.END_REASONS) == {"hangup", "closed", "expired"}
+    assert app_mod.ENDED_REASONS == set(store.END_REASONS) == {
+        "hangup", "caller_left", "goodbye", "lapse", "turn_limit", "no_colleague", "flow_end", "agent_fault", "observer_end",
+        "closed", "expired"}
 
 
 def test_every_audit_row_of_a_call_carries_its_trace_id_and_an_untraced_call_has_null(tmp_path, monkeypatch, mem):

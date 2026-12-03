@@ -27,7 +27,7 @@ from synapse.interventions import COACH_NOTES, handback_note
 from synapse.tracing import emit_span
 from synapse.workers import lines, memory_offer, pace
 from synapse.workers.backchannel import hold_backchannels
-from synapse.workers.closing import enabled as closing_enabled, make_end_call_tool
+from synapse.workers.closing import enabled as closing_enabled, end as close_call, keep_reply, make_end_call_tool
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query)
 from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
@@ -102,6 +102,8 @@ class CallDeps:
     coach_seq: int = 0  # the newest coach note already added to a turn (hitl_interventions row id)
     compactor: Any = None  # the call's Compactor (compaction.py); None: the context is never compacted
     closing: str = ""  # end_call (closing.py): "" not asked, "asked" waiting for the caller, "answered", "done" the goodbye is said
+    end_reason: str = ""  # why the call ended (store.END_REASONS), the first set wins; the closed report carries it (agent.py)
+    end_hint: str = ""  # why the coming end step ends the call (closing.note_end); closing.end takes it
     staff: Any = None  # the call's StaffOnCall (agent.py, with the humans flag); None: no staff voice can be on the call
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
@@ -360,12 +362,14 @@ class SynapseAgent(Agent):
                         async for chunk in self._model_stream(ctx, tools, model_settings, checks, sampling, retry=False):
                             yield chunk
                     elif not await compactor.give_up():
+                        keep_reply(self.session)
                         yield deps.lines.MODEL_CLOSING
-                        self.session.shutdown(drain=True)
+                        close_call(self.session, "agent_fault")
                     return
                 if failures.streak >= self.session.conn_options.max_unrecoverable_errors:
+                    keep_reply(self.session)  # the reply that carries the closing line plays in full
                     yield deps.lines.MODEL_CLOSING
-                    self.session.shutdown(drain=True)  # drains: the closing line is heard first
+                    close_call(self.session, "agent_fault")  # drains: the closing line is heard first
                 elif not told:
                     yield deps.lines.MODEL_TROUBLE
                 return

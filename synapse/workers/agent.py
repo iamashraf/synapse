@@ -11,12 +11,13 @@ from typing import NamedTuple
 from urllib.parse import urlparse
 
 from livekit import rtc
-from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions, JobContext, SessionConnectOptions,
+from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions, CloseReason, JobContext, SessionConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse import otel, specialists
 from synapse.guard import cue_state, unquote_caller
 from synapse.callstate.limits import env_setting
+from synapse.callstate.store import END_REASONS
 from synapse.providers.factory import make_livekit_llm
 from synapse.providers.secrets import check_secret_env, secret_from_env
 from synapse.usage import log_usage_summary
@@ -26,6 +27,7 @@ from synapse.workers import fixed_audio, lines, pace, studio_agent
 from synapse.workers.away import watch_away
 from synapse.workers.base import RECORD_WAIT, CallDeps, expect_input, resolve, settle_expect
 from synapse.workers.chat_inbound import ChatReader
+from synapse.workers.closing import person_has_call
 from synapse.workers.chat_verify import chat_verify_gate
 from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
                                     channel_of, log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
@@ -65,7 +67,8 @@ TRANSCRIPT_CHARS = 2000  # the most call-state accepts; it masks the whole line 
 CALLER_JOIN_TIMEOUT = env_setting("CALLER_JOIN_TIMEOUT", "60", float, 10, 600)  # seconds a dispatched call waits for its caller
 # The supervisor gives a job's shutdown 10 s (the SDK's shutdown_process_timeout). Worst case here: the closed report
 # 2 + the memory save 5 + the trace flush 2 = 9 s, so the report and the flush always fit; the clients close at once.
-# After the agent's goodbye the room delete adds 1 (10 s), but that save started at the session close, before the job's end.
+# A closed report that failed after an assistant's end adds the room delete, 1 (10 s), but that save started at the
+# session close, before the job's end.
 CLOSED_BUDGET = 2.0
 DELETE_BUDGET = 1.0
 SAVE_BUDGET = 5.0
@@ -321,6 +324,19 @@ async def entrypoint(ctx: JobContext):
         if isinstance(agent, KnowledgeAgent):
             await agent.flush_answer()
 
+    async def close_out() -> None:
+        """The closed report carries why (store.END_REASONS); call-state ends the call once and deletes its room, so the page
+        sees the end. When the assistant ended the call and call-state never heard it, the worker deletes the room itself:
+        left with the caller in it, the watcher would redispatch a worker that greets them again after the goodbye. The
+        watcher then ends the call as caller_left (it cannot tell the assistant ended it)."""
+        try:
+            told = await asyncio.wait_for(report_closed(client, deps.end_reason or "closed"), CLOSED_BUDGET)
+        except TimeoutError:
+            log.warning("call %s: closed report cut short: TimeoutError", call_id)
+            told = False
+        if not told and END_REASONS.get(deps.end_reason) == "agent" and not person_has_call(deps):
+            await bounded("room delete", DELETE_BUDGET, ctx.delete_room)
+
     async def finish():
         deps.ended.set()  # a verify step waiting for the voice-leg caller stops now (verify.py)
         adopt_call_trace(ctx)  # the framework runs this callback in a context of its own
@@ -336,9 +352,7 @@ async def entrypoint(ctx: JobContext):
                 after.push_async_callback(deps.engine.aclose)
             if save:
                 after.push_async_callback(bounded, "memory save", SAVE_BUDGET, save)
-            if deps.closing == "done":  # the agent said goodbye (closing.py): after the closed report, so the page's one rejoin is refused
-                after.push_async_callback(bounded, "room delete", DELETE_BUDGET, ctx.delete_room)  # the caller's page sees the room end
-            after.push_async_callback(bounded, "closed report", CLOSED_BUDGET, lambda: report_closed(client))
+            after.push_async_callback(close_out)
             for t in background:
                 t.cancel()
 
@@ -466,18 +480,27 @@ async def entrypoint(ctx: JobContext):
     # (the summary takes a Claude request) before it closes the memory client
     save = once(save_all)
 
-    async def hang_up() -> None:  # the goodbye played (closing.py): its line reaches the record, then the job ends
+    async def hang_up() -> None:  # the closing line played (closing.end): it reaches the record, then the job ends
         await bounded("last lines", CLOSED_BUDGET, transcript.join)
-        ctx.shutdown("caller done")
+        ctx.shutdown("agent ended")
 
     @session.on("close")
     def _(ev):
         deps.digit_pace.release()  # the window timer must not outlive the call
         save()
-        if deps.closing == "done":  # a session close alone leaves the job, and the caller, in the room
-            t = asyncio.create_task(hang_up())
-            background.add(t)
-            t.add_done_callback(background.discard)
+        why = getattr(ev, "reason", None)
+        if why == CloseReason.PARTICIPANT_DISCONNECTED:  # the caller left: LiveKit closes the room, the job ends with it
+            deps.end_reason = deps.end_reason or "caller_left"
+        elif why == CloseReason.ERROR:  # the library gave up on a failing service, without a word
+            deps.end_reason = deps.end_reason or "agent_fault"
+        if END_REASONS.get(deps.end_reason) != "agent":
+            return
+        if person_has_call(deps):  # a person has the call (or is connecting to it): it stays theirs
+            log.warning("call %s: the assistant stopped (%s) while a person has the call; the call goes on", call_id, deps.end_reason)
+            return
+        t = asyncio.create_task(hang_up())  # a session close alone leaves the job, and the caller, in the room
+        background.add(t)
+        t.add_done_callback(background.discard)
 
     install_fault_handlers(session, fixed_frames())
 
@@ -568,6 +591,7 @@ async def entrypoint(ctx: JobContext):
     await session.start(agent=Agent(instructions="") if down else first, room=ctx.room,
                         room_options=room_options(call_id, channel), **SESSION_START)
     if down:
+        deps.end_reason = "agent_fault"  # the closed report says why; call-state then ends the call and its room
         await say_unavailable_and_end(session, ctx)
         return
     staff = None

@@ -66,6 +66,7 @@ ROUTES = (  # (method, path, action)
     ("GET", "/api/tools/{name}/audit", "tools.read"),
     ("POST", "/api/ground-check", "tools.draft"),
     ("GET", "/api/lines", "lines.read"),
+    ("GET", "/api/lines/shadowed", "lines.read"),
     ("POST", "/api/lines/{line_id}/bind", "lines.bind"),
     ("POST", "/api/sim/calls", "sim.run"),
     ("POST", "/api/sim/calls/{call_id}/messages", "sim.run"),

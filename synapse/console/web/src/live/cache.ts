@@ -147,6 +147,7 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       void queryClient.invalidateQueries({ queryKey: [endpoints.flows.key] });
       return;
     case 'line.bound':
+      void queryClient.invalidateQueries({ queryKey: [endpoints.shadowedLines.key] });
       void queryClient.invalidateQueries({ queryKey: [endpoints.lines.key] });
       return;
     case 'reset':

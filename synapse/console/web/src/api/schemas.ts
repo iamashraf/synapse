@@ -261,6 +261,10 @@ export const parseRetrievalSaved = object({ scope: str, settings: parseRetrieval
 
 export const parseLineList = object({ items: rowsOf(parseLine), dropped: field('items', droppedOf(parseLine)), next: nullable(str) });
 
+/** GET /api/lines/shadowed (synapse/console/adopt.py): studio lines whose callers flows/ takes. */
+const parseShadowedLine = object({ line: str, reason: literal('line_id', 'number'), reaches: str });
+export const parseShadowedLines = object({ items: rowsOf(parseShadowedLine), dropped: field('items', droppedOf(parseShadowedLine)) });
+
 /* The agent desk (gateway /api/agent/*, synapse/console/agent_api.py). Wire names are snake_case. */
 const parseHandoffKind = literal('voice', 'chat');
 

@@ -9,5 +9,7 @@ export function useLines(scenario?: Scenario) {
   });
 }
 
+export const useShadowedLines = () => useQuery(apiQuery(endpoints.shadowedLines));
+
 /** The flows list: the versions a phone number can be bound to. */
 export const useFlowVersions = () => useQuery(apiQuery(endpoints.flows));

@@ -2933,7 +2933,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if fold_left(n):
                     fold_chat(c, r, fold_left(n))
             audit(c, action, "allowed", detail or reason)
-            system(c, "call.end", reason)  # the chain's one row per end: who ended the call and why
+            try:  # the chain's one row per end: who ended the call and why
+                system(c, "call.end", reason)
+            except ValueError as e:  # a row its own checks refuse (an id outside the bank's form) never keeps a call open
+                log.error("call %s: end row refused: %s", call["id"], type(e).__name__)
         store.wake_inbound(call["id"])  # the worker's parked chat poll answers 409 now: its job ends with the call
         if delete := getattr(dispatcher, "delete_room", None):
             # every channel: a chat room lives up to CHAT_MAX_SECONDS, and a voice caller whose agent is gone hears silence

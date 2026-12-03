@@ -1,6 +1,7 @@
 """The idle caller. The library raises `user_state_changed` "away" after SPEECH_AWAY_TIMEOUT seconds with neither side
 speaking, and holds its timer while one of the current agent's tools runs. The first away gets STILL_THERE, the second
-LAPSE and the end of the call; caller speech starts the count again. Silence that is expected says nothing: a chat, a
+LAPSE and the end of the call; caller speech starts the count again. Right after the feedback question (closing.py)
+the first away gets the goodbye instead. Silence that is expected says nothing: a chat, a
 person on the call or one being waited for, keypad entry, and a confirmation or verification step (an AgentTask, whose
 parent's tool no longer holds the timer: agent_session.py:2124-2128)."""
 import asyncio
@@ -9,6 +10,7 @@ import logging
 from livekit.agents import AgentTask
 
 from synapse.workers import lines
+from synapse.workers.closing import say_goodbye
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +34,9 @@ def watch_away(session, deps, staff=None) -> None:
             session.reset_away_timer()  # away only re-arms from listening (agent_session.py:2326): watch the next silence too
             return
         count += 1
-        if count == 1:
+        if deps.closing == "asked":  # silent after the feedback question (closing.py): that is the answer, so the goodbye
+            say_goodbye(session, deps)
+        elif count == 1:
             session.reset_away_timer()
             session.say(lines.STILL_THERE)
         else:

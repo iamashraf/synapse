@@ -463,6 +463,12 @@ class FakeJobCtx:
     def shutdown(self, reason: str = "") -> None:
         self.shutdown_reason = reason
 
+    def delete_room(self, room_name=None):  # JobContext.delete_room: a future for the LiveKit API call
+        self.events.append("room deleted")
+        done = asyncio.get_running_loop().create_future()
+        done.set_result(None)
+        return done
+
 
 def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1", sid="PA_first"), join_delay: float = 0.0,
                  save_raises: bool = False, closed_raises: bool = False, start_raises: bool = False,

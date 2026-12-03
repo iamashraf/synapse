@@ -291,6 +291,17 @@ def test_a_refused_call_token_is_a_fixed_code(env, status, want):
         assert r.headers["retry-after"] == "7"
 
 
+def test_a_call_the_agent_ended_takes_its_one_feedback(env):
+    """The agent ended the call (closing.py) and deleted the room: the page's rejoin finds no call, and the page's rating then posts."""
+    env.start("call")
+    env.status[f"/calls/{CALL}/token"] = 404
+    assert env.c.post("/customer/call/token", json={}, headers=H).status_code == 409
+    assert env.c.post("/customer/feedback", json={"rating": 5}, headers=H).json() == {"state": "thanks"}
+    fb = [x for x in env.seen if x[1] == f"/calls/{CALL}/feedback"]
+    assert len(fb) == 1 and fb[0][2]["x-keypad-token"] == KEYPAD
+    assert env.c.post("/customer/keypad", json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"}, headers=H).status_code == 410
+
+
 def test_events_pass_through_resume_and_stream_cap(env):
     """M17: Last-Event-ID dropped / unvalidated; M18: stream cap."""
     env.start()

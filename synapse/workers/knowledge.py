@@ -194,6 +194,7 @@ def _is_no(text: str) -> bool:
 
 class KnowledgeAgent(SynapseAgent):
     tags: tuple[str, ...] = ()   # knowledge domain tags: searches look only inside them (any one matches); empty searches everything
+    closes_calls = False  # code answers a "thanks, bye" (ACK_LINE) and searches the rest, so a feedback answer would never reach the model
     def __init__(self, **kw):
         super().__init__(**kw)
         if bad := [t for t in self.tags if t not in DOMAIN_TAGS]:

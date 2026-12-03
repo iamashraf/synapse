@@ -1,0 +1,162 @@
+"""Goodbye before ending: the caller says they are done, the model calls end_call, code asks once for feedback; the next
+end_call (an answer or a refusal) or a silence says the goodbye and ends the call. A new request instead carries on.
+Behind SYNAPSE_CLOSING_FEEDBACK=1 (on for every test here but the one that checks the default)."""
+import asyncio
+
+import pytest
+from fake_llm import call, calls, say
+from session_harness import fake_job_ctx, harness, lost_card_harness, run_shutdown
+from test_idle_caller import idle, said, watched
+
+from livekit.agents import AgentTask
+from synapse.workers import agent, lines
+from synapse.workers.closing import REFUSED
+from synapse.workers.front_door import FrontDoor
+from synapse.workers.human import StaffOnCall
+from synapse.workers.knowledge import GeneralHelp
+from synapse.workers.lost_card import LostCard
+
+DONE = "No, that's everything, thanks"
+
+
+@pytest.fixture(autouse=True)
+def switched_on(monkeypatch):
+    monkeypatch.setenv("SYNAPSE_CLOSING_FEEDBACK", "1")
+
+
+def test_off_by_default_no_agent_holds_the_tool(monkeypatch):
+    monkeypatch.delenv("SYNAPSE_CLOSING_FEEDBACK")
+    assert "end_call" not in {t.id for t in FrontDoor().tools} | {t.id for t in LostCard().tools}
+
+
+def settle(h):
+    """A second on the harness clock: the goodbye drains and the session closes."""
+    idle(h, 1)
+
+
+def test_done_asks_once_for_feedback_and_keeps_the_call(tmp_path):
+    h = watched(harness(tmp_path, responses=[call(DONE, "end_call")]))
+    h.run(DONE)
+    assert said(h)[-1] == lines.FEEDBACK_ASK and lines.GOODBYE not in said(h) and not h.closed
+
+
+@pytest.mark.parametrize("answer", ["It was really helpful", "No thanks"])  # feedback, or a refusal: both close
+def test_the_answer_gets_the_goodbye_in_full_and_the_call_ends(tmp_path, answer):
+    h = watched(harness(tmp_path, responses=[call(DONE, "end_call"), call(answer, "end_call")]))
+    h.run(DONE)
+    h.run(answer)
+    settle(h)
+    assert said(h)[-2:] == [lines.FEEDBACK_ASK, lines.GOODBYE] and said(h).count(lines.FEEDBACK_ASK) == 1
+    assert h.said(lines.GOODBYE).allow_interruptions is False  # the caller cannot cut the goodbye off
+    assert h.closed and h.deps.closing == "done"
+
+
+def test_two_calls_in_one_turn_ask_and_do_not_say_goodbye(tmp_path):
+    h = watched(harness(tmp_path, responses=[calls(DONE, ("end_call", {}), ("end_call", {}))]))
+    h.run(DONE)
+    settle(h)
+    assert said(h)[-1] == lines.FEEDBACK_ASK and lines.GOODBYE not in said(h) and not h.closed
+
+
+def test_not_while_the_caller_is_asked_to_confirm(tmp_path):
+    h = watched(lost_card_harness(tmp_path, responses=[call("freeze my debit card", "request_freeze", card="card-1"),
+                                                       call(DONE, "end_call")]))
+    h.run("freeze my debit card")
+    assert isinstance(h.session.current_agent, AgentTask)
+    h.run(DONE)  # the confirmation takes the turn: the model is not asked
+    assert lines.FEEDBACK_ASK not in said(h) and lines.GOODBYE not in said(h) and not h.closed
+
+
+def test_silence_after_the_ask_gets_the_goodbye_not_are_you_still_there(tmp_path):
+    h = watched(harness(tmp_path, responses=[call(DONE, "end_call")]))
+    h.run(DONE)
+    idle(h)
+    assert said(h)[-2:] == [lines.FEEDBACK_ASK, lines.GOODBYE] and lines.STILL_THERE not in said(h) and h.closed
+
+
+def test_a_new_request_instead_carries_on_and_the_ask_is_not_repeated(tmp_path):
+    h = watched(harness(tmp_path, responses=[call(DONE, "end_call"), say("Actually, what time do you open?", "We open at nine."),
+                                             call("Great, bye", "end_call")]))
+    h.run(DONE)
+    h.run("Actually, what time do you open?")
+    assert said(h)[-1] == lines.FEEDBACK_ASK and not h.closed and h.deps.closing == "answered"
+    idle(h)  # a later silence is the usual idle path again
+    assert said(h)[-1] == lines.STILL_THERE and not h.closed
+    h.run("Great, bye")  # done again: asked once already, so straight to the goodbye
+    settle(h)
+    assert said(h).count(lines.FEEDBACK_ASK) == 1 and said(h)[-1] == lines.GOODBYE and h.closed
+
+
+@pytest.mark.parametrize("state", ["chat", "pin", "staff", "waiting", "passive"])
+def test_never_while_a_person_is_involved_the_keypad_is_open_or_on_a_chat(tmp_path, state):
+    h = watched(harness(tmp_path, responses=[call(DONE, "end_call")], channel="chat" if state == "chat" else "voice"))
+    if state == "pin":
+        h.deps.expecting = "pin"
+    elif state == "staff":
+        h.deps.staff = StaffOnCall()
+        h.deps.staff.joined("agent-human-ann")
+    elif state in ("waiting", "passive"):
+        h.deps.mode = state  # the turn gate holds the turn: the model is never asked
+    h.run(DONE)
+    assert lines.FEEDBACK_ASK not in said(h) and lines.GOODBYE not in said(h) and not h.closed and h.deps.closing == ""
+    if state in ("chat", "pin", "staff"):
+        assert h.tool_outputs() == [REFUSED]
+
+
+@pytest.mark.parametrize("engine", ["direct", "langgraph"])
+def test_a_flow_call_offers_the_tool_and_ends_the_same_way(tmp_path, monkeypatch, engine):
+    monkeypatch.setenv("FLOW_ENGINE", engine)
+    h = watched(harness(tmp_path, engine=True, responses=[call(DONE, "end_call"), call("No thanks", "end_call")]))
+    h.run(DONE)
+    h.run("No thanks")
+    settle(h)
+    assert "end_call" in h.fake.tools[-1]
+    assert said(h)[-2:] == [lines.FEEDBACK_ASK, lines.GOODBYE] and h.closed
+
+
+def test_every_agent_but_a_knowledge_one_holds_the_tool():
+    # a knowledge agent answers "thanks, bye" in code (ACK_LINE) and searches the rest, so a feedback answer never reaches its model
+    assert "end_call" in {t.id for t in FrontDoor().tools} and "end_call" in {t.id for t in LostCard().tools}
+    assert "end_call" not in {t.id for t in GeneralHelp().tools}
+
+
+def _entry(monkeypatch):
+    ctx = fake_job_ctx(monkeypatch)
+    box, built = [], agent.build_session
+    monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
+    return ctx, box
+
+
+def test_after_the_goodbye_the_job_ends_and_the_room_goes_after_the_closed_report(monkeypatch):
+    ctx, box = _entry(monkeypatch)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        box[0].closing = "done"  # closing.say_goodbye: the goodbye played and the session closed
+        ctx.session.handlers["close"](None)
+        await asyncio.sleep(0.01)
+        assert ctx.shutdown_reason == "caller done"
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert ctx.events.index("closed") < ctx.events.index("room deleted")  # the page's one rejoin is refused, then the room ends
+
+
+def test_a_caller_hang_up_is_unchanged(monkeypatch):
+    ctx, box = _entry(monkeypatch)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        ctx.session.handlers["close"](None)  # the caller hung up
+        await asyncio.sleep(0.01)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert ctx.shutdown_reason is None and "room deleted" not in ctx.events and "closed" in ctx.events
+
+
+def test_the_goodbye_plays_to_the_end_before_the_session_closes(tmp_path):
+    h = watched(harness(tmp_path, audio=1.0, responses=[call(DONE, "end_call"), call("No thanks", "end_call")]))  # a second a sentence
+    h.run(DONE)
+    h.run("No thanks")
+    idle(h, 5)
+    last = [i for i in h.session.history.items if i.type == "message" and i.role == "assistant"][-1]
+    assert last.text_content == lines.GOODBYE and not last.interrupted and h.closed

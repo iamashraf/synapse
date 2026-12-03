@@ -1216,6 +1216,44 @@
         "title": "CoverageOut",
         "type": "object"
       },
+      "DayCost": {
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleCost"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "total_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Usd"
+          },
+          "unpriced": {
+            "title": "Unpriced",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "roles",
+          "total_usd",
+          "unpriced",
+          "day"
+        ],
+        "title": "DayCost",
+        "type": "object"
+      },
       "Decide": {
         "additionalProperties": false,
         "properties": {
@@ -1699,6 +1737,47 @@
           "required"
         ],
         "title": "FieldOut",
+        "type": "object"
+      },
+      "FleetCost": {
+        "properties": {
+          "by_day": {
+            "items": {
+              "$ref": "#/components/schemas/DayCost"
+            },
+            "title": "By Day",
+            "type": "array"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleCost"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "total_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Usd"
+          },
+          "unpriced": {
+            "title": "Unpriced",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "roles",
+          "total_usd",
+          "unpriced",
+          "by_day"
+        ],
+        "title": "FleetCost",
         "type": "object"
       },
       "FlowList": {
@@ -3048,6 +3127,10 @@
             ],
             "title": "Cost Usd"
           },
+          "hit_rate": {
+            "title": "Hit Rate",
+            "type": "number"
+          },
           "input": {
             "title": "Input",
             "type": "integer"
@@ -3086,7 +3169,8 @@
           "output",
           "cost_usd",
           "priced",
-          "calls"
+          "calls",
+          "hit_rate"
         ],
         "title": "RoleCost",
         "type": "object"
@@ -6321,7 +6405,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CostReport"
+                  "$ref": "#/components/schemas/FleetCost"
                 }
               }
             },

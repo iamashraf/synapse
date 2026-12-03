@@ -1,4 +1,5 @@
-"""LLM cost per role: GET /api/calls/{id}/cost (calls.watch) and GET /api/cost?days=N (cost.read, admin).
+"""LLM cost per role: GET /api/calls/{id}/cost (calls.watch) and GET /api/cost?days=N (cost.read: supervisor), with a per-day split.
+`hit_rate` is the prompt-cache share of a role's input tokens (synapse.usage.hit_rate), over the same rows as its cost.
 
 Reads the usage_summary lines the workers append to USAGE_SUMMARY_FILE (synapse.usage.log_usage_summary). Only counts and
 USD leave: each field is picked by name, so call text in a line can never reach a response. A role is counted once per
@@ -13,6 +14,8 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
+
+from synapse.usage import hit_rate
 
 from .auth import Subject, require
 from .errors import ApiError
@@ -34,12 +37,21 @@ class RoleCost(BaseModel):
     cost_usd: float | None
     priced: bool
     calls: int
+    hit_rate: float
 
 
 class CostReport(BaseModel):
     roles: list[RoleCost]
     total_usd: float | None
     unpriced: bool
+
+
+class DayCost(CostReport):
+    day: str  # UTC date, YYYY-MM-DD
+
+
+class FleetCost(CostReport):
+    by_day: list[DayCost]  # oldest first; a day with no usage line is absent
 
 
 class CallCost(CostReport):
@@ -96,7 +108,7 @@ def _report(rows: list[tuple[str, dict]]) -> dict:
         elif t["priced"]:
             t["cost_usd"] += r["cost_usd"]
         t["calls"].add(r["call"])
-    items = [RoleCost(**{**t, "calls": len(t["calls"])}) for t in sorted(roles.values(), key=lambda t: ROLES.index(t["role"]))]
+    items = [RoleCost(**{**t, "calls": len(t["calls"]), "hit_rate": hit_rate(t["input"], t["cache_read"], t["cache_creation"])}) for t in sorted(roles.values(), key=lambda t: ROLES.index(t["role"]))]
     unpriced = any(not i.priced for i in items)
     return {"roles": items, "total_usd": None if unpriced else sum(i.cost_usd for i in items), "unpriced": unpriced}
 
@@ -115,9 +127,11 @@ def build_router() -> APIRouter:
             raise ApiError(404, "not_found", "Nothing was found here.")
         return {"call_id": call_id, **call_report(call_id)}
 
-    @r.get("/cost", response_model=CostReport)
+    @r.get("/cost", response_model=FleetCost)
     def cost(days: int = Query(7, ge=1, le=90), who: Subject = Depends(require("cost.read"))):
         since = datetime.now(timezone.utc) - timedelta(days=days)
-        return _report([(k[1], {**v, "call": k[0]}) for k, v in _read().items() if v["at"] >= since])
+        rows = [(k[1], {**v, "call": k[0]}) for k, v in _read().items() if v["at"] >= since]
+        day = lambda x: x[1]["at"].date().isoformat()  # noqa: E731
+        return {**_report(rows), "by_day": [{"day": d, **_report([x for x in rows if day(x) == d])} for d in sorted({day(x) for x in rows})]}
 
     return r

@@ -124,3 +124,17 @@ def test_an_oversize_file_is_read_from_its_tail_only(env, monkeypatch):  # mutan
     monkeypatch.setattr(cost_api, "MAX_BYTES", len(new) + 600)
     assert env.sup.get(f"/api/calls/{CALL}/cost").json()["total_usd"] == pytest.approx(0.01)
     assert env.sup.get(f"/api/calls/{OTHER}/cost").json()["roles"] == []
+
+
+def test_overview_splits_by_day_and_reports_cache_hit_rate(env):
+    hit = json.loads(row(voice=0.01))
+    hit["agents"]["voice"].update(input=20, cache_read=60, cache_creation=20)  # 60 of 100 input tokens came from the cache
+    put(env, json.dumps(hit), row(call=OTHER, at=now(2), voice=0.5))  # 100 uncached input tokens
+    d = env.sup.get("/api/cost?days=7").json()
+    earlier, today = d["by_day"]
+    assert earlier["day"] < today["day"]
+    assert by_role(today)["voice"]["cost_usd"] == pytest.approx(0.01) and by_role(earlier)["voice"]["cost_usd"] == pytest.approx(0.5)
+    assert d["total_usd"] == pytest.approx(0.51)  # the window total is unchanged by the split
+    assert by_role(today)["voice"]["hit_rate"] == 0.6 and by_role(earlier)["voice"]["hit_rate"] == 0.0
+    assert by_role(d)["voice"]["hit_rate"] == 0.3  # 60 cached of 200 input tokens
+    assert "by_day" not in env.sup.get(f"/api/calls/{CALL}/cost").json()

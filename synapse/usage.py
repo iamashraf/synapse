@@ -203,6 +203,11 @@ def log_usage_summary(ledger: UsageLedger, call_id: str, framework: dict | None,
     return payload
 
 
+def hit_rate(input: int, cache_read: int, cache_creation: int) -> float:
+    """cache_read / all input tokens, 0.0 when there were none. The one definition cache_report and the console cost API share."""
+    return round(cache_read / t, 4) if (t := input + cache_read + cache_creation) else 0.0
+
+
 def cache_report(path: str) -> dict[str, dict]:
     """Cache hit rate per role from the usage_summary lines in `path` (USAGE_SUMMARY_FILE): cache_read / all input.
     python -m synapse.usage <file> prints it. A role at 0 with requests > 0 is not caching (prefix under the
@@ -218,8 +223,7 @@ def cache_report(path: str) -> dict[str, dict]:
                     out.setdefault(role, Counter()).update({k: _n(u.get(k)) for k in ("requests", "input", "cache_read", "cache_creation")})
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue  # a torn or foreign line
-    return {r: {**c, "hit_rate": round(c["cache_read"] / t, 4) if (t := c["input"] + c["cache_read"] + c["cache_creation"]) else 0.0}
-            for r, c in out.items()}
+    return {r: {**c, "hit_rate": hit_rate(c["input"], c["cache_read"], c["cache_creation"])} for r, c in out.items()}
 
 
 if __name__ == "__main__":

@@ -742,7 +742,8 @@ async def report_closed(client, reason: str = "closed") -> bool:
     """At hang-up: tell call-state the call is over, and why (store.END_REASONS). A transport error or a 5xx is tried again;
     a 4xx is final (403: a newer worker owns the call; 404: call-state no longer has it). False when call-state never got
     the report. A failure is logged (its type only) and never raises."""
-    log.info("call %s: ended: %s", client.call_id, reason)  # a closed-vocabulary word, never caller data
+    # the worker's view, not the record: call-state keeps the first end, and a hang-up button's end looks like caller_left here
+    log.info("call %s: worker reports the end as: %s", client.call_id, reason)  # a closed-vocabulary word, never caller data
     for attempt in range(1, CLOSED_TRIES + 1):
         try:
             await client.closed(reason)

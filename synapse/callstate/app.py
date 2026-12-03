@@ -562,6 +562,10 @@ class FlowStepBody(BaseModel):
     step: str = Field(max_length=24, pattern=f"^{STEP_ID.pattern}$")
 
 
+class FlowEnteredBody(FlowStepBody):
+    started: bool = False  # True: the step's line has started playing (its effects are not done yet)
+
+
 class FlowSpokenBody(FlowStepBody):
     interrupted: bool
     chars: int = Field(ge=0, le=1_000_000)  # a count; the spoken text never reaches call-state
@@ -2864,12 +2868,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                            lambda call, part: flowstate.turn(part, clock(), time.time(), flow_audit(call)))
 
     @app.post("/calls/{call_id}/flow/entered")
-    def flow_entered(call_id: str, body: FlowStepBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
+    def flow_entered(call_id: str, body: FlowEnteredBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
                      _gate=worker_gate("call.flow_entered")):
         def change(call, part):
             if body.step != part["pos"]["step"]:
                 raise HTTPException(409, "not the current step")
-            flowstate.entered(part)
+            (flowstate.started if body.started else flowstate.entered)(part)
         return flow_change(call_id, authorization, x_caller_sid, change)
 
     @app.post("/calls/{call_id}/flow/spoken")

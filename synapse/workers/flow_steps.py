@@ -63,6 +63,13 @@ class StepRealiser:
         except Exception as e:  # the type only: a missed post only means a redispatch repeats the effect
             log.warning("could not post flow entered: %s", type(e).__name__)
 
+    async def line_started(self, step: str) -> None:
+        """Tell call-state this step's line has started playing (the console shows a read-back as playing)."""
+        try:
+            await self.client.flow_started(step)
+        except Exception as e:  # the type only: a missed post changes nothing in the call
+            log.warning("could not post flow started: %s", type(e).__name__)
+
     async def enter(self, view: PositionView, session, *, first: bool = False) -> None:
         self._ask = None
         if view.step in pace.DIGIT_STEPS and session is not None and session.userdata.digit_pace is not None:

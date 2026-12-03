@@ -134,23 +134,17 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
         expect(await confirmStep(f.end, 60000), 'the freeze is asked for (the call is on the confirm step)').toBe(true);
       }
       expect((await call.actions()).map((a) => a.action), 'nothing confirmed yet').not.toContain('confirm_freeze');
-      // in one evaluate (slowMo delays every Playwright call): wait for the read-back to start, 600 ms in, play "Yes." over it
+      // call-state says when the read-back plays: "playing" from its own first audio, "heard" once it played to the end (workers/confirm.py
+      // sets it from the read-back's speech handle). Not the audio level: a model line can play first and the read-back's audio comes seconds later.
+      const readback = async () => (await call.record()).readback;
+      await expect.poll(readback, { message: 'the read-back started playing', timeout: 30000, intervals: [250] }).toBe('playing');
+      const rose = Date.now();
       const b64 = readFileSync(wav('yes')).toString('base64');
-      const early = await page.evaluate(async ([b, since]) => {
-        const M = window.__mix, t0 = Date.now();
-        while (M.lastLoud <= since) { if (Date.now() - t0 > 15000) return null; await new Promise((r) => setTimeout(r, 20)); }
-        const rose = Date.now();
-        await new Promise((r) => setTimeout(r, 600));
-        const [start, end] = await M.say(b, 'early-yes');
-        return { rose, start, end, talking: M.quietMs() < 400 };
-      }, [b64, Date.now() - 300]);
-      expect(early, 'the read-back started').not.toBeNull();
-      console.log(`early yes ${early.start - early.rose} to ${early.end - early.rose} ms after the read-back began; assistant still speaking at its end: ${early.talking}`);
-      // the read-back pauses between its sentences: the yes may end in a pause, so the read-back must also go on speaking after it
-      const resumed = early.talking || await page.evaluate((end) => new Promise((res) => { const t0 = Date.now(); const id = setInterval(() => { if (window.__mix.lastLoud > end) { clearInterval(id); res(true); } else if (Date.now() - t0 > 2500) { clearInterval(id); res(false); } }, 50); }), early.end);
-      expect(resumed, 'the early yes came inside the read-back (it went on speaking after it; otherwise it proves nothing)').toBe(true);
-      await page.waitForFunction(() => window.__mix.quietMs() >= 1200, null, { timeout: 30000, polling: 100 });
-      const rbEnd = Date.now() - 1200; // the read-back ended when the quiet began
+      const [start, end] = await page.evaluate((b) => window.__mix.say(b, 'early-yes'), b64); // "Yes." over its first words
+      console.log(`early yes ${start - rose} to ${end - rose} ms after the read-back was seen playing`);
+      expect(await readback(), 'the early yes ended while the read-back was still playing (otherwise it proves nothing)').toBe('playing');
+      await expect.poll(readback, { message: 'the read-back played to the end', timeout: 30000, intervals: [250] }).toBe('heard');
+      const rbEnd = Date.now();
       await pause(page, 1500); // the answer window's 1.0 s endpointing plus margin: an accepted yes would have acted by now
       const tr = await call.transcript();
       expect(tr.some((x) => x.who === 'agent' && READBACK.test(x.text)), 'the full read-back is in the transcript').toBe(true);

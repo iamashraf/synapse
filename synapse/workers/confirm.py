@@ -39,9 +39,11 @@ class ActionOutcome:
 
 class ConfirmedAction(AgentTask[ActionOutcome]):
     def __init__(self, readback: str, confirm: Callable[[], Awaitable[dict]], act: Callable[[], Awaitable[dict]],
-                 *, decide: Callable[[str], str], ask_again: str, wait: float | None = None, channel: str = "voice"):
+                 *, decide: Callable[[str], str], ask_again: str, wait: float | None = None, channel: str = "voice",
+                 on_playing: Callable[[], None] | None = None):
         """decide(text) -> "yes", "no" or "unclear". On "unclear" the caller is asked once more (ask_again, a fixed
-        line); a second "unclear" ends the task with nothing done."""
+        line); a second "unclear" ends the task with nothing done. on_playing() is called once, when the read-back's
+        own audio starts (not while an earlier line still plays)."""
         # llm=None: no model step can run inside this task, whatever happens. No early reply either, so the yes
         # is never sent to a model ahead of the hook.
         super().__init__(instructions="Confirm one action by code. No model reply.", tools=[], llm=None,
@@ -49,6 +51,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
                                         # a typed answer has no endpointing: the slower wait is for speech only
                                         **({} if channel == "chat" else {"endpointing": {"min_delay": ANSWER_MIN_DELAY}})})
         self._readback, self._confirm, self._act, self._decide, self._ask_again = readback, confirm, act, decide, ask_again
+        self._on_playing = on_playing
         self._wait = WAIT_SECONDS if wait is None else wait  # read at run time, so a test can shorten it
         self._heard_from: float | None = None  # wall clock when the read-back finished playing; None until then
         self._watch: asyncio.Task | None = None
@@ -85,7 +88,18 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         self.session.on("user_state_changed", self._on_activity)
         # not interruptible: consent is given only after the whole question, so a yes spoken over it is dropped
         speech = self.session.say(self._readback, allow_interruptions=False)
+        if self._on_playing is not None:
+            self._when_playing(speech, self._on_playing)
         self._watch = asyncio.create_task(self._listen_after(speech))
+
+    def _when_playing(self, speech, then: Callable[[], None]) -> None:
+        """then() once `speech` starts playing: the session turns to speaking while it is the current speech."""
+        def state(ev) -> None:
+            if ev.new_state == "speaking" and self.session.current_speech is speech:
+                self.session.off("agent_state_changed", state)
+                then()
+        self.session.on("agent_state_changed", state)
+        speech.add_done_callback(lambda _: self.session.off("agent_state_changed", state))
 
     async def _listen_after(self, speech) -> None:
         await speech

@@ -193,12 +193,11 @@ class LostCard(AccountTools, SynapseAgent):
         over: str | None = "failed"  # what call-state is told if the confirmation ends without a freeze (None: a freeze ran)
         try:
             try:  # readback refuses a kind or last 4 that is not plain data: then nothing is read and nothing is frozen
-                if engine is not None:
-                    engine.entered_after(context.userdata.lines.readback(kind, last4))
+                playing = None if engine is None else engine.entered_after(context.userdata.lines.readback(kind, last4))
                 for _ in range(MAX_CORRECTIONS + 1):  # a colleague corrected the card: the yes for the old one was refused, ask again
                     outcome = await ConfirmedAction(context.userdata.lines.readback(kind, last4), lambda: seen(client.confirm_freeze(card, **fl)), freeze,
                                                     decide=lambda text: answer(text, kind, last4), ask_again=context.userdata.lines.FREEZE_ASK_AGAIN,
-                                                    channel=context.userdata.channel)
+                                                    channel=context.userdata.channel, on_playing=playing)
                     if (outcome.result or {}).get("refused") != "detail corrected" or (fixed := await corrected(client, context.userdata.call_id)) is None:
                         break
                     card, kind, last4 = fixed
@@ -329,8 +328,7 @@ class LostCard(AccountTools, SynapseAgent):
         try:
             try:
                 text = lines.order_readback(kind, last4)
-                if engine is not None:
-                    engine.entered_after(text)
+                playing = None if engine is None else engine.entered_after(text)
                 async def order():
                     try:
                         return await seen(client.order_card(card, **fl))
@@ -339,7 +337,8 @@ class LostCard(AccountTools, SynapseAgent):
                         return {"late": await self._ordered(client, card)}
                 for _ in range(MAX_CORRECTIONS + 1):  # a colleague corrected the card: the yes for the old one was refused, ask again
                     outcome = await ConfirmedAction(lines.order_readback(kind, last4), lambda: seen(client.confirm_order_card(card, **fl)), order,
-                                                    decide=lambda t: answer(t, kind, last4), ask_again=lines.action_ask_again())
+                                                    decide=lambda t: answer(t, kind, last4), ask_again=lines.action_ask_again(),
+                                                    on_playing=playing)
                     if (outcome.result or {}).get("refused") != "detail corrected" or (fixed := await corrected(client, context.userdata.call_id)) is None:
                         break
                     card, kind, last4 = fixed

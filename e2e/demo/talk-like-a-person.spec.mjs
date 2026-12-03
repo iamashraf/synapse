@@ -103,7 +103,13 @@ test(`${ID} talk like a person: a pause, an interruption, two questions, a chang
       const asked = await mixSay(page, wav('long'), 'long');
       // wait for the answer to start, let it run, then play the interruption over it (one evaluate: slowMo delays every Playwright call)
       await page.waitForFunction((since) => window.__mix.lastLoud > since, asked.end, { timeout: 120000, polling: 100 });
-      await pause(page, BARGE_AFTER_MS);
+      // a filler line can come first, then a lookup: wait for BARGE_AFTER_MS of unbroken speech, not for time after the first sound
+      await page.evaluate(() => { window.__talkFrom = 0; });
+      await page.waitForFunction((ms) => {
+        if (window.__mix.quietMs() >= 600) { window.__talkFrom = 0; return false; }
+        window.__talkFrom ||= Date.now();
+        return Date.now() - window.__talkFrom >= ms;
+      }, BARGE_AFTER_MS, { timeout: 120000, polling: 100 }).catch(() => {});
       const talking = await page.evaluate(() => window.__mix.quietMs() < 600);
       expect(talking, 'the assistant was still speaking when the caller cut in (a short answer proves nothing)').toBe(true);
       const cut = await mixSay(page, wav('cut'), 'cut');

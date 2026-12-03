@@ -1,13 +1,13 @@
 [
-  {"id": "title", "text": "This is the Builder chat. An admin describes a flow in words, and the assistant proposes it.", "caption": "Builder chat"},
-  {"id": "safe", "text": "The page says it plainly: nothing is activated by chat.", "caption": "Nothing is activated by chat"},
+  {"id": "title", "text": "This is the flow workspace. The canvas is on the left and the builder chat is on the right.", "caption": "Flow workspace"},
+  {"id": "empty", "text": "This flow has no draft yet, so the canvas is empty.", "caption": "No draft yet"},
   {"id": "start", "text": "The admin starts a chat.", "caption": "Start a chat"},
   {"id": "ask", "text": "Then asks for a flow that greets, answers branch hours, and hands to a person when asked.", "caption": "Describe the flow"},
   {"id": "wait", "text": "The assistant is working on it.", "caption": "The assistant is working"},
-  {"id": "proposal", "text": "It proposes the flow as a change. Nothing is saved yet: the card says, Waiting for you.", "caption": "Proposed. Waiting for you"},
-  {"id": "changes", "text": "The card lists every change, with its risk, so the admin keeps only what they want.", "caption": "Every change, and its risk"},
+  {"id": "proposal", "text": "It proposes the flow as a change, under Proposals. Nothing is saved yet.", "caption": "A proposed change"},
+  {"id": "changes", "text": "The card lists every change, so the admin keeps only what they want.", "caption": "Every change"},
   {"id": "save", "text": "Only the admin's click saves it, and only as a draft.", "caption": "Save as draft"},
-  {"id": "saved", "text": "Saved as draft. It is not a flow yet.", "caption": "Saved as a draft"},
-  {"id": "review", "text": "The admin can review the whole draft, and it checks out as valid.", "caption": "Review the draft"},
-  {"id": "close", "text": "It still has to pass the gate and be promoted before any caller can use it.", "caption": "Not live until it is promoted"}
+  {"id": "redraw", "text": "The canvas redraws from the saved draft. The label says, Draft revision.", "caption": "The canvas shows the draft"},
+  {"id": "saved", "text": "The saved proposal moves under Saved.", "caption": "Saved"},
+  {"id": "close", "text": "Submit is the next step. It was not pressed, so the flow is still only a draft.", "caption": "Still a draft"}
 ]

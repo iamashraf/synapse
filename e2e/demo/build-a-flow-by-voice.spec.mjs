@@ -1,5 +1,6 @@
 // Demo build-a-flow-by-voice (BD16): one admin seat. The admin speaks one request in the builder chat; local Whisper writes it down,
 // the assistant proposes a whole new flow, voice mode saves it into a draft, and Workflows' Test draft runs the code checks on it.
+// Filmed in the flow workspace (/builder/flows/<name>: canvas beside chat); the canvas redraws from the saved draft.
 // Nothing is published. One continuous narrated take, no cards. Storyboard and limits: demos/build-a-flow-by-voice/README.md.
 // The admin's voice is a Kokoro WAV played as the microphone (console-voice.mjs); it is recorded into call-audio-admin.webm for the mux.
 // Writes $DEMO_OUT/voice-builder-flow.json (the flow name the assistant chose) for edit-a-flow-by-voice and republish-a-flow-by-voice.
@@ -30,7 +31,8 @@ test(`${ID} speak a new flow into a checked draft`, async ({ kase }) => {
     const before = new Set(blocks.filter((x) => x.kind === 'flow').map((x) => x.name));
     if (before.has(EXPECT)) throw new Error(`refused: the studio already has a flow ${EXPECT} (an earlier take). Retake with a new name: BUILDER_FLOW_WORDS for the WAVs and DEMO_BUILDER_FLOW here (README, Retake). Nothing was spent.`);
     const b = builderChat(page);
-    await b.open();
+    await b.openWorkspace(EXPECT); // the workspace of a flow with no draft yet: an empty canvas, the chat beside it
+    await expect(page.getByText('No draft yet', { exact: true }), 'no draft of this name yet').toBeVisible();
     await demoTag(page);
 
     const n = narrator(kase, lines, { page, dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 });
@@ -57,21 +59,21 @@ test(`${ID} speak a new flow into a checked draft`, async ({ kase }) => {
     expect(p.issues, 'the proposal has no problems').toEqual([]);
     saveFlow(p.name);
     console.log(`flow: ${p.name}`);
+    // voice mode saves the proposal as it arrives (the workspace saves only this flow's); the canvas redraws from the new draft
+    await b.savedProposal(p.name);
+    await expect(page.getByText('No draft yet', { exact: true })).toBeHidden();
+    const draft = await page.request.get(`${CONSOLE}/api/studio/drafts/flow/${p.name}`);
+    expect(draft.status(), `the draft of ${p.name} exists`).toBe(200);
+    await n.point('proposal', b.canvas, { hold: 1800, pad: 4 });
+    await b.openSaved();
     const card = b.proposal(p.name);
-    await n.point('proposal', card, { hold: 1500, pad: 4 });
-    await expect(card, 'voice mode saved the proposal').toContainText('Saved as draft', { timeout: 30000 });
-    await n.point('saved', card.getByText('Saved as draft').first(), { hold: 1200, pad: 6 });
-
-    const review = card.getByRole('button', { name: 'Review draft' });
-    await n.show('review', review, async () => { await clearPointer(page); await review.click(); }, { actAt: 1500, hold: 600 });
-    const draft = page.getByRole('region', { name: `Draft ${p.name}` });
-    await expect(draft.getByLabel('The whole draft'), 'the whole draft is shown').toContainText(p.name);
-    await n.point('whole', draft, { hold: 1800, pad: 4 });
+    await n.point('saved', card, { hold: 1500, pad: 4 });
+    await n.point('whole', b.rev, { hold: 1800, pad: 6 });
 
     // Workflows: Test draft runs the code checks and the flow walk (the assistant's own sandbox tool is not wired in this build)
     const w = workflow(page, p.name);
-    const open = card.getByRole('link', { name: 'Open in Workflows' }).first();
-    await n.show('workflows', open, async () => { await clearPointer(page); await open.click(); }, { actAt: 1800, hold: 600 }); // a router link: no reload, the mixer keeps recording
+    const nav = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Workflows', exact: true });
+    await n.show('workflows', nav, async () => { await clearPointer(page); await w.viaNav(); }, { actAt: 1800, hold: 600 }); // router links: no reload, the mixer keeps recording
     await expect(page.getByRole('heading', { level: 1 }), 'the flow page').toContainText(p.name);
     const testBtn = page.getByRole('button', { name: 'Test draft' });
     await n.show('test', testBtn, async () => { await clearPointer(page); await testBtn.click(); }, { actAt: 2000, hold: 600 });

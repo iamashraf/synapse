@@ -2,7 +2,7 @@
 // Publish, Run gate, Promote to test, Promote to live with the typed password). Then one spoken change becomes v2 the same way, and a
 // rollback to v1 makes v3, which goes live again. Voice only describes changes; every gate, promotion and rollback is a click, and every
 // promotion to live asks for the password: by design. One continuous narrated take, no cards. Storyboard and limits: its README.
-// Needs $DEMO_OUT/voice-builder-flow.json (or DEMO_BUILDER_FLOW) and a flow with no versions yet. The password is the seat's roster
+// The spoken change is filmed in the flow workspace (/builder/flows/<name>, canvas beside chat). Needs $DEMO_OUT/voice-builder-flow.json (or DEMO_BUILDER_FLOW) and a flow with no versions yet. The password is the seat's roster
 // password, typed into the password dialog (dots), never printed. No line is bound to the flow; going live writes the studio bundle call-state reads (owner GO, README).
 // Leaves: versions v1 (retired), v2 (retired), v3 (live) in the studio and the signed bundle; one studio chat. Live only; DEMO_CONFIRM=1.
 import { test, expect, signIn, chatCloser, CONSOLE, FIXTURES } from './lib.mjs';
@@ -68,22 +68,20 @@ test(`${ID} go live, change by voice, go live again, roll back`, async ({ kase }
     }, { actAt: 2500, hold: 800 });
     await n.point('v1-live', w.row(1), { hold: 1500, pad: 4 });
 
-    // v2: one spoken change
+    // v2: one spoken change, in the flow workspace (canvas beside the chat)
     const b = builderChat(page);
     const toBuilder = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Builder chat', exact: true });
-    await n.show('to-builder', toBuilder, async () => { await clearPointer(page); await b.open({ via: toBuilder }); await b.voiceOn(); }, { actAt: 1500, hold: 600 });
+    await n.show('to-builder', toBuilder, async () => { await clearPointer(page); await b.openWorkspace(flow, { via: toBuilder }); await b.voiceOn(); }, { actAt: 1500, hold: 600 });
     const ask = await b.speak('bd18-update');
     await expect(ask, 'Whisper heard the change').toContainText(/three turns/i);
     await n.point('working', b.job, { hold: 600, pad: 4 });
     await b.answered();
     const p = (await b.proposalItems()).filter((x) => x.kind === 'flow' && x.name === flow).at(-1);
     expect(p?.issues, `a valid change to ${flow}`).toEqual([]);
-    const card = b.proposal(flow);
-    await expect(card, 'voice mode saved the change').toContainText('Saved as draft', { timeout: 30000 });
-    await n.point('saved', card, { hold: 1500, pad: 4 });
-    const toWorkflow = card.getByRole('link', { name: 'Open in Workflows' }).first(); // a router link: no reload, the mixer keeps recording
-    await n.show('v2', toWorkflow, async () => {
-      await clearPointer(page); await toWorkflow.click(); await testAndPublish(2); await toLive(2);
+    await b.savedProposal(flow); // voice mode saved the change: the canvas redraws and the pill reads Draft rev
+    await n.point('saved', b.canvas, { hold: 1500, pad: 4 });
+    await n.show('v2', page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Workflows', exact: true }), async () => {
+      await clearPointer(page); await w.viaNav(); await testAndPublish(2); await toLive(2); // router links: no reload, the mixer keeps recording
     }, { actAt: 1500, hold: 800 });
     await n.show('v2-live', w.row(2), async () => {
       await clearPointer(page);

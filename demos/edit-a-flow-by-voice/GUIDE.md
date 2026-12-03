@@ -9,13 +9,13 @@ These steps repeat the demo without the spec, with your own microphone. Addresse
 
 ## Steps
 
-1. Sign in as `demo-admin-sup` and open Builder chat (`/builder`). Press Start chat, then Start voice input.
+1. Sign in as `demo-admin-sup` and open `/builder/flows/hours_line`. Expect the canvas and a label "Draft rev" and a number. Press Start chat, then Start voice input.
 2. Say: "Change the hours line flow. If the caller is still not helped after two turns, hand them to a person." Then pause.
 3. Expect your words as a "You" message, then "Working", then "Done".
-4. Expect a card "Proposed change to hours_line" that lists only the changed parts, each with Was and Now. Expect it to turn to "Saved as draft".
+4. Expect the canvas to redraw and the revision in the label to go up. Open "Saved (1)": a card "Proposed change to hours_line" lists only the changed parts, each with Was and Now.
 5. Say: "Undo that." Then pause.
-6. Expect a second card for hours_line with the reverse change, saved as a draft.
-7. Press Stop voice input, then Review draft on the newest card. Expect "Draft hours_line", a higher revision, and no hand-off after two turns in the body.
+6. Expect the revision to go up again, and "Saved (2)" to hold a second card with the reverse change.
+7. Press Stop voice input. Expect the label with a higher revision, and a canvas without the hand-off after two turns.
 
 ## Reset
 

@@ -15,10 +15,10 @@ These steps repeat the demo without the spec, with your own microphone. Addresse
 4. Open Actions for v1, choose Run gate, confirm. Expect "Gate passed on v1."
 5. Open Actions for v1, choose Promote to test, confirm. Expect "v1 is in test."
 6. Open Actions for v1, choose Promote to live, confirm. In "Confirm it is you", type the password and press Confirm. Expect "v1 is live in the studio."
-7. Open Builder chat, press Start chat, then Start voice input.
+7. Open Builder chat, then "Open a flow with its canvas and chat", then hours_line. Press Start chat, then Start voice input.
 8. Say: "Change the hours line flow. If the caller is still not helped after three turns, hand them to a person." Then pause.
-9. Expect "Done" and a card "Proposed change to hours_line" that turns to "Saved as draft". Press Stop voice input.
-10. Press Open in Workflows on the card. Press Test draft, then Publish. Expect "Published v2."
+9. Expect "Done", then the canvas redraws and the label reads "Draft rev" and a number. The card is under "Saved (1)". Press Stop voice input.
+10. In the Main menu press Workflows and open hours_line. Press Test draft, then Publish. Expect "Published v2."
 11. On v2: Run gate, then Promote to test. Expect "Gate passed on v2." and "v2 is in test."
 12. On v2: Promote to live, type the password. Expect "v2 is live in the studio." and v1 "Retired".
 13. On v1: Roll back to this, confirm. Type the password if asked. Expect "Rolled back: v3 is a new candidate."

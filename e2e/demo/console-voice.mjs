@@ -34,7 +34,7 @@ export function wavsReady(names) {
   if (missing.length) throw new Error(`missing ${missing.join(', ')} in ${WAVS}: run DEMO_SET=builder scripts/demo_caller_wavs.sh ${WAVS}`);
 }
 
-// The builder chat on one page. Every wait has a timeout and a message, so a refused or stuck turn fails the take with a reason.
+// The builder chat on one page (/builder, or the flow workspace). Every wait has a timeout and a message, so a refused or stuck turn fails the take with a reason.
 export function builderChat(page) {
   const b = {};
   b.log = page.getByRole('log', { name: 'Conversation' });
@@ -44,12 +44,41 @@ export function builderChat(page) {
   b.mic = page.getByRole('button', { name: /^(Start|Stop) voice input$/ });
   b.proposals = page.getByRole('article', { name: /Proposed change to / });
   // `via` (a router link, such as the Main nav's Builder chat) keeps the page, and with it MIXER_INIT's recorder; a goto starts a new one
-  b.open = async ({ via } = {}) => {
-    if (via) await via.click(); else await page.goto(`${CONSOLE}/builder`);
+  const startChat = async () => {
     const started = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/studio/chat/sessions'));
     await page.getByRole('button', { name: 'Start chat' }).click();
     b.sid = (await (await started).json()).id;
     await expect(page.getByRole('textbox', { name: 'Message to the assistant' }), 'the chat opened').toBeVisible({ timeout: 30000 });
+  };
+  b.open = async ({ via } = {}) => {
+    if (via) await via.click(); else await page.goto(`${CONSOLE}/builder`);
+    await startChat();
+  };
+  // The flow workspace (/builder/flows/:name): the canvas beside the chat. With `via` (the Main nav's Builder chat link) it walks the
+  // router links, Builder chat, the flow list, the flow, so the page and MIXER_INIT's recorder stay. Its cards are plain (no status
+  // pill), a saved card sits under "Saved (n)", and the bar's pill "Draft rev N" follows the draft (the page polls it every 3 seconds).
+  b.openWorkspace = async (name, { via } = {}) => {
+    if (via) {
+      await via.click();
+      await page.getByRole('link', { name: 'Open a flow with its canvas and chat' }).click();
+      await page.getByRole('link', { name: `Open ${name}`, exact: true }).click();
+    } else await page.goto(`${CONSOLE}/builder/flows/${name}`);
+    await startChat();
+  };
+  b.canvas = page.getByRole('region', { name: 'Flow workspace' });
+  b.rev = b.canvas.getByText(/^Draft rev \d+$/);
+  b.revNumber = async () => Number((await b.rev.innerText()).replace(/\D/g, ''));
+  b.savedBox = page.getByText(/^Saved \(\d+\)$/);
+  // the newest proposal for `name` is saved (the API says so: the plain card shows no status), and the canvas shows a draft revision
+  b.savedProposal = async (name, { timeout = 60000 } = {}) => {
+    await expect.poll(async () => (await b.proposalItems()).filter((x) => x.kind === 'flow' && x.name === name).at(-1)?.status, { message: `the proposal for ${name} was saved`, timeout }).toBe('accepted');
+    await expect(b.rev, 'the canvas shows the saved draft').toBeVisible({ timeout: 30000 });
+  };
+  // opens the Saved (n) disclosure, where the saved cards (their changes, their Undo) sit
+  b.openSaved = async () => {
+    const details = page.locator('details.builder-ws-saved');
+    if (!(await details.evaluate((e) => e.open))) await b.savedBox.click();
+    await expect(details.getByRole('article').last(), 'the saved card is open').toBeVisible();
   };
   b.voiceOn = async () => {
     await b.mic.click();
@@ -80,6 +109,11 @@ export function builderChat(page) {
 export function workflow(page, name) {
   const w = {};
   w.goto = () => page.goto(`${CONSOLE}/workflows/flow/${name}`);
+  // the same page by the Main nav's Workflows link and the flow's row, so the page (and the mixer's recorder) stays
+  w.viaNav = async () => {
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Workflows', exact: true }).click();
+    await page.getByRole('link', { name: `Open ${name}`, exact: true }).click();
+  };
   w.row = (v) => page.getByTestId(`wf-version-v${String(v).padStart(3, '0')}`);
   w.menu = async (v) => {
     await w.row(v).getByRole('button', { name: `Actions for v${v}` }).click();

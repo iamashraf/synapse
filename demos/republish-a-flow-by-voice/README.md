@@ -11,11 +11,11 @@ The draft from the two voice demos goes live as v1 by clicks: Test draft, Publis
 | v1 | Workflows `/workflows/flow/<name>`: Test draft "No problems found.", Publish "Published v1.", the v1 row | G9 |
 | Gate and test | Actions for v1: Run gate "Gate passed on v1.", Promote to test "v1 is in test." | G9 |
 | Live | Promote to live, the "Confirm it is you" password dialog (dots), "v1 is live in the studio." | G9 |
-| A spoken change | Builder chat, voice on, "Proposed change to hours_line", "Saved as draft" | G7 |
+| A spoken change | The flow workspace (`/builder/flows/<name>`: canvas beside chat, reached by Builder chat, the flow list and the flow), voice on; the canvas redraws and the label reads "Draft rev N"; the card "Proposed change to hours_line" is saved | G7 |
 | v2 | Test, Publish v2, gate, test, live with the password; v1 "Retired" | G9 |
 | Roll back | Actions for v1: Roll back to this, "Rolled back: v3 is a new candidate."; v3 gate, test, live with the password; v2 "Retired" | G9 |
 
-The spec checks each confirmation text before its line, the transcript holds "three turns", the proposal for the flow has no issues and is saved, and the row states (Retired, Live) at the end. If an action is disabled (for example a change that needs a second admin's approval), the spec stops with the reason.
+The spec checks each confirmation text before its line, the transcript holds "three turns", the proposal for the flow has no issues, the API says it was saved and the canvas shows "Draft rev N", and the row states (Retired, Live) at the end. If an action is disabled (for example a change that needs a second admin's approval), the spec stops with the reason.
 
 ## What it does not show
 
@@ -27,7 +27,7 @@ The spec checks each confirmation text before its line, the transcript holds "th
 
 | Seat | Login (from `secrets/demo-roster.md`) | Window |
 |---|---|---|
-| Admin | `demo-admin-sup`. Its password is typed into the step-up dialog from the roster; it is never printed | Console `/workflows/flow/<name>`, `/builder` |
+| Admin | `demo-admin-sup`. Its password is typed into the step-up dialog from the roster; it is never printed | Console `/workflows/flow/<name>`, `/builder/flows/<name>` |
 
 ## Prerequisites
 

@@ -2,20 +2,19 @@
 
 > Status: not recorded, and blocked live (see [Before recording](#before-recording)). The spec and narration are written; no take or dry run has run. Times are filled in after the first accepted take.
 
-An admin speaks one request in the builder chat. Local Whisper writes it down, the assistant proposes a whole new flow, voice mode saves it as a draft, and Test draft in Workflows checks it. Nothing is published. One seat, about 2 minutes, 15 narrated lines.
+An admin speaks one request in the chat of the flow workspace (`/builder/flows/<name>`: canvas beside chat). Local Whisper writes it down, the assistant proposes a whole new flow, voice mode saves it as a draft, and Test draft in Workflows checks it. Nothing is published. One seat, about 2 minutes, 14 narrated lines.
 
 ## What it shows
 
 | Step | On screen | Function ids |
 |---|---|---|
-| Voice on | Builder chat, Start voice input, the status "Listening" | G7 |
+| Voice on | The workspace of a flow with no draft yet ("No draft yet"), Start voice input, the status "Listening" | G7 |
 | The request | The admin's spoken request as a "You" message in the chat | G7 |
-| The proposal | "Proposed change to hours_line" (the name the admin spoke), its changes, its risk pill | G7 |
-| Saved | The card's status "Saved as draft" (voice mode saves each valid proposal) | G7 |
-| Review | Review draft: "Draft hours_line" and the whole draft body | G7 |
-| Test | Workflows `/workflows/flow/<name>`: Test draft, "No problems found.", "No versions yet" | G9 |
+| Saved | Voice mode saves each valid proposal for this flow: the canvas redraws, the label reads "Draft rev N", the card ("Proposed change to hours_line", the name the admin spoke) sits under "Saved (1)" | G7 |
+| The whole flow | The canvas, step by step, as stored | G7 |
+| Test | The Main menu's Workflows, then the flow's page `/workflows/flow/<name>`: Test draft, "No problems found.", "No versions yet" | G9 |
 
-The spec checks every narrated claim before its line: the transcript holds the spoken flow name, the proposal is that new flow (no base revision, the name the admin spoke, which did not exist) with no issues, the card says "Saved as draft", the draft body names the flow, Test draft finds no problems, and no version exists.
+The spec checks every narrated claim before its line: the transcript holds the spoken flow name, the proposal is that new flow (no base revision, the name the admin spoke, which did not exist) with no issues, the API says it was saved, the canvas shows "Draft rev N" and the draft exists, Test draft finds no problems, and no version exists. The workspace card has no status label and is saved within seconds, so the camera shows the canvas redraw and then the card under Saved.
 
 ## What it does not show
 
@@ -27,7 +26,7 @@ The spec checks every narrated claim before its line: the transcript holds the s
 
 | Seat | Login (from `secrets/demo-roster.md`) | Window |
 |---|---|---|
-| Admin | `demo-admin-sup` | Console `/builder`, then `/workflows/flow/<name>` |
+| Admin | `demo-admin-sup` | Console `/builder/flows/<name>` (by address, off camera), then `/workflows/flow/<name>` by the Main menu |
 
 ## Prerequisites
 
@@ -79,5 +78,6 @@ Live check, 2026-11-30 (`demo-admin-sup`, the running console and studio):
 - Works: a typed read-only builder turn ("What flows exist?"): ant login, model call, reply. The mic shim feeds the builder; voice input listens and cuts the utterance.
 - Blocked: `POST /api/studio/chat/transcribe` answered 503 ("Missed that: voice input is not available right now"). The `stt-relay` container does not exist on the live stack. Host Whisper (pid started 2026-11-22) also predates the policy that allows the `console` identity: a direct check as `console` got "identity not allowed". Owner: start `stt-relay` and restart Whisper.
 - Blocked: the typed version of this request ended the chat with "I have reached my limit for this chat". The assistant spent all 8 tool calls of the turn (`turn_tool_calls`) on reads: `catalogue.read`, four `blocks.read`, then `tags.read` and `bindings.read` (both `state`: not wired) and `flows.read`, and never reached `draft.propose`. The session used 33,977 of its 60,000 tokens. A cap hit ends the chat. Owner decision: raise the turn cap, or stop offering the unwired tools.
+- UNVERIFIED: the workspace selectors live (no live spec has driven it), that the Workflows list shows the new flow for the link `Open <name>` without a filter, and that the canvas fits the whole flow in view.
 - UNVERIFIED: Whisper's text for the WAV ("hours line"), the name the assistant picks, the proposal card's selectors live, and whether Test draft passes for a model-written flow.
 - The daily cap is 200,000 tokens per admin: about four takes of this demo a day on one seat.

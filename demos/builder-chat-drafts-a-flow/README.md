@@ -2,21 +2,22 @@
 
 > Status: authored, not recorded. The spec and narration are written against the current console. No live take and no fixture dry run has run. Times are filled in after the first accepted take.
 
-The admin describes a flow in words on the Builder chat. The assistant proposes it as a change. Only the admin's click saves it, and only as a draft that reviews as valid and is not live. One narrated seat, about 2 minutes, 11 narrated lines.
+In the flow workspace (`/builder/flows/<name>`: the canvas beside the builder chat) the admin describes a new flow in words. The assistant proposes it as a change. Only the admin's click saves it, and only as a draft: the canvas then redraws from it. Submit is shown, not pressed. One narrated seat, about 2 minutes, 11 narrated lines.
 
 ## What it shows
 
 | Chapter | Seat | On screen | Function ids |
 |---|---|---|---|
-| 1 Ask | Admin | The Builder chat; "Nothing is activated by chat"; Start chat; the request typed | AS1, AS2 |
-| 2 Proposal | Admin | The proposal card, Waiting for you; the list of changes with risk | AS1, FE15 |
-| 3 Draft | Admin | Save as draft; Saved as draft; Open in Workflows; Review draft: Valid | AS1, AS2 |
+| 1 Ask | Admin | The workspace of a flow with no draft: "No draft yet" on the canvas, the chat beside it; Start chat; the request typed | AS1, AS2 |
+| 2 Proposal | Admin | Under Proposals, the card "Proposed change to <name>" with its list of changes and the Save as draft button | AS1, FE15 |
+| 3 Draft | Admin | Save as draft; the canvas redraws and the label reads "Draft rev N"; the card moves under "Saved (1)"; the Submit button, not pressed | AS1, AS2 |
 
-The spec asserts structure before each line: the proposal card with the flow name, the assistant job Done, the status text, the draft toast, the link to the workflow and the Valid review. It never checks the assistant's words.
+The spec asserts structure before each line: the proposal card with the flow name, the assistant job Done, the draft toast, the draft over the API, the "Draft rev N" label, "Saved (1)" and the Submit button. It never checks the assistant's words. The workspace card has no status label, so the narration does not read one.
 
 ## What it does not show
 
-- Promoting the draft. The gate and promotion are shown in build-and-publish-a-flow.
+- Submit, the gate and promotion. Submit is only pointed at. The gate and promotion are shown in build-and-publish-a-flow.
+- Review draft and Open in Workflows. The workspace card does not have them; the old Builder chat (`/builder`) does.
 - The assistant's wording. It is model output and differs per take; the spec checks the cards and their status only.
 - Chat with a person or a caller. This is staff only.
 
@@ -24,7 +25,7 @@ The spec asserts structure before each line: the proposal card with the flow nam
 
 | Seat | Login | Window |
 |---|---|---|
-| Admin | `demo-admin-1` from `secrets/demo-roster.md` | Console `/builder` |
+| Admin | `demo-admin-1` from `secrets/demo-roster.md` | Console `/builder/flows/<name>` (opened by address, off camera) |
 
 ## Prerequisites
 
@@ -77,7 +78,8 @@ Synapse Bank is fictional. A "Demo data" tag stays on screen. No customer data i
 
 ## Before recording
 
-- UNVERIFIED: every selector. They come from `features/builder` and `BuilderScreen.test.tsx`; no old spec drove the Builder chat.
+- UNVERIFIED: every selector. They come from `features/builder/workspace` and its vitest cases and the live shots in `~/synapse-run/shots/workspace/`; no live spec has driven the workspace.
 - UNVERIFIED: that the assistant proposes a flow with the requested name from this prompt. If it asks a question instead, the spec fails at the proposal card; retake.
-- UNVERIFIED: the Review draft button's "Valid" text, and that Save as draft is the label on a flow proposal.
+- UNVERIFIED: that a name with no draft opens the workspace on "No draft yet" with a Start chat button, and that the canvas shows the draft within 30 seconds of Save (the page polls every 3 seconds).
+- A narrated claim: the Draft label. The page makes no "not live" claim of its own; only the toast after Save says the draft "is not a flow yet".
 - Waits for the assistant can run 1 to 3 minutes of still screen. The wait line covers the first part. Check in review (`check_demo_gaps.mjs`).

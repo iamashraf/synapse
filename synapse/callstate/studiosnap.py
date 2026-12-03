@@ -165,6 +165,10 @@ class StudioSnapshot:
         self._loaded_at = self._clock()
         log.info("studio bundle loaded: seq %s, %d lines%s", vb.manifest.seq, len(new.lines), " (kill)" if vb.kill else "")
         self._audit("studio_store", "loaded", f"seq {vb.manifest.seq}" + (" kill" if vb.kill else ""))
+        if vb.dropped:  # a flow or line that failed its own checks: only it is unavailable, and it says why
+            why = "; ".join(f"{k} {r}" for k, r in sorted(vb.dropped.items()))
+            log.warning("studio bundle seq %s dropped: %s", vb.manifest.seq, why)
+            self._audit("studio_store", "dropped", why)
 
     def _lines(self) -> dict:
         idx = self.index
@@ -200,6 +204,6 @@ class StudioSnapshot:
         idx = self.index
         return {"configured": self.root is not None, "kill": self.kill, "seq": idx.seq if idx else None,
                 "age_s": None if self._loaded_at is None else round(self._clock() - self._loaded_at, 1),
-                "refused": self._last_refusal,
+                "refused": self._last_refusal, "dropped": dict(idx.bundle.dropped) if idx else {},
                 "lines": {k: {"flow": r.flow, "version": r.version, "exposure": exp, "binding_version": r.binding_version}
                           for k, (exp, r) in (idx.lines.items() if idx else ())}}

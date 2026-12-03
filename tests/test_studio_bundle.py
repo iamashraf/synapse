@@ -162,8 +162,8 @@ def test_flow_without_injected_validator_is_refused(env):
 def test_unresolved_lock_refused_at_write_and_at_read(env):
     env.put("flow", "f_one", {"nodes": []}, locks={"policy:p_one": {"version": "v001", "sha256": "0" * 64}})
     env.bump()
-    env.write()  # a row from before the check no longer stops publishing; the reader reports it
-    assert code(lambda: env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW)) == "lock_unresolved"
+    env.write()  # a row from before the check no longer stops publishing; the reader drops that flow alone
+    assert env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW).dropped == {"flow/f_one/v001": "lock_unresolved"}
     # a signed bundle whose locks file names another sha: the reader refuses on its own
     env.store.set_state("flow", "f_one", "v001", "retired", "superseded")
     ok = env.put("flow", "f_two", {"nodes": []}, locks=locks_for(env.store.get_version("policy", "p_one", "v001"), "policy:p_one"))
@@ -176,7 +176,8 @@ def test_unresolved_lock_refused_at_write_and_at_read(env):
     m["files"]["flows/f_two/v001.locks.json"] = hashlib.sha256(bad).hexdigest()
     m["mac"] = B._mac(env.keys.key(m["kid"]), m)
     (d / "manifest.json").write_bytes(B.canonical_json(m))
-    assert ok and code(lambda: env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW)) == "lock_unresolved"
+    vb = env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW)
+    assert ok and vb.dropped == {"flow/f_two/v001": "lock_unresolved"} and vb.flows == {}
 
 
 @pytest.mark.parametrize("kind", ["flow", "binding"])
@@ -185,8 +186,7 @@ def test_a_flow_or_binding_lock_does_not_stop_publishing_and_the_reader_refuses_
     env.put("flow", "f_one", {"nodes": []}, locks=locks_for(other, f"{kind}:x_one"))
     env.bump()
     env.write()
-    err = code(lambda: env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW))
-    assert err == "lock_unresolved"
+    assert env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW).dropped["flow/f_one/v001"] == "lock_unresolved"
 
 
 def test_kill_switch_survives_a_bundle_whose_bodies_fail_to_load(env):
@@ -208,11 +208,53 @@ def test_a_failed_read_without_a_verified_manifest_does_not_claim_kill(env):
     assert e.value.code == "manifest_mac" and e.value.manifest is None and e.value.kill is False
 
 
-def test_flow_validator_issue_is_body_invalid(env):
+def test_flow_validator_issue_drops_that_flow_with_its_issue_codes(env):
     env.put("flow", "f_one", {"nodes": []}, locks={})
     env.bump()
     env.write()
-    assert code(lambda: env.read(validate_flow_body=lambda d, a: ["bad"], verify_locks=OK_FLOW)) == "body_invalid"
+    vb = env.read(validate_flow_body=lambda d, a: ["bad"], verify_locks=OK_FLOW)
+    assert vb.flows == {} and vb.dropped == {"flow/f_one/v001": "body_invalid (bad)"}
+
+
+def bind(env, line, flow, number=None):
+    env.put("binding", line, {"line": line, "label": "x", "number": number, "flow": flow, "version": "v001", "exposure": "public"})
+
+
+def test_one_bad_flow_drops_only_its_own_lines(env):
+    env.put("flow", "f_bad", {"nodes": ["bad"]}, locks={})
+    env.put("flow", "f_good", {"nodes": []}, locks={})
+    bind(env, "line_bad", "f_bad")
+    bind(env, "line_good", "f_good")
+    env.bump()
+    env.write()
+    vb = env.read(validate_flow_body=lambda d, a: ["unknown_line"] if d["nodes"] else [], verify_locks=OK_FLOW)
+    assert set(vb.flows) == {("f_good", "v001")} and set(vb.bindings) == {"line_good"}
+    assert vb.dropped == {"flow/f_bad/v001": "body_invalid (unknown_line)", "binding/line_bad": "flow_dropped"}
+
+
+def test_a_number_on_two_lines_drops_the_later_line_not_the_bundle(env):
+    env.put("flow", "f_one", {"nodes": []}, locks={})
+    bind(env, "b_line", "f_one", "+15550000009")
+    bind(env, "a_line", "f_one", "15550000009")
+    env.bump()
+    env.write()
+    vb = env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW)
+    assert set(vb.bindings) == {"a_line"} and vb.dropped == {"binding/b_line": "number_clash (a_line)"}
+
+
+def test_call_state_audits_and_shows_the_dropped_flows(env):
+    from synapse.callstate.studiosnap import StudioSnapshot
+    from synapse.prompts.registry import PROMPTS_ROOT
+    env.put("flow", "f_bad", {"nodes": []}, locks={})
+    bind(env, "line_bad", "f_bad")
+    env.bump()
+    env.write()
+    rows = []
+    snap = StudioSnapshot(env.root, env.kdir, prompts_root=PROMPTS_ROOT, audit=lambda *r: rows.append(r))
+    a = snap.adopted()
+    assert a["seq"] == 2 and a["lines"] == {} and a["refused"] is None
+    assert a["dropped"] == {"flow/f_bad/v001": "body_invalid (flow_format)", "binding/line_bad": "flow_dropped"}
+    assert ("studio_store", "dropped", "binding/line_bad flow_dropped; flow/f_bad/v001 body_invalid (flow_format)") in rows
 
 
 def test_reconcile_publishes_when_behind_and_noop_when_current(env):

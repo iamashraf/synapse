@@ -13,7 +13,7 @@ import shutil
 import time
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -115,6 +115,7 @@ class VerifiedBundle:
     disabled: frozenset[str]
     generation: int = 0  # of the CURRENT pointer this was read through
     kill: bool = False  # the KILL record or the manifest says kill
+    dropped: Mapping[str, str] = field(default_factory=dict)  # "flow/<name>/<version>" or "binding/<line>" -> why it cannot serve
 
 
 FlowCheck = Callable[[dict, ActiveSet], list]  # returns the issues; empty means valid
@@ -490,46 +491,62 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
     cat = aset.to_flow_catalogue()
     if any(validate_template(t, cat) for _, t in pick["template"].values()):
         raise BundleError("body_invalid")
-    flows = {}
-    # every flow file is under the MAC: the active versions and the retired ones a binding still names
+    flows, dropped = {}, {}
+    # every flow file is under the MAC: the active versions and the retired ones a binding still names.
+    # A flow that fails its own checks is dropped with its reason, so it takes only its own lines down (fpv2 F2).
     for (n, v) in sorted({mt.groups() for p in bodies if (mt := _FLOW_PATH.fullmatch(p))} | {(n, v) for (k, n, v) in active if k == "flow"}):
         if vfb is None or vl is None:
             raise BundleError("flow_unchecked")
         doc, locks = bodies.get(f"flows/{n}/{v}.json"), bodies.get(f"flows/{n}/{v}.locks.json")
-        if not isinstance(doc, dict) or not isinstance(locks, dict):
-            raise BundleError("body_invalid")
-        for key, lock in locks.items():
-            kind, _, name = key.partition(":")
-            try:
-                ver, sha = lock["version"], lock["sha256"]
-            except (KeyError, TypeError):
-                raise BundleError("lock_unresolved") from None
-            builtin = kind == "tool" and ver == "v000" and name in base.tools and base.tools[name][0].sha256 == sha
-            if not builtin and shas.get((kind, name, ver)) != sha:
-                raise BundleError("lock_unresolved")
-        if vfb(doc, aset):
-            raise BundleError("body_invalid")
-        if vl(locks, aset):
-            raise BundleError("lock_unresolved")
+        if (reason := _flow_fault(doc, locks, shas, base, aset, vfb, vl)):
+            dropped[f"flow/{n}/{v}"] = reason
+            continue
         flows[(n, v)] = FlowEntry(doc, locks, version_sha(doc, locks))
-    return VerifiedBundle(m, aset, flows, _bindings(bodies.get("bindings.json"), flows), frozenset(m.disabled))
+    bindings = _bindings(bodies.get("bindings.json"), flows, dropped)
+    return VerifiedBundle(m, aset, flows, bindings, frozenset(m.disabled), dropped=dropped)
 
 
-def _bindings(raw, flows: Mapping[tuple[str, str], FlowEntry]) -> dict[str, dict]:
-    """bindings.json, strictly: line -> {version, sha256, body}, each body one entrypoints line naming a flow in this bundle."""
+def _flow_fault(doc, locks, shas, base: ActiveSet, aset: ActiveSet, vfb: FlowCheck, vl: FlowCheck) -> str | None:
+    """Why one bundled flow cannot serve, or None."""
+    if not isinstance(doc, dict) or not isinstance(locks, dict):
+        return "body_invalid"
+    for key, lock in locks.items():
+        kind, _, name = key.partition(":")
+        try:
+            ver, sha = lock["version"], lock["sha256"]
+        except (KeyError, TypeError):
+            return "lock_unresolved"
+        builtin = kind == "tool" and ver == "v000" and name in base.tools and base.tools[name][0].sha256 == sha
+        if not builtin and shas.get((kind, name, ver)) != sha:
+            return "lock_unresolved"
+    if (issues := vfb(doc, aset)):
+        return f"body_invalid ({', '.join(sorted({str(getattr(i, 'code', i)) for i in issues}))})"
+    if vl(locks, aset):
+        return "lock_unresolved"
+    return None
+
+
+def _bindings(raw, flows: Mapping[tuple[str, str], FlowEntry], dropped: dict[str, str]) -> dict[str, dict]:
+    """bindings.json, strictly: line -> {version, sha256, body}, each body one entrypoints line naming a flow in this bundle.
+    A line that fails is dropped with its reason, never the bundle. A number on two lines stays with the first line id."""
     if not isinstance(raw, dict):
         raise BundleError("body_invalid")
-    out = {}
-    try:
-        for line, rec in raw.items():
+    out, owner = {}, {}
+    for line, rec in sorted(raw.items()):
+        try:
             if set(rec) != {"version", "sha256", "body"} or not VERSION.fullmatch(rec["version"]) \
                     or not isinstance(rec["sha256"], str) or not isinstance(rec["body"], dict) or rec["body"].get("line") != line:
-                raise BundleError("body_invalid")
+                raise ValueError(line)
             body = lines.Line.model_validate({k: x for k, x in rec["body"].items() if k != "line"})
-            if (body.flow, body.version) not in flows:
-                raise BundleError("lock_unresolved")
-            out[line] = {"version": rec["version"], "sha256": rec["sha256"], "line": body}
-        lines._check(lines.Entrypoints(lines={k: r["line"] for k, r in out.items()}))  # ids, labels, one line per number
-    except (ValueError, TypeError, AttributeError):  # pydantic's ValidationError is a ValueError
-        raise BundleError("body_invalid") from None
+            lines._check(lines.Entrypoints(lines={line: body}))  # id, label, number
+        except (ValueError, TypeError, AttributeError):  # pydantic's ValidationError is a ValueError
+            dropped[f"binding/{line}"] = "body_invalid"
+            continue
+        if (body.flow, body.version) not in flows:
+            dropped[f"binding/{line}"] = "flow_dropped" if f"flow/{body.flow}/{body.version}" in dropped else "lock_unresolved"
+            continue
+        if body.number is not None and (first := owner.setdefault(lines.norm(body.number), line)) != line:
+            dropped[f"binding/{line}"] = f"number_clash ({first})"
+            continue
+        out[line] = {"version": rec["version"], "sha256": rec["sha256"], "line": body}
     return out

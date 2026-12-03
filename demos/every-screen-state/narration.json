@@ -9,8 +9,8 @@
   {"id": "live", "text": "Live data is the real answer, and it depends on the role. A supervisor sees the table.", "caption": "Live data: supervisor"},
   {"id": "agent", "text": "Switch to an agent. The same panel names the role that is needed, and the role you have.", "caption": "Live data: agent"},
   {"id": "hidden", "text": "An action a role never gets is hidden. One it may get later is disabled, with the reason beside it.", "caption": "Hidden or disabled"},
-  {"id": "sup", "text": "Back as a supervisor, Take over appears.", "caption": "A supervisor sees Take over"},
-  {"id": "masked", "text": "A masked value stays masked. Reveal shows it for ten seconds, and writes to the audit log.", "caption": "Masked, audited reveal"},
+  {"id": "sup", "text": "Now as a supervisor again, the Take over button appears.", "caption": "A supervisor sees Take over"},
+  {"id": "masked", "text": "A masked value stays masked. Reveal shows it for 10 seconds, and writes to the audit log.", "caption": "Masked, audited reveal"},
   {"id": "toast", "text": "Feedback arrives as a toast. A dangerous action, not shown here, asks for a typed name first.", "caption": "Feedback"},
   {"id": "limits", "text": "Not shown: the real screens. They use these same panels.", "caption": "What this does not show"},
   {"id": "close", "text": "Every state, one place, one look.", "caption": "Every screen state"}

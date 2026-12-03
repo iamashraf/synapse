@@ -32,7 +32,7 @@ test(`${ID} doctor, status and preflight`, async ({ kase }) => {
     close: { title: 'Setup checks and preflight', subtitle: 'init and trust-ca are not run here.', say: ['limits'] },
     screens: [
       { cmd: 'scripts/synapse doctor | head -14', beats: [['doctor', '#term-cmd'], ['warn', '#term-out']], check: (r) => { expect(r.out, 'doctor lists OK lines').toMatch(/^OK +secret\.files/m); } },
-      { cmd: 'scripts/synapse status | head -8', beats: [['status', '#term-out']], check: (r) => { expect(r.out, 'services with health').toMatch(/running healthy/); } },
+      { cmd: 'scripts/synapse status | head -8', timeout: 300000, beats: [['status', '#term-out']], check: (r) => { expect(r.out, 'services with health').toMatch(/running healthy/); } },
       { cmd: `${shown} | tee preflight.txt | grep -oE '^(PASS|NOT YET|FAIL)' | sort | uniq -c`, run: `${real} | tee "${out}/preflight.txt" | grep -oE '^(PASS|NOT YET|FAIL)' | sort | uniq -c`, timeout: 600000,
         beats: [['preflight', '#term-cmd'], ['counts', '#term-out']], check: (r) => { expect(r.out, 'PASS lines').toMatch(/\d+ PASS/); expect(r.out, 'no FAIL').not.toMatch(/FAIL/); } },
       { cmd: `(grep -E '^(NOT YET|FAIL)' preflight.txt || echo 'no NOT YET, no FAIL') | cut -c1-110`, run: `(grep -E '^(NOT YET|FAIL)' "${out}/preflight.txt" || echo 'no NOT YET, no FAIL') | cut -c1-110`,

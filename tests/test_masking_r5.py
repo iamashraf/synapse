@@ -68,7 +68,7 @@ def test_confirm_passes_the_call_id_to_guard_turn(monkeypatch):
     seen = []
     monkeypatch.setattr(confirm, "guard_turn", lambda m, call_id=None: seen.append(call_id) or False)
     task = confirm.ConfirmedAction.__new__(confirm.ConfirmedAction)
-    sess = SimpleNamespace(userdata=SimpleNamespace(call_id="c9", evidence=SimpleNamespace(turn_ended=lambda: None)))
+    sess = SimpleNamespace(userdata=SimpleNamespace(call_id="c9", evidence=SimpleNamespace(turn_ended=lambda _message: None)))
     monkeypatch.setattr(type(task), "session", property(lambda self: sess), raising=False)
     task._watch, task._heard = None, []
     msg = SimpleNamespace(text_content="my pin is coming", content=[])

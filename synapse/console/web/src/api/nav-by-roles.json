@@ -355,6 +355,13 @@
       },
       {
         "group": "Monitor",
+        "icon": "activity",
+        "id": "health",
+        "label": "Health",
+        "path": "/health"
+      },
+      {
+        "group": "Monitor",
         "icon": "overview",
         "id": "cost",
         "label": "LLM cost",
@@ -624,6 +631,13 @@
       },
       {
         "group": "Monitor",
+        "icon": "activity",
+        "id": "health",
+        "label": "Health",
+        "path": "/health"
+      },
+      {
+        "group": "Monitor",
         "icon": "overview",
         "id": "cost",
         "label": "LLM cost",
@@ -871,6 +885,13 @@
         "id": "audit",
         "label": "Audit log",
         "path": "/audit"
+      },
+      {
+        "group": "Monitor",
+        "icon": "activity",
+        "id": "health",
+        "label": "Health",
+        "path": "/health"
       },
       {
         "group": "Monitor",
@@ -1169,6 +1190,13 @@
         "id": "audit",
         "label": "Audit log",
         "path": "/audit"
+      },
+      {
+        "group": "Monitor",
+        "icon": "activity",
+        "id": "health",
+        "label": "Health",
+        "path": "/health"
       },
       {
         "group": "Monitor",

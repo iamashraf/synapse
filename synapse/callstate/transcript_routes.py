@@ -36,6 +36,7 @@ Timed = Field(default_factory=list, max_length=8)  # TurnEvidence.MAX: the worke
 class Timings(BaseModel):
     """One agent turn's timings (workers/common.py turn_timings): numbers only, so nothing here needs masking."""
     model_config = ConfigDict(extra="forbid")
+    end_of_turn_s: Seconds | None = None  # the end of the caller's speech to the turn decision (the library's end_of_turn_delay)
     first_audio_s: Seconds | None = None  # the end of the caller's turn to the first audio frame of the answer
     stt_s: list[Seconds] = Timed
     llm_ttft_s: list[Seconds] = Timed  # one per model request of the turn

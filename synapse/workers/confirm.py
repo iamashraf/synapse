@@ -140,7 +140,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
             raise StopResponse()
 
     async def _handle_answer(self, new_message) -> None:
-        self.session.userdata.evidence.turn_ended()  # the confirmation's own answer is timed from here
+        self.session.userdata.evidence.turn_ended(new_message)  # the confirmation's own answer is timed from here
         if self._watch is not None:  # the silence timer must not end the task while the answer is handled
             self._watch.cancel()
         # the committed reply's own transcript is the last final one: anything reported after it is new speech

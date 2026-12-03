@@ -8,7 +8,7 @@ import { ExplainPanel } from './ExplainPanel';
 
 const ID = 'a'.repeat(32);
 const pin = { agent: 'lost_card', version: 'v007', sha256: 'ab'.repeat(32), flow: 'lost_card_line@3' };
-const timing = { seq: 3, at: '2026-12-01T10:00:20Z', first_audio_s: 1.2, stt_s: [0.3], llm_ttft_s: [0.8, 0.4], tts_ttfb_s: [] };
+const timing = { seq: 3, at: '2026-12-01T10:00:20Z', end_of_turn_s: 0.6, first_audio_s: 1.2, stt_s: [0.3], llm_ttft_s: [0.8, 0.4], tts_ttfb_s: [] };
 const body = (rest: object = {}) => ({
   call_id: ID,
   decisions: 'ok',

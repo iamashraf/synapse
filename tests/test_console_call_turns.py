@@ -2,8 +2,8 @@
 from console_fixtures import CALL, PW, calls_env
 from synapse.console.routes_table import ROUTES
 
-TURNS = [{"seq": 1, "at": "2026-12-01T10:00:02Z", "first_audio_s": 1.25, "stt_s": [0.31], "llm_ttft_s": [0.8, 0.4], "tts_ttfb_s": [0.12]},
-         {"seq": 3, "at": "2026-12-01T10:00:09Z", "first_audio_s": None, "stt_s": [], "llm_ttft_s": [0.5], "tts_ttfb_s": []}]
+TURNS = [{"seq": 1, "at": "2026-12-01T10:00:02Z", "end_of_turn_s": 0.71, "first_audio_s": 1.25, "stt_s": [0.31], "llm_ttft_s": [0.8, 0.4], "tts_ttfb_s": [0.12]},
+         {"seq": 3, "at": "2026-12-01T10:00:09Z", "end_of_turn_s": None, "first_audio_s": None, "stt_s": [], "llm_ttft_s": [0.5], "tts_ttfb_s": []}]
 
 
 def env_with(tmp_path, turns=TURNS):
@@ -33,6 +33,12 @@ def test_shape(tmp_path):
 def test_an_older_call_state_without_turns_is_an_empty_list(tmp_path):
     r = env_with(tmp_path, turns=None).sup.get(f"/api/calls/{CALL}/turns")
     assert r.status_code == 200 and r.json() == {"call_id": CALL, "items": []}
+
+
+def test_a_turn_stored_before_the_end_of_turn_delay_was_kept_serves_none(tmp_path):
+    older = {k: v for k, v in TURNS[0].items() if k != "end_of_turn_s"}
+    r = env_with(tmp_path, [older]).sup.get(f"/api/calls/{CALL}/turns")
+    assert r.status_code == 200 and r.json()["items"] == [{**older, "end_of_turn_s": None}]
 
 
 def test_extra_upstream_fields_and_text_never_leave(tmp_path):

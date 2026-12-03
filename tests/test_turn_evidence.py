@@ -84,6 +84,34 @@ def test_a_line_is_attached_to_the_assistant_message_and_the_evidence_starts_aga
     assert again["tool_s"] == {} and again["call_s"] == {} and "first_audio_s" not in again and again["model_requests"] == 0
 
 
+def test_a_spoken_turn_hands_the_hook_its_end_of_turn_delay():
+    """The library contract the worker reads: in a real session the caller's message has its end_of_turn_delay
+    before on_user_turn_completed runs (where base.py and confirm.py call turn_ended)."""
+    import virtual_clock
+    from voice_session import Speech, run_voice_session
+
+    from livekit.agents import Agent
+
+    e = TurnEvidence()
+
+    class Host(Agent):
+        async def on_user_turn_completed(self, turn_ctx, new_message):
+            e.turn_ended(new_message)
+
+    virtual_clock.run(run_voice_session(Host(instructions="plain"), [Speech("what are your hours", 0.2, 0.8)], settle=3.0))
+    assert e.end_of_turn is not None and 0 <= e.end_of_turn < 3.0
+
+
+def test_the_end_of_turn_delay_rides_on_the_first_line_after_the_turn_only():
+    e = TurnEvidence()
+    e.turn_ended(SimpleNamespace(metrics={"end_of_turn_delay": 0.7123}))
+    assert e.take(SimpleNamespace(metrics={}))["end_of_turn_s"] == 0.712
+    assert "end_of_turn_s" not in e.take(SimpleNamespace(metrics={}))
+    for message in (None, SimpleNamespace(metrics=None), SimpleNamespace(metrics={"end_of_turn_delay": "0.5"})):
+        e.turn_ended(message)  # no message (a hook run alone), a typed turn's empty metrics, a non-number
+        assert "end_of_turn_s" not in e.take(SimpleNamespace(metrics={}))
+
+
 def test_the_library_metrics_are_read_by_type_and_a_cancelled_request_is_counted():
     e = TurnEvidence()
     e._metric(SimpleNamespace(type="llm_metrics", ttft=0.6234, cancelled=False))

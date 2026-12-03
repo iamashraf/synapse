@@ -9,9 +9,10 @@ export const turnsMessages = {
   forbidden: 'Turn timings are visible to supervisors.',
   errorTitle: 'Turn timings are not available',
   errorBody: 'The timings could not be read. The call itself is not affected.',
-  footer: 'Seconds, measured by the agent worker for each reply. A reply with tool calls makes more than one model request.',
+  footer: 'Seconds, measured by the agent worker for each reply. A reply with tool calls makes more than one model request. End-of-turn wait: from the caller going quiet to the agent deciding the turn is over.',
   columns: {
     time: 'Time',
+    endOfTurn: 'End-of-turn wait (s)',
     firstAudio: 'Caller stop to first audio (s)',
     stt: 'Speech to text (s)',
     llm: 'Model first token (s)',

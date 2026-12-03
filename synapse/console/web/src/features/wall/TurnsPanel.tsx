@@ -12,6 +12,7 @@ function Seconds({ values }: { readonly values: readonly number[] }) {
 
 const columns: Column<TurnTiming>[] = [
   { id: 'time', header: m.columns.time, cell: (t) => <span className="mono">{t.at === null ? m.unknownTime : formatClock(t.at)}</span> },
+  { id: 'endOfTurn', header: m.columns.endOfTurn, align: 'end', cell: (t) => <Seconds values={t.endOfTurnS === null ? [] : [t.endOfTurnS]} /> },
   { id: 'firstAudio', header: m.columns.firstAudio, align: 'end', cell: (t) => <Seconds values={t.firstAudioS === null ? [] : [t.firstAudioS]} /> },
   { id: 'stt', header: m.columns.stt, align: 'end', cell: (t) => <Seconds values={t.sttS} /> },
   { id: 'llm', header: m.columns.llm, align: 'end', cell: (t) => <Seconds values={t.llmTtftS} /> },

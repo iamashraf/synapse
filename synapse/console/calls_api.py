@@ -162,6 +162,7 @@ class TurnTiming(BaseModel):
     """One agent turn's timings (call-state's `turns`): seconds only."""
     seq: Seq
     at: Stamp = None
+    end_of_turn_s: Seconds | None = None
     first_audio_s: Seconds | None = None
     stt_s: list[Seconds] = Field(max_length=8)
     llm_ttft_s: list[Seconds] = Field(max_length=8)

@@ -364,7 +364,7 @@ class SynapseAgent(Agent):
         self._claim = None
         taken = False
         try:
-            self.session.userdata.evidence.turn_ended()  # the first audio of the answer is timed from here
+            self.session.userdata.evidence.turn_ended(new_message)  # the first audio of the answer is timed from here
             if (engine := getattr(self.session.userdata, "engine", None)) is not None:
                 # counted in call-state in the background, never awaited here; a waiting collect step may take the words
                 taken = engine.turn_completed(new_message.text_content)

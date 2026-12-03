@@ -14,10 +14,11 @@ The owner reversed the 2026-11-14 ruling that kept the three speech streaming fl
 
 What does not change:
 - Masking. The output check releases whole checked sentences before the voice's tokenizer cuts anything. The cut never falls next to a masked value, a bracket, a number or an abbreviation (`fixed_audio.first_cut`).
+- Spoken numbers. The cut never falls next to a number word, so "ending one one one one" and amounts in words stay in one request. Streamed text is never cut before a half-written word.
 - Fixed lines. A sentence that is or may become a fixed line stays whole, so its cached audio is still used.
-- The card read-back. Its first sentence (51 characters) is shorter than the cut point, so it stays one request.
+- Code read-backs (freeze, replace, dispute) keep their digits and amounts whole (`tests/test_first_chunk.py`).
 
-Risk: on a loaded host the rest of the sentence may take longer to synthesise than the head takes to play. The caller then hears a short pause after the first clause instead of a long silence before it.
+Risk: a pause after the first clause on a loaded host. The rest of the sentence is synthesised while the head plays. At host load 12 the 97-character rest takes about 3.5 s against 2 s of head audio, so the caller hears about 1.5 s of silence after the clause. Before, the same time was silence ahead of the whole sentence. Synthesis was slower than real time at load 22 to 28, which leaves gaps of 4 to 7 s. Lower load shrinks the gap to nothing.
 
 Upgrade: recreate the agent services. Rollback: set `SPEECH_FIRST_CHUNK_CHARS=0`.
 

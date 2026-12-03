@@ -182,15 +182,49 @@ def test_the_default_first_chunk_brings_the_first_audio_forward_with_the_text_ex
 
 def test_a_masked_value_is_never_split_by_the_first_chunk():
     _, asked = speak(MASKED, None)
-    assert " ".join(" ".join(asked).split()) == MASKED
+    assert len(asked) >= 2 and " ".join(" ".join(asked).split()) == MASKED  # it was cut, losslessly
     assert any("[number withheld]" in a for a in asked) and any("****1234" in a for a in asked)
 
 
-def test_the_read_back_is_one_request_under_the_default():
-    for kind in ("debit", "credit"):
-        line = lines.readback(kind, "1111")
-        _, asked = speak(line, None)
-        assert asked[0].strip() == line.split(" Shall")[0], asked  # its first sentence is not cut
+def _digits_kept(text: str, asked: list[str]) -> None:
+    """No request ends or starts on a spoken number word: the digits or amount are in one request."""
+    assert " ".join(" ".join(asked).split()) == " ".join(text.split())
+    for a, b in zip(asked, asked[1:]):
+        if a.rstrip()[-1] in ".!?":
+            continue  # a sentence end, not a cut
+        assert not ({a.split()[-1].strip(",.").lower(), b.split()[0].strip(",.").lower()} & fa._NUMBER_WORDS), (a, b)
+
+
+def test_spoken_masked_digits_are_never_split():
+    from synapse.guard import mask_speech
+    for raw in ("I can see the card 4111111111111111 on your account and the savings account under your name too.",
+                "Your card number 4111 1111 1111 1234 is the one I would freeze for you if you say yes to me now."):
+        spoken = mask_speech(raw)
+        assert "ending" in spoken
+        for n in ("40", "50", "60", "80"):
+            _, asked = speak(spoken, n)
+            _digits_kept(spoken, asked)
+
+
+def test_an_amount_in_words_is_never_cut_at_any_length():
+    s = "I'll open a dispute for the one thousand two hundred pounds and fifty pence payment to the shop today."
+    for n in range(20, 101):
+        if (k := fa.first_cut(s, n)) is not None:
+            _digits_kept(s, [s[:k], s[k:]])
+
+
+@pytest.mark.parametrize("line", [
+    lines.readback("debit", "1111"), lines.readback("credit", "4821"), lines.order_readback("debit", "1111"),
+    lines.order_readback("credit", "4821"), lines.order_done("debit", "1111"),
+    lines.dispute_readback("one thousand two hundred pounds and fifty pence", "Amazon Marketplace", "the twenty first of November"),
+    lines.dispute_readback("forty two pounds", "Tesco Superstore", "the third of December"),
+])
+def test_code_read_backs_keep_their_digits_and_amounts_whole(line):
+    for pieces in (None, 1, 5):  # session.say pushes the whole line; a model reply arrives in pieces
+        out = run(line, n=60, pieces=pieces)
+        _digits_kept(line, out)
+    _, asked = speak(line, None)
+    _digits_kept(line, asked)
 
 
 def test_chunks_joined_equal_the_original_over_random_streams():

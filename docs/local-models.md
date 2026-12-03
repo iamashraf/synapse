@@ -69,7 +69,7 @@ Per-model options are entry data, not code:
 
 ## Context window
 
-Ollama `/v1` takes no per-request context size. The server sets one window for every model, and a longer prompt is cut from the front, system text first. So start Ollama with the window the entries declare:
+Ollama `/v1` takes no per-request context size. The server sets one window for every model, and a longer prompt may be cut from the front, system text first (not verified here). So start Ollama with the window the entries declare:
 
 ```sh
 OLLAMA_CONTEXT_LENGTH=16384 ollama serve

@@ -106,6 +106,19 @@ def test_every_request_of_a_call_reads_what_the_one_before_it_cached(tmp_path):
         _prefix_holds(earlier, later)
 
 
+def test_a_verified_callers_section_is_the_same_on_every_request_so_the_history_stays_cached(tmp_path):
+    # with history caching the caller section (tier, cards) sits before the cached messages: it must not change per request
+    from test_caller_section import specialists_cls
+    h = harness(tmp_path, start=specialists_cls("lost_card"), active="lost_card", verified=True,
+                responses=[say("hello", "Hi."), say("my card", "Which card?"), say("the debit one", "Got it.")])
+    for line in ("hello", "my card", "the debit one"):
+        h.run(line)
+    reqs = [anthropic(r) for r in h.llm.requests]
+    assert len(reqs) == 3 and "About this caller" in reqs[0]["system"][0]["text"]
+    for earlier, later in zip(reqs[1:], reqs[2:]):
+        _prefix_holds(earlier, later)
+
+
 def test_a_coach_note_for_one_request_and_a_stubbed_search_result_keep_the_prefix(tmp_path):
     reqs = _requests(tmp_path)
     coached = reqs[-2].copy()

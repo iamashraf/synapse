@@ -267,8 +267,9 @@ def test_build_session_gives_https_speech_services_their_own_client(with_client_
     async def build():
         return agent.build_session(None, None)
     s = asyncio.run(build())
-    assert str(s.stt._client.base_url).startswith("https://stt:8711") and str(s.tts._client.base_url).startswith("https://tts:8712")
-    assert s.stt._client._client.timeout.read == 10.0 and s.tts._client._client.timeout.read == 10.0  # ours, not the plugin's
+    t = getattr(s.tts, "_wrapped_tts", s.tts)  # the first-chunk StreamAdapter wraps it by default
+    assert str(s.stt._client.base_url).startswith("https://stt:8711") and str(t._client.base_url).startswith("https://tts:8712")
+    assert s.stt._client._client.timeout.read == 10.0 and t._client._client.timeout.read == 10.0  # ours, not the plugin's
     monkeypatch.setenv("STT_URL", "http://stt:8711/v1")
     monkeypatch.setenv("TTS_URL", "http://tts:8712/v1")
     assert str(asyncio.run(build()).stt._client.base_url).startswith("http://stt:8711")

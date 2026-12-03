@@ -359,7 +359,7 @@ def test_the_speech_settings_reach_the_containers_with_the_old_behaviour_as_defa
                           "SPEECH_FILLER_VARIANTS": "0", "SPEECH_FILLER_DELAY": "0.6"}.items():  # today's behaviour, spelled out
         assert env[name] == f"${{{name}:-{default}}}"
     assert env["SPEECH_STREAM_TTS"] == "${SPEECH_STREAM_TTS:-}" and env["SPEECH_MIN_SENTENCE_LEN"] == "${SPEECH_MIN_SENTENCE_LEN:-}"
-    assert env["SPEECH_FIRST_CHUNK_CHARS"].startswith("${SPEECH_FIRST_CHUNK_CHARS:-}")
+    assert env["SPEECH_FIRST_CHUNK_CHARS"] == "${SPEECH_FIRST_CHUNK_CHARS:-60}"  # on since 2026-12-02 (release notes)
 
 
 # studio and studio-assistant (piece 41 T8, pieces 36/37): defined behind a profile, so `stack.sh up` does not start them

@@ -162,6 +162,7 @@ def test_the_voice_the_session_uses_is_the_voice_the_cache_is_keyed_on(monkeypat
     async def build():
         return agent.build_session(None, None)
     t = asyncio.run(build()).tts
+    t = getattr(t, "_wrapped_tts", t)  # the first-chunk StreamAdapter wraps it by default
     assert no_llm_prewarm, "the plugin's warm-up ran, and this fixture took it"
     o = t._opts
     assert {"model": o.model, "voice": o.voice, "response_format": o.response_format} == fixed_audio.VOICE

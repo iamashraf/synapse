@@ -2,6 +2,28 @@
 
 Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
 
+## Short first chunk on by default (`SPEECH_FIRST_CHUNK_CHARS=60`, branch `feat/tts-streaming`)
+
+The owner reversed the 2026-11-14 ruling that kept the three speech streaming flags off. Each flag was judged on its own evidence. Only the first-chunk flag showed a gain, so only it changes.
+
+| Flag | What it does | Default now | Why |
+|---|---|---|---|
+| `SPEECH_FIRST_CHUNK_CHARS` (worker) | Cuts the first sentence of each reply once, at the first clause after half of N characters, so Kokoro starts on a short head | `60` (was off) | Kokoro time grows with length. A 136-character first sentence took 5.9 s whole against 2.0 s for its 39-character head (median of 5, host load 12 to 19) |
+| `TTS_STREAM` (tts) | Sends PCM in chunks, one per Kokoro phoneme batch | off | kokoro-onnx 0.4.7 batches at 510 phonemes, so one sentence is one batch. First batch equals whole synthesis (20, 51 and 136 characters) |
+| `SPEECH_STREAM_TTS` (worker) | Asks for PCM instead of WAV on live synthesis | off | Only useful with `TTS_STREAM` |
+
+What does not change:
+- Masking. The output check releases whole checked sentences before the voice's tokenizer cuts anything. The cut never falls next to a masked value, a bracket, a number or an abbreviation (`fixed_audio.first_cut`).
+- Spoken numbers. The cut never falls next to a number word, so "ending one one one one" and amounts in words stay in one request. Streamed text is never cut before a half-written word.
+- Fixed lines. A sentence that is or may become a fixed line stays whole, so its cached audio is still used.
+- Code read-backs (freeze, replace, dispute) keep their digits and amounts whole (`tests/test_first_chunk.py`).
+
+Risk: a pause after the first clause on a loaded host. The rest of the sentence is synthesised while the head plays. At host load 12 the 97-character rest takes about 3.5 s against 2 s of head audio, so the caller hears about 1.5 s of silence after the clause. Before, the same time was silence ahead of the whole sentence. Synthesis was slower than real time at load 22 to 28, which leaves gaps of 4 to 7 s. Lower load shrinks the gap to nothing.
+
+Upgrade: recreate the agent services. Rollback: set `SPEECH_FIRST_CHUNK_CHARS=0`.
+
+This does not reach the 1.5 s first-audio target alone. In live turn metrics `first_audio_s` follows the model's first token (`llm_node_ttft` 1.7 to 4.5 s, with the 4.5 s model-trouble deadline often hit). Text-to-speech adds its time on top.
+
 ## Repeat-caller offer (`SYNAPSE_MEMORY_OFFER`, off by default)
 
 With `SYNAPSE_MEMORY_OFFER=1` on the worker, a caller who has just verified (recall tier) hears one fixed line, once per call, when the newest earlier call is open or dropped with one pending freeze or replace item: "Last time we were part way through freezing your debit card. Are you calling about that, or something else?" Only that code-written item is used, never memory facts. A plain yes only adds a hint: the normal read-back and yes still run. Anything else drops it. `SYNAPSE_MEMORY_OFFER_DAYS` (default 7) is the age limit.

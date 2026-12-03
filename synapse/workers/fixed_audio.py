@@ -57,11 +57,15 @@ def stream_settings() -> tuple[bool, int | None]:
     return flag == "1", int(raw)
 
 
+FIRST_CHUNK_DEFAULT = 60  # Kokoro time grows with length: a 39-char head is about a third of a 136-char sentence
+
+
 def first_chunk_chars() -> int:
-    """SPEECH_FIRST_CHUNK_CHARS: a reply's first chunk to the voice is cut near this many characters (0 or empty: off)."""
+    """SPEECH_FIRST_CHUNK_CHARS: a reply's first chunk to the voice is cut near this many characters (unset or empty:
+    FIRST_CHUNK_DEFAULT; 0: off)."""
     raw = os.environ.get("SPEECH_FIRST_CHUNK_CHARS", "")
     if not raw:
-        return 0
+        return FIRST_CHUNK_DEFAULT
     if not raw.isdecimal() or not (0 == int(raw) or 20 <= int(raw) <= 200):
         raise ValueError(f"SPEECH_FIRST_CHUNK_CHARS must be 0, or an integer from 20 to 200, not {raw!r}")
     return int(raw)
@@ -69,14 +73,23 @@ def first_chunk_chars() -> int:
 
 _CLAUSE = re.compile(r"[,;:]\s|\s[-\u2013\u2014]+\s")  # a comma, semicolon or colon then a space; or a spaced dash
 _PLAIN_WORD = re.compile(r"[A-Za-z']+")
+# spoken numbers: code read-backs say card digits and amounts as words ("ending one one one one")
+_NUMBER_WORDS = frozenset(
+    "zero oh one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million".split())
 
 
 def _may_cut(head: str, rest: str) -> bool:
-    """Never cut inside a bracket, a number, an abbreviation (it carries a dot) or a masked value: both words next to the
-    cut must be plain letters, or the head must end in clause punctuation."""
+    """Never cut inside a bracket, a number (in figures or in words), an abbreviation (it carries a dot) or a masked
+    value: both words next to the cut must be plain letters, or the head must end in clause punctuation. The word after
+    the cut must be complete (streamed text may stop mid-word), so it is judged whole."""
     if not head.split() or not rest.split():
         return False
+    if len(rest.split()) < 2 and not rest[-1].isspace() and rest[-1] not in ".!?":
+        return False
     if any(head.count(a) != head.count(b) for a, b in ("()", "[]", "{}")) or "*" in head[-12:] + rest[:12]:
+        return False
+    if {head.split()[-1].strip(",;:").lower(), rest.split()[0].strip(",;:.!?").lower()} & _NUMBER_WORDS:
         return False
     return bool(_PLAIN_WORD.fullmatch(head.split()[-1].rstrip(",;:\u2013\u2014-") or "-")) and \
         bool(_PLAIN_WORD.fullmatch(rest.split()[0].rstrip(",;:.!?")))

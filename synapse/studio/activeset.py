@@ -3,6 +3,7 @@ import hashlib
 from dataclasses import dataclass, field
 from typing import Iterable, Mapping
 
+from synapse import specialists
 from synapse.flow.catalogue import DEFAULT, Catalogue, Tool
 from synapse.guard.floor import FLOOR_SHA256
 from synapse.studio import catalogue
@@ -56,7 +57,7 @@ class ActiveSet:
             builtin = DEFAULT.tool(name) if td.impl == name else None  # the built-in agents that implement it
             granting = {n for n, (_, a) in self.agents.items() if name in a.grants}
             tools.append(Tool(name, frozenset(granting | (builtin.agents if builtin else set())), impl.call_actions))
-        tools += [t for t in DEFAULT.tools if t.name not in self.tools]  # 4b's front_door tools with no studio Impl (verify_caller, forget_me)
+        tools += [Tool(i.id, frozenset({specialists.FRONT_DOOR}), i.call_actions) for i in catalogue.FRONT_DOOR]  # never a block
         runnable = frozenset().union(*(catalogue.get(td.impl).call_actions for _, td in self.tools.values()
                                        if catalogue.get(td.impl).kind == "lookup")) & DEFAULT.runnable_actions  # 4b has vetted no more
         # 4b's state-changing step actions (freeze_card): flow validate still demands a confirmed yes before the step,

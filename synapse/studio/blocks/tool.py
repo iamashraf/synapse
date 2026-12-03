@@ -64,7 +64,7 @@ def validate_tool(td: ToolDef) -> list[BlockIssue]:
         found.append(("tags_not_allowed", "config.tags"))
     if len(set(td.config.tags)) != len(td.config.tags):
         found.append(("duplicate_tags", "config.tags"))
-    if td.name != impl.id and catalogue.get(td.name):
+    if td.name != impl.id and (catalogue.get(td.name) or td.name in {i.id for i in catalogue.FRONT_DOOR}):
         found.append(("name_is_other_impl", "name"))
     return _issues(*found)
 

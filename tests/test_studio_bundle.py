@@ -158,6 +158,44 @@ def test_a_guardrail_that_does_not_load_drops_only_itself(env):
     assert vb.dropped == {"guardrail/g_two/v001": "body_invalid"} and set(vb.activeset.guardrails) == {"g_one"}
 
 
+@pytest.mark.parametrize("kind", ["guardrail", "policy", "template"])
+def test_a_guardrail_policy_or_template_that_fails_its_check_drops_with_the_flows_that_lock_it(env, monkeypatch, kind):
+    monkeypatch.setattr(B, "validate_guardrail", lambda g: ["bad"] if g.name == "g_two" else [])
+    monkeypatch.setattr(B, "validate_policy_def", lambda p: ["bad"] if p.name == "p_two" else [])
+    bodies = {"guardrail": dump(guardrail().model_copy(update={"name": "g_two"})),
+              "policy": dump(policy().model_copy(update={"name": "p_two"})),
+              "template": {"name": "t_two", "title": "A block", "kind": "confirmed_action", "params": {  # a tool 4b never had
+                  "agent": "lost_card", "tool": "open_dispute", "entry_line": "GREETING", "max_turns": 50, "timeout_s": 600}}}
+    name = {"guardrail": "g_two", "policy": "p_two", "template": "t_two"}[kind]
+    v = env.put(kind, name, bodies[kind])
+    env.put("flow", "f_one", {"nodes": []}, locks=locks_for(v, f"{kind}:{name}"))
+    env.bump()
+    env.write()
+    vb = env.read(validate_flow_body=OK_FLOW, verify_locks=OK_FLOW)
+    why = "body_invalid (tool_unknown)" if kind == "template" else "body_invalid (bad)"
+    assert vb.dropped == {f"{kind}/{name}/v001": why, "flow/f_one/v001": "lock_unresolved"}
+    assert set(vb.activeset.guardrails) == {"g_one"} and set(vb.activeset.policies) == {"p_one"} and not vb.activeset.templates
+
+
+def test_a_bad_built_in_override_drops_a_real_flow_that_uses_the_tool(env):
+    """With the real flow check: the example flow's lost_card step uses list_cards; the bad override takes the name away."""
+    from flow_fixtures import example_data
+    from synapse.callstate.studiosnap import flow_check
+    from synapse.prompts.registry import PROMPTS_ROOT
+    env.put("flow", "f_one", json.loads(json.dumps(example_data())), locks={})
+    env.bump()
+    env.write()
+    check = flow_check(PROMPTS_ROOT)
+    assert env.read(validate_flow_body=check, verify_locks=B.locks_check).dropped == {}
+    env.put("tool", "list_cards", {"name": "list_cards", "impl": "list_cards", "title": "x",
+                                   "config": {"min_tier": "strong_verified", "max_calls": 20}})
+    env.bump()
+    env.write()
+    vb = env.read(validate_flow_body=check, verify_locks=B.locks_check)
+    assert vb.flows == {} and vb.dropped["tool/list_cards/v001"] == "body_invalid (cap_above_impl)"
+    assert vb.dropped["flow/f_one/v001"] == "body_invalid (unknown_tool)"
+
+
 def test_a_bundled_file_that_is_not_json_still_refuses_the_whole_bundle(env):
     env.write()
     remac(env, "blocks/guardrail/g_one/v001.json", b"{not json")
@@ -603,7 +641,7 @@ def test_reconcile_rewrites_a_stale_kill_record_when_the_bundle_is_current(env):
     assert B.read_kill(env.root, env.keys) is True
 
 
-def test_an_agent_below_its_tool_tier_is_refused_by_the_reader_unless_marked_for_regate(env):
+def test_an_agent_below_its_tool_tier_is_dropped_by_the_reader_unless_marked_for_regate(env):
     a = env.put("agent", "card_replacement", agent_body(entry_tier="unverified", guardrail="g_one"))
     env.bump()
     env.write()

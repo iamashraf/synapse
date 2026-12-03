@@ -363,7 +363,8 @@ def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, loc
 
 def store_activeset(store: Store) -> ActiveSet:
     """The studio's own view of what is active, built by the same models and checks the reader uses (so a flow the studio
-    validates against its agents is checked the same way in call-state). Built-ins only when a stored block fails."""
+    validates against its agents is checked the same way in call-state). A block that fails its own check is left out, as
+    the reader leaves it out; built-ins only on a bundle-wide fault."""
     _, active, versions, _, _, _ = _snapshot(store)
     names = {(v.kind, v.name, v.version) for v in active if v.kind not in ("flow", "binding")}
     data = {f"blocks/{k}/{n}/{v}.json": canonical_json(x.body) for (k, n, v), x in versions.items() if (k, n, v) in names}

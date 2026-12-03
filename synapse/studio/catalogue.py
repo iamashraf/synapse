@@ -72,7 +72,8 @@ IMPLS: tuple[Impl, ...] = (
 )
 # 4b's front_door tools: code on the FrontDoor host, catalogued so the studio's flow catalogue and CATALOGUE_SHA come from
 # here, but never grantable. get(), ALL_TOOL_NAMES and the built-in ToolDefs cover IMPLS only, so no tool block can
-# use one as its impl or take its name, and no agent can grant one.
+# use one as its impl or take its name, and no agent can grant one. Their max_calls and frozen_blocks only describe them for
+# the hash: the FrontDoor host's own code caps and prompts them, never the studio composer.
 FRONT_DOOR: tuple[Impl, ...] = (
     Impl("verify_caller", "session", "Verify the caller by voice, or voice and date of birth", F(),
          ("call.voice_verify", "call.dob_verify"), "unverified", 3, F(), None, ("verify_via_keypad",),

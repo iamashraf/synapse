@@ -78,6 +78,14 @@ def test_front_door_tools_are_catalogued_but_no_admin_can_grant_one():
         named = ToolDef(name=n, impl="list_cards", title="t", config=ToolConfig(min_tier="strong_verified", max_calls=1))
         assert [i.code for i in validate_tool(named)] == ["name_is_other_impl"]
         assert [i.code for i in check_grants("strong_verified", builtin_tooldefs(), [n])] == ["tool_unknown"]
+    from test_studio_agent import body as agent_body
+    from synapse.studio.activeset import builtin_activeset
+    from synapse.studio.service import VALIDATORS
+    for n in ids:  # the path an admin's draft takes: the studio's own validators
+        tool = {"name": "caller_check", "impl": n, "title": "t", "config": {"min_tier": "strong_verified", "max_calls": 1}}
+        assert [i.code for i in VALIDATORS["tool"](tool, builtin_activeset())] == ["impl_unknown"]
+        got = {i.code for i in VALIDATORS["agent"](agent_body(grants=["list_cards", n]), builtin_activeset())}
+        assert "grant_tool_unknown" in got
     moved = tuple(dataclasses.replace(i, max_calls=i.max_calls + 1) for i in cat.FRONT_DOOR)
     assert cat.catalogue_sha(cat.IMPLS + moved) != cat.CATALOGUE_SHA == cat.catalogue_sha(cat.IMPLS + cat.FRONT_DOOR)
 

@@ -18,6 +18,7 @@ from synapse.audit.verify import chain_dirs, verify_dir
 from synapse.guard import mask_display
 
 from .auth import Subject, require
+from .authz import permissions
 from .callstate_client import CallStateDown
 from .calls_api import REFUSAL_ACTIONS, CallsConfig
 from .errors import ApiError
@@ -30,11 +31,14 @@ ACTOR = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 FIELDS = ("ts", "actor", "action", "resource", "outcome", "reason", "call_id")
 assert set(TRAIL_FIELDS) < set(FIELDS)
 HEX6 = re.compile(r"[0-9a-f]{6}")
+CALL_ID = re.compile(r"[0-9a-f]{32}")
 REFUSALS_LIMIT, REFUSALS_TIMEOUT = 500, 3.0
 log = logging.getLogger("synapse.console")
 
 
-def _clean(row: dict) -> dict:
+def _clean(row: dict, calls: bool = False) -> dict:
+    """`calls`: the viewer may open any call (calls.watch), so a 32-hex call_id is shown as is. The masker turns it into
+    [token], and a fault row (turn.model first_token_deadline) then points at nothing."""
     out = {}
     for k in FIELDS:
         v = row.get(k)
@@ -42,6 +46,8 @@ def _clean(row: dict) -> dict:
             out[k] = None
         elif k == "ts":
             out[k] = v if isinstance(v, str) and STAMP.fullmatch(v) else mask_display(str(v))
+        elif k == "call_id" and calls and isinstance(v, str) and CALL_ID.fullmatch(v):
+            out[k] = v
         elif k == "actor":
             out[k] = str(v) if isinstance(v, int) and not isinstance(v, bool) or isinstance(v, str) and ACTOR.fullmatch(v) else mask_display(str(v))
         else:
@@ -76,13 +82,13 @@ async def _refusals(calls: CallsConfig) -> tuple[list[dict], str]:
 def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
     r = APIRouter(prefix="/api")
 
-    def local_rows() -> tuple[list[dict], str]:
+    def local_rows(calls: bool) -> tuple[list[dict], str]:
         """The file tail and the chain verify: blocking reads, run off the event loop."""
-        rows = [_clean(x) for x in tail_rows(cfg.audit_files)]
+        rows = [_clean(x, calls) for x in tail_rows(cfg.audit_files)]
         chain = "off"
         if cfg.audit_chain:
             try:
-                rows += [_clean({**i, "resource": res}) for res, i in _chain_iter(*cfg.audit_chain)]
+                rows += [_clean({**i, "resource": res}, calls) for res, i in _chain_iter(*cfg.audit_chain)]
                 chain = "ok"
             except ApiError as e:
                 chain = "broken" if e.code == "audit_chain_broken" else "unreadable"
@@ -95,7 +101,7 @@ def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
                    who: Subject = Depends(require("audit.read"))):
         """Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok).
         `refusals` says the same for call-state's refused verification attempts: ok, off or unavailable."""
-        (rows, chain), (more, refusals) = await asyncio.gather(asyncio.to_thread(local_rows), _refusals(calls))
+        (rows, chain), (more, refusals) = await asyncio.gather(asyncio.to_thread(local_rows, "calls.watch" in permissions(who.user.all_roles)), _refusals(calls))
         rows += more
         # staff names only, of users the viewer may see: a console row's actor is a user id or a staff id
         ctx = request.app.state.ctx

@@ -167,6 +167,7 @@ def test_every_callstate_route_is_in_the_policy_table(tmp_path):
         "GET /staff/calls/{call_id}/refusals": {"console"}, "GET /staff/refusals": {"console"},  # P30 staff.refusals_read
         "GET /staff/calls/{call_id}/explain": {"console"},  # P30 staff.call_explain_read
         "GET /staff/prompts/usage": {"console"},  # P30 staff.prompt_usage_read
+        "GET /staff/health/calls": {"console"},  # P30 staff.health_calls_read
         "GET /staff/calls/{call_id}/state": {"console", "e2e"}, "GET /staff/events": {"console", "observer"},
         "GET /staff/customers/{customer_id}/voice": {"console", "e2e"}, "GET /staff/voice/summary": {"console", "e2e"},
         "GET /staff/customers/{customer_id}/locks": {"console"}, "POST /staff/customers/ref": {"console"},

@@ -124,6 +124,7 @@ class FakeCallState:
         self.verified, self.lines_map = True, {}
         self.actions, self.call_refusals_map, self.refusal_rows, self.explain_map = {}, {}, {"items": []}, {}
         self.usage = {"running": {}, "items": []}
+        self.health = {"items": []}
         self.monitor_data = {"server_time": "2026-11-14T09:30:00Z", "members": [], "queues": [], "waiting": [], "alerts": [], "truncated": False}
 
     def _go(self, what):
@@ -208,6 +209,10 @@ class FakeCallState:
     async def prompt_usage(self, call_id=None):
         self._go(("prompt_usage", call_id))
         return self.usage
+
+    async def health_calls(self):
+        self._go(("health_calls",))
+        return self.health
 
     async def events(self, after=None, limit=200):
         self._go(("events", after))

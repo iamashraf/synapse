@@ -111,6 +111,12 @@ def router(ctx: Ctx) -> APIRouter:
             raise HTTPException(503, "not available")
         return ctx.prompt_usage(call_id)
 
+    @r.get("/staff/health/calls")
+    def health_calls():
+        if ctx.call_health is None:
+            raise HTTPException(503, "not available")
+        return ctx.call_health()
+
     @r.get("/staff/calls/{call_id}")
     def detail(call_id: str):
         call = ctx.fresh(call_id)

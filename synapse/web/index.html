@@ -6,8 +6,12 @@
   body { font: 16px system-ui, sans-serif; max-width: 34rem; margin: 2rem auto; padding: 0 1rem; }
   fieldset { margin: 1rem 0; }
   label { display: block; margin: .5rem 0; }
-  #status span { margin-right: 1rem; opacity: .35 }
-  #status span.on { opacity: 1; font-weight: 600 }
+  h1 { font-size: 2rem; }
+  h2 { font-size: 1.25rem; }
+  #status span { margin-right: 1rem; color: #595959; } /* 7:1 on white */
+  #status span::before { content: "○ " / ""; }
+  #status span.on { color: #000; font-weight: 600 }
+  #status span.on::before { content: "● " / ""; }
   #transcript { list-style: none; padding: 0; max-height: 14rem; overflow: auto; }
 </style>
 <h1>Synapse bank line</h1>

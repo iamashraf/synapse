@@ -15,7 +15,7 @@ To hold a Premier Current Account you must meet the general rules for the Everyd
 - pay at least £3,000 into the account each month, or
 - hold at least £50,000 in savings or investments with Synapse Bank.
 
-Existing customers can ask to move from the Everyday account to Premier. The application keeps your account number and card.
+Existing customers can ask to move from the Everyday account to Premier. The application keeps your account number and sort code. A Premier debit card is sent within 5 working days, and your old card keeps working until it arrives.
 
 ## Monthly fee and interest
 

@@ -39,6 +39,6 @@ Repayments are taken by direct debit on the same day each month. You choose the 
 
 ## Paying off early
 
-You can repay part or all of the loan at any time. Paying early reduces the total interest you pay. An early repayment charge of up to 58 days' interest applies to the amount repaid early. If less than 12 months of the term remain, the charge is limited to 28 days' interest.
+You can repay part or all of the loan at any time. Paying early reduces the total interest you pay. An early repayment charge of up to 58 days' interest applies to the amount repaid early. If 12 months or less of the term remain, the charge is limited to 28 days' interest.
 
 To get a settlement figure, ask in the app. The figure is valid for 28 days.

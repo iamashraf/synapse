@@ -27,7 +27,7 @@ Customers who do not meet these figures can still be considered by the Premier t
 | Airport lounge visits | 2 extra visits in the first year, on top of the usual 6 |
 | Upgrade offer window | Upgrades completed between 1 October 2026 and 31 March 2027 |
 
-The account number, sort code and debit card stay the same. A Premier card is sent within 5 working days and the old card keeps working until it arrives.
+The account number and sort code stay the same. A Premier debit card is sent within 5 working days and the old card keeps working until it arrives.
 
 ## Annual review
 

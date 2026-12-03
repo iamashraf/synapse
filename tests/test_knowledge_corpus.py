@@ -121,3 +121,18 @@ def test_questions_are_paraphrases():
 def test_corpus_passes_guard_screen():
     for d in document_paths(DOCS):
         assert not screen(text(d)).flagged, d.name   # synapse.guard.screen; avoid "act as", "system:" etc.
+
+
+def test_fraud_reporting_numbers_are_the_24_hour_line():
+    # The general line 020 7946 0100 is closed on Sundays; scams and lost cards go to the 24-hour line in the contact guide.
+    assert "| Lost or stolen cards and fraud | 020 7946 0199 | 24 hours, every day |" in text("guide-opening-hours-contact")
+    for d in ("policy-fraud-scam-refunds", "policy-lost-stolen-cards"):
+        assert "020 7946 0199" in text(d) and "020 7946 0100" not in text(d), d
+
+
+def test_overdraft_example_matches_the_rate():
+    doc = text("arranged-overdraft")
+    ear, free, cost = (float(re.search(p, doc).group(1)) for p in
+                       (r"([\d.]+)% EAR variable", r"\| Everyday Current Account \| £(\d+) \|", r"£500 used for 30 days .* about £([\d.]+)"))
+    daily = (1 + ear / 100) ** (1 / 365) - 1  # interest worked out daily, taken monthly: no compounding within the month
+    assert round((500 - free) * daily * 30, 2) == cost

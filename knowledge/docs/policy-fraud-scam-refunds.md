@@ -14,6 +14,7 @@ An unauthorised payment is one you did not make or agree to, such as a card paym
 
 - Tell us as soon as you notice, in the app or on the 24-hour card line on 020 7946 0199.
 - We refund the payment by the end of the next working day after you report it, including any interest or charges it caused.
+- If the payments were made with a lost or stolen card before you reported it, the most you pay is £35, unless you acted fraudulently or with gross negligence.
 - You must report it within 13 months of the payment date.
 - We may delay the refund if we have good reason to suspect you acted fraudulently. We can also take a refund back if our investigation later shows the payment was authorised.
 
@@ -34,7 +35,7 @@ Disputes with a genuine seller, such as poor workmanship by a real builder, are 
 
 ## A caller or message says it is from the bank
 
-Scammers often claim to be the bank by phone, text or email and ask you for a password, an app passcode or a one-time code. Do not give any of these. Hang up, then phone us on 020 7946 0100 to check whether the contact was genuine and to report the scam.
+Scammers often claim to be the bank by phone, text or email and ask you for a password, an app passcode or a one-time code. Do not give any of these. Hang up, then phone our 24-hour fraud line on 020 7946 0199 to check whether the contact was genuine and to report the scam.
 
 ## Things we will never ask you to do
 
@@ -42,7 +43,7 @@ Scammers often claim to be the bank by phone, text or email and ask you for a pa
 - We will never ask for your full PIN, your app passcode or a one-time code by phone, text or email.
 - We will never send someone to your home to collect your card.
 
-If someone contacts you claiming to be from Synapse Bank and asks for any of these, end the call and phone us on 020 7946 0100.
+If someone contacts you claiming to be from Synapse Bank and asks for any of these, end the call and phone our 24-hour fraud line on 020 7946 0199.
 
 ## Protecting your account after fraud
 

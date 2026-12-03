@@ -467,6 +467,7 @@ const listOf = (names: readonly string[]): FlowList => ({
       can: ['flows.read'],
     };
   }),
+  dropped: 0,
   next: null,
 });
 

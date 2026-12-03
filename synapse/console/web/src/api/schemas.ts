@@ -166,22 +166,18 @@ export const parseCatalogue = object({
 
 const FLOW_STATES = ['candidate', 'active', 'retired', 'rejected'] as const;
 
-export const parseFlowList = object({
-  items: arrayOf(
-    object({
-      name: str,
-      description: str,
-      active: nullable(str),
-      versions: arrayOf(
-        object({ version: str, state: literal(...FLOW_STATES), sha256: str, createdAt: field('created_at', str), by: str }),
-      ),
-      /** Phone numbers bound to this flow (v1.5). Absent from an older server. */
-      bindings: optional(arrayOf(object({ line: str, version: str, testOnly: field('test_only', bool) }))),
-      can: arrayOf(str),
-    }),
+const parseFlowSummary = object({
+  name: str,
+  description: str,
+  active: nullable(str),
+  versions: arrayOf(
+    object({ version: str, state: literal(...FLOW_STATES), sha256: str, createdAt: field('created_at', str), by: str }),
   ),
-  next: nullable(str),
+  /** Phone numbers bound to this flow (v1.5). Absent from an older server. */
+  bindings: optional(arrayOf(object({ line: str, version: str, testOnly: field('test_only', bool) }))),
+  can: arrayOf(str),
 });
+export const parseFlowList = object({ items: rowsOf(parseFlowSummary), dropped: field('items', droppedOf(parseFlowSummary)), next: nullable(str) });
 
 /** A step: `id` and `type` plus whatever fields the catalogue gives that type. */
 export type FlowNode = { readonly id: string; readonly type: string } & Readonly<Record<string, JsonValue>>;
@@ -263,7 +259,7 @@ export const parseRetrievalList = object({
 });
 export const parseRetrievalSaved = object({ scope: str, settings: parseRetrievalSettings });
 
-export const parseLineList = object({ items: arrayOf(parseLine), next: nullable(str) });
+export const parseLineList = object({ items: rowsOf(parseLine), dropped: field('items', droppedOf(parseLine)), next: nullable(str) });
 
 /* The agent desk (gateway /api/agent/*, synapse/console/agent_api.py). Wire names are snake_case. */
 const parseHandoffKind = literal('voice', 'chat');

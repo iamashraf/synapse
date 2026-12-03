@@ -67,7 +67,7 @@
   --fs-key: 18px;  --fs-stat: 22px;  --lh-stat: 28px;
   --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
   --ls-tight: -.01em; --ls-mask: .04em;
-  --bw: 1px; --bw-2: 2px; --spine: 3px;
+  --bw: 1px; --bw-2: 2px; --spine: 3px; --hl-spark-w: 88px; --hl-spark-h: 24px; --hl-chart-h: 200px; --hl-yaxis-w: 48px; --hl-bar-max: 56px;
   --ring: 2px; --ring-offset: 2px;
   --icon-sm: 12px; --icon: 16px; --icon-lg: 20px;
   --art-w: 72px; --art-h: 48px;

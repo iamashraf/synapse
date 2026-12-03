@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { isApiError } from '@/api';
 import { EmptyState, ErrorState, ForbiddenState, PageHeader, Panel, Segmented, SkeletonRows } from '@/ui';
+import { CostChart } from './CostChart';
 import { CostTable, usd } from './CostTable';
 import { PERIODS, useCostOverview, type Period } from './queries';
+import './CostChart.css';
 
 const options = PERIODS.map((d) => ({ value: String(d), label: d === 1 ? 'Last day' : `Last ${String(d)} days` }));
 
@@ -16,13 +18,19 @@ export default function CostScreen() {
       <PageHeader title="LLM cost" actions={<Segmented label="Period" value={String(days)} options={options} onChange={(v) => { setDays(Number(v) as Period); }} />}>
         Tokens and USD per role, from the price table. A model with no price shows unpriced.
       </PageHeader>
+      {q.data && q.data.byDay.length > 0 && (
+        <Panel title="Cost per day" headingLevel={2}>
+          <CostChart days={q.data.byDay} label="Cost per day, USD" />
+          <p className="sm muted cost-legend">Cost per day, USD</p>
+        </Panel>
+      )}
       <Panel title="By role" headingLevel={2}>
         {q.data ? (
           q.data.roles.length === 0 ? (
             <EmptyState title="No cost recorded">No call finished in this period.</EmptyState>
           ) : (
             <>
-              <CostTable label="Cost by role" roles={q.data.roles} showCalls />
+              <CostTable label="Cost by role" roles={q.data.roles} showCalls showHitRate />
               <p className="sm" data-testid="cost-total">Total: {usd(q.data.totalUsd)}{q.data.unpriced && ' (a model has no price, so no total)'}</p>
             </>
           )

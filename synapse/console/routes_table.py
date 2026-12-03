@@ -199,6 +199,7 @@ NAV = (
     ("privacy", "Privacy", "People", "list", "erasure.run", "/admin/privacy", None),
     ("customers", "Customer locks", "People", "lock", "customers.unlock", "/customers/locks", None),
     ("audit", "Audit log", "Monitor", "list", "audit.read", "/audit", None),
+    ("health", "Health", "Monitor", "activity", "cost.read", "/health", None),
     ("cost", "LLM cost", "Monitor", "overview", "cost.read", "/cost", None),
     ("settings", "Settings", "Set up", "settings", ("users.manage", "routing.mode"), "/settings", None),  # Call routing lives there: a supervisor holds routing.mode
     ("users", "Users", "People", "users", "users.read", "/users", None),

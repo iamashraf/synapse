@@ -8,8 +8,9 @@ import { CallCostPanel } from './CallCostPanel';
 import CostScreen from './CostScreen';
 
 const role = (r: string, costUsd: number | null) => ({
-  role: r, requests: 2, input: 1000, cache_read: 0, cache_creation: 0, output: 50, cost_usd: costUsd, priced: costUsd !== null, calls: 3,
+  role: r, requests: 2, input: 1000, cache_read: 0, cache_creation: 0, output: 50, cost_usd: costUsd, priced: costUsd !== null, calls: 3, hit_rate: 0,
 });
+const day = (d: string, total: number | null) => ({ day: d, roles: [], total_usd: total, unpriced: total === null });
 const answer = (body: unknown, status = 200) => { setTransport(() => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }))); };
 const code = (c: string, status: number) => ({ error: { code: c, message: 'server words', ref: 'e-1' }, status });
 
@@ -48,11 +49,47 @@ describe('call cost panel', () => {
 
 describe('cost overview', () => {
   it('shows per-role totals and a period switch', async () => {
-    answer({ roles: [role('voice', 0.5), role('summariser', 0.25)], total_usd: 0.75, unpriced: false });
+    answer({ roles: [role('voice', 0.5), role('summariser', 0.25)], total_usd: 0.75, unpriced: false, by_day: [] });
     renderWithProviders(<CostScreen />);
     expect(await screen.findByRole('table', { name: 'Cost by role' })).toBeTruthy();
     expect(screen.getByTestId('cost-total').textContent).toContain('$0.7500');
     expect(screen.getByRole('button', { name: 'Last 7 days' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('group', { name: 'Cost per day, USD' })).toBeNull();
+  });
+
+  it('draws cost per day from $0 with a value on the highest and the latest day, and no budget line', async () => {
+    answer({ roles: [role('voice', 5)], total_usd: 5, unpriced: false, by_day: [day('2026-11-11', 2), day('2026-11-12', 6), day('2026-11-13', 1.5)] });
+    renderWithProviders(<CostScreen />);
+    const chart = await screen.findByRole('group', { name: 'Cost per day, USD' });
+    const bars = within(chart).getAllByRole('img');
+    expect(bars.map((b) => b.getAttribute('aria-label'))).toEqual(['Wed 11 Nov: $2.00', 'Thu 12 Nov: $6.00', 'Fri 13 Nov: $1.50']);
+    expect(bars[1]?.style.height).toBe('100%');
+    expect(bars[0]?.style.height).toBe(`${String((2 / 6) * 100)}%`);
+    expect(within(chart).getByText('$0.00')).toBeTruthy();
+    expect(chart.textContent).toContain('$6.00');
+    expect(chart.textContent).toContain('$1.50');
+    expect(chart.textContent).not.toMatch(/budget/i);
+  });
+
+  it('an unpriced day has no bar and says unpriced, never $0', async () => {  // mutant: null drawn as 0
+    answer({ roles: [role('voice', 5)], total_usd: 5, unpriced: false, by_day: [day('2026-11-12', 3), day('2026-11-13', null)] });
+    renderWithProviders(<CostScreen />);
+    const chart = await screen.findByRole('group', { name: 'Cost per day, USD' });
+    const bars = within(chart).getAllByRole('img');
+    expect(bars[1]?.getAttribute('aria-label')).toBe('Fri 13 Nov: unpriced');
+    expect(bars[1]?.style.height).toBe('0%');
+    expect(chart.textContent).toContain('unpriced');
+  });
+
+  it('the By role table carries Cache hit %, n/a where a role has no cache', async () => {
+    const cached = { ...role('voice', 0.5), cache_read: 750, cache_creation: 0, hit_rate: 0.43 };
+    answer({ roles: [cached, role('observer', 0.1)], total_usd: 0.6, unpriced: false, by_day: [] });
+    renderWithProviders(<CostScreen />);
+    const table = await screen.findByRole('table', { name: 'Cost by role' });
+    const cells = (name: string) => within(within(table).getByText(name).closest('tr') as HTMLElement).getAllByRole('cell').map((c) => c.textContent);
+    expect(within(table).getByRole('columnheader', { name: 'Cache hit %' })).toBeTruthy();
+    expect(cells('voice')).toContain('43');
+    expect(cells('observer')).toContain('n/a');
   });
 
   it('says not configured when the server has no cost data', async () => {

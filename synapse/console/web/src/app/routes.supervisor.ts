@@ -10,5 +10,6 @@ export const supervisorRoutes = [
   { path: '/alerts', title: 'Alerts', permission: 'calls.watch', component: lazy(() => import('@/features/alerts/AlertsScreen')) },
   { path: '/quality', title: 'Quality', permission: 'reviews.read', component: lazy(() => import('@/features/quality/QualityListScreen')) },
   { path: '/quality/:cid', title: 'Call review', permission: 'reviews.read', component: lazy(() => import('@/features/quality/QualityReviewScreen')) },
+  { path: '/health', title: 'Health', permission: 'cost.read', component: lazy(() => import('@/features/health/HealthScreen')) },
   { path: '/customers/locks', title: 'Customer locks', permission: 'customers.unlock', component: lazy(() => import('@/features/customers/CustomerLocksScreen')) },
 ] as const satisfies readonly RouteDef[];

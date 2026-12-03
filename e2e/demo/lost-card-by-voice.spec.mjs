@@ -137,13 +137,13 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
       // call-state says when the read-back plays: "playing" from its own first audio, "heard" once it played to the end (workers/confirm.py
       // sets it from the read-back's speech handle). Not the audio level: a model line can play first and the read-back's audio comes seconds later.
       const readback = async () => (await call.record()).readback;
-      await expect.poll(readback, { message: 'the read-back started playing', timeout: 30000, intervals: [100] }).toBe('playing');
+      await expect.poll(readback, { message: 'the read-back started playing', timeout: 30000, intervals: [250] }).toBe('playing');
       const rose = Date.now();
       const b64 = readFileSync(wav('yes')).toString('base64');
       const [start, end] = await page.evaluate((b) => window.__mix.say(b, 'early-yes'), b64); // "Yes." over its first words
       console.log(`early yes ${start - rose} to ${end - rose} ms after the read-back was seen playing`);
       expect(await readback(), 'the early yes ended while the read-back was still playing (otherwise it proves nothing)').toBe('playing');
-      await expect.poll(readback, { message: 'the read-back played to the end', timeout: 30000, intervals: [100] }).toBe('heard');
+      await expect.poll(readback, { message: 'the read-back played to the end', timeout: 30000, intervals: [250] }).toBe('heard');
       const rbEnd = Date.now();
       await pause(page, 1500); // the answer window's 1.0 s endpointing plus margin: an accepted yes would have acted by now
       const tr = await call.transcript();

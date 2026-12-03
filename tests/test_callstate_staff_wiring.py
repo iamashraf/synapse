@@ -492,3 +492,18 @@ def test_the_live_list_ends_an_idle_chat_on_a_quiet_stack(tmp_path, monkeypatch)
     assert [i["id"] for i in c.get("/staff/calls", headers=H).json()["items"]] == [cid]
     clk.t += 601
     assert c.get("/staff/calls", headers=H).json()["items"] == []
+
+
+def test_the_staff_record_shows_the_readback_playing_then_heard(tmp_path, monkeypatch):
+    app, c, _ = flow_app(tmp_path, monkeypatch)
+    call = new(c, app)
+    cid = call["call_id"]
+    go_lost_card(c, call)
+    readback = lambda: c.get(f"/staff/calls/{cid}", headers=H).json()["readback"]  # noqa: E731
+    assert readback() is None  # an agent step
+    step = c.post(f"/calls/{cid}/action/request_freeze?flow=true", json={"card": "card-1"}, headers=w(call)).json()["flow"]["step"]
+    assert readback() is None  # on the confirm step, the read-back not yet playing
+    assert c.post(f"/calls/{cid}/flow/entered", json={"step": step, "started": True}, headers=w(call)).status_code == 200
+    assert readback() == "playing" and c.get("/staff/calls", headers=H).json()["items"][0]["readback"] == "playing"
+    assert c.post(f"/calls/{cid}/flow/entered", json={"step": step}, headers=w(call)).status_code == 200
+    assert readback() == "heard"

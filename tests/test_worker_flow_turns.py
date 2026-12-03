@@ -331,11 +331,12 @@ class _Slow(fake_audio._Chunked):
         await super()._run(output_emitter)
 
 
-def test_readback_playing_is_recorded_from_its_own_audio_until_heard(tmp_path):
+@pytest.mark.parametrize("model_line", ["Sorry to hear that.", ""])
+def test_readback_playing_is_recorded_from_its_own_audio_until_heard(tmp_path, model_line):
     """The model says a line before it asks for the freeze, and each line's audio comes late (the voice answers a whole
     sentence): call-state is on the confirm step while the model line plays and through the silence after it. The staff
     record says "playing" only once the read-back's own audio started, then "heard" once it ended."""
-    h = freezer(tmp_path, tts=SlowTTS(0.3, 0.3), responses=[Response("freeze my debit card", content="Sorry to hear that.", tool_calls=call(
+    h = freezer(tmp_path, tts=SlowTTS(0.3, 0.3), responses=[Response("freeze my debit card", content=model_line, tool_calls=call(
         "x", "request_freeze", card="card-1").tool_calls)])
     seen = []  # (time.monotonic(), step type, the record's readback value), every 5 ms
 
@@ -353,12 +354,15 @@ def test_readback_playing_is_recorded_from_its_own_audio_until_heard(tmp_path):
     h.runner.run(go())
     frames = [t for k, t in h.speaker.log if k == "first_frame"]
     ends = [t for k, t in h.speaker.log if k == "playout_end"]
-    assert len(frames) >= 2, "the model line, then the read-back"
-    assert any(kind == "confirm" and rb is None and t < ends[0] for t, kind, rb in seen), "the confirm step began while the model line played"
+    first = 1 if model_line else 0  # the read-back's first frame
+    assert len(frames) == first + 1
+    if model_line:
+        assert any(kind == "confirm" and rb is None and t < ends[0] for t, kind, rb in seen), "the confirm step began while the model line played"
+        assert ends[0] <= [t for t, kind, rb in seen if rb == "playing"][0], "never playing while the model line plays"
+    assert any(kind == "confirm" and rb is None and t < frames[first] for t, kind, rb in seen), "not playing in the silence before its audio"
     playing = [t for t, kind, rb in seen if rb == "playing"]
     heard = [t for t, kind, rb in seen if rb == "heard"]
-    assert playing and heard and frames[1] <= playing[0] < heard[0]
-    assert ends[0] <= playing[0], "never playing while the model line plays"
+    assert playing and heard and frames[first] <= playing[0] < heard[0]
     assert playing[-1] < heard[0] and all(rb is None for _, kind, rb in seen if kind != "confirm")
 
 

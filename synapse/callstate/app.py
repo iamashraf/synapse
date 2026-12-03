@@ -550,6 +550,7 @@ class FlowEventBody(BaseModel):
     event: str = Field(max_length=48, pattern=f"^{EVENT_ID.pattern}$")  # anchored: pydantic searches, it does not fullmatch
     from_step: str = Field(max_length=24, pattern=f"^{STEP_ID.pattern}$")
     seq: int = Field(ge=0, le=100_000)
+    away: bool = False  # the caller stayed silent after the worker asked if they were still there
 
 
 class FlowHoldBody(BaseModel):
@@ -2832,11 +2833,20 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if (body.from_step, body.seq) != (pos.step, pos.transitions):
                 audit(call, "flow", "refused", "stale position")
                 raise HTTPException(409, "stale position")
+            if body.away:  # the step's timeout edge before its deadline, and only into an end step: it ends the call, nothing else
+                step = flowstate.step_of(part)
+                to = step.on.get("timeout") if body.event == "timeout" else None
+                if to is None or flowstate.doc_of(part).steps[to].type != "end":
+                    audit(call, "flow", "refused", "not_due")
+                    raise HTTPException(409, "not_due")
+                part["pos"]["deadline_at"] = min(part["pos"]["deadline_at"], clock())  # as release() does for a review timeout
             was_action = isinstance(flowstate.step_of(part), ActionStep)
             try:
                 flowstate.enter(part, body.event, clock(), time.time(), flow_audit(call))
             except Refused as e:
                 raise HTTPException(409, e.reason) from None
+            if body.away:
+                audit(call, "flow", "away", "caller away")
             spend_yes_if_left(call, was_action)  # leaving the action step without its run spends the yes
         return flow_change(call_id, authorization, x_caller_sid, change)
 

@@ -177,6 +177,37 @@ def test_timeout_event_not_due_409(env):
     assert ("flow", "refused", "not_due") in [(a["action"], a["outcome"], a["reason"]) for a in audit_rows(tmp)]
 
 
+def away(c, call, ev, step, seq):
+    return c.post(url(call, "/flow/event"), json={"event": ev, "from_step": step, "seq": seq, "away": True}, headers=w(call))
+
+
+def test_an_away_caller_takes_the_timeout_edge_to_the_end_now_and_is_audited(env):
+    _, c, clk, tmp = env
+    call = new(c)
+    clk.t += 10
+    r = away(c, call, "timeout", "front", 0)
+    assert r.status_code == 200 and r.json()["step"] == "bye" and r.json()["path"][-1]["event"] == "timeout"
+    assert ("flow", "away", "caller away") in [(a["action"], a["outcome"], a["reason"]) for a in audit_rows(tmp)]
+
+
+@pytest.mark.parametrize("ev", ["max_turns", "unclear"])
+def test_away_takes_only_the_timeout_edge(env, ev):
+    _, c, _, tmp = env
+    call = new(c)
+    r = away(c, call, ev, "front", 0)
+    assert (r.status_code, r.json()["detail"]) == (409, "not_due") and position(c, call)["step"] == "front"
+    assert ("flow", "away") not in [(a["action"], a["outcome"]) for a in audit_rows(tmp)]
+
+
+def test_away_never_moves_a_step_whose_timeout_is_not_an_end(env):
+    _, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    confirm = act(c, call, "request_freeze").json()["flow"]  # its timeout goes back to lost_card
+    r = away(c, call, "timeout", confirm["step"], confirm["seq"])
+    assert (r.status_code, r.json()["detail"]) == (409, "not_due") and position(c, call)["step"] == "freeze_confirm"
+
+
 def test_turn_counts_and_moves_on_max_turns(env):
     app, c, _, _ = env
     call = new(c)

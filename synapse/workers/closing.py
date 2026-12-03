@@ -38,9 +38,10 @@ def person_has_call(deps) -> bool:
     return deps.mode == "passive" or (deps.staff is not None and deps.staff.live)
 
 
-def note_end(session, reason: str) -> None:
-    """Why the call is ending (store.END_REASONS, an agent's), before the step that ends it. The first reason stands."""
-    session.userdata.end_reason = session.userdata.end_reason or reason
+def note_end(deps, reason: str) -> None:
+    """Why the coming end step will end the call (an agent's store.END_REASONS), said before that step is reached. Only
+    end() turns it into the call's end reason; an end that is refused, or never comes, forgets it."""
+    deps.end_hint = deps.end_hint or reason
 
 
 def keep_reply(session) -> None:
@@ -54,12 +55,13 @@ def end(session, reason: str, line: str | None = None) -> bool:
     session drains and closes, and agent.py then ends the job and reports the reason. Never while a person has the call:
     False, nothing said, and the call stays theirs."""
     deps = session.userdata
+    reason, deps.end_hint = deps.end_hint or reason, ""
     if person_has_call(deps):
         log.warning("call %s: the assistant's end (%s) refused: a person has the call", deps.call_id, reason)
         return False
     if line:
         session.say(line, allow_interruptions=False)
-    note_end(session, reason)
+    deps.end_reason = deps.end_reason or reason
     session.shutdown(drain=True)
     return True
 

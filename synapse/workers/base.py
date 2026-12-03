@@ -103,6 +103,7 @@ class CallDeps:
     compactor: Any = None  # the call's Compactor (compaction.py); None: the context is never compacted
     closing: str = ""  # end_call (closing.py): "" not asked, "asked" waiting for the caller, "answered", "done" the goodbye is said
     end_reason: str = ""  # why the call ended (store.END_REASONS), the first set wins; the closed report carries it (agent.py)
+    end_hint: str = ""  # why the coming end step ends the call (closing.note_end); closing.end takes it
     staff: Any = None  # the call's StaffOnCall (agent.py, with the humans flag); None: no staff voice can be on the call
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 

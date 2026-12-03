@@ -287,4 +287,72 @@ def test_no_colleague_says_its_line_in_full_and_ends_as_no_colleague():
     kw = []
     ctx.session.say = lambda text, **k: (said_.append(text), kw.append(k))
     assert asyncio.run(end_call_no_colleague(ctx.userdata, ctx.session))
-    assert kw == [{"allow_interruptions": False}] and ctx.userdata.end_reason == "no_colleague"
+    assert kw == [{"allow_interruptions": False}] and ctx.userdata.end_hint == "no_colleague"  # the bye step's end takes it
+
+
+def test_no_colleague_that_could_not_end_forgets_its_reason():
+    from test_human_unreachable import HUMAN_ONLY, setup
+    ctx, _, eng = setup(HUMAN_ONLY)
+    ctx.session.say = lambda text, **k: None
+
+    async def boom(*a, **k):
+        raise RuntimeError("call-state down")
+    eng.deliver = boom
+    assert asyncio.run(end_call_no_colleague(ctx.userdata, ctx.session))
+    assert ctx.userdata.end_hint == ""  # a later end (the step's clock, the caller leaving) gives its own reason
+
+
+@pytest.mark.parametrize("event", ["timeout", "max_turns"])
+def test_a_flow_lapse_while_a_person_has_the_call_says_nothing_and_ends_nothing(event):
+    from test_worker_flow_engine import d
+
+    async def go():
+        e, _ = engine(flow=d("front", seq=0), events=[d("bye", seq=1)])
+        e.session.userdata.mode = "passive"
+        await e.start()
+        await e.observed({**d("bye", seq=2), "path": [{"step": "front", "event": event, "at": 0}]})
+        await tick(10)
+        await e.aclose()
+        return e
+    e = asyncio.run(go())
+    assert e.session.said == [] and e.session.shut == []
+    assert e.session.userdata.end_reason == "" and e.session.userdata.end_hint == ""
+
+
+def test_the_model_closing_reply_survives_a_barge_in(tmp_path):
+    from test_model_failure import ScriptedLLM
+    h = harness(tmp_path, llm=ScriptedLLM(["fail"] * 3), audio=1.0)
+    from livekit.agents import APIConnectOptions
+    h.session.conn_options.llm_conn_options = APIConnectOptions(max_retry=0, timeout=5.0)
+    h.closed = []
+    h.session.on("close", h.closed.append)
+    for _ in range(2):
+        h.run("hi")
+        idle(h, 3)
+
+    async def third_and_barge_in():  # the third failure: MODEL_CLOSING is the reply; the caller talks over it
+        h.session.generate_reply(user_input="hi")
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            s = h.session.current_speech
+            if s is not None and s.allow_interruptions is False or h.deps.end_reason:
+                break
+        try:
+            h.session.current_speech.interrupt()
+        except (RuntimeError, AttributeError):
+            pass
+    h.runner.run(third_and_barge_in())
+    idle(h, 10)
+    last = [i for i in h.session.history.items if i.type == "message" and i.role == "assistant"][-1]
+    assert lines.MODEL_CLOSING in last.text_content and not last.interrupted and h.closed
+
+
+def test_the_console_knows_every_end_reason():
+    import re
+    from pathlib import Path
+    from synapse.console import calls_api
+    pattern = next(m.pattern for m in calls_api.Reason.__metadata__ if hasattr(m, "pattern"))
+    labels = (Path(__file__).parent.parent / "synapse/console/web/src/features/wall/messages.ts").read_text()
+    for r in END_REASONS:
+        assert re.fullmatch(pattern, r), r
+        assert re.search(rf"\b{r}: '", labels), r

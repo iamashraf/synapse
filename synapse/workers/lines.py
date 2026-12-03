@@ -6,7 +6,7 @@ from datetime import date
 from types import SimpleNamespace
 
 from synapse import specialists
-from synapse.guard.fixed_lines import CHAT_VERIFY
+from synapse.guard.fixed_lines import CHAT_VERIFY, SPOKEN
 from synapse.guard.patterns import say_digits
 from synapse.tracing import emit_span
 
@@ -23,9 +23,7 @@ FREEZE_ALREADY = "That card is already frozen."
 ORDER_ALREADY = "A replacement for that card has already been ordered."
 FREEZE_UNKNOWN = ("I can't tell whether your card was frozen. Please don't assume either way. "
                   "Check your card in the banking app, or ask me again in a moment.")
-_PIN_STEPS = ("Tap Enter PIN on the page, then type your customer ID, your card's last four digits and your PIN, "
-              "press Send PIN, then tell me when you're done. Don't say them aloud.")  # naturalness check 3: 45 words, 3 sentences
-KEYPAD_ENTRY = "First I need to check who you are. " + _PIN_STEPS
+KEYPAD_ENTRY = SPOKEN["KEYPAD_ENTRY"]
 ENTRY_FAILED = "You're now with the right team. What do you need?"  # the transfer happened but its line could not be said
 BACK_AT_MENU = "You're back at the main menu. What else can I help you with?"
 FINISH_FIRST = "Let me finish this request first. Then I can transfer you."
@@ -39,7 +37,7 @@ TURN_LIMIT = "We've covered a lot on this call, so I'm going to end it here. Ple
 STILL_THERE = "Are you still there?"  # the first SPEECH_AWAY_TIMEOUT of silence (workers/away.py); the second gets LAPSE
 MODEL_UNAVAILABLE = "Sorry, we can't take your call right now. Please try again in a few minutes."
 FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
-FILLER_FIRST = ("One moment.", "Let me check that.", "Just a moment.")  # first-fire variants, used only with SPEECH_FILLER_VARIANTS=1
+FILLER_FIRST = (SPOKEN["ONE_MOMENT"], "Let me check that.", "Just a moment.")  # first-fire variants, used only with SPEECH_FILLER_VARIANTS=1
 DIGIT_PROMPTS: frozenset[str] = frozenset()  # fixed lines that ask the caller to read digits; hearing one arms the digit pace. None yet: voice-auth adds them
 FILLER_DELAY = 0.6  # seconds of silence before the first filler (SPEECH_FILLER_DELAY)
 FILLER_INTERVAL = 3.4  # seconds between fillers
@@ -95,10 +93,10 @@ REASK_ID = "Sorry, I didn't catch that. Please say your customer I D again."
 VOICE_RETRY = "That didn't match. Please say your customer I D once more."
 VOICE_OK = "Thanks, you're verified."
 VOICE_OK_AS_STRONG = "We have confirmed it is you."  # with SYNAPSE_VOICE_AS_STRONG on, a voice match is all the caller is asked for
-VOICE_FAILED = "I couldn't verify you by voice. " + _PIN_STEPS
+VOICE_FAILED = SPOKEN["VOICE_FAILED"]
 ENROL_ASK = "Would you like me to recognise your voice next time? I would keep a voice profile, not a recording, only to check it's you on later calls, until you ask me to delete it. You can say forget my voice any time."
 ENROL_ASK_AGAIN = "Sorry, I need a plain yes or no. Shall I keep a voice profile to recognise you next time?"
-ENROL_SPEAK = "Thanks. Please say a few sentences about anything, for about ten seconds."
+ENROL_SPEAK = SPOKEN["ENROL_SPEAK"]
 ENROL_NEXT = "Good. Please keep going."
 ENROL_MORE = "I need a little more. Please keep talking."
 ENROL_CAPTURED = "Thanks, that's enough."

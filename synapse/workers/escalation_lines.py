@@ -1,15 +1,17 @@
 """Fixed spoken lines for escalation, keyed by the call-state directive key."""
 import re
 
+from synapse.guard.fixed_lines import SPOKEN
+
 ESCALATION: dict[str, str] = {
-    "queued": "I'll get a member of our team for you. It may take a minute or two.",
+    "queued": SPOKEN["QUEUED"],
     "reassure": "Thanks for waiting. You're still in the queue for the team.",
     "nobody": "There's no one on the team free right now, so I'll keep helping you myself.",
     "outside_hours": "Our team isn't available at the moment, so I'll keep helping you myself.",
     "timeout": "I'm sorry, the team is still busy. I'll carry on helping you, and you can ask again at any time.",
     "accepted": "Thanks for waiting. I'm putting you through to {display_name} now.",
     "back_to_ai": "Hi, it's the assistant again. Let me pick up from here.",
-    "transferred": "I'm passing you to another team. It may take a minute or two.",
+    "transferred": SPOKEN["TRANSFERRED"],
     "taken_over": "I'm bringing in a colleague to help you. Please hold on a moment.",  # a supervisor took the call from the assistant (R21)
     # the escalation caps (ADR 0097); its second sentence is WAITING_NOTICE's, the fixed way to reach a person later
     "escalation_limit": "I can't ask the team again just now, so I'll keep helping you myself. You can also start a chat or call back later.",

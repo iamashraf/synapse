@@ -11,7 +11,7 @@
 import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { pause, clearPointer } from './ui.mjs';
+import { pause, clearPointer, typeSlow } from './ui.mjs';
 import { logWrite } from './desk-common.mjs';
 import { BLUR_IDS, mark, adminApi, docRow, customerSeat, makePdf, makeDocx } from './kb-lib.mjs';
 
@@ -111,6 +111,8 @@ test(`${ID} PDF, Word and text uploads, and the topics that limit which lines fi
       logWrite(kase.dir, `reject (delete) draft ${w.id}`);
       await na.show('reject', reject, () => reject.click(), { actAt: 800, hold: 1000 });
       const dialog = a.getByRole('dialog', { name: 'Reject and delete this draft?' });
+      await dialog.getByLabel(/^Type .+ to confirm$/).click();
+      await typeSlow(a, w.id); // the dialog keeps Delete draft disabled until the name is typed
       await dialog.getByRole('button', { name: 'Delete draft' }).click();
       await expect(a.getByText('Rejected. The draft is deleted.'), 'the draft is deleted').toBeVisible({ timeout: 30000 });
       made.splice(made.indexOf(w.id), 1);

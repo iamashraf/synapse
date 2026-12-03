@@ -1528,6 +1528,29 @@
         "title": "EventsOut",
         "type": "object"
       },
+      "Evidence": {
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "string"
+          },
+          "cost": {
+            "title": "Cost",
+            "type": "string"
+          },
+          "deadlines": {
+            "title": "Deadlines",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calls",
+          "cost",
+          "deadlines"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
       "ExplainTurn": {
         "properties": {
           "at": {
@@ -1778,6 +1801,44 @@
           "by_day"
         ],
         "title": "FleetCost",
+        "type": "object"
+      },
+      "FleetHealth": {
+        "properties": {
+          "budget_usd": {
+            "title": "Budget Usd",
+            "type": "number"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/Evidence"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/HealthRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "worst_turns": {
+            "items": {
+              "$ref": "#/components/schemas/WorstTurn"
+            },
+            "title": "Worst Turns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "days",
+          "budget_usd",
+          "evidence",
+          "rows",
+          "worst_turns"
+        ],
+        "title": "FleetHealth",
         "type": "object"
       },
       "FlowList": {
@@ -2231,6 +2292,126 @@
           "limit"
         ],
         "title": "HandledPage",
+        "type": "object"
+      },
+      "HealthRow": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "budget_breaches": {
+            "title": "Budget Breaches",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_calls": {
+            "title": "Cost Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "deadline_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deadline Rate"
+          },
+          "first_audio_p50_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Audio P50 S"
+          },
+          "first_audio_p95_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Audio P95 S"
+          },
+          "guard_rate": {
+            "title": "Guard Rate",
+            "type": "number"
+          },
+          "handoff_rate": {
+            "title": "Handoff Rate",
+            "type": "number"
+          },
+          "refusal_rate": {
+            "title": "Refusal Rate",
+            "type": "number"
+          },
+          "turns": {
+            "title": "Turns",
+            "type": "integer"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "day",
+          "agent",
+          "version",
+          "calls",
+          "turns",
+          "cost_usd",
+          "cost_calls",
+          "budget_breaches",
+          "first_audio_p50_s",
+          "first_audio_p95_s",
+          "refusal_rate",
+          "guard_rate",
+          "handoff_rate",
+          "deadline_rate"
+        ],
+        "title": "HealthRow",
         "type": "object"
       },
       "HeartbeatOut": {
@@ -4576,6 +4757,63 @@
           }
         },
         "title": "Windows",
+        "type": "object"
+      },
+      "WorstTurn": {
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "first_audio_s": {
+            "title": "First Audio S",
+            "type": "number"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "call_id",
+          "seq",
+          "at",
+          "day",
+          "agent",
+          "version",
+          "first_audio_s"
+        ],
+        "title": "WorstTurn",
         "type": "object"
       },
       "Wrapup": {
@@ -7110,6 +7348,49 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/api/health/fleet": {
+      "get": {
+        "description": "`rows` are per call-start day, agent and prompt version. Rates are shares of that bucket's calls, 0 to 1.",
+        "operationId": "fleet_api_health_fleet_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetHealth"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fleet"
       }
     },
     "/api/insights/agents": {

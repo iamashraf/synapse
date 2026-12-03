@@ -124,6 +124,7 @@ class FakeCallState:
         self.verified, self.lines_map = True, {}
         self.actions, self.call_refusals_map, self.refusal_rows, self.explain_map = {}, {}, {"items": []}, {}
         self.usage = {"running": {}, "items": []}
+        self.health = {"items": []}
         self.monitor_data = {"server_time": "2026-11-14T09:30:00Z", "members": [], "queues": [], "waiting": [], "alerts": [], "truncated": False}
 
     def _go(self, what):

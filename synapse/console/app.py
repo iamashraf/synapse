@@ -25,7 +25,7 @@ from .sessions import Sessions
 from .store import init
 from .throttle import RateLimit, Throttle
 from .users import Users
-from . import agent_api, answers_api, prompts_api, audit_api, bootstrap, cost_api, customers_api, demo_api, documents_api, erasure_api, monitor_api, retrieval_api, sim_api, reviews_api, studio_api, tools_api, transcribe_api, users_api
+from . import agent_api, answers_api, prompts_api, audit_api, bootstrap, cost_api, customers_api, demo_api, documents_api, erasure_api, health_api, monitor_api, retrieval_api, sim_api, reviews_api, studio_api, tools_api, transcribe_api, users_api
 from .errors import ApiError
 from synapse.prompts.registry import PROMPTS_ROOT
 from . import explain_api
@@ -220,6 +220,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(documents_api.build_router(documents or documents_api.DocumentsConfig()))
         app.include_router(monitor_api.build_router(calls))
         app.include_router(cost_api.build_router())
+        app.include_router(health_api.build_router(tools or tools_api.ToolsConfig(), calls))
         app.include_router(erasure_api.build_router(calls))
         app.include_router(customers_api.build_router(calls))
         app.include_router(audit_api.build_router(tools or tools_api.ToolsConfig(), calls))

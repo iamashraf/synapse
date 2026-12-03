@@ -38,10 +38,11 @@ export function useTransfer(eid: string, onMoved: (name: string | null) => void,
 export const TRANSCRIPT_POLL_MS = 2500;
 
 /** One call with its masked transcript. Live events patch this same cache entry (live/cache.ts); an agent gets no call events
- *  (call-state carries no owner on them), so it also re-reads until the call ends. */
-export function useCallTranscript(id: string) {
+ *  (call-state carries no owner on them), so while `poll` it also re-reads until the call ends. The desk turns `poll` off
+ *  while the call's own live stream (/api/calls/{id}/live) carries the transcript, and back on when that stream is down. */
+export function useCallTranscript(id: string, poll = true) {
   return useQuery({ ...apiQuery(endpoints.call, { params: { id } }),
-    refetchInterval: (q) => (q.state.data?.state === 'ended' || q.state.errorUpdateCount >= 3 ? false : TRANSCRIPT_POLL_MS) });
+    refetchInterval: (q) => (!poll || q.state.data?.state === 'ended' || q.state.errorUpdateCount >= 3 ? false : TRANSCRIPT_POLL_MS) });
 }
 
 /** This page's id, sent with each beat and with leaving, so call-state can ignore the late beats of a page that left.

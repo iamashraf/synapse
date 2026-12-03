@@ -50,7 +50,21 @@ export function mapFrame(name: string, raw: string): TransportEvent[] {
     const seq = num(data['seq']);
     const text = str(data['text']);
     const g = grounding(data['grounding']);
-    return from && seq !== undefined && text !== undefined ? [{ type: 'message', id: `s${String(seq)}`, from, text, ...(g ? { grounding: g } : {}) }] : [];
+    const seg = str(data['seg']);
+    return from && seq !== undefined && text !== undefined
+      ? [{ type: 'message', id: `s${String(seq)}`, from, text, ...(g ? { grounding: g } : {}), ...(seg === undefined ? {} : { seg }), ...(data['truncated'] === true ? { truncated: true } : {}) }]
+      : [];
+  }
+  if (name === 'partial') {
+    const from = ROLES[str(data['role']) ?? ''];
+    const seg = str(data['seg']);
+    const rev = num(data['rev']);
+    const text = str(data['text']);
+    return from && seg !== undefined && rev !== undefined && text !== undefined ? [{ type: 'partial', from, seg, rev, text, held: data['held'] === true }] : [];
+  }
+  if (name === 'speaking') {
+    const from = ROLES[str(data['role']) ?? ''];
+    return from && typeof data['on'] === 'boolean' ? [{ type: 'speaking', from, on: data['on'] }] : [];
   }
   if (name !== 'state') return [];
   const out: TransportEvent[] = [];

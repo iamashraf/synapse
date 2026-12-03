@@ -57,7 +57,12 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
       open: (lastId, signal) =>
         doFetch('/customer/events', { credentials: 'same-origin', signal, headers: { Accept: 'text/event-stream', ...(lastId ? { 'Last-Event-ID': lastId } : {}) } }),
       onRecord: (rec) => { mapFrame(rec.event, rec.data).forEach(emit); },
-      onGiveUp: (code) => { emit({ type: 'failed', code }); },
+      onGiveUp: (code) => {
+        following = false; // a later switch to chat may open it again
+        // On a call the room carries the call: a lost transcript stream must not show an error on a healthy call.
+        if (channel === 'call' && code !== 'expired') return;
+        emit({ type: 'failed', code });
+      },
     });
   }
 
@@ -128,9 +133,9 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
       polling = false;
       channel = ch;
       emit({ type: 'started', ref: typeof made.ref === 'string' ? made.ref : '', channel: ch });
-      // a voice-only call has no chat stream upstream (409), so it must not be followed
-      if (ch === 'chat') startStream();
-      else { await joinCall(); startPoll(); }
+      // the stream serves voice calls too: it carries the call's lines, partials and speaking frames into the one log
+      startStream();
+      if (ch === 'call') { await joinCall(); startPoll(); }
     },
     async send(text) {
       await api('/customer/chat/messages', 'POST', { text });

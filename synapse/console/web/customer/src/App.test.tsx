@@ -189,11 +189,11 @@ describe('chat', () => {
     expect(alert.querySelector('use')?.getAttribute('href')).toBe(`#i-${icon}`);
     expect(alert.classList.contains('danger')).toBe(code === 'unavailable');
   });
-  it('the log is a polite live region and shows the typing row, messages and the inactivity warning', async () => {
+  it('the log is not a live region (a separate one reads finals) and shows the typing row, messages and the inactivity warning', async () => {
     const { emit, open, user } = setup();
     open('chat');
     const log = screen.getByRole('log', { name: 'Chat messages' });
-    expect(log).toHaveAttribute('aria-live', 'polite');
+    expect(log).toHaveAttribute('aria-live', 'off');
     emit({ type: 'message', id: 's1', from: 'assistant', text: 'How can I help?' }, { type: 'typing', on: true });
     expect(within(log).getByText('How can I help?')).toBeInTheDocument();
     expect(within(log).getByText('The assistant is typing')).toBeInTheDocument();
@@ -664,7 +664,7 @@ describe('the fixture demo path', () => {
     expect(screen.queryByRole('group', { name: 'Enter your PIN on this keypad' })).toBeNull();
     await user.type(screen.getByLabelText('Message'), 'yes');
     await user.click(first(screen.getAllByRole('button', { name: 'Send' })));
-    expect(await screen.findByText(/Your card is blocked/)).toBeInTheDocument();
+    expect(await within(screen.getByRole('log')).findByText(/Your card is blocked/)).toBeInTheDocument(); // the announcer reads it too
     expect(screen.getByRole('status', { name: 'Verification status' })).toHaveTextContent('We have confirmed it is you');
     expect(document.body.textContent).toContain('[date of birth withheld]');
     expect(dump()).not.toMatch(/C1042|02041990|482913/);

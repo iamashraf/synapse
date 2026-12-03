@@ -13,7 +13,22 @@ export interface Item {
   readonly text: string;
   readonly secret: boolean;
   readonly grounding?: Grounding;
+  readonly seg?: string;
+  /** Cut off when the caller spoke: the text ends where the audio ended. */
+  readonly truncated?: boolean;
 }
+
+/** A line still being spoken: one per speaker, replaced whole. `age`: ticks since speaking went off, for the 10 s orphan rule. */
+export interface LivePartial {
+  readonly from: From;
+  readonly seg: string;
+  readonly rev: number;
+  readonly text: string;
+  readonly held: boolean;
+  readonly age: number;
+}
+/** Ticks (seconds) a partial outlives its speaker's speaking frame before it is dropped as an orphan. */
+const ORPHAN_TICKS = 10;
 
 export interface State {
   readonly page: 'ok' | 'down' | 'expired';
@@ -30,6 +45,8 @@ export interface State {
   readonly queue: { readonly position?: number; readonly etaMinutes?: number } | null;
   readonly agent: string | null;
   readonly items: readonly Item[];
+  readonly partials: readonly LivePartial[];
+  readonly speaking: Readonly<Partial<Record<From, boolean>>>;
   readonly typing: boolean;
   readonly expect: Expect;
   readonly secretNote: { readonly reason: 'wrong' | 'dead'; readonly attemptsLeft?: number } | null;
@@ -43,7 +60,7 @@ export interface State {
 
 export const initial: State = {
   page: 'ok', tab: 'call', line: 'main', ref: null, mode: null, done: false, tier: 'none', call: 'idle', ctx: false, muted: false,
-  seconds: 0, queue: null, agent: null, items: [], typing: false, expect: null, secretNote: null, chatEnded: false, warn: false,
+  seconds: 0, queue: null, agent: null, items: [], partials: [], speaking: {}, typing: false, expect: null, secretNote: null, chatEnded: false, warn: false,
   error: null, feedback: 'open', forgot: false, voice: null,
 };
 
@@ -98,9 +115,22 @@ function session(s: State, e: TransportEvent): State {
         return s.agent === null ? back : sys(back, t('s_left'));
       }
       return sys({ ...s, agent: e.name, queue: null, call: s.mode === 'call' && s.call !== 'recon' ? 'agent' : s.call }, t('s_joined', e.name));
-    case 'message':
-      if (s.items.some((i) => i.id === e.id)) return s;
-      return { ...s, items: [...s.items, { id: e.id, from: e.from, text: e.text, secret: e.secret === true, ...(e.grounding ? { grounding: e.grounding } : {}) }] };
+    case 'message': {
+      // The final takes its partial's place in the same step.
+      const partials = e.seg === undefined ? s.partials : s.partials.filter((p) => p.seg !== e.seg);
+      if (s.items.some((i) => i.id === e.id)) return partials === s.partials ? s : { ...s, partials };
+      const item = { id: e.id, from: e.from, text: e.text, secret: e.secret === true, ...(e.grounding ? { grounding: e.grounding } : {}), ...(e.seg === undefined ? {} : { seg: e.seg }), ...(e.truncated ? { truncated: true } : {}) };
+      return { ...s, items: [...s.items, item], partials };
+    }
+    case 'partial': {
+      if (s.items.some((i) => i.seg === e.seg)) return s; // already final
+      const old = s.partials.find((p) => p.from === e.from);
+      if (old?.seg === e.seg && e.rev <= old.rev) return s;
+      const next: LivePartial = { from: e.from, seg: e.seg, rev: e.rev, text: e.text, held: e.held, age: 0 };
+      return { ...s, partials: old ? s.partials.map((p) => (p === old ? next : p)) : [...s.partials, next] };
+    }
+    case 'speaking':
+      return { ...s, speaking: { ...s.speaking, [e.from]: e.on } };
     case 'typing':
       return { ...s, typing: e.on };
     case 'verification':
@@ -115,7 +145,7 @@ function session(s: State, e: TransportEvent): State {
       return { ...s, warn: e.on };
     case 'ended':
       return {
-        ...s, done: true, typing: false, expect: null, queue: null, warn: false,
+        ...s, done: true, typing: false, expect: null, queue: null, warn: false, partials: [], speaking: {},
         call: s.mode === 'call' ? 'ended' : s.call, chatEnded: s.mode === 'chat' ? true : s.chatEnded,
       };
     default:
@@ -133,8 +163,12 @@ export function reduce(s: State, a: Action): State {
       return isActive(s) && s.call !== 'denied' ? { ...s, tab: 'call', call: 'connecting', ctx: true } : { ...s, tab: 'call', call: 'perm', ctx: false };
     case 'muted':
       return { ...s, muted: a.on };
-    case 'tick':
-      return s.call === 'live' || s.call === 'hold' || s.call === 'agent' ? { ...s, seconds: s.seconds + 1 } : s;
+    case 'tick': {
+      // shortcut: the orphan clock runs on the call timer's tick, so a chat-only partial is never aged out; partials come from voice, so that is fine until chat streams them.
+      const partials = s.partials.flatMap((p) => (s.speaking[p.from] === true ? [p] : p.age + 1 >= ORPHAN_TICKS ? [] : [{ ...p, age: p.age + 1 }]));
+      const aged = s.partials.length === 0 ? s : { ...s, partials };
+      return s.call === 'live' || s.call === 'hold' || s.call === 'agent' ? { ...aged, seconds: s.seconds + 1 } : aged;
+    }
     case 'dismiss_error':
       return { ...s, error: null };
     case 'dismiss_warn':

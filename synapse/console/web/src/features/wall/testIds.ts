@@ -12,4 +12,5 @@ export const wallTestIds = {
   detailCut: 'call-detail-turn-cut',
   detailEnded: 'call-detail-ended',
   detailEndedReason: 'call-detail-ended-reason',
+  detailRevoked: 'call-detail-live-revoked',
 } as const;

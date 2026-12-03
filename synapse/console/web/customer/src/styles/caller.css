@@ -198,3 +198,16 @@ fieldset.lines{border:0;padding:0}
 .dial input{min-width:0;width:100%}
 .dial small{color:var(--text-2);font-size:var(--fs-sm)}
 .dial input[aria-invalid=true]{border-color:var(--danger)}
+/* live transcript: a line still being spoken has a word tag, a dashed bubble edge and a caret, never colour alone */
+.lt{position:relative;display:flex;flex-direction:column}
+.tag{display:inline-flex;align-items:center;padding:0 var(--s-2);border-radius:var(--r-pill);font-size:var(--fs-xs);line-height:var(--lh-xs);font-weight:500;color:var(--text-2);background:var(--bg-sunken)}
+.msg.partial .b{border-style:dashed}
+.msg.me.partial .b{border-color:var(--line-strong);font-style:italic}
+.held{color:var(--text-3)}
+.caret{display:inline-block;width:.5em;height:1.05em;vertical-align:-.15em;margin-left:2px;background:currentColor;opacity:.55;animation:caret 1s steps(1) infinite}
+@keyframes caret{50%{opacity:0}}
+.listening{align-self:flex-end;display:flex;align-items:center;gap:var(--s-2);color:var(--text-2);font-size:var(--fs-sm);padding:var(--s-2) var(--s-3);border:1px dashed var(--line-strong);border-radius:var(--r-2);background:var(--bg-surface)}
+.cut{display:flex;align-items:center;gap:var(--s-1);font-size:var(--fs-xs);line-height:var(--lh-xs);color:var(--text-2)}
+.cut .bar{width:16px;height:2px;background:currentColor}
+.jump{position:absolute;left:50%;bottom:var(--s-3);transform:translateX(-50%);box-shadow:var(--shadow-pop);border-radius:var(--r-pill)}
+.jump .count{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 4px;border-radius:var(--r-pill);background:var(--accent);color:var(--on-accent);font-size:var(--fs-xs)}

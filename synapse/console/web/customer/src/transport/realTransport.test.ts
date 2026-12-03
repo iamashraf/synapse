@@ -57,14 +57,24 @@ describe('requests', () => {
     expect(events[0]).toEqual({ type: 'started', ref: 'ab12cd34', channel: 'chat' });
     await vi.waitFor(() => { expect(gw.count('GET /customer/events')).toBeGreaterThan(0); });
   });
-  it('a voice-only call does not open the chat event stream; switching to chat does', async () => {
+  it('a voice call opens the event stream too (its lines share the log); switching to chat keeps that one stream', async () => {
     const join: JoinRoom = () => Promise.resolve({ leave: () => Promise.resolve(), setMuted: () => Promise.resolve() });
     const { gw, transport } = make({ 'POST /customer/session': () => json(200, { ref: 'ab12cd34' }), 'POST /customer/call/token': () => json(200, { token: 't', livekit_url: 'ws://x' }), 'POST /customer/chat/switch': () => json(200, {}) }, { join });
     await transport.start('call', 'lost_card');
-    await new Promise((r) => setTimeout(r, 20));
-    expect(gw.count('GET /customer/events')).toBe(0);
-    await transport.switchChannel('chat');
     await vi.waitFor(() => { expect(gw.count('GET /customer/events')).toBe(1); });
+    await transport.switchChannel('chat');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(gw.count('GET /customer/events')).toBe(1);
+  });
+  it('a voice call whose stream is refused stays quiet, and a switch to chat opens the stream again', async () => {
+    const join: JoinRoom = () => Promise.resolve({ leave: () => Promise.resolve(), setMuted: () => Promise.resolve() });
+    const { gw, transport, events } = make({ 'POST /customer/session': () => json(200, { ref: 'ab12cd34' }), 'POST /customer/call/token': () => json(200, { token: 't', livekit_url: 'ws://x' }), 'POST /customer/chat/switch': () => json(200, {}), 'GET /customer/events': (n) => (n === 1 ? json(409, { error: 'conflict' }) : sse(': ping\n\n')) }, { join });
+    await transport.start('call', 'lost_card');
+    await vi.waitFor(() => { expect(gw.count('GET /customer/events')).toBe(1); });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(events.some((e) => e.type === 'failed')).toBe(false);
+    await transport.switchChannel('chat');
+    await vi.waitFor(() => { expect(gw.count('GET /customer/events')).toBe(2); });
   });
   it('a voice call polls its own tier and emits a change once; the poll stops on hangup', async () => {
     vi.useFakeTimers();

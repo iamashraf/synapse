@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, type AcceptHandoff } from '@/api';
+import { isCallLiveStale, useCallLive } from '@/live';
 import { Banner, Button, ErrorState, Field, Panel, Pill, SkeletonRows, Transcript, type Turn } from '@/ui';
 import { messages as m } from './messages';
 import { useAside, useCallTranscript, usePendingReplies, useSetPendingReplies } from './queries';
@@ -147,9 +148,13 @@ function ReplyBox({ eid, callId, persons }: { readonly eid: string; readonly cal
 
 /** The call you took: the live transcript, the way to answer, and the way out to wrap-up. Nothing here is stored in the browser. */
 export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, onHandedBack, canTransfer = false, onTransferred }: ActiveCallProps) {
-  const detail = useCallTranscript(callId);
+  // The call's own live stream carries the transcript; the 2.5 s re-read runs only while it has no snapshot (down or not yet open).
+  // The stream closes itself on call.ended; a call that ends while it is down stops it after the bounded retries.
+  const live = useCallLive(callId, true);
+  const revoked = live.status === 'revoked';
+  const detail = useCallTranscript(callId, live.turns === undefined && !revoked);
   const fallback = historyTurns(handoff);
-  const ended = detail.data?.state === 'ended';
+  const ended = detail.data?.state === 'ended' || live.status === 'ended';
   const end = useEnd(handoff.eid);
   const [handingBack, setHandingBack] = useState(false);
   const [transferring, setTransferring] = useState(false);
@@ -158,7 +163,8 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, on
   // A failed read of the call's record leaves the rest to the server, which refuses a call that cannot move.
   const connected = handoff.kind !== 'voice' || audioOn || handoff.state === 'live';
   const notLive = ended ? m.transfer.notLive : !connected ? m.transfer.joinFirst : detail.isPending ? m.transfer.connecting : undefined;
-  const turns: Turn[] = detail.data ? detail.data.transcript.filter((t) => t.final !== false) : fallback;
+  const turns: readonly Turn[] = live.turns ?? (detail.data ? detail.data.transcript.filter((t) => t.final !== false) : fallback);
+  const haveLines = live.turns !== undefined || detail.data !== undefined;
   const kind = handoff.kind === 'voice' ? m.call.voice : m.call.chat;
   return (
     <section className="col g4 desk-active" data-testid={deskTestIds.active} aria-label={m.call.title}>
@@ -179,16 +185,16 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, on
       <Panel title={m.call.transcriptTitle}>
         <p className="xs muted">{m.call.transcriptCaption}</p>
         {handoff.kind === 'chat' && handoff.historyDropped > 0 && <p className="xs muted">{m.call.historyDropped(handoff.historyDropped)}</p>}
-        {detail.isPending && fallback.length === 0 ? <SkeletonRows label={m.call.loading} rows={3} /> : detail.isError && fallback.length === 0 ? (
+        {revoked ? <p className="muted" data-testid={deskTestIds.revoked}>{m.call.revoked}</p> : !haveLines && detail.isPending && fallback.length === 0 ? <SkeletonRows label={m.call.loading} rows={3} /> : !haveLines && detail.isError && fallback.length === 0 ? (
           <ErrorState title={m.call.transcriptFailed.title} onRetry={() => { void detail.refetch(); }}>{m.call.transcriptFailed.body}</ErrorState>
         ) : (
           <>
-            {detail.isError && <Banner tone="warning" title={m.call.transcriptFailed.title}>{m.call.transcriptFailed.body}</Banner>}
-            <Transcript turns={turns} />
+            {live.turns === undefined && detail.isError && <Banner tone="warning" title={m.call.transcriptFailed.title}>{m.call.transcriptFailed.body}</Banner>}
+            <Transcript turns={turns} partials={live.partials} callerSpeaking={live.speaking.caller === true} stale={isCallLiveStale(live)} />
           </>
         )}
       </Panel>
-      {handoff.kind === 'chat' ? <ReplyBox eid={handoff.eid} callId={callId} persons={detail.data?.transcript.filter((t) => t.who === 'person').length} /> : <p className="xs muted">{m.reply.voiceOnly}</p>}
+      {handoff.kind === 'chat' ? <ReplyBox eid={handoff.eid} callId={callId} persons={haveLines ? turns.filter((t) => t.who === 'person').length : undefined} /> : <p className="xs muted">{m.reply.voiceOnly}</p>}
     </section>
   );
 }

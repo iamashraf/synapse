@@ -13,6 +13,7 @@ W = "[number withheld]"
     "a timeout of 3600 secs and a hold of 1200 sec",
     "Hang up after 86400 seconds (one day).",
     "timeouts: 1800 seconds, 3600 seconds, 7200 seconds, 1200 seconds",
+    "an 1800-second timeout", "an 1800 second timeout", "a 3600-sec hold",
 ])
 def test_a_timeout_in_seconds_stays_readable(text):
     assert mask_display(text, durations=True) == text
@@ -20,7 +21,7 @@ def test_a_timeout_in_seconds_stays_readable(text):
 
 @pytest.mark.parametrize("text", [
     # piecewise: a card or last four written as "durations" (not whole minutes)
-    "4111 seconds 1111 seconds 1111 seconds 1111 seconds", "4821 seconds", "1801 seconds",
+    "4111 seconds 1111 seconds 1111 seconds 1111 seconds", "4821 seconds", "1801 seconds", "4821-second",
     # joined runs and long runs
     "4111 1111 1111 1800 seconds", "4111-1111-1111-1800 seconds", "4111111111111800 seconds", "123480 seconds",
     "12345678 seconds", "1.1800 seconds", "1,800 seconds",
@@ -30,7 +31,7 @@ def test_a_timeout_in_seconds_stays_readable(text):
     "ref 1800 seconds", "born 1800 seconds", "customer 1800 seconds",
     # amounts and other units
     "2500 pounds", "£1800 seconds", "$1800 seconds", "#1800 seconds", "1800 pounds", "1800 minutes", "1800 min",
-    "1800 minimum", "1800 second", "1800s", "1800 s", "1800 secondsx", "1800 seconds_",
+    "1800 minimum", "1800 secondary", "1800--second", "1800s", "1800 s", "1800 secondsx", "1800 seconds_",
     # glued or split forms
     "x1800 seconds", "1800\nseconds", "1800  seconds", "C1800 seconds",
     # number words are never exempt

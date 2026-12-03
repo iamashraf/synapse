@@ -237,9 +237,10 @@ _PLAIN_YEAR = re.compile(r"19\d\d|20\d\d|2100")
 # Not a year when a word that names an identifier comes in the few characters before it ("ID 2025", "account ending 2025", "last 4 are 2025"); "card" and "code" runs are _NEAR_CUE and _CODE_CUE.
 _ID_WORD = re.compile(r"(?i)(?<![a-z])(?:ending|ends|last|id|account|acct|ref|reference|no|nr|number|customer|phone|tel|ext|extension)(?![a-z])")
 # A duration for `durations=True`: the whole run is 4 or 5 digits, a whole number of minutes (so at most 1 in 60 of 4-digit
-# factors could ever pass), and " sec", " secs" or " seconds" follows it on the same line ("1800 seconds"; "1800s" is withheld).
+# factors could ever pass), and "sec(s)" or "second(s)" follows it after one space or hyphen on the same line ("1800 seconds",
+# "1800-second timeout"; "1800s" is withheld).
 _DURATION = re.compile(r"\d{4,5}")
-_SECONDS = re.compile(r" (?:secs?|seconds)(?!\w)")
+_SECONDS = re.compile(r"[ -](?:secs?|seconds?)(?!\w)")
 
 
 def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool = False, years: bool = False,

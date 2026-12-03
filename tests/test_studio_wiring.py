@@ -156,6 +156,21 @@ def test_dialled_public_studio_number(w):
     assert f["line"] == LINE
 
 
+def test_two_lines_gated_with_one_number_cannot_both_go_live(w):
+    w.live_flow()
+    e, vs = w.env, {}
+    for name in ("line_a", "line_b"):  # both pass the draft check and reach test before either is live
+        assert e.draft("binding", name, binding(line=name, exposure="public", number="+15550000099")).status_code == 201
+        vs[name] = v = e.publish("binding", name).json()["version"]
+        for r in (e.gate(v, "binding", name), e.promote(v, "test", "binding", name)):
+            assert r.status_code == 200, r.text
+        e.second_approval(v, "binding", name)
+    assert e.promote(vs["line_a"], "live", "binding", "line_a").status_code == 200
+    r = e.promote(vs["line_b"], "live", "binding", "line_b")
+    assert r.status_code != 200 and "revalidate" in r.text
+    assert w.env.store.active_version("binding", "line_b") is None
+
+
 # -- a call keeps its version for the whole call
 
 def test_pin_holds_across_a_promotion(w):

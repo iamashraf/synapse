@@ -24,7 +24,9 @@ from synapse.tls.clients import retarget_tts
 from synapse.providers.factory import CALLER_SECTION
 from synapse.guard import mask_display, screen
 from synapse.interventions import COACH_NOTES, handback_note
+from synapse.tracing import emit_span
 from synapse.workers import lines, memory_offer, pace
+from synapse.workers.backchannel import hold_backchannels
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query)
 from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
@@ -359,6 +361,22 @@ class SynapseAgent(Agent):
                 first.cancel()
                 await asyncio.gather(first, return_exceptions=True)
             await it.aclose()
+
+    def stt_node(self, audio, model_settings):
+        """A backchannel over the agent's interruptible speech is emptied here, before the library turns it into an
+        interruption (synapse/workers/backchannel.py). Read-backs are uninterruptible, so a "yeah" over one still passes."""
+        def talking() -> bool:
+            sp = self.session.current_speech
+            return sp is not None and sp.allow_interruptions and not sp.interrupted and not sp.done()
+
+        def held() -> None:
+            try:
+                call_id = self.session.userdata.call_id
+            except (RuntimeError, ValueError):  # no session data (a node run alone): an exception here would end the STT stream
+                call_id = ""
+            emit_span("turn.backchannel", {}, call_id)
+
+        return hold_backchannels(Agent.default.stt_node(self, audio, model_settings), talking, held)
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
         self._claim = None

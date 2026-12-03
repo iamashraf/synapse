@@ -16,7 +16,7 @@ def make_root(tmp_path):
     (root / "scripts").mkdir(parents=True)
     (root / "deploy").mkdir()
     shutil.copy(STACK, root / "scripts" / "stack.sh")
-    for f in ("compose.yaml", "compose.mtls.yaml", "compose.demo.yaml", "compose.demo-mtls.yaml", "compose.studio-ant-login.yaml"):
+    for f in ("compose.yaml", "compose.mtls.yaml", "compose.demo.yaml", "compose.demo-mtls.yaml", "compose.studio-ant-login.yaml", "compose.console-tls.yaml"):
         shutil.copy(REPO / "deploy" / f, root / "deploy" / f)
     app_id = root / "scripts" / "app_src_id.sh"  # the real one needs a git tree; the fake podman's label matches this id
     app_id.write_text("#!/bin/sh\necho src1\n")
@@ -259,6 +259,25 @@ def test_recreate_refuses_a_netns_parent_before_stopping_anything_even_without_t
     assert not (root / ".secrets").exists()  # refused before ensure_secret_files rewrites livekit/keys
 
 
+def test_console_is_recreated_with_the_flag_until_its_tls_sidecar_exists(tmp_path):
+    root, env, _ = make_root(tmp_path)
+    flags = {"STACK_MTLS": "1", "STACK_CONSOLE_TLS": "1"}
+    log = podman_like(tmp_path, ["synapse-console-1"])  # first deploy: no sidecar yet
+    assert run(root, env, "precheck", "console", **flags).returncode == 0
+    assert run(root, env, "precheck", "console-tls", **flags).returncode == 0
+    assert run(root, env, "precheck", "console-tls", STACK_MTLS="1").returncode == 2  # without the flag there is no such service
+    log.unlink()
+    podman_like(tmp_path, ["synapse-console-1", "synapse-console-tls-1"])
+    for extra in (flags, {}):
+        r = run(root, env, "recreate", "console", **extra)
+        assert r.returncode == 2 and "console-tls shares console's network namespace" in r.stderr, r.stderr
+    assert "up -d" not in log.read_text()
+    podman_like(tmp_path, [])  # no list at all: fails closed only for a shell that uses console-tls
+    r = run(root, env, "precheck", "console", **flags)
+    assert r.returncode == 2 and "whether console-tls" in r.stderr
+    assert run(root, env, "precheck", "console").returncode == 0
+
+
 def test_recreate_warns_about_an_orphan_container_and_removes_nothing(tmp_path):
     root, env, _ = make_root(tmp_path)
     log = podman_like(tmp_path, ["synapse-livekit-1", "3f2a9c1b7d4e_synapse-livekit-1", "abc123_synapse-agent-2"])
@@ -280,7 +299,7 @@ def test_the_netns_parser_matches_every_compose_file():
         for name, svc in (yaml.load(f.read_text(), Loader=Loader).get("services") or {}).items():
             if str((svc or {}).get("network_mode", "")).startswith("service:"):
                 want.add((svc["network_mode"].removeprefix("service:"), name))
-    assert want == {("livekit", "livekit-tls"), ("langfuse-web", "langfuse-tls")}
+    assert want == {("livekit", "livekit-tls"), ("langfuse-web", "langfuse-tls"), ("console", "console-tls")}
     got = subprocess.run(["sh", "-c", f'ROOT="{REPO}"; eval "$(sed -n "/^netns_sharers()/,/^}}/p" "{STACK}")"; netns_sharers'],
                          capture_output=True, text=True, check=True).stdout
     assert {tuple(ln.split()) for ln in got.splitlines()} == want

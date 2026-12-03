@@ -1,0 +1,36 @@
+# The staff console at https://console.localhost:8943. scripts/stack.sh layers this file only when STACK_MTLS=1 and STACK_CONSOLE_TLS=1.
+# The plain listener on 127.0.0.1:8900 stays (e2e and health checks). The cookie and demo posture are unchanged.
+# console-tls shares the console's network namespace: stack.sh refuses to recreate console while the sidecar container exists
+# (docs/runbooks/secrets-rollout.md).
+services:
+  console:
+    environment:
+      CONSOLE_PUBLIC_ORIGINS: https://console.localhost:8943  # added to the Host and Origin lists, nothing else
+    ports:
+      - "127.0.0.1:8943:8943/tcp"  # appended to the base 8900 publish; served by console-tls, which has no network of its own
+
+  console-tls:
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    pull_policy: never
+    image: localhost/synapse-app:latest
+    network_mode: "service:console"
+    cpus: 0.25
+    mem_limit: 128m
+    memswap_limit: 128m
+    command: ["python", "-m", "synapse.tls.proxy", "--upstream", "127.0.0.1:8900", "--listen", "0.0.0.0:8943:/run/synapse/tls/server"]
+    environment:
+      TLS_RELOAD_SECONDS: "30"  # picks up renewed certificates
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/console-server:/run/synapse/tls/server:ro
+    depends_on:
+      console: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:8943/api/health", "--server-name", "console.localhost", "--host", "console.localhost:8943", "--no-client-cert", "--ca", "/run/synapse/tls/server/ca.crt"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s

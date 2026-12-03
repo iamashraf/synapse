@@ -218,6 +218,27 @@ def test_dev_posture_also_allows_the_loopback_hosts(web):
     assert c.get("/api/health", headers={"Host": "127.0.0.1:9"}).status_code == 403
 
 
+def test_public_origins_add_exactly_those_hosts(web):
+    for dev in (False, True):
+        c = client(web, insecure_loopback_cookies=dev, public_origins="https://console.localhost:8943")
+        assert c.get("/api/health", headers={"Host": "console.localhost:8943"}).status_code == 200  # on the plain listener too
+        for host in ("console.localhost", "console.localhost:8944", "127.0.0.1:8943", "localhost:8943", "console.localhost:8943.evil.example"):
+            assert c.get("/api/health", headers={"Host": host}).status_code == 403, host
+    assert client(web).get("/api/health", headers={"Host": "console.localhost:8943"}).status_code == 403  # unset: as before
+    c = client(web, public_origins="https://console.localhost:443")
+    assert c.get("/api/health", headers={"Host": "console.localhost"}).status_code == 200  # a browser leaves :443 out
+
+
+@pytest.mark.parametrize("bad", [
+    "http://console.localhost:8943", "https://console.localhost", "https://*:8943", "https://*.localhost:8943",
+    "https://evil.example:8943", "https://console.localhost.evil.example:8943", "https://127.0.0.1:8943",
+    "https://console.localhost:0", "https://console.localhost:70000", "https://console.localhost:8943/", " https://console.localhost:8943",
+    "https://console.localhost:8943,", "https://user@console.localhost:8943"])
+def test_a_bad_public_origin_stops_the_app(bad):
+    with pytest.raises(ValueError, match="CONSOLE_PUBLIC_ORIGINS"):
+        create_app(public_origins=bad)
+
+
 def test_permissions_policy_on_every_response(web):
     r = client(web).get("/api/health")
     assert r.headers["permissions-policy"] == "microphone=(self), camera=(), geolocation=()"

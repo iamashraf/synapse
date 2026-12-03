@@ -44,7 +44,7 @@ ALLOWED = [
     ("*", "healthcheck", "127.0.0.1", "a health check runs inside the container against its own listener: no network hop"),
     ("langfuse-worker", "healthcheck", "hostname()", "the worker's health server listens on the container's own address (same container, no hop)"),
     ("livekit-tls", "command", "127.0.0.1:7880", "the TLS proxy and LiveKit share one network namespace; 7880 is loopback and unpublished"),
-    ("console", "port", "8900", "the staff console's own browser listener, loopback-published; not a service-to-service hop (follow-up: HTTPS at console.localhost)"),
+    ("console", "port", "8900", "the staff console's own browser listener, loopback-published; not a service-to-service hop (HTTPS at console.localhost:8943 is the opt-in compose.console-tls.yaml)"),
     ("livekit", "port", "9981", "LiveKit media over TCP: DTLS-SRTP by protocol, loopback-published"),
     ("livekit", "port", "9982", "LiveKit media over UDP: DTLS-SRTP by protocol, loopback-published"),
     ("langfuse-tls", "command", "127.0.0.1:3001", "the TLS proxy and Next.js share one network namespace; 3001 is loopback and unpublished"),

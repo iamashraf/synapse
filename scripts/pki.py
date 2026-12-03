@@ -21,6 +21,7 @@ if __name__ == "__main__":
         apply_to_env(Path(os.environ.get("SYNAPSE_PKI_DIR") or Path(__file__).resolve().parent.parent / ".pki"), os.environ)
     except ValueError as e:
         sys.exit(str(e))
+from synapse.pki.leafhours import record_env  # noqa: E402
 from synapse.pki.local_ca import CAExistsError, LocalCA  # noqa: E402
 from synapse.pki.spec import CA_ROLL_BEFORE, IDENTITIES  # noqa: E402
 from synapse.pki.store import expiry, issuer_key_id, make_private_dir, needs_renewal, write_identity  # noqa: E402
@@ -170,17 +171,20 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
     root = pki_root()
     clock = (lambda: now) if now else (lambda: datetime.now(timezone.utc))
     match a.cmd:
-        case "new-ca":
-            return new_ca(root, clock())
+        case "new-ca" | "renew":
+            rc = new_ca(root, clock()) if a.cmd == "new-ca" else renew(root, clock(), force=a.force, switch=a.switch_issuer)
+            if rc == 0:
+                record_env(root, os.environ)
+            return rc
         case "init":
             return init(root, clock(), a.if_absent)
-        case "renew":
-            return renew(root, clock(), force=a.force, switch=a.switch_issuer)
         case "check":
             return check(root, clock(), a.min_hours)
         case "status":
             return status(root, clock(), a.min_hours)
         case _:
+            if (root / "ca" / "ca.key").exists():
+                record_env(root, os.environ)
             try:
                 watch(root, a.interval, now_fn=clock, on_renew=a.on_renew)
             except KeyboardInterrupt:

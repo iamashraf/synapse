@@ -559,3 +559,22 @@ def test_openapi_lists_session_routes():
     from synapse.console import __main__ as cli
     text = json.loads(__import__("pathlib").Path(cli.OPENAPI_PATH).read_text())
     assert {"/api/login", "/api/logout", "/api/me"} <= set(text["paths"])
+
+
+@pytest.mark.parametrize("dev", [True, False])
+def test_public_origin_may_sign_in_and_lookalikes_may_not(tmp_path, dev):
+    public = "https://console.localhost:8943"
+    app = build(tmp_path, insecure_loopback_cookies=dev, public_origins=public)[0]
+    c = TestClient(app, base_url=public)
+    body = {"username": "sam", "password": PW}
+    for origin in ("http://console.localhost:8943", "https://console.localhost:8944", "https://console.localhost.evil.example:8943",
+                   "https://evil.example:8943", "https://console.localhost"):
+        assert c.post("/api/login", json=body, headers={"Origin": origin}).status_code == 403, origin
+    assert c.post("/api/login", json=body, headers={"Origin": public, "Sec-Fetch-Site": "same-site"}).status_code == 403
+    r = c.post("/api/login", json=body, headers={"Origin": public})
+    assert r.status_code == 204
+    assert ("Secure" in r.headers["set-cookie"]) is (not dev)  # the cookie posture does not follow the public origin
+    # one process serves both listeners: the plain one accepts the https origin too, and keeps its own
+    plain = ("http://" if dev else "https://") + HOST
+    for origin in (public, plain):
+        assert TestClient(app, base_url=plain).post("/api/login", json=body, headers={"Origin": origin}).status_code == 204, origin

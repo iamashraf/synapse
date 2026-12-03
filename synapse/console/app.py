@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from starlette.datastructures import MutableHeaders
 
 from synapse.bodylimit import BodyLimit
+from synapse.pki.spec import IDENTITIES
 from . import errors
 from .audit import AuditWriter, JsonlAudit
 from .auth import Ctx, NoSecondFactor, SecondFactor, build_router
@@ -110,6 +111,21 @@ def allowed_hosts(port: int, dev: bool) -> tuple[str, ...]:
     return tuple(f"{n}:{port}" for n in names)
 
 
+_PUBLIC_ORIGIN = re.compile(r"https://([a-z.]+):([1-9][0-9]{0,4})")
+
+
+def public_hosts(raw: str) -> tuple[str, ...]:
+    """CONSOLE_PUBLIC_ORIGINS, the TLS front door's addresses: a comma list of exact https://name:port, each name one the console
+    certificate carries. Returns them as Host values (a browser leaves :443 out). Anything else raises ValueError."""
+    out = []
+    for item in raw.split(",") if raw else ():
+        m = _PUBLIC_ORIGIN.fullmatch(item)
+        if not m or m[1] not in IDENTITIES["console"].dns or int(m[2]) > 65535:
+            raise ValueError(f"CONSOLE_PUBLIC_ORIGINS: not https://name:port with a name from the console certificate: {item!r}")
+        out.append(m[1] if m[2] == "443" else f"{m[1]}:{m[2]}")
+    return tuple(out)
+
+
 class HostCheck:
     """ASGI middleware: any Host that is not exactly an allowed one gets 403 (blocks DNS rebinding)."""
 
@@ -154,10 +170,12 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
                bootstrap_file: str | Path | None = None, studio=None,
                tools: tools_api.ToolsConfig | None = None, retrieval: retrieval_api.RetrievalConfig | None = None,
                answers: answers_api.AnswersConfig | None = None, documents: documents_api.DocumentsConfig | None = None,
-               sim: sim_api.SimConfig | None = None, transcribe: transcribe_api.TranscribeConfig | None = None) -> FastAPI:
+               sim: sim_api.SimConfig | None = None, transcribe: transcribe_api.TranscribeConfig | None = None,
+               public_origins: str = "") -> FastAPI:
     """data_dir holds users, sessions and the audit file; without it the staff routes are not mounted.
     flows (the flow and prompt roots and the publish_event, adopt and reload seams) mounts the catalogue, flow and line routes.
-    insecure_loopback_cookies drops the cookie's Secure flag: only for HTTP on a loopback address."""
+    insecure_loopback_cookies drops the cookie's Secure flag: only for HTTP on a loopback address.
+    public_origins (see public_hosts) adds https names to the Host and Origin lists; it changes nothing else."""
     @asynccontextmanager
     async def lifespan(app):
         hub = getattr(app.state, "hub", None)
@@ -175,9 +193,10 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
     app = FastAPI(title="Synapse console", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     errors.install(app, secure)
     hosts = allowed_hosts(port, insecure_loopback_cookies)
+    public = public_hosts(public_origins)
     app.add_middleware(_Limit, limit=max_body, overrides={("POST", "/api/documents"): max(max_body, documents_api.MAX_BODY),   # only the uploads may be larger
                                                      ("POST", transcribe_api.PATH): max(max_body, transcribe_api.MAX_BODY)})
-    app.add_middleware(HostCheck, hosts=hosts)
+    app.add_middleware(HostCheck, hosts=hosts + public)
     app.add_middleware(SecurityHeaders)  # added last, so outermost: it also covers the 413
 
     @app.get("/api/health")
@@ -190,7 +209,8 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
                             audit or JsonlAudit(Path(data_dir) / "audit.jsonl", clock),
                             second_factor or NoSecondFactor(), secure_cookie=not insecure_loopback_cookies,
                             limiter=RateLimit(clock), bootstrap_file=str(bootstrap_file) if bootstrap_file else None,
-                            origins=frozenset(("http://" if insecure_loopback_cookies else "https://") + h for h in hosts))
+                            origins=frozenset([("http://" if insecure_loopback_cookies else "https://") + h for h in hosts]
+                                              + ["https://" + h for h in public]))
         app.include_router(build_router())
         app.include_router(users_api.build_router())
         app.include_router(users_api.build_teams_router())

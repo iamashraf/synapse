@@ -22,6 +22,7 @@ from synapse.callstate.limits import env_setting
 from synapse.guard import screen
 from synapse.voiceprint.features import to_16k_mono, trim_silence
 from synapse.workers import lines
+from synapse.workers.confirm import ANSWER_MAX_DELAY
 from synapse.workers.secret import divert_secret, parse_spoken_dob
 
 if TYPE_CHECKING:
@@ -170,7 +171,7 @@ class _Step(AgentTask[StepResult]):
 
 class CallerVoiceTask(_Step):
     def __init__(self, deps: "CallDeps"):
-        super().__init__(deps, _NO_REPLY, "Verify the caller's voice")
+        super().__init__(deps, {**_NO_REPLY, "endpointing": {"max_delay": ANSWER_MAX_DELAY}}, "Verify the caller's voice")
         self._cap, self._tap, self._sid = VoiceCapture(), False, None
 
     def _cleanup(self) -> None:

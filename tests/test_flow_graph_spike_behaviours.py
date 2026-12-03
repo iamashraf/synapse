@@ -48,7 +48,8 @@ def test_confirmation_keeps_own_endpointing_and_is_isolated_from_speculative_gen
     h.run("freeze my debit card")
     task = h.session.current_agent
     assert task.llm is None and task._turn_handling == {"preemptive_generation": {"enabled": False},
-                                                       "endpointing": {"min_delay": confirm.ANSWER_MIN_DELAY}}
+                                                       "endpointing": {"min_delay": confirm.ANSWER_MIN_DELAY,
+                                                                       "max_delay": confirm.ANSWER_MAX_DELAY}}
     activity = h.session._activity
     assert activity.endpointing_opts["min_delay"] == confirm.ANSWER_MIN_DELAY
 

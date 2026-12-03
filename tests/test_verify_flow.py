@@ -71,6 +71,14 @@ def test_parse_customer_id(text, want):
 
 
 @sync
+async def test_only_the_spoken_id_step_ends_a_turn_sooner(tmp_path):  # 1.5 s instead of the session's 2.5 s max_delay
+    from synapse.workers.confirm import ANSWER_MAX_DELAY
+    h = good(tmp_path)
+    assert CallerVoiceTask(h.deps)._turn_handling["endpointing"] == {"max_delay": ANSWER_MAX_DELAY} and ANSWER_MAX_DELAY == 1.5
+    assert "endpointing" not in DateOfBirthTask(h.deps)._turn_handling
+
+
+@sync
 async def test_voice_step_accepts_matching_probe(tmp_path):
     h = good(tmp_path)
     r = await h.run(CallerVoiceTask(h.deps), id_turns(1))

@@ -314,7 +314,8 @@ def test_the_task_has_no_model_and_no_early_reply(tmp_path):
     h.run("freeze my debit card")
     task = h.session.current_agent
     assert task.llm is None and task._turn_handling == {"preemptive_generation": {"enabled": False},
-                                                       "endpointing": {"min_delay": confirm.ANSWER_MIN_DELAY}}
+                                                       "endpointing": {"min_delay": confirm.ANSWER_MIN_DELAY,
+                                                                       "max_delay": confirm.ANSWER_MAX_DELAY}}
 
 
 def test_a_refused_request_starts_no_confirmation(tmp_path):
@@ -662,12 +663,13 @@ def test_the_confirmations_own_turn_handling_is_in_force_only_during_it(tmp_path
     def opts():
         activity = h.session._activity
         return activity.endpointing_opts["min_delay"], activity.preemptive_generation_opts["enabled"], \
-            activity._audio_recognition._endpointing.min_delay
+            activity._audio_recognition._endpointing.min_delay, activity._audio_recognition._endpointing.max_delay
     before = opts()
     h.run("freeze my debit card")
-    assert in_task(h) and opts() == (confirm.ANSWER_MIN_DELAY, False, confirm.ANSWER_MIN_DELAY) and confirm.ANSWER_MIN_DELAY == 1.0
+    assert in_task(h) and opts() == (confirm.ANSWER_MIN_DELAY, False, confirm.ANSWER_MIN_DELAY, confirm.ANSWER_MAX_DELAY)
+    assert (confirm.ANSWER_MIN_DELAY, confirm.ANSWER_MAX_DELAY) == (1.0, 1.5)
     h.run("yes")
-    assert not in_task(h) and opts() == before and before[0] != confirm.ANSWER_MIN_DELAY
+    assert not in_task(h) and opts() == before and before[0] != confirm.ANSWER_MIN_DELAY and before[3] == 2.5  # the global max is unchanged
 
 
 # --- a freeze request that times out after the yes

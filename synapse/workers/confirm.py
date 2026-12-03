@@ -23,6 +23,9 @@ WAIT_SECONDS = 20.0  # how long the caller has to answer once the read-back has 
 # session's (agent_activity.py, the endpointing property) and ends with the task, so the call's normal turns keep 0.3 s.
 # Cost: the confirmation turn only, about 0.35 to 0.6 s later than a normal turn.
 ANSWER_MIN_DELAY = 1.0
+# A short answer (yes/no here, the spoken customer ID in verify.py) waits at most 1.5 s, not the session's 2.5 s, when
+# the turn detector scores it unfinished; the session's max_delay is unchanged.
+ANSWER_MAX_DELAY = 1.5
 # Defence for a longer pause: after a yes, if the caller is speaking again the action waits for that speech and judges
 # the whole. The wait is bounded: when the speech has not finished and been transcribed in HOLD_MAX seconds, nothing is
 # done and the caller is asked again. HOLD_SETTLE: quiet needed after the last transcript or state change.
@@ -49,7 +52,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         super().__init__(instructions="Confirm one action by code. No model reply.", tools=[], llm=None,
                          turn_handling={"preemptive_generation": {"enabled": False},
                                         # a typed answer has no endpointing: the slower wait is for speech only
-                                        **({} if channel == "chat" else {"endpointing": {"min_delay": ANSWER_MIN_DELAY}})})
+                                        **({} if channel == "chat" else {"endpointing": {"min_delay": ANSWER_MIN_DELAY, "max_delay": ANSWER_MAX_DELAY}})})
         self._readback, self._confirm, self._act, self._decide, self._ask_again = readback, confirm, act, decide, ask_again
         self._on_playing = on_playing
         self._wait = WAIT_SECONDS if wait is None else wait  # read at run time, so a test can shorten it

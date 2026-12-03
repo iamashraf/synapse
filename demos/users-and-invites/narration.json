@@ -11,7 +11,7 @@
   {"id": "ready", "text": "The account is ready. They sign in with the password they just chose.", "caption": "Account ready"},
   {"id": "mine", "text": "A supervisor sees only the agents of their own team.", "caption": "Their team only"},
   {"id": "add-agent", "text": "They add an agent in the same way.", "caption": "Add an agent"},
-  {"id": "invite-agent", "text": "Another one-time code, blurred.", "caption": "A one-time code"},
+  {"id": "invite-agent", "text": "This is another one-time code, and it is blurred.", "caption": "A one-time code"},
   {"id": "disable", "text": "Disabling asks first.", "caption": "Disable"},
   {"id": "history", "text": "The agent cannot sign in again, and their history stays.", "caption": "History stays"},
   {"id": "disabled", "text": "The row stays in the list, marked Disabled.", "caption": "Disabled"},

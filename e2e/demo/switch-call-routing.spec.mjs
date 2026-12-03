@@ -28,7 +28,7 @@ test(`${ID} switch call routing: a confirm first, then switched back`, async ({ 
     }
     await s.goto(`${CONSOLE}/wall`);
     await useRole(s, 'supervisor');
-    await expect(s.getByRole('heading', { name: 'Live wall' })).toBeVisible({ timeout: 30000 });
+    await expect(s.getByRole('heading', { name: 'Floor', level: 1 })).toBeVisible({ timeout: 30000 });
     await s.evaluate(() => { document.body.style.paddingBottom = '64px'; });
     await demoTag(s);
     await n.marker();
@@ -39,6 +39,7 @@ test(`${ID} switch call routing: a confirm first, then switched back`, async ({ 
 
     const panel = s.locator('.panel').filter({ has: s.getByRole('heading', { name: 'Call routing', level: 2 }) });
     const radio = (name) => panel.getByRole('radio', { name: new RegExp(`^${name}`) });
+    const row = (name) => panel.locator('label.set-mode', { hasText: new RegExp(`^${name}`) });
     const change = panel.getByRole('button', { name: 'Change routing mode' });
     const dialog = s.getByRole('dialog', { name: 'Change routing mode?' }).or(s.getByRole('alertdialog', { name: 'Change routing mode?' })).first();
     // pick `to`, open the dialog, read it, then Cancel (cancel=true) or confirm; `from` is the name shown as Current
@@ -53,13 +54,13 @@ test(`${ID} switch call routing: a confirm first, then switched back`, async ({ 
       if (cancel) {
         await n.show(say.cancel, dialog.getByRole('button', { name: 'Cancel' }), async () => { await clearPointer(s); await dialog.getByRole('button', { name: 'Cancel' }).click(); }, { actAt: 1200, hold: 600 });
         await expect(dialog).toBeHidden();
-        await expect(radio(from), `${from} is still Current`).toContainText('(Current)');
+        await expect(row(from), `${from} is still Current`).toContainText('(Current)');
         return;
       }
       const ok = dialog.getByRole('button', { name: `Switch to ${to}` });
       await n.show(say.confirm, ok, async () => { await clearPointer(s); await ok.click(); }, { actAt: 1500, hold: 600 });
       await expect(dialog).toBeHidden({ timeout: 15000 });
-      await expect(radio(to), `${to} is now Current`).toContainText('(Current)', { timeout: 15000 });
+      await expect(row(to), `${to} is now Current`).toContainText('(Current)', { timeout: 15000 });
       await expect(panel.getByText(/^Last changed by .+ on /)).toBeVisible();
       await n.point(say.saved, panel.getByText(/^Last changed by .+ on /), { hold: 2000 });
     };
@@ -70,9 +71,9 @@ test(`${ID} switch call routing: a confirm first, then switched back`, async ({ 
       await expect(s.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
       await expect(panel).toBeVisible();
       await n.point('panel', panel.getByText(/^How the system picks a person for a call it hands to staff/), { hold: 1500 });
-      await expect(radio('Round robin')).toContainText('(Current)');
+      await expect(row('Round robin')).toContainText('(Current)');
       await kase.shot(s, '01-routing');
-      await n.point('current', radio('Round robin'), { hold: 1500, pad: 4 });
+      await n.point('current', row('Round robin'), { hold: 1500, pad: 4 });
       // unnamed ids here are the dialog beats; the cancel beat comes before the real change
       await switchTo('Round robin', 'Rules', { cancel: true, say: { pick: 'pick', dialog: 'dialog', cancel: 'cancel' } });
       await switchTo('Round robin', 'Rules', { say: { pick: 'pick-again', dialog: 'dialog-again', confirm: 'confirm', saved: 'saved' } });

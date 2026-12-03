@@ -1,7 +1,7 @@
 [
   {"id": "cold-1", "text": "The overview is one page with a card for each area. It tells an admin what is set up and what needs a look.", "caption": "The overview"},
-  {"id": "title", "text": "This is the overview. The bank and its staff are made up.", "caption": "Demo data"},
-  {"id": "open", "text": "It opens with a health line for the console API.", "caption": "Console API healthy"},
+  {"id": "title", "text": "This is the Overview page. The bank and its staff are made up.", "caption": "Demo data"},
+  {"id": "open", "text": "The page opens with a health line for the console API.", "caption": "Console API healthy"},
   {"id": "cards", "text": "Then one card per area: flows, phone numbers and specialist agents.", "caption": "One card per area"},
   {"id": "cost", "text": "The cost card adds up the last seven days of model use.", "caption": "Cost, last 7 days"},
   {"id": "quality", "text": "Quality counts the latest calls that nobody has reviewed yet.", "caption": "Quality"},

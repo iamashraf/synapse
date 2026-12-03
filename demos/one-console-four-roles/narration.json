@@ -1,7 +1,7 @@
 [
   {"id": "cold-1", "text": "One console serves four kinds of staff. Each role sees only its own work, and every other page says not available.", "caption": "Each role sees its own work"},
   {"id": "title", "text": "This is the console by role. The staff and the bank are made up.", "caption": "Demo data"},
-  {"id": "agent-nav", "text": "An agent sees three pages: the desk, their own calls, and approvals.", "caption": "An agent"},
+  {"id": "agent-nav", "text": "The agent role sees three pages: the desk, their own calls, and approvals.", "caption": "An agent"},
   {"id": "agent-gate", "text": "Ask for flows, and the page says not available, and names the role it needs.", "caption": "Not available"},
   {"id": "sup-nav", "text": "A supervisor lands on the floor, with the team, the queue, alerts and quality.", "caption": "A supervisor"},
   {"id": "sup-gate", "text": "The tools page is not available to a supervisor.", "caption": "Not available"},

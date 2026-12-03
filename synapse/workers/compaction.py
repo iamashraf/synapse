@@ -17,7 +17,6 @@ from synapse.callstate.limits import env_setting
 from synapse.tracing import emit_span
 from synapse.workers.base import INSTRUCTIONS_ID, RECORD_WAIT, SynapseAgent
 from synapse.workers.common import WITHHELD, audit_rows, safe_tool_result
-from synapse.workers.escalation_lines import UNAVAILABLE
 from synapse.workers.handoff import RollingSummary, handoff_note
 from synapse.workers.human import hand_to_person
 
@@ -71,7 +70,8 @@ class Compactor:
         self._seen = 0  # voice requests at the last swap: nothing is measured again until a new one
         self._failed = 0  # compactions in a row that had no current summary
         self._task: asyncio.Task | None = None
-        self._stopped = False  # handed to a person: no more compactions
+        self._check = False  # the first request after a swap is measured against the hard stop
+        self._handed = False  # asked for a person once: compaction goes on, the hand-over is not asked again
 
     def history(self) -> int:
         return max(0, self._ledger.last_input("voice") - self._floor) if self._floor is not None else 0
@@ -97,7 +97,7 @@ class Compactor:
     def idle(self) -> None:
         """The agent went back to listening. Synchronous: one compaction or hand-over at a time."""
         agent = self._session.current_agent
-        if self._stopped or not isinstance(agent, SynapseAgent) or (self._task is not None and not self._task.done()):
+        if not isinstance(agent, SynapseAgent) or (self._task is not None and not self._task.done()):
             return
         n = _requests(self._ledger)
         if agent is not self._agent:  # a new agent (a handoff, a resume): its own first request is the floor
@@ -108,7 +108,10 @@ class Compactor:
             return
         if n <= self._seen or not self._ready(agent):
             return
-        if self.history() >= HARD_STOP * self.budget or self._failed >= FAILED_STOP:
+        # stuck: a compacted context is still past the hard stop, or the summary keeps failing
+        stuck = self._failed >= FAILED_STOP or (self._check and self.history() >= HARD_STOP * self.budget)
+        self._check = False
+        if stuck and not self._handed:
             self._start(self._hand_over())
         elif self.over():
             self._start(self._compact())
@@ -127,7 +130,7 @@ class Compactor:
 
     async def _compact(self) -> None:
         before = self.history()
-        fresh = await self._summary.now(2 * TAIL_TURNS)
+        fresh = await self._summary.now(TAIL_TURNS)  # a kept caller turn is at least one line
         record = await self._record()
         agent = self._session.current_agent
         if record is None:
@@ -137,13 +140,15 @@ class Compactor:
             return
         await self._swap(agent, record, fresh, "context_budget", before)  # no await before this since the check
 
-    async def _swap(self, agent, record: dict, fresh: bool, reason: str, before: int) -> llm.ChatContext:
+    async def _swap(self, agent, record: dict, fresh: bool, reason: str, before: int) -> llm.ChatMessage:
+        """Swap in the trimmed context; returns the note it carries."""
         deps = self._session.userdata
-        ctx, dropped = trimmed(agent.chat_ctx, handoff_note(record, REASON, deps.lines))
+        note = handoff_note(record, REASON, deps.lines)
+        ctx, dropped = trimmed(agent.chat_ctx, note)
         await agent.update_chat_ctx(ctx)  # the library puts the instructions back (add_if_missing)
-        self._seen = _requests(self._ledger)
+        self._seen, self._check = _requests(self._ledger), True
         if not fresh:
-            self._failed += 1
+            self._failed += not deps.forgotten  # a forgotten call has no summary by design: not a failure
             reason = "summary_failed"
         else:
             self._failed = 0
@@ -152,7 +157,7 @@ class Compactor:
         self._ledger.count("compactions" if fresh else "compaction_failed")
         self._event("success" if fresh else "error", reason, before, dropped)
         log.info("call %s: context compacted (%s): %d history tokens, %d lines dropped", deps.call_id, reason, before, dropped)
-        return agent.chat_ctx.copy()
+        return note
 
     def _event(self, outcome: str, reason: str, before: int, dropped: int = 0) -> None:
         """Counts and a closed reason only, never text: one audit row and one span."""
@@ -168,24 +173,22 @@ class Compactor:
         status = getattr(e, "status_code", None)
         return status == 413 or (status == 400 and self.over())
 
-    async def rescue(self, agent) -> llm.ChatContext | None:
-        """On the reply path after an overflow: the context compacted now from the stored summary (no model call, the
-        caller is waiting), for one retry of the request. None when it cannot be rebuilt."""
-        record = None if self._stopped else await self._record()
+    async def rescue(self, agent, request: llm.ChatContext) -> llm.ChatContext | None:
+        """On the reply path after an overflow: the agent's context compacted now from the stored summary (no model call,
+        the caller is waiting), and the failed request trimmed the same way for one retry: it keeps this turn's tool calls
+        and outputs and its per-turn notes, so nothing the turn did runs again. None when the record cannot be read."""
+        record = await self._record()
         if record is None:
             return None
-        return await self._swap(agent, record, self._summary.current(2 * TAIL_TURNS), "context_overflow", self.history())
+        note = await self._swap(agent, record, self._summary.current(TAIL_TURNS), "context_overflow", self.history())
+        return trimmed(request, note)[0]
 
     async def _hand_over(self, reason: str = "context_limit") -> bool:
-        """Code hands the caller to a person: compaction stopped working, or a compacted request still overflowed."""
-        self._stopped = True
+        """Code hands the caller to a person: compaction is not working, or a compacted request still overflowed. With
+        nobody to take the call (or people off) nothing is said: the caller never asked, and the call goes on compacted."""
+        self._handed = True
         self._event("error", reason, self.history())
-        deps, session = self._session.userdata, self._session
-        if await hand_to_person(deps, session, reason):
-            return True
-        if reason == "context_limit":  # the call can go on: compaction is retried no more, the caller is told
-            session.say(UNAVAILABLE)
-        return False
+        return await hand_to_person(self._session.userdata, self._session, reason)
 
     async def give_up(self) -> bool:
         """A compacted request overflowed again: a person, or False (the caller hears the closing line)."""

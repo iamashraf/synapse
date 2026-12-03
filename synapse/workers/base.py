@@ -348,7 +348,7 @@ class SynapseAgent(Agent):
                             self.session.userdata.call_id, failures.streak, type(e).__name__, getattr(e, "status_code", None),
                             facts.get("type"), facts.get("req_id"), facts.get("model"))
                 if (compactor := getattr(deps, "compactor", None)) is not None and compactor.overflowed(e):
-                    if retry and (ctx := await compactor.rescue(self)) is not None:
+                    if retry and (ctx := await compactor.rescue(self, chat_ctx)) is not None:
                         failures.streak -= 1  # the same turn, asked again: only its outcome counts
                         async for chunk in self._model_stream(ctx, tools, model_settings, checks, sampling, retry=False):
                             yield chunk

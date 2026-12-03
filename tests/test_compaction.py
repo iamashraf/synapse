@@ -32,7 +32,8 @@ def fact_turns(n):
 
 class SizedLLM(FakeLLM):
     """Reports input tokens as the request's characters / 4, so history grows the way it does with a real provider.
-    `overflow` (input tokens): a request at least this big fails before any token, as a provider's 400 does."""
+    `overflow` (input tokens, or a test of the request): a request at least this big fails before any token, as a
+    provider's 400 does."""
 
     def __init__(self, responses, overflow=None):
         super().__init__(responses)
@@ -51,12 +52,13 @@ class SizedLLM(FakeLLM):
         pass
 
     def chat(self, *, chat_ctx, tools=None, conn_options=None, **kw):
-        stream = super().chat(chat_ctx=chat_ctx, tools=tools, conn_options=conn_options, **kw)
-        if self.overflow is not None and self._size(chat_ctx) >= self.overflow:
-            from livekit.agents._exceptions import APIStatusError
-            stream = ScriptedStream(self, chat_ctx=chat_ctx, tools=tools or [], conn_options=conn_options,
-                                    step=APIStatusError("too long", status_code=400, retryable=False))
-        return stream
+        too_big = self.overflow(chat_ctx) if callable(self.overflow) else self.overflow is not None and self._size(chat_ctx) >= self.overflow
+        if not too_big:
+            return super().chat(chat_ctx=chat_ctx, tools=tools, conn_options=conn_options, **kw)
+        from livekit.agents._exceptions import APIStatusError
+        self.requests.append(chat_ctx.copy())  # no scripted answer is used up: a stream runs as soon as it is made
+        return ScriptedStream(self, chat_ctx=chat_ctx, tools=tools or [], conn_options=conn_options,
+                              step=APIStatusError("too long", status_code=400, retryable=False))
 
 
 class Summariser:
@@ -80,8 +82,15 @@ class Summariser:
 def long_call(tmp_path, monkeypatch, turns=0, summariser=None, overflow=None, **kw):
     responses = [say(LINE.format(n=i) if i else "Hello, I moved to Leeds last week.", REPLY.format(n=i)) for i in range(80)]
     model = SizedLLM(responses, overflow)
+    h = wire(harness(tmp_path, llm=model, **kw), monkeypatch, summariser)
+    for _, text in zip(range(turns), (t for _, t in fact_turns(80))):
+        talk(h, text)
+    return h
+
+
+def wire(h, monkeypatch, summariser=None):
+    """As agent.entrypoint wires it: the ledger, the rolling summary and the compactor on the session's events."""
     monkeypatch.setattr(transcript_routes.Window, "admit", lambda self, key, now: True)  # turns here are ms apart, not seconds
-    h = harness(tmp_path, llm=model, **kw)
     h.summariser = summariser or Summariser()
     monkeypatch.setattr(common, "make_async_sdk", lambda role: h.summariser)
     h.evidence.attach(h.session)
@@ -92,8 +101,6 @@ def long_call(tmp_path, monkeypatch, turns=0, summariser=None, overflow=None, **
     h.events = []
     monkeypatch.setattr(compaction, "emit_span", lambda name, attrs, call_id: h.events.append((name, attrs)))
     monkeypatch.setattr(compaction, "audit_rows", lambda call_id, agent, rows: h.events.extend(rows))
-    for _, text in zip(range(turns), (t for _, t in fact_turns(80))):
-        talk(h, text)
     return h
 
 
@@ -232,17 +239,21 @@ def test_two_failed_compactions_hand_the_caller_to_a_person(tmp_path, monkeypatc
     assert h.deps.mode == "waiting"
 
 
-def test_a_hard_stop_with_nobody_free_says_so_and_the_call_goes_on(tmp_path, monkeypatch):
+def test_a_context_still_too_big_after_a_compaction_goes_to_a_person_once_and_compaction_goes_on(tmp_path, monkeypatch):
+    """Past twice the budget the context is compacted first; only a request still past it after a swap is a hand-over.
+    With nobody to take the call (people off here: call-state has no route) nothing is said: the caller never asked."""
     h = long_call(tmp_path, monkeypatch, turns=4)
-
-    async def nobody(*a):
-        raise RuntimeError("no route")
-    h.deps.client.escalate = nobody
-    h.fake.scale = 20  # one huge request: history past twice the budget
+    h.fake.scale = 20  # every request reports twenty times its size: past twice the budget
     talk(h, LINE.format(n=4))
+    assert h.evidence.ledger.counters["compactions"] == 1 and ("turn.context", "error", "context_limit") not in h.events
     talk(h, LINE.format(n=5))
-    assert UNAVAILABLE in [s.text for s in h.says]
-    assert ("turn.context", "error", "context_limit") in h.events
+    assert h.events.count(("turn.context", "error", "context_limit")) == 1
+    said = [s.text for s in h.says]
+    for _, text in list(fact_turns(12))[6:12]:
+        talk(h, text)
+    assert h.events.count(("turn.context", "error", "context_limit")) == 1  # asked once
+    assert h.evidence.ledger.counters["compactions"] >= 2  # and the context is still kept in bounds
+    assert [s.text for s in h.says] == said and UNAVAILABLE not in said
 
 
 def test_a_request_refused_for_its_size_is_compacted_and_answered_once(tmp_path, monkeypatch):
@@ -257,6 +268,25 @@ def test_a_request_refused_for_its_size_is_compacted_and_answered_once(tmp_path,
     assert lines.MODEL_TROUBLE not in said and lines.MODEL_CLOSING not in said
     assert said[-1] == REPLY.format(n=13)
     assert ("turn.context", "success", "context_overflow") in h.events or ("turn.context", "error", "summary_failed") in h.events
+
+
+def test_an_overflow_on_a_tool_round_retries_with_the_tool_output_and_never_runs_the_tool_again(tmp_path, monkeypatch):
+    from fake_llm import call
+    from synapse.workers.base import NO_SUCH_AGENT
+    h = long_call(tmp_path, monkeypatch, turns=8)
+    h.compactor.budget = 10_000
+    h.session.conn_options.llm_conn_options = APIConnectOptions(max_retry=0, timeout=5.0)
+    monkeypatch.setattr(compaction, "TRIGGER", 0.0)
+    ask = "Put me through to the moon team please."
+    for r in (call(ask, "transfer", target="moon"), say(NO_SUCH_AGENT, "There is no such team, sorry.")):
+        h.fake._queues[r.key].append(r)
+    h.fake.overflow = lambda ctx: ctx.items[-1].type == "function_call_output" and len(ctx.items) > 12  # the untrimmed follow-up
+    talk(h, ask)
+    assert h.assistant_texts()[-1] == "There is no such team, sorry."
+    retry = h.fake.requests[-1]
+    assert [i.output for i in retry.items if i.type == "function_call_output"] == [NO_SUCH_AGENT]
+    assert sum(1 for i in h.session.history.items if i.type == "function_call") == 1
+    assert len(retry.items) < len(h.fake.requests[-2].items)
 
 
 def test_a_compacted_request_refused_again_goes_to_a_person_not_call_back_later(tmp_path, monkeypatch):
@@ -297,6 +327,23 @@ def test_an_error_under_the_budget_keeps_the_trouble_line(tmp_path, monkeypatch)
     h.fake.overflow = 1
     talk(h, LINE.format(n=2))
     assert h.assistant_texts()[-1] == lines.MODEL_TROUBLE and h.evidence.ledger.counters["compactions"] == 0
+
+
+def test_general_help_with_passages_on_every_turn_stays_bounded(tmp_path, monkeypatch):
+    """Knowledge passages count as history (they cost the same); a passage message is never taken for a caller turn."""
+    from test_knowledge_agents import SWIFT, FakeKnowledge, kharness
+    from synapse.workers.knowledge import GeneralHelp
+    asks = [f"How much is a SWIFT payment for transfer number {n}" for n in range(30)]
+    model = SizedLLM([say(q, "A SWIFT payment costs £15 [1].") for q in asks])
+    h = wire(kharness(tmp_path, start=GeneralHelp, active="general_help", knowledge=FakeKnowledge(default=SWIFT), llm=model),
+             monkeypatch)
+    for q in asks:
+        talk(h, q)
+    assert h.evidence.ledger.counters["compactions"] >= 1
+    assert all(any(i.id.startswith(compaction.BLOCK_ID) for i in r.items) for r in h.fake.requests)  # a passage in every request
+    last = h.fake.requests[-1]
+    first = next(i for i in last.items if i.type == "message" and i.role in ("user", "assistant") and not i.id.startswith(compaction.BLOCK_ID))
+    assert first.role == "user" and len(spoken(last)) <= 3 * compaction.TAIL_TURNS + 2
 
 
 def test_trimmed_keeps_whole_turns_tool_pairs_and_the_instructions():

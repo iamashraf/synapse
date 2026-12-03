@@ -13,7 +13,7 @@ import pytest
 
 from synapse.audit.keys import KeyRing, keygen
 from synapse.audit.verify import chain_dirs, segments, verify_dir
-from synapse.workers.common import LlmFailures, MemoryClient, TurnEvidence, log_turn_metrics
+from synapse.workers.common import LlmFailures, audit_rows, MemoryClient, TurnEvidence, log_turn_metrics
 
 CALL = uuid.uuid4().hex
 ITEM = SimpleNamespace(role="assistant", metrics={})
@@ -85,6 +85,28 @@ def test_the_row_lands_on_the_verified_chain_under_its_own_rule(tmp_path, monkey
     (row,) = [json.loads(x) for s in segments(d) for x in s.read_text().splitlines() if '"turn.model"' in x]
     assert (row["rule_id"], row["decision"], row["reason"], row["resource"]) == ("P-TURN", "error", "first_token_deadline", "agent:lost_card")
 
+
+
+CONTEXT_REASONS = ("context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld")
+
+
+def test_every_context_reason_is_written_by_the_jsonl_sink(jsonl):
+    """compaction.py's rows: one per reason, through the real sink, codes only."""
+    audit_rows(CALL, "front_door", [("turn.context", "error", r) for r in CONTEXT_REASONS])
+    assert [(r["action"], r["reason"]) for r in rows(jsonl)] == [("turn.context", r) for r in CONTEXT_REASONS]
+
+
+def test_every_context_reason_lands_on_the_verified_chain(tmp_path, monkeypatch):
+    keygen(tmp_path / "keys")
+    monkeypatch.delenv("TOOLS_AUDIT_JSONL", raising=False)
+    monkeypatch.setenv("TOOLS_AUDIT_DIR", str(tmp_path / "chain"))
+    monkeypatch.setenv("TOOLS_AUDIT_KEY_DIR", str(tmp_path / "keys"))
+    monkeypatch.setenv("AUDIT_STRICT", "1")
+    audit_rows(CALL, "front_door", [("turn.context", "success", r) for r in CONTEXT_REASONS])
+    (d,) = [d for d in chain_dirs(tmp_path / "chain") if segments(d)]
+    assert verify_dir(d, KeyRing(tmp_path / "keys")).ok
+    got = [json.loads(x) for s in segments(d) for x in s.read_text().splitlines() if '"turn.context"' in x]
+    assert [(r["rule_id"], r["reason"]) for r in got] == [("P-TURN", r) for r in CONTEXT_REASONS]
 
 def memory_client(evidence, body: dict) -> MemoryClient:
     return MemoryClient(CALL, "t", agent="lost_card", evidence=evidence,

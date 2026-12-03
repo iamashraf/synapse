@@ -94,6 +94,16 @@ def test_handoff_span_attributes(spans):
     assert s.attributes["synapse.handoff.from"] == "front_door" and s.attributes["synapse.handoff.to"] == "lost_card"
 
 
+
+def test_context_compact_span_carries_counts_and_a_registered_reason(spans):
+    emit_span("context.compact", {"synapse.context.reason": "context_budget", "synapse.context.before_tokens": 4321,
+                                  "synapse.context.dropped_lines": 12}, CALL)
+    emit_span("context.compact", {"synapse.context.reason": "pin 4821", "synapse.context.before_tokens": "4821"}, CALL)
+    ok, bad = named(spans, "context.compact")
+    assert {k: v for k, v in ok.attributes.items() if k.startswith("synapse.context.")} == {
+        "synapse.context.reason": "context_budget", "synapse.context.before_tokens": 4321, "synapse.context.dropped_lines": 12}
+    assert not [k for k in bad.attributes if k.startswith("synapse.context.")]
+
 def test_filler_span_names_the_line_id_not_the_words(spans):
     deps = SimpleNamespace(filler_fired=0, call_id=CALL)
     said = lines.filler_source(deps, True, 0.6)(0)

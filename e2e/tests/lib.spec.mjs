@@ -4,12 +4,12 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { agentText, callerText, joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav, watchLines, withLines } from '../lib/caller.mjs';
+import { LINE_LAG_MS, agentText, callerText, joinWavs, longestSilenceMs, saysDebitFrozen, speechBounds, trimWav, watchLines, withLines } from '../lib/caller.mjs';
 import { AGENT_DESTINATIONS, SOCKETS, clearSuiteMemory, bankSince, hasPin, intruderToken, lsof, redact, testResetToken, unexpectedDestinations } from '../lib/stack.mjs';
 import { leaks, parseSse, streamingProblems } from '../lib/console.mjs';
 import { THRESHOLDS, compare, percentile, splitTurn, summarize, verdict } from '../lib/first-speech.mjs';
 import { summaryText } from '../lib/summary-reporter.mjs';
-import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, resetBank, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
+import { PLACES, REAL_AUDIO, boundMisses, freezeTurns, freezeWindow, modelTrips, parseTurnMetrics, callsPlaced, realAudioShortfalls, redactJson, gapAfterLine, retractsFreeze, audioSpans, callLimits, creds, endUnended, fillersOverFixed, last4Re, last4Shown, replyStats, silenceUntil, watchSockets, memoryAccess, parsePorts, namesOnlyDay, pickPlace, pickWeekday, resetBank, restartContainers, saveRunEvidence, secretHits, stackStatus, waitHealthy } from '../lib/flow.mjs';
 
 test('watchLines stamps each console line when first seen, updates a line in place, and keeps the last read error', async () => {
   let items = [], fail = null;
@@ -255,6 +255,13 @@ test('last4Re finds the digits or the words for them, and nothing longer or shor
   expect(last4Re('4821').test('four eight two one')).toBe(true);
 });
 
+test('last4Shown finds the last four as the console transcript shows them (withheld) or as spoken, and nothing else', () => {
+  // the masked text is pinned by tests/test_fixed_lines_unmasked.py::test_card_lines_reach_the_transcript_with_the_digits_withheld
+  const re = new RegExp(`^Done\\. Your debit card ending (?:${last4Shown('1111').source}) is now frozen\\.$`, 'i');
+  for (const yes of ['Done. Your debit card ending [number withheld] is now frozen.', 'Done. Your debit card ending one one one one is now frozen.']) expect(re.test(yes), yes).toBe(true);
+  for (const no of ['Done. Your debit card ending two two two two is now frozen.', 'Done. Your debit card is now frozen.']) expect(re.test(no), no).toBe(false);
+});
+
 test('replyStats, silenceUntil and fillersOverFixed read the page\'s audio spans and lines', () => {
   const audio = [[1000, 'on'], [2000, 'off'], [5000, 'on'], [6500, 'off'], [9000, 'on']]; // the last span is still open
   expect(audioSpans(audio)).toEqual([[1000, 2000], [5000, 6500], [9000, Infinity]]);
@@ -269,6 +276,12 @@ test('replyStats, silenceUntil and fillersOverFixed read the page\'s audio spans
   const both = [[3000, 'a', 'Let me check that.'], [3400, 'a', 'Sure, here.']];
   expect(fillersOverFixed(both, [[2500, 'on'], [3600, 'off']], filler, fixed)).toEqual([[3000, 'a', 'Let me check that.']]); // one stretch of audio
   expect(fillersOverFixed(both, [[2500, 'on'], [3100, 'off'], [3300, 'on'], [3600, 'off']], filler, fixed)).toEqual([]); // two stretches
+  // each line seen late, in the silence after its own stretch: still two stretches, and one stretch is still one
+  const late = [[3100 + LINE_LAG_MS, 'a', 'Let me check that.'], [4100 + LINE_LAG_MS, 'a', 'Sure, here.']];
+  expect(fillersOverFixed(late, [[2500, 'on'], [3100, 'off'], [4000, 'on'], [4100, 'off']], filler, fixed)).toEqual([]);
+  expect(fillersOverFixed(late, [[2500, 'on'], [4100, 'off']], filler, fixed)).toEqual([late[0]]);
+  // a filler seen late is still a filler: the answer after it is the real reply
+  expect(replyStats(audio, [[2000 + 500 + LINE_LAG_MS, 'a', 'Let me check that.'], [6500, 'a', 'The answer.']], 500, filler)).toEqual({ replyMs: 500, answerMs: 4500, silenceMs: 3000 });
 });
 
 test('the names the in-container probe resolves cover every name in AGENT_DESTINATIONS', () => {
@@ -521,6 +534,9 @@ test('gapAfterLine measures the silence from the span of a matching line to the 
   expect(gapAfterLine(shared, [[4100, 'a', 'Sure, I will put you through.'], [7000, 'a', 'I am sorry. Let me help.']], /^Sure/)).toBe(2000);
   // a one-sentence next line is the same as before
   expect(gapAfterLine(two.slice(0, 4), [reply[0], [7000, 'a', 'I am sorry to hear that.']], /^Sure/)).toBe(3000);
+  // lines seen by a transcript poll up to LINE_LAG_MS after they finished still sit in their own spans
+  expect(gapAfterLine(two, [[2000 + 250 + LINE_LAG_MS, 'a', 'Sure, I will put you through.'], [9000 + 250 + LINE_LAG_MS, 'a', 'Sorry. Let me help.']], /^Sure/)).toBe(3000);
+  expect(gapAfterLine(two, [[2000 + 251 + LINE_LAG_MS, 'a', 'Sure, I will put you through.'], reply[1]], /^Sure/)).toBeNull(); // later than that: no span
 });
 
 test('clearSuiteMemory deletes one customer\'s rows, keeps the others searchable and rejects a bad id', () => {

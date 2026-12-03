@@ -86,13 +86,29 @@ export async function openCall({ real = false, init = null } = {}) {
 // stamps whole seconds, so t is this process's clock when a poll first saw the line (`every` ms apart); a line that changes in place
 // (a partial made final) keeps its first t. Lines are posted when they finish, as the room stream logged them.
 const WATCHERS = new WeakMap();
+// How late t can be after the line really finished: the worker's post to call-state, up to one poll interval (250 ms), and the
+// console round trip. The record's own `at` is whole seconds, so it cannot narrow this. Checks that place a line inside the agent's
+// audio widen their late edge by this (lib/flow.mjs); 250 ms covers the two local hops with room to spare.
+export const LINE_LAG_MS = 250 + 250;
+// One supervisor session for the whole test process, shared by every call's watcher: no sign-in per call. A refused sign-in is
+// never retried (no login storm on the supervisor account); a session that expired (401, the console's 15 min idle) signs in again,
+// at most once a minute.
+let shared = null, signedAt = 0;
+const supervisor = () => (shared ??= (async () => {
+  signedAt = Date.now();
+  const api = { request: await request.newContext() };
+  await signIn(api, 'supervisor');
+  return api;
+})());
 export function watchLines(callId, { every = 250, read = null } = {}) {
   const lines = [], w = { lines, error: null };
-  let live = true, api = null, signedIn = null;
+  let live = true;
   read ??= async () => {
-    signedIn ??= (async () => { api = { request: await request.newContext() }; await signIn(api, 'supervisor'); })();
-    await signedIn; // one sign-in per call: a refused one is never retried (no login storm on the supervisor account)
-    return (await getJson(api, CONSOLE, `/api/calls/${callId}`)).transcript;
+    const mine = supervisor(), api = await mine;
+    try { return (await getJson(api, CONSOLE, `/api/calls/${callId}`)).transcript; } catch (e) {
+      if (/ answered 401$/.test(e.message) && shared === mine && Date.now() - signedAt > 60_000) shared = null;
+      throw e;
+    }
   };
   w.poll = async () => {
     try {
@@ -103,7 +119,7 @@ export function watchLines(callId, { every = 250, read = null } = {}) {
   };
   const nap = new AbortController();
   const loop = (async () => { while (live) { await w.poll(); await sleep(every, null, { signal: nap.signal }).catch(() => {}); } })();
-  w.stop = async () => { live = false; nap.abort(); await loop; await api?.request.dispose(); };
+  w.stop = async () => { live = false; nap.abort(); await loop; }; // the shared session stays for the next call
   return w;
 }
 

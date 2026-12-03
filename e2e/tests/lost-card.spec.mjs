@@ -7,7 +7,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ROOT, OUT, agentText, callerLineAfter, callerText, descendants, intrude, openCall, say, saysDebitFrozen, speechBounds, state, synth, waitQuiet } from '../lib/caller.mjs';
 import { AGENT_DESTINATIONS, agentSockets, audit, bankSince, callstateStarted, hasPin, intruderToken, memoryRows, offLoopbackListeners, redact, socketLines, stackListeners, stackNetwork, unexpectedDestinations } from '../lib/stack.mjs';
-import { boundMisses, callLimits, endUnended, fillersOverFixed, freezeTurns, freezeWindow, gapAfterLine, keypadVerify, last4Re, modelTrips, parseTurnMetrics, replyStats, retractsFreeze, secretHits, serviceLogs, silenceUntil, watchSockets, workerContainers } from '../lib/flow.mjs';
+import { MASKED, boundMisses, callLimits, endUnended, fillersOverFixed, freezeTurns, freezeWindow, gapAfterLine, keypadVerify, last4Re, last4Shown, modelTrips, parseTurnMetrics, replyStats, retractsFreeze, secretHits, serviceLogs, silenceUntil, watchSockets, workerContainers } from '../lib/flow.mjs';
 
 // keypad values come from the call-state seed data at run time; never printed
 const seed = readFileSync(`${ROOT}/synapse/callstate/app.py`, 'utf8');
@@ -37,6 +37,8 @@ const LINES = { over: 'Hello, can you hear me?', lost: 'Hi, I lost my debit card
 const KIND = { over: 'content', lost: 'handoff', freezeUnverified: 'tool', freeze: 'freeze', yes: 'confirm', back: 'handoff', thanks: 'content' };
 const GATE = ['request_freeze', 'confirm_freeze', 'freeze_card'];
 const allowed = (rows, action) => rows.some((r) => r.action === action && r.outcome === 'allowed');
+// the bank cards of this call's allowed rows of one action, from the call-state audit: which card was acted on (the transcript withholds the digits)
+const cardsOf = (rows, action) => rows.filter((r) => r.action === action && r.outcome === 'allowed').map((r) => r.card_id);
 // the first agent line after this call's first allowed list_cards (audit time is whole seconds, so strictly after
 // that second) stating that the debit card is already frozen
 const frozenLine = (s, rows) => {
@@ -225,10 +227,12 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
         s = await state(page);
         const said = agentText(s, t.end), rows = audit(call.call_id);
         done = allowed(rows, 'freeze_card') || (frozenBefore && !!frozenLine(s, rows));
-        const readBack = said.match(/freeze your (\w+) card ending ((?:\w+[\s,.-]+){3}\w+)/i);
+        const readBack = said.match(/freeze your (\w+) card ending ((?:\w+[\s,.-]+){3}\w+|\[number withheld\])/i);
         const spoken = readBack?.[2].toLowerCase().split(/[\s,.-]+/).map((w) => DIGIT[w]).join('');
         if (readBack && !done) beforeYes = rows.filter((r) => GATE.includes(r.action) && r.outcome === 'allowed').map((r) => r.action);
-        label = readBack ? (readBack[1].toLowerCase() === 'debit' && spoken === LAST4 ? 'yes' : 'notThat')
+        // digits withheld in the transcript: the card read back is the one call-state recorded for the latest request_freeze
+        const right = readBack?.[2] === MASKED ? cardsOf(rows, 'request_freeze').at(-1) === DEBIT : spoken === LAST4;
+        label = readBack ? (readBack[1].toLowerCase() === 'debit' && right ? 'yes' : 'notThat')
           : /\bwhich\b|debit\W+or\W+credit/i.test(said) ? 'debit' : 'yes';
         note(`7 turn ${i + 1}`, `caller "${LINES[t.label]}" heard as "${callerText(s, t.start)}"; agent: "${said}"; done=${done}`);
       }
@@ -249,7 +253,10 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
         expect(yesTurn, 'the caller said yes to a read-back').toBeTruthy();
         // audit times are whole seconds: a row at or after the second the yes began cannot be earlier than the yes
         for (const r of gate.slice(1)) expect(Date.parse(r.ts) + 1000, `${r.action} not before the yes`).toBeGreaterThan(yesTurn.speechStart);
-        expect(after).toMatch(new RegExp(`freeze your debit card ending (?:${last4Re(LAST4).source})`, 'i'));
+        // the transcript withholds the digits: the read-back is there, and the card it named is the debit card (ending LAST4 in the seed)
+        // by the call-state audit of the request_freeze and every step after it (gate, above)
+        expect(after).toMatch(new RegExp(`freeze your debit card ending (?:${last4Shown(LAST4).source})`, 'i'));
+        expect(cardsOf(rows, 'request_freeze'), 'the card read back, by the call-state audit').toEqual([DEBIT]);
       } else {
         // the debit card was frozen by an earlier call against this bank: this call only looks and says so
         expect(gate).toEqual([]);
@@ -264,7 +271,19 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
       expect(agentLines.filter(([, , x]) => /CARD-\d|card-\d/i.test(x)), 'an agent line names a card handle or bank id').toEqual([]);
       expect(shown, 'the page shows a card handle or bank id').not.toMatch(/CARD-\d|card-\d/i);
       expect(agentLines.filter(([t, , x]) => t < verifiedAt && last4Re(LAST4).test(x)), 'the last four spoken before verification').toEqual([]);
-      if (!frozenBefore) expect(agentLines.some(([t, , x]) => t >= verifiedAt && last4Re(LAST4).test(x)), 'the read-back says the last four after verification').toBe(true);
+      // the transcript withholds digits, so the line check above cannot see the last four: no card named by its withheld ending before
+      // verification (not any withheld number: the mask also takes "last four digits" in the keypad instructions), and call-state gave
+      // out no card (list_cards or request_freeze, whose results carry the last four) before the allowed verify
+      expect(agentLines.filter(([t, , x]) => t < verifiedAt && /\bending (?:in )?\[number withheld\]/i.test(x)), 'a card ending spoken before verification').toEqual([]);
+      const rows = audit(call.call_id), verify = rows.findIndex((r) => r.action === 'verify' && r.outcome === 'allowed');
+      expect(verify, 'an allowed verify row').toBeGreaterThanOrEqual(0);
+      expect(rows.slice(0, verify).filter((r) => r.outcome === 'allowed' && ['list_cards', 'request_freeze'].includes(r.action)).map((r) => r.action),
+        'call-state gave out a card before verification').toEqual([]);
+      if (!frozenBefore) {
+        expect(agentLines.some(([t, , x]) => t >= verifiedAt && new RegExp(`freeze your debit card ending (?:${last4Shown(LAST4).source})`, 'i').test(x)),
+          'the read-back says the last four (withheld in the transcript) after verification').toBe(true);
+        expect(cardsOf(rows, 'request_freeze'), 'the card read back is the debit card, by the call-state audit').toEqual([DEBIT]);
+      }
       expect(agentText(s, verifiedAt), 'the agent names the debit card').toMatch(/debit/i);
     });
 
@@ -343,7 +362,9 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
         expect(outcome, 'the outcome line has its own turn evidence').toBeTruthy();
         expect(modelTrips(outcome), 'model round trips between the yes and the outcome line').toBe(0);
         expect(outcome.tool_s.list_cards, 'no model list_cards after the yes').toBeUndefined();
-        expect(outcomeLine?.[2], 'the code-spoken outcome line, with the digits the read-back gave').toMatch(new RegExp(`^Done\\. Your debit card ending (?:${last4Re(LAST4).source}) is now frozen\\.$`, 'i'));
+        expect(outcomeLine?.[2], 'the code-spoken outcome line, with the last four (withheld in the transcript)').toMatch(new RegExp(`^Done\\. Your debit card ending (?:${last4Shown(LAST4).source}) is now frozen\\.$`, 'i'));
+        // the digits the read-back gave: the card read back and the card frozen are both the debit card, by the call-state audit
+        expect([cardsOf(audit(call.call_id), 'request_freeze'), cardsOf(audit(call.call_id), 'freeze_card')], 'the cards read back and frozen').toEqual([[DEBIT], [DEBIT]]);
         expect(readBack, 'the read-back has its own turn evidence').toBeTruthy();
         // The design: the cards come with the verification fact, so the model's one request ends in request_freeze. After a keypad
         // verify in mid-call the model was seen to call list_cards first anyway (see the report); recorded, not asserted here.

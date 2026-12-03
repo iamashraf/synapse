@@ -26,3 +26,12 @@ def test_caller_secrets_and_edited_lines_stay_masked():
     add_line(rows, "agent", V.ASK_DOB, 0, "2026-11-29T10:00:00Z", call_id="c2")  # the cue still opens the strict window
     add_line(rows, "caller", "4 8 2", 1, "2026-11-29T10:00:01Z", call_id="c2")
     assert "4 8 2" not in rows[1]["text"]
+
+
+def test_card_lines_reach_the_transcript_with_the_digits_withheld():
+    # e2e/tests/lost-card.spec.mjs and one-session.spec.mjs match these exact texts; which card it was they read from the audit
+    for line, masked in ((lines.readback("debit", "1111"), "I'll freeze your debit card ending [number withheld]. Shall I go ahead?"),
+                         (lines.frozen_line("debit", "4821"), "Done. Your debit card ending [number withheld] is now frozen.")):
+        rows: list[dict] = []
+        add_line(rows, "agent", line, 0, "2026-11-29T10:00:00Z", call_id="c3")
+        assert rows[0]["text"] == view(rows)[0]["text"] == mask_text(rows[0]["text"]) == masked

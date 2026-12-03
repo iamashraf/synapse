@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { OUT, ROOT, say, waitQuiet } from './caller.mjs';
+import { LINE_LAG_MS, OUT, ROOT, say, waitQuiet } from './caller.mjs';
 import { STACK, audit, hasPin, redact, stackLogFiles, stackLogs, testResetToken } from './stack.mjs';
 
 const podman = (args, timeout) => execFileSync('podman', args, { encoding: 'utf8', timeout });
@@ -259,6 +259,21 @@ export const last4Re = (last4) => {
   return new RegExp(`(?<!\\d)${last4}(?!\\d)|${[...last4].map((d) => `\\b${word[d]}\\b`).join('[\\s,.-]+')}`, 'i');
 };
 
+// The index of the audio span a logged line belongs to (-1: none). A line is logged when it finishes, so it sits at the end of its span:
+// the span holding t (from 100 ms before it starts to 250 ms after it ends), else, as t is a transcript poll's time and up to
+// LINE_LAG_MS late, the last span that ended at most that much earlier. shortcut: a line seen late while the next span already
+// plays is put in that next span; only the server's own sub-second line times could tell the two apart.
+export function lineSpan(spans, t) {
+  const at = spans.findIndex(([on, off]) => t >= on - 100 && t <= off + 250);
+  return at >= 0 ? at : spans.findLastIndex(([on, off]) => t >= on - 100 && t <= off + 250 + LINE_LAG_MS);
+}
+
+// The console transcript withholds digits: call-state masks them as it stores a line, so a read-back or outcome line reads
+// "... card ending [number withheld] ...". The last four in a card line as the transcript shows it: the mark, or the digits should the
+// mask ever stop. Which card it was comes from the call-state audit row of that action (card_id), never from the transcript.
+export const MASKED = '[number withheld]';
+export const last4Shown = (last4) => new RegExp(`(?:${last4Re(last4).source})|\\[number withheld\\]`, 'i');
+
 // [on, off] spans of the agent's audio from the page's window.__synapse.audio; a span still open at the end has off = Infinity.
 export function audioSpans(audio) {
   const out = [];
@@ -269,11 +284,11 @@ export function audioSpans(audio) {
 // What the page heard of the agent's reply to a caller turn that ended at endMs: the first agent audio after it (replyMs), the
 // first after it that is not a filler line (answerMs), both as ms after endMs (null: none), and the longest stretch with no agent
 // audio from endMs to that first non-filler audio (silenceMs). A span is a filler when a filler text is the only line the page
-// logged between its start and 500 ms after its end.
+// logged between its start and 500 ms (plus LINE_LAG_MS, a line's time is when a transcript poll saw it) after its end.
 export function replyStats(audio, lines, endMs, fillers) {
   const spans = audioSpans(audio).filter(([on]) => on > endMs);
   const isFiller = ([on, off]) => {
-    const said = lines.filter(([t, who]) => who !== 'caller' && t >= on && t <= off + 500).map(([, , x]) => x);
+    const said = lines.filter(([t, who]) => who !== 'caller' && t >= on && t <= off + 500 + LINE_LAG_MS).map(([, , x]) => x);
     return said.length > 0 && said.every((x) => fillers.includes(x));
   };
   const first = spans[0], real = spans.find((sp) => !isFiller(sp));
@@ -307,11 +322,12 @@ export function silenceUntil(audio, fromMs, untilMs) {
 export function gapAfterLine(audio, lines, re) {
   const spans = audioSpans(audio), agent = lines.filter(([, who]) => who !== 'caller');
   const at = agent.findIndex(([, , x]) => re.test(x));
-  const spanOf = (t) => spans.findIndex(([on, off]) => t >= on - 100 && t <= off + 250);
+  const spanOf = (t) => lineSpan(spans, t);
   const i = at >= 0 ? spanOf(agent[at][0]) : -1, j = agent[at + 1] ? spanOf(agent[at + 1][0]) : -1;
   if (i < 0 || j < 0) return null;
   // a matched line that finished well before its span ended shares that span with what follows: the next line's first sentence
   // is in it, so there is no silence (the logged time and the span end differ by up to 250 ms, as in spanOf above)
+  // This edge is NOT widened by LINE_LAG_MS: a late time only makes it say 0 less often, and a looser one would pass the gap bound on a 0 it never measured.
   if (i === j || agent[at][0] < spans[i][1] - 250) return 0;
   return spans[i + 1][0] - spans[i][1];
 }
@@ -366,7 +382,7 @@ export function boundMisses(perTurn, bounds = REPLY_BOUNDS) {
 // the end of its own span.
 export function fillersOverFixed(lines, audio, fillers, fixed) {
   const spans = audioSpans(audio), agent = lines.filter(([, who]) => who !== 'caller');
-  const spanOf = (t) => spans.findIndex(([on, off]) => t >= on - 100 && t <= off + 250);
+  const spanOf = (t) => lineSpan(spans, t);
   return agent.filter(([t, , x]) => fillers.includes(x)).filter(([t]) => agent.some(([u, , y]) =>
     fixed.some((f) => (typeof f === 'string' ? y === f : f.test(y))) && spanOf(u) >= 0 && spanOf(u) === spanOf(t)));
 }

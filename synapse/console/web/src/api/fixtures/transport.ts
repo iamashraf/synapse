@@ -148,7 +148,7 @@ const routes: readonly Route[] = [
     return {
       status: 200,
       body: { call_id: params['id'], decisions: 'ok', memory: { facts: 2, open_items: 0 },
-        cost: { roles: [{ role: 'voice', requests: 4, input: 3200, cache_read: 2400, cache_creation: 0, output: 210, cost_usd: 0.0041, priced: true, calls: 1 }], total_usd: 0.0041, unpriced: false },
+        cost: { roles: [{ role: 'voice', requests: 4, input: 3200, cache_read: 2400, cache_creation: 0, output: 210, cost_usd: 0.0041, priced: true, calls: 1, hit_rate: 0.43 }], total_usd: 0.0041, unpriced: false },
         turns: empty ? [] : [
           turn(1, '2026-11-22T10:00:08Z', {
             decisions: [{ at: '2026-11-22T10:00:07Z', action: 'otp_verify', outcome: 'refused', reason: 'code wrong', rules: [], step: null, policy_sha256: null }],

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { layout, mixFilter, mixArgs, checkMarker, run, joinArgs, chapterTimes, chapterText, seatWindow, shiftBy, checkFirstCue, gainTo, parseEbur128, finalFilter, fitPeak, parseSpeech, readDurations, joinAudioArgs, GAP_S } from '../../scripts/demo_narrated_mux.mjs';
+import { layout, mixFilter, mixArgs, checkMarker, run, joinArgs, chapterTimes, chapterText, seatWindow, shiftBy, checkFirstCue, gainTo, parseEbur128, finalFilter, fitPeak, parseSpeech, readDurations, joinAudioArgs, GAP_S, choppy, checkCallAudio } from '../../scripts/demo_narrated_mux.mjs';
 import { lockSha, LOCK_KEY, loadLock } from '../demo/narration-lock.mjs';
 import { cueSeconds, seatsOf, parseCueLog } from '../demo/narrate.mjs';
 import { muxArgs } from '../demo/mux.mjs';
@@ -85,6 +85,23 @@ test('narrated mux end to end with real ffmpeg', { skip: hasFfmpeg ? false : 'ff
   const level = (ss, t) => { const r = spawnSync('ffmpeg', ['-hide_banner', '-ss', String(ss), '-t', String(t), '-i', `${d}/out.mp4`, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }); return Number(/mean_volume: (-?[\d.]+) dB/.exec(r.stderr)[1]); };
   const loud = level(0.6, 1), quiet = level(2.2, 0.7);
   assert.ok(loud > quiet + 10, `narration mean ${loud} dB should be well above the gap ${quiet} dB`);
+});
+
+test('choppy: short bursts between holes are a stretch, words and pauses are not', () => {
+  const pattern = (on, off, times) => Array.from({ length: times }, () => [...Array(on).fill(9000), ...Array(off).fill(0)]).flat();
+  assert.deepEqual(choppy([...Array(50).fill(0), ...pattern(6, 24, 11), ...Array(50).fill(0)]), [[0.5, 3.5, 11]]); // 60 ms bursts, 240 ms holes (seen live)
+  assert.deepEqual(choppy(pattern(40, 10, 20)), []); // 400 ms words, 100 ms pauses
+  assert.deepEqual(choppy([...Array(20).fill(0), ...pattern(6, 24, 2), ...Array(20).fill(0)]), []); // two bursts: under the 3 needed
+  assert.deepEqual(choppy(pattern(6, 24, 11).map((v) => v && 2000)), []); // too quiet to be the agent's speech at the lock's level
+});
+
+test('checkCallAudio refuses a choppy call track and passes steady speech', { skip: hasFfmpeg ? false : 'ffmpeg is not installed' }, () => {
+  const d = mkdtempSync(`${tmpdir()}/chop-`), ff = (out, gate) => assert.equal(spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=f=300:d=6',
+    '-af', `volume=0:enable='${gate}'`, '-c:a', 'libopus', `${d}/${out}`]).status, 0);
+  ff('chop.webm', 'gt(mod(t,0.3),0.06)'); // 60 ms of voice every 300 ms
+  ff('ok.webm', 'gt(mod(t,0.5),0.4)'); // 400 ms of voice, 100 ms pause
+  assert.throws(() => checkCallAudio(spawnSync, `${d}/chop.webm`, 'aresample=48000'), /is choppy at .*Record the take again/);
+  checkCallAudio(spawnSync, `${d}/ok.webm`, 'aresample=48000');
 });
 
 const two = { marker: 10000, markers: { customer: 10000, supervisor: 50000 },

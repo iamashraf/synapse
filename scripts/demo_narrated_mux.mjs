@@ -110,6 +110,40 @@ export function parseSpeech(stderr, total, minS = 0.15) {
   return out;
 }
 
+// Choppy call audio: the agent's voice arriving as short bursts (<= 150 ms) between near-silent holes (>= 80 ms), which a CPU-starved agent
+// worker sends (measured 2026-12-02: 60 ms bursts, 200-300 ms holes, while its VAD ran 20 s behind). peaks: 10 ms frame peaks (s16) of the call
+// track at the lock's level. Returns [[from, to, bursts]] seconds for each stretch of >= 3 bursts no more than 3 s apart; natural speech has none.
+export function choppy(peaks, { quiet = 100, loud = 3300, hole = 8, burst = 15, min = 3 } = {}) {
+  const segs = []; // [isQuiet, start, length] runs of frames
+  for (let i = 0; i < peaks.length;) {
+    const q = peaks[i] <= quiet; let j = i;
+    while (j < peaks.length && (peaks[j] <= quiet) === q) j++;
+    segs.push([q, i, j - i]); i = j;
+  }
+  const out = [];
+  for (let k = 1; k < segs.length - 1; k++) {
+    const [q, s, n] = segs[k];
+    if (q || n > burst || segs[k - 1][2] < hole || segs[k + 1][2] < hole || Math.max(...peaks.slice(s, s + n)) < loud) continue;
+    if (out.length && s - out.at(-1)[1] <= 300) { out.at(-1)[1] = s; out.at(-1)[2]++; } else out.push([s, s, 1]);
+  }
+  return out.filter((o) => o[2] >= min).map(([a, b, c]) => [a / 100, b / 100, c]);
+}
+
+// s16le mono 48 kHz bytes -> 10 ms frame peaks
+export function framePeaks(buf) {
+  const s = new Int16Array(buf.buffer, buf.byteOffset, buf.length >> 1), out = [];
+  for (let i = 0; i + 480 <= s.length; i += 480) { let m = 0; for (let j = i; j < i + 480; j++) m = Math.max(m, Math.abs(s[j])); out.push(m); }
+  return out;
+}
+
+// refuses a call track with choppy stretches: the take must be recorded again (the agent worker was starved, see choppy)
+export function checkCallAudio(exec, call, chain) {
+  const r = exec('ffmpeg', ['-hide_banner', '-nostats', '-loglevel', 'error', '-i', call, '-af', chain, '-ac', '1', '-ar', String(rate), '-f', 's16le', '-'], { maxBuffer: 1 << 30 });
+  if (r.status !== 0 || !r.stdout?.length) throw new Error(`could not decode ${call} for the choppy-audio check`);
+  const bad = choppy(framePeaks(r.stdout));
+  if (bad.length) throw new Error(`call audio ${call} is choppy at ${bad.map(([a, b, n]) => `${a.toFixed(1)}-${b.toFixed(1)} s (${n} bursts)`).join(', ')}: the agent's voice broke up (agent worker CPU-starved). Record the take again at lower load.`);
+}
+
 // the call track's filter chain on its own clock: mono 48 kHz, mutes, gain to the lock's level
 const callChain = (mutes, gainDb) => `aresample=${rate},aformat=channel_layouts=mono${mutes.length ? ',' + muteFilter(mutes) : ''}${gainDb ? `,volume=${gainDb}dB` : ''}`;
 
@@ -235,6 +269,7 @@ function renderOne({ dir, video, out, call, log, seat, wavs, dry, exec, mute = [
   let callGainDb = 0, speech = [];
   if (call && !dry) {
     callGainDb = gainTo(lock.call_audio.I, loudness(exec, call, callChain(mutes, 0)).I, lock.call_audio.max_gain_db);
+    checkCallAudio(exec, call, callChain(mutes, callGainDb));
     const total = Number(exec('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', call], { encoding: 'utf8' }).stdout);
     speech = parseSpeech(ffErr(exec, ['-i', call, '-af', `${callChain(mutes, callGainDb)},silencedetect=n=${SPEECH_DB}dB:d=${TURN_GAP_S}`, '-f', 'null', '-']), total);
   }

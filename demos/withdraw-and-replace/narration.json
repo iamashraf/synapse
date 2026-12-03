@@ -4,7 +4,7 @@
   {"id": "one-live", "text": "The first edition of the safe deposit guide is approved. It names the Harbour branch.", "caption": "Edition one: approved"},
   {"id": "pick-file", "text": "The admin uploads the second edition. It names the Riverside branch.", "caption": "Edition two: Riverside"},
   {"id": "audience", "text": "Same audience, Everyone.", "caption": "Audience: Everyone"},
-  {"id": "upload", "text": "Upload as draft.", "caption": "Upload as draft"},
+  {"id": "upload", "text": "The file is uploaded as a draft.", "caption": "Upload as draft"},
   {"id": "open-draft", "text": "Open the draft.", "caption": "Open the draft"},
   {"id": "approve", "text": "Approve it.", "caption": "Approve"},
   {"id": "replaces", "text": "The field Replaces lists approved documents. Pick the first edition.", "caption": "Replaces: the first edition"},

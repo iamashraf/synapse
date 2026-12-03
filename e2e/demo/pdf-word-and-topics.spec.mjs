@@ -66,7 +66,7 @@ test(`${ID} PDF, Word and text uploads, and the topics that limit which lines fi
 
     await test.step('1 three file types, three drafts', async () => {
       await chapterCard(a, na, { num: 1, title: 'Upload three files', subtitle: 'The admin\'s screen' }, { ms: 2400 });
-      await na.point('hint', a.getByText('PDF, Word, Markdown or text', { exact: false }), { hold: 2200 });
+      await na.point('hint', a.locator('.hint', { hasText: 'PDF, Word, Markdown or text' }), { hold: 2200 });
       for (const f of files) {
         const file = a.getByLabel('File', { exact: true });
         await na.show(`pick-${f.key}`, file, () => file.setInputFiles({ name: `${f.id}.${f.ext}`, mimeType: f.mime, buffer: f.buf }), { actAt: 1800, hold: 1200 });

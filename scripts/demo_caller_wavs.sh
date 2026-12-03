@@ -59,7 +59,7 @@ if [ "$SET" = builder ]; then # the admin's spoken requests in the builder chat 
   F="${BUILDER_FLOW_WORDS:-hours line}" # a retake names a new flow (the studio keeps every flow): set it and DEMO_BUILDER_FLOW to match
   while IFS='|' read -r name text; do printf '%s' "$text" | speak "$name"; pad "$name"; done <<EOF
 bd16-create|Make a new flow called $F. It greets the caller, answers branch opening hours from the approved documents, and hands the caller to a person if they ask for one.
-bd17-edit|Change the $F flow. If the caller is still not helped after two turns, hand them to a person.
+bd17-edit|Change the $F flow. If the caller is still not helped after two turns, hand them to a person. Use sensible defaults, and just make the change.
 bd17-undo|Undo that.
 bd18-update|Change the $F flow. If the caller is still not helped after three turns, hand them to a person.
 EOF

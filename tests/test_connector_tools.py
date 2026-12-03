@@ -833,9 +833,39 @@ def test_an_active_connector_tool_is_offered_on_a_flow_step_that_does_not_list_i
     assert "lookup_crm" in h.llm.tools[0] and "gold" in h.tool_outputs()[0]
 
 
-def test_an_active_connector_tool_reaches_the_model_through_the_flow_engines_step_guard(tmp_path, monkeypatch):
-    # the real path: main_line's front step on the flow engine, whose session model filters each request to the step's tools
+def test_a_canary_tool_allow_listed_mid_call_reaches_the_model_through_the_flow_engines_step_guard(tmp_path, monkeypatch):
+    # the demo's path: main_line's front step on the flow engine, whose session model filters each request to the step's tools
+    w, env = setup(tmp_path, monkeypatch)
+    move(env, "approve", "canary")
+    result = safe_tool_result(mask_display(BODY))
+    h = harness(tmp_path / "h", engine=True, verified=True,
+                responses=[say("one", "ok"), call("two", "lookup_crm", cid="C1001"), say(result, "gold"), say("three", "ok")])
+    h.run("one")
+    assert "lookup_crm" not in h.fake.tools[-1]
+    assert put_canary(env, calls=[h.call_id]).status_code == 200
+    h.run("two")
+    assert "lookup_crm" in h.fake.tools[-2] and h.tool_outputs() == [result] and w.hits == ["/customers/C1001"]
+    assert put_canary(env).status_code == 200  # revoked
+    h.run("three")
+    assert "lookup_crm" not in h.fake.tools[-1]
+
+
+def test_the_step_guard_passes_a_registry_tool_on_an_agent_step_only(tmp_path, monkeypatch):
+    from fake_llm import FakeLLM
+    from livekit.agents import llm
+    from synapse.workers.flow_engine import PositionView, StepGuardLLM
     active_crm(tmp_path / "a", monkeypatch)
-    h = harness(tmp_path / "h", engine=True, verified=True, responses=[call("who", "lookup_crm", cid="C1001"), say("x", "done")])
-    h.run("who")
-    assert "lookup_crm" in h.fake.tools[-2] and "gold" in h.tool_outputs()[0]
+    tool = connector_tools.for_call("c1", None)[0]
+    view = {"flow": "f", "version": "v1", "sha256": "ab" * 32, "step": "s", "deadline_in": None, "turns": 0, "seq": 0, "effects_done": False}
+    graph = {"nodes": [{"id": "s", "agent": "front_door", "tools": ["check_verification"]}], "edges": []}
+    inner = FakeLLM([say("hi", "x"), say("hi", "x")])
+    ctx = llm.ChatContext.empty()
+    ctx.add_message(role="user", content="hi")
+
+    async def ask(kind):
+        async with StepGuardLLM(inner, lambda: PositionView.from_view({**view, "type": kind}, graph)).chat(chat_ctx=ctx, tools=[tool]) as s:
+            async for _ in s:
+                pass
+    for kind in ("agent", "confirm"):
+        asyncio.run(ask(kind))
+    assert inner.tools == [["lookup_crm"], []]  # call-state runs a confirm step: the model gets no tools there

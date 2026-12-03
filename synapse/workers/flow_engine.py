@@ -122,7 +122,8 @@ def make_engine(name: str | None = None, **kw) -> FlowEngine:
 
 
 class StepGuardLLM(llm.LLM):
-    """The session's model: the inner model, offered only the current step's tools. Every chunk is forwarded unchanged,
+    """The session's model: the inner model, offered only the current step's tools (and, on an agent step, the registry's
+    connector tools, which the registry gates). Every chunk is forwarded unchanged,
     except a tool call for a tool the step does not list: that call is renamed to the agent's `step_refused` tool, so
     the model gets a fixed refusal result and nothing is said as if the action happened. Never calls the service."""
 

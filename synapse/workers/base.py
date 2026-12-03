@@ -97,6 +97,7 @@ class CallDeps:
     offer_made: bool = False  # the offer was tried on this call: once only
     offer_open: str | None = None  # the item asked about, until the caller's next words answer it
     coach_seq: int = 0  # the newest coach note already added to a turn (hitl_interventions row id)
+    compactor: Any = None  # the call's Compactor (compaction.py); None: the context is never compacted
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
     def __post_init__(self):
@@ -308,13 +309,15 @@ class SynapseAgent(Agent):
             async for chunk in stream:
                 yield chunk
 
-    async def _model_stream(self, chat_ctx, tools, model_settings, checks: list[SentenceCheck], sampling: dict | None = None):
+    async def _model_stream(self, chat_ctx, tools, model_settings, checks: list[SentenceCheck], sampling: dict | None = None,
+                            retry: bool = True):
         """The model call, with two fixed lines of ours in the same reply. No first token within the deadline: the
         caller hears MODEL_TROUBLE once and the model's answer follows if it arrives. The call fails before any token:
         the same line (unless already said) and the reply ends. This many failures in a row (the library's own limit,
         `max_unrecoverable_errors`, which it applies by closing the session without a word) and the caller hears
         MODEL_CLOSING and the session ends after it. Any spoken line resets the library's own count, so this
-        streak is what applies the limit."""
+        streak is what applies the limit. A long call's request refused for its size (compaction.py) is compacted and
+        sent once more instead; refused again, the caller goes to a person, or hears MODEL_CLOSING when none can come."""
         deps = self.session.userdata
         failures: LlmFailures = deps.failures
         system = chat_ctx.get_by_id(INSTRUCTIONS_ID)
@@ -344,6 +347,15 @@ class SynapseAgent(Agent):
                 log.warning("call %s: model call failed before any token (%d in a row): %s status=%s type=%s req_id=%s model=%s",
                             self.session.userdata.call_id, failures.streak, type(e).__name__, getattr(e, "status_code", None),
                             facts.get("type"), facts.get("req_id"), facts.get("model"))
+                if (compactor := getattr(deps, "compactor", None)) is not None and compactor.overflowed(e):
+                    if retry and (ctx := await compactor.rescue(self)) is not None:
+                        failures.streak -= 1  # the same turn, asked again: only its outcome counts
+                        async for chunk in self._model_stream(ctx, tools, model_settings, checks, sampling, retry=False):
+                            yield chunk
+                    elif not await compactor.give_up():
+                        yield deps.lines.MODEL_CLOSING
+                        self.session.shutdown(drain=True)
+                    return
                 if failures.streak >= self.session.conn_options.max_unrecoverable_errors:
                     yield deps.lines.MODEL_CLOSING
                     self.session.shutdown(drain=True)  # drains: the closing line is heard first

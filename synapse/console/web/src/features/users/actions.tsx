@@ -10,8 +10,8 @@ import { ROLE_ORDER, usersEndpoints, usersKey, type Invited, type UserItem } fro
 type Kind = 'add' | 'teams' | 'disable' | 'roles' | 'team';
 interface Open { readonly kind: Kind; readonly user?: UserItem; readonly open: boolean; readonly n: number }
 
-/** The role this viewer creates: one level down. */
-const CREATES: Readonly<Record<string, string>> = { superuser: 'admin', admin: 'supervisor', supervisor: 'agent' };
+/** The roles this viewer may create (the server's authz.CREATES; it refuses anything else). */
+const CREATES: Readonly<Record<string, readonly string[]>> = { superuser: ['admin'], admin: ['supervisor', 'flow_designer'], supervisor: ['agent'] };
 
 export const topRole = (roles: readonly string[]): string => ROLE_ORDER[Math.max(...roles.map((r) => ROLE_ORDER.indexOf(r as (typeof ROLE_ORDER)[number])))] ?? 'agent';
 
@@ -65,7 +65,7 @@ export function useUserActions() {
 
   const element = (
     <>
-      {dialog?.kind === 'add' && creates !== undefined && <AddDialog key={dialog.n} open={dialog.open} role={creates} onClose={close} onInvite={onInvite} />}
+      {dialog?.kind === 'add' && creates !== undefined && <AddDialog key={dialog.n} open={dialog.open} roles={creates} onClose={close} onInvite={onInvite} />}
       {dialog?.kind === 'teams' && <TeamsDialog key={dialog.n} open={dialog.open} onClose={close} />}
       {dialog?.user && dialog.kind === 'disable' && <ConfirmUserDialog key={dialog.n} open={dialog.open} kind={dialog.kind} user={dialog.user} onClose={close} />}
       {dialog?.user && dialog.kind === 'roles' && <RolesDialog key={dialog.n} open={dialog.open} user={dialog.user} onClose={close} />}

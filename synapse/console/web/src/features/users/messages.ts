@@ -10,7 +10,7 @@ const notDone: Readonly<Record<Action, string>> = {
   teamCreate: 'Team not created.',
 };
 
-export const roleWord = (role: string): string => ({ agent: 'Agent', supervisor: 'Supervisor', admin: 'Admin', superuser: 'Superuser' })[role] ?? role;
+export const roleWord = (role: string): string => ({ agent: 'Agent', supervisor: 'Supervisor', flow_designer: 'Flow designer', admin: 'Admin', superuser: 'Superuser' })[role] ?? role;
 const lower = (role: string) => roleWord(role).toLowerCase();
 
 export const messages = {
@@ -31,7 +31,7 @@ export const messages = {
   footer: (role: string) => (role === 'admin' ? 'You manage supervisors and agents. Rows without buttons are people you do not manage.' : role === 'supervisor' ? 'You see and manage the agents of your team.' : 'You manage admins. Admins manage everyone below them.'),
   status: { active: 'Active', invited: 'Invited', expired: 'Invite expired', disabled: 'Disabled' },
   expiresIn: (words: string) => `expires in ${words}`,
-  add: (role: string) => `Add ${lower(role)}`,
+  add: (roles: readonly string[]) => (roles.length === 1 ? `Add ${lower(roles[0] ?? 'agent')}` : 'Add user'),
   teams: 'Teams',
   open: (name: string) => `Open ${name}`,
   action: {
@@ -48,6 +48,7 @@ export const messages = {
     title: (role: string) => `Add a ${lower(role)}`,
     username: 'Username',
     usernameHint: '3 to 32 characters: lower case letters, numbers, dot, underscore, hyphen.',
+    roleLegend: 'Role',
     willBe: (role: string) => `They will be a ${lower(role)}.`,
     also: 'Also give them',
     submit: 'Create user',

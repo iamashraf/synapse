@@ -1,7 +1,7 @@
 import { useState, type SyntheticEvent, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isApiError, request } from '@/api';
-import { Banner, Button, ConfirmDialog, Dialog, DialogBody, DialogFooter, Field, Input, Select, formatDateTime, useToast } from '@/ui';
+import { Banner, Button, ConfirmDialog, Dialog, DialogBody, DialogFooter, Field, Input, RadioGroup, Select, formatDateTime, useToast } from '@/ui';
 import { messages, problemFor, roleWord, type Action, type Problem } from './messages';
 import { ROLE_ORDER, teamsKey, useTeams, usersEndpoints, usersKey, type Invited, type UserItem } from './queries';
 
@@ -30,8 +30,9 @@ export type InviteHandler = (result: Invited, again?: boolean) => void;
 
 interface Closing { readonly open: boolean; readonly onClose: () => void }
 
-export function AddDialog({ open, onClose, role, onInvite }: Closing & { readonly role: string; readonly onInvite: InviteHandler }) {
+export function AddDialog({ open, onClose, roles, onInvite }: Closing & { readonly roles: readonly string[]; readonly onInvite: InviteHandler }) {
   const refresh = useRefresh();
+  const [role, setRole] = useState(roles[0] ?? 'agent');
   const m = messages.add_;
   const [name, setName] = useState('');
   const [extra, setExtra] = useState<readonly string[]>([]);
@@ -59,7 +60,12 @@ export function AddDialog({ open, onClose, role, onInvite }: Closing & { readonl
           <Field label={m.username} hint={m.usernameHint} {...(onField ? { error: problem.body } : {})}>
             {(control) => <Input {...control} autoComplete="off" spellCheck={false} value={name} onChange={(e) => { setName(e.target.value); setProblem(null); }} />}
           </Field>
-          <p>{m.willBe(role)}</p>
+          {roles.length > 1 ? (
+            <div className="users-also">
+              <span id="users-add-role" className="users-also-legend">{m.roleLegend}</span>
+              <RadioGroup labelledBy="users-add-role" value={role} options={roles.map((r) => ({ value: r, label: roleWord(r) }))} onChange={(next) => { setRole(next); setExtra([]); }} />
+            </div>
+          ) : <p>{m.willBe(role)}</p>}
           {rolesBelow(role).length > 0 && (
             <fieldset className="users-also">
               <legend>{m.also}</legend>

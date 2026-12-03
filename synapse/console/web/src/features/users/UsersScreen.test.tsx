@@ -44,7 +44,7 @@ beforeEach(() => {
 
 async function createUser(name: string) {
   renderApp('/users');
-  await userEvent.click(await screen.findByRole('button', { name: 'Add supervisor' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Add user' }));
   const dialog = await dialogEl();
   await userEvent.type(within(dialog).getByLabelText('Username'), name);
   await userEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
@@ -57,7 +57,7 @@ describe('users list by viewer', () => {
     await screen.findByRole('heading', { level: 1, name: 'Users' });
     expect(buttonsIn(await rowOf('demo-agent-3'))).toEqual(['Disable demo-agent-3', 'Change roles of demo-agent-3', 'Assign a team to demo-agent-3']);
     for (const hidden of ['demo-agent-6', 'demo-agent-7', 'demo-agent-8', 'demo-agent-9', 'demo-admin', 'demo-agent-1']) expect(within(await table()).queryByText(hidden)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Add supervisor' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add user' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Teams' })).toBeTruthy();
   });
 
@@ -112,7 +112,7 @@ describe('list states', () => {
     withScenario(/\/api\/users/, 'empty');
     renderApp('/users');
     expect(await screen.findByText('No people to manage yet')).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: 'Add supervisor' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Add user' })).toHaveLength(2);
   });
 
   it('shows the error with a reference and retries', async () => {
@@ -179,7 +179,7 @@ describe('invite: shown once, never kept', () => {
   it('is gone from the page, the caches, storage and the URL after unmount', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     const view = renderApp('/users', { queryClient: client });
-    await userEvent.click(await screen.findByRole('button', { name: 'Add supervisor' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add user' }));
     await userEvent.type(within(await dialogEl()).getByLabelText('Username'), 'demo-agent-10');
     await userEvent.click(within(await dialogEl()).getByRole('button', { name: 'Create user' }));
     await screen.findByText(FAKE_CODE);
@@ -232,9 +232,9 @@ describe('invite: shown once, never kept', () => {
 describe('actions', () => {
   it('add user: name taken stays on the field and keeps the dialog open', async () => {
     renderApp('/users');
-    await userEvent.click(await screen.findByRole('button', { name: 'Add supervisor' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add user' }));
     const dialog = await dialogEl();
-    expect(within(dialog).getByText('They will be a supervisor.')).toBeTruthy();
+    expect(within(dialog).getByRole('radio', { name: 'Supervisor' }).getAttribute('aria-checked')).toBe('true');
     await userEvent.type(within(dialog).getByLabelText('Username'), 'demo-agent-3');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
     expect(await within(dialog).findByText(messages.problem.nameTaken)).toBeTruthy();
@@ -245,7 +245,7 @@ describe('actions', () => {
     const sent: string[] = [];
     setTransport((req) => { if (req.method === 'POST' && req.url === '/api/users') sent.push(req.body ?? ''); return base(req); });
     renderApp('/users');
-    await userEvent.click(await screen.findByRole('button', { name: 'Add supervisor' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add user' }));
     const dialog = await dialogEl();
     await userEvent.type(within(dialog).getByLabelText('Username'), 'X');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
@@ -256,6 +256,22 @@ describe('actions', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
     await screen.findByRole('dialog', { name: 'Invite for demo-agent-10' });
     expect(JSON.parse(sent.at(-1) ?? '{}')).toEqual({ name: 'demo-agent-10', roles: ['supervisor', 'agent'] });
+  });
+
+  it('admin picks flow designer in the Add dialog; the role is sent, and the choice is a named radio group', async () => {
+    const sent: string[] = [];
+    setTransport((req) => { if (req.method === 'POST' && req.url === '/api/users') sent.push(req.body ?? ''); return base(req); });
+    renderApp('/users');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add user' }));
+    const dialog = await dialogEl();
+    const group = within(dialog).getByRole('radiogroup', { name: 'Role' });
+    expect(within(group).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Supervisor', 'Flow designer']);
+    expect(within(dialog).queryByRole('radio', { name: /admin|superuser/i })).toBeNull();
+    await userEvent.click(within(group).getByRole('radio', { name: 'Flow designer' }));
+    await userEvent.type(within(dialog).getByLabelText('Username'), 'demo-designer');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
+    await screen.findByRole('dialog', { name: 'Invite for demo-designer' });
+    expect(JSON.parse(sent.at(-1) ?? '{}')).toEqual({ name: 'demo-designer', roles: ['flow_designer'] });
   });
 
   it('supervisor adds an agent into their own team', async () => {

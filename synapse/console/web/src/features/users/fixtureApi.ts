@@ -25,8 +25,8 @@ const HOUR = 3_600_000;
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
 const rank = (roles: readonly string[]) => Math.max(...roles.map((r) => ROLE_ORDER.indexOf(r as UserRole)));
 const top = (roles: readonly string[]): UserRole => ROLE_ORDER[rank(roles)] ?? 'agent';
-const CONTROLS: Record<string, readonly string[]> = { superuser: ['admin'], admin: ['supervisor'], supervisor: ['agent'] };
-const CREATES: Record<string, string> = { superuser: 'admin', admin: 'supervisor', supervisor: 'agent' };
+const CONTROLS: Record<string, readonly string[]> = { superuser: ['admin'], admin: ['supervisor', 'flow_designer'], supervisor: ['agent'] };
+const CREATES: Record<string, readonly string[]> = { superuser: ['admin'], admin: ['supervisor', 'flow_designer'], supervisor: ['agent'] };
 const FAKE_CODE = 'ABCD-2345-EFGH-JK67';
 
 const seedTeams = (): Team[] => [{ id: '1', name: 'North' }, { id: '2', name: 'South' }];
@@ -128,7 +128,7 @@ function answer(req: TransportRequest, v: Viewer): Response | undefined {
     if (denied) return denied;
     const roles = Array.isArray(body['roles']) ? (body['roles'] as string[]) : [];
     if (roles.length === 0 || roles.some((r) => !ROLE_ORDER.includes(r as UserRole))) return fail(400, 'invalid_role', 'That role is not valid.');
-    if (CREATES[v.role] !== top(roles)) return fail(403, 'forbidden', 'You are not allowed to do this.');
+    if (!CREATES[v.role]?.includes(top(roles))) return fail(403, 'forbidden', 'You are not allowed to do this.');
     const name = typeof body['name'] === 'string' ? body['name'] : '';
     if (!/^[a-z0-9._-]{3,32}$/.test(name)) return fail(400, 'invalid_name', 'Invalid name.');
     if (people.some((p) => p.name === name)) return fail(409, 'name_taken', 'That name is taken.');

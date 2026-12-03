@@ -4,7 +4,7 @@ import { apiQuery, arrayOf, endpoints, bool, literal, nullable, object, optional
 import { field } from '@/api/validate';
 
 /** The backend's role order, lowest first. The SPA's own `Role` has no superuser, so the screen keeps its own list. */
-export const ROLE_ORDER = ['agent', 'supervisor', 'admin', 'superuser'] as const;
+export const ROLE_ORDER = ['agent', 'supervisor', 'flow_designer', 'admin', 'superuser'] as const;
 export type UserRole = (typeof ROLE_ORDER)[number];
 const role = literal(...ROLE_ORDER);
 

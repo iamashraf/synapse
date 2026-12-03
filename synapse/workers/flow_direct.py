@@ -180,12 +180,12 @@ class DirectEngine:
     async def _take(self, new: PositionView, event: str | None = None, said: bool = False) -> None:
         self.view, self._idle = new, 0
         self._arm(new)
-        deps = self.session.userdata
-        if new.type == "end" and event in LAPSE_EVENTS:  # why the end step closes the call
-            note_end(deps, "turn_limit" if event == "max_turns" else "lapse")
-        if new.type == "end" and not new.line and not said and event in LAPSE_EVENTS and not person_has_call(deps):
-            # a hang-up is never silent; the end step then drains and closes
-            self.session.say(lines.TURN_LIMIT if event == "max_turns" else lines.LAPSE, allow_interruptions=False)
+        if new.type == "end" and event in LAPSE_EVENTS:
+            deps = self.session.userdata
+            note_end(deps, "turn_limit" if event == "max_turns" else "lapse")  # why the end step closes the call
+            if not new.line and not said and not person_has_call(deps):
+                # a hang-up is never silent; the end step then drains and closes
+                self.session.say(lines.TURN_LIMIT if event == "max_turns" else lines.LAPSE, allow_interruptions=False)
         await self._enter(new)
 
     async def _reread(self) -> None:

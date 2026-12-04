@@ -1,6 +1,8 @@
 import json
 import os
+import secrets
 import tempfile
+import uuid
 
 import pytest
 
@@ -8,6 +10,19 @@ import pytest
 os.environ.setdefault("MEM0_DIR", tempfile.mkdtemp(prefix="synapse-mem0-tests-"))
 # stack.sh refuses STACK_CONSOLE_TLS=1 without STACK_MTLS=1, and tests build its env from this shell's: a test that wants it sets it
 os.environ.pop("STACK_CONSOLE_TLS", None)
+
+
+_NO_DIGITS = str.maketrans("0123456789", "abcdefabcd")  # stays valid hex and base64url
+
+
+@pytest.fixture(autouse=True)
+def letter_only_random_ids(monkeypatch):
+    """Many tests assert that a PIN or card digits ("0000", "482", "1111") are nowhere in an audit file, body or log that
+    also holds random call ids and tokens: an id can spell the digits by chance. Ids made in a test carry no digits."""
+    hex_, url, u4 = secrets.token_hex, secrets.token_urlsafe, uuid.uuid4
+    monkeypatch.setattr(secrets, "token_hex", lambda nbytes=None: hex_(nbytes).translate(_NO_DIGITS))
+    monkeypatch.setattr(secrets, "token_urlsafe", lambda nbytes=None: url(nbytes).translate(_NO_DIGITS))
+    monkeypatch.setattr(uuid, "uuid4", lambda: uuid.UUID(hex=u4().hex.translate(_NO_DIGITS), version=4))
 
 
 @pytest.fixture

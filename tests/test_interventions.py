@@ -94,7 +94,7 @@ def test_coach_reaches_the_record_once_with_its_code_and_never_the_reason(world)
     coach = c.get(f"/calls/{cid}/record", headers=w(call)).json()["coach"]
     assert coach["code"] == CODE and isinstance(coach["seq"], int)
     rows = app.state.store.conn.execute("SELECT * FROM hitl_interventions").fetchall()
-    assert "4821" not in repr(rows)
+    assert rows and not any("4821" in str(v) for row in rows for v in row if not isinstance(v, float))  # floats are clock readings
 
 
 @pytest.mark.parametrize("body", [

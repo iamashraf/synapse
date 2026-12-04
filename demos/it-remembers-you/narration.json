@@ -21,7 +21,7 @@
   {"id": "end-chat-2", "text": "The customer ends the chat.", "caption": "End chat"},
   {"id": "sup-first", "text": "This is the first chat's call page. Here the customer asked for large print.", "caption": "Chat one: the request"},
   {"id": "sup-cut", "text": "Next, the call page of the second chat.", "caption": "Chat two"},
-  {"id": "sup-verified", "text": "Its Verification reads strong verified.", "caption": "Verification: strong_verified"},
+  {"id": "sup-verified", "text": "Its Verification reads Verified.", "caption": "Verification: Verified"},
   {"id": "sup-question", "text": "Here the customer asked about their letters.", "caption": "The question"},
   {"id": "sup-reply", "text": "Look: the reply says large print.", "caption": "The reply: large print"},
   {"id": "sup-withheld", "text": "The Customer ID and date of birth show only as withheld.", "caption": "Values withheld"},

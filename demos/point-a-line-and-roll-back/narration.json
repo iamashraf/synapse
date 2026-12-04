@@ -4,8 +4,8 @@
   {"id": "change", "text": "The admin opens the change dialog for this line.", "caption": "Change the version"},
   {"id": "dialog", "text": "The dialog states the move: this line will run version two instead of version one.", "caption": "The move, in words"},
   {"id": "switch", "text": "The admin confirms, and the line is updated.", "caption": "Switch to version two"},
-  {"id": "now", "text": "The row now shows version two.", "caption": "The line runs version two"},
-  {"id": "back", "text": "To undo it, the admin opens the same dialog and picks version one.", "caption": "Roll back"},
+  {"id": "now", "text": "Now the row says version 2.", "caption": "The line runs version two"},
+  {"id": "back", "text": "To undo it, the admin opens the same dialog and picks version 1.", "caption": "Roll back"},
   {"id": "earlier", "text": "This time the dialog says it goes back to an earlier version of the same flow.", "caption": "Back to an earlier version"},
   {"id": "done", "text": "Confirmed. The line runs version one again, and nothing else changed.", "caption": "Back on version one"}
 ]

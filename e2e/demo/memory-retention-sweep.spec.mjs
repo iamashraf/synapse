@@ -28,7 +28,7 @@ test(`${ID} facts expire after 90 days, at most 50 per customer, shown in the au
 from synapse.memory.app import FACT_TTL, FACTS_PER_CUSTOMER
 print('a fact lives:', FACT_TTL.days, 'days from its last write')
 print('facts per customer, at most:', FACTS_PER_CUSTOMER)"`, { show: '.venv/bin/python -c "\nfrom synapse.memory.app import FACT_TTL, FACTS_PER_CUSTOMER\nprint(\'a fact lives:\', FACT_TTL.days, \'days from its last write\')\nprint(\'facts per customer, at most:\', FACTS_PER_CUSTOMER)"' }),
-    tests: sh(`${PY} -m pytest -v ${T.join(' ')}`, { timeout: 300000, show: `.venv/bin/python -m pytest -v \\\n  ${T.map((t) => t.replace('tests/', '')).join(' \\\n  ')}` }),
+    tests: sh(`${PY} -m pytest -v ${T.join(' ')}`, { timeout: 300000, env: { PY_COLORS: '0' }, show: `.venv/bin/python -m pytest -v \\\n  ${T.map((t) => t.replace('tests/', '')).join(' \\\n  ')}` }),
     live: sh(`sqlite3 -readonly -header -column ${DB} "select count(*) as facts, count(distinct customer_id) as customers from fact_map; select ifnull(max(n), 0) as most_for_one_customer from (select count(*) n from fact_map group by customer_id);"`),
     audit: sh(`grep memory.retention ${AUDIT} | tail -3 | cut -c1-120; echo "retention rows: $(grep -c memory.retention ${AUDIT})"`),
   };

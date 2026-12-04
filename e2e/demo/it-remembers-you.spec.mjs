@@ -3,7 +3,7 @@
 //   the balance, then "please send my letters in large print". The chat ends.
 // Off camera, a gate: the post-chat memory job writes a fact for that chat (memory audit log on the host, read only; ids and counts only).
 // 2 customer2: a fresh browser, the same line, verified again, the balance, "Do you have a note of how I like my letters sent?", a reply with "large print".
-// 3 supervisor (demo-sup-1): the call page of chat 1 (the request) and of chat 2 (strong_verified, the question, the reply, values withheld).
+// 3 supervisor (demo-sup-1): the call page of chat 1 (the request) and of chat 2 (Verified, the question, the reply, values withheld).
 // Reuses j9's memory chapters (git show c2e7aafb^:e2e/demo/j9-everyday-requests.spec.mjs), without its narrated memory-log card: no product screen shows memory.
 // Spends model calls; writes memory facts for the persona (90 days). No bank write: the balance is read only.
 // Refuses without DEMO_CONFIRM=1, while the persona's memory fence is up (1 hour after an erase), and when the persona already holds facts.
@@ -82,8 +82,8 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
   const persona = personaFrom(readFileSync(CALLERS, 'utf8'), PERSONA);
   const lifts = fenceLifts(persona.id);
   if (lifts) throw new Error(`refused: ${PERSONA} was erased less than an hour ago, so memory writes are fenced until ${new Date(lifts).toLocaleTimeString()}. Start the take after that (README, take order).`);
-  const held = memRows('SELECT customer_id FROM fact_map').filter((r) => r.customer_id === persona.id).length; // a count only, never the text
-  if (held) throw new Error(`refused: ${PERSONA} already holds ${held} memory fact(s), so chat 2 could not prove it remembers chat 1. Erase ${PERSONA}, wait an hour, take again (README, take order).`);
+  const held = memRows("SELECT customer_id FROM mem WHERE text LIKE '%large print%'").filter((r) => r.customer_id === persona.id).length; // facts about this preference already held: a count only, never the text; other facts cannot answer the question
+  if (held) throw new Error(`refused: ${PERSONA} already holds ${held} memory fact(s) on large print, so chat 2 could not prove it remembers chat 1. Erase ${PERSONA}, wait an hour, take again (README, take order).`);
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
   const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band
@@ -284,7 +284,7 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
       await card(s, { title: 'The next chat', subtitle: 'Its call page', tag: 'Demo data' }, { n: ns, say: 'sup-cut' });
       await expect(turns.first(), 'chat 2\'s transcript is shown').toBeVisible({ timeout: 30000 });
       const dt = s.locator('dt').filter({ hasText: /^Verification$/ }), dd = dt.locator('xpath=following-sibling::dd[1]');
-      await expect(dd, 'chat 2 is strong verified').toContainText('strong_verified');
+      await expect(dd, 'chat 2 is verified').toContainText('Verified');
       await ns.point('sup-verified', dd, { hold: 1500 });
       await clean('chat 2');
       const question = turns.filter({ hasText: RECALL }).first();

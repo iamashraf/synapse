@@ -37,7 +37,7 @@ test(`${ID} move a line to a new version, then roll it back`, async ({ kase }) =
       const r = spawnSync(`${repo}/.venv/bin/python`, ['-m', 'synapse.flow', 'bind', LINE, `${FLOW}@${one}`, '--test-only', '--label', LABEL], { cwd: repo, encoding: 'utf8' });
       W.add({ what: 'flow CLI bind (new test-only line)', line: LINE, to: `${FLOW}@${one}`, status: r.status });
       expect(r.status, `flow CLI bind: ${r.stderr}`).toBe(0);
-      line = await getLine(a, LINE);
+      await expect.poll(async () => !!(line = await getLine(a, LINE)), { message: 'the console lists the new line (it reloads the entrypoints on a timer)', timeout: 60000, intervals: [2000] }).toBe(true);
     }
     expect(line, `line ${LINE}`).toBeTruthy();
     expect(line.test_only ?? line.testOnly, 'a test-only line: no public number is changed').toBe(true);

@@ -23,7 +23,7 @@ The chats are typed, so there is no call audio. The customer seat ends on a stil
 | tbd | Open | customer | Title cards | |
 | tbd | 1 Say it once | customer | Line "Balance and recent activity", the question, Customer ID and date of birth as dots, the demo phone (code blurred), "We have confirmed it is you", the balance, the large-print request, Chat ended, a "Later" card | CU1, CU2, CU3, CU4, CU8 |
 | tbd | 2 The next chat | customer2 | The same line, verified again in one beat, the letters question, a reply with "large print" | CU13, ME1 |
-| tbd | 3 On the record | supervisor | Chat 1's call page with the request; chat 2's call page: Verification strong_verified, the question, the reply naming large print, the values withheld | SV2, PG2 |
+| tbd | 3 On the record | supervisor | Chat 1's call page with the request; chat 2's call page: Verification Verified, the question, the reply naming large print, the values withheld | SV2, PG2 |
 
 The spec asserts every narrated claim: the withheld placeholders and the blurred, never echoed code in both chats, "We have confirmed it is you", a balance reply, "large print" in chat 2's reply while the question does not say it, chat 1's transcript holding the request, chat 2's strong_verified, the reply turn after the question, both "withheld" turns, and no customer ID or date of birth in either transcript.
 

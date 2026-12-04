@@ -11,7 +11,7 @@ from synapse.workers import lines, pace
 from synapse.guard import screen
 from synapse.workers.base import SynapseAgent, resolve
 from synapse.workers.closing import end
-from synapse.workers.common import guard_kind, guard_rules
+from synapse.workers.common import guard_kind, guard_rules, guard_turn, record_dropped
 from synapse.workers.common import guard_kind, screen
 from synapse.workers.flow_engine import PositionView
 
@@ -38,6 +38,8 @@ class Holding(Agent):
         raw = new_message.text_content or ""  # the words go to a collect only, but an injection still locks the call
         if screen(raw).flagged:
             await self.session.userdata.client.guard_flag(guard_kind(raw), guard_rules(raw))
+        guard_turn(new_message, self.session.userdata.call_id)
+        record_dropped(self.session, new_message)  # for the transcript only: the framework drops a stopped turn
         raise StopResponse()
 
 

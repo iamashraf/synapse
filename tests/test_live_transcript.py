@@ -308,3 +308,39 @@ def test_an_orphan_segment_never_shifts_later_finals():
     b, c, (seg1, gen1), (seg2, gen2) = run(go())
     assert seg1 == b and seg2 == c
     assert "please say your pin " in gen1 and gen2 == ["thanks "]
+
+
+def test_a_greeting_playing_at_install_leaves_the_synchroniser_quiet_and_the_next_line_paced():
+    """The worker installs right after session.start, while the greeting plays on the bare sink. Its playback events must
+    not reach a synchroniser that never counted it: that logged `playback_finished called more times than playback
+    segments were captured` and `on_playback_started called after start_fut is set`, and paced the next line from the
+    greeting's start. The chain goes in once the greeting is over; the next line is still paced into its own seg."""
+    import virtual_clock
+    from voice_session import run_voice_session
+
+    from livekit.agents import Agent
+
+    puts: list[tuple[str, str]] = []
+
+    class Greeter(Agent):
+        def __init__(self):
+            super().__init__(instructions="test")
+
+        async def on_enter(self):
+            self.session.say(_TwoLines.FIRST)  # as the worker's greeting: playing when install runs
+
+    def after_start(session):
+        install(session, SimpleNamespace(put=lambda who, seg, raw: puts.append((seg, raw))))
+
+        async def later():
+            await asyncio.sleep(4.0)
+            session.say(_TwoLines.LINE)
+        asyncio.get_running_loop().create_task(later())
+
+    async def go():
+        return await run_voice_session(Greeter(), [], tts_seconds=2.0, settle=9.0, after_start=after_start)
+    run = virtual_clock.run(go())
+    noisy = [line for line in run.logs if "more times than playback segments" in line or "after start_fut" in line]
+    assert noisy == []
+    assert puts and {seg for seg, _ in puts} and all(not raw.startswith("Hello") for _, raw in puts)
+    assert len({seg for seg, _ in puts}) == 1 and _TwoLines.LINE.startswith(puts[-1][1].strip())

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import httpx
-from livekit.agents import get_job_context
+from livekit.agents import ConversationItemAddedEvent, get_job_context
 from livekit.agents.telemetry import set_tracer_provider, tracer
 from opentelemetry import context as otel_context
 from opentelemetry import propagate, trace
@@ -818,6 +818,14 @@ def guard_turn(message, call_id: str | None = None) -> bool:
     elif masked != text:
         message.content = [masked]
     return flagged
+
+
+def record_dropped(session, message) -> None:
+    """A turn whose hook raises StopResponse is dropped by the framework (agent_activity.py `except StopResponse: return`):
+    no item, so no transcript line. Send the item event alone, for the transcript listener (agent.entrypoint), which
+    queues the line and closes the caller's live segment. Never the agent's context or the session history: both reach a
+    model (the next request, a handoff note, the summary). `message` must already be masked (guard_turn)."""
+    session.emit("conversation_item_added", ConversationItemAddedEvent(item=message))
 
 
 def watch_finals(session, client, background: set) -> None:

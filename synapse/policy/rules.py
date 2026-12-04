@@ -85,9 +85,10 @@ RULES: tuple[Rule, ...] = (
     # flow reads: a read that may write one system flow row (lazy expiry moves a position the clock owes), as /record does
     Rule("P4f", F({"call.flow_read", "call.flow_graph_read", "call.chat_read", "call.review_read"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call",)),
-    # the worker's writes of the position, one audit row (hold) or the transcript; the route refuses an ended call itself
+    # the worker's writes of the position, one audit row (hold) or the transcript; the route refuses an ended call itself.
+    # transcript_live: a partial or a speaking edge, an event row only (nothing on the call): decided, no allow row
     Rule("P5f", F({"call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold",
-                   "call.transcript_write", "call.summary_write", "call.recall_write", "call.chat_ack", "call.chat_expect", "call.review_cancel", "call.memory_offer"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
+                   "call.transcript_write", "call.transcript_live", "call.summary_write", "call.recall_write", "call.chat_ack", "call.chat_expect", "call.review_cancel", "call.memory_offer"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     # the worker reports a flagged caller turn: the call locks (call-state keeps it; nothing releases it before the end)
     Rule("P5g", F({"call.guard_flag"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call", "call_open")),
     # staff routes: the console's identity only (X-Staff-Token is checked by call-state, outside the library); no call binding.
@@ -126,7 +127,7 @@ _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff
           "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_mine", "staff.routing_mode_set", "staff.monitor_start", "staff.monitor_stop", "staff.escalation_transfer", "staff.take_over"}
 ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _SAVES or (a.startswith("bank.") and a not in ("bank.list_cards", "bank.get_balance", "bank.list_transactions")),
-                  audit_allow=a not in ("health.read", "page.read", "presence.heartbeat", "call.caller_verification", "staff.heartbeat", "staff.leaving", "staff.monitor_read", "staff.escalation_aside", "staff.monitor_renew"))
+                  audit_allow=a not in ("health.read", "page.read", "presence.heartbeat", "call.transcript_live", "call.caller_verification", "staff.heartbeat", "staff.leaving", "staff.monitor_read", "staff.escalation_aside", "staff.monitor_renew"))
     for a in sorted({a for r in RULES for a in r.actions})
 }
 check_rules(RULES, ACTIONS)

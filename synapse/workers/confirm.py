@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from livekit.agents import AgentTask, StopResponse
 
-from synapse.workers.common import VAD_PREFIX_PADDING, guard_kind, guard_rules, guard_turn
+from synapse.workers.common import VAD_PREFIX_PADDING, guard_kind, guard_rules, guard_turn, record_dropped
 
 log = logging.getLogger(__name__)
 WAIT_SECONDS = 20.0  # how long the caller has to answer once the read-back has finished
@@ -131,6 +131,8 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         if self.done() or self._answered or self._heard_from is None \
                 or (started is not None and started < self._heard_from - VAD_PREFIX_PADDING
                     and (self._spoke_at is None or self._spoke_at < self._heard_from)):
+            guard_turn(new_message, self.session.userdata.call_id)  # not an answer, but the caller said it: masked, for the transcript only
+            record_dropped(self.session, new_message)
             raise StopResponse()
         self._answered = True
         try:

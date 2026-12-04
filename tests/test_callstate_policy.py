@@ -299,6 +299,22 @@ def test_end_of_an_unknown_call_is_404_with_no_row(env):
     assert not chain_rows(chain, action="call.end")
 
 
+def test_live_transcript_posts_write_no_allow_rows_and_a_stored_line_keeps_its_pair(env):
+    """A partial or a speaking edge stores nothing on the call: it is decided (call.transcript_live) with no allow row, where
+    call.transcript_write wrote an attempt and an outcome per post. A stored line keeps both; a refused live post keeps its deny."""
+    c, chain = env
+    call, other = mk(c), mk(c)
+    cid = call["call_id"]
+    body = {"who": "agent", "seg": "aaa", "rev": 0, "text": "hello there ", "held": False}
+    assert c.post(f"/calls/{cid}/partial", json=body, headers=worker(call)).status_code == 204
+    assert c.post(f"/calls/{cid}/speaking", json={"who": "agent", "on": True}, headers=worker(call)).status_code == 204
+    assert chain_rows(chain, call_id=cid, action="call.transcript_write") == chain_rows(chain, call_id=cid, action="call.transcript_live") == []
+    assert c.post(f"/calls/{cid}/transcript", json={"who": "agent", "text": "hello there", "seq": 0, "seg": "aaa"}, headers=worker(call)).status_code == 204
+    assert [(r["kind"], r["decision"]) for r in chain_rows(chain, call_id=cid, action="call.transcript_write")] == [("attempt", "allow"), ("outcome", "ok")]
+    assert c.post(f"/calls/{cid}/partial", json={**body, "seg": "bbb"}, headers=worker(other)).status_code == 403  # another call's token
+    assert [(r["kind"], r["decision"]) for r in chain_rows(chain, action="call.transcript_live")] == [("decision", "deny")]
+
+
 # ---- rows and parity -------------------------------------------------------------------------------------------
 
 def test_public_rows_never_contain_the_pin_or_a_token(env):
@@ -568,7 +584,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         **{f"POST /calls/{{call_id}}/{n}": (a, ("internal",), False)
            for n, a in (("flow/event", "call.flow_event"), ("flow/turn", "call.flow_turn"), ("flow/entered", "call.flow_entered"),
                         ("flow/spoken", "call.flow_spoken"), ("flow/hold", "call.flow_hold"), ("transcript", "call.transcript_write"),
-                        ("transcript/{seq}/cut", "call.transcript_write"), ("speaking", "call.transcript_write"), ("partial", "call.transcript_write"))},
+                        ("transcript/{seq}/cut", "call.transcript_write"), ("speaking", "call.transcript_live"), ("partial", "call.transcript_live"))},
         "PATCH /calls/{call_id}/transcript/{seq}": ("call.transcript_write", ("internal",), False),
         "PUT /calls/{call_id}/summary": ("call.summary_write", ("internal",), False),
         "PUT /calls/{call_id}/recall": ("call.recall_write", ("internal",), False),

@@ -33,7 +33,7 @@ from synapse.workers import lines, pace
 from synapse.workers.escalation_lines import escalation_line
 from synapse.workers.human import speak_answer
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
-from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers
+from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers, record_dropped
 from synapse.workers.output import MaskCheck
 
 log = logging.getLogger(__name__)
@@ -425,6 +425,13 @@ class KnowledgeAgent(SynapseAgent):
         raw = new_message.text_content or ""  # before the guard may quote it: the search and the checks use the caller's words
         self._began, self._first, self._asked = time.monotonic(), None, raw
         await super().on_user_turn_completed(turn_ctx, new_message)
+        try:
+            await self._turn(turn_ctx, new_message, raw)
+        except StopResponse:  # code answered (an ack, a refusal, the offer's yes): the framework drops the masked message
+            record_dropped(self.session, new_message)
+            raise
+
+    async def _turn(self, turn_ctx, new_message, raw: str) -> None:
         await self._answer_offer(new_message)  # before the flush: a yes links the escalation to the record still waiting to be posted
         self._flush_soon()
         self._reset_draft()

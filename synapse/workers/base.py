@@ -29,7 +29,7 @@ from synapse.workers import lines, memory_offer, pace
 from synapse.workers.backchannel import hold_backchannels
 from synapse.workers.closing import enabled as closing_enabled, end as close_call, keep_reply, make_end_call_tool
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
-                                    load_recall, recall_query)
+                                    load_recall, recall_query, record_dropped)
 from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
 from synapse.workers.human import make_request_human_tool
 from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
@@ -443,15 +443,18 @@ class SynapseAgent(Agent):
 
     def _record_held(self, new_message) -> None:
         """While the queue or a person holds the call this turn is dropped (StopResponse) and the framework then records
-        nothing, so the call record, the observer and the call-end summary would miss it: record it here, as ConfirmedAction does."""
+        nothing, so the call record, the observer and the call-end summary would miss it: record it here, as ConfirmedAction does.
+        A collect step's answer in an active call goes to the transcript only (record_dropped), as it never reached a model."""
         try:
             deps = self.session.userdata
         except RuntimeError:
             return
+        new_message.content = [mask_display(new_message.text_content or "", deps.call_id)]
         if deps.mode in ("waiting", "passive"):
-            new_message.content = [mask_display(new_message.text_content or "", deps.call_id)]
             self._chat_ctx.items.append(new_message)
             self.session._conversation_item_added(new_message)
+        else:
+            record_dropped(self.session, new_message)
 
     def _handback_note(self, turn_ctx, handback) -> bool:
         """A person handed the call back with a closed summary: its fixed note goes into this turn's request and stays in the

@@ -3,8 +3,9 @@ import json
 
 import pytest
 
-from console_fixtures import PW, Env
+from console_fixtures import PW, Env, FakeCallState
 from flow_registry_fixtures import ACTOR, CHANNEL, EXAMPLE_V2, add, clock
+from synapse.console.calls_api import CallsConfig
 from synapse.console.flows_api import AdoptResult
 from synapse.flow import lines, store
 
@@ -40,6 +41,55 @@ def test_list_shape_and_can(tmp_path):
         "main", "Main line", "+442071234567", NAME, "v001", False)
     assert item["can"] == [] and env.admin.get("/api/lines").json()["items"][0]["can"] == ["lines.bind"]
     assert item["by"] == ACTOR and item["bound_at"].endswith("Z")  # from the flow audit trail
+
+
+def shadow_env(tmp_path, shadowed):
+    fake = FakeCallState()
+    fake.studio_shadowed = shadowed
+    return env_with_line(tmp_path, calls=CallsConfig(client=fake)), fake
+
+
+def test_shadowed_studio_lines_each_with_its_reason_and_the_line_callers_reach(tmp_path):
+    env, _ = shadow_env(tmp_path, {"main": "line_id", "cards": "number (main)"})
+    r = env.sup.get("/api/lines/shadowed")
+    assert r.status_code == 200
+    assert r.json() == {"items": [{"line": "cards", "reason": "number", "reaches": "main"},
+                                  {"line": "main", "reason": "line_id", "reaches": "main"}]}
+    assert env.admin.get("/api/lines/shadowed").status_code == 200
+
+
+def test_no_shadowed_studio_lines_is_an_empty_list(tmp_path):
+    env, _ = shadow_env(tmp_path, {})
+    assert env.sup.get("/api/lines/shadowed").json() == {"items": []}
+
+
+def test_shadowed_lines_need_lines_read_and_refusal_asks_call_state_nothing(tmp_path):
+    env, fake = shadow_env(tmp_path, {"main": "line_id"})
+    anon = env.session("alice")
+    anon.cookies.clear()
+    assert anon.get("/api/lines/shadowed").status_code == 401
+    r = env.agent.get("/api/lines/shadowed")
+    assert r.status_code == 403 and code(r) == "forbidden" and "main" not in r.text
+    assert ("reload",) not in fake.requests
+
+
+@pytest.mark.parametrize("broken", ["down", "unknown_reason", "bad_id", "older_call_state", "no_client"])
+def test_shadowed_lines_never_read_as_none_when_call_state_cannot_say(tmp_path, broken):
+    env, fake = shadow_env(tmp_path, {"main": "line_id"})
+    if broken == "down":
+        fake.down = True
+    elif broken == "unknown_reason":
+        fake.studio_shadowed = {"main": "something else"}
+    elif broken == "bad_id":
+        fake.studio_shadowed = {"a b <x>": "line_id"}
+    elif broken == "older_call_state":
+        async def adopted():
+            return {"verified": True, "lines": {}}
+        fake.adopted = adopted
+    else:
+        env = env_with_line(tmp_path / "bare")
+    r = env.sup.get("/api/lines/shadowed")
+    assert r.status_code == 503 and code(r) == ("not_configured" if broken == "no_client" else "dependency_down")
 
 
 def test_line_by_names_only_users_the_viewer_may_see(tmp_path):  # mutant: every user named (no visibility filter)

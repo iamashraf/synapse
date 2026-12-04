@@ -3609,6 +3609,49 @@
         "title": "SettingsIn",
         "type": "object"
       },
+      "ShadowedLine": {
+        "properties": {
+          "line": {
+            "title": "Line",
+            "type": "string"
+          },
+          "reaches": {
+            "title": "Reaches",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "line_id",
+              "number"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "reason",
+          "reaches"
+        ],
+        "title": "ShadowedLine",
+        "type": "object"
+      },
+      "ShadowedLines": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowedLine"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ShadowedLines",
+        "type": "object"
+      },
       "Source": {
         "properties": {
           "document": {
@@ -7664,6 +7707,24 @@
           }
         },
         "summary": "Get Lines"
+      }
+    },
+    "/api/lines/shadowed": {
+      "get": {
+        "operationId": "shadowed_api_lines_shadowed_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShadowedLines"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Shadowed"
       }
     },
     "/api/lines/{line_id}/bind": {

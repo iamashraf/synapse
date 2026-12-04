@@ -25,6 +25,7 @@ const calls: Readonly<Record<string, () => Promise<unknown>>> = {
   publishVersion: () => request(endpoints.publishVersion, { params: { name: 'card-lost', version: 'v003' }, body: { sha256: 'x' } }),
   rejectVersion: () => request(endpoints.rejectVersion, { params: ids, body: { reason: 'no' } }),
   lines: () => request(endpoints.lines),
+  shadowedLines: () => request(endpoints.shadowedLines),
   calls: () => request(endpoints.calls),
   call: () => request(endpoints.call, { params: { id: 'a210' } }),
   bindLine: () =>

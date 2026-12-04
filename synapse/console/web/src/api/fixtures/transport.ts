@@ -236,6 +236,10 @@ const routes: readonly Route[] = [
     status: 200,
     body: { items: empty ? [] : currentLines().map((l) => ({ ...wireLine(l), can: can(permissions, 'lines.read', 'lines.bind') })), next: null },
   }), 'lines.read'),
+  route('GET', '/api/lines/shadowed', ({ empty }) => ({
+    status: 200,
+    body: { items: empty ? [] : [{ line: 'cards_help', reason: 'number', reaches: 'main' }, { line: 'main', reason: 'line_id', reaches: 'main' }] },
+  }), 'lines.read'),
   route('POST', '/api/lines/{id}/bind', ({ params, body, permissions }) => {
     const line = currentLines().find((l) => l.id === params['id']);
     if (!line) return failure(404, 'not_found', 'There is no such line.');

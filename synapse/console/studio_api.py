@@ -20,10 +20,11 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.flow.catalogue import Catalogue, Tool
+from synapse.guard import mask_display
 from synapse.flow.graphview import body_of, from_graph_view, graph_view
 from synapse.flow.loader import FlowFormatError, load_text
 from synapse.prompts.registry import PROMPTS_ROOT
-from . import masking, stepup as grants
+from . import stepup as grants
 from .auth import BAD_LOGIN, DEVICE_COOKIE, Subject, _guarded, _read_login, audit, require
 from .errors import ApiError
 from .flows_api import catalogue as flow_palette, check_graph
@@ -47,8 +48,8 @@ PASS = {400: "bad_request", 403: "forbidden", 404: "not_found", 409: "conflict",
 
 
 def mask(v: Any) -> Any:
-    if isinstance(v, str):
-        return v if OPAQUE.fullmatch(v) else masking.mask_text(v)
+    if isinstance(v, str):  # staff-written definitions and the assistant's words, no caller data: a timeout stays readable
+        return v if OPAQUE.fullmatch(v) else mask_display(v, durations=True)
     if isinstance(v, dict):
         return {k: mask(x) for k, x in v.items()}
     if isinstance(v, list):

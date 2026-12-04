@@ -6,6 +6,8 @@ import pytest
 
 # Mem0 reads MEM0_DIR once, at import (synapse/memory/mem0_store.py): a throwaway folder, never ~/.mem0 or the repo
 os.environ.setdefault("MEM0_DIR", tempfile.mkdtemp(prefix="synapse-mem0-tests-"))
+# stack.sh refuses STACK_CONSOLE_TLS=1 without STACK_MTLS=1, and tests build its env from this shell's: a test that wants it sets it
+os.environ.pop("STACK_CONSOLE_TLS", None)
 
 
 @pytest.fixture

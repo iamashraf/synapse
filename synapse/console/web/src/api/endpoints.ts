@@ -1,6 +1,6 @@
 import {
   parseAcceptHandoff, parseAgentPresenceAck, parseApproval, parseApprovalList, parseCorrectAck, parseCorrectionView, parseHeartbeat, parseAside, parseDecideAck, parseMonitorStart, parseDeclineAck, parseEndAck, parseOfferList, parseRestore, parseSayAck, parseWrapupAck, parseTransferOut, parseTransferTargets,
-  parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList,
+  parseCallDetail, parseCallList, parseCatalogue, parseDraftAck, parseFlowList, parseHealth, parseFlowVersion, parseLine, parseLineList, parseShadowedLines,
   parseLoginResult, parseMe, parseRetrievalList, parseRetrievalSaved, parsePresenceAck, parsePublishResult, parseValidation,
 } from './schemas';
 import {
@@ -102,6 +102,7 @@ export const endpoints = {
     'assistantAccept', 'POST', '/api/studio/chat/sessions/{s}/proposals/{p}/accept', parseAcceptResult,
   ),
   lines: endpoint('lines', 'GET', '/api/lines', parseLineList),
+  shadowedLines: endpoint('shadowedLines', 'GET', '/api/lines/shadowed', parseShadowedLines),
   bindLine: endpoint<'/api/lines/{id}/bind', ReturnType<typeof parseLine>, BindBody>('bindLine', 'POST', '/api/lines/{id}/bind', parseLine),
   retrieval: endpoint('retrieval', 'GET', '/api/retrieval/settings', parseRetrievalList),
   saveRetrieval: endpoint<'/api/retrieval/settings/{scope}', ReturnType<typeof parseRetrievalSaved>, RetrievalBody>(
@@ -167,6 +168,7 @@ export const routeCatalogue: readonly Route[] = [
   contractRoute('POST', '/api/flows/{name}/versions/{version}/publish'),
   contractRoute('POST', '/api/flows/{name}/versions/{version}/reject'),
   contractRoute('GET', '/api/lines'),
+  contractRoute('GET', '/api/lines/shadowed'),
   contractRoute('POST', '/api/lines/{id}/bind'),
   contractRoute('GET', '/api/calls'),
   contractRoute('GET', '/api/calls/{id}'),

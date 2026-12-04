@@ -40,6 +40,18 @@ export const messages = {
     noReason: 'The server gave no reason.',
   },
   done: (label: string, to: string) => ({ title: `${label} updated.`, body: `It now runs ${to}.` }),
+  shadowed: {
+    title: 'Shadowed studio lines',
+    columns: { line: 'Studio line', reason: 'Reason', effect: 'What callers get' },
+    reason: { line_id: 'Same line ID', number: 'Same phone number' },
+    effect: {
+      line_id: (reaches: string) => `Callers reach the registry line ${reaches}, not the studio line.`,
+      number: (reaches: string) => `Callers to the number reach ${reaches}. The studio line still works by its ID.`,
+    },
+    loading: 'Checking for shadowed lines',
+    empty: { title: 'No studio line is shadowed', body: 'No published studio line loses callers to a registry line.' },
+    error: { title: 'Could not check for shadowed lines.', body: 'The call service did not answer. Some studio lines may be shadowed.' },
+  },
   problem: {
     taken: { title: 'Not changed. That number is already on another phone number line.', body: 'A number belongs to one line only. Remove it there first, or use a different number.' },
     stale: { title: 'Not changed. Someone changed this phone number first.', body: 'The details above now show what it runs. Check them and confirm again if you still want the change.' },

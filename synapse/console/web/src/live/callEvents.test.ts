@@ -515,6 +515,7 @@ describe('call events: cache', () => {
     expect(spy).toHaveBeenLastCalledWith({ queryKey: [endpoints.flows.key] });
     applyLiveEvent(client, { type: 'line.bound', line: 'main', flow: 'card-lost', version: 'v004' });
     expect(spy).toHaveBeenLastCalledWith({ queryKey: [endpoints.lines.key] });
+    expect(spy).toHaveBeenCalledWith({ queryKey: [endpoints.shadowedLines.key] });
   });
 });
 

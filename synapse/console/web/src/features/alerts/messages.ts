@@ -8,6 +8,7 @@ export const messages = {
   errorRef: (ref: string) => `Error ref ${ref}`,
   count: (n: number) => `${String(n)} ${n === 1 ? 'alert' : 'alerts'}`,
   truncated: 'Showing the newest 50',
+  showShadowed: 'Show shadowed lines',
   openCall: 'Open call',
   openCallLabel: (caller: string, line: string) => `Open call, ${caller}, ${line}`,
   resolved: 'Resolved',

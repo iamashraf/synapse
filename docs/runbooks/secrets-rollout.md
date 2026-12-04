@@ -8,6 +8,13 @@ This runbook moves the live stack's credentials from environment values to files
 - Use the overlays the stack runs with. Today that is `O="STACK_DEMO=1 STACK_MTLS=1 STUDIO_USE_ANT_LOGIN=1"`.
 - Recreate with `env $O scripts/stack.sh recreate <service>`. It runs `compose up -d --no-deps --force-recreate` on that service only.
 - `recreate` refuses `livekit` and `langfuse-web` with exit 2 and changes nothing. Their sidecars (`livekit-tls`, `langfuse-tls`) share the parent's network namespace (`network_mode: service:`). Podman will not remove a parent while its sidecar exists, so a recreate would stop the parent and then fail. In a live deploy this caused a 65 s LiveKit outage and left an orphan `<hash>_synapse-livekit-1`. A sidecar on its own recreates fine.
+- `console-tls` is a sidecar of `console` in the same way, but it holds no state, so `stack.sh` handles it. With `STACK_MTLS=1 STACK_CONSOLE_TLS=1`, `recreate console` removes `synapse-console-tls-1`, recreates `console`, then creates the sidecar again. `synapse rotate` goes through the same command.
+  - This is the one `podman rm -f` that `stack.sh` runs without `STACK_CONFIRM_DESTROY=1`. It names only `synapse-console-tls-1`.
+  - `recreate` does not wait for the sidecar. Check it with `stack.sh status` and by opening https://console.localhost:8943/api/health.
+  - Without the flag, `console` is refused while the sidecar exists. Re-run with the flag.
+  - If a step fails, the message says what is left. https://console.localhost:8943 is down until the re-run it names succeeds.
+  - `down` removes the sidecar with or without the flag.
+  - To add it to a running stack, use `recreate console`, not `up`. `up` creates the sidecar without recreating `console`, so it never turns healthy.
 - `scripts/stack.sh precheck <service>...` runs the same refusals and changes nothing. `synapse rotate` runs it before writing a new value. If `podman ps -a` gives no list, both refuse a netns parent (fail closed).
 - `recreate` warns about any orphan `<hash>_synapse-<service>-N` container. It never removes one. Ask the owner.
 - Verify each step three ways: the service is healthy (`scripts/stack.sh status`), its feature works, and `scripts/check_inspect_clean.sh` prints `PASS <container>`. The script prints names and PASS/FAIL only.

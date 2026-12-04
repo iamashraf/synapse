@@ -127,7 +127,16 @@ def test_the_response_holds_no_secret(tmp_path, monkeypatch):
     _, c, root, _ = make(tmp_path, monkeypatch)
     body = c.post("/staff/flows/reload", headers=H).text
     assert STAFF not in body and str(root) not in body
-    assert set(c.get("/staff/flows/adopted", headers=H).json()) == {"verified", "set_sha", "head", "lines"}
+    assert set(c.get("/staff/flows/adopted", headers=H).json()) == {"verified", "set_sha", "head", "lines", "studio_shadowed"}
+
+
+def test_adopted_and_reload_say_which_studio_lines_flows_shadows(tmp_path, monkeypatch):
+    app, c, _, _ = make(tmp_path, monkeypatch)
+    assert c.get("/staff/flows/adopted", headers=H).json()["studio_shadowed"] == {}  # no studio store
+    shadowed = {"main": "line_id", "cards": "number (main)"}
+    monkeypatch.setattr(app.state.studio, "shadowed", lambda: shadowed)
+    assert c.get("/staff/flows/adopted", headers=H).json()["studio_shadowed"] == shadowed
+    assert c.post("/staff/flows/reload", headers=H).json()["studio_shadowed"] == shadowed
 
 
 def test_every_reload_writes_one_audit_row_with_the_set_sha_prefix_and_no_token(tmp_path, monkeypatch):

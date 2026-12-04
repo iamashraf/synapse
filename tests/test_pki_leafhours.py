@@ -86,3 +86,23 @@ def test_importing_scripts_pki_ignores_the_leaf_hours_file(tmp_path):
 def test_check_message_points_at_the_cli():
     assert "synapse rotate ca" in PKI.read_text()
     assert "restart the stack so renew --switch-issuer runs" not in PKI.read_text()
+
+
+def test_a_lifetime_given_only_in_the_environment_survives_a_renewer_without_it(tmp_path):
+    env = {**os.environ, "SYNAPSE_PKI_DIR": str(tmp_path), "SYNAPSE_PKI_LEAF_HOURS": "336"}
+    run = lambda *a, **extra: subprocess.run([sys.executable, str(PKI), *a], env={**env, **extra}, capture_output=True, text=True, cwd=REPO)  # noqa: E731
+    assert run("init").returncode == 0
+    assert run("renew").returncode == 0
+    assert leafhours.read_leaf_hours(tmp_path) == "336"
+    assert run_pki(tmp_path, "renew", "--force").returncode == 0  # no variable
+    assert abs(leaf_span(tmp_path) - timedelta(hours=336)) <= timedelta(minutes=6)
+    assert run("renew", SYNAPSE_PKI_LEAF_HOURS="48").returncode == 0  # a later override applies to its run only
+    assert leafhours.read_leaf_hours(tmp_path) == "336"
+
+
+@pytest.mark.parametrize("bad", ["abc", "8", "721", "nan"])
+def test_a_bad_variable_stops_with_one_message_and_records_nothing(tmp_path, bad):
+    env = {**os.environ, "SYNAPSE_PKI_DIR": str(tmp_path), "SYNAPSE_PKI_LEAF_HOURS": bad}
+    r = subprocess.run([sys.executable, str(PKI), "renew"], env=env, capture_output=True, text=True, cwd=REPO)
+    assert r.returncode == 1 and len(r.stderr.strip().splitlines()) == 1 and "SYNAPSE_PKI_LEAF_HOURS" in r.stderr
+    assert not leafhours.leaf_hours_path(tmp_path).exists()

@@ -24,6 +24,8 @@ export type MetricWindow = ReturnType<typeof window>;
 export type TeamPresence = Readonly<{
   serverTime: string;
   members: Member[];
+  /** Members left out for a presence this screen does not know. */
+  dropped: number;
   queues: ReturnType<typeof queue>[];
   metrics: { hour: MetricWindow | null; today: MetricWindow | null };
 }>;
@@ -39,11 +41,13 @@ const parseTeamPresence: Parser<TeamPresence> = (value, path = '$') => {
     queues: arrayOf(queue),
     metrics: object({ hour: nullable(window), today: nullable(window) }),
   })(value, path);
+  const members = body.members.flatMap((m) =>
+    known(m.presence) ? [{ id: m.id, name: m.name, presence: isPresence(m.presence), since: m.since, callId: m.call_id }] : [],
+  );
   return {
     serverTime: body.server_time,
-    members: body.members.flatMap((m) =>
-      known(m.presence) ? [{ id: m.id, name: m.name, presence: isPresence(m.presence), since: m.since, callId: m.call_id }] : [],
-    ),
+    members,
+    dropped: body.members.length - members.length,
     queues: body.queues,
     metrics: body.metrics,
   };

@@ -37,3 +37,7 @@ Without the keychain, point one command at the file instead: `curl --cacert <rep
 - Call-state answers `403` on `/healthz` to anonymous callers. That means it is up and refusing, which is a pass.
 
 Verified: rows 2, 3 and 4.
+
+## Console over HTTPS
+
+`STACK_MTLS=1 STACK_CONSOLE_TLS=1` also serves the console at `https://console.localhost:8943` through the `console-tls` sidecar. `http://127.0.0.1:8900` keeps working. See `docs/runbooks/secrets-rollout.md` before you recreate `console`.

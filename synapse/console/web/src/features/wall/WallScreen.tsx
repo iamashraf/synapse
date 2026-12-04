@@ -4,6 +4,7 @@ import { useLiveState } from '@/live';
 import {
   Badge,
   Button,
+  DroppedNote,
   EmptyState,
   ErrorState,
   ForbiddenState,
@@ -228,6 +229,7 @@ export default function WallScreen() {
           )}
         </div>
         </div>
+        <DroppedNote count={query.data?.dropped} />
         </Panel>
       </PanelErrorBoundary>
       </Floor>

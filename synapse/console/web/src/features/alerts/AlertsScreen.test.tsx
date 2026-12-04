@@ -194,6 +194,22 @@ describe('service alerts', () => {
   });
 });
 
+describe('the shadowed line alert', () => {
+  const shadow = { ...service, id: 'a9', kind: 'studio_shadowed', detail_code: 'studio_lines_shadowed' };
+  const link = 'Show shadowed lines';
+
+  it('opens the shadowed lines section on the phone numbers page', async () => {
+    setFixtureAlerts([shadow, service]);
+    await open();
+    expect(within(at(rows(), 1)).queryByRole('link')).toBeNull();
+    const to = within(at(rows(), 0)).getByRole('link', { name: link });
+    expect(to.getAttribute('href')).toBe('/lines#shadowed');
+    await userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) }).click(to);
+    const section = await screen.findByRole('group', { name: 'Shadowed studio lines' });
+    await waitFor(() => { expect(document.activeElement).toBe(section); });
+  });
+});
+
 describe('alerts live events and staleness', () => {
   it('asks again when an alert is raised, without waiting for the 10 s poll', async () => {
     await open();

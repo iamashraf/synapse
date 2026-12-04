@@ -3298,7 +3298,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     for module in (transcript_routes, chat_routes, staff, staff_state, feed, signals):  # before the "/" mount, which would shadow them
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
         app.router.routes.extend(module.router(ctx).routes)
-    app.router.routes.extend(flow_admin.router(ctx, flows, store_row).routes)
+    app.router.routes.extend(flow_admin.router(ctx, flows, studio, store_row).routes)
 
     def end_by_intervention(call_id, detail):
         finish(get_call(call_id), "intervention", "observer_end", detail)

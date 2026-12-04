@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 from livekit.agents import StopResponse
 
-from synapse.workers.escalation_lines import DEAD_ENDS
+from synapse.workers.escalation_lines import DEAD_ENDS, ESCALATION
 from synapse.workers.waiting import DirectivePump, gate, is_cancel, on_pump_done
 
 
@@ -643,6 +643,19 @@ async def test_transfer_wait_does_not_block_the_next_directive():
     g.release.set()
     await asyncio.sleep(0)
     assert [w for _, w in g.said] == [False, True]
+    task.cancel()
+
+
+async def test_the_back_to_ai_line_waits_for_the_person_to_leave_and_holds_nothing_up():
+    """A hand-back lands while the person is still in the room: a plain say would drop the line (fixed_line_say), leaving silence."""
+    g = Gate()
+    pump, task = await _pump_with(g, [ans("active", 1, key="back_to_ai"), ans("active", 2, key="reassure")])
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert pump.after == 2 and g.started == [ESCALATION["back_to_ai"]]
+    g.release.set()
+    await asyncio.sleep(0)
+    assert g.said[-1] == (ESCALATION["back_to_ai"], True)
     task.cancel()
 
 

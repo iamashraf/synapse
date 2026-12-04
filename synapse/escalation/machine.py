@@ -197,7 +197,7 @@ _HANDLERS = {
     ("connecting", "ConnectTimeout"): lambda s, ev, e, c: Move("queued", ((RevokeToken(e.owner),) if e.owner else ()) + _agent(e.owner, "not_ready", "connection_lost") + (Say("reassure"),), "R9"),
     ("queued", "MaxWait"): lambda s, ev, e, c: Move("returned", (Say("timeout"), SetMode("active"), Outcome("timeout")), "R10"),
     ("queued", "Cancel"): lambda s, ev, e, c: Move("returned", (SetMode("active"), Outcome("cancelled")), "R11"),
-    ("live", "HandBack"): lambda s, ev, e, c: Move("returned", (SetMode("active"),) + _agent(e.owner, "wrap_up") + (Outcome("handed_back"),), "R12"),
+    ("live", "HandBack"): lambda s, ev, e, c: Move("returned", (Say("back_to_ai"), SetMode("active")) + _agent(e.owner, "wrap_up") + (Outcome("handed_back"),), "R12"),
     ("live", "MediaLost"): lambda s, ev, e, c: Move("returned", (Say("back_to_ai"), SetMode("active")) + _agent(e.owner, "wrap_up", forced_note=True) + (Outcome("media_lost"),), "R13"),
     ("live", "TakeOver"): lambda s, ev, e, c: Move("live", (SetOwner(ev.user),) + _agent(e.owner, "wrap_up") + (SetPresence(ev.user, "on_call"),), "R14"),
     ("queued", "ReassureDue"): lambda s, ev, e, c: Move("queued", (Say("reassure"),), "R17"),

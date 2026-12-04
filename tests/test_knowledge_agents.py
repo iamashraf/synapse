@@ -1039,7 +1039,7 @@ def test_the_search_filler_is_spoken_on_voice_and_never_in_chat(tmp_path, monkey
 def test_a_specialist_with_a_tag_sends_it_on_every_search_and_one_without_sends_none(tmp_path):
     class Cards(ProductsLoans):
         tags = ("cards",)
-    for start, want in ((Cards, ["cards"]), (ProductsLoans, ["lending", "mortgages", "savings", "cards"]), (GeneralHelp, None)):
+    for start, want in ((Cards, ["cards"]), (ProductsLoans, ["accounts", "lending", "mortgages", "savings", "cards"]), (GeneralHelp, None)):
         h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[call(Q, "search_knowledge", query=Q), say(tool_out(SWIFT_P), "A SWIFT payment costs £15 [1].")], start=start)
         knowledge.PLACEMENT, was = "llm_node", knowledge.PLACEMENT   # the tool path, not the prefetch
         try:

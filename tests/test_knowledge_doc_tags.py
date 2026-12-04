@@ -64,3 +64,15 @@ def test_the_store_checks_tags_itself(tmp_path, tags):
         store.upload("wire-fees.md", b64(GOOD), "verified", __import__("datetime").date(2026, 11, 27), tags)
     assert x.value.reason == "invalid document"
     assert not (e.drafts / "wire-fees.md").exists()
+
+
+def test_every_product_document_is_inside_the_products_and_loans_tags():
+    """Its prompt answers accounts, savings, cards, loans and mortgages: a product document outside its tags can never be cited
+    (the current account and Premier documents carry only "accounts")."""
+    import re
+    from pathlib import Path
+    from synapse.evals.answers import PRODUCT_PREFIXES
+    docs = Path(__file__).resolve().parent.parent / "knowledge" / "docs"
+    outside = [p.stem for p in docs.glob("*.md") if p.stem.startswith(PRODUCT_PREFIXES)
+               and not set(re.search(r"^tags: (.*)$", p.read_text(), re.M).group(1).split(", ")) & set(PRODUCTS_LOANS_TAGS)]
+    assert outside == []

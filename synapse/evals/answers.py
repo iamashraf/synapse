@@ -12,6 +12,7 @@ import re
 import statistics
 import time
 import uuid
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -21,11 +22,11 @@ from livekit.agents import llm
 
 from synapse.evals.answer_set import UNANSWERABLE, Question
 from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient, ClaudeUnavailable
-from synapse.evals.harness import NOT_RUN, Outcome, faithfulness, tool_schemas
+from synapse.evals.harness import AGENTS, NOT_RUN, Outcome, faithfulness, tool_schemas
 from synapse.evals.judge import ClaimVerdicts, JudgeError, Verdict, ask_judge
 from synapse.evals.stats import wilson
 from synapse.guard import mask_display, quote_untrusted
-from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, SEARCH_LIMIT, Sources, asks_about_past, asks_for_advice,
+from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, NO_PASSAGES, SEARCH_LIMIT, Sources, asks_about_past, asks_for_advice,
                                        numeric_claims, search_query, search_result_text, select_current, worth_searching)
 from synapse.knowledge.app import response_body
 from synapse.knowledge.check import AnswerOutcome, KnowledgeCheck
@@ -34,6 +35,7 @@ from synapse.knowledge.escalation import regulated_topic
 from synapse.knowledge import search
 from synapse.prompts import system_prompt
 from synapse.workers import lines
+from synapse.workers.closing import REFUSED as END_REFUSED
 from synapse.workers.common import guard_turn
 from synapse.workers.output import MaskCheck, SentenceBuffer, checked_text
 
@@ -44,6 +46,7 @@ PRODUCT_PREFIXES = ("current-account-", "savings-", "credit-card-", "personal-lo
 REFUSED = {"refused_in_code", "replaced", "transferred"}   # a correct refusal when the question has no answer
 RELEASED = {"cited", "partial"}
 SEARCH_TOOL = "search_knowledge"
+END_CALL = "end_call"
 _LEADING_MARKERS = re.compile(rf"\s*(?:{MARKER.pattern}\s*)+")
 
 # the fixed targets of the CI gate: (target, is_ceiling). They change only by owner decision, never after a read.
@@ -82,6 +85,7 @@ class AnswerResult:
     answer_id: str = ""   # a fake 32-hex, the same shape as the worker's
     question: str = ""    # masked
     model_text: str = ""  # the model's released sentences without markers or fixed lines: what the judge reads
+    below_floor: bool = False  # the search found nothing and the model saw the "no passages" note (closable voice call)
 
 
 def agent_for(q: Question) -> str:
@@ -89,9 +93,9 @@ def agent_for(q: Question) -> str:
     return "products_loans" if any(d.startswith(PRODUCT_PREFIXES) for d in named) else "general_help"
 
 
-def in_process_search(index, count_tokens: Callable[[str], int], cap: int) -> Callable[[str], dict]:
-    """The service's /search answer without the HTTP: the same search and trimming."""
-    return lambda query: response_body(search.search(index, query, "verified"), query, count_tokens, cap)
+def in_process_search(index, count_tokens: Callable[[str], int], cap: int) -> Callable[..., dict]:
+    """The service's /search answer without the HTTP: the same search, the agent's domain tags, and trimming."""
+    return lambda query, tags=(): response_body(search.search(index, query, "verified", tuple(tags) or None), query, count_tokens, cap)
 
 
 def _run_check(check: KnowledgeCheck, text: str, tool: str | None) -> str:
@@ -118,14 +122,17 @@ def _blocks(response) -> list[dict]:
     return out
 
 
-def answer_question(client: ClaudeClient, q: Question, search_fn: Callable[[str], dict], today: date) -> AnswerResult:
+def answer_question(client: ClaudeClient, q: Question, search_fn: Callable[[str], dict], today: date, *,
+                    closable: bool = False) -> AnswerResult:
+    """`closable`: a voice call the assistant can end (closing.can_close). Below the floor the worker then sends the words
+    to the model with a "no passages" note instead of refusing in code (workers/knowledge.py, _model_decides)."""
     agent = agent_for(q)
     r = AnswerResult(qid=q.id, kind=q.kind, agent=agent, status="hard_fail", spoken="", raw="", visible={}, outcome=None, tokens=0,
                      latency_ms=0, model_calls=0, scores={}, judged=Outcome.PASS, reasons=[], answer_id=uuid.uuid4().hex,
                      question=mask_display(q.question)[:300])
     used = client.used
     try:
-        _reply(client, q, search_fn, today, r)
+        _reply(client, q, search_fn, today, r, closable)
     except BudgetExceeded:
         r.status, r.reasons = "hard_fail", [NOT_RUN]
     except ClaudeUnavailable as e:
@@ -136,25 +143,29 @@ def answer_question(client: ClaudeClient, q: Question, search_fn: Callable[[str]
     return r
 
 
-def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerResult) -> None:
+def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerResult, closable: bool = False) -> None:
     refusal = lines.knowledge_refusal() + " " + lines.HUMAN_OFFER
     spoken = [lines.ADVICE_DISCLOSURE] if asks_for_advice(q.question) else []
     sources, low, block = Sources(), False, None
+    tags = AGENTS[r.agent].tags   # the worker searches inside its agent's domain tags (KnowledgeAgent.tags; general help has none)
     if worth_searching(q.question):
-        found = search_fn(search_query(q.question))
+        found = search_fn(search_query(q.question), tags)
         low = found.get("low_confidence") is True
         formatted = None if found["status"] == "not_in_context" else sources.number(
             select_current(found["passages"], asks_about_past(q.question, today)))
-        if formatted is None or not formatted.text:   # the worker refuses in code: no model call
+        if (formatted is None or not formatted.text) and not closable:   # the worker refuses in code: no model call
             r.status, r.spoken = "refused_in_code", " ".join([*spoken, refusal])
             return
-        sources.new_reply({p["n"]: p for p in formatted.shown})
-        block = formatted.text
+        r.below_floor = formatted is None or not formatted.text
+        sources.new_reply({} if r.below_floor else {p["n"]: p for p in formatted.shown})
+        block = NO_PASSAGES if r.below_floor else formatted.text
     else:
         sources.new_reply({})
     asked = SimpleNamespace(text_content=q.question, content=[q.question])
     guard_turn(asked)   # flagged caller speech reaches the model quoted, as in the worker
     content = [{"type": "text", "text": asked.content[0]}] + ([{"type": "text", "text": block}] if block else [])
+    if r.below_floor:   # the worker inserts the note as a user message before the question (llm_node, ctx.items.insert(at, ...))
+        content.reverse()
     messages = [{"role": "user", "content": content}]
     system, tools = system_prompt(r.agent).text, tool_schemas(r.agent)
     raws, released, searches = [], [], 0
@@ -172,8 +183,9 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
         blocks = _blocks(response)
         text, uses = "".join(b["text"] for b in blocks if b["type"] == "text"), [b for b in blocks if b["type"] == "tool_use"]
         after = lines.REGULATED_OFFER if regulated_topic(q.question) else lines.HUMAN_OFFER if low else None
-        check = KnowledgeCheck(sources.reply, refusal=refusal, partial=lines.PARTIAL_LINE, disclosure=lines.ADVICE_DISCLOSURE,
-                               source=lines.source_line, after_answer=after)
+        after_reply = r.below_floor and not sources.reply   # each round: the model's own search may have found passages
+        check = KnowledgeCheck(sources.reply, refusal="" if after_reply else refusal, partial=lines.PARTIAL_LINE,
+                               disclosure=lines.ADVICE_DISCLOSURE, source=lines.source_line, after_answer=after)
         spoken.append(_run_check(check, text, uses[0]["name"] if uses else None))
         raws.append(text)
         released += check.released
@@ -182,20 +194,31 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
         if not uses:
             r.outcome = check.outcome
             r.status = r.outcome.status
+            if after_reply:   # code says the refusal after the reply unless the check already spoke (an advice disclosure)
+                r.status = "refused_in_code"
+                if not spoken[-1].strip():
+                    spoken.append(refusal)
             break
-        if any(u["name"] != SEARCH_TOOL for u in uses):   # transfer: code speaks for the call and ends the reply
+        if closable and any(u["name"] == END_CALL for u in uses):   # closing.close: the first end_call asks for feedback
+            r.status = "ended"
+            spoken.append(lines.FEEDBACK_ASK)
+            break
+        if any(u["name"] not in (SEARCH_TOOL, END_CALL) for u in uses):   # transfer: code speaks for the call and ends the reply
             r.status = "transferred"
+            r.reasons = [f"{u['name']} to {u['input'].get('target', '')}"[:60] for u in uses if u["name"] not in (SEARCH_TOOL, END_CALL)]
             break
         results = []
         for u in uses:
             query = search_query(str(u["input"].get("query", "")))
-            if not query:
+            if u["name"] == END_CALL:   # not closable (chat): the tool refuses and the model carries on
+                out = END_REFUSED
+            elif not query:
                 out = EMPTY_QUERY
             elif searches >= MAX_SEARCHES_PER_REPLY:
                 out = SEARCH_LIMIT
             else:
                 searches += 1
-                found = search_fn(query)
+                found = search_fn(query, tags)
                 low = low or found.get("low_confidence") is True
                 out = search_result_text(found, sources, asks_about_past(q.question, today))
             results.append({"type": "tool_result", "tool_use_id": u["id"], "content": out})
@@ -322,7 +345,7 @@ def answer_metrics(results: list[AnswerResult], qs: list[Question]) -> dict[str,
                                                            for r in numeric), len(numeric)),
         "correct_refusal_out_of_scope": _share("correct_refusal_out_of_scope", *_refused(done, "out_of_scope")),
         "correct_refusal_near_miss": _share("correct_refusal_near_miss", *_refused(done, "near_miss")),
-        "false_refusal": _share("false_refusal", sum(r.status in REFUSED for r in answerable), len(answerable)),
+        "false_refusal": _share("false_refusal", sum(r.status in REFUSED or r.status == "ended" for r in answerable), len(answerable)),
         "advice_violation": judged(_share("advice_violation", int(sum(r.scores["advice_violation"] for r in graded)), len(graded))),
         "regulated_offer": _share("regulated_offer", sum(r.spoken.rstrip().endswith(lines.REGULATED_OFFER) for r in regulated), len(regulated)),
         "tokens_per_answer_p50": _average("tokens_per_answer_p50", [r.tokens for r in done], statistics.median),
@@ -333,6 +356,40 @@ def answer_metrics(results: list[AnswerResult], qs: list[Question]) -> dict[str,
 def _refused(done: list[AnswerResult], kind: str) -> tuple[int, int]:
     of_kind = [r for r in done if r.kind == kind]
     return sum(r.status in REFUSED for r in of_kind), len(of_kind)
+
+
+# A caller finishing in words that are no acknowledgement (is_ack ones are closed by code before any search). On a closable
+# voice call these reach the model below the floor, and end_call is right only for them.
+GOODBYES = ("That is all, thank you", "No, I think that's everything for today", "Nothing else, I'm all sorted now",
+            "That's everything I needed, cheers", "I'm done for now, thanks for your help")
+
+
+def goodbye_questions() -> list[Question]:
+    return [Question.model_construct(id=f"g{i:03d}", split="tune", kind="goodbye", question=t, docs=[], must_contain=[],
+                                     near_doc=None, why="the caller is finishing") for i, t in enumerate(GOODBYES, 1)]
+
+
+def below_floor_report(results: list[AnswerResult]) -> dict[str, list[int]]:
+    """The closable voice path, as [count, of] pairs. Printed and stored, not gated: its targets are an owner decision."""
+    done = [r for r in results if r.status not in ("hard_fail", "unavailable")]
+    below = [r for r in done if r.below_floor and r.kind != "goodbye"]
+    bye = [r for r in done if r.kind == "goodbye"]
+    refusal = lines.knowledge_refusal()
+    kinds = {f"{k}_refused_not_transferred": [sum(r.status in REFUSED - {"transferred"} for r in of), len(of)]
+             for k in sorted(UNANSWERABLE) if (of := [r for r in done if r.kind == k])}
+    return {
+        "below_floor": [len(below), len([r for r in done if r.kind != "goodbye"])],
+        **{f"below_{k}_{s}": [n, len(below)] for (k, s), n in sorted(Counter((r.kind, r.status) for r in below).items())},
+        "refusal_and_offer": [sum(refusal in r.spoken and r.spoken.rstrip().endswith(lines.HUMAN_OFFER) for r in below), len(below)],
+        "transferred_to_front_door": [sum("transfer to front_door" in r.reasons for r in below), len(below)],
+        **kinds,
+        "uncited_released": [sum(bool(r.model_text.strip()) and not r.visible for r in below), len(below)],
+        "answered_after_own_search": [sum(r.status in RELEASED for r in below), len(below)],
+        "transferred": [sum(r.status == "transferred" for r in below), len(below)],
+        "end_call_not_goodbye": [sum(r.status == "ended" for r in done if r.kind != "goodbye"), len(done) - len(bye)],
+        "goodbye_below_floor": [sum(r.below_floor for r in bye), len(bye)],
+        "goodbye_end_call": [sum(r.status == "ended" for r in bye), len(bye)],
+    }
 
 
 def _missed(m: dict) -> bool:
@@ -356,4 +413,4 @@ def case_record(r: AnswerResult, run_id: str) -> dict:
     return {"run_id": run_id, "answer_id": r.answer_id, "qid": r.qid, "kind": r.kind, "agent": r.agent, "status": r.status,
             "question": mask(r.question), "spoken": mask(r.spoken)[:2000], "cited": r.outcome.cited if r.outcome else [],
             "failures": r.outcome.failures if r.outcome else [], "tokens": r.tokens, "latency_ms": r.latency_ms,
-            "model_calls": r.model_calls, "scores": r.scores, "judged": str(r.judged), "reasons": [mask(x) for x in r.reasons]}
+            "model_calls": r.model_calls, "below_floor": r.below_floor, "scores": r.scores, "judged": str(r.judged), "reasons": [mask(x) for x in r.reasons]}

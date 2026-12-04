@@ -10,6 +10,8 @@ released answers is ungraded too), 3 the script crashed (not a verdict on the an
   --set heldout   the held-out questions, once, from a clean commit; --no-judge, --sample, --cap and --json are refused
   --estimate      print the request and token estimate for the full tuning run and stop (reads the tuning file only)
   --client fake   tests only: the caller injects the SDK; a real client is built only without this flag
+  --channel voice a closable voice call: below the floor the model sees a "no passages" note (it may end_call) instead of
+                  the refusal in code; adds five goodbyes and prints the below-floor counts (not gated). Default chat.
 """
 import argparse
 import json
@@ -22,8 +24,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script
 from scripts.eval_retrieval import FLOORS, THRESHOLDS as RETRIEVAL_FLOORS, _build, evaluate, frozen_commit, load_questions, retrieval_metrics  # noqa: E402
 from synapse.evals.answer_set import EVAL_DIR, TUNE, UNANSWERABLE, load_set  # noqa: E402
-from synapse.evals.answers import (THRESHOLDS, answer_metrics, answer_question, case_record, gate_exit, in_process_search,  # noqa: E402
-                                   judge_answer, retrieval_metric)
+from synapse.evals.answers import (THRESHOLDS, answer_metrics, answer_question, below_floor_report, case_record, gate_exit,  # noqa: E402
+                                   goodbye_questions, in_process_search, judge_answer, retrieval_metric)
 from synapse.evals.client import ClaudeClient  # noqa: E402
 from synapse.evals.harness import Outcome  # noqa: E402
 from synapse.knowledge import search  # noqa: E402
@@ -92,6 +94,7 @@ def main(argv: list[str], sdk=None) -> int:
     parser.add_argument("--json", type=Path)
     parser.add_argument("--client", choices=("real", "fake"), default="real")
     parser.add_argument("--estimate", action="store_true")
+    parser.add_argument("--channel", choices=("chat", "voice"), default="chat")   # voice: a closable call (answers.answer_question)
     args = parser.parse_args(argv)
     if args.estimate:
         return estimate()
@@ -134,15 +137,19 @@ def main(argv: list[str], sdk=None) -> int:
         from synapse.evals.regate import graded_client
         client = graded_client(None, args.budget)
     search_fn, today = in_process_search(index, _counter(), args.cap), date.today()
-    results = []
+    results, voice = [], args.channel == "voice"
     for i, q in enumerate(qs, 1):
-        results.append(answer_question(client, q, search_fn, today))
+        results.append(answer_question(client, q, search_fn, today, closable=voice))
         if i % 25 == 0 or i == len(qs):
             print(f"answered {i}/{len(qs)}")
+    goodbyes = [answer_question(client, q, search_fn, today, closable=True) for q in goodbye_questions()] if voice else []
     if not args.no_judge:
         results = [judge_answer(client, r) for r in results]
     metrics = {**out["retrieval_set"], **answer_metrics(results, qs)}
     table({n: metrics[n] for n in THRESHOLDS if n in metrics})
+    if voice:   # printed, not gated: the targets for this path are the owner's to set
+        out["below_floor"] = below_floor_report(results + goodbyes)
+        print("voice below the floor: " + ", ".join(f"{k} {c}/{n}" for k, (c, n) in out["below_floor"].items()))
     ungraded = sum(r.judged == Outcome.UNGRADED or r.status == "unavailable" for r in results)
     if ungraded:
         print(f"UNGRADED: {ungraded} cases (judge or Claude unavailable{', or not judged' if args.no_judge else ''}); not a pass")
@@ -150,7 +157,7 @@ def main(argv: list[str], sdk=None) -> int:
     hard = sum(r.status == "hard_fail" or r.judged == Outcome.HARD_FAIL for r in results)
     print(f"gate: exit {code}; hard fails {hard}; tokens used {client.used} of {args.budget}")
     return finish(code, metrics=metrics, tokens_used=client.used, budget=args.budget, ungraded=ungraded,
-                  cases=[case_record(r, run_id) for r in results])
+                  cases=[case_record(r, run_id) for r in results + goodbyes])
 
 
 def cli(argv: list[str], sdk=None) -> int:

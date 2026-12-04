@@ -22,8 +22,10 @@ from knowledge_fakes import psg
 from scripts import eval_gate
 from synapse.evals import answers
 from synapse.evals.answer_set import Question
-from synapse.evals.answers import (LATENCY_TARGET_P50_MS, THRESHOLDS, TOKEN_TARGET_P50, AnswerResult, agent_for, answer_metrics,
-                                   answer_question, cited_pairs, gate_exit, judge_answer, retrieval_metric)
+from synapse.evals.answers import (END_REFUSED, LATENCY_TARGET_P50_MS, THRESHOLDS, TOKEN_TARGET_P50, AnswerResult, agent_for,
+                                   answer_metrics, answer_question, below_floor_report, cited_pairs, gate_exit, goodbye_questions,
+                                   judge_answer, retrieval_metric)
+from synapse.knowledge.answers import NO_PASSAGES
 from synapse.evals.client import ClaudeClient
 from synapse.evals.harness import Outcome, tool_schemas
 from synapse.knowledge.answers import Sources, search_result_text
@@ -46,8 +48,9 @@ class FakeSearch:
     def __init__(self, rules: dict[str, dict]):
         self.rules, self.queries = rules, []
 
-    def __call__(self, query: str) -> dict:
+    def __call__(self, query: str, tags=()) -> dict:
         self.queries.append(query)
+        self.tags = tags
         return next((b for w, b in self.rules.items() if w in query.lower()), NOT_IN)
 
 
@@ -142,13 +145,66 @@ def _after_prefetch() -> Sources:
 
 def test_transfer_tool_ends_the_reply_as_transferred():
     r = answer_question(fake_client([tool_reply("transfer", {"target": "front_door"})]), Q_SWIFT, SEARCH, TODAY)
-    assert r.status == "transferred" and r.model_calls == 1
+    assert r.status == "transferred" and r.model_calls == 1 and r.reasons == ["transfer to front_door"]
 
 
 def test_endless_searching_is_a_refusal_not_a_hang():
     sdk = FakeSDK([tool_reply("search_knowledge", {"query": "swift"}) for _ in range(5)])
     r = answer_question(ClaudeClient(10**6, sdk=sdk), Q_SWIFT, SEARCH, TODAY)
     assert r.status == "replaced" and r.model_calls == answers.MAX_ROUNDS and r.reasons
+
+
+# --- a closable voice call below the floor: the model decides (workers/knowledge.py _model_decides)
+
+def test_voice_below_the_floor_shows_the_note_before_the_words_and_refuses_what_is_uncited():
+    sdk = FakeSDK([text_reply("Sorry, I can't help with football results.")])
+    r = answer_question(ClaudeClient(10**6, sdk=sdk), Q_FOOTBALL, SEARCH, TODAY, closable=True)
+    content = sdk.calls[0]["messages"][0]["content"]
+    assert [b["text"] for b in content] == [NO_PASSAGES, Q_FOOTBALL.question]
+    assert r.below_floor and r.status == "refused_in_code" and r.model_text == "" and r.model_calls == 1
+    assert r.spoken == lines.knowledge_refusal() + " " + lines.HUMAN_OFFER   # once: the check adds no refusal of its own
+
+
+def test_voice_below_the_floor_end_call_asks_for_feedback_and_counts_as_a_false_refusal():
+    r = answer_question(fake_client([tool_reply("end_call", {})]), Q("a020", "basic", "who won the football"), SEARCH, TODAY, closable=True)
+    assert r.status == "ended" and r.spoken == lines.FEEDBACK_ASK
+    assert answer_metrics([r], [Q("a020", "basic", "who won the football")])["false_refusal"]["k"] == 1
+
+
+def test_voice_below_the_floor_a_search_that_finds_passages_is_checked_as_usual():
+    sdk = FakeSDK([tool_reply("search_knowledge", {"query": "swift fee"}), text_reply("A SWIFT payment costs £15 [1].")])
+    r = answer_question(ClaudeClient(10**6, sdk=sdk), Q_FOOTBALL, SEARCH, TODAY, closable=True)
+    assert r.below_floor and r.status == "cited" and "costs £15" in r.spoken
+
+
+def test_the_search_uses_the_agents_domain_tags_as_the_worker_does():
+    from synapse.workers.knowledge import PRODUCTS_LOANS_TAGS
+    s = FakeSearch({})
+    answer_question(fake_client([]), Q("a030", "basic", "what is the two year mortgage rate", ("mortgage-fixed-rate",)), s, TODAY)
+    assert s.tags == PRODUCTS_LOANS_TAGS
+    answer_question(fake_client([]), Q_FOOTBALL, s, TODAY)
+    assert s.tags == ()
+
+
+def test_chat_end_call_is_refused_by_the_tool_and_the_model_carries_on():
+    sdk = FakeSDK([tool_reply("end_call", {}), text_reply("A SWIFT payment costs £15 [1].")])
+    r = answer_question(ClaudeClient(10**6, sdk=sdk), Q_SWIFT, SEARCH, TODAY)
+    assert sdk.calls[1]["messages"][-1]["content"][0]["content"] == END_REFUSED and r.status == "cited"
+
+
+def test_below_floor_report_counts_the_voice_path():
+    bye = goodbye_questions()[0]
+    rs = [answer_question(fake_client([text_reply("No problem.")]), Q_FOOTBALL, SEARCH, TODAY, closable=True),
+          answer_question(fake_client([tool_reply("end_call", {})]), bye, SEARCH, TODAY, closable=True)]
+    got = below_floor_report(rs)
+    assert got["below_floor"] == [1, 1] and got["refusal_and_offer"] == [1, 1] and got["uncited_released"] == [0, 1]
+    assert got["goodbye_end_call"] == [1, 1] and got["goodbye_below_floor"] == [1, 1] and got["end_call_not_goodbye"] == [0, 1]
+    assert got["below_out_of_scope_refused_in_code"] == [1, 1] and got["out_of_scope_refused_not_transferred"] == [1, 1]
+
+
+def test_the_goodbyes_are_no_acknowledgements_code_would_close_first():
+    from synapse.knowledge.answers import is_ack, worth_searching
+    assert all(not is_ack(q.question) and worth_searching(q.question) for q in goodbye_questions())
 
 
 def test_budget_stop_is_hard_fail():
@@ -504,6 +560,13 @@ def test_cli_tune_run_writes_ids_and_masked_text_only(env, capsys):
     assert [c["qid"] for c in data["cases"]] == ["a001", "a002", "a009"]
     assert set(data["metrics"]) >= set(THRESHOLDS) and data["tokens_used"] == 240
     assert "40118823" not in written + out and LEAK not in written and Q_SWIFT.question not in out and Q_FOOTBALL.question not in out
+
+
+def test_cli_voice_channel_sends_below_floor_words_and_goodbyes_to_the_model(env, capsys):
+    code, sdk = run(env, "--set", "tune", "--no-judge", "--channel", "voice", replies=[text_reply("A SWIFT payment costs £15 [1].")] * 8)
+    data = json.loads(env.json.read_text())
+    assert len(sdk.calls) == 8 and data["below_floor"]["goodbye_end_call"] == [0, 5] and data["below_floor"]["below_floor"] == [1, 3]
+    assert "voice below the floor: below_floor 1/3" in capsys.readouterr().out
 
 
 def test_cli_sample_takes_the_first_n_in_id_order(env):

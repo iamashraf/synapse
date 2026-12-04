@@ -29,9 +29,11 @@ from synapse.workers import lines
 
 log = logging.getLogger(__name__)
 
-# One voice for every agent, so the caller hears no change at a handoff: the session's text-to-speech is built from
-# this, and the cache keys on it.
-VOICE = {"model": "kokoro", "voice": "af_heart", "response_format": "wav"}
+# One voice per call, for every agent, so the caller hears no change at a handoff: the session's text-to-speech is built
+# from this with the call's voice (call_voice), and the cache keys on both.
+VOICES = ("af_heart", "am_michael")  # female (the default) and a clear American male, both in voices-v1.0.bin
+VOICE = {"model": "kokoro", "voice": VOICES[0], "response_format": "wav"}
+VOICE_SETTING = "SPEECH_VOICE"  # one of VOICES speaks every call in that voice (demo recording); unset or empty: per call
 SAMPLE_RATE, SPEED = 24000, 1.0  # the openai plugin's defaults, named so a key cannot drift from what is requested
 DIR_SETTING = "FIXED_AUDIO_DIR"
 REVISION_SETTING = "TTS_MODEL_REV"  # bump it when the Kokoro model, voices file or speed changes: the cache is kept per revision
@@ -173,18 +175,39 @@ def sentences() -> tuple[str, ...]:
     return tuple(dict.fromkeys(s for s in found if s))
 
 
+def voices() -> tuple[str, ...]:
+    """The voices calls are spoken in: SPEECH_VOICE alone when set, else all of VOICES. A bad value stops the worker at start."""
+    forced = os.environ.get(VOICE_SETTING, "")
+    if forced and forced not in VOICES:
+        raise ValueError(f"{VOICE_SETTING} must be empty or one of {', '.join(VOICES)}")
+    return (forced,) if forced else VOICES
+
+
+def call_voice(call_id: str) -> str:
+    """The call's voice, from its id alone, so a replacement worker (after a crash, a redeploy or a person's hand-back)
+    picks the same one. sha256, not hash(): Python salts hash() per process. No id (a test, a tool): the first voice."""
+    vs = voices()
+    return vs[hashlib.sha256(call_id.encode()).digest()[0] % len(vs)] if call_id else vs[0]
+
+
 def key(text: str, *, model: str, voice: str, response_format: str, sample_rate: int, speed: float) -> str:
     return hashlib.sha256(json.dumps([text, model, voice, response_format, sample_rate, speed]).encode()).hexdigest()
 
 
-def _fixed_key(text: str) -> str:
-    return key(text, **VOICE, sample_rate=SAMPLE_RATE, speed=SPEED)
+def _fixed_key(text: str, voice: str = VOICE["voice"]) -> str:
+    return key(text, **{**VOICE, "voice": voice}, sample_rate=SAMPLE_RATE, speed=SPEED)
+
+
+def _fixed_items() -> dict[str, tuple[str, str]]:
+    """key -> (voice, sentence): every fixed sentence in every voice in use."""
+    found = sentences()  # once: the tokenizer is not free
+    return {_fixed_key(s, v): (v, s) for v in voices() for s in found}
 
 
 @functools.cache  # built once: every cache miss asks it, and the text-to-speech tokenizer is not free
 def fixed_keys() -> dict[str, str]:
-    """key -> sentence, for every fixed sentence under the session's voice settings. The cache never holds more."""
-    return {_fixed_key(s): s for s in sentences()}
+    """key -> sentence, for every fixed sentence under the session's settings, in each voice in use. The cache never holds more."""
+    return {k: s for k, (_, s) in _fixed_items().items()}
 
 
 def directory() -> Path | None:
@@ -260,10 +283,10 @@ def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
             transport = RotatingTransport(ClientTls.from_env())
         with httpx.Client(base_url=base_url, headers={"Authorization": f"Bearer {api_key}", **WARM_HEADERS}, timeout=WARM_TIMEOUT,
                           transport=transport) as http:
-            todo = dict(fixed_keys())
+            todo = _fixed_items()
             while todo:
                 progressed = False
-                for k, text in list(todo.items()):
+                for k, (voice, text) in list(todo.items()):
                     if (d / f"{k}.wav").exists():
                         del todo[k]
                         progressed = True
@@ -273,7 +296,7 @@ def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
                                 del todo[k]
                                 progressed = True
                                 continue
-                            r = http.post("/audio/speech", json={"input": text, "speed": SPEED, **VOICE})
+                            r = http.post("/audio/speech", json={"input": text, "speed": SPEED, **VOICE, "voice": voice})
                             r.raise_for_status()
                             if not r.content.startswith(b"RIFF"):
                                 raise ValueError("the service did not answer with a WAV")
@@ -315,8 +338,8 @@ def choose_directory() -> None:
         os.environ[DIR_SETTING] = tempfile.mkdtemp(prefix="synapse-fixed-audio-")  # mode 0700
 
 
-def cached_tts(**kw):
-    """The session's text-to-speech: the openai plugin's, replaying a fixed sentence's audio instead of asking the
+def cached_tts(voice: str = VOICE["voice"], **kw):
+    """The session's text-to-speech, in `voice`: the openai plugin's, replaying a fixed sentence's audio instead of asking the
     service again. Imported here, not at module level, as the plugin registers itself on import."""
     from livekit.agents import tts
     from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS
@@ -346,4 +369,4 @@ def cached_tts(**kw):
 
     if kw.get("client") is None and kw.get("base_url"):  # https: a per-session mutual-TLS client; http: the plugin's own
         kw["client"] = openai_client(kw["base_url"], FRONT_DOOR)
-    return CachedTTS(**{**VOICE, "response_format": live_format}, sample_rate=SAMPLE_RATE, speed=SPEED, **kw)
+    return CachedTTS(**{**VOICE, "voice": voice, "response_format": live_format}, sample_rate=SAMPLE_RATE, speed=SPEED, **kw)

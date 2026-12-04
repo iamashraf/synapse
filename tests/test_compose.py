@@ -356,10 +356,11 @@ def test_the_speech_settings_reach_the_containers_with_the_old_behaviour_as_defa
     assert env["SPEECH_VAD_SILENCE"] == "${SPEECH_VAD_SILENCE:-0.40}"  # empty would be refused by the worker
     for name, default in {"SPEECH_ENDPOINTING": "fixed", "SPEECH_ENDPOINT_MIN": "0.3", "SPEECH_ENDPOINT_MAX": "2.5", "SPEECH_DIGIT_PACE": "0",
                           "SPEECH_DIGIT_MIN": "1.2", "SPEECH_DIGIT_MAX": "4.0", "SPEECH_DIGIT_WINDOW": "20",
-                          "SPEECH_FILLER_VARIANTS": "0", "SPEECH_FILLER_DELAY": "0.6", "SPEECH_AWAY_TIMEOUT": "15"}.items():  # today's behaviour, spelled out
+                          "SPEECH_FILLER_VARIANTS": "1", "SPEECH_FILLER_DELAY": "0.6", "SPEECH_AWAY_TIMEOUT": "15"}.items():  # today's behaviour, spelled out
         assert env[name] == f"${{{name}:-{default}}}"
     assert env["SPEECH_STREAM_TTS"] == "${SPEECH_STREAM_TTS:-}" and env["SPEECH_MIN_SENTENCE_LEN"] == "${SPEECH_MIN_SENTENCE_LEN:-}"
     assert env["SPEECH_FIRST_CHUNK_CHARS"] == "${SPEECH_FIRST_CHUNK_CHARS:-0}"  # built 2026-12-02, off until a live A/B (release notes)
+    assert env["SPEECH_VOICE"] == "${SPEECH_VOICE:-}"  # empty: each call's voice comes from its id; a voice name forces it (demo recording)
 
 
 # studio and studio-assistant (piece 41 T8, pieces 36/37): defined behind a profile, so `stack.sh up` does not start them

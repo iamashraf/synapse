@@ -639,7 +639,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
     monkeypatch.setattr(agent, "flush_job", flush)
     monkeypatch.setattr(agent, "FrontDoor", lambda *a, **kw: None)
     monkeypatch.setattr(agent, "resolve", lambda label: (lambda: f"agent:{label}"))
-    monkeypatch.setattr(agent, "fixed_frames", lambda: [])  # the recorded wav is not in the repository until Task 6
+    monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: [])  # the recorded wav is not in the repository until Task 6
     return ctx
 
 

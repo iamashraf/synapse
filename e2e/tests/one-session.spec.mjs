@@ -10,7 +10,8 @@ import { boundMisses, creds, endUnended, freezeTurns, freezeWindow, gapAfterLine
 
 const lineSrc = readFileSync(`${ROOT}/synapse/workers/lines.py`, 'utf8');
 const fixed = (name) => lineSrc.match(new RegExp(`^${name} = "([^"]*)"`, 'm'))[1];
-const FILLER = [...lineSrc.match(/^FILLER = \(([^)]*)\)/m)[1].matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+// every waiting line: FILLER and the first-fire variants (rotated by default)
+const FILLER = ['FILLER', 'FILLER_FIRST'].flatMap((n) => [...lineSrc.match(new RegExp(`^${n} = \\(([^)]*)\\)`, 'm'))[1].matchAll(/"([^"]*)"/g)].map((m) => m[1]));
 const NOT_CONFIRMED = fixed('FREEZE_NOT_CONFIRMED'), ASK_AGAIN = fixed('FREEZE_ASK_AGAIN');
 const C = creds('C1001');
 // gaps asked for; the pause really inside each line (the gap plus the parts' tails and lead-ins, 120 to 170 ms) is measured and asserted below

@@ -27,13 +27,15 @@ class Service:
     """A text-to-speech service that counts what it is asked for."""
 
     def __init__(self, body: bytes | None = None, fail: bool = False):
-        self.asked, self.body, self.fail = [], body or wav(), fail
+        self.asked, self.voices, self.body, self.fail = [], [], body or wav(), fail
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if self.fail:
             raise httpx.ConnectError("down")
         import json
-        self.asked.append(json.loads(request.content)["input"])
+        req = json.loads(request.content)
+        self.asked.append(req["input"])
+        self.voices.append(req["voice"])
         return httpx.Response(200, content=self.body, headers={"content-type": "audio/wav"})
 
     @property
@@ -69,7 +71,7 @@ def test_every_constant_line_is_in_the_fixed_set_and_the_read_back_is_not():
 
 
 def test_the_fixed_set_is_small_and_the_cache_never_holds_more(tmp_path):
-    assert len(fixed_audio.fixed_keys()) == 122  # FEEDBACK_ASK and GOODBYE (its Goodbye is shared) make 122; STILL_THERE (the idle prompt) makes 120; TURN_LIMIT adds two sentences (its Goodbye is shared), so 119; the take-over line (two sentences) makes 117; 60 on integration-3; the verification, forget, voice-forget and enrolment lines bring it to 105; the six constant escalation lines (escalation-waiting-r, nine sentences) make 114; FILTER_APOLOGY reuses MODEL_TROUBLE (one sentence fewer, twice), so 112; the transferred line adds one new sentence (its second is the queued line's), so 113; ENTRY_ASK (spoken by the knowledge worker, one sentence) was missing from the set, so 114; the escalation cap line (ADR 0097) makes 115; a new line must update this count
+    assert len(fixed_audio.sentences()) == 123 and len(fixed_audio.fixed_keys()) == 123 * len(fixed_audio.VOICES)  # each sentence once per voice; the filler rewrite (five lines, one more than before) makes 123; FEEDBACK_ASK and GOODBYE (its Goodbye is shared) make 122; STILL_THERE (the idle prompt) makes 120; TURN_LIMIT adds two sentences (its Goodbye is shared), so 119; the take-over line (two sentences) makes 117; 60 on integration-3; the verification, forget, voice-forget and enrolment lines bring it to 105; the six constant escalation lines (escalation-waiting-r, nine sentences) make 114; FILTER_APOLOGY reuses MODEL_TROUBLE (one sentence fewer, twice), so 112; the transferred line adds one new sentence (its second is the queued line's), so 113; ENTRY_ASK (spoken by the knowledge worker, one sentence) was missing from the set, so 114; the escalation cap line (ADR 0097) makes 115; a new line must update this count
     service = Service()
     assert fixed_audio.warm("http://tts/v1", transport=service.transport) == len(fixed_audio.fixed_keys())
     assert len(list((tmp_path / "fixed").glob("*.wav"))) == len(fixed_audio.fixed_keys())
@@ -82,7 +84,7 @@ def test_the_fixed_set_is_small_and_the_cache_never_holds_more(tmp_path):
 def test_warm_up_asks_once_per_sentence_and_not_again(tmp_path):
     service = Service()
     n = fixed_audio.warm("http://tts/v1", transport=service.transport)
-    assert n == len(service.asked) == len(set(service.asked))
+    assert n == len(service.asked) == len(set(zip(service.voices, service.asked)))
     assert fixed_audio.warm("http://tts/v1", transport=service.transport) == 0 and len(service.asked) == n
 
 
@@ -193,7 +195,7 @@ def test_the_worker_starts_serving_while_the_fixed_lines_are_still_being_synthes
         order.append("warm done")
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: None)
     monkeypatch.setattr(agent, "load_prompts", lambda: None)
-    monkeypatch.setattr(agent, "fixed_frames", lambda: [])  # the recorded wav is not in the repository until Task 6
+    monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: [])  # the recorded wav is not in the repository until Task 6
     monkeypatch.setattr(agent.dependency_health, "start", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "warm", slow_warm)
@@ -279,7 +281,7 @@ def test_the_worker_starts_the_retrying_warm_up_in_a_daemon_thread(monkeypatch):
         seen.set()
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: None)
     monkeypatch.setattr(agent, "load_prompts", lambda: None)
-    monkeypatch.setattr(agent, "fixed_frames", lambda: [])  # the recorded wav is not in the repository until Task 6
+    monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: [])  # the recorded wav is not in the repository until Task 6
     monkeypatch.setattr(agent.dependency_health, "start", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "warm_retrying", retrying)
@@ -299,7 +301,7 @@ def test_two_workers_sharing_the_directory_synthesise_each_sentence_once(tmp_pat
     for w in workers:
         w.join(60)
     n = len(fixed_audio.fixed_keys())
-    assert len(service.asked) == n == len(set(service.asked)) and sum(results) == n
+    assert len(service.asked) == n == len(set(zip(service.voices, service.asked))) and sum(results) == n
     assert not list((tmp_path / "fixed").glob("*.claim"))
 
 
@@ -337,3 +339,83 @@ def test_warm_up_requests_say_they_are_warm_up(tmp_path):
     transport = httpx.MockTransport(lambda r: seen.append(r.headers.get("x-synapse-priority")) or service(r))
     fixed_audio.warm("http://tts/v1", transport=transport)
     assert seen and set(seen) == {"warm"}
+
+
+# --- one voice per call: female or male, chosen from the call id, kept for the whole call
+
+@pytest.fixture
+def per_call(monkeypatch):
+    monkeypatch.delenv(fixed_audio.VOICE_SETTING, raising=False)
+    fixed_audio.fixed_keys.cache_clear()
+    yield
+    fixed_audio.fixed_keys.cache_clear()
+
+
+def test_the_call_voice_is_fixed_by_the_call_id_and_both_voices_are_used(per_call):
+    ids = [f"call-{n}" for n in range(40)]
+    assert [fixed_audio.call_voice(i) for i in ids] == [fixed_audio.call_voice(i) for i in ids]  # a replacement worker agrees
+    assert {fixed_audio.call_voice(i) for i in ids} == set(fixed_audio.VOICES) == {"af_heart", "am_michael"}
+    assert fixed_audio.call_voice("") == "af_heart" == fixed_audio.VOICE["voice"]  # no call id: the female default
+
+
+def test_the_call_voice_does_not_depend_on_the_process(per_call):
+    import os
+    import subprocess
+    import sys
+    code = "from synapse.workers import fixed_audio as f; print([f.call_voice(f'c{n}') for n in range(20)])"
+    runs = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                           env={**os.environ, "PYTHONHASHSEED": seed}).stdout for seed in ("1", "2")}
+    assert len(runs) == 1 and runs.pop().strip() == str([fixed_audio.call_voice(f"c{n}") for n in range(20)])
+
+
+@pytest.mark.parametrize("forced", ["af_heart", "am_michael"])
+def test_speech_voice_forces_one_voice_for_every_call_and_warms_only_it(per_call, monkeypatch, forced):
+    monkeypatch.setenv(fixed_audio.VOICE_SETTING, forced)
+    assert fixed_audio.voices() == (forced,) and {fixed_audio.call_voice(f"c{n}") for n in range(20)} == {forced}
+    service = Service()
+    assert fixed_audio.warm("http://tts/v1", transport=service.transport) == len(fixed_audio.sentences())
+    assert set(service.voices) == {forced}
+
+
+def test_a_bad_speech_voice_is_refused_without_echoing_it(per_call, monkeypatch):
+    monkeypatch.setenv(fixed_audio.VOICE_SETTING, "zz_secret")
+    with pytest.raises(ValueError, match=fixed_audio.VOICE_SETTING) as e:
+        fixed_audio.voices()
+    assert "zz_secret" not in str(e.value)
+
+
+def test_both_voices_are_warmed_each_sentence_in_its_own_voice(per_call):
+    service = Service()
+    n = fixed_audio.warm("http://tts/v1", transport=service.transport)
+    assert n == len(fixed_audio.fixed_keys()) == 2 * len(fixed_audio.sentences())
+    assert sorted(zip(service.voices, service.asked)) == sorted((v, s) for v in fixed_audio.VOICES for s in fixed_audio.sentences())
+
+
+def test_a_male_call_replays_its_own_voices_audio_and_never_the_female_one(per_call, tmp_path):
+    import asyncio
+    first = fixed_audio.sentences()[0]
+    d = tmp_path / "fixed"
+    d.mkdir()
+    (d / f"{fixed_audio._fixed_key(first, 'af_heart')}.wav").write_bytes(wav())  # only the female audio is on disk
+    live = Service()
+    asyncio.run(spoken(fixed_audio.cached_tts(voice="am_michael", client=live.client()), first))
+    assert live.asked == [first] and live.voices == ["am_michael"]  # synthesised live in the call's voice
+    (d / f"{fixed_audio._fixed_key(first, 'am_michael')}.wav").write_bytes(wav())
+    asyncio.run(spoken(fixed_audio.cached_tts(voice="am_michael", client=live.client()), first))
+    assert live.asked == [first]  # now replayed
+
+
+def test_the_session_speaks_in_the_calls_voice(per_call, monkeypatch, no_llm_prewarm):
+    import asyncio
+    from types import SimpleNamespace
+
+    from synapse.workers import agent
+    monkeypatch.setenv("STT_URL", "http://127.0.0.1:1/v1")
+    monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    male = next(f"c{n}" for n in range(100) if fixed_audio.call_voice(f"c{n}") == "am_michael")
+
+    async def build():
+        return agent.build_session(None, SimpleNamespace(call_id=male))
+    t = asyncio.run(build()).tts
+    assert getattr(t, "_wrapped_tts", t)._opts.voice == "am_michael"

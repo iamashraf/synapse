@@ -11,7 +11,7 @@ import { creds, endUnended, keypadVerify, parseTurnMetrics, resetBank, serviceLo
 
 const OUT = `${ROOT}/results/first-speech`;
 const ENV_KEYS = ['TTS_STREAM', 'SPEECH_STREAM_TTS', 'SPEECH_MIN_SENTENCE_LEN', 'SPEECH_FIRST_CHUNK_CHARS', 'STT_MODEL', 'SPEECH_ENDPOINTING', 'SPEECH_ENDPOINT_MIN', 'SPEECH_ENDPOINT_MAX',
-  'SPEECH_DIGIT_PACE', 'SPEECH_DIGIT_MIN', 'SPEECH_DIGIT_MAX', 'SPEECH_DIGIT_WINDOW', 'SPEECH_FILLER_VARIANTS', 'SPEECH_FILLER_DELAY'];
+  'SPEECH_DIGIT_PACE', 'SPEECH_DIGIT_MIN', 'SPEECH_DIGIT_MAX', 'SPEECH_DIGIT_WINDOW', 'SPEECH_FILLER_VARIANTS', 'SPEECH_FILLER_DELAY', 'SPEECH_VOICE'];
 const METRICS = ['transcription_delay', 'end_of_turn_delay', 'llm_node_ttft', 'tts_node_ttfb'];
 const LINES = { content: 'What can you help me with today?', yesno: 'Is this Synapse Bank?', tool: 'Am I verified yet?', prime: 'I need help with my card.', slow: 'Which cards do I have?' };
 const PAUSED = ['Can you tell me', 'what your name is?'];

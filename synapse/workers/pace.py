@@ -30,7 +30,7 @@ class Settings:
     digit_min: float = 1.2
     digit_max: float = 4.0
     digit_window: float = 20.0
-    filler_variants: bool = False
+    filler_variants: bool = True  # the first waiting line rotates per call, so no line is heard twice in a row; 0 keeps FILLER[0]
     filler_delay: float = 0.6
     away_timeout: float = 15.0
 

@@ -142,10 +142,33 @@ def test_load_fixed_audio_missing_file(tmp_path):
 
 
 def test_missing_fixed_audio_stops_startup(tmp_path, monkeypatch):
-    monkeypatch.setattr(agent, "TTS_DOWN_WAV", tmp_path / "tts_down.wav")
-    monkeypatch.setattr(agent, "_frames", None)
-    with pytest.raises(SystemExit, match="tts_down.wav"):
-        agent.fixed_frames()
+    monkeypatch.setattr(agent, "tts_down_wav", lambda voice: tmp_path / f"tts_down_{voice}.wav")
+    monkeypatch.setattr(agent, "_frames", {})
+    with pytest.raises(SystemExit, match="tts_down_am_michael.wav"):
+        agent.fixed_frames("am_michael")
+
+
+def test_each_voice_has_its_own_recorded_line_and_the_female_one_keeps_its_name():
+    from synapse.workers import fixed_audio
+    assert faults.tts_down_wav("af_heart") == faults.TTS_DOWN_WAV
+    paths = {faults.tts_down_wav(v) for v in fixed_audio.VOICES}
+    assert len(paths) == len(fixed_audio.VOICES) and all(p.exists() for p in paths)
+    assert len({p.read_bytes() for p in paths}) == len(paths)  # a male call never hears the female recording
+
+
+def test_the_worker_checks_every_voices_recording_at_start(monkeypatch):
+    from synapse.workers import fixed_audio
+    asked = []
+    monkeypatch.delenv(fixed_audio.VOICE_SETTING, raising=False)
+    monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: None)
+    monkeypatch.setattr(agent, "load_prompts", lambda: None)
+    monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: asked.append(voice) or [])
+    monkeypatch.setattr(agent.dependency_health, "start", lambda: None)
+    monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)
+    monkeypatch.setattr(agent.fixed_audio, "warm_retrying", lambda url: None)
+    monkeypatch.setattr(agent.cli, "run_app", lambda server: None)
+    agent.main()
+    assert asked == list(fixed_audio.VOICES)
 
 
 def test_the_entrypoint_installs_the_fault_handlers(monkeypatch):
@@ -155,6 +178,19 @@ def test_the_entrypoint_installs_the_fault_handlers(monkeypatch):
     monkeypatch.setattr(agent, "install_fault_handlers", lambda session, frames: got.append(frames))
     asyncio.run(agent.entrypoint(ctx))
     assert got == [[]]  # the frames fake_job_ctx gives
+
+
+def test_the_entrypoint_plays_the_recorded_line_in_the_calls_voice(monkeypatch):
+    import asyncio
+
+    from synapse.workers import fixed_audio
+    monkeypatch.delenv(fixed_audio.VOICE_SETTING, raising=False)
+    ctx = fake_job_ctx(monkeypatch)
+    voices = []
+    monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: voices.append(voice) or [])
+    monkeypatch.setattr(agent, "install_fault_handlers", lambda session, frames: None)
+    asyncio.run(agent.entrypoint(ctx))
+    assert voices == [fixed_audio.call_voice("c1")]
 
 
 # --- dependency health
@@ -226,12 +262,14 @@ def test_health_command_fails_when_a_probe_fails(monkeypatch):
     assert health.main() == 1
 
 
-def test_the_shipped_tts_down_recording_loads():
-    """ADR 0062: the worker refuses to start without it, so the repo must carry a real, audible recording."""
+@pytest.mark.parametrize("voice", ["af_heart", "am_michael"])
+def test_the_shipped_tts_down_recording_loads(voice):
+    """ADR 0062: the worker refuses to start without it, so the repo must carry a real, audible recording per voice."""
     import wave
     import numpy as np
-    frames = load_fixed_audio(faults.TTS_DOWN_WAV)  # FileNotFoundError when absent: the container would crash-loop
+    path = faults.tts_down_wav(voice)
+    frames = load_fixed_audio(path)  # FileNotFoundError when absent: the container would crash-loop
     assert len(frames) >= 100  # at least 2 s of 20 ms frames
-    with wave.open(str(faults.TTS_DOWN_WAV)) as w:
+    with wave.open(str(path)) as w:
         pcm = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(float)
     assert np.sqrt((pcm ** 2).mean()) > 500  # not silence

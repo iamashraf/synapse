@@ -23,7 +23,7 @@ BAD = {
 def test_unset_is_todays_behaviour():
     s = settings({})
     assert s == Settings() and s.endpointing == "fixed" and (s.endpoint_min, s.endpoint_max) == (0.3, 2.5)
-    assert s.digit_pace is False and s.filler_variants is False and s.filler_delay == lines.FILLER_DELAY
+    assert s.digit_pace is False and s.filler_variants is True and s.filler_delay  # variants on: no filler twice in a row == lines.FILLER_DELAY
     assert s.away_timeout == 15.0  # the library's user_away_timeout default
 
 

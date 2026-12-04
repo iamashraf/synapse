@@ -13,11 +13,17 @@ import httpx
 
 from livekit import rtc
 from synapse.tls.clients import sync_transport
+from synapse.workers.fixed_audio import VOICE
 from synapse.workers.lines import STT_DOWN_TEXT, TTS_DOWN_TEXT
 
 log = logging.getLogger(__name__)
 
 TTS_DOWN_WAV = Path(__file__).parent / "audio" / "tts_down.wav"  # recorded with the stack's own voice (plan Task 6)
+
+
+def tts_down_wav(voice: str) -> Path:
+    """The recorded line in the call's voice (scripts/record_tts_down.py): the female one keeps its first name."""
+    return TTS_DOWN_WAV if voice == VOICE["voice"] else TTS_DOWN_WAV.with_name(f"tts_down_{voice}.wav")
 FRAME_SECONDS = 0.02
 REPEAT_SECONDS = 20.0  # the same fixed line is not spoken again within this long
 PROBE_TIMEOUT = 2.0

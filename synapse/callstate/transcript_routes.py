@@ -7,7 +7,7 @@ from fastapi import APIRouter, Header, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.callmemory import RECALL_ITEM_MAX, RECALL_ITEMS, SUMMARY_MAX
-from synapse.guard import mask_partial, screen
+from synapse.guard import cue_state, mask_partial, screen
 from synapse.specialists import tier_ok
 
 from .ctx import Ctx
@@ -64,6 +64,7 @@ class LineBody(BaseModel):
     timings: Timings | None = None  # an agent line's turn timings
     seg: str | None = Field(None, pattern=SEG)  # the live segment this final ends: its partial row goes in the same step
     truncated: bool = False  # the caller cut the line off: its text is what was played
+    cue: bool = False  # an agent line cut before it named the secret it asks for: the cue window opens as if it had
 
 
 class PartialBody(BaseModel):
@@ -150,6 +151,8 @@ def router(ctx: Ctx) -> APIRouter:
                     ctx.audit(call, "person_line", "refused", "person turn not current")
                     raise HTTPException(409, "person turn not current")
             at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if body.cue and body.who == "agent":
+                cue_state.step(call_id, "pin")  # opens or renews the window; a flag, never text from the worker
             line = add_line(call.setdefault("transcript", []), body.who, body.text, body.seq, at,
                             secrets=(call.get("keypad_token", ""), call.get("worker_token", "")), final=body.final, call_id=call_id,
                             grounding=body.grounding.model_dump() if body.grounding else None,
@@ -220,12 +223,16 @@ def router(ctx: Ctx) -> APIRouter:
                 _gate=ctx.gate("call.transcript_write")):
         """One live partial: an event row replaced per speaker, never a line of the record. 409 once its seg has a final
         or the call ended; an older rev of the current seg is ignored (204, nothing written)."""
-        ctx.worker_call(call_id, authorization)
+        call = ctx.worker_call(call_id, authorization)
         if not partials.admit(call_id, ctx.clock()):
             raise busy
-        with ctx.mutate(call_id) as call:
+        # masked before the lock (the slow part), and no copy of the call: a partial changes nothing on it
+        text, held = mask_partial(body.text + " ", (call.get("keypad_token", ""), call.get("worker_token", "")))
+        at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with ctx.lock:  # the checks and the row in one step: an end or a final cannot land between them
+            call = ctx.worker_call(call_id, authorization)
             if call.get("channel") != "chat":
-                ctx.check_caller(call, x_caller_sid)
+                ctx.check_caller(call, x_caller_sid, read=True)  # read: refuses another sid and binds nothing
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
             if any(l.get("seg") == body.seg for l in call.get("transcript") or []):
@@ -233,9 +240,6 @@ def router(ctx: Ctx) -> APIRouter:
             if any(r["kind"] == "call.transcript_partial" and r["data"].get("who") == body.who and r["data"].get("seg") == body.seg
                    and r["data"].get("rev", -1) >= body.rev for r in ctx.store.live_rows(call_id)):
                 return Response(status_code=204)
-            secrets = (call.get("keypad_token", ""), call.get("worker_token", ""))
-            text, held = mask_partial(body.text + " ", secrets)  # again here: whatever the worker sent, the stored form is masked
-            at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.transcript_partial",
                                    "data": {"who": body.who, "seg": body.seg, "rev": body.rev, "text": text[-MAX_TEXT:],
                                             "held": body.held or held, "channel": call.get("channel", "voice")}, "replaces": "who"}])

@@ -119,12 +119,13 @@ class TurnEvidence:
     def __init__(self) -> None:
         self.ledger = UsageLedger()  # the call's tokens and cost, never reset; the worker logs it once at shutdown
         self.model = MODEL
+        self.fillers: set[str] = set()  # item ids whose generated text was a filler: a cut one holds only its played start
         self.reset()
 
-    @staticmethod
-    def answers(item) -> bool:
+    def answers(self, item) -> bool:
         """An assistant line that answers the turn. A filler only fills the wait: the turn's timings stay for the answer."""
-        return item.type == "message" and item.role == "assistant" and item.text_content not in lines.FILLERS
+        return (item.type == "message" and item.role == "assistant" and item.text_content not in lines.FILLERS
+                and getattr(item, "id", None) not in self.fillers)
 
     def reset(self) -> None:
         self.model_ttft: list[float] = []  # -1.0: the request produced no output
@@ -397,18 +398,25 @@ class CallStateClient:
                 raise
             return await self._read("state", {"state": "unverified"})  # call-state dropped the verification on this request: the state now says so
 
-    async def transcript(self, who, text, final=True, origin=None, grounding=None, timings=None, seg=None, truncated=False) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
+    async def transcript(self, who, text, final=True, origin=None, grounding=None, timings=None, seg=None, truncated=False,
+                         cue=False) -> int | None:  # one line for the live view: its seq on 204, else None; never raises
         seq, self._line_seq = self._line_seq, self._line_seq + 1  # a failed send leaves a gap, which the server accepts
         self._last_seq[who] = seq
-        try:
-            r = await self._http.post(f"/calls/{self.call_id}/transcript",
-                                      json={"who": who, "text": text[:2000], "seq": seq, "final": final,
-                                            "channel": origin or self.origin, **({"grounding": grounding} if grounding else {}),
-                                            **({"timings": timings} if timings else {}), **({"seg": seg} if seg else {}),
-                                            **({"truncated": True} if truncated else {})},  # with seg: the line and its partial's end are one write
-                                      headers=self._sid())
-        except Exception:
+        body = {"who": who, "text": text[:2000], "seq": seq, "final": final, "channel": origin or self.origin,
+                **({"grounding": grounding} if grounding else {}), **({"timings": timings} if timings else {})}
+        live = {**({"seg": seg} if seg else {}), **({"truncated": True} if truncated else {}), **({"cue": True} if cue else {})}
+        try:  # with seg and truncated, the line, its cut and its partial's end are one write
+            r = await self._http.post(f"/calls/{self.call_id}/transcript", json={**body, **live}, headers=self._sid())
+            if r.status_code == 422 and live:  # a call-state from before these fields (a rolling deploy): the line without them
+                log.warning("call_id=%s event=transcript_fields_refused status=422", self.call_id)
+                r = await self._http.post(f"/calls/{self.call_id}/transcript", json=body, headers=self._sid())
+                if r.status_code == 204 and truncated:
+                    await self.transcript_cut(who)
+        except Exception as e:
+            log.warning("call_id=%s event=transcript_not_sent error=%s", self.call_id, type(e).__name__)
             return None
+        if r.status_code != 204:
+            log.warning("call_id=%s event=transcript_refused status=%d", self.call_id, r.status_code)  # the status only, never the text
         return seq if r.status_code == 204 else None  # 0 is a valid seq: callers test `is not None`
 
     async def person_line(self, directive: int, text: str) -> bool:

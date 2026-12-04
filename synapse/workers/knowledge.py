@@ -463,7 +463,8 @@ class KnowledgeAgent(SynapseAgent):
 
     async def llm_node(self, chat_ctx, tools, model_settings):
         ctx = chat_ctx.copy()
-        ctx.items[:] = [i for i in ctx.items if not (i.type == "message" and i.role == "assistant" and i.text_content in lines.FILLERS)]  # code's waiting lines: not the model's words
+        fillers = getattr(getattr(self.session.userdata, "evidence", None), "fillers", set())  # a cut one, by item id
+        ctx.items[:] = [i for i in ctx.items if not (i.type == "message" and i.role == "assistant" and (i.text_content in lines.FILLERS or i.id in fillers))]  # code's waiting lines: not the model's words
         at = self._last_user(ctx.items)
         for i in range(at or 0):  # passages live for one reply: an earlier search's output is not sent again
             if ctx.items[i].type == "function_call_output" and ctx.items[i].name == "search_knowledge":

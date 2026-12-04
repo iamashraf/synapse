@@ -25,6 +25,7 @@ CALL_ID = re.compile(r"[0-9a-f]{32}")
 WATCH_KINDS = ("presence", "queue.counts", "alert.raised", "alert.cleared")  # supervisor-only, ids and counts
 ALERT_EVERY = 5.0  # seconds between alert checks, and only while someone is streaming
 CALL_KINDS = ("call.started", "call.step", "call.transcript", "call.transcript_cut", "call.ended", "escalation")
+LIVE_PER_SESSION, LIVE_TOTAL = 4, 100  # followed-call views: their own budget, apart from /api/events
 LIVE_KINDS = ("call.transcript_partial", "call.speaking")  # per-call live view only: never in the ring, never on /api/events
 
 
@@ -168,17 +169,21 @@ class EventHub:
     def unsubscribe(self, sub: Subscriber) -> None:
         self.subs.discard(sub)
 
-    def acquire(self, sid: str) -> None:
+    def acquire(self, sid) -> None:
+        """A slot of the session's pool: /api/events keys by sid, a live view by ("live", sid), each with its own limits."""
+        live = isinstance(sid, tuple)
+        cap, total = (LIVE_PER_SESSION, LIVE_TOTAL) if live else (self.max_streams, self.max_total)
         with self.lock:
-            if self.streams.get(sid, 0) >= self.max_streams or sum(self.streams.values()) >= self.max_total:
+            if self.streams.get(sid, 0) >= cap or sum(v for k, v in self.streams.items() if isinstance(k, tuple) == live) >= total:
                 raise ApiError(429, "too_many_streams", "This session already has the most live streams it can have.")
             self.streams[sid] = self.streams.get(sid, 0) + 1
 
-    def lease(self, sid: str) -> "Lease":
-        self.acquire(sid)
-        return Lease(self, sid)
+    def lease(self, sid: str, live: bool = False) -> "Lease":
+        key = ("live", sid) if live else sid
+        self.acquire(key)
+        return Lease(self, key)
 
-    def release(self, sid: str) -> None:
+    def release(self, sid) -> None:
         with self.lock:
             if self.streams.get(sid, 0) <= 1:
                 self.streams.pop(sid, None)

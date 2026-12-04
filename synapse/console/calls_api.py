@@ -493,9 +493,10 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
         out = await _watched(call_id, request, who, client and client.get_call, _turns)
         return {**out, "context": await asyncio.to_thread(_context_events, tools, call_id)}
 
-    def may_follow(who: Subject, row: dict) -> bool:
+    def may_follow(user, row: dict) -> bool:
         """Deny by default: a supervisor follows any call; an agent only one offered to them or held by them now."""
-        return authorize(who.user, "calls.watch").allowed or who.user.name in (row.get("live_readers") or [])
+        return authorize(user, "calls.watch").allowed or (authorize(user, "calls.read", {"owner_id": user.id}).allowed
+                                                            and user.name in (row.get("live_readers") or []))
 
     async def fetch(request: Request, who: Subject, call_id: str) -> dict | None:
         try:
@@ -517,20 +518,20 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
         "text/event-stream": {"schema": {"type": "string"}}}}})
     async def live(call_id: str, request: Request, who: Subject = Depends(require("calls.read"))):
         """One followed call's live transcript: a snapshot, then this call's finals, cuts, partials, who is speaking and
-        its end. Partials never go on /events. An agent's stream is checked again on every escalation of the call (and
-        every LIVE_RECHECK seconds) and ends with `revoked` when the call is no longer offered to or held by them."""
+        its end. Partials never go on /events. Every stream is checked again on every escalation of the call and every
+        LIVE_RECHECK seconds (the user's roles now, and for an agent the offer or hold now), and ends with `revoked`."""
         ctx = request.app.state.ctx
         watch = authorize(who.user, "calls.watch").allowed
         if not CALL_ID.fullmatch(call_id) or not (watch or authorize(who.user, "calls.read", {"owner_id": who.user.id}).allowed):
             raise ApiError(404, "not_found", "Nothing was found here.")
         if hub.cause or client is None:
             raise _down(request, who, call_id, hub.cause or "missing")
-        lease = hub.lease(who.sid)
+        lease = hub.lease(who.sid, live=True)
         sub, _, _ = hub.subscribe(None)  # before the read: nothing between the snapshot and the stream is missed
         sub.call_id = call_id
         try:
             row = await fetch(request, who, call_id)
-            if row is None or not may_follow(who, row):
+            if row is None or not may_follow(who.user, row):
                 raise ApiError(404, "not_found", "Nothing was found here.")  # not yours: the same answer as no such call
             try:
                 first = snapshot(row)
@@ -544,12 +545,16 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
             raise
 
         async def still_allowed() -> bool | None:
-            """True or False; None when call-state cannot say. Never allowed by default: the caller ends the stream."""
+            """For every viewer: the user as stored now (roles can change) and the call as call-state has it now. True or
+            False; None when call-state cannot say. Never allowed by default: the caller ends the stream."""
+            user = ctx.users.get(who.user.id)
+            if user is None:
+                return False
             try:
                 r = await client.get_call(call_id)
             except Exception:
                 return None
-            return r is not None and may_follow(who, r)
+            return r is not None and may_follow(user, r)
 
         async def gen():
             try:
@@ -560,8 +565,9 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
                     sub.wake.clear()
                     drained = sub.drain()
                     mine = [ev for ev in drained if ev.kind == "reset" or ev.data.get("id") == call_id]
-                    # an agent's access is checked before any frame of this batch: one after a lost offer never goes out
-                    if not watch and (any(ev.kind == "escalation" for ev in mine) or time.monotonic() - checked >= LIVE_RECHECK):
+                    # access is checked again before any frame of this batch, for every viewer: on an escalation of the call
+                    # and every LIVE_RECHECK seconds, so a lost offer or a lost role never lets another frame out
+                    if any(ev.kind == "escalation" for ev in mine) or time.monotonic() - checked >= LIVE_RECHECK:
                         checked = time.monotonic()
                         allowed = await still_allowed()
                         if allowed is None:  # call-state cannot say: end it, the reconnect goes through the checks again

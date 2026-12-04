@@ -15,7 +15,7 @@ from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse import otel, specialists
-from synapse.guard import cue_state, unquote_caller
+from synapse.guard import cue_state, names_cue, unquote_caller
 from synapse.callstate.limits import env_setting
 from synapse.callstate.store import END_REASONS
 from synapse.providers.factory import make_livekit_llm
@@ -62,6 +62,7 @@ class QueuedLine(NamedTuple):
     timings: dict | None = None  # an agent line's turn timings (turn_timings)
     cut: bool = False  # the library's `interrupted`: the reply was cut off, its text is what our synchroniser saw played
     seg: str | None = None  # the live segment this line ends: call-state drops its partial in the same write
+    cue: bool = False  # a cut reply whose generated text named a secret: call-state opens its cue window from this flag
 TRANSCRIPT_CHARS = 2000  # the most call-state accepts; it masks the whole line first and cuts to 500 itself, so a number is never split by a cut here
 
 # shortcut: plain HTTP on loopback to the call-state and memory services; upgrade before leaving localhost
@@ -375,7 +376,7 @@ async def entrypoint(ctx: JobContext):
             line = await transcript.get()
             try:
                 await client.transcript(line.who, line.text, origin=line.origin, grounding=line.grounding, timings=line.timings,
-                                        seg=line.seg, truncated=line.cut)  # the cut travels with the line: one write, nothing to lose
+                                        seg=line.seg, truncated=line.cut, cue=line.cue)  # the cut travels with the line: one write, nothing to lose
             except Exception as e:  # the type only, never the text
                 log.warning("call %s: transcript post failed: %s", call_id, type(e).__name__)
             transcript.task_done()  # hang_up waits on join(): the goodbye is in the record before the call ends
@@ -547,13 +548,15 @@ async def entrypoint(ctx: JobContext):
     def _(ev):
         nonlocal heard
         item = ev.item
+        # an assistant item holds the played text (our synchroniser); the cue, the digit pace and the filler check read what
+        # was generated, as they did before, so a reply cut off before its "say your PIN" still opens the window
+        replies = live_sink.take_generated() if live_sink is not None and item.type == "message" and item.role == "assistant" else []
+        generated = " ".join(replies) or getattr(item, "text_content", None)
+        if any(t in lines.FILLERS for t in replies):
+            evidence.fillers.add(item.id)  # a cut filler is still a filler: by item, its played start matches no line
         # taken once, before the line is queued: the turn's timings go with the line and on the metrics line below
         answered = evidence.answers(item)
         failed, timed = (failures.take(), evidence.take(item)) if answered else (None, None)
-        # an assistant item holds the played text (our synchroniser); the cue and the digit pace read what was generated,
-        # as they did before, so a reply cut off before its "say your PIN" still opens the window
-        replies = live_sink.take_generated() if live_sink is not None and item.type == "message" and item.role == "assistant" else []
-        generated = " ".join(replies) or getattr(item, "text_content", None)
         if item.type == "agent_handoff":
             deps.digit_pace.release()  # a new agent: the pace belongs to the step that asked
         elif item.type == "message" and item.role == "assistant" and any(t in lines.DIGIT_PROMPTS for t in replies or [item.text_content]):
@@ -581,7 +584,8 @@ async def entrypoint(ctx: JobContext):
                 partials.finish(who, seg)  # the final is queued: its partial is never sent again
                 transcript.put_nowait(QueuedLine(who, text[:TRANSCRIPT_CHARS], origin, grounding,
                                                  turn_timings(timed) if timed is not None else None,
-                                                 item.role == "assistant" and bool(getattr(item, "interrupted", False)), seg))
+                                                 cut := item.role == "assistant" and bool(getattr(item, "interrupted", False)), seg,
+                                                 cut and names_cue(generated or "")))
             except asyncio.QueueFull:
                 log.warning("call %s: transcript line dropped, the queue is full", call_id)
             if item.role == "assistant":  # after the put: a bad line can never cost the transcript its row

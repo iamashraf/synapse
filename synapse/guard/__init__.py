@@ -428,6 +428,12 @@ class _CueState:
 cue_state = _CueState()
 
 
+def names_cue(text: str) -> bool:
+    """Whether a line opens a sensitive-digit cue window (a PIN, OTP, card number, date of birth): the test step() uses."""
+    n = unicodedata.normalize("NFKC", text)
+    return bool(_CUE.search(n) or _CARD_CUE.search(n) or _BIRTH.search(n))
+
+
 def mask_display(text: str, call_id: str | None = None, *, years: bool = False, durations: bool = False) -> str:
     """The one masker for text shown to a person (the console, the wall, the transcript view): mask_output(redact_keypad(text)),
     the chain the stored call summary, the transcript and the trace export use. Tokens, keys and customer ids are withheld whole (redact_secrets). A PIN, a card's last four and a card number
@@ -462,9 +468,9 @@ def mask_partial(raw: str, secrets=()) -> tuple[str, bool]:
         if s:
             raw = raw.replace(s, "[removed]")
     kept = raw
-    if kept and (kept[-1].isalnum() or kept[-1] in "_-"):  # the last word may still grow ("fo" of "four", half a token)
+    if kept and not kept[-1].isspace():  # the last run may still grow ("fo" of "four", "Summer!" of a password, half a token)
         i = len(kept)
-        while i and (kept[i - 1].isalnum() or kept[i - 1] in "_-"):  # "-" too: a hyphen-joined run is one token to redact_secrets
+        while i and not kept[i - 1].isspace():  # the whole run to the last space: punctuation inside a secret joins it
             i -= 1
         kept = kept[:i]
     lost_digit = any(c.isdigit() for c in raw[len(kept):])

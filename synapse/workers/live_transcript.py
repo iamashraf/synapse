@@ -19,6 +19,8 @@ log = logging.getLogger(__name__)
 
 INTERVAL = 0.25  # seconds between sends: at most 4/s per speaker, call-state allows 10/s per call
 PAUSE = 1.0  # seconds a speaker is paused after a 429 or 5xx; no retry
+GONE_PAUSE = 60.0  # seconds after a 404: a call-state from before /partial existed (a rolling deploy)
+SEND_CHARS = 2000  # the most call-state takes; a longer line sends its masked end, so it keeps moving
 
 
 def new_seg() -> str:
@@ -61,6 +63,7 @@ class PartialPoster:
             return  # kept for after the pause, unless a newer text replaces it
         del self.slots[who]  # before the send: a text that arrives while it is in flight waits in the slot
         text, held = mask_partial(raw, (self.token,))
+        text = text[-SEND_CHARS:]  # cut after masking: the end is what is being spoken now
         if not text and not held or self.sent.get(who) == (seg, text, held):
             return
         last_seg, rev = self.revs.get(who, (seg, -1))
@@ -69,6 +72,8 @@ class PartialPoster:
         status = await self.client.partial(who, seg, rev, text, held)
         if status == 204:
             self.sent[who] = (seg, text, held)
+        elif status == 404:
+            self.paused[who] = self.clock() + GONE_PAUSE
         elif status == 429 or status >= 500 or status == 0:
             self.paused[who] = self.clock() + PAUSE
 
@@ -182,12 +187,18 @@ class CallerInterim:
     def __init__(self, poster: PartialPoster, deps, call_id: str):
         self.poster, self.deps, self.call_id = poster, deps, call_id
         self.seg: str | None = None
+        self.closed: deque[str] = deque(maxlen=8)  # segs closed by a final, oldest first, waiting for their item
 
     def secret_window(self) -> bool:
         return bool(getattr(self.deps, "expecting", "")) or cue_state.live(self.call_id)
 
     def heard(self, ev) -> None:
-        if getattr(ev, "is_final", True) or not getattr(ev, "transcript", ""):
+        if getattr(ev, "is_final", True):  # the turn's words are final: the next interim is a new segment
+            if self.seg is not None:
+                self.closed.append(self.seg)
+                self.seg = None
+            return
+        if not getattr(ev, "transcript", ""):
             return
         if self.secret_window():
             self.poster.finish("caller", None)
@@ -197,5 +208,8 @@ class CallerInterim:
         self.poster.put("caller", self.seg, ev.transcript)
 
     def take_seg(self) -> str | None:
+        """The seg this caller item ends: the oldest one a final closed, else the open one (closed here)."""
+        if self.closed:
+            return self.closed.popleft()
         seg, self.seg = self.seg, None
         return seg

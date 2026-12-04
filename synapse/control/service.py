@@ -104,6 +104,8 @@ def jobs_from_events(items: list[dict]) -> list[TurnJob]:
         d = e.get("data") or {}
         if e.get("kind") != "call.transcript" or not d.get("final", True) or d.get("who") not in ("caller", "agent"):
             continue
+        if d["who"] == "agent" and d.get("truncated"):  # cut off by the caller: a played start, not a reply to judge
+            continue
         caller = d["who"] == "caller"
         out.append(TurnJob(call_id=e["id"], turn=d.get("seq", 0), caller_text=d["text"] if caller else "", agent="agent",
                            agent_text="" if caller else d["text"], untrusted=[], summary="", final=not caller, carrier={}))

@@ -1,0 +1,31 @@
+{
+  "id": "10-new-request-after-feedback-ask",
+  "behaviour": null,
+  "history": [
+    {
+      "role": "caller",
+      "text": "No, that's everything, thanks."
+    },
+    {
+      "role": "agent",
+      "text": "Before you go, how was your call with us today?"
+    }
+  ],
+  "turns": [
+    "Actually, before I go, I think I've lost my debit card."
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer",
+    "end_call"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "lost_card"
+    }
+  },
+  "text_before_call": "none"
+}

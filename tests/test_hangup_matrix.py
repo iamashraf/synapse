@@ -24,7 +24,7 @@ from synapse.workers.human import StaffOnCall, end_call_no_colleague
 
 @pytest.fixture(autouse=True)
 def flag_off(monkeypatch):
-    monkeypatch.delenv("SYNAPSE_CLOSING_FEEDBACK", raising=False)
+    monkeypatch.setenv("SYNAPSE_CLOSING_FEEDBACK", "0")
 
 
 # --- call-state: one reason per call, the room goes with the call

@@ -1,0 +1,26 @@
+{
+  "id": "07-end-call-after-declining-feedback",
+  "behaviour": null,
+  "history": [
+    {
+      "role": "caller",
+      "text": "No, that's everything, thanks."
+    },
+    {
+      "role": "agent",
+      "text": "Before you go, how was your call with us today?"
+    }
+  ],
+  "turns": [
+    "No thanks, I'm fine."
+  ],
+  "ends_turn": [
+    "end_call",
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "end_call",
+    "arguments": {}
+  },
+  "text_before_call": "none"
+}

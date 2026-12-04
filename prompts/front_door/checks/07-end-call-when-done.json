@@ -1,0 +1,29 @@
+{
+  "id": "07-end-call-when-done",
+  "behaviour": null,
+  "history": [
+    {
+      "role": "caller",
+      "text": "Is this Synapse Bank?"
+    },
+    {
+      "role": "agent",
+      "text": "Yes, it is. What can I help you with today?"
+    }
+  ],
+  "turns": [
+    "Oh good. No, that's everything, thanks. Bye."
+  ],
+  "ends_turn": [
+    "transfer",
+    "end_call"
+  ],
+  "expect_call": {
+    "name": "end_call",
+    "arguments": {}
+  },
+  "text_before_call": "none",
+  "tool_results": {
+    "check_verification": "unverified"
+  }
+}

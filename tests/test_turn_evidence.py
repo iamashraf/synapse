@@ -175,7 +175,8 @@ def test_timing_a_tool_leaves_what_the_model_is_told_about_it_unchanged():
     from synapse.workers.lost_card import LostCard
     got = {cls.__name__: {t["function"]["name"]: (t["function"]["description"].split("\n")[0], sorted(t["function"]["parameters"]["properties"]))
                           for t in ToolContext(cls(instructions="x").tools).parse_function_tools("openai")} for cls in (FrontDoor, LostCard)}
-    assert got["FrontDoor"] == {"check_verification": ("Check how far the caller has verified. Returns only unverified, voice_verified or strong_verified.", []),
+    assert got["FrontDoor"] == {"end_call": ("Call this when the caller says they have nothing more and want to finish the call. The first call asks the caller for brief feedback; the system speaks it. After they answer or decline, call it again: the system says goodbye and ends the call. If they raise a new request instead, help them and do not call it. Say nothing yourself when you call it.", []),
+                                "check_verification":("Check how far the caller has verified. Returns only unverified, voice_verified or strong_verified.", []),
                                 "forget_me": ('Call when the caller asks to delete their saved data or their voice profile. Use scope voice for "forget my voice", "delete my voiceprint", "stop recognising my voice" (deletes only the voice profile and the consent to it). Use scope everything for "forget me" (deletes the saved data from earlier calls and the voice profile). Both ask for a spoken yes first.', ["scope"]),
                                 "transfer": ("Hand the caller to another team: a team name from your Tools section, or front_door for the main menu.", ["target"]),
                                 "verify_caller": ("Verify the caller. Call it when a transfer was refused because the caller must verify first. Use level voice", ["level"])}

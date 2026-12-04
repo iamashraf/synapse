@@ -67,6 +67,7 @@ class CallsConfig:
     max_streams: int = 3
     max_total: int = 50
     backoff_cap: float = 10.0
+    long_poll: float = 0.0  # seconds call-state holds a feed read for a new row; the gateway sets 10 (no 1 s poll then)
 
 
 class CallBase(BaseModel):
@@ -299,7 +300,8 @@ class _Models:
 
 def make_hub(calls: CallsConfig) -> events.EventHub:
     return events.EventHub(calls.client, _Models, ring_size=calls.ring_size, queue_size=calls.queue_size,
-                           max_streams=calls.max_streams, max_total=calls.max_total, poll_interval=calls.poll_interval, backoff_cap=calls.backoff_cap)
+                           max_streams=calls.max_streams, max_total=calls.max_total, poll_interval=calls.poll_interval, backoff_cap=calls.backoff_cap,
+                           long_poll=calls.long_poll)
 
 
 @contextmanager

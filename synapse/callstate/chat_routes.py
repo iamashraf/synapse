@@ -36,7 +36,20 @@ async def stream(ctx: Ctx, call_id: str, after: int):
     `partial` (a line still being spoken, masked) and `speaking` frames when they change; they carry no id, since a
     reconnect gets the current ones again."""
     sent, state, last, shown = set(), None, time.monotonic(), {}
+    ev = asyncio.Event()
+    me = (asyncio.get_running_loop(), ev)
+    ctx.store.watch_events(call_id, me)  # a new row of this call (a line, a partial, the end) wakes the stream at once
+    try:
+        async for frame in _frames(ctx, call_id, after, sent, shown, ev):
+            yield frame
+    finally:
+        ctx.store.unwatch_events(call_id, me)
+
+
+async def _frames(ctx: Ctx, call_id: str, after: int, sent: set, shown: dict, ev: asyncio.Event):
+    state, last = None, time.monotonic()
     while True:
+        ev.clear()
         call = await asyncio.to_thread(ctx.fresh, call_id)
         secrets = (call.get("keypad_token", ""), call.get("worker_token", ""))
         for l in call.get("transcript") or []:
@@ -68,7 +81,10 @@ async def stream(ctx: Ctx, call_id: str, after: int):
             if who in _ROLE and shown.get(("s", who)) != on:
                 shown[("s", who)] = on
                 yield _frame("speaking", {"role": _ROLE[who], "on": on})
-        await asyncio.sleep(POLL_S)
+        try:  # a row wakes it; POLL_S still bounds what has no row (the person state, the voice status)
+            await asyncio.wait_for(ev.wait(), POLL_S)
+        except asyncio.TimeoutError:
+            pass
         if time.monotonic() - last >= PING_S:
             last = time.monotonic()
             yield ": ping\n\n"

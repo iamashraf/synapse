@@ -166,6 +166,7 @@ class Store:
         self.conn.execute("CREATE TABLE IF NOT EXISTS call_tries(call_id TEXT, customer_id TEXT, PRIMARY KEY(call_id, customer_id))")
         self._waiters: dict[str, set] = {}  # call id -> {(loop, asyncio.Event)} of long-polls waiting for a message
         self._wlock = threading.Lock()
+        self._ev_waiters: dict[str | None, set] = {}  # call id (None: any call) -> {(loop, asyncio.Event)} waiting for an event row
 
     @contextmanager
     def tx(self):
@@ -212,6 +213,7 @@ class Store:
                                   (r["call_id"], r["trace_id"], r["at"], r["kind"], json.dumps(r["data"])))
             self.conn.execute("DELETE FROM call_events WHERE seq <= "
                               "(SELECT seq FROM call_events ORDER BY seq DESC LIMIT 1 OFFSET ?)", (EVENT_CAP,))
+            self.wake_events({r["call_id"] for r in rows})
         if self.conn.in_transaction:
             write()
         else:
@@ -295,6 +297,25 @@ class Store:
 
     def last_inbound(self, call_id: str) -> int:
         return self.conn.execute("SELECT COALESCE(MAX(id), 0) FROM chat_inbound WHERE call_id=?", (call_id,)).fetchone()[0]
+
+    def wake_events(self, call_ids) -> None:
+        """Wake the waits parked on these calls' event rows and on any row. They re-read under the store lock, so they see
+        the rows only once the writer's transaction is done; a rolled-back write wakes them for nothing, which is harmless."""
+        with self._wlock:
+            for key in (*call_ids, None):
+                for loop, ev in self._ev_waiters.get(key, ()):
+                    loop.call_soon_threadsafe(ev.set)
+
+    def watch_events(self, key: str | None, waiter: tuple) -> None:
+        with self._wlock:
+            self._ev_waiters.setdefault(key, set()).add(waiter)
+
+    def unwatch_events(self, key: str | None, waiter: tuple) -> None:
+        with self._wlock:
+            if (w := self._ev_waiters.get(key)) is not None:
+                w.discard(waiter)
+                if not w:
+                    del self._ev_waiters[key]
 
     def watch_inbound(self, call_id: str, waiter: tuple) -> None:
         with self._wlock:

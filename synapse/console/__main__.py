@@ -85,7 +85,7 @@ def retrieval_config(env=os.environ) -> RetrievalConfig:
 
 def calls_config() -> CallsConfig | None:
     url = os.environ.get("CONSOLE_CALLSTATE_URL")
-    return CallsConfig(client=HttpCallState(url, staff_token_file=os.environ.get("STAFF_TOKEN_FILE"))) if url else None
+    return CallsConfig(client=HttpCallState(url, staff_token_file=os.environ.get("STAFF_TOKEN_FILE")), long_poll=10.0) if url else None
 
 
 def sim_config(env=os.environ):

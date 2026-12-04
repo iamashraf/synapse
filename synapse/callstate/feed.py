@@ -1,4 +1,5 @@
 """GET /staff/events: the staff event feed, paged by seq. Uses only Ctx."""
+import asyncio
 import sqlite3
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -20,21 +21,48 @@ def _int(raw: str | None, lo: int, hi: int | None = None) -> int | None:
     return v
 
 
+MAX_WAIT = 10  # seconds a feed read may wait for a row
+
+
 def router(ctx: Ctx) -> APIRouter:
     from synapse.callstate.staff_auth import staff_auth  # built by another session; imported late
     auth = staff_auth(ctx)
     r = APIRouter(dependencies=[Depends(auth)])
 
-    @r.get("/staff/events")
-    def events(after: str | None = None, limit: str = "200"):
-        after_n, limit_n = _int(after, 0), _int(limit, 1, 500)
+    def read(after_n, limit_n):
         try:
             with ctx.lock:  # one shared connection: the console and the observer poll this at once from threadpool threads
-                if after_n is None:
-                    return {"items": [], "next": ctx.store.last_seq(), "gap": False}
-                rows, nxt, gap = ctx.store.events_after(after_n, limit_n)
+                return ctx.store.events_after(after_n, limit_n)
         except sqlite3.Error:
             raise HTTPException(503, "state unavailable") from None
+
+    @r.get("/staff/events")
+    async def events(after: str | None = None, limit: str = "200", wait: str = "0"):
+        """`wait` (0 to 10 s): with no row after `after`, answer as soon as one is written, or empty after `wait`."""
+        after_n, limit_n, wait_n = _int(after, 0), _int(limit, 1, 500), _int(wait, 0, MAX_WAIT)
+        if after_n is None:
+            def last():
+                try:
+                    with ctx.lock:
+                        return ctx.store.last_seq()
+                except sqlite3.Error:
+                    raise HTTPException(503, "state unavailable") from None
+            return {"items": [], "next": await asyncio.to_thread(last), "gap": False}
+        rows, nxt, gap = await asyncio.to_thread(read, after_n, limit_n)
+        if not rows and wait_n:
+            ev = asyncio.Event()
+            me = (asyncio.get_running_loop(), ev)
+            ctx.store.watch_events(None, me)  # registered before the re-read: a row written in between is not missed
+            try:
+                rows, nxt, gap = await asyncio.to_thread(read, after_n, limit_n)
+                if not rows:
+                    try:
+                        await asyncio.wait_for(ev.wait(), wait_n)
+                    except asyncio.TimeoutError:
+                        pass
+                    rows, nxt, gap = await asyncio.to_thread(read, after_n, limit_n)
+            finally:
+                ctx.store.unwatch_events(None, me)
         items = [{"seq": e["seq"], "id": e["call_id"], "trace_id": e["trace_id"], "at": e["at"], "kind": e["kind"],
                   "data": {**e["data"], "text": mask(e["data"]["text"], [auth.token] if auth.token else [])}
                   if e["kind"] in ("call.transcript", "call.transcript_update", "call.transcript_partial") else e["data"]} for e in rows]  # shortcut: masks the staff token only, not per-call tokens; they are masked on write

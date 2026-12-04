@@ -262,3 +262,67 @@ def test_6_a_cut_read_back_ends_the_entered_wait_without_posting(monkeypatch):
         assert ("entered", "freeze_confirm") not in c.calls and e.session.handlers["conversation_item_added"] == []
         await e.aclose()
     asyncio.run(go())
+
+
+# ---- latency: wake on a new row instead of fixed polls ------------------------------------------------------------
+
+def test_latency_the_staff_feed_long_poll_returns_as_soon_as_a_row_lands(tmp_path, monkeypatch):
+    import time as _time
+    from tests.test_callstate_staff_wiring import H, build, new, w
+    app, c, _ = build(tmp_path, monkeypatch)
+    call = new(c, app)
+    after = c.get("/staff/events", headers=H).json()["next"]
+
+    def speak():
+        _time.sleep(0.3)
+        c.post(f"/calls/{call['call_id']}/partial", json={"who": "agent", "seg": "aaa", "rev": 0, "text": "hello there ", "held": False}, headers=w(call))
+
+    threading.Thread(target=speak).start()
+    t = _time.monotonic()
+    body = c.get(f"/staff/events?after={after}&wait=5", headers=H).json()
+    took = _time.monotonic() - t
+    assert [e["kind"] for e in body["items"]] == ["call.transcript_partial"] and 0.2 < took < 2.0
+
+
+def test_latency_the_hub_long_polls_when_asked():
+    from synapse.console import events
+
+    class Client:
+        configured = True
+
+        def __init__(self):
+            self.kw = []
+
+        async def events(self, after=None, limit=200, **kw):
+            self.kw.append(kw)
+            return {"items": [], "next": 5, "gap": False}
+
+    cl = Client()
+    hub = events.EventHub(cl, None, long_poll=10.0)
+    run(hub.poll_once())
+    run(hub.poll_once())
+    assert cl.kw == [{}, {"wait": 10.0}]  # the first read fixes the cursor at once; the next waits for a row
+
+
+def test_latency_the_customer_stream_wakes_on_a_row(tmp_path, monkeypatch):
+    import time as _time
+    from synapse.callstate import chat_routes
+    from test_callstate_chat_stream import new_call, next_frame
+    from test_callstate_live_stream import partial
+    from test_callstate_store import make_app
+    monkeypatch.setattr(chat_routes, "POLL_S", 5.0)
+    app = make_app(tmp_path)
+    call = new_call(app)
+
+    async def body():
+        gen = chat_routes.stream(app.state.ctx, call["call_id"], -1)
+        assert (await next_frame(gen))["event"] == "state"
+        nxt = asyncio.ensure_future(next_frame(gen, timeout=3))
+        await asyncio.sleep(0.2)
+        t = _time.monotonic()
+        await asyncio.to_thread(partial, app, call)
+        f = await nxt
+        await gen.aclose()
+        return f, _time.monotonic() - t
+    f, took = run(body())
+    assert f["event"] == "partial" and took < 1.0

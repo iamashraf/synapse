@@ -6453,7 +6453,7 @@
     },
     "/api/calls/{call_id}/live": {
       "get": {
-        "description": "One followed call's live transcript: a snapshot, then this call's finals, cuts, partials, who is speaking and\nits end. Partials never go on /events. An agent's stream is checked again on every escalation of the call (and\nevery LIVE_RECHECK seconds) and ends with `revoked` when the call is no longer offered to or held by them.",
+        "description": "One followed call's live transcript: a snapshot, then this call's finals, cuts, partials, who is speaking and\nits end. Partials never go on /events. Every stream is checked again on every escalation of the call and every\nLIVE_RECHECK seconds (the user's roles now, and for an agent the offer or hold now), and ends with `revoked`.",
         "operationId": "live_api_calls__call_id__live_get",
         "parameters": [
           {

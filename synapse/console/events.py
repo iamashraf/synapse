@@ -92,8 +92,9 @@ class Lease:
 
 class EventHub:
     def __init__(self, client: CallState | None, models, *, ring_size=1000, queue_size=256, max_streams=3, max_total=50,
-                 poll_interval=1.0, backoff_cap=10.0):
+                 poll_interval=1.0, backoff_cap=10.0, long_poll: float = 0.0):
         self.client, self.m = client, models
+        self.long_poll = long_poll  # seconds call-state may hold a feed read open for a new row (0: a plain poll)
         self.ring: deque[Event] = deque(maxlen=ring_size)
         self.max_total = max_total
         self.queue_size, self.max_streams, self.poll_interval, self.backoff_cap = queue_size, max_streams, poll_interval, backoff_cap
@@ -195,7 +196,8 @@ class EventHub:
         if self.client is None:
             return
         try:
-            r = await self.client.events(self.cursor)
+            wait = {"wait": self.long_poll} if self.long_poll and self.cursor is not None else {}
+            r = await self.client.events(self.cursor, **wait)
             items, gap = r.get("items", []), bool(r.get("gap", False))
             nxt = int(r["next"]) if r.get("next") is not None else self.cursor
             if not isinstance(items, list):
@@ -305,7 +307,7 @@ class EventHub:
     async def _run(self) -> None:
         while True:
             await self.poll_once()
-            await asyncio.sleep(max(self.poll_interval, self.backoff))
+            await asyncio.sleep(max(0.0 if self.long_poll else self.poll_interval, self.backoff))  # a long poll waits upstream
 
     def start(self) -> None:
         self.loop = asyncio.get_running_loop()

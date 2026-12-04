@@ -634,6 +634,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             raise Refused("bad_request")
         def f():
             e = eng.store.open_escalation_of(call_id)
+            if e is None and event == "participant_left" and eng.store.owner_of_call(call_id) == user:
+                return {"state": None}  # the person leaves after their hand-back or end: nothing is open, nothing moves
             if e is None or e.owner != user:
                 raise EscalationRefused("conflict")
             if event == "track_published":

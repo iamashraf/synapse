@@ -158,3 +158,17 @@ def test_repeat_writes_no_second_live_row(w):
     post(w, cid, worker(w, cid))
     post(w, cid, worker(w, cid))
     assert [r["reason"] for r in w.rows() if r["action"] == "escalation.media"] == ["escalation live", "ok"]
+
+
+@pytest.mark.parametrize("end", ["hand_back", "end_call"])
+def test_the_owner_leaving_after_the_escalation_closed_is_a_quiet_no_op(w, end):
+    """Live calls 242782da and da7f55f2: the person handed back or ended the call, then left the room; the worker's relay of that
+    leave was refused (409) and wrote an error row on every normal hand-back and end. Someone else's leave is still refused."""
+    cid, eid = connecting(w)
+    post(w, cid, worker(w, cid))
+    assert w.c.post(f"/staff/escalations/{eid}/{end}", headers=w.h("ann")).status_code == 200
+    assert post(w, cid, worker(w, cid), identity="agent-human-bob", event="participant_left").status_code == 409
+    r = post(w, cid, worker(w, cid), event="participant_left")
+    assert r.status_code == 200 and r.json() == {"state": None}
+    assert [x["reason"] for x in w.rows() if x["action"] == "escalation.media"][-1] == "ok"
+    assert post(w, cid, worker(w, cid)).status_code == 409  # a track after the end moves nothing either

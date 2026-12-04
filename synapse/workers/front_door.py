@@ -7,9 +7,9 @@ from livekit.agents.llm import ToolResult
 from synapse import specialists
 from synapse.workers import lines, memory_offer
 from synapse.workers import verify
-from synapse.workers.base import CallDeps, SynapseAgent, timed_tool, watch_keypad
+from synapse.workers.base import CallDeps, SynapseAgent, expect_input, settle_expect, timed_tool, watch_keypad
 from synapse.workers.closing import can_close, close
-from synapse.workers.common import answer
+from synapse.workers.common import answer, record_dropped
 from synapse.workers.confirm import ConfirmedAction
 from synapse.workers.escalation_lines import UNAVAILABLE
 from synapse.workers.human import ask_for_person
@@ -18,6 +18,32 @@ from synapse.workers.verify import offer_enrolment, run_verification
 
 class FrontDoor(SynapseAgent):
     label = "front_door"
+
+    async def on_user_turn_completed(self, turn_ctx, new_message):
+        raw = new_message.text_content or ""  # before the guard may quote it
+        await super().on_user_turn_completed(turn_ctx, new_message)
+        await self._leave_at_keypad(raw, new_message)
+
+    async def _leave_at_keypad(self, raw: str, new_message) -> None:
+        """end_call is refused while the pad is open ("tell me when you're done" must not end the call), so a caller who gave
+        up there could not leave. Code reads a plain goodbye (verify.leaving: it has no "done") and closes as end_call does,
+        unless the keypad has just verified them: then the model carries on as usual."""
+        try:
+            deps = self.session.userdata
+        except RuntimeError:  # no session (a hook run alone)
+            return
+        if getattr(deps, "expecting", "") != "pin" or not self._closes or verify.leaving(raw) != "left":  # a test double may hold no pad
+            return
+        await settle_expect(deps)
+        if deps.expecting != "pin":
+            return
+        await expect_input(deps, "")
+        if not can_close(deps, self.session):  # not a call the assistant can end (a chat leg, a person involved): the pad stays
+            await expect_input(deps, "pin")
+            return
+        close(self.session, deps)
+        record_dropped(self.session, new_message)  # the framework records nothing for a stopped turn
+        raise StopResponse()
 
     @function_tool
     @timed_tool

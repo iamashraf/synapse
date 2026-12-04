@@ -49,7 +49,7 @@ _PERSON = "not verified: the caller asked for a person instead of verifying. Do 
 # the caller giving up in a step, decided by code from the words the step keeps out of the stream. A closed list, read only
 # when no ID or date was found in the turn. shortcut: English phrasings only, widen on a real miss
 _LEAVE = re.compile(r"\b(?:good ?bye|bye|that'?s (?:all|everything)\b(?! right)|that is (?:all|everything)\b(?! right)|never ?mind|"
-                    r"forget it|found (?:it|my card)|don'?t (?:want|need) to (?:verify|do this|carry on)|i'?ll call (?:you )?back)\b", re.I)
+                    r"forget it|don'?t (?:want|need) to (?:verify|do this|carry on)|i'?ll call (?:you )?back)\b", re.I)
 
 
 def leaving(text: str) -> Literal["person", "left"] | None:

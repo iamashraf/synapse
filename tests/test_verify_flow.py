@@ -482,7 +482,8 @@ FOUND = "Actually, I have just found it. That is all, thanks."
 
 
 @pytest.mark.parametrize("text,want", [(FOUND, "left"), ("never mind, bye", "left"), ("can I speak to a person please", "person"),
-    ("I want to talk to someone", "person"), ("hello there", None), ("that's all right, one zero", None), ("my ID is lost", None)])
+    ("I want to talk to someone", "person"), ("hello there", None), ("that's all right, one zero", None), ("my ID is lost", None),
+    ("hang on, found it", None)])
 def test_what_a_caller_asks_for_instead_of_answering_a_step(text, want):
     assert verify_mod.leaving(text) == want
 
@@ -582,4 +583,44 @@ async def test_a_keypad_verification_is_acknowledged_without_the_caller_speaking
     text = heard(r)
     assert lines.VOICE_OK in text and text.index(lines.VOICE_OK) > text.index(lines.VOICE_FAILED)
     assert text.endswith("CARRYING ON") and len(llm.requests) == 2  # one more model reply, from code's prompt alone
+
+
+@sync
+async def test_the_keypad_watch_says_nothing_once_a_person_holds_the_call(tmp_path):
+    h, sent, turns, llm = _keypad_run(tmp_path)
+    await h._ready()
+    token = h.app.state.calls[h.call_id]["keypad_token"]
+
+    async def keypad():
+        await h.http.post(f"/calls/{h.call_id}/verify", headers={"X-Keypad-Token": token},
+                          json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
+    loop = asyncio.get_running_loop()
+    loop.call_later(38.0, setattr, h.deps, "mode", "passive")  # a person took the call while the pad was open
+    loop.call_later(40.0, lambda: asyncio.ensure_future(keypad()))
+    r = await h.run(FrontDoor(), turns, llm=llm, settle=30.0)
+    assert h.record()["tier"] == "strong_verified" and lines.VOICE_OK not in heard(r) and len(llm.requests) == 1
+
+
+@sync
+async def test_a_caller_who_gives_up_while_the_pad_is_open_gets_the_closing(tmp_path):
+    h, sent, turns, llm = _keypad_run(tmp_path)
+    r = await h.run(FrontDoor(), turns + [Speech(FOUND, 36.0, 38.5)], llm=llm, settle=10.0)
+    assert heard(r).endswith(lines.VOICE_FAILED + " " + lines.FEEDBACK_ASK) and h.deps.closing == "asked"
+    assert sent == ["pin", ""] and len(llm.requests) == 1 and h.record()["tier"] == "unverified"
+
+
+@sync
+async def test_done_said_just_after_a_keypad_send_gets_one_carry_on(tmp_path):
+    h, sent, turns, llm = _keypad_run(tmp_path)
+    await h._ready()
+    token = h.app.state.calls[h.call_id]["keypad_token"]
+
+    async def keypad():
+        await h.http.post(f"/calls/{h.call_id}/verify", headers={"X-Keypad-Token": token},
+                          json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
+    asyncio.get_running_loop().call_later(40.0, lambda: asyncio.ensure_future(keypad()))
+    r = await h.run(FrontDoor(), turns + [Speech("I have done it", 41.0, 42.0)], llm=llm, settle=30.0)
+    text = heard(r)  # the caller's own turn after the acknowledgement is an ordinary turn: the model answers it with the tier known
+    assert h.record()["tier"] == "strong_verified" and lines.MODEL_TROUBLE not in text
+    assert text.count(lines.VOICE_OK) == 1 and text.count("CARRYING ON") == 1
 

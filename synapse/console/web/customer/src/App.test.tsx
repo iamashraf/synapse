@@ -83,6 +83,19 @@ describe('first visit and the call', () => {
     expect(transport.feedback).toHaveBeenCalledExactlyOnceWith(4, 'Quick and clear');
     expect(await screen.findByText('Thank you. Your feedback is sent.')).toBeInTheDocument();
   });
+  it('says a person ended the call when the person helping ended it (staff_end)', () => {
+    const { emit, open } = setup();
+    open('call');
+    emit({ type: 'call', state: 'live' }, { type: 'ended' }, { type: 'ended', reason: 'staff_end' });
+    expect(screen.getByText('Call ended', { selector: '.pill' })).toBeInTheDocument();
+    expect(screen.getByText('The person helping you ended the call.')).toBeInTheDocument();
+  });
+  it('an end with no reason keeps the plain wording', () => {
+    const { emit, open } = setup();
+    open('call');
+    emit({ type: 'call', state: 'live' }, { type: 'ended' });
+    expect(screen.queryByText('The person helping you ended the call.')).toBeNull();
+  });
   it('feedback needs a rating before it sends', async () => {
     const { transport, emit, open, user } = setup();
     open('call');

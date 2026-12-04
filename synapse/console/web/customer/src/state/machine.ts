@@ -51,6 +51,8 @@ export interface State {
   readonly expect: Expect;
   readonly secretNote: { readonly reason: 'wrong' | 'dead'; readonly attemptsLeft?: number } | null;
   readonly chatEnded: boolean;
+  /** A person ended the call (staff_end). The room's close and the stream's frame arrive in either order: once seen, it stays. */
+  readonly endedBy: 'staff' | null;
   readonly warn: boolean;
   readonly error: ErrorCode | null;
   readonly feedback: 'open' | 'sent';
@@ -60,7 +62,7 @@ export interface State {
 
 export const initial: State = {
   page: 'ok', tab: 'call', line: 'main', ref: null, mode: null, done: false, tier: 'none', call: 'idle', ctx: false, muted: false,
-  seconds: 0, queue: null, agent: null, items: [], partials: [], speaking: {}, typing: false, expect: null, secretNote: null, chatEnded: false, warn: false,
+  seconds: 0, queue: null, agent: null, items: [], partials: [], speaking: {}, typing: false, expect: null, secretNote: null, chatEnded: false, endedBy: null, warn: false,
   error: null, feedback: 'open', forgot: false, voice: null,
 };
 
@@ -147,6 +149,7 @@ function session(s: State, e: TransportEvent): State {
       return {
         ...s, done: true, typing: false, expect: null, queue: null, warn: false, partials: [], speaking: {},
         call: s.mode === 'call' ? 'ended' : s.call, chatEnded: s.mode === 'chat' ? true : s.chatEnded,
+        endedBy: e.reason === 'staff_end' ? 'staff' : s.endedBy,
       };
     default:
       return s;
@@ -187,6 +190,8 @@ export function reduce(s: State, a: Action): State {
       if (a.code === 'expired') return s.done ? s : { ...initial, line: s.line, page: 'expired' };
       if (a.code === 'unavailable' && a.start === true) return { ...s, page: 'down', call: 'idle' };
       return { ...s, error: a.code };
+    case 'ended': // the stream's frame can come after the room closed and ended the session: it still says who ended it
+      return isActive(s) ? session(s, a) : s.done && a.reason === 'staff_end' ? { ...s, endedBy: 'staff' } : s;
     default:
       return isActive(s) ? session(s, a) : s;
   }

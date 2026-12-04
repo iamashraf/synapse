@@ -88,6 +88,6 @@ export function mapFrame(name: string, raw: string): TransportEvent[] {
     out.push({ type: 'queue', ...(position === undefined ? {} : { position }), ...(eta === undefined ? {} : { etaMinutes: eta }) });
   } else if (state === 'typing') out.push({ type: 'typing', on: data['on'] !== false });
   else if (state === 'idle_warning') out.push({ type: 'idle_warning', on: true });
-  else if (state === 'ended') out.push({ type: 'ended' });
+  else if (state === 'ended') out.push(str(data['reason']) === 'staff_end' ? { type: 'ended', reason: 'staff_end' } : { type: 'ended' });
   return out;
 }

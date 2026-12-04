@@ -238,6 +238,7 @@ def test_fixed_trouble_line_is_not_checked(tmp_path, monkeypatch):
     must not touch it."""
     monkeypatch.setattr(LostCard, "make_checks", lambda self: [HoldAll("replaced")])
     monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.0)
+    monkeypatch.setattr(base, "HANDOFF_FIRST_TOKEN_DEADLINE", 0.0)  # the agent's first call has the cold-prompt deadline
     h = lost_card_harness(tmp_path, responses=[say("hi", "Hello there.")])
     h.run("hi")
     assert any(lines.MODEL_TROUBLE in t for t in h.assistant_texts())

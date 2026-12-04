@@ -11,7 +11,7 @@ from livekit.agents._exceptions import APIConnectionError, APIStatusError
 from synapse.workers import base, lines
 from synapse.workers.agent import LLM_CONN
 
-DEADLINE = base.FIRST_TOKEN_DEADLINE  # read at import, before the fixture shortens it
+DEADLINE, COLD = base.FIRST_TOKEN_DEADLINE, base.HANDOFF_FIRST_TOKEN_DEADLINE  # read at import, before the fixture shortens them
 
 
 class ScriptedStream(FakeLLMStream):
@@ -52,6 +52,7 @@ class ScriptedLLM(FakeLLM):
 @pytest.fixture(autouse=True)
 def fast(monkeypatch):
     monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.2)
+    monkeypatch.setattr(base, "HANDOFF_FIRST_TOKEN_DEADLINE", 0.2)  # a test of the longer first-call deadline sets its own
 
 
 def scripted(tmp_path, steps):
@@ -83,15 +84,28 @@ def test_no_first_token_in_time_says_the_line_once_and_the_answer_follows(tmp_pa
     assert not h.closed
 
 
-def test_a_slow_first_call_after_a_handoff_is_not_told_but_the_next_slow_call_is(tmp_path, monkeypatch):
-    # live: the new agent's first call (cold prompt) took 4.4 s with no error and the caller heard MODEL_TROUBLE first
+def test_a_slow_first_call_is_not_told_but_the_next_slow_call_is(tmp_path, monkeypatch):
+    # live: a new agent's first call (cold prompt) took 4.4 s after a handoff, and the front door's first call of call 7363fcc9
+    # took 4.83 s (cache read 0) with no error; both times the caller heard MODEL_TROUBLE first. Every agent's first call,
+    # handoff or not, gets the longer deadline
     monkeypatch.setattr(base, "HANDOFF_FIRST_TOKEN_DEADLINE", 1.0)
     h = scripted(tmp_path, [0.6, 0.6])
-    h.session.current_agent._cold_prompt = True
+    assert h.session.current_agent._cold_prompt  # the call's first agent, not entered by a handoff
     h.run("hi")
     assert lines.MODEL_TROUBLE not in spoken(h)[-1] and h.deps.failures.take()["llm_deadline"] == 0
     h.run("hi")
     assert spoken(h)[-1] == lines.MODEL_TROUBLE + " Here you go." and h.deps.failures.take()["llm_deadline"] == 1
+
+
+def test_the_first_call_is_still_told_past_its_own_deadline(tmp_path, monkeypatch):
+    monkeypatch.setattr(base, "HANDOFF_FIRST_TOKEN_DEADLINE", 0.3)
+    h = scripted(tmp_path, [0.6])
+    h.run("hi")
+    assert spoken(h)[-1] == lines.MODEL_TROUBLE + " Here you go." and h.deps.failures.take()["llm_deadline"] == 1
+
+
+def test_the_deadlines_stay_under_and_past_the_attempt_timeout():
+    assert COLD == 6.0 and LLM_CONN.timeout < COLD  # a failed first attempt is still told
 
 
 def test_a_fast_answer_says_nothing_extra(tmp_path):

@@ -463,7 +463,7 @@ def test_locked_attempts_are_audited_as_locked(env):
 
 def test_reason_is_a_closed_set():
     assert set(REASONS) == {"sign_in_failed", "rate_limit", "locked", "sha_mismatch", "stale_base", "invalid_flow",
-                            "publish_refused", "stale_binding", "bind_refused", "number_taken", "denied", "csrf_invalid", "upstream_down", "flows_busy", "ok",
+                            "publish_refused", "stale_binding", "bind_refused", "number_taken", "denied", "csrf_invalid", "upstream_down", "flows_busy", "ok", "live_view",
                             "user_created", "user_disabled", "user_enabled", "password_reset", "password_changed",
                             "bootstrap_created", "last_superuser", "role_denied", "invite_created", "invite_used",
                             "invite_refused", "roles_changed", "team_created", "team_assigned", "change_failed",

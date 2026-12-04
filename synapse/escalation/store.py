@@ -200,6 +200,14 @@ class EscalationStore:
         return r[0] if r else None
 
     @_guard
+    def live_readers_of(self, call_id: str) -> list[str]:
+        """The staff users who may follow this call live now: the one an open offer rings, and the one who holds an
+        accepted row (connecting or live). Nobody once the row is handed back, transferred away, declined or rang out."""
+        rows = self.conn.execute("SELECT state, offered_to, owner FROM escalations WHERE call_id = ? AND state IN ('offered', 'connecting', 'live')",
+                                 (call_id,)).fetchall()
+        return sorted({u for state, offered, owner in rows for u in [offered if state == "offered" else owner] if u})
+
+    @_guard
     def handlers_of(self, call_id: str) -> list[str]:
         """Every staff user who owned an escalation row of this call, by accept or take-over, whatever happened after."""
         return [r[0] for r in self.conn.execute("SELECT DISTINCT user FROM escalation_owners WHERE call_id = ? ORDER BY user", (call_id,))]

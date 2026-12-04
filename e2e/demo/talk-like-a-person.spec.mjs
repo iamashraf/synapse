@@ -157,7 +157,7 @@ test(`${ID} talk like a person: a pause, an interruption, two questions, a chang
       await ns.marker();
       await chapterCard(s, ns, { num: ++ch, title: 'On the record', subtitle: 'The supervisor\'s screen' }, { say: 'sup-open' });
       const cutMark = s.getByTestId('call-detail-turn-cut').first();
-      await expect.soft(cutMark, 'the cut-off answer is marked').toHaveText('… interrupted', { timeout: 30000 });
+      await expect.soft(cutMark, 'the cut-off answer is marked').toHaveText('Stopped here: the caller spoke', { timeout: 30000 });
       if (await cutMark.isVisible()) {
         await cutMark.evaluate((el) => el.scrollIntoView({ block: 'center' }));
         await ns.point('sup-cut', cutMark.locator('xpath=ancestor::li[1]'), { hold: 2500 });

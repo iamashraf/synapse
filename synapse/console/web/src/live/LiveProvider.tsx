@@ -36,9 +36,11 @@ interface LiveApi {
   readonly subscribe: (handler: Handler) => () => void;
   /** Restart connecting after the provider has stopped. */
   readonly retry: () => void;
+  /** The same factory, for a screen's own per-call stream (callLive.ts). Undefined when this user has no live updates. */
+  readonly createSource: SourceFactory | undefined;
 }
 
-const LiveContext = createContext<LiveApi | null>(null);
+export const LiveContext = createContext<LiveApi | null>(null);
 
 const OFF: LiveState = { status: 'off', attempt: 0, lastFreshAt: undefined };
 
@@ -162,8 +164,9 @@ export function LiveProvider({
       retry: () => {
         restart.current();
       },
+      createSource: enabled ? createSource : undefined,
     }),
-    [state, enabled],
+    [state, enabled, createSource],
   );
 
   return <LiveContext value={api}>{children}</LiveContext>;

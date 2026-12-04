@@ -6,3 +6,16 @@
 .transcript-turn.ai { border-left-color: var(--ai); }
 .transcript-turn header { display: flex; gap: var(--s-2); align-items: center; }
 .transcript-new { position: sticky; bottom: 0; }
+/* In progress: a word tag, a dashed spine and a caret, so it is never marked by colour alone. */
+.transcript-turn.partial { border-left-style: dashed; }
+.transcript-turn.partial[data-who="caller"] .untrusted { font-style: italic; color: var(--text-2); }
+.transcript-tag { display: inline-flex; align-items: center; height: var(--pill-h); padding: 0 var(--s-2); border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-2); background: var(--bg-sunken); }
+.transcript-held { color: var(--text-3); }
+/* The keyframe ends visible, so under reduced motion the caret stays shown and still. */
+.transcript-caret { display: inline-block; width: .5em; height: 1.05em; vertical-align: -.15em; margin-left: 2px; background: currentColor; opacity: .55; animation: transcript-blink 1s steps(1) infinite; }
+@keyframes transcript-blink { 50% { opacity: 0; } }
+.transcript-listening { display: flex; align-items: center; gap: var(--s-2); color: var(--text-2); font-size: var(--fs-sm); line-height: var(--lh-sm); }
+.transcript-cut { display: flex; align-items: center; gap: var(--s-1); margin-top: var(--s-1); color: var(--text-2); }
+.transcript-cut-bar { width: 16px; height: var(--bw-2); background: currentColor; }
+.transcript-log.stale { opacity: .6; }
+.transcript-paused { display: flex; align-items: center; gap: var(--s-2); margin: 0 0 var(--s-2); color: var(--text-2); }

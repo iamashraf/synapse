@@ -218,6 +218,13 @@ describe('call events: cache', () => {
     expect(detail('a210')?.transcript.at(-1)).toEqual({ at: AT, who: 'caller', text: 'yes please' });
   });
 
+  it('call.transcript keeps the line\'s own truncated mark (new lines get no cut event); a null one reads as absent', () => {
+    applyLiveEvent(client, mustParse('call.transcript', { id: 'a210', at: AT, who: 'agent', text: 'I can see', seq: 40, final: true, truncated: true, seg: 'g1' }));
+    expect(detail('a210')?.transcript.at(-1)).toMatchObject({ text: 'I can see', truncated: true });
+    applyLiveEvent(client, mustParse('call.transcript', { id: 'a210', at: AT, who: 'agent', text: 'Next', seq: 41, final: true, truncated: null, seg: null }));
+    expect(detail('a210')?.transcript.at(-1)?.truncated).toBeUndefined();
+  });
+
   describe('call.transcript_cut', () => {
     const cut = (seq: number, eventId?: string, who: 'caller' | 'agent' = 'agent'): LiveEvent => ({ type: 'call.transcript_cut', id: 'a210', at: AT, who, seq, ...(eventId ? { eventId } : {}) });
     const line = (seq: number, text: string, who: 'caller' | 'agent' = 'agent', eventId?: string): LiveEvent => ({ type: 'call.transcript', id: 'a210', at: AT, who, text, seq, ...(eventId ? { eventId } : {}) });

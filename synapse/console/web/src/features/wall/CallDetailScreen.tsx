@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isApiError, type CallDetail } from '@/api';
-import { useLiveState } from '@/live';
+import { isCallLiveStale, useCallLive, useLiveState } from '@/live';
 import {
   Banner,
   EmptyState,
@@ -109,6 +109,8 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel, prompts
   const narrow = useNarrow();
   const frozen = useLiveState().status === 'reconnecting';
   const ended = call.state === 'ended';
+  // The open call's own stream carries the lines still being spoken; the REST transcript stands in until its snapshot.
+  const live = useCallLive(call.id, !ended);
   // An ended call has no current step: no mark in the path, none on the canvas.
   const currentStep = ended ? null : call.step;
   const currentIndex = ended || call.step === null ? -1 : call.path.map((p) => p.step).lastIndexOf(call.step);
@@ -176,7 +178,11 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel, prompts
   const transcript = (
     <Panel title={m.transcriptTitle}>
       <p className="xs muted">{m.transcriptCaption}</p>
-      <Transcript turns={call.transcript} />
+      {live.status === 'revoked' ? (
+        <p className="muted" data-testid={wallTestIds.detailRevoked}>{m.liveRevoked}</p>
+      ) : (
+        <Transcript turns={live.turns ?? call.transcript} partials={live.partials} callerSpeaking={live.speaking.caller === true} stale={isCallLiveStale(live)} />
+      )}
     </Panel>
   );
 

@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from .ctx import Ctx
-from .staff import ended_reason
+from .staff import ended_reason, live
 from .transcript import mask, mask_grounding
 
 PING_S = 15.0  # tests shorten these
@@ -32,15 +32,31 @@ def _frame(event: str, data: dict, id_: int | None = None) -> str:
 
 async def stream(ctx: Ctx, call_id: str, after: int):
     """SSE frames: the final transcript lines after `after`, then new ones as they land; the call's state when it changes
-    (once after the replay); a ping comment when idle; the stream ends after the `ended` state."""
-    sent, state, last = set(), None, time.monotonic()
+    (once after the replay); a ping comment when idle; the stream ends after the `ended` state. While the call is live,
+    `partial` (a line still being spoken, masked) and `speaking` frames when they change; they carry no id, since a
+    reconnect gets the current ones again."""
+    sent, state, last, shown = set(), None, time.monotonic(), {}
+    ev = asyncio.Event()
+    me = (asyncio.get_running_loop(), ev)
+    ctx.store.watch_events(call_id, me)  # a new row of this call (a line, a partial, the end) wakes the stream at once
+    try:
+        async for frame in _frames(ctx, call_id, after, sent, shown, ev):
+            yield frame
+    finally:
+        ctx.store.unwatch_events(call_id, me)
+
+
+async def _frames(ctx: Ctx, call_id: str, after: int, sent: set, shown: dict, ev: asyncio.Event):
+    state, last = None, time.monotonic()
     while True:
+        ev.clear()
         call = await asyncio.to_thread(ctx.fresh, call_id)
         secrets = (call.get("keypad_token", ""), call.get("worker_token", ""))
         for l in call.get("transcript") or []:
             if l["seq"] > after and l.get("final", True) and l["seq"] not in sent and l.get("who") in _ROLE:
                 sent.add(l["seq"])
                 yield _frame("message", {"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets), "ts": l["at"],
+                                          **({"seg": l["seg"]} if l.get("seg") else {}), **({"truncated": True} if l.get("truncated") else {}),
                                           **({"grounding": _public_grounding(mask_grounding(l["grounding"], secrets))} if l.get("grounding") else {})}, l["seq"])
         channel = call.get("channel", "voice")
         tier = getattr(call.get("record"), "tier", "unverified")  # the page words the verification from this
@@ -56,7 +72,19 @@ async def stream(ctx: Ctx, call_id: str, after: int):
             yield _frame("state", {"state": now[0], "channel": channel, "verification": tier, **({"voice_status": voice} if voice else {}), **({"expect": ask} if ask or was else {}), **({"reason": ended_reason(call) or "hangup"} if now[0] == "ended" else {})})
         if now[0] == "ended":
             return
-        await asyncio.sleep(POLL_S)
+        snap = await asyncio.to_thread(live, ctx, call_id, secrets)
+        for p in snap["partials"]:
+            if p["who"] in _ROLE and shown.get(("p", p["who"])) != (p["seg"], p["rev"]):
+                shown[("p", p["who"])] = (p["seg"], p["rev"])
+                yield _frame("partial", {"role": _ROLE[p["who"]], **{k: p[k] for k in ("seg", "rev", "text", "held")}})
+        for who, on in snap["speaking"].items():
+            if who in _ROLE and shown.get(("s", who)) != on:
+                shown[("s", who)] = on
+                yield _frame("speaking", {"role": _ROLE[who], "on": on})
+        try:  # a row wakes it; POLL_S still bounds what has no row (the person state, the voice status)
+            await asyncio.wait_for(ev.wait(), POLL_S)
+        except asyncio.TimeoutError:
+            pass
         if time.monotonic() - last >= PING_S:
             last = time.monotonic()
             yield ": ping\n\n"
@@ -144,8 +172,7 @@ def router(ctx: Ctx) -> APIRouter:
 
     @r.get("/calls/{call_id}/chat/stream")
     async def chat_stream(call_id: str, last_event_id: str = Header(""), _gate=ctx.caller_gate("call.chat_stream")):
-        if (await asyncio.to_thread(ctx.fresh, call_id)).get("channel", "voice") not in ("chat", "chat+voice"):
-            raise HTTPException(409, "not a chat call")
+        await asyncio.to_thread(ctx.fresh, call_id)  # 404 for an unknown call; a voice call streams its transcript too
         v = last_event_id.strip()
         after = (2**62 if len(v) > 19 else min(int(v), 2**62)) if v.isascii() and v.isdigit() else -1  # no int() of a huge string; no id replays from the first line, which is seq 0
         if open_streams.get(call_id, 0) >= MAX_STREAMS:

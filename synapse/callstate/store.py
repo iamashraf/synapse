@@ -159,12 +159,14 @@ class Store:
         self.conn.execute(EVENTS)
         self.conn.execute(CHAT_INBOUND)
         self.conn.execute("CREATE INDEX IF NOT EXISTS chat_inbound_call ON chat_inbound(call_id, id)")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS call_events_call ON call_events(call_id, kind)")  # replaces and live rows read by call
         self.conn.execute("CREATE INDEX IF NOT EXISTS chat_inbound_ts ON chat_inbound(ts)")  # the retention purge reads by age
         # an existing customer id a call typed and missed (or met locked): the separation of duties binds the call's person to it.
         # An unknown id is never stored; nothing but that guard reads it. It goes with its call, the customer's forget and retention
         self.conn.execute("CREATE TABLE IF NOT EXISTS call_tries(call_id TEXT, customer_id TEXT, PRIMARY KEY(call_id, customer_id))")
         self._waiters: dict[str, set] = {}  # call id -> {(loop, asyncio.Event)} of long-polls waiting for a message
         self._wlock = threading.Lock()
+        self._ev_waiters: dict[str | None, set] = {}  # call id (None: any call) -> {(loop, asyncio.Event)} waiting for an event row
 
     @contextmanager
     def tx(self):
@@ -211,11 +213,27 @@ class Store:
                                   (r["call_id"], r["trace_id"], r["at"], r["kind"], json.dumps(r["data"])))
             self.conn.execute("DELETE FROM call_events WHERE seq <= "
                               "(SELECT seq FROM call_events ORDER BY seq DESC LIMIT 1 OFFSET ?)", (EVENT_CAP,))
+            self.wake_events({r["call_id"] for r in rows})
         if self.conn.in_transaction:
             write()
         else:
             with self.tx():
                 write()
+
+    def drop_partials(self, call_id: str, who: str | None = None, seg: str | None = None) -> None:
+        """Delete a call's live partial rows: all, one speaker's, or one speaker's segment. Joins an open tx."""
+        sql, args = "DELETE FROM call_events WHERE call_id=? AND kind='call.transcript_partial'", [call_id]
+        if who is not None:
+            sql, args = sql + " AND json_extract(data, '$.who')=?", args + [who]
+        if seg is not None:
+            sql, args = sql + " AND json_extract(data, '$.seg')=?", args + [seg]
+        self.conn.execute(sql, args)
+
+    def live_rows(self, call_id: str) -> list[dict]:
+        """A call's current partial and speaking rows (at most one per kind and speaker: they replace by who), oldest first."""
+        return [{"at": a, "kind": k, "data": json.loads(d)} for a, k, d in self.conn.execute(
+            "SELECT at, kind, data FROM call_events WHERE call_id=? AND kind IN ('call.transcript_partial', 'call.speaking') ORDER BY seq",
+            (call_id,))]
 
     def events_after(self, seq: int, limit: int = 200) -> tuple[list[dict], int, bool]:
         limit = max(1, min(limit, 1000))
@@ -279,6 +297,25 @@ class Store:
 
     def last_inbound(self, call_id: str) -> int:
         return self.conn.execute("SELECT COALESCE(MAX(id), 0) FROM chat_inbound WHERE call_id=?", (call_id,)).fetchone()[0]
+
+    def wake_events(self, call_ids) -> None:
+        """Wake the waits parked on these calls' event rows and on any row. They re-read under the store lock, so they see
+        the rows only once the writer's transaction is done; a rolled-back write wakes them for nothing, which is harmless."""
+        with self._wlock:
+            for key in (*call_ids, None):
+                for loop, ev in self._ev_waiters.get(key, ()):
+                    loop.call_soon_threadsafe(ev.set)
+
+    def watch_events(self, key: str | None, waiter: tuple) -> None:
+        with self._wlock:
+            self._ev_waiters.setdefault(key, set()).add(waiter)
+
+    def unwatch_events(self, key: str | None, waiter: tuple) -> None:
+        with self._wlock:
+            if (w := self._ev_waiters.get(key)) is not None:
+                w.discard(waiter)
+                if not w:
+                    del self._ev_waiters[key]
 
     def watch_inbound(self, call_id: str, waiter: tuple) -> None:
         with self._wlock:

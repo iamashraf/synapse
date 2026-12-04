@@ -208,13 +208,13 @@ describe('call detail', () => {
       expect(turns()).toHaveLength(before + 2);
     });
 
-    it('marks a live cut line with an interrupted label, text unchanged', async () => {
+    it('marks a live cut line where it stopped, text unchanged', async () => {
       await open('a210');
       source.emit('call.transcript', { id: 'a210', at: '2026-11-13T14:02:30Z', who: 'agent', text: 'I can explain the', seq: 9 }, '201');
       source.emit('call.transcript_cut', { id: 'a210', at: '2026-11-13T14:02:31Z', who: 'agent', seq: 9 }, '202');
       const turn = turns().at(-1);
       expect(turn?.textContent).toContain('I can explain the');
-      expect(within(turn ?? document.body).getByTestId(wallTestIds.detailCut).textContent).toBe('… interrupted');
+      expect(within(turn ?? document.body).getByTestId(wallTestIds.detailCut).textContent).toBe('Stopped here: the caller spoke');
     });
 
     it('marks a fetched truncated line the same way', async () => {
@@ -227,7 +227,7 @@ describe('call detail', () => {
         return new Response(JSON.stringify(body), { status: 200 });
       });
       await open('a210');
-      expect(within(turns()[1] ?? document.body).getByTestId(wallTestIds.detailCut).textContent).toBe('… interrupted');
+      expect(within(turns()[1] ?? document.body).getByTestId(wallTestIds.detailCut).textContent).toBe('Stopped here: the caller spoke');
       expect(screen.getAllByTestId(wallTestIds.detailCut)).toHaveLength(1);
     });
 
@@ -581,5 +581,72 @@ describe('call detail', () => {
   it('css: the two columns hug their content and the path card stays in view', () => {
     expect(/\.detail-cols\s*\{[^}]*align-items:\s*start/.test(detailCss)).toBe(true);
     expect(/\.detail-aside\s*\{[^}]*position:\s*sticky/.test(detailCss)).toBe(true);
+  });
+});
+
+describe('call detail: the per-call live stream', () => {
+  let live: FakeSource;
+  const urls: string[] = [];
+  async function openLive(cid: string) {
+    setFixtureUser('supervisor');
+    source = new FakeSource();
+    live = new FakeSource();
+    urls.length = 0;
+    renderApp(`/wall/${cid}`, { createSource: (url) => { urls.push(url); return url.endsWith('/live') ? live : source; } });
+    await waitFor(() => { expect(screen.getByRole('heading', { level: 1 })).toBeTruthy(); expect(screen.queryByRole('status', { name: 'Loading call' })).toBeNull(); });
+  }
+  const snapshot = { transcript: [{ at: '2026-11-13T14:02:10Z', who: 'caller', text: 'my card is gone', seq: 1, truncated: false, final: true }], partials: [], speaking: {} };
+
+  it('opens /api/calls/{id}/live for an open call and shows its snapshot in place of the fetched lines', async () => {
+    await openLive('a210');
+    expect(urls).toContain('/api/calls/a210/live');
+    expect(turns()).toHaveLength(4); // the fetched transcript until the snapshot
+    live.emit('snapshot', snapshot);
+    expect(turns()).toHaveLength(1);
+    expect(turns()[0]?.textContent).toContain('my card is gone');
+  });
+
+  it('streams a partial, then swaps it for its final in one step, and announces only the final', async () => {
+    await openLive('a210');
+    live.emit('snapshot', snapshot);
+    live.emit('call.transcript_partial', { id: 'a210', at: 'x', who: 'agent', seg: 'g1', rev: 1, text: 'I can see', held: false, channel: 'voice' }, '5');
+    const row = screen.getByTestId(transcriptTestIds.partial);
+    expect(within(row).getByText('Speaking')).toBeTruthy();
+    expect(screen.getByTestId(transcriptTestIds.announce).textContent).toBe('');
+    live.emit('call.transcript', { id: 'a210', at: '2026-11-13T14:02:20Z', who: 'agent', text: 'I can see a payment.', seq: 2, final: true, channel: 'voice', seg: 'g1', truncated: true }, '6');
+    expect(screen.queryByTestId(transcriptTestIds.partial)).toBeNull();
+    expect(turns().at(-1)?.textContent).toContain('Stopped here: the caller spoke');
+    expect(screen.getByTestId(transcriptTestIds.announce).textContent).toBe('AI: I can see a payment.');
+  });
+
+  it('shows the caller-speaking row from a speaking frame with no partial', async () => {
+    await openLive('a210');
+    live.emit('snapshot', { ...snapshot, speaking: { caller: true } });
+    expect(screen.getByTestId(transcriptTestIds.listening)).toBeTruthy();
+    live.emit('call.speaking', { id: 'a210', at: 'x', who: 'caller', on: false });
+    expect(screen.queryByTestId(transcriptTestIds.listening)).toBeNull();
+  });
+
+  it('pauses the partial while the live stream reconnects', async () => {
+    await openLive('a210');
+    live.emit('snapshot', snapshot);
+    live.emit('call.transcript_partial', { id: 'a210', at: 'x', who: 'agent', seg: 'g1', rev: 1, text: 'one', held: false, channel: 'voice' });
+    live.emit('error');
+    expect(within(screen.getByTestId(transcriptTestIds.partial)).getByText('Paused')).toBeTruthy();
+    expect(screen.getByRole('log').className).toContain('stale');
+  });
+
+  it('hides the transcript calmly when access is revoked', async () => {
+    await openLive('a210');
+    live.emit('snapshot', snapshot);
+    live.emit('revoked', {});
+    expect(screen.queryByRole('log')).toBeNull();
+    expect(screen.getByTestId(wallTestIds.detailRevoked).textContent).toBe('You can no longer follow this call, so its transcript is hidden.');
+  });
+
+  it('opens no live stream for an ended call', async () => {
+    await openLive('g8c4');
+    expect(screen.getByTestId(wallTestIds.detailEnded)).toBeTruthy();
+    expect(urls.some((url) => url.endsWith('/live'))).toBe(false);
   });
 });

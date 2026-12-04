@@ -35,6 +35,7 @@ CALLSTATE = {
     "POST /calls/{call_id}/transcript/{seq}/cut": A,
     "PATCH /calls/{call_id}/transcript/{seq}": A,
     "POST /calls/{call_id}/speaking": A,
+    "POST /calls/{call_id}/partial": A,
     "PUT /calls/{call_id}/summary": A,
     "PUT /calls/{call_id}/recall": A,
     "GET /calls/{call_id}/chat/inbound": A,

@@ -95,7 +95,8 @@ def test_auth_wrong_cross_call_unknown_and_voice(tmp_path):
     assert stream(app, a, token=b["keypad_token"]).status_code == 403
     assert stream(app, a, token="").status_code == 403
     assert client(app).get("/calls/nope/chat/stream", headers={"X-Keypad-Token": "x"}).status_code == 404
-    assert stream(app, v).status_code == 409
+    end(app, v)
+    assert stream(app, v).status_code == 200  # a voice call streams its own transcript too
 
 
 def test_masking_card_number_never_leaves(tmp_path):

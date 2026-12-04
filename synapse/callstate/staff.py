@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 from synapse.callstate.store import CHANNELS, END_REASONS
-from synapse.callstate.transcript import groundings, turns, view
+from synapse.callstate.transcript import groundings, mask, turns, view
 from synapse.sqlsafe import ident
 
 PATH_LAST = 50
@@ -26,6 +26,21 @@ def _iso(t: float | None) -> str | None:
 def _moves(call: dict) -> list[dict]:
     flow = call.get("flow")
     return [t for t in flow["trace"] if t["event"] != "spoken"] if flow else []
+
+
+PARTIAL_TTL = 10  # seconds: a partial whose final never landed (queue full, a lost send, a crashed worker) leaves the view
+
+
+def live(ctx: Ctx, call_id: str, secrets) -> dict:
+    """The call's live state for a (re)connecting view: current partials (masked again, none older than PARTIAL_TTL) and
+    who is speaking. Event rows only: none of it is on the record."""
+    with ctx.lock:  # one shared connection
+        rows = ctx.store.live_rows(call_id) if ctx.store is not None else []
+    cutoff = _iso(ctx.wall() - PARTIAL_TTL)
+    partials = [{"who": d["who"], "seg": d["seg"], "rev": d["rev"], "text": mask(d["text"], secrets, final=False), "held": bool(d["held"])}
+                for r in rows if r["kind"] == "call.transcript_partial" and r["at"] >= cutoff for d in [r["data"]]]
+    speaking = {r["data"]["who"]: bool(r["data"]["on"]) for r in rows if r["kind"] == "call.speaking"}
+    return {"partials": partials, "speaking": speaking}
 
 
 def channel_of(call: dict) -> str:
@@ -142,6 +157,9 @@ def router(ctx: Ctx) -> APIRouter:
                 "ended_at": _iso(call.get("ended_at")),
                 "owner": ctx.call_owner(call_id) if ctx.call_owner else None,  # internal: the console checks it and drops it
                 # internal, for the separation of duties: everyone who ever owned a row of this call; the console checks and drops it
-                "handled_by": ctx.call_handlers(call_id) if ctx.call_handlers else []}
+                "handled_by": ctx.call_handlers(call_id) if ctx.call_handlers else [],
+                # internal, for the console's live view: the offered agent and the holder; the console checks it and drops it
+                "live_readers": ctx.call_live_readers(call_id) if ctx.call_live_readers else [],
+                **live(ctx, call_id, secrets)}
 
     return r

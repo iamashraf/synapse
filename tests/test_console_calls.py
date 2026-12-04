@@ -103,7 +103,7 @@ def test_detail_shape_and_trace_ref(tmp_path):
     env.cs.start(CALL2, trace_id=None)
     d = env.sup.get(f"/api/calls/{CALL}").json()
     assert set(d) == DETAIL and d["trace_ref"] == "trace:" + TRACE and d["trace_id"] == TRACE
-    assert d["transcript"][0].keys() == {"at", "who", "text", "flag", "seq", "truncated"} and d["transcript"][0]["flag"] is None
+    assert d["transcript"][0].keys() == {"at", "who", "text", "flag", "seq", "truncated", "seg"} and d["transcript"][0]["flag"] is None
     assert d["path"][0] == {"step": "verify", "event": "caller_ready", "at": "2026-11-13T16:31:30Z"}
     assert d["graph_ref"] == {"flow": "lost_card_line", "version": "v001"} and d["ended_reason"] == "hangup" and d["state"] == "ended"
     u = env.sup.get(f"/api/calls/{CALL2}").json()

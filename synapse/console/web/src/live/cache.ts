@@ -91,8 +91,9 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
         const known = detail.transcript.find((t) => same(t) && (eventId === undefined || !liveTurns.has(t)) && (t.seq === undefined || seq === undefined || t.seq === seq));
         // An interim line (final === false) neither takes nor consumes a pending cut: the cut belongs to the final line.
         const waiting = pendingCuts.get(event.id) ?? [];
-        const cut = seq !== undefined && final !== false && waiting.includes(seq);
-        if (cut) {
+        const pendingCut = seq !== undefined && final !== false && waiting.includes(seq);
+        const cut = pendingCut || (event.truncated === true && final !== false); // a new line carries its own cut (spec 4.1)
+        if (pendingCut) {
           const rest = waiting.filter((n) => n !== seq);
           if (rest.length > 0) pendingCuts.set(event.id, rest);
           else pendingCuts.delete(event.id);

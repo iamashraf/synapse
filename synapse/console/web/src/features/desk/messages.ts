@@ -63,6 +63,8 @@ export const messages = {
     summary: 'Summary',
     labelFor: (kind: string) => `${kind} offer`,
     transferredFrom: (name: string) => `Transferred from ${name}`,
+    liveTitle: 'Live transcript',
+    liveCaption: 'The AI is still talking with the caller. Read along, then accept when you are ready.',
   },
   accept: {
     failed: {
@@ -84,6 +86,8 @@ export const messages = {
     transcriptCaption: 'What was said. Sensitive values are hidden.',
     historyDropped: (n: number) => `${String(n)} earlier ${n === 1 ? 'line is' : 'lines are'} not shown.`,
     transcriptFailed: { title: 'The live transcript is not available.', body: 'The chat so far is shown. New lines may be missing.' },
+    /** The live stream said this call is no longer this agent's (declined, expired or reassigned). */
+    revoked: 'This call is no longer yours, so its transcript is hidden.',
     loading: 'Loading the call',
     wrapUp: 'Go to wrap-up',
     end: 'Hand back to AI', // the call stays open: the assistant takes it again (hand_back), the caller is not hung up

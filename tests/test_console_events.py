@@ -75,7 +75,7 @@ def test_polling_relays_call_state_in_order_with_exact_shapes(tmp_path):
     started, step, _, say, end = (e.data for e in hub.ring)
     assert started["id"] == CALL and started["step"] == "block" and started["trace_id"] == TRACE and "can" not in started
     assert step == {"id": CALL, "step": "verify", "event": "caller_ready", "at": step["at"]}
-    assert set(say) == {"id", "at", "who", "text", "flag", "seq", "final", "channel"} and say["flag"] is None
+    assert set(say) == {"id", "at", "who", "text", "flag", "seq", "final", "channel", "seg", "truncated"} and say["flag"] is None
     assert (say["seq"], say["final"], say["channel"]) == (None, None, None)  # the fake feed carries none of them
     assert end == {"id": CALL, "at": end["at"], "reason": "hangup"}
 

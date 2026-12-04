@@ -81,7 +81,7 @@ class CallState(Protocol):
     async def refusals(self, limit: int) -> dict: ...
     async def prompt_usage(self, call_id: str | None = None) -> dict: ...
     async def health_calls(self) -> dict: ...
-    async def events(self, after: int | None = None, limit: int = 200) -> dict: ...
+    async def events(self, after: int | None = None, limit: int = 200, wait: float = 0.0) -> dict: ...
     async def reload_flows(self) -> dict: ...
     async def adopted(self) -> dict: ...
     async def desk(self, method: str, path: str, user: str, body: dict | None = None, role: str | None = None, staff_id: str | None = None) -> dict: ...
@@ -121,7 +121,7 @@ class HttpCallState:
 
     async def _call(self, method: str, path: str, params: dict | None = None, ok_404: bool = False,
                     user: str | None = None, body: dict | None = None, role: str | None = None,
-                    staff_id: str | None = None) -> dict | None:
+                    staff_id: str | None = None, timeout: httpx.Timeout | None = None) -> dict | None:
         for attempt in (0, 1):
             token = self._token
             if token is None:
@@ -133,7 +133,8 @@ class HttpCallState:
                 extra["X-Staff-Role"] = role  # the console vouches for the role it just authorised, like the user
             try:
                 r = await self.client.request(method, path, params=params, json=body,
-                                              headers={**inject_headers({}), STAFF_SECRET_HEADER: token, **extra})
+                                              headers={**inject_headers({}), STAFF_SECRET_HEADER: token, **extra},
+                                              **({"timeout": timeout} if timeout is not None else {}))
             except httpx.HTTPError as e:
                 raise CallStateDown(type(e).__name__) from None
             if user is not None and r.status_code != 200 and (refusal := _refusal(r)):
@@ -188,9 +189,9 @@ class HttpCallState:
         """Per call: day, agent, prompt version, refusal/hand-off/guard counts and turn first-audio gaps (callstate/health_calls.py)."""
         return await self._call("GET", "/staff/health/calls")
 
-    async def events(self, after: int | None = None, limit: int = 200) -> dict:
-        params = {"limit": limit} if after is None else {"after": after, "limit": limit}
-        return await self._call("GET", "/staff/events", params)
+    async def events(self, after: int | None = None, limit: int = 200, wait: float = 0.0) -> dict:
+        params = {"limit": limit} if after is None else {"after": after, "limit": limit, **({"wait": int(wait)} if wait else {})}
+        return await self._call("GET", "/staff/events", params, timeout=httpx.Timeout(5.0 + wait, connect=2.0) if wait else None)
 
     async def reload_flows(self) -> dict:
         return await self._call("POST", "/staff/flows/reload")

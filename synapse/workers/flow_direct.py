@@ -229,7 +229,8 @@ class DirectEngine:
 
         def item(ev):
             i = ev.item
-            if i.type == "message" and i.role == "assistant" and i.text_content == text:
+            cut = bool(getattr(i, "interrupted", False)) and bool(i.text_content) and text.startswith(i.text_content)  # its played start
+            if i.type == "message" and i.role == "assistant" and (i.text_content == text or cut):
                 session.off("conversation_item_added", item)
                 if not i.interrupted:
                     self.realiser.spawn(self.realiser.entered(step))

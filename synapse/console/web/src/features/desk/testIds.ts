@@ -9,4 +9,6 @@ export const deskTestIds = {
   handBack: 'desk-hand-back',
   handedBack: 'desk-handed-back',
   wrapupTransferred: 'desk-wrapup-transferred',
+  revoked: 'desk-live-revoked',
+  offerLive: 'desk-offer-live',
 } as const;

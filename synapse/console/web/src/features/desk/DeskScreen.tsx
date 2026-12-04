@@ -170,11 +170,12 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
     body = (
       <div className="col g3 desk-offers">
         <h2 className="h3">{m.offers.title} <span className="sm muted">{m.offers.count(list.length)}</span></h2>
-        {list.map((offer) => (
+        {list.map((offer, index) => (
           <OfferCard
             key={offer.eid}
             offer={offer}
             now={now}
+            follow={index === 0}
             busy={busy === offer.eid}
             onAccept={(o) => { if (busy) return; setBusy(o.eid); accept.mutate(o); }}
             onDecline={(o) => { if (busy) return; setBusy(o.eid); decline.mutate(o); }}

@@ -89,6 +89,7 @@ export const detailMessages = {
   stepsLabel: 'Steps',
   flowTitle: 'Flow',
   transcriptTitle: 'Transcript',
+  liveRevoked: 'You can no longer follow this call, so its transcript is hidden.',
   error: { title: 'Could not load this call.', body: 'The console API did not answer. Your data is unchanged.' },
   notFound: { title: 'Call not found', body: 'There is no call with this id. It may be too old, or the id may be wrong.' },
   down: { title: 'This call cannot be loaded right now.', body: 'The call service is not answering. Calls in progress are not affected. Try again in a moment.' },

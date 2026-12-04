@@ -28,9 +28,10 @@ def mask_grounding(g: dict, secrets: Sequence[str] = ()) -> dict:
 
 
 def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets: Sequence[str] = (), final: bool = True, call_id: str | None = None,
-             grounding: dict | None = None, timings: dict | None = None) -> dict | None:
+             grounding: dict | None = None, timings: dict | None = None, seg: str | None = None, truncated: bool = False) -> dict | None:
     """Append one line, newest MAX_LINES kept. A seq at or below the last stored one is a repeat: nothing changes.
-    `timings` (seconds only, checked by the route) is kept on a final agent line: the turn that line answered."""
+    `timings` (seconds only, checked by the route) is kept on a final agent line: the turn that line answered.
+    `seg` names the live segment the line ends (its partials share it); `truncated`: the caller cut the line off."""
     if who not in _WHO:
         raise ValueError("who must be caller, agent or person")
     if not isinstance(seq, int) or isinstance(seq, bool) or seq < 0:
@@ -42,6 +43,10 @@ def add_line(lines: list[dict], who: str, text: str, seq: int, at: str, secrets:
         line["grounding"] = mask_grounding(grounding, secrets)
     if timings and who == "agent" and final:
         line["timings"] = timings
+    if seg:
+        line["seg"] = seg
+    if truncated:
+        line["truncated"] = True
     lines.append(line)
     del lines[:-MAX_LINES]
     return line
@@ -74,7 +79,8 @@ def mark_truncated(lines: list[dict], seq: int) -> str | None:
 
 
 def view(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:
-    return [{"seq": l.get("seq"), "at": l["at"], "who": l["who"], "text": mask(l["text"], secrets), "truncated": bool(l.get("truncated")), "final": l.get("final", True)} for l in lines]
+    return [{"seq": l.get("seq"), "at": l["at"], "who": l["who"], "text": mask(l["text"], secrets), "truncated": bool(l.get("truncated")), "final": l.get("final", True),
+             **({"seg": l["seg"]} if l.get("seg") else {})} for l in lines]
 
 
 def groundings(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:

@@ -69,10 +69,24 @@ async def offer_after_verify(deps, session) -> bool:
         return False
     if deps.forgotten or not deps.offer_item:
         return False
-    deps.offer_open = deps.offer_item
-    session.say(deps.lines.memory_offer(deps.offer_item))
-    await report(deps, "made", deps.offer_item)
+    item = deps.offer_item
+    arm_when_heard(deps, session.say(deps.lines.memory_offer(item)), item)
+    await report(deps, "made", item)
     return True
+
+
+def arm_when_heard(deps, handle, item: str) -> None:
+    """Open the offer once its question was heard: played to the end, or cut after the question (the played text). A
+    line the caller cut before the question never makes their next words an answer to it."""
+    def done(h) -> None:
+        played = " ".join(getattr(i, "text_content", "") or "" for i in getattr(h, "chat_items", None) or []
+                          if getattr(i, "role", None) == "assistant")
+        if not getattr(h, "interrupted", False) or "?" in played:
+            deps.offer_open = item
+    if hasattr(handle, "add_done_callback"):
+        handle.add_done_callback(done)
+    else:
+        deps.offer_open = item
 
 
 async def answer_offer(deps, text: str, turn_ctx, agent_ctx) -> None:

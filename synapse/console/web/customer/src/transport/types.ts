@@ -38,7 +38,11 @@ export type TransportEvent =
   | { readonly type: 'queue'; readonly position?: number; readonly etaMinutes?: number } // call-state sends no position today
   | { readonly type: 'agent'; readonly state: 'joined'; readonly name: string }
   | { readonly type: 'agent'; readonly state: 'left' }
-  | { readonly type: 'message'; readonly id: string; readonly from: From; readonly text: string; readonly secret?: boolean; readonly grounding?: Grounding }
+  /** `seg` ties a final to the partial it replaces; `truncated`: the speaker was cut off and the text ends where the audio ended. */
+  | { readonly type: 'message'; readonly id: string; readonly from: From; readonly text: string; readonly secret?: boolean; readonly grounding?: Grounding; readonly seg?: string; readonly truncated?: boolean }
+  /** A line still being spoken, masked by the server. `held`: a tail is withheld and a neutral marker stands in for it. */
+  | { readonly type: 'partial'; readonly from: From; readonly seg: string; readonly rev: number; readonly text: string; readonly held: boolean }
+  | { readonly type: 'speaking'; readonly from: From; readonly on: boolean }
   | { readonly type: 'typing'; readonly on: boolean }
   | { readonly type: 'verification'; readonly tier: Tier }
   | { readonly type: 'voice'; readonly status: VoiceStatus }

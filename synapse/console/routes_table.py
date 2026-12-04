@@ -78,6 +78,7 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/sim/calls/{call_id}/voice-leg", "sim.run"),
     ("GET", "/api/calls", "calls.read"),
     ("GET", "/api/calls/{call_id}", "calls.read"),
+    ("GET", "/api/calls/{call_id}/live", "calls.read"),  # supervisor: any call; agent: offered to or held by them (checked in the route)
     ("GET", "/api/events", "calls.read"),
     ("POST", "/api/calls/{call_id}/monitor", "calls.monitor"),
     ("DELETE", "/api/calls/{call_id}/monitor", "calls.monitor"),

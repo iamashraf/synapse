@@ -204,7 +204,7 @@ def router(ctx: Ctx) -> APIRouter:
 
     @r.post("/calls/{call_id}/speaking", status_code=204)
     def speak(call_id: str, body: SpeakingBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
-              _gate=ctx.gate("call.transcript_write")):
+              _gate=ctx.gate("call.transcript_live")):
         ctx.worker_call(call_id, authorization)
         if not speaking.admit(call_id, ctx.clock()):
             raise busy
@@ -220,7 +220,7 @@ def router(ctx: Ctx) -> APIRouter:
 
     @r.post("/calls/{call_id}/partial", status_code=204)
     def partial(call_id: str, body: PartialBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
-                _gate=ctx.gate("call.transcript_write")):
+                _gate=ctx.gate("call.transcript_live")):
         """One live partial: an event row replaced per speaker, never a line of the record. 409 once its seg has a final
         or the call ended; an older rev of the current seg is ignored (204, nothing written)."""
         call = ctx.worker_call(call_id, authorization)

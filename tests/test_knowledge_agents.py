@@ -1234,3 +1234,16 @@ def test_a_flush_cancelled_mid_post_still_stores_the_record_exactly_once():
         await asyncio.wait_for(later, 2)
     asyncio.run(go_())
     assert stored == ["a1"]
+
+
+@pytest.mark.parametrize("text", ["who won the football last night", "thanks, that's all"])
+def test_a_turn_the_hook_stops_still_reaches_the_transcript_but_no_model_history(tmp_path, placement, text):
+    """A refusal or an ack said by code stops the turn; the framework then drops the caller's message
+    (agent_activity.py `except StopResponse: return`). Its line still reaches the transcript listener, once."""
+    h = kharness(tmp_path, knowledge={text: NOT_IN_CONTEXT})
+    seen = []
+    h.session.on("conversation_item_added", lambda ev: seen.append(ev.item))
+    h.run(text)
+    assert [i.text_content for i in seen if i.type == "message" and i.role == "user"] == [text]
+    if placement == "prefetch":  # stopped in the hook: the item is for people, never for the next request or a handoff note
+        assert text not in user_texts(h.session.history) and text not in user_texts(h.session.current_agent.chat_ctx)

@@ -281,6 +281,22 @@ def test_words_heard_before_or_during_the_readback_are_not_an_answer(tmp_path):
     assert h.card() == "frozen"
 
 
+def test_words_over_the_readback_reach_the_transcript_masked_and_not_the_context(tmp_path):
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    task = h.session.current_agent
+    seen = []
+    h.session.on("conversation_item_added", lambda ev: seen.append(ev.item))
+    msg = llm.ChatMessage(role="user", content=["wait, the one ending 4821"], metrics={"started_speaking_at": task._heard_from - 1.0})
+
+    async def go():
+        with pytest.raises(StopResponse):
+            await task.on_user_turn_completed(h.session.history.copy(), msg)
+    h.runner.run(go())
+    assert seen == [msg] and "4821" not in msg.text_content
+    assert msg not in task.chat_ctx.items and msg not in h.session.history.items
+
+
 def test_a_second_answer_while_the_first_is_acted_on_does_nothing(tmp_path):
     h = freezer(tmp_path)
     h.run("freeze my debit card")

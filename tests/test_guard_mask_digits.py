@@ -101,17 +101,19 @@ def test_typed_turn_reaches_the_model_masked(tmp_path, monkeypatch, which, route
 
 def test_a_typed_turn_taken_by_code_is_posted_masked(tmp_path):
     """A collect step takes the turn (StopResponse before guard_turn, but after the screen: an injection still flags): the
-    reader posts the caller's line itself, masked."""
+    hook sends the caller's line, masked, to the transcript listener; the reader then has nothing left to post."""
     chat = test_chat_e2e.Chat(tmp_path)
     chat.start()
     posted = []
     try:
         chat.h.session.userdata.engine = SimpleNamespace(turn_completed=lambda text: True)
         chat.reader._post = lambda who, text: posted.append((who, text)) or True
+        items = []
+        chat.h.session.on("conversation_item_added", lambda ev: items.append(ev.item))
         n = len(chat.h.llm.requests)
         chat.h.runner.run(chat.reader.handle({"id": 999, "text": "my pin is 4821", "ts": "t", "channel": "chat"}))
         assert len(chat.h.llm.requests) == n  # the model was not called
-        assert posted == [("caller", "my pin is [number withheld]")]
+        assert [i.text_content for i in items if i.role == "user"] == ["my pin is [number withheld]"] and posted == []
     finally:
         chat.h.session.userdata.engine = None
         chat.stop()

@@ -181,6 +181,7 @@ export function CallPanel({ state, actions, lines, down }: { state: State; actio
     content = (
       <>
         <Status><Pill icon="phone-off">{t('end_h')}</Pill></Status>
+        {state.endedBy === 'staff' && <p>{t('end_staff')}</p>}
         <p>{t('end_p', clock(state.seconds))} <span className="hint">{t('end_ctx')}</span></p>
         {state.feedback === 'sent' ? (
           <Alert tone="verified" icon="check" role="status" title={t('fb_thanks')} actions={<Btn variant="primary" icon="phone" onClick={actions.newSession}>{t('fb_again')}</Btn>} />

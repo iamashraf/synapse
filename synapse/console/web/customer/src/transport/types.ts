@@ -49,7 +49,8 @@ export type TransportEvent =
   | { readonly type: 'expect'; readonly kind: Expect }
   | { readonly type: 'secret_error'; readonly reason: 'wrong' | 'dead'; readonly attemptsLeft?: number }
   | { readonly type: 'idle_warning'; readonly on: boolean }
-  | { readonly type: 'ended' }
+  /** `reason`: only the end the page words differently (call-state's staff_end: the person helping ended it). */
+  | { readonly type: 'ended'; readonly reason?: 'staff_end' }
   | { readonly type: 'failed'; readonly code: ErrorCode; readonly start?: boolean };
 
 /** A refused or failed request. Carries a code only, never text from the server or the request. */

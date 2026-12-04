@@ -41,7 +41,7 @@ export const MSG = {
   kp_pin_p: 'These keys go straight to the bank, not to the chat, the assistant or our staff. Do not say or type your PIN anywhere else.',
   kp_id: 'Customer ID', kp_last4: 'Last 4 digits of your card',
   kp_clear: 'Clear', kp_send: 'Send PIN', kp_digits: '{0} digits entered', kp_none: 'No digits entered',
-  end_h: 'Call ended', end_p: 'Call length {0}.', end_ctx: 'Your chat messages stay on this page until you leave it.',
+  end_h: 'Call ended', end_staff: 'The person helping you ended the call.', end_p: 'Call length {0}.', end_ctx: 'Your chat messages stay on this page until you leave it.',
   fb_legend: 'How was this call?', fb_1: 'Poor', fb_2: 'Fair', fb_3: 'Good', fb_4: 'Very good', fb_5: 'Excellent',
   fb_note: 'Anything we should know? (optional)',
   fb_store: 'This note is saved with your feedback. Do not include account numbers, dates of birth or codes.',

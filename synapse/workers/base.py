@@ -59,9 +59,10 @@ STEP_REFUSED_TOOL = "step_refused"  # a tool call for a tool outside the step's 
 # reply target plus a normal first token (under 1 s). 4.5, not 4.0: a live simulator chat saw a slow but good first
 # token at 4.14 s; 0.5 s before the attempt timeout still tells the caller first (tests/test_model_failure.py pins it).
 FIRST_TOKEN_DEADLINE = 4.5
-# The new agent's first model call after a handoff has a new system text and tool list, so the provider has no cached
-# prompt for it: live runs saw 4.4 s to the first token with no error. That call gets a longer deadline (still one
-# second past the 5 s attempt timeout, so a real failure is still told).
+# An agent's first model call has a new system text and tool list, so the provider may have no cached prompt for it:
+# live runs saw 4.4 s after a handoff and 4.83 s on the front door's first call (cache read 0), both with no error.
+# Every agent's first call, handoff or not, gets a longer deadline (still one second past the 5 s attempt timeout,
+# so a real failure is still told). Its later calls keep FIRST_TOKEN_DEADLINE.
 HANDOFF_FIRST_TOKEN_DEADLINE = 6.0
 INSTRUCTIONS_ID = "lk.agent_task.instructions"  # the library's id for the instructions message (generation.py); its value must not change
 RECORD_WAIT = 1.5  # seconds a caller turn waits for the call record (loopback) before it goes on without the verification check
@@ -259,7 +260,7 @@ class SynapseAgent(Agent):
         super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label,
                          tools=[*([make_request_human_tool()] if humans else []), *([make_end_call_tool()] if self._closes else [])])
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
-        self._cold_prompt = by_handoff  # its first model call has the longer deadline
+        self._cold_prompt = True  # its first model call has the longer deadline: a new agent has no cached prompt yet
         self._humans = humans
         self._resumed = resumed
         self._claim: str | None = None  # "transfer" or "action": what this turn has started

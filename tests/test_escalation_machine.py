@@ -111,10 +111,11 @@ def test_R11_cancel_returns_with_active_mode_and_no_line():
     assert mv.effects == (m.SetMode("active"), m.Outcome("cancelled"))
 
 
-def test_R12_hand_back_returns_agent_wrap_up():
+def test_R12_hand_back_says_back_to_ai_and_returns_agent_wrap_up():
+    # live run 242782da: with no line the caller heard nothing until "Are you still there?" 7 s later
     mv = do("live", m.HandBack(), esc("live", owner="ann"))
     assert (mv.new_state, mv.row) == ("returned", "R12")
-    assert mv.effects == (m.SetMode("active"), m.SetPresence("ann", "wrap_up"), m.Outcome("handed_back"))
+    assert mv.effects == (m.Say("back_to_ai"), m.SetMode("active"), m.SetPresence("ann", "wrap_up"), m.Outcome("handed_back"))
 
 
 def test_R13_media_lost_says_back_to_ai_and_forces_a_note():

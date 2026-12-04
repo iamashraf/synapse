@@ -38,6 +38,13 @@ describe('call phases', () => {
     expect(live.seconds).toBe(2);
     expect(reduce({ ...live, call: 'recon' }, { type: 'tick' }).seconds).toBe(2);
   });
+  it('a person ending the call is kept whichever end event comes first, and a new session forgets it', () => {
+    const staff: Action = { type: 'ended', reason: 'staff_end' };
+    expect(run(started('call'), staff, { type: 'ended' }).endedBy).toBe('staff'); // the room closing after the stream's frame
+    expect(run(started('call'), { type: 'ended' }, staff).endedBy).toBe('staff'); // the stream's frame after the room closed
+    expect(run(started('call'), { type: 'ended' }).endedBy).toBeNull();
+    expect(run(started('call'), staff, { type: 'new_session' }).endedBy).toBeNull();
+  });
   it('feedback is sent once the call ended', () => {
     const s = run(started('call'), { type: 'ended' }, { type: 'feedback_sent' });
     expect(s.feedback).toBe('sent');

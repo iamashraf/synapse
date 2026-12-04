@@ -19,7 +19,7 @@ from livekit.agents import RunContext, StopResponse, function_tool, llm
 from livekit.agents.telemetry import tracer
 from opentelemetry import trace
 
-from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, OLD_SEARCH, SEARCH_LIMIT, Sources, asks_about_past,
+from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, NO_PASSAGES, OLD_SEARCH, SEARCH_LIMIT, Sources, asks_about_past,
                                        asks_for_advice, asks_for_human, is_ack, is_farewell, is_routing, search_query, search_result_text, select_current, worth_searching)
 from synapse.guard import mask_display
 from synapse.knowledge.check import KnowledgeCheck
@@ -33,7 +33,7 @@ from synapse.workers import lines, pace
 from synapse.workers.escalation_lines import escalation_line
 from synapse.workers.human import speak_answer
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
-from synapse.workers.closing import can_close, close
+from synapse.workers.closing import can_close, close, say_goodbye
 from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers, record_dropped
 from synapse.workers.output import MaskCheck
 
@@ -222,6 +222,8 @@ class KnowledgeAgent(SynapseAgent):
         self._offer_ended = 0.0  # wall clock when the offer's speech finished playing
         self._speech = None  # the handle of the fixed line the hook just said
         self._escalation_note: str | None = None  # "lapsed", logged on the next reply's line
+        self._answering = False  # this turn answers the feedback question (closing.py)
+        self._below_floor = False  # this reply's search found nothing: the model decides (end_call), the check refuses the rest
 
     # --- answer records
 
@@ -419,6 +421,12 @@ class KnowledgeAgent(SynapseAgent):
     def _say_fixed(self, result: str) -> str:
         return lines.KNOWLEDGE_DOWN if result == UNAVAILABLE else self._refusal_line()
 
+    def _model_decides(self, result) -> bool:
+        """Nothing in the documents for these words, on a call the assistant can end: they may be a goodbye ("That is all,
+        thank you"), so the model sees them and may call end_call, rather than code growing a phrase list. Its words still
+        pass the check with no passages, so anything else it says becomes the same refusal."""
+        return result == NOT_IN_CONTEXT and self._closes and can_close(self.session.userdata, self.session)
+
     # --- the hook
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
@@ -440,6 +448,7 @@ class KnowledgeAgent(SynapseAgent):
         self._flush_soon()
         self._reset_draft()
         self._refusal, self._searches, self._model_calls, self._fillers = lines.knowledge_refusal(), 0, 0, 0
+        self._answering = answering
         if answering:  # the answer to the feedback question, or a new request: the model decides (end_call, or a search)
             self._prefetched = {"id": new_message.id, "texts": {raw, new_message.text_content or ""}, "result": None}  # no lookup in llm_node
             return
@@ -456,7 +465,7 @@ class KnowledgeAgent(SynapseAgent):
         if PLACEMENT != "prefetch":
             return
         result = await self._look_up(new_message.id, {raw, new_message.text_content or ""}, raw)
-        if result in (NOT_IN_CONTEXT, UNAVAILABLE):
+        if result in (NOT_IN_CONTEXT, UNAVAILABLE) and not self._model_decides(result):
             line = self._say_fixed(result)
             self._speech = self.session.say(line)
             self._record("refused_in_code" if result == NOT_IN_CONTEXT else UNAVAILABLE, spoken=line)
@@ -488,7 +497,8 @@ class KnowledgeAgent(SynapseAgent):
             if ctx.items[i].type == "function_call_output" and ctx.items[i].name == "search_knowledge":
                 ctx.items[i] = ctx.items[i].model_copy(update={"output": OLD_SEARCH})
         question = ctx.items[at] if at is not None else None
-        if not (chat_ctx.items and chat_ctx.items[-1].type == "function_call_output"):  # a new reply, not a tool round
+        new_reply = not (chat_ctx.items and chat_ctx.items[-1].type == "function_call_output")  # not a tool round
+        if new_reply:
             self._flush_soon()
             self._begin()
             self._searches = self._model_calls = 0
@@ -515,6 +525,9 @@ class KnowledgeAgent(SynapseAgent):
                 result = None
             self._started = True
             self._asked = self._asked or self._question
+            self._below_floor = self._model_decides(result)
+            if self._below_floor:
+                result = None
             if isinstance(result, str):
                 line = self._say_fixed(result)
                 self._record("refused_in_code" if result == NOT_IN_CONTEXT else UNAVAILABLE, spoken=line)
@@ -522,12 +535,18 @@ class KnowledgeAgent(SynapseAgent):
                 return
             self.sources.new_reply({p["n"]: p for p in result.shown} if result else {})
             self._block = self._passage_message(question.id, result) if result and question else None
+            if self._below_floor and question:  # the model is told the search already ran, so it does not search again
+                self._block = llm.ChatMessage(id=BLOCK_ID + question.id, role="user", content=[NO_PASSAGES])
         if self._block is not None and at is not None and ctx.get_by_id(self._block.id) is None:
             ctx.items.insert(at, self._block)
         after = None if not self._can_escalate() else lines.REGULATED_OFFER if regulated_topic(self._question) else lines.HUMAN_OFFER if self._low else None
-        check = KnowledgeCheck(self.sources.reply, refusal=self._refusal_line(), partial=lines.PARTIAL_LINE,
+        # the answer to the feedback question gets the goodbye, never the refusal; below the floor the refusal is code's. Either
+        # line is said after the reply, and only when the model called no tool (it may talk, then call end_call or search)
+        goodbye = new_reply and self._answering and not self._searches and self.session.userdata.closing == "answered"
+        after_reply = goodbye or (self._below_floor and not self.sources.reply)
+        check = KnowledgeCheck(self.sources.reply, refusal="" if after_reply else self._refusal_line(), partial=lines.PARTIAL_LINE,
                                disclosure=lines.ADVICE_DISCLOSURE, source=self.session.userdata.lines.source_line, after_answer=after,
-                               citation_required=self._cfg.citation_required)
+                               citation_required=self._cfg.citation_required or self._below_floor)  # no passages: nothing uncited is said
         self._model_calls += 1
         stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()], self._cfg.model_kwargs())
         try:
@@ -536,7 +555,19 @@ class KnowledgeAgent(SynapseAgent):
                 yield chunk
         finally:
             await stream.aclose()
-        if (o := check.outcome).status != "tool_step":
+        o = check.outcome
+        if after_reply and (check.tool_called or self.session.userdata.end_reason):  # the tool (end_call, a search, a transfer) goes on
+            return
+        if goodbye:
+            say_goodbye(self.session, self.session.userdata)  # once only, uninterruptible, then the session closes
+            self._record("ack", spoken=lines.GOODBYE)
+        elif after_reply:  # nothing in the documents: the same refusal and miss as in code
+            line = o.spoken  # an advice disclosure already said stands alone
+            if not line.strip():
+                line = self._refusal_line()
+                self._speech = self.session.say(line)
+            self._record("refused_in_code", spoken=line)
+        elif o.status != "tool_step":
             self._record(o.status, o.cited, o.documents, o.failures, spoken=o.spoken, shown=list(self.sources.reply.values()))
 
     def _record(self, status: str, passages=(), documents=(), failures=(), *, spoken: str = "", shown=()) -> None:

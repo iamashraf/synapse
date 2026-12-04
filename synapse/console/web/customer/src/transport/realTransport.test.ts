@@ -263,6 +263,8 @@ describe('frames', () => {
     expect(frame('state', { state: 'queued', queue_position: 2, eta_minutes: 1 })).toEqual([{ type: 'queue', position: 2, etaMinutes: 1 }]);
     expect(frame('state', { state: 'person_joined', agent: 'Sam' })).toEqual([{ type: 'agent', state: 'joined', name: 'A colleague' }]); // a name in the frame is never shown (ADR 0091)
     expect(frame('state', { state: 'ended', reason: 'hangup' })).toEqual([{ type: 'ended' }]);
+    expect(frame('state', { state: 'ended', reason: 'staff_end' })).toEqual([{ type: 'ended', reason: 'staff_end' }]); // the one end the page words
+    expect(frame('state', { state: 'ended', reason: 'anything else' })).toEqual([{ type: 'ended' }]);
   });
   it('maps the escalation states call-state sends: queued without a position, a person with no name, back to the assistant', () => {
     expect(frame('state', { state: 'queued', channel: 'chat', verification: 'unverified' })).toEqual([{ type: 'queue' }]);

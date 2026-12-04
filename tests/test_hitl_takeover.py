@@ -102,6 +102,7 @@ def test_the_hand_back_carries_the_closed_summary_to_the_assistant(cs, tmp_path)
     assert r.json() == {"eid": eid, "state": "returned", "presence": "offline", "disposition": "resolved"}
     eng = app.state.escalation
     assert eng.mode(cid) == "active" and eng.store.get(eid).outcome == "resolved"
+    assert [d["key"] for d in eng.directive_json(cid, 0)][-1] == "back_to_ai"  # the assistant speaks at once, not after a silence
     rec = c.get(f"/calls/{cid}/record", headers=w(call)).json()
     hb = rec["handback"]
     assert {k: hb[k] for k in ("done", "todo", "mood", "identity_checked")} == {k: SUMMARY[k] for k in ("done", "todo", "mood", "identity_checked")}

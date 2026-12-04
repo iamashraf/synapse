@@ -181,7 +181,7 @@ class DirectivePump:
                     if d["key"] in DEAD_ENDS and self.dead_end is not None and await self.dead_end():
                         continue
                     line = escalation_line(d["key"], d.get("display_name"))
-                    wait_staff = d["key"] == "transferred"
+                    wait_staff = d["key"] in ("transferred", "back_to_ai")  # said once the person has left the voice room
                     if line and self.catch_up:
                         self._held = (line, wait_staff)  # the newest wins, even across a retry
                     elif line:

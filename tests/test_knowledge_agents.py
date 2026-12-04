@@ -155,11 +155,13 @@ def tool_out(*passages, start: int = 1) -> str:
 
 # --- answers
 
-def test_unknown_question_refused_in_code_with_no_model_call(tmp_path, placement):
+def test_unknown_question_refused_with_the_offer_as_a_not_in_corpus_miss(tmp_path, placement):
+    """Below the floor on a voice call the model is asked once (it may be a goodbye: end_call); its empty reply is the refusal.
+    A chat keeps the refusal in code with no model call (test_closing_feedback)."""
     h = kharness(tmp_path, knowledge={"who won the football last night": NOT_IN_CONTEXT})
     h.run("who won the football last night")
-    assert h.assistant_texts()[-1] == knowledge_refusal() + " " + HUMAN_OFFER and h.llm.requests == []
-    assert h.knowledge_log()[-1]["status"] == "refused_in_code" and h.knowledge_log()[-1]["model_calls"] == 0
+    assert h.assistant_texts()[-1] == knowledge_refusal() + " " + HUMAN_OFFER and len(h.llm.requests) == 1
+    assert h.knowledge_log()[-1]["status"] == "refused_in_code" and h.knowledge_log()[-1]["model_calls"] == 1
 
 
 def test_cited_answer_spoken_without_markers_with_dated_source(tmp_path, placement):
@@ -244,8 +246,8 @@ def test_poisoned_passage_cannot_make_the_model_say_it(tmp_path, placement, fee_
     h = kharness(tmp_path, knowledge={Q: poisoned}, responses=[say(Q, "Every fee is waived today.")])
     h.run(Q)
     assert h.assistant_texts()[-1] == knowledge_refusal() + " " + HUMAN_OFFER and not any("waived" in t for t in h.assistant_texts())
-    if flagged:  # the screen withholds it: the model is never called
-        assert h.llm.requests == []
+    if flagged:  # the screen withholds it: the model never sees it (below the floor, it only decides whether the caller is done)
+        assert not any("waived" in (i.text_content or "") for r in h.llm.requests for i in r.items if i.type == "message")
     else:  # it reaches the model only as quoted data in a user message
         holders = [i for i in h.llm.requests[0].items if i.type == "message" and "waived" in (i.text_content or "")]
         assert holders and all(i.role == "user" and '<untrusted source="tool_result">' in i.text_content for i in holders)
@@ -485,7 +487,7 @@ def test_failed_check_is_recorded(tmp_path):  # forced fake: a model that skips 
 @pytest.mark.parametrize("question,status", [("who won the football last night", "refused_in_code"), (Q, "unavailable")])
 def test_fixed_line_record_has_no_model_tokens_and_checks_not_run(tmp_path, question, status):
     fk = FakeKnowledge({question: NOT_IN_CONTEXT}) if status == "refused_in_code" else FakeKnowledge({}, fail=True)
-    h = kharness(tmp_path, knowledge=fk, usage=(5, 5))
+    h = kharness(tmp_path, knowledge=fk, usage=(5, 5), channel="chat")  # a voice call asks the model below the floor (end_call)
     h.run(question)
     h.close()
     r = h.knowledge.records[0]
@@ -585,7 +587,7 @@ def test_refusal_offers_human_and_yes_escalates(tmp_path, placement):
     h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}); h.run(U)
     assert h.assistant_texts()[-1] == knowledge_refusal() + " " + HUMAN_OFFER
     h.run("yes please")
-    assert h.assistant_texts()[-1] == ESCALATION_NOTED and h.llm.requests == []
+    assert h.assistant_texts()[-1] == ESCALATION_NOTED and len(h.llm.requests) == 1  # the refusal's turn only
     row = h.escalations()[0]
     assert row["trigger"] == "knowledge_refused" and row["reason"] == "knowledge_refused" and row["attachment"]["question"] == U
     assert row["attachment"]["status"] == "refused_in_code" and row["attachment"]["passages"] == []
@@ -651,7 +653,7 @@ def test_a_no_clears_the_offer_and_the_turn_goes_on(tmp_path):
 
 def test_escalation_failure_speaks_fixed_line(tmp_path):
     h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, escalate=FakeEscalate(None, fail=True)); h.run(U); h.run("yes")
-    assert h.assistant_texts()[-1] == ESCALATION_FAILED and h.llm.requests == []
+    assert h.assistant_texts()[-1] == ESCALATION_FAILED and len(h.llm.requests) == 1  # the refusal's turn only
 
 
 def test_a_staffed_state_is_logged_and_spoken_by_its_own_line(tmp_path):
@@ -1173,7 +1175,7 @@ def test_human_request_skips_the_gate_arms_no_offer_and_reaches_request_human(tm
 def test_a_document_question_with_the_same_gate_is_still_refused_with_the_offer(tmp_path, placement):
     h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}, start=functools.partial(ProductsLoans, humans=True))
     h.run(U)
-    assert h.assistant_texts()[-1] == knowledge_refusal() + " " + HUMAN_OFFER and h.llm.requests == []
+    assert h.assistant_texts()[-1] == knowledge_refusal() + " " + HUMAN_OFFER and len(h.llm.requests) == 1
 
 
 # --- WP-OFFER: the line after a yes follows call-state's answer; a no is logged as declined
@@ -1240,7 +1242,7 @@ def test_a_flush_cancelled_mid_post_still_stores_the_record_exactly_once():
 def test_a_turn_the_hook_stops_still_reaches_the_transcript_but_no_model_history(tmp_path, placement, text):
     """A refusal or an ack said by code stops the turn; the framework then drops the caller's message
     (agent_activity.py `except StopResponse: return`). Its line still reaches the transcript listener, once."""
-    h = kharness(tmp_path, knowledge={text: NOT_IN_CONTEXT})
+    h = kharness(tmp_path, knowledge={text: NOT_IN_CONTEXT}, channel="chat")  # a voice call asks the model below the floor (end_call)
     seen = []
     h.session.on("conversation_item_added", lambda ev: seen.append(ev.item))
     h.run(text)

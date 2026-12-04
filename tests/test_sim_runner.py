@@ -258,6 +258,7 @@ def test_a_slow_first_token_is_ungraded_too(tmp_path, monkeypatch):
     # the deadline half of the outage check: a model that answers after FIRST_TOKEN_DEADLINE makes the worker say its trouble line
     from synapse.workers import base
     monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.05)
+    monkeypatch.setattr(base, "HANDOFF_FIRST_TOKEN_DEADLINE", 0.05)  # the agent's first call has the cold-prompt deadline
 
     class SlowFirstToken(FakeLLM):
         def chat(self, **kw):

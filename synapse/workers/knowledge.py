@@ -650,7 +650,7 @@ class KnowledgeAgent(SynapseAgent):
         return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, date.today()))
 
 
-PRODUCTS_LOANS_TAGS = ("lending", "mortgages", "savings", "cards")   # the closed set has no "products_loans" tag; GeneralHelp stays untagged (shared)
+PRODUCTS_LOANS_TAGS = ("accounts", "lending", "mortgages", "savings", "cards")   # its prompt answers accounts too; the closed set has no "products_loans" tag; GeneralHelp stays untagged (shared)
 
 
 class ProductsLoans(KnowledgeAgent):

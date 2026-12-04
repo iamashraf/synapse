@@ -2,6 +2,12 @@
 
 Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
 
+## Products and loans searches current account documents (branch `fix/rag-evals`)
+
+Products and loans searched only the lending, mortgages, savings and cards tags. The Everyday, Premier and Premier upgrade documents carry only `accounts`, so their questions could not be cited and got the refusal. The agent now also searches `accounts`.
+
+- Upgrade: restart the agent service. No config change. Rollback restores the refusals.
+
 ## Knowledge agents ask the model below the floor on voice (branch `fix/live-round5`)
 
 A voice caller's words that the documents cannot answer used to get the refusal from code. Goodbyes like "That is all, thank you" got it too, and the call ended by silence. Now the model sees those words with a "no passages" note and may call `end_call`. Anything else it says is checked with citations required, so the caller hears the same refusal and offer.

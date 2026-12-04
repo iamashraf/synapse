@@ -25,9 +25,12 @@ CALL = "a" * 32
 def t(monkeypatch):
     spans, reader, logs = InMemorySpanExporter(), InMemoryMetricReader(), InMemoryLogRecordExporter()
     tel = otel.Telemetry(Resource.create({"service.name": "memory", "service.instance.id": "i1"}), spans, reader, logs)
-    tel.spans, tel.reader, tel.logs = spans, reader, logs
+    tel.spans, tel.reader, tel.logs, tel.loggers = spans, reader, logs, []
     monkeypatch.setattr(otel, "_current", tel)
     yield tel
+    for lg, handlers, propagate, level in reversed(tel.loggers):  # _logger's changes: loggers outlive the test
+        lg.handlers, lg.propagate = handlers, propagate
+        lg.setLevel(level)  # not `lg.level =`: setLevel also drops the isEnabledFor cache
     tel.tracer_provider.shutdown()
     tel.logger_provider.shutdown()
 
@@ -216,6 +219,7 @@ def test_genai_metrics_carry_model_counts_and_time_only(t):
 
 def _logger(t, name="synapse.test"):
     lg = logging.getLogger(name)
+    t.loggers.append((lg, lg.handlers, lg.propagate, lg.level))
     lg.handlers, lg.propagate = [t.log_handler()], False
     lg.setLevel(logging.INFO)
     return lg

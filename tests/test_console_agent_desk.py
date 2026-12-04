@@ -23,10 +23,11 @@ ROUTES = [("PUT", "/api/agent/presence", {"state": "ready"}, "PUT", "/staff/pres
           ("POST", f"/api/agent/escalations/{EID}/decline", None, "POST", f"/staff/escalations/{EID}/decline"),
           ("POST", "/api/agent/wrapup", {"disposition": "resolved"}, "POST", "/staff/wrapup"),
           ("POST", f"/api/agent/escalations/{EID}/say", {"text": "Hello, how can I help?"}, "POST", f"/staff/escalations/{EID}/say"),
-          ("POST", f"/api/agent/escalations/{EID}/end", None, "POST", f"/staff/escalations/{EID}/hand_back")]
+          ("POST", f"/api/agent/escalations/{EID}/end", None, "POST", f"/staff/escalations/{EID}/hand_back"),
+          ("POST", f"/api/agent/escalations/{EID}/end-call", None, "POST", f"/staff/escalations/{EID}/end_call")]
 AUDITED = {"/staff/presence": "agent.presence", f"/staff/escalations/{EID}/accept": "agent.accept",
            f"/staff/escalations/{EID}/decline": "agent.decline", "/staff/wrapup": "agent.wrapup", f"/staff/escalations/{EID}/say": "agent.say",
-           f"/staff/escalations/{EID}/hand_back": "agent.end",
+           f"/staff/escalations/{EID}/hand_back": "agent.end", f"/staff/escalations/{EID}/end_call": "agent.end_call",
            "/staff/escalations/mine": "agent.restore", "/staff/leaving": "agent.leaving"}
 
 

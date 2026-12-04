@@ -94,6 +94,7 @@ export const messages = {
     ending: 'Handing back',
     endWithSummary: 'Hand back with summary', // opt-in: the closed summary for the assistant, outcome saved, no wrap-up
     endFailed: { title: 'The call was not handed back.', body: 'It may already be over or no longer yours. Go to wrap-up if the caller has left.' },
+    endCall: 'End call', // ends the call for the caller (end_call), after a confirm
     voiceTitle: 'Voice',
     joinAudio: 'Join audio',
     joining: 'Joining',
@@ -107,6 +108,13 @@ export const messages = {
     muteFailed: { title: 'The microphone did not change.', body: 'Try again.' },
     muted: 'Your microphone is muted.',
     joinFailed: { title: 'Audio did not connect.', body: 'Try again.' },
+  },
+  endCall: {
+    title: 'End this call',
+    consequence: 'The caller is disconnected and sees that the call has ended. The AI does not take it back. You go to wrap-up.',
+    confirm: 'End call',
+    joinFirst: 'Join the audio before you end the call.',
+    failed: { title: 'The call was not ended.', body: 'It may already be over or no longer yours. You still have it if it shows Live.' },
   },
   reply: {
     label: 'Your reply to the caller',

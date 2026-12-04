@@ -128,6 +128,7 @@ export const endpoints = {
   monitorRenew: endpoint('monitorRenew', 'POST', '/api/calls/{id}/monitor/renew', nothing),
   takeOver: endpoint('takeOver', 'POST', '/api/calls/{id}/take-over', parseAcceptHandoff),
   agentEnd: endpoint<'/api/agent/escalations/{eid}/end', ReturnType<typeof parseEndAck>, HandBackBody | undefined>('agentEnd', 'POST', '/api/agent/escalations/{eid}/end', parseEndAck),
+  agentEndCall: endpoint('agentEndCall', 'POST', '/api/agent/escalations/{eid}/end-call', parseEndAck),
   agentTransferTargets: endpoint('agentTransferTargets', 'GET', '/api/agent/escalations/{eid}/transfer-targets', parseTransferTargets),
   agentTransfer: endpoint<'/api/agent/escalations/{eid}/transfer', ReturnType<typeof parseTransferOut>, TransferBody>(
     'agentTransfer', 'POST', '/api/agent/escalations/{eid}/transfer', parseTransferOut,
@@ -192,6 +193,7 @@ export const foundationRoutes: readonly Route[] = [
   contractRoute('POST', '/api/agent/escalations/{eid}/decline'),
   contractRoute('POST', '/api/agent/escalations/{eid}/say'),
   contractRoute('POST', '/api/agent/escalations/{eid}/end'),
+  contractRoute('POST', '/api/agent/escalations/{eid}/end-call'),
   contractRoute('POST', '/api/agent/escalations/{eid}/transfer'),
   contractRoute('GET', '/api/agent/escalations/{eid}/transfer-targets'),
   contractRoute('POST', '/api/agent/wrapup'),

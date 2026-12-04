@@ -185,6 +185,13 @@ export function fixtureHandBack(eid: string, body: unknown): FixtureAnswer {
   return { status: 200, body: { eid, state: 'returned', presence: 'ready', disposition: summary['disposition'] } };
 }
 
+/** POST .../end-call (call-state end_call): only the call this session holds; the call ends and the agent goes to wrap-up. */
+export function fixtureEndCall(eid: string): FixtureAnswer {
+  if (!fixtureOwns(eid)) return refusal(409, 'conflict', 'The request conflicts with the current state.');
+  fixtureEnded(eid);
+  return { status: 200, body: { eid, state: 'ended' } };
+}
+
 /** GET .../mine: the held escalation (with its placeholder token only while it is not in wrap-up), or none. */
 /**
  * A supervisor's take-over (POST /api/calls/{id}/take-over): a live call becomes this session's held voice call, so the

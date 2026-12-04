@@ -14,7 +14,7 @@ export interface RealCallerOptions {
 
 const ROLES: Readonly<Record<string, Sender>> = { caller: 'you', assistant: 'ai', person: 'person' };
 const REASONS: ReadonlySet<string> = new Set<EndReason>([
-  'hangup', 'caller_left', 'goodbye', 'lapse', 'turn_limit', 'no_colleague', 'flow_end', 'agent_fault', 'observer_end', 'closed', 'expired', 'lost',
+  'hangup', 'caller_left', 'goodbye', 'lapse', 'turn_limit', 'no_colleague', 'flow_end', 'agent_fault', 'observer_end', 'staff_end', 'closed', 'expired', 'lost',
 ]);
 /** Plain-words failure for a refused request. The console's error is `{error:{code,message,ref}}`; 409 and 422 show its message as a line. */
 async function refusal(res: Response): Promise<TransportError> {

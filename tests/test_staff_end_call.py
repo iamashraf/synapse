@@ -1,0 +1,218 @@
+"""A person on the call ends it from the desk (owner decision 2026-12-03): only the person holding the live call, one end
+reason (staff_end) and one chain call.end row, the room goes with the call so the caller's page shows the end, and nothing
+pending runs after. And: an assistant that died while a person had the call makes way for a new one at the hand-back."""
+import asyncio
+import json
+import time
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from livekit.agents import CloseReason
+from session_harness import fake_job_ctx, run_shutdown
+from synapse.callstate.app import create_app
+from synapse.callstate.store import END_REASONS, WORKER_END_REASONS
+from synapse.workers import agent
+from test_callstate_staff_wiring import ORIGIN, Clock, H, peer_client
+from test_reviews import STAFF, act, at_replace
+
+
+class Rooms:
+    def __init__(self):
+        self.deleted = []
+
+    def dispatch(self, agent_name, room, metadata):
+        pass
+
+    def delete_room(self, room):
+        self.deleted.append(room)
+
+    def remove_participant(self, room, identity):
+        pass
+
+
+@pytest.fixture
+def cs(tmp_path, monkeypatch):
+    from test_callstate_policy import make_chain
+    f = tmp_path / "staff"
+    f.write_text(STAFF + "\n")
+    f.chmod(0o600)
+    monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    monkeypatch.delenv("REVIEW_RULES_FILE", raising=False)
+    rooms, chain = Rooms(), make_chain(tmp_path)
+    app = create_app(dispatcher=rooms, audit_path=str(tmp_path / "audit.jsonl"), clock=Clock(), audit_chain=chain)
+    return SimpleNamespace(app=app, c=TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}), rooms=rooms, chain=chain,
+                           audit=tmp_path / "audit.jsonl")
+
+
+def con(app, user="ann", role="agent"):
+    c = peer_client(app, "console")
+    c.headers.update({**H, "X-Staff-User": user, "X-Staff-Role": role, "X-Staff-Id": f"id-{user}"})
+    return c
+
+
+def accepted(cs, user="ann", live=True):
+    """A caller on the line and `user` holding the call from the desk (accepted; live once the room saw their audio)."""
+    call = at_replace(cs.app, cs.c)
+    cid = call["call_id"]
+    eng = cs.app.state.escalation
+    assert con(cs.app, user).put("/staff/presence", json={"state": "ready", "display_name": user.title()}).status_code == 200
+    eng.trigger(cid, "lost_card", "caller_request", "asked_for_person")
+    eng.tick()
+    eid = eng.store.open_escalation_of(cid).eid
+    assert con(cs.app, user).post(f"/staff/escalations/{eid}/accept").status_code == 200
+    if live:
+        eng.track_seen(cid)
+    return call, eid
+
+
+def end_call(cs, eid, user="ann", role="agent"):
+    return con(cs.app, user, role).post(f"/staff/escalations/{eid}/end_call")
+
+
+def wait_deleted(rooms):
+    for _ in range(100):  # finish deletes the room on a thread
+        if rooms.deleted:
+            break
+        time.sleep(0.01)
+    return rooms.deleted
+
+
+def chain_ends(chain):
+    rows = [json.loads(x) for f in sorted(chain.log_dir.glob("audit-*.jsonl")) for x in f.read_text().splitlines()]
+    return [r for r in rows if r["kind"] == "system" and r["action"] == "call.end"]
+
+
+def test_staff_end_is_one_reason_a_person_owns_and_the_worker_cannot_claim():
+    from synapse.audit.reasons import registered
+    assert END_REASONS["staff_end"] == "person" and registered("staff_end") and "staff_end" not in WORKER_END_REASONS
+
+
+def test_the_person_holding_the_call_ends_it(cs):
+    call, eid = accepted(cs)
+    cid = call["call_id"]
+    r = end_call(cs, eid)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"eid": eid, "state": "ended"}
+    got = cs.app.state.calls[cid]
+    assert (got["state"], got["ended_reason"]) == ("ended", "staff_end")
+    assert wait_deleted(cs.rooms) == [got["room"]]  # the caller's page sees the end and its rating form
+    eng = cs.app.state.escalation
+    assert eng.store.get(eid).state == "closed" and eng.store.presence("ann").state == "wrap_up"  # the desk goes to wrap-up
+    assert [r["reason"] for r in chain_ends(cs.chain)] == ["staff_end"]  # one signed row for the end
+    rows = [json.loads(x) for x in cs.audit.read_text().splitlines()]
+    row = [x for x in rows if x.get("action") == "staff.escalation_end_call"][-1]
+    assert (row["outcome"], row["reason"], row["call_id"]) == ("ok", "staff ended call", cid)
+
+
+def test_nothing_pending_runs_after_the_staff_end(cs):
+    call, eid = accepted(cs)
+    cs.app.state.calls[call["call_id"]]["pending"] = {"action": "order_card", "card": "card-1", "confirmed_at": None}
+    assert end_call(cs, eid).status_code == 200
+    assert cs.app.state.calls[call["call_id"]]["pending"] is None
+    assert act(cs.c, call, "order_card").status_code == 403
+    assert cs.app.state.bank.execute("SELECT COUNT(*) FROM card_orders").fetchone()[0] == 0
+
+
+def test_a_supervisor_who_took_the_call_over_can_end_it(cs):
+    call = at_replace(cs.app, cs.c)
+    sue = con(cs.app, "sue", "supervisor")
+    eid = sue.post(f"/staff/calls/{call['call_id']}/take_over", json={"display_name": "Sue", "team": "Cards"}).json()["eid"]
+    cs.app.state.escalation.media_ok(call["call_id"])
+    assert end_call(cs, eid, "sue", "supervisor").status_code == 200
+    assert cs.app.state.calls[call["call_id"]]["ended_reason"] == "staff_end"
+
+
+def _refused(cs, r, eid, cid):
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "conflict"), r.text
+    assert cs.app.state.calls[cid]["state"] != "ended" and not cs.rooms.deleted
+    assert cs.app.state.escalation.store.get(eid).state in ("connecting", "live")
+    assert chain_ends(cs.chain) == []
+
+
+@pytest.mark.parametrize("who, role", [("bob", "agent"), ("sue", "supervisor")])  # another agent; a supervisor who only watches
+def test_only_the_person_holding_the_call_can_end_it(cs, who, role):
+    call, eid = accepted(cs)
+    _refused(cs, end_call(cs, eid, who, role), eid, call["call_id"])
+
+
+def test_an_accepted_call_not_yet_live_cannot_be_ended(cs):
+    call, eid = accepted(cs, live=False)
+    _refused(cs, end_call(cs, eid), eid, call["call_id"])
+
+
+@pytest.mark.parametrize("eid", ["0" * 12, "not-an-id"])
+def test_an_unknown_or_malformed_escalation_is_refused(cs, eid):
+    call, _ = accepted(cs)
+    r = end_call(cs, eid)
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "conflict")
+    assert cs.app.state.calls[call["call_id"]]["state"] != "ended"
+
+
+def test_a_handed_back_call_cannot_be_ended_from_the_desk(cs):
+    call, eid = accepted(cs)
+    assert con(cs.app).post(f"/staff/escalations/{eid}/hand_back").status_code == 200
+    r = end_call(cs, eid)
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "conflict")
+    assert cs.app.state.calls[call["call_id"]]["state"] != "ended"
+
+
+def test_a_call_the_caller_already_ended_keeps_its_reason(cs):
+    call, eid = accepted(cs)
+    cid = call["call_id"]
+    assert cs.c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    r = end_call(cs, eid)
+    assert r.status_code == 409 and cs.app.state.calls[cid]["ended_reason"] == "hangup"
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-Staff-Token": "wrong" * 8, "X-Staff-User": "ann"}])
+def test_without_the_staff_token_nothing_ends(cs, headers):
+    call, eid = accepted(cs)
+    c = peer_client(cs.app, "console")
+    assert c.post(f"/staff/escalations/{eid}/end_call", headers=headers).status_code == 403
+    assert cs.app.state.calls[call["call_id"]]["state"] != "ended"
+
+
+def test_only_the_console_identity_reaches_the_route(cs):
+    call, eid = accepted(cs)
+    c = peer_client(cs.app, "agent")
+    c.headers.update({**H, "X-Staff-User": "ann"})
+    assert c.post(f"/staff/escalations/{eid}/end_call").status_code == 403
+    assert cs.app.state.calls[call["call_id"]]["state"] != "ended"
+
+
+# --- the assistant died while a person had the call: at the hand-back a new one comes, the call goes on
+
+def _lost(monkeypatch, *, then):
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    ctx = fake_job_ctx(monkeypatch)
+    box, built = [], agent.build_session
+    monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
+
+    async def go():
+        await agent.entrypoint(ctx)
+        deps = box[0]
+        deps.pump.on_mode("passive")  # a person has the call
+        ctx.session.handlers["close"](SimpleNamespace(reason=CloseReason.ERROR))  # the library gave up on a failing service
+        await asyncio.sleep(0.01)
+        ctx.lost_before = ctx.shutdown_reason
+        then(deps)
+        await asyncio.sleep(0.01)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    return ctx
+
+
+def test_an_assistant_lost_while_a_person_has_the_call_makes_way_at_the_hand_back(monkeypatch):
+    ctx = _lost(monkeypatch, then=lambda deps: deps.pump.on_mode("active"))
+    assert ctx.lost_before is None  # the person kept the call
+    # the job leaves the room without ending the call: no closed report, no room delete. The watcher sees no agent and
+    # redispatches a resuming one (no new-call greeting), as for a lost worker
+    assert ctx.shutdown_reason == "assistant lost" and "closed" not in ctx.events and "room deleted" not in ctx.events
+
+
+def test_an_assistant_lost_while_a_person_has_the_call_stays_while_they_have_it(monkeypatch):
+    ctx = _lost(monkeypatch, then=lambda deps: deps.pump.on_mode("passive"))
+    assert ctx.shutdown_reason is None  # the job stays in the room: it still relays the person's audio events

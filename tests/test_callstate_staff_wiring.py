@@ -463,7 +463,7 @@ def test_the_ended_reason_sets_are_the_one_vocabulary():
     from synapse.callstate import app as app_mod, store
     assert app_mod.ENDED_REASONS == set(store.END_REASONS) == {
         "hangup", "caller_left", "goodbye", "lapse", "turn_limit", "no_colleague", "flow_end", "agent_fault", "observer_end",
-        "closed", "expired"}
+        "staff_end", "closed", "expired"}
 
 
 def test_every_audit_row_of_a_call_carries_its_trace_id_and_an_untraced_call_has_null(tmp_path, monkeypatch, mem):

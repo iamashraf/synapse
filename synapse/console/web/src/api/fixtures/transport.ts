@@ -6,7 +6,7 @@
 import type { Method } from '../endpoints';
 import type { Transport, TransportRequest } from '../transport';
 import { assistantFixture } from './assistant';
-import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureHandBack, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureSpoke, fixtureSpoken, fixtureTakeOver, fixtureTransfer, fixtureTransferRefusal, fixtureTransferTargets, fixtureWrapped } from './desk';
+import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEndCall, fixtureHandBack, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureSpoke, fixtureSpoken, fixtureTakeOver, fixtureTransfer, fixtureTransferRefusal, fixtureTransferTargets, fixtureWrapped } from './desk';
 import { fixtureApprovalList, fixtureClaim, fixtureCoach, fixtureCorrect, fixtureCorrection, fixtureDecide } from './approvals';
 import { fixtureLatency, getFixtureUser } from './control';
 import {
@@ -322,6 +322,7 @@ const routes: readonly Route[] = [
     return { status: 200, body: { ok: true } };
   }, 'desk.handle'),
   route('POST', '/api/agent/escalations/{eid}/end', ({ params, body }) => fixtureHandBack(params['eid'] ?? '', body), 'desk.handle'),
+  route('POST', '/api/agent/escalations/{eid}/end-call', ({ params }) => fixtureEndCall(params['eid'] ?? ''), 'desk.handle'),
   route('GET', '/api/agent/escalations/{eid}/transfer-targets', ({ params }) => fixtureTransferTargets(params['eid'] ?? ''), 'desk.transfer'),
   route('POST', '/api/agent/escalations/{eid}/transfer', ({ params, body }) => fixtureTransfer(params['eid'] ?? '', (body as { qid?: unknown } | undefined)?.qid), 'desk.transfer'),
   route('GET', '/api/agent/aside', () => ({ status: 200, body: { aside: null } }), 'desk.handle'),

@@ -302,7 +302,7 @@ _KEYPAD_NOTE = {"id not verified": "Keypad misses: ID not verified", "account lo
 
 
 def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_key: str, lk_secret: str, dispatcher=None,
-           taken=None) -> tuple[APIRouter, EscalationEngine]:
+           taken=None, end_call=None) -> tuple[APIRouter, EscalationEngine]:
     media = _Media(lk_key, lk_secret)
     eng = EscalationEngine(EscalationStore(store.conn), events=_Sink(store, ctx.wall), hooks=media, clock=lambda: ctx.wall(),
                            lock=lock)
@@ -609,6 +609,23 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             rec.ok = "handed back with summary"
             state, _ = refusing(lambda: eng.wrapup_saved(user, body.disposition))
         return {"eid": m.eid, "state": m.state, "presence": state, "disposition": body.disposition}
+
+    @r.post("/staff/escalations/{eid}/end_call")
+    def staff_end_call(eid: str, rec: Rec = Depends(closing), user: str = Depends(user_of)):
+        """The owner of the live escalation ends the call (end reason staff_end). Call-state's one end: pending actions
+        are cleared, the room is deleted so the caller's page shows the end, and the person goes to wrap-up (R15)."""
+        rec.eid, rec.ok = eid, "staff ended call"
+        with eng.lock:  # the ownership read with the end: a hand-back or take-over cannot land between them
+            e = eng.store.get(eid) if ESC_ID.fullmatch(eid) else None
+            if e is None or e.owner != user or e.state != "live" or end_call is None or call_ended(e.call_id):
+                raise Refused("conflict")
+            rec.call_id = e.call_id
+            end_call(e.call_id)
+        try:  # outside the lock, as the closed route: the engine takes it itself; the end has happened either way
+            eng.call_ended(e.call_id)
+        except Exception as exc:
+            log.error("escalation call_ended failed: %s", type(exc).__name__)
+        return {"eid": eid, "state": "ended"}
 
     def relay(call_id, identity, event):
         """The staff identity the escalation was accepted by, and nobody else, moves it; a repeat of an event it already had changes nothing."""

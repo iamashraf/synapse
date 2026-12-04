@@ -148,7 +148,7 @@ def test_a_hang_up_with_a_freeze_waiting_for_its_yes_runs_nothing_after(tmp_path
 
 
 def test_every_reason_names_who_ended_the_call():
-    assert set(END_REASONS.values()) == {"caller", "agent", "supervisor", "system"}
+    assert set(END_REASONS.values()) == {"caller", "agent", "supervisor", "person", "system"}
     assert {"hangup", "closed", "expired"} <= set(END_REASONS)  # the stored rows and the console keep their meaning
 
 

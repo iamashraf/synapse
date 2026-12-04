@@ -110,6 +110,7 @@ ESCALATION_ROUTES: dict[str, RouteSpec] = {
         "POST /staff/wrapup": "staff.wrapup", "GET /staff/escalations/offers": "staff.offers_read", "GET /staff/escalations/mine": "staff.escalation_mine", "GET /staff/escalations/handled": "staff.escalations_handled", "GET /staff/monitor": "staff.monitor_read",
         "POST /staff/escalations/{eid}/accept": "staff.escalation_accept", "POST /staff/escalations/{eid}/decline": "staff.escalation_decline",
         "POST /staff/escalations/{eid}/say": "staff.escalation_say", "POST /staff/escalations/{eid}/hand_back": "staff.escalation_hand_back",
+        "POST /staff/escalations/{eid}/end_call": "staff.escalation_end_call",
         "POST /staff/calls/{call_id}/monitor": "staff.monitor_start", "DELETE /staff/calls/{call_id}/monitor": "staff.monitor_stop",
         "POST /staff/calls/{call_id}/take_over": "staff.take_over",
         "GET /staff/escalations/aside": "staff.escalation_aside", "POST /staff/calls/{call_id}/monitor/renew": "staff.monitor_renew",

@@ -100,6 +100,51 @@ describe('ActiveCall chat', () => {
   });
 });
 
+describe('ActiveCall end call', () => {
+  const showLive = (onWrapUp: () => void = () => undefined, held = true) => {
+    setFixtureUser('agent'); resetFixtureDesk();
+    if (held) fixtureAccept('a1b2c3d4e5f6');
+    return renderWithProviders(<ActiveCall callId="a210" handoff={{ ...voice, state: 'live' }} joinVoice={() => Promise.reject(new VoiceError('failed'))} onWrapUp={onWrapUp} onHandedBack={() => undefined} />);
+  };
+  it('sits next to Hand back to AI and asks first; End call is never the focused default', async () => {
+    const user = userEvent.setup();
+    showLive();
+    const open = screen.getByTestId('desk-end-call');
+    expect(open.textContent).toBe('End call');
+    expect(screen.getByRole('button', { name: 'Hand back to AI' })).toBeTruthy();
+    await user.click(open);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('The caller is disconnected');
+    const confirm = within(dialog).getByRole('button', { name: 'End call' });
+    expect(document.activeElement).not.toBe(confirm);
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
+  });
+  it('ends the call on confirm and goes to wrap-up', async () => {
+    const user = userEvent.setup();
+    const onWrapUp = vi.fn();
+    showLive(onWrapUp);
+    await user.click(screen.getByTestId('desk-end-call'));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'End call' }));
+    await waitFor(() => { expect(onWrapUp).toHaveBeenCalledTimes(1); });
+  });
+  it('keeps the dialog open with the refusal when the call is not this person\'s', async () => {
+    const user = userEvent.setup();
+    const onWrapUp = vi.fn();
+    showLive(onWrapUp, false);
+    await user.click(screen.getByTestId('desk-end-call'));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'End call' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('The call was not ended.');
+    expect(onWrapUp).not.toHaveBeenCalled();
+  });
+  it('on a voice call not yet joined is blocked, with its reason', () => {
+    setFixtureUser('agent'); resetFixtureDesk(); fixtureAccept('a1b2c3d4e5f6');
+    renderWithProviders(<ActiveCall callId="a210" handoff={{ ...voice, state: 'connecting' }} joinVoice={() => Promise.reject(new VoiceError('failed'))} onWrapUp={() => undefined} onHandedBack={() => undefined} />);
+    expect(screen.getByTestId('desk-end-call').getAttribute('aria-disabled')).toBe('true');
+  });
+});
+
 describe('ActiveCall transfer button', () => {
   const showChat = (props: { canTransfer?: boolean; onTransferred?: (name: string | null) => void } = {}) => {
     setFixtureUser('agent'); resetFixtureDesk(); fixtureAccept('b2c3d4e5f6a1');

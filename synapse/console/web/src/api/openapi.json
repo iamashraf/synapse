@@ -5406,6 +5406,43 @@
         "summary": "End"
       }
     },
+    "/api/agent/escalations/{eid}/end-call": {
+      "post": {
+        "operationId": "end_call_api_agent_escalations__eid__end_call_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "title": "Eid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End Call"
+      }
+    },
     "/api/agent/escalations/{eid}/say": {
       "post": {
         "operationId": "say_api_agent_escalations__eid__say_post",

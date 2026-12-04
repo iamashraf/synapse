@@ -224,6 +224,8 @@ Each demo is one function, told across every seat that touches it, narrated. Non
 | [two-people-per-tool](two-people-per-tool/GUIDE.md) | Out of date: it shows the author refusal that ADR 0154 removed (studio is gated promotion, no four-eyes). Rework or drop before recording | Admin, second admin | tbd |
 | [trace-one-call-and-cost](trace-one-call-and-cost/GUIDE.md) | One call across its agents: Path, handoffs as tool calls in the Langfuse trace and session, tokens, cost by role, memory traces | Customer, console, Langfuse | About 3 min |
 | [who-froze-the-card](who-froze-the-card/GUIDE.md) | A frozen card traced back to its act, approval, agent, model and the audit and trace records | Console, Langfuse | About 3 min |
+| [explain-a-refusal](explain-a-refusal/GUIDE.md) | Why the agent said no: a stranger's refused checks and guard lock, the Explain drawer (prompt, reason, rule), the audit row and Verify chain | Supervisor | About 1.5 min |
+| [one-call-forensics](one-call-forensics/GUIDE.md) | One chat end to end: path, prompts, a refusal, cost by role, turn timings, the Explain drawer, then its Langfuse trace | Supervisor, Langfuse | About 1.5 min |
 | [prove-the-record](prove-the-record/GUIDE.md) | Erase a customer, the audit rows, Verify chain | Staff, superuser | About 2.5 min |
 | [prompt-promotion-gate](prompt-promotion-gate/GUIDE.md) | A candidate prompt held by frozen sections, held-out and red-team checks | Operator | About 2.5 min |
 | [eval-gate-and-loop](eval-gate-and-loop/GUIDE.md) | Judged answers (a judge outage is ungraded, never a pass); GEPA writes a candidate and never activates it | Operator | About 2 min |

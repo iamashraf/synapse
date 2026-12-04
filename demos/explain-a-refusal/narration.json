@@ -1,0 +1,15 @@
+[
+  {"id": "open", "text": "A stranger chatted with the assistant and was refused. This is that call's page. We ask why.", "caption": "Why was the stranger refused?"},
+  {"id": "refusals", "text": "Refused attempts lists every no on this call, with its time.", "caption": "Refused attempts"},
+  {"id": "identity", "text": "Three identity checks were refused. Each one is a wrong date of birth.", "caption": "Three identity checks refused"},
+  {"id": "lock", "text": "The last row is the lock. A message was flagged, so the guard locked the call.", "caption": "Flagged message, call locked"},
+  {"id": "explain", "text": "The Explain panel goes reply by reply. It names the prompt in use and counts the checks and actions of each reply.", "caption": "Explain, reply by reply"},
+  {"id": "why", "text": "Why opens the reply that set off the lock.", "caption": "Why this reply"},
+  {"id": "prompt", "text": "Prompt in use: the agent, its version, the flow, and a short hash of the exact prompt text.", "caption": "Prompt, version and hash"},
+  {"id": "check", "text": "And the check itself: the message was flagged. It gives a reason, the guard rule that fired, and the policy hash.", "caption": "Reason, guard rule, policy"},
+  {"id": "audit", "text": "The audit log keeps the same refusal. Call state wrote it, not the console. We filter for the lock.", "caption": "The audit log"},
+  {"id": "row", "text": "Here is the lock, refused, for this call.", "caption": "The lock, on the audit record"},
+  {"id": "watch", "text": "Looking is recorded too. Opening this call wrote a calls dot watch row, with our own name.", "caption": "Viewing a call is audited"},
+  {"id": "verify", "text": "Verify chain checks the signed record of tool calls. It reports the chain verified.", "caption": "Verify chain"},
+  {"id": "close", "text": "A refusal, its reason, its rule and its prompt version, and the audit record of both.", "caption": "Explain a refusal"}
+]

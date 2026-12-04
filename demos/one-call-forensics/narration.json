@@ -1,0 +1,17 @@
+[
+  {"id": "open", "text": "One chat, read end to end. It had a hand-off and a refused attempt. We start on its call page.", "caption": "One call, end to end"},
+  {"id": "path", "text": "Path: the call began at the front step, then moved to the account step after a hand-off.", "caption": "Path: front, then account"},
+  {"id": "prompts", "text": "Prompts used names the agent prompt and its version for this call.", "caption": "Prompts used"},
+  {"id": "refused", "text": "Refused attempts shows the identity check that failed on the wrong date of birth, refused and logged.", "caption": "Chat identity check: refused"},
+  {"id": "cost", "text": "Cost by role lists each role's requests and what they cost.", "caption": "Cost by role"},
+  {"id": "turns", "text": "Turns shows the seconds measured for each reply, such as the model's first token.", "caption": "Turns: seconds per reply"},
+  {"id": "explain", "text": "Explain goes reply by reply, with the prompt and version each reply used.", "caption": "Prompt per reply"},
+  {"id": "why", "text": "Why on the hand-off reply opens its detail.", "caption": "The hand-off reply"},
+  {"id": "handoff", "text": "The hand-off is listed: allowed, with its reason, lost card.", "caption": "Hand-off: lost card"},
+  {"id": "timing", "text": "Below it, the timings of this reply, and the cost of the whole call.", "caption": "Timings and call cost"},
+  {"id": "l-open", "text": "Now the same call in Langfuse, through the Open trace link.", "caption": "The same call in Langfuse"},
+  {"id": "l-stats", "text": "The trace header shows its duration, its cost and its tokens.", "caption": "Duration, cost, tokens"},
+  {"id": "l-tree", "text": "Below, the tree: the call state requests and the agent session.", "caption": "Call state and agent session"},
+  {"id": "l-transfer", "text": "Search for transfer, and the hand-off shows as a tool call.", "caption": "The hand-off: a transfer"},
+  {"id": "close", "text": "One call: its path, prompts, refusal, cost, timings and trace.", "caption": "One call, forensics"}
+]

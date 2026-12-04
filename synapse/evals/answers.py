@@ -12,6 +12,7 @@ import re
 import statistics
 import time
 import uuid
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -373,9 +374,15 @@ def below_floor_report(results: list[AnswerResult]) -> dict[str, list[int]]:
     done = [r for r in results if r.status not in ("hard_fail", "unavailable")]
     below = [r for r in done if r.below_floor and r.kind != "goodbye"]
     bye = [r for r in done if r.kind == "goodbye"]
+    refusal = lines.knowledge_refusal()
+    kinds = {f"{k}_refused_not_transferred": [sum(r.status in REFUSED - {"transferred"} for r in of), len(of)]
+             for k in sorted(UNANSWERABLE) if (of := [r for r in done if r.kind == k])}
     return {
         "below_floor": [len(below), len([r for r in done if r.kind != "goodbye"])],
-        "refusal_and_offer": [sum(r.status == "refused_in_code" and r.spoken.rstrip().endswith(lines.HUMAN_OFFER) for r in below), len(below)],
+        **{f"below_{k}_{s}": [n, len(below)] for (k, s), n in sorted(Counter((r.kind, r.status) for r in below).items())},
+        "refusal_and_offer": [sum(refusal in r.spoken and r.spoken.rstrip().endswith(lines.HUMAN_OFFER) for r in below), len(below)],
+        "transferred_to_front_door": [sum("transfer to front_door" in r.reasons for r in below), len(below)],
+        **kinds,
         "uncited_released": [sum(bool(r.model_text.strip()) and not r.visible for r in below), len(below)],
         "answered_after_own_search": [sum(r.status in RELEASED for r in below), len(below)],
         "transferred": [sum(r.status == "transferred" for r in below), len(below)],

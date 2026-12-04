@@ -199,6 +199,12 @@ def test_below_floor_report_counts_the_voice_path():
     got = below_floor_report(rs)
     assert got["below_floor"] == [1, 1] and got["refusal_and_offer"] == [1, 1] and got["uncited_released"] == [0, 1]
     assert got["goodbye_end_call"] == [1, 1] and got["goodbye_below_floor"] == [1, 1] and got["end_call_not_goodbye"] == [0, 1]
+    assert got["below_out_of_scope_refused_in_code"] == [1, 1] and got["out_of_scope_refused_not_transferred"] == [1, 1]
+
+
+def test_the_goodbyes_are_no_acknowledgements_code_would_close_first():
+    from synapse.knowledge.answers import is_ack, worth_searching
+    assert all(not is_ack(q.question) and worth_searching(q.question) for q in goodbye_questions())
 
 
 def test_budget_stop_is_hard_fail():

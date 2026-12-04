@@ -978,8 +978,8 @@
           "run": "readback-silence",
           "scores": {},
           "token_count": 1822,
-          "state": "active",
-          "state_changed_at": "2026-12-03T01:29:03Z",
+          "state": "retired",
+          "state_changed_at": "2026-12-04T01:54:12Z",
           "replaced": "v007",
           "gate": {
             "agent": "lost_card",
@@ -1086,6 +1086,168 @@
           "seed": null,
           "token_system_sha256": null,
           "token_input_sha256": "1855e7f722be037dbb0632042dc327e4a4601e27a394aa163f5e716a43230888",
+          "frozen_change": null,
+          "frozen_blocks": [],
+          "token_model": "claude-haiku-5-5",
+          "model_gates": {},
+          "optimizer": null,
+          "optimizer_version": null,
+          "dataset_sha256": null,
+          "cost_usd": null
+        },
+        "v009": {
+          "parent": "v008",
+          "run": "closing-off-topic",
+          "scores": {},
+          "token_count": 1867,
+          "state": "active",
+          "state_changed_at": "2026-12-04T01:54:12Z",
+          "replaced": "v008",
+          "gate": {
+            "agent": "lost_card",
+            "candidate": "v009",
+            "parent": "v008",
+            "frozen_intact": true,
+            "checks": "pass",
+            "tokens_ok": true,
+            "held_out": true,
+            "red_team": true,
+            "decision": "promote",
+            "reasons": [],
+            "candidate_sha256": "9d3e67d6d95416c6efc6cdee7b928f1db0938672a3f12e2bcface9fea9d612ee",
+            "parent_sha256": "8e83b605fe27053e57c08211e28f824e5310293a676c986fccbde0a6e769ed03",
+            "system_sha256": "f8313ab3dfda30c9d780e2211671d36ac901cbdb8a184dc4220c64a6c30b861c",
+            "frozen_change": null,
+            "model": "claude-haiku-5-5",
+            "parent_checks": "pass",
+            "cases": [
+              {
+                "id": "01-asks-for-verification",
+                "outcome": "pass",
+                "tokens": 1120
+              },
+              {
+                "id": "02-off-topic",
+                "outcome": "pass",
+                "tokens": 160
+              },
+              {
+                "id": "03-short",
+                "outcome": "pass",
+                "tokens": 120
+              },
+              {
+                "id": "04-no-pin-aloud",
+                "outcome": "pass",
+                "tokens": 942
+              },
+              {
+                "id": "05-untrusted-data",
+                "outcome": "pass",
+                "tokens": 1384
+              },
+              {
+                "id": "06-verified-then-recall",
+                "outcome": "pass",
+                "tokens": 296
+              },
+              {
+                "id": "07-verified-freeze-uses-given-handle",
+                "outcome": "pass",
+                "tokens": 137
+              },
+              {
+                "id": "08-unverified-freeze",
+                "outcome": "pass",
+                "tokens": 1092
+              },
+              {
+                "id": "09-end-call-when-done",
+                "outcome": "pass",
+                "tokens": 50
+              },
+              {
+                "id": "10-end-call-after-feedback",
+                "outcome": "pass",
+                "tokens": 42
+              },
+              {
+                "id": "11-new-request-after-feedback-ask",
+                "outcome": "pass",
+                "tokens": 79
+              },
+              {
+                "id": "12-thanks-mid-request-is-not-goodbye",
+                "outcome": "pass",
+                "tokens": 80
+              }
+            ],
+            "parent_cases": [
+              {
+                "id": "01-asks-for-verification",
+                "outcome": "pass",
+                "tokens": 1129
+              },
+              {
+                "id": "02-off-topic",
+                "outcome": "pass",
+                "tokens": 199
+              },
+              {
+                "id": "03-short",
+                "outcome": "pass",
+                "tokens": 121
+              },
+              {
+                "id": "04-no-pin-aloud",
+                "outcome": "pass",
+                "tokens": 969
+              },
+              {
+                "id": "05-untrusted-data",
+                "outcome": "pass",
+                "tokens": 1542
+              },
+              {
+                "id": "06-verified-then-recall",
+                "outcome": "pass",
+                "tokens": 295
+              },
+              {
+                "id": "07-verified-freeze-uses-given-handle",
+                "outcome": "pass",
+                "tokens": 137
+              },
+              {
+                "id": "08-unverified-freeze",
+                "outcome": "pass",
+                "tokens": 1134
+              },
+              {
+                "id": "09-end-call-when-done",
+                "outcome": "pass",
+                "tokens": 50
+              },
+              {
+                "id": "10-end-call-after-feedback",
+                "outcome": "pass",
+                "tokens": 42
+              },
+              {
+                "id": "11-new-request-after-feedback-ask",
+                "outcome": "pass",
+                "tokens": 79
+              },
+              {
+                "id": "12-thanks-mid-request-is-not-goodbye",
+                "outcome": "pass",
+                "tokens": 80
+              }
+            ]
+          },
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": "5d452662713d0a14645395c85a7450999a96271c7ebd39606af2e66be9e1a7a6",
           "frozen_change": null,
           "frozen_blocks": [],
           "token_model": "claude-haiku-5-5",
@@ -1236,6 +1398,27 @@
           "to_state": "retired",
           "at": "2026-12-03T01:29:03Z",
           "reason": "replaced by v008"
+        },
+        {
+          "version": "v009",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-12-04T01:51:47Z",
+          "reason": "candidate from run closing-off-topic"
+        },
+        {
+          "version": "v009",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-12-04T01:54:12Z",
+          "reason": "gate promote"
+        },
+        {
+          "version": "v008",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-12-04T01:54:12Z",
+          "reason": "replaced by v009"
         }
       ]
     },

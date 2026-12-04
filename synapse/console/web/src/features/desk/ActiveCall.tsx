@@ -173,7 +173,7 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, on
       <Panel title={`${m.call.title}: ${kind}`}>
         <div className="row g2">
           <Pill tone={ended ? 'unverified' : 'live'}>{ended ? m.call.ended : m.call.live}</Pill>
-          {!ended && <Button variant="danger" loading={end.isPending} onClick={() => { if (!end.isPending) end.mutate(undefined, { onSuccess: onWrapUp }); }}>{end.isPending ? m.call.ending : m.call.end}</Button>}
+          {!ended && <Button loading={end.isPending} onClick={() => { if (!end.isPending) end.mutate(undefined, { onSuccess: onWrapUp }); }}>{end.isPending ? m.call.ending : m.call.end}</Button>}
           {!ended && <Button data-testid={deskTestIds.handBack} onClick={() => { setHandingBack(true); }}>{m.call.endWithSummary}</Button>}
           {!ended && <Button variant="danger" data-testid={deskTestIds.endCall} {...(connected ? {} : { disabledReason: m.endCall.joinFirst, reasonAs: 'tooltip' as const })} onClick={() => { setEnding(true); }}>{m.call.endCall}</Button>}
           {canTransfer && <Button icon="users" data-testid={deskTestIds.transfer} {...(notLive === undefined ? {} : { disabledReason: notLive })} onClick={() => { setTransferring(true); }}>{m.transfer.open}</Button>}

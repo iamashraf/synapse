@@ -111,7 +111,8 @@ describe('ActiveCall end call', () => {
     showLive();
     const open = screen.getByTestId('desk-end-call');
     expect(open.textContent).toBe('End call');
-    expect(screen.getByRole('button', { name: 'Hand back to AI' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hand back to AI' }).classList.contains('danger')).toBe(false); // the call stays open: not destructive
+    expect(open.classList.contains('danger')).toBe(true);
     await user.click(open);
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('The caller is disconnected');

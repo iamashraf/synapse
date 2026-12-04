@@ -77,3 +77,11 @@ def test_partials_from_a_replay_are_not_sent_after_the_end(tmp_path):
     partial(app, call)
     end(app, call)
     assert of(stream(app, call).text, "partial") == []
+
+
+def test_a_voice_calls_stream_is_refused_without_its_own_keypad_token(tmp_path):
+    app = make_app(tmp_path)
+    v, other = new_call(app, "voice"), new_call(app, "voice")
+    assert stream(app, v, token="nope").status_code == 403
+    assert stream(app, v, token=other["keypad_token"]).status_code == 403
+    assert stream(app, v, token="").status_code == 403

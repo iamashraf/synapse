@@ -113,16 +113,21 @@ class MaskedSink(io.TextOutput):
         self.seg, self.text = None, ""
 
     def take_seg(self) -> str | None:
-        """The seg of the oldest played segment without a final: the one this final line ends. Consumed: a segment
-        still being forwarded when its final comes is claimed, so its later flush does not hand it to the next final."""
+        """The seg this final line ends: the newest played segment, and the queue is cleared. Draining keeps one segment
+        that never got an item (nothing played) from shifting every later final onto the wrong seg; the cost is at most one
+        line whose partial waits out the 10 s expiry. A segment still being forwarded when its final comes is claimed, so
+        its later flush does not hand it to the next final."""
         if self.flushed:
-            return self.flushed.popleft()
+            seg = self.flushed[-1]
+            self.flushed.clear()
+            return seg
         self.claimed = self.seg
         return self.seg
 
-    def take_generated(self) -> str | None:
-        """The whole text generated for the oldest finished segment, played or not (for the cue window only, never shown)."""
-        return self.tap.take() if self.tap is not None else None
+    def take_generated(self) -> list[str]:
+        """Every whole generated text since the last take, played or not (for the cue window and the digit pace only, never
+        shown). Drained, so an orphan segment can only make the window open more often, never a turn late."""
+        return self.tap.take() if self.tap is not None else []
 
     async def aclose(self) -> None:
         if self.sync is not None:
@@ -147,8 +152,10 @@ class GeneratedTap(io.TextOutput):
         self.text = ""
         self.next_in_chain.flush()
 
-    def take(self) -> str | None:
-        return self.done.popleft() if self.done else (self.text or None)
+    def take(self) -> list[str]:
+        out = list(self.done) or ([self.text] if self.text else [])
+        self.done.clear()
+        return out
 
 
 def install(session, poster: PartialPoster) -> MaskedSink | None:

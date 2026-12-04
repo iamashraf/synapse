@@ -340,11 +340,16 @@ async def entrypoint(ctx: JobContext):
         if not told and END_REASONS.get(deps.end_reason) == "agent" and not person_has_call(deps):
             await bounded("room delete", DELETE_BUDGET, ctx.delete_room)
 
+    async def close_live() -> None:  # our synchroniser's tasks; 0.2 s at most, inside the supervisor's 10 s
+        if live_sink is not None:
+            await bounded("live transcript", 0.2, live_sink.aclose)
+
     async def finish():
         deps.ended.set()  # a verify step waiting for the voice-leg caller stops now (verify.py)
         adopt_call_trace(ctx)  # the framework runs this callback in a context of its own
         await expect_input(deps, "")  # the call is over: leave no PIN pad asked for
         async with AsyncExitStack() as after:  # runs last-pushed first
+            after.push_async_callback(close_live)  # pushed first, so it runs last: never ahead of the closed report
             after.push_async_callback(flush_job, ctx)
             after.callback(partial(log_usage_summary, service="agent"), evidence.ledger, call_id, None, log)  # the call's cost, per agent label
             after.push_async_callback(knowledge.aclose)
@@ -356,8 +361,6 @@ async def entrypoint(ctx: JobContext):
             if save:
                 after.push_async_callback(bounded, "memory save", SAVE_BUDGET, save)
             after.push_async_callback(close_out)
-            if live_sink is not None:
-                after.push_async_callback(bounded, "live transcript", 1, live_sink.aclose)
             for t in background:
                 t.cancel()
 
@@ -549,10 +552,11 @@ async def entrypoint(ctx: JobContext):
         failed, timed = (failures.take(), evidence.take(item)) if answered else (None, None)
         # an assistant item holds the played text (our synchroniser); the cue and the digit pace read what was generated,
         # as they did before, so a reply cut off before its "say your PIN" still opens the window
-        generated = (live_sink.take_generated() if live_sink is not None and item.type == "message" and item.role == "assistant" else None) or getattr(item, "text_content", None)
+        replies = live_sink.take_generated() if live_sink is not None and item.type == "message" and item.role == "assistant" else []
+        generated = " ".join(replies) or getattr(item, "text_content", None)
         if item.type == "agent_handoff":
             deps.digit_pace.release()  # a new agent: the pace belongs to the step that asked
-        elif item.type == "message" and item.role == "assistant" and generated in lines.DIGIT_PROMPTS:
+        elif item.type == "message" and item.role == "assistant" and any(t in lines.DIGIT_PROMPTS for t in replies or [item.text_content]):
             deps.digit_pace.arm()  # exact match on our own fixed line, never a pattern on the model's reply
         if item.type == "message" and item.role in ("user", "assistant") and (text := getattr(item, "text_content", None)):
             origin = client.origin  # an agent line's: the reader sets chat when a typed turn starts

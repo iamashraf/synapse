@@ -249,8 +249,9 @@ def _timer(evidence: TurnEvidence | None):
     (`record`, `handoff`, `list_cards`, `memory`): never the call id, the query or a body."""
     async def done(response: httpx.Response) -> None:
         started = response.request.extensions.get("synapse_started")
-        if evidence is not None and started is not None:
-            evidence.call(response.request.url.path.rsplit("/", 1)[-1], time.perf_counter() - started)
+        route = response.request.url.path.rsplit("/", 1)[-1]
+        if evidence is not None and started is not None and route not in ("partial", "speaking"):  # live view sends: not the turn's work
+            evidence.call(route, time.perf_counter() - started)
     return done
 
 

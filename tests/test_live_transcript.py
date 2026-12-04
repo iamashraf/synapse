@@ -253,7 +253,7 @@ def test_on_a_real_session_each_final_gets_its_own_seg_and_a_cut_line_is_the_pla
         def _(ev):
             if ev.item.type == "message" and ev.item.role == "assistant":
                 finals.append((ev.item.text_content, bool(ev.item.interrupted), sink.take_seg()))
-                generated.append(sink.take_generated())
+                generated.append(" ".join(sink.take_generated()))
 
     async def go():
         return await run_voice_session(Talker(), [Speech("Stop.", 8.5, 8.9)], tts_seconds=6.0, can_pause=True, settle=6.0,
@@ -282,3 +282,29 @@ def test_a_final_that_comes_before_its_flush_claims_its_seg():
         return seg, sink.take_seg()
     first, second = run(go())
     assert first and second and first != second
+
+
+def test_an_orphan_segment_never_shifts_later_finals():
+    """A segment that flushed with no item (nothing played) must not push every later final onto the previous seg, nor
+    make the cue window read the previous reply: both takes drain."""
+    sink = MaskedSink(SimpleNamespace(put=lambda *a: None))
+    sink.tap = live_transcript.GeneratedTap(SimpleNamespace(capture_text=lambda t: asyncio.sleep(0), flush=lambda: None,
+                                                            on_attached=lambda: None, on_detached=lambda: None))
+
+    async def segment(text):
+        await sink.tap.capture_text(text)
+        await sink.capture_text(text)
+        sink.tap.flush()
+        seg = sink.seg
+        sink.flush()
+        return seg
+
+    async def go():
+        await segment("orphan ")
+        b = await segment("please say your pin ")
+        first = (sink.take_seg(), sink.take_generated())
+        c = await segment("thanks ")
+        return b, c, first, (sink.take_seg(), sink.take_generated())
+    b, c, (seg1, gen1), (seg2, gen2) = run(go())
+    assert seg1 == b and seg2 == c
+    assert "please say your pin " in gen1 and gen2 == ["thanks "]

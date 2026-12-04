@@ -11,7 +11,7 @@ import httpx
 import numpy as np
 import pytest
 import virtual_clock
-from fake_llm import FakeLLM, call, calls
+from fake_llm import FakeLLM, call, calls, say
 from verify_harness import tone, verify_harness
 from voice_session import Speech
 from voiceprint_fakes import FakeEmbedder, unit
@@ -474,4 +474,112 @@ async def test_hangup_then_reconnect_keeps_the_ended_call_as_it_was(tmp_path):
 def test_the_hold_after_an_outcome_is_two_seconds_of_quiet_capped_at_four():  # ADR 0075; the three trailing tests go red with QUIET=0
     from synapse.workers import verify
     assert (verify.QUIET, verify.HOLD) == (2.0, 4.0)
+
+
+# ---- leaving a step, the keypad told once, carrying on after the keypad (live calls 822b253e, f5a9cce7, c8bddd4d) ----
+
+FOUND = "Actually, I have just found it. That is all, thanks."
+
+
+@pytest.mark.parametrize("text,want", [(FOUND, "left"), ("never mind, bye", "left"), ("can I speak to a person please", "person"),
+    ("I want to talk to someone", "person"), ("hello there", None), ("that's all right, one zero", None), ("my ID is lost", None)])
+def test_what_a_caller_asks_for_instead_of_answering_a_step(text, want):
+    assert verify_mod.leaving(text) == want
+
+
+@sync
+async def test_a_caller_who_gives_up_at_the_id_step_leaves_it_with_nothing_sent(tmp_path):
+    h = good(tmp_path)
+    r = await h.run(CallerVoiceTask(h.deps), id_turns(1, text=FOUND))
+    assert heard(r) == heard_of(lines.ASK_CUSTOMER_ID) and h.result.status == "left" and h.voice_calls == 0
+    (tmp_path / "p").mkdir()
+    h = good(tmp_path / "p")
+    r = await h.run(CallerVoiceTask(h.deps), id_turns(1, text="can I speak to a person please"))
+    assert heard(r) == heard_of(lines.ASK_CUSTOMER_ID) and h.result.status == "person" and h.voice_calls == 0
+
+
+@sync
+async def test_an_id_in_the_turn_is_still_checked_before_any_goodbye(tmp_path):
+    h = good(tmp_path)
+    r = await h.run(CallerVoiceTask(h.deps), id_turns(1, text=SAY_ID + ", that is all"))
+    assert h.result.status == "ok" and h.voice_calls == 1 and heard(r) == heard_of(lines.ASK_CUSTOMER_ID, lines.VOICE_OK)
+
+
+@sync
+async def test_a_caller_who_gives_up_at_the_date_step_leaves_it_unchecked(tmp_path):
+    h = good(tmp_path, tier="voice_verified")
+    r = await h.run(DateOfBirthTask(h.deps), dob_turns("never mind, goodbye"))
+    assert heard(r) == heard_of(lines.ASK_DOB) and h.result.status == "left" and h.spy.dob_calls == []
+
+
+@sync
+async def test_goodbye_at_the_id_step_gets_the_closing_and_the_words_never_reach_the_model(tmp_path):
+    h = good(tmp_path)
+    words = "one zero zero, never mind, I have just found it. That is all, thanks."  # three digits: not an ID
+    llm = FakeLLM([call("I have lost my bank card", "verify_caller", level="voice"), say(verify_mod._LEFT, "MODEL SPOKE")])
+    r = await h.run(FrontDoor(), [Speech("I have lost my bank card", 0.5, 1.5), Speech(words, 5.0, 7.5, tone(3))], llm=llm)
+    assert tool_outputs(r) == [verify_mod._LEFT] and h.record()["tier"] == "unverified" and h.voice_calls == 0
+    assert heard(r) == heard_of(lines.GREETING, lines.ASK_CUSTOMER_ID, lines.FEEDBACK_ASK) and h.deps.closing == "asked"
+    for blob in r.blobs().values():
+        assert "found it" not in blob and "one zero zero" not in blob
+
+
+@sync
+async def test_asking_for_a_person_at_the_id_step_queues_the_caller_from_code(tmp_path):
+    h = good(tmp_path)
+    await h._ready()
+    asked = []
+
+    async def escalate(trigger, reason, attachment=None):
+        asked.append((trigger, reason))
+        return {"directives": [{"seq": 1, "key": "queued"}], "mode": "waiting"}
+    h.spy.escalate = escalate
+    llm = FakeLLM([call("I have lost my bank card", "verify_caller", level="voice"), say(verify_mod._PERSON, "MODEL SPOKE")])
+    r = await h.run(FrontDoor(humans=True), [Speech("I have lost my bank card", 0.5, 1.5),
+                                             Speech("please let me talk to a human being", 5.0, 7.5, tone(3))], llm=llm)
+    assert tool_outputs(r) == [verify_mod._PERSON] and asked == [("caller_request", "asked_for_person")]
+    assert heard(r) == heard_of(lines.GREETING, lines.ASK_CUSTOMER_ID, lines.ESCALATION["queued"]) and h.deps.mode == "waiting"
+    assert [k for k, blob in r.blobs().items() if "let me talk" in blob] == []  # the words stay in the step
+
+
+def _keypad_run(tmp_path):
+    """A caller whose voice never matches, sent to the keypad; the model's reply to the tool result is scripted to the
+    live wording, so a reply that should not happen is heard."""
+    h = verify_harness(tmp_path, embedder=FakeEmbedder(unit(1)), enrolled={"C1001": unit(0)})
+    sent = []
+
+    async def publish(kind):
+        sent.append(kind)
+    h.deps.publish_expect = publish
+    turns = [Speech("I have lost my bank card", 0.5, 1.5)] + [Speech(SAY_ID, 5.0 + i * 7, 7.5 + i * 7, tone(3)) for i in range(3)]
+    llm = FakeLLM([call("I have lost my bank card", "verify_caller", level="voice"),
+                   say(verify_mod._NOT_VERIFIED_VOICE, "Sorry, I got that muddled."),
+                   say(verify_mod._KEYPAD_TOLD, "Sorry, I got that muddled."), say(lines.CONTINUE, "CARRYING ON")])
+    return h, sent, turns, llm
+
+
+@sync
+async def test_after_the_voice_step_fails_its_keypad_line_is_the_only_one_said(tmp_path):
+    h, sent, turns, llm = _keypad_run(tmp_path)
+    r = await h.run(FrontDoor(), turns, llm=llm)
+    assert tool_outputs(r) == [verify_mod._KEYPAD_TOLD] and sent == ["pin"]
+    assert heard(r).endswith(lines.VOICE_FAILED) and "muddled" not in heard(r) and len(llm.requests) == 1
+
+
+@sync
+async def test_a_keypad_verification_is_acknowledged_without_the_caller_speaking(tmp_path):
+    h, sent, turns, llm = _keypad_run(tmp_path)
+    await h._ready()
+    token = h.app.state.calls[h.call_id]["keypad_token"]
+
+    async def keypad():
+        r = await h.http.post(f"/calls/{h.call_id}/verify", headers={"X-Keypad-Token": token},
+                              json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
+        assert r.status_code == 200
+    asyncio.get_running_loop().call_later(40.0, lambda: asyncio.ensure_future(keypad()))  # long after VOICE_FAILED; no caller turn after it
+    r = await h.run(FrontDoor(), turns, llm=llm, settle=30.0)
+    assert h.record()["tier"] == "strong_verified" and sent == ["pin", ""]
+    text = heard(r)
+    assert lines.VOICE_OK in text and text.index(lines.VOICE_OK) > text.index(lines.VOICE_FAILED)
+    assert text.endswith("CARRYING ON") and len(llm.requests) == 2  # one more model reply, from code's prompt alone
 

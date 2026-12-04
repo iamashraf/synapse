@@ -144,27 +144,33 @@ def make_request_human_tool():
         # own claim kind, so a transfer in the same turn (either order) is refused, and so is a second request
         if agent._claim == "human" or not agent._claim_turn("human"):
             raise StopResponse()
-        only = human_only(agent) and getattr(deps, "engine", None) is not None
-        def apply(answer):
-            return speak_answer(deps, session, answer, only)
-        gone = False
-        try:
-            gone = apply(await deps.client.escalate("caller_request", reason, None))
-        except Exception as e:
-            log.warning("request_human failed: %s", type(e).__name__)
-            # a timeout may have come after call-state queued the caller: ask it, so the caller is not told "I'll keep helping
-            # you myself" and then "queued". A flow edge to a person with the flag off lands here too (no route): UNAVAILABLE.
-            try:
-                after = deps.pump.after if getattr(deps, "pump", None) is not None else 0
-                answer = await deps.client.directives(after, 0)
-                queued = answer.get("mode") == "waiting"
-            except Exception:
-                answer, queued = None, False
-            if queued:
-                gone = apply(answer)
-            elif not await end_call_no_colleague(deps, session):
-                session.say(UNAVAILABLE)
-        if gone:
-            await end_call_no_colleague(deps, session)
+        await ask_for_person(deps, session, reason)
         raise StopResponse()
     return request_human
+
+
+async def ask_for_person(deps, session, reason: str) -> None:
+    """Queue the caller for a person and say call-state's lines (request_human, and a caller who asks for one instead of
+    verifying: front_door.py). Code speaks every line."""
+    only = human_only(session.current_agent) and getattr(deps, "engine", None) is not None
+    def apply(answer):
+        return speak_answer(deps, session, answer, only)
+    gone = False
+    try:
+        gone = apply(await deps.client.escalate("caller_request", reason, None))
+    except Exception as e:
+        log.warning("request_human failed: %s", type(e).__name__)
+        # a timeout may have come after call-state queued the caller: ask it, so the caller is not told "I'll keep helping
+        # you myself" and then "queued". A flow edge to a person with the flag off lands here too (no route): UNAVAILABLE.
+        try:
+            after = deps.pump.after if getattr(deps, "pump", None) is not None else 0
+            answer = await deps.client.directives(after, 0)
+            queued = answer.get("mode") == "waiting"
+        except Exception:
+            answer, queued = None, False
+        if queued:
+            gone = apply(answer)
+        elif not await end_call_no_colleague(deps, session):
+            session.say(UNAVAILABLE)
+    if gone:
+        await end_call_no_colleague(deps, session)

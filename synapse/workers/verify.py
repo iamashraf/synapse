@@ -20,6 +20,7 @@ from livekit.agents.beta.workflows import TaskGroup
 from synapse import specialists
 from synapse.callstate.limits import env_setting
 from synapse.guard import screen
+from synapse.knowledge.answers import asks_for_human
 from synapse.voiceprint.features import to_16k_mono, trim_silence
 from synapse.workers import lines
 from synapse.workers.confirm import ANSWER_MAX_DELAY
@@ -40,6 +41,20 @@ _NOT_VERIFIED = ("not verified. A chat has no keypad: tell the caller they can t
                  "again when they ask) or ask for a person. Never ask for the details in a message.")  # the chat gate's result only
 _NOT_VERIFIED_VOICE = ("not verified: use the keypad on the page. Tell the caller: tap Enter PIN, type the customer ID, the last four "
                        "digits of the card and the PIN, press Send PIN, then say done. Never ask for them aloud.")
+# the voice step's own failure line already told the caller the keypad steps: the model adds nothing (front_door.py)
+_KEYPAD_TOLD = ("not verified: the caller has just been told how to use the keypad on the page and to say when they are done. "
+                "Do not repeat it.")
+_LEFT = "not verified: the caller stopped verifying and wants to finish the call. Do not ask them to verify again."
+_PERSON = "not verified: the caller asked for a person instead of verifying. Do not ask them to verify again."
+# the caller giving up in a step, decided by code from the words the step keeps out of the stream. A closed list, read only
+# when no ID or date was found in the turn. shortcut: English phrasings only, widen on a real miss
+_LEAVE = re.compile(r"\b(?:good ?bye|bye|that'?s (?:all|everything)\b(?! right)|that is (?:all|everything)\b(?! right)|never ?mind|"
+                    r"forget it|found (?:it|my card)|don'?t (?:want|need) to (?:verify|do this|carry on)|i'?ll call (?:you )?back)\b", re.I)
+
+
+def leaving(text: str) -> Literal["person", "left"] | None:
+    """What the caller asked for instead of answering a verification step: a person, to stop, or neither (None)."""
+    return "person" if asks_for_human(text) else "left" if _LEAVE.search(text) else None
 
 
 def parse_customer_id(text: str) -> str | None:
@@ -100,7 +115,8 @@ class VoiceCapture:
 
 @dataclass
 class StepResult:
-    status: Literal["ok", "failed", "skipped"]
+    status: Literal["ok", "failed", "skipped", "left", "person"]  # left, person: the caller gave up or asked for a person
+    keypad: bool = False  # the step's last line told the caller the keypad steps (VOICE_FAILED)
 
 
 class _Step(AgentTask[StepResult]):
@@ -134,23 +150,25 @@ class _Step(AgentTask[StepResult]):
     async def on_exit(self) -> None:
         self._cleanup()
 
-    async def _end(self, status: str, line: str) -> None:
-        """Say the line, then hold the floor until playout is done and the caller has been quiet for QUIET seconds (at most
-        HOLD): a trailing segment of the answer is diverted and dropped here, not heard by the next agent's model."""
+    async def _end(self, status: str, line: str | None) -> None:
+        """Say the line (None: the caller of the step speaks next), then hold the floor until playout is done and the caller
+        has been quiet for QUIET seconds (at most HOLD): a trailing segment of the answer is diverted and dropped here, not
+        heard by the next agent's model."""
         if self.done() or self._closing:
             return
         self._closing = True
         self._parts.clear()
         loop = asyncio.get_running_loop()
         try:
-            await self.session.say(line).wait_for_playout()
+            if line:
+                await self.session.say(line).wait_for_playout()
         except Exception as e:  # a say that failed still ends the step
             log.warning("verification line failed: %s", type(e).__name__)
         end = self._last_final = max(self._last_final, loop.time())
         while loop.time() - self._last_final < QUIET and loop.time() - end < HOLD:
             await asyncio.sleep(0.1)
         if not self.done():  # the call may have ended while it waited
-            self.complete(StepResult(status))
+            self.complete(StepResult(status, keypad=line == lines.VOICE_FAILED))
 
     async def _miss(self, again: str, failed: str) -> None:
         """An unparseable answer: ask again, a bounded number of times."""
@@ -212,8 +230,13 @@ class CallerVoiceTask(_Step):
             return await self._end("failed", lines.VOICE_FAILED)
         self._cap.snapshot()
         cid = parse_customer_id(text)
+        gone = leaving(text) if cid is None else None
         del text
         taken = self._cap.take()
+        if gone:  # no probe is sent and no attempt is used: the step ends unverified
+            if taken is not None:
+                taken[0][:] = 0
+            return await self._end(gone, None)
         if cid is None or taken is None:
             return await self._miss(lines.REASK_ID, lines.VOICE_FAILED)
         try:
@@ -365,7 +388,10 @@ class DateOfBirthTask(_Step):
         text, self._parts = " ".join(self._parts), []
         d = parse_spoken_dob(f"{self._carry} {text}") or parse_spoken_dob(text)  # a split date, or just this turn
         self._carry = "" if d else text  # one turn back only: stale words never pile up
+        gone = leaving(text) if d is None else None
         del text
+        if gone:
+            return await self._end(gone, None)
         if d is None:
             return await self._miss(lines.DOB_REASK, lines.DOB_FAILED)
         r = await self._deps.client.verify_dob(d.isoformat())
@@ -431,6 +457,7 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
                 return None
 
     have = await tier()
+    steps: dict = {}  # each step's StepResult, by id
     if have is not None and not specialists.tier_ok(have, "verify", need):
         try:
             if deps.chat_gate is not None:  # a typed chat call: the gate takes the answers, no model turn
@@ -438,11 +465,16 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
                 if deps.chat_gate is None:  # the chat moved to a call during the check (switch_to_voice dropped the gate)
                     have = await tier()
             if deps.chat_gate is None and have is not None and not specialists.tier_ok(have, "verify", need):  # voice and chat+voice
-                await build_verification(deps, strong=level == "strong", voice=not specialists.meets_tier(have, "voice_verified"))
+                steps = (await build_verification(deps, strong=level == "strong",
+                                                  voice=not specialists.meets_tier(have, "voice_verified"))).task_results
         except Exception as e:  # a step that raised leaves the tier as it was
             log.warning("verification group failed: %s", type(e).__name__)
         have = await tier()
     from synapse.workers.base import expect_input  # here: base imports this module
+    gave_up = next((r.status for r in steps.values() if getattr(r, "status", None) in ("left", "person")), None)
+    if gave_up and not (have is not None and specialists.tier_ok(have, "verify", need)):
+        await expect_input(deps, "")  # no keypad: the caller asked for something else
+        return _PERSON if gave_up == "person" else _LEFT
     if have is not None and specialists.tier_ok(have, "verify", need):
         if deps.chat_gate is None:  # a chat call never asks the page by attribute
             await expect_input(deps, "")  # verified: the pad is no longer wanted
@@ -454,4 +486,4 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
     deps.expect_need = need
     await expect_input(deps, "")  # a re-ask (a wrong PIN) toggles the attribute so the page opens the pad again; the page ignores the gap
     await expect_input(deps, "pin")  # the reply below sends the caller to the keypad: open the page's PIN pad
-    return _NOT_VERIFIED_VOICE
+    return _KEYPAD_TOLD if getattr(steps.get("voice"), "keypad", False) else _NOT_VERIFIED_VOICE

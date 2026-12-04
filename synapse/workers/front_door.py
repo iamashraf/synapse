@@ -6,9 +6,13 @@ from livekit.agents.llm import ToolResult
 
 from synapse import specialists
 from synapse.workers import lines, memory_offer
-from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
+from synapse.workers import verify
+from synapse.workers.base import CallDeps, SynapseAgent, timed_tool, watch_keypad
+from synapse.workers.closing import can_close, close
 from synapse.workers.common import answer
 from synapse.workers.confirm import ConfirmedAction
+from synapse.workers.escalation_lines import UNAVAILABLE
+from synapse.workers.human import ask_for_person
 from synapse.workers.verify import offer_enrolment, run_verification
 
 
@@ -46,11 +50,25 @@ class FrontDoor(SynapseAgent):
             raise StopResponse()
         self._claim_turn("verify")
         try:
-            result = await run_verification(context.userdata, level)
+            deps, session = context.userdata, context.session
+            result = await run_verification(deps, level)
             if result == "verified: strong_verified":
-                await offer_enrolment(context.userdata, context.session)
-                if await memory_offer.offer_after_verify(context.userdata, context.session):
+                await offer_enrolment(deps, session)
+                if await memory_offer.offer_after_verify(deps, session):
                     return ToolResult(result, reply_required=False)
+            if deps.expecting == "pin":  # sent to the keypad: carry on once it verifies, without waiting for the caller to speak
+                watch_keypad(deps, self)
+            if result == verify._KEYPAD_TOLD:  # the step's own line told the caller the keypad steps: nothing more is said
+                return ToolResult(result, reply_required=False)
+            if result == verify._LEFT and self._closes and can_close(deps, session):  # as end_call: the feedback ask, then goodbye
+                close(session, deps)
+                return ToolResult(result, reply_required=False)
+            if result == verify._PERSON:  # code queues the caller, as request_human does; with people off, says none can come
+                if self._humans:
+                    await ask_for_person(deps, session, "asked_for_person")
+                else:
+                    session.say(UNAVAILABLE)
+                return ToolResult(result, reply_required=False)
             return result
         finally:
             self._claim = None  # the flow is over: a transfer in the same turn may follow

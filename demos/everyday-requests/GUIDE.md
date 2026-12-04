@@ -20,11 +20,11 @@ The two documents must be approved for Everyone. Do the Owner steps in [README.m
 2. Open the customer page. Under "What is your call about?", pick **Branch hours and fees**.
    Expect the radio to be checked.
 3. In the Message box type `When is a branch open on Saturday?` and press Enter.
-   Expect a reply with the Saturday hours (9am) and a **Sources** list under it.
+   Expect a reply with the Saturday hours (9am), with no source shown under it.
 4. Press **End chat**, then **End chat** in the confirm strip, then **Start a new chat**.
    Expect "Chat ended", then a fresh chat with the status "Not yet verified".
 5. Pick **Loans and rates**. Type `What is the lowest interest rate on a personal loan?` and press Enter.
-   Expect a reply with a rate as a percentage (6.4%) and a **Sources** list.
+   Expect a reply with a rate as a percentage (6.4%), with no source shown.
 6. End the chat and start a new one, as in step 4.
 7. Pick **Balance and recent activity**. Type `What is my balance? I can confirm who I am.` and press Enter.
    Expect the assistant to ask for a Customer ID, and a private field labelled Customer ID.

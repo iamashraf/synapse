@@ -84,7 +84,7 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       }
       updateCall(queryClient, event.id, undefined, (detail) => {
         const { seq, final, channel } = event;
-        const turn = { at: event.at, who: event.who, text: event.text, ...(seq !== undefined && { seq }), ...(final !== undefined && { final }), ...(channel !== undefined && { channel }) };
+        const turn = { at: event.at, who: event.who, text: event.text, ...(seq !== undefined && { seq }), ...(final !== undefined && { final }), ...(channel !== undefined && { channel }), ...(event.sources && { sources: event.sources }) };
         const same = (t: Pick<typeof turn, 'at' | 'who' | 'text'>) => t.at === turn.at && t.who === turn.who && t.text === turn.text;
         // No id: any identical line is a duplicate. With an id: only the fetched snapshot's copy is (then it counts as live).
         // A copy that already has a different seq is another line, not this one.

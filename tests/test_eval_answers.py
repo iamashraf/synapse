@@ -76,9 +76,9 @@ def test_answer_question_runs_the_worker_check():
     assert r.outcome.failures == ["figures"] and r.spoken.endswith(lines.HUMAN_OFFER) and r.judged == Outcome.PASS
 
 
-def test_a_cited_answer_names_its_source_and_counts_tokens():
+def test_a_cited_answer_says_no_citation_and_counts_tokens():
     r = answer_question(fake_client([text_reply("A SWIFT payment costs £15 [1].")]), Q_SWIFT, SEARCH, TODAY)
-    assert r.status == "cited" and "costs £15" in r.spoken and "International payments document, effective 1 January 2026" in r.spoken
+    assert r.status == "cited" and "costs £15" in r.spoken and "document" not in r.spoken
     assert "[1]" not in r.spoken and "[1]" in r.raw and list(r.visible) == [1] and r.outcome.cited == ["fees-international-payments#2"]
     assert (r.tokens, r.model_calls, r.agent) == (120, 1, "products_loans" if agent_for(Q_SWIFT) == "products_loans" else "general_help")
     assert r.latency_ms >= 0 and len(r.answer_id) == 32 and r.judged == Outcome.UNGRADED   # released: a judge must still grade it

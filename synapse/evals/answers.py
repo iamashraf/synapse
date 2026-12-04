@@ -185,7 +185,7 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
         after = lines.REGULATED_OFFER if regulated_topic(q.question) else lines.HUMAN_OFFER if low else None
         after_reply = r.below_floor and not sources.reply   # each round: the model's own search may have found passages
         check = KnowledgeCheck(sources.reply, refusal="" if after_reply else refusal, partial=lines.PARTIAL_LINE,
-                               disclosure=lines.ADVICE_DISCLOSURE, source=lines.source_line, after_answer=after)
+                               disclosure=lines.ADVICE_DISCLOSURE, after_answer=after)
         spoken.append(_run_check(check, text, uses[0]["name"] if uses else None))
         raws.append(text)
         released += check.released

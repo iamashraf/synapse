@@ -40,7 +40,7 @@ def test_long_input_is_bounded():
 
 
 def _gate(text, passages):
-    c = KnowledgeCheck({p["n"]: p for p in passages}, refusal="REFUSED", partial="PARTIAL", disclosure="D", source=lambda ps: "SRC.")
+    c = KnowledgeCheck({p["n"]: p for p in passages}, refusal="REFUSED", partial="PARTIAL", disclosure="D")
     c.push(text)
     c.finish()
     return c.outcome

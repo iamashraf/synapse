@@ -27,7 +27,7 @@ An answer the knowledge check refuses gets the plain offer instead, with trigger
 | Chapter | Proof on screen | Function ids |
 |---|---|---|
 | Title | Cold card, title card | |
-| 1 A hard question | The radio "Branch hours and fees", the typed question, an answer with a Sources list ending in the offer line, "Yes please.", the alert "Waiting for a person" with "A person will join this chat soon." | CU9, AG6 |
+| 1 A hard question | The radio "Branch hours and fees", the typed question, an answer ending in the offer line, "Yes please.", the alert "Waiting for a person" with "A person will join this chat soon." | CU9, AG6 |
 | 2 The desk sees why | Ready, a "Chat offer" with Why `bereavement` and Trigger `regulated_topic`, Accept, the transcript with the question and "Sensitive values are hidden", a reply and Send, Hand back to AI, "How did it end: Resolved", Save wrap-up | DK1, DK2, DK3, DK6 |
 | Close | End card "Try it" | |
 
@@ -58,7 +58,7 @@ Asserted off camera, never narrated: the empty Summary, the reply reaching the c
 
 1. UNVERIFIED: the regulated offer arms on a chat. `_arm_offer` and `_answer_offer` (`synapse/workers/knowledge.py`) need the reply's speech handle. Offline tests cover voice and evals; no chat take has run it.
 2. UNVERIFIED: the front door on `general_line` hands this question to `general_help`, and the knowledge agent keeps the customer's words as the question (so the topic matches).
-3. UNVERIFIED: the offer line is in the same chat bubble as the answer, with the Sources list.
+3. UNVERIFIED: the offer line is in the same chat bubble as the answer.
 4. UNVERIFIED: the answer is cited, not refused. The held-out eval row `a226` asks the same thing; its live result is unknown.
 5. UNVERIFIED: an empty Summary renders as an empty row, with no "Untrusted text:" label left after `offerField` strips it.
 6. UNVERIFIED: the narration fits the 20 s ring with real clip lengths. The spec checks it from `durations.json` before any contact.
@@ -101,4 +101,4 @@ There is no fixture dry run: the spec opens the live caller page. To do it by ha
 
 ## Source
 
-Built from `a-person-takes-over` (desk beats, live-proven selectors) and `everyday-requests` (line radio, Sources list, document precheck). Facts from `synapse/knowledge/escalation.py`, `synapse/workers/knowledge.py`, `synapse/workers/lines.py` and `synapse/callstate/staff_escalation.py`.
+Built from `a-person-takes-over` (desk beats, live-proven selectors) and `everyday-requests` (line radio, document precheck). Facts from `synapse/knowledge/escalation.py`, `synapse/workers/knowledge.py`, `synapse/workers/lines.py` and `synapse/callstate/staff_escalation.py`.

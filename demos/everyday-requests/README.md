@@ -2,7 +2,7 @@
 
 > Status: not recorded. Take 1 (rec-b4, 2026-11-28) failed on a spec check, not the product: the balance reply read "Your balance is zero pounds." and the spec waited for a digit or "[number withheld]". The check now matches the sentence ("Your balance is ..."); that fix is unrun. The Balance line blocker is fixed (front door v007, lost_card v007): rehearsal 1 ran all four chapters. Cy Demo (C2003) has no bank accounts, so the true balance is 0.00; it shows as "zero" or "[number withheld]" (see Takes). Times are tbd.
 
-A customer asks three everyday things in chat, each on its own line: Saturday opening hours, a personal loan rate and a balance. The hours and the rate come from approved documents, with Sources under each reply. The balance comes only after the customer proves who they are. A supervisor then opens the rate answer on the Answers page and sees its citation check and the passage it used.
+A customer asks three everyday things in chat, each on its own line: Saturday opening hours, a personal loan rate and a balance. The hours and the rate come from approved documents; the customer sees no citation. The balance comes only after the customer proves who they are. A supervisor then opens the rate answer on the Answers page and sees its citation check and the passage it used.
 
 ## Seats
 
@@ -18,8 +18,8 @@ An admin login (`demo-admin-1`) is also used, off camera, for one read of the Do
 | Chapter | Seat | Proof on screen (each asserted by the spec) | Function ids | Time |
 |---|---|---|---|---|
 | Open | Customer | Title cards | | tbd |
-| 1 Opening hours | Customer | The line chooser, line "Branch hours and fees", the question, a reply with a 9 (or "nine") and a Sources list | CU1, CU2, CU9, KN6 | tbd |
-| 2 A loan rate | Customer | "Start a new chat", line "Loans and rates", "What is the lowest interest rate on a personal loan?", a reply with one rate as a percentage (6.4%) and a Sources list | CU9, KN6 | tbd |
+| 1 Opening hours | Customer | The line chooser, line "Branch hours and fees", the question, a reply with a 9 (or "nine") | CU1, CU2, CU9, KN6 | tbd |
+| 2 A loan rate | Customer | "Start a new chat", line "Loans and rates", "What is the lowest interest rate on a personal loan?", a reply with one rate as a percentage (6.4%) | CU9, KN6 | tbd |
 | 3 A balance | Customer | Line "Balance and recent activity", "[customer ID withheld]", "[date of birth withheld]", the Demo phone (code blurred), "We have confirmed it is you", no balance before that, then "Your balance is ..." (the amount as written or withheld; it is never narrated) | CU3, CU4, CU8 | tbd |
 | 4 Check the answers | Supervisor | Answers page, the hours and rate rows "Grounded", "Citation: Pass", a passage marked "Cited" | KN7 | tbd |
 
@@ -107,6 +107,6 @@ Synapse Bank and its customers are fictional. A "Demo data" tag stays on screen.
 
 ## Not yet proven live
 
-- The line radios, the end-and-new-chat beat and the Sources wait come from the old j9 spec, which was never recorded. The verification steps come from j1, the Answers page steps from j5 (both recorded).
+- The line radios, the end-and-new-chat beat and the reply wait come from the old j9 spec, which was never recorded. The verification steps come from j1, the Answers page steps from j5 (both recorded).
 - The stored question on the Loans and rates line. The spec finds each row by the stored question of that chat's answer record, so a rephrased question still matches.
 - Whether the Loans and rates reply cites `personal-loan` or another lending document. The spec asserts only that a passage is Cited.

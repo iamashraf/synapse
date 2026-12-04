@@ -13,17 +13,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .ctx import Ctx
 from .staff import ended_reason, live
-from .transcript import mask, mask_grounding
+from .transcript import mask
 
 PING_S = 15.0  # tests shorten these
 POLL_S = 0.5  # shortcut: the stream polls the call snapshot; a push from the transcript write when polling cost matters
 _ROLE = {"caller": "caller", "agent": "assistant", "person": "person"}
 MAX_STREAMS = 4  # open streams per call
-
-
-def _public_grounding(g: dict) -> dict:
-    """What the customer may see of a reply's evidence: status and the cited sources' document title, heading and date. No passage_id, no gate_score."""
-    return {"status": g.get("status"), "sources": [{k: x[k] for k in ("document", "heading_path", "effective_date") if k in x} for x in g.get("sources") or []]}
 
 
 def _frame(event: str, data: dict, id_: int | None = None) -> str:
@@ -56,8 +51,7 @@ async def _frames(ctx: Ctx, call_id: str, after: int, sent: set, shown: dict, ev
             if l["seq"] > after and l.get("final", True) and l["seq"] not in sent and l.get("who") in _ROLE:
                 sent.add(l["seq"])
                 yield _frame("message", {"seq": l["seq"], "role": _ROLE[l["who"]], "text": mask(l["text"], secrets), "ts": l["at"],
-                                          **({"seg": l["seg"]} if l.get("seg") else {}), **({"truncated": True} if l.get("truncated") else {}),
-                                          **({"grounding": _public_grounding(mask_grounding(l["grounding"], secrets))} if l.get("grounding") else {})}, l["seq"])
+                                          **({"seg": l["seg"]} if l.get("seg") else {}), **({"truncated": True} if l.get("truncated") else {})}, l["seq"])
         channel = call.get("channel", "voice")
         tier = getattr(call.get("record"), "tier", "unverified")  # the page words the verification from this
         cid = call.get("customer_id")  # the call's own customer, never anything from the request; read fresh so an erase shows at once

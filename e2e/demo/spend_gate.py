@@ -2,8 +2,9 @@
 import contextlib, fcntl, math, os, re, sys, time, uuid
 from pathlib import Path
 
-LEDGER = Path("/Users/USER/github_space/synapse/notes/sdd/reports/demo-spend.md")
+LEDGER = Path(__file__).resolve().parents[2] / "notes/sdd/reports/demo-spend.md"
 APPROVED_CAP_USD = 20  # same approved cap as the integration-3 live-run guard (e2e/lib/live-run.mjs)
+DEFAULT_CAP_USD = 2  # owner's cap for the scripted-caller ledger (2026-12-04)
 CALLS_MADE = 0  # calls reserved by this process; gate refuses once it reaches --max-calls
 
 
@@ -26,7 +27,7 @@ def call_est(env=os.environ):
 
 
 def cap_usd(env=os.environ):
-    v = env_usd("DEMO_SPEND_CAP_USD", str(APPROVED_CAP_USD), env)
+    v = env_usd("DEMO_SPEND_CAP_USD", str(DEFAULT_CAP_USD), env)
     if v > APPROVED_CAP_USD:
         sys.exit(f"refused: cap {v} is above the approved {APPROVED_CAP_USD} USD")
     return v
@@ -88,7 +89,7 @@ def reservation(line, live, env=os.environ, max_calls=1, path=None, init=False, 
     if not path.exists():
         if not init:
             sys.exit(f"refused: spend file {path} is missing: refusing (pass --init-ledger only for the very first run, with the owner's say)")
-        path.write_text("Total after init: 0 harness calls, ~$0.00 est. of $20.\n")
+        path.write_text("Total after init: 0 harness calls, ~$0.00 est. of $2.\n")
     with open(path, "r+") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         gate(live, env, CALLS_MADE, max_calls, ledger_total(f.read(), path), est, cap)

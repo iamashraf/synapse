@@ -5,7 +5,7 @@ export { assistantRoutes, endpoints, foundationRoutes, hitlRoutes, monitorRoutes
 export { ApiError, isApiError, type ApiErrorKind } from './errors';
 export { issuesOf, reasonsOf, staleBase, staleBinding } from './flowErrors';
 export { fixtureMode } from './mode';
-export { lenientSeq, parseCall, parseCallDetail, seqNum, speaker } from './schemas';
+export { citedSources, lenientSeq, parseCall, parseCallDetail, seqNum, speaker } from './schemas';
 export { arrayOf, bool, droppedOf, field, literal, nullable, num, object, optional, rowsOf, str, ShapeError, type JsonValue, type Parser } from './validate';
 export type { Scenario, Transport, TransportRequest } from './transport';
 export type {

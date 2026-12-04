@@ -8,6 +8,9 @@ from fastapi import HTTPException
 from synapse.callstate import chat_routes
 from test_callstate_store import client, make_app
 from test_staff_escalation import World
+from synapse.callstate.app import new_events
+from synapse.callstate.transcript import view
+from synapse.console.calls_api import TranscriptEvent, TranscriptItem
 
 
 def new_call(app, channel="chat"):
@@ -237,17 +240,24 @@ def test_per_call_stream_cap_429_a_closed_stream_frees_a_slot_and_other_calls_ar
     run(body())
 
 
-def test_customer_sse_grounding_is_title_only_and_cited_only(tmp_path):  # mutant: _public_grounding removed (passage_id, gate_score leak)
+def test_the_customer_stream_carries_no_citation_and_the_staff_transcript_does(tmp_path):
     app = make_app(tmp_path)
     call = new_call(app)
     g = {"status": "answered", "gate_score": 0.83, "sources": [{"passage_id": "kb-17#3", "document": "Fees", "heading_path": "Fees > SWIFT", "effective_date": "2026-01-01"}]}
     r = client(app).post(f"/calls/{call['call_id']}/transcript", json={"who": "agent", "text": "15 pounds", "seq": 1, "final": True, "grounding": g},
                          headers={"Authorization": f"Bearer {call['worker_token']}"})
     assert r.status_code == 204
+    stored = app.state.ctx.fresh(call["call_id"])["transcript"]
+    assert view(stored)[-1]["sources"] == [{"document": "Fees", "heading_path": "Fees > SWIFT", "effective_date": "2026-01-01"}]  # staff
+    live = dict(new_events({"transcript": [], "state": "live"}, {"transcript": stored, "state": "live"}))["call.transcript"]  # staff feed
+    assert [s["document"] for s in live["sources"]] == ["Fees"]
+    for model in (TranscriptItem, TranscriptEvent):  # the console passes them to the browser, it does not drop them
+        row = model.model_validate({"id": call["call_id"], "who": "agent", "text": "x", "sources": live["sources"]}, context={"call_id": call["call_id"]})
+        assert [s.document for s in row.sources] == ["Fees"]
     end(app, call)
-    (_, d), = messages(stream(app, call).text)
-    assert d["grounding"] == {"status": "answered", "sources": [{"document": "Fees", "heading_path": "Fees > SWIFT", "effective_date": "2026-01-01"}]}
-    assert "kb-17" not in stream(app, call).text and "gate_score" not in stream(app, call).text
+    text = stream(app, call).text
+    (_, d), = messages(text)
+    assert "grounding" not in d and "sources" not in d and "Fees" not in text and "kb-17" not in text
 
 
 def test_the_state_frame_names_the_secret_the_worker_asked_for_and_clears_it(tmp_path, monkeypatch):

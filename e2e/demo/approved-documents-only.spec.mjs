@@ -1,7 +1,7 @@
 // Demo approved-documents-only: a draft is invisible to the assistant, approval makes it answerable, and a supervisor reviews the answer.
 // Five seats, one video each, in this order: admin (upload a draft for Everyone, "is waiting for approval", "The agent cannot find this draft."),
 // customer (asks in chat before approval: the reply does not name the draft), approver (the admin again: Approve, type the name,
-// "Approved. The knowledge agent can now find it."), customer2 (the same question in a new chat: Sources names the document),
+// "Approved. The knowledge agent can now find it."), customer2 (the same question in a new chat: it is answered),
 // supervisor (Answers page: the earlier answer "Refused" when it is, the newer "Grounded", "Citation: Pass", the passage "Cited", review Correct).
 // Built from the recorded j5 spec (documents, answers and review selectors) and j1's chat pattern. Storyboard: demos/approved-documents-only/README.md.
 // PERMANENT: the approved document stays approved (withdraw is permanent and a withdrawn name is never reused), and the review stays.
@@ -19,6 +19,7 @@ import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
 import { logWrite } from './desk-common.mjs';
 import { liveIds, newLiveCall, getJson } from './sv-lib.mjs';
+import { replyState } from './kb-lib.mjs';
 
 const ID = 'approved-documents-only';
 const PREFIX = 'braille-statements-';
@@ -26,6 +27,7 @@ const PREFIX = 'braille-statements-';
 const WORDS = ['amber', 'birch', 'cedar', 'delta', 'ember', 'fern', 'garnet', 'hazel', 'iris', 'juniper', 'kestrel', 'linden', 'maple',
   'nutmeg', 'olive', 'pine', 'quartz', 'rowan', 'sage', 'thyme', 'umber', 'violet', 'willow', 'yarrow', 'zinnia'];
 const QUESTION = 'Can I get my bank statements in braille?';
+const ANSWER = /braille|statement/i; // a reply about the question; the greeting has neither word
 // the approve is the write that lasts: only DEMO_APPROVE=1 clicks it. Without it (the rehearsal) the dialog is cancelled after the typed name,
 // finally deletes the draft, customer2 asks again (still unapproved) and the supervisor seat shows the Answers page, so the five-seat mux order is still tested
 const APPROVE_FOR_GOOD = process.env.DEMO_APPROVE === '1'; // j5's recorded question: it found j5's document of the same topic
@@ -53,7 +55,7 @@ const zoom = (page, css) => page.evaluate((c) => { const sh = new CSSStyleSheet(
 
 test(`${ID} approved documents only: a draft is not used, approve it, the answer cites it, a supervisor reviews it`, async ({ kase }) => {
   test.setTimeout(20 * 60 * 1000);
-  if (FIXTURES) throw new Error('refused: live only. The customer page has no fixture that serves Sources.');
+  if (FIXTURES) throw new Error('refused: live only. The customer page has no fixture that can ask the assistant.');
   if (process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this approves a document for good, reviews an answer for good and spends model calls. Set DEMO_CONFIRM=1.');
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
@@ -78,7 +80,6 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
     c.setDefaultTimeout(30000);
     const n = say(c, label);
     await c.goto(CALLER);
-    await zoom(c, '.msg .srcs li, .msg .nosrc { zoom: 1.4 }'); // Sources and the "Not in my sources" tag are 12 px
     await mark(c);
     const tab = c.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
     if (await tab.isVisible()) await tab.click();
@@ -106,21 +107,20 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
     await n.marker();
     await chapterCard(c, n, ids.chapter, { ms: 2400 });
     const live = await liveIds(sup.context, CONSOLE);
+    const had = await bots.count();
     const msg = c.locator('#msg');
     await n.show(ids.ask, msg, async () => { await msg.click(); await typeSlow(c, QUESTION); }, { actAt: 1500, hold: 0 }); // typing outlasts the line: no hold (j5 rehearsal 3)
     await c.keyboard.press('Enter'); // after the line: the question stays lit while it is named
     open.add(end);
     const call = await newLiveCall(sup.context, CONSOLE, live);
-    const sources = c.getByRole('list', { name: 'Sources' }), nosrc = c.locator('.msg .nosrc');
-    const state = async () => ((await nosrc.count()) ? 'none' : (await sources.count()) && !(await typing.count()) ? 'sourced' : 'wait');
+    const state = () => replyState(bots, typing, had, ANSWER);
     await n.say('wait-reply');
-    let seen = 'wait';
-    await expect.poll(async () => (seen = await state()), { timeout: ids.wait, intervals: [500] }).not.toBe('wait').catch(() => {});
+    await expect.poll(async () => (await state()).seen, { timeout: ids.wait, intervals: [500] }).not.toBe('wait').catch(() => {});
     await settle();
-    seen = await state();
-    const reply = bots.last();
+    const { seen, index } = await state();
+    const reply = bots.nth(index);
     await reply.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-    return { c, n, call, seen, sources, nosrc, reply, end, endBtn: chat.locator('header').getByRole('button', { name: 'End chat', exact: true }) };
+    return { c, n, call, seen, reply, end, endBtn: chat.locator('header').getByRole('button', { name: 'End chat', exact: true }) };
   };
 
   try {
@@ -185,12 +185,10 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
     let before = null;
     await test.step('2 a customer asks before approval', async () => {
       before = await customerChat('customer', { chapter: { num: 2, title: 'Ask before approval', subtitle: 'The customer\'s screen. Not signed in.' }, ask: 'ask', wait: 45000 });
-      const { c, n, seen, sources, nosrc, reply } = before;
-      if (seen === 'sourced') await expect(sources.last(), 'a draft must never be a source').not.toContainText(TITLE);
+      const { c, n, seen, reply } = before; // that no answer cites the draft is checked on the answer records (step 5)
+      await expect(reply, 'the chat replied (any reply but the greeting)').not.toContainText('How can I help today?');
       await kase.shot(c, '02-before');
-      if (seen === 'none') await n.point('before-none', nosrc.last(), { hold: 2000 });
-      else if (seen === 'sourced') await n.point('before-other', sources.last(), { hold: 2000 });
-      else { await expect(c.locator('.msg.bot').last().getByRole('list', { name: 'Sources' })).toHaveCount(0); await n.point('before-plain', reply, { hold: 2000 }); }
+      await n.point(seen === 'none' ? 'before-none' : 'before-plain', reply, { hold: 2000 });
       console.log(`before approval the reply showed: ${seen}`);
       await n.show('end-chat', before.endBtn, () => before.end(), { actAt: 900, hold: 1500 });
     });
@@ -240,12 +238,10 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
         return;
       }
       after = await customerChat('customer2', { chapter: { num: 4, title: 'Ask again', subtitle: 'The customer\'s screen, a new chat' }, ask: 'ask-2', wait: 120000 });
-      const { c, n, seen, sources, reply } = after;
-      expect(seen, 'a reply that lists Sources (a refusal or a reply without them fails the take; it is not retried on camera)').toBe('sourced');
-      await expect(sources.last(), 'Sources names the approved document').toContainText(TITLE);
+      const { c, n, seen, reply } = after; // that it cites the approved document is checked on the answer record (step 5)
+      expect(seen, 'an answer (a refusal or no answer fails the take; it is not retried on camera)').toBe('answered');
       await kase.shot(c, '04-after');
-      await n.point('reply-2', reply, { hold: 1500 });
-      await n.point('sources-2', sources.last(), { hold: 2500 });
+      await n.point('reply-2', reply, { hold: 2500 });
       await n.show('end-chat', after.endBtn, () => after.end(), { actAt: 900, hold: 1500 });
     });
 

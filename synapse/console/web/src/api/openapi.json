@@ -3653,6 +3653,7 @@
         "type": "object"
       },
       "Source": {
+        "description": "A document an agent line cited. Staff screens only: no customer route serves it.",
         "properties": {
           "document": {
             "title": "Document",
@@ -4073,6 +4074,21 @@
               }
             ],
             "title": "Seq"
+          },
+          "sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Source"
+                },
+                "maxItems": 6,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sources"
           },
           "text": {
             "title": "Text",

@@ -27,7 +27,7 @@ from synapse.interventions import COACH_NOTES, handback_note
 from synapse.tracing import emit_span
 from synapse.workers import lines, memory_offer, pace
 from synapse.workers.backchannel import hold_backchannels
-from synapse.workers.closing import enabled as closing_enabled, end as close_call, keep_reply, make_end_call_tool, person_has_call
+from synapse.workers.closing import can_close, enabled as closing_enabled, end as close_call, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query, record_dropped)
 from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
@@ -445,13 +445,14 @@ class SynapseAgent(Agent):
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
         self._claim = None
-        taken = False
+        taken = answering = False
         try:
             self.session.userdata.evidence.turn_ended(new_message)  # the first audio of the answer is timed from here
             if (engine := getattr(self.session.userdata, "engine", None)) is not None:
                 # counted in call-state in the background, never awaited here; a waiting collect step may take the words
                 taken = engine.turn_completed(new_message.text_content)
             if getattr(self.session.userdata, "closing", "") == "asked":  # the caller spoke after the feedback question (closing.py)
+                answering = True
                 self.session.userdata.closing = "answered"  # so a silence now is the usual idle path, not the goodbye
         except Exception:  # no session (a hook run alone): nothing to time
             pass
@@ -484,6 +485,10 @@ class SynapseAgent(Agent):
         except StopResponse:  # a cancel phrase passes the gate and is recorded by the framework; a dropped turn is recorded here
             self._record_held(new_message)
             raise
+        if answering and is_feedback(raw) and can_close(deps, self.session):  # the model is not asked: it once searched and replayed an answer
+            say_goodbye(self.session, deps)
+            self._record_held(new_message)
+            raise StopResponse()
 
     def _record_held(self, new_message) -> None:
         """While the queue or a person holds the call this turn is dropped (StopResponse) and the framework then records

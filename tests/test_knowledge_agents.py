@@ -164,18 +164,16 @@ def test_unknown_question_refused_with_the_offer_as_a_not_in_corpus_miss(tmp_pat
     assert h.knowledge_log()[-1]["status"] == "refused_in_code" and h.knowledge_log()[-1]["model_calls"] == 1
 
 
-def test_cited_answer_spoken_without_markers_with_dated_source(tmp_path, placement):
+def test_cited_answer_spoken_without_markers_or_a_citation(tmp_path, placement):
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
     h.run(Q)
-    assert h.assistant_texts()[-1] == ("A SWIFT payment costs £15. That's from our International payment fees document, "
-                                       "effective 1 January 2026.")
+    assert h.assistant_texts()[-1] == "A SWIFT payment costs £15."
     log = h.knowledge_log()[-1]
     assert log["status"] == "cited" and log["passages"] == ["fees-international-payments#2"] and log["model_calls"] == 1
 
 
-def test_chat_answer_names_its_documents_once_and_leaves_the_list_to_the_page(tmp_path, placement):
-    """The page lists the cited documents under the reply (the grounding), so the text says only the dated source sentence
-    the voice answer says: no second "Sources:" line of headings in the bubble."""
+def test_chat_answer_names_no_document(tmp_path, placement):
+    """Citations are for staff (the line's grounding and the answer record), never part of what the caller reads."""
     swift = ok(psg("fees-international-payments#2", "International payment fees > SWIFT", "A SWIFT payment costs £15.",
                    document="International payment fees"))
     h = kharness(tmp_path, knowledge={Q: swift, "premier swift fee": PREMIER}, channel="chat",
@@ -183,10 +181,8 @@ def test_chat_answer_names_its_documents_once_and_leaves_the_list_to_the_page(tm
                             say(tool_out(PREMIER_P, start=2), "A SWIFT payment costs £15 [1]. Premier ones are free [2].")])
     h.run(Q)
     text = h.assistant_texts()[-1]
-    assert text.endswith("effective 1 January 2026.") and "Sources:" not in text and "\n" not in text
-    assert text.count("International payment fees") == 1
-    from synapse.workers.lines import CHAT, source_line
-    assert CHAT.source_line is source_line
+    assert text == "A SWIFT payment costs £15. Premier ones are free."
+    assert h.knowledge_log()[-1]["passages"]
 
 
 def test_chat_refusal_and_voice_answer_have_no_sources_line(tmp_path, placement):
@@ -332,12 +328,13 @@ def test_current_question_never_sees_2025_card_fees(tmp_path, placement):
     assert not any("2025" in m for m in user_texts(h.llm.requests[0]))
 
 
-def test_past_question_sees_2025_and_source_names_edition(tmp_path, placement):
+def test_past_question_sees_2025_and_the_record_names_the_edition(tmp_path, placement):
     # the search carries the caller's words masked (the year too); the past edition is chosen from the raw words, by code
     h = kharness(tmp_path, knowledge={mask_display(QP): ok(CARD_NOW, CARD_2025)}, responses=[say(mask_display(QP), "Card use abroad cost 2.99% [2].")])
     h.run(QP)
     assert h.knowledge.calls[0][0] == mask_display(QP) != QP
-    assert "2025 edition, superseded document, effective 1 January 2025" in h.assistant_texts()[-1]
+    assert h.assistant_texts()[-1] == "Card use abroad cost 2.99%."  # the edition is for staff, not said
+    assert h.knowledge_log()[-1]["passages"] == ["fees-cards-2025#1"]
 
 
 def test_service_down_speaks_fixed_line_without_model_call(tmp_path, placement):

@@ -7,14 +7,14 @@ import pytest
 from fake_llm import call, calls, say
 from session_harness import fake_job_ctx, harness, lost_card_harness, run_shutdown
 from test_idle_caller import idle, said, watched
-from test_knowledge_agents import ISA, ISA_P, _caplog, kharness, placement, say_then_call, tool_out  # noqa: F401 (placement, _caplog: fixtures)
+from test_knowledge_agents import ISA, ISA_P, _caplog, kharness, placement, say_then_call, tool_out, user_texts  # noqa: F401 (placement, _caplog: fixtures)
 
 from livekit.agents import AgentTask
 from synapse.workers import agent, lines
-from synapse.workers.closing import REFUSED
+from synapse.workers.closing import REFUSED, is_feedback
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.human import StaffOnCall
-from synapse.workers.knowledge import GeneralHelp
+from synapse.workers.knowledge import FEEDBACK_ANSWER, GeneralHelp
 from synapse.workers.lost_card import LostCard
 
 DONE = "No, that's everything, thanks"
@@ -145,6 +145,39 @@ def test_on_a_knowledge_agent_the_feedback_answer_reaches_the_model_and_the_call
     assert lines.knowledge_refusal() not in said(h)
 
 
+FEEDBACK = ["It was quick and really helpful.", "it was helpful", "Yes very helpful, thanks", "Yes, very helpful. Thank you.",
+            "No it was not.", "No, it wasn't helpful at all", "Good, thank you", "No thanks", "no"]
+
+
+@pytest.mark.parametrize("answer", FEEDBACK)
+def test_on_a_knowledge_agent_plain_feedback_says_goodbye_from_code_whatever_the_model_would_do(tmp_path, placement, answer):
+    """Live call 27edaa45: the model searched on "It was quick and really helpful.", said the opening hours again and the
+    call lapsed. Plain feedback never reaches the model now."""
+    h = watched(kharness(tmp_path, start=GeneralHelp, active="general_help", knowledge={"opening hours": ISA},
+                         responses=[call(answer, "search_knowledge", query="opening hours"), say(tool_out(ISA_P), "Nine to one [1].")]))
+    h.run("thanks, bye")
+    h.run(answer)
+    settle(h)
+    assert h.assistant_texts()[-2:] == [lines.FEEDBACK_ASK, lines.GOODBYE] and h.closed and h.deps.closing == "done"
+    assert h.llm.requests == [] and h.knowledge.calls == []
+    assert h.said(lines.GOODBYE).allow_interruptions is False
+
+
+@pytest.mark.parametrize("words", ["What time do you open?", "No, my card is gone", "Yes, I have one more thing", "No, what about loans",
+                                   "Is it good?", "it was not what I asked for", "thanks, and my balance", ""])
+def test_words_that_may_be_a_request_are_not_plain_feedback(words):
+    assert not is_feedback(words)
+
+
+def test_on_a_knowledge_agent_other_feedback_tells_the_model_it_answers_the_ask(tmp_path, placement):
+    answer = "The lady who helped me was lovely"
+    h = watched(kharness(tmp_path, responses=[call(answer, "end_call")]))
+    h.run("thanks, bye")
+    h.run(answer)
+    settle(h)
+    assert FEEDBACK_ANSWER in user_texts(h.llm.requests[-1]) and h.closed
+
+
 def test_on_a_knowledge_agent_a_new_question_after_the_ask_is_searched_and_cited(tmp_path, placement):
     q = "What is the ISA rate please"
     h = watched(kharness(tmp_path, knowledge={"isa rate": ISA},
@@ -193,7 +226,7 @@ def test_on_a_knowledge_agent_a_chat_keeps_the_refusal_in_code(tmp_path, placeme
 
 @pytest.mark.parametrize("reply", ["Glad to hear it.", "Thanks for the feedback! Is there anything else?", ""])
 def test_on_a_knowledge_agent_the_feedback_answer_never_gets_the_refusal(tmp_path, placement, reply):
-    answer = "It was good, thank you."
+    answer = "The lady who helped me was lovely."
     h = watched(kharness(tmp_path, responses=[say(answer, reply)]))  # the model answers in words, not with end_call
     h.run("thanks, bye")
     h.run(answer)
@@ -215,7 +248,7 @@ def test_on_a_knowledge_agent_a_goodbye_said_then_end_call_gets_only_the_feedbac
 
 
 def test_on_a_knowledge_agent_the_feedback_answer_said_then_end_call_says_goodbye_once(tmp_path, placement):
-    answer = "It was good, thank you."
+    answer = "The lady who helped me was lovely."
     h = watched(kharness(tmp_path, responses=[say_then_call(answer, TALK, "end_call")]))
     h.run("thanks, bye")
     h.run(answer)

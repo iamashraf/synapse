@@ -283,18 +283,6 @@ def knowledge_refusal() -> str:
     return f"Sorry, I don't have that in our bank's information. I can help with {joined}."
 
 
-def source_line(passages: Sequence[dict]) -> str:
-    """Which documents an answer came from: built from the passages' own title and date, never from model text."""
-    items = []
-    for p in passages:
-        d = date.fromisoformat(p["effective_date"])
-        title = p["document"].replace("(", "").replace(")", "")
-        item = f"our {title} document, effective {d.day} {d.strftime('%B')} {d.year}"
-        if item not in items:
-            items.append(item)
-    return "That's from " + ", and ".join(items) + "."
-
-
 def filler(step: int) -> str | None:
     return FILLER[step] if 0 <= step < len(FILLER) else None
 
@@ -354,9 +342,6 @@ CHAT.MODEL_TROUBLE = "Sorry, I'm having trouble getting an answer. Please give m
 CHAT.MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this chat. Please try again in a few minutes."
 CHAT.readback = lambda kind, last4: f"I'll freeze your {_chat_card(kind, last4)}. Shall I go ahead?"
 CHAT.frozen_line = lambda kind, last4: f"Done. Your {_chat_card(kind, last4)} is now frozen."
-# CHAT.source_line is the voice sentence: the page lists the cited documents under the reply (its grounding), so a
-# written "Sources:" line of headings would say them a second time
-
 # Added by code to the prompt of a chat call (not a registry section: the registry's frozen text and hashes are untouched).
 _CHAT_PROMPT_NOTE = ("Channel: this is a written chat, not a phone call. Reply in short written text. Do not use spoken-style "
                     "fillers (\"um\", \"let me see\", \"one moment\"), and do not talk about hearing or speaking. There is no keypad in this "

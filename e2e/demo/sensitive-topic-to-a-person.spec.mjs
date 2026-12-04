@@ -1,6 +1,6 @@
 // Demo sensitive-topic-to-a-person: narrated, two seats in turn, ONE chat. Live only (it opens the caller page): DEMO_CONFIRM=1 is always required.
 // Seat 1, the customer on "Branch hours and fees" (general_line: general_help answers from approved documents, untagged search):
-// a bereavement question, an answer with Sources ending in REGULATED_OFFER, "Yes please.", the queued line and "Waiting for a person".
+// a bereavement question, an answer ending in REGULATED_OFFER, "Yes please.", the queued line and "Waiting for a person".
 // Seat 2, the desk (demo-agent-1): open from the start and Away (so the chat queues), marker after seat 1. On camera: Ready, the offer
 // with Why "bereavement" and Trigger "regulated_topic", Accept, the transcript, a reply, Hand back to AI, the wrap-up.
 // The knowledge worker sends a KnowledgeAttachment, so call-state's person_note is skipped: the offer has an empty Summary and no
@@ -97,7 +97,6 @@ test(`${ID} a sensitive topic goes to a person: the assistant offers a person, a
       await expect(offered, 'the answer ends with the offer of a person').toHaveCount(1, { timeout: 120000 });
       await expect(c.locator('.typing')).toHaveCount(0, { timeout: 60000 });
       await w.done();
-      await expect(offered.getByRole('list', { name: 'Sources' }), 'the answer cites its document').toBeVisible(); // a refused answer has none and offers no regulated hand-off
       await kase.shot(c, '01-offer');
       await nc.point('cust-answer', offered, { hold: 1500, pad: 4 });
       await nc.point('cust-offer', offered, { hold: 1500, pad: 4 });
@@ -121,7 +120,7 @@ test(`${ID} a sensitive topic goes to a person: the assistant offers a person, a
       logWrite(kase.dir, 'desk status set to Ready');
       const offer = await awaitOffer(desk);
       expect(await offerField(offer, 'Why'), 'the topic the caller\'s words touched').toBe('bereavement');
-      expect(await offerField(offer, 'Trigger'), 'a regulated topic, not a plain request').toBe('regulated_topic');
+      expect(await offerField(offer, 'Trigger'), 'a regulated topic, not a plain request').toBe('regulated_topic'); // a refused answer would read knowledge_refused
       expect(await offerField(offer, 'Summary'), 'no person_note: the knowledge attachment carries no summary').toBe(''); // asserted, not narrated
       const row = (label) => offer.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]');
       await n.point('offer-why', row('Why'), { hold: 1000, pad: 2 });

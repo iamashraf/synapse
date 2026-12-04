@@ -24,12 +24,6 @@ export type From = 'assistant' | 'agent' | 'you' | 'system';
 /** The server's word on voice recognition (call-state voice_status). opted_out covers declined and erased. */
 export type VoiceStatus = 'not_enrolled' | 'enrolled' | 'opted_out';
 
-/** What backed an assistant reply: the documents it cited (each once, with the headings of its cited passages), or that none had the answer. */
-export interface Grounding {
-  readonly status: 'answered' | 'refused_below_floor';
-  readonly sources: readonly { readonly document: string; readonly headings: readonly string[]; readonly effectiveDate?: string }[];
-}
-
 export type TransportEvent =
   | { readonly type: 'started'; readonly ref: string; readonly channel: Channel }
   | { readonly type: 'switched'; readonly to: Channel }
@@ -39,7 +33,7 @@ export type TransportEvent =
   | { readonly type: 'agent'; readonly state: 'joined'; readonly name: string }
   | { readonly type: 'agent'; readonly state: 'left' }
   /** `seg` ties a final to the partial it replaces; `truncated`: the speaker was cut off and the text ends where the audio ended. */
-  | { readonly type: 'message'; readonly id: string; readonly from: From; readonly text: string; readonly secret?: boolean; readonly grounding?: Grounding; readonly seg?: string; readonly truncated?: boolean }
+  | { readonly type: 'message'; readonly id: string; readonly from: From; readonly text: string; readonly secret?: boolean; readonly seg?: string; readonly truncated?: boolean }
   /** A line still being spoken, masked by the server. `held`: a tail is withheld and a neutral marker stands in for it. */
   | { readonly type: 'partial'; readonly from: From; readonly seg: string; readonly rev: number; readonly text: string; readonly held: boolean }
   | { readonly type: 'speaking'; readonly from: From; readonly on: boolean }

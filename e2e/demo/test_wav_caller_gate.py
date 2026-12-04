@@ -5,7 +5,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import wav_caller as w
 import spend_gate as sg
 
-OK = {"DEMO_LLM_OK": "1"}
+OK = {"DEMO_LLM_OK": "1", "DEMO_SPEND_CAP_USD": "20"}  # the fixtures start at $5.20, above the $2 default
 HEAD = "Total after x: 1 harness calls, ~$5.20 est. of $20.\n"
 
 
@@ -60,8 +60,8 @@ class Gate(unittest.TestCase):
         with self.assertRaises(SystemExit):
             with self.res(**kw): self.fail("call ran")
 
-    def test_default_cap_is_the_approved_20(self):
-        self.assertEqual(sg.APPROVED_CAP_USD, 20); self.assertEqual(sg.cap_usd({}), 20)
+    def test_default_cap_is_2_under_the_approved_20(self):
+        self.assertEqual(sg.APPROVED_CAP_USD, 20); self.assertEqual(sg.cap_usd({}), 2)
 
     def test_bad_cap_and_est_refuse(self):
         self.p.write_text(HEAD)

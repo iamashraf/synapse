@@ -15,9 +15,9 @@ Written against the current product (ADR 0073 drafts, ADR 0111 topics, `docparse
 | 1 Upload three files | The File field hint (PDF, Word, Markdown or text); the PDF with Lending, the Word file with Mortgages, the text file with no topic; each "is waiting for approval" | KN2, KN3 |
 | 2 The list | Three Draft rows; the Topics column | KN2 |
 | 3 Read one | The Word file page: Sections, Characters, the preview with numbers hidden; Reject, "Rejected. The draft is deleted." | KN2 |
-| 4 Topics at work | Customer: line Loans and rates, "When is a branch open on Saturday?" gives "Not in my sources"; line Branch hours and fees gives an answer with Sources | KN3 |
+| 4 Topics at work | Customer: line Loans and rates, "When is a branch open on Saturday?" gives the refusal; line Branch hours and fees gives an answer with the Saturday hours | KN3 |
 
-The spec asserts before the marker that the guide is approved for Everyone with no lending topic and that no draft of an earlier take is left. During the take it asserts every stored draft is a draft with its topic and has text, the Loans and rates reply has no sources, and the Branch hours and fees reply lists Sources. The office files are built in the spec (`e2e/demo/kb-files.mjs`): no binary is committed, and a test (`e2e/tests/demo-kb-files.test.mjs`) reads them back through the product's own parser.
+The spec asserts before the marker that the guide is approved for Everyone with no lending topic and that no draft of an earlier take is left. During the take it asserts every stored draft is a draft with its topic and has text, the Loans and rates reply is the refusal, and the Branch hours and fees reply gives the hours. The office files are built in the spec (`e2e/demo/kb-files.mjs`): no binary is committed, and a test (`e2e/tests/demo-kb-files.test.mjs`) reads them back through the product's own parser.
 
 ## What it does not show
 

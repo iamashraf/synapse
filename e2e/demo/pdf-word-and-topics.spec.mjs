@@ -17,12 +17,12 @@ import { BLUR_IDS, mark, adminApi, docRow, customerSeat, makePdf, makeDocx } fro
 
 const ID = 'pdf-word-and-topics';
 const WORDS = ['amber', 'birch', 'cedar', 'delta', 'ember', 'fern', 'garnet', 'hazel', 'iris', 'juniper', 'kestrel', 'linden', 'maple'];
-const HOURS = { id: 'guide-opening-hours-contact', q: 'When is a branch open on Saturday?' };
+const HOURS = { id: 'guide-opening-hours-contact', q: 'When is a branch open on Saturday?', a: /(?<!\d)9(?!\d)|\bnine\b/i };
 const cap = (w) => w[0].toUpperCase() + w.slice(1);
 
 test(`${ID} PDF, Word and text uploads, and the topics that limit which lines find them`, async ({ kase }) => {
   test.setTimeout(20 * 60 * 1000);
-  if (FIXTURES) throw new Error('refused: live only. The customer page has no fixture that serves lines or Sources.');
+  if (FIXTURES) throw new Error('refused: live only. The customer page has no fixture that serves lines.');
   if (process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this uploads three drafts (deleted again) and spends two chat answers. Set DEMO_CONFIRM=1.');
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
@@ -126,15 +126,15 @@ test(`${ID} PDF, Word and text uploads, and the topics that limit which lines fi
       await c.n.marker();
       await c.chapter({ num: 4, title: 'Topics at work', subtitle: 'The customer\'s screen. A guide that already has its topic.' });
       await c.pickLine('line-loans', 'Loans and rates');
-      const none = await c.ask('ask-loans', HOURS.q);
+      const none = await c.ask('ask-loans', HOURS.q, HOURS.a);
       expect(none.seen, 'the Loans and rates line does not find the hours guide').toBe('none');
-      await c.n.point('loans-none', none.nosrc, { hold: 2500 });
+      await c.n.point('loans-none', none.reply, { hold: 2500 });
       await c.n.show('next-chat', c.chat.locator('header').getByRole('button', { name: 'End chat', exact: true }), async () => { await c.end(); await c.newChat(); }, { actAt: 900, hold: 1200 });
       await c.pickLine('line-hours', 'Branch hours and fees');
-      const found = await c.ask('ask-hours', HOURS.q);
-      expect(found.seen, 'the Branch hours and fees line answers with Sources').toBe('sourced');
+      const found = await c.ask('ask-hours', HOURS.q, HOURS.a);
+      expect(found.seen, 'the Branch hours and fees line answers with the Saturday hours').toBe('answered');
       await kase.shot(c.page, '03-hours');
-      await c.n.point('hours-sources', found.sources, { hold: 2800 });
+      await c.n.point('hours-answer', found.reply, { hold: 2800 });
       await c.end();
       const end = { title: 'PDF, Word and text uploads', subtitle: 'What this does not show: approving a document, or a document with no topic on the Loans line.', tag: 'Demo data' };
       await card(c.page, end, { n: c.n, say: ['limits', 'next'], keep: true });

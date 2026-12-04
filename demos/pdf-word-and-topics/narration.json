@@ -17,11 +17,11 @@
   {"id": "deleted", "text": "Deleted. The other two drafts are cleared after the take.", "caption": "The draft is deleted"},
   {"id": "line-loans", "text": "Now topics at work, with a guide that already has its topic. First the line Loans and rates.", "caption": "Line: Loans and rates"},
   {"id": "ask-loans", "text": "The customer asks when a branch is open on Saturday.", "caption": "Branch hours on Saturday?"},
-  {"id": "loans-none", "text": "Not in my sources. This line searches only lending, mortgages, savings and cards.", "caption": "Not found on this line"},
+  {"id": "loans-none", "text": "It says it doesn't have that. This line searches only lending, mortgages, savings and cards.", "caption": "Not found on this line"},
   {"id": "next-chat", "text": "They end this chat and start a new one.", "caption": "End chat, start a new one"},
   {"id": "line-hours", "text": "This time the line is Branch hours and fees.", "caption": "Line: Branch hours and fees"},
   {"id": "ask-hours", "text": "The same question.", "caption": "The same question"},
-  {"id": "hours-sources", "text": "Now there is an answer, and Sources names the guide.", "caption": "Answer, with Sources"},
+  {"id": "hours-answer", "text": "Now there is an answer, with the Saturday hours.", "caption": "An answer"},
   {"id": "limits", "text": "None of the uploads was approved, so none was used. A topic is a limit on the line, not a switch on the document.", "caption": "A topic limits which line"},
   {"id": "next", "text": "Approving is the next demo.", "caption": "Next: approve"}
 ]

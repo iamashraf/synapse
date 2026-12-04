@@ -3,6 +3,7 @@ export const transcriptMessages = {
   removed: '(removed)',
   /** A final the caller cut into: the text ends where the audio ended; the unspoken rest is never shown. */
   stoppedHere: 'Stopped here: the caller spoke',
+  sources: 'Sources cited',
   /** In-progress tags: one word each, so a line still being said is never marked by colour alone. */
   speaking: 'Speaking',
   hearing: 'Hearing',

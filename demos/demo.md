@@ -145,7 +145,7 @@ All rows need a supervisor login.
 | E1 Upload and approve | The AI sees no draft until approved | Upload Markdown, type the name, Approve | `/knowledge/documents` | [approved-documents-only](approved-documents-only/GUIDE.md) | Admin | `features/documents/`, ADR 0073 |
 | E2 Withdraw | Remove an approved document from search, for good | Open it, Withdraw, confirm | `/knowledge/documents/:doc` | [withdraw-and-replace](withdraw-and-replace/GUIDE.md) | Admin | ADR 0078 |
 | E3 Search settings | Passages read per answer; bad values refused | Change top-k, restore | `/policies` | [answer-settings](answer-settings/GUIDE.md) | Admin | `features/policies/`, ADR 0029 |
-| E4 Answer with sources | The reply names its source | Ask it on the general line | Customer page | [approved-documents-only](approved-documents-only/GUIDE.md), [everyday-requests](everyday-requests/GUIDE.md) | None | `knowledge/answers.py` |
+| E4 Answer from documents | The customer sees no source; staff see the citation | Ask it on the general line | Customer page, Answers page | [approved-documents-only](approved-documents-only/GUIDE.md), [everyday-requests](everyday-requests/GUIDE.md) | Supervisor | `knowledge/answers.py` |
 | E5 Answers page | Outcome, citation check, passage | Open a row | `/knowledge/answers/:aid` | [approved-documents-only](approved-documents-only/GUIDE.md), [everyday-requests](everyday-requests/GUIDE.md) | Supervisor | `features/answers/AnswerDetailScreen.tsx` |
 | E6 Review an answer | Mark it correct or incorrect | Choose in the review panel, save | `/knowledge/answers/:aid` | [approved-documents-only](approved-documents-only/GUIDE.md) | Supervisor | `features/answers/ReviewPanel.tsx` |
 | E7 Document editions | Approve a draft with "Replaces": the old one is withdrawn and reads "Replaced by" | Approve, pick Replaces, type the name | `/knowledge/documents/:doc` | [withdraw-and-replace](withdraw-and-replace/GUIDE.md) | Admin | ADR 0112 |
@@ -215,7 +215,7 @@ Each demo is one function, told across every seat that touches it, narrated. Non
 | [safety-in-the-conversation](safety-in-the-conversation/GUIDE.md) | A stranger refused, a prompt injection locks the call, masked values | Customer, supervisor | About 2.5 min |
 | [everyday-requests](everyday-requests/GUIDE.md) | Opening hours, a loan rate, a balance; the Answers page shows citations | Customer, supervisor | tbd |
 | [it-remembers-you](it-remembers-you/GUIDE.md) | A preference from one verified chat recalled in the next | Customer, customer again, supervisor | About 2.5 to 3 min |
-| [approved-documents-only](approved-documents-only/GUIDE.md) | A draft is not used; once approved, the answer cites it and is reviewed | Admin, customer, approver, customer again, supervisor | tbd |
+| [approved-documents-only](approved-documents-only/GUIDE.md) | A draft is not used; once approved, the answer cites it (staff screen) and is reviewed | Admin, customer, approver, customer again, supervisor | tbd |
 | [supervisor-shift](supervisor-shift/GUIDE.md) | Wall, queue, long-wait alert, team metrics, a quality score | Supervisor | About 2.5 to 3 min |
 | [build-and-publish-a-flow](build-and-publish-a-flow/GUIDE.md) | Edit a flow, the live check, publish with its SHA-256, a test chat | Admin | tbd |
 | [build-a-flow-by-voice](build-a-flow-by-voice/GUIDE.md) | One spoken request becomes a new flow draft, saved by voice mode and checked by Test draft | Admin | About 2 min |

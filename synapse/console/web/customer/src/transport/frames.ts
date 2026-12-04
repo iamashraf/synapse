@@ -1,4 +1,4 @@
-import type { Expect, From, Grounding, Tier, TransportEvent, VoiceStatus } from './types';
+import type { Expect, From, Tier, TransportEvent, VoiceStatus } from './types';
 
 const ROLES: Readonly<Record<string, From>> = { caller: 'you', assistant: 'assistant', person: 'agent' };
 const TIERS: ReadonlySet<string> = new Set<Tier>(['none', 'voice_verified', 'strong_verified']);
@@ -9,27 +9,6 @@ type Frame = Record<string, unknown>;
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
-
-function grounding(v: unknown): Grounding | undefined {
-  if (typeof v !== 'object' || v === null) return undefined;
-  const g = v as Frame;
-  const status = str(g['status']);
-  if (status !== 'answered' && status !== 'refused_below_floor') return undefined;
-  // the worker sends one entry per cited passage: the page lists each document (and version) once, in first-cited order
-  const docs = new Map<string, { document: string; headings: string[]; effectiveDate?: string }>();
-  for (const s of Array.isArray(g['sources']) ? (g['sources'] as unknown[]) : []) {
-    const o = typeof s === 'object' && s !== null ? (s as Frame) : {};
-    const document = str(o['document']);
-    const headingPath = str(o['heading_path']);
-    const effectiveDate = str(o['effective_date']);
-    if (document === undefined || headingPath === undefined) continue;
-    const key = JSON.stringify([document, effectiveDate]);
-    const doc = docs.get(key);
-    if (!doc) docs.set(key, { document, headings: [headingPath], ...(effectiveDate === undefined ? {} : { effectiveDate }) });
-    else if (!doc.headings.includes(headingPath)) doc.headings.push(headingPath);
-  }
-  return { status, sources: [...docs.values()] };
-}
 
 /**
  * Maps one gateway SSE frame to page events. `message` and `state` (state, channel, reason) exist on call-state today.
@@ -49,10 +28,9 @@ export function mapFrame(name: string, raw: string): TransportEvent[] {
     const from = ROLES[str(data['role']) ?? ''];
     const seq = num(data['seq']);
     const text = str(data['text']);
-    const g = grounding(data['grounding']);
     const seg = str(data['seg']);
     return from && seq !== undefined && text !== undefined
-      ? [{ type: 'message', id: `s${String(seq)}`, from, text, ...(g ? { grounding: g } : {}), ...(seg === undefined ? {} : { seg }), ...(data['truncated'] === true ? { truncated: true } : {}) }]
+      ? [{ type: 'message', id: `s${String(seq)}`, from, text, ...(seg === undefined ? {} : { seg }), ...(data['truncated'] === true ? { truncated: true } : {}) }]
       : [];
   }
   if (name === 'partial') {

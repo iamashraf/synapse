@@ -6,7 +6,7 @@
   {"id": "cust-line", "text": "The customer picks the line Branch hours and fees.", "caption": "Branch hours and fees"},
   {"id": "cust-ask", "text": "Their mother has died. They ask how to claim the money in her account.", "caption": "A hard question"},
   {"id": "cust-wait-ai", "text": "The assistant looks it up in the bank's approved documents.", "caption": "From approved documents"},
-  {"id": "cust-answer", "text": "It answers, and lists its source below the reply.", "caption": "The answer and its source"},
+  {"id": "cust-answer", "text": "It answers from an approved document.", "caption": "The answer"},
   {"id": "cust-offer", "text": "Then it offers to pass the question to the team.", "caption": "An offer of a person"},
   {"id": "cust-yes", "text": "The customer types Yes please.", "caption": "Yes please"},
   {"id": "cust-queued", "text": "The page says Waiting for a person.", "caption": "Waiting for a person"},

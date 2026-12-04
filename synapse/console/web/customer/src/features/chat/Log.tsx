@@ -4,7 +4,6 @@ import type { Item, LivePartial, State } from '../../state/machine';
 import type { From } from '../../transport/types';
 import { Icon } from '../../ui/Icon';
 
-const fmtDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const whoOf = (from: From) => (from === 'you' ? t('who_you') : from === 'agent' ? t('who_person') : t('who_ai'));
 const kindOf = (from: From) => (from === 'you' ? 'me' : from === 'agent' ? 'agent' : 'bot');
 const iconOf = (from: From) => (from === 'you' ? 'user' : from === 'agent' ? 'headset' : 'bot');
@@ -18,14 +17,6 @@ function Row({ item }: { item: Item }) {
       <span className="who"><Icon name={iconOf(item.from)} small />{whoOf(item.from)}</span>
       <div className={`b ${item.secret ? 'sec' : ''}`.trim()}>{item.text}</div>
       {item.truncated ? <span className="cut"><span className="bar" aria-hidden="true" />{t('lt_stopped')}</span> : null}
-      {item.grounding?.status === 'refused_below_floor' ? <span className="nosrc">{t('g_none')}</span> : null}
-      {item.grounding?.status === 'answered' && item.grounding.sources.length ? (
-        <ul className="srcs" aria-label={t('g_sources')}>
-          {item.grounding.sources.map((s) => (
-            <li key={`${s.document}|${s.effectiveDate ?? ''}`} title={s.headings.join('\n')}>{s.document}{s.effectiveDate ? `, ${t('g_eff', fmtDate(s.effectiveDate))}` : ''}<span className="sr">{t('g_sections', s.headings.join('; '))}</span></li>
-          ))}
-        </ul>
-      ) : null}
     </div>
   );
 }

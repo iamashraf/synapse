@@ -34,7 +34,7 @@ The first reply after the handoff is "Sure, I'll put you through to the team for
 
 ## Main-line transfer
 
-On the main line, ask for branch hours and "transfer me to general help". The agent hands over and answers with a cited source.
+On the main line, ask for branch hours and "transfer me to general help". The agent hands over and answers from the documents. The chat shows no citation; staff see it in the console.
 
 ```mermaid
 flowchart LR

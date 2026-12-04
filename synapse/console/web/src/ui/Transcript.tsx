@@ -16,6 +16,8 @@ export interface Turn {
   readonly text: string | null;
   /** The caller cut this line off (contract v1.6c). */
   readonly truncated?: boolean | undefined;
+  /** The documents an AI line cited. Staff screens only: the customer page never gets them. */
+  readonly sources?: readonly { readonly document: string | null; readonly headingPath: string | null; readonly effectiveDate?: string | null | undefined }[] | null | undefined;
 }
 
 /** A line still being spoken (live/callLive.ts). Its text is already masked by the server and is shown as text only. */
@@ -113,6 +115,13 @@ export function Transcript({ turns, partials = [], callerSpeaking = false, stale
                     <span className="xs muted">{turnSource[who]}</span>
                   </header>
                   {turn.text === null ? <span className="muted">{m.removed}</span> : <UntrustedText text={turn.text} />}
+                  {turn.sources && turn.sources.length > 0 && (
+                    <ul className="xs muted transcript-sources" aria-label={m.sources} data-testid={transcriptTestIds.sources}>
+                      {turn.sources.map((s, i) => (
+                        <li key={i}><UntrustedText text={[s.document, s.headingPath, s.effectiveDate].filter(Boolean).join(' · ')} srLabel="Cited document, untrusted text: " /></li>
+                      ))}
+                    </ul>
+                  )}
                   {turn.truncated === true && <span className="xs transcript-cut" data-testid={transcriptTestIds.cut}><span className="transcript-cut-bar" aria-hidden="true" />{m.stoppedHere}</span>}
                 </li>
               );

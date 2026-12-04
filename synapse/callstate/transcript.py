@@ -78,9 +78,17 @@ def mark_truncated(lines: list[dict], seq: int) -> str | None:
     return None
 
 
+def sources(line: dict, secrets: Sequence[str] = ()) -> dict:
+    """{"sources": [...]} for an agent line that cited documents, else {}: title, heading and date, masked. For staff only;
+    no customer route calls this."""
+    cited = mask_grounding(line.get("grounding") or {}, secrets)["sources"]
+    return {"sources": [{k: s[k] for k in ("document", "heading_path", "effective_date") if k in s} for s in cited]} if cited else {}
+
+
 def view(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:
+    """The staff transcript."""
     return [{"seq": l.get("seq"), "at": l["at"], "who": l["who"], "text": mask(l["text"], secrets), "truncated": bool(l.get("truncated")), "final": l.get("final", True),
-             **({"seg": l["seg"]} if l.get("seg") else {})} for l in lines]
+             **({"seg": l["seg"]} if l.get("seg") else {}), **sources(l, secrets)} for l in lines]
 
 
 def groundings(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:

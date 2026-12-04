@@ -75,7 +75,7 @@ from synapse.guard.email import mask_email
 from synapse.escalation.model import Queue
 
 CALLER_ENDED_TOKEN_SECONDS_DEFAULT = "600"  # how long a caller's keypad token still works after the call ends; the caller page's download copy pins to it
-from .transcript import mask
+from .transcript import mask, sources as transcript_sources
 from .transcript_routes import Window
 from . import chat_routes, feed, flow_admin, hitl, intervention_routes, review_routes, review_rules, signals, staff, staff_escalation, staff_state, transcript_routes
 from .staff_auth import staff_auth
@@ -749,7 +749,8 @@ def new_events(before: dict, work: dict) -> list[tuple[str, dict]]:
     out += [("call.step", {"step": t["step"], "event": t["event"]}) for t in now[len(now) - n:]]
     last = (before.get("transcript") or [{"seq": -1}])[-1]["seq"]
     out += [("call.transcript", {"who": l["who"], "text": l["text"], "seq": l["seq"], "final": l.get("final", True), **_chan(l),
-                                 **({"seg": l["seg"]} if l.get("seg") else {}), **({"truncated": True} if l.get("truncated") else {})})
+                                 **({"seg": l["seg"]} if l.get("seg") else {}), **({"truncated": True} if l.get("truncated") else {}),
+                                 **transcript_sources(l)})
             for l in work.get("transcript") or [] if l["seq"] > last]
     was = {l["seq"]: bool(l.get("truncated")) for l in before.get("transcript") or []}
     out += [("call.transcript_cut", {"who": l["who"], "seq": l["seq"]}) for l in work.get("transcript") or []

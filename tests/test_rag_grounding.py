@@ -6,7 +6,7 @@ from knowledge_fakes import psg
 from test_callstate_chat_stream import end, messages, new_call, say, stream
 from test_callstate_store import client, make_app
 from test_knowledge_agents import Q, SWIFT, kharness, ok, say as llm_say, NOT_IN_CONTEXT
-from synapse.callstate.transcript import add_line
+from synapse.callstate.transcript import add_line, view
 
 G = {"status": "answered", "gate_score": 0.9, "sources": [
     {"passage_id": "fees#2", "document": "International payment fees", "heading_path": "International payment fees > SWIFT", "effective_date": "2026-01-01"}]}
@@ -42,7 +42,7 @@ def test_no_retrieval_no_grounding(tmp_path):
 
 
 # 2. transcript line and SSE frame
-def test_grounding_rides_only_the_line_that_has_it(tmp_path):
+def test_the_citation_is_on_the_staff_line_and_never_on_the_customer_frame(tmp_path):
     app = make_app(tmp_path)
     call = new_call(app)
     assert post(app, call, 1, "caller", "swift fee?").status_code == 204
@@ -50,8 +50,10 @@ def test_grounding_rides_only_the_line_that_has_it(tmp_path):
     assert post(app, call, 3, "agent", "Anything else?").status_code == 204
     end(app, call)
     m = {d["seq"]: d for _, d in messages(stream(app, call).text)}
-    assert set(m[1]) == {"seq", "role", "text", "ts"} and set(m[3]) == {"seq", "role", "text", "ts"}
-    assert m[2]["grounding"] == {"status": "answered", "sources": [{k: v for k, v in G["sources"][0].items() if k != "passage_id"}]}  # the customer never sees passage_id or gate_score
+    assert all(set(d) == {"seq", "role", "text", "ts"} for d in m.values())  # the customer gets no citation on any line
+    staff = view(app.state.ctx.fresh(call["call_id"])["transcript"])
+    assert [bool(l.get("sources")) for l in staff] == [False, True, False]
+    assert staff[1]["sources"] == [{k: v for k, v in G["sources"][0].items() if k != "passage_id"}]  # no passage_id or gate_score
 
 
 def test_grounding_only_on_an_agent_line(tmp_path):
@@ -91,4 +93,5 @@ def test_grounding_of_call_a_never_in_call_b(tmp_path):
     post(app, b, 1, "agent", "b answer")
     end(app, a)
     end(app, b)
-    assert "grounding" in messages(stream(app, a).text)[0][1] and "grounding" not in messages(stream(app, b).text)[0][1]
+    assert "sources" in view(app.state.ctx.fresh(a["call_id"])["transcript"])[0] and "sources" not in view(app.state.ctx.fresh(b["call_id"])["transcript"])[0]
+    assert all("grounding" not in messages(stream(app, c).text)[0][1] for c in (a, b))

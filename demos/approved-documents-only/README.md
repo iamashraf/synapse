@@ -2,7 +2,7 @@
 
 > Status: not accepted (2026-11-28). Take 1 passed every assertion and every frame matches its line, but it has 6.7 s of quiet while the second reply arrives (`wait-reply` to `reply-2`, chapter 4). Accepted takes have no stretch over 3 s outside cards. The take is kept outside the repo for the owner to judge: `~/synapse-run/demo-out/approved-documents-only/take1-not-accepted.mp4` (2:27, 2,665,977 bytes). Its document `braille-statements-amber` stays approved and its answer review (Correct) stays. A retake needs the Reset first. Times are tbd.
 
-An admin uploads a short document about statements in braille, as a draft. A customer asks about it in chat, and the reply does not use the draft. The admin approves it. The customer asks the same question in a new chat, and Sources now names the document. A supervisor opens that answer, sees its citation check and passage, and marks it Correct.
+An admin uploads a short document about statements in braille, as a draft. A customer asks about it in chat, and the reply does not use the draft. The admin approves it. The customer asks the same question in a new chat, and now it is answered. The customer sees no citation. A supervisor opens that answer, sees its citation check and passage, and marks it Correct.
 
 ## Seats
 
@@ -22,9 +22,9 @@ The mux plays one video per seat, in this order.
 |---|---|---|---|---|
 | Open | Admin | Title cards | | tbd |
 | 1 Upload a draft | Admin | "Policy documents the knowledge agent may quote.", audience changed from "Verified callers only" to "Everyone", "is waiting for approval", the row "Draft", "The agent cannot find this draft." | KN1 | tbd |
-| 2 Ask before approval | Customer | The question, then one of: the tag "Not in my sources", a Sources list without the draft's title, or no Sources list. The narrator says only the one on screen | KN1, KN6 | tbd |
+| 2 Ask before approval | Customer | The question, then the refusal or a reply that does not use the draft. The narrator says only the one on screen | KN1, KN6 | tbd |
 | 3 Approve it | Approver | Approve, "becomes searchable now for Everyone", the typed name, "Approved. The knowledge agent can now find it." | KN1 | tbd |
-| 4 Ask again | Customer, new chat | The same question, a reply whose Sources names the document's title | KN6 | tbd |
+| 4 Ask again | Customer, new chat | The same question, a reply that answers it, with no source shown | KN6 | tbd |
 | 5 Check and review | Supervisor | Answers page; the first answer "Refused" (said only when it is); the second "Grounded"; "Citation: Pass"; the document's passage "Cited"; verdict Correct, "Review saved", "Latest review" Correct | KN7, KN8 | tbd |
 
 Off camera, the spec checks by API that the stored draft has this take's title and audience, that the document is approved after the click, that no answer of the first chat cites the document, and that the second chat's answer has status `cited` and cites it.

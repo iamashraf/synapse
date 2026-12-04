@@ -46,6 +46,9 @@ RECORD_TIMEOUT = 2.0  # seconds for one answer-record POST
 NO_CHECK = {"citation": "not_run", "figures": "not_run", "advice": "not_run", "currency": "not_run"}
 PASSAGE_KEYS = ("passage_id", "document", "heading_path", "effective_date", "superseded_by", "text")
 BLOCK_ID = "knowledge-block:"  # id prefix of the passage message this agent adds to a reply's context
+# the answer to the feedback question gets no lookup, and a model with no passages is told to search: tell it what this turn is
+FEEDBACK_ANSWER = ("The caller is answering your question about how the call was. Unless they ask a new question, do not search and "
+                   "do not repeat an earlier answer: call end_call.")
 NOT_IN_CONTEXT, UNAVAILABLE = "not_in_context", "unavailable"
 
 
@@ -535,6 +538,8 @@ class KnowledgeAgent(SynapseAgent):
                 return
             self.sources.new_reply({p["n"]: p for p in result.shown} if result else {})
             self._block = self._passage_message(question.id, result) if result and question else None
+            if self._answering and question:
+                self._block = llm.ChatMessage(id=BLOCK_ID + question.id, role="user", content=[FEEDBACK_ANSWER])
             if self._below_floor and question:  # the model is told the search already ran, so it does not search again
                 self._block = llm.ChatMessage(id=BLOCK_ID + question.id, role="user", content=[NO_PASSAGES])
         if self._block is not None and at is not None and ctx.get_by_id(self._block.id) is None:
@@ -545,7 +550,7 @@ class KnowledgeAgent(SynapseAgent):
         goodbye = new_reply and self._answering and not self._searches and self.session.userdata.closing == "answered"
         after_reply = goodbye or (self._below_floor and not self.sources.reply)
         check = KnowledgeCheck(self.sources.reply, refusal="" if after_reply else self._refusal_line(), partial=lines.PARTIAL_LINE,
-                               disclosure=lines.ADVICE_DISCLOSURE, source=self.session.userdata.lines.source_line, after_answer=after,
+                               disclosure=lines.ADVICE_DISCLOSURE, after_answer=after,
                                citation_required=self._cfg.citation_required or self._below_floor)  # no passages: nothing uncited is said
         self._model_calls += 1
         stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()], self._cfg.model_kwargs())

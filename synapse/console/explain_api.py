@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 
 from . import cost_api, masking
 from .auth import Subject, require
-from .calls_api import CallsConfig, Id, MemoryCounts, Name, PathItem, Stamp, TurnTiming, Watcher
+from .calls_api import CallsConfig, Id, MemoryCounts, Name, PathItem, Source, Stamp, TurnTiming, Watcher
 from .cost_api import CostReport
 from .errors import ApiError
 from .masking import Masked, safe
@@ -33,7 +33,6 @@ Action = Literal[EXPLAIN_ACTIONS]
 LenientSha = safe(r"[0-9a-f]{64}", lenient=True)
 FlowPin = safe(r"[A-Za-z0-9_.-]{1,64}@[A-Za-z0-9_.-]{1,32}", lenient=True)
 Rule = safe(r"[a-z][a-z0-9_]{0,63}")
-Date = safe(r"\d{4}-\d\d-\d\d", lenient=True)
 
 
 class Decision(BaseModel):
@@ -51,12 +50,6 @@ class PromptPin(BaseModel):
     version: Name = None
     sha256: LenientSha = None
     flow: FlowPin = None
-
-
-class Source(BaseModel):
-    document: Masked
-    heading_path: Masked
-    effective_date: Date = None
 
 
 class Grounding(BaseModel):

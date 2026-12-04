@@ -4,7 +4,7 @@ It judges only the model's sentences against the passages the caller's reply was
 instruction here: a [n] inside passage text is not a citation, and nothing in a passage can release a sentence.
 """
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -27,10 +27,10 @@ class AnswerOutcome:
 
 class KnowledgeCheck:
     def __init__(self, visible: Mapping[int, dict], *, refusal: str, partial: str, disclosure: str,
-                 source: Callable[[Sequence[dict]], str], after_answer: str | None = None, citation_required: bool = True) -> None:
+                 after_answer: str | None = None, citation_required: bool = True) -> None:
         self.citation_required = citation_required   # False: a sentence with no figure may be released uncited
         self.visible = visible  # read at check time, never copied or changed: tools add passages during the reply
-        self.refusal, self.partial, self.disclosure, self.source, self.after_answer = refusal, partial, disclosure, source, after_answer
+        self.refusal, self.partial, self.disclosure, self.after_answer = refusal, partial, disclosure, after_answer
         self._held: str | None = None  # a sentence with no valid marker yet: one may follow the full stop
         self._waiting: list[str] = []  # questions seen before any answer text
         self._released: list[str] = []
@@ -128,7 +128,7 @@ class KnowledgeCheck:
                 return out
             line = self.disclosure if "advice" in self._failures else self.refusal
             return [*out, line] if line else out  # an empty refusal: the caller says its own line after the reply
-        tail = [self.source(self._unique(self._passages))] if self._passages else []
+        tail = []  # no citation is said or written to the caller: staff read it from the line's grounding and the answer record
         if self._stopped:
             tail.append(self.disclosure if "advice" in self._failures else self.partial)
         if self.after_answer:

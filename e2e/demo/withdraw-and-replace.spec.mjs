@@ -1,6 +1,6 @@
 // Demo withdraw-and-replace (KB03): a new edition replaces an approved document in one step, and a withdrawn document is gone for good.
 // Four seats, one video each, in this order: admin (edition two uploaded and approved as a replacement; edition one reads Withdrawn and "Replaced by"),
-// customer (asks: the answer names the new branch and cites edition two), closer (the admin again: Withdraw edition two), customer2 (the same question: not in my sources).
+// customer (asks: the answer names the new branch), closer (the admin again: Withdraw edition two), customer2 (the same question: the refusal).
 // Storyboard: demos/withdraw-and-replace/README.md. CURRENT product (ADR 0112 editions, ADR 0078 withdraw): approving with "Replaces" withdraws the old one in the same step.
 // PERMANENT: both documents end Withdrawn and a withdrawn name is never reused, so each take picks the next free pair safe-deposit-<word>-first / -second.
 // Edition one is uploaded and approved OFF CAMERA through the console API before the first marker (it is the starting state of the story).
@@ -35,7 +35,7 @@ Ask at the desk of the ${branch} branch. A box is shown to you before you sign f
 
 test(`${ID} withdraw and replace: a new edition retires the old one, a withdrawn document is gone`, async ({ kase }) => {
   test.setTimeout(25 * 60 * 1000);
-  if (FIXTURES) throw new Error('refused: live only. The customer page has no fixture that serves Sources.');
+  if (FIXTURES) throw new Error('refused: live only. The customer page has no fixture that can ask the assistant.');
   if (process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this approves and withdraws documents for good and spends two chat answers. Set DEMO_CONFIRM=1.');
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
@@ -148,13 +148,11 @@ test(`${ID} withdraw and replace: a new edition retires the old one, a withdrawn
       await c.n.marker();
       await c.chapter({ num: 4, title: 'The customer asks', subtitle: 'Only the new edition can answer' });
       await c.pickLine('line-hours', 'Branch hours and fees');
-      const r = await c.ask('ask-box', QUESTION);
-      expect(r.seen, 'the answer lists Sources').toBe('sourced');
-      expect(r.text, 'the answer names the new branch').toMatch(/Riverside/);
+      const r = await c.ask('ask-box', QUESTION, /Riverside/);
+      expect(r.seen, 'the answer names the new branch').toBe('answered');
       expect(r.text, 'the answer does not name the old branch').not.toMatch(/Harbour/);
       await kase.shot(c.page, '03-answer');
       await c.n.point('box-reply', r.reply, { hold: 2500 });
-      await c.n.point('box-sources', r.sources, { hold: 2500 });
       await c.end();
     });
 
@@ -188,10 +186,10 @@ test(`${ID} withdraw and replace: a new edition retires the old one, a withdrawn
       await c.n.marker();
       await c.chapter({ num: 6, title: 'Asked again', subtitle: 'The customer\'s screen' });
       await c.pickLine('line-hours2', 'Branch hours and fees');
-      const r = await c.ask('ask-again', QUESTION);
+      const r = await c.ask('ask-again', QUESTION, /Riverside|Harbour/);
       expect(r.seen, 'nothing is found').toBe('none');
       await kase.shot(c.page, '05-none');
-      await c.n.point('none', r.nosrc, { hold: 2800 });
+      await c.n.point('none', r.reply, { hold: 2800 });
       await c.end();
       await card(c.page, { title: 'Withdraw and replace', subtitle: 'A new edition retires the old one. A withdrawn document stays withdrawn.', tag: 'Demo data' }, { n: c.n, say: ['limits', 'next'], keep: true });
     });

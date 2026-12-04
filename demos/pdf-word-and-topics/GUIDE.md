@@ -17,8 +17,8 @@ These steps repeat the demo by hand with three small files and two browser windo
 5. In the table expect three rows with status Draft. Topics read Lending, Mortgages and None.
 6. Open `mortgage-note-amber`. Expect Sections and Characters under Facts, "The agent cannot find this draft." and a preview with numbers hidden.
 7. Press Reject, then Delete draft. Expect "Rejected. The draft is deleted." Delete the other two drafts the same way.
-8. In the customer window open http://help.localhost:8901/. Pick the line Loans and rates and ask "When is a branch open on Saturday?". Expect "Not in my sources": the guide's topic is Service.
-9. End the chat, start a new one, pick Branch hours and fees and ask the same question. Expect an answer with a Sources list.
+8. In the customer window open http://help.localhost:8901/. Pick the line Loans and rates and ask "When is a branch open on Saturday?". Expect "Sorry, I don't have that in our bank's information": the guide's topic is Service.
+9. End the chat, start a new one, pick Branch hours and fees and ask the same question. Expect an answer with the Saturday hours.
 
 ## Reset
 

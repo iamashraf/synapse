@@ -10,7 +10,7 @@ from synapse.knowledge.answers import (NO_PASSAGES, SEARCH_DOWN, Sources, asks_a
                                         worth_searching)
 from synapse.specialists import Specialist
 from synapse.workers import lines
-from synapse.workers.lines import knowledge_refusal, source_line
+from synapse.workers.lines import knowledge_refusal
 from test_knowledge_corpus import DOCS
 
 CARDS = dict(document="Card fees", effective_date="2026-01-01", superseded_by=None)
@@ -125,9 +125,6 @@ def test_fixed_lines(monkeypatch):
                                                      _spec("general_help", "general questions about the bank")))
     assert knowledge_refusal() == ("Sorry, I don't have that in our bank's information. I can help with "
                                    "lost or stolen cards, products and loans, or general questions about the bank.")
-    assert source_line([CARDS]) == "That's from our Card fees document, effective 1 January 2026."
-    assert source_line([CARDS, OLD, CARDS]) == ("That's from our Card fees document, effective 1 January 2026, and our "
-                                                 "Card fees 2025 edition, superseded document, effective 1 January 2025.")
 
 
 def test_refusal_with_one_and_two_specialists(monkeypatch):

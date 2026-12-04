@@ -21,7 +21,7 @@ class ChatGate(unittest.TestCase):
         self.posts, self.seen = [], []
         c.G.update(live=True, max_calls=3, init=False, ledger=self.p)
         c.os.environ["DEMO_LLM_OK"] = "1"
-        c.os.environ.pop("DEMO_CALL_EST_USD", None); c.os.environ.pop("DEMO_SPEND_CAP_USD", None)
+        c.os.environ.pop("DEMO_CALL_EST_USD", None); c.os.environ["DEMO_SPEND_CAP_USD"] = "20"  # fixtures start above the $2 default
         self._req = c.req
         def fake(base, method, path, body=None, hdr=None, timeout=30):
             self.posts.append(path); self.seen.append(self.p.read_text()); return 200, "{}", {}
@@ -98,7 +98,7 @@ class ChatGate(unittest.TestCase):
     def test_d9_cli(self):
         import subprocess
         g = str(Path(__file__).parent / "spend_gate.py"); self.p.write_text(HEAD)
-        run = lambda *a, ok="1": subprocess.run([sys.executable, g, "reserve", "--label", "d9", "--ledger", str(self.p), *a], env={"PATH": "/usr/bin", **({"DEMO_LLM_OK": "1"} if ok else {})}, capture_output=True, text=True)
+        run = lambda *a, ok="1": subprocess.run([sys.executable, g, "reserve", "--label", "d9", "--ledger", str(self.p), *a], env={"PATH": "/usr/bin", "DEMO_SPEND_CAP_USD": "20", **({"DEMO_LLM_OK": "1"} if ok else {})}, capture_output=True, text=True)
         self.assertNotEqual(run("--est", "0.01").returncode, 0)  # no --live
         self.assertNotEqual(run("--live", ok="").returncode, 0)  # no DEMO_LLM_OK
         self.assertNotEqual(run("--live", "--est", "abc").returncode, 0)

@@ -5,6 +5,7 @@
 .transcript-turn { padding: var(--s-2) var(--s-3); border-left: var(--spine) solid var(--text-3); }
 .transcript-turn.ai { border-left-color: var(--ai); }
 .transcript-turn header { display: flex; gap: var(--s-2); align-items: center; }
+.transcript-sources { list-style: none; margin: var(--s-1) 0 0; padding: 0; }
 .transcript-new { position: sticky; bottom: 0; }
 /* In progress: a word tag, a dashed spine and a caret, so it is never marked by colour alone. */
 .transcript-turn.partial { border-left-style: dashed; }

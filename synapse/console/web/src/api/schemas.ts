@@ -115,12 +115,15 @@ export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: str
   return { items: good, next, dropped: items.length - good.length };
 };
 
+/** An AI line's cited documents (staff only). */
+export const citedSources = optional(nullable(arrayOf(object({ document: nullable(str), headingPath: field('heading_path', nullable(str)), effectiveDate: field('effective_date', optional(nullable(str))) }))));
+
 /** GET /api/calls/{id}: the item plus trace_ref, the masked transcript, the path taken and the graph it ran. */
 export const parseCallDetail = object({
   ...callFields,
   traceRef: field('trace_ref', nullable(str)),
   traceUrl: field('trace_url', optional(nullable(str))),
-  transcript: arrayOf(object({ at: nullable(str), who: nullable(speaker), text: nullable(str), seq: lenientSeq, final: optional(bool), channel: optional(str), truncated: optional(bool), flag: optional(object({ kind: literal('injection'), reason: str })) })),
+  transcript: arrayOf(object({ at: nullable(str), who: nullable(speaker), text: nullable(str), seq: lenientSeq, final: optional(bool), channel: optional(str), truncated: optional(bool), sources: citedSources, flag: optional(object({ kind: literal('injection'), reason: str })) })),
   path: arrayOf(object({ step: nullable(str), event: nullable(str), at: nullable(str) })),
   graphRef: field('graph_ref', nullable(object({ flow: nullable(str), version: nullable(str) }))),
   /** Counts of what memory gave the call (no content); null or absent when it gave nothing. */

@@ -14,7 +14,6 @@ const run = () => {
   for (let n = w.nextNode(); n; n = w.nextNode()) { const m = mask(n.nodeValue); if (m !== n.nodeValue) n.nodeValue = m; }
 };
 new MutationObserver(run).observe(document, { childList: true, subtree: true, characterData: true });`;
-export const zoom = (page, css) => page.evaluate((c) => { const sh = new CSSStyleSheet(); sh.replaceSync(c); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; }, css);
 export const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); }; // the Demo data tag stays for the whole video
 
 // ---- the admin's document API (cookies from signIn on this context; hdr from its csrf token) ----
@@ -25,13 +24,24 @@ export function adminApi(context, csrf) {
 }
 export const docRow = (p, name) => p.getByRole('table', { name: 'Knowledge documents' }).getByRole('row').filter({ has: p.getByRole('cell', { name, exact: true }) });
 
+// The customer page shows no citation, so a reply is judged by its words. lines.knowledge_refusal() starts the only "no answer" reply.
+export const REFUSAL = /Sorry, I don't have that in our bank.s information/;
+// the newest bot message after `before` that is the refusal ('none') or matches `expected` ('answered'); the greeting is neither
+export async function replyState(bots, typing, before, expected) {
+  const texts = await bots.allInnerTexts();
+  for (let index = texts.length - 1; index >= before; index--) {
+    if (REFUSAL.test(texts[index])) return { seen: 'none', index };
+    if (expected.test(texts[index]) && !(await typing.count())) return { seen: 'answered', index };
+  }
+  return { seen: 'wait', index: texts.length - 1 };
+}
+
 // ---- one customer seat: a fresh browser on the customer page, anonymous (no sign-in), one chat at a time on a line ----
-export async function customerSeat(kase, lines, log, label, { zoomCss = '.msg .srcs li, .msg .nosrc { zoom: 1.4 }' } = {}) {
+export async function customerSeat(kase, lines, log, label) {
   const { page } = await kase.open(label);
   page.setDefaultTimeout(30000);
   const n = narrator(kase, lines, { page, seat: label, dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 });
   await page.goto(CALLER);
-  await zoom(page, zoomCss);
   await mark(page);
   const tab = page.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
   if (await tab.isVisible()) await tab.click();
@@ -57,23 +67,20 @@ export async function customerSeat(kase, lines, log, label, { zoomCss = '.msg .s
       await n.show(id, radio.locator('xpath=ancestor::label[1]'), () => radio.check(), { actAt: 1800, hold: 1000, pad: 4 });
       await expect(radio).toBeChecked();
     },
-    // types the question on the current line and waits for the reply. Returns 'sourced' (a Sources list) or 'none' ("Not in my sources")
-    async ask(id, text) {
+    // types the question on the current line and waits for the reply. `seen` is 'answered' (matches `expected`), 'none' (the refusal) or 'wait'
+    async ask(id, text, expected) {
       const before = await bots.count();
       await page.evaluate(() => window.scrollTo(0, 0));
       const msg = page.locator('#msg');
       await n.show(id, msg, async () => { await msg.click(); await typeSlow(page, text); }, { actAt: 1500, hold: 0 });
       await page.keyboard.press('Enter');
       open = true;
-      const sources = page.locator('.msg.bot').last().getByRole('list', { name: 'Sources' }), nosrc = page.locator('.msg.bot').last().locator('.nosrc'); // the last reply only: an earlier chat's tag must not count
-      const state = async () => ((await bots.count()) <= before ? 'wait' : (await nosrc.count()) ? 'none' : (await sources.count()) && !(await typing.count()) ? 'sourced' : 'wait');
-      let seen = 'wait';
-      await expect.poll(async () => (seen = await state()), { timeout: 120000, intervals: [500] }).not.toBe('wait').catch(() => {});
+      await expect.poll(async () => (await replyState(bots, typing, before, expected)).seen, { timeout: 120000, intervals: [500] }).not.toBe('wait').catch(() => {});
       await settle();
-      seen = await state();
-      const reply = bots.last();
+      const { seen, index } = await replyState(bots, typing, before, expected);
+      const reply = bots.nth(index);
       await reply.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      return { seen, reply, sources, nosrc, text: (await reply.innerText()).trim() };
+      return { seen, reply, text: (await reply.innerText()).trim() };
     },
     async end() {
       await chat.locator('header').getByRole('button', { name: 'End chat', exact: true }).click();

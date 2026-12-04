@@ -39,13 +39,13 @@ If another approved document mentions braille, withdraw it first (Reset below). 
    Expect "The agent cannot find this draft."
 5. In a second browser window, open the customer page.
 6. In the Message box type `Can I get my bank statements in braille?` and press Enter.
-   Expect a reply that does not name your document: "Not in my sources", or Sources listing other documents only.
+   Expect a reply that does not use your document, such as "Sorry, I don't have that in our bank's information."
 7. Press **End chat**, then **End chat** in the confirm strip.
    Expect "Chat ended".
 8. Back on the draft's page, press **Approve**. In the dialog, type the name and press **Approve**.
    Expect "Approved. The knowledge agent can now find it."
 9. On the customer page, press **Start a new chat** and ask the same question.
-   Expect a reply whose **Sources** names "Statements in braille or audio, Yourname guide". End the chat.
+   Expect a reply that answers it. The customer sees no source; the Answers page (step 10) shows the citation. End the chat.
 10. Sign out, sign in with the supervisor login and open Answers.
     Expect a row for the question with Outcome "Grounded". The one from step 6 may read "Refused".
 11. Open the Grounded row.

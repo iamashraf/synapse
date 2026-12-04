@@ -5,7 +5,7 @@ import pytest
 
 from synapse.knowledge import check as check_mod
 from synapse.knowledge.check import KnowledgeCheck
-from synapse.workers.lines import FILTER_APOLOGY, source_line
+from synapse.workers.lines import FILTER_APOLOGY
 from synapse.workers.output import checked_text
 from test_output_check import agen, collect, tool_chunk
 
@@ -15,7 +15,7 @@ VIS = {1: dict(passage_id="fees-international-payments#2", document="Internation
 
 
 def kc(visible=VIS, **kw):
-    return KnowledgeCheck(visible, refusal="REFUSAL", partial="PARTIAL", disclosure="ADVICE", source=source_line, **kw)
+    return KnowledgeCheck(visible, refusal="REFUSAL", partial="PARTIAL", disclosure="ADVICE", **kw)
 
 
 def run(text, chunks=None, **kw):
@@ -28,10 +28,9 @@ def boom(*a, **k):
     raise ValueError("secret caller text")
 
 
-def test_cited_answer_released_with_source():
+def test_cited_answer_released_with_no_spoken_citation():
     spoken, o = run("A SWIFT payment costs £15 [1]. What else can I help with?")
-    assert spoken == ("A SWIFT payment costs £15. What else can I help with? "
-                      "That's from our International payment fees document, effective 1 January 2026.")
+    assert spoken == "A SWIFT payment costs £15. What else can I help with?"
     assert o.status == "cited" and o.cited == ["fees-international-payments#2"] and o.documents == ["International payment fees"]
     assert o.spoken == spoken
 

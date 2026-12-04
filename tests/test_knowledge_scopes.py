@@ -13,7 +13,6 @@ from synapse.knowledge.check import KnowledgeCheck
 from synapse.knowledge.index import AnnParams, Index
 from synapse.knowledge.passages import Passage, load_corpus
 from synapse.knowledge.settings import RetrievalSettings, load_settings
-from synapse.workers.lines import source_line
 from synapse.workers.output import checked_text
 from test_knowledge_app import FakeCallState, auth
 from test_output_check import agen, collect
@@ -252,7 +251,7 @@ VIS = {1: dict(passage_id="d#0", document="Doc", effective_date="2026-01-01", te
 
 
 def run(text, **kw):
-    c = KnowledgeCheck(VIS, refusal="REFUSAL", partial="PARTIAL", disclosure="ADVICE", source=source_line, **kw)
+    c = KnowledgeCheck(VIS, refusal="REFUSAL", partial="PARTIAL", disclosure="ADVICE", **kw)
     return "".join(collect(checked_text(agen([text]), [c])))
 
 

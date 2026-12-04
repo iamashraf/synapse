@@ -40,6 +40,7 @@ Name = safe(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}", lenient=True, mask=True)
 Reason = safe(r"hangup|caller_left|goodbye|lapse|turn_limit|no_colleague|flow_end|agent_fault|observer_end|staff_end|closed|expired", lenient=True)  # call-state store.END_REASONS
 TraceId = safe(r"[0-9a-f]{32}", lenient=True)
 Sha = safe(r"[0-9a-f]{64}")
+Date = safe(r"\d{4}-\d\d-\d\d", lenient=True)
 Chan = safe(r"(?=.{1,16}$)[a-z]+(\+[a-z]+)?", lenient=True)
 # 2**31-1, not 2**53-1: mask_value does not mask ints, and a 13-19 digit card number fits under 2**53 but not under this
 SEQ_MAX = 2 ** 31 - 1
@@ -91,6 +92,16 @@ class CallItem(CallBase):
     can: list[Can]
 
 
+class Source(BaseModel):
+    """A document an agent line cited. Staff screens only: no customer route serves it."""
+    document: Masked
+    heading_path: Masked
+    effective_date: Date = None
+
+
+Sources = Annotated[list[Source] | None, Field(max_length=6)]
+
+
 class TranscriptItem(BaseModel):
     at: Stamp = None
     who: Literal["caller", "agent", "system", "person"]
@@ -99,6 +110,7 @@ class TranscriptItem(BaseModel):
     seq: LenientSeq = None
     truncated: LenientBool = None
     seg: Seg = None
+    sources: Sources = None
 
 
 class PathItem(BaseModel):
@@ -221,6 +233,7 @@ class TranscriptEvent(BaseModel):
     channel: Chan = None
     seg: Seg = None  # the live segment this final ends: the page swaps that partial for it
     truncated: LenientBool = None  # the caller cut the line off; its text is what was played
+    sources: Sources = None
 
 
 class PartialItem(BaseModel):

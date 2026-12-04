@@ -1,5 +1,5 @@
 // Demo everyday-requests: one customer asks three everyday things in chat, each on its own line, then a supervisor checks the answers.
-// Customer seat: Branch hours and fees (Saturday hours, Sources), Loans and rates (a percentage, Sources), Balance and recent activity
+// Customer seat: Branch hours and fees (Saturday hours), Loans and rates (a percentage), Balance and recent activity
 // (Customer ID and date of birth in the private field, the demo phone's code, "We have confirmed it is you", then the balance).
 // Supervisor seat: the Answers page, the rate answer "Grounded", its detail "Citation: Pass" and the passage marked "Cited".
 // Storyboard and owner steps: demos/everyday-requests/README.md. Hand steps: demos/everyday-requests/GUIDE.md.
@@ -19,6 +19,7 @@ import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer } from './ui.mjs';
 import { liveIds, newLiveCall, getJson } from './sv-lib.mjs';
+import { replyState } from './kb-lib.mjs';
 
 const ID = 'everyday-requests';
 const REPO = new URL('../..', import.meta.url).pathname;
@@ -70,7 +71,7 @@ const zoom = (page, css) => page.evaluate((c) => { const sh = new CSSStyleSheet(
 
 test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then the answers page`, async ({ kase }) => {
   test.setTimeout(20 * 60 * 1000);
-  if (FIXTURES) throw new Error('refused: live only. The customer page has no fixture that serves lines, Sources or verification.');
+  if (FIXTURES) throw new Error('refused: live only. The customer page has no fixture that serves lines or verification.');
   if (process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this spends model calls and starts three live chats. Set DEMO_CONFIRM=1.');
   const persona = personaFrom(readFileSync(CALLERS, 'utf8'), PERSONA);
   const lines = loadLines(ID);
@@ -133,16 +134,15 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
     await expect(chat.getByText('Chat ended'), 'the chat ended').toBeVisible({ timeout: 30000 });
     chatOpen = false;
   };
-  // a reply after `before` agent messages that lists Sources, typing done
-  const sourced = async (before, what) => {
-    const sources = page.locator('.msg.bot').last().getByRole('list', { name: 'Sources' });
-    await expect.poll(async () => (await bots.count()) > before && (await sources.count()) > 0 && (await typing.count()) === 0,
-      { message: `${what}: a reply that lists Sources (a reply without them fails the take; it is not retried on camera)`, timeout: 120000, intervals: [300] }).toBe(true)
-      .catch(async (e) => { await kase.shot(page, `fail-${what}-no-sources`); throw e; }); // the chat as it stood, before `finally` ends it
+  // the reply after `before` agent messages that matches `expected`, typing done; the answer records (chapter 4) prove it was cited
+  const answered = async (before, what, expected) => {
+    await expect.poll(async () => (await replyState(bots, typing, before, expected)).seen,
+      { message: `${what}: an answer (a refusal or no answer fails the take; it is not retried on camera)`, timeout: 120000, intervals: [300] }).toBe('answered')
+      .catch(async (e) => { await kase.shot(page, `fail-${what}-no-answer`); throw e; }); // the chat as it stood, before `finally` ends it
     await settle();
-    await expect(sources, `${what}: the last reply is the sourced one`).toBeVisible();
-    await sources.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-    return { text: (await bots.last().innerText()).trim(), sources };
+    const reply = bots.nth((await replyState(bots, typing, before, expected)).index);
+    await reply.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    return reply;
   };
   // ask on the current line; returns the call id of the chat it starts (for the answers check) and the agent message count before it
   const ask = async (id, text) => {
@@ -164,7 +164,7 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
   try {
     await signIn(sup.context, 'supervisor'); // the console API for call ids, then the supervisor's seat
     await page.goto(CALLER); // no zoom: the page is read at its own size; each lit target is scrolled into view
-    await zoom(page, '.pill{zoom:1.2} .msg .srcs li{zoom:1.4}'); // the status pill and Sources are 12 px at zoom 1
+    await zoom(page, '.pill{zoom:1.2}'); // the status pill is 12 px at zoom 1
     await mark(page);
     const tab = page.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports; at 1280 both panels show
     if (await tab.isVisible()) await tab.click();
@@ -184,12 +184,10 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
       const { before, call } = await ask('ask-hours', HOURS_Q);
       hoursCall = call;
       const w = await nc.say('wait-reply', { wait: false });
-      const r = await sourced(before, 'hours');
+      const reply = await answered(before, 'hours', /(?<!\d)9(?!\d)|\bnine\b/i); // "9am", "9:00" or "nine"
       await w.done();
-      expect(r.text, 'the reply gives Saturday hours').toMatch(/(?<!\d)9(?!\d)|\bnine\b/i); // "9am", "9:00" or "nine"
       await kase.shot(page, '01-hours');
-      await nc.point('hours-reply', bots.last(), { hold: 2000 });
-      await nc.point('hours-sources', r.sources, { hold: 2500 });
+      await nc.point('hours-reply', reply, { hold: 2500 });
       const endBtn = chat.locator('header').getByRole('button', { name: 'End chat', exact: true });
       await nc.show('next-chat', endBtn, async () => {
         await endChat();
@@ -204,12 +202,10 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
       const { before, call } = await ask('ask-rate', RATE_Q);
       rateCall = call;
       const w = await nc.say('wait-reply', { wait: false });
-      const r = await sourced(before, 'rate');
+      const reply = await answered(before, 'rate', /\d+(\.\d+)?\s?%/);
       await w.done();
-      expect(r.text, 'the reply quotes a rate as a percentage').toMatch(/\d+(\.\d+)?\s?%/);
       await kase.shot(page, '02-rate');
-      await nc.point('rate-reply', bots.last(), { hold: 2000 });
-      await nc.point('rate-sources', r.sources, { hold: 2500 });
+      await nc.point('rate-reply', reply, { hold: 2500 });
       const endBtn = chat.locator('header').getByRole('button', { name: 'End chat', exact: true });
       await nc.show('next-chat', endBtn, async () => {
         await endChat();

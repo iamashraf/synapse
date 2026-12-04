@@ -3,7 +3,7 @@
  * The verification tier is set only by the transport `verification` event. No secret value is ever an action or a field here.
  */
 import { t } from '../messages';
-import type { Channel, ErrorCode, Expect, From, Grounding, Tier, TransportEvent, VoiceStatus } from '../transport/types';
+import type { Channel, ErrorCode, Expect, From, Tier, TransportEvent, VoiceStatus } from '../transport/types';
 
 export type CallPhase = 'idle' | 'perm' | 'denied' | 'connecting' | 'live' | 'hold' | 'agent' | 'recon' | 'ended';
 
@@ -12,7 +12,6 @@ export interface Item {
   readonly from: From;
   readonly text: string;
   readonly secret: boolean;
-  readonly grounding?: Grounding;
   readonly seg?: string;
   /** Cut off when the caller spoke: the text ends where the audio ended. */
   readonly truncated?: boolean;
@@ -121,7 +120,7 @@ function session(s: State, e: TransportEvent): State {
       // The final takes its partial's place in the same step.
       const partials = e.seg === undefined ? s.partials : s.partials.filter((p) => p.seg !== e.seg);
       if (s.items.some((i) => i.id === e.id)) return partials === s.partials ? s : { ...s, partials };
-      const item = { id: e.id, from: e.from, text: e.text, secret: e.secret === true, ...(e.grounding ? { grounding: e.grounding } : {}), ...(e.seg === undefined ? {} : { seg: e.seg }), ...(e.truncated ? { truncated: true } : {}) };
+      const item = { id: e.id, from: e.from, text: e.text, secret: e.secret === true, ...(e.seg === undefined ? {} : { seg: e.seg }), ...(e.truncated ? { truncated: true } : {}) };
       return { ...s, items: [...s.items, item], partials };
     }
     case 'partial': {

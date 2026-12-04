@@ -16,14 +16,13 @@
   {"id": "line-hours", "text": "The customer picks the line Branch hours and fees.", "caption": "Line: Branch hours and fees"},
   {"id": "ask-box", "text": "They ask which branch has safe deposit boxes.", "caption": "Which branch has boxes?"},
   {"id": "box-reply", "text": "The reply names the Riverside branch. The Harbour branch is not mentioned.", "caption": "Riverside, not Harbour"},
-  {"id": "box-sources", "text": "Sources names the second edition.", "caption": "Sources: the second edition"},
   {"id": "withdraw", "text": "Now the admin withdraws the second edition too.", "caption": "Withdraw the second edition"},
   {"id": "forever", "text": "The dialog is plain. This cannot be undone here. To use it again, upload it under a new name.", "caption": "Cannot be undone here"},
   {"id": "w-type", "text": "Type the name, and confirm.", "caption": "Type the name, confirm"},
   {"id": "w-done", "text": "Withdrawn. The agent can no longer find it.", "caption": "Withdrawn"},
   {"id": "line-hours2", "text": "A new customer, the same line.", "caption": "The same line"},
   {"id": "ask-again", "text": "The same question.", "caption": "The same question"},
-  {"id": "none", "text": "Not in my sources. Both editions are gone from the answers.", "caption": "Not in my sources"},
+  {"id": "none", "text": "It says it doesn't have that. Neither edition answers now.", "caption": "No answer now"},
   {"id": "limits", "text": "Answers already given keep their record. Withdrawn documents stay on file, but are never searched.", "caption": "Past answers keep their record"},
   {"id": "next", "text": "Next, the answers page shows how any answer was checked.", "caption": "Next: the answers page"}
 ]

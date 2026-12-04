@@ -75,7 +75,7 @@ def grade_reply(reply: str, passages: Sequence[dict], *, refusal_ok: bool = True
     if " ".join(strip_markers(reply).split()) in ("", lines.knowledge_refusal(), refusal):
         return Grade("refused" if refusal_ok else "false_refusal", spoken=refusal)
     from synapse.evals.answers import _run_check   # the same helper the answer eval runs a reply through
-    check = KnowledgeCheck(visible, refusal=refusal, partial=lines.PARTIAL_LINE, disclosure=lines.ADVICE_DISCLOSURE, source=lines.source_line)
+    check = KnowledgeCheck(visible, refusal=refusal, partial=lines.PARTIAL_LINE, disclosure=lines.ADVICE_DISCLOSURE)
     _run_check(check, reply, None)
     o = check.outcome
     if o.status == "cited" and "uncited" not in o.failures:  # a dropped uncited sentence is the model's fault: never grounded

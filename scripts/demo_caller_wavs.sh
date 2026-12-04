@@ -7,6 +7,7 @@
 # DEMO_SET=person makes the lines of demo 3 instead (caller in VOICE, staff member in STAFF_VOICE, default am_adam; the j4 supervisor's whisper in SUP_VOICE, default bf_emma); it needs no persona.
 # DEMO_SET=turns makes the lines of talk-like-a-person (pause-a, pause-b, long, cut, two, topic); it needs no persona. Point DEMO_WAVS at the OUT_DIR.
 # DEMO_SET=builder makes the admin's spoken requests of the voice builder demos (bd16-create, bd17-edit, bd17-undo, bd18-update; voice VOICE_BUILDER, default am_adam; BUILDER_FLOW_WORDS names the flow); it needs no persona.
+# DEMO_SET=goodbye makes the three lines of goodbye-and-hang-up (hours, bye, feedback); it needs no persona.
 # DEMO_SET=upset makes the three escalating lines of an-upset-caller-is-coached (upset-fee, upset-fed-up, upset-why); it needs no persona. Point DEMO_WAVS at the OUT_DIR.
 # The lost-card set also writes enrol-1..3.wav for scripts/demo_voice_enrol.sh (synthetic voice only). Run it again with VOICE=am_adam into another OUT_DIR for a stranger to reject.
 # Usage: scripts/demo_caller_wavs.sh OUT_DIR     env: PKI_DIR, DEMO_CALLERS (seed file), DEMO_PERSONA (default Ana Demo), TTS_URL, TTS_NET, APP_IMAGE, VOICE
@@ -17,7 +18,7 @@ CALLERS="${DEMO_CALLERS:-$REPO/.secrets/demo/seed-callers.env}"; PERSONA="${DEMO
 PKI="${PKI_DIR:-}"; URL="${TTS_URL:-$([ -n "$PKI" ] && echo https || echo http)://tts:8712/v1}"; NET="${TTS_NET:-synapse_offline}"; IMAGE="${APP_IMAGE:-localhost/synapse-app:latest}"; VOICE="${VOICE:-am_echo}"
 [ -r "$CALLERS" ] || { echo "no callers file at $CALLERS (set DEMO_CALLERS)" >&2; exit 1; }
 SET="${DEMO_SET:-lost-card}"
-case "$SET" in person|upset|turns|builder) NEEDID=;; *) NEEDID=1;; esac
+case "$SET" in person|upset|turns|builder|goodbye) NEEDID=;; *) NEEDID=1;; esac
 [ -z "$NEEDID" ] || ID="$(awk -F'\t' -v p="$PERSONA" '$1=="customer-id" && $2==p {print $3; exit}' "$CALLERS")"
 [ -z "$NEEDID" ] || [ -n "$ID" ] || { echo "persona \"$PERSONA\" has no customer-id in the callers file" >&2; exit 1; }
 mkdir -p "$OUT"
@@ -32,6 +33,12 @@ speak() { # name, text on stdin
   ffmpeg -y -loglevel error -i "$OUT/$1.raw" -ar 16000 -ac 1 "$OUT/$1.wav" && rm "$OUT/$1.raw"
   echo "wrote $1.wav"
 }
+if [ "$SET" = goodbye ]; then # the lines of goodbye-and-hang-up.spec.mjs
+  printf '%s' "What time does a branch open on Saturday?" | speak hours
+  printf '%s' "Thank you, goodbye." | speak bye
+  printf '%s' "It was quick and really helpful." | speak feedback
+  exit 0
+fi
 if [ "$SET" = person ]; then # the lines of 03-talk-to-person.spec.mjs
   printf '%s' "I would like to talk to a person, please." | speak person
   printf '%s' "Hi, I have a question about a charge on my account." | speak reason

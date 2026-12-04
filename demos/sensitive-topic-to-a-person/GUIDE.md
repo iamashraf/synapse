@@ -18,7 +18,7 @@ Redo the demo yourself with one chat: a bereaved customer asks a question, says 
 1. Window A: open the console, sign in as `demo-agent-1`, open Desk. Press Away, pick Break, press Go away. Expect "Away: Break".
 2. Window B: open the customer page. Under "What is your call about?", pick "Branch hours and fees".
 3. Window B: in the Message box type `My mum passed away last year. How do I claim the money in her old account?` and press Enter.
-4. Window B: expect an answer with a Sources list, ending "Our team can help with this directly. Would you like me to pass your question to them?".
+4. Window B: expect an answer ending "Our team can help with this directly. Would you like me to pass your question to them?".
 5. Window B: type `Yes please.` and press Enter. Other words do not count as yes. Expect the alert "Waiting for a person" with "A person will join this chat soon.".
 6. Window A: press Ready. Expect a "Chat offer" with Why `bereavement`, Trigger `regulated_topic`, an empty Summary and no verification badge. The offer ends in about 20 s.
 7. Window A: press Accept. Expect the transcript with the question and "What was said. Sensitive values are hidden."

@@ -1,6 +1,7 @@
 """The end_call tool: the caller is done. The model decides that, as it decides a transfer. The first call asks once for
 brief feedback; the next call (after the caller answers or declines) says goodbye and ends the call. Code speaks both
-lines. A caller silent after the ask gets the goodbye from away.py. The goodbye plays in full, the session closes, and
+lines. A plain answer ("yes, very helpful, thanks", "no it was not") never reaches the model: code says the goodbye
+(is_feedback). Anything with another word in it may be a new request, and the model decides. A caller silent after the ask gets the goodbye from away.py. The goodbye plays in full, the session closes, and
 agent.py then ends the job; its closed report ends the call in call-state, which deletes the room, so the caller's page
 shows the end. The spoken answer is kept in the call's transcript only; nothing else stores it.
 
@@ -10,6 +11,7 @@ there a short goodbye ("thanks, bye") reaches close() from code (knowledge.py). 
 end the assistant makes (goodbye, silence, turn cap, no colleague, flow end, model failure)."""
 import logging
 import os
+import re
 
 from livekit.agents import AgentTask, RunContext, StopResponse, function_tool
 
@@ -26,6 +28,21 @@ DESCRIPTION = ("Call this when the caller says they have nothing more and want t
                "system says goodbye and ends the call. If they raise a new request instead, help them and do not call it. "
                "Say nothing yourself when you call it.")
 REFUSED = "The call cannot end now. Nothing was said. Carry on helping the caller."
+
+# every word a plain answer to the feedback question may hold. A closed list on purpose: one word outside it and the model
+# decides, so a new request is never hung up on. No question words, no "my", "i", "need", "want" or "more".
+_FEEDBACK_WORDS = frozenset("""yes yeah yep no nope not it it's its that that's was is wasn't isn't very really quite so pretty too bit
+a the call at all and but good great fine okay ok alright right helpful unhelpful useful useless quick fast slow easy clear
+nice lovely perfect excellent brilliant amazing happy bad poor terrible nothing everything thanks thank you much cheers
+bye goodbye""".split())
+_WORD = re.compile(r"[a-z']+|\d+")
+MAX_FEEDBACK_WORDS = 12
+
+
+def is_feedback(text: str) -> bool:
+    """A short answer or refusal to the feedback question, with no request in it."""
+    words = _WORD.findall(text.lower().replace("\u2019", "'"))
+    return 0 < len(words) <= MAX_FEEDBACK_WORDS and not text.rstrip().endswith("?") and all(w in _FEEDBACK_WORDS for w in words)
 
 
 def can_close(deps, session) -> bool:

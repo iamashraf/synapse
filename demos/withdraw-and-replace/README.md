@@ -15,11 +15,11 @@ Written against the current product (ADR 0112 editions, ADR 0078 withdraw). The 
 | 1 A new edition | Edition one reads Approved; edition two uploaded for Everyone as a draft | KN4, KN5 |
 | 2 Replaces | Open the draft, Approve, pick edition one in Replaces; the dialog says edition one "is withdrawn for good"; type the name; "Approved. ... is withdrawn and the knowledge agent now finds this edition." | KN5 |
 | 3 The old edition | Edition one: "The agent cannot find this document. It was withdrawn." and the "Replaced by" fact | KN4, KN5 |
-| 4 The customer asks | Customer: "Which branch has safe deposit boxes?" The reply names Riverside, not Harbour, with Sources | KN5 |
+| 4 The customer asks | Customer: "Which branch has safe deposit boxes?" The reply names Riverside, not Harbour | KN5 |
 | 5 Withdraw | Admin: Withdraw, the dialog says it cannot be undone here, type the name, "Withdrawn. The knowledge agent can no longer find it." | KN4 |
-| 6 Asked again | A new customer, the same question: "Not in my sources" | KN4 |
+| 6 Asked again | A new customer, the same question gets the refusal | KN4 |
 
-The spec asserts before the marker that no approved document about safe deposit boxes exists and no draft of the series is left. During the take it asserts edition two is a draft, then approved, with edition one withdrawn; the customer reply lists Sources, names Riverside and not Harbour; edition two is withdrawn; and the last reply has no sources.
+The spec asserts before the marker that no approved document about safe deposit boxes exists and no draft of the series is left. During the take it asserts edition two is a draft, then approved, with edition one withdrawn; the customer reply names Riverside and not Harbour; edition two is withdrawn; and the last reply is the refusal.
 
 ## What it does not show
 

@@ -2,6 +2,16 @@
 
 Changes an operator must know before upgrading or rolling back. Each entry says what changes at upgrade and what to do.
 
+## Knowledge agents ask the model below the floor on voice (branch `fix/live-round5`)
+
+A voice caller's words that the documents cannot answer used to get the refusal from code. Goodbyes like "That is all, thank you" got it too, and the call ended by silence. Now the model sees those words with a "no passages" note and may call `end_call`. Anything else it says is checked with citations required, so the caller hears the same refusal and offer.
+
+- Cost: each below-floor voice turn is one model call (it was none), and the refusal comes after the model's first token.
+- Chat calls keep the refusal in code. Answer records still say `refused_in_code`, so the misses report is unchanged.
+- The turn after the feedback question gets the goodbye from code when the model neither ends the call nor searches.
+- A hand-back from the desk now says the `back_to_ai` line once the person leaves the room, as a lost staff line already did.
+- Upgrade: restart the agent and call-state services. No config change.
+
 ## Agent CPU raised to 2.0 per replica (`AGENT_CPUS`)
 
 Each of the two agent replicas was capped at 0.5 CPU. The agent logged its VAD up to 27 s slower than real time, which broke the call audio. The cap is now `${AGENT_CPUS:-2.0}` per replica; no overlay overrides it.

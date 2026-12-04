@@ -18,6 +18,6 @@ Your online banking sign-in is the 6-digit app passcode you choose when you regi
 
 ## Can't log in to online banking
 
-If you cannot log in to online banking, check that you are using your latest passcode. After 5 wrong attempts in a row, the app locks. To unlock it, choose Forgotten passcode and confirm your card details.
+If you cannot log in to online banking, check that you are using your latest passcode. After 5 wrong attempts in a row, the app locks. To unlock it, choose Forgotten passcode, confirm your card details and type in the new activation code we text you.
 
 If you no longer have your card, call us on 020 7946 0100. We restore online banking access after checking your identity. If your mobile number has changed, update it by phone first, because the activation code goes to the old number.

@@ -10,11 +10,11 @@ This guide lists the ways to reach Synapse Bank and when each one is open. Lines
 
 ## When are you open? Weekend hours
 
-We are open on Saturdays: the phone line is open 9am to 5pm and service centres (our branches) are open 9am to 1pm. We are closed on Sundays, except for the 24 hour lines for lost cards, fraud and Premier. We close at 8pm on weekdays on the phone line and 5pm on Saturdays. Service centres close at 5pm on weekdays and 1pm on Saturdays.
+We are open on Saturdays: the phone line is open 9am to 5pm and service centres (our branches) are open 9am to 1pm. We are closed on Sundays, except for app chat, which is staffed every day from 7am to 11pm, and the 24 hour lines for lost cards, fraud and Premier. We close at 8pm on weekdays on the phone line and 5pm on Saturdays. Service centres close at 5pm on weekdays and 1pm on Saturdays.
 
 ## How do I contact you? What is your phone number?
 
-You can call us, chat in the app, visit a service centre or write to us. The main phone number for general enquiries is 020 7946 0100. Chat in the app is the quickest way to get a person. The numbers for each team are below.
+You can call us, chat in the app, visit a service centre or write to us. The main phone number for general enquiries is 020 7946 0100, open Monday to Friday 8am to 8pm and Saturday 9am to 5pm, and closed on Sundays. Chat in the app is the quickest way to get a person. The numbers for each team are below.
 
 ## Phone numbers
 
@@ -48,7 +48,7 @@ On bank holidays the general enquiries line and service centres are open from 9a
 
 ## Where do I send a letter?
 
-You can write to us by post. The address is in the next section, and we reply within 5 working days.
+You can write to us by post to Synapse Bank, PO Box 0000, Exampleton EX1 0AA. We reply within 5 working days.
 
 ## Writing to us
 

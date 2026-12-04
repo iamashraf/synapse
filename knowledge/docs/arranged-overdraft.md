@@ -28,7 +28,7 @@ The first part of the overdrawn balance is interest-free:
 
 Interest is worked out daily and taken from the account once a month. We show the amount in the app 14 days before it is taken.
 
-As an example, an overdraft of £500 used for 30 days on an Everyday account costs about £11.92 in interest.
+As an example, an overdraft of £500 used for 30 days on an Everyday account costs about £12.42 in interest. The first £50 is interest-free, so interest is charged on £450 at the daily rate equal to 39.9% EAR.
 
 ## Going over your limit
 

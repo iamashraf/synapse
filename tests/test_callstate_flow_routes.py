@@ -498,6 +498,19 @@ def test_spoken_for_wrong_step_409_and_stores_no_text(env):
     assert position(c, call)["step"] == "front"  # a talk-over moves nothing
 
 
+def test_a_line_that_finishes_after_the_move_is_kept_under_the_step_that_spoke_it(env):
+    # the live case: a person takes the call, call-state moves the position, then the worker's last line finishes playing
+    app, c, _, _ = env
+    call = new(c)
+    to_lost_card(c, call)
+    body = {"step": "front", "interrupted": True, "chars": 12}
+    r = c.post(url(call, "/flow/spoken"), json=body, headers=w(call))  # 200: the route's outcome row is ok, not an error
+    assert r.status_code == 200 and r.json()["step"] == "lost_card"  # the position does not move back
+    trace = app.state.calls[call["call_id"]]["flow"]["trace"]
+    assert trace[-2]["step"] == "lost_card" and trace[-1] == {**trace[-1], "step": "front", "event": "spoken"}  # under its own step
+    assert c.post(url(call, "/flow/spoken"), json={**body, "step": "freeze"}, headers=w(call)).status_code == 409  # never visited
+
+
 def test_entered_marks_effects_done(env):
     _, c, _, _ = env
     call = new(c)

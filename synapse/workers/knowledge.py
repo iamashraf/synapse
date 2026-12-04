@@ -33,7 +33,7 @@ from synapse.workers import lines, pace
 from synapse.workers.escalation_lines import escalation_line
 from synapse.workers.human import speak_answer
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
-from synapse.workers.closing import can_close, close, end, keep_reply
+from synapse.workers.closing import can_close, close, say_goodbye
 from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers, record_dropped
 from synapse.workers.output import MaskCheck
 
@@ -497,7 +497,8 @@ class KnowledgeAgent(SynapseAgent):
             if ctx.items[i].type == "function_call_output" and ctx.items[i].name == "search_knowledge":
                 ctx.items[i] = ctx.items[i].model_copy(update={"output": OLD_SEARCH})
         question = ctx.items[at] if at is not None else None
-        if not (chat_ctx.items and chat_ctx.items[-1].type == "function_call_output"):  # a new reply, not a tool round
+        new_reply = not (chat_ctx.items and chat_ctx.items[-1].type == "function_call_output")  # not a tool round
+        if new_reply:
             self._flush_soon()
             self._begin()
             self._searches = self._model_calls = 0
@@ -539,9 +540,11 @@ class KnowledgeAgent(SynapseAgent):
         if self._block is not None and at is not None and ctx.get_by_id(self._block.id) is None:
             ctx.items.insert(at, self._block)
         after = None if not self._can_escalate() else lines.REGULATED_OFFER if regulated_topic(self._question) else lines.HUMAN_OFFER if self._low else None
-        # the answer to the feedback question that neither ends the call nor searches gets the goodbye, never the refusal
-        goodbye = self._answering and not self._searches and self.session.userdata.closing == "answered"
-        check = KnowledgeCheck(self.sources.reply, refusal=lines.GOODBYE if goodbye else self._refusal_line(), partial=lines.PARTIAL_LINE,
+        # the answer to the feedback question gets the goodbye, never the refusal; below the floor the refusal is code's. Either
+        # line is said after the reply, and only when the model called no tool (it may talk, then call end_call or search)
+        goodbye = new_reply and self._answering and not self._searches and self.session.userdata.closing == "answered"
+        after_reply = goodbye or (self._below_floor and not self.sources.reply)
+        check = KnowledgeCheck(self.sources.reply, refusal="" if after_reply else self._refusal_line(), partial=lines.PARTIAL_LINE,
                                disclosure=lines.ADVICE_DISCLOSURE, source=self.session.userdata.lines.source_line, after_answer=after,
                                citation_required=self._cfg.citation_required or self._below_floor)  # no passages: nothing uncited is said
         self._model_calls += 1
@@ -552,16 +555,19 @@ class KnowledgeAgent(SynapseAgent):
                 yield chunk
         finally:
             await stream.aclose()
-        if (o := check.outcome).status == "tool_step":
+        o = check.outcome
+        if after_reply and (check.tool_called or self.session.userdata.end_reason):  # the tool (end_call, a search, a transfer) goes on
             return
-        if goodbye and o.status == "replaced" and lines.GOODBYE in o.spoken:
-            keep_reply(self.session)
-            self.session.userdata.closing = "done"
-            end(self.session, "goodbye")  # the goodbye is this reply: it plays in full, then the session closes
-            self._record("ack", spoken=o.spoken)
-        elif self._below_floor and o.status == "replaced" and not self.sources.reply:  # nothing in the documents: the same miss as the refusal in code
-            self._record("refused_in_code", spoken=o.spoken)
-        else:
+        if goodbye:
+            say_goodbye(self.session, self.session.userdata)  # once only, uninterruptible, then the session closes
+            self._record("ack", spoken=lines.GOODBYE)
+        elif after_reply:  # nothing in the documents: the same refusal and miss as in code
+            line = o.spoken  # an advice disclosure already said stands alone
+            if not line.strip():
+                line = self._refusal_line()
+                self._speech = self.session.say(line)
+            self._record("refused_in_code", spoken=line)
+        elif o.status != "tool_step":
             self._record(o.status, o.cited, o.documents, o.failures, spoken=o.spoken, shown=list(self.sources.reply.values()))
 
     def _record(self, status: str, passages=(), documents=(), failures=(), *, spoken: str = "", shown=()) -> None:

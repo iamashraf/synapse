@@ -7,7 +7,7 @@ import pytest
 from fake_llm import call, calls, say
 from session_harness import fake_job_ctx, harness, lost_card_harness, run_shutdown
 from test_idle_caller import idle, said, watched
-from test_knowledge_agents import ISA, ISA_P, _caplog, kharness, placement, tool_out  # noqa: F401 (placement, _caplog: fixtures)
+from test_knowledge_agents import ISA, ISA_P, _caplog, kharness, placement, say_then_call, tool_out  # noqa: F401 (placement, _caplog: fixtures)
 
 from livekit.agents import AgentTask
 from synapse.workers import agent, lines
@@ -200,6 +200,48 @@ def test_on_a_knowledge_agent_the_feedback_answer_never_gets_the_refusal(tmp_pat
     settle(h)
     assert h.assistant_texts()[-2:] == [lines.FEEDBACK_ASK, lines.GOODBYE] and lines.knowledge_refusal() not in " ".join(h.assistant_texts())
     assert h.closed and h.deps.closing == "done"
+
+
+# a model that talks first and then calls a tool: its uncited words are dropped, and code's line must not follow the tool
+TALK = "You're welcome. Have a lovely day."
+
+
+def test_on_a_knowledge_agent_a_goodbye_said_then_end_call_gets_only_the_feedback_question(tmp_path, placement):
+    words = "That is all, thank you"
+    h = watched(kharness(tmp_path, responses=[say_then_call(words, TALK, "end_call")]))
+    h.run(words)
+    texts = " ".join(h.assistant_texts())
+    assert h.assistant_texts()[-1] == lines.FEEDBACK_ASK and lines.knowledge_refusal() not in texts and "lovely" not in texts
+
+
+def test_on_a_knowledge_agent_the_feedback_answer_said_then_end_call_says_goodbye_once(tmp_path, placement):
+    answer = "It was good, thank you."
+    h = watched(kharness(tmp_path, responses=[say_then_call(answer, TALK, "end_call")]))
+    h.run("thanks, bye")
+    h.run(answer)
+    settle(h)
+    assert h.assistant_texts().count(lines.GOODBYE) == 1 and h.closed
+
+
+@pytest.mark.parametrize("tool,args", [("search_knowledge", {"query": "loans"}), ("transfer", {"agent": "products_loans"})])
+def test_on_a_knowledge_agent_a_new_request_after_the_ask_with_a_tool_does_not_end_the_call(tmp_path, placement, tool, args):
+    q = "Glad you asked. Actually, what about loans?"
+    h = watched(kharness(tmp_path, start=GeneralHelp, active="general_help", responses=[say_then_call(q, "Sure. One moment.", tool, **args)]))
+    h.run("thanks, bye")
+    h.run(q)
+    settle(h)
+    assert lines.GOODBYE not in h.assistant_texts() and not h.closed and h.deps.closing == "answered"
+
+
+def test_on_a_knowledge_agent_a_new_request_after_the_ask_answered_only_in_words_gets_the_goodbye(tmp_path, placement):
+    """Pinned trade-off: a model that only asks back ("What would you like to know?") without searching has no cited words,
+    so the turn after the feedback question closes the call. The tool description and prompt tell it to search instead."""
+    q = "Actually, what about loans?"
+    h = watched(kharness(tmp_path, responses=[say(q, "What would you like to know about loans?")]))
+    h.run("thanks, bye")
+    h.run(q)
+    settle(h)
+    assert h.assistant_texts()[-1] == lines.GOODBYE and h.closed
 
 
 def test_on_a_knowledge_agent_switched_off_thanks_bye_is_the_ack_line(tmp_path, placement, monkeypatch):

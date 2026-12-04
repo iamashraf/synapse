@@ -127,7 +127,7 @@ class KnowledgeCheck:
             if self._tool_step and not self._failures:
                 return out
             line = self.disclosure if "advice" in self._failures else self.refusal
-            return [*out, line]
+            return [*out, line] if line else out  # an empty refusal: the caller says its own line after the reply
         tail = [self.source(self._unique(self._passages))] if self._passages else []
         if self._stopped:
             tail.append(self.disclosure if "advice" in self._failures else self.partial)
@@ -142,6 +142,11 @@ class KnowledgeCheck:
     @staticmethod
     def _unique(passages: list[dict]) -> list[dict]:
         return list({p["passage_id"]: p for p in passages}.values())
+
+    @property
+    def tool_called(self) -> bool:
+        """The model called a tool in this reply, whatever it said first."""
+        return self._tool_step
 
     @property
     def released(self) -> list[str]:

@@ -8,7 +8,7 @@ A voice caller's words that the documents cannot answer used to get the refusal 
 
 - Cost: each below-floor voice turn is one model call (it was none), and the refusal comes after the model's first token.
 - Chat calls keep the refusal in code. Answer records still say `refused_in_code`, so the misses report is unchanged.
-- The turn after the feedback question gets the goodbye from code when the model neither ends the call nor searches.
+- The turn after the feedback question gets the goodbye from code when the model calls no tool. A model that only asks back ("What about loans?") without searching therefore ends the call.
 - A hand-back from the desk now says the `back_to_ai` line once the person leaves the room, as a lost staff line already did.
 - Upgrade: restart the agent and call-state services. No config change.
 

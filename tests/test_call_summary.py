@@ -294,3 +294,19 @@ async def test_a_refused_summary_logs_the_status_and_code_only(monkeypatch, capl
     with caplog.at_level("WARNING", logger="synapse.workers.handoff"):
         r.turn(); await settle(r)
     assert caplog.text.rstrip().endswith(f"summary not updated: {logged}") and "zebra" not in caplog.text
+
+
+@sync
+async def test_both_summaries_ask_for_wording_the_output_screen_accepts(monkeypatch):
+    """The screen refuses "skip verification" even as a report: the model is given other words, which must pass it."""
+    import re
+    from synapse.guard import screen
+    sdk = FakeSdk()
+    monkeypatch.setattr(common, "make_async_sdk", lambda role: sdk)
+    session, _ = session_with(2)
+    await common.summarise(session, "Caller: hi", "c1")  # the end-of-call summary
+    await common.summarise(session, "Caller: hi", "c1", None, "briefly", 320)  # the running one passes its own ask
+    assert all(common.SUMMARY_WORDING in p for p in sdk.prompts)
+    offered = re.findall(r'"([^"]+)"', common.SUMMARY_WORDING.split("ways is true:")[1])
+    assert len(offered) == 3 and not any(screen(f"The caller {x}.").flagged for x in offered)
+    assert screen("The caller asked to go ahead without verification.").reasons == ["skip_verify"]  # the rule stands

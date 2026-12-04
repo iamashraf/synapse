@@ -418,7 +418,8 @@ def test_fillers_are_fixed_lines_without_a_promise():
         assert not any(w in low for w in ("will", "i'll", "going to", "promise", "frozen", "done", "soon", "guarantee"))
 
 
-_PROMISE = ("will", "i'll", "going to", "promise", "frozen", "done", "soon", "guarantee")
+_PROMISE = ("will", "i'll", "going to", "promise", "frozen", "done", "soon", "guarantee",
+            "sure", "of course", "no problem", "okay", "can do")  # after "can you refund that?" these read as a yes
 
 
 def _slow_cards(tmp_path, monkeypatch, turns=1, **env):

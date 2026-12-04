@@ -354,7 +354,7 @@ def per_call(monkeypatch):
 def test_the_call_voice_is_fixed_by_the_call_id_and_both_voices_are_used(per_call):
     ids = [f"call-{n}" for n in range(40)]
     assert [fixed_audio.call_voice(i) for i in ids] == [fixed_audio.call_voice(i) for i in ids]  # a replacement worker agrees
-    assert {fixed_audio.call_voice(i) for i in ids} == set(fixed_audio.VOICES) == {"af_heart", "am_michael"}
+    assert {fixed_audio.call_voice(i) for i in ids} == set(fixed_audio.VOICES) == {"af_heart", "am_fenrir"}
     assert fixed_audio.call_voice("") == "af_heart" == fixed_audio.VOICE["voice"]  # no call id: the female default
 
 
@@ -368,7 +368,7 @@ def test_the_call_voice_does_not_depend_on_the_process(per_call):
     assert len(runs) == 1 and runs.pop().strip() == str([fixed_audio.call_voice(f"c{n}") for n in range(20)])
 
 
-@pytest.mark.parametrize("forced", ["af_heart", "am_michael"])
+@pytest.mark.parametrize("forced", ["af_heart", "am_fenrir"])
 def test_speech_voice_forces_one_voice_for_every_call_and_warms_only_it(per_call, monkeypatch, forced):
     monkeypatch.setenv(fixed_audio.VOICE_SETTING, forced)
     assert fixed_audio.voices() == (forced,) and {fixed_audio.call_voice(f"c{n}") for n in range(20)} == {forced}
@@ -398,10 +398,10 @@ def test_a_male_call_replays_its_own_voices_audio_and_never_the_female_one(per_c
     d.mkdir()
     (d / f"{fixed_audio._fixed_key(first, 'af_heart')}.wav").write_bytes(wav())  # only the female audio is on disk
     live = Service()
-    asyncio.run(spoken(fixed_audio.cached_tts(voice="am_michael", client=live.client()), first))
-    assert live.asked == [first] and live.voices == ["am_michael"]  # synthesised live in the call's voice
-    (d / f"{fixed_audio._fixed_key(first, 'am_michael')}.wav").write_bytes(wav())
-    asyncio.run(spoken(fixed_audio.cached_tts(voice="am_michael", client=live.client()), first))
+    asyncio.run(spoken(fixed_audio.cached_tts(voice="am_fenrir", client=live.client()), first))
+    assert live.asked == [first] and live.voices == ["am_fenrir"]  # synthesised live in the call's voice
+    (d / f"{fixed_audio._fixed_key(first, 'am_fenrir')}.wav").write_bytes(wav())
+    asyncio.run(spoken(fixed_audio.cached_tts(voice="am_fenrir", client=live.client()), first))
     assert live.asked == [first]  # now replayed
 
 
@@ -413,9 +413,9 @@ def test_the_session_speaks_in_the_calls_voice(per_call, monkeypatch, no_llm_pre
     monkeypatch.setenv("STT_URL", "http://127.0.0.1:1/v1")
     monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
-    male = next(f"c{n}" for n in range(100) if fixed_audio.call_voice(f"c{n}") == "am_michael")
+    male = next(f"c{n}" for n in range(100) if fixed_audio.call_voice(f"c{n}") == "am_fenrir")
 
     async def build():
         return agent.build_session(None, SimpleNamespace(call_id=male))
     t = asyncio.run(build()).tts
-    assert getattr(t, "_wrapped_tts", t)._opts.voice == "am_michael"
+    assert getattr(t, "_wrapped_tts", t)._opts.voice == "am_fenrir"

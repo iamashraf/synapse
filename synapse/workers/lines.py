@@ -41,7 +41,7 @@ MODEL_UNAVAILABLE = "Sorry, we can't take your call right now. Please try again 
 # Waiting lines: short, said as a person would, never promising an outcome, no number words (they would be masked in the
 # transcript). FILLER is (first, follow-up); the follow-up is in no other pool, so a long wait never repeats a line.
 FILLER = ("Right, let me check that for you.", "Still looking, thanks for waiting.")
-FILLER_FIRST = (FILLER[0], "Okay, let me have a look.", "Sure, bear with me.", "Let me just pull that up.")  # first-fire variants, rotated per call (SPEECH_FILLER_VARIANTS, on by default)
+FILLER_FIRST = (FILLER[0], "Let me have a look.", "Bear with me a moment.", "Let me just pull that up.")  # first-fire variants, rotated per call (SPEECH_FILLER_VARIANTS, on by default)
 FILLERS = frozenset((*FILLER, *FILLER_FIRST))  # every waiting line: never a turn's answer
 DIGIT_PROMPTS: frozenset[str] = frozenset()  # fixed lines that ask the caller to read digits; hearing one arms the digit pace. None yet: voice-auth adds them
 FILLER_DELAY = 0.6  # seconds of silence before the first filler (SPEECH_FILLER_DELAY); a knowledge turn that goes to the model says it at once

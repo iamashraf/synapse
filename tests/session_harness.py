@@ -24,6 +24,7 @@ from livekit import rtc
 from livekit.agents import AgentSession, AgentTask, StopResponse, llm
 from synapse.callstate.app import create_app
 from synapse.flow import lines as flow_lines, store
+from synapse.workers import lines
 from synapse.providers.factory import make_livekit_llm
 from synapse.workers.base import CallDeps
 from synapse.workers.common import CallStateClient, TurnEvidence
@@ -339,6 +340,10 @@ class Harness:
 
     def assistant_texts(self) -> list[str]:
         return [i.text_content for i in self._items() if i.type == "message" and i.role == "assistant" and i.text_content]
+
+    def first_filler(self) -> str:
+        """The first waiting line of this call: the rotation starts at an offset from the call id (lines.filler_offset)."""
+        return lines.FILLER_FIRST[lines.filler_offset(self.call_id)]
 
     def assistant_texts_before_handoff(self) -> list[str]:
         """What the assistant said in the caller's turn that ended in the first handoff (not the greeting before it)."""

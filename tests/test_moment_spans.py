@@ -107,7 +107,7 @@ def test_filler_span_names_the_line_id_not_the_words(spans):
     deps = SimpleNamespace(filler_fired=0, call_id=CALL)
     said = lines.filler_source(deps, True, 0.6)(0)
     (s,) = named(spans, "filler")
-    assert s.attributes["synapse.filler.line"] == "first.0" and s.attributes["synapse.filler.delay_s"] == 0.6
+    assert s.attributes["synapse.filler.line"] == f"first.{lines.filler_offset(CALL)}" and s.attributes["synapse.filler.delay_s"] == 0.6
     assert said and said not in repr(dict(s.attributes))
     lines.filler_source(deps, False, 0.6)(1)
     assert named(spans, "filler")[1].attributes["synapse.filler.line"] == "step.1"

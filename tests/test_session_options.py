@@ -386,13 +386,13 @@ def test_no_agent_with_early_generation_stops_a_response():
 def test_slow_bank_call_speaks_one_filler(tmp_path):
     h = lost_card_harness(tmp_path, delay={"list_cards": 1.2}, responses=[call("my cards", "list_cards")])
     h.run("my cards")
-    assert h.assistant_texts().count(lines.FILLER[0]) == 1
+    assert [t for t in h.assistant_texts() if t in lines.FILLERS] == [h.first_filler()]
 
 
 def test_fast_bank_call_speaks_no_filler(tmp_path):
     h = lost_card_harness(tmp_path, responses=[call("my cards", "list_cards")])
     h.run("my cards")
-    assert lines.FILLER[0] not in h.assistant_texts()
+    assert not lines.FILLERS & set(h.assistant_texts())
 
 
 def test_a_slow_freeze_request_speaks_its_filler_before_the_readback(tmp_path):
@@ -400,7 +400,7 @@ def test_a_slow_freeze_request_speaks_its_filler_before_the_readback(tmp_path):
                           responses=[call("freeze my debit card", "request_freeze", card="card-1")])
     h.run("freeze my debit card")
     texts = h.assistant_texts()
-    assert texts.index(lines.FILLER[0]) < texts.index(lines.readback("debit", "1111"))
+    assert texts.index(h.first_filler()) < texts.index(lines.readback("debit", "1111"))
 
 
 def test_no_filler_during_the_confirmation_or_after_the_yes(tmp_path):
@@ -408,7 +408,7 @@ def test_no_filler_during_the_confirmation_or_after_the_yes(tmp_path):
                           responses=[call("freeze my debit card", "request_freeze", card="card-1")])
     h.run("freeze my debit card")
     h.run("yes")
-    assert not set(lines.FILLER) & set(h.assistant_texts())
+    assert not lines.FILLERS & set(h.assistant_texts())
 
 
 def test_fillers_are_fixed_lines_without_a_promise():
@@ -436,7 +436,8 @@ def _slow_cards(tmp_path, monkeypatch, turns=1, **env):
 @pytest.mark.slow  # slow bank calls on the real clock
 def test_variants_are_on_by_default_so_two_slow_calls_hear_two_lines(tmp_path, monkeypatch):
     h = _slow_cards(tmp_path, monkeypatch, turns=2)
-    assert [t for t in h.assistant_texts() if t in lines.FILLERS] == list(lines.FILLER_FIRST[:2])
+    k, n = lines.filler_offset(h.call_id), len(lines.FILLER_FIRST)
+    assert [t for t in h.assistant_texts() if t in lines.FILLERS] == [lines.FILLER_FIRST[(k + i) % n] for i in range(2)]
 
 
 @pytest.mark.slow  # slow bank calls on the real clock
@@ -450,7 +451,8 @@ def test_variants_rotate_one_per_slow_call(tmp_path, monkeypatch):
     n = len(lines.FILLER_FIRST)
     h = _slow_cards(tmp_path, monkeypatch, turns=n + 1, SPEECH_FILLER_VARIANTS="1")
     got = [t for t in h.assistant_texts() if t in lines.FILLER_FIRST]
-    assert got == [lines.FILLER_FIRST[i % n] for i in range(n + 1)] and len(set(got)) == n
+    k = lines.filler_offset(h.call_id)
+    assert got == [lines.FILLER_FIRST[(k + i) % n] for i in range(n + 1)] and len(set(got)) == n
 
 
 def test_no_filler_is_heard_twice_in_a_row_across_waits_of_one_or_two_lines():
@@ -479,6 +481,36 @@ def test_a_fast_call_does_not_use_up_a_variant(tmp_path, monkeypatch):
     assert src(0) == lines.FILLER_FIRST[0] and src(1) == lines.FILLER[1] and src(2) is None and deps.filler_fired == 1
 
 
+def _first_filler(call_id):
+    return lines.filler_source(SimpleNamespace(filler_fired=0, call_id=call_id), True)(0)
+
+
+def test_calls_open_with_different_first_fillers_by_call_id():
+    ids = [f"call-{i}" for i in range(40)]
+    assert {_first_filler(c) for c in ids} == set(lines.FILLER_FIRST)  # every opener is some call's first line
+
+
+def test_a_replacement_worker_opens_with_the_same_first_filler():
+    assert _first_filler("c-replaced") == _first_filler("c-replaced")  # fresh deps, same id: same line (sha256, not hash())
+
+
+def test_no_call_id_opens_with_the_first_variant():
+    assert _first_filler("") == lines.FILLER_FIRST[0] and lines.filler_source(SimpleNamespace(filler_fired=0), True)(0) == lines.FILLER_FIRST[0]
+
+
+def test_the_offset_rotation_covers_every_variant_without_a_repeat():
+    deps = SimpleNamespace(filler_fired=0, call_id=next(c for c in (f"x{i}" for i in range(99)) if lines.filler_offset(c)))
+    got = [lines.filler_source(deps, True)(0) for _ in range(len(lines.FILLER_FIRST) + 1)]
+    assert got[0] != lines.FILLER_FIRST[0] and set(got) == set(lines.FILLER_FIRST) and all(a != b for a, b in zip(got, got[1:]))
+
+
+def test_the_opener_does_not_follow_the_voice():
+    from synapse.workers import fixed_audio
+    ids = [f"v{i}" for i in range(200)]
+    for voice in fixed_audio.VOICES:  # both voices hear every opener: the offset is not the voice's hash byte
+        assert {_first_filler(c) for c in ids if fixed_audio.call_voice(c) == voice} == set(lines.FILLER_FIRST), voice
+
+
 def test_the_variants_are_fixed_lines_in_the_warm_set_without_a_promise():
     from synapse.workers import fixed_audio
     assert set(lines.FILLER_FIRST) <= set(lines.fixed_lines()) and set(lines.FILLER_FIRST) <= set(fixed_audio.sentences())
@@ -495,7 +527,7 @@ def test_a_chat_call_speaks_no_filler(tmp_path, monkeypatch):
 def test_the_front_doors_verification_check_covers_a_slow_service(tmp_path):
     h = harness(tmp_path, delay={"get_record": 1.2}, responses=[call("am i verified", "check_verification")])
     h.run("am i verified")
-    assert h.assistant_texts().count(lines.FILLER[0]) == 1
+    assert h.assistant_texts().count(h.first_filler()) == 1
 
 
 # --- turn metrics

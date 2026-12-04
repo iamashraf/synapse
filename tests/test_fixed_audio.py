@@ -214,7 +214,7 @@ def test_a_filler_and_the_model_trouble_line_are_served_from_the_cache_too(tmp_p
     h = lost_card_harness(tmp_path, tts=fixed_audio.cached_tts(client=live.client()), delay={"list_cards": 1.2},
                           responses=[call("my cards", "list_cards")])
     h.run("my cards")  # the bank call is slow: a filler is spoken, by the library's own route, not session.say
-    assert lines.FILLER[0] in h.assistant_texts() and lines.FILLER[0] not in live.asked
+    assert h.first_filler() in h.assistant_texts() and h.first_filler() not in live.asked
     monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.0)  # the model's first token is "late": the trouble line, in the reply
     live.asked.clear()
     h.run("anything")

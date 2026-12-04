@@ -7,7 +7,7 @@ import numpy as np, av, onnxruntime as ort, kaldi_native_fbank as knf
 ROOT = Path(__file__).resolve().parents[2] / "results" / "voiceprint"
 MODEL = ROOT / "dl" / "voxceleb_resnet34_LM.onnx"
 TTS = "http://127.0.0.1:8712/v1/audio/speech"
-VOICES = ["af_heart", "af_bella", "am_adam", "am_michael", "bf_emma", "bf_isabella", "bm_george", "bm_lewis"]
+VOICES = ["af_heart", "af_bella", "am_adam", "am_echo", "bf_emma", "bf_isabella", "bm_george", "bm_lewis"]
 SENTS = [
     "My customer I D is four seven two nine one eight, please.",
     "Hello, I lost my debit card yesterday evening on the train.",

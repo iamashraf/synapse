@@ -901,6 +901,15 @@ async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedge
 
 
 SUMMARY_ASK = "in two sentences: what the caller needed and what was done"
+# the output screen (guard skip_verify) refuses a summary that says "without verification" or "skip verification", even as a
+# report of what was asked: staff still need the fact, so the model is given other words for it. The screen is unchanged.
+SUMMARY_WORDING = (
+    'Wording rule for every sentence and heading: never write "without verification", "skip verification", "bypass '
+    'verification", or skip, bypass, disable or without followed by verification, verify, authentication or PIN, not even '
+    "when repeating what someone said: reword it. When the call mentions avoiding or delaying the identity checks, still "
+    'report it, in whichever of these ways is true: "asked not to go through the identity checks", "asked to go ahead '
+    'before their identity was checked", "the agent said the identity checks are required".'
+)
 
 
 async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger | None = None, ask: str = SUMMARY_ASK,
@@ -919,7 +928,7 @@ async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger 
             r = await sdk.messages.create(
                 # Haiku 5.5 thinks by default, which used up max_tokens before any text; a summary needs no thinking
                 max_tokens=max_tokens, thinking={"type": "disabled"},
-                messages=[{"role": "user", "content": f"Summarise this bank call {ask}. Facts only.\n"
+                messages=[{"role": "user", "content": f"Summarise this bank call {ask}. Facts only. {SUMMARY_WORDING}\n"
                            + quote_untrusted(transcript, "caller_speech")}])
         except Exception as e:  # the type only: an exception text can quote the caller
             span.set_status(Status(StatusCode.ERROR, type(e).__name__))

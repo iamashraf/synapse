@@ -10,7 +10,7 @@ Products and loans searched only the lending, mortgages, savings and cards tags.
 
 ## Knowledge agents ask the model below the floor on voice (branch `fix/live-round5`)
 
-A voice caller's words that the documents cannot answer used to get the refusal from code. Goodbyes like "That is all, thank you" got it too, and the call ended by silence. Now the model sees those words with a "no passages" note and may call `end_call`. Anything else it says is checked with citations required, so the caller hears the same refusal and offer.
+A voice caller's words that the documents cannot answer used to get the refusal from code. Goodbyes like "That is all, thank you" got it too, and the call ended by silence. Now the model sees those words with a "no passages" note and may call `end_call`. Anything else it says is checked with citations required, so the caller hears the same refusal and offer. The exception is a transfer: if the model sends the caller to front_door, front_door answers and no one offers to pass the question to the team.
 
 - Cost: each below-floor voice turn is one model call (it was none), and the refusal comes after the model's first token.
 - Chat calls keep the refusal in code. Answer records still say `refused_in_code`, so the misses report is unchanged.

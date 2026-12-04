@@ -173,8 +173,8 @@ def install(session, poster: PartialPoster) -> MaskedSink | None:
     read when it started, so a greeting still playing on the bare sink would send its playback events to a synchroniser
     that never counted it (SDK warnings, and the next line paced from the greeting's start). Until then nothing is paced
     and there are no partials. None when the session has no audio output.
-    shortcut: a second line queued with the greeting already holds the bare sink and can still reach the chain; upgrade
-    by wrapping the outputs before session.start if that shows up."""
+    shortcut: a reply cut while the greeting plays is not paced, so its text is the generated one; upgrade by wrapping the
+    outputs before session.start if that shows up."""
     audio = getattr(session.output, "audio", None)
     if audio is None:
         return None
@@ -191,12 +191,12 @@ def install(session, poster: PartialPoster) -> MaskedSink | None:
 
     async def when_idle() -> None:
         while session.output.audio is audio:  # someone else replaced the output: leave it
+            try:
+                await session.wait_for_idle()  # waits out the current speech and the queue; re-targets on a handoff
+            except Exception:  # raised only when the session is closing
+                return
             if idle():
                 return swap()  # checked and done in one step: no speech can start in between
-            try:
-                await session.wait_for_idle()
-            except Exception:  # the session is closing
-                return
             await asyncio.sleep(0.05)  # the finished speech is cleared just after the activity reports idle
 
     if idle():

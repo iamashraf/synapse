@@ -7,9 +7,10 @@
 #   Refuses if either file exists: a new key would orphan a store call-state has loaded. To start over, move both folders aside first.
 # reenrol: puts C2001 back into the existing store after an erasure, with the existing key (never makes one). Refuses if the key, the store
 #   or a WAV is missing. Prints "already enrolled" (nothing changed) or "re-enrolled" (the store was replaced atomically; recreate call-state).
+# replace: as reenrol, but replaces C2001's template even when one is there (the demo caller's voice changed). Other entries are kept.
 # check: scores C2001 with id.wav (must match) and a stranger's id.wav (VOICE=am_adam, must not), plain and after an Opus round trip,
 #   reading the store exactly as call-state does (read-only mounts, VoicePrints.load). Prints pass/fail and margins, never a key or vector.
-# Usage: scripts/demo_voice_enrol.sh enrol WAV_DIR | reenrol WAV_DIR | check WAV_DIR STRANGER_WAV_DIR     env: APP_IMAGE, SECRETS_DIR
+# Usage: scripts/demo_voice_enrol.sh enrol WAV_DIR | reenrol WAV_DIR | replace WAV_DIR | check WAV_DIR STRANGER_WAV_DIR     env: APP_IMAGE, SECRETS_DIR
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMG="${APP_IMAGE:-localhost/synapse-app:latest}"
@@ -56,7 +57,7 @@ VoicePrints(path='/vp/voiceprints.sealed',key=read_key_file('/vpk/key')).enrol(s
 print(f'enrolled {sys.argv[1]} from {len(vecs)} clips')" "$CID" || { rm -f "$KD/key" "$VP/voiceprints.sealed"; exit 1; }  # no store without its key, no key without a store: a rerun starts clean
   chmod 600 "$KD/key" "$VP/voiceprints.sealed"
   ;;
-reenrol)
+reenrol|replace)
   for f in "$KD/key" "$VP/voiceprints.sealed"; do
     [ -f "$f" ] || { echo "$f is missing; refusing (reenrol never makes a key or a store: run enrol once, see demos/reseed-demo-callers.md)" >&2; exit 1; }
   done
@@ -68,8 +69,8 @@ reenrol)
 from pathlib import Path
 from synapse.callstate.voiceprints import VoicePrints
 vp=VoicePrints.load(Path('/vp/voiceprints.sealed'),'/vpk/key')
-if vp.has(sys.argv[1]): print('already enrolled'); sys.exit(0)
-vp.enrol(sys.argv[1],clips()); print('re-enrolled')" "$CID"
+if sys.argv[2]=='reenrol' and vp.has(sys.argv[1]): print('already enrolled'); sys.exit(0)
+vp.enrol(sys.argv[1],clips()); print('re-enrolled')" "$CID" "$MODE"
   chmod 600 "$VP/voiceprints.sealed"
   ;;
 check)
@@ -88,5 +89,5 @@ for name,p,want in (('same voice','/wav/id.wav',True),('stranger','/stranger/id.
         print(f\"{'pass' if good else 'FAIL'} {name}{' (opus)' if opus else ''}: {'not enrolled' if s is None else f'margin {s-T:+.3f}'}\")
 sys.exit(0 if ok else 1)" "$CID"
   ;;
-*) echo "usage: $0 enrol WAV_DIR | reenrol WAV_DIR | check WAV_DIR STRANGER_WAV_DIR" >&2; exit 64 ;;
+*) echo "usage: $0 enrol WAV_DIR | reenrol WAV_DIR | replace WAV_DIR | check WAV_DIR STRANGER_WAV_DIR" >&2; exit 64 ;;
 esac

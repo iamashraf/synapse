@@ -10,7 +10,7 @@
 // No card is frozen: the balance line has no freeze tool, and nothing asks for one. Spends model calls; takes the agent desk (ends Offline).
 // Refuses without DEMO_CONFIRM=1. Live only: the caller page has no fixture for a voice call.
 // WAVs: DEMO_WAVS (default $DEMO_OUT/wav-voice, scripts/demo_caller_wavs.sh: needs `id`) and DEMO_WAVS_PERSON (default $DEMO_OUT/wav-person,
-// DEMO_SET=person: needs person, reason, thanks, staff-hello, staff-help). Both caller sets use the enrolled voice (am_michael).
+// DEMO_SET=person: needs person, reason, thanks, staff-hello, staff-help). Both caller sets use the enrolled voice (am_echo).
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/chat-becomes-a-call.spec.mjs
 // Persona values (customer id, PIN, last 4) are read at run time from the seeded callers file; never hard-coded or logged.
 import { readFileSync, existsSync } from 'node:fs';

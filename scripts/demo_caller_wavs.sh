@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes the caller's WAVs for demo 2 (16 kHz mono, Kokoro voice am_michael) into OUT_DIR, with no podman exec:
+# Makes the caller's WAVs for demo 2 (16 kHz mono, Kokoro voice am_echo) into OUT_DIR, with no podman exec:
 # each line is one throwaway `podman run --rm` container on the stack's offline network that asks the tts service and exits.
 # The customer ID line is spoken from the seeded callers file; the text goes in over stdin, so it is in no argument list and never printed.
 # The live stack runs tts over mTLS: PKI_DIR names a client cert folder (ca.crt, tls.crt, tls.key; read-only mount), for example <main repo>/.pki/live/agent-client.
@@ -14,7 +14,7 @@ set -eu
 OUT="${1:?usage: $0 OUT_DIR}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 CALLERS="${DEMO_CALLERS:-$REPO/.secrets/demo/seed-callers.env}"; PERSONA="${DEMO_PERSONA:-Ana Demo}"
-PKI="${PKI_DIR:-}"; URL="${TTS_URL:-$([ -n "$PKI" ] && echo https || echo http)://tts:8712/v1}"; NET="${TTS_NET:-synapse_offline}"; IMAGE="${APP_IMAGE:-localhost/synapse-app:latest}"; VOICE="${VOICE:-am_michael}"
+PKI="${PKI_DIR:-}"; URL="${TTS_URL:-$([ -n "$PKI" ] && echo https || echo http)://tts:8712/v1}"; NET="${TTS_NET:-synapse_offline}"; IMAGE="${APP_IMAGE:-localhost/synapse-app:latest}"; VOICE="${VOICE:-am_echo}"
 [ -r "$CALLERS" ] || { echo "no callers file at $CALLERS (set DEMO_CALLERS)" >&2; exit 1; }
 SET="${DEMO_SET:-lost-card}"
 case "$SET" in person|upset|turns|builder) NEEDID=;; *) NEEDID=1;; esac

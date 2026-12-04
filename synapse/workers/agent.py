@@ -32,8 +32,8 @@ from synapse.workers.chat_verify import chat_verify_gate
 from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
                                     channel_of, log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
                                     report_closed, retry_first_report, save_call_memory, turn_timings, vad_min_silence, watch_finals)
-from synapse.workers.faults import (TTS_DOWN_WAV, DependencyHealth, default_probes, install_fault_handlers,
-                                    load_fixed_audio)
+from synapse.workers.faults import (DependencyHealth, default_probes, install_fault_handlers, load_fixed_audio,
+                                    tts_down_wav)
 from synapse.workers.flow_engine import ENGINES, make_engine
 from synapse.workers.flow_steps import StepRealiser
 from synapse.workers.front_door import FrontDoor
@@ -231,7 +231,7 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
     from livekit.agents import tts as tts_lib
     from livekit.plugins import openai
 
-    tts =fixed_audio.cached_tts(base_url=os.environ["TTS_URL"], api_key="local")
+    tts = fixed_audio.cached_tts(fixed_audio.call_voice(getattr(deps, "call_id", "")), base_url=os.environ["TTS_URL"], api_key="local")
     if fixed_audio.stream_settings()[1] or fixed_audio.first_chunk_chars():  # an explicit adapter, so the splitting matches the fixed-line keys
         tts = tts_lib.StreamAdapter(tts=tts, sentence_tokenizer=fixed_audio.sentence_tokenizer())
     model = make_livekit_llm("voice", agent=specialists.FRONT_DOOR, pinned=pinned_by(deps))
@@ -241,7 +241,7 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
                        model=stt_model()),
         # the model comes from the voice role in deploy/providers.toml; the default is Claude through the login profile
         llm=model if getattr(deps, "engine", None) is None else deps.engine.llm(model),  # with a flow: only the step's tools
-        # one voice for every agent so the caller hears no change at handoff
+        # one voice for every agent so the caller hears no change at handoff, picked from the call id (call_voice)
         tts=tts,
         turn_handling=turn_handling(),
         aec_warmup_duration=AEC_WARMUP,  # explicit: an unset value is also reset to 3.0 s when the caller's track links
@@ -255,17 +255,17 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
 # that cannot speak or hear. main() starts the probe thread.
 dependency_health = DependencyHealth(default_probes())
 
-_frames = None  # the recorded line for a voice outage, loaded once per process
+_frames: dict[str, list] = {}  # voice -> the recorded line for a voice outage, loaded once per process
 
 
-def fixed_frames():
-    global _frames
-    if _frames is None:
+def fixed_frames(voice: str = fixed_audio.VOICE["voice"]):
+    if voice not in _frames:
+        path = tts_down_wav(voice)
         try:
-            _frames = load_fixed_audio(TTS_DOWN_WAV)
+            _frames[voice] = load_fixed_audio(path)
         except (FileNotFoundError, ValueError) as e:  # a worker that cannot say it must not take calls
-            raise SystemExit(f"cannot load the recorded line {TTS_DOWN_WAV.name}: {type(e).__name__}") from None
-    return _frames
+            raise SystemExit(f"cannot load the recorded line {path.name}: {type(e).__name__}") from None
+    return _frames[voice]
 
 
 # LiveKit's own default is 10s and it respawns a timed-out job process at once, so a host where `import livekit.agents` takes
@@ -531,7 +531,9 @@ async def entrypoint(ctx: JobContext):
         background.add(t)
         t.add_done_callback(background.discard)
 
-    install_fault_handlers(session, fixed_frames())
+    voice = fixed_audio.call_voice(call_id)
+    log.info("call %s: voice %s", call_id, voice)
+    install_fault_handlers(session, fixed_frames(voice))
 
     @session.on("error")
     def _(ev):
@@ -760,7 +762,8 @@ def main() -> None:
     pace.settings()  # a bad SPEECH_ENDPOINT*, SPEECH_DIGIT* or SPEECH_FILLER* value stops the worker here too
     fixed_audio.stream_settings()  # a bad SPEECH_* value stops the worker here, not on the first call
     check_providers()  # likewise: a front door with no usable model stops the worker here, with the reasons in its log
-    fixed_frames()  # stops the worker here, not mid-call, when the recorded line is missing
+    for voice in fixed_audio.voices():  # a bad SPEECH_VOICE, or a voice's recorded line missing, stops the worker here, not mid-call
+        fixed_frames(voice)
     dependency_health.start()
     # the fixed lines are synthesised once, here, in the background: the worker registers and takes calls at once, and a
     # line not yet on disk is synthesised live. Each call's process loads the finished ones (fixed_audio.py).

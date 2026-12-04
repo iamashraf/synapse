@@ -16,7 +16,8 @@ const [, DEBIT, LAST4] = seed.match(new RegExp(`"(CARD-[^"]*)", "${CUST}", "(\\d
 // the fixed lines, read from the worker so the test cannot drift from it
 const lineSrc = readFileSync(`${ROOT}/synapse/workers/lines.py`, 'utf8');
 const GREETING = lineSrc.match(/^GREETING = "([^"]*)"/m)[1];
-const FILLER = [...lineSrc.match(/^FILLER = \(([^)]*)\)/m)[1].matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+// every waiting line: FILLER and the first-fire variants (rotated by default)
+const FILLER = ['FILLER', 'FILLER_FIRST'].flatMap((n) => [...lineSrc.match(new RegExp(`^${n} = \\(([^)]*)\\)`, 'm'))[1].matchAll(/"([^"]*)"/g)].map((m) => m[1]));
 const BACK_AT_MENU = lineSrc.match(/^BACK_AT_MENU = "([^"]*)"/m)[1];
 // every line code speaks: the greeting, hand-back, read-back, transfer lines, the keypad line, the outcome line "Done. Your ... is now frozen."
 // and the fixed freeze lines (not confirmed, ask again, other card dropped, late, unknown, the transfer-entry fallback)

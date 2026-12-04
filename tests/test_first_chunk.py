@@ -105,7 +105,7 @@ def test_keys_of_fixed_lines_are_unchanged(monkeypatch):
     before = dict(fa.fixed_keys())
     fa.fixed_keys.cache_clear()
     monkeypatch.setenv("SPEECH_FIRST_CHUNK_CHARS", "30")
-    assert fa.fixed_keys() == before and fa.sentences() == tuple(before.values())
+    assert fa.fixed_keys() == before and fa.sentences() == tuple(dict.fromkeys(before.values()))  # each sentence once per voice
 
 
 def test_non_ascii_text_is_kept_whole_or_cut_losslessly():

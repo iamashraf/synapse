@@ -38,8 +38,10 @@ STILL_THERE = "Are you still there?"  # the first SPEECH_AWAY_TIMEOUT of silence
 FEEDBACK_ASK = "Before you go, how was your call with us today?"  # the caller is done (workers/closing.py): asked once per call
 GOODBYE = "Thanks for calling Synapse Bank. Goodbye."  # after the feedback answer, a refusal or silence; then the call ends
 MODEL_UNAVAILABLE = "Sorry, we can't take your call right now. Please try again in a few minutes."
-FILLER = ("Let me check that.", "Still working on it, thanks for waiting.")
-FILLER_FIRST = (SPOKEN["ONE_MOMENT"], "Let me check that.", "Just a moment.")  # first-fire variants, used only with SPEECH_FILLER_VARIANTS=1
+# Waiting lines: short, said as a person would, never promising an outcome, no number words (they would be masked in the
+# transcript). FILLER is (first, follow-up); the follow-up is in no other pool, so a long wait never repeats a line.
+FILLER = ("Right, let me check that for you.", "Still looking, thanks for waiting.")
+FILLER_FIRST = (FILLER[0], "Let me have a look.", "Bear with me a moment.", "Let me just pull that up.")  # first-fire variants, rotated per call (SPEECH_FILLER_VARIANTS, on by default)
 FILLERS = frozenset((*FILLER, *FILLER_FIRST))  # every waiting line: never a turn's answer
 DIGIT_PROMPTS: frozenset[str] = frozenset()  # fixed lines that ask the caller to read digits; hearing one arms the digit pace. None yet: voice-auth adds them
 FILLER_DELAY = 0.6  # seconds of silence before the first filler (SPEECH_FILLER_DELAY); a knowledge turn that goes to the model says it at once

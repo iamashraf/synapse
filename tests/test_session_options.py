@@ -418,7 +418,8 @@ def test_fillers_are_fixed_lines_without_a_promise():
         assert not any(w in low for w in ("will", "i'll", "going to", "promise", "frozen", "done", "soon", "guarantee"))
 
 
-_PROMISE = ("will", "i'll", "going to", "promise", "frozen", "done", "soon", "guarantee")
+_PROMISE = ("will", "i'll", "going to", "promise", "frozen", "done", "soon", "guarantee",
+            "sure", "of course", "no problem", "okay", "can do")  # after "can you refund that?" these read as a yes
 
 
 def _slow_cards(tmp_path, monkeypatch, turns=1, **env):
@@ -433,16 +434,41 @@ def _slow_cards(tmp_path, monkeypatch, turns=1, **env):
 
 
 @pytest.mark.slow  # slow bank calls on the real clock
-def test_variants_are_off_by_default_so_the_first_filler_is_todays(tmp_path, monkeypatch):
+def test_variants_are_on_by_default_so_two_slow_calls_hear_two_lines(tmp_path, monkeypatch):
     h = _slow_cards(tmp_path, monkeypatch, turns=2)
-    assert [t for t in h.assistant_texts() if t in lines.FILLER_FIRST + lines.FILLER] == [lines.FILLER[0]] * 2
+    assert [t for t in h.assistant_texts() if t in lines.FILLERS] == list(lines.FILLER_FIRST[:2])
 
 
 @pytest.mark.slow  # slow bank calls on the real clock
-def test_variants_rotate_one_two_three_one_per_slow_call(tmp_path, monkeypatch):
-    h = _slow_cards(tmp_path, monkeypatch, turns=4, SPEECH_FILLER_VARIANTS="1")
+def test_variants_off_say_the_first_line_every_time(tmp_path, monkeypatch):
+    h = _slow_cards(tmp_path, monkeypatch, turns=2, SPEECH_FILLER_VARIANTS="0")
+    assert [t for t in h.assistant_texts() if t in lines.FILLERS] == [lines.FILLER[0]] * 2
+
+
+@pytest.mark.slow  # slow bank calls on the real clock
+def test_variants_rotate_one_per_slow_call(tmp_path, monkeypatch):
+    n = len(lines.FILLER_FIRST)
+    h = _slow_cards(tmp_path, monkeypatch, turns=n + 1, SPEECH_FILLER_VARIANTS="1")
     got = [t for t in h.assistant_texts() if t in lines.FILLER_FIRST]
-    assert got == [lines.FILLER_FIRST[i % 3] for i in range(4)] and len(set(got)) == 3
+    assert got == [lines.FILLER_FIRST[i % n] for i in range(n + 1)] and len(set(got)) == n
+
+
+def test_no_filler_is_heard_twice_in_a_row_across_waits_of_one_or_two_lines():
+    deps = SimpleNamespace(filler_fired=0)
+    heard = []
+    for steps in (1, 2, 2, 1, 2, 1, 1, 2, 2, 2):  # a short wait says the first line only, a long one the follow-up too
+        src = lines.filler_source(deps, True)
+        heard += [src(s) for s in range(steps)]
+    assert all(a != b for a, b in zip(heard, heard[1:])), heard
+    assert lines.FILLER[1] not in lines.FILLER_FIRST  # the follow-up never repeats the line just said
+
+
+def test_fillers_sound_like_a_person_and_carry_no_number_words():
+    from synapse.guard.patterns import DIGIT_WORDS
+    for text in lines.FILLERS:
+        words = text.lower().replace(",", "").rstrip(".").split()
+        assert len(words) <= 7 and not set(words) & set(DIGIT_WORDS), text  # short; a number word would be masked in the transcript
+        assert not any(w in text.lower() for w in _PROMISE), text
 
 
 def test_a_fast_call_does_not_use_up_a_variant(tmp_path, monkeypatch):
@@ -456,7 +482,7 @@ def test_a_fast_call_does_not_use_up_a_variant(tmp_path, monkeypatch):
 def test_the_variants_are_fixed_lines_in_the_warm_set_without_a_promise():
     from synapse.workers import fixed_audio
     assert set(lines.FILLER_FIRST) <= set(lines.fixed_lines()) and set(lines.FILLER_FIRST) <= set(fixed_audio.sentences())
-    assert len(fixed_audio.fixed_keys()) <= 122  # +2 FEEDBACK_ASK and GOODBYE; +1 STILL_THERE; +2 TURN_LIMIT; +2 the take-over line; was 70 before voice-auth added its lines (100), then +5 voice opt-in (caller-stack-1) and +9 escalation/waiting (escalation-waiting-r), +1 the escalation cap line (ADR 0097); caps warm-up size, and a fixed line is cached audio, so more of them means less live synthesis
+    assert len(fixed_audio.sentences()) <= 123  # +1 the filler rewrite (five lines, one shared); +2 FEEDBACK_ASK and GOODBYE; +1 STILL_THERE; +2 TURN_LIMIT; +2 the take-over line; was 70 before voice-auth added its lines (100), then +5 voice opt-in (caller-stack-1) and +9 escalation/waiting (escalation-waiting-r), +1 the escalation cap line (ADR 0097); caps warm-up size, and a fixed line is cached audio, so more of them means less live synthesis
     for text in lines.FILLER_FIRST:
         assert not any(w in text.lower() for w in _PROMISE)
 

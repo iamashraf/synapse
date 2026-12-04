@@ -43,7 +43,7 @@ The spec asserts every narrated claim through the console API: the voice match l
 
 ## Caller lines
 
-All from the existing default set of `scripts/demo_caller_wavs.sh` (voice `am_michael`, the enrolled voice). No new line is needed.
+All from the existing default set of `scripts/demo_caller_wavs.sh` (voice `am_echo`, the enrolled voice). No new line is needed.
 
 | File | Text | Use |
 |---|---|---|

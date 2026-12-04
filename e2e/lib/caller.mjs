@@ -252,10 +252,10 @@ export const agentText = (s, since, who = null) =>
 export const callerText = (s, since) => [...new Set(linesOf(s).filter(([t, w]) => t > since && w === 'caller').map(([, , x]) => x))].join(' ');
 
 // Asks the stack's text-to-speech (inside its container, so no port is published) for the caller's line as a wav.
-// A different voice from the agents' af_heart. Returns the wav path under results/e2e/wav/.
+// A different voice from the agents' af_heart and am_michael (fixed_audio.VOICES). Returns the wav path under results/e2e/wav/.
 export function synth(text) {
   const code = 'import json,sys,urllib.request as u\n'
-    + 'b=json.dumps({"model":"kokoro","input":sys.argv[1],"voice":"am_michael","response_format":"wav"}).encode()\n'
+    + 'b=json.dumps({"model":"kokoro","input":sys.argv[1],"voice":"am_echo","response_format":"wav"}).encode()\n'
     + 'r=u.urlopen(u.Request("http://127.0.0.1:8712/v1/audio/speech",b,{"content-type":"application/json","X-Synapse-Priority":"warm"}),timeout=60)\n'
     + 'sys.stdout.buffer.write(r.read())';
   const wav = execFileSync('podman', ['exec', 'synapse-tts-1', 'python', '-c', code, text], { timeout: 90000, maxBuffer: 64 << 20 });

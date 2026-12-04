@@ -33,7 +33,7 @@ log = logging.getLogger(__name__)
 # from this with the call's voice (call_voice), and the cache keys on both.
 # female (the default) and an American male, both in voices-v1.0.bin. Not am_echo or am_adam: the synthetic demo and
 # e2e callers speak in those (C2001's voiceprint is enrolled from am_echo), and the agent must not sound like the caller.
-VOICES = ("af_heart", "am_michael")
+VOICES = ("af_heart", "am_liam")
 VOICE = {"model": "kokoro", "voice": VOICES[0], "response_format": "wav"}
 VOICE_SETTING = "SPEECH_VOICE"  # one of VOICES speaks every call in that voice (demo recording); unset or empty: per call
 SAMPLE_RATE, SPEED = 24000, 1.0  # the openai plugin's defaults, named so a key cannot drift from what is requested

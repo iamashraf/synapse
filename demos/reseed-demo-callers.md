@@ -112,7 +112,7 @@ scripts/demo_voice_enrol.sh check results/demo-out/wav-voice results/demo-out/wa
 ```
 
 - `enrol` refuses if a key or store exists. A new key would orphan the store call-state loaded. Move both folders aside to start over.
-- `check` must print four `pass` lines: the same voice matches and the stranger does not, plain and after an Opus round trip. Measured on 2026-12-04 (am_echo): same voice +0.286 and +0.213 over the 0.5 threshold; strangers am_adam -0.302 and -0.344, af_heart -0.529 and -0.499, am_michael -0.548 and -0.496.
+- `check` must print four `pass` lines: the same voice matches and the stranger does not, plain and after an Opus round trip. Measured on 2026-12-04 (am_echo): same voice +0.286 and +0.213 over the 0.5 threshold; strangers am_adam -0.302 and -0.344, af_heart -0.529 and -0.499, am_michael -0.548 and -0.496, am_liam -0.413 and -0.364.
 - Call-state reads the store at start only. Recreate it with `STACK_DEMO=1` after the first enrolment. Its log must not show `voiceprint seed refused`.
 
 What to know:

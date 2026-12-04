@@ -48,8 +48,9 @@ class FakeSearch:
     def __init__(self, rules: dict[str, dict]):
         self.rules, self.queries = rules, []
 
-    def __call__(self, query: str) -> dict:
+    def __call__(self, query: str, tags=()) -> dict:
         self.queries.append(query)
+        self.tags = tags
         return next((b for w, b in self.rules.items() if w in query.lower()), NOT_IN)
 
 
@@ -144,7 +145,7 @@ def _after_prefetch() -> Sources:
 
 def test_transfer_tool_ends_the_reply_as_transferred():
     r = answer_question(fake_client([tool_reply("transfer", {"target": "front_door"})]), Q_SWIFT, SEARCH, TODAY)
-    assert r.status == "transferred" and r.model_calls == 1
+    assert r.status == "transferred" and r.model_calls == 1 and r.reasons == ["transfer to front_door"]
 
 
 def test_endless_searching_is_a_refusal_not_a_hang():
@@ -174,6 +175,15 @@ def test_voice_below_the_floor_a_search_that_finds_passages_is_checked_as_usual(
     sdk = FakeSDK([tool_reply("search_knowledge", {"query": "swift fee"}), text_reply("A SWIFT payment costs £15 [1].")])
     r = answer_question(ClaudeClient(10**6, sdk=sdk), Q_FOOTBALL, SEARCH, TODAY, closable=True)
     assert r.below_floor and r.status == "cited" and "costs £15" in r.spoken
+
+
+def test_the_search_uses_the_agents_domain_tags_as_the_worker_does():
+    from synapse.workers.knowledge import PRODUCTS_LOANS_TAGS
+    s = FakeSearch({})
+    answer_question(fake_client([]), Q("a030", "basic", "what is the two year mortgage rate", ("mortgage-fixed-rate",)), s, TODAY)
+    assert s.tags == PRODUCTS_LOANS_TAGS
+    answer_question(fake_client([]), Q_FOOTBALL, s, TODAY)
+    assert s.tags == ()
 
 
 def test_chat_end_call_is_refused_by_the_tool_and_the_model_carries_on():

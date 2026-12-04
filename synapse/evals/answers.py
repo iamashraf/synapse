@@ -21,7 +21,7 @@ from livekit.agents import llm
 
 from synapse.evals.answer_set import UNANSWERABLE, Question
 from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient, ClaudeUnavailable
-from synapse.evals.harness import NOT_RUN, Outcome, faithfulness, tool_schemas
+from synapse.evals.harness import AGENTS, NOT_RUN, Outcome, faithfulness, tool_schemas
 from synapse.evals.judge import ClaimVerdicts, JudgeError, Verdict, ask_judge
 from synapse.evals.stats import wilson
 from synapse.guard import mask_display, quote_untrusted
@@ -92,9 +92,9 @@ def agent_for(q: Question) -> str:
     return "products_loans" if any(d.startswith(PRODUCT_PREFIXES) for d in named) else "general_help"
 
 
-def in_process_search(index, count_tokens: Callable[[str], int], cap: int) -> Callable[[str], dict]:
-    """The service's /search answer without the HTTP: the same search and trimming."""
-    return lambda query: response_body(search.search(index, query, "verified"), query, count_tokens, cap)
+def in_process_search(index, count_tokens: Callable[[str], int], cap: int) -> Callable[..., dict]:
+    """The service's /search answer without the HTTP: the same search, the agent's domain tags, and trimming."""
+    return lambda query, tags=(): response_body(search.search(index, query, "verified", tuple(tags) or None), query, count_tokens, cap)
 
 
 def _run_check(check: KnowledgeCheck, text: str, tool: str | None) -> str:
@@ -146,8 +146,9 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
     refusal = lines.knowledge_refusal() + " " + lines.HUMAN_OFFER
     spoken = [lines.ADVICE_DISCLOSURE] if asks_for_advice(q.question) else []
     sources, low, block = Sources(), False, None
+    tags = AGENTS[r.agent].tags   # the worker searches inside its agent's domain tags (KnowledgeAgent.tags; general help has none)
     if worth_searching(q.question):
-        found = search_fn(search_query(q.question))
+        found = search_fn(search_query(q.question), tags)
         low = found.get("low_confidence") is True
         formatted = None if found["status"] == "not_in_context" else sources.number(
             select_current(found["passages"], asks_about_past(q.question, today)))
@@ -203,6 +204,7 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
             break
         if any(u["name"] not in (SEARCH_TOOL, END_CALL) for u in uses):   # transfer: code speaks for the call and ends the reply
             r.status = "transferred"
+            r.reasons = [f"{u['name']} to {u['input'].get('target', '')}"[:60] for u in uses if u["name"] not in (SEARCH_TOOL, END_CALL)]
             break
         results = []
         for u in uses:
@@ -215,7 +217,7 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
                 out = SEARCH_LIMIT
             else:
                 searches += 1
-                found = search_fn(query)
+                found = search_fn(query, tags)
                 low = low or found.get("low_confidence") is True
                 out = search_result_text(found, sources, asks_about_past(q.question, today))
             results.append({"type": "tool_result", "tool_use_id": u["id"], "content": out})

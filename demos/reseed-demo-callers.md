@@ -93,7 +93,7 @@ When is a fresh caller used up, and how to get it back:
 
 ## Voice enrolment
 
-Ana Demo (C2001) can pass the voice check on the demo stack. Only C2001 is enrolled, from a synthetic Kokoro voice (`am_michael`). Never enrol a real person's recording.
+Ana Demo (C2001) can pass the voice check on the demo stack. Only C2001 is enrolled, from a synthetic Kokoro voice (`am_echo`). Never enrol a real person's recording.
 
 | Piece | Where |
 |---|---|
@@ -136,6 +136,10 @@ What to know:
 - `DEMO_RESEED_NO_RECREATE=1` skips those checks and the recreate, and prints the command.
 - Call-state rereads the store when the file changes, so an erasure always acts on what the file holds. The recreate covers a call-state that started with no store.
 - The last line says `done; C2001 voice re-enrolled`, or names what was skipped.
+
+### After the caller voice changes: replace
+
+Make the WAVs in the new voice, then `scripts/demo_voice_enrol.sh replace <WAV folder>`. It replaces C2001's template even when one is there, keeps everything else in the store and leaves consent alone. Call-state rereads the changed file, so no recreate is needed. Run `check` after it.
 
 ### One-time key move (stacks enrolled before the key had its own folder)
 

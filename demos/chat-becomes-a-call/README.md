@@ -46,7 +46,7 @@ The plan row names a call summary. The only summary a screen shows is the desk o
 - The live demo stack (`STACK_DEMO=1`) with `SYNAPSE_CHAT_VERIFY=1` and `ESCALATION_HUMANS=1`.
 - The voiceprint store with C2001 enrolled: call-state started with `VOICEPRINT_SEED` and `VOICEPRINT_KEY_FILE` ([Voice enrolment](../reseed-demo-callers.md#voice-enrolment)).
 - The `balance` line on `account_line` (v002 live: front door with `verify_caller`, `handoff_human` to the general queue, no freeze tool).
-- Two caller WAV sets, both in the enrolled voice (`am_michael`):
+- Two caller WAV sets, both in the enrolled voice (`am_echo`):
   - `PKI_DIR=<main repo>/.pki/live/agent-client scripts/demo_caller_wavs.sh $DEMO_OUT/wav-voice` (needs `id`; make it again after each reseed)
   - `DEMO_SET=person PKI_DIR=... scripts/demo_caller_wavs.sh $DEMO_OUT/wav-person` (needs `person`, `reason`, `thanks`, `staff-hello`, `staff-help`)
 - Narration clips: `scripts/demo_narration.sh chat-becomes-a-call`.

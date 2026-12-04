@@ -531,7 +531,9 @@ async def entrypoint(ctx: JobContext):
         background.add(t)
         t.add_done_callback(background.discard)
 
-    install_fault_handlers(session, fixed_frames(fixed_audio.call_voice(call_id)))
+    voice = fixed_audio.call_voice(call_id)
+    log.info("call %s: voice %s", call_id, voice)
+    install_fault_handlers(session, fixed_frames(voice))
 
     @session.on("error")
     def _(ev):

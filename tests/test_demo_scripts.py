@@ -78,7 +78,7 @@ def branch(text: str, mode: str) -> str:
 # --- demo_voice_enrol.sh reenrol ---
 
 def test_reenrol_never_makes_a_key():
-    body = branch(ENROL, "reenrol")
+    body = branch(ENROL, "reenrol|replace")
     assert "openssl" not in body and "key.tmp" not in body and "> \"$KD" not in body
 
 
@@ -99,7 +99,16 @@ def test_reenrol_says_already_enrolled_when_c2001_is_in_the_store(tmp_path):
     root = demo_root(tmp_path)
     r = enrol(root, env_with_fakes(tmp_path, out="already enrolled"), "reenrol", str(root / "results/demo-out/wav-voice"))
     assert (r.returncode, r.stdout.strip()) == (0, "already enrolled")
-    assert "if vp.has(sys.argv[1]): print('already enrolled'); sys.exit(0)" in branch(ENROL, "reenrol")  # checked before any enrol
+    assert "if sys.argv[2]=='reenrol' and vp.has(sys.argv[1]): print('already enrolled'); sys.exit(0)" in branch(ENROL, "reenrol|replace")  # checked before any enrol
+
+
+def test_replace_runs_the_reenrol_container_with_its_mode_so_c2001_is_replaced_even_when_enrolled(tmp_path):
+    root = demo_root(tmp_path)
+    r = enrol(root, env_with_fakes(tmp_path), "replace", str(root / "results/demo-out/wav-voice"))
+    assert (r.returncode, r.stdout.strip()) == (0, "re-enrolled"), r.stderr
+    log = "\n".join(calls(tmp_path))  # one podman call; its python -c body spans lines
+    assert log.count("podman run") == 1 and log.endswith(" C2001 replace")
+    assert "-v " + str(root / ".secrets/demo/voiceprint-key") + ":/vpk:ro " in log
 
 
 @pytest.mark.parametrize("missing", ["key", "store", "wav"])

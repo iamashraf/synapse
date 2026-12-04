@@ -144,8 +144,8 @@ def test_load_fixed_audio_missing_file(tmp_path):
 def test_missing_fixed_audio_stops_startup(tmp_path, monkeypatch):
     monkeypatch.setattr(agent, "tts_down_wav", lambda voice: tmp_path / f"tts_down_{voice}.wav")
     monkeypatch.setattr(agent, "_frames", {})
-    with pytest.raises(SystemExit, match="tts_down_am_fenrir.wav"):
-        agent.fixed_frames("am_fenrir")
+    with pytest.raises(SystemExit, match="tts_down_am_michael.wav"):
+        agent.fixed_frames("am_michael")
 
 
 def test_each_voice_has_its_own_recorded_line_and_the_female_one_keeps_its_name():
@@ -262,7 +262,7 @@ def test_health_command_fails_when_a_probe_fails(monkeypatch):
     assert health.main() == 1
 
 
-@pytest.mark.parametrize("voice", ["af_heart", "am_fenrir"])
+@pytest.mark.parametrize("voice", ["af_heart", "am_michael"])
 def test_the_shipped_tts_down_recording_loads(voice):
     """ADR 0062: the worker refuses to start without it, so the repo must carry a real, audible recording per voice."""
     import wave

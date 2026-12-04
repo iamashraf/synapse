@@ -286,8 +286,8 @@ def tool_names(a):
 
 
 def test_agents_expose_only_their_tools():
-    assert tool_names(FrontDoor()) == {"check_verification", "forget_me", "transfer", "verify_caller"}
-    assert tool_names(LostCard()) == {"list_cards", "request_freeze", "recall_memory", "transfer", "check_balance", "list_transactions", "order_replacement_card"}
+    assert tool_names(FrontDoor()) == {"check_verification", "end_call", "forget_me", "transfer", "verify_caller"}
+    assert tool_names(LostCard()) == {"end_call", "list_cards", "request_freeze", "recall_memory", "transfer", "check_balance", "list_transactions", "order_replacement_card"}
 
 
 def test_agent_server_defaults_to_loopback():

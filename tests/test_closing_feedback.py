@@ -1,12 +1,13 @@
 """Goodbye before ending: the caller says they are done, the model calls end_call, code asks once for feedback; the next
 end_call (an answer or a refusal) or a silence says the goodbye and ends the call. A new request instead carries on.
-Behind SYNAPSE_CLOSING_FEEDBACK=1 (on for every test here but the one that checks the default)."""
+On by default; SYNAPSE_CLOSING_FEEDBACK=0 turns it off (set to 1 here, so a developer's environment cannot switch it off)."""
 import asyncio
 
 import pytest
 from fake_llm import call, calls, say
 from session_harness import fake_job_ctx, harness, lost_card_harness, run_shutdown
 from test_idle_caller import idle, said, watched
+from test_knowledge_agents import ISA, ISA_P, kharness, placement, tool_out  # noqa: F401 (placement: a fixture)
 
 from livekit.agents import AgentTask
 from synapse.workers import agent, lines
@@ -24,9 +25,14 @@ def switched_on(monkeypatch):
     monkeypatch.setenv("SYNAPSE_CLOSING_FEEDBACK", "1")
 
 
-def test_off_by_default_no_agent_holds_the_tool(monkeypatch):
+def test_on_by_default(monkeypatch):
     monkeypatch.delenv("SYNAPSE_CLOSING_FEEDBACK")
-    assert "end_call" not in {t.id for t in FrontDoor().tools} | {t.id for t in LostCard().tools}
+    assert all("end_call" in {t.id for t in a().tools} for a in (FrontDoor, LostCard, GeneralHelp))
+
+
+def test_switched_off_no_agent_holds_the_tool(monkeypatch):
+    monkeypatch.setenv("SYNAPSE_CLOSING_FEEDBACK", "0")
+    assert not any("end_call" in {t.id for t in a().tools} for a in (FrontDoor, LostCard, GeneralHelp))
 
 
 def settle(h):
@@ -114,10 +120,45 @@ def test_a_flow_call_offers_the_tool_and_ends_the_same_way(tmp_path, monkeypatch
     assert said(h)[-2:] == [lines.FEEDBACK_ASK, lines.GOODBYE] and h.closed
 
 
-def test_every_agent_but_a_knowledge_one_holds_the_tool():
-    # a knowledge agent answers "thanks, bye" in code (ACK_LINE) and searches the rest, so a feedback answer never reaches its model
-    assert "end_call" in {t.id for t in FrontDoor().tools} and "end_call" in {t.id for t in LostCard().tools}
-    assert "end_call" not in {t.id for t in GeneralHelp().tools}
+# --- a knowledge agent: code answers acks and searches the rest, so "thanks, bye" closes from code and the answer to the
+# feedback question skips the search and reaches the model with end_call
+
+def test_on_a_knowledge_agent_thanks_bye_asks_for_feedback_from_code(tmp_path, placement):
+    h = watched(kharness(tmp_path))
+    h.run("No, that's everything, thanks")
+    assert said(h)[-1] == lines.FEEDBACK_ASK and h.llm.requests == [] and h.knowledge.calls == [] and not h.closed
+
+
+def test_on_a_knowledge_agent_a_plain_thanks_is_still_the_ack_line(tmp_path, placement):
+    h = watched(kharness(tmp_path))
+    h.run("thanks")
+    assert said(h)[-1] == lines.ACK_LINE and h.deps.closing == ""
+
+
+def test_on_a_knowledge_agent_the_feedback_answer_reaches_the_model_and_the_call_ends(tmp_path, placement):
+    answer = "It was really helpful, thank you"
+    h = watched(kharness(tmp_path, responses=[call(answer, "end_call")]))
+    h.run("thanks, bye")
+    h.run(answer)
+    settle(h)
+    assert said(h)[-2:] == [lines.FEEDBACK_ASK, lines.GOODBYE] and h.knowledge.calls == [] and h.closed
+    assert lines.knowledge_refusal() not in said(h)
+
+
+def test_on_a_knowledge_agent_a_new_question_after_the_ask_is_searched_and_cited(tmp_path, placement):
+    q = "What is the ISA rate please"
+    h = watched(kharness(tmp_path, knowledge={"isa rate": ISA},
+                         responses=[call(q, "search_knowledge", query="isa rate"), say(tool_out(ISA_P), "The Cash ISA pays 3.10% AER [1].")]))
+    h.run("thanks, bye")
+    h.run(q)
+    assert h.assistant_texts()[-1].startswith("The Cash ISA pays 3.10% AER.") and not h.closed and h.deps.closing == "answered"
+
+
+def test_on_a_knowledge_agent_switched_off_thanks_bye_is_the_ack_line(tmp_path, placement, monkeypatch):
+    monkeypatch.setenv("SYNAPSE_CLOSING_FEEDBACK", "0")
+    h = watched(kharness(tmp_path))
+    h.run("thanks, bye")
+    assert said(h)[-1] == lines.ACK_LINE and h.llm.requests == []
 
 
 def _entry(monkeypatch):

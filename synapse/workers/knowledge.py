@@ -20,7 +20,7 @@ from livekit.agents.telemetry import tracer
 from opentelemetry import trace
 
 from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, OLD_SEARCH, SEARCH_LIMIT, Sources, asks_about_past,
-                                       asks_for_advice, asks_for_human, is_ack, is_routing, search_query, search_result_text, select_current, worth_searching)
+                                       asks_for_advice, asks_for_human, is_ack, is_farewell, is_routing, search_query, search_result_text, select_current, worth_searching)
 from synapse.guard import mask_display
 from synapse.knowledge.check import KnowledgeCheck
 from synapse.knowledge.passages import DOMAIN_TAGS
@@ -33,6 +33,7 @@ from synapse.workers import lines, pace
 from synapse.workers.escalation_lines import escalation_line
 from synapse.workers.human import speak_answer
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
+from synapse.workers.closing import can_close, close
 from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers, record_dropped
 from synapse.workers.output import MaskCheck
 
@@ -194,7 +195,6 @@ def _is_no(text: str) -> bool:
 
 class KnowledgeAgent(SynapseAgent):
     tags: tuple[str, ...] = ()   # knowledge domain tags: searches look only inside them (any one matches); empty searches everything
-    closes_calls = False  # code answers a "thanks, bye" (ACK_LINE) and searches the rest, so a feedback answer would never reach the model
     def __init__(self, **kw):
         super().__init__(**kw)
         if bad := [t for t in self.tags if t not in DOMAIN_TAGS]:
@@ -424,19 +424,30 @@ class KnowledgeAgent(SynapseAgent):
     async def on_user_turn_completed(self, turn_ctx, new_message):
         raw = new_message.text_content or ""  # before the guard may quote it: the search and the checks use the caller's words
         self._began, self._first, self._asked = time.monotonic(), None, raw
+        try:
+            answering = self._closes and self.session.userdata.closing == "asked"  # read before the base hook marks it answered
+        except RuntimeError:  # no session (a hook run alone)
+            answering = False
         await super().on_user_turn_completed(turn_ctx, new_message)
         try:
-            await self._turn(turn_ctx, new_message, raw)
+            await self._turn(turn_ctx, new_message, raw, answering)
         except StopResponse:  # code answered (an ack, a refusal, the offer's yes): the framework drops the masked message
             record_dropped(self.session, new_message)
             raise
 
-    async def _turn(self, turn_ctx, new_message, raw: str) -> None:
+    async def _turn(self, turn_ctx, new_message, raw: str, answering: bool) -> None:
         await self._answer_offer(new_message)  # before the flush: a yes links the escalation to the record still waiting to be posted
         self._flush_soon()
         self._reset_draft()
         self._refusal, self._searches, self._model_calls, self._fillers = lines.knowledge_refusal(), 0, 0, 0
+        if answering:  # the answer to the feedback question, or a new request: the model decides (end_call, or a search)
+            self._prefetched = {"id": new_message.id, "texts": {raw, new_message.text_content or ""}, "result": None}  # no lookup in llm_node
+            return
         if is_ack(raw):
+            if self._closes and is_farewell(raw) and can_close(deps := self.session.userdata, self.session):  # "thanks, bye": what end_call does, from code
+                close(self.session, deps)
+                self._record("ack", spoken=lines.GOODBYE if deps.closing == "done" else lines.FEEDBACK_ASK)
+                raise StopResponse()
             self.session.say(lines.ACK_LINE)
             self._record("ack", spoken=lines.ACK_LINE)
             raise StopResponse()

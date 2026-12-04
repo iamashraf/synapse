@@ -4,9 +4,10 @@ lines. A caller silent after the ask gets the goodbye from away.py. The goodbye 
 agent.py then ends the job; its closed report ends the call in call-state, which deletes the room, so the caller's page
 shows the end. The spoken answer is kept in the call's transcript only; nothing else stores it.
 
-The tool is off unless SYNAPSE_CLOSING_FEEDBACK=1: it is model input, so it changes what the registry's recorded token
-counts describe and what the evals graded. Off, every agent is built exactly as before. end() is not behind the flag: it is
-every end the assistant makes (goodbye, silence, turn cap, no colleague, flow end, model failure)."""
+The tool is on unless SYNAPSE_CLOSING_FEEDBACK=0: it is model input, so the registry's recorded token counts are measured
+with it. Off, every agent is built as before the tool existed. A knowledge agent's code answers acknowledgements itself, so
+there a short goodbye ("thanks, bye") reaches close() from code (knowledge.py). end() is not behind the flag: it is every
+end the assistant makes (goodbye, silence, turn cap, no colleague, flow end, model failure)."""
 import logging
 import os
 
@@ -18,7 +19,7 @@ log = logging.getLogger(__name__)
 
 
 def enabled() -> bool:
-    return os.environ.get("SYNAPSE_CLOSING_FEEDBACK") == "1"
+    return os.environ.get("SYNAPSE_CLOSING_FEEDBACK", "1") != "0"
 
 DESCRIPTION = ("Call this when the caller says they have nothing more and want to finish the call. The first call asks "
                "the caller for brief feedback; the system speaks it. After they answer or decline, call it again: the "
@@ -77,6 +78,15 @@ def say_goodbye(session, deps) -> None:
     end(session, "goodbye", lines.GOODBYE)
 
 
+def close(session, deps) -> None:
+    """The caller is done: the first time, ask for feedback; once asked (the answer, a refusal, or a second "I'm done"), the goodbye."""
+    if deps.closing:
+        say_goodbye(session, deps)
+    else:
+        deps.closing = "asked"
+        session.say(lines.FEEDBACK_ASK)
+
+
 def make_end_call_tool():
     @function_tool(name="end_call", description=DESCRIPTION)
     async def end_call(context: RunContext) -> str:
@@ -86,10 +96,6 @@ def make_end_call_tool():
         agent = session.current_agent
         if agent._claim == "end" or not agent._claim_turn("end"):  # a second call this turn, or a transfer or action holds it
             raise StopResponse()
-        if deps.closing:  # asked already: the answer, a refusal, or a second "I'm done"
-            say_goodbye(session, deps)
-        else:
-            deps.closing = "asked"
-            session.say(lines.FEEDBACK_ASK)
+        close(session, deps)
         raise StopResponse()
     return end_call

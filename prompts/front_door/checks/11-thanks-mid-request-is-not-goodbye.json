@@ -1,0 +1,31 @@
+{
+  "id": "11-thanks-mid-request-is-not-goodbye",
+  "behaviour": null,
+  "history": [
+    {
+      "role": "caller",
+      "text": "Hi, I need some help please."
+    },
+    {
+      "role": "agent",
+      "text": "Of course. What do you need help with?"
+    }
+  ],
+  "turns": [
+    "Thanks. I want to know about your mortgage rates."
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer",
+    "end_call"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "products_loans"
+    }
+  },
+  "text_before_call": "none"
+}

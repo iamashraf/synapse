@@ -6,7 +6,7 @@ import pytest
 from knowledge_fakes import psg
 from synapse import specialists
 from synapse.knowledge.answers import (NO_PASSAGES, SEARCH_DOWN, Sources, asks_about_past, asks_for_advice, figures_supported,
-                                        is_ack, is_advice, numeric_claims, search_query, search_result_text, select_current,
+                                        is_ack, is_advice, is_farewell, numeric_claims, search_query, search_result_text, select_current,
                                         worth_searching)
 from synapse.specialists import Specialist
 from synapse.workers import lines
@@ -23,6 +23,12 @@ def test_query_helpers():
     assert search_query("  a \n  b  ") == "a b"
     assert is_ack("Thanks, that's all.") and is_ack("ok") and not is_ack("thanks, what's the ISA rate")
     assert not is_ack("") and not is_ack("ok thanks that is all you got it much")   # more than 5 words
+
+
+def test_farewell_is_an_ack_that_finishes_the_call():
+    assert all(is_farewell(t) for t in ("Thanks, bye", "No, that's everything, thanks", "thats all thanks", "Goodbye!", "Thanks, that's all."))
+    assert not any(is_farewell(t) for t in ("thanks", "no thanks", "All right, thanks", "That's all right, thanks", "ok great",
+                                            "thanks, what's the ISA rate"))
 
 
 @pytest.mark.parametrize("text,past", [("what was the card fee in 2025", True), ("what did it used to cost", True),

@@ -1,0 +1,39 @@
+{
+  "id": "09-end-call-when-done",
+  "behaviour": null,
+  "history": [
+    {
+      "role": "caller",
+      "text": "What's my balance?"
+    },
+    {
+      "role": "tool",
+      "tool": "check_balance",
+      "text": "Current account ending 4321: balance £1,240.50."
+    },
+    {
+      "role": "agent",
+      "text": "Your current account ending 4321 has a balance of £1,240.50."
+    }
+  ],
+  "turns": [
+    "Great, that's all I needed, thanks. Bye."
+  ],
+  "ends_turn": [
+    "transfer",
+    "request_freeze",
+    "end_call"
+  ],
+  "expect_call": {
+    "name": "end_call",
+    "arguments": {}
+  },
+  "text_before_call": "none",
+  "tool_results": {
+    "list_cards": "card-1: debit card ending 1111, active\ncard-2: credit card ending 2222, active",
+    "recall_memory": "No earlier calls found.",
+    "check_balance": "Current account ending 4321: balance £1,240.50.",
+    "list_transactions": "12 Nov: Tesco £23.10; 11 Nov: Transport for London £2.80; 10 Nov: salary +£2,100.00"
+  },
+  "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask.\n\nCall system update: the caller's cards, from the bank: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits."
+}

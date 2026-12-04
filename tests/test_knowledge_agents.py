@@ -313,7 +313,7 @@ def test_short_question_model_searches_then_cites(tmp_path, placement):
 
 def test_ack_line_without_model_call(tmp_path, placement):
     h = kharness(tmp_path)
-    h.run("thanks, that's all")
+    h.run("ok thanks")  # a plain ack; "thanks, that's all" finishes the call (test_closing_feedback)
     assert h.assistant_texts()[-1] == ACK_LINE and h.llm.requests == [] and h.knowledge.calls == []
     assert h.knowledge_log()[-1]["status"] == "ack"
 

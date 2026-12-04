@@ -21,7 +21,8 @@ SEARCH_DOWN = "Search is unavailable right now."
 NO_PASSAGES = "No passages found for that query."
 OLD_SEARCH = "Passages from an earlier answer are not shown again. Call search_knowledge if you need them."
 ACK_WORDS = frozenset({"thanks", "thank", "you", "ok", "okay", "great", "cheers", "fine", "perfect", "lovely", "cool", "right", "no",
-                       "that's", "thats", "all", "bye", "goodbye", "got", "it", "much"})
+                       "that's", "thats", "all", "everything", "bye", "goodbye", "got", "it", "much"})
+FAREWELL = re.compile(r"\b(?:bye|goodbye|that'?s (?:all|everything)\b(?! right))")  # in an ack: the caller is finishing the call ("that's all right" is not)
 _WORD = re.compile(r"\w+")
 _PAST = re.compile(r"\b(last year|previous|used to|back in|old rate|old fee|before the change)\b", re.I)
 _YEAR = re.compile(r"\b(?:19|20)\d{2}\b")   # shortcut: a run such as 1500 is read as an amount, not a year; widen if a past year outside 1900-2099 matters
@@ -67,9 +68,18 @@ def search_query(text: str) -> str:
     return q[:cut if cut > 0 else MAX_QUERY_CHARS].rstrip()
 
 
+def _ack_words(text: str) -> list[str]:
+    return [w.strip(".,!?;:\"") for w in text.lower().split()]
+
+
 def is_ack(text: str) -> bool:
-    words = [w.strip(".,!?;:\"") for w in text.lower().split()]
+    words = _ack_words(text)
     return 1 <= len(words) <= 5 and all(w in ACK_WORDS for w in words)
+
+
+def is_farewell(text: str) -> bool:
+    """An acknowledgement that finishes the call ("thanks, bye", "no, that's all"); a bare "thanks" or "no thanks" is not one."""
+    return is_ack(text) and bool(FAREWELL.search(" ".join(_ack_words(text))))
 
 
 def asks_about_past(text: str, today: date) -> bool:

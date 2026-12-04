@@ -83,7 +83,7 @@ CALLSTATE = {
     "GET /calls/{call_id}/directives": {"agent"},
     **{route: {"console"} for route in (
         "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/leaving", "POST /staff/wrapup", "GET /staff/escalations/offers", "GET /staff/monitor", "POST /staff/calls/{call_id}/monitor", "DELETE /staff/calls/{call_id}/monitor", "POST /staff/calls/{call_id}/take_over", "GET /staff/escalations/aside", "POST /staff/calls/{call_id}/monitor/renew",
-        "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline", "POST /staff/escalations/{eid}/say", "POST /staff/escalations/{eid}/hand_back", "GET /staff/escalations/mine", "GET /staff/escalations/handled",
+        "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline", "POST /staff/escalations/{eid}/say", "POST /staff/escalations/{eid}/hand_back", "POST /staff/escalations/{eid}/end_call", "GET /staff/escalations/mine", "GET /staff/escalations/handled",
         "GET /staff/routing/mode", "PUT /staff/routing/mode", "GET /staff/escalations/{eid}/transfer_targets", "POST /staff/escalations/{eid}/transfer")},
     "GET /demo/simulator": {"console"},  # demo seed only: policy_for drops it while the route is absent
     "POST /test/reset_bank": {"e2e"},  # test posture only: policy_for drops it while the route is absent

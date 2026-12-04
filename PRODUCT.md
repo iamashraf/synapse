@@ -35,6 +35,7 @@ Speech runs locally (Whisper and Kokoro); no cloud speech. Flows are versioned, 
   - The customer chat says when a person is coming, has joined and has left (ADR 0091).
   - A wrap-up saved after it ran out still records the disposition (ADR 0090).
   - The desk button says Hand back to AI. It returns the call to the AI and does not end it.
+  - Next to it, End call ends the call after a confirm. Only the person holding the live call can use it. The end reason is `staff_end`.
   - A supervisor can take over a live call and work it from the desk (ADR 0098).
   - The team tiles show service level, speed of answer, handle time and returns, last hour and today (ADR 0093).
   - A voice caller gets a fresh room token on every join, so a rejoin works (ADR 0096).

@@ -7,6 +7,7 @@ export const deskTestIds = {
   awayReason: 'desk-away-reason',
   transfer: 'desk-transfer',
   handBack: 'desk-hand-back',
+  endCall: 'desk-end-call',
   handedBack: 'desk-handed-back',
   wrapupTransferred: 'desk-wrapup-transferred',
   revoked: 'desk-live-revoked',

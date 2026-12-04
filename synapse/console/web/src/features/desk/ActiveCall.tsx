@@ -2,13 +2,13 @@ import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, type AcceptHandoff } from '@/api';
 import { isCallLiveStale, useCallLive } from '@/live';
-import { Banner, Button, ErrorState, Field, Panel, Pill, SkeletonRows, Transcript, type Turn } from '@/ui';
+import { Banner, Button, ConfirmDialog, ErrorState, Field, Panel, Pill, SkeletonRows, Transcript, type Turn } from '@/ui';
 import { messages as m } from './messages';
 import { useAside, useCallTranscript, usePendingReplies, useSetPendingReplies } from './queries';
 import { deskTestIds } from './testIds';
 import { VoiceError, type JoinAside, type JoinVoice, type VoiceSession } from './voice';
 import { useSay } from './useSay';
-import { useEnd } from './useEnd';
+import { useEnd, useEndCall } from './useEnd';
 import { HandBackDialog } from './HandBackDialog';
 import { TransferDialog } from './TransferDialog';
 
@@ -156,6 +156,8 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, on
   const fallback = historyTurns(handoff);
   const ended = detail.data?.state === 'ended' || live.status === 'ended';
   const end = useEnd(handoff.eid);
+  const endCall = useEndCall(handoff.eid);
+  const [ending, setEnding] = useState(false);
   const [handingBack, setHandingBack] = useState(false);
   const [transferring, setTransferring] = useState(false);
   const [audioOn, setAudioOn] = useState(false);
@@ -173,11 +175,23 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, on
           <Pill tone={ended ? 'unverified' : 'live'}>{ended ? m.call.ended : m.call.live}</Pill>
           {!ended && <Button variant="danger" loading={end.isPending} onClick={() => { if (!end.isPending) end.mutate(undefined, { onSuccess: onWrapUp }); }}>{end.isPending ? m.call.ending : m.call.end}</Button>}
           {!ended && <Button data-testid={deskTestIds.handBack} onClick={() => { setHandingBack(true); }}>{m.call.endWithSummary}</Button>}
+          {!ended && <Button variant="danger" data-testid={deskTestIds.endCall} {...(connected ? {} : { disabledReason: m.endCall.joinFirst, reasonAs: 'tooltip' as const })} onClick={() => { setEnding(true); }}>{m.call.endCall}</Button>}
           {canTransfer && <Button icon="users" data-testid={deskTestIds.transfer} {...(notLive === undefined ? {} : { disabledReason: notLive })} onClick={() => { setTransferring(true); }}>{m.transfer.open}</Button>}
           <Button variant={ended ? 'primary' : 'default'} onClick={onWrapUp}>{m.call.wrapUp}</Button>
         </div>
         {end.isError && <Banner tone="danger" role="alert" title={m.call.endFailed.title}>{m.call.endFailed.body}</Banner>}
       </Panel>
+      <ConfirmDialog
+        open={ending}
+        tone="danger"
+        title={m.endCall.title}
+        consequence={m.endCall.consequence}
+        confirmLabel={m.endCall.confirm}
+        busy={endCall.isPending}
+        problem={endCall.isError && <Banner tone="danger" role="alert" title={m.endCall.failed.title}>{m.endCall.failed.body}</Banner>}
+        onConfirm={() => { endCall.mutate(undefined, { onSuccess: () => { setEnding(false); onWrapUp(); } }); }}
+        onCancel={() => { if (!endCall.isPending) { endCall.reset(); setEnding(false); } }}
+      />
       <HandBackDialog open={handingBack} eid={handoff.eid} onClose={() => { setHandingBack(false); }} onHandedBack={onHandedBack} />
       {canTransfer && <TransferDialog open={transferring} ended={ended} eid={handoff.eid} onClose={() => { setTransferring(false); }} onTransferred={(name) => { setTransferring(false); onTransferred?.(name); }} />}
       {handoff.kind === 'voice' && <Voice handoff={handoff} joinVoice={joinVoice} onJoined={setAudioOn} />}

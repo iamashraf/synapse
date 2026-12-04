@@ -1,7 +1,7 @@
 """The agent desk: /api/agent/* proxies call-state's /staff escalation routes for the signed-in agent.
 
 The staff token proves the gateway; X-Staff-User is the session's user name, never anything the browser sent.
-Presence, accept, decline, say, end, restore (mine), leaving, wrap-up and transfer are audited (an attempt row before call-state is asked, so an audit outage
+Presence, accept, decline, say, end (hand back), end call, restore (mine), leaving, wrap-up and transfer are audited (an attempt row before call-state is asked, so an audit outage
 blocks the change, then the outcome). Accept's LiveKit token goes to the caller untouched and is never logged.
 """
 import hashlib
@@ -296,6 +296,11 @@ def build_router(calls: CallsConfig) -> APIRouter:
         # With a body: the closed summary the assistant reads next and the disposition, saved with the hand-back
         return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/hand_back", body.model_dump() if body else None,
                            audited="agent.end")
+
+    @r.post("/escalations/{eid}/end-call")
+    async def end_call(eid: str, request: Request, who: Subject = Depends(require(ACTION))):
+        # end the call for the caller; only the owner's live escalation (call-state's check). The agent moves to wrap-up
+        return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/end_call", audited="agent.end_call")
 
     @r.get("/escalations/{eid}/transfer-targets", response_model=Targets)
     async def transfer_targets(eid: str, request: Request, who: Subject = Depends(require("desk.transfer"))):

@@ -102,6 +102,7 @@ const endedReasons: Readonly<Record<string, string>> = {
   hangup: 'Caller hung up', caller_left: 'Caller left (connection closed)', goodbye: 'Agent said goodbye',
   lapse: 'Agent ended: caller silent', turn_limit: 'Agent ended: turn limit', no_colleague: 'Agent ended: no colleague free',
   flow_end: 'Agent ended: flow finished', agent_fault: 'Agent ended: system fault', observer_end: 'Ended by the observer',
+  staff_end: 'Ended by the person on the call',
   closed: 'Closed by the system', expired: 'Timed out',
 };
 const chatEndedReasons: Readonly<Record<string, string>> = { ...endedReasons, hangup: 'Customer ended the chat' };

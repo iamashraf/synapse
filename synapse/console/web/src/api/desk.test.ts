@@ -71,9 +71,9 @@ describe('desk parsers', () => {
 
 describe('desk endpoints', () => {
   it('lists the gateway routes in foundationRoutes', () => {
-    const wanted = ['PUT /api/agent/presence', 'POST /api/agent/heartbeat', 'POST /api/agent/leaving', 'GET /api/agent/escalations/offers', 'GET /api/agent/escalations/mine', 'POST /api/agent/escalations/{eid}/accept', 'POST /api/agent/escalations/{eid}/decline', 'POST /api/agent/escalations/{eid}/say', 'POST /api/agent/escalations/{eid}/end', 'POST /api/agent/wrapup'];
+    const wanted = ['PUT /api/agent/presence', 'POST /api/agent/heartbeat', 'POST /api/agent/leaving', 'GET /api/agent/escalations/offers', 'GET /api/agent/escalations/mine', 'POST /api/agent/escalations/{eid}/accept', 'POST /api/agent/escalations/{eid}/decline', 'POST /api/agent/escalations/{eid}/say', 'POST /api/agent/escalations/{eid}/end', 'POST /api/agent/escalations/{eid}/end-call', 'POST /api/agent/wrapup'];
     expect(foundationRoutes.map((r) => `${r.method} ${r.path}`)).toEqual(expect.arrayContaining(wanted));
-    for (const e of [endpoints.agentPresence, endpoints.agentHeartbeat, endpoints.agentLeaving, endpoints.agentOffers, endpoints.agentMine, endpoints.agentAccept, endpoints.agentDecline, endpoints.agentSay, endpoints.agentEnd, endpoints.agentWrapup]) {
+    for (const e of [endpoints.agentPresence, endpoints.agentHeartbeat, endpoints.agentLeaving, endpoints.agentOffers, endpoints.agentMine, endpoints.agentAccept, endpoints.agentDecline, endpoints.agentSay, endpoints.agentEnd, endpoints.agentEndCall, endpoints.agentWrapup]) {
       expect(wanted).toContain(`${e.method} ${e.path}`);
     }
   });

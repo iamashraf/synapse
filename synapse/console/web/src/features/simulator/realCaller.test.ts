@@ -90,7 +90,7 @@ describe('real caller: chat', () => {
     expect(events.at(-1)).toEqual({ type: 'ended', reason: 'expired' });
   });
 
-  it.each(['caller_left', 'goodbye', 'lapse', 'turn_limit', 'no_colleague', 'flow_end', 'agent_fault', 'observer_end'])('carries the end reason %s as call-state sent it', async (reason) => {
+  it.each(['caller_left', 'goodbye', 'lapse', 'turn_limit', 'no_colleague', 'flow_end', 'agent_fault', 'observer_end', 'staff_end'])('carries the end reason %s as call-state sent it', async (reason) => {
     const { t, events } = setup((url) => created(url) ?? sseResponse([`event: state\ndata: {"state":"ended","channel":"chat","reason":"${reason}"}\n\n`]));
     await t.create('chat', 'l', 'c');
     await settle();

@@ -36,7 +36,7 @@ _TEMPLATES = [
     "call locked", "guard lock engaged", "guard escalation requested", "guard escalation not queued",
     "escalation queued", "escalation offered", "escalation connecting", "escalation live", "escalation returned",
     "escalation unstaffed", "escalation closed", "escalation transferred", "escalation transfer refused", "escalation transfer repeat", "escalation offer accepted", "escalation offer declined",
-    "escalation wrap-up saved", "escalation person turn", "no such person turn", "person turn not current", "summary off", "summary refused", "jobs unavailable", "job gone", "seq repeat", "escalation handed back", "monitor started", "monitor stopped", "escalation taken over", "take-over refused", "own call unlock refused", "call not monitorable", "no human agent", "monitor limit", "escalation state restored", "routing mode changed",
+    "escalation wrap-up saved", "escalation person turn", "no such person turn", "person turn not current", "summary off", "summary refused", "jobs unavailable", "job gone", "seq repeat", "escalation handed back", "staff ended call", "monitor started", "monitor stopped", "escalation taken over", "take-over refused", "own call unlock refused", "call not monitorable", "no human agent", "monitor limit", "escalation state restored", "routing mode changed",
     # observer and supervisor interventions, staff reviews (human in the loop)
     "coach note stored", "coach limit", "coach too soon", "review open", "waiting for a person", "observer end", "observer flag",
     "observer redirect", "review pending", "review opened", "review claimed", "review approved", "review edited", "review rejected",
@@ -81,7 +81,7 @@ _TEMPLATES = [
     # a long call's context rebuilt or handed to a person (synapse/workers/compaction.py)
     "context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld",
     # why a call ended (synapse/callstate/store.py END_REASONS; "expired" is above): the chain's call.end row
-    "hangup", "caller_left", "goodbye", "lapse", "turn_limit", "no_colleague", "flow_end", "agent_fault", "observer_end", "closed",
+    "hangup", "caller_left", "goodbye", "lapse", "turn_limit", "no_colleague", "flow_end", "agent_fault", "observer_end", "staff_end", "closed",
     # studio job queue (synapse/studio/jobs.py): one row per transition
     "job queued", "job claimed", "job reclaimed", "job said", "job limit", "job unavailable", "job ended", "job done", "job abandoned",
 ]

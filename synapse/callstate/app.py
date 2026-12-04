@@ -3354,7 +3354,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     if os.environ.get("ESCALATION_HUMANS") == "1":  # human agents: off unless set
         esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows, decider=decider,
                                                                     lk_key=lk_key, lk_secret=lk_secret, dispatcher=dispatcher,
-                                                                    taken=taken_from_ai)
+                                                                    taken=taken_from_ai,
+                                                                    end_call=lambda cid: finish(get_call(cid), "end", "staff_end"))
         app.router.routes.extend(esc_router.routes)
         if demo_seed:  # the demo's second queue, so a transfer has somewhere to go; no agent maps to it
             with app.state.escalation.store.tx():

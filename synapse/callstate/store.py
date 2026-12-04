@@ -46,6 +46,7 @@ END_REASONS = {
     "flow_end": "agent",        # the flow reached an end step
     "agent_fault": "agent",     # the model or a speech service failed: the closing line, or the library gave up
     "observer_end": "supervisor",  # the observer ended a risky call
+    "staff_end": "person",      # the person holding the call ended it from the desk
     "closed": "system",         # the worker's job ended with no reason above (an older worker, a drain)
     "expired": "system",        # call-state's own end: never joined, over its length, idle chat, no agent
 }

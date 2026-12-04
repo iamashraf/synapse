@@ -305,6 +305,7 @@ async def entrypoint(ctx: JobContext):
             ctx.shutdown("token replaced")
     client.on_fenced = memory.on_fenced = leave
     failures = deps.failures
+    lost = relieved = False  # the session closed while a person had the call; then this job left so a new assistant comes
     session = None  # set once the caller has joined
     live_sink = None  # set right after session.start: our own synchroniser's text end (live_transcript.install)
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
@@ -332,7 +333,10 @@ async def entrypoint(ctx: JobContext):
         """The closed report carries why (store.END_REASONS); call-state ends the call once and deletes its room, so the page
         sees the end. When the assistant ended the call and call-state never heard it, the worker deletes the room itself:
         left with the caller in it, the watcher would redispatch a worker that greets them again after the goodbye. The
-        watcher then ends the call as caller_left (it cannot tell the assistant ended it)."""
+        watcher then ends the call as caller_left (it cannot tell the assistant ended it). A job that made way for a new
+        assistant (relieve) reports nothing: the call goes on."""
+        if relieved:
+            return
         try:
             told = await asyncio.wait_for(report_closed(client, deps.end_reason or "closed"), CLOSED_BUDGET)
         except TimeoutError:
@@ -497,8 +501,19 @@ async def entrypoint(ctx: JobContext):
         await bounded("last lines", CLOSED_BUDGET, transcript.join)
         ctx.shutdown("agent ended")
 
+    def relieve() -> None:
+        """The session closed while a person had the call. Once the person no longer has it (a hand-back, a lost staff
+        connection), this job leaves the room without ending the call: the watcher sees no agent and redispatches one
+        that resumes from the record (no new-call greeting). Until then the job stays: it relays the person's audio events."""
+        nonlocal relieved
+        if lost and not relieved and not person_has_call(deps):
+            relieved = True
+            log.warning("call %s: the assistant was lost while a person had the call; leaving for a new one", call_id)
+            ctx.shutdown("assistant lost")
+
     @session.on("close")
     def _(ev):
+        nonlocal lost
         deps.digit_pace.release()  # the window timer must not outlive the call
         save()
         why = getattr(ev, "reason", None)
@@ -510,6 +525,7 @@ async def entrypoint(ctx: JobContext):
             return
         if person_has_call(deps):  # a person has the call (or is connecting to it): it stays theirs
             log.warning("call %s: the assistant stopped (%s) while a person has the call; the call goes on", call_id, deps.end_reason)
+            lost = True  # relieve() makes way for a new assistant when the call comes back
             return
         t = asyncio.create_task(hang_up())  # a session close alone leaves the job, and the caller, in the room
         background.add(t)
@@ -635,6 +651,7 @@ async def entrypoint(ctx: JobContext):
         def on_mode(mode: str) -> None:
             was = deps.mode
             set_mode(deps, mode)
+            relieve()
             if was == "active" and deps.mode == "passive":  # a person took the call from the assistant: it stops talking now
                 try:
                     session.interrupt(force=True)
@@ -664,6 +681,7 @@ async def entrypoint(ctx: JobContext):
             if p.identity.startswith(AGENT_PREFIX):
                 staff.left(p.identity)
                 relay(p.identity, "participant_left")
+                relieve()
         ctx.room.on("participant_disconnected", staff_left)
         for p in list(ctx.room.remote_participants.values()):  # a staff member already in the room when this worker came (a restart mid-escalation)
             staff_audio(p)

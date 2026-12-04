@@ -27,7 +27,7 @@ from synapse.interventions import COACH_NOTES, handback_note
 from synapse.tracing import emit_span
 from synapse.workers import lines, memory_offer, pace
 from synapse.workers.backchannel import hold_backchannels
-from synapse.workers.closing import enabled as closing_enabled, end as close_call, keep_reply, make_end_call_tool
+from synapse.workers.closing import enabled as closing_enabled, end as close_call, keep_reply, make_end_call_tool, person_has_call
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query, record_dropped)
 from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
@@ -94,6 +94,7 @@ class CallDeps:
     chat_gate: Any = None  # the chat verification gate (workers/chat_verify.py) on a chat call with SYNAPSE_CHAT_VERIFY=1
     expecting: str = ""  # the input kind the page was told to open: "pin" or "" (the participant attribute synapse.expect)
     expect_need: str = ""  # the tier the pad was asked for (verify.py): the pad closes once call-state holds it
+    pad_watch: Any = None  # the task watching for a keypad verification (watch_keypad); one per call
     publish_expect: Any = None  # async callable(str) agent.py sets with the room; None: nothing to publish
     ended: asyncio.Event = field(default_factory=asyncio.Event)  # set when the job shuts down or the room disconnects (agent.py): waits stop
     recall_task: Any = None  # the call's one recall fetch (ADR 0100), started when the record first shows the recall tier
@@ -158,6 +159,48 @@ async def settle_expect(deps: CallDeps) -> None:
         return
     if specialists.tier_ok(have, "verify", deps.expect_need):
         await expect_input(deps, "")
+
+
+# shortcut: polled, as the keypad has no event to the worker; each read is one call-state audit row (about 30 a minute while
+# the pad is open), and a caller turn after PAD_WATCH still settles it (settle_expect). Upgrade: a call-state push on verify
+PAD_POLL, PAD_WATCH = 2.0, 300.0  # seconds between reads of the tier while the pad is open, and the most it is watched
+
+
+def watch_keypad(deps: CallDeps, agent: "SynapseAgent") -> None:
+    """The keypad posts to call-state, not to the worker, so a caller who verified there heard nothing until they spoke.
+    While the pad is open, read the tier; once call-state holds it, close the pad, say VOICE_OK and let the model carry on
+    with the caller's request. Nothing is said when a caller turn settled it first, the agent changed, a person has or is
+    waited for the call, or the call ended. One watcher per call: a second ask while one runs is left to it."""
+    if deps.pad_watch is not None and not deps.pad_watch.done():
+        return
+
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        until = loop.time() + PAD_WATCH
+        while deps.expecting == "pin" and loop.time() < until:
+            try:
+                await asyncio.wait_for(deps.ended.wait(), PAD_POLL)
+                return
+            except TimeoutError:
+                pass
+            session = agent.session
+            if deps.expecting != "pin" or session.current_agent is not agent or deps.mode != "active" or person_has_call(deps):
+                return
+            if session.user_state == "speaking":  # the caller's own turn may be saying done: it settles the pad itself
+                continue
+            try:
+                tier = (await deps.client.get_record())["tier"]
+            except Exception as e:  # the type only; the next read may work
+                log.warning("call %s: could not read the call record: %s", deps.call_id, type(e).__name__)
+                continue
+            if not specialists.tier_ok(tier, "verify", deps.expect_need) or deps.expecting != "pin":
+                continue
+            await expect_input(deps, "")
+            session.say(lines.VOICE_OK)
+            await agent._tell_verification(llm.ChatContext.empty())  # the model learns the tier (and an agent's facts) first
+            session.generate_reply(instructions=lines.CONTINUE)
+            return
+    deps.pad_watch = asyncio.create_task(run())  # held here: the loop keeps only a weak reference to a task
 
 
 def timed_tool(fn):

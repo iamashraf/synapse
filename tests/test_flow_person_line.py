@@ -80,6 +80,19 @@ def test_flag_on_asking_for_a_person_queues_it_and_reaches_the_escalate_step(tmp
     assert ("flow", "enter") in acts and any("escalat" in str(a) for a, _ in acts)
 
 
+def test_the_line_playing_when_a_person_is_asked_for_is_kept_under_its_step_not_refused(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, flows_root=flows_with_person_line(tmp_path))
+    w.ready()
+    cid, h = new_call(w)
+    h = {**h, "X-Caller-Sid": "PA_first"}
+    assert w.c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=h).status_code == 200
+    assert ask(w, cid, h).status_code == 200 and step_of(w, cid) == "human"
+    spoken = lambda step: w.c.post(f"/calls/{cid}/flow/spoken", headers=h, json={"step": step, "interrupted": True, "chars": 9})  # noqa: E731
+    assert spoken("front").status_code == 200 and step_of(w, cid) == "human"  # the worker still saw front when the line played
+    assert w.app.state.calls[cid]["flow"]["trace"][-1]["step"] == "front"
+    assert spoken("bye").status_code == 409  # a step the call was never on
+
+
 def test_flag_off_there_is_no_escalation_and_the_flow_stays(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch, humans=False, flows_root=flows_with_person_line(tmp_path))
     cid, h = new_call(w)

@@ -141,9 +141,15 @@ def started(part: dict) -> None:
     part["started"] = position(part).transitions
 
 
-def spoken(part: dict, interrupted: bool, chars: int, wall: float) -> None:
-    """What the caller heard of a reply: a count only, never text."""
-    entry = {"step": part["pos"]["step"], "event": "spoken", "interrupted": interrupted, "chars": chars, "at": int(wall)}
+def spoken_step_ok(part: dict, step: str) -> bool:
+    """A spoken report may name the current step, or the step the last move left: a line the worker spoke there can
+    finish playing after call-state moved the position (a person taking the call). Any other step is refused."""
+    return step == part["pos"]["step"] or step == (part["last"] or {}).get("from_step")
+
+
+def spoken(part: dict, step: str, interrupted: bool, chars: int, wall: float) -> None:
+    """What the caller heard of a reply, kept under the step that spoke it: a count only, never text."""
+    entry = {"step": step, "event": "spoken", "interrupted": interrupted, "chars": chars, "at": int(wall)}
     part["trace"] = [*part["trace"], entry][-TRACE_CAP:]
 
 

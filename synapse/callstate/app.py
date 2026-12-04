@@ -2914,9 +2914,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def flow_spoken(call_id: str, body: FlowSpokenBody, authorization: str = Header(""), x_caller_sid: str = Header(""),
                     _gate=worker_gate("call.flow_spoken")):
         def change(call, part):
-            if body.step != part["pos"]["step"]:
+            if not flowstate.spoken_step_ok(part, body.step):
                 raise HTTPException(409, "not the current step")
-            flowstate.spoken(part, body.interrupted, body.chars, time.time())
+            flowstate.spoken(part, body.step, body.interrupted, body.chars, time.time())
         return flow_change(call_id, authorization, x_caller_sid, change)
 
     def finish(call, action, reason, detail=""):  # detail: free text for the audit row (the watcher's why)

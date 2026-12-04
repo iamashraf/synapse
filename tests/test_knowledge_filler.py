@@ -47,7 +47,7 @@ def test_a_fast_search_still_gets_the_filler_before_the_answer(tmp_path):
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, ANSWER)], audio=0.2)
     h.run(Q)
     heard = _heard(h)
-    assert heard.count(lines.FILLER[0]) == 1 and heard.index(lines.FILLER[0]) < heard.index(SPOKEN), heard
+    assert heard.count(h.first_filler()) == 1 and heard.index(h.first_filler()) < heard.index(SPOKEN), heard
 
 
 @pytest.mark.slow  # searches that take 0.6 s on the real clock
@@ -56,8 +56,8 @@ def test_a_slow_prefetch_and_a_slow_tool_search_say_the_first_filler_once(tmp_pa
                  responses=[call(Q, "search_knowledge", query="premier swift fee"), say(tool_out(PREMIER_P, start=2), ANSWER)])
     h.run(Q)
     heard = _heard(h)
-    assert len(h.knowledge.calls) == 2 and heard.count(lines.FILLER[0]) == 1, heard
-    assert all(heard.index(f) < heard.index(SPOKEN) for f in lines.FILLER if f in heard), heard
+    assert len(h.knowledge.calls) == 2 and heard.count(h.first_filler()) == 1, heard
+    assert all(heard.index(f) < heard.index(SPOKEN) for f in lines.FILLERS if f in heard), heard
 
 
 @pytest.mark.slow  # a search that takes 0.6 s on the real clock
@@ -66,21 +66,21 @@ def test_a_search_inside_the_model_step_never_queues_a_filler_after_the_answer(t
     h = kharness(tmp_path, knowledge=SlowKnowledge({Q: SWIFT}, 0.6), responses=[say(Q, ANSWER)], audio=0.2)
     h.run(Q)
     heard = _heard(h)
-    assert SPOKEN in heard and not any(heard.index(f) > heard.index(SPOKEN) for f in lines.FILLER if f in heard), heard
+    assert SPOKEN in heard and not any(heard.index(f) > heard.index(SPOKEN) for f in lines.FILLERS if f in heard), heard
 
 
 def test_a_typed_turn_gets_no_filler(tmp_path):
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, ANSWER)], channel="chat")
     h.run(Q)
-    assert not set(lines.FILLER) & set(h.assistant_texts())
+    assert not lines.FILLERS & set(h.assistant_texts())
 
 
 def test_the_model_never_sees_the_filler_lines(tmp_path):
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, ANSWER), say(Q, ANSWER)])
     h.run(Q)
     h.run(Q)
-    assert lines.FILLER[0] in h.assistant_texts()  # said and kept in the call's history
-    assert not any(i.type == "message" and i.text_content in lines.FILLER for r in h.llm.requests for i in r.items)
+    assert h.first_filler() in h.assistant_texts()  # said and kept in the call's history
+    assert not any(i.type == "message" and i.text_content in lines.FILLERS for r in h.llm.requests for i in r.items)
 
 
 def test_the_turns_first_audio_is_the_answers_not_the_fillers(tmp_path):
@@ -92,6 +92,6 @@ def test_the_turns_first_audio_is_the_answers_not_the_fillers(tmp_path):
         if h.evidence.answers(ev.item):
             taken.append((ev.item.text_content, h.evidence.take(ev.item)))
     h.run(Q)
-    assert lines.FILLER[0] in h.assistant_texts() and not [t for t, _ in taken if t in lines.FILLERS]
+    assert h.first_filler() in h.assistant_texts() and not [t for t, _ in taken if t in lines.FILLERS]
     (answer,) = [timed for t, timed in taken if t.startswith(SPOKEN)]
     assert answer["first_audio_s"] >= 0.3  # after the filler's own 0.3 s of speech

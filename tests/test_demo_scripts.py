@@ -404,3 +404,16 @@ def test_wipe_backs_up_first_then_wipes_only_our_stores(tmp_path):
     assert not (mem / "memory.db").exists() and not (mem / "mem0").exists() and (mem / "audit.jsonl").exists()  # the audit stays
     [bk] = (root / "results" / "demo-out").glob("wipe-*")
     assert (bk / "memory.db").read_text() == "memory.db" and (bk / "mem0" / "x").exists()
+
+
+@pytest.mark.parametrize("path, pattern", [
+    ("e2e/demo/make-caller-wav.sh", r'voice="\$\{3:-(\w+)\}"'),
+    ("scripts/demo_caller_wavs.sh", r'VOICE="\$\{VOICE:-(\w+)\}"'),
+    ("e2e/lib/caller.mjs", r'\\"voice\\":\\"(\w+)\\"|"voice":"(\w+)"'),
+])
+def test_the_demo_caller_defaults_to_am_echo_never_an_agent_voice(path, pattern):
+    import re
+    from synapse.workers import fixed_audio
+    m = re.search(pattern, (ROOT / path).read_text())
+    voice = next(g for g in m.groups() if g)
+    assert voice == "am_echo" and voice not in fixed_audio.VOICES  # C2001 is enrolled from am_echo; an agent's voice would confuse the speakers

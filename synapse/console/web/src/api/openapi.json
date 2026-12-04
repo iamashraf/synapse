@@ -4009,6 +4009,17 @@
             "title": "Flag",
             "type": "null"
           },
+          "seg": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seg"
+          },
           "seq": {
             "anyOf": [
               {
@@ -6395,6 +6406,46 @@
           }
         },
         "summary": "Call Explain"
+      }
+    },
+    "/api/calls/{call_id}/live": {
+      "get": {
+        "description": "One followed call's live transcript: a snapshot, then this call's finals, cuts, partials, who is speaking and\nits end. Partials never go on /events. An agent's stream is checked again on every escalation of the call (and\nevery LIVE_RECHECK seconds) and ends with `revoked` when the call is no longer offered to or held by them.",
+        "operationId": "live_api_calls__call_id__live_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-sent events"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Live"
       }
     },
     "/api/calls/{call_id}/monitor": {

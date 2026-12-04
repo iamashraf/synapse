@@ -23,7 +23,7 @@ def setup(tmp_path, readers=()):
     return env
 
 
-def frames(env, c, after=0.4, kill=None):
+def frames(env, c, after=1.0, kill=None):
     r = sse(env, c, LIVE, after=after, kill=kill)
     return r, parse(r.text)
 

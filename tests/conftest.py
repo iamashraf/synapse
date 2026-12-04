@@ -167,6 +167,17 @@ def livekit_tracer():
 
 
 @pytest.fixture(autouse=True)
+def reset_moments_tracer():
+    """An app or worker built with a tracer provider calls use_moments, which is process-wide: left set, every later
+    test's emit_span goes to that provider instead of the tracer the test patched."""
+    yield
+    import sys
+
+    if tracing := sys.modules.get("synapse.tracing"):
+        tracing.use_moments(None)
+
+
+@pytest.fixture(autouse=True)
 def close_session_harnesses():
     yield
     import sys

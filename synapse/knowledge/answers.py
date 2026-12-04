@@ -22,7 +22,7 @@ NO_PASSAGES = "No passages found for that query."
 OLD_SEARCH = "Passages from an earlier answer are not shown again. Call search_knowledge if you need them."
 ACK_WORDS = frozenset({"thanks", "thank", "you", "ok", "okay", "great", "cheers", "fine", "perfect", "lovely", "cool", "right", "no",
                        "that's", "thats", "all", "everything", "bye", "goodbye", "got", "it", "much"})
-FAREWELL = re.compile(r"\b(?:bye|goodbye|everything|that'?s all)\b")  # in an ack: the caller is finishing the call ("all right" is not)
+FAREWELL = re.compile(r"\b(?:bye|goodbye|that'?s (?:all|everything)\b(?! right))")  # in an ack: the caller is finishing the call ("that's all right" is not)
 _WORD = re.compile(r"\w+")
 _PAST = re.compile(r"\b(last year|previous|used to|back in|old rate|old fee|before the change)\b", re.I)
 _YEAR = re.compile(r"\b(?:19|20)\d{2}\b")   # shortcut: a run such as 1500 is read as an amount, not a year; widen if a past year outside 1900-2099 matters

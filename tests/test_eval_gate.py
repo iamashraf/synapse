@@ -85,7 +85,7 @@ def with_candidate(reg, parent_tokens=400, cand_tokens=420):
     measure(reg, change.version, cand_tokens)
 
 
-@pytest.mark.parametrize("agent,count", [("front_door", 6), ("lost_card", 8)])
+@pytest.mark.parametrize("agent,count", [("front_door", 11), ("lost_card", 12)])
 def test_every_check_file_loads(agent, count):
     cases = load_cases(agent)
     assert len(cases) == count and len({c.id for c in cases}) == count

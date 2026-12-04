@@ -3,6 +3,7 @@ code from the typed secret rows, so no model, history, transcript line, log or s
 import asyncio
 import base64
 import logging
+import re
 import time
 from types import SimpleNamespace
 
@@ -99,17 +100,24 @@ class Rig:
     def everywhere(self, state=True):
         """Every place text is kept. state=False leaves out the call dict and audit file: once verified they hold the customer id."""
         rows = repr(self.posts) + repr(self.app.state.store.inbound_after(self.cid, 0, limit=1000))
-        return rows + (repr(self.app.state.calls[self.cid]) + (self.tmp / "a.jsonl").read_text() if state else "")
+        if not state:
+            return rows
+        call = self.app.state.calls[self.cid]
+        kept = repr(call).replace(call["keypad_hash"], "<hash>").replace(call["worker_hash"], "<hash>")
+        kept = re.sub(r"\b1\d{9}(\.\d+)?\b", "<epoch>", kept)  # hashes of random tokens and clock readings can spell a year or the code
+        return rows + kept + (self.tmp / "a.jsonl").read_text()
 
 
-def rig_test(fn=None, *, lifetime=None):
+def rig_test(fn=None, *, lifetime=None, tick=None):
     if fn is None:
-        return lambda f: rig_test(f, lifetime=lifetime)
+        return lambda f: rig_test(f, lifetime=lifetime, tick=tick)
 
     def wrapper(tmp_path, monkeypatch, caplog):
         caplog.set_level(logging.DEBUG)
         if lifetime:
             monkeypatch.setattr(chat_verify, "LIFETIME", lifetime)
+        if tick:  # before the rig starts: the gate reads TICK for its first wait as soon as it has asked
+            monkeypatch.setattr(chat_verify, "TICK", tick)
 
         async def go():
             r = Rig(tmp_path, monkeypatch)
@@ -311,10 +319,9 @@ async def test_a_typed_id_reaches_the_gate_even_when_the_row_wakes_the_poll_befo
         await asyncio.gather(reader, return_exceptions=True)
 
 
-@rig_test
+@rig_test(tick=0.05)
 async def test_the_gate_ends_when_the_page_verifies_through_the_caller_routes(r, caplog):
     """Symptom A: the page's own verify calls complete the verification; the gate was waiting for an ID message."""
-    chat_verify.TICK = 0.05
     post = page_verify(r)
     assert await post("start", {"customer_id": "C1001", "dob": DOB.isoformat()}) == {"sent": True}
     assert await post("code", {"code": r.code()}) == {"verified": True}
@@ -323,10 +330,9 @@ async def test_the_gate_ends_when_the_page_verifies_through_the_caller_routes(r,
     assert "chat_expect" not in call and r.gate.step is None
 
 
-@rig_test
+@rig_test(tick=60)  # the gate does not poll in this test: the call-state side alone must close the ask
 async def test_a_page_verified_call_takes_the_next_message_as_plain_chat_not_as_an_id(r, caplog):
     """Right after the page's verify/code succeeds, before the gate has looked: the ask is already closed in call-state."""
-    chat_verify.TICK = 60  # the gate does not poll in this test: the call-state side alone must close the ask
     post = page_verify(r)
     await post("start", {"customer_id": "C1001", "dob": DOB.isoformat()})
     await post("code", {"code": r.code()})

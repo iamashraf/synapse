@@ -10,8 +10,8 @@ import { caption } from '../demo/ui.mjs';
 function fakePage() {
   const nodes = [], byId = {};
   const el = () => ({ style: { cssText: '' }, children: [], textContent: '', append(c) { this.children.push(c); }, remove() { delete byId[this.id]; } });
-  const document = { getElementById: (i) => byId[i], createElement: el, body: { append(e) { byId[e.id] = e; nodes.push(e); } } };
-  return { nodes, byId, waited: [], evaluate: async (fn, arg) => { globalThis.document = document; globalThis.window = { __mix: { t0: 1000 } }; try { return await fn(arg); } finally { delete globalThis.document; delete globalThis.window; } }, waitForTimeout(ms) { this.waited.push(ms); return Promise.resolve(); } };
+  const document = { getElementById: (i) => byId[i], createElement: el, querySelector: () => null, body: { append(e) { byId[e.id] = e; nodes.push(e); } } };
+  return { nodes, byId, waited: [], evaluate: async (fn, arg) => { globalThis.document = document; globalThis.MutationObserver = class { observe() {} }; globalThis.window = { __mix: { t0: 1000 } }; try { return await fn(arg); } finally { delete globalThis.document; delete globalThis.MutationObserver; delete globalThis.window; } }, waitForTimeout(ms) { this.waited.push(ms); return Promise.resolve(); } };
 }
 
 test('cardModel: no Chapter kicker from num, title required', () => {

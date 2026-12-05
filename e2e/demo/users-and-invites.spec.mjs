@@ -14,7 +14,7 @@ import { freshName, strongPassword, disableUser } from './platform-lib.mjs';
 
 const ID = 'users-and-invites';
 const COVER = `document.addEventListener('DOMContentLoaded', () => { const c = document.createElement('div'); c.id = 'demo-card'; c.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#F2F4F1'; document.body.append(c); });`;
-const BLUR = `document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = 'output.users-code, .act-code input { filter: blur(7px); }'; document.head.append(s); });`;
+const BLUR = `document.addEventListener('DOMContentLoaded', () => { const s = new CSSStyleSheet(); s.replaceSync('output.users-code, .act-code input { filter: blur(7px); }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; });`; // CSSOM: the CSP blocks an injected <style>, which left the codes readable
 const TEAM = 'Team Alpha';
 
 test(`${ID} each role creates the one below; an invite becomes a login`, async ({ kase }) => {
@@ -42,12 +42,13 @@ test(`${ID} each role creates the one below; an invite becomes a login`, async (
 
     await test.step('1 the admin adds a supervisor', async () => {
       await na.point('admin-open', a.page.getByRole('heading', { name: 'Users' }), { hold: 1200 });
-      const add = a.page.getByRole('button', { name: 'Add supervisor' });
+      const add = a.page.getByRole('button', { name: 'Add user' });
       await na.show('add', add, async () => { await clearPointer(a.page); await add.click(); }, { actAt: 1500, hold: 600 });
       const dialog = a.page.getByRole('dialog');
-      await expect(dialog.getByText('They will be a supervisor.')).toBeVisible();
       await dialog.getByLabel('Username').click();
       await typeSlow(a.page, SUP);
+      await dialog.getByRole('radio', { name: 'Supervisor' }).click();
+      await expect(dialog.getByRole('radio', { name: 'Supervisor' })).toBeChecked();
       const created = a.page.waitForResponse((r) => r.url().endsWith('/api/users') && r.request().method() === 'POST');
       await dialog.getByRole('button', { name: 'Create user' }).click();
       const body = await (await created).json();
@@ -107,7 +108,9 @@ test(`${ID} each role creates the one below; an invite becomes a login`, async (
     await test.step('3 the supervisor adds an agent, then disables it', async () => {
       const users = b.page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Users', exact: true });
       await nb.show('mine', users, async () => { await clearPointer(b.page); await users.click(); }, { actAt: 1500, hold: 800 });
-      await expect(b.page.getByText('You see and manage the agents of your team.')).toBeVisible();
+      const listed = b.page.getByRole('table', { name: 'Users list' }).locator('tbody tr');
+      await expect(listed.first()).toBeVisible();
+      for (const r of await listed.all()) await expect(r).toContainText(TEAM); // 'mine': only their own team's agents
       const add = b.page.getByRole('button', { name: 'Add agent' });
       await nb.show('add-agent', add, async () => { await clearPointer(b.page); await add.click(); }, { actAt: 1500, hold: 600 });
       const dialog = b.page.getByRole('dialog');

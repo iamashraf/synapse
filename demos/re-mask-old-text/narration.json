@@ -1,8 +1,8 @@
 [
-  {"id": "cold-1", "text": "Text stored before a masking fix can still hold a short PIN. One script masks it again, and it is safe to run twice.", "caption": "Re-mask old text"},
+  {"id": "cold-1", "text": "Stored text can still hold a short PIN in clear. One script masks it, and it is safe to run twice.", "caption": "Re-mask old text"},
   {"id": "title", "text": "These are scratch copies of the stores, with made-up text. The real stores are never touched.", "caption": "Demo data"},
   {"id": "before", "text": "First, read what a stored line says.", "caption": "A stored line"},
-  {"id": "clear", "text": "A short PIN sits in clear. The old masker let it through.", "caption": "A PIN in clear"},
+  {"id": "clear", "text": "A short PIN sits in clear, in the stored text.", "caption": "A PIN in clear"},
   {"id": "dry", "text": "The dry run is the default. It counts what would change.", "caption": "Dry run"},
   {"id": "dry-n", "text": "Four rows would change. It prints counts, never a value.", "caption": "Counts only"},
   {"id": "apply", "text": "Apply takes a backup folder first, then rewrites each store in one transaction.", "caption": "Apply, with a backup"},

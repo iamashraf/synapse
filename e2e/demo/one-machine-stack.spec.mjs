@@ -27,7 +27,7 @@ test(`${ID} every service plus Langfuse in one compose stack`, async ({ kase }) 
   for (const f of ['demo', 'mtls', 'otel', 'local-models']) need(shots.overlays.out.includes(`compose.${f}.yaml`), `no overlay compose.${f}.yaml`);
   for (const s of Object.values(shots)) s.out = tidy(s.out);
   await play(kase, ID, [
-    { shot: shots.status, say: [['cold', 'cmd', 800], ['title', 'cmd', 800], ['status', 'out', 2500], ['langfuse', 'out', 2500]], snap: '01-status' },
+    { shot: { ...shots.status, maxH: 420 }, say: [['cold', 'cmd', 800], ['title', 'cmd', 800], ['status', 'out', 2500], ['langfuse', 'out', 2500]], snap: '01-status' },
     { shot: shots.services, say: [['services', 'out', 2500]] },
     { shot: shots.profiles, say: [['profiles', 'out', 2500]], snap: '02-profiles' },
     { shot: { ...shots.overlays, note: 'STACK_DEMO, STACK_MTLS, STACK_OTEL, SYNAPSE_MODEL_PROFILE=local' }, say: [['overlays', 'note', 2500], ['limits', 'note', 1500], ['close', 'note', 1500]] },

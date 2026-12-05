@@ -98,7 +98,7 @@ export async function openLatest(page, name = DEMO_FLOW) {
 // Select a step by clicking its card on the canvas; the dock then shows its settings.
 export async function selectStep(page, id) {
   await page.getByRole('group', { name: 'Flow canvas' }).getByRole('button', { name: new RegExp(`^${id}, `) }).click();
-  await expect(inspector(page).getByRole('heading', { name: id, level: 3, exact: true })).toBeVisible();
+  await expect(inspector(page).getByRole('paragraph').filter({ hasText: new RegExp(`^${id}$`) })).toBeVisible();
 }
 // The dock's two tabs: Parameters (the step's fields) and Connections (one row per outcome, Add connection, Comes from).
 export const stepTab = (page, name) => inspector(page).getByRole('tablist', { name: 'Step panel' }).getByRole('tab', { name, exact: true }).click();

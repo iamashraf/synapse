@@ -11,7 +11,7 @@ import { test, expect, pickOption, FIXTURES } from './lib.mjs';
 import { api, writes, getFlow, newest, openLatest, selectStep, stepTab, connection, inspector, field, saveButton, noProblems } from './flows-lib.mjs';
 import { STARTER } from './flows-graph.mjs';
 import { guardConfirm, openAs, reload, ensureLadder } from './bd-lib.mjs';
-import { clearPointer } from './ui.mjs';
+import { clearPointer, pointAt } from './ui.mjs';
 
 const ID = 'flow-steps';
 const FLOW = 'bd05_steps';
@@ -33,15 +33,16 @@ test(`${ID} knowledge, confirm and hand-to-a-person steps, the live check and th
     await expect(noProblems(page)).toBeVisible({ timeout: 15000 });
     const canvas = page.getByRole('group', { name: 'Flow canvas' });
     const step = (id) => canvas.getByRole('button', { name: new RegExp(`^${id}, `) });
+    // a beat whose action moves the layout (the dock opens, the toolbar shifts) drops the spotlight first and lights the result where it now is
+    const relight = async (change, target) => { await clearPointer(page); await change(); await pointAt(page, target, { pad: 3 }); }; // tight: dock rows and toolbar pills sit close together
     await n.marker();
 
     await n.point('title', canvas, { hold: 600 });
-    await n.show('ai', step('help'), async () => {
+    const knowledge = inspector(page).getByRole('group', { name: 'Tools', exact: true }).getByText(/knowledge/i).first();
+    await n.show('ai', step('help'), () => relight(async () => {
       await selectStep(page, 'help'); await stepTab(page, 'Parameters');
-      const tools = inspector(page).getByRole('group', { name: 'Tools', exact: true });
-      await expect(tools).toBeVisible();
-      await expect(tools.getByText(/knowledge/i).first()).toBeVisible();
-    }, { actAt: 1200, hold: 1500 });
+      await expect(knowledge).toBeVisible();
+    }, knowledge), { actAt: 1200, hold: 1500 });
 
     await n.show('confirm', step('freeze_confirm'), async () => {
       await selectStep(page, 'freeze_confirm');
@@ -70,13 +71,13 @@ test(`${ID} knowledge, confirm and hand-to-a-person steps, the live check and th
     const refusal = inspector(page).getByText(/changes state and is reachable without a confirmed yes/);
     await expect(refusal).toBeVisible({ timeout: 15000 });
     await expect(saveButton(page)).toHaveAttribute('aria-disabled', 'true');
-    await n.point('blocked', refusal, { hold: 1800 });
+    await n.point('blocked', inspector(page).locator('ul.flows-inspector-issues'), { hold: 1800, pad: 3 }); // both errors, not the first line only
 
-    await n.show('undo', page.getByRole('button', { name: 'Undo, Ctrl+Z' }), async () => {
+    await n.show('undo', page.getByRole('button', { name: 'Undo, Ctrl+Z' }), () => relight(async () => {
       for (let i = 0; i < 2; i += 1) await page.getByRole('button', { name: 'Undo, Ctrl+Z' }).click();
       await expect(saveButton(page)).toHaveAccessibleDescription('No changes to save.');
       await expect(noProblems(page)).toBeVisible({ timeout: 15000 });
-    }, { actAt: 1000, hold: 1200 });
+    }, noProblems(page)), { actAt: 1000, hold: 1200 });
 
     await n.show('human', step('human'), async () => {
       await selectStep(page, 'human'); await stepTab(page, 'Parameters');

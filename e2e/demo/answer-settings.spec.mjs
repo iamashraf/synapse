@@ -46,6 +46,8 @@ test(`${ID} answer settings: passages per answer, temperature, refusals, citatio
     const n = narrator(kase, lines, { page: a, seat: 'admin', dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 });
     const setField = async (loc, text) => { await loc.click(); await loc.press('ControlOrMeta+a'); if (text === '') await loc.press('Backspace'); else await typeSlow(a, text); };
     await n.marker();
+    // the whole field (label, box, hint): a box tight to the input cuts its label. pad 2: fields touch, a wider cut-out crosses the next label
+    const box = (loc) => loc.locator('xpath=ancestor::div[contains(concat(" ", @class, " "), " field ")][1]');
 
     await test.step('open', async () => {
       await card(a, { title: 'Tune how answers are written', subtitle: 'A saved change applies to the next question', tag: 'Demo data' }, { n, say: 'cold' });
@@ -55,46 +57,47 @@ test(`${ID} answer settings: passages per answer, temperature, refusals, citatio
     await test.step('1 what can be set', async () => {
       await chapterCard(a, n, { num: 1, title: 'The settings', subtitle: 'One panel for each knowledge specialist' }, { ms: 2400 });
       await n.point('panels', gh, { hold: 2200 });
-      await n.point('topk', topk, { hold: 2200 });
-      await n.point('temp', temp, { hold: 2200 });
-      await n.point('locked', pl.getByText('Always required here', { exact: false }), { hold: 3000 });
+      await n.point('topk', box(topk), { pad: 2, hold: 2200 });
+      await n.point('temp', box(temp), { pad: 2, hold: 2200 });
+      await n.point('locked', box(pl.getByText('Always required here', { exact: false })), { pad: 2, hold: 3000 });
     });
 
     await test.step('2 change two values', async () => {
       await chapterCard(a, n, { num: 2, title: 'Change and save', subtitle: 'General help' }, { ms: 2400 });
       if (was.topp !== '') await setField(topp, ''); // the server takes temperature or top-p, not both: the original top-p is put back in step 4
-      await n.show('set-topk', topk, () => setField(topk, nextK), { actAt: 1200, hold: 800 });
-      await n.show('set-temp', temp, () => setField(temp, '0.3'), { actAt: 1200, hold: 800 });
+      await n.show('set-topk', box(topk), () => setField(topk, nextK), { pad: 2, actAt: 1200, hold: 800 });
+      await n.show('set-temp', box(temp), () => setField(temp, '0.3'), { pad: 2, actAt: 1200, hold: 800 });
       logWrite(kase.dir, `save General help: top-k ${nextK}, temperature 0.3 (originals ${JSON.stringify(was)})`);
       await n.show('save', save, () => save.click(), { actAt: 1000, hold: 800 });
       const saved = a.getByText('General help settings saved.');
       await expect(saved, 'the save is confirmed').toBeVisible({ timeout: 15000 });
       await kase.shot(a, '01-saved');
-      await n.point('saved', saved, { hold: 2200 });
+      await n.say('saved'); // no spotlight: the toast leaves before the line ends
     });
 
     await test.step('3 bad values are refused', async () => {
       await chapterCard(a, n, { num: 3, title: 'Bad values', subtitle: 'Refused with a reason' }, { ms: 2400 });
       const alert = gh.getByRole('alert');
-      await n.show('bad-topk', topk, () => setField(topk, '9'), { actAt: 1000, hold: 600 });
+      await n.show('bad-topk', box(topk), () => setField(topk, '9'), { pad: 2, actAt: 1000, hold: 600 });
       await save.click();
       await expect(alert).toContainText('whole number from 1 to 6');
-      await n.point('bad-topk-says', alert, { hold: 2500 });
+      await n.point('bad-topk-says', alert, { pad: 2, hold: 2500 });
       await setField(topk, nextK);
-      await n.show('bad-both', topp, () => setField(topp, '0.9'), { actAt: 1000, hold: 600 });
+      await n.show('bad-both', box(topp), () => setField(topp, '0.9'), { pad: 2, actAt: 1000, hold: 600 });
       await save.click();
       await expect(alert).toContainText('temperature or top-p, not both');
       await kase.shot(a, '02-refused');
-      await n.point('bad-both-says', alert, { hold: 2800 });
+      await n.point('bad-both-says', alert, { pad: 2, hold: 2800 });
       await setField(topp, '');
     });
 
     await test.step('4 put it back', async () => {
       await chapterCard(a, n, { num: 4, title: 'Restore', subtitle: 'The originals, saved again' }, { ms: 2400 });
-      await n.show('restore-topk', topk, () => setField(topk, was.topk), { actAt: 1000, hold: 600 });
-      await n.show('restore-temp', temp, () => setField(temp, was.temp), { actAt: 1000, hold: 600 });
+      await n.show('restore-topk', box(topk), () => setField(topk, was.topk), { pad: 2, actAt: 1000, hold: 600 });
+      await n.show('restore-temp', box(temp), () => setField(temp, was.temp), { pad: 2, actAt: 1000, hold: 600 });
       if (was.topp !== '') await setField(topp, was.topp);
       logWrite(kase.dir, 'save General help: the originals back');
+      const again = await n.say('restore-save', { wait: false }); // the save and the reload are on screen
       await save.click();
       await expect(a.getByText('General help settings saved.').last()).toBeVisible({ timeout: 15000 });
       await a.reload();
@@ -102,6 +105,7 @@ test(`${ID} answer settings: passages per answer, temperature, refusals, citatio
       await expect(topk).toHaveValue(was.topk, { timeout: 30000 });
       await expect(temp).toHaveValue(was.temp);
       await expect(topp).toHaveValue(was.topp);
+      await again.done();
       await n.point('restored', gh, { hold: 2800 });
       await pause(a, 500);
       await card(a, { title: 'Answer settings', subtitle: 'What this does not show: the answers these settings shape, or switching citations off for General help.', tag: 'Demo data' }, { n, say: ['limits', 'next'], keep: true });

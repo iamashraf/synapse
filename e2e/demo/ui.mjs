@@ -12,8 +12,21 @@ export async function caption(page, text, { bottom = 12, top } = {}) { // top: p
     if (!t) { el?.remove(); return; } // empty text clears the caption
     if (!el) {
       el = document.createElement('div'); el.id = 'demo-caption';
-      el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);z-index:2147483647;background:#111;color:#fff;font:600 22px system-ui;padding:8px 16px;border-radius:8px;max-width:90vw;opacity:.92';
+      el.style.cssText = 'position:fixed;left:50%;right:auto;margin:0;border:0;overflow:visible;box-sizing:border-box;transform:translateX(-50%);z-index:2147483647;background:#111;color:#fff;font:600 22px system-ui;padding:8px 16px;border-radius:8px;max-width:90vw;opacity:.92';
       document.body.append(el);
+      // a modal dialog is in the top layer, over any z-index: the caption joins it and steps beside the dialog, so neither covers the other
+      let over = null;
+      const place = () => {
+        const c = document.getElementById('demo-caption'), d = document.querySelector('dialog:modal');
+        if (!c || d === over) return;
+        over = d;
+        const room = d?.getBoundingClientRect().left;
+        c.style.left = d ? `${room / 2}px` : '50%';
+        c.style.maxWidth = d ? `${room - 16}px` : '90vw';
+        if (d) { c.popover = 'manual'; c.showPopover(); } else c.removeAttribute('popover');
+      };
+      new MutationObserver(place).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
+      queueMicrotask(place);
     }
     el.style.bottom = tp === undefined ? `${b}px` : 'auto';
     el.style.top = tp === undefined ? 'auto' : `${tp}px`;

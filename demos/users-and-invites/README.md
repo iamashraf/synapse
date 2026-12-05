@@ -8,7 +8,7 @@ An admin adds a supervisor and assigns a team. The invite code, shown once, beco
 
 | Seat | Login | On camera |
 |---|---|---|
-| admin | `demo-admin-1` | Users: Add supervisor, invite code (blurred), team |
+| admin | `demo-admin-1` | Users: Add user (role Supervisor), invite code (blurred), team |
 | supervisor | a fresh made-up user (no roster login) | Activate, sign in, Users, Add agent, Disable |
 
 ## Chapters
@@ -16,7 +16,7 @@ An admin adds a supervisor and assigns a team. The invite code, shown once, beco
 | Time | Chapter | Proof on screen | Function ids |
 |---|---|---|---|
 | tbd | Open | Title card |  |
-| tbd | 1 Admin adds a supervisor | Add supervisor, one-time invite code blurred, row "Invited", Assign team | F7 |
+| tbd | 1 Admin adds a supervisor | Add user (role Supervisor), one-time invite code blurred, row "Invited", Assign team | F7 |
 | tbd | 2 Invite becomes a login | Activate your account, password rules, "Your account is ready", sign in | F7 |
 | tbd | 3 Supervisor adds and disables an agent | "You see and manage the agents of your team.", Add agent, Disable dialog "Their history stays.", row "Disabled" | F7 |
 

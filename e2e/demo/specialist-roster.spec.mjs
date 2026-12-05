@@ -17,17 +17,18 @@ test(`${ID} each AI specialist, its tools, and which ones change data`, async ({
     await nav(page, 'Specialist agents'); // an in-app click keeps the Demo data tag and the page
     const h1 = page.getByRole('heading', { level: 1, name: 'Specialist agents' });
     await expect(h1).toBeVisible();
-    await n.point('title', h1);
+    const head = h1.locator('..'); // heading and subtitle together: a spotlight on the h1 alone cut the line under it
+    await n.point('title', head);
     const readOnly = page.getByText(/Read only\./);
     await expect(readOnly).toBeVisible();
-    await n.point('readonly', readOnly);
+    await n.point('readonly', head);
 
     const cards = page.getByRole('main').getByRole('region'); // one Panel (a section) per agent
     await expect(cards.first()).toBeVisible();
     const first = cards.first();
     await n.point('card', first);
     await expect(first.getByText('Prompt version')).toBeVisible();
-    await n.point('version', first.getByText('Prompt version'));
+    await n.point('version', first.getByText('Prompt version').locator('..'), { pad: 3 });
 
     const withTools = cards.filter({ has: page.getByRole('list') }).first(); // a specialist that lists tools
     await expect(withTools).toBeVisible();
@@ -36,7 +37,7 @@ test(`${ID} each AI specialist, its tools, and which ones change data`, async ({
     const tag = page.getByText('Changes data', { exact: true }).first();
     await expect(tag, 'at least one tool changes data').toBeVisible();
     await n.point('changes', page.getByRole('list').filter({ has: tag }).first()); // the whole list: the arrow lands beside it, not over a name
-    await n.point('close', h1);
+    await n.point('close', head);
   } finally {
     n.write();
   }

@@ -33,8 +33,9 @@ test(`${ID} one card per area, the seven-day cost included`, async ({ kase }) =>
     await test.step('1 the cards', async () => {
       const intro = page.getByText('What is set up and what needs a look. Each card opens its page.', { exact: true });
       await expect(intro).toBeVisible();
-      await n.point('open', intro, { hold: 1500, pad: 4 });
-      await expect(page.getByText(/^Console API healthy/).first()).toBeVisible(); // the caption says it too
+      const health = page.getByText(/^Console API healthy/).first();
+      await expect(health).toBeVisible();
+      await n.point('open', health, { hold: 1500, pad: 4 });
       for (const t of ['Flows', 'Phone numbers', 'Specialist agents']) await expect(page.getByRole('heading', { name: t, level: 2 })).toBeVisible();
       await n.point('cards', cardOf('Flows'), { hold: 1800 });
       const cost = cardOf('LLM cost, last 7 days');

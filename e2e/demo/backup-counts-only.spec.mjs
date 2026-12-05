@@ -27,9 +27,9 @@ test(`${ID} a backup of every store that prints counts, never data`, async ({ ka
     need(lines.at(-1).startsWith('backup ok: '), 'the last line is not "backup ok"');
     const dir = FIXTURES ? '<dry run>' : lines.at(-1).slice('backup ok: '.length);
     need(dir.startsWith(BR), 'the backup did not land in the scratch folder');
-    shots.manifest = sh(`cat ${dir}/manifest.json`, { show: 'cat <new folder>/manifest.json' });
-    need(/"status":"ok"/.test(shots.manifest.out) && /"langfuse":"skipped"/.test(shots.manifest.out), 'the manifest is not ok with Langfuse skipped');
-    shots.counts = sh(`cd ${dir} && find . -type f | sed 's|^\\./||; s|/[^/]*$||' | sort | uniq -c`, { show: 'find <new folder> -type f, counted by store' });
+    shots.manifest = sh(`jq -c 'to_entries[]' ${dir}/manifest.json | fold -w 100`, { show: "jq -c 'to_entries[]' <new folder>/manifest.json" });
+    need(/"key":"status","value":"ok"/.test(shots.manifest.out) && /"key":"langfuse","value":"skipped"/.test(shots.manifest.out), 'the manifest is not ok with Langfuse skipped');
+    shots.counts = sh(`cd ${dir} && find . -type f | sed 's|^\\./||; s|/.*$||' | sort | uniq -c`, { show: 'find <new folder> -type f, counted by store' });
     need(shots.counts.out.trim().split('\n').length >= 6, 'fewer than 6 stores hold files');
     shots.private = sh(`ls -A ${dir}; stat -f '%Sp  %N' ${dir} ${dir}/manifest.json | sed 's|${dir}|<new folder>|'`, { show: 'ls -A <new folder>; stat <folder> <manifest>' });
     need(!/^\.(secrets|pki|env)$/m.test(shots.private.out) && /^drwx------/m.test(shots.private.out), 'the folder holds a credential folder, or is not mode 700');

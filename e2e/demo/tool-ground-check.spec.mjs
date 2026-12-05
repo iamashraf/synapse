@@ -6,7 +6,7 @@
 import { writeFileSync } from 'node:fs';
 import { test, expect, CONSOLE, FIXTURES } from './lib.mjs';
 import { nav } from './flows-lib.mjs';
-import { typeSlow } from './ui.mjs';
+import { typeSlow, pointAt } from './ui.mjs';
 import { guardConfirm, openAs } from './bd-lib.mjs';
 
 const ID = 'tool-ground-check';
@@ -36,11 +36,14 @@ test(`${ID} ground check: fail with a reason, then pass, nothing activated`, asy
 
     const run = panel.getByRole('button', { name: 'Run ground check' });
     const result = panel.getByRole('status', { name: 'Ground check result' });
+    // the result sits below the button, at the screen's edge: bring it to the middle and light it, not the button
+    const showResult = async () => { await result.evaluate((el) => el.scrollIntoView({ behavior: 'smooth', block: 'center' })); await page.waitForTimeout(500); await pointAt(page, result); };
     await n.show('fail', run, async () => {
       writes.push({ at: Date.now(), what: 'ground check, deny rule (audit row only)' });
       await run.click();
       await expect(result.getByText('Failed', { exact: true })).toBeVisible();
       await expect(result.getByText('the policy denies this tool')).toBeVisible();
+      await showResult();
     }, { actAt: 900, hold: 1500 });
 
     await n.show('change', policy, async () => { await policy.fill(`deny tool ${OTHER}`); }, { actAt: 1200 });
@@ -50,6 +53,7 @@ test(`${ID} ground check: fail with a reason, then pass, nothing activated`, asy
       await run.click();
       await expect(result.getByText('Passed', { exact: true })).toBeVisible();
       await expect(result.getByText('Nothing was activated. A pass is not an approval.')).toBeVisible();
+      await showResult();
     }, { actAt: 1500, hold: 1500 });
 
     const trail = page.getByRole('list', { name: 'Actions in this session' });

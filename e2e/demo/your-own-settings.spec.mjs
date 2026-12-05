@@ -44,26 +44,34 @@ test(`${ID} password rules, theme, density, and the lock after too many tries`, 
     await test.step('1 theme and density', async () => {
       await n.point('open', page.getByText('Your own password and how the console looks.', { exact: true }), { hold: 1200, pad: 4 });
       const dark = page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Dark', exact: true });
-      await n.show('theme', dark, async () => { await clearPointer(page); await dark.click(); }, { actAt: 1800, hold: 1200 });
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-      await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Light', exact: true }).click();
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-      const compact = page.getByRole('group', { name: 'Density' }).getByRole('button', { name: 'Compact', exact: true });
-      await n.show('density', compact, async () => { await clearPointer(page); await compact.click(); }, { actAt: 1800, hold: 1200 });
-      await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
-      await page.getByRole('group', { name: 'Density' }).getByRole('button', { name: 'Comfortable', exact: true }).click();
+      const light = page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Light', exact: true });
+      await n.show('theme', dark, async () => {
+        await clearPointer(page); await dark.click();
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+        await pause(page, 2000); await light.click();
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+      }, { actAt: 1800, hold: 800 });
+      const density = (name) => page.getByRole('group', { name: 'Density' }).getByRole('button', { name, exact: true });
+      await n.show('density', density('Compact'), async () => {
+        await clearPointer(page); await density('Compact').click();
+        await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
+        await pause(page, 2000); await density('Comfortable').click();
+      }, { actAt: 1800, hold: 800 });
     });
 
     await test.step('2 the password rules and the lock', async () => {
+      const typing = await n.say('typing', { wait: false });
       await page.getByLabel('Current password').click();
       await typeSlow(page, WRONG);
+      await typing.done();
+      const said = await n.say('rules', { wait: false });
       await page.getByLabel('New password', { exact: true }).click();
       await typeSlow(page, PASSWORD);
       await page.getByLabel('Repeat new password').click();
       await typeSlow(page, PASSWORD);
+      await said.done();
       const rules = page.getByText('12 to 256 characters');
       await expect(rules).toBeVisible();
-      await n.point('rules', rules, { hold: 1500 });
       const save = page.getByRole('button', { name: 'Save password' });
       await n.show('wrong', save, async () => { await clearPointer(page); await save.click(); }, { actAt: 1800, hold: 800 });
       await expect(page.getByText('The current password is not correct. Check it and try again.')).toBeVisible();

@@ -4,7 +4,7 @@ These steps repeat the demo without the spec. Addresses are from [demo.md](../de
 
 ## Steps
 
-1. As `demo-admin-1`, open Users. Press Add supervisor. Type a username (lower case, 3 to 32 characters) and press Create user.
+1. As `demo-admin-1`, open Users. Press Add user. Type a username (lower case, 3 to 32 characters), pick the role Supervisor and press Create user.
 2. Expect the invite dialog with the code. Press Copy code, then Done. Expect the new row marked Invited.
 3. On the new row press Assign team and move them to Team Alpha.
 4. In a second window open `/activate`. Enter the username and the code. Choose a password that passes the rules, repeat it, press Activate account. Expect "Your account is ready".

@@ -12,7 +12,7 @@ import { test, expect, signIn, CONSOLE, CALLER, FIXTURES } from './lib.mjs';
 import { signInLangfuse } from './langfuse.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { card } from './cards.mjs';
-import { pause, demoTag, clearPointer } from './ui.mjs';
+import { pause, demoTag, clearPointer, callerView } from './ui.mjs';
 import { getJson, liveIds, newLiveCall } from './sv-lib.mjs';
 import { MASK_IDS, together, fact } from './cx-voice.mjs';
 
@@ -114,6 +114,7 @@ test(`${ID} one call across its agents: the call, the console, the Langfuse trac
       await nc.show('open', radio.locator('xpath=ancestor::label[1]'), async () => {}, { hold: 800, pad: 4 });
       await nc.show('pick', radio.locator('xpath=ancestor::label[1]'), () => radio.check(), { actAt: 1800, hold: 1000, pad: 4 });
       await expect(radio).toBeChecked();
+      await callerView(page); // chat fills the frame; only now, because it hides the line chooser
 
       const before = await liveIds(con.context, CONSOLE);
       await page.evaluate(() => window.scrollTo(0, 0));

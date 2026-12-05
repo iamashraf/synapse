@@ -8,7 +8,7 @@
 import { test, expect, signIn, useRole, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { pause, demoTag, clearPointer, caption } from './ui.mjs';
+import { pause, demoTag, clearPointer, caption, callerView } from './ui.mjs';
 
 const ID = 'typed-secret-refused';
 const CARD = 'My card number is 1234 5678 9012 3456'; // made up; a 16-digit run: chat_secret() refuses it (checked offline)
@@ -76,6 +76,7 @@ test(`${ID} a card number typed in chat is refused and never stored; the supervi
         await expect(lineRadio, 'the Branch hours and fees line is offered').toBeVisible({ timeout: 30000 });
         await nc.show('line', lineLabel, () => lineRadio.check(), { actAt: 1500, hold: 1000, pad: 4 }); // the line goes with the first message only: pick it first
         await expect(lineRadio).toBeChecked();
+        await callerView(page); // chat fills the frame; only now, because it hides the line chooser
         const hint = page.locator('#msg-h');
         await expect(hint, 'the warning under the Message box').toContainText(HINT);
         await nc.point('hint', hint, { hold: 1200, pad: 4 });

@@ -8,6 +8,7 @@ import { writeFileSync } from 'node:fs';
 import { test, expect } from './lib.mjs';
 import { nav } from './flows-lib.mjs';
 import { guardConfirm, openAs } from './bd-lib.mjs';
+import { pointAt } from './ui.mjs';
 
 const ID = 'connector-hosts';
 const ASK = { id: 'demo_host', host: 'example.invalid', port: '443' }; // a fixed throwaway request: it is refused, so nothing is stored
@@ -45,6 +46,7 @@ test(`${ID} connector registry and the refused add`, async ({ kase }) => {
       await confirm.click();
       await expect(dialog.getByText('Not added. Only the owner can register hosts.')).toBeVisible();
       await expect(dialog.getByText('egress_owner_only')).toBeVisible();
+      await pointAt(page, dialog); // the refusal, not the button
     }, { actAt: 1500, hold: 1500 });
 
     await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -62,7 +64,7 @@ test(`${ID} connector registry and the refused add`, async ({ kase }) => {
       await filters.getByRole('button', { name: 'Apply filters' }).click();
       const row = page.getByRole('table', { name: 'Audit log' }).getByRole('row').filter({ hasText: `connector:${ASK.id}` }).first();
       await expect(row, 'the refused add is a row').toContainText('refused');
-      await row.scrollIntoViewIfNeeded();
+      await pointAt(page, row, { pad: 4 }); // light the row the line is about, not the menu link
     }, { actAt: 1800, hold: 2500 });
   } finally {
     n.write();

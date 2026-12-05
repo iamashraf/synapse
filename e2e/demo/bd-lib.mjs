@@ -1,5 +1,6 @@
 // Shared by the build demos (BD02 to BD13): the DEMO_CONFIRM guard, a narrated admin seat, and seeding of throwaway flows through the console API.
 // Seeding is append-only (every write is a new version) and goes through flows-lib's write log, so flows/ is backed up before the first write.
+import { userInfo } from 'node:os';
 import { expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { demoTag } from './ui.mjs';
@@ -10,9 +11,12 @@ export const guardConfirm = (what) => {
   if (!fixtureRunOk(FIXTURES, CONSOLE) && process.env.DEMO_CONFIRM !== '1') throw new Error(`refused: ${what}. Set DEMO_CONFIRM=1.`);
 };
 
+// Flows and lines made from the owner's shell carry their OS login on screen: personal data, blurred before it is drawn (element.style: the CSP blocks <style>).
+export const BLUR_OWNER = `new MutationObserver(() => { for (const el of document.querySelectorAll('body *')) if (!el.style?.filter && [...el.childNodes].some((c) => c.nodeType === 3 && c.data.includes(${JSON.stringify(userInfo().username)}))) { el.style.display = 'inline-block'; el.style.filter = 'blur(7px)'; } }).observe(document, { childList: true, subtree: true, characterData: true });`;
+
 // One narrated seat: signs in, opens `path`, puts the Demo data tag on. Returns { context, page, n, csrf }. The marker is the caller's to flash.
 export async function openAs(kase, id, role, path, { label = 'admin' } = {}) {
-  const { context, page } = await kase.open(label);
+  const { context, page } = await kase.open(label, { initScript: BLUR_OWNER });
   page.setDefaultTimeout(30000); // no action may hang past the run's alarm
   const n = narrator(kase, loadLines(id), { page, captionPos: { top: 12 }, tailMs: 1100, gap: 0 });
   const csrf = await signIn(context, role);

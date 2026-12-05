@@ -1,12 +1,12 @@
 // Demo prompt-promotion-gate: a candidate prompt goes through the promotion gate. Narrated, one seat: `operator`, a terminal drawn as a plain page
 // (j8's owner-accepted pattern, 2026-11-27: a real command and its real output per screen; not a live terminal). Storyboard: demos/prompt-promotion-gate/README.md.
-// The commands are docs/runbooks/front-door-regate.md steps 1 to 3 (pytest gets -v so the test names show), plus three free ones: the v006/v007 diff,
+// The commands are docs/runbooks/front-door-regate.md steps 1 to 3 (pytest gets -v so the test names show), plus three free ones: the v007/v008 diff,
 // the frozen blocks, and a frozen-line edit refused on a scratch copy of prompts/. They all run OFF CAMERA first, in DEMO_GATE_REPO; the
 // narrated screens then show what they printed. Nothing is typed on camera.
 // SPENDS MODEL CREDIT (claude entry, claude-haiku-5-5): one count_tokens request, two live session tests, the gate's six checks (budget 60,000 tokens).
-// WRITES DEMO_GATE_REPO/prompts/registry.json (v007's token count, then active or rejected) and results/evals/gate-front_door-v007-*.json there.
+// WRITES DEMO_GATE_REPO/prompts/registry.json (v008's token count, then active or rejected) and results/evals/gate-front_door-v008-*.json there.
 // That repo must be a linked git worktree, never the main checkout; whether to commit the result is the owner's decision (README).
-// Refuses without DEMO_CONFIRM=1 and DEMO_CREDIT_CONFIRM=1. Refuses unless v007 is still a candidate with parent v006 active and prompts/ is clean.
+// Refuses without DEMO_CONFIRM=1 and DEMO_CREDIT_CONFIRM=1. Refuses unless v008 is still a candidate with parent v007 active and prompts/ is clean.
 // Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (no command runs; every screen says "(dry run: not run)"; no console is opened).
 // Clips: scripts/demo_narration.sh prompt-promotion-gate
 // Mux: node scripts/demo_narrated_mux.mjs $DEMO_OUT/prompt-promotion-gate $DEMO_OUT/prompt-promotion-gate/operator.webm demos/prompt-promotion-gate/prompt-promotion-gate-demo.mp4
@@ -20,7 +20,7 @@ import { pause } from './ui.mjs';
 
 const ID = 'prompt-promotion-gate';
 const GATE = process.env.DEMO_GATE_REPO ?? ''; // a linked worktree of main with .venv linked in (README)
-const AGENT = 'front_door', CAND = 'v007', PARENT = 'v006';
+const AGENT = 'front_door', CAND = 'v008', PARENT = 'v007';
 const PY = '.venv/bin/python';
 
 // the runbook's commands, as run and as shown (cwd: DEMO_GATE_REPO)
@@ -60,7 +60,7 @@ const tidy = (text) => text.replace(/\x1b\[[0-9;]*m/g, '').replace(/[0-9a-f]{12,
 const tail = (text, n) => text.split('\n').slice(-n).join('\n');
 // one command through bash in DEMO_GATE_REPO: its stdout (with stderr only when asked: the frozen refusal is a traceback) and the exit code
 function sh(cmd, timeout = 300000, withErr = false) {
-  const r = spawnSync('bash', ['-c', cmd], { cwd: GATE, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] });
+  const r = spawnSync('bash', ['-c', cmd], { env: { ...process.env, PY_COLORS: '0' }, cwd: GATE, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] });
   return { out: `${r.stdout ?? ''}${withErr ? r.stderr ?? '' : ''}`, code: r.status ?? 1 };
 }
 // a pytest -v run for the screen: its test line and its summary line
@@ -72,9 +72,9 @@ const term = (page, { cmd, out = '', note = '' }) => page.evaluate(([s, L]) => {
   const mk = (parent, css, text, id) => { const e = document.createElement('div'); e.style.cssText = css; if (text) e.textContent = text; if (id) e.id = id; parent.append(e); return e; };
   const root = mk(document.body, `position:fixed;inset:0;background:${L.bg};display:flex;align-items:center;justify-content:center;font-family:${L.font};`, '', 'term');
   const box = mk(root, `width:1120px;background:${L.surface};border:1px solid ${L.border};border-radius:12px;box-shadow:0 8px 24px rgba(21,26,25,.16);padding:24px 32px;`);
-  mk(box, `color:${L.muted};font-size:15px;margin-bottom:8px;`, 'Real output of this take, run just before the recording (a worktree of the repo)');
+  mk(box, `color:${L.muted};font-size:15px;margin-bottom:22px;`, 'Real output of this take, run just before the recording (a worktree of the repo)');
   mk(box, `font:600 15px/1.4 ui-monospace,Menlo,monospace;color:${L.text};white-space:pre-wrap;`, `$ ${s.cmd}`, 'term-cmd');
-  if (s.out) mk(box, `font:14px/1.4 ui-monospace,Menlo,monospace;color:${L.text};white-space:pre;margin-top:12px;max-height:330px;overflow:hidden;`, s.out, 'term-out');
+  if (s.out) mk(box, `font:14px/1.4 ui-monospace,Menlo,monospace;color:${L.text};white-space:pre;margin-top:22px;max-height:440px;overflow:hidden;`, s.out, 'term-out');
   if (s.note) mk(box, `color:${L.accent};font-size:17px;font-weight:600;margin-top:14px;`, s.note, 'term-note');
 }, [{ cmd, out, note }, LOOK]);
 
@@ -104,10 +104,10 @@ test(`${ID} a candidate prompt through the gate: frozen sections, tokens, held-o
 
     // off camera, in order. Free commands first: a failure there spends nothing
     const diff = sh(CMD.diff);
-    expect(diff.out.split('\n').filter((l) => l.startsWith('> ')), 'v007 adds exactly one line').toHaveLength(1);
-    expect(diff.out.split('\n').filter((l) => l.startsWith('< ')), 'v007 removes no line').toHaveLength(0);
+    expect(diff.out.split('\n').filter((l) => l.startsWith('> ')), 'v008 adds four lines').toHaveLength(4);
+    expect(diff.out.split('\n').filter((l) => l.startsWith('< ')), 'v008 removes no line').toHaveLength(0);
     const frozen = sh(CMD.frozen);
-    expect(frozen.out.match(/<!-- frozen -->/g) ?? [], 'v007 has two frozen blocks').toHaveLength(2);
+    expect(frozen.out.match(/<!-- frozen -->/g) ?? [], 'v008 has two frozen blocks').toHaveLength(2);
     const tamper = sh(CMD.tamper, 60000, true);
     expect(tamper.code, 'the frozen-line edit is refused').not.toBe(0);
     expect(tamper.out, 'refused for the frozen sections').toContain(`${AGENT}: candidate changes the frozen sections of ${PARENT}`);
@@ -145,15 +145,16 @@ test(`${ID} a candidate prompt through the gate: frozen sections, tokens, held-o
   try {
     await t.setContent('<!doctype html><title>Terminal</title><body style="margin:0"></body>');
     await t.bringToFront();
+    await t.waitForTimeout(2000); // after long commands the first frames are not full size, so the sync marker reads grey
     await n.marker();
 
     await test.step('open', async () => {
       await card(t, { title: 'No prompt goes live on a hunch', subtitle: 'A gate decides, and writes down why' }, { n, say: ['cold-1', 'cold-2'] });
-      await card(t, { title: 'Prompt promotion gate', subtitle: 'Front door v007: every screen is real terminal output' }, { n, say: 'title' });
+      await card(t, { title: 'Prompt promotion gate', subtitle: 'Front door v008: every screen is real terminal output' }, { n, say: 'title' });
     });
 
     await test.step('1 the candidate and its frozen sections', async () => {
-      await chapterCard(t, n, { num: 1, title: 'The candidate', subtitle: 'Front door v007, parent v006' }, { ms: 2400 });
+      await chapterCard(t, n, { num: 1, title: 'The candidate', subtitle: 'Front door v008, parent v007' }, { ms: 2400 });
       await term(t, shots.diff);
       await n.point('d-diff', t.locator('#term-cmd'), { hold: 1000 });
       await n.point('d-line', t.locator('#term-out'), { hold: 2500 });
@@ -168,7 +169,7 @@ test(`${ID} a candidate prompt through the gate: frozen sections, tokens, held-o
     await test.step('2 tokens, held-out and red team', async () => {
       await chapterCard(t, n, { num: 2, title: 'Measured and tested', subtitle: 'Runbook steps 1 and 2, on the real model' }, { ms: 2400 });
       const limit = Math.floor(parentTokens * 1.1); // TOKEN_LIMIT_RATIO, synapse/prompts/states.py
-      await term(t, { ...shots.count, note: FIXTURES ? '' : `Limit: v006 ${parentTokens} x 1.10 = ${limit} tokens` });
+      await term(t, { ...shots.count, note: FIXTURES ? '' : `Limit: v007 ${parentTokens} x 1.10 = ${limit} tokens` });
       await n.point('t-count', t.locator('#term-out'), { hold: 1500 });
       if (!FIXTURES) await n.point('t-limit', t.locator('#term-note'), { hold: 2000 });
       await term(t, shots.held);

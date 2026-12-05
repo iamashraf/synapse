@@ -15,6 +15,7 @@
   {"id": "bad-both-says", "text": "Refused again. Set one or the other, not both.", "caption": "One or the other"},
   {"id": "restore-topk", "text": "Now put it back. The original passages per answer.", "caption": "The original passages"},
   {"id": "restore-temp", "text": "And the original temperature.", "caption": "The original temperature"},
+  {"id": "restore-save", "text": "Save again, and reload the page.", "caption": "Save, then reload"},
   {"id": "restored", "text": "Saved, and after a reload the panel shows the original values.", "caption": "Back to the originals"},
   {"id": "limits", "text": "This page sets the values. It does not show the answers they shape.", "caption": "The answers are not shown here"},
   {"id": "next", "text": "For an answer and its sources, see the approved documents demo.", "caption": "Next: approved documents"}

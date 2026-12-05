@@ -50,7 +50,7 @@ test(`${ID} switch call routing: a confirm first, then switched back`, async ({ 
       await n.show(say.dialog, change, async () => { await clearPointer(s); await change.click(); }, { actAt: 1200, hold: 600 });
       await expect(dialog).toBeVisible();
       await expect(dialog.getByText(`Routing changes from ${from} to ${to}. It applies to the next call handed to staff.`)).toBeVisible();
-      await pause(s, 1800); // the consequence sentence is read on screen
+      await pause(s, 600); // the consequence sentence is read on screen
       if (cancel) {
         await n.show(say.cancel, dialog.getByRole('button', { name: 'Cancel' }), async () => { await clearPointer(s); await dialog.getByRole('button', { name: 'Cancel' }).click(); }, { actAt: 1200, hold: 600 });
         await expect(dialog).toBeHidden();

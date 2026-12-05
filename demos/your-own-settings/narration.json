@@ -1,12 +1,57 @@
 [
-  {"id": "cold-1", "text": "Everyone has their own settings: a password, a theme and a density. Too many wrong tries are refused.", "caption": "Your own settings"},
-  {"id": "title", "text": "This is Settings. The person on screen is made up.", "caption": "Demo data"},
-  {"id": "open", "text": "Settings holds only your own password, and how the console looks.", "caption": "Your own"},
-  {"id": "theme", "text": "The theme is system, light or dark. Dark applies at once.", "caption": "Theme"},
-  {"id": "density", "text": "Density sits in the top bar. Compact packs the rows closer.", "caption": "Density"},
-  {"id": "rules", "text": "A new password shows its rules as you type. 12 characters or more.", "caption": "Password rules"},
-  {"id": "wrong", "text": "Save with a wrong current password, and it is refused in plain words.", "caption": "A wrong password"},
-  {"id": "again", "text": "Try the same wrong password again. After five wrong tries, the console stops checking.", "caption": "Five wrong tries"},
-  {"id": "locked", "text": "It says too many attempts, and asks you to wait.", "caption": "Too many attempts"},
-  {"id": "limits", "text": "Your own password, theme and density. Nothing here touches another person.", "caption": "Your own settings"}
+ {
+  "id": "cold-1",
+  "text": "Everyone has their own settings: a password, a theme and a density. Too many wrong tries are refused.",
+  "caption": "Your own settings"
+ },
+ {
+  "id": "title",
+  "text": "This is Settings. The person on screen is made up.",
+  "caption": "Demo data"
+ },
+ {
+  "id": "open",
+  "text": "Settings holds your own password and how the console looks. A supervisor also finds call routing here.",
+  "caption": "Your own"
+ },
+ {
+  "id": "theme",
+  "text": "The theme is system, light or dark. Dark applies at once, and light brings it back.",
+  "caption": "Theme"
+ },
+ {
+  "id": "density",
+  "text": "Density sits in the top bar. Compact packs the rows closer, and Comfortable spaces them out again.",
+  "caption": "Density"
+ },
+ {
+  "id": "typing",
+  "text": "To change it, type the current one. Here it is made up, and wrong.",
+  "caption": "Change a password"
+ },
+ {
+  "id": "rules",
+  "text": "The rules tick off as you type. Then the new password goes in once more.",
+  "caption": "Password rules"
+ },
+ {
+  "id": "wrong",
+  "text": "Save with a wrong current password, and it is refused in plain words.",
+  "caption": "A wrong password"
+ },
+ {
+  "id": "again",
+  "text": "Try the same wrong password again. After five wrong tries, the console stops checking.",
+  "caption": "Five wrong tries"
+ },
+ {
+  "id": "locked",
+  "text": "It says too many attempts, and asks you to wait.",
+  "caption": "Too many attempts"
+ },
+ {
+  "id": "limits",
+  "text": "Your own password, theme and density. Nothing here touches another person.",
+  "caption": "Your own settings"
+ }
 ]

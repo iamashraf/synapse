@@ -89,6 +89,12 @@ test(`${ID} one call end to end: path, prompts, refusal, cost, turns, the Explai
     await expect(path.getByTestId('call-detail-path-item').filter({ hasText: 'account' }).first()).toBeVisible();
     const prompts = s.getByTestId('call-prompts'); // "Prompts used": quiet when the registry has nothing, so its line is said only when shown
     const hasPrompts = await prompts.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
+    await s.waitForLoadState('networkidle').catch(() => {});
+    await expect(async () => { // off camera: a panel can fail to load on a busy host; no error banner may be in the take
+      const again = s.getByRole('button', { name: 'Try again' }).first();
+      if (await again.isVisible()) { await again.click(); await pause(s, 3000); }
+      await expect(again).toBeHidden({ timeout: 1000 });
+    }).toPass({ timeout: 90000, intervals: [2000] });
     await mark(s);
     await s.bringToFront();
 

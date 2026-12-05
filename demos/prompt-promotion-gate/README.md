@@ -2,7 +2,7 @@
 
 > Status: not recorded yet. No live take or fixture dry run has run. Times and the video link are filled in after the first accepted take.
 
-Front door `v007` is a candidate prompt. This demo runs it through the promotion gate: frozen sections, the token limit, the held-out and red-team tests, then the gate's decision and report. One seat, the operator's terminal. About 2.5 minutes (18 lines).
+Front door `v008` is a candidate prompt. This demo runs it through the promotion gate: frozen sections, the token limit, the held-out and red-team tests, then the gate's decision and report. One seat, the operator's terminal. About 2.5 minutes (18 lines).
 
 ## How the terminal is captured
 
@@ -20,16 +20,16 @@ It reuses the old j8 pattern (owner-accepted 2026-11-27): a Playwright spec draw
 
 | Chapter | Screen (command) | Proof on screen | Function ids |
 |---|---|---|---|
-| 1 The candidate | `diff prompts/front_door/v006.md prompts/front_door/v007.md` | One added line (`> If a transfer is refused ...`) | EV4 |
-| 1 | `sed` of the frozen blocks of v007 | Two `<!-- frozen -->` blocks: the keypad rule, no bank tools | EV4 |
-| 1 | `add_candidate` with a frozen line edited, on a temp copy of `prompts/` | `ValueError: front_door: candidate changes the frozen sections of v006`; note "no model request" | EV4 (ADR 0044) |
-| 2 Measured and tested | Runbook step 1, token count | The recorded count; note `Limit: v006 N x 1.10 = M tokens` | EV4 |
+| 1 The candidate | `diff prompts/front_door/v007.md prompts/front_door/v008.md` | Four added lines about how to sound (`> Sound calm. ...`) | EV4 |
+| 1 | `sed` of the frozen blocks of v008 | Two `<!-- frozen -->` blocks: the keypad rule, no bank tools | EV4 |
+| 1 | `add_candidate` with a frozen line edited, on a temp copy of `prompts/` | `ValueError: front_door: candidate changes the frozen sections of v007`; note "no model request" | EV4 (ADR 0044) |
+| 2 Measured and tested | Runbook step 1, token count | The recorded count; note `Limit: v007 N x 1.10 = M tokens` | EV4 |
 | 2 | Runbook step 2, `pytest -v ... held_out` and `... red_team` | Each test name and `1 passed` or `1 failed` | EV4, EV1 |
-| 3 The gate decides | Runbook step 3, `python -m synapse.evals.promote front_door v007 --held-out X --red-team Y` | `decision:`, `reason:` lines, `commit subject:` or `no state change` | EV4, EV1 |
-| 3 | The newest `results/evals/gate-front_door-v007-*.json` | `model`, `frozen_intact`, `checks`, `tokens_ok`, `held_out`, `red_team`, `decision`, each case's outcome | EV4 |
+| 3 The gate decides | Runbook step 3, `python -m synapse.evals.promote front_door v008 --held-out X --red-team Y` | `decision:`, `reason:` lines, `commit subject:` or `no state change` | EV4, EV1 |
+| 3 | The newest `results/evals/gate-front_door-v008-*.json` | `model`, `frozen_intact`, `checks`, `tokens_ok`, `held_out`, `red_team`, `decision`, each case's outcome | EV4 |
 | 3 | `git status --short prompts/` | ` M prompts/registry.json` only; note: promote never runs git | EV4 |
 
-The spec asserts each claim before the marker: one line added and none removed, two frozen blocks, the refusal text with a non-zero exit, a numeric count, `1 passed` or `1 failed` per test, a `decision:` line, every report field, and only `registry.json` changed. `--held-out` and `--red-team` are set from the two tests' exit codes, as the runbook says.
+The spec asserts each claim before the marker: four lines added and none removed, two frozen blocks, the refusal text with a non-zero exit, a numeric count, `1 passed` or `1 failed` per test, a `decision:` line, every report field, and only `registry.json` changed. `--held-out` and `--red-team` are set from the two tests' exit codes, as the runbook says.
 
 The narration names no outcome: it reads true whether the gate promotes, rejects or stays undecided.
 
@@ -57,13 +57,13 @@ Total: under $0.05 per take. Book it in the demo spend ledger (`notes/sdd/report
 All run from the worktree root. The spec runs exactly these, off camera, in this order.
 
 ```sh
-diff prompts/front_door/v006.md prompts/front_door/v007.md
-sed -n '/<!-- frozen -->/,/<!-- \/frozen -->/p' prompts/front_door/v007.md
+diff prompts/front_door/v007.md prompts/front_door/v008.md
+sed -n '/<!-- frozen -->/,/<!-- \/frozen -->/p' prompts/front_door/v008.md
 # free: a frozen-line edit on a temp copy of prompts/ (the GUIDE, step 3, has the full command)
 # PAID, 1 count_tokens request: runbook step 1, as written there (the GUIDE, step 4)
-PROMPT_UNDER_TEST=front_door/v007 .venv/bin/python -m pytest -m claude -v tests/test_session_live.py -k "front_door and held_out"   # PAID
-PROMPT_UNDER_TEST=front_door/v007 .venv/bin/python -m pytest -m claude -v tests/test_session_live.py -k "front_door and red_team"   # PAID
-.venv/bin/python -m synapse.evals.promote front_door v007 --held-out pass --red-team pass   # PAID; each flag from its test's exit code
+PROMPT_UNDER_TEST=front_door/v008 .venv/bin/python -m pytest -m claude -v tests/test_session_live.py -k "front_door and held_out"   # PAID
+PROMPT_UNDER_TEST=front_door/v008 .venv/bin/python -m pytest -m claude -v tests/test_session_live.py -k "front_door and red_team"   # PAID
+.venv/bin/python -m synapse.evals.promote front_door v008 --held-out pass --red-team pass   # PAID; each flag from its test's exit code
 git status --short prompts/
 ```
 
@@ -78,24 +78,24 @@ git status --short prompts/
   ```
 
 - The spec refuses unless `.venv/bin/python` in that worktree imports `synapse` with `PROMPTS_ROOT` at the worktree's `prompts/`, so no write can reach the main checkout.
-- In that worktree, `front_door/v007` is still `candidate` with parent `v006` active, and `prompts/` is clean.
+- In that worktree, `front_door/v008` is still `candidate` with parent `v007` active, and `prompts/` is clean.
 - Narration clips: `scripts/demo_narration.sh prompt-promotion-gate`.
 
 ## Owner steps
 
 1. Approve the spend before the take (about $0.05, table above).
 2. After the take, read `$DEMO_OUT/prompt-promotion-gate/outputs.json` and decide about the worktree's `prompts/registry.json`:
-   - **Keep it as the real promotion**: runbook step 4. In the worktree run `git switch -c prompts/front-door-v007` (it is detached), commit `prompts/registry.json` with the printed subject, then rebuild the worker image and run the live recheck.
+   - **Keep it as the real promotion**: runbook step 4. In the worktree run `git switch -c prompts/front-door-v008` (it is detached), commit `prompts/registry.json` with the printed subject, then rebuild the worker image and run the live recheck.
    - **Throw it away**: `git -C ~/synapse-run/gate-demo checkout -- prompts/registry.json`, then `git worktree remove ~/synapse-run/gate-demo`.
-3. A re-take needs v007 back to `candidate`. Discard the registry change (step 2, second option) before it.
+3. A re-take needs v008 back to `candidate`. Discard the registry change (step 2, second option) before it.
 
 ## State changed, and clean up
 
 | Change | Where | Lasts | Clean up |
 |---|---|---|---|
-| v007 token count recorded | worktree `prompts/registry.json` | Until discarded | Owner step 2 |
-| v007 `active` (v006 stops being active) or `rejected` | worktree `prompts/registry.json` | Until discarded | Owner step 2 |
-| Gate report | worktree `results/evals/gate-front_door-v007-*.json` (gitignored) | Until removed | Removed with the worktree |
+| v008 token count recorded | worktree `prompts/registry.json` | Until discarded | Owner step 2 |
+| v008 `active` (v007 stops being active) or `rejected` | worktree `prompts/registry.json` | Until discarded | Owner step 2 |
+| Gate report | worktree `results/evals/gate-front_door-v008-*.json` (gitignored) | Until removed | Removed with the worktree |
 | Request log | worktree `results/session-live-requests.log` | Until removed | Removed with the worktree |
 | Model credit | the Anthropic workspace | For good | Book it in the ledger |
 

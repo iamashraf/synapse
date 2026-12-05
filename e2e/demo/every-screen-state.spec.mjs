@@ -27,8 +27,9 @@ test(`${ID} every UI state on one screen`, async ({ kase }) => {
     await demoTag(page);
     await n.marker();
 
-    await n.point('cold', page.getByRole('heading', { name: 'Panel states', level: 1 }), { hold: 800 });
-    await n.point('title', page.getByText('One panel, every state.'), { hold: 800 });
+    const header = page.getByRole('heading', { name: 'Panel states', level: 1 }).locator('xpath=..'); // title and subtitle
+    await n.point('cold', header, { hold: 800, pad: 3 });
+    await n.point('title', header, { hold: 800, pad: 3 });
 
     await expect(panels.nth(0).getByRole('status', { name: 'Loading recent calls' })).toBeVisible();
     await n.point('loading', panels.nth(0), { hold: 1200 });
@@ -57,18 +58,20 @@ test(`${ID} every UI state on one screen`, async ({ kase }) => {
     await useRole(page, 'supervisor');
     const takeOver = panels.nth(6).getByRole('button', { name: /Take over/ });
     await expect(takeOver).toBeVisible();
+    await expect(panels.nth(5).getByRole('table')).toBeVisible(); // the table above grows when it loads: scroll after, not before
+    await takeOver.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await n.point('sup', takeOver, { hold: 1000 });
 
     const masked = panels.nth(7);
     await expect(masked).not.toContainText('4000 0000 0000 1111');
-    await n.show('masked', masked.getByRole('button', { name: 'Reveal' }), async () => { await masked.getByRole('button', { name: 'Reveal' }).click(); }, { actAt: 2500, hold: 1500 });
+    await n.show('masked', masked, async () => { await masked.getByRole('button', { name: 'Reveal' }).click(); }, { actAt: 2500, hold: 1500 });
     await expect(masked).toContainText('Written to the audit log');
     await kase.shot(page, '02-reveal');
 
     const feedback = panels.nth(8);
     await n.show('toast', feedback.getByRole('button', { name: 'Show a toast' }), async () => { await feedback.getByRole('button', { name: 'Show a toast' }).click(); await expect(page.getByText('Cards line v7 is active.')).toBeVisible(); }, { actAt: 1500, hold: 1500 });
-    await n.point('limits', page.getByRole('heading', { name: 'Panel states', level: 1 }), { hold: 800 });
-    await n.point('close', page.getByRole('heading', { name: 'Panel states', level: 1 }), { hold: 1200 });
+    await n.point('limits', header, { hold: 800, pad: 3 });
+    await n.point('close', header, { hold: 1200, pad: 3 });
   } finally {
     n.write(); // $DEMO_OUT/every-screen-state/cues.json
   }

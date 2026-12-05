@@ -1,19 +1,87 @@
 [
-  {"id": "cold-1", "text": "Each role creates the one below it. An invite code becomes a login, and disabling keeps the history.", "caption": "Invite, login, disable"},
-  {"id": "title", "text": "These are Users and invites. Every name here is made up.", "caption": "Demo data"},
-  {"id": "admin-open", "text": "The admin opens Users. It lists only the people they manage.", "caption": "Users"},
-  {"id": "add", "text": "The admin adds a supervisor. All it asks for is a username.", "caption": "Add a supervisor"},
-  {"id": "invite", "text": "The console shows an invite code once. It works one time, and it is blurred here.", "caption": "A one-time code"},
-  {"id": "row", "text": "The new supervisor is in the list, marked Invited.", "caption": "Invited"},
-  {"id": "team", "text": "A supervisor needs a team before adding agents, so the admin assigns one.", "caption": "Assign a team"},
-  {"id": "activate", "text": "The new supervisor opens the activation page, and enters the username and the code.", "caption": "Activate"},
-  {"id": "password", "text": "They choose their own password. Nobody else ever sees it.", "caption": "Their own password"},
-  {"id": "ready", "text": "The account is ready. They sign in with the password they just chose.", "caption": "Account ready"},
-  {"id": "mine", "text": "A supervisor sees only the agents of their own team.", "caption": "Their team only"},
-  {"id": "add-agent", "text": "They add an agent in the same way.", "caption": "Add an agent"},
-  {"id": "invite-agent", "text": "This is another one-time code, and it is blurred.", "caption": "A one-time code"},
-  {"id": "disable", "text": "Disabling asks first.", "caption": "Disable"},
-  {"id": "history", "text": "The agent cannot sign in again, and their history stays.", "caption": "History stays"},
-  {"id": "disabled", "text": "The row stays in the list, marked Disabled.", "caption": "Disabled"},
-  {"id": "limits", "text": "Each role created the one below. Nobody reset a password.", "caption": "Users and invites"}
+ {
+  "id": "cold-1",
+  "text": "Each role creates the one below it. An invite code becomes a login, and disabling keeps the history.",
+  "caption": "Invite, login, disable"
+ },
+ {
+  "id": "title",
+  "text": "These are Users and invites. Every name here is made up.",
+  "caption": "Demo data"
+ },
+ {
+  "id": "admin-open",
+  "text": "The admin opens Users. It lists only the people they manage.",
+  "caption": "Users"
+ },
+ {
+  "id": "add",
+  "text": "The admin adds a person. A username, and a role: here, supervisor.",
+  "caption": "Add a supervisor"
+ },
+ {
+  "id": "invite",
+  "text": "The console shows an invite code once. It works one time, and it is blurred here.",
+  "caption": "A one-time code"
+ },
+ {
+  "id": "row",
+  "text": "The new supervisor is in the list, marked Invited.",
+  "caption": "Invited"
+ },
+ {
+  "id": "team",
+  "text": "A supervisor needs a team before adding agents, so the admin assigns one.",
+  "caption": "Assign a team"
+ },
+ {
+  "id": "activate",
+  "text": "The new supervisor opens the activation page, and enters the username and the code.",
+  "caption": "Activate"
+ },
+ {
+  "id": "password",
+  "text": "They choose their own password. Nobody else ever sees it.",
+  "caption": "Their own password"
+ },
+ {
+  "id": "ready",
+  "text": "The account is ready. They sign in with the password they just chose.",
+  "caption": "Account ready"
+ },
+ {
+  "id": "mine",
+  "text": "A supervisor sees only the agents of their own team.",
+  "caption": "Their team only"
+ },
+ {
+  "id": "add-agent",
+  "text": "They add an agent in the same way.",
+  "caption": "Add an agent"
+ },
+ {
+  "id": "invite-agent",
+  "text": "This is another one-time code, and it is blurred.",
+  "caption": "A one-time code"
+ },
+ {
+  "id": "disable",
+  "text": "Disabling asks first.",
+  "caption": "Disable"
+ },
+ {
+  "id": "history",
+  "text": "The agent cannot sign in again, and their history stays.",
+  "caption": "History stays"
+ },
+ {
+  "id": "disabled",
+  "text": "The row stays in the list, marked Disabled.",
+  "caption": "Disabled"
+ },
+ {
+  "id": "limits",
+  "text": "Each role created the one below. Nobody reset a password.",
+  "caption": "Users and invites"
+ }
 ]

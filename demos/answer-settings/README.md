@@ -2,7 +2,7 @@
 
 > Status: not recorded. Authored 2026-11-30 and never run: no live take, no fixture dry run. The spec and the narration are written against the current product. Times are filled in after the first accepted take.
 
-An admin changes two settings for the General help specialist, passages per answer and temperature. A saved change applies to the next question with no restart. Bad values are refused with a reason, citations are locked on for Products and loans, and the originals are put back. One seat: the admin, on `/policies`. About 1.75 minutes, 19 narrated lines (184 words).
+An admin changes two settings for the General help specialist, passages per answer and temperature. A saved change applies to the next question with no restart. Bad values are refused with a reason, citations are locked on for Products and loans, and the originals are put back. One seat: the admin, on `/policies`. About 1.75 minutes, 20 narrated lines.
 
 ## Current product
 

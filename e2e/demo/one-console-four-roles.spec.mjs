@@ -10,7 +10,7 @@ import { request } from '@playwright/test';
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { pause, demoTag, clearPointer } from './ui.mjs';
+import { pause, demoTag, clearPointer, pointAt } from './ui.mjs';
 import { navPaths } from './roles.mjs';
 import { freshName, strongPassword, createUser, activate, disableUser, loginAs } from './platform-lib.mjs';
 
@@ -62,13 +62,22 @@ test(`${ID} each role sees only its own work`, async ({ kase }) => {
       const hrefs = await nav.locator('a').evaluateAll((as) => as.map((a) => new URL(a.href).pathname));
       for (const p of navPaths(s.role)) expect(hrefs, `${s.role} sees ${p}`).toContain(p);
       if (s.gate) expect(hrefs, `${s.role} does not see ${s.gate}`).not.toContain(s.gate);
-      await n.point(s.lines.nav, nav, { hold: 2500, pad: 4 });
+      // the line names pages below the fold of a long nav: scroll it while the words play, as a user would
+      const said = await n.say(s.lines.nav, { wait: false });
+      await pointAt(page, nav, { pad: 4 });
+      await pause(page, 2200);
+      await nav.locator('a').last().evaluate((a) => a.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      await said.done();
+      await pause(page, 600);
+      await clearPointer(page);
       await kase.shot(page, `${s.seat}-nav`);
       if (s.gate) {
         await page.goto(`${CONSOLE}${s.gate}`);
         await useRole(page, s.fix);
         const gated = page.getByRole('status').filter({ hasText: 'Not available' });
         await expect(gated, `${s.gate} is not available to ${s.role}`).toBeVisible({ timeout: 15000 });
+        await page.evaluate(() => document.getElementById('demo-card')?.remove()); // the init script covers every new document
+        await demoTag(page);
         await n.point(s.lines.gate, gated, { hold: 2500 });
         await kase.shot(page, `${s.seat}-gate`);
       } else {

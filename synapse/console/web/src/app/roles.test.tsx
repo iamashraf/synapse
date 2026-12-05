@@ -167,6 +167,34 @@ async function signInAt(user: FixtureUserKey, asked: string) {
   await screen.findByRole('navigation', { name: 'Main' });
 }
 
+describe('signed out', () => {
+  /** Every request a signed-out visit makes, answered 401 except the activation call itself. */
+  function signedOut(): string[] {
+    const seen: string[] = [];
+    setTransport((request) => {
+      seen.push(`${request.method} ${new URL(request.url, 'http://x').pathname}`);
+      return request.url === '/api/activate' ? Promise.resolve(new Response(null, { status: 204 })) : unauth();
+    });
+    return seen;
+  }
+
+  it('/activate shows the activation form, not sign-in, and no shell (mutant: SessionGate sends it to sign-in)', async () => {
+    const seen = signedOut();
+    renderApp('/activate');
+    await screen.findByRole('heading', { name: 'Activate your account' });
+    expect(screen.queryByRole('heading', { name: 'Sign in to Synapse console' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
+    expect(seen).toEqual(['GET /api/me']);
+  });
+
+  it.each(['/users', '/activate/x', '/settings', '/'])('%s still shows only the sign-in form', async (path) => {
+    signedOut();
+    renderApp(path);
+    await screen.findByRole('heading', { name: 'Sign in to Synapse console' });
+    expect(screen.queryByRole('heading', { name: 'Activate your account' })).toBeNull();
+  });
+});
+
 describe('sign-in and sign-out', () => {
   it('after sign-in keeps the intended page when it is inside the nav', async () => {
     await signInAt('supervisor', '/queue');

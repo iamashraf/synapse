@@ -110,3 +110,25 @@ export const clearPointer = (page, { remove = false } = {}) => page.evaluate(([r
   els.forEach((e) => { e.style.opacity = '0'; });
   setTimeout(() => { if (rm) els.forEach((e) => e.remove()); res(); }, fade);
 }), [remove, FADE_MS]);
+
+// Recording layout for the customer page: one big chat column that fills the frame and never scrolls the page, so the latest message, the
+// verification form and the composer are always on screen. Only the page's heading, footer and call panel are left out (the product's own
+// narrow layout shows the chat alone too). For chat-only demos: it hides #call, so never use it on a call. `topPx` stays clear for the caption band. A constructed sheet: the page's CSP blocks <style>.
+export const callerSheet = ({ zoom = 1.15, topPx = 56 } = {}) => `
+  body{padding-bottom:0!important}
+  .skip,.hd,.hero,.ft,.priv,.tabs,#call{display:none!important}
+  #root{zoom:${zoom}}
+  .wrap{box-sizing:border-box;height:${720 / zoom}px;max-width:880px;padding:${topPx / zoom}px 16px 8px!important;display:flex;flex-direction:column;overflow:hidden}
+  .strip{margin-top:0}
+  .panels{flex:1 1 0;min-height:0;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr);align-items:stretch!important;margin-top:8px}
+  #chat{max-height:none!important;min-height:0;overflow:hidden}
+  #chat .lt{flex:1 1 0!important;display:flex;flex-direction:column;min-height:64px!important}
+  #chat .log{flex:1 1 0!important;height:auto!important;min-height:64px!important;padding-block:8px;gap:6px}
+  #chat>header,#chat .steps{padding-block:6px}
+  #chat .comp{padding-block:6px 8px;gap:4px}
+  #chat .phone{padding-block:2px;line-height:1.3}
+  #chat .phone p{margin:0}
+`;
+export const callerView = (page, opts) => page.evaluate((css) => {
+  const sh = new CSSStyleSheet(); sh.replaceSync(css); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh];
+}, callerSheet(opts));

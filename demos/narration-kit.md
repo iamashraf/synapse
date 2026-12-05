@@ -33,6 +33,7 @@ A recorder stages takes under `results/review/` for the owner's approval. It nev
 | `n.marker()` | Flashes the 600 ms black sync marker. Call it once, after the first page load. A page with the audio mixer reuses the mixer's marker, so call it after the mixer's recorder started. Either way it returns 0.7 s after the marker began (1.3 s for a seat after the first, past the cross-fade into it), so a first line said right after it is never trimmed. |
 | `n.say(id)` | Waits for the previous line to finish, logs the cue, shows the caption (a line without one clears the previous caption), waits the clip length plus 0.4 s. |
 | `n.say(id, { wait: false })` | Returns at once with `.done()`. Use it to run an action while the voice talks. Await its `.done()` before the next `say`. |
+| `n.whileWaiting(id, ready)` | For a "still writing" line. Says it only if the `ready` promise (the reply is on screen) is not resolved after 800 ms, then waits for `ready` and the clip. |
 | `n.write()` | Writes `$DEMO_OUT/<case>/cues.json`. Call it in `finally`. |
 
 ### Pacing: one narration line per on-screen action
@@ -49,6 +50,8 @@ The spotlight slides and fades over 0.4 s, and the helper waits for that before 
 Rules:
 
 - One narration line per on-screen action. Never act before the sentence that introduces it.
+- Every visible change of the customer chat needs a line while it is new. Log and check it with beats (below).
+- Never say a waiting line with a bare `n.say`: a fast reply is already on screen when it plays. Use `n.whileWaiting`.
 - After `n.say(id, { wait: false })`, await `.done()` before the next `say`, so the spec's pacing matches the clip and the mux never has to hold the picture for an overrun.
 - The first line of each seat starts at least 0.7 s after its marker (and, for a seat after the first, at least the cross-fade plus 0.1 s into its part). The mux fails otherwise.
 - A line is at most about 8 s (about 20 words). Split longer ones.
@@ -57,6 +60,15 @@ Rules:
 - The caption covers no lit target: when the caption band would overlap the spotlight, it moves to the other edge for that beat.
 - `demoTag(page)` (`ui.mjs`) puts a small "Demo data" tag in the bottom-left corner for the whole video; call it once per page.
 - Captions keep working: `show` and `point` call `say`.
+
+Beats check (customer chat):
+
+1. Add `BEATS_INIT` from `e2e/demo/beats.mjs` to the customer page's init script. The page then logs each reply, own message, form, status, phone and checklist, and anything clipped.
+2. Give each line that speaks of a change `"shows": ["<kind>:<regex>"]` in `narration.json`.
+3. Before the chat page is left, put `window.__beats` and `window.__clips` in `log.beats.customer` and `log.clips.customer`.
+4. `scripts/check_demo_gaps.mjs <case dir>` then fails on an unnarrated change, a line more than 4.5 s late (8 s for the customer's own actions) or anything clipped.
+
+For a chat-only demo, `callerView(page)` (`ui.mjs`) records the chat as one large column that fits the frame. It hides the call panel.
 
 Clip length comes from `<case dir>/narration/durations.json`. If it is missing, or was made under another `demos/narration.lock.json`, a live run throws. Only an offline fixture run (`DEMO_FIXTURES=1`) falls back to 65 ms per character. Lines never overlap: `say` waits for a pending `{ wait: false }` line first.
 

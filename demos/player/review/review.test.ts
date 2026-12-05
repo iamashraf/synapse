@@ -51,6 +51,13 @@ describe('staging and decisions', () => {
     expect(() => stageTake(root, 'nope', video, null)).toThrow(/no demo folder/);
   });
 
+  it('takes the caption times from the schedule.json next to the video, spoken lines only', () => {
+    const { root, video } = repo();
+    writeFileSync(join(root, 'demos/x/narration.json'), '[{"id":"a","text":"Hello."},{"id":"skipped","text":"Wait."},{"id":"b","text":"Bye."}]');
+    writeFileSync(join(video, '..', 'schedule.json'), JSON.stringify([{ lines: [{ id: 'a', final: 0.5 }] }, { lines: [{ id: 'b', final: 7 }] }]));
+    expect(stage(root, video).captions).toEqual([{ id: 'a', text: 'Hello.', start: 0.5, end: 7 }, { id: 'b', text: 'Bye.', start: 7, end: 12.5 }]);
+  });
+
   it('approves only an unchanged take, and a new approval replaces the old one', () => {
     const { root, video } = repo();
     stage(root, video);

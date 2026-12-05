@@ -84,6 +84,29 @@ When is a fresh caller used up, and how to get it back:
 - **Erase:** the erasure page clears memory, the voice template and voice consent for these ids too. It does not touch cards or card orders.
 - **Reset them:** erase them, then `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh all`. That resets all six (`seed-callers --reset --all`) with new credentials. A plain reset never touches C2004 to C2006.
 
+## Throwaway customers
+
+Use one for a take that changes the bank, then remove it. No erase and no reseed.
+
+```sh
+DEMO_CUSTOMER_CONFIRM=1 scripts/demo_customer.sh add "Lena Demo"   # prints the new id (C3xxx)
+# run the spec with DEMO_PERSONA='Lena Demo', check the take
+DEMO_CUSTOMER_CONFIRM=1 scripts/demo_customer.sh remove C3005
+```
+
+| | Detail |
+|---|---|
+| Add | Random PIN and birth date, one debit card, a made-up number in Ofcom's drama range (07700 900300 to 900999), marked as removable |
+| Remove takes | Memory, voiceprint, the customer's calls and their rows, bank rows, cards, seed-file credentials |
+| Remove keeps | Audit logs and chains (opaque ref only) and traces |
+| Remove refuses | C1001 to C2006, any customer without the mark (including ones added before it existed), a live call, an unwritable audit chain |
+| Audit | Its own signed chain, `/audit/demo-admin` on the audit volume. Verify that folder itself: `scripts/audit_verify.py` does not search subfolders |
+| Exit 3 | Removed, but the audit outcome row is missing. Do not run it again |
+
+- Operator only: there is no HTTP route.
+- A removed id is not given out again.
+- The app image must hold `remove-customer`, and call-state must have started on it once (it adds the mark's column).
+
 ## Safety rules
 
 - Use `podman run --rm` throwaway containers with unique names, plus read-only checks.

@@ -204,3 +204,14 @@ test('a later seat marker waits 1.3 s, past the cross-fade into it; the first se
   assert.ok(w1.length === 1 && w1[0] > 500 && w1[0] <= 600, `first seat waited ${w1}`);
   assert.ok(w2.length === 2 && w2[1] > 1100 && w2[1] <= 1200, `later seat waited ${w2}`);
 });
+
+test('whileWaiting speaks only while the result is still missing', () => withEnv(true, async () => {
+  const page = { evaluate: async () => 1000, waitForTimeout: (ms) => new Promise((r) => setTimeout(r, ms > 100 ? 10 : 0)) };
+  const n = narrator(page, [{ id: 'w', text: 'x' }], { dir: '/nowhere', durations: {}, captions: false });
+  await n.marker();
+  assert.equal(await n.whileWaiting('w', Promise.resolve('here')), 'here');
+  assert.equal(n.log.cues.length, 0, 'the reply is already on screen: no "writing" line');
+  assert.equal(await n.whileWaiting('w', new Promise((r) => setTimeout(() => r('late'), 50))), 'late');
+  assert.equal(n.log.cues.length, 1);
+  await assert.rejects(() => n.whileWaiting('w', Promise.reject(new Error('no reply'))), /no reply/);
+}));

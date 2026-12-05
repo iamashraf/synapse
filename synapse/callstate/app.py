@@ -300,7 +300,8 @@ def _migrate_in_tx(db: sqlite3.Connection, pepper: str | None, now: float | None
     have = {r[1] for r in db.execute("PRAGMA table_info(customers)")}
     for col, decl in (("dob_salt", "BLOB"), ("dob_hash", "BLOB"), ("voice_failures", "INT DEFAULT 0"),
                       ("dob_failures", "INT DEFAULT 0"), ("voice_failure_at", "REAL"), ("dob_failure_at", "REAL"),
-                      ("dob_locked_at", "REAL"), ("contact", "TEXT"), ("pin_failure_at", "REAL")):
+                      ("dob_locked_at", "REAL"), ("contact", "TEXT"), ("pin_failure_at", "REAL"),
+                      ("added_demo", "INT")):  # 1 only on add-customer's rows: the only ones remove-customer takes
         if col not in have:
             try:
                 db.execute(f"ALTER TABLE customers ADD COLUMN {col} {decl}")

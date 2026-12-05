@@ -157,6 +157,10 @@ dialog .df{padding:var(--s-3) var(--s-4) var(--s-4);display:flex;gap:var(--s-2);
   .wrap{padding:var(--s-6) var(--s-5) var(--s-7)}
   .panels{grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:start}
   .log{height:420px}
+  /* the chat never outgrows the window: the log gives up height, so the latest message, the form and the composer stay in view */
+  #chat{max-height:100dvh}
+  #chat .lt{display:flex;flex-direction:column;min-height:96px}
+  #chat .log{flex:0 1 420px;min-height:96px}
 }
 @media (max-width:899px){
   .panels[data-tab=call] #chat{display:none}

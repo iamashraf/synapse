@@ -156,11 +156,19 @@ def seed_demo(db_path: str, out_path: str, *, reset: bool = False, add: bool = F
 
 NAME = re.compile(r"[A-Z][A-Za-z .'-]{1,39}")  # a display name, letters only: the seed file keys entries by it
 ADD_FIRST = 3001  # added customers take C3001..C3999; the demo plan owns C1xxx and C2xxx
+# ids remove-customer took: never given out again (memory keeps an erasure tombstone per id, for good)
+REMOVED_DDL = "CREATE TABLE IF NOT EXISTS removed_customers(id TEXT PRIMARY KEY, at REAL)"
+
+
+def added_contact(cid: str) -> str:
+    """A made-up number the demo sender accepts (otp_sender.ADDED_CONTACT). Not unique past 700 ids: a code is keyed by its call."""
+    return f"+44 7700 900{300 + (int(cid[1:]) - ADD_FIRST) % 700}"
 
 
 def add_customer(db_path: str, out_path: str, name: str, *, env=os.environ, write_section=None) -> str:
-    """An admin adds one bank customer: the next free C3xxx id, a random PIN, one debit card, its ref. Same gates and the same
-    insert as the demo seed; the credentials go to the seed file's callers section only. Returns the new id."""
+    """An admin adds one bank customer: the next free C3xxx id, a random PIN, one debit card, a made-up contact, its ref, and the
+    mark remove-customer needs. Same gates and the same insert as the demo seed; the credentials go to the seed file's callers
+    section only. Returns the new id."""
     if env.get("SYNAPSE_DEMO_SEED") != "1":
         raise ValueError(_REFUSE_FLAG)
     if env.get("SYNAPSE_REQUIRE_TLS", "") not in ("", "0"):
@@ -178,13 +186,15 @@ def add_customer(db_path: str, out_path: str, name: str, *, env=os.environ, writ
             raise ValueError(_NO_TABLES)
         db.execute("BEGIN IMMEDIATE")
         try:
-            taken = {r[0] for r in db.execute("SELECT id FROM customers WHERE id LIKE 'C3%'")}
+            db.execute(REMOVED_DDL)
+            taken = {r[0] for r in db.execute("SELECT id FROM customers WHERE id LIKE 'C3%' UNION SELECT id FROM removed_customers")}
             cid = next((f"C{n}" for n in range(ADD_FIRST, 4000) if f"C{n}" not in taken), None)
             if cid is None:
                 raise ValueError("no free customer id is left in C3001..C3999")
             refs.create_table(db)
             refs.erase(db, cid, remint=False)  # an orphan mapping of a deleted row must not attach to the new person
-            entries = insert_customer(db, cid, name, [(f"CARD-{cid[1:]}-A", "debit")], None, pepper, set())
+            entries = insert_customer(db, cid, name, [(f"CARD-{cid[1:]}-A", "debit")], added_contact(cid), pepper, set())
+            db.execute("UPDATE customers SET added_demo=1 WHERE id=?", (cid,))
             write_section(Path(out_path), "callers", old + entries)  # the DB commits only after the file is written
             db.execute("COMMIT")
         except BaseException:

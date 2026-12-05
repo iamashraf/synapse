@@ -104,6 +104,7 @@ export async function marker(page) {
 //   opts.tailMs         quiet after each line (default TAIL_MS); 600 keeps a bare line >= 0.5 s from the next cue (scripts/check_demo_gaps.mjs)
 //   opts.gap            quiet after each show/point beat (default GAP_MS); 0 with tailMs 1100 gives about 1.5 s between lines
 //   opts.captionPos     { top } or { bottom } px: where the caption band sits (default bottom 12)
+//   n.whileWaiting(id, ready) say the "still working" line only if ready is not resolved after 800 ms; returns what ready gave
 //   n.clearCaption()    clear the caption before the next line (logged in log.clears for scripts/check_demo_gaps.mjs)
 //   n.write()           write cues.json to the case dir (call it in `finally`)
 export function narrator(target, lines, opts = {}) {
@@ -133,13 +134,25 @@ export function narrator(target, lines, opts = {}) {
       if (live && !(id in durations)) throw new Error(`no duration for "${id}" in durations.json (re-run scripts/demo_narration.sh)`);
       await pending;
       const start = Date.now();
-      log.cues.push({ id, start, ...(seat && { seat }), ...(line.caption && { caption: line.caption }) }); // caption: for the stale-caption check in scripts/check_demo_gaps.mjs
+      // caption, end, shows: for the stale-caption and beat checks in scripts/check_demo_gaps.mjs
+      log.cues.push({ id, start, end: start + Math.round(lineSeconds(line, durations) * 1000), ...(seat && { seat }), ...(line.caption && { caption: line.caption }), ...(line.shows && { shows: line.shows }) });
       if (opts.captions !== false) await caption(page, line.caption ?? '', opts.captionPos); // no caption: clears the previous one
       const p = pending = page.waitForTimeout(remainingMs(lineSeconds(line, durations), Date.now() - start, opts.tailMs));
       const done = () => p;
       if (!wait) return { id, start, done };
       await p;
       return { id, start };
+    },
+    // a "still writing" line: said only if `ready` has not resolved within graceMs, so it never talks about a wait that is already over
+    async whileWaiting(id, ready, { graceMs = 800 } = {}) {
+      const arrived = Promise.resolve(ready).then(() => true);
+      arrived.catch(() => {}); // rethrown below; this only stops an early rejection counting as unhandled
+      await pending;
+      if (await Promise.race([arrived, page.waitForTimeout(graceMs).then(() => false)])) return ready;
+      const s = await this.say(id, { wait: false });
+      const value = await ready;
+      await s.done();
+      return value;
     },
     // clears the caption now (the line it named is over) and logs it, so the stale-caption check counts the caption only while it was up
     async clearCaption() {

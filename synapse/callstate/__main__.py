@@ -58,9 +58,13 @@ def main(argv: list[str] | None = None) -> int | None:
     if argv and argv[0] == "add-customer":  # one-shot, the same gates and insert as seed-callers
         from .demo_seed import add_main
         return add_main(argv[1:])
+    if argv and argv[0] == "remove-customer":  # one-shot, operator only: there is no HTTP route
+        from .demo_remove import main as remove_main
+        return remove_main(argv[1:])
     if argv:  # a typo or --help must not start the server (and seed an empty bank)
         print("usage: python -m synapse.callstate [seed-callers --out FILE [--db STATE_DB] [--reset [--all] | --add]"
-              " | add-customer --name NAME --out FILE [--db STATE_DB]]", file=sys.stderr)
+              " | add-customer --name NAME --out FILE [--db STATE_DB]"
+              " | remove-customer --id ID --out FILE [--db STATE_DB]]", file=sys.stderr)
         return 2
     logging.basicConfig(level=logging.INFO)
     check_secret_env()  # SYNAPSE_REQUIRE_SECRET_FILES=1: a plain credential in the environment stops the start

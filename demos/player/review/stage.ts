@@ -2,9 +2,9 @@
 // Run from anywhere: node demos/player/review/stage.ts <slug> <video.mp4> [--spec-commit <sha>]
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { ffprobeDuration } from '../scripts/build-manifest.ts';
-import { captionCues, parseNarration } from '../scripts/manifest-lib.ts';
+import { captionCues, parseNarration, type NarrationLine } from '../scripts/manifest-lib.ts';
 import { reviewDir, sha256File, SLUG, takeMp4, type TakeInfo } from './store.ts';
 
 /** Integrated loudness in LUFS from ffmpeg's ebur128 filter, or null without ffmpeg. */
@@ -17,6 +17,18 @@ export function loudness(file: string): number | null {
 function parseLufs(log: string): number | null {
   const m = [...log.matchAll(/I:\s+(-?\d+(?:\.\d+)?) LUFS/g)].at(-1);
   return m?.[1] ? Number(m[1]) : null;
+}
+
+/** The lines the take really spoke, each at its time on the video, from the mux's schedule.json next to it. Without one: every line. */
+function spokenLines(src: string, lines: NarrationLine[]): NarrationLine[] {
+  const file = join(dirname(src), 'schedule.json');
+  if (!existsSync(file)) return lines;
+  const seats = JSON.parse(readFileSync(file, 'utf8')) as { lines: { id: string; final: number }[] }[];
+  const byId = new Map(lines.map((l) => [l.id, l]));
+  return seats.flatMap((s) => s.lines).flatMap(({ id, final }) => {
+    const line = byId.get(id);
+    return line ? [{ ...line, start: final }] : [];
+  });
 }
 
 export function stageTake(root: string, slug: string, src: string, specCommit: string | null, probe = ffprobeDuration, lufs = loudness): TakeInfo {
@@ -33,7 +45,7 @@ export function stageTake(root: string, slug: string, src: string, specCommit: s
   const lines = existsSync(narration) ? parseNarration(readFileSync(narration, 'utf8')) : [];
   const info: TakeInfo = {
     slug, take, file: `take-${String(take)}.mp4`, size: statSync(file).size, sha256: sha256File(file), duration,
-    lufs: lufs(file), specCommit, recordedAt: statSync(src).mtime.toISOString(), captions: captionCues(lines, duration).cues,
+    lufs: lufs(file), specCommit, recordedAt: statSync(src).mtime.toISOString(), captions: captionCues(spokenLines(src, lines), duration).cues,
   };
   writeFileSync(join(dir, `take-${String(take)}.json`), `${JSON.stringify(info, null, 1)}\n`);
   return info;

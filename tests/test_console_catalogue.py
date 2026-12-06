@@ -99,3 +99,22 @@ def test_catalogue_needs_flows_read(tmp_path):
     anon = env.session("alice")
     anon.cookies.clear()
     assert anon.get("/api/catalogue").status_code == 401
+
+
+def test_an_export_entry_whose_name_is_not_a_string_is_skipped(tmp_path, monkeypatch):
+    f = tmp_path / "tools-export.json"
+    f.write_text(json.dumps({"exported_at": 0, "tools": [{"name": 7, "state": "active"}, {"name": ["x"], "state": "active"},
+                                                         {"name": "weather_now", "state": "active"}]}))
+    monkeypatch.setenv("TOOLS_EXPORT", str(f))
+    _, c = catalogue(tmp_path)
+    assert [t["name"] for t in c["tools"] if t["kind"] == "connector"] == ["weather_now"]
+
+
+def test_the_console_writes_the_export_at_startup_and_a_failed_write_does_not_stop_it(tmp_path):
+    from synapse.console.tools_api import ToolsConfig
+    ok = tmp_path / "ok" / "tools-export.json"
+    ok.parent.mkdir()
+    Env(tmp_path / "a", tools=ToolsConfig(export=ok, export_every=3600))  # before the first timer tick
+    assert json.loads(ok.read_text())["tools"] == []
+    env = Env(tmp_path / "b", tools=ToolsConfig(export=tmp_path / "missing" / "tools-export.json", export_every=3600))
+    assert env.sup.get("/api/catalogue").status_code == 200

@@ -267,6 +267,18 @@ def test_collect_with_call_state_fully_down_is_never_silent_and_goes_to_a_person
     run(go)
 
 
+def test_a_turn_taken_before_a_fault_handoff_is_not_heard_after_it():
+    async def go():
+        r = Rig(fixture())
+        await r.start()
+        asks = r.session.said.count(LINES["KEYPAD_ENTRY"])
+        assert r.engine.turn_completed("hmm what") is True  # unclear: heard, it would ask again
+        r.engine.halt()
+        await r.settle()
+        assert r.session.said.count(LINES["KEYPAD_ENTRY"]) == asks
+    run(go)
+
+
 def test_collect_ignores_a_turn_when_no_ask_is_open():
     async def go():
         r = Rig(fixture())

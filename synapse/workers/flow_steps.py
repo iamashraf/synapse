@@ -75,6 +75,8 @@ class StepRealiser:
             log.warning("could not post flow started: %s", type(e).__name__)
 
     async def enter(self, view: PositionView, session, *, first: bool = False) -> None:
+        if getattr(self.engine, "_stopped", False):  # halted (a fault handoff) after a LangGraph run was queued: nothing is realised
+            return
         self._ask = None
         if view.step in pace.DIGIT_STEPS and session is not None and session.userdata.digit_pace is not None:
             session.userdata.digit_pace.arm()  # the caller is about to read digits

@@ -123,6 +123,8 @@ class DirectEngine:
             self._report("event_refused")
             return self.view
         await self._after_report()
+        if self._stopped:  # a fault handed the call to a person while the report was awaited
+            return self.view
         before = self.view
         try:
             r = await self.client.flow_event(event, before.step, before.seq, **({"away": True} if away else {}))
@@ -148,7 +150,7 @@ class DirectEngine:
         if new.seq <= self.view.seq:
             return self.view  # this position (a repeat's answer) or a newer one was taken while the post was in flight
         self._trace("deliver", event, new)
-        if speak and (line := LINES.get(dict(before.lines).get(event, ""))):
+        if speak and not self._stopped and (line := LINES.get(dict(before.lines).get(event, ""))):
             self.session.say(line)
             said = True
         await self._take(new, event, said)
@@ -181,6 +183,9 @@ class DirectEngine:
         await self._take(new, _last_move(view.get("path") if isinstance(view, Mapping) else None))
 
     async def _take(self, new: PositionView, event: str | None = None, said: bool = False) -> None:
+        if self._stopped:  # an answer that landed after halt(): adopted, never realised (a person has the call)
+            self.view = new
+            return
         self.view, self._idle = new, 0
         self._arm(new)
         if new.type == "end" and event in LAPSE_EVENTS:
@@ -342,7 +347,7 @@ class DirectEngine:
             await self.observed(r)  # a `max_turns` move is a new position; otherwise the turn count
             if (new.step, new.seq) == (old.step, old.seq) and not self._stopped:
                 self._arm(new)  # a turn restarts the step's deadline in call-state: the timer follows it
-        if heard is not None:  # after the count, and as its own task: the answer may wait for a line to be said
+        if heard is not None and not self._stopped:  # after the count, and as its own task: the answer may wait for a line to be said
             self.realiser.spawn(self.realiser.heard(heard))
 
     def spoken(self, item) -> None:

@@ -633,3 +633,47 @@ def test_a_response_at_a_position_already_taken_is_not_realised_again(clock):
         assert e.session.said == [lines.LAPSE] and e.session.shut == [{"drain": True}]
         await e.aclose()
     asyncio.run(go())
+
+
+def test_a_response_that_lands_after_a_fault_handoff_is_adopted_never_realised(clock):
+    """Errors go to a person: an end step answered after halt() neither speaks, notes an end nor shuts the session."""
+    async def go():
+        e, c = engine(events=[d("bye", seq=1)])
+        await e.start()
+        gate = gated(c)
+        t = asyncio.create_task(e.deliver("timeout"))
+        await tick()
+        e.halt()
+        gate.set()
+        await t
+        await tick()
+        assert e.session.said == [] and e.session.shut == [] and e.session.userdata.end_reason == ""
+        assert e.view.step == "bye" and e._timer is None
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_an_event_waiting_on_a_reply_report_is_not_posted_after_a_fault_handoff(clock):
+    async def go():
+        e, c = engine(events=[d("bye", seq=1)])
+        await e.start()
+        e._outstanding = asyncio.Event()  # a reply started and is not yet reported
+        t = asyncio.create_task(e.deliver("timeout"))
+        await tick()
+        e.halt()
+        e._outstanding.set()
+        await t
+        assert [x for x in c.calls if x[0] == "event"] == [] and e.session.said == [] and e.session.shut == []
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_halted_engines_realiser_realises_nothing(tmp_path):
+    """A LangGraph run queued before halt() reaches the realiser after it: an end step is not realised."""
+    h = harness(tmp_path, start=lambda **k: FrontDoor(step=DOC.steps["front"], **k))
+    calls = []
+    h.session.shutdown = lambda **kw: calls.append(kw)
+    r = realiser()
+    r.engine._stopped = True
+    h.runner.run(r.enter(pv("bye"), h.session))
+    assert calls == []

@@ -256,21 +256,25 @@ async def _fault_attempt(deps, session) -> None:
         code = status_of(e)
         log.warning("call %s: fault handoff attempt %d failed: %s %s", deps.call_id, deps.fault_tries, type(e).__name__, code)
         answer = await queued_now(deps)  # a timeout may have come after call-state queued the caller
+        if deps.fault is not fault:  # a person handed the call back meanwhile: this fault is over
+            return
         if answer is None:
             fault.retry = None
             if 400 <= code < 500:  # call-state refused: another try gets the same answer
                 _spend(deps)
             fault_again(deps, session)  # unreachable (a transport error or a 5xx): tried again, a bounded number of times
             return
+    if deps.fault is not fault:
+        return
     fault.retry = None
     if speak_answer(deps, session, answer, only=True) or ("eid" in answer and answer["eid"] is None):  # never "I'll keep helping"
         _spend(deps)  # nobody free, outside hours or the cap: never retried, never asked around
         fault_again(deps, session)
 
 
-async def _fault_later(deps, session, pause: float) -> None:
+async def _fault_later(deps, session, pause: float, fault) -> None:
     await sleep(pause)
-    if not deps.ended.is_set() and deps.fault is not None:
+    if not deps.ended.is_set() and deps.fault is fault:  # not after a hand-back, nor for a later fault
         await _fault_attempt(deps, session)
 
 
@@ -288,7 +292,7 @@ def fault_again(deps, session) -> bool:
             session.say(deps.lines.FAULT_GAVE_UP)
         return True
     session.say(deps.lines.FAULT_RETRY)
-    fault.retry = asyncio.create_task(_fault_later(deps, session, FAULT_PAUSE * 2 ** max(tries - 1, 0)))
+    fault.retry = asyncio.create_task(_fault_later(deps, session, FAULT_PAUSE * 2 ** max(tries - 1, 0), fault))
     return True
 
 

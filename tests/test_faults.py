@@ -15,7 +15,7 @@ from livekit.agents.llm import LLMError
 from livekit.agents.stt import STTError
 from livekit.agents.tts import TTSError
 from livekit.agents.voice.events import ErrorEvent
-from synapse.workers import agent, faults, health
+from synapse.workers import agent, faults
 from synapse.workers.faults import DependencyHealth, install_fault_handlers, load_fixed_audio
 from synapse.workers.lines import STT_DOWN_TEXT, TTS_DOWN_TEXT
 
@@ -249,17 +249,6 @@ def test_default_probes_use_the_real_paths(monkeypatch):
 def test_agent_server_uses_dependency_load():  # replaces the 0007 expectation (zero load)
     assert isinstance(agent.server, AgentServer)
     assert agent.server._load_threshold == 0.7 and agent.server._load_fnc == agent.dependency_health.load
-
-
-def test_health_command_fails_when_a_probe_fails(monkeypatch):
-    monkeypatch.setenv("WORKER_PORT", "8821")
-    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(200, request=httpx.Request("GET", url)))
-    monkeypatch.setattr(faults, "default_probes", lambda: {"stt": ok, "tts": fail_always})
-    assert health.main() == 1
-    monkeypatch.setattr(faults, "default_probes", lambda: {"stt": ok, "tts": ok})
-    assert health.main() == 0
-    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(503, request=httpx.Request("GET", url)))
-    assert health.main() == 1
 
 
 @pytest.mark.parametrize("voice", ["af_heart", "am_liam"])

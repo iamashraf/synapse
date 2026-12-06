@@ -161,6 +161,12 @@ def _event_fields(ev, e: Escalation, now: float) -> Escalation:
     return e
 
 
+def _check_owner(e: Escalation | None, owner: str | None) -> None:
+    """In the move's own transaction: a caller that checked the owner earlier is refused if a take-over came in between."""
+    if owner is not None and e is not None and e.owner != owner:
+        raise EscalationRefused("conflict")
+
+
 def _new_eid() -> str:
     """12 random hex. An id with a run of 8 digits would look like a card number to the audit scan and its row would be
     refused (about 1 in 12 ids), so such an id is drawn again."""
@@ -267,14 +273,15 @@ class EscalationEngine:
             raise EscalationRefused(m.code)
         return self._commit(op, e, ev, m, now)
 
-    def _open(self, call_id: str) -> Escalation:
+    def _open(self, call_id: str, owner: str | None = None) -> Escalation:
         e = self.store.open_escalation_of(call_id)
         if e is None:
             raise EscalationRefused("no_open_escalation")
+        _check_owner(e, owner)
         return e
 
-    def _on_call(self, call_id: str, ev) -> Moved:
-        return self._do(lambda op: self._move(op, self._open(call_id), ev))
+    def _on_call(self, call_id: str, ev, owner: str | None = None) -> Moved:
+        return self._do(lambda op: self._move(op, self._open(call_id, owner), ev))
 
     def _offered(self, user: str, eid: str) -> Escalation:
         e = self.store.get(eid)
@@ -318,7 +325,7 @@ class EscalationEngine:
         return self._commit(op, e, ev, m, now)
 
     def cancel(self, call_id): return self._on_call(call_id, machine.Cancel())
-    def track_seen(self, call_id): return self._on_call(call_id, machine.TrackSeen())
+    def track_seen(self, call_id, owner=None): return self._on_call(call_id, machine.TrackSeen(), owner)
     def hand_back(self, call_id): return self._on_call(call_id, machine.HandBack())
     def hand_back_by(self, user, eid) -> Moved:  # the owner's own live escalation only; anything else is a conflict
         def f(op):
@@ -473,16 +480,18 @@ class EscalationEngine:
                 log.error("escalation hook failed: %s", type(exc).__name__)
             raise
 
-    def media_lost(self, call_id, since: float) -> None:
+    def media_lost(self, call_id, since: float, owner: str | None = None) -> None:
         def f(op):
             e = self.store.open_escalation_of(call_id)
+            _check_owner(e, owner)
             if e and e.state == "live" and e.media_lost_since is None:
                 self.store.put(replace(e, media_lost_since=since))
         self._do(f)
 
-    def media_ok(self, call_id) -> None:
+    def media_ok(self, call_id, owner: str | None = None) -> None:
         def f(op):
             e = self.store.open_escalation_of(call_id)
+            _check_owner(e, owner)
             if e and e.media_lost_since is not None:
                 self.store.put(replace(e, media_lost_since=None))
         self._do(f)

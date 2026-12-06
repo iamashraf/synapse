@@ -121,6 +121,42 @@ def test_a_worker_fenced_by_a_redispatch_while_its_request_waits_changes_nothing
     assert app.state.calls[cid] == before and len(rows(tmp_path)) == n
 
 
+def test_the_old_owners_media_event_never_clears_a_take_over_owners_lost_media(tmp_path, monkeypatch):
+    from test_escalation_media_relay import connecting, post, worker
+    from test_staff_escalation import World
+
+    w = World(tmp_path, monkeypatch)
+    cid, eid = connecting(w)
+    eng = w.app.state.escalation
+    assert post(w, cid, worker(w, cid)).json() == {"state": "live"}
+    w.ready("sue")
+    park, real, n = Park(), eng.store.open_escalation_of, [0]
+
+    def open_of(call_id):  # the route reads the row once, then relay reads it for its owner check
+        n[0] += 1
+        e = real(call_id)
+        if n[0] == 2:
+            park()
+        return e
+    monkeypatch.setattr(eng.store, "open_escalation_of", open_of)
+    park.thread, out = "any", {}
+    th = threading.Thread(target=lambda: out.setdefault("r", post(w, cid, worker(w, cid))), daemon=True)  # ann's track, again
+    th.start()
+    assert park.parked.wait(T)
+
+    def take():
+        eng.take_over(cid, "sue")
+        eng.media_lost(cid, w.t)  # sue's media drops
+    tc = threading.Thread(target=take, daemon=True)
+    tc.start()
+    tc.join(T)  # the take-over lands while ann's event waits after its owner check
+    park.go.set()
+    th.join(T)
+    e = eng.store.get(eid)
+    assert e.owner == "sue" and e.media_lost_since is not None
+    assert out["r"].status_code == 409  # the engine checked the owner again in its own transaction
+
+
 def loop_stays_free(work):
     """A thread holds a lock; `work(reached, lock)` is a coroutine whose code takes that lock once it sets `reached`.
     True when the loop ran another task while the lock was still held, i.e. the lock was waited for off the loop."""

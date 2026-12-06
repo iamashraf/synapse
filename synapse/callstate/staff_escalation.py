@@ -604,13 +604,14 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                 return {"state": None}  # the person leaves after their hand-back or end: nothing is open, nothing moves
             if e is None or e.owner != user:
                 raise EscalationRefused("conflict")
+            # owner=user: the engine checks the owner again in the move's own transaction, so a take-over since is refused
             if event == "track_published":
                 if e.state != "live":
-                    eng.track_seen(call_id)
+                    eng.track_seen(call_id, owner=user)
                 else:  # idempotent: a repeat after live is no transition; a staff reconnect inside the grace cancels the pending handback
-                    eng.media_ok(call_id)
+                    eng.media_ok(call_id, owner=user)
             else:
-                eng.media_lost(call_id, ctx.wall())
+                eng.media_lost(call_id, ctx.wall(), owner=user)
             return {"state": eng.store.get(e.eid).state}
         return refusing(f)
 

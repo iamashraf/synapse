@@ -522,8 +522,8 @@ async def entrypoint(ctx: JobContext):
         neither holds (a hand-back, a lost staff connection, nobody can come), this job leaves the room without ending the
         call: the watcher sees no agent and redispatches one that resumes from the record (no new-call greeting). Until
         then the job stays: the watcher sends nobody and ends nothing, and the job relays the person's audio events.
-        A chat is the exception: its caller never joins the room, so the watcher would never send a new assistant. Its caller
-        reads the honest line (the closed session cannot say it) and the call ends as no_colleague."""
+        A chat is the exception: the watcher's redispatch limit would end it without a word (its caller is on the page, not in
+        the room). Its caller reads the honest line (the closed session cannot say it) and the call ends as no_colleague."""
         nonlocal relieved, told_lost
         if lost and not relieved and not told_lost and not deps.fault_hold and not person_has_call(deps) and not person_may_come(deps):
             if channel == "chat":
@@ -708,7 +708,7 @@ async def entrypoint(ctx: JobContext):
                     log.warning("call %s: interrupt on take-over failed: %s", call_id, type(e).__name__)
             elif deps.fault is not None and was == "passive" and deps.mode == "active":  # a person handed the call back
                 deps.fault = None  # the assistant takes it again; deps.fault_tries is kept, so a new fault has no fresh budget
-                if lost and channel == "chat":  # a chat is never redispatched: with no assistant left, a person again
+                if lost and channel == "chat":  # a lost chat goes to a person again; once nobody can come relieve() ends it honestly
                     start_fault_handoff(deps, session, said=True)
                 elif deps.engine is not None:  # the flow goes on from call-state's position (halted by the fault handoff)
                     r = asyncio.create_task(deps.engine.resume())

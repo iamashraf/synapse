@@ -187,6 +187,31 @@ def test_caller_gone_ends_call_without_redispatch(rig):
     assert rig.last() == ("end", "allowed", "caller left") and len(rig.d.calls) == 1
 
 
+@pytest.mark.parametrize("channel", ["chat", "chat+voice"])  # chat+voice: a chat whose voice leg has not joined
+def test_a_chat_whose_agent_was_lost_gets_a_new_one_and_ends_at_the_limit(rig, channel):
+    # a chat caller is on the chat page, never in the room: a lost job (a crash, no closed report) must not strand them
+    rig.app.state.calls[rig.cid]["channel"] = channel
+    rig.lister.set(rig.cid, agent=True, caller=False); rig.tick(0)
+    rig.lister.set(rig.cid, agent=False, caller=False); rig.tick(1)
+    rig.tick(5.1)
+    assert len(rig.d.calls) == 2 and rig.meta()["resume"] is True and rig.meta()["channel"] == channel
+    assert not rig.ended()
+    t = 5.2
+    for _ in range(3):
+        t += 10.1; rig.tick(t)
+    assert len(rig.d.calls) == 3 and rig.ended() and rig.last() == ("end", "allowed", "no agent")
+
+
+def test_a_chat_whose_agent_was_lost_stays_while_a_person_has_it(rig):
+    rig.app.state.calls[rig.cid]["channel"] = "chat"
+    rig.app.state.escalation = SimpleNamespace(mode=lambda cid: "passive")
+    rig.lister.set(rig.cid, agent=False, caller=False)
+    t = 0
+    for _ in range(6):
+        rig.tick(t); t += 10.1
+    assert len(rig.d.calls) == 3 and not rig.ended()
+
+
 def test_caller_slow_to_join_is_left_alone(rig):
     rig.lister.set(rig.cid, agent=True, caller=False)
     for t in range(0, 600, 20):

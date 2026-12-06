@@ -1,8 +1,8 @@
 """Polls LiveKit for who is in each live call's room and acts: redispatch a lost agent, end a call whose caller left.
 
 It fails closed: an error on one call (a listing, a redispatch) skips that call for the tick and is logged by type and
-audited once per type, and a call whose caller was never seen is left alone (the room token's life and the limiter's
-reaper end it). Every state change runs in a thread, so the loop never waits on the lock or SQLite."""
+audited once per type, and a voice call whose caller was never seen is left alone (the room token's life and the limiter's
+reaper end it). A chat's caller never joins the room: the watcher counts them present. Every state change runs in a thread, so the loop never waits on the lock or SQLite."""
 import asyncio
 import logging
 import os
@@ -122,7 +122,9 @@ class AgentWatcher:
             if now - s.caller_missing >= self.caller_gone_grace:
                 await asyncio.to_thread(self.end_call, call["id"], "caller left")
             return
-        if not caller or agent:  # a caller never seen is left alone
+        # a voice caller never seen is left alone. A chat's caller is on its page, never in the room (nor a chat+voice call's
+        # whose voice leg has not joined): present, so a lost job gets a new assistant and the limit ends the call
+        if not (caller or call.get("channel", "voice") != "voice") or agent:
             return
         s.agent_missing = now if s.agent_missing is None else s.agent_missing
         if now - s.agent_missing < (self.join_timeout if s.awaiting or not s.agent_seen else self.gone_grace):

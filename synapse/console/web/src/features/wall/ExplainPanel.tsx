@@ -2,7 +2,7 @@ import { Fragment, useId, useState, type ReactNode } from 'react';
 import { isApiError } from '@/api';
 import { Banner, Button, Dialog, DialogBody, DialogFooter, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, formatClock, formatVersion, type Column } from '@/ui';
 import { explainMessages as m } from './explainMessages';
-import { useCallExplain, type CallExplain, type Decision, type ExplainTurn, type WorkerEvent } from './explainQueries';
+import { useCallExplain, type CallExplain, type Decision, type ExplainTurn, type Observed, type ObserverSummary, type PostCallReview, type WorkerEvent } from './explainQueries';
 
 /** snake_case and kebab-case codes from the server, in plain words: front_door is "Front door". */
 const plain = (code: string): string => {
@@ -68,6 +68,83 @@ function WorkerItem({ w }: { readonly w: WorkerEvent }) {
   );
 }
 
+const o = m.observers;
+const OBSERVED = ['guard', 'sentiment', 'quality'] as const;
+const statusText = (status: string) => o.statuses[status] ?? plain(status);
+
+/** One observer over the call in plain words: a fixed state, or how many of its due lines it saw and what became of the rest. */
+function observerText(s: ObserverSummary): string {
+  const fixed = o.states[s.state];
+  if (fixed !== undefined) return fixed;
+  if (s.observer === 'reviewer' && s.state === 'ok') return o.reviewed;
+  if (s.expected === 0) return o.nothingDue;
+  const missed = Object.entries(s.counts).filter(([k, n]) => k !== 'ok' && n > 0).map(([k, n]) => `${String(n)} ${statusText(k)}`).join(', ');
+  const seen = o.saw(s.counts['ok'] ?? 0, s.expected, missed);
+  return s.state === 'failing' ? o.failing(seen) : seen;
+}
+
+/** Never silent: every observer gets a row, and a call none of them reported on gets one clear notice instead. */
+function ObserversSection({ observers }: { readonly observers: readonly ObserverSummary[] }) {
+  if (observers.length > 0 && observers.every((s) => s.state === 'not_running')) {
+    return <div data-testid="explain-observers-down"><Banner tone="warning" title={o.downTitle}>{o.down}</Banner></div>;
+  }
+  return (
+    <Section title={o.title}>
+      <ul className="detail-list" data-testid="explain-observers">
+        {observers.map((s) => (
+          <li key={s.observer} data-testid="explain-observer" data-observer={s.observer} data-state={s.state}>
+            <span>{o.names[s.observer]}</span>
+            {s.state === 'ok' || s.state === 'idle' ? <span className="sm muted">{observerText(s)}</span> : <Pill tone="warning">{observerText(s)}</Pill>}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+/** Per reply: quiet when an observer saw every line, a warning pill per line it did not see. */
+function ObservedLines({ observed }: { readonly observed: readonly Observed[] }) {
+  const rows = OBSERVED.map((name) => [name, observed.filter((x) => x.observer === name)] as const).filter(([, lines]) => lines.length > 0);
+  if (rows.length === 0) return <NotRecorded />;
+  return (
+    <ul className="detail-list">
+      {rows.map(([name, lines]) => {
+        const missed = lines.filter((x) => x.status !== 'ok');
+        return (
+          <li key={name} data-testid="explain-observed" data-observer={name} data-missed={missed.length > 0 ? 'true' : 'false'}>
+            <span>{o.names[name]}</span>
+            {missed.length === 0 ? <span className="sm muted">{o.allSeen}</span>
+              : missed.map((x, i) => <Pill key={i} tone="warning">{o.line(statusText(x.status), x.seq)}</Pill>)}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+const r = m.review;
+function ReviewSection({ review }: { readonly review: PostCallReview }) {
+  const list = (title: string, items: readonly string[] | undefined) => (items === undefined || items.length === 0 ? null : (
+    <div className="col"><span className="sm">{title}</span><ul className="detail-list">{items.map((t, i) => <li key={i}><span className="sm">{t}</span></li>)}</ul></div>
+  ));
+  return (
+    <Section title={r.title}>
+      <div className="col" data-testid="explain-review" data-status={review.status}>
+        {review.status !== 'ok' && <p className="sm muted">{r.status[review.status] ?? plain(review.status)}</p>}
+        {review.partial === true && <p className="sm" data-testid="explain-review-partial">{r.partial}</p>}
+        {review.summary !== undefined && review.summary !== '' && <p>{review.summary}</p>}
+        {review.quality !== undefined && <span data-testid="explain-review-quality">{r.quality(review.quality)}</span>}
+        {list(r.wentWell, review.wentWell)}
+        {list(r.wentBadly, review.wentBadly)}
+        {list(r.questions, review.questions?.map((q) => r.question(q.seq, q.about)))}
+        <span className="xs mono muted" data-testid="explain-review-cost">
+          {r.cost(review.model ?? r.unknownModel, review.inputTokens ?? 0, review.outputTokens ?? 0, usd(review.costUsd ?? 0))}
+        </span>
+      </div>
+    </Section>
+  );
+}
+
 function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call: CallExplain }) {
   const { prompt, timing, grounding } = turn;
   const score = grounding?.gateScore == null ? null : grounding.gateScore.toFixed(2);
@@ -110,6 +187,9 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
           <ul className="detail-list">{turn.worker.map((w, i) => <WorkerItem key={i} w={w} />)}</ul>
         )}
       </Section>
+      {call.observers !== undefined && (
+        <Section title={o.turnTitle}><ObservedLines observed={turn.observed ?? []} /></Section>
+      )}
       <Section title={m.sections.knowledge}>
         {grounding === null ? <NotRecorded /> : (
           <div className="col">
@@ -182,6 +262,8 @@ export function ExplainPanel({ callId, live = false }: { readonly callId: string
             {q.data.worker === 'unavailable' && <p className="sm muted">{m.workerUnavailable}</p>}
             {q.data.worker === 'truncated' && <p className="sm muted">{m.workerTruncated}</p>}
             {q.data.engine !== undefined && <p className="sm muted" data-testid="explain-engine">{m.engine(m.engines[q.data.engine])}</p>}
+            {q.data.observers !== undefined && <ObserversSection observers={q.data.observers} />}
+            {q.data.review !== undefined && <ReviewSection review={q.data.review} />}
             {q.data.turns.length === 0 ? (
               <p className="sm muted" data-testid="call-explain-empty">{m.empty}</p>
             ) : (

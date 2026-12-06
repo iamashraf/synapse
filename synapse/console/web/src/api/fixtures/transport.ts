@@ -151,13 +151,25 @@ const routes: readonly Route[] = [
       status: 200,
       body: { call_id: params['id'], decisions: 'ok', worker: 'ok', engine: 'langgraph', memory: { facts: 2, open_items: 0 },
         cost: { roles: [{ role: 'voice', requests: 4, input: 3200, cache_read: 2400, cache_creation: 0, output: 210, cost_usd: 0.0041, priced: true, calls: 1, hit_rate: 0.43 }], total_usd: 0.0041, unpriced: false },
+        observers: [
+          { observer: 'guard', state: 'ok', expected: 2, counts: { ok: 2 } },
+          { observer: 'sentiment', state: 'partial', expected: 2, counts: { ok: 1, timeout: 1 } },
+          { observer: 'quality', state: 'ok', expected: 1, counts: { ok: 1 } },
+          { observer: 'reviewer', state: 'ok', expected: 1, counts: { ok: 1 } },
+        ],
+        review: { status: 'ok', summary: 'The caller reported a lost card; it was frozen after a one-time code check.', quality: 4,
+          went_well: ['Froze the card after the caller confirmed'], went_badly: ['The first code check failed without a clear retry prompt'],
+          questions: [{ seq: 1, about: 'Whether to offer a second code before a hand-off' }], partial: false,
+          model: 'claude-haiku-4-5', input_tokens: 1840, output_tokens: 212, cost_usd: 0.0029 },
         turns: empty ? [] : [
           turn(1, '2026-11-22T10:00:08Z', {
+            observed: [{ observer: 'guard', seq: 1, status: 'ok' }, { observer: 'sentiment', seq: 1, status: 'ok' }],
             decisions: [{ at: '2026-11-22T10:00:07Z', action: 'otp_verify', outcome: 'refused', reason: 'code wrong', rules: [], step: null, policy_sha256: null }],
             timing: { seq: 1, at: '2026-11-22T10:00:08Z', end_of_turn_s: 0.68, first_audio_s: 1.42, stt_s: [0.28], llm_ttft_s: [0.91], tts_ttfb_s: [0.11], cost_usd: 0.0012 },
           }),
           turn(3, '2026-11-22T10:00:31Z', {
             prompt: { ...pin, agent: 'lost_card' },
+            observed: [{ observer: 'guard', seq: 2, status: 'ok' }, { observer: 'sentiment', seq: 2, status: 'timeout' }, { observer: 'quality', seq: 3, status: 'ok' }],
             steps: [{ step: 'lost_card', event: 'handoff', at: '2026-11-22T10:00:20Z' }],
             decisions: [{ at: '2026-11-22T10:00:20Z', action: 'handoff', outcome: 'allowed', reason: null, rules: [], step: 'lost_card', policy_sha256: null }],
             worker: [{ at: '2026-11-22T10:00:24.310000Z', action: 'tools.call', outcome: 'success', reason: 'tool_ok', tool: 'card_status' }],

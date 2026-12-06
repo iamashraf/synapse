@@ -174,6 +174,88 @@ describe('explain panel', () => {
     expect(await screen.findByText('Explanations are visible to supervisors.')).toBeTruthy();
   });
 
+  describe('observers and the post-call review', () => {
+    const summary = (observer: string, state: string, expected: number, counts: object) => ({ observer, state, expected, counts });
+    const observer = (name: string) => {
+      const found = screen.getAllByTestId('explain-observer').find((e) => e.dataset['observer'] === name);
+      if (!found) throw new Error(`no ${name}`);
+      return found;
+    };
+
+    it('names a guard that is not running and partial counts with a timeout', async () => {
+      answer(body({ observers: [
+        summary('guard', 'not_running', 3, { not_reported: 3 }),
+        summary('sentiment', 'ok', 4, { ok: 4 }),
+        summary('quality', 'partial', 3, { ok: 2, timeout: 1 }),
+        summary('reviewer', 'no_prompt', 1, { no_prompt: 1 }),
+      ] }));
+      renderWithProviders(<ExplainPanel callId={ID} />);
+      await screen.findByTestId('explain-observers');
+      expect(observer('guard').textContent).toBe('Guardnot running');
+      expect(within(observer('guard')).getByText('not running').className).toContain('tone-warning');
+      expect(observer('sentiment').textContent).toBe('Sentimentsaw 4 of 4 lines');
+      expect(observer('quality').textContent).toBe('Qualitysaw 2 of 3 lines (1 timed out)');
+      expect(observer('reviewer').textContent).toBe('Reviewerno active prompt');
+      expect(screen.queryByTestId('explain-observers-down')).toBeNull();
+    });
+
+    it('gives one clear notice when no observer reported on the call', async () => {
+      answer(body({ observers: ['guard', 'sentiment', 'quality', 'reviewer'].map((n) => summary(n, 'not_running', 1, {})) }));
+      renderWithProviders(<ExplainPanel callId={ID} />);
+      const down = await screen.findByTestId('explain-observers-down');
+      expect(within(down).getByText('The observers did not report on this call')).toBeTruthy();
+      expect(within(down).getByText(/could not write without its certificate/)).toBeTruthy();
+    });
+
+    it('says nothing about observers when call-state is too old to say', async () => {
+      answer(body({ observers: null, review: null }));
+      renderWithProviders(<ExplainPanel callId={ID} />);
+      await screen.findByRole('table', { name: 'Turns to explain' });
+      expect(screen.queryByTestId('explain-observers')).toBeNull();
+      expect(screen.queryByTestId('explain-observers-down')).toBeNull();
+      expect(screen.queryByText(/not running/)).toBeNull();
+      expect(screen.queryByTestId('explain-review')).toBeNull();
+      fireEvent.click(within(row('3')).getByRole('button'));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).queryByRole('region', { name: 'Observers on this reply' })).toBeNull();
+    });
+
+    it('shows the review with its score, lists, a question on a line, the partial note and its own cost', async () => {
+      answer(body({ observers: [], review: {
+        status: 'ok', summary: 'Card frozen after a code check.', quality: 3, went_well: ['Clear read back'], went_badly: ['Slow first reply'],
+        questions: [{ seq: 3, about: 'The hand-off was early' }, { seq: null, about: 'No goodbye' }], partial: true,
+        model: 'claude-haiku-4-5', input_tokens: 1200, output_tokens: 150, cost_usd: 0.0031,
+      } }));
+      renderWithProviders(<ExplainPanel callId={ID} />);
+      const review = await screen.findByTestId('explain-review');
+      expect(within(review).getByText('Card frozen after a code check.')).toBeTruthy();
+      expect(within(review).getByTestId('explain-review-quality').textContent).toBe('Quality 3/5');
+      expect(within(review).getByText('Clear read back')).toBeTruthy();
+      expect(within(review).getByText('Slow first reply')).toBeTruthy();
+      expect(within(review).getByText('Line 3: The hand-off was early')).toBeTruthy();
+      expect(within(review).getByText('No goodbye')).toBeTruthy();
+      expect(within(review).getByTestId('explain-review-partial')).toBeTruthy();
+      expect(within(review).getByTestId('explain-review-cost').textContent).toBe('claude-haiku-4-5, 1200 tokens in, 150 out, $0.00310');
+    });
+
+    it('marks per reply only the observers that missed a line', async () => {
+      const turns = body().turns;
+      answer(body({ observers: [], turns: [{ ...turns[1], observed: [
+        { observer: 'guard', seq: 2, status: 'ok' }, { observer: 'sentiment', seq: 2, status: 'not_reported' }, { observer: 'quality', seq: 3, status: 'ok' },
+      ] }] }));
+      renderWithProviders(<ExplainPanel callId={ID} />);
+      await screen.findByRole('table', { name: 'Turns to explain' });
+      fireEvent.click(within(row('3')).getByRole('button'));
+      const dialog = await screen.findByRole('dialog');
+      const lines = within(within(dialog).getByRole('region', { name: 'Observers on this reply' })).getAllByTestId('explain-observed');
+      expect(lines.map((l) => [l.dataset['observer'], l.dataset['missed']])).toEqual([['guard', 'false'], ['sentiment', 'true'], ['quality', 'false']]);
+      const [guard, sentiment] = lines;
+      if (!guard || !sentiment) throw new Error('observer lines expected');
+      expect(within(sentiment).getByText('not reported (line 2)').className).toContain('tone-warning');
+      expect(within(guard).getByText('saw every line')).toBeTruthy();
+    });
+  });
+
   it('renders the fixture answer', async () => {
     renderWithProviders(<ExplainPanel callId={ID} />);
     await screen.findByRole('table', { name: 'Turns to explain' });

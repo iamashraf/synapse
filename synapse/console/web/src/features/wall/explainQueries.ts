@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiQuery, arrayOf, bool, field, literal, nullable, num, object, optional, str, type Endpoint } from '@/api';
+import { apiQuery, arrayOf, bool, field, literal, nullable, num, object, optional, recordOf, str, type Endpoint } from '@/api';
 import { turnTiming } from './turnsQueries';
 
 const decision = object({
@@ -25,6 +25,30 @@ const workerEvent = object({
   reason: nullable(str),
   tool: nullable(str),
 });
+const observedStatus = literal('ok', 'error', 'timeout', 'dropped', 'spend_cap', 'cap_unreadable', 'no_prompt', 'no_model', 'off', 'not_reported');
+/** What one observer did with one line of the turn. */
+const observed = object({ observer: literal('guard', 'sentiment', 'quality'), seq: num, status: observedStatus });
+/** One observer over the whole call: counts of how each line it was due to judge (expected) went. */
+const observerSummary = object({
+  observer: literal('guard', 'sentiment', 'quality', 'reviewer'),
+  state: literal('ok', 'partial', 'not_running', 'off', 'no_prompt', 'no_model', 'spend_cap', 'cap_unreadable', 'failing', 'idle'),
+  expected: num,
+  counts: recordOf(num),
+});
+/** Only status is required on the wire; the rest have server defaults. */
+const review = object({
+  status: literal('ok', 'error', 'timeout', 'spend_cap', 'cap_unreadable', 'no_prompt', 'no_model', 'off', 'empty'),
+  summary: optional(str),
+  quality: optional(num),
+  wentWell: field('went_well', optional(arrayOf(str))),
+  wentBadly: field('went_badly', optional(arrayOf(str))),
+  questions: optional(arrayOf(object({ seq: nullable(num), about: str }))),
+  partial: optional(bool),
+  model: optional(str),
+  inputTokens: field('input_tokens', optional(num)),
+  outputTokens: field('output_tokens', optional(num)),
+  costUsd: field('cost_usd', optional(num)),
+});
 const turn = object({
   seq: nullable(num),
   at: nullable(str),
@@ -35,6 +59,7 @@ const turn = object({
   line: optional(str), // the fixed line code said as this reply, by name; absent: the model's own words
   grounding: nullable(grounding),
   timing: nullable(turnTiming),
+  observed: optional(arrayOf(observed)),
 });
 const roleCost = object({ role: str, costUsd: field('cost_usd', nullable(num)), priced: bool });
 const callExplain = object({
@@ -44,12 +69,17 @@ const callExplain = object({
   worker: literal('ok', 'truncated', 'unavailable', 'off'),
   engine: optional(literal('direct', 'langgraph')),
   memory: nullable(object({ facts: num, openItems: field('open_items', num) })),
+  observers: optional(arrayOf(observerSummary)), // absent: call-state too old to say, so nothing is shown
+  review: optional(review),
   cost: nullable(object({ roles: arrayOf(roleCost), totalUsd: field('total_usd', nullable(num)), unpriced: bool })),
 });
 export type CallExplain = ReturnType<typeof callExplain>;
 export type ExplainTurn = CallExplain['turns'][number];
 export type Decision = ExplainTurn['decisions'][number];
 export type WorkerEvent = ExplainTurn['worker'][number];
+export type ObserverSummary = NonNullable<CallExplain['observers']>[number];
+export type Observed = NonNullable<ExplainTurn['observed']>[number];
+export type PostCallReview = NonNullable<CallExplain['review']>;
 
 /** Defined here because src/api/endpoints.ts is shared. */
 export const callExplainEndpoint: Endpoint<'/api/calls/{id}/explain', never, CallExplain> = {

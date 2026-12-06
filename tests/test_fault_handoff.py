@@ -376,3 +376,20 @@ def test_a_first_report_that_never_lands_while_the_worker_starts_still_queues_th
     _run(ctx)
     assert asked == [("ai_flag", "cannot_help")]
     assert lines.FAULT_HANDOFF in ctx.said and lines.FAULT_NO_TEAM not in ctx.said
+
+
+@pytest.mark.parametrize("answer,after", [(NOBODY, [lines.FAULT_GAVE_UP, lines.GOODBYE]), (QUEUED, [])])
+def test_caller_turns_after_nobody_can_come_hear_the_line_again_then_end_and_never_while_a_person_may_come(answer, after):
+    async def go():
+        deps, session, said = make(answer)
+        deps.staff = SimpleNamespace(live=False)
+        session.shutdown, session.userdata = (lambda drain: None), deps
+        start_fault_handoff(deps, session)
+        await settle(deps)
+        n = len(said)
+        for _ in range(2):
+            with pytest.raises(StopResponse):
+                await gate(deps, "hello?", dead_end=lambda: human.fault_turn(deps, session))
+        return deps, said[n:]
+    deps, said = asyncio.run(go())
+    assert said == after and deps.end_reason == ("no_colleague" if after else "")

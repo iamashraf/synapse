@@ -31,7 +31,7 @@ from synapse.workers.closing import can_close, enabled as closing_enabled, is_fe
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query, record_dropped)
 from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
-from synapse.workers.human import fault_line, make_request_human_tool, start_fault_handoff
+from synapse.workers.human import fault_line, fault_turn, make_request_human_tool, start_fault_handoff
 from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
 from synapse.workers.providers_wiring import provider_ok
 from synapse.workers.waiting import gate
@@ -503,7 +503,8 @@ class SynapseAgent(Agent):
         if deps.digit_pace is not None:  # only a bool leaves here: masked digits, and not an injection
             deps.digit_pace.turn(not flagged and (new_message.text_content or "") != raw)
         try:
-            await gate(deps, new_message.text_content or "", lambda: self.session.say(deps.lines.WAITING_NOTICE))  # last: the turn is observed first
+            await gate(deps, new_message.text_content or "", lambda: self.session.say(deps.lines.WAITING_NOTICE),  # last: the turn is observed first
+                       lambda: fault_turn(deps, self.session))
         except StopResponse:  # a cancel phrase passes the gate and is recorded by the framework; a dropped turn is recorded here
             self._record_held(new_message)
             raise

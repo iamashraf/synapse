@@ -8,7 +8,7 @@ from livekit.agents import RunContext, StopResponse, function_tool
 
 from synapse.livekit_grants import AGENT_PREFIX
 
-from .closing import note_end
+from .closing import end, note_end, person_has_call
 from .escalation_lines import DEAD_ENDS, NO_COLLEAGUE, UNAVAILABLE, escalation_line
 from .waiting import MODES, set_mode
 
@@ -202,6 +202,7 @@ class FaultHandoff:
     def __init__(self):
         self.retry, self.told = None, False
         self.held = None  # while the job starts (deps.fault_hold): the `said` of a handoff that waits for release_faults
+        self.dropped = 0  # caller turns dropped once nobody can come (fault_turn)
 
 
 def fault_line(deps) -> str:
@@ -290,6 +291,21 @@ def fault_again(deps, session) -> bool:
     session.say(deps.lines.FAULT_RETRY)
     fault.retry = asyncio.create_task(_fault_later(deps, session, FAULT_PAUSE * 2 ** max(tries - 1, 0)))
     return True
+
+
+def fault_turn(deps, session) -> None:
+    """A caller turn the turn gate dropped on a faulted call. While a person may still come (an attempt running or waiting,
+    one queued or on the call) nothing is said. Once nobody can (no humans flag, or the attempts spent), the first such turn
+    hears the honest line again and the next ends the call (no_colleague): silence ends it the same way (away.py), so a
+    caller who keeps talking is not held until the call's length cap."""
+    fault = deps.fault
+    if fault.held is not None or fault_pending(deps) or person_has_call(deps) or (getattr(deps, "staff", None) is not None and not fault.told):
+        return
+    fault.dropped += 1
+    if fault.dropped == 1:
+        session.say(fault_line(deps) if getattr(deps, "staff", None) is None else deps.lines.FAULT_GAVE_UP, allow_interruptions=False)
+    else:
+        end(session, "no_colleague", deps.lines.GOODBYE)
 
 
 def fault_pending(deps) -> bool:

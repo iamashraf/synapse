@@ -33,7 +33,7 @@ export const STARTER = {
 
 const clone = (g) => JSON.parse(JSON.stringify(g));
 
-// j7: its own throwaway flow, never a demo_* flow. Seeded by API (the console's New draft button is disabled), then the take adds the
+// j7: its own throwaway flow, never a demo_* flow. Seeded by API (the console has no New draft), then the take adds the
 // Hand to a person step on camera and points the AI step's timeout at it.
 export const J7_FLOW = 'j7_help_line';
 export const J7_STARTER = {

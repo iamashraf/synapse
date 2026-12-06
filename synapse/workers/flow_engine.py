@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import logging
 import os
-import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import ClassVar, Protocol
@@ -18,7 +18,15 @@ from synapse.tracing import DELEGATING_LLM_SPAN, emit_span
 from synapse.workers.base import STEP_REFUSED_TOOL
 
 log = logging.getLogger(__name__)
-_TOOL_NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")  # a model-chosen name is logged and traced only in this shape (tracing's synapse.tool.name)
+@functools.cache
+def _known_tools() -> frozenset[str]:
+    from synapse.tools.spec import builtin_specs  # here, not at import: the specs pull in the studio catalogue
+    return frozenset(builtin_specs())
+
+
+def _tool_label(name: str | None) -> str:
+    """A model-chosen name leaves (log, span) only when it is a built-in tool: a made-up one can carry digits ("pin_4821")."""
+    return name if name in _known_tools() else "unknown"
 ENGINES = ("direct", "langgraph")
 
 
@@ -189,7 +197,7 @@ class _GuardStream(llm.LLMStream):
         calls = []
         for c in chunk.delta.tool_calls:
             if c.name not in self._allowed:
-                name = c.name if _TOOL_NAME.fullmatch(c.name or "") else "unknown"  # never the arguments, never free text
+                name = _tool_label(c.name)  # never the arguments, never free text
                 log.warning("tool %s is not in this step's list: refused", name)
                 # the only place that knows the tried name; the reason key exports once tracing lists it (O6)
                 emit_span("tool.refused", {"synapse.tool.name": name, "synapse.tool.outcome": "refused", "synapse.tool.reason": "tool_not_in_step"})

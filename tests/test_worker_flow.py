@@ -290,9 +290,10 @@ def test_a_refused_tool_name_outside_the_span_shape_is_unknown(monkeypatch):
     import synapse.workers.flow_engine as fe
     spans = []
     monkeypatch.setattr(fe, "emit_span", lambda name, attrs, call_id="": spans.append(attrs["synapse.tool.name"]))
-    calls = [FunctionToolCall(name=n, arguments="{}", call_id=f"c{i}") for i, n in enumerate(("4821_pin", "Bad Name", "x" * 41))]
+    names = ("4821_pin", "Bad Name", "x" * 41, "pin_4821", "made_up", "list_cards")
+    calls = [FunctionToolCall(name=n, arguments="{}", call_id=f"c{i}") for i, n in enumerate(names)]
     asyncio.run(collect(StepGuardLLM(Scripted([chunk(delta=ChoiceDelta(tool_calls=calls))]), lambda: position()), tool_set()))
-    assert spans == ["unknown", "unknown", "unknown"]
+    assert spans == ["unknown"] * 5 + ["list_cards"]  # only a known tool's name leaves: a model-made name can carry digits
 
 
 def test_step_guard_label_and_model_come_from_inner():
@@ -528,3 +529,4 @@ def test_engine_start_failing_continues_on_the_legacy_path(monkeypatch, caplog):
     assert ctx.session_started and ctx.start_kwargs["agent"] != "flow-agent" and decks[0].engine is None and eng.closed
     msgs = " ".join(r.getMessage() for r in caplog.records)
     assert "RuntimeError" in msgs and "c1" in msgs and "secret detail" not in msgs
+

@@ -228,6 +228,43 @@ services:
       retries: 5
       start_period: 10s
 
+  # Call-state's own Postgres, for the durable call store. It sits behind the profile `callstate-pg`, so `up` and redeploys leave it
+  # off; `stack.sh callstate-pg` starts it and creates its role and database (scripts/callstate_pg.sh). Call-state uses it only with
+  # compose.callstate-pg.yaml layered. It has its own volume, secrets and network (csdb, joined only by call-state) and shares nothing
+  # with langfuse-postgres. Not published.
+  callstate-postgres:
+    <<: *hardened
+    profiles: [callstate-pg]
+    cpus: 0.5
+    mem_limit: 512m
+    memswap_limit: 512m
+    image: cgr.dev/chainguard/postgres@sha256:69ae93d5150b50f20b5fa5d13914e33f04aa54a30edecf936788af663ee4f867  # langfuse-postgres's pinned image (Postgres 18.7)
+    networks:
+      csdb:
+        aliases: [db.callstate]  # the name in its certificate (compose.mtls.yaml); the current CA permits new names only under callstate
+    user: "70:70"
+    command: ["-c", "config_file=/etc/synapse/postgresql.conf"]  # every setting, with the reasons: deploy/callstate-postgres.conf
+    environment:
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/callstate_pg_admin_password  # the image's entrypoint reads it (first initialisation only); pg_hba allows the superuser no TCP login
+      POSTGRES_DB: postgres
+      TZ: UTC
+      PGTZ: UTC
+    secrets: [callstate_pg_admin_password, callstate_pg_password]  # the role's password: the bootstrap reads it
+    volumes:
+      # mounted one level up, as for langfuse-postgres: uid 70 could not write a root-owned data folder
+      - callstate_pg_data:/var/lib/postgresql
+      - ./callstate-postgres.conf:/etc/synapse/postgresql.conf:ro
+      - ./callstate-pg_hba.conf:/etc/synapse/pg_hba.conf:ro
+      - ./callstate-pg-bootstrap.sh:/var/lib/postgres/initdb/10-callstate-bootstrap.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "/tmp", "-U", "postgres", "-d", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
   # Staff console. The host publish is 127.0.0.1:8900 only. It listens on 0.0.0.0 inside the container, so any other container on
   # its network can reach it with a forged Host header: the session guard is the only barrier until the zone work (piece 18).
   # Keep it on the callstate network only (not the agent's egress, not the Langfuse stores').
@@ -715,6 +752,12 @@ secrets:
   # made by scripts/stack.sh ensure-secrets (SECRET_FILES); mounted into memory and agent only
   memory_job_token:
     file: ${SECRETS_DIR:-../.secrets}/memory/job_token
+  # made by scripts/stack.sh ensure-secrets (SECRET_FILES): the callstate role's password (callstate-postgres and, with
+  # compose.callstate-pg.yaml, callstate) and the superuser's (callstate-postgres only, read at first initialisation)
+  callstate_pg_password:
+    file: ${SECRETS_DIR:-../.secrets}/callstate/pg_password
+  callstate_pg_admin_password:
+    file: ${SECRETS_DIR:-../.secrets}/callstate/pg_admin_password
 
 volumes:
   fixed_audio:
@@ -726,6 +769,7 @@ volumes:
   studio-audit:
   studio-published:  # derived: the studio rebuilds it from studio-data (bundle.reconcile), so it is not backed up
   console_data:
+  callstate_pg_data:
   langfuse_postgres_data:
   langfuse_clickhouse_data:
   langfuse_clickhouse_logs:
@@ -739,4 +783,7 @@ networks:
   egress: {}
   # the four Langfuse stores, langfuse-web and langfuse-worker, and nothing else: no Synapse service can reach a store
   lfdata:
+    internal: true
+  # callstate-postgres and call-state (compose.callstate-pg.yaml), nothing else: no other service can reach the call database
+  csdb:
     internal: true

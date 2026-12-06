@@ -145,7 +145,7 @@ def _after_pki(ctx: Ctx, is_ca: bool) -> None:
     customer = is_ca and os.environ.get("STACK_DEMO") == "1" and os.environ.get("STACK_MTLS") == "1"
     names = PY_SERVICES + (f" {CUSTOMER}" if customer else "")
     print("services pick up the new leaves within 30 seconds (Python TLS services, tts and Whisper reload on their own)", file=ctx.out)
-    print("Langfuse is restarted by restart_langfuse.sh, only when STACK_MTLS=1", file=ctx.out)
+    print("Langfuse is restarted and callstate-postgres reloaded by restart_langfuse.sh, only when STACK_MTLS=1", file=ctx.out)
     if is_ca:
         agent = "agent" + (f" {CUSTOMER}" if customer else "")
         print("livekit-tls serves a leaf from the new CA within 30 seconds and an agent started earlier trusts only the old CA: "
@@ -259,6 +259,7 @@ def run(args, ctx: Ctx) -> int:
     print(f"rotated {c.name}: {where}", file=ctx.out)
     if not c.consumers:  # nothing reads it from a running container
         print({"viewer-password": "run scripts/stack.sh up to re-seed the viewer login",
-               "test-reset-token": "no service was recreated: run `scripts/stack.sh recreate callstate` (with the stack's overlays) for a running test posture, or the next `scripts/stack.sh up --test`"}[c.name], file=ctx.out)
+               "test-reset-token": "no service was recreated: run `scripts/stack.sh recreate callstate` (with the stack's overlays) for a running test posture, or the next `scripts/stack.sh up --test`",
+               "callstate-pg-admin": "nothing was recreated: Postgres reads it only at its first initialisation, and the superuser has no TCP login"}[c.name], file=ctx.out)
         return 0
     return _apply_recreate(ctx, c)

@@ -70,6 +70,8 @@ IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
     _spec("e2e", client=True),
     _spec("staff-gateway", client=True),  # the console's identity toward the studio, which trusts X-Synapse-Staff only from this peer
     _spec("observer", client=True),  # the observer service: reads the event feed, writes signals, coverage, intervention proposals and post-call reviews
+    # call-state's Postgres. A name under callstate: a CA permits only the names IDENTITIES had when it was made, and a new top-level name would fail every renew until the next CA
+    _spec("callstate-postgres", ("db.callstate",), server=True),
 )}
 
 

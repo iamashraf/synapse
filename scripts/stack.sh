@@ -28,7 +28,7 @@ LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_MINIO_USER"
 # Credentials are files: NAME=path under SECRETS_DIR, mode 600 in 700 folders, made by
 # ensure_secret_files (migrated from a .env line when one exists, else generated), never overwritten, never printed. Compose mounts each
 # at /run/secrets/<name> (deploy/compose.yaml `secrets:`); livekit/keys is derived from the key id and livekit/api_secret.
-SECRET_FILES="LIVEKIT_API_SECRET=livekit/api_secret LANGFUSE_SECRET_KEY=langfuse/secret_key LANGFUSE_NEXTAUTH_SECRET=langfuse/nextauth_secret LANGFUSE_SALT=langfuse/salt LANGFUSE_ENCRYPTION_KEY=langfuse/encryption_key LANGFUSE_POSTGRES_PASSWORD=langfuse/postgres_password LANGFUSE_CLICKHOUSE_PASSWORD=langfuse/clickhouse_password LANGFUSE_REDIS_AUTH=langfuse/redis_auth LANGFUSE_MINIO_PASSWORD=langfuse/minio_password LANGFUSE_ADMIN_PASSWORD=langfuse/admin_password LANGFUSE_VIEWER_PASSWORD=langfuse/viewer_password TEST_RESET_TOKEN=callstate/test_reset_token MEMORY_JOB_TOKEN=memory/job_token"
+SECRET_FILES="LIVEKIT_API_SECRET=livekit/api_secret LANGFUSE_SECRET_KEY=langfuse/secret_key LANGFUSE_NEXTAUTH_SECRET=langfuse/nextauth_secret LANGFUSE_SALT=langfuse/salt LANGFUSE_ENCRYPTION_KEY=langfuse/encryption_key LANGFUSE_POSTGRES_PASSWORD=langfuse/postgres_password LANGFUSE_CLICKHOUSE_PASSWORD=langfuse/clickhouse_password LANGFUSE_REDIS_AUTH=langfuse/redis_auth LANGFUSE_MINIO_PASSWORD=langfuse/minio_password LANGFUSE_ADMIN_PASSWORD=langfuse/admin_password LANGFUSE_VIEWER_PASSWORD=langfuse/viewer_password TEST_RESET_TOKEN=callstate/test_reset_token MEMORY_JOB_TOKEN=memory/job_token CALLSTATE_PG_PASSWORD=callstate/pg_password CALLSTATE_PG_ADMIN_PASSWORD=callstate/pg_admin_password"
 SECRETS_DIR="${SECRETS_DIR:-$ROOT/.secrets}"
 export SECRETS_DIR  # absolute: compose resolves the secrets block's file sources from it
 # the containers of the one service that has replicas: agent-1 .. agent-N, N from `deploy.replicas` in compose
@@ -660,7 +660,7 @@ reset() {
 # Volumes are removed by explicit name only (compose project "synapse"), never by pattern or label. The Langfuse
 # instance is shared with other tenants, so its five volumes are not in SYNAPSE_VOLUMES.
 # tests/test_stack_script.py keeps both lists equal to the volumes in deploy/compose*.yaml.
-SYNAPSE_VOLUMES="fixed_audio observer-state callstate_state knowledge-data callstate-audit studio-data studio-audit studio-published console_data tools-export tools-audit customer_data usage_summary retrieval_cfg"
+SYNAPSE_VOLUMES="fixed_audio observer-state callstate_state knowledge-data callstate-audit studio-data studio-audit studio-published console_data tools-export tools-audit customer_data usage_summary retrieval_cfg callstate_pg_data"
 LANGFUSE_VOLUMES="langfuse_postgres_data langfuse_clickhouse_data langfuse_clickhouse_logs langfuse_minio_data langfuse_redis_data"
 remove_volumes() {
   for v in "$@"; do
@@ -857,6 +857,16 @@ otel() {
   up "$@"
 }
 
+# Call-state's Postgres (profile callstate-pg, deploy/compose.yaml): start it beside a running stack, then create or re-sync its role
+# and database (scripts/callstate_pg.sh bootstrap). Additive: nothing else is started or recreated. Call-state connects to it only
+# with deploy/compose.callstate-pg.yaml layered.
+callstate_pg() {
+  ensure_env  # every credential file, the two Postgres passwords included
+  [ "${STACK_MTLS:-0}" = 1 ] && mtls_prepare
+  compose --profile callstate-pg up -d --no-deps --wait callstate-postgres
+  sh "$ROOT/scripts/callstate_pg.sh" bootstrap
+}
+
 # Create every missing secret, start nothing. The pepper is forced on (it is demo-only in `up`) so init always makes it.
 ensure_secrets() {
   ensure_env; ensure_audit_key; ensure_staff_token; ensure_studio_secrets; ensure_knowledge_read_token; ensure_knowledge_write_token; ensure_flows_lock
@@ -967,7 +977,7 @@ recreate_up() {  # $prof is set by recreate
 }
 
 usage() {
-  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | otel | ensure-secrets | secrets-check | recreate SERVICE... | precheck SERVICE... | rotate-bundle-key" >&2
+  echo "usage: $0 up [--test] | down | reset [--yes] [--wipe-langfuse-instance] | status | logs [service] | seed [--rotate] | studio | callstate-pg | otel | ensure-secrets | secrets-check | recreate SERVICE... | precheck SERVICE... | rotate-bundle-key" >&2
   echo "note: STACK_DEMO=1 layers compose.demo.yaml (demo accounts, /demo/simulator). A later compose up/recreate WITHOUT STACK_DEMO=1 drops the overlay and recreates containers without SYNAPSE_DEMO_SEED, so demo accounts and /demo/simulator stop working." >&2
   echo "note: down and reset keep the Langfuse volumes (shared with other tenants); down -v is refused. Only reset --wipe-langfuse-instance (typed WIPE-ALL-TENANTS, terminal only) deletes them." >&2
   echo "warning: 'podman volume prune' (or a compose volume wipe) removes the volumes of every STOPPED stack, including the Langfuse traces of all tenants. Do not run it." >&2
@@ -983,6 +993,7 @@ case "$cmd" in
   status) status ;;
   seed) case "$*" in "" | --rotate) seed "$@" ;; *) usage ;; esac ;;
   studio) studio ;;
+  callstate-pg) callstate_pg ;;
   otel) otel "$@" ;;
   ensure-secrets) export SYNAPSE_REFUSE_RC=3; ensure_secrets ;;
   secrets-check) secrets_check ;;

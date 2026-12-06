@@ -6,3 +6,7 @@ set -u
 for c in langfuse-redis langfuse-postgres langfuse-clickhouse langfuse-minio langfuse-web langfuse-tls langfuse-worker; do
   podman restart "synapse-$c-1" || echo "restart of $c failed" >&2
 done
+# call-state's Postgres (profile callstate-pg, often not running): SIGHUP re-reads the certificate files with no restart and no dropped connection
+if podman container exists synapse-callstate-postgres-1; then
+  podman kill --signal HUP synapse-callstate-postgres-1 >/dev/null || echo "reload of callstate-postgres failed" >&2
+fi

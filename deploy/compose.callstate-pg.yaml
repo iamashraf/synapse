@@ -1,0 +1,20 @@
+# Call-state on its own Postgres (service callstate-postgres in compose.yaml). Layer it after compose.yaml, with the profile
+# callstate-pg, once call-state's store reads these keys (the store port). Until then the base stack is unchanged.
+# The connection is the five keys below plus the password file: no DSN with a password in it, anywhere. Under STACK_MTLS=1,
+# compose.mtls.yaml adds the TLS keys (verify-full against db.callstate, call-state's client certificate). Without it the hop is
+# plain TCP on csdb, an internal network with two members (as langfuse-postgres is on lfdata in the plain posture).
+services:
+  callstate:
+    networks: [offline, csdb]
+    environment:
+      CALLSTATE_PG_HOST: db.callstate  # the server's network alias and certificate name
+      CALLSTATE_PG_PORT: "5432"
+      CALLSTATE_PG_DBNAME: callstate
+      CALLSTATE_PG_USER: callstate
+      CALLSTATE_PG_PASSWORD_FILE: /run/secrets/callstate_pg_password
+      # connections per process, below the role's CONNECTION LIMIT 30 and max_connections 40 (callstate-postgres.conf has the budget).
+      # 12 = MAX_CONCURRENT_CALLS: one per live call. In E7 a pool of 10 and one of 50 differed by about 12% in throughput.
+      CALLSTATE_PG_POOL_MAX: "12"
+    secrets: [staff_token, livekit_api_secret, langfuse_secret_key, callstate_pg_password]  # the base three plus the role's password
+    depends_on:
+      callstate-postgres: {condition: service_healthy}

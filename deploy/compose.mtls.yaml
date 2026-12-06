@@ -83,6 +83,11 @@ services:
       CALL_ALLOWED_ORIGINS: "https://127.0.0.1:8800,https://localhost:8800"
       # 8800 is the browser listener (https, no client certificate), 8803 the internal one (mTLS); the bare "callstate" is the Host the probe sends
       CALL_ALLOWED_HOSTS: "127.0.0.1:8800,localhost:8800,[::1]:8800,callstate:8803,127.0.0.1:8803,callstate"
+      # its Postgres (read only with compose.callstate-pg.yaml layered): TLS that checks the server's name, and call-state's own certificate
+      CALLSTATE_PG_SSLMODE: verify-full
+      CALLSTATE_PG_SSLROOTCERT: /run/synapse/tls/client/ca.crt
+      CALLSTATE_PG_SSLCERT: /run/synapse/tls/client/tls.crt
+      CALLSTATE_PG_SSLKEY: /run/synapse/tls/client/tls.key
     volumes:  # the client folder is for the LiveKit hop and trace export: callstate presents no client certificate to LiveKit's proxy, it trusts its CA
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/callstate-server:/run/synapse/tls/server:ro
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/callstate-client:/run/synapse/tls/client:ro
@@ -260,6 +265,17 @@ services:
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/langfuse-postgres-server:/run/synapse/tls/server:ro
       - ./langfuse-pg_hba.conf:/etc/synapse/pg_hba.conf:ro
+
+  # call-state's Postgres (profile callstate-pg): TLS 1.3 only over TCP, a client certificate from the local CA plus the role's
+  # password (callstate-pg_hba.mtls.conf says why verify-ca). The base command is restated first: compose replaces a list.
+  # Postgres reads the certificate at start and on SIGHUP: scripts/restart_langfuse.sh (the renewer's hook) sends one.
+  callstate-postgres:
+    command: ["-c", "config_file=/etc/synapse/postgresql.conf", "-c", "ssl=on", "-c", "ssl_min_protocol_version=TLSv1.3",
+              "-c", "ssl_cert_file=/run/synapse/tls/server/tls.crt", "-c", "ssl_key_file=/run/synapse/tls/server/tls.key",
+              "-c", "ssl_ca_file=/run/synapse/tls/server/ca.crt", "-c", "hba_file=/etc/synapse/pg_hba.mtls.conf"]
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/callstate-postgres-server:/run/synapse/tls/server:ro
+      - ./callstate-pg_hba.mtls.conf:/etc/synapse/pg_hba.mtls.conf:ro
 
   langfuse-clickhouse:
     # HTTPS 8443 and native TLS 9440 only; the plain ports are removed. No CLICKHOUSE_DB: the entrypoint would create it through the

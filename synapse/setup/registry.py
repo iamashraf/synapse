@@ -43,6 +43,12 @@ _FILES = (
 REGISTRY: tuple[SecretClass, ...] = (
     *(SecretClass(n, "file", loc, "roll-safe", cons, 24) for n, loc, cons in _FILES),
     SecretClass("test-reset-token", "file", ".secrets/callstate/test_reset_token", "roll-safe", (), 24),
+    # the callstate role's password lives in the database too: a new file alone locks call-state out until the bootstrap re-applies it
+    SecretClass("callstate-pg", "file", ".secrets/callstate/pg_password", "data-tied", ("callstate-postgres", "callstate"), 24, refusal=(
+        "callstate-pg is not rotated here: the role's password is stored in the database. Write the new file, run "
+        "scripts/callstate_pg.sh bootstrap (it re-applies the password), then recreate callstate.")),
+    # read once, at the first initialisation; pg_hba gives the superuser no TCP login, so no running service uses it
+    SecretClass("callstate-pg-admin", "file", ".secrets/callstate/pg_admin_password", "roll-safe", (), 24),
     # the secret only; recreate re-derives .secrets/livekit/keys (LiveKit's --key-file) from it and the key id
     SecretClass("livekit", "file", ".secrets/livekit/api_secret", "roll-safe", ("livekit", "callstate", "agent"), 32),
     # the key id (API + 16 hex, stack.sh make_env) is config in .env, not a credential

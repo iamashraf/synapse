@@ -145,7 +145,7 @@ _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _N
           "synapse.prompt.version": re.compile(r"v[0-9]{3}"), "synapse.prompt.sha": re.compile(r"[0-9a-f]{64}"),
           "synapse.flow": re.compile(r"[A-Za-z0-9_.-]{1,64}@v[0-9]{3}"),  # flow id @ version
           "synapse.flow.engine": re.compile(r"direct|langgraph"), "synapse.flow.graph": re.compile(r"pause|resume|resync|mismatch|failed"),
-"synapse.guard.verdict": re.compile(r"allow|lock|escalate"),
+          "synapse.guard.verdict": re.compile(r"allow|lock|escalate"),
           # the check that decided: the screen as a whole (allow), a guard rule id, or the flag's class when it named no rule
           "synapse.guard.check": re.compile("|".join(sorted({"screen", "injection", "other", *RULE_IDS})))}
 _NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s", "synapse.cost.turn_usd",

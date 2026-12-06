@@ -201,6 +201,7 @@ class FaultHandoff:
     attempts is deps.fault_tries, kept when a person's hand-back clears the fault."""
     def __init__(self):
         self.retry, self.told = None, False
+        self.held = None  # while the job starts (deps.fault_hold): the `said` of a handoff that waits for release_faults
 
 
 def fault_line(deps) -> str:
@@ -220,6 +221,21 @@ def start_fault_handoff(deps, session, *, said: bool = False) -> None:
     deps.fault = fault = FaultHandoff()
     if (engine := getattr(deps, "engine", None)) is not None:
         engine.halt()
+    if getattr(deps, "fault_hold", False):  # the job is still starting: staff and the pump come later (agent.py), so the attempt and line wait
+        fault.held = said
+        return
+    _hand_over(deps, session, fault, said)
+
+
+def release_faults(deps, session) -> None:
+    """The job is up (agent.py, after the pump): a fault from its start is handed over now, to a person if staff exist."""
+    deps.fault_hold = False
+    if (fault := deps.fault) is not None and fault.held is not None:
+        said, fault.held = fault.held, None
+        _hand_over(deps, session, fault, said)
+
+
+def _hand_over(deps, session, fault, said: bool) -> None:
     if getattr(deps, "staff", None) is not None:  # before the line: a say that fails still queues the caller
         fault.retry = asyncio.create_task(_fault_attempt(deps, session))  # held: the loop keeps only a weak reference
     if not said:

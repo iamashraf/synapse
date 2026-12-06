@@ -303,3 +303,76 @@ def test_a_verification_step_drops_every_turn_after_a_fault():
     with pytest.raises(StopResponse):
         asyncio.run(_Step._guarded(me, turn, "down"))
     assert ran == []
+
+
+def _humans_entry(monkeypatch, at=None, **kw):
+    """agent.entrypoint with the humans flag. The session's start runs a ResumeFailed's on_enter as livekit does: inside
+    `await session.start`, before the worker sets up staff and the pump. at: {"build"|"start": callback} runs that callback
+    while the session is being built (agent.py's `session` still None) or inside its start. Returns (ctx, escalate calls)."""
+    at = at or {}
+    from session_harness import fake_job_ctx
+    from synapse.workers import agent
+    from synapse.workers.resume import ResumeFailed
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    ctx = fake_job_ctx(monkeypatch, **kw)
+    asked, built = [], agent.build_session
+
+    async def escalate(trigger, reason, attachment=None):
+        asked.append((trigger, reason))
+        return {"eid": 1, "mode": "waiting", "directives": []}
+
+    def build(vad, deps):
+        deps.client.escalate = escalate
+        if "build" in at:
+            at["build"]()
+        session = built(vad, deps)
+        start = session.start
+
+        async def start_and_enter(**skw):
+            await start(**skw)
+            if "start" in at:
+                at["start"]()
+            if isinstance(skw["agent"], ResumeFailed):
+                monkeypatch.setattr(ResumeFailed, "session", property(lambda _: SimpleNamespace(userdata=deps, say=session.say)))
+                await skw["agent"].on_enter()
+        session.start = start_and_enter
+        return session
+    monkeypatch.setattr(agent, "build_session", build)
+    return ctx, asked
+
+
+def _run(ctx):
+    from session_harness import run_shutdown
+    from synapse.workers import agent
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await asyncio.sleep(0.01)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+
+
+def test_a_resume_that_cannot_read_the_record_queues_the_caller_for_a_person_with_humans_on(monkeypatch):
+    async def no_sleep(*a, **kw):
+        pass
+    monkeypatch.setattr("synapse.workers.resume.asyncio.sleep", no_sleep)
+    ctx, asked = _humans_entry(monkeypatch, record=httpx.ConnectError("down"), metadata={"call_id": "c1", "worker_token": "t", "resume": True})
+    _run(ctx)
+    assert asked == [("ai_flag", "cannot_help")]
+    assert lines.FAULT_HANDOFF in ctx.said and lines.FAULT_NO_TEAM not in ctx.said
+
+
+@pytest.mark.parametrize("when", ["build", "start"])
+def test_a_first_report_that_never_lands_while_the_worker_starts_still_queues_the_caller(monkeypatch, when):
+    from synapse.workers import agent
+    fail = []
+
+    def kept(client, on_fail, **kw):  # the retries run out at `when`: before the session exists, or inside its start
+        fail.append(on_fail)
+        return asyncio.sleep(0)
+    monkeypatch.setattr(agent, "retry_first_report", kept)
+    ctx, asked = _humans_entry(monkeypatch, at={when: lambda: fail[0]()})
+    ctx.failing_sids.add("PA_first")
+    _run(ctx)
+    assert asked == [("ai_flag", "cannot_help")]
+    assert lines.FAULT_HANDOFF in ctx.said and lines.FAULT_NO_TEAM not in ctx.said

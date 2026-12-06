@@ -647,7 +647,7 @@ def tool_connector(tool: str) -> str | None:
 
 class ResultBody(BaseModel):
     tool: str = Field(max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
-    outcome: Literal["ok", "unavailable"]  # unavailable: a transient fault only (connect, timeout, 502/503/504, deadline)
+    outcome: Literal["ok", "unavailable", "cancelled"]  # unavailable: a transient fault only (connect, timeout, 502/503/504, deadline); cancelled: a barge-in, never counted
 
 
 class ConnectorBody(BaseModel):
@@ -2842,7 +2842,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise HTTPException(403, d.reason)
         c = tool_connector(body.tool)
         with lock:  # audit() reads the lock-guarded deferred and moved batches: record and audit inside one hold
-            accepted, change = breaker.record(f"connector:{c}", call_id, body.outcome == "ok") if c else (False, None)
+            accepted, change = breaker.record(f"connector:{c}", call_id, body.outcome == "ok", cancelled=body.outcome == "cancelled") if c else (False, None)
             if not accepted:
                 audit(call, action, "refused", "not found")
                 raise HTTPException(403, "not found")

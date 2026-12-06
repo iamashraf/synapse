@@ -110,6 +110,7 @@ class CallDeps:
     staff: Any = None  # the call's StaffOnCall (agent.py, with the humans flag); None: no staff voice can be on the call
     fault: Any = None  # human.FaultHandoff once a fault handed the call to a person: the assistant acts no more on this call
     fault_tries: int = 0  # escalation attempts after faults on this call (human.py); a hand-back clears `fault`, not this
+    fault_hold: bool = False  # the job is starting (agent.py): a fault's handoff waits for staff and the pump (human.release_faults)
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
     def __post_init__(self):
@@ -754,7 +755,7 @@ class SynapseAgent(Agent):
         if specialists.tier_ok(tier, "handoff", specialists.entry_tier(target)):
             return False
         self._verify_told.add(target)
-        await deps.client.refused_locked("verify_first")
+        deps.client.refused_soon("verify_first")  # in the background: the transfer turn never waits on the report
         log.info("call %s: transfer to %s needs verification first; told the model, call-state not asked", deps.call_id, target)
         return True
 

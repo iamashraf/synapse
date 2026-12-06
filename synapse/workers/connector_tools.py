@@ -144,6 +144,9 @@ class ConnectorRuntime:
                 return await self._typed(name, call_id, conn, args, context, span)
             text, span["synapse.tool.outcome"], span["synapse.tool.reason"] = await self._call(name, call_id, args, conn, context)
             return text
+        except Refused as e:  # the audit sink failed: no unaudited result reaches the model, the caller gets the fixed line
+            span.update({"synapse.tool.outcome": "error", "synapse.tool.reason": e.reason})
+            return self._unavailable(name, call_id, e.reason, context)
         finally:
             emit_span("tool.call", {"synapse.tool.name": name, "synapse.tool.kind": "connector", **span,
                                     "synapse.tool.latency_s": round(time.perf_counter() - t0, 3)}, call_id)
@@ -170,13 +173,17 @@ class ConnectorRuntime:
             return await self._fetch(conn, path)
 
         parse = (lambda b: shape(spec, b)) if spec.output else text_result
-        out = None
+        out, cancelled = None, False
         try:
             async with _filler(context):  # left before TOOL_UNAVAILABLE is said, so the two never overlap
                 out = await run_tool(spec, gate=gate, attempt=attempt, parse=parse)
-        finally:  # one report per allowed gate, a cancelled call included (unavailable: it never closes a probe it did not finish)
+        except asyncio.CancelledError:  # a caller barge-in: nothing is said, and the breaker counts nothing
+            cancelled = True
+            raise
+        finally:  # one report per allowed gate; a cancel releases the grant (and a probe's slot) without a verdict
             if granted:  # only a transient fault counts against the breaker (a 404 means the host answered)
-                self._report(name, "unavailable" if out is None or out.reason == "tool_unavailable" else "ok")
+                self._report(name, "cancelled" if cancelled else
+                             "unavailable" if out is None or out.reason == "tool_unavailable" else "ok")
         self._audit(_AUDIT_OUTCOME[out.status], out.reason, call_id, name)
         span.update({"synapse.tool.outcome": out.status, "synapse.tool.reason": out.reason, "synapse.tool.attempts": out.attempts})
         if out.status == "ok":
@@ -186,9 +193,14 @@ class ConnectorRuntime:
             return safe_tool_result(masked.model_dump_json())
         if out.status == "refused":
             return f"Refused: {REFUSED.get(out.reason, REFUSED['tool_denied'])}. Do not retry; explain to the caller."
+        return self._unavailable(name, call_id, out.reason, context)
+
+    def _unavailable(self, name: str, call_id: str, reason: str, context: RunContext | None) -> str:
+        """TOOL_UNAVAILABLE: said with the offer of a person and the turn stopped in a live session; the line as text without one.
+        Writes no audit row (a failed sink lands here)."""
         if context is None:
             return lines.TOOL_UNAVAILABLE
-        log.warning("call %s: tool_unavailable tool=%s reason=%s", call_id, name, out.reason)  # codes only
+        log.warning("call %s: tool_unavailable tool=%s reason=%s", call_id, name, reason)  # codes only
         ln = context.userdata.lines
         # errors never end a call: where this agent can hand over (request_human), a person is offered; a "yes" uses that tool
         offer = any(t.id == "request_human" for t in getattr(context.session.current_agent, "tools", ()))
@@ -279,8 +291,13 @@ class ConnectorRuntime:
             if (c := self.visible(n, call_id)) is None:
                 continue
             if c.is_typed:  # raw_schema, never strict: check_params validates the arguments
-                schema = {"name": n, "description": c.description or f"Registered connector tool {n}.",
-                          "parameters": connector_spec(n, c).input.model_json_schema()}
+                try:
+                    params = connector_spec(n, c).input.model_json_schema()
+                except ValueError:  # pydantic's ValidationError too: a name the rule refuses hides this tool only, audited by name
+                    log.error("connector tool %s skipped: invalid entry", n)
+                    self._audit("refused", "tool_config_invalid", call_id, n)
+                    continue
+                schema = {"name": n, "description": c.description or f"Registered connector tool {n}.", "parameters": params}
             else:
                 schema = {"name": n, "description": f"Registered connector tool {n}.",
                           "parameters": {"type": "object", "additionalProperties": False, "required": [k for k, _ in c.params],

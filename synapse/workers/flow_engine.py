@@ -18,6 +18,8 @@ from synapse.tracing import DELEGATING_LLM_SPAN, emit_span
 from synapse.workers.base import STEP_REFUSED_TOOL
 
 log = logging.getLogger(__name__)
+
+
 @functools.cache
 def _known_tools() -> frozenset[str]:
     from synapse.tools.spec import builtin_specs  # here, not at import: the specs pull in the studio catalogue
@@ -27,7 +29,9 @@ def _known_tools() -> frozenset[str]:
 def _tool_label(name: str | None) -> str:
     """A model-chosen name leaves (log, span) only when it is a built-in tool: a made-up one can carry digits ("pin_4821")."""
     return name if name in _known_tools() else "unknown"
-ENGINES = ("direct", "langgraph")
+
+
+ENGINES =("direct", "langgraph")
 
 
 async def confirm_over_without_engine(client, event: str) -> None:

@@ -22,7 +22,7 @@ from synapse.console.audit import JsonlAudit
 from synapse.console.tools_api import ToolsConfig, load_connectors
 from synapse.egress.proxy import Policy, open_servers
 from synapse.guard import mask_display
-from synapse.workers import connector_tools
+from synapse.workers import connector_tools, lines
 from synapse.workers.common import safe_tool_result
 
 BODY = "Customer C1001 tier gold. Card on file 4111 1111 1111 1111."
@@ -451,8 +451,7 @@ def test_audit_write_failure_never_returns_the_reply(tmp_path, monkeypatch):  # 
         def write(self, *a, **k):
             raise OSError("disk")
     rt.audit = Dead()
-    with pytest.raises(connector_tools.Refused):
-        run(rt.call("lookup_crm", "c1", {"cid": "C1001"}))
+    assert run(rt.call("lookup_crm", "c1", {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE  # the fixed line, never the reply
 
 
 def test_canary_percent_is_an_integer_0_to_100(tmp_path, monkeypatch):
@@ -752,11 +751,10 @@ def test_chain_write_failure_never_returns_the_reply_and_a_refusal_row_failure_m
     w, env = chain_world(tmp_path, monkeypatch)
     rt = connector_tools.from_env(client=OPEN)
     monkeypatch.setattr(rt.audit.chain, "write", lambda e: (_ for _ in ()).throw(OSError("disk")))
-    with pytest.raises(connector_tools.Refused):  # as with JSONL: the reply is withheld when its row cannot be written
-        run(rt.call("lookup_crm", CID, {"cid": "C1001"}))
+    # as with JSONL: the reply is withheld when its row cannot be written; the fixed line instead
+    assert run(rt.call("lookup_crm", CID, {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE
     hits = len(w.hits)
-    with pytest.raises(connector_tools.Refused):  # a row written before the fetch: nothing is fetched
-        run(rt.call("lookup_crm", CID, {"cid": "../bad"}))
+    assert run(rt.call("lookup_crm", CID, {"cid": "../bad"})) == lines.TOOL_UNAVAILABLE  # a row written before the fetch: nothing is fetched
     assert len(w.hits) == hits
 
 

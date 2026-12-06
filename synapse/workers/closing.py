@@ -66,7 +66,7 @@ def note_end(deps, reason: str) -> None:
 
 
 def keep_reply(session) -> None:
-    """The reply being generated carries a closing line (base.py's MODEL_CLOSING): the caller cannot cut it off."""
+    """The reply being generated carries a closing line: the caller cannot cut it off."""
     if (h := session.current_speech) is not None and not h.interrupted:
         h.allow_interruptions = False
 

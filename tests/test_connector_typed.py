@@ -309,6 +309,52 @@ def test_tool_unavailable_offers_a_person_where_the_agent_can_hand_over(tmp_path
     assert "request_human" in h.llm.tools[-1]  # a "yes" next turn goes through the existing request_human handoff
 
 
+def _audit_fails(monkeypatch, when=lambda reason: True):
+    from synapse.console.audit import JsonlAudit
+    real = JsonlAudit.write
+
+    def write(self, *a, **kw):
+        if when(kw.get("reason")):
+            raise OSError("no space left")
+        return real(self, *a, **kw)
+    monkeypatch.setattr(JsonlAudit, "write", write)
+
+
+def test_an_audit_that_fails_after_a_good_fetch_says_the_fixed_line_and_offers_a_person_with_no_data(tmp_path, monkeypatch):
+    from synapse.workers.lost_card import LostCard
+    from test_connector_tools import _lost_step
+    w = setup(tmp_path / "a", monkeypatch)
+    _audit_fails(monkeypatch, lambda reason: reason == "tool_ok")  # the fetch worked; its row cannot be written
+    h = lost_card_harness(tmp_path / "h", start=lambda **k: LostCard(step=_lost_step("lookup_crm"), **{**k, "humans": True}),
+                          flows_root=connector_flows(tmp_path / "h"), responses=[call("who", "lookup_crm", cid="C1001")])
+    h.run("who")
+    assert w.hits == ["/customers/C1001"] and [s.text for s in h.says][-1] == f"{lines.TOOL_UNAVAILABLE} {lines.HUMAN_OFFER}"
+    assert not any("gold" in o for o in h.tool_outputs()) and not any("gold" in t for t in h.assistant_texts())
+
+
+def test_an_unreadable_export_whose_audit_fails_is_the_fixed_line_not_a_raw_error(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    rt = connector_tools.from_env(client=OPEN)
+    (tmp_path / "tools-export.json").write_text("{")
+    _audit_fails(monkeypatch)
+    assert run(rt.call("lookup_crm", "c1", {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE
+
+
+def test_one_tool_with_a_bad_name_is_skipped_alone_and_audited_by_name(tmp_path, monkeypatch):
+    from synapse.tools.spec import connector_spec
+    setup(tmp_path, monkeypatch)
+    export = tmp_path / "tools-export.json"
+    d = json.loads(export.read_text())
+    d["tools"].insert(0, {**d["tools"][0], "name": "bd11_lookup_1"})  # live exports carry digits; the name rule refuses them
+    export.write_text(json.dumps(d))
+    rt = connector_tools.from_env(client=OPEN)
+    with pytest.raises(Exception):  # the rule stays as strict as it is
+        connector_spec("bd11_lookup_1", rt.connectors["crm"])
+    assert [t.id for t in connector_tools.offered(rt, "c1")] == ["lookup_crm"]
+    bad = [r for r in audit_rows(tmp_path) if r["reason"] == "tool_config_invalid"]
+    assert [(r["outcome"], r["resource"]) for r in bad] == [("refused", "tool:bd11_lookup_1")]
+
+
 def test_without_a_way_to_a_person_the_line_promises_none(tmp_path, monkeypatch):
     setup(tmp_path / "a", monkeypatch, ("404 Not Found", "{}"))
     h = ask(tmp_path)
@@ -330,7 +376,7 @@ def test_a_cancelled_call_still_reports_its_grant_and_the_cancel_propagates(tmp_
             await t
         await asyncio.gather(*rt.reports)
     asyncio.run(go())
-    assert client.results == [("lookup_crm", "unavailable")]  # never closes a probe it did not finish
+    assert client.results == [("lookup_crm", "cancelled")]  # the grant is released; a barge-in is no outage, and closes no probe
 
 
 @pytest.mark.parametrize("body,reason", [("Gold tier.\n", "tool_ok"), ("gold\x1b[2J", "tool_bad_shape"), ("g" * 501, "tool_bad_shape")])

@@ -94,6 +94,7 @@ class ConnectorRuntime:
                  max_age=EXPORT_MAX_AGE):
         self.export, self.max_age, self.connectors, self.proxy, self.audit, self.client = export, max_age, connectors, proxy, audit, client
         self.canary_calls, self.canary_percent = set(canary_calls), canary_percent
+        self.reports: set[asyncio.Future] = set()  # breaker reports in flight
 
     def _audit(self, outcome, reason, call_id, tool):
         try:
@@ -155,9 +156,15 @@ class ConnectorRuntime:
             return BAD_PARAMS
         path = conn.path.format(**{k: quote(v, safe="") for k, v in params.items()})
 
+        granted = False
+
         async def gate() -> str | None:  # once per logical call; a raise is an outage (the runner's tool_gate_unavailable)
+            nonlocal granted
             g = await self.client.connector_call(name, conn.min_tier)
-            return GATE_REASONS.get(g["refused"], "tool_denied") if "refused" in g else None
+            if "refused" in g:
+                return GATE_REASONS.get(g["refused"], "tool_denied")
+            granted = True
+            return None
 
         async def attempt(_budget: float) -> bytes:  # the runner bounds each attempt
             return await self._fetch(conn, path)
@@ -165,6 +172,8 @@ class ConnectorRuntime:
         parse = (lambda b: shape(spec, b)) if spec.output else (lambda b: b.decode("utf-8", "replace"))
         async with _filler(context):  # left before TOOL_UNAVAILABLE is said, so the two never overlap
             out = await run_tool(spec, gate=gate, attempt=attempt, parse=parse)
+        if granted:  # one report per allowed gate; only a transient fault counts against the breaker (a 404 means the host answered)
+            self._report(name, "unavailable" if out.reason == "tool_unavailable" else "ok")
         self._audit(_AUDIT_OUTCOME[out.status], out.reason, call_id, name)
         span.update({"synapse.tool.outcome": out.status, "synapse.tool.reason": out.reason, "synapse.tool.attempts": out.attempts})
         if out.status == "ok":
@@ -179,6 +188,12 @@ class ConnectorRuntime:
         log.warning("call %s: tool_unavailable tool=%s reason=%s", call_id, name, out.reason)  # codes only
         context.session.say(context.userdata.lines.TOOL_UNAVAILABLE)
         raise StopResponse()
+
+    def _report(self, name: str, outcome: str) -> None:
+        """In the background: the turn never waits on the report. The task is held until it ends."""
+        t = asyncio.ensure_future(self.client.connector_result(name, outcome))
+        self.reports.add(t)
+        t.add_done_callback(self.reports.discard)
 
     async def _call(self, name: str, call_id: str, args: dict, conn: Connector | None, context: RunContext | None = None) -> tuple[str, str, str]:
         if conn is None:

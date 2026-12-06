@@ -94,8 +94,14 @@ def setup(tmp_path, monkeypatch, allow=True, percent=0, calls="", chain=False, *
 
 
 class _Open:  # a call-state gate that allows (the real one is exercised through the harness below)
+    def __init__(self):
+        self.results = []
+
     async def connector_call(self, tool, need):
         return {"ok": True}
+
+    async def connector_result(self, tool, outcome):
+        self.results.append((tool, outcome))
 
 
 OPEN = _Open()

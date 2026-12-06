@@ -391,6 +391,17 @@ class CallStateClient:
         """Ask call-state to allow one connector tool call (tier policy, per-call cap): {"ok": True} or {"refused": reason}."""
         return await self._action("connector_call", tool=tool, need=need)
 
+    async def connector_result(self, tool: str, outcome: str) -> None:
+        """Report one allowed connector fetch to call-state's breaker: "ok", or "unavailable" for a transient fault. A direct
+        post with no caller sid, never through _action: an unsent guard flag or a new participant must not turn a report into a
+        refusal. Short, and never raises: a lost report only undercounts."""
+        try:
+            r = await self._http.post(f"/calls/{self.call_id}/action/connector_result", json={"tool": tool, "outcome": outcome}, timeout=2.0)
+            if r.status_code != 200:
+                log.warning("call_id=%s event=connector_result_refused status=%s", self.call_id, r.status_code)
+        except Exception as e:
+            log.warning("call_id=%s event=connector_result_failed error=%s", self.call_id, type(e).__name__)
+
     async def get_state(self):
         try:
             return await self._read("state", {"state": "unverified"})

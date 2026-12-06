@@ -224,3 +224,75 @@ def test_the_filler_comes_before_tool_unavailable(tmp_path, monkeypatch):
     h = ask(tmp_path, audio=0.3)
     heard = h.tts.requests
     assert heard.index(h.first_filler()) < heard.index(lines.TOOL_UNAVAILABLE.split(". ")[0] + ".")
+
+
+# --- Task 16: the worker reports outcomes to the breaker
+
+def call_and_report(rt, args=None, call_id="c1"):
+    async def go():
+        out = await rt.call("lookup_crm", call_id, args or {"cid": "C1001"})
+        await asyncio.gather(*rt.reports)
+        return out
+    return asyncio.run(go())
+
+
+@pytest.mark.parametrize("replies,outcome", [((("200 OK", OK),), "ok"), ((("404 Not Found", "{}"),), "ok"),
+                                             ((("200 OK", "not json"),), "ok"),
+                                             ((("503 Service Unavailable", ""), ("502 Bad Gateway", "")), "unavailable")])
+def test_one_report_per_allowed_call_and_only_a_transient_fault_is_unavailable(tmp_path, monkeypatch, replies, outcome):
+    from test_connector_tools import _Open
+    setup(tmp_path, monkeypatch, *replies)
+    client = _Open()
+    call_and_report(connector_tools.from_env(client=client))
+    assert client.results == [("lookup_crm", outcome)]
+
+
+def test_no_report_for_a_refusal_bad_params_or_a_gate_outage(tmp_path, monkeypatch):
+    w = setup(tmp_path, monkeypatch)
+
+    class Gate:
+        def __init__(self, answer):
+            self.answer, self.results = answer, []
+
+        async def connector_call(self, tool, need):
+            if self.answer is None:
+                raise OSError("down")
+            return self.answer
+
+        async def connector_result(self, tool, outcome):
+            self.results.append(outcome)
+    for g in (Gate({"refused": "call cap reached"}), Gate(None), Gate({"ok": True})):
+        call_and_report(connector_tools.from_env(client=g), {"cid": 1} if g.answer == {"ok": True} else None)
+        assert g.results == []
+    assert w.hits == []
+
+
+def test_an_open_breaker_is_tool_breaker_open_and_tool_unavailable_with_no_fetch(tmp_path, monkeypatch):
+    w = setup(tmp_path / "a", monkeypatch, ("503 Service Unavailable", ""))
+    monkeypatch.setenv("CONNECTOR_MAX_CALLS", "50")
+    h = lost_card_harness(tmp_path / "h", start=listed, flows_root=connector_flows(tmp_path / "h"),
+                          responses=[call(f"who{i}", "lookup_crm", cid="C1001") for i in range(4)])
+    for i in range(3):  # 2 fetches each (one retry), one report per logical call: 3 failures
+        h.run(f"who{i}")
+    h.runner.run(asyncio.sleep(0.3))  # the background reports land
+    assert len(w.hits) == 6 and h.app.state.breaker.state("connector:crm") == "closed"
+    for _ in range(2):  # two more failures in a row open it
+        assert h.runner.run(h._real_client.connector_call("lookup_crm", "")) == {"ok": True}
+        h.runner.run(h._real_client.connector_result("lookup_crm", "unavailable"))
+    assert h.app.state.breaker.state("connector:crm") == "open"
+    h.run("who3")
+    assert len(w.hits) == 6 and [s.text for s in h.says][-1] == lines.TOOL_UNAVAILABLE
+    assert audit_rows(tmp_path / "a")[-1]["reason"] == "tool_breaker_open"
+
+
+def test_a_failed_report_is_logged_and_swallowed(caplog):
+    import httpx
+    from synapse.workers.common import CallStateClient
+
+    def boom(request):
+        raise httpx.ConnectError("down")
+    c = CallStateClient("c1", "tok", agent="lost_card", base_url="http://callstate", transport=httpx.MockTransport(boom))
+    c.guard_unsent = True  # never through _action: an unsent guard flag does not turn the report into a refusal row
+    with caplog.at_level("WARNING"):
+        assert asyncio.run(c.connector_result("lookup_crm", "ok")) is None
+    assert "connector_result_failed" in caplog.text and "ConnectError" in caplog.text

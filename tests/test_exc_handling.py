@@ -47,6 +47,27 @@ def test_last_row_of_a_damaged_segment_is_none_and_a_bug_propagates(tmp_path, mo
         chain._last_row(seg)
 
 
+# ---- transactions: a rollback SQLite already did never replaces the real error
+
+
+def test_a_console_tx_raises_the_real_error_after_sqlite_rolled_back(tmp_path):
+    from synapse.console import store
+    with pytest.raises(ValueError):
+        with store.tx(tmp_path / "c.db") as c:
+            c.execute("ROLLBACK")  # as SQLite does itself on some errors
+            raise ValueError("the real error")
+
+
+def test_a_callstate_immediate_tx_raises_the_real_error_after_sqlite_rolled_back(tmp_path):
+    import sqlite3
+    from synapse.callstate.app import _immediate
+    db = sqlite3.connect(tmp_path / "b.db", isolation_level=None)
+    with pytest.raises(ValueError):
+        with _immediate(db):
+            db.execute("ROLLBACK")
+            raise ValueError("the real error")
+
+
 # ---- otel and tracing: never fail the work, never silent
 
 

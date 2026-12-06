@@ -184,14 +184,12 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
                               _delta(spent_before, _spent(client, scenario.id)),
                               tool_calls)
     finally:
-        if session is not None:
-            try:
-                await session.aclose()
-            except Exception as e:  # closing must not hide the result or the real error
-                warn_limited("sim session close", e)
-        if csc is not None:
-            await csc.aclose()
-        await http.aclose()
+        for what, c in (("session", session), ("call-state client", csc), ("http client", http)):
+            if c is not None:
+                try:
+                    await c.aclose()
+                except Exception as e:  # closing must not hide the result or the real error
+                    warn_limited(f"sim {what} close", e)
 
 
 def _delta(before: Usage, after: Usage) -> Usage:

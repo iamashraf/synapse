@@ -243,7 +243,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             # only a replaced token answers "bad token", which the worker takes as its cue to leave; every other refusal must not
             detail = "bad token" if isinstance(e, TokenReplaced) else "call refused"
             set_outcome("refused", detail)
-            raise HTTPException(403, detail)
+            raise HTTPException(403, detail) from e
         if st.get("state") not in ("verified", "ended" if allow_ended else "verified") or not st.get("customer_id"):
             set_outcome("refused", "caller not verified")
             raise HTTPException(403, "caller not verified")

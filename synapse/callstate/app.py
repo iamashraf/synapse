@@ -292,7 +292,8 @@ def _immediate(db: sqlite3.Connection):
     try:
         yield
     except BaseException:
-        db.execute("ROLLBACK")
+        if db.in_transaction:  # SQLite may have rolled back already: a second ROLLBACK would raise and hide the real error
+            db.execute("ROLLBACK")
         raise
     db.execute("COMMIT")
 
@@ -1840,7 +1841,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         calls[cid] = call
         try:
             dispatch_call(cid, False)
-        except Exception:
+        except Exception as e:
             with lock:
                 calls.pop(cid, None)
                 try:
@@ -1849,7 +1850,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 except sqlite3.Error:
                     pass  # the row stays and the reaper ends it after token_ttl
             service.starts.dispatch_failed()  # the row is gone, so only this counts the start that got no agent
-            raise HTTPException(502, "dispatch failed")
+            raise HTTPException(502, "dispatch failed") from e
         set_call(cid)
         # worker_token stays server-side; workers get it only in dispatch metadata
         if call["channel"] == "chat":  # no room token (it carries mic rights): POST /calls/{id}/voice-leg is the only source

@@ -445,7 +445,7 @@ def _call(ctx: ToolContext, name: str, args: Mapping) -> ToolResult:
     except AuditUnavailable:
         raise
     except Exception as e:  # the model sees a code, never exception text; the operator sees the class
-        warn_limited(f"assistant tool {name}", e)
+        warn_limited("assistant tool", e)  # a fixed site: the tool name is the model's text
         _audit(ctx, "studio.assistant_tool", {"tool": name, "args": args}, "deny", "refused")
         return ToolResult(False, code="tool_error")
     _audit(ctx, "studio.assistant_tool", {"tool": name, "args": args}, "allow", "ok")

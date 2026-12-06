@@ -144,7 +144,7 @@ def _prompt_active(agent: str, root: Path, cache: dict[str, bool]) -> bool:
             load_active(agent, root)
             cache[agent] = True
         except Exception as e:  # any registry fault (missing, no active version, hash mismatch) means not usable
-            warn_limited(f"prompt registry ({agent})", e)
+            warn_limited("prompt registry", e)  # a fixed site: a draft's agent name is not trusted text
             cache[agent] = False
     return cache[agent]
 

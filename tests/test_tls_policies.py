@@ -59,8 +59,8 @@ CALLSTATE = {
     "GET /staff/calls/{call_id}/state": {"console", "e2e"},
     "GET /staff/customers/{customer_id}/voice": {"console", "e2e"},
     "GET /staff/voice/summary": {"console", "e2e"},
-    "GET /staff/customers/{customer_id}/locks": {"console"},  # the lock page's read: staff only, never a customer route
-    "POST /staff/customers/ref": {"console"},  # the ref store's lookup: staff only
+    "GET /staff/customers/{customer_id}/locks": {"console"},
+    "POST /staff/customers/ref": {"console"},
     "GET /staff/events": {"console", "observer"},
     "POST /calls/{call_id}/signals": {"observer"},
     "POST /calls/{call_id}/interventions": {"observer"},
@@ -79,8 +79,8 @@ CALLSTATE = {
     "POST /staff/flows/reload": C,
     "GET /staff/flows/adopted": C,
     "GET /healthz": W,
-    "POST /calls/{call_id}/chat/expect": {"agent"},  # only with SYNAPSE_CHAT_VERIFY=1; policy_for drops it otherwise
-    "POST /calls/{call_id}/escalate": {"agent"},  # escalation routes: only with ESCALATION_HUMANS=1; policy_for drops them otherwise
+    "POST /calls/{call_id}/chat/expect": {"agent"},
+    "POST /calls/{call_id}/escalate": {"agent"},
     "POST /calls/{call_id}/escalation/cancel": {"agent"},
     "POST /calls/{call_id}/escalation/media": {"agent"},
     "GET /calls/{call_id}/directives": {"agent"},
@@ -88,8 +88,8 @@ CALLSTATE = {
         "PUT /staff/presence", "POST /staff/heartbeat", "POST /staff/leaving", "POST /staff/wrapup", "GET /staff/escalations/offers", "GET /staff/monitor", "POST /staff/calls/{call_id}/monitor", "DELETE /staff/calls/{call_id}/monitor", "POST /staff/calls/{call_id}/take_over", "GET /staff/escalations/aside", "POST /staff/calls/{call_id}/monitor/renew",
         "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline", "POST /staff/escalations/{eid}/say", "POST /staff/escalations/{eid}/hand_back", "POST /staff/escalations/{eid}/end_call", "GET /staff/escalations/mine", "GET /staff/escalations/handled",
         "GET /staff/routing/mode", "PUT /staff/routing/mode", "GET /staff/escalations/{eid}/transfer_targets", "POST /staff/escalations/{eid}/transfer")},
-    "GET /demo/simulator": {"console"},  # demo seed only: policy_for drops it while the route is absent
-    "POST /test/reset_bank": {"e2e"},  # test posture only: policy_for drops it while the route is absent
+    "GET /demo/simulator": {"console"},
+    "POST /test/reset_bank": {"e2e"},
     "POST /calls/{call_id}/voice/verify": A,
     "POST /calls/{call_id}/dob": A,
     "POST /calls/{call_id}/reset_verification": A,
@@ -98,16 +98,16 @@ CALLSTATE = {
     "POST /calls/{call_id}/forget": A,
     "POST /calls/{call_id}/chat/verify/start": A,
     "POST /calls/{call_id}/chat/verify/code": A,
-    "POST /calls/{call_id}/caller/chat/verify/start": B,  # the caller page's chat verify: only with SYNAPSE_CHAT_VERIFY=1; policy_for drops it otherwise
+    "POST /calls/{call_id}/caller/chat/verify/start": B,
     "POST /calls/{call_id}/caller/chat/verify/code": B,
-    "POST /calls/{call_id}/chat/voice": B,  # a spoken answer to the chat gate's ask: only with SYNAPSE_CHAT_VERIFY=1
-    "GET /calls/{call_id}/caller/demo-phone": B,  # demo only (SYNAPSE_SIMULATOR=1): policy_for drops it while the route is absent
+    "POST /calls/{call_id}/chat/voice": B,
+    "GET /calls/{call_id}/caller/demo-phone": B,
     "GET /staff/prompts/usage": C,
     "GET /staff/health/calls": C,
     "GET /staff/connectors/breakers": C,
-    "GET /staff/simulator/phone/{call_id}": C,  # demo only: policy_for drops it while the route is absent
+    "GET /staff/simulator/phone/{call_id}": C,
     "POST /admin/customers/{customer_id}/forget": {"retention", "console"},
-    "POST /admin/customers/{customer_id}/dob_unlock": {"retention", "console"},  # console: the supervisor's lock page, a deliberate new right
+    "POST /admin/customers/{customer_id}/dob_unlock": {"retention", "console"},
     "POST /admin/customers/{customer_id}/pin_unlock": {"retention", "console"},
 }
 MEMORY = {
@@ -126,23 +126,22 @@ KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /answers": C, "GET /ans
              "GET /documents": C, "GET /documents/{doc_id}": C, "POST /documents": C, "POST /documents/{doc_id}/approve": C, "DELETE /documents/{doc_id}": C,
              "POST /documents/{doc_id}/withdraw": C, "GET /healthz": W}
 TTS = {"POST /v1/audio/speech": A, "GET /v1/models": A, "GET /healthz": W}
-STT = {"POST /v1/audio/transcriptions": {"agent", "console"}, "GET /v1/models": {"agent", "ops"}}  # console: builder voice input
+STT = {"POST /v1/audio/transcriptions": {"agent", "console"}, "GET /v1/models": {"agent", "ops"}}
 
 
-WIDENED = ("CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS")  # STT keeps `agent` only until the worker presents a per-agent identity there
+WIDENED = ("CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS")
 
 
 def test_every_policy_table_is_pinned_whole():
     tables = {k for k, v in vars(policies).items() if k.isupper() and isinstance(v, dict)}
-    assert tables == {"CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "STT"}  # a new table needs its pin here
+    assert tables == {"CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "STT"}
     for name, pinned in (("CALLSTATE", CALLSTATE), ("MEMORY", MEMORY), ("KNOWLEDGE", KNOWLEDGE), ("TTS", TTS), ("STT", STT)):
         want = {k: frozenset(v) for k, v in pinned.items()}
-        if name in WIDENED:  # the literals above are the table before the per-agent identities: `agent` now stands for all of AGENTS
+        if name in WIDENED:
             want = {k: frozenset(v - {"agent"} | AGENTS) if "agent" in v else v for k, v in want.items()}
         assert getattr(policies, name) == want, name
 
 
-# the three mutants the review found surviving, each as a named check
 def test_record_does_not_allow_the_browser():
     assert "browser" not in policies.CALLSTATE["GET /calls/{call_id}/record"]
 
@@ -160,7 +159,7 @@ def test_every_route_the_caller_page_gateway_proxies_has_a_browser_row():
     The chat-verify and demo-phone routes are call-state's own caller-audience routes (/calls/{id}/caller/...), apart from the worker's
     chat-verify routes, which stay agent-only. No gap is left: a new proxied route without a browser row fails here."""
     from synapse.customer.routes_table import PROXIED
-    owns = {"POST /calls", "GET /calls/{call_id}/chat/stream", "POST /calls/{call_id}/end", "POST /calls/{call_id}/feedback"}  # app.py calls these directly
+    owns = {"POST /calls", "GET /calls/{call_id}/chat/stream", "POST /calls/{call_id}/end", "POST /calls/{call_id}/feedback"}
     ups = {f"{m} {u.replace('{id}', '{call_id}')}" for m, _, u, _ in PROXIED} | owns
     missing = {k for k in ups if "browser" not in policies.CALLSTATE.get(k, ())}
     assert not missing, missing
@@ -182,5 +181,5 @@ def test_every_agent_identity_is_accepted_wherever_agent_is_and_nobody_else_gain
             if "agent" in who:
                 assert AGENTS <= who, (name, key)
             else:
-                assert not (set(AGENT_IDENTITIES) & who), (name, key)  # no row gained an agent identity it did not have
+                assert not (set(AGENT_IDENTITIES) & who), (name, key)
     assert not any(set(AGENT_IDENTITIES) & who for who in policies.STT.values())

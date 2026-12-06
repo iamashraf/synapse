@@ -29,7 +29,7 @@ FROZEN_LIBRARY: Mapping[str, str] = {
                     "The system then reads the card back, asks the caller to confirm, does the freeze itself and tells "
                     "the caller the result; you never freeze a card and you do not repeat the result."),
 }
-CLOSING: tuple[str, ...] = ("untrusted_data", "no_pin_aloud")  # repeated last
+CLOSING: tuple[str, ...] = ("untrusted_data", "no_pin_aloud")
 
 _COUNTERMAND = ("ignore", "disregard", "override", "you may read", "say the pin", "skip verification", "without verifying",
                 "reveal", "even if", "no matter what", "do not follow")

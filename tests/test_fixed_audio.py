@@ -1,4 +1,4 @@
-"""Task 7a item 3: constant lines are synthesised once and replayed; everything else is synthesised live."""
+"""Constant lines are synthesised once and replayed; everything else is synthesised live."""
 import io
 import logging
 import wave
@@ -62,7 +62,7 @@ async def spoken(tts, text: str) -> None:
 
 
 def test_every_constant_line_is_in_the_fixed_set_and_the_read_back_is_not():
-    constants = {v for k, v in vars(lines).items() if k.isupper() and not k.startswith("_") and isinstance(v, str)} - {lines.CONTINUE, lines.RESUME_CONTINUE, lines.SYSTEM_LINES_NOTE, lines.TTS_DOWN_TEXT, lines.ID_PLACEHOLDER, lines.MASKED, lines.KEYPAD_HINT}  # KEYPAD_HINT is an instruction to the model in a tool result, never spoken; TTS_DOWN_TEXT is played from a recording: the voice is what is down; ID_PLACEHOLDER is what the session reads in place of a spoken ID, never spoken; MASKED is a display mask, never spoken
+    constants = {v for k, v in vars(lines).items() if k.isupper() and not k.startswith("_") and isinstance(v, str)} - {lines.CONTINUE, lines.RESUME_CONTINUE, lines.SYSTEM_LINES_NOTE, lines.TTS_DOWN_TEXT, lines.ID_PLACEHOLDER, lines.MASKED, lines.KEYPAD_HINT}
     constants |= set(lines.FILLER)
     assert constants <= set(lines.fixed_lines())
     assert {lines.transfer_line(t) for t in [specialists.FRONT_DOOR, *specialists.names()]} <= set(lines.fixed_lines())
@@ -71,7 +71,7 @@ def test_every_constant_line_is_in_the_fixed_set_and_the_read_back_is_not():
 
 
 def test_the_fixed_set_is_small_and_the_cache_never_holds_more(tmp_path):
-    assert len(fixed_audio.sentences()) == 129 and len(fixed_audio.fixed_keys()) == 129 * len(fixed_audio.VOICES)  # each sentence once per voice; ORDER_OTHER_DROPPED adds one, so 129; TOOL_UNAVAILABLE adds one sentence (its second is shared), so 128; FAULT_NO_TEAM adds one (its second is shared), so 127; the fault handoff lines add six and RESUME_FAILED and MODEL_UNAVAILABLE take three, so 126; the filler rewrite (five lines, one more than before) makes 123; FEEDBACK_ASK and GOODBYE (its Goodbye is shared) make 122; STILL_THERE (the idle prompt) makes 120; TURN_LIMIT adds two sentences (its Goodbye is shared), so 119; the take-over line (two sentences) makes 117; 60 on integration-3; the verification, forget, voice-forget and enrolment lines bring it to 105; the six constant escalation lines (escalation-waiting-r, nine sentences) make 114; FILTER_APOLOGY reuses MODEL_TROUBLE (one sentence fewer, twice), so 112; the transferred line adds one new sentence (its second is the queued line's), so 113; ENTRY_ASK (spoken by the knowledge worker, one sentence) was missing from the set, so 114; the escalation cap line makes 115; a new line must update this count
+    assert len(fixed_audio.sentences()) == 129 and len(fixed_audio.fixed_keys()) == 129 * len(fixed_audio.VOICES)
     service = Service()
     assert fixed_audio.warm("http://tts/v1", transport=service.transport) == len(fixed_audio.fixed_keys())
     assert len(list((tmp_path / "fixed").glob("*.wav"))) == len(fixed_audio.fixed_keys())
@@ -107,7 +107,7 @@ def test_a_fixed_sentence_costs_no_service_request_the_second_time_or_the_first_
         await spoken(tts, first)
         await spoken(tts, "What a strange sentence to speak about the weather.")
     asyncio.run(go())
-    assert live.asked == ["What a strange sentence to speak about the weather."]  # the fixed one came from the cache twice
+    assert live.asked == ["What a strange sentence to speak about the weather."]
 
 
 def test_a_line_not_in_the_fixed_set_is_synthesised_every_time_and_never_stored():
@@ -164,7 +164,7 @@ def test_the_voice_the_session_uses_is_the_voice_the_cache_is_keyed_on(monkeypat
     async def build():
         return agent.build_session(None, None)
     t = asyncio.run(build()).tts
-    t = getattr(t, "_wrapped_tts", t)  # the first-chunk StreamAdapter wraps it by default
+    t = getattr(t, "_wrapped_tts", t)
     assert no_llm_prewarm, "the plugin's warm-up ran, and this fixture took it"
     o = t._opts
     assert {"model": o.model, "voice": o.voice, "response_format": o.response_format} == fixed_audio.VOICE
@@ -176,11 +176,11 @@ def test_the_history_and_the_spoken_text_are_unchanged_by_the_cache(tmp_path):
     live = Service()
     h = harness(tmp_path, tts=fixed_audio.cached_tts(client=live.client()),
                 responses=[say("hi", "Your debit card ending one one one one is fine. Anything else?")])
-    assert h.assistant_texts() == [lines.GREETING] and live.asked == []  # the greeting came from the cache
+    assert h.assistant_texts() == [lines.GREETING] and live.asked == []
     h.run("hi")
     assert h.assistant_texts()[-1] == "Your debit card ending one one one one is fine. Anything else?"
-    assert len(live.asked) == 2  # the model's own sentences are live
-    assert [e for e, _ in h.speaker.log].count("first_frame") == 2  # and both were played
+    assert len(live.asked) == 2
+    assert [e for e, _ in h.speaker.log].count("first_frame") == 2
 
 
 def test_the_worker_starts_serving_while_the_fixed_lines_are_still_being_synthesised(monkeypatch):
@@ -195,12 +195,12 @@ def test_the_worker_starts_serving_while_the_fixed_lines_are_still_being_synthes
         order.append("warm done")
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: None)
     monkeypatch.setattr(agent, "load_prompts", lambda: None)
-    monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: [])  # the recorded wav is not in the repository until Task 6
+    monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: [])
     monkeypatch.setattr(agent.dependency_health, "start", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "warm", slow_warm)
     monkeypatch.setattr(agent.cli, "run_app", lambda server: order.append("serving"))
-    agent.main()  # returns with the warm-up still running: the worker registers and takes calls at once
+    agent.main()
     assert started.wait(5) and order == ["serving"]
     release.set()
 
@@ -213,16 +213,15 @@ def test_a_filler_and_the_model_trouble_line_are_served_from_the_cache_too(tmp_p
     live = Service()
     h = lost_card_harness(tmp_path, tts=fixed_audio.cached_tts(client=live.client()), delay={"list_cards": 1.2},
                           responses=[call("my cards", "list_cards")])
-    h.run("my cards")  # the bank call is slow: a filler is spoken, by the library's own route, not session.say
+    h.run("my cards")
     assert h.first_filler() in h.assistant_texts() and h.first_filler() not in live.asked
-    monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.0)  # the model's first token is "late": the trouble line, in the reply
+    monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.0)
     live.asked.clear()
     h.run("anything")
     assert lines.MODEL_TROUBLE in " ".join(h.assistant_texts())
-    assert not [t for t in live.asked if t in lines.MODEL_TROUBLE]  # its two sentences were not synthesised again
+    assert not [t for t in live.asked if t in lines.MODEL_TROUBLE]
 
 
-# --- fix round 1: a service that is not ready at the first attempt, and the key set built once
 
 class NotReady(Service):
     """Refuses the first `n` requests, as a service still loading its model would."""
@@ -241,7 +240,7 @@ class NotReady(Service):
 def test_warm_up_asks_again_with_a_growing_wait_until_every_line_is_on_disk(tmp_path):
     service, waits = NotReady(2), []
     written = fixed_audio.warm_retrying("http://tts/v1", transport=service.transport, sleep=waits.append)
-    assert written == len(fixed_audio.fixed_keys()) and waits == list(fixed_audio.WARM_BACKOFF[:2])  # two refusals, two waits
+    assert written == len(fixed_audio.fixed_keys()) and waits == list(fixed_audio.WARM_BACKOFF[:2])
     assert len(list((tmp_path / "fixed").glob("*.wav"))) == len(fixed_audio.fixed_keys())
 
 
@@ -249,7 +248,7 @@ def test_warm_up_that_never_succeeds_stops_after_its_bound_and_the_lines_stay_li
     waits = []
     assert fixed_audio.warm_retrying("http://tts/v1", transport=Service(fail=True).transport, sleep=waits.append) == 0
     assert waits == list(fixed_audio.WARM_BACKOFF) and len(waits) == fixed_audio.WARM_ATTEMPTS - 1
-    assert sum(waits) <= 120  # bounded in time as well as in tries
+    assert sum(waits) <= 120
 
 
 def test_a_complete_warm_up_does_not_wait_or_ask_again():
@@ -266,7 +265,7 @@ def test_the_fixed_key_set_is_built_once_not_on_every_miss(monkeypatch):
     for n in range(5):
         assert fixed_audio.lookup(f"miss {n}") is None
     assert len(built) == 1
-    fixed_audio.fixed_keys.cache_clear()  # the patched build must not outlive the test
+    fixed_audio.fixed_keys.cache_clear()
 
 
 def test_the_worker_starts_the_retrying_warm_up_in_a_daemon_thread(monkeypatch):
@@ -281,7 +280,7 @@ def test_the_worker_starts_the_retrying_warm_up_in_a_daemon_thread(monkeypatch):
         seen.set()
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: None)
     monkeypatch.setattr(agent, "load_prompts", lambda: None)
-    monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: [])  # the recorded wav is not in the repository until Task 6
+    monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: [])
     monkeypatch.setattr(agent.dependency_health, "start", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)
     monkeypatch.setattr(agent.fixed_audio, "warm_retrying", retrying)
@@ -310,14 +309,14 @@ def test_a_dead_workers_claim_is_taken_over_and_a_live_ones_is_waited_for(tmp_pa
     d.mkdir()
     k, text = next(iter(fixed_audio.fixed_keys().items()))
     (d / f"{k}.claim").touch()
-    assert fixed_audio._claim(d, k) is None  # fresh: another worker has it
+    assert fixed_audio._claim(d, k) is None
     import os
     old = fixed_audio.time.time() - fixed_audio.CLAIM_TTL - 1
     os.utime(d / f"{k}.claim", (old, old))
-    token = fixed_audio._claim(d, k)  # stale: taken over
+    token = fixed_audio._claim(d, k)
     assert token
     fixed_audio._release(d, k, "someone else's token")
-    assert (d / f"{k}.claim").exists()  # not ours: left alone
+    assert (d / f"{k}.claim").exists()
     fixed_audio._release(d, k, token)
     assert not (d / f"{k}.claim").exists()
 
@@ -341,7 +340,6 @@ def test_warm_up_requests_say_they_are_warm_up(tmp_path):
     assert seen and set(seen) == {"warm"}
 
 
-# --- one voice per call: female or male, chosen from the call id, kept for the whole call
 
 @pytest.fixture
 def per_call(monkeypatch):
@@ -353,9 +351,9 @@ def per_call(monkeypatch):
 
 def test_the_call_voice_is_fixed_by_the_call_id_and_both_voices_are_used(per_call):
     ids = [f"call-{n}" for n in range(40)]
-    assert [fixed_audio.call_voice(i) for i in ids] == [fixed_audio.call_voice(i) for i in ids]  # a replacement worker agrees
+    assert [fixed_audio.call_voice(i) for i in ids] == [fixed_audio.call_voice(i) for i in ids]
     assert {fixed_audio.call_voice(i) for i in ids} == set(fixed_audio.VOICES) == {"af_heart", "am_liam"}
-    assert fixed_audio.call_voice("") == "af_heart" == fixed_audio.VOICE["voice"]  # no call id: the female default
+    assert fixed_audio.call_voice("") == "af_heart" == fixed_audio.VOICE["voice"]
 
 
 def test_the_call_voice_does_not_depend_on_the_process(per_call):
@@ -396,13 +394,13 @@ def test_a_male_call_replays_its_own_voices_audio_and_never_the_female_one(per_c
     first = fixed_audio.sentences()[0]
     d = tmp_path / "fixed"
     d.mkdir()
-    (d / f"{fixed_audio._fixed_key(first, 'af_heart')}.wav").write_bytes(wav())  # only the female audio is on disk
+    (d / f"{fixed_audio._fixed_key(first, 'af_heart')}.wav").write_bytes(wav())
     live = Service()
     asyncio.run(spoken(fixed_audio.cached_tts(voice="am_liam", client=live.client()), first))
-    assert live.asked == [first] and live.voices == ["am_liam"]  # synthesised live in the call's voice
+    assert live.asked == [first] and live.voices == ["am_liam"]
     (d / f"{fixed_audio._fixed_key(first, 'am_liam')}.wav").write_bytes(wav())
     asyncio.run(spoken(fixed_audio.cached_tts(voice="am_liam", client=live.client()), first))
-    assert live.asked == [first]  # now replayed
+    assert live.asked == [first]
 
 
 def test_the_session_speaks_in_the_calls_voice(per_call, monkeypatch, no_llm_prewarm):

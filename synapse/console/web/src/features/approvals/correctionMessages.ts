@@ -1,4 +1,4 @@
-/** Every string the call detail's correction panel shows. No em dashes. Card handles only, never card digits. */
+/** Card handles only, never card digits. */
 export const correctionMessages = {
   title: 'Correct a detail',
   caption: 'Fix a detail the assistant captured for an action it is about to take. The caller confirms the change before anything happens.',

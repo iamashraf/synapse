@@ -6,7 +6,7 @@ interface CallerCardProps {
   /** Both missing means the demo could not say who this is. */
   readonly name?: string | undefined;
   readonly last4?: string | undefined;
-  /** The one-time code, when there is one. Nothing supplies it yet. */
+  /** The one-time code, when there is one. */
   readonly code?: string;
 }
 

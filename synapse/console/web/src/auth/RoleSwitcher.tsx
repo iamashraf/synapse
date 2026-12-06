@@ -33,7 +33,6 @@ export function RoleSwitcher() {
         onValueChange={(next) => {
           if (!isUserKey(next)) return;
           setFixtureUser(next);
-          // A different user means different permissions and data: drop everything cached.
           void queryClient.resetQueries();
         }}
       />

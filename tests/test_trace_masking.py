@@ -14,7 +14,6 @@ from synapse.tracing import MaskingExporter, mask_text
 from synapse.guard import quote_untrusted
 from synapse.workers.lost_card import LostCard
 
-# every written form of the same 8-digit account number, and a 16-digit card number in three forms
 NUMBERS = ("40118823", "4011 8823", "4011-8823", "four zero one one eight eight two three",
            "four oh one one, eight eight two three")
 CARD = ("4111111111111234", "4111 1111 1111 1234", "4111-1111-1111-1234",
@@ -38,7 +37,7 @@ class CardsWithNumber:
         pass
 
 
-def cards_out(said: str) -> str:  # the exact list_cards tool output for CardsWithNumber(said)
+def cards_out(said: str) -> str:
     return quote_untrusted(f"card-1: debit {said} card ending 1111, active", "tool_result")
 
 
@@ -56,7 +55,7 @@ def provider():
     inner = InMemorySpanExporter()
     p = TracerProvider()
     p.add_span_processor(SimpleSpanProcessor(MaskingExporter(inner)))
-    set_tracer_provider(p, allow_pii=True)  # as the worker does
+    set_tracer_provider(p, allow_pii=True)
     p.inner = inner
     yield p
     lk_tracer.set_provider(trace.NoOpTracerProvider())
@@ -70,12 +69,12 @@ def test_tool_result_reply_and_caller_turn_export_masked(tmp_path, provider, sai
     h.run(f"my account is {said}")
     provider.force_flush()
     text = exported_text(provider.inner.get_finished_spans())
-    assert "my account is" in text  # content still exported
+    assert "my account is" in text
     assert all(n not in text for n in NUMBERS)
 
 
 @pytest.mark.parametrize("number", CARD[:1])
-def test_unspaced_card_digits_are_withheld_whole(number):  # the last four is a verify factor: not exported either
+def test_unspaced_card_digits_are_withheld_whole(number):
     assert mask_text(f"card {number} now") == "card [number withheld] now"
 
 
@@ -113,11 +112,10 @@ def test_the_cards_note_and_a_read_back_export_without_the_last_four(tmp_path, p
     h.run("which cards do I have?")
     provider.force_flush()
     text = exported_text(provider.inner.get_finished_spans())
-    assert "debit card" in text and "Your debit card ending" in text  # content still exported
+    assert "debit card" in text and "Your debit card ending" in text
     assert not re.search(r"ending (1111|2222|one one one one|two two two two)", text)
 
 
-# what a caller says or the speech-to-text writes for a PIN or a card (the review's inputs and the transcript corpus)
 PIN_AND_CARD_FORMS = ["sure, 4821", "it is 4821", "my pin is four eight two one", "my pin is 4, 8, 2, 1.", "pin: 48 21",
                       "my PIN is forty-eight twenty-one", "4–8–2–1", "4—8—2—1", "4821.",
                       "4111, 1111, 1111, 1111", "4111.1111.1111.1111", "card ending 1111", "your card ending in 1234",
@@ -135,7 +133,6 @@ def test_exported_text_keeps_no_pin_and_no_card_digits(text):
     assert "[" in out
 
 
-# default-deny: only a short allowlist of non-content keys is exported as written; every other string is masked
 CALL_ID = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
 
 
@@ -174,7 +171,7 @@ def test_exception_text_is_always_masked():
     assert "4821" not in str(s.events[0].attributes) and "four eight" not in str(s.events[0].attributes)
 
 
-def test_dates_in_exported_content_are_withheld_by_policy():  # accepted tightening: failing safe costs a masked date
+def test_dates_in_exported_content_are_withheld_by_policy():
     assert "2026-11-13" not in mask_text("the card was frozen on 2026-11-13")
 
 
@@ -185,7 +182,6 @@ def test_card_pin_and_last_four_forms_are_masked_in_attributes_too(text):
     assert not re.search(r"\d{4}|four eight|one one one", out)
 
 
-# livekit puts content into JSON text (escaped) and lists before the exporter sees it
 import json as _json  # noqa: E402
 from opentelemetry.trace import Status, StatusCode  # noqa: E402
 
@@ -193,7 +189,7 @@ from opentelemetry.trace import Status, StatusCode  # noqa: E402
 def leaked(out: str) -> bool:
     text = _json.dumps(out) if not isinstance(out, str) else out
     plain = text
-    for _ in range(3):  # a PIN can be escaped twice (JSON inside JSON)
+    for _ in range(3):
         if "\\u" in plain or "\\n" in plain or "\\t" in plain:
             plain = plain.encode().decode("unicode_escape", errors="ignore")
     return bool(re.search(r"[4４][^0-9a-z]{0,8}[8８][^0-9a-z]{0,8}[2２][^0-9a-z]{0,8}[1１]", plain)
@@ -212,7 +208,7 @@ def test_a_pin_inside_json_text_is_masked(key, pin):
     for value in (chat, nested):
         out = export_one({key: value}).attributes[key]
         assert not leaked(out), out
-        assert _json.loads(out)  # still valid JSON for the viewer
+        assert _json.loads(out)
 
 
 def test_list_and_bytes_values_under_content_keys_are_masked():
@@ -290,7 +286,6 @@ def test_the_call_id_attribute_is_untouched_but_the_same_id_in_content_is_withhe
     assert s.attributes["langfuse.session.id"] == CALL_ID and CALL_ID not in s.attributes["gen_ai.input.messages"]
 
 
-# --- a JSON key is the cue for its value: {"cvv": "482"} masks like "cvv: 482" does as text
 @pytest.mark.parametrize("value", [
     {"cvv": "482"}, {"pin": 482}, {"otp": "482"}, {"security_code": "482"}, {"securityCode": 482}, {"card": {"cvv2": 482}},
     {"pin": [4, 8, 2]}, {"verification-code": ["4", "8", "2"]}, {"items": [{"pin": "four eight two"}]}, {"PIN": "4 8 2"}])
@@ -307,7 +302,6 @@ def test_json_values_under_other_keys_keep_short_numbers(value):
 
 
 def test_pre_guard_livekit_attributes_user_transcript_and_chat_ctx_export_masked():
-    # audio_recognition records these before guard_turn runs: the exporter is what keeps the digits out
     chat = _json.dumps([{"role": "user", "content": ["my pin is 4821 and card 4111 1111 1111 1111"]},
                         {"role": "user", "content": ["I lost my card"]}])
     s = export_one({"lk.pii.user_transcript": "my pin is 4821 and card 4111 1111 1111 1111", "lk.pii.chat_ctx": chat})
@@ -317,8 +311,7 @@ def test_pre_guard_livekit_attributes_user_transcript_and_chat_ctx_export_masked
     assert export_one({"lk.pii.user_transcript": "I lost my card"}).attributes["lk.pii.user_transcript"] == "I lost my card"
 
 
-# trace-mask-r: the exporter masks with the span's call id, as the transcript does (cue window)
-def _export_spans(spans):  # spans: [(call_id, attrs)] in order
+def _export_spans(spans):
     from synapse.tracing import trace_cues
     trace_cues.d.clear()
     inner = InMemorySpanExporter()
@@ -369,7 +362,7 @@ def test_the_eou_chat_context_attribute_is_masked():
     assert s.attributes["lk.eou.probability"] == 0.9
 
 
-def _batch_export(spans, order=lambda s: s):  # spans: [attrs] started in order; one export() call, handed over as `order` says
+def _batch_export(spans, order=lambda s: s):
     from synapse.tracing import trace_cues
     trace_cues.d.clear()
     raw, out = InMemorySpanExporter(), InMemorySpanExporter()

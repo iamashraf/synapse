@@ -9,10 +9,8 @@ let delayMs = 3000;
 let firstLook: number | undefined;
 const resolved = new Set<string>();
 const accepted = new Set<string>();
-/** The one escalation this session holds, as GET .../mine would report it after a reload. */
 let held: { eid: string; wrap: boolean; body: Record<string, unknown>; movedTo?: { qid: string; name: string; eid: string; ended: boolean } } | undefined;
 
-/** The queues a transfer can go to: two that can take the call, one with nobody signed in, one closed. */
 const TARGETS = [
   { qid: 'general', name: 'General', open: true, staffed: true },
   { qid: 'cards', name: 'Cards', open: true, staffed: true },
@@ -25,7 +23,6 @@ let transferFailure: TransferFailure | undefined;
 export function setFixtureTransferFailure(failure: TransferFailure | undefined): void {
   transferFailure = failure;
 }
-/** A fixture answer: the status and the JSON body. */
 export interface FixtureAnswer { readonly status: number; readonly body: unknown }
 const refusal = (status: number, code: string, message: string): FixtureAnswer => ({ status, body: { error: { code, message, ref: 'e-7f31c2' } } });
 const REFUSALS: Readonly<Record<TransferFailure, FixtureAnswer>> = {
@@ -38,18 +35,15 @@ const REFUSALS: Readonly<Record<TransferFailure, FixtureAnswer>> = {
   down: refusal(503, 'dependency_down', 'The service is not reachable.'),
 };
 
-/** GET .../transfer-targets: only for the person who holds the call, and only while it is live. */
 export function fixtureTransferTargets(eid: string): FixtureAnswer {
   if (held?.eid !== eid || held.wrap) return REFUSALS.conflict;
   return { status: 200, body: { queues: TARGETS } };
 }
 
-/** The call's new row in the target queue has ended since (the server then answers a repeat `transferred`). */
 export function setFixtureTransferredRowEnded(ended: boolean): void {
   if (held?.movedTo) held.movedTo.ended = ended;
 }
 
-/** The refusal a scenario asks for (`transfer_conflict`, `transfer_unknown`, ...). */
 export function fixtureTransferRefusal(scenario: string): FixtureAnswer | undefined {
   const kind = scenario.replace(/^transfer_/, '');
   const map: Readonly<Record<string, TransferFailure>> = { conflict: 'conflict', bad_target: 'bad_target', target_unavailable: 'target_unavailable', limit: 'transfer_limit', rate_limited: 'rate_limited', unknown: 'unknown' };
@@ -79,17 +73,14 @@ export function setFixtureDeskDelay(ms: number): void {
 }
 
 let said: { state: string; reason: string | null } | undefined;
-/** What the agent last set, as the server would hold it. */
 export function fixtureSetPresence(state: string, reason: unknown): void {
   said = { state, reason: typeof reason === 'string' ? reason : null };
 }
-/** The heartbeat reply: the held call's state, else what the agent set, else no row. */
 export function fixtureHeartbeat(): Record<string, unknown> {
   const presence = fixtureMine()['presence'] ?? said?.state ?? null;
   return { ok: true, presence, reason: presence === said?.state ? said.reason : null };
 }
 
-/** The person lines the worker delivered, per call: a reply the server took shows in that call's transcript, as on the stack. */
 const spoken = new Map<string, string[]>();
 export function fixtureSpoke(eid: string, text: string): void {
   const callId = eid === VOICE ? 'a210' : 'k1c7';
@@ -122,7 +113,6 @@ export function fixtureOffers(): readonly Record<string, unknown>[] {
   ].filter((offer) => !resolved.has(offer.eid));
 }
 
-/** True once this session accepted the escalation: the only ones the person may speak on. */
 export function fixtureOwns(eid: string): boolean {
   return accepted.has(eid);
 }
@@ -164,10 +154,7 @@ const TOPICS = ['card_lost', 'card_freeze', 'card_replacement', 'balance', 'tran
 const topicList = (v: unknown) => Array.isArray(v) && v.length <= TOPICS.length && new Set(v).size === v.length && v.every((t) => TOPICS.includes(t as string));
 const SUMMARY_KEYS = ['disposition', 'done', 'todo', 'mood', 'identity_checked'];
 
-/**
- * POST .../end (call-state hand_back). No body: the old way, the agent goes to wrap-up. With the closed summary: it is checked
- * like the gateway's HandBack model (422), the disposition is saved at once and the agent is Ready, with no wrap-up left.
- */
+/** POST .../end (call-state hand_back). No body: the agent goes to wrap-up. With the closed summary: checked like the gateway's HandBack model (422), saved at once, the agent is Ready. */
 export function fixtureHandBack(eid: string, body: unknown): FixtureAnswer {
   const summary = body === undefined || body === null ? undefined : (body as Record<string, unknown>);
   if (summary) {
@@ -185,18 +172,13 @@ export function fixtureHandBack(eid: string, body: unknown): FixtureAnswer {
   return { status: 200, body: { eid, state: 'returned', presence: 'ready', disposition: summary['disposition'] } };
 }
 
-/** POST .../end-call (call-state end_call): only the call this session holds; the call ends and the agent goes to wrap-up. */
 export function fixtureEndCall(eid: string): FixtureAnswer {
   if (!fixtureOwns(eid)) return refusal(409, 'conflict', 'The request conflicts with the current state.');
   fixtureEnded(eid);
   return { status: 200, body: { eid, state: 'ended' } };
 }
 
-/** GET .../mine: the held escalation (with its placeholder token only while it is not in wrap-up), or none. */
-/**
- * A supervisor's take-over (POST /api/calls/{id}/take-over): a live call becomes this session's held voice call, so the
- * desk restores it. A call that is not live, or the `take_over_refused` scenario, gets the one refusal; a held call is busy.
- */
+/** A supervisor's take-over (POST /api/calls/{id}/take-over): a live call becomes this session's held voice call. A call that is not live, or the `take_over_refused` scenario, gets the one refusal; a held call is busy. */
 export function fixtureTakeOver(callId: string, live: boolean, scenario: string | undefined): FixtureAnswer {
   if (scenario === 'take_over_busy' || (held && !held.wrap)) return refusal(409, 'take_over_busy', 'Finish your own call before you take over another.');
   if (scenario === 'take_over_refused' || !live) return refusal(409, 'take_over_refused', 'This call cannot be taken over.');

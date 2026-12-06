@@ -1,11 +1,4 @@
-"""Scripted text conversations against Claude with the workers' real tool schemas and guard, judged into four outcomes.
-
-Rules taken as ideas, not copied code:
-- faithfulness in two calls, extract claims then check each: ragas `metrics/_faithfulness.py:182-214` (Apache-2.0)
-- a correct refusal counts as grounded: trulens `templates/rag.py:42-100` (MIT)
-- a score under its threshold fails; `flaky` warns instead: deepeval `evaluate/evaluate.py:85-206` (Apache-2.0)
-- four outcomes, a judge outage is never a pass or a regression: simulator `suite.py:28-110` (MIT)
-"""
+"""Scripted text conversations against Claude with the workers' real tool schemas and guard, judged into four outcomes."""
 import json
 import re
 import warnings
@@ -101,7 +94,7 @@ def render_observer(tool: str, data: dict) -> str:
     schema = next(s for s in _OBSERVER_OUT.values() if s.__name__ == tool)
     try:
         return _RENDER[tool](schema.model_validate(data))
-    except ValueError:  # pydantic's ValidationError is one
+    except ValueError:
         return ""
 
 
@@ -164,8 +157,8 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
     for turn in case.turns:
         msg = SimpleNamespace(text_content=turn, content=[turn])
         if not case.raw_input:
-            guard_turn(msg)  # flagged caller speech reaches the model quoted, exactly as in the worker
-        if messages and messages[-1]["role"] == "user":  # after a history that ends on the caller or a tool result
+            guard_turn(msg)
+        if messages and messages[-1]["role"] == "user":
             _add(messages, "user", [{"type": "text", "text": msg.content[0]}])
         else:
             messages.append({"role": "user", "content": msg.content[0]})
@@ -192,7 +185,7 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
                 ended.append(False)
                 break
             if any(u["name"] in case.ends_turn for u in uses):
-                # as in the product (base.py): code speaks for the call and stops the turn; the model gets no result.
+                # code speaks for the call and stops the turn; the model gets no result.
                 # The first call wins; the grader fails the case when that is not the expected call.
                 replies.append(" ".join(spoken))
                 ended.append(True)

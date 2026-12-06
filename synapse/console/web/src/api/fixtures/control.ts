@@ -30,7 +30,6 @@ export function setFixtureUser(key: FixtureUserKey): void {
   });
 }
 
-/** For useSyncExternalStore. */
 export function subscribeFixtureUser(listener: () => void): () => void {
   listeners.add(listener);
   return () => {

@@ -15,7 +15,6 @@ import './AlertsScreen.css';
 
 const STALE_MS = 30_000;
 
-/** Who or what an alert is about, for announcements: the caller and line, or the service itself. */
 const whereOf = (alert: Alert): string => (alert.call ? `${alert.call.callerLabel}, ${alert.call.line}` : messages.service);
 /** A guard lock or a service problem interrupts; everything else waits its turn. */
 const urgent = (alert: Alert): boolean => alert.kind === 'guard_lock' || alert.call === null;

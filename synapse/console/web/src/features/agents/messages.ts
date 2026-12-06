@@ -1,4 +1,3 @@
-/** Every visible string of the specialist agents page. */
 export const messages = {
   title: 'Specialist agents',
   intro: 'The AI specialists a flow can hand a step to, with the tools each may use. Read only.',

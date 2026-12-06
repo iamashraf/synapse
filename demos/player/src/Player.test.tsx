@@ -22,7 +22,6 @@ beforeEach(() => {
   canPlay = vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably');
   play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-  // jsdom has no media playback: back currentTime and duration with plain values.
   Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', { configurable: true, get: () => time, set: (v: number) => { time = v; } });
   Object.defineProperty(HTMLMediaElement.prototype, 'duration', { configurable: true, get: () => 100 });
   Object.defineProperty(HTMLMediaElement.prototype, 'readyState', { configurable: true, get: () => 4 });

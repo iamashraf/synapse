@@ -66,7 +66,7 @@ class LoopReport:
 
 
 def new_run_id() -> str:
-    return datetime.now(UTC).strftime("run-%Y%m%dT%H%M%SZ-") + secrets.token_hex(3)  # two runs in one second never share a directory
+    return datetime.now(UTC).strftime("run-%Y%m%dT%H%M%SZ-") + secrets.token_hex(3)
 
 
 def dataset_sha256(agent: str, root: Path) -> str:
@@ -80,7 +80,7 @@ def dataset_sha256(agent: str, root: Path) -> str:
 def _cost(*clients) -> float | None:
     try:
         return sum(c.ledger.cost_usd() for c in clients)
-    except KeyError:  # a model with no price row: unknown, never zero
+    except KeyError:
         return None
 
 
@@ -182,7 +182,7 @@ def _run(client, agent, proposer, root, run_id, active, commit, audit_dir, rebas
     p = proposals[0]
     try:
         added = add_candidate(agent, p.raw, active, run_id, None, root=root)
-    except ValueError as e:  # the frozen sections changed
+    except ValueError as e:
         rep.decision, rep.reasons = "reject", [str(e)]
         return
     cand = rep.candidate = added.version
@@ -206,5 +206,5 @@ def _run(client, agent, proposer, root, run_id, active, commit, audit_dir, rebas
     elif report.decision == "undecided":
         rep.decision = "undecided"
     else:
-        rep.decision = "candidate"  # stays a candidate: promotion is a person's step (the console's Promote)
-        record_gate(agent, cand, report.model_dump(), root=root)  # the evidence that person's release re-checks
+        rep.decision = "candidate"
+        record_gate(agent, cand, report.model_dump(), root=root)

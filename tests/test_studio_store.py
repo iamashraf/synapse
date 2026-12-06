@@ -93,7 +93,7 @@ def test_version_row_is_immutable_in_sql(st):
     for col in ("body", "sha256", "locks", "parent", "created_by", "compiled_sha256", "version", "name", "kind", "created_at"):
         with pytest.raises(sqlite3.DatabaseError):
             st._db.execute(f"UPDATE versions SET {col}='x' WHERE name='alpha'")
-    st._db.execute("UPDATE versions SET state='rejected' WHERE name='alpha'")  # lifecycle columns stay writable (Task 5)
+    st._db.execute("UPDATE versions SET state='rejected' WHERE name='alpha'")
 
 
 def test_delete_version_not_possible_through_api(st):
@@ -209,7 +209,7 @@ def test_version_sha_equals_version_sha_function_of_dump_with_defaults(st):
     b = add(st, "two", body=dict(reversed(full.items())))
     assert a.sha256 == version_sha(full, {"x": "y"}) and a.locks == {"x": "y"}
     assert b.sha256 == version_sha(full, None)
-    assert a.sha256 != b.sha256  # locks are covered
+    assert a.sha256 != b.sha256
 
 
 def test_migrations_apply_in_order_and_are_idempotent(tmp_path, monkeypatch):
@@ -324,7 +324,7 @@ def test_v3_migration_adds_idempotency_to_a_database_made_by_v2(tmp_path, monkey
     assert s.idem_claim("u|POST /x", "k", "b" * 64, 100.0, since=50.0, pending_since=50.0) is None
     s.idem_finish("u|POST /x", "k", 200, "{}")
     assert s.idem_claim("u|POST /x", "k", "b" * 64, 100.0, since=50.0, pending_since=50.0) == ("b" * 64, 200, "{}")
-    assert s.idem_claim("u|POST /x", "k", "b" * 64, 200.0, since=150.0, pending_since=150.0) is None  # expired: claimed afresh
+    assert s.idem_claim("u|POST /x", "k", "b" * 64, 200.0, since=150.0, pending_since=150.0) is None
 
 
 def test_had_history_counts_a_disabled_version_and_a_retired_one(st):
@@ -332,11 +332,11 @@ def test_had_history_counts_a_disabled_version_and_a_retired_one(st):
         add(st)
     assert st.had_history("agent", "alpha", besides="v003") is False
     st.set_state("agent", "alpha", "v001", "active", None)
-    st.set_disabled("agent", "alpha", "v001")  # disabled, still active: not retired
+    st.set_disabled("agent", "alpha", "v001")
     assert st.get_version("agent", "alpha", "v001").state == "active"
     assert st.had_history("agent", "alpha", besides="v003") is True
     assert st.had_history("agent", "alpha", besides="v001") is False
-    st.set_state("agent", "alpha", "v001", "retired", "old")  # disabled then retired
+    st.set_state("agent", "alpha", "v001", "retired", "old")
     assert st.had_history("agent", "alpha", besides="v003") is True
 
 
@@ -365,7 +365,7 @@ def test_test_pointer_moves_and_is_test_only(st):
     assert st.test_pointer("agent", "alpha").version == "v002"
     with pytest.raises(sqlite3.IntegrityError):
         st._db.execute("INSERT INTO studio_env VALUES ('agent','alpha','live','v001','a','u','t')")
-    with pytest.raises(sqlite3.IntegrityError):  # only a version the store holds
+    with pytest.raises(sqlite3.IntegrityError):
         st.set_test_pointer("agent", "alpha", "v009", "a" * 64, actor="u1")
 
 
@@ -377,7 +377,7 @@ def test_create_draft_reopen_after_the_draft_was_deleted(st):
         st.create_draft("agent", "alpha", BODY, actor="u2")
     d = st.create_draft("agent", "alpha", BODY, actor="u2", reopen=True, also_editors=("u1",))
     assert d.rev == 1 and d.editors == ("u1", "u2")
-    with pytest.raises(StoreError):  # a draft that exists is never replaced
+    with pytest.raises(StoreError):
         st.create_draft("agent", "alpha", BODY, actor="u2", reopen=True)
 
 

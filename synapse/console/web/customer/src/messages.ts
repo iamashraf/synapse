@@ -1,4 +1,4 @@
-/** Every visible string lives here, so wording can change without touching code. Plain words. */
+/** Every visible string lives here. Plain words. */
 /** Minutes the caller can still download the transcript after the chat ends; pinned to call-state's CALLER_ENDED_TOKEN_SECONDS by a test. */
 export const DL_WINDOW_MIN = 10;
 export const MSG = {

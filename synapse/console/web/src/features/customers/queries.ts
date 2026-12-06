@@ -13,7 +13,6 @@ export const locksPost: Endpoint<'/api/customers/locks', { readonly customer_id:
 export const unlockPost: Endpoint<'/api/customers/unlock', { readonly customer_id: string; readonly kind: LockKind; readonly confirm: true; readonly confirm_customer_id: string }, UnlockResult> =
   { key: 'customerUnlock', method: 'POST', path: '/api/customers/unlock', parse: unlock };
 
-// The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).customersLayer(r));
 
 /**

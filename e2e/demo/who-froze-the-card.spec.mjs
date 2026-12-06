@@ -1,6 +1,5 @@
 // Demo who-froze-the-card: attribution, backwards from an outcome to the actor and the evidence. Two seats in order: `console` (a supervisor:
-// the call page of an ended call whose card was frozen, then the Audit log) and `langfuse` (that call's trace). Storyboard, gaps and what must
-// exist first: demos/who-froze-the-card/README.md. No cards and no chapter markers: one continuous narrated take.
+// the call page of an ended call whose card was frozen, then the Audit log) and `langfuse` (that call's trace).
 // It makes no call and freezes nothing (the bank has no unfreeze): it reuses the newest ended call that froze a card (DEMO_CALL_ID pins one).
 // Run demo 01 (freeze-a-card-in-chat) or lost-card-by-voice first. Read only: it adds a login row and one `calls.watch` audit row per call opened.
 // Refuses without DEMO_CONFIRM=1 and under DEMO_FIXTURES (the trace and the audit rows are live only).
@@ -13,11 +12,10 @@ import { getJson, pickEnded } from './sv-lib.mjs';
 
 const ID = 'who-froze-the-card';
 const REPO = new URL('../..', import.meta.url).pathname;
-const LANGFUSE = process.env.DEMO_LANGFUSE ?? 'https://127.0.0.1:3000'; // keep 127.0.0.1: the session cookie is bound to it
-const LF_USER = process.env.DEMO_LANGFUSE_USER ?? 'admin@synapse.local'; // tutorial 09
-const LF_PASSWORD_FILE = process.env.DEMO_LANGFUSE_PASSWORD_FILE ?? `${REPO}/.secrets/langfuse/admin_password`; // not in a worktree
-const AGENT = 'lost_card'; // the specialist that handles a freeze (flows/main_line)
-// call and trace ids cut to dots plus their last 4 characters as they enter the DOM (the trace-one-call-and-cost mask; Langfuse shows the full call id as session_id)
+const LANGFUSE = process.env.DEMO_LANGFUSE ?? 'https://127.0.0.1:3000';
+const LF_USER = process.env.DEMO_LANGFUSE_USER ?? 'admin@synapse.local';
+const LF_PASSWORD_FILE = process.env.DEMO_LANGFUSE_PASSWORD_FILE ?? `${REPO}/.secrets/langfuse/admin_password`;
+const AGENT = 'lost_card';
 const ID_RE = '\\b[0-9a-f]{8,}\\b';
 const SHORT_RE = '\\bCall ref [0-9A-Za-z]{4}\\b|\\bCall (?=[0-9A-Za-z]*\\d)[0-9A-Za-z]{4}\\b';
 const MASK_IDS = `const mask = (t) => t.replace(new RegExp(${JSON.stringify(ID_RE)}, 'g'), (m) => '••••••••' + m.slice(-4)).replace(new RegExp(${JSON.stringify(SHORT_RE)}, 'g'), (m) => (m.startsWith('Call ref') ? 'Call ref' : 'Call') + ' ••••');
@@ -35,10 +33,9 @@ const run = () => {
 new MutationObserver(run).observe(document, { childList: true, subtree: true, characterData: true });`;
 
 const two = (n) => String(n).padStart(2, '0');
-const localStamp = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`; // Langfuse prints the browser's local time
+const localStamp = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 const YES = /\byes\b/i;
 
-// several locators as one spotlight target (their bounding box together)
 function together(...locs) {
   return {
     scrollIntoViewIfNeeded: () => locs[0].scrollIntoViewIfNeeded(),
@@ -57,11 +54,10 @@ test(`${ID} a frozen card, traced back to the agent and the record`, async ({ ka
   if (!existsSync(LF_PASSWORD_FILE)) throw new Error(`missing the Langfuse admin password file (set DEMO_LANGFUSE_PASSWORD_FILE): ${LF_PASSWORD_FILE}`);
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
-  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band
+  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 };
   const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); };
 
   try {
-    // off camera: pick the call with a second login (admin+supervisor), so the supervisor's own audit rows hold only the call that is shown
     const pre = await kase.open('pick');
     await signIn(pre.context, 'demo-admin-sup');
     const apiPre = (path) => getJson(pre.context, CONSOLE, path);
@@ -89,7 +85,7 @@ test(`${ID} a frozen card, traced back to the agent and the record`, async ({ ka
     const traceLink = detail.trace_url;
     expect(traceLink, 'the call page has an Open trace link').toMatch(/\/project\/synapse\/traces\/[0-9a-f]{32}$/);
 
-    await s.goto(`${CONSOLE}/wall/${callId}`); // the wall lists only calls that ended while it was open, so the call page is opened by address
+    await s.goto(`${CONSOLE}/wall/${callId}`);
     await expect(s.getByTestId('call-detail-ended'), 'the call page says the call ended').toBeVisible({ timeout: 30000 });
     const actions = s.getByRole('region', { name: 'Account actions' });
     const frozen = actions.locator('[data-testid="call-actions-row"][data-action="freeze_card"]');
@@ -111,7 +107,7 @@ test(`${ID} a frozen card, traced back to the agent and the record`, async ({ ka
     await ns.point('path', path, { hold: 2200 });
     const facts = s.getByRole('region', { name: 'Details' });
     const handled = facts.locator('dt').filter({ hasText: /^Handled by$/ }).locator('xpath=following-sibling::dd[1]');
-    await expect(handled, 'Handled by names the specialist').toContainText(AGENT); // UntrustedText adds a hidden prefix
+    await expect(handled, 'Handled by names the specialist').toContainText(AGENT);
     await expect(facts.getByRole('link', { name: 'Open trace' }), 'Open trace is shown').toBeVisible();
     await expect(facts, 'the flow and its version').toContainText(/main_line@v\d{3}/);
     await ns.point('facts', facts, { hold: 2500 });
@@ -119,7 +115,6 @@ test(`${ID} a frozen card, traced back to the agent and the record`, async ({ ka
     await expect(refused, 'the refused hand-off row').toContainText('Refused');
     await ns.point('refused', refused, { hold: 2000, pad: 4 });
 
-    // the Audit log: the refusal, then our own view of this call
     const nav = s.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Audit log', exact: true });
     const filterBy = async (field, value) => { await s.getByLabel(field, { exact: true }).fill(value); };
     const apply = () => s.getByRole('button', { name: 'Apply filters' }).click();
@@ -144,14 +139,12 @@ test(`${ID} a frozen card, traced back to the agent and the record`, async ({ ka
     await kase.shot(s, '01-audit');
     await ns.point('a-view', viewRow, { hold: 2500, pad: 4 });
 
-    // Langfuse: the call's trace
     const lf = await kase.open('langfuse', { initScript: MASK_IDS });
     const l = lf.page;
     l.setDefaultTimeout(30000);
-    // off camera, before this seat's marker: sign in with the password read from its file into a password field; nothing is printed
     await l.goto(`${LANGFUSE}/auth/sign-in`);
     await l.getByLabel('Email').fill(LF_USER);
-    const pw = l.locator('input[type=password]'); // getByLabel('Password') also matches the "Show password" button
+    const pw = l.locator('input[type=password]');
     await expect(pw, 'the password field masks its value').toHaveAttribute('type', 'password');
     try {
       await pw.fill(readFileSync(LF_PASSWORD_FILE, 'utf8').trim());
@@ -161,7 +154,7 @@ test(`${ID} a frozen card, traced back to the agent and the record`, async ({ ka
       await pw.fill('').catch(() => {}); // a failure snapshot must not hold the value
       throw e;
     }
-    const traceUrl = `${LANGFUSE}${new URL(traceLink).pathname}`; // stays on /project/synapse/...: never the org or project picker (the sibling project tenant shares this Langfuse)
+    const traceUrl = `${LANGFUSE}${new URL(traceLink).pathname}`; // never the org or project picker: the sibling project tenant shares this Langfuse
     const spans = (name) => l.getByText(name, { exact: true });
     const search = l.getByPlaceholder('Search').first();
     const tab = (name) => l.getByRole('tab', { name, exact: true });
@@ -170,7 +163,6 @@ test(`${ID} a frozen card, traced back to the agent and the record`, async ({ ka
     const find = async (text) => { await search.fill(text); await expect(search).toHaveValue(text); await pause(l, 1200); };
     const metadata = async () => { await tab('Metadata').click(); await expect(tab('Metadata')).toHaveAttribute('data-state', 'active'); };
     await expect(async () => { await l.goto(traceUrl); await expect(spans('agent_session').first(), 'the trace has loaded').toBeVisible({ timeout: 10000 }); }).toPass({ timeout: 240000, intervals: [10000] });
-    // off camera: the spans this seat shows must exist, and the right ones must be found (the take fails here, not on camera)
     await find('request_freeze');
     await expect(spans('request_freeze'), 'one request_freeze tool call').toHaveCount(1);
     await spans('request_freeze').click(); await metadata();
@@ -196,7 +188,7 @@ test(`${ID} a frozen card, traced back to the agent and the record`, async ({ ka
     }
     expect(trAt, 'a transfer by front_door within a second of the refused hand-off (clock: ' + localStamp(refusedAt) + ')').toBeGreaterThan(-1);
     await search.fill('');
-    await l.goto(traceUrl); // back to the unselected trace for the take
+    await l.goto(traceUrl);
     await expect(spans('agent_session').first()).toBeVisible({ timeout: 30000 });
     await mark(l);
     await l.bringToFront();

@@ -26,7 +26,7 @@ from synapse.studio.ops import Actor, Refused, Studio, _ref
 from synapse.studio.store import MAX_BODY_BYTES, Draft, RevConflict, StoreError
 
 MAX_FIX_ROUNDS = 3
-PROPOSAL_TTL = timedelta(hours=4)  # shorter than the session idle limit, so a stale proposal is refused as expired
+PROPOSAL_TTL = timedelta(hours=4)
 GATEWAY = "staff-gateway"
 Status = Literal["staged", "accepted", "rejected", "invalid"]
 
@@ -40,7 +40,7 @@ def _walk(base: dict, new: dict, prefix: list[str], out: list[dict]) -> None:
             out.append({"path": path, "op": "remove", "before": base[k], "after": None})
         elif isinstance(base[k], dict) and isinstance(new[k], dict):
             _walk(base[k], new[k], path, out)
-        elif base[k] != new[k]:  # a list or a scalar changes as one unit
+        elif base[k] != new[k]:
             out.append({"path": path, "op": "replace", "before": base[k], "after": new[k]})
 
 
@@ -83,8 +83,8 @@ class Proposal:
     kind: str
     name: str
     base_rev: int | None
-    diff: dict  # the differ's changes, plus "walk" for a flow
-    risk: str  # "R0" or "R1", from code
+    diff: dict
+    risk: str
     status: Status
     issues: tuple[BlockIssue, ...]
 
@@ -108,7 +108,6 @@ class Staging:
         self.studio, self.assistant, self.chain, self.roles = studio, assistant, chain, roles
         self.store = studio.store
 
-    # -- the assistant's side: stages only
 
     def _base(self, kind: str, name: str, base_rev: int | None) -> tuple[dict, str]:
         """The body a proposal is measured against, and its sha: the draft at base_rev, else the active version, else empty."""
@@ -137,7 +136,7 @@ class Staging:
         issues = self._validate(kind, body)
         diff = diff_bodies(base, body)
         if not diff["changes"]:
-            raise StoreError("invalid", "no_change")  # a proposal that changes nothing is not staged
+            raise StoreError("invalid", "no_change")
         if kind == "flow" and not issues:
             diff["walk"] = self._walk(body)
         active = self.store.active_version(kind, name)
@@ -181,7 +180,6 @@ class Staging:
                                    (rid, ctx.session.id, kind, name, d.rev, sha, now.isoformat(), (now + PROPOSAL_TTL).isoformat()))
         return {"id": rid, "status": "staged", "rev": d.rev, "draft_sha": sha}
 
-    # -- the admin's side
 
     def _row(self, table: str, cols: str, rid: str, subject: Subject):
         """A row of one of the admin's own sessions; anything else is 404."""
@@ -210,7 +208,7 @@ class Staging:
             raise ApiError(409, "state_conflict")
         try:
             expired = datetime.fromisoformat(expires_at) <= self.store._clock()
-        except ValueError:  # an empty or unreadable expiry (a row from before expiry existed) counts as expired
+        except ValueError:  # an empty or unreadable expiry counts as expired
             expired = True
         if expired:
             raise ApiError(410, "proposal_expired")
@@ -319,7 +317,7 @@ class Staging:
         self._live(sid, expires)
         d = self.store.get_draft(kind, name)
         if d is None or d.rev != rev or version_sha(d.body) != sha:
-            raise ApiError(409, "stale_hash")  # the draft is not what the admin was shown
+            raise ApiError(409, "stale_hash")
         owner = subject.user if subject.user in d.editors else d.updated_by
         if not effective_allowed(subject, "gate.request", {"created_by": owner}, now=self.studio.clock()):
             raise ApiError(403, "forbidden")
@@ -342,7 +340,7 @@ class Staging:
         except StudioUnavailable:
             self._release(request_id)
             raise ApiError(503, "studio_unavailable") from None
-        except BaseException:  # whatever else went wrong, the admin can click again
+        except BaseException:
             self._release(request_id)
             raise
         return {"kind": kind, "name": name, "version": v.version, "state": v.state}

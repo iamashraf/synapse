@@ -1,14 +1,10 @@
-"""Constant lines, synthesised once and replayed: the greeting, the transfer lines, the outcome lines and the rest of
-`lines.fixed_lines()` cost Kokoro 0.3 to 1.0 s each time they are spoken, and the words never change.
+"""Constant lines (`lines.fixed_lines()`), synthesised once and replayed.
 
-The cache sits inside the text-to-speech object, under the library's own sentence splitting, so it serves every route a
-fixed line takes (`session.say`, a filler, a line the model's reply starts with) and the text kept in the history and the
-transcript is exactly the text spoken. A sentence is replayed only when its exact text and the voice settings match one
-of the fixed sentences; any other text, such as the read-back of a card, is synthesised live as before.
+The cache sits inside the text-to-speech object, under the library's sentence splitting. A sentence is replayed only
+when its exact text and the voice settings match a fixed sentence; any other text is synthesised live.
 
-Warm-up runs once in the worker's main process (`warm`), which writes each sentence's audio to a private directory;
-the job processes, one per call, load from it on first use. So no call ever waits behind warm-up requests on the
-text-to-speech service's one-at-a-time lock. With no directory, or the service down, every line is synthesised live."""
+`warm` runs in the worker's main process and writes each sentence's audio to a directory; job processes load from it
+on first use. With no directory, or the service down, every line is synthesised live."""
 import functools
 import hashlib
 import json
@@ -29,21 +25,17 @@ from synapse.workers import lines
 
 log = logging.getLogger(__name__)
 
-# One voice per call, for every agent, so the caller hears no change at a handoff: the session's text-to-speech is built
-# from this with the call's voice (call_voice), and the cache keys on both.
-# female (the default) and an American male, both in voices-v1.0.bin. Not am_echo or am_adam: the synthetic demo and
-# e2e callers speak in those (C2001's voiceprint is enrolled from am_echo), and the agent must not sound like the caller.
 VOICES = ("af_heart", "am_liam")
 VOICE = {"model": "kokoro", "voice": VOICES[0], "response_format": "wav"}
-VOICE_SETTING = "SPEECH_VOICE"  # one of VOICES speaks every call in that voice (demo recording); unset or empty: per call
-SAMPLE_RATE, SPEED = 24000, 1.0  # the openai plugin's defaults, named so a key cannot drift from what is requested
+VOICE_SETTING = "SPEECH_VOICE"  # one of VOICES forces that voice for every call; unset or empty: per call
+SAMPLE_RATE, SPEED = 24000, 1.0
 DIR_SETTING = "FIXED_AUDIO_DIR"
-REVISION_SETTING = "TTS_MODEL_REV"  # bump it when the Kokoro model, voices file or speed changes: the cache is kept per revision
-WARM_TIMEOUT = 60.0  # seconds for one warm-up request: the service serves live requests first, so it may wait
-CLAIM_TTL = 90.0  # a claim older than this is a worker that died (a live one's request has timed out by then)
-WARM_HEADERS = {"X-Synapse-Priority": "warm"}  # the service lets a live request go before this one
-WARM_ATTEMPTS = 6  # a service not ready at start (it loads its model) is asked again, with the waits below
-WARM_BACKOFF = (2.0, 5.0, 10.0, 20.0, 30.0)  # seconds before attempts 2 to 6: about a minute in all
+REVISION_SETTING = "TTS_MODEL_REV"  # bump when the Kokoro model, voices file or speed changes: the cache is per revision
+WARM_TIMEOUT = 60.0
+CLAIM_TTL = 90.0  # a claim older than this belongs to a dead worker
+WARM_HEADERS = {"X-Synapse-Priority": "warm"}
+WARM_ATTEMPTS = 6
+WARM_BACKOFF = (2.0, 5.0, 10.0, 20.0, 30.0)
 
 _memory: dict[str, bytes] = {}  # key -> the service's WAV answer; only ever holds keys of fixed sentences
 
@@ -61,7 +53,7 @@ def stream_settings() -> tuple[bool, int | None]:
     return flag == "1", int(raw)
 
 
-FIRST_CHUNK_DEFAULT = 60  # Kokoro time grows with length: a 39-char head is about a third of a 136-char sentence
+FIRST_CHUNK_DEFAULT = 60
 
 
 def first_chunk_chars() -> int:
@@ -75,9 +67,8 @@ def first_chunk_chars() -> int:
     return int(raw)
 
 
-_CLAUSE = re.compile(r"[,;:]\s|\s[-\u2013\u2014]+\s")  # a comma, semicolon or colon then a space; or a spaced dash
+_CLAUSE = re.compile(r"[,;:]\s|\s[-\u2013\u2014]+\s")
 _PLAIN_WORD = re.compile(r"[A-Za-z']+")
-# spoken numbers: code read-backs say card digits and amounts as words ("ending one one one one")
 _NUMBER_WORDS = frozenset(
     "zero oh one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
     "eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million".split())
@@ -112,7 +103,7 @@ def first_cut(text: str, n: int) -> int | None:
         k = lead + n + m.start()
         if _may_cut(text[lead:k], text[k:]):
             return k
-        return None  # shortcut: one word-boundary try; a non-plain word there leaves the sentence whole
+        return None
     return None
 
 
@@ -134,10 +125,8 @@ def _first_chunk_class():
     from livekit.agents.tokenize.blingfire import _split_sentences
 
     class FirstChunkTokenizer(tokenize.blingfire.SentenceTokenizer):
-        """Sentences as the library splits them, except that the first one of each reply is cut once, early (`first_cut`),
-        so Kokoro synthesises a short head while the rest is still being written or synthesised. `tokenize` is not
-        changed, so the fixed-line keys are not either; a first sentence that is, or may still grow into, a fixed
-        sentence is kept whole so its cached audio is still used."""
+        """Sentences as the library splits them, except that the first one of each reply is cut once, early (`first_cut`).
+        `tokenize` is unchanged; a first sentence that is, or may grow into, a fixed sentence is kept whole."""
 
         def __init__(self, first: int, **kw) -> None:
             super().__init__(**kw)
@@ -157,7 +146,7 @@ def _first_chunk_class():
                 k = None if (ended and len(whole) <= self._first // 2) or any(
                     f.startswith(whole) for f in fixed_keys().values()) else first_cut(text[:end], self._first)
                 if k is None or (ended and len(text[k:end].strip()) < c.min_sentence_len):
-                    done = done or ended  # the first sentence is going out whole
+                    done = done or ended
                     return found
                 done = True
                 return [(text[:k], 0, k), (text[k:end], k, end), *found[1:]]
@@ -202,11 +191,11 @@ def _fixed_key(text: str, voice: str = VOICE["voice"]) -> str:
 
 def _fixed_items() -> dict[str, tuple[str, str]]:
     """key -> (voice, sentence): every fixed sentence in every voice in use."""
-    found = sentences()  # once: the tokenizer is not free
+    found = sentences()
     return {_fixed_key(s, v): (v, s) for v in voices() for s in found}
 
 
-@functools.cache  # built once: every cache miss asks it, and the text-to-speech tokenizer is not free
+@functools.cache
 def fixed_keys() -> dict[str, str]:
     """key -> sentence, for every fixed sentence under the session's settings, in each voice in use. The cache never holds more."""
     return {k: s for k, (_, s) in _fixed_items().items()}
@@ -217,7 +206,7 @@ def directory() -> Path | None:
     if not d:
         return None
     rev = os.environ.get(REVISION_SETTING, "")
-    return Path(d) / hashlib.sha256(rev.encode()).hexdigest()[:16] if rev else Path(d)  # a new revision starts empty
+    return Path(d) / hashlib.sha256(rev.encode()).hexdigest()[:16] if rev else Path(d)
 
 
 def lookup(k: str) -> bytes | None:
@@ -232,7 +221,7 @@ def lookup(k: str) -> bytes | None:
         body = (d / f"{k}.wav").read_bytes()
     except OSError:
         return None
-    if not body.startswith(b"RIFF"):  # a file the service did not write: never played
+    if not body.startswith(b"RIFF"):  # never play a file the service did not write
         return None
     _memory[k] = body
     return body
@@ -294,7 +283,7 @@ def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
                         progressed = True
                     elif token := _claim(d, k):
                         try:
-                            if (d / f"{k}.wav").exists():  # finished by its claimant between our check and our claim
+                            if (d / f"{k}.wav").exists():
                                 del todo[k]
                                 progressed = True
                                 continue
@@ -311,7 +300,7 @@ def warm(base_url: str, api_key: str = "local", *, transport=None) -> int:
                         written += 1
                         progressed = True
                 if todo and not progressed:
-                    time.sleep(1.0)  # the rest are with another worker
+                    time.sleep(1.0)
     except Exception as e:
         log.warning("fixed lines: warm-up stopped after %d of %d (%s); the rest are synthesised live",
                     written, len(fixed_keys()), type(e).__name__)
@@ -337,12 +326,12 @@ def choose_directory() -> None:
     """In the worker's main process: the directory FIXED_AUDIO_DIR names (a volume the agent replicas share, so each
     sentence is synthesised once), else a private one for this container. Job processes inherit it."""
     if DIR_SETTING not in os.environ:
-        os.environ[DIR_SETTING] = tempfile.mkdtemp(prefix="synapse-fixed-audio-")  # mode 0700
+        os.environ[DIR_SETTING] = tempfile.mkdtemp(prefix="synapse-fixed-audio-")
 
 
 def cached_tts(voice: str = VOICE["voice"], **kw):
     """The session's text-to-speech, in `voice`: the openai plugin's, replaying a fixed sentence's audio instead of asking the
-    service again. Imported here, not at module level, as the plugin registers itself on import."""
+    service again."""
     from livekit.agents import tts
     from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS
     from livekit.plugins import openai
@@ -369,6 +358,6 @@ def cached_tts(voice: str = VOICE["voice"], **kw):
                 return super().synthesize(text, conn_options=conn_options)
             return Replay(body=body, tts=self, input_text=text, conn_options=conn_options)
 
-    if kw.get("client") is None and kw.get("base_url"):  # https: a per-session mutual-TLS client; http: the plugin's own
+    if kw.get("client") is None and kw.get("base_url"):
         kw["client"] = openai_client(kw["base_url"], FRONT_DOOR)
     return CachedTTS(**{**VOICE, "voice": voice, "response_format": live_format}, sample_rate=SAMPLE_RATE, speed=SPEED, **kw)

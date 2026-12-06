@@ -11,13 +11,12 @@ from synapse.providers.factory import make_sdk
 
 try:
     _cfg = load_config()
-    MODEL = _cfg.providers[_cfg.default].model  # the default entry's model; the sdk's own entry wins when it has one
+    MODEL = _cfg.providers[_cfg.default].model
 except ConfigError:
-    # A broken providers file must not crash every module that imports MODEL. It stops where a client is built
-    # (make_sdk) and at worker start-up (check_providers), each raising the ConfigError that names the rule.
+    # a broken providers file raises ConfigError at make_sdk and check_providers, not at import
     MODEL = "unconfigured"
 MAX_TOKENS = 1024
-ClaudeUnavailable = ModelUnavailable  # the name callers already catch
+ClaudeUnavailable = ModelUnavailable
 
 
 class BudgetExceeded(Exception):
@@ -69,7 +68,7 @@ class ClaudeClient:
         try:
             return fn(**kwargs)
         except (ModelUnavailable, ModelRejected):
-            raise  # the adapter has already mapped these
+            raise
         except (anthropic.APIConnectionError, anthropic.RateLimitError, anthropic.InternalServerError) as e:
             raise ClaudeUnavailable(type(e).__name__) from None  # never the response body
         except anthropic.APIStatusError as e:
@@ -82,9 +81,6 @@ class ClaudeClient:
         return self.budget_tokens - self.used
 
     def reserve(self, max_tokens: int) -> None:
-        # shortcut: the reserve uses the largest input seen so far (none before the first call), so the total can
-        # overshoot the budget by up to one call's input; the live test asserts used <= budget and fails visibly if
-        # so. Reserve with count_tokens per call if a run must never pass the budget
         if self.used + max_tokens + self._largest_input > self.budget_tokens:
             raise BudgetExceeded(f"{self.used} of {self.budget_tokens} tokens used")
 

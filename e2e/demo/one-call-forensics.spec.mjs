@@ -7,7 +7,6 @@
 // Live side effects: one chat and its model calls (cents), one memory record, one failed date for C2003 (cleared by the verified chat), audit rows for the views.
 // Refuses without DEMO_CONFIRM=1 and under DEMO_FIXTURES. Langfuse is shared with the sibling project tenant: read only, /project/synapse/... pages only.
 // The Langfuse password is read from its file into a password field before that seat's marker; it is never printed, logged or shown.
-// Clips first: scripts/demo_narration.sh one-call-forensics
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/one-call-forensics.spec.mjs
 import { existsSync } from 'node:fs';
 import { test, expect, signIn, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
@@ -35,7 +34,7 @@ test(`${ID} one call end to end: path, prompts, refusal, cost, turns, the Explai
   const persona = readPersona(CALLERS, PERSONA);
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
-  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band
+  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 };
   const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); };
 
   try {
@@ -46,10 +45,8 @@ test(`${ID} one call end to end: path, prompts, refusal, cost, turns, the Explai
     const api = (path) => getJson(con.context, CONSOLE, path);
     if (!process.env.DEMO_CALL_ID) expect(await liveIds(con.context, CONSOLE), 'no live call on the stack: the new one is found by diffing').toEqual([]);
 
-    // DEMO_CALL_ID pins an ended call made by an earlier run of this chat (skips the chat), as who-froze-the-card does
     let callId = process.env.DEMO_CALL_ID ?? '';
     if (!callId) {
-      // off camera: the chat; its page is a second context that is never muxed
       {
         const page = (await kase.open('customer', { initScript: BLUR_CODE })).page;
         page.setDefaultTimeout(30000);
@@ -65,7 +62,6 @@ test(`${ID} one call end to end: path, prompts, refusal, cost, turns, the Explai
     await expect.poll(async () => (await api(`/api/calls/${callId}`)).state, { message: 'the chat ended', timeout: 30000 }).toBe('ended');
     await expect.poll(async () => (await api(`/api/calls/${callId}/cost`)).roles.length, { message: 'the call has a cost record', timeout: 60000, intervals: [2000] }).toBeGreaterThan(0);
 
-    // off camera: the recorded facts every narrated line relies on
     const detail = await api(`/api/calls/${callId}`);
     const steps = detail.path.map((p) => p.step);
     expect(steps.indexOf('front'), `the path starts at the front step (${steps.join(', ')})`).toBeGreaterThan(-1);
@@ -82,15 +78,15 @@ test(`${ID} one call end to end: path, prompts, refusal, cost, turns, the Explai
     const traceLink = detail.trace_url;
     expect(traceLink, 'the call page has an Open trace link').toMatch(/\/project\/synapse\/traces\/[0-9a-f]{32}$/);
 
-    await s.goto(`${CONSOLE}/wall/${callId}`); // the wall lists only calls that ended while it was open, so the call page is opened by address
+    await s.goto(`${CONSOLE}/wall/${callId}`);
     await expect(s.getByTestId('call-detail-ended'), 'the call page says the chat ended').toBeVisible({ timeout: 30000 });
     const path = s.getByRole('list', { name: 'Path taken' });
     await expect(path.getByTestId('call-detail-path-item').filter({ hasText: 'front' }).first()).toBeVisible();
     await expect(path.getByTestId('call-detail-path-item').filter({ hasText: 'account' }).first()).toBeVisible();
-    const prompts = s.getByTestId('call-prompts'); // "Prompts used": quiet when the registry has nothing, so its line is said only when shown
+    const prompts = s.getByTestId('call-prompts');
     const hasPrompts = await prompts.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
     await s.waitForLoadState('networkidle').catch(() => {});
-    await expect(async () => { // off camera: a panel can fail to load on a busy host; no error banner may be in the take
+    await expect(async () => {
       const again = s.getByRole('button', { name: 'Try again' }).first();
       if (await again.isVisible()) { await again.click(); await pause(s, 3000); }
       await expect(again).toBeHidden({ timeout: 1000 });
@@ -147,21 +143,19 @@ test(`${ID} one call end to end: path, prompts, refusal, cost, turns, the Explai
     await s.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
 
-    // Langfuse: the call's trace
     const lf = await kase.open('langfuse', { initScript: MASK_IDS });
     const l = lf.page;
     l.setDefaultTimeout(30000);
-    // off camera, before this seat's marker: sign in with the password read from its file into a password field; nothing is printed
     await signInLangfuse(l, expect, { base: LANGFUSE, user: LF_USER, passwordFile: LF_PASSWORD_FILE });
     const traceUrl = `${LANGFUSE}${new URL(traceLink).pathname}`; // stays on /project/synapse/...: never the org or project picker (the sibling project tenant shares this Langfuse)
     const name = (n) => l.getByText(n, { exact: true });
     await expect(async () => { await l.goto(traceUrl); await expect(name('agent_session').first(), 'span agent_session on the trace').toBeVisible({ timeout: 10000 }); }).toPass({ timeout: 420000, intervals: [10000] });
     const search = l.getByPlaceholder('Search').first();
-    await search.fill('transfer'); // the tree is a long virtual list: the search finds the hand-off
+    await search.fill('transfer');
     await expect(name('transfer').first(), 'a transfer tool call on the trace').toBeVisible({ timeout: 30000 });
-    await l.goto(traceUrl); // back to the unfiltered trace for the take
+    await l.goto(traceUrl);
     await expect(name('agent_session').first()).toBeVisible({ timeout: 30000 });
-    const metrics = l.getByRole('group', { name: 'Entity metrics' }).first(); // the trace header: duration, cost, tokens, session link, scores
+    const metrics = l.getByRole('group', { name: 'Entity metrics' }).first();
     await expect(metrics.getByText(/^\$\d/).filter({ visible: true }).first(), 'the trace shows a cost').toBeVisible();
     await expect(metrics.getByText(/tokens$/).filter({ visible: true }).first(), 'the trace shows tokens').toBeVisible();
     const seconds = parseFloat(((await metrics.innerText()).match(/^(\d+(?:\.\d+)?)s\b/m) ?? [])[1]);
@@ -174,7 +168,6 @@ test(`${ID} one call end to end: path, prompts, refusal, cost, turns, the Explai
     await nl.point('l-open', l.getByRole('main').or(l.locator('body')).first(), { hold: 1500 });
     await kase.shot(l, '03-trace');
     await nl.point('l-stats', metrics, { hold: 2500, pad: 6 });
-    // agent_session is far down the virtual list: the search brings it on screen, then the box sits on that one row
     await nl.show('l-tree', search, async () => {
       await clearPointer(l); await search.pressSequentially('agent_session', { delay: 60 });
       await expect(name('agent_session').first()).toBeVisible({ timeout: 15000 });

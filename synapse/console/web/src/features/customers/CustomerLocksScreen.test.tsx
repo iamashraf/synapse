@@ -34,7 +34,7 @@ const confirmWith = async (again: string) => {
 beforeEach(() => { posts.length = 0; resetCustomerFixtures(); useFixtures(); setFixtureUser('supervisor'); });
 
 describe('Customer locks: access', () => {
-  it('shows the nav item to a supervisor only', async () => {  // mutant: nav entry for every role
+  it('shows the nav item to a supervisor only', async () => {
     const seen: Record<string, boolean> = {};
     for (const role of ['supervisor', 'admin', 'agent', 'superuser'] as FixtureUserKey[]) {
       setFixtureUser(role);
@@ -55,7 +55,7 @@ describe('Customer locks: access', () => {
 });
 
 describe('Customer locks: check', () => {
-  it('shows the title, lead, field with hint and a Check button that waits for a valid id', async () => {  // mutant: button always enabled
+  it('shows the title, lead, field with hint and a Check button that waits for a valid id', async () => {
     open();
     expect(await screen.findByRole('heading', { level: 1, name: 'Customer locks' })).toBeTruthy();
     expect(screen.getByText("Check a customer's keypad PIN and date of birth locks, and lift one after you have confirmed who they are.")).toBeTruthy();
@@ -68,7 +68,7 @@ describe('Customer locks: check', () => {
     expect(off(b)).toBe(false);
   });
 
-  it('shows both pills, the tail only, and the same-shape sentence; the id goes in the body, never the URL', async () => {  // mutant: id in the URL; full id echoed
+  it('shows both pills, the tail only, and the same-shape sentence; the id goes in the body, never the URL', async () => {
     open();
     await check('C4821');
     expect(await screen.findByText('C**21')).toBeTruthy();
@@ -79,9 +79,9 @@ describe('Customer locks: check', () => {
     expect(document.body.textContent).not.toContain('C4821');
   });
 
-  it('answers an unknown id and a known id with both locks off with the same screen', async () => {  // mutant: unknown id told apart
+  it('answers an unknown id and a known id with both locks off with the same screen', async () => {
     const a = open();
-    await check('C1234'); // a KNOWN customer with both locks off
+    await check('C1234');
     await screen.findByText('C**34');
     const first = document.querySelector('main')?.textContent ?? '';
     a.unmount();
@@ -91,7 +91,7 @@ describe('Customer locks: check', () => {
     expect((document.querySelector('main')?.textContent ?? '').replace('C**77', 'C**34')).toBe(first);
   });
 
-  it('keeps Unlock focusable but off, with the reason, on a lock that is off', async () => {  // mutant: Unlock enabled on an off lock
+  it('keeps Unlock focusable but off, with the reason, on a lock that is off', async () => {
     open();
     await check('C4821');
     await screen.findByText('C**21');
@@ -102,7 +102,7 @@ describe('Customer locks: check', () => {
     expect(off(within(rowOf('Keypad PIN')).getByRole('button', { name: 'Unlock' }))).toBe(false);
   });
 
-  it('drops the result when the id is edited, so an old answer is never read for a new id', async () => {  // mutant: stale result kept
+  it('drops the result when the id is edited, so an old answer is never read for a new id', async () => {
     open();
     await check('C4821');
     await screen.findByText('C**21');
@@ -136,7 +136,7 @@ describe('Customer locks: check', () => {
     expect(await screen.findByText('Checking the locks')).toBeTruthy();
   });
 
-  it('puts nothing in the query cache and nothing in the mutation variables', async () => {  // mutant: useQuery keyed by the id
+  it('puts nothing in the query cache and nothing in the mutation variables', async () => {
     const qc = testQueryClient();
     open(qc);
     await check('C4823');
@@ -150,7 +150,7 @@ describe('Customer locks: check', () => {
     expect(window.location.href).not.toContain('C4823');
   });
 
-  it('starts empty after leaving and coming back', async () => {  // mutant: id kept outside the component
+  it('starts empty after leaving and coming back', async () => {
     const a = open();
     await userEvent.type(await screen.findByLabelText('Customer ID'), 'C4821');
     a.unmount();
@@ -160,7 +160,7 @@ describe('Customer locks: check', () => {
 });
 
 describe('Customer locks: unlock', () => {
-  it('needs the id typed again, sends both ids and confirm, then shows the banner and turns the pill', async () => {  // mutant: no typed confirm
+  it('needs the id typed again, sends both ids and confirm, then shows the banner and turns the pill', async () => {
     open();
     await check('C4821');
     await screen.findByText('C**21');
@@ -175,12 +175,12 @@ describe('Customer locks: unlock', () => {
     expect(await screen.findByText('Unlocked.')).toBeTruthy();
     expect(posts.at(-1)).toEqual({ url: '/api/customers/unlock', body: { customer_id: 'C4821', kind: 'pin', confirm: true, confirm_customer_id: 'C4821' } });
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByText('Keypad PIN')).toBeNull(); // the result is dropped: the next step is a fresh Check
-    expect(screen.getByLabelText<HTMLInputElement>('Customer ID').value).toBe(''); // mutant: id kept after success
+    expect(screen.queryByText('Keypad PIN')).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>('Customer ID').value).toBe('');
     expect(document.body.textContent).not.toContain('C4821');
   });
 
-  it('unlocks the date of birth with kind dob', async () => {  // mutant: kind fixed to pin
+  it('unlocks the date of birth with kind dob', async () => {
     open();
     await check('C4823');
     await screen.findByText('C**23');
@@ -190,7 +190,7 @@ describe('Customer locks: unlock', () => {
     expect(posts.at(-1)?.body).toMatchObject({ kind: 'dob' });
   });
 
-  it('keeps Unlock off while the second entry differs, and sends nothing', async () => {  // mutant: typed id not compared
+  it('keeps Unlock off while the second entry differs, and sends nothing', async () => {
     open();
     await check('C4821');
     await screen.findByText('C**21');
@@ -202,7 +202,7 @@ describe('Customer locks: unlock', () => {
     expect(posts.filter((p) => p.url === '/api/customers/unlock')).toEqual([]);
   });
 
-  it('sends one request on a double click of the confirm button', async () => {  // mutant: no synchronous guard
+  it('sends one request on a double click of the confirm button', async () => {
     open();
     await check('C4821');
     await screen.findByText('C**21');
@@ -214,7 +214,7 @@ describe('Customer locks: unlock', () => {
     expect(posts.filter((p) => p.url === '/api/customers/unlock')).toHaveLength(1);
   });
 
-  it('says nothing changed when the lock was already off', async () => {  // mutant: shown as unlocked
+  it('says nothing changed when the lock was already off', async () => {
     open();
     await check('C9005');
     await screen.findByText('C**05');
@@ -223,10 +223,10 @@ describe('Customer locks: unlock', () => {
     expect(await screen.findByText('It was not locked.')).toBeTruthy();
     expect(screen.getByText('Nothing changed.')).toBeTruthy();
     expect(screen.queryByText('Unlocked.')).toBeNull();
-    expect(within(rowOf('Keypad PIN')).getByText('Not locked')).toBeTruthy(); // the server said so: shown, id kept
+    expect(within(rowOf('Keypad PIN')).getByText('Not locked')).toBeTruthy();
   });
 
-  it('keeps the dialog open with the server text when the service is down, with no id in it', async () => {  // mutant: failure shown as success; dialog closed
+  it('keeps the dialog open with the server text when the service is down, with no id in it', async () => {
     open();
     await check('C9007');
     await screen.findByText('C**07');
@@ -240,7 +240,7 @@ describe('Customer locks: unlock', () => {
     expect(screen.getByRole('alert').textContent).not.toContain('C9007');
   });
 
-  it('tells the supervisor to check the status again when the outcome is unknown', async () => {  // mutant: unknown outcome shown as plain failure
+  it('tells the supervisor to check the status again when the outcome is unknown', async () => {
     open();
     await check('C9004');
     await screen.findByText('C**04');
@@ -248,9 +248,9 @@ describe('Customer locks: unlock', () => {
     await confirmWith('C9004');
     expect(await screen.findByText('The unlock result is not known.')).toBeTruthy();
     expect(screen.getByText('Check the status again before trying again.')).toBeTruthy();
-    expect(screen.getAllByText('e-7f31c2').length).toBeGreaterThan(0); // the support reference stays
-    expect(screen.queryByRole('dialog')).toBeNull(); // mutant: dialog left open with a live Unlock
-    expect(screen.queryByText('Keypad PIN')).toBeNull(); // mutant: row still says Locked as fact
+    expect(screen.getAllByText('e-7f31c2').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('Keypad PIN')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('Keypad PIN')).toBeTruthy();
     expect(screen.queryByText('The unlock result is not known.')).toBeNull();
@@ -267,7 +267,7 @@ describe('Customer locks: unlock', () => {
     expect(within(rowOf('Keypad PIN')).getByText('Locked')).toBeTruthy();
   });
 
-  it('clears the second entry on Cancel and on Escape, so the dialog opens empty again', async () => {  // mutant: typed id kept
+  it('clears the second entry on Cancel and on Escape, so the dialog opens empty again', async () => {
     open();
     await check('C4821');
     await screen.findByText('C**21');
@@ -299,7 +299,7 @@ describe('Customer locks: unlock', () => {
     expect(await screen.findByText('A PIN lock also ends on its own 24 hours after the last wrong PIN.')).toBeTruthy();
   });
 
-  it('never renders server text as markup', async () => {  // mutant: message rendered as markup
+  it('never renders server text as markup', async () => {
     setTransport((r) => r.url === '/api/customers/locks'
       ? Promise.resolve(new Response(JSON.stringify({ error: { code: 'dependency_down', message: '<img src=x onerror=alert(1)>', ref: 'e-1' } }), { status: 503 }))
       : fixtureTransport(r));
@@ -309,13 +309,13 @@ describe('Customer locks: unlock', () => {
     expect(document.querySelector('img')).toBeNull();
   });
 
-  it('focuses the id field when the page opens', async () => {  // mutant: focus left on body
+  it('focuses the id field when the page opens', async () => {
     open();
     const f = await screen.findByLabelText('Customer ID');
     await waitFor(() => { expect(document.activeElement).toBe(f); });
   });
 
-  it('submits from the Enter key in the dialog only when the typed id matches', async () => {  // mutant: Enter submits a mismatch
+  it('submits from the Enter key in the dialog only when the typed id matches', async () => {
     open();
     await check('C4821');
     await screen.findByText('C**21');
@@ -348,7 +348,7 @@ describe('Customer locks: leaving a dialog while the unlock is in flight', () =>
     await waitFor(() => { expect(posts.filter((p) => p.url === '/api/customers/unlock')).toHaveLength(1); });
   };
 
-  it('keeps the dialog open on Escape, says it is working, and ends with the banner; a second unlock then works', async () => {  // mutant: Escape resets the mutation and leaves the page stuck
+  it('keeps the dialog open on Escape, says it is working, and ends with the banner; a second unlock then works', async () => {
     await inFlight();
     await userEvent.keyboard('{Escape}');
     expect(screen.getByRole('dialog')).toBeTruthy();
@@ -363,7 +363,7 @@ describe('Customer locks: leaving a dialog while the unlock is in flight', () =>
     await waitFor(() => { expect(posts.filter((p) => p.url === '/api/customers/unlock')).toHaveLength(2); });
   });
 
-  it('ignores an Escape that lands in the same tick as the click, before the busy state renders', async () => {  // mutant: guard reads rendered isPending, not the ref
+  it('ignores an Escape that lands in the same tick as the click, before the busy state renders', async () => {
     hold();
     open();
     await check('C4823');

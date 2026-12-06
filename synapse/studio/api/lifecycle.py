@@ -1,9 +1,7 @@
-"""Lifecycle routes (plan 2026-11-28): create, test, publish, gate, promote to test and to live, roll back, retire, disable,
+"""Lifecycle routes: create, test, publish, gate, promote to test and to live, roll back, retire, disable,
 kill switch, history, approve. One admin may do every step of a low-risk change; a high-risk one also needs a second
-admin's approval. The controls are the gate, the test step, step-up on every live change, hash binding and the
-audit rows ops writes. Each handler asks the policy once, with the facts it
-read, before any change and before any 404: a caller who may not read gets 403, never a hint that a name exists.
-Reply is imported inside each handler because routes.py imports this module while it is still being defined."""
+admin's approval. Each handler asks the policy once, with the facts it read, before any change and before any 404:
+a caller who may not read gets 403, never a hint that a name exists."""
 import json
 
 from pydantic import Field
@@ -98,7 +96,7 @@ def _studio(fn):
             raise ApiError(403, "forbidden") from None
         if e.code == "invalid":
             raise ApiError(400, "validation_failed", e.issues) from None
-        refusal = e.missing[0] if e.code == "approval" and e.missing else e.code  # the first thing the release rule lacks
+        refusal = e.missing[0] if e.code == "approval" and e.missing else e.code
         raise ApiError(409, "state_conflict", e.issues, refusal=refusal) from None
     except RevConflict as e:
         raise ApiError(412, "stale_revision", current_rev=e.current_rev) from None
@@ -109,7 +107,6 @@ def _studio(fn):
         raise ApiError(503, "studio_unavailable") from None
 
 
-# -- views
 
 def _version_view(v, *, body: bool = False) -> dict:
     out = {"kind": v.kind, "name": v.name, "version": v.version, "parent": v.parent, "sha256": v.sha256, "state": v.state,
@@ -161,7 +158,6 @@ def _issues(issues) -> list[dict]:
     return [{"code": i.code, "path": i.path[:40], "message": i.message[:80]} for i in issues]
 
 
-# -- reads
 
 def lc_blocks(call):
     call.authorize()
@@ -284,7 +280,6 @@ def lc_kill_get(call):
     return _reply({"on": store.meta_get("kill_switch") == "1", "reason_code": store.meta_get("kill_switch_reason")})
 
 
-# -- drafts
 
 def lc_draft_put(call):
     kind, name, ok = _target(call)
@@ -295,7 +290,7 @@ def lc_draft_put(call):
         raise _none()
     body = call.body.body
     if "name" in body and body["name"] != name:
-        raise ApiError(422, "bad_request")  # the path names the object
+        raise ApiError(422, "bad_request")
     h = call.request.headers
     if d is None:
         if h.get("if-none-match", "").strip() != "*":
@@ -358,7 +353,6 @@ def lc_publish(call):
         lambda: call.studio.submit(kind, name, expected_rev=rev, subject=_actor(call)))), 201))
 
 
-# -- versions
 
 def _version_call(call, attrs=None):
     """The version, after the policy has seen its creator; 404 when there is none."""
@@ -395,7 +389,7 @@ def lc_promote_live(call):
 
 
 def lc_approve(call):
-    """A second person's approval of one candidate, bound to its sha (If-Match) and its gate report; P54 needs a step-up."""
+    """A second person's approval of one candidate, bound to its sha (If-Match) and its gate report; needs a step-up."""
     v = _version_call(call)
     if require_if_match(call.request, kind="sha") != v.sha256:
         raise ApiError(412, "stale_hash")
@@ -404,7 +398,7 @@ def lc_approve(call):
 
 
 def lc_reject(call):
-    """A second admin turns a candidate down, bound to its sha (If-Match) like approve; needs a step-up (P54R)."""
+    """A second admin turns a candidate down, bound to its sha (If-Match) like approve; needs a step-up."""
     v = _version_call(call, {"reason_code": call.body.reason_code})
     if require_if_match(call.request, kind="sha") != v.sha256:
         raise ApiError(412, "stale_hash")

@@ -15,7 +15,7 @@ import time
 
 import anyio.to_thread
 
-_busy = 0  # work running on other threads; while > 0 the clock does not jump
+_busy = 0
 _run_sync = anyio.to_thread.run_sync
 
 
@@ -28,7 +28,7 @@ async def _counted_run_sync(*a, **kw):
         _busy -= 1
 
 
-anyio.to_thread.run_sync = _counted_run_sync  # starlette and fastapi call it through the module attribute
+anyio.to_thread.run_sync = _counted_run_sync
 
 _REAL = {name: getattr(time, name) for name in ("time", "perf_counter", "monotonic")}
 _REAL_NS = {name + "_ns": getattr(time, name + "_ns") for name in _REAL}
@@ -37,9 +37,9 @@ _REAL_NS = {name + "_ns": getattr(time, name + "_ns") for name in _REAL}
 class VirtualClockLoop(asyncio.SelectorEventLoop):
     def __init__(self):
         super().__init__()
-        self.skew = 0.0  # simulated seconds since the loop was made
+        self.skew = 0.0
         self.base = {name: real() for name, real in _REAL.items()}
-        self.jump = True  # off for the runner's shutdown, whose thread join is not counted
+        self.jump = True
         select = self._selector.select
 
         def jumping_select(timeout=None):
@@ -74,7 +74,7 @@ def simulated(loop: VirtualClockLoop):
 
     def now(name: str) -> float:
         nonlocal reads
-        reads += 1  # a microsecond a read: two reads never match, so a measured duration is never zero (a divisor)
+        reads += 1
         return loop.base[name] + loop.skew + reads * 1e-6
     for name in _REAL:
         setattr(time, name, lambda name=name: now(name))

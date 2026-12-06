@@ -1,10 +1,5 @@
-// Demo every-screen-state (PL19): the console's Panel states page, one panel in every state (loading, empty, error, disconnected, permission denied, live data by role, hidden or disabled, masked reveal, feedback).
-// Narrated, one seat: the fixture console. The /states route exists only in the fixture build (VITE_FIXTURES=1, app/routes.ts), so this demo always runs against the local fixture server, never the live console:
-//   cd synapse/console/web && npm run dev:shots     then     DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 npx playwright test -c demo/playwright.config.mjs demo/every-screen-state.spec.mjs
-// Storyboard: demos/every-screen-state/README.md. No stack, no login, no model credit, no state to reset: the fixture API is in memory.
+// Demo every-screen-state: the console's Panel states page, one panel in every state (loading, empty, error, disconnected, permission denied, live data by role, hidden or disabled, masked reveal, feedback).
 // Refuses unless DEMO_FIXTURES=1 and DEMO_CONSOLE is a local dev server (not port 8900).
-// Clips: scripts/demo_narration.sh every-screen-state (needs the tts service; the take itself does not)
-// UNVERIFIED until a fixture take: see the README.
 import { test, expect, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { demoTag } from './ui.mjs';
@@ -23,11 +18,11 @@ test(`${ID} every UI state on one screen`, async ({ kase }) => {
     await expect(page.getByRole('heading', { name: 'Panel states', level: 1 })).toBeVisible();
     const panels = page.locator('.states-grid > *');
     await expect(panels).toHaveCount(9);
-    await page.evaluate(() => { document.body.style.paddingBottom = '64px'; }); // the caption sits at the bottom: the role switcher is at the top
+    await page.evaluate(() => { document.body.style.paddingBottom = '64px'; });
     await demoTag(page);
     await n.marker();
 
-    const header = page.getByRole('heading', { name: 'Panel states', level: 1 }).locator('xpath=..'); // title and subtitle
+    const header = page.getByRole('heading', { name: 'Panel states', level: 1 }).locator('xpath=..');
     await n.point('cold', header, { hold: 800, pad: 3 });
     await n.point('title', header, { hold: 800, pad: 3 });
 
@@ -58,7 +53,7 @@ test(`${ID} every UI state on one screen`, async ({ kase }) => {
     await useRole(page, 'supervisor');
     const takeOver = panels.nth(6).getByRole('button', { name: /Take over/ });
     await expect(takeOver).toBeVisible();
-    await expect(panels.nth(5).getByRole('table')).toBeVisible(); // the table above grows when it loads: scroll after, not before
+    await expect(panels.nth(5).getByRole('table')).toBeVisible();
     await takeOver.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await n.point('sup', takeOver, { hold: 1000 });
 
@@ -73,6 +68,6 @@ test(`${ID} every UI state on one screen`, async ({ kase }) => {
     await n.point('limits', header, { hold: 800, pad: 3 });
     await n.point('close', header, { hold: 1200, pad: 3 });
   } finally {
-    n.write(); // $DEMO_OUT/every-screen-state/cues.json
+    n.write();
   }
 });

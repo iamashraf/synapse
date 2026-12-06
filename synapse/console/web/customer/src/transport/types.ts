@@ -29,7 +29,7 @@ export type TransportEvent =
   | { readonly type: 'switched'; readonly to: Channel }
   | { readonly type: 'mic'; readonly status: 'prompt' | 'denied' }
   | { readonly type: 'call'; readonly state: 'connecting' | 'live' | 'reconnecting' }
-  | { readonly type: 'queue'; readonly position?: number; readonly etaMinutes?: number } // call-state sends no position today
+  | { readonly type: 'queue'; readonly position?: number; readonly etaMinutes?: number }
   | { readonly type: 'agent'; readonly state: 'joined'; readonly name: string }
   | { readonly type: 'agent'; readonly state: 'left' }
   /** `seg` ties a final to the partial it replaces; `truncated`: the speaker was cut off and the text ends where the audio ended. */

@@ -15,7 +15,7 @@ export class MicError extends Error {
 
 /** Asks for the microphone (only ever from a click) and cuts what it hears into WAV utterances. Audio stays in this tab's memory. */
 export async function openMic(events: MicEvents): Promise<Mic> {
-  if ((navigator.mediaDevices as MediaDevices | undefined) === undefined) throw new MicError('unsupported'); // undefined outside a secure context
+  if ((navigator.mediaDevices as MediaDevices | undefined) === undefined) throw new MicError('unsupported');
   let stream: MediaStream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
@@ -26,13 +26,12 @@ export async function openMic(events: MicEvents): Promise<Mic> {
   try {
     ctx = new AudioContext();
     source = ctx.createMediaStreamSource(stream);
-    if (ctx.state === 'suspended') await ctx.resume(); // the click's activation can be spent by the permission prompt
+    if (ctx.state === 'suspended') await ctx.resume();
     if (ctx.state !== 'running') throw new Error('audio context not running');
   } catch {
     for (const t of stream.getTracks()) t.stop(); // never leave the mic on when the graph fails
     throw new MicError('error');
   }
-  // shortcut: ScriptProcessorNode is deprecated, but an AudioWorklet module would need a script-src change in the CSP; upgrade if browsers drop it
   const node = ctx.createScriptProcessor(4096, 1, 1);
   const mute = ctx.createGain();
   mute.gain.value = 0;

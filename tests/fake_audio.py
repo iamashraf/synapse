@@ -20,7 +20,7 @@ class FakeTTS(tts.TTS):
     def __init__(self, seconds: float = 0.3) -> None:
         super().__init__(capabilities=tts.TTSCapabilities(streaming=False), sample_rate=RATE, num_channels=1)
         self.seconds = seconds
-        self.requests: list[str] = []  # the text of every synthesis, in order
+        self.requests: list[str] = []
 
     def synthesize(self, text, *, conn_options=DEFAULT_API_CONNECT_OPTIONS):
         self.requests.append(text)

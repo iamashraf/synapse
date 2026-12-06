@@ -40,7 +40,6 @@ def test_load_mode_refuses_reserved_and_front_door():
 
 
 def test_load_mode_refuses_a_builtin_or_planned_name_missing_from_the_catalogue():
-    # a studio catalogue may leave a built-in out; it must not then pass as an unregistered connector
     cat = replace(DEFAULT, tools=tuple(t for t in DEFAULT.tools if t.name != "check_balance"))
     assert issues(listing("check_balance", "open_dispute"), cat) == [("unknown_tool", "lost_card")] * 2
 
@@ -48,8 +47,8 @@ def test_load_mode_refuses_a_builtin_or_planned_name_missing_from_the_catalogue(
 def test_publish_catalogue_modes(tmp_path):
     f = export(tmp_path, [{"name": "weather_now", "state": "draft"}])
     assert publish_catalogue(env={"TOOLS_EXPORT": str(f)}).connectors == {"weather_now"}
-    assert publish_catalogue(env={}).connectors == frozenset()  # no export: publish mode, nothing registered
-    assert publish_catalogue(env={}, required=False) is DEFAULT  # load mode
+    assert publish_catalogue(env={}).connectors == frozenset()
+    assert publish_catalogue(env={}, required=False) is DEFAULT
     with pytest.raises(ConnectorExportError):
         publish_catalogue(env={"TOOLS_EXPORT": str(tmp_path / "missing.json")}, required=False)
 

@@ -40,7 +40,7 @@ def test_move_spans_cover_start_offer_decline_accept(env, spans):
     env.sign_in("u1")
     r = env.trigger()
     env.eng.tick()
-    env.eng.decline("u1", r.eid)  # the decline path
+    env.eng.decline("u1", r.eid)
     env.t += 1
     env.sign_in("u2")
     env.eng.tick()
@@ -122,9 +122,9 @@ DIGITS = [CARD, "4111 1111 1111 1234", "4111-1111-1111-1234", PIN, "48 21", "123
 def test_digits_only_value_never_exports_on_a_listed_or_unlisted_key(spans, value):
     keys = ["synapse.esc.id", "synapse.esc.state", "synapse.esc.reason", "synapse.handoff.to", "synapse.filler.line",
             "synapse.esc.note", "synapse.other"]
-    emit_span("x", {k: value for k in keys})  # a listed key's shape drops it at emit
+    emit_span("x", {k: value for k in keys})
     assert not named(spans, "x")[0].attributes.keys() & set(keys)
-    with trace.get_tracer("x").start_as_current_span("raw") as sp:  # and export masks it when set directly
+    with trace.get_tracer("x").start_as_current_span("raw") as sp:
         sp.set_attributes({k: value for k in keys})
     a = named(spans, "raw")[0].attributes
     assert all(value not in a[k] and PIN not in a[k] for k in keys)
@@ -136,11 +136,10 @@ def test_legit_values_still_export_and_digits_with_a_letter_pass(spans):
     emit_span("y", ok)
     assert dict(named(spans, "y")[0].attributes) == ok
     with trace.get_tracer("x").start_as_current_span("raw") as sp:
-        sp.set_attributes({**ok, "synapse.turn.role": "2"})  # a short digit string is a count, not a secret
+        sp.set_attributes({**ok, "synapse.turn.role": "2"})
     assert dict(named(spans, "raw")[0].attributes) == {**ok, "synapse.turn.role": "2"}
 
 
-# --- cost and connector tool.call spans (obs-cost-toolspan-r) ---
 from synapse.workers.common import TurnEvidence
 
 

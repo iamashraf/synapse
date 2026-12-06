@@ -79,7 +79,7 @@ export function callLimits(compose = readFileSync(`${ROOT}/deploy/compose.yaml`,
     const v = block.match(new RegExp(`^\\s+${name}:\\s*"?([^"#\\n]*?)"?\\s*(?:#.*)?$`, 'm'))?.[1]
       ?? app.match(new RegExp(`(?:env_setting|os\\.environ\\.get)\\("${name}", "([^"]*)"`))?.[1];
     if (v === undefined) throw new Error(`callLimits: setting ${name} is in neither the compose callstate environment nor app.py`);
-    const sub = v.match(/^\$\{(\w+):-([^}$]*)\}$/); // ${VAR:-default}: the default unless VAR is set here
+    const sub = v.match(/^\$\{(\w+):-([^}$]*)\}$/);
     if (sub) return process.env[sub[1]] || sub[2];
     if (v.includes('$')) throw new Error(`callLimits: setting ${name} uses an interpolation that cannot be resolved: "${v}"`);
     return v;
@@ -89,14 +89,13 @@ export function callLimits(compose = readFileSync(`${ROOT}/deploy/compose.yaml`,
     if (!Number.isFinite(n) || n <= 0) throw new Error(`callLimits: setting ${name} must be a finite number above 0, got "${v}"`);
     return n;
   };
-  const refusalStatus = 429; // too many calls: Retry-After, the status POST /calls answers with when a limit is hit
+  const refusalStatus = 429;
   const origins = (block.match(/^\s+CALL_ALLOWED_ORIGINS:\s*"([^"]*)"/m)?.[1] ?? `http://127.0.0.1:${setting('CALLSTATE_PORT')}`).split(',');
   return { perWindow: num('CALL_RATE_LIMIT'), windowSeconds: num('CALL_RATE_WINDOW'), concurrent: num('MAX_CONCURRENT_CALLS'),
     perClient: num('MAX_CALLS_PER_CLIENT'), handoffSeconds: num('HANDOFF_TIMEOUT'), refusalStatus, origin: origins.find((o) => o.startsWith('http://127.0.0.1')) ?? origins[0] };
 }
 
 export function parsePorts(psText) {
-  // a range such as 0.0.0.0:9000-9010->9000-9010/tcp becomes one mapping per host port
   return [...psText.matchAll(/([^\s,]+):(\d+)(?:-(\d+))?->\d+(?:-\d+)?\/(\w+)/g)].flatMap((m) =>
     Array.from({ length: Number(m[3] ?? m[2]) - Number(m[2]) + 1 }, (_, i) => ({ host: m[1], port: Number(m[2]) + i, proto: m[4] })));
 }
@@ -109,7 +108,7 @@ export function memoryAccess(logText, callId, method = 'GET') {
 
 export const PLACES = ['bakery', 'pharmacy', 'library', 'cinema', 'museum', 'garage', 'stadium', 'airport', 'florist', 'laundry',
   'barber', 'butcher', 'lighthouse', 'playground', 'aquarium', 'orchard',
-  'harbor', 'fountain', 'carousel', 'greenhouse', 'windmill', 'bridge', 'market', 'castle']; // one spelling each, so Whisper's text matches. A place already in C1002's rows may come back with another day and the recall then (rightly) names both: add fresh places when none is left
+  'harbor', 'fountain', 'carousel', 'greenhouse', 'windmill', 'bridge', 'market', 'castle'];
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const mentions = (text, word) => new RegExp(`\\b${esc(word)}\\b`, 'i').test(String(text ?? ''));
 const when = (r) => Date.parse(r?.ts) || 0;
@@ -153,11 +152,10 @@ const workerTokenHits = (sources) => Object.entries(sources).flatMap(([src, text
 
 // True when a line of the agent says the completed freeze did not happen or cannot be trusted (seen after a hand-back: "your card
 // may not be frozen", "I shouldn't have said your card was frozen"). The outcome lines ("Your debit card is frozen.") and the refusal
-// before verification ("I can't freeze the card until you're verified.") do not match; the patterns were checked against every saved C1001
-// transcript and summary and every run's agent lines.
+// before verification ("I can't freeze the card until you're verified.") do not match.
 export const retractsFreeze = (text) => /may not (?:be|have been) frozen|(?:can'?t|cannot|can not|unable to) actually freeze|(?:can'?t|cannot|unable to) act on (?:your )?cards?|(?:don'?t|do not) (?:actually )?have (?:a|any) (?:way|ability) to freeze|no way to freeze|shouldn'?t have said|\bnot (?:been |yet |actually )?frozen|unconfirmed|retract|isn'?t (?:actually )?frozen/i.test(text);
 
-const SERVICES = ['livekit', 'tts', 'callstate', 'memory', 'knowledge', 'agent', 'langfuse-postgres', 'langfuse-clickhouse', 'langfuse-redis', 'langfuse-minio', 'langfuse-web', 'langfuse-worker', 'whisper']; // scripts/stack.sh logs <name>
+const SERVICES = ['livekit', 'tts', 'callstate', 'memory', 'knowledge', 'agent', 'langfuse-postgres', 'langfuse-clickhouse', 'langfuse-redis', 'langfuse-minio', 'langfuse-web', 'langfuse-worker', 'whisper'];
 const RUN_DIR = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ$/;
 
 // Copies this run's evidence (files the specs wrote since `since`, plus each service's log) to <out>/runs/<UTC time>/ with the PINs
@@ -182,10 +180,7 @@ export function saveRunEvidence(pins, { since, out = OUT, now = new Date(), logO
   return { dir, hits: [...pinHits, ...workerTokenHits(saved)] };
 }
 
-// What separates the caller's real audio from the page's silent keep-alive source, measured on the sent track over several seconds.
-// Silent source alone: 4.7 to 4.8 packets/s, source energy 0 (its offset is 0). Chrome's fake capture device: 49.5 and 50.0 packets/s,
-// 9333 bytes/s, energy 2.30 and 2.52 over 9 s (the passing and the failing run of the active-speaker check this replaced). The floors sit
-// well below the tone and well above the silent source: half the packet rate, about a fifth of the tone's bytes, a fifth of its energy.
+// Floors separating the caller's real audio from the page's silent keep-alive source: half the packet rate, about a fifth of the tone's bytes and of its energy.
 export const REAL_AUDIO = { packetsPerS: 25, bytesPerS: 2000, energy: 0.5 };
 export const realAudioShortfalls = (r, f = REAL_AUDIO) => [
   ...(r.packetsPerS >= f.packetsPerS ? [] : [`packets/s ${r.packetsPerS.toFixed(1)} is below ${f.packetsPerS}`]),
@@ -235,7 +230,7 @@ export async function keypadVerify(page, c) {
   await page.click('#verify');
   const cleared = await page.evaluate(() => ['cust', 'pin', 'last4'].every((id) => document.getElementById(id).value === ''));
   const ok = (await reply).ok();
-  const id = ok ? 's-verified' : 's-refused'; // the page sets the flag just after the response
+  const id = ok ? 's-verified' : 's-refused';
   await page.waitForFunction((x) => document.getElementById(x).classList.contains('on'), id, { timeout: 15000 });
   return { verified: ok, refused: !ok, cleared };
 }
@@ -261,8 +256,7 @@ export const last4Re = (last4) => {
 
 // The index of the audio span a logged line belongs to (-1: none). A line is logged when it finishes, so it sits at the end of its span:
 // the span holding t (from 100 ms before it starts to 250 ms after it ends), else, as t is a transcript poll's time and up to
-// LINE_LAG_MS late, the last span that ended at most that much earlier. shortcut: a line seen late while the next span already
-// plays is put in that next span; only the server's own sub-second line times could tell the two apart.
+// LINE_LAG_MS late, the last span that ended at most that much earlier.
 export function lineSpan(spans, t) {
   const at = spans.findIndex(([on, off]) => t >= on - 100 && t <= off + 250);
   return at >= 0 ? at : spans.findLastIndex(([on, off]) => t >= on - 100 && t <= off + 250 + LINE_LAG_MS);
@@ -315,18 +309,13 @@ export function silenceUntil(audio, fromMs, untilMs) {
 // The silence from the end of the audio span that holds the first agent line matching `re` to the START of the next agent line's FIRST
 // audio, in ms: 0 when both lines are in one span, null when there is no such line or no next line. Lines are logged when they
 // finish, so a line sits at the end of its own span, and the next line's audio starts in the first span after it even when that line
-// has several spans (one per sentence). It used to measure to the span that held the next line's logged end, which for a two-sentence
-// reply counted the whole first sentence as silence (a reported 7.4 s was 2.9 s). When the matched line ends inside its span, the next
-// line's first sentence is in that same span and the gap is 0. Nothing measured to the last span after that, so
-// there is no second function for the old figure.
+// has several spans (one per sentence). When the matched line ends inside its span, the next line's first sentence is in that same span and the gap is 0.
 export function gapAfterLine(audio, lines, re) {
   const spans = audioSpans(audio), agent = lines.filter(([, who]) => who !== 'caller');
   const at = agent.findIndex(([, , x]) => re.test(x));
   const spanOf = (t) => lineSpan(spans, t);
   const i = at >= 0 ? spanOf(agent[at][0]) : -1, j = agent[at + 1] ? spanOf(agent[at + 1][0]) : -1;
   if (i < 0 || j < 0) return null;
-  // a matched line that finished well before its span ended shares that span with what follows: the next line's first sentence
-  // is in it, so there is no silence (the logged time and the span end differ by up to 250 ms, as in spanOf above)
   // This edge is NOT widened by LINE_LAG_MS: a late time only makes it say 0 less often, and a looser one would pass the gap bound on a 0 it never measured.
   if (i === j || agent[at][0] < spans[i][1] - 250) return 0;
   return spans[i + 1][0] - spans[i][1];
@@ -358,10 +347,8 @@ export function freezeWindow(metrics, readBack) {
   return { trips: window.reduce((n, m) => n + modelTrips(m), 0), tools: [...new Set(window.flatMap((m) => Object.keys(m.tool_s ?? {})))] };
 }
 
-// Regression bounds on the reply delay in ms, per kind of turn: the measured p90 plus 25%, rounded up to 10 ms. Measured in 8 call runs of
-// the suite on 2026-11-13 after Tasks 7a and 7b (Task 7c report: n, p90 and the baseline beside each): greeting n=16 p90 208 ms,
-// content n=11 p90 4194, tool n=3 p90 6476, handoff n=6 p90 3052, handoff-verified n=8 p90 3068, freeze n=3 p90 5462, confirm n=7 p90 2824,
-// confirm-unclear n=4 p90 2810. These guard against a regression; they are not the 1.5 s target, which this stack does not reach.
+// Regression bounds on the reply delay in ms, per kind of turn: the measured p90 plus 25%, rounded up to 10 ms. They guard against a regression;
+// they are not the 1.5 s target.
 export const REPLY_BOUNDS = { greeting: 260, content: 5250, tool: 8100, handoff: 3820, 'handoff-verified': 3840, freeze: 6830, confirm: 3530, 'confirm-unclear': 3520 };
 
 // The kinds of turn whose median reply delay in one call is above its bound: [{ kind, medianMs, bound, n }]. The median per call, not each

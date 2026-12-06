@@ -2,11 +2,9 @@ import { describe, expect, it } from 'vitest';
 import appPy from '../../../../customer/app.py?raw';
 import { cspHeader, cspHeaderFor, cspMeta, cspMetaFor } from '../../csp.customer';
 
-/** A Python string literal block in the gateway, with the string concatenation joined. */
 function pyStrings(block: RegExp): string {
   return [...(block.exec(appPy)?.[1] ?? '').matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('');
 }
-/** The gateway's strict CSP: _STRICT plus _TRUSTED_TYPES. */
 const gatewayCsp = (): string => pyStrings(/_STRICT = \(([\s\S]*?)\)\n/).replace('{LIVEKIT_WS}', 'ws://call.localhost:9980') + pyStrings(/_TRUSTED_TYPES = (".*")\n/);
 const TRUSTED_TYPES = ["require-trusted-types-for 'script'", "trusted-types 'none'"];
 

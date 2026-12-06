@@ -23,7 +23,6 @@ function cspPlugin(): Plugin {
 export default defineConfig(({ mode }) => ({
   plugins: [react(), cspPlugin(), plexLicence(), thirdPartyLicences()],
   resolve: { alias: { '@': new URL('./src', import.meta.url).pathname } },
-  // Only under Vitest may modules read from the repo root: allRealFlows.test.ts reads flows/*.yaml to see whether the generated fixture is stale.
   server: { host: '127.0.0.1', strictPort: false, ...(mode === 'test' ? { fs: { allow: ['.', '../../..'] } } : {}) },
   build: {
     modulePreload: { polyfill: false }, // no inline script
@@ -36,10 +35,8 @@ export default defineConfig(({ mode }) => ({
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     env: { VITE_FIXTURES: '1' },
-    // Without this, Vitest hands `?raw` CSS imports back empty, and the token scans would pass vacuously.
     css: true,
     restoreMocks: true,
-    // The token, stat and heading guards read src/ through import.meta.glob; a cached transform keeps a stale file list, so a new file would skip the scan.
     fsModuleCache: false,
   },
 }));

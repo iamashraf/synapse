@@ -41,8 +41,8 @@ def test_transient_then_ok_retries_once_and_gates_once():
     w = World(Retryable("503"), b"sunny")
     out = go(spec(), w)
     assert (out.status, out.reason, out.data, out.attempts, w.gates) == ("ok", "tool_ok", "sunny", 2, 1)
-    assert w.slept == [0.25]  # 0.2 s back-off plus rand() * 0.1
-    assert w.timeouts[0] == 1.5 and abs(w.timeouts[1] - 1.25) < 1e-9  # timeout_s / (retries + 1), minus that attempt's back-off
+    assert w.slept == [0.25]
+    assert w.timeouts[0] == 1.5 and abs(w.timeouts[1] - 1.25) < 1e-9
 
 
 def test_back_off_doubles():
@@ -55,13 +55,13 @@ def test_fatal_is_not_retried(caplog):
     with caplog.at_level("WARNING", logger="synapse.tools.runner"):
         out = go(spec(), w)
     assert "http_404" in caplog.text and "weather_now" in caplog.text
-    assert (out.status, out.reason, out.attempts, len(w.timeouts)) == ("unavailable", "tool_failed", 1, 1)  # not a transient fault: the breaker never counts it
+    assert (out.status, out.reason, out.attempts, len(w.timeouts)) == ("unavailable", "tool_failed", 1, 1)
 
 
-def test_a_write_never_retries():  # model_construct: the validator would already zero retries on a write; this pins the runner's own check
+def test_a_write_never_retries():
     w = World(Retryable("503"), b"twice")
     out = go(ToolSpec.model_construct(**{**spec().model_dump(), "side_effect": "write", "retries": 1}), w)
-    assert (out.status, out.reason, out.attempts, len(w.timeouts)) == ("unknown", "outcome unknown", 1, 1)  # it may have run
+    assert (out.status, out.reason, out.attempts, len(w.timeouts)) == ("unknown", "outcome unknown", 1, 1)
 
 
 def test_a_write_refused_at_the_gate_is_not_unknown():
@@ -82,7 +82,7 @@ def test_hung_attempt_is_cut_inside_the_deadline():
     assert (out.status, out.reason, out.attempts, len(w.timeouts)) == ("unavailable", "tool_unavailable", 2, 2)
 
 
-def test_no_attempt_without_budget():  # 0.5 s over 2 tries leaves 0.25 s each; the 0.25 s back-off spends all of the second
+def test_no_attempt_without_budget():
     w = World(Retryable("503"), b"late")
     out = go(spec(timeout_s=0.5, retries=1), w)
     assert (out.status, out.reason, out.attempts, w.timeouts) == ("unavailable", "tool_unavailable", 1, [0.25])

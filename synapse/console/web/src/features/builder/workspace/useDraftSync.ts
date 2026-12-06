@@ -6,7 +6,6 @@ import { allBlocksQuery } from './allBlocks';
 import { retryUnlessClient } from '../queries';
 import type { Shown } from './studioSource';
 
-/** No server push yet, so the open draft is polled like the chat. */
 const POLL_MS = 3000;
 
 /**

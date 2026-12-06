@@ -44,7 +44,7 @@ def run(args, ctx: Ctx) -> int:
     print("running it now; macOS may ask for your password", file=ctx.out)
     try:
         r = ctx.run(cmd)
-    except (OSError, subprocess.SubprocessError) as e:  # real_runner times out after 120 s
+    except (OSError, subprocess.SubprocessError) as e:
         print(f"add-trusted-cert could not run ({type(e).__name__}); run the command above yourself", file=ctx.err)
         return 1
     if r.rc != 0:

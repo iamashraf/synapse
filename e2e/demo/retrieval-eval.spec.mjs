@@ -1,10 +1,7 @@
-// Demo retrieval-eval (EV05): five retrieval variants compared on the tuning questions, then the chosen one scored once on the held-out questions
-// against fixed thresholds. Narrated, one seat: `operator`, a terminal drawn as a plain page (e2e/demo/term.mjs, the prompt-promotion-gate pattern).
-// Storyboard: demos/retrieval-eval/README.md. Free: no model call, only the local embedder (models/bge-small-en-v1.5). Writes nothing.
+// Demo retrieval-eval: five retrieval variants compared on the tuning questions, then the chosen one scored once on the held-out questions
+// against fixed thresholds. Narrated, one seat: `operator`.
+// Free: no model call, only the local embedder (models/bge-small-en-v1.5). Writes nothing.
 // `--split heldout` refuses a dirty working tree, so DEMO_REPO must be a clean checkout (a linked worktree with models/ linked in is fine).
-// The narration names no outcome: the held-out read passes or misses, and the screen shows which (it missed two metrics on 2026-11-30).
-// Run (headed, from e2e/): DEMO_REPO=... DEMO_PY=... npx playwright test -c demo/playwright.config.mjs --headed demo/retrieval-eval.spec.mjs
-// Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174. Clips: scripts/demo_narration.sh retrieval-eval. UNVERIFIED until a live take.
 import { terminalDemo, expect, PY, keep, head } from './term.mjs';
 
 const CMD = {

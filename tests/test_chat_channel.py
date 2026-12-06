@@ -52,7 +52,7 @@ def test_room_options_chat_has_no_room_text_input_and_audio_io_that_entrypoint_s
 
 def test_confirm_endpointing_only_for_audio():
     def th(channel):
-        async def make():  # an AgentTask needs a running loop
+        async def make():
             t = ConfirmedAction("r", None, None, decide=None, ask_again="a", channel=channel)
             return t._turn_handling if hasattr(t, "_turn_handling") else t.turn_handling
         return asyncio.run(make())
@@ -64,14 +64,14 @@ def test_lost_card_flow_in_text_mode(tmp_path):
     h = lost_card_harness(tmp_path, channel="chat",
                           responses=[call("freeze my debit card", "request_freeze", card="card-1")])
     h.run("freeze my debit card")
-    assert h.card() == "active"  # nothing frozen before the yes
+    assert h.card() == "active"
     h.run("Yes please")
     assert lines.CHAT.readback("debit", "1111") in h.assistant_texts()
     assert [a for a in h.allowed_actions() if a in ("request_freeze", "confirm_freeze", "freeze_card")] == \
         ["request_freeze", "confirm_freeze", "freeze_card"]
     assert h.card("card-1") == "frozen" and lines.CHAT.frozen_line("debit", "1111") in h.assistant_texts()
     assert lines.CHAT.PROMPT_NOTE in h.session.current_agent.instructions
-    assert h.speaker is None  # no audio output anywhere
+    assert h.speaker is None
 
 
 def _entry(monkeypatch, channel):
@@ -89,16 +89,15 @@ def test_chat_starts_audio_off_and_metadata_switch_enables_it_once(monkeypatch):
     ctx = _entry(monkeypatch, "chat")
     s, (fire,) = ctx.session, ctx.room_handlers["room_metadata_changed"]
     assert (s.input.audio_enabled, s.output.audio_enabled) == (False, False)
-    ctx.set_room_metadata('{"channel":"chat+voice"}')  # the SDK's emit: (old, new)
+    ctx.set_room_metadata('{"channel":"chat+voice"}')
     assert (s.input.audio_enabled, s.output.audio_enabled) == (True, True)
-    s.input.set_audio_enabled(False)  # a repeat event must not touch audio again
+    s.input.set_audio_enabled(False)
     ctx.set_room_metadata('{"channel":"chat+voice"}')
     assert s.input.audio_enabled is False
 
 
 @pytest.mark.parametrize("channel", ["voice", "chat", "chat+voice"])
 def test_entrypoint_starts_the_session_with_no_room_text_input(monkeypatch, channel):
-    # livekit's default text callback would call generate_reply itself, past guard_turn and the confirm classifier
     assert _entry(monkeypatch, channel).start_kwargs["room_options"].get_text_input_options() is None
 
 
@@ -159,7 +158,7 @@ def _turns(monkeypatch, channel, steps):
                 ctx.set_room_metadata('{"channel":"chat+voice"}')
                 continue
             if kind == "typed":
-                client.typed_ids.add(f"item_{n}")  # what ChatReader does before feeding the turn
+                client.typed_ids.add(f"item_{n}")
             role = "assistant" if kind == "agent" else "user"
             fire(SimpleNamespace(item=SimpleNamespace(id=f"item_{n}", type="message", role=role, text_content=text, metrics={})))
         await asyncio.sleep(0.05)
@@ -195,7 +194,7 @@ def test_switched_call_lines_follow_each_turns_origin_never_chat_plus_voice(monk
 
 
 def test_spoken_turn_committed_inside_a_typed_turns_hook_keeps_its_own_origin(monkeypatch):
-    """c0 M1: the reader awaits the agent's hook (a call-state read) before generate_reply; an audio turn committed in that
+    """The reader awaits the agent's hook (a call-state read) before generate_reply; an audio turn committed in that
     window must stay voice and the typed turn chat. A shared 'next caller turn is typed' slot swapped them."""
     from contextlib import asynccontextmanager
     from types import SimpleNamespace
@@ -208,7 +207,7 @@ def test_spoken_turn_committed_inside_a_typed_turns_hook_keeps_its_own_origin(mo
     async def go():
         ctx = _entry_ctx(monkeypatch, "chat+voice")
         await agent.entrypoint(ctx)
-        listeners = [ctx.session.handlers["conversation_item_added"]]  # the house listener first, as in the session
+        listeners = [ctx.session.handlers["conversation_item_added"]]
 
         def emit(item):
             for f in list(listeners):
@@ -216,8 +215,8 @@ def test_spoken_turn_committed_inside_a_typed_turns_hook_keeps_its_own_origin(mo
 
         class Hook:
             async def on_user_turn_completed(self, turn_ctx, msg):
-                await asyncio.sleep(0)  # the hook's network call
-                emit(llm.ChatMessage(role="user", content=["SPOKEN"]))  # an audio turn commits meanwhile
+                await asyncio.sleep(0)
+                emit(llm.ChatMessage(role="user", content=["SPOKEN"]))
 
         class Sess:
             current_agent, history = Hook(), SimpleNamespace(copy=lambda: None)
@@ -255,7 +254,7 @@ def _chat_entry(monkeypatch, *, metadata="", present=()):
 
     from synapse.workers import agent
     from tests.session_harness import fake_job_ctx
-    monkeypatch.setattr(agent, "CALLER_JOIN_TIMEOUT", 0.2)  # the old wait fails fast instead of hanging the test
+    monkeypatch.setattr(agent, "CALLER_JOIN_TIMEOUT", 0.2)
     readers = []
 
     class Rec:
@@ -278,7 +277,7 @@ def test_pure_chat_call_with_no_participant_starts_the_reader(monkeypatch):
     ctx = _chat_entry(monkeypatch)
     asyncio.run(agent.entrypoint(ctx))
     assert ctx.shutdown_reason is None and ctx.session_started and ctx.readers == [0]
-    assert "connected" in ctx.events and ctx.sids == []  # no caller to report; the room is joined all the same
+    assert "connected" in ctx.events and ctx.sids == []
     assert (ctx.session.input.audio_enabled, ctx.session.output.audio_enabled) == (False, False)
 
 
@@ -302,7 +301,7 @@ def test_metadata_already_chat_plus_voice_at_start_switches_once(monkeypatch):
     s = ctx.session
     assert (s.input.audio_enabled, s.output.audio_enabled) == (True, True)
     s.input.set_audio_enabled(False)
-    ctx.set_room_metadata('{"channel":"chat+voice"}')  # a later event for the same switch changes nothing
+    ctx.set_room_metadata('{"channel":"chat+voice"}')
     assert s.input.audio_enabled is False
 
 
@@ -315,7 +314,7 @@ def test_chat_call_reports_the_voice_legs_caller_when_it_joins_or_is_already_the
     async def go():
         await agent.entrypoint(ctx)
         await asyncio.sleep(0.01)
-        ctx.room.emit("participant_connected", SimpleNamespace(identity="caller-c1", sid="PA_early"))  # the same sid: not again
+        ctx.room.emit("participant_connected", SimpleNamespace(identity="caller-c1", sid="PA_early"))
         ctx.room.emit("participant_connected", SimpleNamespace(identity="caller-c1", sid="PA_voice"))
         await asyncio.sleep(0.01)
     asyncio.run(go())
@@ -400,7 +399,7 @@ def _mixed(monkeypatch, steps, channel="chat+voice"):
 
 def test_spoken_request_then_typed_yes_the_fixed_line_is_chat(monkeypatch):
     got = _mixed(monkeypatch, [("audio", "freeze my card"), ("agent", "READBACK"), ("typed_stop", "FROZEN")])
-    assert got == [("freeze my card", "voice"), ("READBACK", "voice"), ("FROZEN", "chat")]  # the reader posts "yes" itself
+    assert got == [("freeze my card", "voice"), ("READBACK", "voice"), ("FROZEN", "chat")]
 
 
 def test_typed_request_then_spoken_yes_the_fixed_line_is_chat(monkeypatch):
@@ -415,7 +414,7 @@ def test_typed_item_recorded_after_item_wait_is_still_chat(monkeypatch):
 
 def test_spoken_turns_on_chat_plus_voice_go_back_to_voice_but_a_stopped_one_is_chat(monkeypatch):
     got = _mixed(monkeypatch, [("typed", "a"), ("audio", "b"), ("agent", "c"), ("spoken_stop", "FROZEN")])
-    assert got == [("a", "chat"), ("REPLY a", "chat"), ("b", "voice"), ("c", "voice"), ("FROZEN", "chat")]  # stopped: unknown
+    assert got == [("a", "chat"), ("REPLY a", "chat"), ("b", "voice"), ("c", "voice"), ("FROZEN", "chat")]
 
 
 def test_typed_request_spoken_turn_between_then_spoken_yes_the_fixed_line_is_chat(monkeypatch):
@@ -467,7 +466,7 @@ def test_reader_waits_for_its_own_item_not_any_caller_item(monkeypatch):
             pass
 
         def generate_reply(self, user_input):
-            emit(llm.ChatMessage(role="assistant", content=["REPLY"]))  # the typed item itself is never recorded
+            emit(llm.ChatMessage(role="assistant", content=["REPLY"]))
 
     src = SimpleNamespace(typed_ids=set(), acks=[])
     r = ChatReader(src, Sess(), lambda w, t: True, item_wait=0.05)
@@ -493,7 +492,7 @@ def _ending_chat_job(monkeypatch, hold_post=False):
     ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": "chat"})
     ctx.ended, ctx.release, ctx.stored = asyncio.Event(), asyncio.Event(), []
 
-    class Client(agent.CallStateClient):  # the harness's fake, with the long-poll
+    class Client(agent.CallStateClient):
         async def chat_inbound(self, after, wait):
             await ctx.ended.wait()
             raise httpx.HTTPStatusError("x", request=httpx.Request("GET", "http://x"), response=httpx.Response(409))
@@ -525,17 +524,17 @@ def test_chat_job_posts_its_last_answer_then_ends_within_seconds_of_the_call_end
         await agent.entrypoint(ctx)
         ctx.session.current_agent = ctx.knowledge_agent
         await asyncio.sleep(0.2)
-        assert ctx.shutdown_reason is None  # a live chat keeps its job
+        assert ctx.shutdown_reason is None
         t = time.monotonic()
         ctx.ended.set()
         while ctx.shutdown_reason is None and time.monotonic() - t < 3:
             await asyncio.sleep(0.01)
         assert ctx.shutdown_reason == "call ended" and time.monotonic() - t < 1
-        await run_shutdown(ctx)  # the job's exit: the record is not posted a second time
+        await run_shutdown(ctx)
     asyncio.run(go())
     i = ctx.events.index("answer record")
     assert ctx.events[i + 1] == "shutdown: call ended" and ctx.stored == ["a1"]
-    assert {"save", "closed"} <= set(ctx.events[i + 2:])  # the job's exit still saves the call and reports it closed
+    assert {"save", "closed"} <= set(ctx.events[i + 2:])
 
 
 def test_room_gone_while_the_early_flush_posts_still_stores_the_record_once(monkeypatch):
@@ -549,9 +548,9 @@ def test_room_gone_while_the_early_flush_posts_still_stores_the_record_once(monk
         await agent.entrypoint(ctx)
         ctx.session.current_agent = ctx.knowledge_agent
         ctx.ended.set()
-        await asyncio.sleep(0.2)  # call_over has taken the record and is posting it
+        await asyncio.sleep(0.2)
         assert ctx.knowledge_agent._open is None and ctx.stored == []
-        shutting = asyncio.create_task(run_shutdown(ctx))  # the room disconnected: finish cancels the reader
+        shutting = asyncio.create_task(run_shutdown(ctx))
         await asyncio.sleep(0.2)
         ctx.release.set()
         await asyncio.wait_for(shutting, 5)

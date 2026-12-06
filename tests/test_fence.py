@@ -53,9 +53,9 @@ def test_a_replaced_token_mid_call_fences_the_real_worker_client_but_a_policy_re
     fired = []
     h._real_client.on_fenced = lambda *a: fired.append(1)
     h.runner.run(h._real_client.get_state())
-    h.runner.run(h._real_client.freeze_card("card-1"))  # a policy refusal: no confirmation heard
+    h.runner.run(h._real_client.freeze_card("card-1"))
     assert fired == []
-    assert h.app.state.watcher.redispatch(h.call_id, True)  # a new agent: this worker's token is replaced
+    assert h.app.state.watcher.redispatch(h.call_id, True)
     with pytest.raises(httpx.HTTPStatusError) as e:
         h.runner.run(h._real_client.get_state())
     assert e.value.response.status_code == 403 and fired == [1]
@@ -69,7 +69,7 @@ def test_the_entrypoint_shuts_the_job_down_once_when_fenced(monkeypatch):
     ctx.clients[0].on_fenced()
     assert ctx.shutdown_reason == "token replaced"
     ctx.shutdown_reason = None
-    ctx.clients[1].on_fenced()  # the second client's 403 does not shut it down again
+    ctx.clients[1].on_fenced()
     assert ctx.shutdown_reason is None
 
 
@@ -86,7 +86,7 @@ def test_a_call_state_refusal_that_is_not_a_replaced_token_does_not_fence_throug
     ok = httpx.MockTransport(lambda request: httpx.Response(403, json={"detail": "bad token"}))
     app = create_app(HttpCallState("http://cs", transport=ok), db_path=str(tmp_path / "m2.db"))
     r = TestClient(app).get("/calls/c1/memory", params={"q": "x"}, headers={"Authorization": "Bearer t"})
-    assert r.json()["detail"] == "bad token"  # a genuine replaced token still fences
+    assert r.json()["detail"] == "bad token"
 
 
 def test_the_fenced_exit_logs_the_client_class_only(monkeypatch, caplog):

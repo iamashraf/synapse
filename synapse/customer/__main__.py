@@ -18,14 +18,14 @@ def main() -> None:
     ap.add_argument("serve")
     ap.add_argument("--port", type=int, default=8901)
     port = ap.parse_args().port
-    logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines carry the upstream path (the call id)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     data = Path(os.environ.get("CUSTOMER_DATA_DIR", "data/customer"))
     data.mkdir(parents=True, exist_ok=True)
-    peer_file = os.environ.get("CUSTOMER_PEER_TOKEN_FILE")  # a bad file stops startup, never a silent per-gateway cap
+    peer_file = os.environ.get("CUSTOMER_PEER_TOKEN_FILE")
     peer_token = read_secret_file(peer_file, entry="CUSTOMER_PEER_TOKEN_FILE").reveal() if peer_file else None
     app = create_app(
         upstream=httpx.AsyncClient(base_url=os.environ.get("CUSTOMER_CALLSTATE_URL", "http://callstate:8800"),
-                                   timeout=httpx.Timeout(10.0, connect=2.0, read=None)),  # read=None: the event stream is long-lived
+                                   timeout=httpx.Timeout(10.0, connect=2.0, read=None)),
         origin=os.environ.get("CUSTOMER_ORIGIN", f"http://help.localhost:{port}"),
         web_dir=Path(os.environ.get("CUSTOMER_WEB_DIR", "web")),
         insecure_loopback_cookies=os.environ.get("CUSTOMER_INSECURE_LOOPBACK_COOKIES") == "1",

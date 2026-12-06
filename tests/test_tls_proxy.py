@@ -129,7 +129,7 @@ def test_proxy_passes_bytes_and_websocket_upgrade(pki):
             s.sendall(request)
             reply = s.recv(4096)
             assert reply.startswith(b"HTTP/1.1 101") and base64.b64encode(hashlib.sha1(key + GUID).digest()) in reply
-            s.sendall(b"\x81\x04frame")  # after the upgrade the proxy only moves bytes, in both directions
+            s.sendall(b"\x81\x04frame")
             assert s.recv(4096) == b"\x81\x04frame"
 
 
@@ -139,10 +139,10 @@ def test_proxy_mtls_listener_refuses_no_cert_other_ca_expired_and_not_allowed(pk
         port = px.ports[0]
         assert exchange(port, raw_ctx(live, "agent-client"), sni="langfuse-web") == b"ping"
         assert up.connections == 1
-        for refused in (None, "agent-otherca-client", "agent-expired-client", "tts-client"):  # tts is a valid identity not on the list
+        for refused in (None, "agent-otherca-client", "agent-expired-client", "tts-client"):
             assert exchange(port, raw_ctx(live, refused), sni="langfuse-web") == b"", refused
         time.sleep(0.2)
-        assert up.connections == 1  # the four refusals never reached the product
+        assert up.connections == 1
 
 
 def test_proxy_server_only_listener_accepts_no_client_cert(pki):
@@ -167,10 +167,10 @@ def test_proxy_closes_client_when_upstream_down(pki):
     _, live = pki
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
-        dead = s.getsockname()[1]  # nothing listens here once the socket is closed
+        dead = s.getsockname()[1]
     with ProxyThread([ProxyListener("127.0.0.1", 0, live / "livekit-server", False)], dead) as px:
         start = time.monotonic()
-        assert exchange(px.ports[0], raw_ctx(live, None), timeout=6) == b""  # EOF, not an answer made up by the proxy
+        assert exchange(px.ports[0], raw_ctx(live, None), timeout=6) == b""
         assert time.monotonic() - start < 6
 
 
@@ -180,7 +180,7 @@ def test_proxy_exits_after_upstream_gone(pki, monkeypatch):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         listen = s.getsockname()[1]
-    env = {**os.environ, "PROXY_UPSTREAM_GRACE": "1.2"}  # the 30 s of production, scaled down
+    env = {**os.environ, "PROXY_UPSTREAM_GRACE": "1.2"}
     p = subprocess.Popen([sys.executable, "-m", "synapse.tls.proxy", "--upstream", f"127.0.0.1:{up.port}",
                           "--listen", f"127.0.0.1:{listen}:{live / 'livekit-server'}"], cwd=ROOT, env=env,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -189,7 +189,7 @@ def test_proxy_exits_after_upstream_gone(pki, monkeypatch):
         while exchange(listen, raw_ctx(live, None), timeout=1) != b"ping":
             assert time.monotonic() < deadline and p.poll() is None, "proxy did not come up"
             time.sleep(0.1)
-        up.__exit__()  # the product goes away
+        up.__exit__()
         assert p.wait(timeout=10) == 3
     finally:
         if p.poll() is None:
@@ -201,7 +201,7 @@ def test_proxy_stays_up_while_upstream_answers(pki, monkeypatch):
     _, live = pki
     monkeypatch.setenv("PROXY_UPSTREAM_GRACE", "0.6")
     with Upstream() as up, ProxyThread([ProxyListener("127.0.0.1", 0, live / "livekit-server", False)], up.port) as px:
-        time.sleep(1.5)  # more than twice the grace
+        time.sleep(1.5)
         assert exchange(px.ports[0], raw_ctx(live, None)) == b"ping"
         assert px.error is None
 
@@ -220,7 +220,7 @@ def test_proxy_reload_new_cert_keeps_open_websocket(pki, monkeypatch):
             while serial(px.ports[0], raw_ctx(live, None)) == old:
                 assert time.monotonic() < deadline, "the new certificate was never served"
                 time.sleep(0.1)
-            live_conn.sendall(b"after")  # the connection opened before the renewal carries on
+            live_conn.sendall(b"after")
             assert live_conn.recv(64) == b"after"
 
 
@@ -251,11 +251,11 @@ def test_proxy_caps_connections_per_listener(pki, monkeypatch):
                 s.sendall(b"hold")
                 assert s.recv(16) == b"hold"
                 held.append(s)
-            assert exchange(px.ports[0], raw_ctx(live, None)) == b""  # the third is closed
+            assert exchange(px.ports[0], raw_ctx(live, None)) == b""
         finally:
             [s.close() for s in held]
         time.sleep(0.3)
-        assert exchange(px.ports[0], raw_ctx(live, None)) == b"ping"  # a slot is free again
+        assert exchange(px.ports[0], raw_ctx(live, None)) == b"ping"
 
 
 def test_parse_listeners():

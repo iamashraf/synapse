@@ -81,7 +81,6 @@ const A = '/api/prompts/{agent}' as const;
 const V = `${A}/versions/{v}` as const;
 export interface FeedbackBody { readonly code: Code; readonly note?: string; readonly improve?: boolean; readonly call_id?: string }
 
-/** Defined here because src/api/endpoints.ts is shared with other pages. Every key starts with "prompts", so one refresh finds them all. */
 export const promptsEndpoints = {
   agents: ep<'/api/prompts', never, ReturnType<typeof agents>>('promptsAgents', 'GET', '/api/prompts', agents),
   agent: ep<typeof A, never, Detail>('promptsAgent', 'GET', A, detail),
@@ -94,7 +93,6 @@ export const promptsEndpoints = {
 const q = (value: string) => encodeURIComponent(value);
 const diffEndpoint = (from: string, to: string) => ep<`${typeof A}/diff`, never, Diff>('promptsDiff', 'GET', `${A}/diff`, diff, `from=${q(from)}&to=${q(to)}`);
 
-// The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).promptsLayer(r));
 
 export const useAgents = () => useQuery(apiQuery(promptsEndpoints.agents));

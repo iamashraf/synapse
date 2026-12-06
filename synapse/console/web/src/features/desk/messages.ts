@@ -1,4 +1,3 @@
-/** Every visible string on the Desk. No em dashes. */
 export const messages = {
   title: 'Agent desk',
   subtitle: 'Take calls and chats that the assistant hands to a person.',

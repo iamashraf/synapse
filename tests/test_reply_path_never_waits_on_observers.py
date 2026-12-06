@@ -51,4 +51,4 @@ def test_the_worker_has_no_route_or_dependency_to_the_observer_in_compose():
     agent = services["agent"]
     assert "observer" not in str(agent.get("depends_on", {})) and "observer" not in str(agent.get("environment", {}))
     assert not any("observer" in str(s.get("depends_on", {})) for name, s in services.items() if name != "observer")
-    assert "ports" not in services["observer"]  # it listens on nothing: it only reads the feed and posts to call-state
+    assert "ports" not in services["observer"]

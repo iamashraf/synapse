@@ -32,7 +32,6 @@ def ctx_meta(**kw):
     return SimpleNamespace(job=SimpleNamespace(metadata=kw["raw"] if "raw" in kw else json.dumps(kw)))
 
 
-# --- job metadata
 
 def test_parse_job_meta_defaults_resume_false():
     assert parse_job_meta(ctx_meta(call_id="a", worker_token="t", extra=1)) == JobMeta("a", "t", False)
@@ -48,7 +47,6 @@ def test_parse_job_meta_rejects(meta):
         parse_job_meta(ctx_meta(raw=meta))
 
 
-# --- the resumed agent
 
 def resumed_harness(tmp_path, responses, **kw):
     return lost_card_harness(tmp_path, start=lambda **_: resumed_agent(RECORD), responses=responses, **kw)
@@ -58,7 +56,7 @@ def test_resumed_agent_says_line_and_continues(tmp_path):
     h = resumed_harness(tmp_path, [say(RESUME_CONTINUE, "What else do you need?")])
     assert h.assistant_texts()[:2] == [RESUME_LINE, "What else do you need?"] and GREETING not in h.assistant_texts()
     actions = [r["action"] for r in h.audit()]
-    assert h.record()["hops"] == 1 and actions.count("joined") == 1 and actions.count("handoff") == 1  # the harness's own set-up only
+    assert h.record()["hops"] == 1 and actions.count("joined") == 1 and actions.count("handoff") == 1
 
 
 def test_resumed_agent_knows_the_verified_tier_and_the_cards(tmp_path):
@@ -76,7 +74,7 @@ def test_resume_context_has_done_pending_and_no_turns():
     note = resumed_agent(RECORD).chat_ctx.items
     text = " ".join(i.text_content for i in note)
     assert "froze debit card ending 1111" in text and "freeze credit card ending 2222" in text and RESUME_REASON in text
-    assert [i for i in note if i.type != "message" or i.role != "system"] == []  # no earlier turns, no tool calls
+    assert [i for i in note if i.type != "message" or i.role != "system"] == []
 
 
 def test_resume_does_not_refreeze_a_pending_freeze(tmp_path):
@@ -113,7 +111,6 @@ def test_fetch_record_returns_the_first_success():
     assert asyncio.run(fetch_record(Flaky(), delay=0)) == RECORD and len(seen) == 2
 
 
-# --- the entrypoint: fence, resume, failure
 
 
 @pytest.mark.parametrize("status", [403, 404])
@@ -121,7 +118,7 @@ def test_fetch_record_returns_the_first_success():
 def test_a_superseded_or_ended_call_exits_silently(monkeypatch, status, resume):
     ctx = run_entry(monkeypatch, state=status, metadata={"call_id": "c1", "worker_token": "t", "resume": resume})
     assert ctx.session_started is False and ctx.llm_requests == 0 and ctx.shutdown_reason
-    assert "save" not in ctx.events  # nothing said, nothing saved (the join report goes first: call-state's reads need the sid)
+    assert "save" not in ctx.events
 
 
 def test_an_ended_call_exits_silently(monkeypatch):
@@ -130,7 +127,7 @@ def test_an_ended_call_exits_silently(monkeypatch):
 
 
 def test_a_first_start_with_call_state_down_still_starts(monkeypatch):
-    ctx = run_entry(monkeypatch, state=500)  # not a fence answer: the call goes on as before
+    ctx = run_entry(monkeypatch, state=500)
     assert ctx.session_started is True
 
 
@@ -162,9 +159,9 @@ def test_a_resume_that_cannot_read_the_record_tells_the_caller_and_never_resumes
 def test_resume_failed_says_the_fault_line_and_hands_the_call_to_a_person(tmp_path):
     h = lost_card_harness(tmp_path, start=lambda **_: ResumeFailed(), responses=[], verified=False, active="front_door")
     h.runner.run(asyncio.sleep(0.05))
-    assert h.assistant_texts()[0] == lines.FAULT_NO_TEAM and h.llm.requests == []  # no humans flag: no colleague promised  # no model call, so no bank tool
+    assert h.assistant_texts()[0] == lines.FAULT_NO_TEAM and h.llm.requests == []
     assert h.deps.fault is not None and h.deps.end_reason == ""
-    assert h.allowed_actions() == ["caller_joined"]  # the join report only: no bank action
+    assert h.allowed_actions() == ["caller_joined"]
 
 
 def test_resume_failed_line_text():
@@ -184,7 +181,6 @@ def test_closed_report_after_a_call_state_restart_is_one_request_and_logs_the_ty
     assert "secret-token" not in caplog.text and "Not Found" not in caplog.text
 
 
-# --- the checkpointer
 
 class Memory:
     def __init__(self, fail=None):
@@ -214,10 +210,10 @@ def test_checkpoint_written_when_done_grows():
 
     async def go():
         await cp.maybe()
-        assert memory.written == []  # nothing done yet
+        assert memory.written == []
         client.record["done"].append("froze debit card ending 1111")
         await cp.maybe()
-        await cp.maybe()  # a second turn with nothing new
+        await cp.maybe()
     asyncio.run(go())
     assert len(memory.written) == 1 and "user: freeze it" in memory.written[0] and "froze debit card" in memory.written[0]
 
@@ -228,7 +224,7 @@ def test_checkpoint_follows_a_change_when_the_done_list_is_full():
 
     async def go():
         await cp.maybe()
-        client.record["done"] = ["b"]  # the oldest was dropped at the cap: same length, new content
+        client.record["done"] = ["b"]
         await cp.maybe()
     asyncio.run(go())
     assert len(memory.written) == 2
@@ -296,7 +292,6 @@ def test_a_checkpoint_still_running_at_finish_is_cancelled(monkeypatch):
     assert ctx.checkpoint_cancelled is True and ctx.checkpoints == []
 
 
-# --- the saved transcript
 
 def test_resumed_transcript_prepends_checkpoint():
     class M:
@@ -341,13 +336,12 @@ def test_save_call_memory_puts_the_prefix_first_and_masks_all_of_it():
 
         async def save(self, kind, text):
             box.append(text)
-            raise RuntimeError  # stop before the summary
+            raise RuntimeError
     session = SimpleNamespace(history=SimpleNamespace(messages=lambda: [SimpleNamespace(role="user", text_content="my pin is 4821")]))
     asyncio.run(save_call_memory(session, Mem(), prefix="assistant: earlier\n" + MARKER))
     assert box[0].startswith("assistant: earlier\n" + MARKER + "\nuser: my pin") and "4821" not in box[0]
 
 
-# --- the memory client's two checkpoint calls
 
 def test_memory_client_checkpoint_calls():
     seen = []
@@ -360,7 +354,7 @@ def test_memory_client_checkpoint_calls():
     m = MemoryClient("c1", "t", agent="front_door", base_url=BASE, transport=httpx.MockTransport(handler))
 
     async def go():
-        assert await m.get_checkpoint() is None  # 404: none yet
+        assert await m.get_checkpoint() is None
         assert await m.get_checkpoint() == "T"
         await m.checkpoint("body")
     asyncio.run(go())
@@ -368,12 +362,11 @@ def test_memory_client_checkpoint_calls():
     assert json.loads(seen[2][2]) == {"text": "body"}
 
 
-# --- review focus 3: end to end with the real call-state app
 
 def lister_rig(tmp_path):
     rig = Rig(tmp_path)
     rig.lister.set(rig.cid)
-    rig.tick(0)  # the agent and the caller are seen
+    rig.tick(0)
     return rig
 
 
@@ -392,14 +385,14 @@ def crash_and_resume(rig, responses):
         transport = httpx.ASGITransport(app=rig.app)
         client = CallStateClient(rig.cid, meta["worker_token"], agent="front_door", base_url=BASE, transport=transport)
         try:
-            client.caller_sid = SID  # as agent.py does: call-state reads need the caller's sid, reported first
+            client.caller_sid = SID
             await client.caller_joined(client.caller_sid)
             record = await fetch_record(client)
             session = AgentSession(llm=llm, userdata=CallDeps(rig.cid, client, FakeMemory()))
             replied = asyncio.Event()
-            session.on("conversation_item_added", lambda ev: llm.requests and ev.item.role == "assistant" and replied.set())  # the fixed line is spoken before the model is asked
+            session.on("conversation_item_added", lambda ev: llm.requests and ev.item.role == "assistant" and replied.set())
             await session.start(agent=resumed_agent(record))
-            await asyncio.wait_for(replied.wait(), 30)  # the reply itself, not a poll window; 30s only bounds a hang
+            await asyncio.wait_for(replied.wait(), 30)
             texts = [i.text_content for i in session.history.items if i.type == "message" and i.role == "assistant"]
             await session.aclose()
             return texts
@@ -412,11 +405,11 @@ def crash_and_resume(rig, responses):
 def test_a_resumed_agent_does_not_freeze_what_the_dead_agent_was_asking(tmp_path):
     rig = lister_rig(tmp_path)
     to_lost_card(rig.app, rig.call)
-    assert action(rig.app, rig.call, "request_freeze").status_code == 200  # the dead agent read it back
-    assert action(rig.app, rig.call, "confirm_freeze").status_code == 200  # and heard a yes
+    assert action(rig.app, rig.call, "request_freeze").status_code == 200
+    assert action(rig.app, rig.call, "confirm_freeze").status_code == 200
     texts, rows, llm = crash_and_resume(rig, [say(RESUME_CONTINUE, "Do you still want that card frozen?")])
     assert texts == [RESUME_LINE, "Do you still want that card frozen?"]
-    assert {r["action"] for r in rows if r["outcome"] == "allowed"} <= {"list_cards"}  # no freeze, no new request
+    assert {r["action"] for r in rows if r["outcome"] == "allowed"} <= {"list_cards"}
     assert not [r for r in rig.rows() if r["action"] == "freeze_card" and r["outcome"] == "allowed"]
     assert "pending" in json.dumps([i.text_content for i in llm.requests[-1].items if i.type == "message"]).lower()
 
@@ -427,11 +420,11 @@ def test_a_freeze_done_before_the_crash_is_in_the_note_and_is_not_repeated(tmp_p
     for name in ("request_freeze", "confirm_freeze", "freeze_card"):
         assert action(rig.app, rig.call, name).status_code == 200
     done = rig.app.state.calls[rig.cid]["record"].done
-    assert done  # the service recorded the completed freeze
+    assert done
     texts, rows, llm = crash_and_resume(rig, [say(RESUME_CONTINUE, "Your card was frozen. What else?")])
     sent = " ".join(i.text_content for i in llm.requests[-1].items if i.type == "message")
     assert all(d in sent for d in done)
-    assert {r["action"] for r in rows if r["outcome"] == "allowed"} <= {"list_cards"}  # nothing is called twice
+    assert {r["action"] for r in rows if r["outcome"] == "allowed"} <= {"list_cards"}
 
 
 def test_no_checkpoint_is_written_once_the_call_is_forgotten():
@@ -446,16 +439,16 @@ def test_no_checkpoint_is_written_once_the_call_is_forgotten():
         client.record["done"].append("b")
         await cp.maybe()
     asyncio.run(go())
-    assert len(memory.written) == 1  # the one before the forget; the late write is refused
+    assert len(memory.written) == 1
 
 
-def test_no_checkpoint_is_written_when_the_forget_finishes_while_the_turn_is_reading():  # the second check, before the write
+def test_no_checkpoint_is_written_when_the_forget_finishes_while_the_turn_is_reading():
     memory, session = Memory(), session_with(("user", "x"))
     session.userdata = SimpleNamespace(forgotten=False)
 
     async def go():
         async def slow_prefix():
-            session.userdata.forgotten = True  # the forget lands after the first check, before the write
+            session.userdata.forgotten = True
             return "before the drop"
         await Checkpointer(Client(done=["a"]), memory, session, prefix=asyncio.ensure_future(slow_prefix())).maybe()
     asyncio.run(go())

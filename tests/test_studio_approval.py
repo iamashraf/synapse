@@ -19,7 +19,7 @@ def test_r0_author_with_stepup_satisfies():
 
 
 def test_r0_without_fresh_stepup_missing():
-    r = judge(required_signers("R0", "alice", frozenset(), "auto"), [row("alice", stepup=NOW - 306)])  # 301 s before it was given
+    r = judge(required_signers("R0", "alice", frozenset(), "auto"), [row("alice", stepup=NOW - 306)])
     assert not r.ok and "fresh_stepup" in r.missing
 
 
@@ -106,19 +106,19 @@ def test_mode_unknown_value_fails_closed():
 
 def test_second_person_low_needs_nobody_and_high_needs_one_non_author():
     assert required_signers("R0", "alice", frozenset(), "second_person").needs == ()
-    rule = required_signers("R1", "alice", frozenset(), "second_person")  # no pool: "other" is judged against the authors
+    rule = required_signers("R1", "alice", frozenset(), "second_person")
     assert judge(rule, []).missing == ("second_approver",)
     assert judge(rule, [row("alice")]).missing == ("self_approval",)
-    assert judge(rule, [row("bob")], authors=frozenset({"bob"})).missing == ("self_approval",)  # any editor is an author
-    assert judge(rule, [row(OWNER, "shell")]).missing == ("second_approver",)  # a shell cosign is not the second person
+    assert judge(rule, [row("bob")], authors=frozenset({"bob"})).missing == ("self_approval",)
+    assert judge(rule, [row(OWNER, "shell")]).missing == ("second_approver",)
     assert judge(rule, [row("bob")]).ok
 
 
 def test_freshness_is_judged_when_the_approval_was_given():
     rule = required_signers("R1", "alice", frozenset(), "second_person")
-    old = ApprovalRow("bob", "browser", "approve", NOW - 3600, NOW - 3610, SHA, GATE)  # an hour ago, 10 s after a step-up
+    old = ApprovalRow("bob", "browser", "approve", NOW - 3600, NOW - 3610, SHA, GATE)
     assert judge(rule, [old]).ok
-    late = ApprovalRow("bob", "browser", "approve", NOW - 3600, NOW - 3910, SHA, GATE)  # 310 s after its step-up
+    late = ApprovalRow("bob", "browser", "approve", NOW - 3600, NOW - 3910, SHA, GATE)
     assert judge(rule, [late]).missing == ("fresh_stepup",)
 
 

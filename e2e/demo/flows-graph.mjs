@@ -6,7 +6,6 @@ const agent = (id, name, tools) => ({ id, type: 'agent', agent: name, tools, max
 const edge = (from, event, to, line) => ({ from, event, to, ...(line ? { line } : {}) });
 
 // A small lost-card flow: front agent (general_help), the lost_card agent, a confirm and a freeze action, a hand-off to a person, one end.
-// It is seeded by API (the console has no New draft yet). Steps added in the editor get ids like say_1 since fc209b5c; before that they were say-1, which the server refuses.
 export const STARTER = {
   schema: 1,
   flow: FLOW,
@@ -53,7 +52,6 @@ export function j7EndState() {
   return g;
 }
 
-// What the UI edit of each editing demo produces from STARTER. Used to prove offline that the saved draft is valid, and to check the saved result.
 export function endState(demo) {
   const g = clone(STARTER);
   if (demo === '05') {

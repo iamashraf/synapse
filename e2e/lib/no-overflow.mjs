@@ -26,7 +26,6 @@ export async function findOverflow(page, rootSelector = 'body', { ignore = '[dat
         const clippedX = clips(cs.overflowX) && el.scrollWidth > el.clientWidth + 1;
         const clippedY = clips(cs.overflowY) && el.scrollHeight > el.clientHeight + 1;
         const r = el.getBoundingClientRect();
-        // The .sr visually-hidden utility is 1px by design.
         const beyond = el !== root && r.width > 0 && r.right > limit && !el.classList.contains('sr');
         if (clippedX || clippedY || beyond) {
           out.push({

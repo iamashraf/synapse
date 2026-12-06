@@ -89,7 +89,7 @@ test('narrated mux end to end with real ffmpeg', { skip: hasFfmpeg ? false : 'ff
 
 test('choppy: short bursts between holes are a stretch, words and pauses are not', () => {
   const pattern = (on, off, times) => Array.from({ length: times }, () => [...Array(on).fill(9000), ...Array(off).fill(0)]).flat();
-  assert.deepEqual(choppy([...Array(50).fill(0), ...pattern(6, 24, 11), ...Array(50).fill(0)]), [[0.5, 3.5, 11]]); // 60 ms bursts, 240 ms holes (seen live)
+  assert.deepEqual(choppy([...Array(50).fill(0), ...pattern(6, 24, 11), ...Array(50).fill(0)]), [[0.5, 3.5, 11]]); // 60 ms bursts, 240 ms holes
   assert.deepEqual(choppy(pattern(40, 10, 20)), []); // 400 ms words, 100 ms pauses
   assert.deepEqual(choppy([...Array(20).fill(0), ...pattern(6, 24, 2), ...Array(20).fill(0)]), []); // two bursts: under the 3 needed
   assert.deepEqual(choppy(pattern(6, 24, 11).map((v) => v && 2000)), []); // too quiet to be the agent's speech at the lock's level
@@ -336,7 +336,7 @@ test('fitPeak: the encode is repeated with a lower ceiling until the file is wit
   const overshoot = (extra) => ({ encode: (tp) => tps.push(tp), measure: () => tps.at(-1) + extra }); // the encode adds `extra` dB
   assert.deepEqual(fitPeak({ lockTp: -2, ...overshoot(0.4) }), { peak: -1.6, tp: -2, tries: 1 });
   tps.length = 0;
-  const r = fitPeak({ lockTp: -2, ...overshoot(0.9) }); // the pilot take: -2 landed at -1.1
+  const r = fitPeak({ lockTp: -2, ...overshoot(0.9) });
   assert.equal(r.tries, 2);
   assert.ok(r.peak <= -1.5 && r.tp < -2, JSON.stringify(r));
   tps.length = 0;

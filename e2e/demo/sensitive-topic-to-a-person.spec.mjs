@@ -3,8 +3,6 @@
 // a bereavement question, an answer ending in REGULATED_OFFER, "Yes please.", the queued line and "Waiting for a person".
 // Seat 2, the desk (demo-agent-1): open from the start and Away (so the chat queues), marker after seat 1. On camera: Ready, the offer
 // with Why "bereavement" and Trigger "regulated_topic", Accept, the transcript, a reply, Hand back to AI, the wrap-up.
-// The knowledge worker sends a KnowledgeAttachment, so call-state's person_note is skipped: the offer has an empty Summary and no
-// verification pill. Not narrated as a sentence; asserted. Storyboard and owner steps: demos/sensitive-topic-to-a-person/README.md.
 import { request } from '@playwright/test';
 import { test, expect, signIn, CALLER, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { narrator, loadLines, loadDurations, lineSeconds, writeCueLog } from './narrate.mjs';
@@ -15,10 +13,10 @@ import { closeDesk, statusButton, setStatus, awaitOffer, offerField, endCallerCh
 const ID = 'sensitive-topic-to-a-person';
 const RING_S = Number(process.env.DEMO_RING_S ?? 20);
 const LINE = 'Branch hours and fees';
-const ASK = 'My mum passed away last year. How do I claim the money in her old account?'; // "passed away": REGULATED_TOPICS bereavement
-const YES = 'Yes please.'; // exactly in knowledge._YES once punctuation is dropped
-const OFFER = 'Our team can help with this directly. Would you like me to pass your question to them?'; // lines.REGULATED_OFFER
-const DOC = 'policy-account-closure-dormant'; // the document that answers it; refused answers offer no regulated hand-off
+const ASK = 'My mum passed away last year. How do I claim the money in her old account?';
+const YES = 'Yes please.';
+const OFFER = 'Our team can help with this directly. Would you like me to pass your question to them?';
+const DOC = 'policy-account-closure-dormant';
 const REPLY = 'I am sorry for your loss. I can help you claim it. May I ask a few details?';
 
 // what is missing for the take, as owner steps; [] when the document is approved for everyone (general_help searches every tag)
@@ -36,10 +34,9 @@ test(`${ID} a sensitive topic goes to a person: the assistant offers a person, a
   const lines = loadLines(ID);
   const dur = loadDurations(`${kase.dir}/narration`);
   const beat = (id) => lineSeconds(lines.find((l) => l.id === id), dur) + 1.5;
-  const need = 3 + ['offer-why', 'offer-trigger', 'accept'].reduce((t, id) => t + beat(id), 0); // 3 s: the offer poll after Ready
+  const need = 3 + ['offer-why', 'offer-trigger', 'accept'].reduce((t, id) => t + beat(id), 0);
   if (need > RING_S - 2) throw new Error(`the offer beats need ${need.toFixed(1)} s and the ring is ${RING_S} s: shorten the lines or raise the queue's ring time`);
 
-  // off camera, before any page: the document the answer needs. An admin API session only; nothing written
   const adm = await request.newContext();
   try {
     await signIn({ request: adm }, 'admin');
@@ -51,9 +48,9 @@ test(`${ID} a sensitive topic goes to a person: the assistant offers a person, a
 
   const log = { marker: 0, cues: [] };
   const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 };
-  const seat = await kase.open('agent'); // seat 2, open from the start: Away off camera
+  const seat = await kase.open('agent');
   const desk = seat.page;
-  const cust = await kase.open('customer'); // seat 1
+  const cust = await kase.open('customer');
   const c = cust.page;
   for (const pg of [desk, c]) pg.setDefaultTimeout(30000);
   const nc = narrator(kase, lines, { page: c, seat: 'customer', ...opts });
@@ -120,8 +117,8 @@ test(`${ID} a sensitive topic goes to a person: the assistant offers a person, a
       logWrite(kase.dir, 'desk status set to Ready');
       const offer = await awaitOffer(desk);
       expect(await offerField(offer, 'Why'), 'the topic the caller\'s words touched').toBe('bereavement');
-      expect(await offerField(offer, 'Trigger'), 'a regulated topic, not a plain request').toBe('regulated_topic'); // a refused answer would read knowledge_refused
-      expect(await offerField(offer, 'Summary'), 'no person_note: the knowledge attachment carries no summary').toBe(''); // asserted, not narrated
+      expect(await offerField(offer, 'Trigger'), 'a regulated topic, not a plain request').toBe('regulated_topic');
+      expect(await offerField(offer, 'Summary'), 'no person_note: the knowledge attachment carries no summary').toBe('');
       const row = (label) => offer.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]');
       await n.point('offer-why', row('Why'), { hold: 1000, pad: 2 });
       await n.point('offer-trigger', row('Trigger'), { hold: 1000, pad: 2 });
@@ -138,7 +135,7 @@ test(`${ID} a sensitive topic goes to a person: the assistant offers a person, a
       const send = desk.getByRole('button', { name: 'Send', exact: true });
       await n.show('reply', box, async () => { await box.click(); await typeSlow(desk, REPLY); await pause(desk, 300); await send.click(); }, { actAt: 1000, hold: 800 });
       await expect(desk.locator('main').getByText('Sent.', { exact: true })).toBeVisible({ timeout: 15000 });
-      await expect(c.locator('.msg.agent .b').last(), 'the customer got the reply').toHaveText(REPLY, { timeout: 30000 }); // asserted, not narrated
+      await expect(c.locator('.msg.agent .b').last(), 'the customer got the reply').toHaveText(REPLY, { timeout: 30000 });
       await n.show('hand-back', handBack, async () => { await clearPointer(desk); await handBack.click(); }, { actAt: 2200, hold: 800 });
       await expect(saveBtn).toBeVisible({ timeout: 30000 });
       await n.show('wrapup', wrapUp, async () => { await pickOption(desk, wrapUp, 'resolved'); await pause(desk, 900); await clearPointer(desk); await saveBtn.click(); }, { actAt: 1500, hold: 800 });

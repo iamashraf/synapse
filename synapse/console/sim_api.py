@@ -28,7 +28,6 @@ log = logging.getLogger("synapse.console")
 TOKEN = re.compile(r"[A-Za-z0-9_-]{16,128}")
 MAX_BODY = 16384
 SECRET_KEYS = frozenset({"keypad_token", "worker_token", "token"})
-# call-state status -> (status, code, words); upstream text never travels on
 MAPPED = {400: (400, "bad_request", "The request is not valid."), 401: (410, "expired", "The call is no longer open."),
           403: (410, "expired", "The call is no longer open."), 404: (503, "dependency_down", "The call service is not available."),
           405: (503, "dependency_down", "The call service is not available."), 409: (409, "conflict", "The call is not in a state that allows this."),
@@ -38,15 +37,15 @@ MAPPED = {400: (400, "bad_request", "The request is not valid."), 401: (410, "ex
 
 @dataclass
 class SimConfig:
-    client: httpx.AsyncClient | None  # base URL = call-state's public listener; read timeout None (the event stream is long-lived)
-    origin: str = ""                  # the console's own origin, as call-state's CALL_ALLOWED_ORIGINS lists it
-    create_per_min: int = 5           # per staff user
-    max_live: int = 3                 # open sim calls per staff user
-    max_streams: int = 2              # per staff session
-    live_seconds: float = 1800.0      # a call's cap; a forgotten one stops counting after this
+    client: httpx.AsyncClient | None
+    origin: str = ""
+    create_per_min: int = 5
+    max_live: int = 3
+    max_streams: int = 2
+    live_seconds: float = 1800.0
     clock: object = time.time
-    customers: frozenset = frozenset()  # CONSOLE_SIM_CUSTOMERS: the demo customer ids a verify may name; empty refuses every id
-    live: dict = field(default_factory=dict)  # staff user id -> open call id -> when it started (the calls a user may touch)
+    customers: frozenset = frozenset()
+    live: dict = field(default_factory=dict)
 
 
 class Body(BaseModel):
@@ -85,7 +84,7 @@ def _scrub(v):
 
 def _refused(r: httpx.Response, create: bool = False) -> ApiError:
     status, code, words = MAPPED.get(r.status_code, (503, "dependency_down", "The call service is not available."))
-    if create and r.status_code in (401, 403):  # a refused create is the console's own setup (origin list), not a closed call
+    if create and r.status_code in (401, 403):
         status, code, words = 503, "dependency_down", "The call service is not available."
     retry = r.headers.get("retry-after", "")
     return ApiError(status, code, words, headers={"Retry-After": retry} if status == 429 and retry.isdigit() else None)
@@ -100,7 +99,7 @@ def build_router(sim: SimConfig) -> APIRouter:
     r = APIRouter(prefix="/api/sim")
     creates = RateLimit(sim.clock, limit=sim.create_per_min, window=60)
     live, pending = sim.live, {}  # pending: creates past the cap check but not yet answered, so concurrent creates cannot overshoot
-    streams: dict[str, int] = {}            # staff session id -> open streams
+    streams: dict[str, int] = {}
 
     def upstream() -> httpx.AsyncClient:
         if sim.client is None:
@@ -171,7 +170,7 @@ def build_router(sim: SimConfig) -> APIRouter:
             raise _down()
         try:
             await audit_off(ctx, who.user.id, "sim.create", f"line:{body.line}:{body.channel}", "allowed", "ok", call_id=d["call_id"])
-        except ApiError:  # no row, no call: close the one just opened
+        except ApiError:
             await send("POST", f"/calls/{d['call_id']}/end", ids(d["call_id"], d["keypad_token"]) if TOKEN.fullmatch(d["keypad_token"]) else {"Origin": sim.origin})
             raise
         mine[d["call_id"]] = sim.clock()
@@ -192,13 +191,13 @@ def build_router(sim: SimConfig) -> APIRouter:
 
     @r.post("/calls/{call_id}/verify", dependencies=[Depends(small)])
     async def verify(call_id: str, body: KeypadBody, request: Request, who: Subject = Depends(require("sim.run")),
-                     x_keypad_token: str = Header("")):  # voice calls: the keypad route (409 until the caller has joined the room)
+                     x_keypad_token: str = Header("")):
         allowed_customer(body.customer_id)
         return await post(call_id, x_keypad_token, "verify", body, who)
 
     @r.post("/calls/{call_id}/verify/start", dependencies=[Depends(small)])
     async def verify_start(call_id: str, body: VerifyStartBody, request: Request, who: Subject = Depends(require("sim.run")),
-                           x_keypad_token: str = Header("")):  # chat calls: what the caller page uses
+                           x_keypad_token: str = Header("")):
         allowed_customer(body.customer_id)
         return await post(call_id, x_keypad_token, "caller/chat/verify/start", body, who)
 
@@ -235,7 +234,7 @@ def build_router(sim: SimConfig) -> APIRouter:
         streams[who.sid] = streams.get(who.sid, 0) + 1  # reserved before the await, so concurrent opens cannot overshoot
         open_, up = [True], None
 
-        async def release():  # once: from the body, from the response ending, or from a failed open
+        async def release():
             if open_[0]:
                 open_[0] = False
                 streams[who.sid] -= 1
@@ -249,7 +248,7 @@ def build_router(sim: SimConfig) -> APIRouter:
             h["Last-Event-ID"] = last
         try:
             up = await upstream().send(upstream().build_request("GET", f"/calls/{call_id}/chat/stream", headers=h), stream=True)
-        except BaseException as e:  # a cancelled open gives its slot back too
+        except BaseException as e:
             await release()
             if isinstance(e, httpx.HTTPError):
                 raise _down() from None
@@ -261,7 +260,7 @@ def build_router(sim: SimConfig) -> APIRouter:
         async def gen():
             try:
                 async for chunk in up.aiter_raw():
-                    if not await asyncio.to_thread(signed_in, ctx, who):  # shortcut: checked per chunk, so a silent stream outlives sign-out until its next frame
+                    if not await asyncio.to_thread(signed_in, ctx, who):
                         break
                     yield chunk
             finally:

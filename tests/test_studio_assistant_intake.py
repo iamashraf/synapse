@@ -37,7 +37,7 @@ def test_attachment_limits_count_size_and_name():
         parse_message({"text": "x", "attachments": [att("a", name="../etc")]})
     assert e.value.status == 400
     with pytest.raises(ApiError) as e:
-        parse_message({"text": "x", "approved": True})  # an unknown key
+        parse_message({"text": "x", "approved": True})
     assert e.value.status == 400
     assert intake(msg(attachments=[att("fine"), att("ok", "b.md"), att("ok", "c c")])).attachments[2].name == "c c"
 
@@ -48,7 +48,7 @@ def test_pasted_card_number_blocks_message_and_stores_nothing(tmp_path):
     s = a.create_session("alice", "admin")
     for m in (msg("card 4111 1111 1111 1111 please"), msg(attachments=[att("pan 4111-1111-1111-1111")])):
         with pytest.raises(ApiError) as e:
-            intake(m)  # intake runs before any add_message, so a block means nothing is stored
+            intake(m)
         assert (e.value.status, e.value.code) == (400, "secret_in_message")
     assert a.messages(s.id).items == ()
     st.close()
@@ -87,7 +87,6 @@ def test_block_response_never_echoes_the_secret():
     assert secret not in repr(vars(e)) and secret not in str(e) and e.issues == ()
 
 
-# --- nothing that reads as a PIN reaches the model or the store: blocked, or masked by the shared chain (guard.mask_display)
 import re  # noqa: E402
 
 from synapse.studio.assistant.quoting import render_user_turn  # noqa: E402
@@ -98,7 +97,6 @@ C0_M1 = ["my pin, oh, wait, it's 482", "the security code, the one on the back, 
          "cv2 482", "password is 482", "pass code 482", "security-code 482", "security  code 482", "access code 482",
          "card security number 482", "482 is my cvv", "482, that's the security code", "pin 4;8;2", "pin 4:8:2", "pin 4_8_2", "pin 4+8+2",
          "my PIN is 4 8 2", "pin 482", "pin ٤٨٢", "pin 4​8​2"]
-# number words joined by a bare colon still leak: a colon with spaces only joins single digits ("12:30" stays readable)
 _COLON_WORDS = pytest.mark.xfail(strict=True, reason="number words joined by a bare colon are not joined")
 UNCUED = ["4 8 2 1", "four eight two one", "4_8_2_1", "4;8;2;1", "4+8+2+1", "4:8:2:1",
           "4__8__2__1", "4_;8+:2;_1", "4||8||2||1", "4_|8_|2_|1", pytest.param("four:eight:two:one", marks=_COLON_WORDS)]

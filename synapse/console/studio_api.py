@@ -33,7 +33,7 @@ from .flows_api import catalogue as flow_palette, publish_check
 from .throttle import RateLimit
 
 log = logging.getLogger("synapse.console")
-STUDIO_ROLE = {"flow_designer": "studio_designer"}  # the studio policy's id for the flow designer persona
+STUDIO_ROLE = {"flow_designer": "studio_designer"}
 
 
 def staff_roles(who: Subject) -> str:
@@ -44,13 +44,13 @@ BASE = "/internal/studio/v1/assistant/sessions"
 DRAFTS = "/internal/studio/v1/drafts"
 SID = re.compile(r"s[0-9a-f]{16}")
 PID = re.compile(r"p[0-9a-f]{16}")
-OPAQUE = re.compile(r"[a-z][0-9a-f]{16}")  # the studio's session, proposal and request ids
+OPAQUE = re.compile(r"[a-z][0-9a-f]{16}")
 TIMEOUT = httpx.Timeout(10.0, connect=2.0)
 PASS = {400: "bad_request", 403: "forbidden", 404: "not_found", 409: "conflict", 412: "conflict", 422: "invalid_request", 429: "rate_limited"}
 
 
 def mask(v: Any) -> Any:
-    if isinstance(v, str):  # staff-written definitions and the assistant's words, no caller data: a timeout stays readable
+    if isinstance(v, str):
         return v if OPAQUE.fullmatch(v) else mask_display(v, durations=True)
     if isinstance(v, dict):
         return {k: mask(x) for k, x in v.items()}
@@ -85,7 +85,7 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
         outcome = "ok" if res.status_code < 400 else "denied" if res.status_code in (401, 403) else "error"
         try:
             await asyncio.to_thread(ctx.audit.write, who.user.id, audited, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
-        except Exception as e:  # best effort: the studio has already acted
+        except Exception as e:
             log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
         if res.status_code >= 400:
             code = PASS.get(res.status_code)
@@ -108,13 +108,11 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
             raise ApiError(404, "not_found", "Nothing was found here.")
         return f"{DRAFTS}/{kind}/{name}"
 
-    # review: the whole saved draft, then submit it as a candidate. Approval and activation are not served (spec: step-up)
     @d.get("/{kind}/{name}")
     async def draft_get(kind: str, name: str, request: Request, who: Subject = Depends(require(ACTION))):
         if kind != "flow":
             return await proxy(request, who, "GET", draft(kind, name), "studio.draft.read")
-        # a flow body holds ids, numbers and one staff-written description, no caller data: the graph the editor saves back is
-        # built from it as stored (masking it would turn a hand Save into a rewrite); only the `body` shown stays masked
+        # a flow body holds no caller data: the graph the editor saves is built from it as stored; only the shown `body` is masked
         res = await proxy(request, who, "GET", draft(kind, name), "studio.draft.read", plain=True)
         data = json.loads(res.body)
         return Response(json.dumps({**mask(data), "graph": graph_of(data.get("body"))}), res.status_code, media_type="application/json")
@@ -127,7 +125,7 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
     async def create(request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "POST", BASE, "studio.chat.open")
 
-    @r.delete("/sessions/{s}")  # the admin ends their own chat: it frees one of the three open slots
+    @r.delete("/sessions/{s}")
     async def close(s: str, request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "DELETE", f"{BASE}/{sid(s)}", "studio.chat.close")
 
@@ -155,15 +153,13 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
     return top
 
 
-# -- the lifecycle (plan 2026-11-28): /api/studio/<tail> -> /internal/studio/v1/<tail>, one to one ---------------------------
 
 LC_BASE = "/internal/studio/v1"
-KINDS = ("tool", "guardrail", "policy", "template", "agent", "flow", "binding")  # = synapse.studio.store.KINDS (a test checks)
-NAME = re.compile(r"[a-z][a-z_]{0,31}")  # = synapse.studio.blocks.common.NAME (a test checks)
+KINDS = ("tool", "guardrail", "policy", "template", "agent", "flow", "binding")
+NAME = re.compile(r"[a-z][a-z_]{0,31}")
 DRAFT_CAP, BODY_CAP, STEPUP_CAP = 64 * 1024, 8 * 1024, 1024
 SHA = re.compile(r"[0-9a-f]{64}")
 ISO = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)?")
-# the request headers the studio reads, each pattern-checked; anything else the browser sent stays here
 FORWARD = {"if-match": re.compile(r'"?([0-9]{1,9}|[0-9a-f]{64})"?'), "if-none-match": re.compile(r"\*"),
            "idempotency-key": re.compile(r"[0-9a-fA-F-]{36}")}
 QUERY = {"from": re.compile(r"v[0-9]{3}|draft"), "to": re.compile(r"v[0-9]{3}|draft"), "version": VERSION,
@@ -171,10 +167,10 @@ QUERY = {"from": re.compile(r"v[0-9]{3}|draft"), "to": re.compile(r"v[0-9]{3}|dr
 # keys whose values are shas, times and page cursors: they pass ONLY on a full match; staff-written subtrees never pass unmasked
 SAFE = {"sha256": SHA, "version_sha": SHA, "report_sha": SHA, "catalogue_sha256": SHA, "floor_sha256": SHA,
         "packs_sha256": SHA, "created_at": ISO, "updated_at": ISO, "at": ISO, "next": QUERY["after"]}
-STAFF_TEXT = ("body", "changes")  # the gate report is the studio's own facts: its shas pass by key like the rest
+STAFF_TEXT = ("body", "changes")
 ETAG = re.compile(r'"[0-9]{1,9}"')
 NOT_FOUND = "Nothing was found here."
-STUDIO_ERRORS = {  # studio status -> (console status, code, fixed message)
+STUDIO_ERRORS = {
     400: (400, "bad_request", "The studio did not accept this request."),
     403: (403, "forbidden", "You are not allowed to do this."),
     404: (404, "not_found", NOT_FOUND),
@@ -187,8 +183,8 @@ STUDIO_ERRORS = {  # studio status -> (console status, code, fixed message)
     429: (429, "rate_limited", "Too many requests. Try again later."),
 }
 ISSUES_MAX = 50
-CHECK_CATALOGUE_TTL = 10.0  # seconds
-CHECKS_PER_MINUTE = 240  # a debounced check runs about once a second while typing
+CHECK_CATALOGUE_TTL = 10.0
+CHECKS_PER_MINUTE = 240
 
 
 def lc_mask(v: Any, key: str | None = None) -> Any:
@@ -214,7 +210,7 @@ def studio_error(res: httpx.Response, challenge: str | None = None) -> ApiError:
         e = None
     e = e if isinstance(e, dict) else {}
     status, scode = res.status_code, e.get("code")
-    if status not in STUDIO_ERRORS:  # 401 (the gateway's identity was refused) and 5xx: the dependency failed
+    if status not in STUDIO_ERRORS:
         return ApiError(503 if status == 503 else 502, "dependency_down", "The studio refused or failed.")
     out, code, message = STUDIO_ERRORS[status]
     details: dict = {"studio_code": scode if isinstance(scode, str) and re.fullmatch(r"[a-z_]{1,40}", scode) else None}
@@ -232,17 +228,16 @@ def studio_error(res: httpx.Response, challenge: str | None = None) -> ApiError:
     if status == 403 and details.get("reason") == "step-up required":
         code, message = "step_up_required", "Enter your password again to do this."
         if challenge is not None:
-            details["challenge"] = challenge  # the digest of the refused request: a step-up for it pays for it once
+            details["challenge"] = challenge
     return ApiError(out, code, message, details)
 
 
 class StepUpBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     password: str = Field(max_length=256)
-    challenge: str = Field(pattern=r"^[0-9a-f]{64}$")  # from the step_up_required answer it pays for
+    challenge: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-# (method, console path under /api/studio, console action, audited verb); the studio path is the same tail under LC_BASE
 B = "/blocks/{kind}/{name}"
 V = B + "/versions/{v}"
 LIFECYCLE = (
@@ -302,7 +297,6 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
         for k, rx in FORWARD.items():
             if (x := request.headers.get(k)) is not None and rx.fullmatch(x.strip()):
                 headers[k] = x.strip()
-        # this exact request, as forwarded: a grant minted for it pays for it once (stepup.py)
         challenge = None if method == "GET" else grants.digest(who.user.name, method, request.url.path,
                                                                headers.get("if-match", ""), raw or b"")
         paid = challenge is not None and await run_in_threadpool(
@@ -319,7 +313,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
         try:
             if not quiet:
                 await asyncio.to_thread(ctx.audit.write, who.user.id, verb, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
-        except Exception as e:  # best effort: the studio has already acted
+        except Exception as e:
             log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
         if res.status_code >= 400:
             raise studio_error(res, challenge)
@@ -339,12 +333,12 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
             if not _valid_path(request.path_params):
                 raise ApiError(404, "not_found", NOT_FOUND)
             raw = await read_body(request, cap) if method != "GET" else None
-            graphed = (method, path) == ("GET", V) and request.path_params["kind"] == "flow"  # B2c: a flow version also as a graph
+            graphed = (method, path) == ("GET", V) and request.path_params["kind"] == "flow"
             status, data, etag = await forward(request, who, method, request.url.path.removeprefix("/api/studio"), verb, raw, plain=graphed)
-            if graphed:  # the graph comes from the body as stored (see draft_get); the body shown is masked
+            if graphed:
                 data = {**lc_mask(data), "graph": graph_of(data.get("body"))}
             return Response(json.dumps(data), status, media_type="application/json", headers={"ETag": etag} if etag else None)
-        endpoint.__name__ = "studio_" + re.sub(r"[^a-z]+", "_", f"{method} {path}".lower()).strip("_")  # unique operation ids
+        endpoint.__name__ = "studio_" + re.sub(r"[^a-z]+", "_", f"{method} {path}".lower()).strip("_")
         return endpoint
 
     for method, path, action, verb in LIFECYCLE:
@@ -360,7 +354,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
             raise ApiError(422, "invalid_request", "The request has the wrong shape.")
         return body["graph"]
 
-    @r.put("/drafts/flow/{name}")  # B2: save the canvas; the studio PUT draft answers 412 on a stale rev and 428 with no precondition
+    @r.put("/drafts/flow/{name}")
     async def put_flow_draft(name: str, request: Request, who: Subject = Depends(require("studio.build"))):
         if not NAME.fullmatch(name):
             raise ApiError(404, "not_found", NOT_FOUND)
@@ -375,7 +369,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
         status, data, etag = await forward(request, who, "PUT", f"/blocks/flow/{name}/draft", "studio.draft_save", raw)
         return Response(json.dumps(data), status, media_type="application/json", headers={"ETag": etag} if etag else None)
 
-    cached: list = [0.0, None]  # [expires at, Catalogue]: the check path's copy, short-lived so a promoted tool shows within seconds
+    cached: list = [0.0, None]
 
     async def studio_catalogue(request: Request, who: Subject, quiet: bool = False) -> Catalogue:
         if quiet and cached[1] is not None and clock() < cached[0]:
@@ -388,12 +382,10 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
             cached[:] = [clock() + CHECK_CATALOGUE_TTL, cat]
         return cat
 
-    @r.get("/flow-catalogue")  # B2b: the /api/catalogue shape, from the studio's active set
+    @r.get("/flow-catalogue")
     async def flow_catalogue(request: Request, who: Subject = Depends(require("studio.read"))):
         return flow_palette(PROMPTS_ROOT, await studio_catalogue(request, who))
 
-    # B2b: the /api/flows/validate shape, against the studio's catalogue. Read-only and debounced per edit: like validate it writes
-    # no audit row, and it has its own bucket so a run of checks never starves Save or the chat.
     check_limit = (RateLimit(clock, limit=CHECKS_PER_MINUTE), "Too many checks. Try again in a minute.")
 
     @r.post("/flow-check")
@@ -405,7 +397,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
     def _stepup(ctx, who: Subject, body: StepUpBody, device: str):
         u = who.user
         dev = ctx.throttle.device_bucket(u.id, device)
-        busy = _guarded(ctx, u.id, str(u.id), dev)  # the same bucket and scrypt slot as a password change
+        busy = _guarded(ctx, u.id, str(u.id), dev)
         if busy is not None:
             audit(ctx, u.id, "studio.stepup", "stepup", "denied", "locked")
             return busy

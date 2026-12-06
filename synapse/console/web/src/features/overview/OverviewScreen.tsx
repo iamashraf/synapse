@@ -21,7 +21,6 @@ interface CardProps<T> {
   readonly children: (data: T) => ReactNode;
 }
 
-/** One card: the four states in one place so every card behaves the same. */
 function Card<T>({ title, to, page, q, empty = null, wide = false, children }: CardProps<T>) {
   const e = q.error;
   let body: ReactNode;

@@ -1,4 +1,4 @@
-// Shared by the build demos (BD02 to BD13): the DEMO_CONFIRM guard, a narrated admin seat, and seeding of throwaway flows through the console API.
+// Shared by the build demos: the DEMO_CONFIRM guard, a narrated admin seat, and seeding of throwaway flows through the console API.
 // Seeding is append-only (every write is a new version) and goes through flows-lib's write log, so flows/ is backed up before the first write.
 import { userInfo } from 'node:os';
 import { expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
@@ -17,7 +17,7 @@ export const BLUR_OWNER = `new MutationObserver(() => { for (const el of documen
 // One narrated seat: signs in, opens `path`, puts the Demo data tag on. Returns { context, page, n, csrf }. The marker is the caller's to flash.
 export async function openAs(kase, id, role, path, { label = 'admin' } = {}) {
   const { context, page } = await kase.open(label, { initScript: BLUR_OWNER });
-  page.setDefaultTimeout(30000); // no action may hang past the run's alarm
+  page.setDefaultTimeout(30000);
   const n = narrator(kase, loadLines(id), { page, captionPos: { top: 12 }, tailMs: 1100, gap: 0 });
   const csrf = await signIn(context, role);
   await page.goto(`${CONSOLE}${path}`);

@@ -1,4 +1,3 @@
-/** Every visible string of the Customer locks screen. No em dashes. */
 import type { LockKind } from './queries';
 
 export const messages = {

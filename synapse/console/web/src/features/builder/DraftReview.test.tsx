@@ -13,7 +13,6 @@ beforeEach(() => {
   setFixtureUser('admin');
 });
 
-/** Chat, then save the proposal by hand, then open its draft. */
 const reviewSaved = async () => {
   renderApp('/builder');
   await userEvent.click(await screen.findByRole('button', { name: 'Start chat' }));

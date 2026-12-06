@@ -49,7 +49,6 @@ export default function WorkspaceScreen() {
   const [narrowSlot, setNarrowSlot] = useState<HTMLElement | null>(null);
   const [asking, setAsking] = useState<'discard' | 'top' | 'leave' | null>(null);
   const [note, setNote] = useState('');
-  // a step selected opens the Step settings tab (1024 to 1439), and closing it goes back to the chat
   const onDockOpen = useCallback((open: boolean) => { setMidTab(open ? 'step' : 'chat'); }, []);
   const last = useRef<number | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -65,7 +64,6 @@ export default function WorkspaceScreen() {
     last.current = rev;
   }, [rev]);
 
-  // F6 walks canvas, step settings and chat, as the browser does between panes
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // a modal dialog holds focus: F6 must not walk out of it
@@ -138,9 +136,7 @@ export default function WorkspaceScreen() {
     );
     const shell: EditorShell = {
       tabs, strips, saveLabel: m.save, onDockOpen, oneToolbar: true,
-      // the 75 percent floor crops a wide flow once the dock opens; it stays for the narrow layout, where the canvas pans
       ...(layout === 'narrow' ? {} : { fitFloor: 0.5 }),
-      // the chat tab is off screen at this width: the strip carries the way out
       ...(voice && layout === 'narrow' ? { lockAction: <Button size="sm" onClick={stopVoice}>{chat.voice.stopShort}</Button> } : {}),
       ...(lost !== null || behind !== null ? { saveBlocked: m.saveBlocked } : {}),
       ...(layout === 'mid' ? { dockSlot: midSlot } : layout === 'narrow' ? { dockSlot: narrowSlot } : {}),

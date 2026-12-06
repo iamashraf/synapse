@@ -1,6 +1,5 @@
 import type { DISPOSITIONS } from './myCalls';
 
-/** Every visible string of the My calls page. */
 export const m = {
   title: 'My calls',
   intro: 'Calls and chats you handled, newest first. Only your own. Read only.',

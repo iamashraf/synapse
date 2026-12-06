@@ -15,7 +15,7 @@ class KeyRing:
         self.reload()
 
     def reload(self) -> None:
-        """Re-read the folder (after keygen, for rotation)."""
+        """Re-read the key folder."""
         d = self.dir
         if not d.is_dir():
             raise ValueError(f"audit key folder {d} is missing")

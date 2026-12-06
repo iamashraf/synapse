@@ -1,4 +1,4 @@
-"""Every credential a service reads from its environment goes through synapse.providers.secrets (decision 0110):
+"""Every credential a service reads from its environment goes through synapse.providers.secrets:
 an AST scan of synapse/ for env reads (os.environ, os.getenv, env.get, env[...]) of a credential-looking name, and for
 open() of a /run/secrets path, outside the reader module."""
 import ast
@@ -10,7 +10,6 @@ from synapse.providers.secrets import ALLOWED_NAMES, SECRET_NAME
 ROOT = Path(__file__).resolve().parents[1]
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]+")
 READER = ROOT / "synapse/providers/secrets.py"
-# the offline simulator fills fake LiveKit values with setdefault (synapse/sim/runner.py); it reads nothing
 SIMULATOR = ROOT / "synapse/sim/runner.py"
 
 
@@ -57,16 +56,13 @@ def test_the_scan_catches_the_old_reads(tmp_path):
         ROOT = old
 
 
-# Literal credential names outside a secret_from_env call: the reads above miss `name = "X"; os.environ[name]`, so any such
-# literal fails unless it is listed here with its reason. shortcut: a name built at run time ("LIVEKIT_" + "API_SECRET") still
-# passes; upgrade to a runtime guard (an os.environ wrapper) if that pattern ever appears.
 LITERAL_ALLOWED = {
-    ("synapse/providers/registry.py", "ANTHROPIC_API_KEY"),  # named only to refuse it in the environment
+    ("synapse/providers/registry.py", "ANTHROPIC_API_KEY"),
     ("synapse/providers/registry.py", "ANTHROPIC_AUTH_TOKEN"),
-    ("synapse/setup/registry.py", "LANGFUSE_NEXTAUTH_SECRET"),  # host-side names of regenerable values, never read
+    ("synapse/setup/registry.py", "LANGFUSE_NEXTAUTH_SECRET"),
     ("synapse/setup/registry.py", "LANGFUSE_REDIS_AUTH"),
     ("synapse/setup/registry.py", "LANGFUSE_VIEWER_PASSWORD"),
-    ("synapse/sim/runner.py", "LIVEKIT_API_SECRET"),  # the offline simulator's fake value (setdefault)
+    ("synapse/sim/runner.py", "LIVEKIT_API_SECRET"),
 }
 
 
@@ -91,7 +87,7 @@ def test_the_literal_guard_catches_indirection(tmp_path):
     old, ROOT = ROOT, tmp_path
     try:
         assert sorted(o.split(" ", 1)[1] for o in literals(p)) == ["LANGFUSE_SECRET_KEY", "LIVEKIT_API_SECRET"]
-        assert [o.split(" ", 1)[1] for o in offenders(p)] == ["LANGFUSE_SECRET_KEY"]  # the dict(os.environ)[...] read itself
+        assert [o.split(" ", 1)[1] for o in offenders(p)] == ["LANGFUSE_SECRET_KEY"]
     finally:
         ROOT = old
 
@@ -108,9 +104,7 @@ def _calls_in(path: Path, fn: str) -> list[tuple[str, str]]:
 
 
 def test_the_livekit_secret_is_read_only_at_start_never_in_a_job_process():
-    # The LiveKit SDK copies the pair into the worker's own environment (LIVEKIT_API_SECRET beside LIVEKIT_API_SECRET_FILE),
-    # and job processes inherit it. Under SYNAPSE_REQUIRE_SECRET_FILES=1 a check there would refuse, so the reads and the
-    # start-up check stay in the main process: main()/use_livekit_credentials in the worker, create_app in call-state.
+    # Job processes inherit the secret in their environment, so the reads and the start-up check stay in the main process.
     worker = [c for p in (ROOT / "synapse/workers").rglob("*.py") for c in _calls_in(p, "secret_from_env") + _calls_in(p, "check_secret_env")]
     assert sorted(worker, key=str) == [("use_livekit_credentials", "LIVEKIT_API_SECRET"), ("use_livekit_credentials", None)]
     reads = [(str(p.relative_to(ROOT)), c) for p in (ROOT / "synapse").rglob("*.py") if p != READER

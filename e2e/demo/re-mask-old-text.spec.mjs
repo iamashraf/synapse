@@ -1,4 +1,4 @@
-// Demo re-mask-old-text (PL08): stored text written before a masker fix is masked again; the dry run only counts; a second run changes nothing.
+// Demo re-mask-old-text: stored text written before a masker fix is masked again; the dry run only counts; a second run changes nothing.
 // Narrated, one seat: `operator` (terminal.mjs). Storyboard and owner steps: demos/re-mask-old-text/README.md.
 // OFF CAMERA first: pl_scratch.py builds two made-up stores (call-state and memory shapes, one short PIN "482" in clear) under $DEMO_OUT/<id>/scratch.
 // The real stores are never read or written. --apply refuses while call-state or memory answers on 8800/8801, so the scratch runs name two unused ports

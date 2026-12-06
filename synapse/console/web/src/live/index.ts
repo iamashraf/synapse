@@ -1,4 +1,3 @@
-/** The public surface of live/. */
 export { LiveBanner } from './LiveBanner';
 export {
   LiveProvider,

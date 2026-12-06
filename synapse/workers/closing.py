@@ -1,14 +1,8 @@
-"""The end_call tool: the caller is done. The model decides that, as it decides a transfer. The first call asks once for
-brief feedback; the next call (after the caller answers or declines) says goodbye and ends the call. Code speaks both
-lines. A plain answer ("yes, very helpful, thanks", "no it was not") never reaches the model: code says the goodbye
-(is_feedback). Anything with another word in it may be a new request, and the model decides. A caller silent after the ask gets the goodbye from away.py. The goodbye plays in full, the session closes, and
-agent.py then ends the job; its closed report ends the call in call-state, which deletes the room, so the caller's page
-shows the end. The spoken answer is kept in the call's transcript only; nothing else stores it.
+"""The end_call tool: the caller is done. The first call asks once for brief feedback; the next call says goodbye and
+ends the call. Code speaks both lines. A plain answer to the feedback question never reaches the model: code says the
+goodbye (is_feedback). The spoken answer is kept in the call's transcript only.
 
-The tool is on unless SYNAPSE_CLOSING_FEEDBACK=0: it is model input, so the registry's recorded token counts are measured
-with it. Off, every agent is built as before the tool existed. A knowledge agent's code answers acknowledgements itself, so
-there a short goodbye ("thanks, bye") reaches close() from code (knowledge.py). end() is not behind the flag: it is every
-end the assistant makes (goodbye, silence, turn cap, no colleague, flow end, model failure)."""
+The tool is on unless SYNAPSE_CLOSING_FEEDBACK=0. end() is not behind the flag: it is every end the assistant makes."""
 import logging
 import os
 import re
@@ -29,8 +23,7 @@ DESCRIPTION = ("Call this when the caller says they have nothing more and want t
                "Say nothing yourself when you call it.")
 REFUSED = "The call cannot end now. Nothing was said. Carry on helping the caller."
 
-# every word a plain answer to the feedback question may hold. A closed list on purpose: one word outside it and the model
-# decides, so a new request is never hung up on. No question words, no "my", "i", "need", "want" or "more".
+# a closed list: one word outside it and the model decides, so a new request is never hung up on
 _FEEDBACK_WORDS = frozenset("""yes yeah yep no nope not it it's its that that's was is wasn't isn't very really quite so pretty too bit
 a the call at all and but good great fine okay ok alright right helpful unhelpful useful useless quick fast slow easy clear
 nice lovely perfect excellent brilliant amazing happy bad poor terrible nothing everything thanks thank you much cheers
@@ -96,7 +89,7 @@ def say_goodbye(session, deps) -> None:
 
 
 def close(session, deps) -> None:
-    """The caller is done: the first time, ask for feedback; once asked (the answer, a refusal, or a second "I'm done"), the goodbye."""
+    """The first time, ask for feedback; once asked, the goodbye."""
     if deps.closing:
         say_goodbye(session, deps)
     else:
@@ -111,7 +104,7 @@ def make_end_call_tool():
         if not can_close(deps, session):
             return REFUSED
         agent = session.current_agent
-        if agent._claim == "end" or not agent._claim_turn("end"):  # a second call this turn, or a transfer or action holds it
+        if agent._claim == "end" or not agent._claim_turn("end"):
             raise StopResponse()
         close(session, deps)
         raise StopResponse()

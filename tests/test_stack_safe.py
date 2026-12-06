@@ -14,20 +14,18 @@ def fn(name, end):
 
 
 def test_up_studio_and_the_rest_never_tear_down():
-    # everything except the explicit down() and reset()
     safe = TEXT.replace(fn("down", "data_dir() {"), "").replace(fn("reset", "status() {"), "")
-    # one named exception: recreate removes the stateless console-tls sidecar, by its exact name, and creates it again
     sidecar = "command podman rm -f synapse-console-tls-1 >/dev/null ||"
     assert safe.count(sidecar) == 1 and sidecar in fn("recreate", "recreate_up() {")
     safe = safe.replace(sidecar, "")
     assert not DESTRUCTIVE.search(safe), DESTRUCTIVE.search(safe)
-    assert "compose down" in fn("down", "data_dir() {")  # the explicit path still exists
+    assert "compose down" in fn("down", "data_dir() {")
 
 
 def test_partial_up_is_additive():
     up = fn("up", "seed_langfuse_viewer() {")
     assert "--no-recreate" in up and "partial=1" in up
-    assert "[ \"$partial\" = 1 ]" in up  # our own containers' ports are not a stranger
+    assert "[ \"$partial\" = 1 ]" in up
 
 
 def fake_podman(tmp_path):
@@ -43,7 +41,7 @@ def test_down_and_reset_refuse_without_the_flag(tmp_path):
     for cmd in (["down"], ["reset", "--yes"]):
         r = subprocess.run(["sh", str(STACK), *cmd], capture_output=True, text=True, timeout=30, env=env)
         assert r.returncode != 0 and "STACK_CONFIRM_DESTROY=1" in r.stderr
-    assert not (tmp_path / "podman.log").exists()  # not even podman was called
+    assert not (tmp_path / "podman.log").exists()
 
 
 def test_gate_sits_before_any_work_in_the_dispatch():

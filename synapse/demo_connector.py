@@ -20,7 +20,7 @@ BODY = json.dumps({"branch": "Demo Branch", "hours": "Mon-Fri 09:00-17:00", "pho
 
 
 FX = {"EUR": 0.92, "GBP": 0.79, "USD": 1.0, "INR": 83.2}
-ATM = {"DWN": "down"}  # any other code is up
+ATM = {"DWN": "down"}
 
 
 def table(parts: list[str]):

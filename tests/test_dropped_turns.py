@@ -48,4 +48,4 @@ async def test_a_held_turn_keeps_its_record_path(monkeypatch):
     msg = llm.ChatMessage(role="user", content=[SAID])
     with pytest.raises(StopResponse):
         await a.on_user_turn_completed(llm.ChatContext(), msg)
-    assert history == [msg] and emitted == []  # as before: the queue's own record (history and context)
+    assert history == [msg] and emitted == []

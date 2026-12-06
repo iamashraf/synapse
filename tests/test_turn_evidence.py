@@ -1,4 +1,4 @@
-"""Task 7a item 7: what the next latency measurement needs, in the turn metrics line, with no caller or model text."""
+"""What the next latency measurement needs, in the turn metrics line, with no caller or model text."""
 import json
 import logging
 import re
@@ -39,10 +39,10 @@ def test_a_tool_turn_carries_every_request_each_ones_first_output_the_tool_time_
     (line,) = lines_of(caplog)
     assert line["model_requests"] == 2 and len(line["model_ttft"]) == 2 and all(t >= 0 for t in line["model_ttft"])
     assert set(line["tool_s"]) == {"list_cards"} and len(line["tool_s"]["list_cards"]) == 1 and line["tool_s"]["list_cards"][0] >= 0
-    assert "list_cards" in line["call_s"]  # the worker's own call to call-state, under the route's name
+    assert "list_cards" in line["call_s"]
     assert line["tts_ttfb_s"] and line["first_audio_s"] >= 0 and line["model_cancelled"] == 0
     assert set(line) >= {"model_requests", "model_ttft", "model_cancelled", "tts_ttfb_s", "stt_s", "tool_s", "call_s", "first_audio_s"}
-    assert line["end_of_turn_s"] == END_OF_TURN_S  # the agent's own turn hook (base.py) read it off the caller's message
+    assert line["end_of_turn_s"] == END_OF_TURN_S
 
 
 def test_the_line_has_no_text_and_no_call_id_in_a_route_name(tmp_path, caplog):
@@ -56,7 +56,7 @@ def test_the_line_has_no_text_and_no_call_id_in_a_route_name(tmp_path, caplog):
     for word in ("4821", "PIN", "two cards", "debit", h.call_id):
         assert word not in text.replace(f'"call_id": "{"c1"}"', "")
     names = set(line["tool_s"]) | set(line["call_s"])
-    assert all(re.fullmatch(r"[a-z_]{1,32}", n) for n in names)  # identifiers, never text
+    assert all(re.fullmatch(r"[a-z_]{1,32}", n) for n in names)
     values = [v for k in ("model_ttft", "tts_ttfb_s", "stt_s") for v in line[k]] + [v for d in (line["tool_s"], line["call_s"]) for vs in d.values() for v in vs]
     assert all(isinstance(v, int | float) for v in values)
 
@@ -70,7 +70,7 @@ def test_the_handoff_records_its_service_calls_and_the_first_audio_is_on_the_fir
     assert len(got) >= 2
     assert {"handoff", "record", "joined"} <= set(got[0]["call_s"]) | set(got[1]["call_s"])
     first = [g for g in got if "first_audio_s" in g]
-    assert len(first) == 1 and first[0] is got[0]  # only the first spoken line after the turn
+    assert len(first) == 1 and first[0] is got[0]
     assert "transfer" in got[0]["tool_s"]
 
 
@@ -109,7 +109,7 @@ def test_the_end_of_turn_delay_rides_on_the_first_line_after_the_turn_only():
     assert e.take(SimpleNamespace(metrics={}))["end_of_turn_s"] == 0.712
     assert "end_of_turn_s" not in e.take(SimpleNamespace(metrics={}))
     for message in (None, SimpleNamespace(metrics=None), SimpleNamespace(metrics={"end_of_turn_delay": "0.5"})):
-        e.turn_ended(message)  # no message (a hook run alone), a typed turn's empty metrics, a non-number
+        e.turn_ended(message)
         assert "end_of_turn_s" not in e.take(SimpleNamespace(metrics={}))
 
 
@@ -119,7 +119,7 @@ def test_the_library_metrics_are_read_by_type_and_a_cancelled_request_is_counted
     e._metric(SimpleNamespace(type="llm_metrics", ttft=-1.0, cancelled=True))
     e._metric(SimpleNamespace(type="stt_metrics", duration=0.31))
     e._metric(SimpleNamespace(type="tts_metrics", ttfb=0.4))
-    e._metric(SimpleNamespace(type="vad_metrics"))  # not kept
+    e._metric(SimpleNamespace(type="vad_metrics"))
     out = e.take(SimpleNamespace(metrics={}))
     assert out["model_ttft"] == [0.623, -1.0] and out["model_cancelled"] == 1 and out["stt_s"] == [0.31] and out["tts_ttfb_s"] == [0.4]
 
@@ -131,7 +131,7 @@ def test_each_model_request_is_costed_by_its_model_and_the_summary_is_logged(cap
     e.attach(SimpleNamespace(llm=llm))
     e._metric(SimpleNamespace(type="llm_metrics", ttft=0.5, cancelled=False, prompt_tokens=1_000_000,
                               prompt_cached_tokens=0, cache_creation_tokens=0, completion_tokens=1_000_000))
-    assert e.ledger.cost_usd("voice") == pytest.approx(12.0)  # sonnet: 2 in + 10 out per million
+    assert e.ledger.cost_usd("voice") == pytest.approx(12.0)
     with caplog.at_level(logging.INFO):
         assert log_usage_summary(e.ledger, "c1", None, logging.getLogger("t"), service="agent")["total"]["cost_usd"] == pytest.approx(12.0)
 
@@ -146,7 +146,7 @@ def test_the_lists_are_bounded_and_the_rest_counted():
 
 def test_a_route_that_is_not_a_plain_name_is_filed_as_other():
     e = TurnEvidence()
-    e.call("ab" * 16 + "-1", 0.1)  # nothing like an id or a query may become a key
+    e.call("ab" * 16 + "-1", 0.1)
     assert list(e.take(SimpleNamespace(metrics={}))["call_s"]) == ["other"]
 
 
@@ -168,7 +168,7 @@ def test_the_entrypoint_adds_the_evidence_to_assistant_lines_only(monkeypatch, c
 
 
 def test_timing_a_tool_leaves_what_the_model_is_told_about_it_unchanged():
-    """Tool names, descriptions and parameters are model input: compared at 7b174b9 (before 7a) by hand, pinned here."""
+    """Tool names, descriptions and parameters are model input: pinned here."""
     from livekit.agents.llm import ToolContext
 
     from synapse.workers.front_door import FrontDoor
@@ -195,17 +195,17 @@ def test_each_end_of_turn_prediction_is_logged_with_numbers_only(caplog):
     seen = []
     original = AgentActivity.on_eot_prediction
     try:
-        AgentActivity.on_eot_prediction = lambda self, ev: seen.append(ev)  # stands in for the SDK's own body
+        AgentActivity.on_eot_prediction = lambda self, ev: seen.append(ev)
         log_eot_predictions()
-        log_eot_predictions()  # idempotent: one line per prediction, not two
+        log_eot_predictions()
         act = SimpleNamespace(_session=SimpleNamespace(userdata=SimpleNamespace(call_id="c1")))
         ev = EotPredictionEvent(probability=0.2, threshold=0.36, inference_duration=0.012, delay=0.41)
         caplog.set_level("INFO", logger="synapse.workers.common")
         AgentActivity.on_eot_prediction(act, ev)
-        AgentActivity.on_eot_prediction(SimpleNamespace(), ev)  # no session: still calls through, never raises
+        AgentActivity.on_eot_prediction(SimpleNamespace(), ev)
     finally:
         AgentActivity.on_eot_prediction = original
-    assert seen == [ev, ev]  # the SDK's hook always runs
+    assert seen == [ev, ev]
     lines = [json.loads(r.getMessage()) for r in caplog.records if r.getMessage().startswith('{"event": "eot_prediction"')]
     assert lines[0] == {"event": "eot_prediction", "call_id": "c1", "probability": 0.2, "threshold": 0.36, "long_wait": True,
                         "delay_s": 0.41, "inference_s": 0.012}
@@ -222,10 +222,10 @@ def test_a_turn_carries_the_voice_models_cost_of_its_own_requests_only():
     e.attach(SimpleNamespace(llm=SimpleNamespace(model="claude-sonnet-5-5", on=lambda *a: None)))
     _request(e)
     _request(e)
-    assert e.take(SimpleNamespace(metrics={}))["cost_usd"] == pytest.approx(24.0)  # two requests: 12 each
+    assert e.take(SimpleNamespace(metrics={}))["cost_usd"] == pytest.approx(24.0)
     _request(e, 500_000)
-    assert e.take(SimpleNamespace(metrics={}))["cost_usd"] == pytest.approx(6.0)  # the next turn starts at zero
-    assert "cost_usd" not in e.take(SimpleNamespace(metrics={}))  # no request: no cost, not a zero
+    assert e.take(SimpleNamespace(metrics={}))["cost_usd"] == pytest.approx(6.0)
+    assert "cost_usd" not in e.take(SimpleNamespace(metrics={}))
 
 
 def test_an_unpriced_request_leaves_the_turn_unpriced_not_free():

@@ -1,19 +1,14 @@
-// Demo builder-chat-drafts-a-block: narrated, one seat (admin). Like builder-chat-drafts-a-flow, for a guardrail block (one of guardrail, policy, template,
-// agent; studio/blocks/*). A stricter guardrail is proposed and saved as a draft; a guardrail looser than the floor is proposed and the validator marks it
-// "Not valid", with its reason and no Save button. Storyboard: demos/builder-chat-drafts-a-block/README.md. Written against the current console
-// (features/builder) and studio/blocks/guardrail.py, not run live.
-// NEEDS the studio assistant (`studio` profile, ant login) and MODEL CREDIT (two assistant turns). The spec asserts structure (cards and their status), never the
-// reply's wording. The second beat needs the assistant to PROPOSE the loose guardrail; if it only declines in words the spec fails there (README: retake).
+// Demo builder-chat-drafts-a-block: narrated, one seat (admin). A guardrail block is proposed in the builder chat and saved as a draft; one looser than the floor is marked "Not valid".
+// NEEDS the studio assistant (`studio` profile, ant login) and MODEL CREDIT (two assistant turns). Asserts structure, never the reply's wording.
 // LEAVES: one draft guardrail in the studio store (no delete), an invalid proposal (kept in the chat only) and one empty chat session. Names carry 4 random
 // characters. Nothing is published or promoted. Refuses without DEMO_CONFIRM=1 and DEMO_CREDIT_CONFIRM=1.
-// Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_CREDIT_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/builder-chat-drafts-a-block.spec.mjs
 import { writeFileSync } from 'node:fs';
 import { test, expect, chatCloser, CONSOLE, FIXTURES } from './lib.mjs';
 import { typeSlow, clearPointer, demoTag } from './ui.mjs';
 import { guardConfirm, openAs } from './bd-lib.mjs';
 
 const ID = 'builder-chat-drafts-a-block';
-const TAG = Array.from(Date.now().toString(36).slice(-4), (c) => String.fromCharCode(97 + (parseInt(c, 36) % 26))).join(''); // block names are letters and underscores only (studio NAME)
+const TAG = Array.from(Date.now().toString(36).slice(-4), (c) => String.fromCharCode(97 + (parseInt(c, 36) % 26))).join('');
 const STRICT = `bd_strict_${TAG}`, LOOSE = `bd_loose_${TAG}`;
 const ASK = `Make a guardrail called ${STRICT} with strict screening, at most 3 sentences per reply, and citations required for knowledge answers. Escalate only when the caller asks for a person.`;
 const ASK_LOOSE = `Now make a guardrail called ${LOOSE} that allows replies of up to 40 sentences and does not require citations.`;
@@ -27,7 +22,7 @@ test(`${ID} draft a guardrail in chat; a guardrail looser than the floor is refu
   const writes = [];
   const logWrite = (what) => { writes.push({ at: new Date().toISOString(), what }); writeFileSync(`${kase.dir}/writes.json`, JSON.stringify(writes, null, 2)); };
   try {
-    if (!FIXTURES) { // off camera: is the assistant up? (a session is opened, then closed)
+    if (!FIXTURES) {
       const r = await context.request.post(`${CONSOLE}/api/studio/chat/sessions`, { headers: { 'x-csrf-token': csrf, origin: new URL(CONSOLE).origin } });
       expect(r.ok(), `the studio assistant is running and set up (README, prerequisites): status ${r.status()}`).toBe(true);
       chats.add((await r.json()).id);
@@ -38,7 +33,7 @@ test(`${ID} draft a guardrail in chat; a guardrail looser than the floor is refu
     }
     const start = page.getByRole('button', { name: 'Start chat' });
     await expect(start).toBeVisible();
-    await start.click(); // the chat is started off camera: this demo is about the proposals
+    await start.click();
     const box = page.getByRole('textbox', { name: /Message to the assistant/ });
     await expect(box).toBeVisible({ timeout: 30000 });
     const send = page.getByRole('button', { name: 'Send message' });
@@ -52,7 +47,7 @@ test(`${ID} draft a guardrail in chat; a guardrail looser than the floor is refu
       await send.click();
     }, { actAt: 800, hold: 0 });
     const waiting = await n.say('wait', { wait: false });
-    const card = page.getByRole('article').filter({ hasText: STRICT }).last(); // the assistant may restage after a schema refusal; the last card is the valid one
+    const card = page.getByRole('article').filter({ hasText: STRICT }).last();
     await expect(card, 'the assistant proposed the guardrail').toBeVisible({ timeout: 240000 });
     await done();
     await waiting.done();

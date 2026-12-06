@@ -1,4 +1,4 @@
-"""The post-call fact extractor (spike spec 2026-11-26): claim, one model call over masked text, validated ops, result.
+"""The post-call fact extractor: claim, one model call over masked text, validated ops, result.
 It runs against the real memory app in process; the model is a fake that stands in for the memory.extract role."""
 import json
 from dataclasses import replace
@@ -43,7 +43,7 @@ def test_one_job_one_model_call_facts_land(env):  # noqa: F811
     seen = []
     reply = json.dumps({"ops": [{"op": "add", "text": "Prefers email"}]})
     assert extract.run_once(Http(c), model_says(reply, seen)) is True
-    assert extract.run_once(Http(c), model_says(reply)) is False  # queue empty
+    assert extract.run_once(Http(c), model_says(reply)) is False
     prompt = seen[0][0]["content"]
     assert "4111" not in prompt and '<untrusted source="caller_speech">' in prompt
     assert texts(c) == ["Prefers email"]
@@ -69,12 +69,12 @@ def test_garbage_or_failing_model_leaves_the_job_for_a_retry(env):  # noqa: F811
         assert extract.parse_ops(bad) == []
     def boom(messages):
         raise TimeoutError
-    assert extract.run_once(Http(c), boom) is True  # claimed, not finished
-    assert claim(c).json() == {}  # still leased
+    assert extract.run_once(Http(c), boom) is True
+    assert claim(c).json() == {}
     clock.t += timedelta(minutes=11)
     assert extract.run_once(Http(c), model_says(json.dumps({"ops": []}))) is True
     clock.t += timedelta(minutes=11)
-    assert claim(c).json() == {}  # done: a no-op result still closes the job
+    assert claim(c).json() == {}
 
 
 def test_a_poison_job_is_dropped_after_three_tries(env):  # noqa: F811
@@ -120,7 +120,7 @@ def test_loop_backs_off_on_failure_idles_on_empty_and_stops(monkeypatch):
     waits = []
     monkeypatch.setattr(stop, "wait", lambda t: waits.append(t))
     extract.loop(FlakyHttp(2, stop, after=4), model_says("{}"), stop, idle=1.0, backoff_max=3.0)
-    assert waits == [2.0, 3.0, 1.0, 1.0]  # doubled, capped, then idle once the service answers
+    assert waits == [2.0, 3.0, 1.0, 1.0]
 
 
 def test_loop_never_raises_and_stops_at_once():
@@ -144,7 +144,7 @@ def test_loop_runs_jobs_back_to_back(env):  # noqa: F811
         return json.dumps({"ops": [{"op": "add", "text": f"Prefers email {len(done)}"}]})
     stop.wait = lambda t: (waits.append(t), stop.set())  # type: ignore[method-assign]
     extract.loop(Http(c), model, stop, idle=5.0)
-    assert len(done) == 2 and waits == [5.0]  # two jobs with no wait between, then idle on the empty queue
+    assert len(done) == 2 and waits == [5.0]
 
 
 def test_start_needs_the_token_file_and_the_role(tmp_path, monkeypatch, caplog):

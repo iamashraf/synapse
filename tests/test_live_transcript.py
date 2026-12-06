@@ -48,7 +48,7 @@ def test_latest_wins_and_text_is_masked_before_it_leaves(monkeypatch):
             p.put("caller", "aaa", raw)
         await drive(p, 0.05)
     run(go())
-    assert len(c.sent) == 1  # only the newest text was sent
+    assert len(c.sent) == 1
     who, seg, rev, text, held = c.sent[0]
     assert (who, seg, rev) == ("caller", "aaa", 0) and not any(ch.isdigit() for ch in text) and "Zq81" not in text
 
@@ -61,7 +61,7 @@ def test_an_unchanged_masked_text_is_not_sent_again_and_revs_rise(monkeypatch):
     async def go():
         p.put("agent", "aaa", "hello the")
         await drive(p, 0.03)
-        p.put("agent", "aaa", "hello ther")  # the same shown text: "hello"
+        p.put("agent", "aaa", "hello ther")
         await drive(p, 0.03)
         p.put("agent", "aaa", "hello there you ")
         await drive(p, 0.03)
@@ -81,7 +81,7 @@ def test_one_request_in_flight_and_a_busy_answer_pauses_the_speaker(monkeypatch)
         p.put("caller", "bbb", "and me ")
         await drive(p, 0.1)
         p.put("agent", "aaa", "one more word ")
-        await drive(p, 0.1)  # still inside the 1 s pause: nothing sent for the agent
+        await drive(p, 0.1)
     run(go())
     assert c.most == 1
     assert [w for w, *_ in c.sent] == ["agent", "caller"]
@@ -102,7 +102,7 @@ def test_a_finished_segment_is_never_sent_again(monkeypatch):
 
 
 def test_caller_interim_is_sent_masked_and_never_inside_a_secret_window(monkeypatch):
-    """P5: with the PIN pad asked for, or a sensitive-digit cue live, zero caller partials are sent."""
+    """With the PIN pad asked for, or a sensitive-digit cue live, zero caller partials are sent."""
     monkeypatch.setattr(live_transcript, "INTERVAL", 0.01)
     c = Client()
     p = PartialPoster(c)
@@ -114,7 +114,7 @@ def test_caller_interim_is_sent_masked_and_never_inside_a_secret_window(monkeypa
         cue_state.end("c-secret")
         heard.heard(ev("it is 4 8 2 1 thanks "))
         await drive(p, 0.03)
-        heard.heard(ev("final words ", True))  # finals are not partials
+        heard.heard(ev("final words ", True))
         deps.expecting = "pin"
         heard.heard(ev("four eight two one okay "))
         await drive(p, 0.03)
@@ -143,7 +143,7 @@ def _frames(seconds, rate=24000, tick=0.05):
 
 
 def test_a_barge_in_shows_only_what_was_played():
-    """P7 with the SDK's real TranscriptSynchronizer: the caller cuts in a third of the way through. Every partial the
+    """With the SDK's real TranscriptSynchronizer: the caller cuts in a third of the way through. Every partial the
     sink saw, as it would be sent (masked, its unfinished last word held), is a prefix of what was played; the unplayed
     words never reach it; and the played transcript the session keeps (posted as the final, truncated) is that prefix.
     The synchroniser hands a word over half way through playing it, so the raw text may run one word ahead: the hold-back
@@ -165,7 +165,7 @@ def test_a_barge_in_shows_only_what_was_played():
             await session.output.audio.capture_frame(f)
         session.output.audio.flush()
         await asyncio.sleep(1.0)
-        session.output.audio.clear_buffer()  # the caller spoke: playback stops here
+        session.output.audio.clear_buffer()
         await asyncio.sleep(0.3)
         return seen, finished, sink
 
@@ -174,13 +174,13 @@ def test_a_barge_in_shows_only_what_was_played():
     assert finished[0].interrupted and played and len(played.split()) < len(words) - 3
     shown = [mask_partial(s)[0] for s in seen]
     assert shown and all(played.startswith(s) for s in shown), (played, shown[-3:])
-    assert all(len(s.split()) <= len(played.split()) + 1 for s in seen)  # the raw text: at most the word being played
+    assert all(len(s.split()) <= len(played.split()) + 1 for s in seen)
     assert "way" not in " ".join(seen)
-    assert sink.take_seg() is not None  # the segment was flushed at the cut: its final finds its seg
+    assert sink.take_seg() is not None
 
 
 def test_install_sends_nothing_to_the_room():
-    """P9: the sink is the end of the chain; it has no next text output (the room's would be)."""
+    """The sink is the end of the chain; it has no next text output (the room's would be)."""
     run(_install_sends_nothing())
 
 
@@ -194,7 +194,7 @@ async def _install_sends_nothing():
         chain.append(type(out).__name__)
         out = out.next_in_chain
     assert chain == ["GeneratedTap", "_SyncedTextOutput", "MaskedSink"]
-    assert install(SimpleNamespace(output=SimpleNamespace()), None) is None  # no audio output: nothing to pace
+    assert install(SimpleNamespace(output=SimpleNamespace()), None) is None
 
 
 def test_the_worker_wires_speaking_edges_partials_and_the_final_seg(monkeypatch):
@@ -242,7 +242,7 @@ def test_on_a_real_session_each_final_gets_its_own_seg_and_a_cut_line_is_the_pla
             super().__init__(instructions="test")
 
         async def on_enter(self):
-            await asyncio.sleep(0.3)  # after install: the worker's greeting may race it, this test's lines do not
+            await asyncio.sleep(0.3)
             self.session.say(_TwoLines.FIRST)
             self.session.say(_TwoLines.LINE)
 
@@ -267,7 +267,7 @@ def test_on_a_real_session_each_final_gets_its_own_seg_and_a_cut_line_is_the_pla
         shown = [mask_partial(raw)[0] for s, raw in puts if s == seg]
         assert shown and all(text.startswith(x) for x in shown), (seg, shown[-2:], text)
     assert not any("caller stops it" in raw for _, raw in puts)
-    assert [g.strip() if g else g for g in generated] == [_TwoLines.FIRST, _TwoLines.LINE]  # the cue window reads the whole reply
+    assert [g.strip() if g else g for g in generated] == [_TwoLines.FIRST, _TwoLines.LINE]
 
 
 def test_a_final_that_comes_before_its_flush_claims_its_seg():
@@ -275,7 +275,7 @@ def test_a_final_that_comes_before_its_flush_claims_its_seg():
 
     async def go():
         await sink.capture_text("one segment ")
-        seg = sink.take_seg()  # the item came while the words were still being forwarded
+        seg = sink.take_seg()
         sink.flush()
         await sink.capture_text("the next ")
         sink.flush()
@@ -327,7 +327,7 @@ def test_a_greeting_playing_at_install_leaves_the_synchroniser_quiet_and_the_nex
             super().__init__(instructions="test")
 
         async def on_enter(self):
-            self.session.say(_TwoLines.FIRST)  # as the worker's greeting: playing when install runs
+            self.session.say(_TwoLines.FIRST)
 
     def after_start(session):
         install(session, SimpleNamespace(put=lambda who, seg, raw: puts.append((seg, raw))))

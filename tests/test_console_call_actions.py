@@ -73,7 +73,6 @@ def test_audit_failure_is_503_and_returns_nothing(tmp_path):
     assert r.status_code == 503 and "freeze_card" not in r.text
 
 
-# a live page polls: one calls.watch row per console session per call, not one per poll
 def watches(env):
     return [r for r in env.audit.rows if r["action"] == "calls.watch"]
 
@@ -83,7 +82,7 @@ def test_a_poll_after_the_first_view_is_not_audited_again(tmp_path):
     env.cs.call_refusals_map[CALL] = {"items": [], "truncated": False}
     assert env.sup.get(f"/api/calls/{CALL}/actions").status_code == 200
     assert env.sup.get(f"/api/calls/{CALL}/actions").status_code == 200
-    assert env.sup.get(f"/api/calls/{CALL}/refusals").status_code == 200  # the other panel of the same page
+    assert env.sup.get(f"/api/calls/{CALL}/refusals").status_code == 200
     assert len(watches(env)) == 1
 
 
@@ -93,7 +92,7 @@ def test_another_session_and_another_call_are_each_audited(tmp_path):
     env.cs.start(CALL2)
     env.sup.get(f"/api/calls/{CALL}/actions")
     env.sup.get(f"/api/calls/{CALL2}/actions")
-    env.session("sam").get(f"/api/calls/{CALL}/actions")  # the same user signed in again: a new session
+    env.session("sam").get(f"/api/calls/{CALL}/actions")
     rows = watches(env)
     assert [r["call_id"] for r in rows] == [CALL, CALL2, CALL]
     assert all(set(r) == set(rows[0]) for r in rows) and not any("sid" in k for k in rows[0])
@@ -113,7 +112,7 @@ def test_an_evicted_view_is_audited_again(tmp_path, monkeypatch):
     env = env_with(tmp_path)
     env.cs.actions[CALL2] = {"items": [], "truncated": False}
     env.cs.start(CALL2)
-    for call in (CALL, CALL2, CALL):  # CALL2 pushes CALL out
+    for call in (CALL, CALL2, CALL):
         env.sup.get(f"/api/calls/{call}/actions")
     assert [r["call_id"] for r in watches(env)] == [CALL, CALL2, CALL]
 

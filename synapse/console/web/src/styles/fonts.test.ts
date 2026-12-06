@@ -4,7 +4,6 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// Vitest runs from the web/ folder (package.json).
 const dir = join(process.cwd(), 'fonts', 'IBM-Plex');
 const notices = readFileSync(join(process.cwd(), 'THIRD_PARTY_NOTICES.md'), 'utf8');
 const fonts = readdirSync(dir).filter((f) => f.endsWith('.woff2'));

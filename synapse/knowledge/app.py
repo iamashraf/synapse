@@ -57,7 +57,6 @@ class CallStateClient(Protocol):
 
 
 class HttpCallState:
-    # shortcut: its own retry and timeouts, and plain http while SYNAPSE_REQUIRE_TLS is off; move into the shared service client base when one exists
     TIMEOUT = 2.0          # per phase (connect, read, ...)
     TOTAL_TIMEOUT = 4.0    # whole call including the retry, so /search answers within about 5 s
     RETRY_AFTER = 0.2
@@ -396,7 +395,7 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         try:
             if not token or len(token) > MAX_TOKEN:
                 raise PermissionError
-            callstate.get_state(body.call_id, token, x_caller_sid)   # the worker's sid goes on unchanged: call-state's check_caller decides; an ended call still answers
+            callstate.get_state(body.call_id, token, x_caller_sid)
         except PermissionError:
             return JSONResponse({"detail": "forbidden"}, status_code=403)
         except Exception as e:

@@ -22,7 +22,6 @@ const TIER = {
   strong_verified: { tone: 'verified', icon: 'shield', label: 'v_strong', why: 'v_strong_why' },
 } as const satisfies Record<Tier, { tone: string; icon: string; label: string; why: string }>;
 
-/** The one line a screen reader hears when the state changes. */
 function announcement(s: State): string {
   if (s.page === 'down') return t('live_down');
   if (s.page === 'expired') return t('live_exp');

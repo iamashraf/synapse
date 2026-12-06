@@ -12,7 +12,6 @@ function importsOf(source: string): string[] {
   return [...source.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)].flatMap((m) => (m[1] ? [m[1]] : []));
 }
 
-/** Resolves a relative specifier from a file path to a path without the leading slash. */
 function resolve(from: string, spec: string): string {
   const parts = from.replace(/^\//, '').split('/').slice(0, -1);
   for (const part of spec.split('/')) {

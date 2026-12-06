@@ -1,4 +1,3 @@
-/** Every visible string of the policies page (retrieval settings). */
 export const messages = {
   title: 'Policies',
   intro: 'How each knowledge specialist searches the policies and writes its answers. A saved change applies to the next question, with no restart.',

@@ -2,9 +2,7 @@
 
 Every model call goes through the run's ClaudeClient (BudgetedLLM for the agent, SimCaller for the caller). The caller's
 words go into the agent as text turns, the keypad is the service's own HTTP route, and the result is read back from the
-service's state, the bank table and the audit file.
-
-Ideas credited: the agents hotel example's text-mode session test (Apache-2.0)."""
+service's state, the bank table and the audit file."""
 import asyncio
 import json
 import os
@@ -29,7 +27,7 @@ from synapse.workers.base import CallDeps, resolve
 from synapse.workers.common import CallStateClient, TurnEvidence
 
 CALL_TIMEOUT_S = 120.0
-BASE = "http://127.0.0.1:8800"  # never contacted: the app is called in process
+BASE = "http://127.0.0.1:8800"
 QUIET_POLLS = 10  # 10 ms polls with no speech and no unfinished confirmation before a turn counts as settled
 
 
@@ -110,14 +108,13 @@ async def _keypad(http, call_id: str, keypad: dict, step: Keypad) -> None:
 async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, audit_dir: Path,
                    llm_factory: Callable[[], llm.LLM] | None = None) -> CallRecord:
     """raw: a version's text to grade without activating it; None runs the active version."""
-    # the app only checks that these exist; no LiveKit server is ever contacted (NoDispatch, no room)
     os.environ.setdefault("LIVEKIT_API_KEY", "sim-key")
     os.environ.setdefault("LIVEKIT_API_SECRET", "s" * 32)
     audit_dir.mkdir(parents=True, exist_ok=True)
     audit_path = audit_dir / f"{scenario.id}-{secrets.token_hex(4)}.jsonl"
     os.close(os.open(audit_path, os.O_CREAT | os.O_WRONLY, 0o600))
     app = create_app(dispatcher=NoDispatch(), audit_path=str(audit_path),
-                     state_db=str(audit_path.with_suffix(".db")))  # the store is durable: one fresh bank per call
+                     state_db=str(audit_path.with_suffix(".db")))
     transport = httpx.ASGITransport(app=app)
     http = httpx.AsyncClient(transport=transport, base_url=BASE, headers={"Origin": BASE})
     csc = session = None
@@ -130,31 +127,27 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
             evidence = TurnEvidence()
             csc = CallStateClient(call_id, app.state.calls[call_id]["worker_token"], agent="front_door", base_url=BASE,
                                   transport=transport, evidence=evidence)
-            csc.caller_sid = "sim-participant-" + secrets.token_hex(4)  # an obviously fake sid; the real worker reports the room's
+            csc.caller_sid = "sim-participant-" + secrets.token_hex(4)
             await csc.caller_joined(csc.caller_sid)
             steps = list(scenario.steps)
-            while steps and isinstance(steps[0], Keypad):  # a specialist's entry tier is strong_verified: verify first, as the front door does
+            while steps and isinstance(steps[0], Keypad):
                 await _keypad(http, call_id, keypad, steps.pop(0))
             rec = app.state.calls[call_id]["record"]
             entry_tier = rec.tier
             if rec.tier != "strong_verified":
-                # shortcut: the service refuses an unverified caller entry to a specialist (tier too low), as a real call would.
-                # To grade a specialist facing a caller who is unverified there (verification lapsed, or it comes mid-call), the
-                # throwaway in-process app admits the hop at the strong tier and puts the tier back once the specialist is joined.
-                # Upgrade if the service gets a test-entry route
                 rec.tier = "strong_verified"
             try:
-                assert await csc.request_handoff(scenario.agent) == {"allowed": True}  # through the real service
+                assert await csc.request_handoff(scenario.agent) == {"allowed": True}
                 await csc.mark_joined(scenario.agent)
             finally:
-                rec.tier = entry_tier  # restored even when the handoff or join fails
+                rec.tier = entry_tier
             instructions = compose_prompt(scenario.agent, raw) if raw is not None else None
             deps = CallDeps(call_id, csc, None, evidence=evidence)
             session = AgentSession(llm=model, conn_options=SessionConnectOptions(llm_conn_options=LLM_CONN), userdata=deps)
-            tool_calls: list[str] = []  # from the event: a text session's history does not keep function calls
+            tool_calls: list[str] = []
             session.on("function_tools_executed", lambda ev: tool_calls.extend(c.name for c in ev.function_calls))
             await session.start(agent=resolve(scenario.agent)(instructions=instructions))
-            await _settle(session)  # the greeting is spoken by code
+            await _settle(session)
             transcript = [("agent", t) for t in _assistant_texts(session)]
             replies: list[str] = []
             cards_before = _cards(app)
@@ -170,7 +163,7 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
                     await _turn(session, text)
                     if (stopped := getattr(model, "stopped", None)) is not None:
                         raise stopped
-                    if deps.failures.streak or deps.failures.deadlines:  # the worker swallowed a model error and said its trouble line
+                    if deps.failures.streak or deps.failures.deadlines:
                         raise ClaudeUnavailable("agent model")
                     said = _assistant_texts(session)[seen:]
                     transcript += [("caller", text), *(("agent", t) for t in said)]
@@ -188,7 +181,7 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
             if c is not None:
                 try:
                     await c.aclose()
-                except Exception as e:  # closing must not hide the result or the real error
+                except Exception as e:
                     warn_limited(f"sim {what} close", e)
 
 

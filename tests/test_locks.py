@@ -9,9 +9,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 PROJECTS = [ROOT, ROOT / "deploy" / "stt", ROOT / "deploy" / "tts"]
 IMAGE_LOCKS = {ROOT: ROOT / "deploy" / "requirements.lock", ROOT / "deploy" / "tts": ROOT / "deploy" / "tts" / "requirements.lock"}
-# The command that writes the image locks (see deploy/manifest.toml); its header records it, so the bytes must match.
 EXPORT = ["export", "--locked", "--no-dev", "--no-emit-project", "--format", "requirements-txt"]
-# offline: the check reads only the lock and uv's cache; never fetch an interpreter
 ENV = {**os.environ, "UV_OFFLINE": "1", "UV_PYTHON_DOWNLOADS": "never"}
 
 
@@ -40,7 +38,6 @@ def test_uv_version_is_pinned_in_every_project() -> None:
 
 
 def test_stt_build_dependencies_are_hash_checked() -> None:
-    # the tampered-hash sync itself needs the network; its output is saved evidence (task 7 report)
     stt = ROOT / "deploy" / "stt"
     uv_cfg = tomllib.loads((stt / "pyproject.toml").read_text())["tool"]["uv"]
     assert uv_cfg.get("require-build-hashes") is True

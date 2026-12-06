@@ -41,7 +41,7 @@ def test_times_survive_the_trip(setup, caplog):
     env, log, tmp = setup
     log.add(rec("a" * 32))
     log.add(rec("b" * 32))
-    with sqlite3.connect(tmp / "answers.db") as db:   # b is a row an older release wrote
+    with sqlite3.connect(tmp / "answers.db") as db:
         db.execute("UPDATE answers SET created_at = '2026-11-01T10:00:00+00:00', body = json_set(body, '$.created_at', '2026-11-01T10:00:00+00:00') WHERE answer_id = ?", ("b" * 32,))
         db.execute("INSERT INTO reviews (answer_id, verdict, reviewer, note, reviewed_at) VALUES (?, 'correct', 'old', '', '2026-11-02T10:00:00+00:00')", ("b" * 32,))
     c = env.sup

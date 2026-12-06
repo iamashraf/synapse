@@ -23,8 +23,8 @@ BAD = {
 def test_unset_is_todays_behaviour():
     s = settings({})
     assert s == Settings() and s.endpointing == "fixed" and (s.endpoint_min, s.endpoint_max) == (0.3, 2.5)
-    assert s.digit_pace is False and s.filler_variants is True and s.filler_delay  # variants on: no filler twice in a row == lines.FILLER_DELAY
-    assert s.away_timeout == 15.0  # the library's user_away_timeout default
+    assert s.digit_pace is False and s.filler_variants is True and s.filler_delay
+    assert s.away_timeout == 15.0
 
 
 def test_good_values_are_read():
@@ -52,10 +52,9 @@ def test_settings_reads_the_process_environment_by_default(monkeypatch):
     assert not math.isnan(pace.settings().filler_delay)
 
 
-# --- DigitPace: a fake session and a fake timer, no clock
 
 class _Session:
-    current_agent = None  # the main agent has no endpointing of its own
+    current_agent = None
 
     def __init__(self):
         self.calls = []
@@ -91,7 +90,7 @@ def test_arm_widens_and_release_restores_the_base_values_explicitly():
 def test_the_window_timer_releases_and_a_second_release_is_a_no_op():
     p, sess, timers = _pace()
     p.arm()
-    timers[0].fn()  # the window ran out
+    timers[0].fn()
     p.release()
     assert sess.calls == [_WIDE, _BASE]
 
@@ -124,7 +123,7 @@ def test_a_turn_with_digits_rearms_and_any_other_turn_releases():
 def test_the_pace_holds_no_text_only_a_bool_and_a_timer():
     p, *_ = _pace()
     p.turn(True)
-    assert {k for k, v in vars(p).items() if isinstance(v, str)} == set()  # no string attribute that could hold caller text
+    assert {k for k, v in vars(p).items() if isinstance(v, str)} == set()
     assert isinstance(p.armed, bool)
 
 
@@ -147,7 +146,7 @@ def _own(exit_path):
 
 @pytest.mark.parametrize("exit_path", ["handoff", "timer", "close", "turn"])
 def test_release_keeps_the_active_agents_own_delay_never_a_global_base(exit_path):
-    assert _own(exit_path) == {"min_delay": 1.0, "max_delay": 2.5}  # the confirm hold stays 1.0, only max falls to the base
+    assert _own(exit_path) == {"min_delay": 1.0, "max_delay": 2.5}
 
 
 def test_release_after_an_exception_mid_turn_still_keeps_the_own_delay():
@@ -192,6 +191,6 @@ def test_the_knowledge_agents_own_filler_follows_the_speech_settings(monkeypatch
         await asyncio.sleep(0.45)
         t.cancel()
     asyncio.run(go("3.0"))
-    assert said == []  # the setting, not the constant 0.6 s, sets the wait
+    assert said == []
     asyncio.run(go("0.3"))
-    assert said == [lines.FILLER_FIRST[0]]  # and the variants apply here too
+    assert said == [lines.FILLER_FIRST[0]]

@@ -18,7 +18,6 @@ function fake(reply: () => Response | Promise<Response>) {
   return calls;
 }
 
-/** GET /api/me exactly as the contract writes it. */
 const me = {
   user: { id: 'u1', name: 'Test', role: 'agent' }, permissions: ['calls.read'], nav: [], csrf: 'c', live_updates: true,
 };

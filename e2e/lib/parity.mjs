@@ -1,5 +1,5 @@
 // Pure core of the engine parity run (e2e/parity-live.mjs): the five scripted scenarios, reading a call's evidence, comparing two engines.
-// No I/O here. Hard differences (flow steps, tool calls, holds, hangs) are what the report calls a mismatch; model wording and latency are reported, not gated, except the W5 limit.
+// No I/O here. Hard differences (flow steps, tool calls, holds, hangs) are what the report calls a mismatch; model wording and latency are reported, not gated, except the engine reply-delay limit.
 import { ENGINE_LIMIT_MS } from './live-run.mjs';
 import { okUsd } from './spend-store.mjs';
 

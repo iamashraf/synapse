@@ -4,11 +4,11 @@
 uv run --with livekit e2e/demo/wav_caller.py LINE OUTDIR WAV [WAV ...] [--to-number +15550100001, LINE then is -]
 Ends after the first agent reply that follows the last WAV (one LLM turn), or after --max seconds.
 Writes OUTDIR/agent.wav (16 kHz mono) and OUTDIR/result.json. A voice call has no customer SSE (409); read the transcript from the console."""
-import argparse, asyncio, contextlib, fcntl, json, math, os, re, sys, time, urllib.error, urllib.request, uuid, wave
+import argparse, asyncio, json, math, os, re, sys, time, urllib.error, urllib.request, wave
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import spend_gate as sg
-from spend_gate import APPROVED_CAP_USD, call_est, cap_usd, env_usd, gate, ledger_total, reservation
+from spend_gate import call_est, cap_usd, gate, ledger_total, reservation
 
 BASE, ORIGIN, CS = "http://127.0.0.1:8901", "http://help.localhost:8901", "http://127.0.0.1:8800"
 RATE = 16000
@@ -35,7 +35,7 @@ def self_check():
         except SystemExit: pass
     p.unlink(); sg.CALLS_MADE = 0
     with reservation("x", True, ok, path=p, init=True) as i:
-        assert "reserved" in p.read_text(); i["settle"] = "call t"  # booked before the call
+        assert "reserved" in p.read_text(); i["settle"] = "call t"
     assert "call t" in p.read_text() and abs(ledger_total(p.read_text()) - 0.01) < 1e-9
     try:
         with reservation("x", True, ok, path=p): raise AssertionError("2nd call")
@@ -73,7 +73,7 @@ class Call:
             self.base, self.via, self.call_id = BASE, "gateway", None
             d = json.load(self._do(BASE, "POST", "/customer/call/token", {}, self.hdr))
             self.token, self.lk, self.ev, self.end_path = d["token"], loopback(d["livekit_url"]), "/customer/events", "/customer/end"
-        except urllib.error.HTTPError as e:  # the running call-state may not allow the page origin; same call, same agent
+        except urllib.error.HTTPError as e:
             r = json.load(self._do(CS, "POST", "/calls", {**selector(line, to_number), "channel": "voice"}, {"Origin": CS}))
             self.hdr = {"X-Keypad-Token": r["keypad_token"], "Content-Type": "application/json"}
             self.base, self.via = CS, f"callstate (gateway {e.code})"
@@ -137,7 +137,7 @@ async def run_call(a, settle, rtc):
                 peak = max(memoryview(d).cast("h"), default=0, key=abs)
                 if abs(peak) > 500:
                     state["last_loud"] = time.time()
-                    if state["sent_done"]:  # only count a reply after our last WAV finished
+                    if state["sent_done"]:
                         state["heard"] = True
                     else:
                         state["greeted"] = True
@@ -148,13 +148,13 @@ async def run_call(a, settle, rtc):
     await room.local_participant.publish_track(rtc.LocalAudioTrack.create_audio_track("caller", src),
                                                rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE))
     t0 = time.time()
-    while time.time() - t0 < 25:  # let the agent greeting finish: heard, then ~1 s of silence (or 25 s cap)
+    while time.time() - t0 < 25:
         await asyncio.sleep(0.25)
         if state["greeted"] and time.time() - state["last_loud"] > 1.0:
             break
     for w in a.wavs:
-        pcm = bytes(RATE * 3) + read_wav(w)  # 1.5 s leading silence so VAD does not clip the first word
-        for i in range(0, len(pcm), 320):  # 10 ms frames
+        pcm = bytes(RATE * 3) + read_wav(w)
+        for i in range(0, len(pcm), 320):
             chunk = pcm[i:i + 320].ljust(320, b"\0")
             await src.capture_frame(rtc.AudioFrame(chunk, RATE, 1, 160))
         await src.wait_for_playout()

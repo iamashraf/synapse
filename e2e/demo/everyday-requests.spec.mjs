@@ -1,16 +1,6 @@
 // Demo everyday-requests: one customer asks three everyday things in chat, each on its own line, then a supervisor checks the answers.
-// Customer seat: Branch hours and fees (Saturday hours), Loans and rates (a percentage), Balance and recent activity
-// (Customer ID and date of birth in the private field, the demo phone's code, "We have confirmed it is you", then the balance).
-// Supervisor seat: the Answers page, the rate answer "Grounded", its detail "Citation: Pass" and the passage marked "Cited".
-// Storyboard and owner steps: demos/everyday-requests/README.md. Hand steps: demos/everyday-requests/GUIDE.md.
-// Prerequisite, checked before the marker: guide-opening-hours-contact and personal-loan approved for Everyone, personal-loan with topic
-// Lending (an admin API read, off camera). The spec refuses early with the owner step when either is missing.
-// Live writes: three chats (model calls, call records), one verified chat for the persona (a memory job may save an episode for it).
-// No bank write (the balance is read only), no document or setting change.
+// Live writes: three chats (model calls, call records), one verified chat for the persona. No bank write, no document or setting change.
 // Live only: the customer page has no fixture. Refuses without DEMO_CONFIRM=1.
-// Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md npx playwright test -c demo/playwright.config.mjs --headed demo/everyday-requests.spec.mjs
-// Mux: node scripts/demo_narrated_mux.mjs $DEMO_OUT/everyday-requests demos/everyday-requests/everyday-requests-demo.mp4 \
-//   --seat customer=$DEMO_OUT/everyday-requests/customer.webm --seat supervisor=$DEMO_OUT/everyday-requests/supervisor.webm
 // Persona values are read at run time from the seeded callers file and never printed; the one-time code is blurred the moment it is drawn.
 import { readFileSync } from 'node:fs';
 import { request } from '@playwright/test';
@@ -24,16 +14,13 @@ import { replyState } from './kb-lib.mjs';
 const ID = 'everyday-requests';
 const REPO = new URL('../..', import.meta.url).pathname;
 const CALLERS = process.env.DEMO_CALLERS ?? `${REPO}/.secrets/demo/seed-callers.env`;
-// Cy Demo (C2003): not Ana Demo (C2001), whose memory it-remembers-you needs clean; not Bo Demo (C2002), whose date of birth check fails by design
 const PERSONA = process.env.DEMO_PERSONA ?? 'Cy Demo';
 const HOURS_Q = 'When is a branch open on Saturday?';
-const RATE_Q = 'What is the lowest interest rate on a personal loan?'; // one short rate: the plain question listed every band (amounts masked), a ten thousand pound loan was not in sources
-// the two bank documents the answers need (knowledge/docs/); README "Owner steps" says how an admin approves them
+const RATE_Q = 'What is the lowest interest rate on a personal loan?';
 const NEEDED = [{ id: 'guide-opening-hours-contact', tag: null }, { id: 'personal-loan', tag: 'lending' }];
-const BALANCE_Q = 'What is my balance? I can confirm who I am.'; // the plain ask got "I can't look up balances" from the line's front door (rehearsal 1)
-const BALANCE = /\byour balance (is|of)\b|(£|\$|€)\s?\d/i; // the sentence, not the amount: the same reply read "[number withheld] pounds" and "zero pounds" (Cy Demo has no accounts)
+const BALANCE_Q = 'What is my balance? I can confirm who I am.';
+const BALANCE = /\byour balance (is|of)\b|(£|\$|€)\s?\d/i;
 
-// seed-callers.env rows are `key<TAB>name<TAB>value`; returns the persona's id and date of birth (never printed)
 function personaFrom(text, name) {
   const v = {};
   for (const line of text.split('\n')) {
@@ -44,7 +31,6 @@ function personaFrom(text, name) {
   return { id: v['customer-id'], dob: v.dob };
 }
 
-// what is missing for the take, as owner steps; [] when both documents are searchable as needed
 function missingDocs(documents, needed = NEEDED) {
   const out = [];
   for (const { id, tag } of needed) {
@@ -56,9 +42,7 @@ function missingDocs(documents, needed = NEEDED) {
   return out;
 }
 
-// the one-time code is blurred the moment it enters the DOM, so no frame shows it
 const BLUR_CODE = `new MutationObserver(() => { for (const el of document.querySelectorAll('.phone .code')) if (el.style.filter !== 'blur(8px)') el.style.filter = 'blur(8px)'; }).observe(document, { childList: true, subtree: true });`;
-// call ids and trace ids on the staff page are cut to dots plus their last 4 characters as they enter the DOM (j5's pattern)
 const BLUR_IDS = `const mask = (t) => t.replace(/[0-9a-f]{12,}/g, (m) => '••••••••' + m.slice(-4));
 const run = () => {
   if (!document.body) return;
@@ -66,7 +50,6 @@ const run = () => {
   for (let n = w.nextNode(); n; n = w.nextNode()) { const m = mask(n.nodeValue); if (m !== n.nodeValue) n.nodeValue = m; }
 };
 new MutationObserver(run).observe(document, { childList: true, subtree: true, characterData: true });`;
-// small text a beat names is zoomed with a constructed sheet (the CSP may block a <style> tag)
 const zoom = (page, css) => page.evaluate((c) => { const sh = new CSSStyleSheet(); sh.replaceSync(c); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; }, css);
 
 test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then the answers page`, async ({ kase }) => {
@@ -76,9 +59,8 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
   const persona = personaFrom(readFileSync(CALLERS, 'utf8'), PERSONA);
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
-  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band
+  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 };
 
-  // off camera, before any marker: the documents the answers need. An admin API session only; no page, no video, nothing written
   const adm = await request.newContext();
   try {
     await signIn({ request: adm }, 'admin');
@@ -91,12 +73,11 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
   const sup = await kase.open('supervisor', { initScript: BLUR_IDS });
   const s = sup.page;
   const { page } = await kase.open('customer', { initScript: BLUR_CODE });
-  for (const p of [s, page]) p.setDefaultTimeout(30000); // no action may hang the take: a hang past the run's alarm would skip `finally`
-  const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); }; // the Demo data tag stays for the whole video
+  for (const p of [s, page]) p.setDefaultTimeout(30000);
+  const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); };
   const nc = narrator(kase, lines, { page, seat: 'customer', ...opts });
   const ns = narrator(kase, lines, { page: s, seat: 'supervisor', ...opts });
 
-  // the customer page's selectors and beats (j1's recorded chat and verification, j9's line picking)
   const chat = page.getByRole('region', { name: 'Chat with us' });
   const bots = page.locator('.msg.bot .b');
   const typing = page.locator('.typing');
@@ -104,7 +85,7 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
   const secretForm = page.locator('#secret').locator('xpath=ancestor::*[contains(@class,"comp")][1]');
   const status = page.getByRole('status', { name: 'Verification status' });
   let chatOpen = false;
-  const settle = async () => { // typing dots gone and no new agent message for 1 s
+  const settle = async () => {
     let seen = -1;
     for (;;) {
       await expect(typing).toHaveCount(0, { timeout: 120000 });
@@ -114,14 +95,13 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
       await pause(page, 1000);
     }
   };
-  // typing is the beat's action; Enter comes after the line, so the typed text (dots for a secret) stays lit while it is spoken
   const typed = async (id, target, sel, text, o = { hold: 600 }) => {
     await nc.show(id, target, async () => { await page.locator(sel).click(); await page.locator(sel).pressSequentially(text, { delay: 60 }); }, o);
     await page.keyboard.press('Enter');
     chatOpen = true;
   };
   const field = (label) => expect(page.getByLabel(label, { exact: true }), `the ${label} field appears`).toBeVisible({ timeout: 120000 });
-  const pickLine = async (id, name) => { // the line radio (LineChooser) sets the line the next chat starts on (useCaller: transport.start('chat', s.line))
+  const pickLine = async (id, name) => {
     const radio = page.getByRole('radio', { name: new RegExp(`^${name}`) });
     await expect(radio, `the line "${name}" is offered`).toBeVisible({ timeout: 30000 });
     await nc.show(id, radio.locator('xpath=ancestor::label[1]'), () => radio.check(), { actAt: 1800, hold: 1000, pad: 4 });
@@ -129,30 +109,28 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
   };
   const endChat = async () => {
     await chat.locator('header').getByRole('button', { name: 'End chat', exact: true }).click();
-    await clearPointer(page); // the confirm strip opens over the chat
+    await clearPointer(page);
     await page.getByRole('alert').filter({ hasText: 'End this chat?' }).getByRole('button', { name: 'End chat' }).click();
     await expect(chat.getByText('Chat ended'), 'the chat ended').toBeVisible({ timeout: 30000 });
     chatOpen = false;
   };
-  // the reply after `before` agent messages that matches `expected`, typing done; the answer records (chapter 4) prove it was cited
   const answered = async (before, what, expected) => {
     await expect.poll(async () => (await replyState(bots, typing, before, expected)).seen,
       { message: `${what}: an answer (a refusal or no answer fails the take; it is not retried on camera)`, timeout: 120000, intervals: [300] }).toBe('answered')
-      .catch(async (e) => { await kase.shot(page, `fail-${what}-no-answer`); throw e; }); // the chat as it stood, before `finally` ends it
+      .catch(async (e) => { await kase.shot(page, `fail-${what}-no-answer`); throw e; });
     await settle();
     const reply = bots.nth((await replyState(bots, typing, before, expected)).index);
     await reply.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     return reply;
   };
-  // ask on the current line; returns the call id of the chat it starts (for the answers check) and the agent message count before it
   const ask = async (id, text) => {
     const live = chatOpen ? null : await liveIds(sup.context, CONSOLE);
     const before = await bots.count();
-    await page.evaluate(() => window.scrollTo(0, 0)); // the chat log in view while the reply arrives (a line pick lower down scrolls it away)
+    await page.evaluate(() => window.scrollTo(0, 0));
     await typed(id, composer, '#msg', text);
     return { before, call: live ? await newLiveCall(sup.context, CONSOLE, live) : null };
   };
-  const answerOf = async (call, what) => { // the call's grounded answer record, polled off camera (written about 1 s after the chat ends)
+  const answerOf = async (call, what) => {
     let hit = null;
     await expect.poll(async () => {
       hit = (await getJson(sup.context, CONSOLE, `/api/answers?call_id=${call}`)).answers.find((a) => a.status === 'cited' && a.cited.length > 0) ?? null;
@@ -162,11 +140,11 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
   };
 
   try {
-    await signIn(sup.context, 'supervisor'); // the console API for call ids, then the supervisor's seat
-    await page.goto(CALLER); // no zoom: the page is read at its own size; each lit target is scrolled into view
-    await zoom(page, '.pill{zoom:1.2}'); // the status pill is 12 px at zoom 1
+    await signIn(sup.context, 'supervisor');
+    await page.goto(CALLER);
+    await zoom(page, '.pill{zoom:1.2}');
     await mark(page);
-    const tab = page.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports; at 1280 both panels show
+    const tab = page.getByRole('tab', { name: 'Chat with us' });
     if (await tab.isVisible()) await tab.click();
     await expect(chat).toBeVisible({ timeout: 30000 });
     await page.bringToFront();
@@ -184,7 +162,7 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
       const { before, call } = await ask('ask-hours', HOURS_Q);
       hoursCall = call;
       const w = await nc.say('wait-reply', { wait: false });
-      const reply = await answered(before, 'hours', /(?<!\d)9(?!\d)|\bnine\b/i); // "9am", "9:00" or "nine"
+      const reply = await answered(before, 'hours', /(?<!\d)9(?!\d)|\bnine\b/i);
       await w.done();
       await kase.shot(page, '01-hours');
       await nc.point('hours-reply', reply, { hold: 2500 });
@@ -218,7 +196,7 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
       await chapterCard(page, nc, { num: 3, title: 'A balance', subtitle: 'The customer\'s screen. This line checks who is asking.' }, { ms: 2400 });
       await pickLine('line-balance', 'Balance and recent activity');
       await ask('ask-balance', BALANCE_Q);
-      const wid = await nc.say('wait-id', { wait: false }); // the front door takes about 9 s to ask for the ID
+      const wid = await nc.say('wait-id', { wait: false });
       await field('Customer ID');
       await wid.done();
       await typed('id-ask', secretForm, '#secret', persona.id);
@@ -244,7 +222,6 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
       await status.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await kase.shot(page, '03-verified');
       await nc.point('verified', status, { hold: 2000 });
-      // the specialist may answer while the status beat plays: the newest message counts once it names a balance with a figure
       await expect.poll(async () => BALANCE.test((await bots.last().innerText().catch(() => '')).trim()) && (await typing.count()) === 0,
         { message: 'the balance reply ("Your balance is ...")', timeout: 120000, intervals: [300] }).toBe(true);
       await settle();
@@ -255,13 +232,11 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
     });
 
     await test.step('4 the answers page', async () => {
-      // off camera, before this seat's marker: both chats' answer records exist and cite a passage (API proof of the narrated claims)
       const rateAnswer = await answerOf(rateCall, 'rate');
       const hoursAnswer = await answerOf(hoursCall, 'hours');
       await s.goto(`${CONSOLE}/knowledge/answers`);
       const answers = s.getByRole('table', { name: 'Knowledge answers' });
       await expect(answers).toBeVisible({ timeout: 30000 });
-      // a take's answer row: its place among the rows with the same stored question, newest first, as the page lists them
       const all = (await getJson(sup.context, CONSOLE, '/api/answers?unreviewed=true&limit=50')).answers;
       const rowOf = (rec, what) => {
         const idx = all.filter((a) => a.question === rec.question).findIndex((a) => a.answer_id === rec.answer_id);
@@ -271,7 +246,7 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
       const row = rowOf(rateAnswer, 'rate'), hoursRow = rowOf(hoursAnswer, 'hours');
       await expect(row).toBeVisible({ timeout: 30000 });
       await expect(hoursRow.getByRole('cell').nth(2), 'the hours answer has its own row, grounded').toContainText('Grounded');
-      await zoom(s, '.an .pill { zoom: 1.25 }'); // the Checks and Cited pills are 12 px
+      await zoom(s, '.an .pill { zoom: 1.25 }');
       await mark(s);
       await s.bringToFront();
       await ns.marker();
@@ -280,10 +255,10 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
       const outcome = row.getByRole('cell').nth(2);
       await expect(outcome, 'the rate answer is grounded').toContainText('Grounded');
       await ns.point('sv-grounded', outcome, { hold: 1500 });
-      await ns.show('sv-open', row.getByRole('cell').nth(1), async () => { await clearPointer(s); await row.getByRole('cell').nth(1).click(); }, { actAt: 900, hold: 1200 }); // released first: the page changes on the click
+      await ns.show('sv-open', row.getByRole('cell').nth(1), async () => { await clearPointer(s); await row.getByRole('cell').nth(1).click(); }, { actAt: 900, hold: 1200 });
       await expect(s.getByRole('heading', { name: 'Checks' })).toBeVisible({ timeout: 30000 });
-      const citation = s.locator('#main').getByText('Citation: Pass', { exact: true }); // #main: the caption band may read the same words
-      await kase.shot(s, '05-checks'); // before the assertion: a failed take still shows which checks failed
+      const citation = s.locator('#main').getByText('Citation: Pass', { exact: true });
+      await kase.shot(s, '05-checks');
       await expect(citation, 'the citation check passed').toBeVisible();
       await ns.point('sv-citation', citation, { hold: 2000 });
       const cited = s.getByRole('table', { name: 'Passages shown' }).getByRole('row').filter({ has: s.getByText('Cited', { exact: true }) }).first();
@@ -295,11 +270,11 @@ test(`${ID} everyday requests: hours, a loan rate and a balance in chat, then th
 
     await test.step('close', async () => {
       const tail = { title: 'Everyday requests', subtitle: 'Hours and a rate from approved documents. A balance only after the customer proved who they are.', tag: 'Demo data' };
-      await card(s, tail, { n: ns, say: 'close', keep: true }); // the video ends on it
+      await card(s, tail, { n: ns, say: 'close', keep: true });
       await pause(s, 800);
     });
   } finally {
-    if (chatOpen) await endChat().catch(() => {}); // leave no open chat behind
-    writeCueLog(kase.dir, log); // one cue log for both seats (markers.customer, markers.supervisor)
+    if (chatOpen) await endChat().catch(() => {});
+    writeCueLog(kase.dir, log);
   }
 });

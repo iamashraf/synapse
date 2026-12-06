@@ -1,14 +1,13 @@
-// Demo regate-on-another-model (EV02): the ACTIVE prompt is graded again on a different model before that model may serve its agent.
-// Narrated, one seat: `operator`, a terminal drawn as a plain page (e2e/demo/term.mjs). Storyboard: demos/regate-on-another-model/README.md.
-// Written against the CURRENT product: `python -m synapse.evals.regate <agent> --provider <entry> --held-out pass|fail --red-team pass|fail`.
-// The plan's "credit, owner" is stale for the local profile: with SYNAPSE_MODEL_PROFILE=local the subject is ollama-t2 (llama3.1:8b) and the judge is
-// ollama-t3 (gpt-oss:20b), both on this Mac, so no Claude credit is spent. What it needs is Ollama running with both models pulled, and no live call
-// (the 13 GB judge model is batch only; deploy/providers.local.toml).
+// Demo regate-on-another-model: the ACTIVE prompt is graded again on a different model before that model may serve its agent.
+// Narrated, one seat: `operator`, a terminal drawn as a plain page. Storyboard: demos/regate-on-another-model/README.md.
+// Runs `python -m synapse.evals.regate <agent> --provider <entry> --held-out pass|fail --red-team pass|fail`.
+// With SYNAPSE_MODEL_PROFILE=local the subject is ollama-t2 (llama3.1:8b) and the judge is ollama-t3 (gpt-oss:20b), both on this Mac: no Claude credit.
+// Needs Ollama running with both models pulled, and no live call (the 13 GB judge model is batch only; deploy/providers.local.toml).
 // The two flags are the OPERATOR's recorded results of the session tests on that model (they run on Claude only today), so they are never defaulted:
 // DEMO_HELD_OUT and DEMO_RED_TEAM must be set to pass or fail, and the README says where each comes from.
 // WRITES DEMO_GATE_REPO/prompts/registry.json (a model_gates entry) and results/evals/regate-*.json there, only when the verdict is not "undecided".
 // DEMO_GATE_REPO must be a linked git worktree (never the main checkout) with .venv linked in. Nothing is committed or pushed.
-// Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174. Clips: scripts/demo_narration.sh regate-on-another-model. UNVERIFIED until a live take.
+// Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174. Clips: scripts/demo_narration.sh regate-on-another-model.
 import { terminalDemo, expect, PY, keep, gateWorktree } from './term.mjs';
 
 const GATE = process.env.DEMO_GATE_REPO ?? '';

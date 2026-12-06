@@ -11,8 +11,7 @@ import { getJson } from './sv-lib.mjs';
 import { COVER, MASK_IDS } from './cx-voice.mjs';
 
 const ID = 'no-scoring-your-own-call';
-const MAX_LOOKED = 25; // reviews read one by one to find an own call
-// the Quality list's order (QualityListScreen order()): flagged first, then the newest ended
+const MAX_LOOKED = 25;
 const listIndex = (rows, cid) => [...rows].sort((a, b) => Number(b.verdict === 'flagged') - Number(a.verdict === 'flagged') || Date.parse(b.ended_at) - Date.parse(a.ended_at)).findIndex((r) => r.call_id === cid);
 
 test(`${ID} no scoring your own call: the score panel is read only`, async ({ kase }) => {

@@ -1,4 +1,4 @@
-// Live measurement runner: labelled batches for T8 (filler on/off, endpointing fixed/dynamic) and W5 (FLOW_ENGINE direct vs langgraph)
+// Live measurement runner: labelled batches (filler on/off, endpointing fixed/dynamic, FLOW_ENGINE direct vs langgraph)
 // under a hard spend cap. It never starts, restarts or resets the stack: set the stack env for the batch, then run this.
 // Usage: node live-run.mjs --batches filler-before,filler-after [--calls 10] [--slow-s 2] [--cap 20] [--est-call-usd 0.4] [--live]
 // Default is a dry run (offline fake driver, no spend). Paid calls need an explicit --live.

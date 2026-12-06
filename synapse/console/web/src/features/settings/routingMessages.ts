@@ -1,6 +1,5 @@
 import type { RoutingMode } from './routing';
 
-/** Every string of the Routing panel. */
 export const routing = {
   title: 'Call routing',
   lead: 'How the system picks a person for a call it hands to staff. Applies to the whole system.',

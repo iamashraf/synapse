@@ -14,7 +14,7 @@ export interface Turn {
   readonly at: string | null;
   readonly who: 'caller' | 'agent' | 'system' | 'person' | 'other' | null;
   readonly text: string | null;
-  /** The caller cut this line off (contract v1.6c). */
+  /** The caller cut this line off. */
   readonly truncated?: boolean | undefined;
   /** The documents an AI line cited. Staff screens only: the customer page never gets them. */
   readonly sources?: readonly { readonly document: string | null; readonly headingPath: string | null; readonly effectiveDate?: string | null | undefined }[] | null | undefined;
@@ -105,7 +105,7 @@ export function Transcript({ turns, partials = [], callerSpeaking = false, stale
         ) : (
           <ol className="transcript-turns">
             {turns.map((turn, index) => {
-              const who: Who = turn.who ?? 'unknown'; // a null speaker is shown as an Unknown system line
+              const who: Who = turn.who ?? 'unknown';
               return (
                 <li key={`${turn.at ?? ''}-${String(index)}`} data-testid={transcriptTestIds.turn} data-who={who} className={cx('transcript-turn', who === 'agent' || who === 'person' ? 'ai' : who !== 'caller' && 'system')}>
                   <header>

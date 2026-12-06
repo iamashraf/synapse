@@ -43,7 +43,7 @@ describe('HandBackDialog', () => {
     for (const name of [m.disposition, m.mood, m.identity]) expect(v.group(name)).toBeTruthy();
     expect(within(v.list(m.done)).getAllByRole('checkbox')).toHaveLength(7);
     expect(within(v.list(m.todo)).getAllByRole('checkbox')).toHaveLength(7);
-    expect(within(v.group(m.mood)).getByRole('radio', { name: 'Calm' }).getAttribute('aria-checked')).toBe('true'); // calm by default
+    expect(within(v.group(m.mood)).getByRole('radio', { name: 'Calm' }).getAttribute('aria-checked')).toBe('true');
     expect(v.send().getAttribute('aria-disabled')).toBe('true');
     expect(within(v.dialog).getByText(m.pickDisposition)).toBeTruthy();
     await user.click(v.send());
@@ -86,7 +86,7 @@ describe('HandBackDialog', () => {
     const user = userEvent.setup();
     const v = show();
     within(v.group(m.disposition)).getByRole('radio', { name: 'Resolved' }).focus();
-    await user.keyboard('{ArrowRight}{ArrowRight}'); // arrows move and check within the group
+    await user.keyboard('{ArrowRight}{ArrowRight}');
     expect(within(v.group(m.disposition)).getByRole('radio', { name: 'No answer' }).getAttribute('aria-checked')).toBe('true');
     within(v.list(m.done)).getByRole('checkbox', { name: 'Complaint' }).focus();
     await user.keyboard(' ');

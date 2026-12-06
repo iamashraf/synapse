@@ -6,10 +6,9 @@ import {
 } from './logic.ts';
 import type { Demo, Manifest } from './types.ts';
 
-// Opus audio in MP4 is what the narrated mux writes (scripts/demo_narrated_mux.mjs).
 const CODEC = 'video/mp4; codecs="avc1.42E01E, opus"';
 
-let autoplayNext = false; // set just before "Next demo" autoplay changes the route
+let autoplayNext = false;
 
 type Problem = null | 'missing' | 'codec';
 

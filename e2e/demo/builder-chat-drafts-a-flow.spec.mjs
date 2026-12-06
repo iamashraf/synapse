@@ -1,18 +1,13 @@
-// Demo builder-chat-drafts-a-flow: narrated, one seat (admin). In the flow workspace (/builder/flows/:name, canvas and chat side by side) the admin describes a
-// new flow in words; the assistant stages a proposal; only the admin's "Save as draft" click makes a draft, and the canvas redraws from it. Storyboard: demos/builder-chat-drafts-a-flow/README.md.
-// Written against the current console (features/builder/workspace) and its vitest cases, not run live. The workspace opens by address on a name with no draft yet.
-// NEEDS the studio assistant: the `studio` profile (`scripts/stack.sh studio`) and the ant login (deploy/compose.studio-ant-login.yaml), and MODEL CREDIT
-// (one assistant turn, about 1 to 3 model calls). The spec asserts structure (a proposal card, the saved draft and its canvas pill), never the reply's wording.
+// Demo builder-chat-drafts-a-flow: narrated, one seat (admin). The admin describes a new flow in the flow workspace; the assistant stages a proposal; only "Save as draft" makes a draft.
+// NEEDS the studio assistant: the `studio` profile (`scripts/stack.sh studio`), the ant login (deploy/compose.studio-ant-login.yaml) and MODEL CREDIT (one assistant turn). Asserts structure, never the reply's wording.
 // LEAVES: one draft of the flow in the studio store (no delete) and one empty chat session from the off-camera check. The flow is named bd_hours_<4 letters>
 // so a retake never meets an old draft. Nothing is published, promoted or bound. Refuses without DEMO_CONFIRM=1.
-// Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_CREDIT_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/builder-chat-drafts-a-flow.spec.mjs
 import { writeFileSync } from 'node:fs';
 import { test, expect, chatCloser, CONSOLE, FIXTURES } from './lib.mjs';
 import { typeSlow, clearPointer, demoTag } from './ui.mjs';
 import { guardConfirm, openAs } from './bd-lib.mjs';
 
 const ID = 'builder-chat-drafts-a-flow';
-// the studio name rule is letters and underscores only (no digits), so the retake suffix is letters
 const NAME = `bd_hours_${[...Date.now().toString(26)].slice(-4).map((c) => String.fromCharCode(97 + parseInt(c, 26))).join('')}`;
 const ASK = `Make a flow called ${NAME} that greets the caller, answers branch opening hours from the documents, and hands to a person if they ask.`;
 
@@ -25,7 +20,7 @@ test(`${ID} describe a flow in chat, review the proposal, save it as a draft`, a
   const writes = [];
   const logWrite = (what) => { writes.push({ at: new Date().toISOString(), what }); writeFileSync(`${kase.dir}/writes.json`, JSON.stringify(writes, null, 2)); };
   try {
-    if (!FIXTURES) { // off camera: is the assistant up? (a session is opened, then closed)
+    if (!FIXTURES) {
       const r = await context.request.post(`${CONSOLE}/api/studio/chat/sessions`, { headers: { 'x-csrf-token': csrf, origin: new URL(CONSOLE).origin } });
       expect(r.ok(), `the studio assistant is running and set up (README, prerequisites): status ${r.status()}`).toBe(true);
       chats.add((await r.json()).id);
@@ -34,7 +29,6 @@ test(`${ID} describe a flow in chat, review the proposal, save it as a draft`, a
       await page.reload();
       await demoTag(page);
     }
-    // the workspace of a flow that has no draft yet: an empty canvas, and the chat beside it (opened by its address, off camera)
     const start = page.getByRole('button', { name: 'Start chat' });
     await expect(start).toBeVisible();
     const empty = page.getByRole('region', { name: 'Flow workspace' }).getByText('No draft yet', { exact: true });
@@ -57,7 +51,6 @@ test(`${ID} describe a flow in chat, review the proposal, save it as a draft`, a
     await expect(page.getByRole('status', { name: 'Assistant job' }).getByText('Done')).toBeVisible({ timeout: 240000 });
     await waiting.done();
 
-    // the workspace card has no status pill: it is open while it shows Save as draft
     const save = card.getByRole('button', { name: 'Save as draft' });
     await expect(save).toBeVisible();
     await card.scrollIntoViewIfNeeded();
@@ -68,7 +61,6 @@ test(`${ID} describe a flow in chat, review the proposal, save it as a draft`, a
 
     logWrite(`Save as draft clicked on the proposal for ${NAME}`);
     await n.show('save', save, async () => { await clearPointer(page); await save.click(); }, { actAt: 1500, hold: 1000 });
-    // the canvas follows the saved revision (the workspace polls the draft every 3 seconds)
     const pill = page.getByRole('region', { name: 'Flow workspace' }).getByText(/^Draft rev \d+$/);
     await expect(pill, 'the canvas shows the saved draft').toBeVisible({ timeout: 30000 });
     await expect(empty).toBeHidden();
@@ -82,7 +74,7 @@ test(`${ID} describe a flow in chat, review the proposal, save it as a draft`, a
 
     const submit = page.getByRole('button', { name: 'Submit', exact: true });
     await expect(submit).toBeVisible();
-    await n.point('close', submit, { hold: 1500 }); // pointed at, never clicked: the demo ends on a draft
+    await n.point('close', submit, { hold: 1500 });
   } finally {
     await chats.closeAll();
     n.write();

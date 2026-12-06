@@ -18,7 +18,7 @@ def main(argv: list[str]) -> int:
         import resource
         resource.setrlimit(resource.RLIMIT_CPU, (30, 30))
         resource.setrlimit(resource.RLIMIT_AS, (512 << 20, 512 << 20))
-    except (ImportError, ValueError, OSError):   # shortcut: macOS refuses RLIMIT_AS; the parent's timeout still bounds the run
+    except (ImportError, ValueError, OSError):
         pass
     src, root, audience, approver, date, tags = argv
     try:

@@ -2,7 +2,7 @@
 
 Rows come from ended calls in call-state. Every string that leaves goes through the calls models (masked) and then
 this module's own models, so no raw transcript text and no unmasked comment leaves. The call's summary is its masked
-transcript only; there is no observer verdict yet (verdict is always "ok", flags empty, quality_verdict null).
+transcript only; verdict is always "ok", flags empty, quality_verdict null.
 A score is kept in the console store with the actor and time; `version` is optimistic concurrency (409 when stale).
 """
 import asyncio
@@ -25,7 +25,7 @@ from .errors import ApiError
 from .masking import Masked, mask_capped, safe
 
 log = logging.getLogger("synapse.console")
-ITEMS = ("verification", "policy", "grounding", "progress", "tone")  # the five scorecard items, as web messages.ts itemKeys
+ITEMS = ("verification", "policy", "grounding", "progress", "tone")
 Item = Literal["verification", "policy", "grounding", "progress", "tone"]
 Result = Literal["yes", "partly", "no"]
 COMMENT_MAX = 500
@@ -84,7 +84,7 @@ class Review(Saved):
     ended_at: Stamp
     transcript: list[Turn]
     timings: dict[Code, int]
-    signals: list[None]  # always empty until the observer lands: no free text can ride in it
+    signals: list[None]
     actions: list[ReviewAction]
     quality_verdict: None = None
     trace_url: Url = None
@@ -152,8 +152,8 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
             d = CallDetail.model_validate({**row, "can": [], "trace_ref": None, "transcript": [{**t, "flag": None} for t in row.get("transcript", [])]},
                                           context={"call_id": cid}).model_dump()
             d["ended_at"] = _stamp_ok(row.get("ended_at")) or d["step_entered_at"] or d["started_at"]
-            h = row.get("handled_by")  # call-state's record of every owner of the call's escalations (by user name)
-            d["handled"] = who.user.name in h if isinstance(h, list) else None  # None: not known, so never scorable here
+            h = row.get("handled_by")
+            d["handled"] = who.user.name in h if isinstance(h, list) else None
             return d
         except (CallStateDown, ValidationError, TypeError, AttributeError) as e:
             log.warning(json.dumps({"event": "reviews_upstream_failed", "call_id": cid, "error_type": type(e).__name__}))
@@ -192,7 +192,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
         role = authorize(who.user, "reviews.score").allowed
         can = role and d["handled"] is False  # separation of duties: someone else scores a call you handled
         acts = []
-        if authorize(who.user, "calls.watch").allowed:  # the actions panel's gate; a failure leaves the review without them
+        if authorize(who.user, "calls.watch").allowed:
             try:
                 with _trace(request):
                     got = await client.call_actions(cid)

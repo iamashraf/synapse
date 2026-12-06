@@ -46,7 +46,7 @@ describe('builder chat', () => {
     expect(within(card).getAllByText('Raises risk').length).toBeGreaterThan(0);
     expect(within(card).getByText('Waiting for you')).toBeTruthy();
     expect(within(card).getByText('steps.greet.prompt')).toBeTruthy();
-    expect(['Changed', 'Added', 'Removed'].map((label) => within(card).getAllByText(label).length)).toEqual([1, 1, 1]);  // from each change's op
+    expect(['Changed', 'Added', 'Removed'].map((label) => within(card).getAllByText(label).length)).toEqual([1, 1, 1]);
     expect(within(card).getByText(/5 of 6 paths covered/)).toBeTruthy();
     expect(within(card).getByText(/1 problem found/)).toBeTruthy();
   });
@@ -164,7 +164,7 @@ describe('builder chat', () => {
     expect(within(status).getByText('Done')).toBeTruthy();
   });
 
-  it('says the assistant is not set up when its key is missing', async () => {  // mutant: no_key mapping removed => generic Unavailable
+  it('says the assistant is not set up when its key is missing', async () => {
     await open();
     await say('no key');
     const status = await screen.findByRole('status', { name: 'Assistant job' });

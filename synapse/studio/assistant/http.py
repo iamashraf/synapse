@@ -28,7 +28,7 @@ class Studio:
 class HttpQueue:
     def __init__(self, studio: Studio):
         self._s = studio
-        self._attempt: dict[str, int] = {}  # job id -> the attempt this worker claimed
+        self._attempt: dict[str, int] = {}
 
     def claim(self, kind: str, *, identity: str) -> Job | None:  # identity is the peer's: the service reads it from the connection
         j = self._s.post("/jobs/claim", {"kind": kind})["job"]

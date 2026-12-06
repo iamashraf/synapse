@@ -32,7 +32,6 @@ CARD = "4111 1111 1111 1111"
 A = "/api/studio"
 G = f"{A}/blocks/guardrail/g_one"
 
-# (method, console path, body, console action)
 ROUTES = [
     ("GET", f"{A}/blocks", None, "studio.read"),
     ("GET", G, None, "studio.read"),
@@ -60,7 +59,7 @@ ROUTES = [
 HOLDERS = {"studio.read": {"admin", "supervisor", "flow_designer"}, "studio.build": {"admin", "flow_designer"},
            "studio.promote": {"admin", "flow_designer"}, "studio.disable": {"admin", "supervisor", "flow_designer"}}
 USERS = {"alice": "admin", "sam": "supervisor", "ann": "agent", "sue": "superuser", "dee": "flow_designer"}
-STACKED = ("supervisor", "flow_designer")  # dana: two personas, one sign-in
+STACKED = ("supervisor", "flow_designer")
 
 
 class Fake:
@@ -117,7 +116,6 @@ def err(r, status, code):
     return e
 
 
-# -- the table, the names and the actions
 
 def test_the_console_routes_mirror_the_studio_lifecycle_rows_one_to_one():
     console = {(m, "/internal/studio/v1" + p) for m, p, _, _ in studio_api.LIFECYCLE}
@@ -146,7 +144,6 @@ def test_workflows_is_in_the_nav_of_who_may_read_the_studio():
         assert not got or (got[0]["path"], got[0]["group"]) == ("/workflows", "Set up")
 
 
-# -- the guard: signed in, role, CSRF
 
 @pytest.mark.parametrize("method,path,body,action", ROUTES, ids=[f"{m} {p}" for m, p, _, _ in ROUTES])
 def test_signed_out_is_401_and_the_studio_is_not_asked(env, method, path, body, action):
@@ -187,7 +184,6 @@ def test_supervisor_reads_and_disables_but_cannot_publish_or_promote(env):
     assert len(env.fake.seen) == 2
 
 
-# -- the path, the headers, the query and the body
 
 @pytest.mark.parametrize("path", [
     f"{A}/blocks/nokind/g_one", f"{A}/blocks/guardrail/G_one", f"{A}/blocks/guardrail/g1", f"{A}/blocks/guardrail/{'a' * 33}",
@@ -233,7 +229,7 @@ def test_only_known_query_values_go_through(env, alice):
 
 def test_body_caps(env, alice):
     big = {"body": {"x": "a" * (9 * 1024)}}
-    assert env.send(alice, "PUT", f"{G}/draft", big).status_code == 200  # a draft may be up to 64 KiB
+    assert env.send(alice, "PUT", f"{G}/draft", big).status_code == 200
     err(env.send(alice, "POST", f"{G}/versions/v001/gate", big), 413, "body_too_large")
     err(env.send(alice, "PUT", f"{G}/draft", {"body": {"x": "a" * (65 * 1024)}}), 413, "body_too_large")
     assert len(env.fake.seen) == 1
@@ -246,7 +242,6 @@ def test_the_etag_comes_back_and_a_strange_one_does_not(env, alice):
     assert "etag" not in alice.get(f"{G}/draft").headers
 
 
-# -- masking
 
 def summary():
     return {"kind": "guardrail", "name": "g_one", "draft_rev": 2, "latest": {"version": "v002", "state": "gated"},
@@ -265,7 +260,7 @@ def test_shas_versions_names_and_times_survive_masking(env, alice):
 
 
 def test_free_text_is_masked_even_under_a_safe_key_or_in_a_body(env, alice):
-    body = {"title": f"Card {CARD}", "sha256": SHA}  # staff-written: a sha-looking field in a body is not let through
+    body = {"title": f"Card {CARD}", "sha256": SHA}
     env.fake.reply = (200, {"version": "v001", "sha256": f"card {CARD}", "created_at": CARD, "reason": f"card {CARD}",
                             "body": body}, {})
     r = alice.get(f"{G}/versions/v001")
@@ -273,7 +268,6 @@ def test_free_text_is_masked_even_under_a_safe_key_or_in_a_body(env, alice):
     assert r.json()["body"]["sha256"] != SHA
 
 
-# -- error mapping
 
 @pytest.mark.parametrize("status,studio,code,want", [
     (400, {"code": "validation_failed"}, 400, "invalid"),
@@ -319,7 +313,6 @@ def test_a_studio_outage_is_503(tmp_path):
     err(env.login("alice").get(f"{A}/blocks"), 503, "dependency_down")
 
 
-# -- audit
 
 def test_audit_attempt_then_outcome_with_the_verb(env, alice):
     env.send(alice, "POST", f"{G}/publish")
@@ -340,7 +333,6 @@ def test_an_audit_outage_blocks_the_call(env, alice):
     assert env.fake.seen == []
 
 
-# -- step-up: one password check pays for one exact request (synapse/console/stepup.py)
 
 NEEDS = (403, {"error": {"code": "forbidden", "reason": "step-up required", "rule_id": "P56"}}, {})
 LIVE = f"{G}/versions/v001/promote/live"
@@ -378,7 +370,7 @@ def test_wrong_passwords_are_throttled_like_sign_in(env, alice):
     codes = [stepup(env, alice, ch, f"wrong {i}").status_code for i in range(12)]
     assert codes[0] == 401 and 429 in codes
     r = stepup(env, alice, ch)
-    assert r.status_code == 429 and "retry-after" in r.headers  # locked: even the right password waits
+    assert r.status_code == 429 and "retry-after" in r.headers
     assert ("studio.stepup", "denied", "locked") in [(x["action"], x["outcome"], x["reason"]) for x in env.audit.rows]
 
 
@@ -386,9 +378,9 @@ def test_the_stepup_body_is_strict(env, alice):
     ch = "a" * 64
     assert alice.post(f"{A}/stepup", json={"password": PW, "challenge": ch, "user": "x"}, headers=alice.h).status_code == 422
     assert alice.post(f"{A}/stepup", json={"password": 1, "challenge": ch}, headers=alice.h).status_code == 422
-    assert alice.post(f"{A}/stepup", json={"password": PW}, headers=alice.h).status_code == 422  # no challenge
+    assert alice.post(f"{A}/stepup", json={"password": PW}, headers=alice.h).status_code == 422
     assert alice.post(f"{A}/stepup", json={"password": PW, "challenge": "A" * 64}, headers=alice.h).status_code == 422
-    assert alice.post(f"{A}/stepup", json={"password": PW, "challenge": ch}).status_code == 403  # no CSRF token
+    assert alice.post(f"{A}/stepup", json={"password": PW, "challenge": ch}).status_code == 403
     assert env.login("ann").post(f"{A}/stepup", json={"password": PW, "challenge": ch}).status_code == 403
 
 
@@ -399,16 +391,16 @@ def test_the_right_password_pays_for_that_one_request_once(env, alice):
     assert ("studio.stepup", "success", "ok") in [(x["action"], x["outcome"], x["reason"]) for x in env.audit.rows]
     env.clock.t += 5
     env.send(alice, "POST", LIVE, headers=IFM)
-    assert float(stamp(env)) == env.clock.t  # the time of this request, not of the password check
+    assert float(stamp(env)) == env.clock.t
     env.send(alice, "POST", LIVE, headers=IFM)
-    assert stamp(env) == ""  # single use
+    assert stamp(env) == ""
 
 
 @pytest.mark.parametrize("method,path,body,headers", [
-    ("POST", f"{G}/versions/v002/promote/live", None, IFM),  # another version
-    ("POST", LIVE, None, {"If-Match": f'"{"0" * 64}"'}),  # another sha
-    ("POST", f"{G}/rollback", {"to": "v001"}, None),  # another action
-    ("POST", f"{A}/blocks/guardrail/g_two/versions/v001/promote/live", None, IFM),  # another target
+    ("POST", f"{G}/versions/v002/promote/live", None, IFM),
+    ("POST", LIVE, None, {"If-Match": f'"{"0" * 64}"'}),
+    ("POST", f"{G}/rollback", {"to": "v001"}, None),
+    ("POST", f"{A}/blocks/guardrail/g_two/versions/v001/promote/live", None, IFM),
 ])
 def test_a_grant_pays_for_nothing_else_and_stays_for_its_own_request(env, alice, method, path, body, headers):
     assert stepup(env, alice, challenge(env, alice)).status_code == 200
@@ -457,7 +449,7 @@ def test_another_session_of_the_same_user_does_not_inherit_the_grant(env, alice)
     assert stamp(env) == ""
     assert other.post("/api/logout", headers=other.h).status_code == 204
     env.send(alice, "POST", LIVE, headers=IFM)
-    assert stamp(env) != ""  # the first session keeps its own
+    assert stamp(env) != ""
 
 
 def test_logout_ends_the_grant(env, alice):
@@ -476,7 +468,7 @@ def test_the_builder_chat_and_draft_routes_never_carry_a_step_up(env, alice):
         env.send(alice, method, path, body)
         assert env.staff_header().endswith(";"), path
     env.send(alice, "POST", LIVE, headers=IFM)
-    assert stamp(env) != ""  # the grant was not spent on them
+    assert stamp(env) != ""
 
 
 def test_no_grant_table_row_holds_a_session_id_or_a_password(env, alice):
@@ -487,12 +479,11 @@ def test_no_grant_table_row_holds_a_session_id_or_a_password(env, alice):
     assert len(rows) == 1 and PW not in repr(rows) and all(v not in repr(rows) for v in alice.cookies.values())
 
 
-# -- end to end: the real studio behind the console, one admin, draft to live
 
 def real_studio(tmp_path, activeset=builtin_activeset):
     """The console in front of the real studio app (GatewayStaff behind the peer layer), one clock for both."""
     clock = Clock()
-    clock.t = 1_764_324_000.0  # one clock for the console's stamp and the studio's wall
+    clock.t = 1_764_324_000.0
     wall = lambda: datetime.fromtimestamp(clock(), timezone.utc)  # noqa: E731
     store = Store(tmp_path / "s.db", clock=wall)
     s = Studio(store, StudioAudit(Chain()), make_validators(store), lambda: frozenset(), activeset,
@@ -530,7 +521,7 @@ def test_one_admin_takes_a_guardrail_from_draft_to_live_through_the_real_studio(
     pub = env.send(a, "POST", f"{G}/publish", headers={"If-Match": put.headers["etag"]})
     assert pub.status_code == 201, pub.text
     v, sha = pub.json()["version"], pub.json()["sha256"]
-    assert v == "v001" and sha == store.get_version("guardrail", "g_one", "v001").sha256  # the sha survives the masker
+    assert v == "v001" and sha == store.get_version("guardrail", "g_one", "v001").sha256
     gate = env.send(a, "POST", f"{G}/versions/{v}/gate", {"confirm": True})
     assert gate.status_code == 200 and gate.json()["status"] == "passed", gate.text
     assert gate.json()["version_sha"] == sha
@@ -550,7 +541,6 @@ def test_one_admin_takes_a_guardrail_from_draft_to_live_through_the_real_studio(
     summary_ = a.get(G).json()
     assert summary_["live"] == {"version": v, "sha256": sha, "disabled": False, "regate": False}
     assert summary_["versions"]["items"][0]["created_at"] == store.get_version("guardrail", "g_one", v).created_at
-    # the masker leaves every real studio value as it was (shas, versions, names, times, cursors): console == studio
     direct = TestClient(Peer(app), base_url="http://studio:8804", headers={"x-peer": "staff-gateway",
                                                                           "x-synapse-staff": "alice;admin;"})
     for tail in ("", "/draft", f"/versions/{v}", f"/versions/{v}/gate", "/history", "/versions", f"/diff?from={v}&to=draft"):
@@ -575,8 +565,7 @@ def test_a_high_risk_change_needs_bob_to_approve_what_alice_wrote_through_the_re
         return v, {"If-Match": f'"{sha}"'}
 
     v1, h1 = publish(GUARD, {"If-None-Match": "*"})
-    assert stepped(env, a, "POST", f"{G}/versions/{v1}/promote/live", headers=h1).status_code == 200  # R0: alice alone
-    # the R1 version comes the builder's way: draft saved, then "Submit for approval" (the drafts route)
+    assert stepped(env, a, "POST", f"{G}/versions/{v1}/promote/live", headers=h1).status_code == 200
     rev = store.get_draft("guardrail", "g_one").rev
     put = env.send(a, "PUT", f"{G}/draft", {"body": GUARD | {"screen": "standard"}}, headers={"If-Match": f'"{rev}"'})
     assert put.status_code == 200, put.text
@@ -631,19 +620,18 @@ def test_a_console_route_can_require_a_grant_itself(env, alice):
         grants.require(db, uid, sid, ch, env.clock())
     assert (e.value.status, e.value.code, e.value.details) == (403, "step_up_required", {"challenge": ch})
     assert stepup(env, alice, ch).status_code == 200
-    grants.require(db, uid, sid, ch, env.clock())  # paid
+    grants.require(db, uid, sid, ch, env.clock())
     with pytest.raises(ApiError):
-        grants.require(db, uid, sid, ch, env.clock())  # once
+        grants.require(db, uid, sid, ch, env.clock())
 
 
-# -- stacked personas: the studio sees every persona the person holds, not only the highest
 
 def test_a_stacked_person_sends_every_persona_to_the_studio_and_the_audit_row_names_them(env):
     dana = env.login("dana")
     assert env.send(dana, "GET", f"{A}/blocks").status_code == 200
-    assert env.staff_header() == "dana;studio_designer,supervisor;"  # flow_designer is the studio's studio_designer
+    assert env.staff_header() == "dana;studio_designer,supervisor;"
     assert dana.post("/api/studio/chat/sessions", headers=dana.h).status_code < 500
-    assert env.staff_header() == "dana;studio_designer,supervisor;"  # the builder chat route too
+    assert env.staff_header() == "dana;studio_designer,supervisor;"
     roles = {x["role"] for x in env.audit.rows if x["action"].startswith("studio") and "role" in x}
     assert roles == {"flow_designer,supervisor"}
 
@@ -684,10 +672,10 @@ def test_a_supervisor_and_flow_designer_publishes_then_disables_through_the_real
     d = env.login("dana")
     v, h = _to_test(env, d)
     live = stepped(env, d, "POST", f"{G}/versions/{v}/promote/live", headers=h)
-    assert live.status_code == 200, live.text  # the flow designer persona goes live (P56)
+    assert live.status_code == 200, live.text
     assert store.active_version("guardrail", "g_one").version == v
     off = stepped(env, d, "POST", f"{G}/versions/{v}/disable", {"reason_code": "incident"}, headers=h)
-    assert off.status_code == 200, off.text  # the supervisor persona disables (P58): the studio saw both
+    assert off.status_code == 200, off.text
     store.close()
 
 

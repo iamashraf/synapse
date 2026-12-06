@@ -18,14 +18,13 @@ const RULES: [string, RegExp][] = [
 ];
 
 const EMAIL = /[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})/g;
-// Reserved or non-routable domains cannot receive mail, so they are not real-looking (the local Langfuse login is admin@synapse.local).
 const SAFE_EMAIL_DOMAIN = /(?:^|\.)(?:example\.(?:com|org|net)|test|invalid|localhost|example|local)$/i;
 
 const URL_HOST = /\b[a-z][a-z0-9+.-]*:\/\/(?:[^@\s/]*@)?(\[[0-9a-f:]+\]|[^/\s:?#)\]>"'`|]+)/gi;
 /** A host is internal if it is a private address, has no dot, or ends in a private-use name. */
 export function internalHost(host: string): boolean {
   const h = host.toLowerCase();
-  if (h === 'localhost' || h === '127.0.0.1' || h.endsWith('.localhost')) return false; // the documented local names
+  if (h === 'localhost' || h === '127.0.0.1' || h.endsWith('.localhost')) return false;
   if (/^(?:10|127)\.\d+\.\d+\.\d+$/.test(h) || h.startsWith('192.168.') || /^172\.(?:1[6-9]|2\d|3[01])\./.test(h) || h.startsWith('169.254.') || h === '0.0.0.0') return true;
   if (h.startsWith('[')) return h !== '[::1]';
   if (!h.includes('.')) return true;

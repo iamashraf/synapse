@@ -53,7 +53,7 @@ def test_every_consumer_is_a_compose_service():
 
 
 def test_file_locations_match_compose_secrets():
-    files = [c for c in REGISTRY if c.kind == "file" and c.name not in ("dob-pepper", "viewer-password")]  # pepper: compose.demo.yaml; viewer: seeded by stack.sh, not mounted
+    files = [c for c in REGISTRY if c.kind == "file" and c.name not in ("dob-pepper", "viewer-password")]
     assert len(files) == 17
     for c in files:
         rest = c.location.removeprefix(".secrets/")

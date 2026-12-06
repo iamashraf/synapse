@@ -13,7 +13,6 @@ try {
   console.error('playwright not found: run npm ci in e2e/ or set PW_FROM to a package.json that has it');
   process.exit(2);
 }
-// The page clock is frozen at the same time `npm run dev:shots` pins as the fixture "now", so timers and dates repeat run to run.
 const NOW = new Date(process.env.FIXTURE_NOW ?? '2026-11-13T14:02:11Z');
 const BASE = process.env.BASE ?? 'http://127.0.0.1:5174';
 const sizes = [[1024, 768], [1280, 720], [1440, 900], [512, 450]];
@@ -26,7 +25,7 @@ for (const [width, height] of sizes) {
   await ctx.clock.setFixedTime(NOW);
   const page = await ctx.newPage();
   await page.goto(BASE + '/');
-  await pickFixtureUser(page, 'supervisor'); // fixture user lives in memory: switch, then navigate client-side
+  await pickFixtureUser(page, 'supervisor');
   for (const p of paths) {
     await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')); }, p);
     await page.waitForTimeout(800);

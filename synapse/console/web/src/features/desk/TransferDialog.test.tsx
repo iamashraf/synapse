@@ -33,7 +33,6 @@ function show(over: { onClose?: () => void; onTransferred?: (name: string | null
   renderWithProviders(<Host />);
   return { onClose, onTransferred, set: (open: boolean) => { set(open); } };
 }
-/** The transfer reaches the server and moves the call, but the answer is lost. */
 const movedButLost: Transport = async (request) => {
   const answer = await fixtureTransport(request);
   return request.method === 'POST' && request.url.endsWith('/transfer')
@@ -146,7 +145,7 @@ describe('TransferDialog', () => {
     expect(alert.textContent).toContain(body);
     expect(onTransferred).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Transfer' }).getAttribute('aria-busy')).not.toBe('true');
-    await stays('alert', body); // still there a second later, not just on the render that showed it
+    await stays('alert', body);
     expect(screen.getByRole('alert').textContent).toContain('The call was not transferred.');
   });
 

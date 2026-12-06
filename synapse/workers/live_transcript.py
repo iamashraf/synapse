@@ -1,9 +1,8 @@
 """The live transcript: words as they are played (the assistant) or heard (the caller, with a streaming STT), masked here
 before they leave the worker, posted to call-state as one replaceable partial per speaker.
 
-Room text output stays off (agent.room_options): nothing here writes to the room. The assistant's words come from our
-own TranscriptSynchronizer, which paces them to the audio actually played, so after a barge-in the partial stops near
-where the audio stopped and the item's text is the played text."""
+Room text output stays off: nothing here writes to the room. The assistant's words come from our own
+TranscriptSynchronizer, which paces them to the audio actually played."""
 import asyncio
 import logging
 import secrets
@@ -19,19 +18,19 @@ from synapse.guard import cue_state, mask_partial
 log = logging.getLogger(__name__)
 
 INTERVAL = 0.25  # seconds between sends: at most 4/s per speaker, call-state allows 10/s per call
-PAUSE = 1.0  # seconds a speaker is paused after a 429 or 5xx; no retry
-GONE_PAUSE = 60.0  # seconds after a 404: a call-state from before /partial existed (a rolling deploy)
-SEND_CHARS = 2000  # the most call-state takes; a longer line sends its masked end, so it keeps moving
+PAUSE = 1.0
+GONE_PAUSE = 60.0
+SEND_CHARS = 2000  # the most call-state takes
 
 
 def new_seg() -> str:
-    return "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(12))  # letters only (callstate SEG)
+    return "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(12))  # letters only: call-state's SEG format
 
 
 class PartialPoster:
     """Latest wins, nothing queued: one slot per speaker, one request in flight per call, separate from the finals queue
-    so a partial can never delay or displace a final. The text is masked here (guard.mask_partial) on the whole segment
-    text every time; an unchanged masked text is not sent."""
+    so a partial never delays a final. The whole segment text is masked here (guard.mask_partial) every time; an unchanged
+    masked text is not sent."""
 
     def __init__(self, client, worker_token: str = "", clock=time.monotonic):
         self.client, self.token, self.clock = client, worker_token, clock
@@ -61,10 +60,10 @@ class PartialPoster:
             del self.slots[who]
             return
         if self.paused.get(who, 0.0) > self.clock():
-            return  # kept for after the pause, unless a newer text replaces it
-        del self.slots[who]  # before the send: a text that arrives while it is in flight waits in the slot
+            return
+        del self.slots[who]
         text, held = mask_partial(raw, (self.token,))
-        text = text[-SEND_CHARS:]  # cut after masking: the end is what is being spoken now
+        text = text[-SEND_CHARS:]  # cut after masking
         if not text and not held or self.sent.get(who) == (seg, text, held):
             return
         last_seg, rev = self.revs.get(who, (seg, -1))
@@ -85,28 +84,27 @@ class PartialPoster:
             for who in list(self.slots):
                 try:
                     await self.send_one(who)
-                except Exception as e:  # the type only, never the text
+                except Exception as e:
                     log.warning("call %s: partial send failed: %s", getattr(self.client, "call_id", "?"), type(e).__name__)
             if self.slots:
-                self.wake.set()  # paused or newer text: look again after the interval
+                self.wake.set()
             await asyncio.sleep(INTERVAL)
 
 
 class MaskedSink(io.TextOutput):
-    """The end of our TranscriptSynchronizer's text chain: paced words of the assistant, one flush per segment (an
-    interrupted segment is flushed too, at the point the words stopped). Holds the raw segment text in memory only and
-    hands it to the poster, which masks it before anything leaves."""
+    """The end of our TranscriptSynchronizer's text chain: paced words of the assistant, one flush per segment. Holds the
+    raw segment text in memory only and hands it to the poster, which masks it before anything leaves."""
 
     def __init__(self, poster: PartialPoster, who: str = "agent"):
         super().__init__(label="SynapseMaskedSink", next_in_chain=None)
         self.poster, self.who = poster, who
         self.seg: str | None = None
         self.text = ""
-        self.flushed: deque[str] = deque(maxlen=8)  # segs played and not yet matched to their final line
+        self.flushed: deque[str] = deque(maxlen=8)
         self.claimed: str | None = None  # a seg a final took before its flush came: the flush must not queue it again
-        self.sync: TranscriptSynchronizer | None = None  # closed with the job
+        self.sync: TranscriptSynchronizer | None = None
         self.tap: GeneratedTap | None = None
-        self.watch: asyncio.Task | None = None  # waits to put the chain in (install)
+        self.watch: asyncio.Task | None = None
 
     async def capture_text(self, text: str) -> None:
         if self.seg is None:
@@ -120,10 +118,8 @@ class MaskedSink(io.TextOutput):
         self.seg, self.text = None, ""
 
     def take_seg(self) -> str | None:
-        """The seg this final line ends: the newest played segment, and the queue is cleared. Draining keeps one segment
-        that never got an item (nothing played) from shifting every later final onto the wrong seg; the cost is at most one
-        line whose partial waits out the 10 s expiry. A segment still being forwarded when its final comes is claimed, so
-        its later flush does not hand it to the next final."""
+        """The seg this final line ends: the newest played segment, and the queue is cleared. A segment still being
+        forwarded when its final comes is claimed, so its later flush does not hand it to the next final."""
         if self.flushed:
             seg = self.flushed[-1]
             self.flushed.clear()
@@ -133,7 +129,7 @@ class MaskedSink(io.TextOutput):
 
     def take_generated(self) -> list[str]:
         """Every whole generated text since the last take, played or not (for the cue window and the digit pace only, never
-        shown). Drained, so an orphan segment can only make the window open more often, never a turn late."""
+        shown)."""
         return self.tap.take() if self.tap is not None else []
 
     async def aclose(self) -> None:
@@ -145,7 +141,7 @@ class MaskedSink(io.TextOutput):
 
 class GeneratedTap(io.TextOutput):
     """In front of the synchroniser: keeps the whole generated text of each segment, so a reply cut off before its "say
-    your PIN" still opens the cue window, as it did when the item held the whole generated text. Never posted."""
+    your PIN" still opens the cue window. Never posted."""
 
     def __init__(self, next_in_chain: io.TextOutput):
         super().__init__(label="SynapseGeneratedTap", next_in_chain=next_in_chain)
@@ -168,38 +164,33 @@ class GeneratedTap(io.TextOutput):
 
 
 def install(session, poster: PartialPoster) -> MaskedSink | None:
-    """Wrap the session's audio output in a TranscriptSynchronizer whose text goes to a MaskedSink, as RoomIO would do
-    for its room text stream (room_io.py: TranscriptSynchronizer(next_in_chain_audio=..., next_in_chain_text=...)).
-    Called right after session.start. The chain goes in only once no speech is in flight: a speech holds the outputs it
-    read when it started, so a greeting still playing on the bare sink would send its playback events to a synchroniser
-    that never counted it (SDK warnings, and the next line paced from the greeting's start). Until then nothing is paced
-    and there are no partials. None when the session has no audio output.
-    shortcut: a reply cut while the greeting plays is not paced, so its text is the generated one; upgrade by wrapping the
-    outputs before session.start if that shows up."""
+    """Wrap the session's audio output in a TranscriptSynchronizer whose text goes to a MaskedSink. Called right after
+    session.start. The chain goes in only once no speech is in flight: a speech holds the outputs it read when it started.
+    Until then nothing is paced and there are no partials. None when the session has no audio output."""
     audio = getattr(session.output, "audio", None)
     if audio is None:
         return None
     sink = MaskedSink(poster)
 
-    def idle() -> bool:  # no speech, and nothing captured on the sink still to play
+    def idle() -> bool:
         return getattr(session, "current_speech", None) is None and not getattr(audio, "_pending_playback_count", 0)
 
     def swap() -> None:
-        sink.sync = TranscriptSynchronizer(next_in_chain_audio=audio, next_in_chain_text=sink)  # it listens to the sink from here
+        sink.sync = TranscriptSynchronizer(next_in_chain_audio=audio, next_in_chain_text=sink)
         sink.tap = GeneratedTap(sink.sync.text_output)
         session.output.audio = sink.sync.audio_output
         session.output.transcription = sink.tap
 
     async def when_idle() -> None:
-        while session.output.audio is audio:  # someone else replaced the output: leave it
+        while session.output.audio is audio:
             try:
-                await session.wait_for_idle()  # waits out the current speech and the queue; re-targets on a handoff
-            except Exception as e:  # raised only when the session is closing
+                await session.wait_for_idle()
+            except Exception as e:
                 log.info("live transcript: session closing: %s", type(e).__name__)
                 return
             if idle():
                 return swap()  # checked and done in one step: no speech can start in between
-            await asyncio.sleep(0.05)  # the finished speech is cleared just after the activity reports idle
+            await asyncio.sleep(0.05)
 
     if idle():
         swap()
@@ -210,20 +201,19 @@ def install(session, poster: PartialPoster) -> MaskedSink | None:
 
 
 class CallerInterim:
-    """The caller's words before the turn is final, from a streaming STT's interim results. With batch Whisper
-    (StreamAdapter, interim_results=False) this never fires. Inside a secret window (the page was asked for a PIN, or a
-    sensitive-digit cue is live) nothing is sent at all."""
+    """The caller's words before the turn is final, from a streaming STT's interim results. Inside a secret window (a PIN
+    was asked for, or a sensitive-digit cue is live) nothing is sent at all."""
 
     def __init__(self, poster: PartialPoster, deps, call_id: str):
         self.poster, self.deps, self.call_id = poster, deps, call_id
         self.seg: str | None = None
-        self.closed: deque[str] = deque(maxlen=8)  # segs closed by a final, oldest first, waiting for their item
+        self.closed: deque[str] = deque(maxlen=8)
 
     def secret_window(self) -> bool:
         return bool(getattr(self.deps, "expecting", "")) or cue_state.live(self.call_id)
 
     def heard(self, ev) -> None:
-        if getattr(ev, "is_final", True):  # the turn's words are final: the next interim is a new segment
+        if getattr(ev, "is_final", True):
             if self.seg is not None:
                 self.closed.append(self.seg)
                 self.seg = None

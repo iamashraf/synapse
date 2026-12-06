@@ -13,7 +13,7 @@ BROAD = {"Exception", "BaseException", None}
 CANCEL = {"BaseException", "CancelledError", None}
 LEVELS = {"exception", "error", "warning", "info", "debug", "critical"}
 OBSERVERS = re.compile(r"audit|fault_handoff|warn_limited")
-MARKER = re.compile(r"#\s*noqa:\s*BLE001\b\W*(\w.{8,})")  # the reason: a few words, not a bare code
+MARKER = re.compile(r"#\s*noqa:\s*BLE001\b\W*(\w.{8,})")
 
 
 def _caught(h: ast.ExceptHandler) -> set:
@@ -32,7 +32,7 @@ def _observed(h: ast.ExceptHandler) -> bool:
         return True
     for n in ast.walk(ast.Module(body=h.body, type_ignores=[])):
         if h.name and isinstance(n, ast.Name) and n.id == h.name:
-            return True  # the exception (or its class) is handed on: a result, a degrade hook, a printed type
+            return True
         if isinstance(n, ast.Call):
             f = n.func
             if isinstance(f, ast.Attribute) and f.attr in LEVELS and isinstance(f.value, ast.Name) and f.value.id == "log":
@@ -82,17 +82,17 @@ def test_the_scan_sees_each_defect(tmp_path):
     f = tmp_path / "x.py"
     f.write_text(
         "import asyncio, contextlib\n"
-        "try: a()\nexcept Exception: pass\n"                                      # 3 silent
-        "try: a()\nexcept Exception: log.warning('x')\n"                            # 5 ok
-        "try: a()\nexcept Exception:  # noqa: BLE001 the close must not hide the result\n    pass\n"  # 7 ok
-        "try: a()\nexcept Exception:  # noqa: BLE001\n    pass\n"                   # 10 marker without reason
-        "try: a()\nexcept BaseException:\n    cleanup()\n    raise\n"               # 13 ok
-        "try: a()\nexcept asyncio.CancelledError:\n    if x: raise\n"               # 17 swallowed cancel
-        "try: a()\nexcept ValueError: pass\n"                                       # 20 narrow: ok
-        "with contextlib.suppress(Exception): a()\n"                                # 21
-        "async def g():\n    await asyncio.gather(t, return_exceptions=True)\n"     # 23
-        "    asyncio.create_task(g())\n"                                            # 24
-        "    r = await asyncio.gather(t, return_exceptions=True)\n"                 # 25 ok: read
-        "try: a()\nexcept Exception as e: raise RuntimeError('x') from e\n"         # 27 ok
-        "try: a()\nexcept Exception: start_fault_handoff(d, s)\n")                  # 29 ok
+        "try: a()\nexcept Exception: pass\n"
+        "try: a()\nexcept Exception: log.warning('x')\n"
+        "try: a()\nexcept Exception:  # noqa: BLE001 the close must not hide the result\n    pass\n"
+        "try: a()\nexcept Exception:  # noqa: BLE001\n    pass\n"
+        "try: a()\nexcept BaseException:\n    cleanup()\n    raise\n"
+        "try: a()\nexcept asyncio.CancelledError:\n    if x: raise\n"
+        "try: a()\nexcept ValueError: pass\n"
+        "with contextlib.suppress(Exception): a()\n"
+        "async def g():\n    await asyncio.gather(t, return_exceptions=True)\n"
+        "    asyncio.create_task(g())\n"
+        "    r = await asyncio.gather(t, return_exceptions=True)\n"
+        "try: a()\nexcept Exception as e: raise RuntimeError('x') from e\n"
+        "try: a()\nexcept Exception: start_fault_handoff(d, s)\n")
     assert sorted(int(x.split(" ", 1)[0].split(":")[1]) for x in _findings(f, "x.py")) == [3, 10, 17, 21, 23, 24]

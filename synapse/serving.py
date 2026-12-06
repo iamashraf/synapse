@@ -5,7 +5,7 @@ import re
 import uvicorn
 
 
-_CUSTOMER = re.compile(r"(?<=/customers/)(?=[^/]*\d)[^/]+")  # any segment with a digit: a typed id, a malformed one too
+_CUSTOMER = re.compile(r"(?<=/customers/)(?=[^/]*\d)[^/]+")
 
 
 class _NoQuery(logging.Filter):
@@ -21,14 +21,14 @@ class _NoQuery(logging.Filter):
 def server_config(app, host: str, port: int, **options) -> uvicorn.Config:
     # proxy_headers=False: nothing trusted sits in front of these services, and uvicorn would otherwise rewrite the
     # client address from X-Forwarded-For whenever the TCP peer is loopback, which a caller can use to dodge per-client limits
-    if os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):  # the operators' telemetry; once per process
-        from synapse import otel  # lazy: synapse.tracing imports this module through synapse.tls
+    if os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
+        from synapse import otel
         otel.setup(os.environ.get("OTEL_SERVICE_NAME", ""))
         app = otel.instrument(app)
     config = uvicorn.Config(app, host=host, port=port, proxy_headers=False, **options)
-    logging.getLogger("uvicorn.access").addFilter(_NoQuery())  # after Config, which sets the loggers up
+    logging.getLogger("uvicorn.access").addFilter(_NoQuery())
     if os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
-        otel.bridge_logger("uvicorn.error")  # an unhandled exception's line; it stops at the "uvicorn" logger, never root
+        otel.bridge_logger("uvicorn.error")
     return config
 
 

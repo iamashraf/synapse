@@ -1,4 +1,4 @@
-"""S6: a turn the caller did not hear as the model meant it (an output check failed, the first token missed its
+"""A turn the caller did not hear as the model meant it (an output check failed, the first token missed its
 deadline, the model call failed) writes a worker audit row with a closed reason; the memory ids a turn fetched ride on
 its metrics line. Ids and codes only: never the reply, a fact's text or an error message."""
 import asyncio
@@ -88,7 +88,6 @@ def test_the_row_lands_on_the_verified_chain_under_its_own_rule(tmp_path, monkey
 
 
 CONTEXT_REASONS = ("context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld")
-# compaction.py's rows, then the flow engine's (agent.py names the engine, flow_langgraph.py reports a graph fault)
 WORKER_ROWS = [*(("turn.context", r) for r in CONTEXT_REASONS), ("flow.engine", "engine_direct"), ("flow.engine", "engine_langgraph"),
                ("flow.graph", "graph_mismatch"), ("flow.graph", "graph_failed")]
 
@@ -125,10 +124,10 @@ def test_recalled_ids_ride_on_the_next_metrics_line_and_never_the_text():
     out = e.take(ITEM)
     assert out["memory_ids"] == ["summary:7", "checkpoint:3", "fact:f-1a2b"]
     assert "Leeds" not in json.dumps(out) and "email" not in json.dumps(out)
-    assert e.take(ITEM)["memory_ids"] == []  # per turn: taken once
+    assert e.take(ITEM)["memory_ids"] == []
 
 
-def test_a_pack_without_ids_records_nothing():  # a memory service from before the id field
+def test_a_pack_without_ids_records_nothing():
     e = TurnEvidence()
     asyncio.run(memory_client(e, {"episodes": [], "facts": [{"ts": "x", "tier": "t", "text": "Lives in Leeds"}]}).recall_pack())
     assert e.take(ITEM)["memory_ids"] == []
@@ -142,7 +141,7 @@ def test_a_worker_audit_write_never_blocks_the_event_loop(monkeypatch):
 
     class Slow:
         def write(self, actor, action, resource, outcome, call_id=None, reason=None):
-            seen.append((reason, released.wait(2)))  # False: the loop was blocked, so nothing could set it
+            seen.append((reason, released.wait(2)))
     monkeypatch.setattr(connector_tools, "audit_sink", lambda env: Slow())
 
     async def go():
@@ -150,6 +149,6 @@ def test_a_worker_audit_write_never_blocks_the_event_loop(monkeypatch):
             released.set()
         audit_rows(CALL, "front_door", [("flow.graph", "error", "graph_mismatch"), ("flow.graph", "error", "graph_failed")])
         await other()
-        await asyncio.get_running_loop().run_in_executor(connector_tools.audit_pool(), lambda: None)  # the rows before it are written
+        await asyncio.get_running_loop().run_in_executor(connector_tools.audit_pool(), lambda: None)
     asyncio.run(go())
     assert seen == [("graph_mismatch", True), ("graph_failed", True)]

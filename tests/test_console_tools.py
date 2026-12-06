@@ -50,7 +50,7 @@ def test_admin_cannot_add_an_egress_host_and_it_is_audited(env):
 def test_tool_with_unregistered_connector_refused_and_audited(env):
     r = mk(env.admin, connector="evil")
     assert r.status_code == 403
-    assert env.admin.get("/api/tools").json()["items"][-1]["builtin"] is True  # nothing stored
+    assert env.admin.get("/api/tools").json()["items"][-1]["builtin"] is True
     assert rows(env)[-1]["reason"] == "egress_refused"
     assert env.admin.post("/api/tools", json={"name": "t", "title": "t", "host": "evil.com"}, headers=env.admin.h).status_code in (400, 422)
 
@@ -68,14 +68,14 @@ def test_roles_only_admin(env):
 def test_state_machine_one_audited_step_at_a_time(env):
     mk(seat(env))
     a = env.admin
-    for verb in ("canary", "activate"):  # jumps from draft
+    for verb in ("canary", "activate"):
         assert a.post(f"/api/tools/lookup_crm/{verb}", headers=a.h).status_code == 409
     state = lambda: next(t for t in a.get("/api/tools").json()["items"] if t["name"] == "lookup_crm")["state"]
     assert state() == "draft"
     for verb, to in (("approve", "approved"), ("canary", "canary"), ("activate", "active")):
         assert a.post(f"/api/tools/lookup_crm/{verb}", headers=a.h).json()["state"] == to
         assert state() == to
-    assert a.post("/api/tools/lookup_crm/approve", headers=a.h).status_code == 409  # no going back
+    assert a.post("/api/tools/lookup_crm/approve", headers=a.h).status_code == 409
     assert a.post("/api/tools/lookup_crm/activate", headers=a.h).status_code == 409
     acts = [(x["action"], x["outcome"]) for x in rows(env) if x["action"] != "tools.create"]
     assert ("tools.activate", "success") in acts and ("tools.canary", "refused") in acts
@@ -101,7 +101,7 @@ def test_builtin_tools_unchanged_and_listed_active(env):
     items = env.admin.get("/api/tools").json()["items"]
     assert {"name": "list_cards", "title": "List the caller's cards", "connector": None, "state": "active", "builtin": True,
             "kind": "lookup", "side_effect": "read", "breaker": None} in items
-    assert mk(env.admin, name="list_cards").status_code == 422 == mk(env.admin, name="forget_me").status_code  # cannot shadow a built-in
+    assert mk(env.admin, name="list_cards").status_code == 422 == mk(env.admin, name="forget_me").status_code
 
 
 def test_ui_contract_canary_body_and_audit_fields(tmp_path):
@@ -117,7 +117,7 @@ def test_ui_contract_canary_body_and_audit_fields(tmp_path):
     mk(seat(e)) 
     body = {"share": 25, "calls": ["c-9", "c-10"]}
     r = e.admin.put("/api/tools/lookup_crm/canary", json=body, headers=e.admin.h)
-    assert r.status_code == 200 and r.json() == {"share": 25, "calls": ["c-10", "c-9"]}  # the route stores the ids sorted and unique
+    assert r.status_code == 200 and r.json() == {"share": 25, "calls": ["c-10", "c-9"]}
     assert e.admin.get("/api/tools/lookup_crm/canary").json() == r.json()
     items = e.admin.get("/api/tools/lookup_crm/audit").json()["items"]
     assert any(i["action"] == "tools.canary_set" and isinstance(i["actor"], int) and i["reason"] == "ok" and i["ts"].endswith("Z") for i in items)
@@ -171,7 +171,7 @@ def test_the_tools_list_carries_exactly_these_fields_never_the_author(env):
     items = seat(env).get("/api/tools").json()["items"]
     assert items and all(set(t) == keys for t in items)
     assert not any(k in json.dumps(items) for k in ('"by"', "created_by", '"author"'))
-    from pathlib import Path  # the response model is the guard: openapi.json (the web's schema source) says the same
+    from pathlib import Path
     spec = json.loads((Path(__file__).parent.parent / "synapse/console/web/src/api/openapi.json").read_text())["components"]["schemas"]
     assert set(spec["ToolItem"]["properties"]) == keys
 
@@ -180,7 +180,7 @@ def test_create_refuses_reserved_and_non_flow_names(env):
     from synapse.flow.catalogue import RESERVED
     from synapse.workers import base
     assert RESERVED >= {base.STEP_REFUSED_TOOL}
-    for bad in ("transfer", "step_refused", "crm2", "a" * 33, "Lookup", "weather"):  # one plain word reads as prose in a goal
+    for bad in ("transfer", "step_refused", "crm2", "a" * 33, "Lookup", "weather"):
         r = mk(env.admin, name=bad)
         assert r.status_code == 422 and r.json()["error"]["code"] == "invalid_name", bad
     assert mk(env.admin).status_code == 201
@@ -210,7 +210,7 @@ def with_callstate(tmp_path, client):
 def test_a_connector_row_shows_kind_side_effect_and_its_connectors_breaker(tmp_path):
     items = with_callstate(tmp_path, Breakers({"breakers": {"connector:crm": "open"}}))
     assert {k: items["lookup_crm"][k] for k in ("kind", "side_effect", "breaker")} == {"kind": "connector", "side_effect": "read", "breaker": "open"}
-    assert items["find_place"]["breaker"] == "closed"  # a key call-state has never seen
+    assert items["find_place"]["breaker"] == "closed"
     assert items["list_cards"]["kind"] == "lookup" and items["list_cards"]["breaker"] is None
     assert items["request_freeze"]["side_effect"] == "write"
 

@@ -106,7 +106,7 @@ def test_init_rerun_after_a_failed_pki_step_completes_and_keeps_existing_secrets
     token.write_text("keep-me\n")
     token.chmod(0o600)
     (paths.root / ".env.tmp").write_text("junk")
-    (paths.pki_dir / "ca").mkdir(parents=True)  # half-built: a dir with no key
+    (paths.pki_dir / "ca").mkdir(parents=True)
     assert go(ctx) == 1
     assert "created: " in ctx.out.getvalue() and "livekit" in ctx.out.getvalue()
     assert "renew failed" in ctx.err.getvalue()
@@ -127,7 +127,7 @@ def test_init_leaf_hours_writes_the_file_and_validates(tmp_path):
 
 def test_init_prints_the_podman_hint_when_podman_is_down(tmp_path):
     ctx, paths, _, _, _ = world(tmp_path, podman_up=False)
-    paths.env_file.write_text("LIVEKIT_API_KEY=a\n")  # a stack.sh step fails: LANGFUSE keys, podman cannot say
+    paths.env_file.write_text("LIVEKIT_API_KEY=a\n")
     paths.env_file.chmod(0o600)
     assert go(ctx) == 1
     text = ctx.out.getvalue() + ctx.err.getvalue()
@@ -173,5 +173,5 @@ def test_init_leaf_hours_flag_beats_an_exported_env_value_in_the_pki_children(tm
     pki_envs = [e for a, e in seen if any(x.endswith("pki.py") for x in a)]
     assert len(pki_envs) == 2 and all(e["SYNAPSE_PKI_LEAF_HOURS"] == "336" for e in pki_envs)
     seen.clear()
-    assert go(ctx) == 0  # without the flag the exported value is left alone
+    assert go(ctx) == 0
     assert all(e["SYNAPSE_PKI_LEAF_HOURS"] == "48" for a, e in seen if any(x.endswith("pki.py") for x in a))

@@ -7,7 +7,6 @@ from typing import Literal
 from synapse.specialists import TIERS
 from synapse.studio.blocks.common import canonical_json
 
-# (from_state, to_state) -> the operations that make that move
 ALLOWED: Mapping[tuple[str, str], tuple[str, ...]] = {
     ("candidate", "active"): ("activate",),
     ("candidate", "rejected"): ("reject",),
@@ -36,7 +35,7 @@ def _tool_loosened(p: dict, b: dict) -> bool:
         return True
     if _rank(TIERS, b.get("min_tier")) < _rank(TIERS, p.get("min_tier")):
         return True
-    old, new = p.get("max_calls"), b.get("max_calls")  # None means no limit
+    old, new = p.get("max_calls"), b.get("max_calls")
     if old == new:
         return False
     if not all(isinstance(n, int) and not isinstance(n, bool) for n in (old, new)):

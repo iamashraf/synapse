@@ -24,8 +24,8 @@ WEB_ROOTS = ("synapse/console/web/src", "synapse/console/web/customer/src", "dem
 BASELINE = Path(__file__).with_name("security_baseline.txt")
 
 SQL_CALLS = {"execute", "executemany", "executescript"}
-SAFE_SQL_HELPERS = {"ident", "marks"}  # synapse/sqlsafe.py
-SAFE_FUNCS = {"len", "int"}  # an int cannot carry SQL
+SAFE_SQL_HELPERS = {"ident", "marks"}
+SAFE_FUNCS = {"len", "int"}
 SHELL_CALLS = {"os.system", "os.popen", "subprocess.getoutput", "subprocess.getstatusoutput",
                "asyncio.create_subprocess_shell"}
 DESER_MODULES = {"pickle", "cPickle", "_pickle", "marshal", "dill"}
@@ -63,14 +63,14 @@ class _Scopes:
         self.imports = {a.asname or a.name: (n.module, a.name) for n in tree.body if isinstance(n, ast.ImportFrom)
                         and n.module and n.level == 0 for a in n.names}
         self.classes = {}
-        self.loaders = set()  # classes that subclass a safe yaml loader
+        self.loaders = set()
         for n in ast.walk(tree):
             if isinstance(n, ast.ClassDef):
                 for k, v in self._binds(n.body).items():
                     self.classes.setdefault(k, []).extend(v)
             targets = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(
                 n, (ast.AugAssign, ast.AnnAssign)) else []
-            for t in targets:  # self.X = ... anywhere counts too; its value is unknown outside its method
+            for t in targets:
                 if isinstance(t, ast.Attribute) and _dotted(t.value) in ("self", "cls"):
                     self.classes.setdefault(t.attr, []).append(None)
         self.class_names = {n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
@@ -96,7 +96,7 @@ class _Scopes:
                 if isinstance(s, ast.Assign):
                     for t in s.targets:
                         _target(t, s.value)
-                elif isinstance(s, ast.AugAssign):  # x += v builds x
+                elif isinstance(s, ast.AugAssign):
                     _target(s.target, ast.BinOp(left=ast.Constant(""), op=s.op, right=s.value))
                 elif isinstance(s, ast.AnnAssign) and s.value is not None:
                     _target(s.target, s.value)
@@ -118,10 +118,10 @@ class _Scopes:
                 out.setdefault(t.id, []).append(value)
             elif isinstance(t, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List)) and len(
                     value.elts) == len(t.elts) and not any(isinstance(e, ast.Starred) for e in t.elts + value.elts):
-                for e, v in zip(t.elts, value.elts):  # a, b = x, y
+                for e, v in zip(t.elts, value.elts):
                     _target(e, v)
             elif isinstance(t, (ast.Tuple, ast.List)):
-                for e in t.elts:  # unpacking: safe only if the whole value is safe, element by element
+                for e in t.elts:
                     _target(e, ("iter", value) if value is not None and not isinstance(value, tuple) else value)
 
         visit(body)
@@ -144,7 +144,7 @@ class _Checker:
         self.s = scopes
         self.local = _Scopes._binds(func.body) if func is not None else {}
         self.params = set()
-        for comp in ast.walk(func) if func is not None else ():  # names a comprehension binds take values of its iter
+        for comp in ast.walk(func) if func is not None else ():
             for g in getattr(comp, "generators", ()):
                 for n in ast.walk(g.target):
                     if isinstance(n, ast.Name):
@@ -157,7 +157,7 @@ class _Checker:
         """True when node can only evaluate to text fixed in the source (or an int)."""
         if node is None:
             return False
-        if isinstance(node, tuple):  # ("iter", node): an element of node
+        if isinstance(node, tuple):
             return self.safe(node[1], bound, seen)
         if isinstance(node, ast.Constant):
             return True
@@ -172,14 +172,14 @@ class _Checker:
         if isinstance(node, ast.Dict):
             return all(self.safe(v, bound, seen) for v in node.values)
         if isinstance(node, ast.BinOp):
-            if isinstance(node.op, ast.Mult):  # "?" * n repeats fixed text
+            if isinstance(node.op, ast.Mult):
                 return self.safe(node.left, bound, seen) and self.safe(node.right, bound, seen) or (
                     isinstance(node.left, ast.Constant) and isinstance(node.left.value, str)) or (
                     isinstance(node.right, ast.Constant) and isinstance(node.right.value, str))
             return self.safe(node.left, bound, seen) and self.safe(node.right, bound, seen)
         if isinstance(node, ast.IfExp):
             return self.safe(node.body, bound, seen) and self.safe(node.orelse, bound, seen)
-        if isinstance(node, ast.Subscript):  # an entry of a fixed table
+        if isinstance(node, ast.Subscript):
             return self.safe(node.value, bound, seen)
         if isinstance(node, (ast.GeneratorExp, ast.ListComp, ast.SetComp)):
             names = set(bound)
@@ -198,10 +198,10 @@ class _Checker:
                 return self.safe(node.func.value, bound, seen) and all(
                     self.safe(a, bound, seen) for a in node.args) and all(
                     self.safe(k.value, bound, seen) for k in node.keywords)
-            if isinstance(node.func, ast.Attribute) and node.func.attr == "get":  # an entry of a fixed table, or the default
+            if isinstance(node.func, ast.Attribute) and node.func.attr == "get":
                 return self.safe(node.func.value, bound, seen) and all(self.safe(a, bound, seen) for a in node.args[1:])
             if isinstance(node.func, ast.Attribute) and node.func.attr == "read_text" and _beside_module(node.func.value):
-                return True  # a .sql file shipped next to this module
+                return True
             if name in ("sorted", "tuple", "list", "reversed", "str", "enumerate", "zip"):
                 return all(self.safe(a, bound, seen) for a in node.args)
             return False
@@ -209,21 +209,21 @@ class _Checker:
             if node.id in bound:
                 return True
             if node.id in seen:
-                return True  # a cycle adds no new run-time value
+                return True
             seen = seen | {node.id}
-            if node.id in self.params:  # checked before locals: the lookup ignores statement order
+            if node.id in self.params:
                 return False
             if node.id in self.local:
                 return all(self.safe(v, bound, seen) for v in self.local[node.id])
             if node.id in self.s.module:
                 return all(self.safe(v, bound, seen) for v in self.s.module[node.id])
-            if node.id in self.s.imports:  # a constant of another module in this repo
+            if node.id in self.s.imports:
                 mod, name = self.s.imports[node.id]
                 other = _module_scopes(mod)
                 return other is not None and name in other.module and all(
                     _Checker(other, None).safe(v, frozenset(), frozenset({name})) for v in other.module[name])
             return False
-        if isinstance(node, ast.Attribute):  # self.X / Cls.X -> a class attribute of this module
+        if isinstance(node, ast.Attribute):
             key = "." + node.attr
             if _dotted(node.value) not in {"self", "cls"} | self.s.class_names:
                 return False
@@ -250,7 +250,7 @@ def scan_python(src: str, path: str = "<snippet>") -> list[tuple[str, str, str, 
         for c in ast.iter_child_nodes(p):
             parents[c] = p
 
-    def enclosing(n):  # a lambda's parameters stay unknown, so text built from them fails
+    def enclosing(n):
         while n in parents:
             n = parents[n]
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -324,10 +324,9 @@ def load_baseline(text: str) -> dict[tuple[str, str, str], str]:
     return out
 
 
-# ------------------------------------------------------------------ the guard
 
 
-def test_every_scanned_root_exists():  # a moved folder must not silently drop out of the scan
+def test_every_scanned_root_exists():
     assert [r for r in PY_ROOTS + WEB_ROOTS if not (ROOT / r).is_dir()] == []
 
 
@@ -335,7 +334,7 @@ def test_no_new_unsafe_pattern():
     allowed, used = load_baseline(BASELINE.read_text(encoding="utf-8")), set()
     new = []
     for p, rule, key, line in scan_repo():
-        if (p, rule, key) not in allowed or (p, rule, key) in used:  # one line covers one site: a copy elsewhere fails
+        if (p, rule, key) not in allowed or (p, rule, key) in used:
             new.append(f"{p}:{line} [{rule}] {key}")
         used.add((p, rule, key))
     assert not new, ("unsafe pattern (see docs/security-checks.md): use bound parameters, synapse.sqlsafe, an argv "
@@ -348,7 +347,6 @@ def test_baseline_has_no_stale_entries():
     assert not stale, "these baseline lines match no code any more; delete them:\n" + "\n".join(stale)
 
 
-# ------------------------------------------------------------------ self-test: the guard catches seeded bad code
 
 BAD = {
     "sql": [
@@ -368,7 +366,7 @@ BAD = {
         'class B:\n    name: str = ""\ndef f(db, body):\n    db.execute(f"SELECT 1 FROM t WHERE n=\'{body.name}\'")',
         'class S:\n    t = "a"\n    def __init__(self, t):\n        self.t = t\n    def g(self, db):\n'
         '        db.execute(f"DELETE FROM {self.t}")',
-        'def ident(x, y):\n    return x\ndef f(db, t):\n    db.execute(f"DELETE FROM {ident(t, ())}")',  # not synapse.sqlsafe
+        'def ident(x, y):\n    return x\ndef f(db, t):\n    db.execute(f"DELETE FROM {ident(t, ())}")',
         'from pathlib import Path\ndef f(db, n):\n    db.executescript(Path(__file__).with_name(n).read_text())',
     ],
     "shell": ['import subprocess\nsubprocess.run(cmd, shell=True)', 'import os\nos.system("ls " + d)',
@@ -396,7 +394,7 @@ GOOD = [
     'def f(db):\n    db.execute("SELECT 1 ORDER BY " + R)',
     'from pathlib import Path\ndef f(db):\n    db.executescript(Path(__file__).with_name("schema.sql").read_text())',
     'from synapse import sqlsafe\ndef f(db, t):\n    db.execute(f"DELETE FROM {sqlsafe.ident(t, {\'a\'})}")',
-    'def f(db, sql, args):\n    db.execute(sql, args)',  # built by the caller; the caller is what gets checked
+    'def f(db, sql, args):\n    db.execute(sql, args)',
     'import subprocess\nsubprocess.run(["ls", d], shell=False)',
     'import yaml\nyaml.load(s, Loader=yaml.SafeLoader)',
     'import yaml\nclass L(yaml.SafeLoader):\n    pass\nyaml.load(s, Loader=L)',

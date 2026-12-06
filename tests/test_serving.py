@@ -16,7 +16,7 @@ def test_forwarded_header_does_not_change_the_peer_address_under_uvicorn():
     def who(request: Request):
         return {"client": request.client.host}
 
-    server = uvicorn.Server(server_config(app, "127.0.0.1", 0))  # ephemeral loopback port
+    server = uvicorn.Server(server_config(app, "127.0.0.1", 0))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     try:
@@ -49,7 +49,7 @@ def test_access_log_keeps_the_path_but_not_the_query_string(caplog):
         def emit(self, record):
             seen.append(record.getMessage())
     grab = Grab()
-    access.addHandler(grab)  # uvicorn.access does not propagate, so caplog cannot see it
+    access.addHandler(grab)
     thread.start()
     try:
         deadline = time.monotonic() + 10
@@ -82,15 +82,15 @@ def test_access_log_masks_customer_ids_in_the_path():
     server = uvicorn.Server(server_config(app, "127.0.0.1", 0))
     thread = threading.Thread(target=server.run, daemon=True)
     access = logging.getLogger("uvicorn.access")
-    real = [h for h in access.handlers if h.formatter]  # uvicorn's own access handler and AccessFormatter
+    real = [h for h in access.handlers if h.formatter]
     assert real, access.handlers
     seen = []
 
     class Grab(logging.Handler):
         def emit(self, record):
-            seen.append(real[0].formatter.format(record))  # the exact line uvicorn prints
+            seen.append(real[0].formatter.format(record))
     grab = Grab()
-    access.addHandler(grab)  # uvicorn.access does not propagate, so caplog cannot see it
+    access.addHandler(grab)
     thread.start()
     try:
         deadline = time.monotonic() + 10

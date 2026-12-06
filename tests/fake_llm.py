@@ -1,11 +1,7 @@
-"""A scripted chat model for session tests: no network, no Claude.
+"""A scripted chat model for session tests: no network, no Claude. Adapted from livekit/agents `tests/fake_llm.py` (Apache-2.0).
 
-Adapted from livekit/agents `tests/fake_llm.py` (Apache-2.0, commit b36a4af), copied 2026-11-13 and changed for the
-installed livekit-agents 1.8.11 `LLM` API. Changes: it keeps a copy of every request's chat context, keys a response
-on the last user or system message text (or the last function output), returns several responses for one key in
-the order given, and has the `call` and `say` helpers. No timing fields: a reply is immediate (`request_times` says when each call was made).
-
-It sits beside tests/fake_claude.py, which fakes the Anthropic SDK for the eval harness; the two serve different layers.
+It keys a response on the last user or system message text (or the last function output) and returns several
+responses for one key in the order given. A reply is immediate; `request_times` says when each call was made.
 """
 from __future__ import annotations
 
@@ -48,18 +44,18 @@ def calls(key: str, *tool_calls: tuple[str, dict[str, Any]]) -> Response:
 class FakeLLM(LLM):
     def __init__(self, responses: list[Response] | None = None, usage: tuple[int, int] | None = None) -> None:
         super().__init__()
-        self.usage = usage  # (input, output) tokens: every request then reports them through the library's metrics event
+        self.usage = usage
         self._queues: dict[str, deque[Response]] = defaultdict(deque)
         for r in responses or []:
             self._queues[r.key].append(r)
-        self.requests: list[ChatContext] = []  # a copy of the chat context of every model call, in order
-        self.request_times: list[float] = []  # time.monotonic() of each of those calls
-        self.extra_kwargs: list = []  # the extra_kwargs of every model call (NOT_GIVEN when none)
-        self.tools: list[list[str]] = []  # the names of the tools each of those calls was given, sorted
+        self.requests: list[ChatContext] = []
+        self.request_times: list[float] = []
+        self.extra_kwargs: list = []
+        self.tools: list[list[str]] = []
 
     def next_response(self, key: str) -> Response | None:
         q = self._queues.get(key)
-        return q.popleft() if q else None  # an unscripted key, or one used up, is an empty reply
+        return q.popleft() if q else None
 
     def chat(
         self,
@@ -100,7 +96,6 @@ class FakeLLMStream(LLMStream):
     def _key(self) -> str:
         assert self.chat_ctx.items
         item = self.chat_ctx.items[-1]
-        # a caller's turn, or generate_reply(instructions=...)
         if item.type == "message" and item.role in ("user", "system") and (text := item.text_content):
             return text
         if item.type == "function_call_output":

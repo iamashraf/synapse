@@ -1,11 +1,8 @@
-// Demo users-and-invites (PL02): an admin adds a supervisor and gives them a team; the invite code becomes a login; the supervisor adds an agent and disables it.
-// Narrated, two seats: admin (demo-admin-1), then the new supervisor (no roster login: a fresh made-up user). Storyboard and owner steps: demos/users-and-invites/README.md.
-// CURRENT product: admins create supervisors and flow designers, supervisors create agents, there is no approval matrix (docs/tutorial/04-accounts-and-roles.md).
+// Demo users-and-invites: an admin adds a supervisor and gives them a team; the invite code becomes a login; the supervisor adds an agent and disables it.
+// Narrated, two seats: admin (demo-admin-1), then the new supervisor (no roster login: a fresh made-up user).
 // Writes: one new supervisor and one new agent with made-up names (users-and-invites-xxxxxx), and a team assignment. Users are never deleted: the agent ends Disabled,
 // and the spec disables the new supervisor at the end (off camera), so no login is left. Both rows stay in the user list for good.
 // Invite codes and passwords stay in memory, are blurred on screen and are never logged. Refuses without DEMO_CONFIRM=1. No fixture dry run (it needs real activation).
-// Clips: scripts/demo_narration.sh users-and-invites.
-// Mux: node scripts/demo_narrated_mux.mjs $D $D/users-and-invites-demo.mp4 --seat admin=$D/admin.webm --seat supervisor=$D/supervisor.webm
 import { test, expect, signIn, CONSOLE, pickOptionByLabel } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
@@ -14,7 +11,7 @@ import { freshName, strongPassword, disableUser } from './platform-lib.mjs';
 
 const ID = 'users-and-invites';
 const COVER = `document.addEventListener('DOMContentLoaded', () => { const c = document.createElement('div'); c.id = 'demo-card'; c.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#F2F4F1'; document.body.append(c); });`;
-const BLUR = `document.addEventListener('DOMContentLoaded', () => { const s = new CSSStyleSheet(); s.replaceSync('output.users-code, .act-code input { filter: blur(7px); }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; });`; // CSSOM: the CSP blocks an injected <style>, which left the codes readable
+const BLUR = `document.addEventListener('DOMContentLoaded', () => { const s = new CSSStyleSheet(); s.replaceSync('output.users-code, .act-code input { filter: blur(7px); }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; });`;
 const TEAM = 'Team Alpha';
 
 test(`${ID} each role creates the one below; an invite becomes a login`, async ({ kase }) => {
@@ -73,7 +70,6 @@ test(`${ID} each role creates the one below; an invite becomes a login`, async (
       await pause(a.page, 1200);
     });
 
-    // seat 2: the new supervisor, no session, no roster login
     const b = await kase.open('supervisor', { initScript: COVER + BLUR });
     b.page.setDefaultTimeout(30000);
     await b.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(CONSOLE).origin });
@@ -110,7 +106,7 @@ test(`${ID} each role creates the one below; an invite becomes a login`, async (
       await nb.show('mine', users, async () => { await clearPointer(b.page); await users.click(); }, { actAt: 1500, hold: 800 });
       const listed = b.page.getByRole('table', { name: 'Users list' }).locator('tbody tr');
       await expect(listed.first()).toBeVisible();
-      for (const r of await listed.all()) await expect(r).toContainText(TEAM); // 'mine': only their own team's agents
+      for (const r of await listed.all()) await expect(r).toContainText(TEAM);
       const add = b.page.getByRole('button', { name: 'Add agent' });
       await nb.show('add-agent', add, async () => { await clearPointer(b.page); await add.click(); }, { actAt: 1500, hold: 600 });
       const dialog = b.page.getByRole('dialog');
@@ -138,7 +134,7 @@ test(`${ID} each role creates the one below; an invite becomes a login`, async (
       await pause(b.page, 800);
     });
   } finally {
-    na.write(); // one shared cue log for both seats
-    if (supId && adminCsrf) await disableUser(a.context, adminCsrf, supId).catch(() => {}); // no login left behind
+    na.write();
+    if (supId && adminCsrf) await disableUser(a.context, adminCsrf, supId).catch(() => {});
   }
 });

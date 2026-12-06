@@ -28,7 +28,6 @@ _CONNECT = re.compile(r"CONNECT ([^ ]+) HTTP/1\.[01]")
 _OTHER = re.compile(rb"[A-Z]{3,10} [^ ]+ HTTP/\d(\.\d)?")
 _ROUTE = re.compile(r"([A-Z]{3,7}) (/[A-Za-z0-9/._-]{0,200})")
 _FIELD = re.compile(rb"([!#$%&'*+.^_`|~0-9A-Za-z-]+):[ \t]*([^\r\n]*)")
-# hop-by-hop and routing headers the relay sets itself: one request per connection, to the fixed target only
 _DROPPED = frozenset({b"host", b"connection", b"keep-alive", b"proxy-connection", b"upgrade", b"te", b"trailer"})
 
 
@@ -80,8 +79,6 @@ def _forwards(env: Mapping[str, str], name: str, taken: dict) -> dict[int, tuple
 class Policy:
     connect: frozenset[tuple[str, int]]
     forwards: dict[int, tuple[str, int]] = field(default_factory=dict)
-    # EGRESS_HTTP_FORWARD: plain HTTP forwards that pass only the EGRESS_HTTP_ROUTES (method and exact path), one request
-    # per connection. For a server with no auth of its own (Ollama: its pull, delete and create routes stay unreachable).
     http_forwards: dict[int, tuple[str, int]] = field(default_factory=dict)
     routes: frozenset[tuple[str, str]] = frozenset()
 
@@ -89,7 +86,6 @@ class Policy:
     def from_env(cls, env: Mapping[str, str]) -> "Policy":
         items = [s.strip() for s in env.get("EGRESS_ALLOW", "").split(",") if s.strip()]
         if not items and not env.get("EGRESS_FORWARD", "").strip() and not env.get("EGRESS_HTTP_FORWARD", "").strip():
-            # a forward-only relay (Whisper for the console, Ollama for the local profile) is fine
             raise ValueError("EGRESS_ALLOW, EGRESS_FORWARD and EGRESS_HTTP_FORWARD are empty: the proxy denies everything, "
                              "so it refuses to start")
         # Allow-list entries meet the same rules as a request, so an IP literal cannot be listed.
@@ -321,7 +317,7 @@ async def open_servers(policy: Policy, host: str = "0.0.0.0", port: int = 3128, 
         async def cb(r, w):
             nonlocal active
             if active >= max_connections:
-                try:  # read what the client sent first, or closing answers with a reset that hides the 503
+                try:
                     await asyncio.wait_for(r.read(MAX_HEADER), 0.5)
                 except (OSError, TimeoutError):
                     pass

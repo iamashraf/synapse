@@ -49,7 +49,7 @@ async def over_line(text: str, *, filtered: bool = True, start: float = 2.0, the
     """`text` at `start` s into the 6 s line; `then` (optional) after the line has ended."""
     speeches = [Speech(text, start, start + 0.4)] + ([Speech(then, 12.0, 13.0)] if then else [])
     run = await run_voice_session(Talker(filtered), speeches, tts_seconds=6.0, can_pause=True, settle=9.0)
-    assert not [line for line in run.logs if "Error in _stt_pump" in line]  # the speech-to-text stream stayed up
+    assert not [line for line in run.logs if "Error in _stt_pump" in line]
     return run
 
 
@@ -96,13 +96,13 @@ async def test_backchannel_over_the_agent_is_not_a_turn():
     mem = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(MaskingExporter(mem)))
-    use_moments(provider)  # the worker's moment tracer (common.py), exported with the call's traces
+    use_moments(provider)
     try:
         run = await over_line("Mm-hmm.", then="What's my balance?")
     finally:
         use_moments(None)
     assert [sp.name for sp in mem.get_finished_spans()] == ["turn.backchannel"]
-    assert asked(run) == ["What's my balance?"] and len(run.llm.requests) == 1  # the next turn is alone and answered
+    assert asked(run) == ["What's my balance?"] and len(run.llm.requests) == 1
     assert not interrupted(run)
     assert any("AgentFalseInterruptionEvent" in e and "resumed=True" in e for e in run.events)
 
@@ -113,7 +113,7 @@ async def test_stop_and_a_question_interrupt_as_before():
         before = await over_line(text, filtered=False)
         after = await over_line(text)
         assert asked(after) == [text] and interrupted(after), text
-        assert timing(after) == timing(before), text  # the same moments on the simulated clock
+        assert timing(after) == timing(before), text
 
 
 @sync
@@ -139,7 +139,7 @@ async def on_whisper(text: str, delay: float, filtered: bool = True):
 
 @sync
 async def test_the_non_streaming_path_holds_a_backchannel_and_passes_stop():
-    for delay in (0.3, 2.5):  # a final before, and after, the 2 s false-interruption timer
+    for delay in (0.3, 2.5):
         run = await on_whisper("Mm-hmm.", delay)
         assert asked(run) == [] and not interrupted(run), delay
         assert not [e for e in run.events if "user_transcription_timeout" in e], delay

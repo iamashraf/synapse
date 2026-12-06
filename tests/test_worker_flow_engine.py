@@ -1,4 +1,4 @@
-"""Task 8a-2: the step realiser and the direct engine. The real call-state app in process (tests/session_harness.py),
+"""The step realiser and the direct engine. The real call-state app in process (tests/session_harness.py),
 the scripted model (tests/fake_llm.py); no network, no model."""
 import asyncio
 import re
@@ -68,7 +68,6 @@ def enter(h, r, view, **kw):
     settle(h)
 
 
-# --- the lines table
 
 def test_lines_table_matches_existing_texts():
     assert set(LINES) == set(DEFAULT.line_ids)
@@ -80,13 +79,12 @@ def test_lines_table_matches_existing_texts():
     assert LINES["GREETING"] == lines.GREETING
 
 
-# --- agent steps
 
 def test_same_agent_other_step_keeps_the_live_agent_and_follows_its_tools(tmp_path):
     h = lost_card_harness(tmp_path, start=lambda **k: LostCard(step=DOC.steps["lost_card"], **k))
     live = h.session.current_agent
     r = realiser(h.deps.client)
-    other = DOC.model_copy(deep=True)  # the same agent, one tool fewer
+    other = DOC.model_copy(deep=True)
     other.steps["lost_card"].tools = ["list_cards"]
     r.engine = StubEngine(other)
     enter(h, r, pv("lost_card", effects_done=True, seq=3))
@@ -121,7 +119,6 @@ def test_running_confirmation_is_not_replaced(tmp_path):
     assert updated == []
 
 
-# --- the entry line
 
 def test_entry_line_is_said_once_at_the_start_and_entered_is_posted_after_it(tmp_path):
     h = harness(tmp_path, start=lambda **k: FrontDoor(step=DOC.steps["front"], **k))
@@ -143,7 +140,6 @@ def test_redispatch_with_effects_done_does_not_repeat_greeting(tmp_path):
 
 
 def test_hand_back_to_front_does_not_greet(tmp_path):
-    # seq > 0 and effects_done false: front is entered by handoff_front_door, which says its own lines
     h = harness(tmp_path, start=lambda **k: FrontDoor(step=DOC.steps["front"], **k))
     n = len(h.says)
     posts = Posts()
@@ -152,7 +148,6 @@ def test_hand_back_to_front_does_not_greet(tmp_path):
     assert len(h.says) == n and posts.entered == ["front"]
 
 
-# --- the end step
 
 def test_end_step_speaks_line_then_shuts_down(tmp_path):
     graph = {**GRAPH, "nodes": [*GRAPH["nodes"], {"id": "farewell", "type": "end", "line": "MODEL_CLOSING"}]}
@@ -173,7 +168,6 @@ def test_end_step_without_line_just_shuts_down(tmp_path):
     assert calls == [{"drain": True}]
 
 
-# --- the direct engine, on a scripted call-state
 
 import logging  # noqa: E402
 
@@ -248,8 +242,8 @@ class Escalates:
 class FakeSession:
     def __init__(self, agent=None):
         self.said, self.shut, self.agent, self.handlers = [], [], agent, {}
-        self.userdata = SimpleNamespace(call_id="c1", mode="active", staff=StaffOnCall(), end_reason="", end_hint="",  # closing.end reads it
-                                        lines=lines, fault=None, pump=None, client=Escalates())  # a fault handoff reads these
+        self.userdata = SimpleNamespace(call_id="c1", mode="active", staff=StaffOnCall(), end_reason="", end_hint="",
+                                        lines=lines, fault=None, pump=None, client=Escalates())
 
     @property
     def current_agent(self):
@@ -322,7 +316,7 @@ def test_deliver_writes_ahead_then_realises_and_rearms(clock):
         v = await e.deliver("timeout")
         assert c.calls[-1] == ("event", "timeout", "front", 0) and v.step == "bye"
         await tick()
-        assert e.session.shut == [{"drain": True}] and clock.delays == [30.0]  # no timer for an end step
+        assert e.session.shut == [{"drain": True}] and clock.delays == [30.0]
         await e.aclose()
     asyncio.run(go())
 
@@ -363,7 +357,7 @@ def test_409_rereads_and_rearms_without_speech(clock):
         v = await e.deliver("timeout")
         await tick()
         assert v.step == "front" and c.calls[-1] == ("get_flow",)
-        assert e.session.said == [] and clock.delays == [7.0, 4.0]  # re-armed from the returned deadline
+        assert e.session.said == [] and clock.delays == [7.0, 4.0]
         await e.aclose()
     asyncio.run(go())
 
@@ -385,7 +379,7 @@ def test_403_stops_engine_silently(clock, caplog):
         await e.start()
         with caplog.at_level(logging.INFO):
             await e.deliver("timeout")
-            await e.deliver("timeout")  # stopped: no second post
+            await e.deliver("timeout")
             await e.observed(d("bye", seq=5))
         assert [x for x in c.calls if x[0] == "event"] == [("event", "timeout", "front", 0)]
         assert e.session.said == [] and e.session.shut == [] and e._timer is None
@@ -414,8 +408,8 @@ def test_observed_never_moves_the_position_back_or_repeats_it(clock):
         await tick()
         await e.observed(d("lost_card", seq=4))
         await tick()
-        await e.observed(d("front", seq=3))  # older: ignored
-        await e.observed(d("lost_card", seq=4))  # the same position: nothing happens
+        await e.observed(d("front", seq=3))
+        await e.observed(d("lost_card", seq=4))
         await tick()
         assert e.view.step == "lost_card" and clock.delays == [30.0, 30.0]
         await e.aclose()
@@ -461,7 +455,7 @@ def test_turn_posts_are_ordered_and_never_awaited(clock):
         c.turn_delays = [0.05, 0.0, 0.0]
         await e.start()
         for _ in range(3):
-            e.turn_completed()  # returns at once
+            e.turn_completed()
         assert c.calls.count(("turn_done",)) == 0
         for _ in range(50):
             await asyncio.sleep(0.01)
@@ -505,7 +499,7 @@ def test_max_turns_move_in_the_turn_response_goes_through_observed(clock):
 
 
 def test_second_hold_hands_the_call_to_a_person_and_never_ends_it(clock, caplog):
-    """Owner rule: a flow fault never ends the call. The second hold says the fault line and queues the caller for a person."""
+    """A flow fault never ends the call. The second hold says the fault line and queues the caller for a person."""
     async def go():
         e, c = engine()
         await e.start()
@@ -528,8 +522,7 @@ def test_confirm_over_posts_only_while_the_confirmation_waits(clock):
         await e.start()
         await e.confirm_over("no")
         assert ("event", "no", "freeze_confirm", 2) in c.calls and e.view.step == "lost_card"
-        assert e.session.said == []  # the existing code says the line
-        # after a yes call-state moved the position itself: nothing is posted
+        assert e.session.said == []
         e2, c2 = engine(flow=d("freeze", seq=3, deadline_in=30.0))
         await e2.start()
         await e2.confirm_over("failed")
@@ -571,8 +564,8 @@ def test_engine_transitions_log_call_id_flow_step_event(clock, caplog, monkeypat
         e, c = engine(events=[d("lost_card", seq=1)])
         with caplog.at_level(logging.INFO):
             await e.start()
-            await e.deliver("timeout")  # a delivered move
-            await e.observed(d("freeze_confirm", seq=2, deadline_in=100.0))  # a call-state move
+            await e.deliver("timeout")
+            await e.observed(d("freeze_confirm", seq=2, deadline_in=100.0))
             await e.hold("graph_mismatch")
         await e.aclose()
     asyncio.run(go())
@@ -602,7 +595,7 @@ def test_the_engines_model_path_makes_no_call_to_call_state(clock):
             async for _ in stream:
                 pass
         await tick(20)
-        assert c.calls == before  # nothing was read or posted: the guard reads the cached position only
+        assert c.calls == before
         await e.aclose()
     asyncio.run(go())
 
@@ -672,7 +665,7 @@ def test_an_event_waiting_on_a_reply_report_is_not_posted_after_a_fault_handoff(
     async def go():
         e, c = engine(events=[d("bye", seq=1)])
         await e.start()
-        e._outstanding = asyncio.Event()  # a reply started and is not yet reported
+        e._outstanding = asyncio.Event()
         t = asyncio.create_task(e.deliver("timeout"))
         await tick()
         e.halt()
@@ -736,7 +729,7 @@ def test_after_a_hand_back_a_flow_that_faults_again_goes_straight_to_a_person(cl
         await e.hold("graph_mismatch")
         await e.hold("graph_mismatch")
         await asyncio.wait([deps.fault.retry])
-        deps.fault = None  # a person took the call and handed it back
+        deps.fault = None
         await e.resume()
         n = len(e.session.said)
         await e.hold("graph_mismatch")
@@ -750,7 +743,7 @@ def test_resume_never_wakes_a_stale_or_closed_engine_and_a_failed_read_goes_to_a
     async def go():
         e, c = engine(events=[{"refused": "forbidden", "status": 403}])
         await e.start()
-        await e.deliver("timeout")  # 403: a redispatch took the call
+        await e.deliver("timeout")
         reads = len(c.calls)
         await e.resume()
         assert e._stopped and len(c.calls) == reads

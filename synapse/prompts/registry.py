@@ -33,7 +33,6 @@ class SeedRecord(_Strict):
     shared_sha256: str  # raw bytes of shared.md
     system_sha256: str  # the composed text the model gets
     # the frozen sections of each file: a re-record that changes them needs an explicit frozen-change reason.
-    # None only on a record made before these were stored
     version_frozen_sha256: str | None = None
     shared_frozen_sha256: str | None = None
 
@@ -54,7 +53,7 @@ class VersionEntry(_Strict):
     # which frozen blocks (0-based) may. The gate checks both; every other frozen block must still equal the parent's
     frozen_change: str | None = None
     frozen_blocks: list[int] = []
-    token_model: str | None = None  # the model token_count was measured on; None means LEGACY_MODEL (a pre-4c record)
+    token_model: str | None = None  # the model token_count was measured on; None means LEGACY_MODEL
     # per model, the verdict of a gate run on that model (decision, checks, token count, hashes, when): see regate
     model_gates: dict[str, dict] = {}
     # lineage of an optimizer-written candidate (the loop); all None on a version a person wrote
@@ -105,8 +104,6 @@ def gated_models(v: VersionEntry) -> set[str]:
         out.add(v.gate.get("model") or LEGACY_MODEL)
     elif v.seed is not None and v.parent is None:
         out.add(LEGACY_MODEL)
-    # shortcut: a model is its configured name only; a re-pulled local tag under the same name is not detected,
-    # so re-run regate after pulling a new build
     return out
 
 
@@ -131,7 +128,7 @@ def prompt_from_bytes(agent: str, version: str, data: bytes, root: Path = PROMPT
     raw = decode_raw(agent, version, data, root)
     try:
         return Prompt(agent, version, render(raw))
-    except ValueError as e:  # bad markers
+    except ValueError as e:
         raise ValueError(f"{root / agent / f'{version}.md'}: {e}") from e
 
 
@@ -159,7 +156,7 @@ def compose(agent: str, version: str, version_bytes: bytes, shared_bytes: bytes,
     """The text the model gets: the shared spoken rules, a blank line, then the version."""
     own = prompt_from_bytes(agent, version, version_bytes, root)
     try:
-        shared = render(shared_bytes.decode("utf-8"))  # UnicodeDecodeError is a ValueError
+        shared = render(shared_bytes.decode("utf-8"))
     except ValueError as e:
         raise ValueError(f"{root / SHARED}: {e}") from e
     return Prompt(agent, version, shared + "\n\n" + own.text)
@@ -170,7 +167,7 @@ def system_sha256(prompt: Prompt) -> str:
 
 
 def _composed(agent: str, version: str, root: Path) -> tuple[bytes, bytes, Prompt]:
-    version_bytes, shared_bytes = read_bytes(agent, version, root), read_shared(root)  # one read of each
+    version_bytes, shared_bytes = read_bytes(agent, version, root), read_shared(root)
     return version_bytes, shared_bytes, compose(agent, version, version_bytes, shared_bytes, root)
 
 
@@ -180,7 +177,7 @@ def frozen_sha256(raw: bytes) -> str:
 
 
 def seed_record(agent: str, version: str, root: Path = PROMPTS_ROOT) -> SeedRecord:
-    version_bytes, shared_bytes, prompt = _composed(agent, version, root)  # composing proved both decode and parse
+    version_bytes, shared_bytes, prompt = _composed(agent, version, root)
     return SeedRecord(version_sha256=sha256_hex(version_bytes), shared_sha256=sha256_hex(shared_bytes),
                       system_sha256=system_sha256(prompt), version_frozen_sha256=frozen_sha256(version_bytes),
                       shared_frozen_sha256=frozen_sha256(shared_bytes))
@@ -261,7 +258,7 @@ def _load(root: Path, check: frozenset[str] | None) -> Registry:
     path = root / "registry.json"
     try:
         reg = Registry.model_validate(json.loads(path.read_bytes(), object_pairs_hook=_no_duplicate_keys))
-    except (OSError, ValueError) as e:  # ValueError covers bad JSON, duplicate keys and ValidationError
+    except (OSError, ValueError) as e:
         raise ValueError(f"{path}: {e}") from e
     _validate(reg, root, check)
     return reg
@@ -329,7 +326,7 @@ def prompt_pin(agent: str, root: Path = PROMPTS_ROOT) -> dict | None:
         stamp = ((root / "registry.json").stat().st_mtime_ns, (root / SHARED).stat().st_mtime_ns)
         if (hit := _pins.get((root, agent))) and hit[0] == stamp:
             return hit[1]
-        entry = _load(root, frozenset()).agents.get(agent)  # no hash check: the pin reports, the loaders enforce
+        entry = _load(root, frozenset()).agents.get(agent)
         pin = None
         if entry is not None:
             version = active_version(agent, entry)

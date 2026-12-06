@@ -14,7 +14,7 @@ import httpx
 from scripts import preflight
 from scripts.preflight_callstate import FakeDispatcher
 
-CARD = "4111111111111111"  # the planted fake card number
+CARD = "4111111111111111"
 
 
 def client_for(status):
@@ -85,8 +85,8 @@ def test_staff_checks_map_status_and_never_echo_the_body():
     broken = run(lambda q: httpx.Response(500, text="secret body"))
     assert {v for _, v, _ in broken.rows} == {"FAIL"} and "secret" not in broken.summary()
     leaky = run(lambda q: httpx.Response(200, json={"items": [], "transcript": [{"text": f"card {CARD}"}]}))
-    assert [v for s, v, _ in leaky.rows if "masks" in s] == ["FAIL"]  # a raw card number is a FAIL
-    assert [v for s, v, _ in leaky.rows if "refuses" in s] == ["FAIL", "FAIL"]  # 200 without a valid token is a FAIL
+    assert [v for s, v, _ in leaky.rows if "masks" in s] == ["FAIL"]
+    assert [v for s, v, _ in leaky.rows if "refuses" in s] == ["FAIL", "FAIL"]
 
 
 def test_feed_check_needs_every_kind_and_a_trace_key():
@@ -106,7 +106,7 @@ def test_restart_starts_the_command_again_on_the_same_env(tmp_path):
     p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
     q, up = preflight.restart(p, [sys.executable, "-c", f"import time; time.sleep(30)"], {}, "http://127.0.0.1:9", 1)
     try:
-        assert p.poll() is not None and q.poll() is None and not up  # nothing listens on port 9: the helper reports it
+        assert p.poll() is not None and q.poll() is None and not up
     finally:
         preflight.stop(q)
 
@@ -135,7 +135,7 @@ def test_loopback_smoke_plays_a_call_and_survives_a_restart(tmp_path):
             steps = preflight.play_call(c, base, tmp_path / "h.json", rep, "ab" * 24)
             preflight.staff_after_end(c, steps["id"], steps["cursor"], rep, hdr)
         assert steps["end"] == "PASS"
-        assert steps["flow_step"] == "lost_card" and steps["end_at"] > 0  # walked on the flow the main line binds (flows/entrypoints.json)
+        assert steps["flow_step"] == "lost_card" and steps["end_at"] > 0
         p, up = preflight.restart(p, args, env, base)
         assert up
         with httpx.Client(base_url=base, timeout=5) as c:
@@ -147,7 +147,6 @@ def test_loopback_smoke_plays_a_call_and_survives_a_restart(tmp_path):
         preflight.stop(p)
 
 
-# ---- wire dump ----
 from scripts import preflight_wire as pw  # noqa: E402
 
 CID = "a" * 32
@@ -226,7 +225,6 @@ def test_main_does_not_shadow_the_stop_helper():
     assert "stop" not in names  # `stop(p)` in the cleanup must stay the process-stopping helper
 
 
-# ---- SSE capture ----
 class _Stream(httpx.SyncByteStream):
     def __init__(self, chunks, exc=None):
         self.chunks, self.exc = chunks, exc
@@ -270,7 +268,6 @@ def test_sse_connect_error_fails_with_type():
     assert _sse(boom) == ("FAIL", "ConnectError, status None")
 
 
-# ---- SSE summary and resume ----
 def _ev(kind, i, cid=CID, data=None):
     return f"id: {i}\nevent: {kind}\ndata: {json.dumps(data or {'id': cid})}\n\n".encode()
 
@@ -431,7 +428,6 @@ def test_unpin_and_check_on_a_call_without_a_flow(tmp_path):
     assert r.rows == [(step, "FAIL", "the call could not be played")]
 
 
-# ---- gateway launcher ----
 def test_gateway_env_has_a_usage_summary_file_in_the_workspace(tmp_path):
     w = preflight.Workspace(tmp_path, tmp_path / "s.db", tmp_path / "a.jsonl", tmp_path / "console", tmp_path / "t", tmp_path / "h")
     env = preflight.gateway_env(w, tmp_path / "web")
@@ -460,13 +456,12 @@ def test_gateway_launcher_serves_health_and_a_login_over_the_temp_flows(tmp_path
             assert c.get("/api/health").json()["ok"] is True
             r = c.post("/api/login", headers={"Origin": base}, json={"username": "smoke-admin", "password": "Pf-9f3a1c7e5b2d4086"})
             assert r.status_code == 204
-            served = [i["name"] for i in c.get("/api/flows").json()["items"]]  # read from the temp copy
+            served = [i["name"] for i in c.get("/api/flows").json()["items"]]
             assert served and set(served) == set(json.loads((flows / "registry.json").read_text())["flows"])
     finally:
         preflight.stop(p)
 
 
-# ---- publish and bind ----
 from scripts import preflight_publish as pp  # noqa: E402
 
 
@@ -543,7 +538,7 @@ def run_publish(tmp_path, break_=None, wire=None):
 def test_publish_and_bind_passes_every_step_and_rebinds_the_original(tmp_path):
     f, rep, got = run_publish(tmp_path)
     assert set(got.values()) == {"PASS"}, rep.summary()
-    assert len(got) == 16 and f.pin[:2] == ("lost_card_line", "v001")  # the run ends on the original binding
+    assert len(got) == 16 and f.pin[:2] == ("lost_card_line", "v001")
 
 
 def test_publish_and_bind_fails_when_call_state_is_not_verified(tmp_path):
@@ -594,7 +589,6 @@ def test_repo_flows_guard_sees_a_changed_file_and_a_clean_tree(tmp_path):
     assert [v for _, v, _ in rep.rows] == ["PASS", "FAIL"]
 
 
-# ---- configurable ports ----
 def test_set_ports_builds_the_urls_and_validates(tmp_path):
     import pytest
     try:
@@ -603,7 +597,7 @@ def test_set_ports_builds_the_urls_and_validates(tmp_path):
         for bad in ((80, 18911), (70000, 18911), (8800, 18911), (18900, 8800), (18900, 18900)):
             with pytest.raises(ValueError):
                 preflight.set_ports(*bad)
-        assert preflight.GW == "http://127.0.0.1:18900"  # a refused pair changes nothing
+        assert preflight.GW == "http://127.0.0.1:18900"
     finally:
         preflight.set_ports(8900, 8911)
     assert (preflight.GW, preflight.CS) == ("http://127.0.0.1:8900", "http://127.0.0.1:8911")
@@ -626,11 +620,11 @@ def test_host_check_proves_both_sides_on_the_configured_port(monkeypatch):
         monkeypatch.setattr(httpx, "get", real)
         return rep.rows[0][1]
     assert run(8912, 8912) == "PASS"
-    assert run(8912, 8900) == "FAIL"  # a gateway still pinned to 8900 is caught
+    assert run(8912, 8900) == "FAIL"
 
 
 def test_main_assigns_no_name_that_a_module_level_import_or_def_provides():
-    """A local `login = ...` in main() hid the imported login() and raised TypeError only on the --wire-dir path."""
+    """main() must not shadow an imported name (the --wire-dir path calls login())."""
     import ast
     tree = ast.parse((Path(__file__).resolve().parents[1] / "scripts" / "preflight.py").read_text())
     main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
@@ -666,7 +660,7 @@ def test_publish_and_bind_takes_the_flow_and_pin_from_the_lines_api(tmp_path):
     pp.publish_and_bind(f.gw, {"X-CSRF-Token": "t"}, f.cs, "http://cs", {"X-Staff-Token": "t"}, f.handoff, f.flows, rep)
     got = {s: v for s, v, _ in rep.rows}
     assert set(got.values()) == {"PASS"}, rep.summary()
-    assert f.pin[:2] == ("main_line", "v004") and set(f.vers) == {f"v{i:03d}" for i in range(1, 7)}  # the run ends on the original pin
+    assert f.pin[:2] == ("main_line", "v004") and set(f.vers) == {f"v{i:03d}" for i in range(1, 7)}
 
 
 def test_publish_and_bind_fails_clearly_when_main_is_not_in_the_lines_api(tmp_path):

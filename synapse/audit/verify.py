@@ -58,7 +58,7 @@ class Last(NamedTuple):
 def chain_dirs(root: Path) -> list[Path]:
     """The chain directories under `root`: root itself (a single-writer dir) and each real per-process subdirectory (w-<pid>-<hex>)."""
     root = Path(root)
-    has_chain = lambda d: bool(segments(d)) or (d / HEAD).exists()  # a head without segments is a wiped chain: verify reports it
+    has_chain = lambda d: bool(segments(d)) or (d / HEAD).exists()
     return ([root] if has_chain(root) else []) + sorted(
         d for d in root.iterdir() if WORKER_DIR.match(d.name) and d.is_dir() and not d.is_symlink() and has_chain(d))
 
@@ -75,14 +75,14 @@ def walk_segment(path: Path, keys: KeyRing, last: Last | None,
     if lines and (lines[-1] == b"" or tolerate_tail):
         lines.pop()
     parsed = []
-    for raw in lines:  # first pass: parse, so a reordered row can be told from a deleted one
+    for raw in lines:
         try:
             obj = json.loads(raw)
             AuditRow.model_validate(obj)
             if not reasons.registered(obj["reason"]):
                 raise ValueError
             parsed.append(obj)
-        except (ValueError, KeyError, TypeError, RecursionError):  # not JSON, not a row, an unregistered reason: reported as malformed below
+        except (ValueError, KeyError, TypeError, RecursionError):
             parsed.append(None)
     macs = {o["mac"] for o in parsed if o}
     n = 0
@@ -92,8 +92,8 @@ def walk_segment(path: Path, keys: KeyRing, last: Last | None,
             return last, n, err(line, -1, "malformed")
         if i == 0:
             if d["action"] == "audit.chain_break" and d["prev"] == ZERO:
-                last = None  # a new epoch after a quarantined segment
-            elif last is None:  # the first segment of a chain: it must start the chain
+                last = None
+            elif last is None:
                 if d["action"] != "audit.start" or d["prev"] != ZERO:
                     return last, n, err(line, d["seq"], "segment_link")
             elif d["action"] != "audit.segment_open" or last.action != "audit.segment_close" or d["prev"] != last.mac:
@@ -126,8 +126,8 @@ def read_head(log_dir: Path) -> dict | None:
         if not (isinstance(h["seq"], int) and isinstance(h["mac"], str)):
             raise ValueError("chain.head")
         return h
-    except (OSError, ValueError, KeyError, TypeError, RecursionError):  # a deeply nested line is damage too
-        return {"seq": -1, "mac": ""}  # unreadable: reported as malformed by the caller
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return {"seq": -1, "mac": ""}
 
 
 def head_error(log_dir: Path, last: Last | None, h=...) -> str | None:

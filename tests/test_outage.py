@@ -1,5 +1,5 @@
 """A service the call depends on is down: each tool says so in plain words, nothing leaks, nothing changes, and the
-call goes on. Piece 8b appends its search_knowledge row to SERVICE_TOOLS when the knowledge tool exists."""
+call goes on."""
 import httpx
 import pytest
 from fake_llm import call, say
@@ -40,23 +40,23 @@ def outage_harness(tmp_path, service, responses=()):
 def test_service_tools_degrade(tmp_path, agent, tool, args, service):
     assert agent == "lost_card"
     h = outage_harness(tmp_path, service, [call("x", tool, **args)])
-    if service == "callstate":  # the caller hears the fixed BANK_DOWN line, said by code (test_resilience_checks)
+    if service == "callstate":
         h.run("x")
         assert [s.text for s in h.says][-1] == lines.BANK_DOWN
         h.run("hello again")
-        assert h.session.current_agent is not None and len(h.llm.requests) >= 2  # the second turn reached the model
+        assert h.session.current_agent is not None and len(h.llm.requests) >= 2
         return
     out = h.tool_output("x")
     assert isinstance(out, str) and "Traceback" not in out and "Error" not in out and "secret" not in out
     assert any(w in out.lower() for w in PLAIN)
-    h.run("hello again")  # the call continues: another turn is taken
+    h.run("hello again")
     assert h.session.current_agent is not None and len(h.llm.requests) >= 3
 
 
 def test_nothing_is_frozen_when_callstate_is_down(tmp_path):
     h = outage_harness(tmp_path, "callstate", [call("x", "request_freeze", card="card-1")])
     h.run("x")
-    assert not any(s.text.startswith("I'll freeze") for s in h.says)  # no read-back, so no yes to wait for
+    assert not any(s.text.startswith("I'll freeze") for s in h.says)
     rows = h.app.state.bank.execute("SELECT status FROM cards").fetchall()
     assert rows and {r[0] for r in rows} == {"active"}
 

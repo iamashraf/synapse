@@ -44,7 +44,6 @@ class Env:
             h["x-test-staff"] = f"{user};{role};{'' if stepup is None else stepup}"
         return self.http.request(method, path, headers={**h, **(headers or {})}, **kw)
 
-    # one admin, every step
     def draft(self, kind="guardrail", name="g_one", body=GUARD, **kw):
         return self.call("PUT", f"{B}/{kind}/{name}/draft", json={"body": body}, headers={"if-none-match": "*"}, **kw)
 
@@ -103,7 +102,6 @@ def concrete(path):
     return (path.replace("{kind}", "guardrail").replace("{name}", "g_one").replace("{v}", "v001"))
 
 
-# -- the route table and the TLS policy
 
 def test_every_lifecycle_route_is_a_staff_route_from_the_gateway_only():
     pol = tls_policy()
@@ -127,7 +125,6 @@ def test_machine_identities_are_refused_on_every_staff_route(env, route, peer):
     shaped(env.call(route.method, concrete(route.path), peer=peer), 401, "no_staff")
 
 
-# -- roles: who is refused what (the facts do not matter: the policy runs first)
 
 READ = {"admin", "studio_designer", "supervisor", "auditor", "operator", "engineer"}
 ALLOWED = {"studio.read": READ, "studio.draft": {"admin", "studio_designer"}, "studio.submit": {"admin", "studio_designer"},
@@ -139,7 +136,7 @@ DENIED = [(r, role) for r in LIFECYCLE for role in ROLES if role not in ALLOWED[
 
 BODIES = {"lc_draft_put": {"body": GUARD}, "lc_gate_run": {"confirm": True}, "lc_rollback": {"to": "v001"},
           "lc_reject": {"reason_code": "manual"}, "lc_retire": {"reason_code": "manual"}, "lc_disable": {"reason_code": "manual"},
-          "lc_kill_put": {"on": True, "reason_code": "manual"}}  # a valid body: the policy is what refuses
+          "lc_kill_put": {"on": True, "reason_code": "manual"}}
 
 
 @pytest.mark.parametrize("route,role", DENIED, ids=[f"{r.method} {r.path} {role}" for r, role in DENIED])
@@ -158,7 +155,7 @@ def test_the_designer_works_on_their_own_draft_only(env):
     assert env.gate("v001", user="eve", role="studio_designer").status_code == 403
     assert env.gate("v001", user="dee", role="studio_designer").status_code == 200
     assert env.promote("v001", "test", user="dee", role="studio_designer").status_code == 200
-    assert env.promote("v001", "live", user="dee", role="studio_designer").status_code == 200  # the designer publishes
+    assert env.promote("v001", "live", user="dee", role="studio_designer").status_code == 200
 
 
 def test_the_supervisor_may_disable_only(env):
@@ -178,7 +175,6 @@ def test_builtin_names_cannot_be_drafted(env):
         assert shaped(r, 403)["reason"] == "not a built-in edit"
 
 
-# -- step-up
 
 STEPUP = [("POST", "/versions/v001/promote/live", None), ("POST", "/rollback", {"to": "v001"}),
           ("POST", "/versions/v001/retire", {"reason_code": "manual"}), ("POST", "/versions/v001/disable", {"reason_code": "manual"}),
@@ -196,7 +192,6 @@ def test_step_up_missing_or_old_is_refused_and_changes_nothing(env, method, tail
     assert len(env.store.list_versions("guardrail", "g_one", after=None, limit=10).items) == 1
 
 
-# -- 404 after the policy, never before
 
 def test_unknown_names_are_404_for_a_reader_and_403_for_anyone_else(env):
     for path in (f"{B}/guardrail/nope", f"{B}/nokind/nope", f"{B}/guardrail/NOPE/versions", f"{B}/guardrail/g_one/versions/v1",
@@ -212,7 +207,6 @@ def test_unknown_version_on_a_write_route_is_404_for_an_admin(env):
     shaped(r, 404, "not_found")
 
 
-# -- preconditions and bodies
 
 def test_draft_needs_if_none_match_to_create_and_if_match_to_change(env):
     shaped(env.call("PUT", f"{B}/guardrail/g_one/draft", json={"body": GUARD}), 428, "precondition_required")
@@ -291,7 +285,6 @@ def test_retire_and_disable_need_a_listed_reason_code(env):
     shaped(env.call("POST", env.vpath(v) + "/retire", json={"reason_code": "manual"}), 428)
 
 
-# -- audit
 
 def test_audit_down_is_503_and_nothing_changes(env):
     v = env.live()
@@ -363,7 +356,7 @@ def test_the_impact_read_unlocks_an_agent_promotion_and_is_audited(env):
     env.chain.fail = False
     assert env.call("GET", f"{B}/agent/a_one/impact?version=v001").status_code == 200
     assert [(e.action, e.kind) for e in env.chain.rows[-2:]] == [("studio.impact_seen", "attempt"), ("studio.impact_seen", "outcome")]
-    assert shaped(live(), 409)["refusal"] == "revalidate"  # past the impact rule; the junk body stops it next
+    assert shaped(live(), 409)["refusal"] == "revalidate"
 
 
 def test_a_refusal_writes_an_error_outcome_row(env):
@@ -374,7 +367,6 @@ def test_a_refusal_writes_an_error_outcome_row(env):
         ("studio.promote_test", "attempt", "allow"), ("studio.promote_test", "outcome", "error")]
 
 
-# -- reads
 
 def test_list_and_summary_show_draft_test_live_and_gate(env):
     env.live()
@@ -417,7 +409,7 @@ def test_impact_lists_the_flows_that_lock_an_agent_and_records_the_admin_read(en
     env.store.set_state("flow", "f_one", f.version, "active", None)
     r = env.call("GET", f"{B}/agent/a_one/impact?version=v001", role="auditor")
     assert r.json()["flows"] == [{"name": "f_one", "version": "v001", "state": "active"}]
-    assert env.store.impact_seen("agent", "a_one", "v001") == frozenset()  # only an admin's read counts
+    assert env.store.impact_seen("agent", "a_one", "v001") == frozenset()
     env.call("GET", f"{B}/agent/a_one/impact?version=v001")
     assert env.store.impact_seen("agent", "a_one", "v001") == {"ann"}
     shaped(env.call("GET", f"{B}/agent/a_one/impact?version=v009"), 404)
@@ -430,7 +422,6 @@ def test_kill_switch_reads_and_turns(env):
     shaped(env.call("PUT", R.BASE + "/kill-switch", json={"on": "yes", "reason_code": "incident"}), 422)
 
 
-# -- end to end, one admin, HTTP only
 
 def test_one_admin_does_the_whole_lifecycle_over_http(env):
     ops = lambda: [e.action for e in env.chain.rows if e.kind == "outcome" and e.decision == "ok"]  # noqa: E731
@@ -502,7 +493,7 @@ def test_a_duplicate_sent_while_the_first_still_runs_publishes_nothing(env, monk
     k = {"idempotency-key": "3f1d2c4b-0000-4000-8000-000000000002", "if-match": '"1"'}
     inside, release, real = threading.Event(), threading.Event(), env.s.submit
 
-    def held(*a, **kw):  # the first publish parks inside its submit until the duplicate has had its answer
+    def held(*a, **kw):
         inside.set()
         release.wait(10)
         return real(*a, **kw)
@@ -517,7 +508,7 @@ def test_a_duplicate_sent_while_the_first_still_runs_publishes_nothing(env, monk
     shaped(dup, 409, "state_conflict")
     assert first[0].status_code == 201
     assert len(env.store.list_versions("guardrail", "g_one", after=None, limit=10).items) == 1
-    replay = env.call("POST", f"{B}/guardrail/g_one/publish", headers=k)  # once it finished, the same key replays it
+    replay = env.call("POST", f"{B}/guardrail/g_one/publish", headers=k)
     assert replay.json() == first[0].json() and replay.headers.get("idempotent-replay") == "true"
 
 
@@ -531,7 +522,6 @@ def test_a_publish_that_fails_frees_its_key(env, monkeypatch):
     assert env.call("POST", f"{B}/guardrail/g_one/publish", headers=k).status_code == 201
 
 
-# -- the real header path: GatewayStaff behind peer staff-gateway
 
 def test_gateway_staff_header_with_a_step_up_time_promotes_live(tmp_path):
     e = Env(tmp_path, staff.GatewayStaff())
@@ -548,16 +538,15 @@ def test_gateway_staff_header_with_a_step_up_time_promotes_live(tmp_path):
     assert shaped(call("POST", e.vpath("v001") + "/promote/live", "", headers=sha), 403)["reason"] == "step-up required"
     assert call("POST", e.vpath("v001") + "/promote/live", str(NOW - 30), headers=sha).status_code == 200
     assert call("GET", B, "", headers={"x-test-staff": "ann;admin;"}).status_code == 200
-    r = e.http.get(B, headers={"x-peer": "staff-gateway", "x-test-staff": f"ann;admin;{NOW}"})  # the test header is not read
+    r = e.http.get(B, headers={"x-peer": "staff-gateway", "x-test-staff": f"ann;admin;{NOW}"})
     assert r.status_code == 401
     e.store.close()
 
 
-# -- the release rule over HTTP: a high-risk change needs a second admin's approval
 
 def test_a_loosened_guardrail_goes_live_only_after_a_second_admin_approves_it(env):
-    env.live()  # v001 by ann
-    loose = GUARD | {"screen": "standard"}  # a loosened screen: R1
+    env.live()
+    loose = GUARD | {"screen": "standard"}
     rev = env.store.get_draft("guardrail", "g_one").rev
     assert env.call("PUT", f"{B}/guardrail/g_one/draft", json={"body": loose}, headers={"if-match": f'"{rev}"'}).status_code == 200
     v = env.publish().json()["version"]
@@ -576,7 +565,7 @@ def test_a_loosened_guardrail_goes_live_only_after_a_second_admin_approves_it(en
     assert env.store.approvals("guardrail", "g_one", v) == []
     r = approve()
     assert r.status_code == 200 and r.json()["approval"] == {"needed": True, "ok": True, "missing": [], "mine": False}
-    assert env.promote(v, "live").status_code == 200  # ann, the author, takes it live once bea approved
+    assert env.promote(v, "live").status_code == 200
     assert env.store.active_version("guardrail", "g_one").version == v
 
 
@@ -595,7 +584,7 @@ def test_a_designer_discards_a_candidate_with_a_step_up_a_code_and_a_masked_note
     assert shaped(reject(stepup=None), 403)["reason"] == "step-up required"
     shaped(reject(sha="0" * 64), 412, "stale_hash")
     assert shaped(reject(body={"reason_code": "free_text_x"}), 403)["reason"] == "reason code not allowed"
-    shaped(reject(role="agent"), 403)  # the designer may discard now; an agent may not
+    shaped(reject(role="agent"), 403)
     assert env.store.get_version("guardrail", "g_one", v).state == "candidate"
     r = reject()
     assert r.status_code == 200 and r.json()["state"] == "rejected"
@@ -604,4 +593,4 @@ def test_a_designer_discards_a_candidate_with_a_step_up_a_code_and_a_masked_note
     outcome = env.chain.rows[-1]
     assert (outcome.action, outcome.kind, outcome.decision, outcome.subject.user, outcome.subject.role) == (
         "studio.reject", "outcome", "ok", "bea", "admin")
-    shaped(reject(), 409)  # not a candidate any more
+    shaped(reject(), 409)

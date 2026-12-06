@@ -49,7 +49,6 @@ def env(tmp_path, up):
 PATHS = ("/api/answers", f"/api/answers/{AID}")
 
 
-# ---- who may read -----------------------------------------------------------------------------------------------
 
 def test_the_grant_is_supervisor_only():
     assert {r for r, perms in ROLE_PERMISSIONS.items() if "answer.read" in perms} == {"supervisor"}
@@ -65,7 +64,7 @@ def test_supervisor_reads_admin_agent_superuser_and_anonymous_do_not(env, up, pa
     anon = env.session("alice")
     anon.cookies.clear()
     assert anon.get(path).status_code == 401
-    assert len(up.seen) == n   # a refused request never reaches the knowledge service
+    assert len(up.seen) == n
 
 
 def test_nav_entry_follows_the_grant(env):
@@ -75,7 +74,6 @@ def test_nav_entry_follows_the_grant(env):
         assert any(n["id"] == "answers" and n["path"] == "/knowledge/answers" for n in me["nav"]) is has
 
 
-# ---- bodies -----------------------------------------------------------------------------------------------------
 
 def test_list_exact_body_and_upstream_request(env, up):
     r = env.sup.get("/api/answers?call_id=" + "c" * 32 + "&unreviewed=true&limit=20")
@@ -108,7 +106,6 @@ def test_numbers_and_pins_are_masked_again_here(env, up):
             assert secret not in t, (path, secret)
 
 
-# ---- audit ------------------------------------------------------------------------------------------------------
 
 def test_detail_writes_one_audit_row_without_body_and_list_none(env):
     env.sup.get("/api/answers")
@@ -125,7 +122,6 @@ def test_audit_failure_fails_closed_with_no_body(env):
     assert r.status_code == 503 and "SWIFT" not in r.text and "swift" not in r.text
 
 
-# ---- errors, no oracle ------------------------------------------------------------------------------------------
 
 def test_missing_and_malformed_ids_look_the_same_and_malformed_never_goes_upstream(env, up):
     n = len(up.seen)
@@ -134,7 +130,7 @@ def test_missing_and_malformed_ids_look_the_same_and_malformed_never_goes_upstre
     c = env.sup.get("/api/answers/" + "A" * 32)
     assert a.status_code == b.status_code == c.status_code == 404 and a.json()["error"]["message"] == b.json()["error"]["message"] == c.json()["error"]["message"]
     assert a.json()["error"]["code"] == b.json()["error"]["code"] == c.json()["error"]["code"] == "not_found"
-    assert len(up.seen) == n + 1   # only the well-formed one asked upstream
+    assert len(up.seen) == n + 1
     assert not [r for r in env.audit.rows if r["action"] == "answer.read"]
 
 
@@ -180,7 +176,6 @@ def test_the_routes_are_read_only(env):
                 assert getattr(who, m)(path, headers=who.h).status_code in (404, 405)
 
 
-# ---- the knowledge client carries the read bearer ----------------------------------------------------------------
 
 def test_client_sends_the_bearer_from_the_token_file_and_needs_it(tmp_path):
     from synapse.console.__main__ import answers_config
@@ -191,20 +186,19 @@ def test_client_sends_the_bearer_from_the_token_file_and_needs_it(tmp_path):
     env = {"CONSOLE_KNOWLEDGE_URL": "http://knowledge:8802", "CONSOLE_KNOWLEDGE_TOKEN_FILE": str(f)}
     cfg = answers_config(env)
     assert cfg.client.headers["authorization"] == "Bearer " + "k" * 48 and str(cfg.client.base_url) == "http://knowledge:8802"
-    assert answers_config({"CONSOLE_KNOWLEDGE_URL": "http://knowledge:8802"}).client is None   # no token file: not configured, 503
+    assert answers_config({"CONSOLE_KNOWLEDGE_URL": "http://knowledge:8802"}).client is None
     assert answers_config({}).client is None
     f.chmod(0o644)
     with pytest.raises(SecretFileError):
-        answers_config(env)   # a group-readable token stops startup
+        answers_config(env)
 
 
-# ---- the review write (answer.review, supervisor only) --------------------------------------------------------------
 
 RPATH = f"/api/answers/{AID}/review"
 REVIEWED = {"answer_id": AID, "review": {"verdict": "correct", "reviewed_at": "2026-11-24T09:00:00Z"}}
 NOTE = "card 4111 1111 1111 1111 pin 4821 was wrong"
-NOT_SAVED = "Nothing was changed."   # the web banner supplies its own title "The review was not saved."
-UNKNOWN = "The service did not answer in time. Check the answer before trying again."   # the web banner supplies its own title
+NOT_SAVED = "Nothing was changed."
+UNKNOWN = "The service did not answer in time. Check the answer before trying again."
 
 
 @pytest.fixture
@@ -241,7 +235,7 @@ def test_review_gating_supervisor_only_and_csrf_required(renv, wr):
         r = review(who)
         assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden"
     assert review(renv.sup, headers=False).status_code == 403
-    assert len(wr.seen) == n   # a refused request never reaches the knowledge service
+    assert len(wr.seen) == n
 
 
 def test_review_forwards_the_session_reviewer_and_stripped_note(renv, wr):
@@ -252,7 +246,7 @@ def test_review_forwards_the_session_reviewer_and_stripped_note(renv, wr):
     assert json.loads(req.content) == {"verdict": "incorrect", "reviewer": "sam", "note": NOTE}
     assert "cookie" not in req.headers
     for secret in ("4111", "4821"):
-        assert secret not in r.text   # the note is never echoed
+        assert secret not in r.text
 
 
 def test_review_reviewer_cannot_be_set_by_the_caller(renv, wr):

@@ -1,4 +1,4 @@
-"""Fix round F: the review's surviving mutations (M4, M6, M15, M16), the langgraph start-up refusal and the two 403 reasons."""
+"""The step's own edge decides, the step body is the graph's, a refused /flow/graph fails the start, the refused-tool log line holds a bounded name, the langgraph start-up refusal and the two 403 reasons."""
 import asyncio
 import logging
 from types import SimpleNamespace
@@ -15,26 +15,23 @@ from synapse.workers.flow_engine import FlowRefused, PositionView, StepGuardLLM
 from synapse.workers.front_door import FrontDoor
 
 
-# --- M4: the step's own edge decides, not only the registry
 
 def test_transfer_to_a_known_team_the_step_has_no_edge_to_is_refused_without_a_service_call(tmp_path):
-    h = harness(tmp_path, start=lambda **k: FrontDoor(step=LOST, **k), client=Boom())  # LOST has no handoff_lost_card edge
+    h = harness(tmp_path, start=lambda **k: FrontDoor(step=LOST, **k), client=Boom())
     ctx = SimpleNamespace(userdata=h.deps, session=h.session, speech_handle=None)
-    assert h.runner.run(h.session.current_agent.transfer(ctx, "lost_card")) == "No such agent at this step. The teams you can transfer to here: front_door."  # Boom fails on any service call
+    assert h.runner.run(h.session.current_agent.transfer(ctx, "lost_card")) == "No such agent at this step. The teams you can transfer to here: front_door."
 
 
-# --- M15: the step body is the graph's, never the view's own `body`
 
 def test_a_body_field_in_the_view_is_never_read():
     lying = {**VIEW, "body": {"tools": ["list_cards"], "agent": "lost_card", "entry_line": "X", "on": {"timeout": "bye"}}}
     v = PositionView.from_view(lying, GRAPH)
     assert (v.agent, v.tools, v.entry_line) == ("front_door", ("check_verification",), "GREETING")
-    gone = PositionView.from_view({**lying, "step": "nowhere"}, GRAPH)  # the graph lacks the step: no body, no tools
+    gone = PositionView.from_view({**lying, "step": "nowhere"}, GRAPH)
     assert (gone.agent, gone.tools, gone.on, gone.tool_names) == (None, (), (), frozenset())
     assert PositionView.from_view(lying).tools == ()
 
 
-# --- M6: a refused or malformed /flow/graph fails the start (the worker then takes the legacy path)
 
 class GraphClient:
     call_id = CALL
@@ -64,7 +61,6 @@ def test_start_with_a_refused_or_malformed_graph_raises_flow_refused(graph):
         asyncio.run(e.start())
 
 
-# --- M16: the refused-tool log line holds a bounded name only
 
 def refused_log(name, args, caplog):
     call_ = FunctionToolCall(name=name, arguments=args, call_id="c")
@@ -78,7 +74,7 @@ def refused_log(name, args, caplog):
 
 
 def test_refused_tool_log_has_no_arguments(caplog):
-    msg = refused_log("list_cards", '{"pin": "4821"}', caplog)  # a built-in name leaves; a made-up one is "unknown" (below)
+    msg = refused_log("list_cards", '{"pin": "4821"}', caplog)
     assert "list_cards" in msg and "4821" not in msg and "pin" not in msg
 
 
@@ -89,7 +85,6 @@ def test_refused_tool_log_bounds_the_model_chosen_name(caplog, name):
     assert "unknown" in msg
 
 
-# --- the two 403 reasons
 
 def test_403_not_a_worker_event_is_a_refused_event_not_a_stale_worker(clock, caplog):
     async def go():
@@ -99,7 +94,7 @@ def test_403_not_a_worker_event_is_a_refused_event_not_a_stale_worker(clock, cap
             await e.deliver("ok")
             assert (e.view.step, e.view.seq) == ("front", 0) and e.session.said == [] and e.session.shut == []
             assert not e._stopped and e._timer is not None
-            await e.deliver("timeout")  # the engine still works
+            await e.deliver("timeout")
         assert e.view.step == "bye"
         msgs = [r.getMessage() for r in caplog.records if "not a worker event" in r.getMessage()]
         assert len(msgs) == 1 and CALL in msgs[0]

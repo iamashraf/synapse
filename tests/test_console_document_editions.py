@@ -18,7 +18,6 @@ def eup(up):  # noqa: F811
     return up
 
 
-# ---- K2 tags -------------------------------------------------------------------------------------------------------
 
 def test_the_console_tag_set_is_the_knowledge_set():
     from synapse.console.documents_api import TAGS
@@ -37,7 +36,7 @@ def test_upload_forwards_tags_and_shows_them(env, up):  # noqa: F811
 def test_an_upload_without_tags_sends_none_and_an_older_service_reads_as_untagged(env, up):  # noqa: F811
     up.routes[("GET", "/documents")] = (200, {"documents": [{k: v for k, v in ITEM.items() if k != "tags"}]})
     assert post(env.admin).status_code == 200
-    assert "tags" not in json.loads(up.seen[-1].content)   # a service without the field still accepts it (extra=forbid)
+    assert "tags" not in json.loads(up.seen[-1].content)
     assert env.admin.get("/api/documents").json()["documents"][0]["tags"] == []
 
 
@@ -53,7 +52,6 @@ def test_an_unknown_tag_from_upstream_is_never_shown(env, up):  # noqa: F811
     assert r.status_code == 503 and "4821" not in r.text
 
 
-# ---- K1 new edition ------------------------------------------------------------------------------------------------
 
 def test_an_edition_forwards_supersedes_and_audits_both_documents(env, eup):
     r = post(env.admin, AP, EDITION)
@@ -83,14 +81,14 @@ def test_an_edition_needs_the_withdraw_action_too(env, eup, monkeypatch):
     r = post(env.admin, AP, EDITION)
     assert r.status_code == 403 and len(eup.seen) == n
     assert [(x["action"], x["outcome"], x["reason"]) for x in rows(env)] == [("document.withdraw", "denied", "denied")]
-    assert post(env.admin, AP, APPROVE).status_code == 200   # a plain approve needs approve only
+    assert post(env.admin, AP, APPROVE).status_code == 200
 
 
 def test_an_edition_spends_a_withdraw_slot(env, eup):
     eup.routes[("POST", "/documents/wire-fees/withdraw")] = (200, {**APPROVED, "status": "withdrawn", "withdrawn_by": "alice", "withdrawn_at": "2026-11-25T10:00:00Z"})
     assert [post(env.admin, AP, EDITION).status_code for _ in range(4)] == [200] * 3 + [429]
     assert post(env.admin, "/api/documents/wire-fees/withdraw", APPROVE).status_code == 429
-    assert post(env.admin, AP, APPROVE).status_code == 200   # a plain approve is not an irreversible withdraw
+    assert post(env.admin, AP, APPROVE).status_code == 200
     assert rows(env)[-3]["reason"] == "rate_limit"
 
 

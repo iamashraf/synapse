@@ -4,18 +4,7 @@ One file per split, in knowledge/eval/: `answers_tune.jsonl` and the held-out fi
 text, so no author chooses it. This module names only the tuning file: the held-out path is not a constant, so
 importing this module cannot read it. Only the gate script and this module's test name the held-out file.
 
-Authoring rule:
-1. Write every question from the documents only. Never run the answer system, the gate or a model while writing.
-2. Phrase questions the way a caller speaks. No 5-word run may be copied from an expected document.
-3. For near_miss, confirm by reading the corpus text that no document answers it. `near_doc` names the closest document
-   and `why` says what is missing. Every out_of_scope question records `why` it is not about this bank's documents.
-4. No question may repeat, or share a 6-word run with, any 8a question or any other new question.
-5. Write all questions, then compute each one's split with `answer_split`. Write it to the file that split names. Never
-   move a question by choice.
-6. After the task's commit, question text is frozen. Only a label (docs, section, must_contain, near_doc, why) that a
-   test proves wrong may change.
-7. Questions from human review always go to the tuning set, marked source "review". They are dropped if they repeat or
-   share a 6-word run with any held-out question.
+Write questions from the documents only; never run the answer system, the gate or a model while writing them.
 
 Answerable questions record the document (`docs`), the heading of the section that answers them (`section`) and the
 facts a correct answer must contain (`must_contain`, each a substring of that section).
@@ -49,8 +38,8 @@ class Question(BaseModel):
     docs: list[str]
     must_contain: list[str]
     near_doc: str | None = None
-    section: str | None = None   # heading of the section that answers the question (answerable kinds)
-    why: str | None = None       # why no document answers it (near_miss, out_of_scope)
+    section: str | None = None
+    why: str | None = None
     source: Literal["authored", "review"] = "authored"
 
 
@@ -67,7 +56,7 @@ try:
     import posix as _raw   # the C open, which no test patch of os.open can replace
 except ImportError:   # pragma: no cover
     _raw = os
-PIN = EVAL_DIR / "heldout.pin"   # not an answers_* name; written by scripts/pin_heldout_digest.py
+PIN = EVAL_DIR / "heldout.pin"   # not an answers_* name
 _WARNED_NO_PIN = False
 log = logging.getLogger(__name__)
 Pin = dict[str, tuple[int, str]]   # held-out file name -> (size in bytes, sha256 hex)
@@ -108,9 +97,8 @@ def _parse_pin(text: str, where) -> Pin:
 
 
 def write_pin(file: Path, pin: Path = PIN) -> None:
-    """Add or replace the entry for `file` (keyed by its name) in the pin file, keeping the others. The file is read once, and the
-    entry holds only its name, size and sha256. Written to a temporary file and renamed, so a reader never sees half a pin. A
-    deliberate step (scripts/pin_heldout_digest.py); the test harness never calls it on the real held-out file."""
+    """Add or replace the entry for `file` (keyed by its name) in the pin file, keeping the others. Written to a temporary
+    file and renamed, so a reader never sees half a pin. The test harness never calls it on the real held-out file."""
     fd = _raw.open(file, os.O_RDONLY)
     try:
         size = os.fstat(fd).st_size
@@ -182,13 +170,7 @@ def is_protected(file, eval_dir: Path = None, tune: Path = None, pin: Pin | None
 
     Where it runs: production has only load_set's use of this, without the pin (the gate script passes heldout=True for
     `--set heldout` alone). The guard that applies it, with the pin, to every open exists only in the test harness
-    (tests/conftest.py `heldout_read_guard`).
-
-    shortcut: the harness guard covers builtins.open, io.open, _io.open, Path.open, os.open (also with dir_fd, by re-checking the
-    descriptor), io.FileIO, _io.FileIO, io.open_code, os.fdopen, tarfile's bound open, and a subprocess, posix_spawn or os.system
-    whose argv names a protected file. It does not cover sqlite3.connect, mmap of a descriptor opened earlier, reads made before the
-    fixture installs, a command that builds the name itself (a shell glob or `$(...)`), or anything below Python. Upgrade to an
-    OS-level control if one of those becomes a real route."""
+    (tests/conftest.py `heldout_read_guard`)."""
     eval_dir, tune = eval_dir or EVAL_DIR, tune or TUNE
     try:
         if isinstance(file, int):
@@ -232,7 +214,7 @@ def load_set(path: Path, *, heldout: bool = False) -> list[Question]:
             continue
         try:
             out.append(Question.model_validate(json.loads(line)))
-        except ValueError as e:   # json errors and pydantic's ValidationError are both ValueErrors
+        except ValueError as e:
             raise ValueError(f"{path.name} line {n}: {e}") from None
     return out
 

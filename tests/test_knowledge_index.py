@@ -45,7 +45,7 @@ def test_size_and_overlap(tmp_path):
     ps = load_corpus(tmp_path, count_words, max_tokens=320, overlap=60)
     assert len(ps) > 1 and all(count_words(p.text) <= 320 for p in ps)
     for a, b in zip(ps, ps[1:]):
-        assert last_sentence(a.text) in b.text                   # the tail of a opens b
+        assert last_sentence(a.text) in b.text
         assert 0 < count_words(shared_tail(a.text, b.text)) <= 60
     assert set().union(*(sentences(p.text) for p in ps)) == sentences(text)
 
@@ -101,7 +101,6 @@ def test_passages_carry_effective_date_and_approver():
 
 
 def test_front_matter_change_leaves_passage_text_unchanged():
-    # id and text hash of the 8a corpus, recorded before the approval keys were added to the documents
     assert passage_digest(load_corpus(DOCS, count_words)) == DIGEST_8A
 
 
@@ -141,7 +140,7 @@ def test_real_corpus_superseded_editions():
 
 def test_real_corpus_labels_resolve():
     ps = load_corpus(DOCS, count_words)
-    for q in answerable(questions()):   # every weak label has a passage, so no question is silently unlabelled
+    for q in answerable(questions()):
         assert any(p.doc_id in q["docs"] and all(s.lower() in p.text.lower() for s in q["must_contain"]) for p in ps), q["id"]
 
 
@@ -154,12 +153,12 @@ def test_real_corpus_ids_are_stable():
 def test_keyword_ranks_and_filters(index):
     hits = index.keyword("how much is a SWIFT payment", "unverified")
     assert hits[0][0].doc_id == "fees-x" and hits[0][1] > 0
-    assert len(index) == 6   # fees-x has three sections, the others one each
+    assert len(index) == 6
 
 
 def test_audience_filter_before_ranking(index):
     assert all(p.audience == "public" for p, _ in index.keyword(SECRET, "unverified"))
-    assert index.keyword(SECRET, "unverified")       # public passages still match, so the filter is not just "no results"
+    assert index.keyword(SECRET, "unverified")
     assert index.keyword(SECRET, "verified")[0][0].audience == "verified"
 
 
@@ -176,7 +175,7 @@ def test_unknown_tier_raises(index):
 @pytest.mark.parametrize("q", ['"', "*", "NEAR(a b)", "fees AND", "-fees", "fees OR", "💳 fees", "¿", "a) b(",
                                'fees" OR "x', "fees*", "body:fees", "^fees", "{body}: x", "x" * 300, "_"])
 def test_fts_syntax_is_plain_text(index, q):
-    index.keyword(q, "unverified")    # no sqlite3.OperationalError
+    index.keyword(q, "unverified")
 
 
 def test_operator_words_are_searched_as_words(index):

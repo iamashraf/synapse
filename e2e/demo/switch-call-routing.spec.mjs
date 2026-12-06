@@ -1,8 +1,7 @@
 // Demo switch-call-routing: narrated, one seat (demo-sup-1). Settings, the panel "Call routing": Round robin (Current), pick Rules, the confirm dialog
-// (Cancel changes nothing), confirm, "Last changed by", then the same back to Round robin. Storyboard and owner steps: demos/switch-call-routing/README.md.
+// (Cancel changes nothing), confirm, "Last changed by", then the same back to Round robin.
 // Writes the routing mode twice (PUT /api/routing/mode, audited) and restores it; a failed take puts the starting mode back through the API.
 // Live: refuses without DEMO_CONFIRM=1, unless the mode is Round robin (0, the default) at the start, or a call is live (the change applies to the next call handed to staff).
-// Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (the fixture console has the panel; no restore call then).
 import { test, expect, signIn, useRole, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { card } from './cards.mjs';
@@ -50,7 +49,7 @@ test(`${ID} switch call routing: a confirm first, then switched back`, async ({ 
       await n.show(say.dialog, change, async () => { await clearPointer(s); await change.click(); }, { actAt: 1200, hold: 600 });
       await expect(dialog).toBeVisible();
       await expect(dialog.getByText(`Routing changes from ${from} to ${to}. It applies to the next call handed to staff.`)).toBeVisible();
-      await pause(s, 600); // the consequence sentence is read on screen
+      await pause(s, 600);
       if (cancel) {
         await n.show(say.cancel, dialog.getByRole('button', { name: 'Cancel' }), async () => { await clearPointer(s); await dialog.getByRole('button', { name: 'Cancel' }).click(); }, { actAt: 1200, hold: 600 });
         await expect(dialog).toBeHidden();
@@ -74,7 +73,6 @@ test(`${ID} switch call routing: a confirm first, then switched back`, async ({ 
       await expect(row('Round robin')).toContainText('(Current)');
       await kase.shot(s, '01-routing');
       await n.point('current', row('Round robin'), { hold: 1500, pad: 4 });
-      // unnamed ids here are the dialog beats; the cancel beat comes before the real change
       await switchTo('Round robin', 'Rules', { cancel: true, say: { pick: 'pick', dialog: 'dialog', cancel: 'cancel' } });
       await switchTo('Round robin', 'Rules', { say: { pick: 'pick-again', dialog: 'dialog-again', confirm: 'confirm', saved: 'saved' } });
     });

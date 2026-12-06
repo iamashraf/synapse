@@ -33,9 +33,9 @@ from .errors import ApiError
 
 NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
 ORDER = ("draft", "approved", "canary", "active")
-STEPS = {"approve": "approved", "canary": "canary", "activate": "active"}  # route -> the state it moves to
+STEPS = {"approve": "approved", "canary": "canary", "activate": "active"}
 CALL_ID = re.compile(r"[\x21-\x7e]{1,64}")
-AUDIT_TAIL = 2_000_000  # bytes read from the end of each audit file; shortcut: older rows are not reachable, upgrade with the chained audit store
+AUDIT_TAIL = 2_000_000
 _OUTCOME = {"ok": "success", "deny": "refused", "error": "error", "allow": "success"}
 TRAIL_FIELDS = ("ts", "actor", "action", "outcome", "reason", "call_id")  # a whitelist: a row never leaks anything else
 _DENY = re.compile(r"deny (tool|connector) ([a-z][a-z0-9_]{0,39})")
@@ -46,17 +46,17 @@ class Connector:
     id: str
     host: str
     port: int
-    path: str = "/"  # URL template, e.g. "/customers/{cid}": the OWNER's; the model only fills the {names}
-    params: tuple[tuple[str, str], ...] = ()  # (name, regex the whole value must match)
+    path: str = "/"
+    params: tuple[tuple[str, str], ...] = ()
     scheme: str = "https"
     max_bytes: int = 8192
     timeout: float = 3.0
     data_class: str = "customer_data"  # "public" or "customer_data"; anything undeclared is customer data
     min_tier: str = "strong_verified"  # the caller tier this connector's tools need; undeclared is the strictest (fail closed)
-    description: str = ""  # one line the model sees; checked like Studio text
-    typed: tuple[tuple[str, Param], ...] = ()  # every param, typed; `params` holds the same (name, pattern) pairs for the path check
-    result: tuple[tuple[str, ResultField], ...] = ()  # declared result fields; empty keeps the text result
-    retries: int = 1  # reads only
+    description: str = ""
+    typed: tuple[tuple[str, Param], ...] = ()
+    result: tuple[tuple[str, ResultField], ...] = ()
+    retries: int = 1
 
 
 _TYPES = ("string", "number", "integer")
@@ -114,7 +114,7 @@ def load_connectors(path: Path | str | None) -> dict[str, Connector]:
         return {}
     out: dict[str, Connector] = {}
     for e in json.loads(Path(path).read_text())["connectors"]:
-        host, port = parse_connect(f"CONNECT {e['host']}:{e['port']} HTTP/1.1".encode())  # the egress proxy's own host rules
+        host, port = parse_connect(f"CONNECT {e['host']}:{e['port']} HTTP/1.1".encode())
         if not NAME.fullmatch(e["id"]) or e["id"] in out:
             raise ValueError("connector ids are unique names")
         raw = e.get("params", {})
@@ -140,10 +140,10 @@ log = logging.getLogger(__name__)
 @dataclass
 class ToolsConfig:
     connectors: dict[str, Connector] = field(default_factory=dict)
-    export: Path | None = None  # where the tools-only export for the worker is written (None: none)
-    export_every: float = 30  # seconds between refreshes, so the worker's age check sees a live console
-    audit_chain: tuple[Path, Path] | None = None  # (worker chain dir, key folder): read-only, verified on every read of the trail
-    audit_files: tuple[Path, ...] = ()  # JSONL audit files the per-tool trail reads: the console's own and the worker's tools-audit
+    export: Path | None = None
+    export_every: float = 30
+    audit_chain: tuple[Path, Path] | None = None
+    audit_files: tuple[Path, ...] = ()
 
 
 class _In(BaseModel):
@@ -163,8 +163,8 @@ class ConnectorIn(_In):  # what an admin might try: the route exists only to ref
 
 
 class CanaryIn(_In):
-    share: StrictInt = Field(ge=0, le=100)  # percent of calls; a bool or a string is refused
-    calls: list[StrictStr] = Field(default=[], max_length=50)  # opaque call ids
+    share: StrictInt = Field(ge=0, le=100)
+    calls: list[StrictStr] = Field(default=[], max_length=50)
 
     @field_validator("calls")
     @classmethod
@@ -177,8 +177,8 @@ class CanaryIn(_In):
 class GroundIn(_In):
     kind: str = Field(pattern="^(tool|agent)$")
     name: str = Field(max_length=40)
-    connector: str | None = Field(None, max_length=40)  # a proposed tool's connector (a stored tool's own is used when it exists)
-    tools: list[str] = Field(default=[], max_length=8)  # an agent's granted tools
+    connector: str | None = Field(None, max_length=40)
+    tools: list[str] = Field(default=[], max_length=8)
     policy_text: str = Field(max_length=8000)
 
 
@@ -191,7 +191,7 @@ class ToolItem(BaseModel):
     builtin: bool
     kind: str | None = None
     side_effect: str | None = None
-    breaker: str | None = None  # a connector tool's: closed, open, half_open, or unknown when call-state cannot say
+    breaker: str | None = None
 
 
 class ToolList(BaseModel):
@@ -205,18 +205,18 @@ def _row(r) -> dict:  # the author's id (created_by) is audit data and never lea
 def _chain_iter(root: Path, keys: Path):
     """Yields (resource, trail row) for every row of every worker chain directory under `root`; each is verified, none is shown unverified.
     A write in flight (an unterminated last line) is not an error: the reader skips it."""
-    try:  # shortcut: verifies and reads the whole tree per request, upgrade with a cached verified tail
+    try:
         ring = KeyRing(keys)
         try:
             root.stat()
-        except FileNotFoundError:  # the agent has not written yet; the key ring above is still checked, any other OSError is unreadable
+        except FileNotFoundError:
             return
         for d in chain_dirs(root):
             rep = verify_dir(d, ring, tolerate_tail=True)
             if not rep.ok:  # a tampered, cut or forked chain is never shown as a trail
                 raise ApiError(503, "audit_chain_broken", "The tool audit trail failed its integrity check.", {"code": rep.error.code})
             for seg in segments(d):
-                for ln in seg.read_bytes().split(b"\n")[:-1]:  # complete lines only
+                for ln in seg.read_bytes().split(b"\n")[:-1]:
                     row = json.loads(ln)
                     yield row.get("resource"), {"ts": row["ts"], "actor": "worker", "action": row["action"], "outcome": _OUTCOME[row["decision"]],
                                                 "reason": row["reason"], "call_id": row.get("call_id")}
@@ -253,7 +253,7 @@ async def breaker_states(client) -> dict[str, str] | None:
         return None
     try:
         got = (await client.breakers()).get("breakers")
-    except Exception as e:  # CallStateDown, NotConfigured or a bad shape: the list still loads
+    except Exception as e:
         log.warning("breaker states unavailable: %s", type(e).__name__)
         return None
     return got if isinstance(got, dict) else None
@@ -266,7 +266,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
         try:
             if cfg.export:
                 tools_export.write(db, cfg.export)
-        except (OSError, sqlite3.Error):  # the state change stands; a missing or old export hides tools from the worker, and the timer retries
+        except (OSError, sqlite3.Error):
             log.error("tools export not written")
 
     def tool_row(c, name):
@@ -289,7 +289,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
         with store.tx(db) as c:
             rows = [_row(x) for x in c.execute("SELECT name,title,connector,state,created_by FROM tools ORDER BY name")]
         states = await breaker_states(callstate) if rows else None
-        for x in rows:  # every connector tool is a read; its breaker is its connector's
+        for x in rows:
             x.update(kind="connector", side_effect="read",
                      breaker="unknown" if states is None else states.get(f"connector:{x['connector']}", "closed"))
         specs = builtin_specs()
@@ -300,7 +300,6 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
     @r.post("/tools", status_code=201)
     def create_tool(body: ToolIn, request: Request, who: Subject = Depends(require("tools.draft"))):
         ctx, res = request.app.state.ctx, f"tool:{body.name}"
-        # an underscore: a one-word name ("weather") would read as prose in a flow goal (flow.validate._goal_policy)
         if not NAME_ID.fullmatch(body.name) or "_" not in body.name or body.name in RESERVED or catalogue.get(body.name) \
                 or body.name in catalogue.FRONT_DOOR_NAMES:
             raise ApiError(422, "invalid_name", "Use a new name of lower-case words joined by underscores (like branch_hours), at most 32 characters.")
@@ -326,7 +325,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
             with store.tx(db) as c:
                 row = tool_row(c, name) if NAME.fullmatch(name) else None
                 state = row and row[3]
-                if state is None or ORDER.index(state) + 1 != ORDER.index(to):  # exactly one step forward, never a jump
+                if state is None or ORDER.index(state) + 1 != ORDER.index(to):
                     audit(ctx, who.user.id, action, res, "refused", "transition_refused")
                     raise ApiError(409, "illegal_transition", f"A {state} tool cannot move to {to}.") if state else \
                         ApiError(404, "not_found", "Nothing was found here.")
@@ -352,7 +351,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
         ctx, res = request.app.state.ctx, f"tool:{name}"
         audit(ctx, who.user.id, "tools.canary_set", res, "attempt", "ok")
         with store.tx(db) as c:
-            tool_row(c, name)  # 404 for an unknown tool; the author may set the share, the canary stage is the control
+            tool_row(c, name)
             c.execute("UPDATE tools SET canary_share=?, canary_calls=? WHERE name=?", (body.share, json.dumps(body.calls), name))
         publish()
         audit(ctx, who.user.id, "tools.canary_set", res, "success", "ok")

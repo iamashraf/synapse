@@ -1,6 +1,5 @@
 """Routes of the builder assistant. The rows are in synapse/studio/routes.py; these are their handlers.
-The studio never imports the worker or a model client: with the assistant container down, only these routes answer 503.
-Reply is imported inside each handler because routes.py imports this module while it is still being defined."""
+The studio never imports the worker or a model client: with the assistant container down, only these routes answer 503."""
 import json
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
@@ -19,7 +18,7 @@ from synapse.studio.store import StoreError
 
 IDENTITY = "studio-assistant"
 HEARTBEAT_MAX_S = 30.0
-LIMITS = AssistantLimits.from_env()  # the studio shows what the assistant enforces: both read the same env
+LIMITS = AssistantLimits.from_env()
 
 
 class Turns(Protocol):
@@ -88,7 +87,7 @@ def session_create(call):
     try:
         s = _svc(call).store.create_session(call.subject.user, call.subject.role)
     except StoreError:
-        raise ApiError(429, "rate_limited") from None  # three open sessions at most
+        raise ApiError(429, "rate_limited") from None
     return Reply(_view(s), 201)
 
 
@@ -117,9 +116,9 @@ def message_post(call):
     if age is None or age > HEARTBEAT_MAX_S:
         raise ApiError(503, "assistant_unavailable")
     svc = _svc(call)
-    mid = svc.store.add_admin_message_unless_pending(s.id, taken.payload())  # masked
+    mid = svc.store.add_admin_message_unless_pending(s.id, taken.payload())
     if mid is None:
-        raise ApiError(409, "state_conflict")  # one turn at a time per session
+        raise ApiError(409, "state_conflict")
     svc.turns.enqueue(s.id, mid)
     return Reply({"message_id": mid}, 202)
 
@@ -133,14 +132,14 @@ def messages(call):
     except ValueError:
         raise ApiError(422, "bad_request") from None
     items = []
-    for m in page.items:  # the console gets the conversation
+    for m in page.items:
         p = m["payload"]
         if m["role"] == "admin":
             items.append({"id": m["id"], "role": "admin", "text": p.get("text", ""),
                           "attachments": [a["name"] for a in p.get("attachments", [])]})
         elif m["role"] == "assistant":
             items.append({"id": m["id"], "role": "assistant", "text": p.get("say", ""), "code": p.get("code")})
-        elif m["role"] == "tool":  # the console shows the refused ones; it reads `ok` to tell a recovered turn from a failed one
+        elif m["role"] == "tool":
             items.append({"id": m["id"], "role": "tool", "text": p.get("tool", ""), "code": p.get("code"), "ok": p.get("ok", True)})
     return Reply({"items": items, "next": page.next})
 
@@ -205,7 +204,7 @@ def tool(call):
     role = current_role(svc.roles, s.user)
     if role is None:
         svc.port.audit_denied(s.id, call.path["tool"], body.args)
-        raise ApiError(403, "forbidden")  # the admin is no longer staff
+        raise ApiError(403, "forbidden")
     call.subject = replace(call.subject, user=s.user, role=role)  # the admin's role now, through the intersection
     call.authorize({"session_user": s.user})
     res = svc.port.call_tool(s.id, from_wire(call.path["tool"]), body.args)

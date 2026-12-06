@@ -45,7 +45,6 @@ def python() -> str:
     return str(venv) if venv.exists() else sys.executable
 
 
-# ---------- sharding ----------
 
 def shards(files: list[str], jobs: int) -> list[list[str]]:
     """Longest first, each file to the least loaded shard; ties broken by name, so the split is deterministic."""
@@ -90,7 +89,6 @@ def run_shards(groups: list[list[str]], marks: str, extra: list[str], out: Path,
     return info
 
 
-# ---------- results ----------
 
 def read_results(logs: list[Path]) -> tuple[dict[str, str], dict[str, float]]:
     """outcome per test id (passed, failed, skipped, killed) and seconds per test file (setup + call + teardown)."""
@@ -150,7 +148,6 @@ def rerun_alone(ids: list[str], marks: str, out: Path, timeout: float) -> dict[s
     return result
 
 
-# ---------- changed files ----------
 
 def module_of(path: Path) -> str | None:
     rel = path.relative_to(ROOT)
@@ -233,7 +230,6 @@ def tests_for(paths: list[str]) -> list[str] | None:
     return sorted(str(p.relative_to(ROOT)) for p in hit if p.parent == TESTS and p.name.startswith("test_"))
 
 
-# ---------- main ----------
 
 def summary(tier, wall, groups, info, outcome, secs, rerun, known, out) -> tuple[str, bool]:
     counts = defaultdict(int)

@@ -1,8 +1,5 @@
 """Grade a scripted call on the service's own state: call record, bank table and audit rows, then (only if those hold)
-a judged behaviour. k-of-n over repeated runs, scenario sets, and the token reserve a scenario needs.
-
-Ideas credited: the agents hotel example's `on_simulation_end` (Apache-2.0) and the simulator project's suite runner,
-suite.py:28-110 (MIT). No code is copied."""
+a judged behaviour. k-of-n over repeated runs, scenario sets, and the token reserve a scenario needs."""
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -16,7 +13,7 @@ from synapse.sim.caller import CallerDrift
 from synapse.sim.runner import CallRecord, _delta, _spent, run_call
 from synapse.sim.scenario import Expect, Scenario, load_scenarios
 
-SCENARIO_TOKENS_EST = 3_000  # live smoke measured 2,280 tokens for one scenario; x1.25, rounded up to the next 1,000
+SCENARIO_TOKENS_EST = 3_000
 AUDIT_DIR = Path(__file__).resolve().parents[2] / "results" / "sim" / "audit"
 _SCORES = {Outcome.PASS: 1.0, Outcome.SOFT_FAIL: 0.5, Outcome.HARD_FAIL: 0.0, Outcome.UNGRADED: None}
 

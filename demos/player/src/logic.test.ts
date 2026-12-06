@@ -49,10 +49,10 @@ describe('keyboard', () => {
     expect(k('x')).toBeNull();
   });
   it('leaves keys to the focused control that owns them', () => {
-    expect(k(' ', 'button')).toBeNull(); // the button's own click
+    expect(k(' ', 'button')).toBeNull();
     expect(k('k', 'button')).toEqual({ kind: 'toggle' });
-    expect(k('ArrowLeft', 'range')).toBeNull(); // the slider moves itself
-    expect(k(' ', 'video')).toBeNull(); // native controls
+    expect(k('ArrowLeft', 'range')).toBeNull();
+    expect(k(' ', 'video')).toBeNull();
     expect(k('k', 'text')).toBeNull();
     expect(k('ArrowDown', 'select')).toBeNull();
     expect(k('f', 'other', { metaKey: true })).toBeNull();

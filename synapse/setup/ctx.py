@@ -19,7 +19,7 @@ Runner = Callable[..., RunResult]
 
 def real_runner(argv: Sequence[str], *, env: Mapping[str, str] | None = None, tty: bool = False) -> RunResult:
     if tty:
-        return RunResult(subprocess.run(list(argv), env=env, timeout=None).returncode, "")  # interactive: no timeout, the user sets the pace
+        return RunResult(subprocess.run(list(argv), env=env, timeout=None).returncode, "")
     p = subprocess.run(list(argv), env=env, capture_output=True, text=True, timeout=120)
     return RunResult(p.returncode, p.stdout + p.stderr)
 
@@ -38,5 +38,5 @@ class Ctx:
 def podman_ok(ctx: Ctx) -> bool:
     try:
         return ctx.run(["podman", "volume", "ls"]).rc == 0
-    except (OSError, subprocess.SubprocessError):  # podman is not installed, or it hung
+    except (OSError, subprocess.SubprocessError):
         return False

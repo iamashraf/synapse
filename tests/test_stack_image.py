@@ -30,18 +30,18 @@ def test_id_follows_every_file_the_image_copies(tmp_path):
     repo = make_repo(tmp_path)
     base = src_id(repo)
     assert base == src_id(repo) and len(base) == 64
-    (repo / "tests/t.py").write_text("2")  # not copied into the image
+    (repo / "tests/t.py").write_text("2")
     assert src_id(repo) == base
     for rel in ("synapse/a.py", "prompts/p.md", "deploy/requirements.lock", "deploy/requirements-langgraph.lock", "deploy/providers.toml", "deploy/synapse.Dockerfile"):
-        (repo / rel).write_text("2")  # an uncommitted edit counts: the image copies the working tree
+        (repo / rel).write_text("2")
         changed = src_id(repo)
         assert changed != base, rel
         (repo / rel).write_text("1")
         assert src_id(repo) == base
-    (repo / "synapse/new.py").write_text("x")  # an untracked new file
+    (repo / "synapse/new.py").write_text("x")
     assert src_id(repo) != base
     (repo / "synapse/new.py").unlink()
-    (repo / "synapse/a.py").unlink()  # a deleted tracked file
+    (repo / "synapse/a.py").unlink()
     assert src_id(repo) != base
 
 
@@ -61,19 +61,19 @@ def test_up_rebuilds_with_the_label_and_never_removes_an_image():
     up = (ROOT / "scripts" / "stack.sh").read_text()
     build = (ROOT / "scripts" / "build_images.sh").read_text()
     assert 'build_images.sh" app' in up and "synapse.src" in build
-    assert "image rm" not in up + build and "image prune" not in up + build and "system prune" not in up + build  # the help text only warns about volume prune
+    assert "image rm" not in up + build and "image prune" not in up + build and "system prune" not in up + build
 
 
 def test_an_up_stack_on_a_stale_image_is_refused_before_call_state_is_recreated():
     up = (ROOT / "scripts" / "stack.sh").read_text()
     branch = up[up.index("if report >/dev/null; then"):up.index('echo "stack already up"')]
-    assert "app_image_stale" in branch and "down" in branch  # tells the caller to run down, then up
+    assert "app_image_stale" in branch and "down" in branch
     assert branch.index("app_image_stale") < branch.index("compose up -d --no-deps --wait callstate")
 
 
 def test_the_image_copies_the_providers_file_the_worker_needs_to_start():
     text = (ROOT / "deploy" / "synapse.Dockerfile").read_text()
-    assert "COPY deploy/providers.toml deploy/providers.toml" in text  # WORKDIR /app: synapse.providers.config reads /app/deploy/providers.toml
+    assert "COPY deploy/providers.toml deploy/providers.toml" in text
 
 
 def test_a_missing_deploy_file_fails_loudly(tmp_path):

@@ -1,14 +1,6 @@
-// Demo failed-check-and-unlock, narrated, three seats in turn. Storyboard and owner steps: demos/failed-check-and-unlock/README.md.
-// Off camera first: Bo Demo (C2002) gets a date-of-birth lock (old j4-lock-prep: up to 3 chats of wrong dates, 3 per chat, lock at 5 in a
-//   rolling day; callstate MAX_DOB_FAILURES, MAX_DOB_FAILURES_PER_CUSTOMER). Skipped when the lock is already on. Asserted by the lock API.
-// 1 customer: a chat on "Balance and recent activity", the Customer ID, a wrong date, then the date on file. Both get the same retry line.
-// 2 supervisor (demo-sup-1): Customer locks, Check, "Date of birth: Locked", Unlock, the ID again, Unlock, "Unlocked.". Ids blurred and masked.
-// 3 customer2: a new chat, the same ID and date on file, the demo phone's code (blurred), "We have confirmed it is you". The chat ends there.
-// The date on file is C2002's decoy (synapse/callstate/demo_seed.py DECOY_DOB, read from that file at run time, never printed): the seed stores
-// its hash, so it is the date the bank holds. Built from old j4 chapter 7 (git show 85d2e387:e2e/demo/j4-supervisor-shift.spec.mjs) and it-remembers-you.
+// Demo failed-check-and-unlock: narrated, three seats in turn.
 // Spends model calls (each chat asks one question). No bank write: the balance line is read only, and chat 2 ends at verified.
 // Writes: wrong-date rows, one lock and its lift (audited). The verified chat clears C2002's failure log. Refuses without DEMO_CONFIRM=1. Live only.
-// Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/failed-check-and-unlock.spec.mjs
 import { readFileSync } from 'node:fs';
 import { request } from '@playwright/test';
 import { test, expect, signIn, CALLER, CONSOLE } from './lib.mjs';
@@ -20,18 +12,16 @@ import { endCallerChat, logWrite } from './desk-common.mjs';
 const ID = 'failed-check-and-unlock';
 const REPO = new URL('../..', import.meta.url).pathname;
 const CALLERS = process.env.DEMO_CALLERS ?? `${REPO}/.secrets/demo/seed-callers.env`;
-const PERSONA = process.env.DEMO_LOCK_PERSONA ?? 'Bo Demo (DOB check fails)'; // C2002, the seed file's label
-const WRONG = '1970-01-01'; // ISO, so parse_spoken_dob reads it; never C2002's date
+const PERSONA = process.env.DEMO_LOCK_PERSONA ?? 'Bo Demo (DOB check fails)';
+const WRONG = '1970-01-01';
 const ASK = 'What is my balance, please?';
-const DOB_RETRY = "That didn't match. Please type your date of birth once more."; // workers/lines.py CHAT.VERIFY.DOB_RETRY
+const DOB_RETRY = "That didn't match. Please type your date of birth once more.";
 const VERIFIED = 'We have confirmed it is you';
 
-// seed-callers.env rows are `key<TAB>name<TAB>value`; the persona's customer id (never printed)
 function customerId(text, name) {
   for (const line of text.split('\n')) { const [key, who, value] = line.split('\t'); if (key === 'customer-id' && who === name && value) return value.trim(); }
   throw new Error(`persona "${name}" has no customer-id in the callers file`);
 }
-// the date call-state holds for C2002: demo_seed stores the hash of DECOY_DOB (never printed)
 function dateOnFile() {
   const m = readFileSync(`${REPO}/synapse/callstate/demo_seed.py`, 'utf8').match(/^DECOY_DOB = "(\d{4}-\d{2}-\d{2})"/m);
   if (!m) throw new Error('DECOY_DOB not found in synapse/callstate/demo_seed.py');
@@ -40,9 +30,8 @@ function dateOnFile() {
 
 const COVER = `document.addEventListener('DOMContentLoaded', () => { const c = document.createElement('div'); c.id = 'demo-card'; c.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#F2F4F1'; document.body.append(c); });`;
 const BLUR_CODE = `new MutationObserver(() => { for (const el of document.querySelectorAll('.phone .code')) if (el.style.filter !== 'blur(8px)') el.style.filter = 'blur(8px)'; }).observe(document, { childList: true, subtree: true });`;
-// console: call ids to dots plus 4 characters, customer ids to C, dots and 2 digits (j4's mask); the two 5-character ID boxes blurred (old j4)
 const ID_RE = '\\b[0-9a-f]{8,}\\b';
-const CID_RE = '\\bC(?!1234\\b)\\d{4}\\b'; // not the page's own example, "Like C1234"
+const CID_RE = '\\bC(?!1234\\b)\\d{4}\\b';
 const MASK_IDS = `const mask = (t) => t.replace(new RegExp(${JSON.stringify(ID_RE)}, 'g'), (m) => '••••••••' + m.slice(-4)).replace(new RegExp(${JSON.stringify(CID_RE)}, 'g'), (m) => 'C••' + m.slice(-2));
 const run = () => {
   if (!document.body) return;
@@ -66,8 +55,8 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
   const onFile = dateOnFile();
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
-  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band
-  const api = await request.newContext(); // the console API as supervisor: the lock state only (off camera)
+  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 };
+  const api = await request.newContext();
   const csrf = await signIn({ request: api }, 'supervisor');
   const locked = async () => {
     const r = await api.post(`${CONSOLE}/api/customers/locks`, { data: { customer_id: cid }, headers: { origin: new URL(CONSOLE).origin, 'x-csrf-token': csrf } });
@@ -77,7 +66,6 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
   const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); };
   const pages = [];
 
-  // one customer page (it-remembers-you's seat helpers, cut down)
   const seat = (page, n) => {
     const chat = page.getByRole('region', { name: 'Chat with us' });
     const bots = page.locator('.msg.bot .b');
@@ -86,7 +74,7 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
     const secretForm = page.locator('#secret').locator('xpath=ancestor::*[contains(@class,"comp")][1]');
     const status = page.getByRole('status', { name: 'Verification status' });
     const field = (label) => expect(page.getByLabel(label, { exact: true }), `the ${label} field appears`).toBeVisible({ timeout: 120000 });
-    const typed = async (id, target, sel, text, o = { hold: 600 }) => { // Enter after the line: the dots stay lit while it is spoken
+    const typed = async (id, target, sel, text, o = { hold: 600 }) => {
       await n.show(id, target, async () => { await page.locator(sel).click(); await page.locator(sel).pressSequentially(text, { delay: 60 }); }, o);
       await page.keyboard.press('Enter');
     };
@@ -103,8 +91,8 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
       await expect(page.getByText('[customer ID withheld]').last()).toBeVisible({ timeout: 30000 });
       await field('Date of birth');
     };
-    const retries = bots.filter({ hasText: DOB_RETRY }); // as safety-in-the-conversation finds its misses
-    const giveDob = async (id, dob) => { // returns once one more retry line is shown; the count is read after typing, just before Enter (the ask line may land late)
+    const retries = bots.filter({ hasText: DOB_RETRY });
+    const giveDob = async (id, dob) => {
       await n.show(id, secretForm, async () => { await page.locator('#secret').click(); await page.locator('#secret').pressSequentially(dob, { delay: 60 }); }, { hold: 600 });
       const k = await retries.count();
       await page.keyboard.press('Enter');
@@ -116,7 +104,7 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
       const endBtn = chat.locator('header').getByRole('button', { name: 'End chat', exact: true });
       await n.show(id, endBtn, async () => {
         await endBtn.click();
-        await clearPointer(page); // the confirm strip opens over the chat
+        await clearPointer(page);
         await page.getByRole('alert').filter({ hasText: 'End this chat?' }).getByRole('button', { name: 'End chat' }).click();
       }, { actAt: 900, hold: 1500 });
       await expect(chat.getByText('Chat ended'), 'the chat ended').toBeVisible({ timeout: 30000 });
@@ -127,11 +115,11 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
 
   const open = async (label) => {
     const { page } = await kase.open(label, { initScript: COVER + BLUR_CODE });
-    page.setDefaultTimeout(30000); // no action may hang the take
+    page.setDefaultTimeout(30000);
     await page.goto(CALLER);
     await page.evaluate(BIGGER);
     await mark(page);
-    const tab = page.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
+    const tab = page.getByRole('tab', { name: 'Chat with us' });
     if (await tab.isVisible()) await tab.click();
     await expect(page.getByRole('region', { name: 'Chat with us' })).toBeVisible({ timeout: 30000 });
     await page.bringToFront();
@@ -142,8 +130,8 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
   try {
     await test.step('the lock (off camera)', async () => {
       if (await locked()) { logWrite(kase.dir, 'the demo customer was already date-of-birth locked'); return; }
-      for (let k = 1; k <= 3 && !(await locked()); k += 1) { // old j4-lock-prep: wrong dates, 3 per chat at most
-        const { page } = await kase.open(`prep-${k}`); // its video is not used
+      for (let k = 1; k <= 3 && !(await locked()); k += 1) {
+        const { page } = await kase.open(`prep-${k}`);
         page.setDefaultTimeout(30000);
         pages.push(page);
         await page.goto(CALLER);
@@ -153,7 +141,7 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
         await page.locator('#msg').fill(ASK);
         await page.keyboard.press('Enter');
         const idField = page.getByLabel('Customer ID', { exact: true });
-        if (!(await idField.waitFor({ state: 'visible', timeout: 45000 }).then(() => true, () => false))) { // the assistant may first ask "Is that okay?": say yes once (j4-lock-prep)
+        if (!(await idField.waitFor({ state: 'visible', timeout: 45000 }).then(() => true, () => false))) {
           await page.locator('#msg').fill('Yes, please.');
           await page.keyboard.press('Enter');
         }
@@ -162,7 +150,7 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
         await page.keyboard.press('Enter');
         for (let t = 0; t < 3; t += 1) {
           const dob = page.getByLabel('Date of birth', { exact: true });
-          if (!(await dob.waitFor({ state: 'visible', timeout: 60000 }).then(() => true, () => false))) break; // 3 misses end the check
+          if (!(await dob.waitFor({ state: 'visible', timeout: 60000 }).then(() => true, () => false))) break;
           const said = await page.locator('.msg.bot').count();
           await page.locator('#secret').fill(WRONG);
           await page.keyboard.press('Enter');
@@ -206,7 +194,7 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
       await n1.point('same-reply', c.bots.last(), { hold: 2500, pad: 4 });
       await c.endChat('end-chat');
       expect(await locked(), 'the check is still locked').toBe(true);
-      await card(page, { title: 'Next: the supervisor', tag: 'Demo data' }, { ms: 1200, keep: true }); // a still end for this seat
+      await card(page, { title: 'Next: the supervisor', tag: 'Demo data' }, { ms: 1200, keep: true });
     });
 
     await test.step('2 lift the lock', async () => {
@@ -256,17 +244,17 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
     });
 
     await test.step('3 through', async () => {
-      const p2 = await open('customer2'); // a new chat: a fresh browser
+      const p2 = await open('customer2');
       const n2 = narrator(kase, lines, { page: p2, seat: 'customer2', ...opts });
       const c2 = seat(p2, n2);
       await n2.marker();
       await chapterCard(p2, n2, { num: 3, title: 'Through', subtitle: 'The customer\'s screen, a new chat' }, { say: 'again' });
       await expect(c2.status.getByText('Not yet verified')).toBeVisible();
-      await p2.getByRole('radio', { name: /^Balance and recent activity/ }).check(); // named by the 'again' line
+      await p2.getByRole('radio', { name: /^Balance and recent activity/ }).check();
       await p2.locator('#msg').click();
       await p2.locator('#msg').pressSequentially(ASK, { delay: 60 });
       await p2.keyboard.press('Enter');
-      await c2.giveId('id-2'); // one line names both answers
+      await c2.giveId('id-2');
       await p2.locator('#secret').pressSequentially(onFile, { delay: 60 });
       await p2.keyboard.press('Enter');
       const phone = p2.getByRole('group', { name: /^Demo phone/ });
@@ -289,12 +277,12 @@ test(`${ID} failed check and unlock: wrong dates lock the check with no hint, a 
       await c2.status.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await n2.point('verified', c2.status, { hold: 2500 });
       const end = { title: 'Failed check and unlock', subtitle: 'Five wrong dates a day lock the check. A supervisor lifts it. Try it: GUIDE.md', tag: 'Demo data' };
-      await card(p2, end, { n: n2, say: 'limits', keep: true }); // the video ends on it
+      await card(p2, end, { n: n2, say: 'limits', keep: true });
       await pause(p2, 800);
     });
   } finally {
     writeCueLog(kase.dir, log);
-    for (const p of pages) { // a live chat left behind fails the next take's checks; chat 2 ends here, before any balance is read out on camera
+    for (const p of pages) {
       await p.evaluate(() => { const c = document.getElementById('demo-card'); if (c) c.style.pointerEvents = 'none'; }).catch(() => {});
       await endCallerChat(p);
     }

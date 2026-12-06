@@ -14,10 +14,8 @@ from synapse.setup.paths import Paths
 from tests.setup_helpers import assert_no_leak
 from tests.test_stack_setup_cmds import REPO, make_root
 
-# results/ is deliberately not guarded: a running stack writes there
 NAMES = (".pki", ".secrets", ".env")
 GUARDED = [(REPO / n) for n in NAMES]
-# the live checkout is opt-in (SYNAPSE_E2E_LIVE_ROOT=<path>)
 if os.environ.get("SYNAPSE_E2E_LIVE_ROOT"):
     GUARDED += [Path(os.environ["SYNAPSE_E2E_LIVE_ROOT"]) / n for n in NAMES]
 
@@ -44,7 +42,6 @@ def e2e_world(tmp_path, monkeypatch):
         monkeypatch.setenv(k, v)
     for k in ("STACK_MTLS", "STACK_DEMO", "SYNAPSE_REQUIRE_INIT"):
         monkeypatch.delenv(k, raising=False)
-    # doctor would otherwise read the real keychain and dial the live stack's ports on 127.0.0.1: neither belongs in a hermetic run
     monkeypatch.setattr(doctor, "fetch_cert", lambda *a, **k: (_ for _ in ()).throw(OSError("no network in tests")))
     ctx = Ctx(Paths.from_env(), real_runner, lambda: datetime.now(timezone.utc), io.StringIO(), io.StringIO(), False, platform="linux")
     return ctx, root, pki
@@ -75,7 +72,7 @@ def secret_values(root):
     return vals
 
 
-@pytest.mark.slow  # runs the setup CLI end to end with real certificates
+@pytest.mark.slow
 def test_init_doctor_rotate_leaf_doctor_in_a_temp_dir(tmp_path, monkeypatch):
     before = fingerprint()
     ctx, root, pki = e2e_world(tmp_path, monkeypatch)
@@ -100,7 +97,7 @@ def test_init_doctor_rotate_leaf_doctor_in_a_temp_dir(tmp_path, monkeypatch):
     assert rc == 3, out
     assert leaf_not_after(pki) == first
 
-    time.sleep(1.1)  # x509 times have one-second resolution
+    time.sleep(1.1)
     rc, out = run(ctx, "rotate", "leaf", "--yes")
     outputs.append(out)
     assert rc == 0, out
@@ -117,7 +114,7 @@ def test_init_doctor_rotate_leaf_doctor_in_a_temp_dir(tmp_path, monkeypatch):
 def test_init_recovers_from_a_half_built_pki(tmp_path, monkeypatch):
     before = fingerprint()
     ctx, root, pki = e2e_world(tmp_path, monkeypatch)
-    (pki / "ca").mkdir(parents=True)  # empty ca dir, no key
+    (pki / "ca").mkdir(parents=True)
     (pki / "live").mkdir()
     (pki / "live" / "stray.tmp").write_text("partial")
     rc, out = run(ctx, "init")

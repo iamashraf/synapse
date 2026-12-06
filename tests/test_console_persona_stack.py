@@ -15,8 +15,8 @@ def test_home_is_the_floor_for_anyone_who_can_watch_it():
 
 
 def test_can_create_and_controls_take_every_held_role():
-    assert authz.can_create(["admin", "supervisor"], ["supervisor"])  # the admin half
-    assert authz.can_create(["admin", "supervisor"], ["agent"])  # the supervisor half, which the highest role alone lost
+    assert authz.can_create(["admin", "supervisor"], ["supervisor"])
+    assert authz.can_create(["admin", "supervisor"], ["agent"])
     assert not authz.can_create(["admin", "supervisor"], ["admin"])
     assert not authz.can_create(["supervisor", "agent"], ["supervisor"])
     assert authz.controls(["admin", "supervisor"], ["agent"]) and authz.controls(["admin", "supervisor"], ["supervisor"])
@@ -54,14 +54,14 @@ def test_an_agent_who_is_also_a_supervisor_is_vouched_with_both_approver_roles(t
     seen = Seen()
     _env, pat = stacked(tmp_path, ["supervisor", "agent"], seen)
     assert pat.get("/api/approvals").status_code == 200
-    assert seen.roles == ["agent,supervisor"]  # a rule naming only `agent` still shows them
+    assert seen.roles == ["agent,supervisor"]
 
 
 def test_admin_plus_supervisor_creates_an_agent_without_a_team_and_a_plain_supervisor_cannot(tmp_path):
     env, pat = stacked(tmp_path, ["admin", "supervisor"])
     r = pat.post("/api/users", json={"name": "newagent", "role": "agent"}, headers=pat.h)
     assert r.status_code == 201, r.text
-    assert env.sup.post("/api/users", json={"name": "other", "role": "agent"}, headers=env.sup.h).status_code == 409  # no team yet
+    assert env.sup.post("/api/users", json={"name": "other", "role": "agent"}, headers=env.sup.h).status_code == 409
 
 
 def test_admin_plus_supervisor_sees_every_team_but_a_supervisor_only_their_own(tmp_path):
@@ -72,6 +72,6 @@ def test_admin_plus_supervisor_sees_every_team_but_a_supervisor_only_their_own(t
     u.assign_team(next(x.id for x, _s, _a in u.all() if x.name == "ann"), u.create_team("Cards", None))
     env.cs.monitor_data = {**env.cs.monitor_data, "members": [
         {"id": n, "name": n, "presence": "ready", "since": "2026-11-14T09:25:48Z", "call_id": None} for n in ("ann", "bob")]}
-    assert [m["id"] for m in env.sup.get("/api/team/presence").json()["members"]] == []  # sam has no team
+    assert [m["id"] for m in env.sup.get("/api/team/presence").json()["members"]] == []
     pat = env.session("pat")
     assert sorted(m["id"] for m in pat.get("/api/team/presence").json()["members"]) == ["ann", "bob"]

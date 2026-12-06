@@ -17,7 +17,7 @@ from tokenizers import Tokenizer  # noqa: E402
 QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "   # from the model card
 MAX_LENGTH = 512
 BATCH = 32
-THREADS = 2   # starting value
+THREADS = 2
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / "models" / "bge-small-en-v1.5"
 
 

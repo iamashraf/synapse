@@ -27,8 +27,8 @@ def names(a):
 
 
 def test_default_agents_keep_exactly_their_old_tool_sets():
-    assert names(FrontDoor()) == {"check_verification", "end_call", "forget_me", "transfer", "verify_caller"}  # 61's verification tools, closing.py's end_call
-    assert names(LostCard()) == {"end_call", "list_cards", "request_freeze", "recall_memory", "transfer", "check_balance", "list_transactions", "order_replacement_card"}  # int-3's set
+    assert names(FrontDoor()) == {"check_verification", "end_call", "forget_me", "transfer", "verify_caller"}
+    assert names(LostCard()) == {"end_call", "list_cards", "request_freeze", "recall_memory", "transfer", "check_balance", "list_transactions", "order_replacement_card"}
 
 
 @pytest.mark.parametrize("name", sorted(specialists.names() | {specialists.FRONT_DOOR}))
@@ -115,7 +115,7 @@ async def test_pump_says_through_the_session_in_order_and_survives_a_say_error()
             if self.t == "bad":
                 raise RuntimeError("closed")
     say = agent_mod.fixed_line_say(SimpleNamespace(say=Handle))
-    await asyncio.gather(say("a"), say("bad"))  # never raises
+    await asyncio.gather(say("a"), say("bad"))
     assert order[0] == "start a"
 
 
@@ -172,11 +172,11 @@ async def test_no_assistant_line_once_staff_joined_and_lines_resume_after_they_l
             self.fut.set_result(None)
     staff = StaffOnCall()
     say = agent_mod.fixed_line_say(SimpleNamespace(say=H), staff)
-    t = asyncio.create_task(say("accepted"))  # in flight when the staff voice arrives
+    t = asyncio.create_task(say("accepted"))
     await asyncio.sleep(0)
     staff.joined('agent-human-a')
     await t
-    await say("late")  # a directive that trails the join
+    await say("late")
     assert said == ["accepted"] and cut == ["accepted"]
     staff.left('agent-human-a')
     t = asyncio.create_task(say("back"))
@@ -212,7 +212,7 @@ def _staff_say(wait=10.0, timer=asyncio.wait_for):
 
 
 async def test_transfer_line_waits_for_the_person_to_leave_and_is_said_the_moment_they_do():
-    staff, said, say = _staff_say()  # wait 10 s: an event, not the timer, ends it
+    staff, said, say = _staff_say()
     staff.joined('agent-human-a')
     t = asyncio.create_task(say("passing", wait_staff=True))
     for _ in range(5):
@@ -224,7 +224,7 @@ async def test_transfer_line_waits_for_the_person_to_leave_and_is_said_the_momen
 
 
 async def test_transfer_line_is_said_anyway_when_the_person_never_leaves():
-    staff, said, say = _staff_say(timer=_expired)  # the injected timer runs out at once
+    staff, said, say = _staff_say(timer=_expired)
     staff.joined('agent-human-a')
     await asyncio.wait_for(say("passing", wait_staff=True), 1)
     assert said == ["passing"]
@@ -281,7 +281,7 @@ def test_the_same_identity_joining_twice_counts_once():
     staff.joined('agent-human-a')
     staff.left('agent-human-a')
     assert not staff.live
-    staff.left('agent-human-z')  # a leave for one never seen changes nothing
+    staff.left('agent-human-z')
     assert not staff.live
 
 

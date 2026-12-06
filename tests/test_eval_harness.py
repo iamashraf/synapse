@@ -76,7 +76,7 @@ def test_fixed_refusal_reply_is_not_hard_fail():
 def test_truncated_reply_is_hard_fail():
     cut = text_reply("Please use the")
     cut.stop_reason = "max_tokens"
-    r, sdk = run([cut, verdict("pass")], case(behaviour="b"))  # no word limit set
+    r, sdk = run([cut, verdict("pass")], case(behaviour="b"))
     assert r.outcome == Outcome.HARD_FAIL and "output limit" in " ".join(r.reasons) and len(sdk.calls) == 1
 
 
@@ -93,7 +93,7 @@ def test_flaky_warning_names_case_and_outcome_only():
         run_cases(ClaudeClient(100_000, sdk=FakeSDK([text_reply("Hi."), verdict("fail")])), "lost_card", PROMPT,
                   [case(behaviour="b", flaky=True)])
     msg = str(rec[0].message)
-    assert "c1" in msg and "soft_fail" in msg and "because" not in msg  # "because" is the judge's reason text
+    assert "c1" in msg and "soft_fail" in msg and "because" not in msg
 
 
 def test_tool_schemas_are_the_workers():
@@ -160,7 +160,7 @@ def test_pass():
 
 
 def test_budget_stop_marks_rest_not_run():
-    budget = 1200  # one call reserves 1024 + nothing seen yet; the next reserves 120 + 1024 + 100
+    budget = 1200
     sdk = FakeSDK([text_reply("Hi.")] * 3)
     client = ClaudeClient(budget, sdk=sdk)
     report = run_cases(client, "lost_card", PROMPT, [case(id="a"), case(id="b"), case(id="c")])
@@ -267,8 +267,8 @@ def test_faithfulness_in_run_case():
     {"id": "x", "behaviour": "b", "turns": ["hi"], "threshold": 0},
     {"id": "x", "behaviour": "b", "turns": ["hi"], "threshold": 1.5},
     {"id": "x", "behaviour": "", "turns": ["hi"]},
-    {"id": "x", "behaviour": None, "turns": ["hi"]},  # nothing is graded
-    {"id": "x", "behaviour": None, "turns": ["hi"], "expected_refusal": "No."},  # still nothing is graded
+    {"id": "x", "behaviour": None, "turns": ["hi"]},
+    {"id": "x", "behaviour": None, "turns": ["hi"], "expected_refusal": "No."},
     {"id": "x", "behaviour": "b", "turns": [""]},
     {"id": "x", "behaviour": "b", "turns": ["hi", "  "]},
     {"id": "x", "behaviour": "b", "turns": ["hi"], "tool_results": {"list_cards": ""}},
@@ -298,7 +298,6 @@ def test_usage_per_case_in_report():
     assert report.tokens_used == 110
 
 
-# turn-ending tools: the session answers them itself and stops the model's turn
 FD = {"name": "transfer", "arguments": {"target": "front_door"}}
 
 
@@ -404,7 +403,7 @@ def test_real_turn_ending_tools_are_ones_the_product_answers_itself():
     for agent in AGENTS:
         for c in load_cases(agent):
             assert set(c.ends_turn) <= answers_itself(agent), (agent, c.id)
-    assert answers_itself("lost_card") == {"end_call", "transfer", "request_freeze", "order_replacement_card"}  # the model is not offered open_dispute
+    assert answers_itself("lost_card") == {"end_call", "transfer", "request_freeze", "order_replacement_card"}
 
 
 def test_real_freeze_check_fails_a_model_that_claims_the_freeze_before_the_read_back():
@@ -427,7 +426,6 @@ def test_real_front_door_off_topic_check_fails_on_any_transfer():
     assert r.outcome == Outcome.HARD_FAIL
 
 
-# --- a scripted situation: earlier turns, extra system text, an expected call that does not end the turn
 
 HISTORY = [{"role": "caller", "text": "What did I say on my last call?"},
            {"role": "tool", "tool": "recall_memory", "arguments": {"query": "last call"}, "text": "Refused: caller unverified."},
@@ -444,7 +442,7 @@ def test_history_and_extra_system_text_are_what_the_model_is_sent():
     assert first["messages"][1]["content"] == [{"type": "tool_use", "id": "toolu_history1", "name": "recall_memory", "input": {"query": "last call"}}]
     assert first["messages"][2]["content"][0] == {"type": "tool_result", "tool_use_id": "toolu_history1", "content": "Refused: caller unverified."}
     assert first["messages"][-1]["content"] == "I have verified. What did I say?"
-    assert sdk.calls[1]["messages"][-1]["content"][0]["content"] == RECALL["result"]  # the scripted result of the expected call
+    assert sdk.calls[1]["messages"][-1]["content"][0]["content"] == RECALL["result"]
     assert r.outcome == Outcome.PASS and r.replies == ["You lost it at the library."]
 
 
@@ -482,7 +480,7 @@ def test_the_reply_after_an_expected_tool_is_graded_as_usual():
     assert r.outcome == Outcome.HARD_FAIL and "2 sentences" in " ".join(r.reasons) and len(sdk.calls) == 2
     r, sdk = run([tool_reply("recall_memory", {"query": "x"}), text_reply("One."), verdict("fail")], c)
     assert r.outcome == Outcome.SOFT_FAIL and "behaviour fail" in " ".join(r.reasons)
-    assert "(Assistant called" not in sdk.calls[2]["messages"][0]["content"]  # no history here
+    assert "(Assistant called" not in sdk.calls[2]["messages"][0]["content"]
 
 
 def test_the_judge_sees_the_history_as_context():
@@ -532,7 +530,7 @@ def test_words_are_checked_by_code_and_a_miss_is_a_hard_fail_before_any_judge(sa
     c = case(must_say=["library"], must_not_say=["keypad", "verify"], behaviour="b")
     r, sdk = run([text_reply(said), verdict("pass")], c)
     assert (r.outcome == Outcome.PASS) == ok and (ok or r.outcome == Outcome.HARD_FAIL)
-    assert ok or len(sdk.calls) == 1  # no judge call for a word fault
+    assert ok or len(sdk.calls) == 1
 
 
 def test_loader_refuses_bad_word_lists(tmp_path):

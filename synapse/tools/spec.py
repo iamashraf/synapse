@@ -11,14 +11,14 @@ from synapse import specialists
 from synapse.flow.model import Name
 from synapse.studio.catalogue import FRONT_DOOR, IMPLS
 
-if TYPE_CHECKING:  # the console module pulls in fastapi: never imported here at run time
+if TYPE_CHECKING:
     from synapse.console.tools_api import Connector
 
 Kind = Literal["lookup", "bank_action", "session", "memory", "knowledge", "connector", "control"]
 
 
 class ToolSpec(BaseModel, frozen=True):
-    model_config = ConfigDict(extra="forbid")  # a misspelt field fails, never silently defaults
+    model_config = ConfigDict(extra="forbid")
 
     name: Name
     kind: Kind
@@ -30,7 +30,7 @@ class ToolSpec(BaseModel, frozen=True):
     confirm: Literal["none", "readback"] = "none"
     min_tier: str
     data_class: Literal["public", "customer_data"]
-    timeout_s: float = Field(ge=0.5, le=30)  # the total over all attempts
+    timeout_s: float = Field(ge=0.5, le=30)
     retries: int = Field(default=0, ge=0, le=2)
     breaker: str | None = None
     max_calls: int
@@ -87,10 +87,7 @@ _CONTROL_TITLES = {"transfer": "Transfer to another agent", "request_human": "Ha
 # No call action marks these state-changing, but each one changes the call: verify_caller sets the tier, forget_me deletes data.
 _WRITES = frozenset({"verify_caller", "forget_me"})
 _PUBLIC = frozenset({"search_knowledge"})
-# Seconds, descriptive for now. 10.0 is at or above one call-state (5 s) or memory (10 s) client request; knowledge is
-# workers.knowledge.TIMEOUT. It is NOT a bound on a whole tool call: request_freeze, order_replacement_card, forget_me and
-# verify_caller wait inside the tool for the caller's answer or a review. A later outer timeout must bound only the client
-# requests, or exempt these tools, or it cuts a write mid-confirmation.
+# Not a bound on a whole tool call: request_freeze, order_replacement_card, forget_me and verify_caller wait inside the tool for the caller's answer.
 TIMEOUTS: dict[str, float] = {**{i.id: 10.0 for i in IMPLS + FRONT_DOOR}, **dict.fromkeys(CONTROL, 10.0), "search_knowledge": 2.5}
 
 
@@ -99,7 +96,6 @@ def builtin_specs() -> dict[str, ToolSpec]:
         name=i.id, kind=i.kind, title=i.title, min_tier=i.min_tier, max_calls=i.max_calls, timeout_s=TIMEOUTS[i.id],
         side_effect="write" if i.state_changing or i.id in _WRITES else "read", confirm=i.confirm or "none",
         data_class="public" if i.id in _PUBLIC else "customer_data") for i in IMPLS + FRONT_DOOR}
-    # control tools are descriptive only for now: SynapseAgent runs them on step edges
     out |= {n: ToolSpec(name=n, kind="control", title=_CONTROL_TITLES[n], side_effect="write", min_tier="unverified",
                         data_class="customer_data", timeout_s=TIMEOUTS[n], max_calls=1) for n in CONTROL}
     return out
@@ -110,9 +106,8 @@ class BadShape(Exception):
 
 
 _PY = {"string": str, "number": float, "integer": int}
-# strict: nothing is coerced ("40.7" is not a number, true is not an integer); python-re: the owner's regex dialect
 _STRICT = ConfigDict(strict=True, regex_engine="python-re")
-RESULT_TEXT_MAX = 500  # a declared string result field: one line of at most this many characters, or the body is a bad shape
+RESULT_TEXT_MAX = 500
 _RESULT_BOUNDS = {"number": {"allow_inf_nan": False}, "string": {"max_length": RESULT_TEXT_MAX, "pattern": r"^[^\x00-\x1f\x7f]*$"}}
 
 
@@ -135,7 +130,7 @@ def _max_calls() -> int:
 def connector_spec(tool: str, conn: "Connector") -> ToolSpec:
     """The typed spec of a console tool on an owner connector; no declared result is text."""
     model = create_model(tool, __config__=ConfigDict(extra="forbid", **_STRICT), **{k: (_field(p), ...) for k, p in conn.typed})
-    output = create_model(f"{tool}_result", __config__=_STRICT, **{  # extra keys are dropped: only declared fields reach the model
+    output = create_model(f"{tool}_result", __config__=_STRICT, **{
         k: (Annotated[_PY[f.type], Field(validation_alias=AliasPath(*(int(x) if x.isdigit() else x for x in f.path.split("."))),
                                           **_RESULT_BOUNDS.get(f.type, {}))], ...)
         for k, f in conn.result}) if conn.result else None

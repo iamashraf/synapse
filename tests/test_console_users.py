@@ -32,24 +32,24 @@ def test_add_verify_and_case_fold(users):
     assert got == u and got.name == "alice" and got.role == "admin"
     assert users.get(u.id) == u
     with pytest.raises(ValueError):
-        users.add_user("alice", PW, "agent")  # duplicate after folding
+        users.add_user("alice", PW, "agent")
 
 
-@pytest.mark.real_scrypt  # proves the production cost
+@pytest.mark.real_scrypt
 def test_per_user_salt_and_cost_inside_the_hash_string(users):
     users.add_user("u01", PW, "agent")
     users.add_user("u02", PW, "agent")
     rows = [r[0].split("$") for r in users.raw("SELECT pwhash FROM users ORDER BY id")]
     assert all(r[:4] == ["scrypt", "15", "8", "1"] and len(r) == 6 for r in rows)
-    assert rows[0][4] != rows[1][4] and rows[0][5] != rows[1][5]  # salt and hash differ
+    assert rows[0][4] != rows[1][4] and rows[0][5] != rows[1][5]
     assert len(bytes.fromhex(rows[0][4])) == 16
 
 
-@pytest.mark.real_scrypt  # proves the production cost
+@pytest.mark.real_scrypt
 def test_cost_is_read_from_the_stored_string(users):
     users.add_user("u01", PW, "agent")
     (h,) = users.raw("SELECT pwhash FROM users")[0]
-    cheap = h.replace("scrypt$15$", "scrypt$12$")  # a different cost no longer matches
+    cheap = h.replace("scrypt$15$", "scrypt$12$")
     users.raw("UPDATE users SET pwhash=?", (cheap,))
     assert users.verify("u01", PW) is None
 
@@ -58,7 +58,7 @@ def test_password_must_not_contain_the_name_and_needs_distinct_characters(users)
     for name, bad in (("carol", "my-CAROL-password"), ("u01", "abababababababab"), ("u01", "aaaaaaaaaaaa1234")):
         with pytest.raises(ValueError):
             users.add_user(name, bad, "agent")
-    users.add_user("u01", "abcdefgh1234", "agent")  # exactly 12 chars, 12 distinct
+    users.add_user("u01", "abcdefgh1234", "agent")
 
 
 def test_password_rules(users):
@@ -78,7 +78,7 @@ def test_unknown_user_still_runs_one_compare(users):
     assert users.compares == before + 1
     assert users.verify("u01", "wrong password!!") is None
     assert users.compares == before + 2
-    assert users.verify("u01", LONG[:PASSWORD_MAX] + "x") is None  # over-long: no crash, still one compare
+    assert users.verify("u01", LONG[:PASSWORD_MAX] + "x") is None
     assert users.compares == before + 3
 
 
@@ -94,7 +94,6 @@ def test_list_has_names_and_roles_only(users):
     assert users.list() == [("u01", "agent", False)]
 
 
-# CLI ---------------------------------------------------------------
 @pytest.fixture
 def clienv(tmp_path, monkeypatch):
     monkeypatch.setenv("CONSOLE_DATA_DIR", str(tmp_path / "cd"))
@@ -157,7 +156,7 @@ def test_cli_disable_of_the_last_superuser_exits_cleanly_with_a_message(clienv, 
     monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
     assert cli.main(["users", "add", "root", "--role", "superuser"]) == 0
     capsys.readouterr()
-    assert cli.main(["users", "disable", "root"]) == 1  # no traceback: a return code
+    assert cli.main(["users", "disable", "root"]) == 1
     cap = capsys.readouterr()
     assert "last active superuser" in cap.err and "Traceback" not in cap.err and "disabled" not in cap.out
     rows = [json.loads(l) for l in (clienv / "audit.jsonl").read_text().splitlines()]
@@ -195,7 +194,7 @@ def test_cli_reset_password_failure_leaves_no_one_time_password_on_file(clienv, 
     assert cli.main(["users", "reset-password", "bob", "--out", str(out)]) == 3
     assert "reset" not in seedfile.read_section_names(out) and "RuntimeError" in capsys.readouterr().err
     assert [(r["outcome"], r["reason"]) for r in _rows(clienv) if r["action"] == "users.reset"] == [("attempt", "ok"), ("failure", "change_failed")]
-    assert Users(init(clienv)).verify("bob", PW)  # the old password still works
+    assert Users(init(clienv)).verify("bob", PW)
 
 
 def test_cli_reset_password_unlock_failure_is_audited_and_says_the_password_was_changed(clienv, monkeypatch, capsys, tmp_path):

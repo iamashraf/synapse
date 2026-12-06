@@ -1,14 +1,11 @@
 """Replay a recorded call against a candidate prompt or model, and diff it with the active version.
 
 The recorded call is the staff detail JSON (`GET /staff/calls/{id}`): its masked transcript only. Its caller turns become
-scripted `say` steps, masked again here, and the same steps are run twice in the simulator's sandbox (run_call: a fresh
-in-process call-state app and bank per run): once for the active version, once for the candidate. The diff compares those
-two sandbox runs, never the live call (which ran on live data and carries no tool calls, cost or first-token times). Reply
-wording is not diffed: it varies between takes. The replay is open loop: later caller turns do not adapt to a candidate
-that asks different questions. Every turn goes to the one specialist the record names (the call's current agent), even a
-turn the caller said to the front door before the hand-off. Each variant spends from its own client's budget, so the
-candidate is not the one starved by the active run. The report holds masked text, action names and numbers; the prompt
-only by its hash, the seeded customer not at all."""
+scripted `say` steps, masked again here, and run twice in the simulator's sandbox (run_call): once for the active version,
+once for the candidate. The diff compares those two runs, never the live call. Reply wording is not diffed. The replay is
+open loop: later caller turns do not adapt to a candidate that asks different questions. Every turn goes to the one
+specialist the record names. Each variant spends from its own client's budget. The report holds masked text, action names
+and numbers; the prompt only by its hash, the seeded customer not at all."""
 import asyncio
 import hashlib
 import json
@@ -33,7 +30,7 @@ from synapse.sim.scenario import Expect, Keypad, Say, Scenario
 from synapse.usage import UsageLedger
 
 RESULTS = Path(__file__).resolve().parents[2] / "results" / "replay"
-MAX_STEPS = Scenario.model_fields["steps"].metadata[-1].max_length  # the scenario's own caps, so the two cannot drift
+MAX_STEPS = Scenario.model_fields["steps"].metadata[-1].max_length
 MAX_TURN_CHARS = Say.model_fields["text"].metadata[-1].max_length
 _LEDGER_LABEL = "replay"
 
@@ -41,11 +38,11 @@ _LEDGER_LABEL = "replay"
 @dataclass
 class Source:
     """What is replayed from the recorded call: masked caller turns, and what was cut or dropped to fit a scenario."""
-    call_id_tail: str  # the last 6 characters: enough to find the call, as the refusals view shows it
+    call_id_tail: str
     agent: str
     turns: list[str]
-    cut: list[int] = field(default_factory=list)  # turn indexes cut to MAX_TURN_CHARS
-    dropped: int = 0  # turns past the step cap, not replayed
+    cut: list[int] = field(default_factory=list)
+    dropped: int = 0
     verify: str | None = None  # the card kind verified on the seeded keypad first, if any (never the customer id)
 
 
@@ -54,7 +51,7 @@ class Variant:
     name: str
     raw: str | None  # a version's raw prompt text; None runs the active version
     llm_factory: Callable[[], llm.LLM]
-    client: ClaudeClient  # this variant's budget
+    client: ClaudeClient
     entry: str | None = None  # the providers entry the model comes from, for the report; None is the role's own
 
 
@@ -64,9 +61,9 @@ class Reading:
     tool_calls: list[str]
     refusals: list[str]
     cost_usd: float | None  # None: a model with no price row (unpriced is not free)
-    first_token_s: list[float]  # per model request that produced output
-    replies: list[str]  # masked
-    error: str | None  # the exception name when the run did not finish
+    first_token_s: list[float]
+    replies: list[str]
+    error: str | None
 
 
 def source_from(call: dict, agent: str | None = None) -> Source:
@@ -74,7 +71,7 @@ def source_from(call: dict, agent: str | None = None) -> Source:
     agent = agent or call.get("agent")
     if not agent:
         raise ValueError("the record names no agent: pass one")
-    if agent not in specialists.names():  # the sandbox hands the call from the front door to this agent
+    if agent not in specialists.names():
         raise ValueError(f"replay runs a specialist ({', '.join(sorted(specialists.names()))}), not {agent!r}")
     turns, cut = [], []
     for line in call.get("transcript") or []:
@@ -119,7 +116,7 @@ def _metered(factory: Callable[[], llm.LLM], ledger: UsageLedger, ttft: list[flo
     """The variant's model, with each request's cost (cache split kept) and first-token time recorded."""
     def on_metrics(m) -> None:
         if isinstance(m, LLMMetrics):
-            ledger.record_llm_metrics(_LEDGER_LABEL, m, model="unknown")  # the request's own model name wins; unknown is unpriced
+            ledger.record_llm_metrics(_LEDGER_LABEL, m, model="unknown")
             if m.ttft >= 0:  # -1: the request produced no output; never counted as instant
                 ttft.append(m.ttft)
 
@@ -142,7 +139,7 @@ def run_variant(scenario: Scenario, v: Variant, audit_dir: Path) -> Reading:
     try:
         rec = asyncio.run(sim_runner.run_call(v.client, scenario, v.raw, audit_dir / v.name,
                                               llm_factory=_metered(v.llm_factory, ledger, ttft)))
-    except (ClaudeUnavailable, BudgetExceeded, TimeoutError) as e:  # an outage or the budget: no reading, never a diff
+    except (ClaudeUnavailable, BudgetExceeded, TimeoutError) as e:
         return Reading([], [], _cost(ledger), ttft, [], type(e).__name__)
     return Reading(rec.tool_calls, _refusals(rec.audit), _cost(ledger), ttft, [mask(r) for r in rec.replies], None)
 
@@ -164,7 +161,7 @@ def diff(active: Reading, cand: Reading) -> dict:
 
 
 def new_replay_id() -> str:
-    return datetime.now(UTC).strftime("replay-%Y%m%dT%H%M%SZ-") + secrets.token_hex(3)  # two replays in one second never share a directory
+    return datetime.now(UTC).strftime("replay-%Y%m%dT%H%M%SZ-") + secrets.token_hex(3)
 
 
 def _write_private(path: Path, text: str) -> None:

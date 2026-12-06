@@ -1,4 +1,4 @@
-// Offline checks of the demo harness role table and D11 expectations (no stack, no login): node --test e2e/tests/demo-roles.test.mjs
+// Offline checks of the demo harness role table and expectations (no stack, no login): node --test e2e/tests/demo-roles.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ROLES, parseRoster, expectation, navPaths, navByRoles } from '../demo/roles.mjs';

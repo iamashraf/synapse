@@ -3,7 +3,6 @@ import type { Code } from './queries';
 
 const n = (count: number, one: string, many: string) => `${String(count)} ${count === 1 ? one : many}`;
 
-/** Every visible string of the Prompts screens. */
 export const messages = {
   title: 'Prompts',
   intro: 'The prompt each specialist runs, version by version: what the registry holds, what calls run now, the gate result, the evidence from calls and staff feedback.',
@@ -18,7 +17,6 @@ export const messages = {
   } as Readonly<Record<string, string>>,
   safety: 'Safety-critical',
   pending: 'Pending rollout',
-  // No raw "candidate" or "active" for a version.
   states: { candidate: 'Awaiting release', active: 'Registry active', retired: 'Retired', rejected: 'Rejected' } as Readonly<Record<string, string>>,
   stateTone: { candidate: 'unverified', active: 'verified', retired: 'locked', rejected: 'danger' } as Readonly<Record<string, Tone>>,
   none: 'None',

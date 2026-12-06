@@ -1,4 +1,4 @@
-"""masking-r4: the cue window end to end (agent hook, POST/PATCH transcript, chat inbound), filler, and the extra cues."""
+"""The cue window end to end (agent hook, POST/PATCH transcript, chat inbound), filler, and the extra cues."""
 import asyncio
 from types import SimpleNamespace
 
@@ -22,12 +22,12 @@ def clean():
 
 
 def test_the_agent_turn_hook_passes_the_call_id_into_the_cue_state(monkeypatch):
-    """Mutant M5: base.py guard_turn(new_message) without the call id. Driven through on_user_turn_completed."""
+    """A mutant: base.py guard_turn(new_message) without the call id. Driven through on_user_turn_completed."""
     agent = resolve("front_door")()
     deps = SimpleNamespace(call_id="c1", mode="active", digit_pace=None, evidence=SimpleNamespace(turn_ended=lambda _message: None), engine=None,
                            client=SimpleNamespace())
     monkeypatch.setattr(type(agent), "session", property(lambda self: SimpleNamespace(userdata=deps)))
-    mask_display("please say your PIN", "c1")  # the agent's line, stepped by the worker's item handler
+    mask_display("please say your PIN", "c1")
 
     async def go():
         out = []
@@ -45,9 +45,9 @@ def test_filler_lines_do_not_drain_the_window():
     assert [mask_display(t, "c") for t in lines][-2:] == [W, W]
 
 
-def test_number_lines_still_end_the_window():  # the bound stays: 4 number lines (or 30 s)
+def test_number_lines_still_end_the_window():
     mask_display("your pin", "c")
-    assert [mask_display("it was one", "c") for _ in range(5)] == [f"it was {W}"] * 4 + ["it was one"]  # a digits-only line has its own 12-line count
+    assert [mask_display("it was one", "c") for _ in range(5)] == [f"it was {W}"] * 4 + ["it was one"]
 
 
 @pytest.mark.parametrize("cue", ["What are the last four digits of your card?", "Please read me the security number",
@@ -66,7 +66,7 @@ def stored(app, call):
 
 
 def test_post_transcript_route_uses_the_cue_state(tmp_path, monkeypatch):
-    """Mutant M3: transcript_routes.py POST without call_id."""
+    """A mutant: transcript_routes.py POST without call_id."""
     app, c, _ = build(tmp_path, monkeypatch)
     call = new(c, app)
     for seq, (who, text) in enumerate([("agent", "please say your PIN"), ("caller", "four eight"), ("caller", "two one")]):
@@ -86,7 +86,7 @@ def test_patch_finalisation_uses_the_cue_state(tmp_path, monkeypatch):
 
 
 def test_chat_inbound_uses_the_cue_state(tmp_path):
-    """Mutant M4: store.py add_inbound_chat without call_id."""
+    """A mutant: store.py add_inbound_chat without call_id."""
     app = make_app(tmp_path)
     call = chat_call(app)
     s = app.state.store
@@ -97,7 +97,7 @@ def test_chat_inbound_uses_the_cue_state(tmp_path):
 
 
 def test_the_turn_hook_without_a_session_masks_without_cue_state():
-    agent = resolve("front_door")()  # no session: .session raises RuntimeError
+    agent = resolve("front_door")()
     msg = llm.ChatMessage(role="user", content=["my pin is 4821"])
     asyncio.run(agent.on_user_turn_completed(llm.ChatContext(), msg))
     assert "4821" not in msg.content[0]

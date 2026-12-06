@@ -113,4 +113,4 @@ def test_rollback_through_cli_rebinds(env):
     run(env, "bind", "main", "lost_card_line@v002")
     assert run(env, "rollback", "lost_card_line", "--reason", "regression") == 0
     assert entry_points(env)["main"]["version"] == "v001"
-    assert run(env, "rollback", "lost_card_line", "--reason", "again") == 1  # nothing earlier to return to
+    assert run(env, "rollback", "lost_card_line", "--reason", "again") == 1

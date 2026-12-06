@@ -19,7 +19,7 @@ def needs_cards(env, fallback=0):
     env.eng.save_routing(doc, actor="admin", reason="supervisor")
 
 
-def two_agents(env):  # u1 is idle longest and has no skill; u2 has the skill
+def two_agents(env):
     env.sign_in("u1")
     env.t += 1
     env.sign_in("u2", skills=("cards",))
@@ -73,7 +73,7 @@ def test_rules_count_open_calls_before_idle(env):
     env.trigger(CALL)
     env.eng.tick()
     env.eng.accept("u1", env.row(CALL).eid)
-    env.eng.track_seen(CALL)  # u1 now owns a live call
+    env.eng.track_seen(CALL)
     env.t += 1
     env.sign_in("u2")
     env.store.put_presence(dataclasses.replace(env.store.presence("u1"), state="ready", last_idle_at=None))
@@ -90,7 +90,7 @@ def history(env, owner, handle_s, n=20):
 
 
 def scored_setup(env):
-    env.sign_in("u1")  # idle longest: rules would pick u1
+    env.sign_in("u1")
     env.t += 1
     env.sign_in("u2")
     env.trigger()

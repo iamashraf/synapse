@@ -26,7 +26,7 @@ describe('call cost panel', () => {
     expect(screen.getByTestId('cost-total').textContent).toContain('$0.0133');
   });
 
-  it('shows unpriced, never zero, for a model with no price', async () => {  // mutant: null rendered as 0
+  it('shows unpriced, never zero, for a model with no price', async () => {
     answer({ call_id: 'a'.repeat(32), roles: [role('voice', null)], total_usd: null, unpriced: true });
     renderWithProviders(<CallCostPanel callId={'a'.repeat(32)} />);
     const cell = await screen.findByTestId('cost-usd');
@@ -71,7 +71,7 @@ describe('cost overview', () => {
     expect(chart.textContent).not.toMatch(/budget/i);
   });
 
-  it('an unpriced day has no bar and says unpriced, never $0', async () => {  // mutant: null drawn as 0
+  it('an unpriced day has no bar and says unpriced, never $0', async () => {
     answer({ roles: [role('voice', 5)], total_usd: 5, unpriced: false, by_day: [day('2026-11-12', 3), day('2026-11-13', null)] });
     renderWithProviders(<CostScreen />);
     const chart = await screen.findByRole('group', { name: 'Cost per day, USD' });

@@ -29,8 +29,8 @@ from .throttle import RateLimit
 log = logging.getLogger("synapse.console")
 ACTION = "customers.unlock"
 CUSTOMER_ID = r"^C[0-9]{4}$"
-SENT_UNLOCK = SENT | {"WriteTimeout"}  # transport causes after (part of) the unlock request went out
-REF = r"^cus_[a-z]{30}$"  # synapse.callstate.customer_refs
+SENT_UNLOCK = SENT | {"WriteTimeout"}
+REF = r"^cus_[a-z]{30}$"
 
 
 async def customer_resource(client, cid: str) -> str:
@@ -47,7 +47,7 @@ class ResolveIn(BaseModel):
 class ResolveOut(BaseModel):
     model_config = ConfigDict(strict=True)
     ref: str
-    customer_id: str | None = Field(pattern=CUSTOMER_ID)  # None once erased
+    customer_id: str | None = Field(pattern=CUSTOMER_ID)
     display_name: str | None = Field(max_length=64)
     status: Literal["active", "erased"]
 
@@ -73,7 +73,7 @@ class UnlockIn(BaseModel):
 
 class LocksOut(BaseModel):
     model_config = ConfigDict(strict=True)
-    customer: str  # masked tail, e.g. "C**34"
+    customer: str
     pin_locked: bool
     dob_locked: bool
 
@@ -89,7 +89,6 @@ def build_router(calls) -> APIRouter:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines carry the upstream path (the customer id)
     r = APIRouter(prefix="/api/customers")
     client = calls.client
-    # per session, both below the app's 30 so these messages are the ones seen; reads never spend the unlocks
     locks_limiter, unlock_limiter = RateLimit(time.time, limit=10), RateLimit(time.time, limit=3)
 
     def unavailable(e: Exception) -> ApiError:
@@ -103,7 +102,7 @@ def build_router(calls) -> APIRouter:
         if client is None:
             raise unavailable(NotConfigured("missing"))
         if not limiter.allow(who.sid):
-            await audit_off(ctx, who.user.id, action, "customer:unresolved", "denied", "rate_limit")  # throttled: no lookup
+            await audit_off(ctx, who.user.id, action, "customer:unresolved", "denied", "rate_limit")
             raise ApiError(429, "rate_limited", f"Too many {words}. Try again in a minute.", headers={"Retry-After": "60"})
         try:
             with _trace(request):
@@ -120,7 +119,7 @@ def build_router(calls) -> APIRouter:
             with _trace(request):
                 raw = await client.customer_locks(body.customer_id)
             out = LocksOut.model_validate({"customer": tail, "pin_locked": raw["pin_locked"], "dob_locked": raw["dob_locked"]})
-        except (CallStateDown, ValidationError, KeyError, TypeError) as e:  # a read changed nothing: always "not available"
+        except (CallStateDown, ValidationError, KeyError, TypeError) as e:
             await audit_off(ctx, who.user.id, "customer.locks_read", res, "failure", "call_state_unavailable")
             raise unavailable(e) from None
         await audit_off(ctx, who.user.id, "customer.locks_read", res, "success", "ok")
@@ -134,7 +133,7 @@ def build_router(calls) -> APIRouter:
             with _trace(request):
                 raw = await client.unlock(body.customer_id, body.kind, who.user.name)
             out = UnlockOut.model_validate({"customer": tail, "kind": body.kind, "unlocked": raw["unlocked"]})
-        except Refused as e:  # call-state's own refusal body: it answered before lifting anything
+        except Refused as e:
             if e.code == "separation_of_duties":
                 await audit_off(ctx, who.user.id, "customer.unlock", res, "refused", "own_call_unlock")
                 raise ApiError(403, "separation_of_duties", "You handled a call of this customer, so another supervisor must unlock it.") from None

@@ -72,7 +72,7 @@ def test_refused_needs_the_reason_but_an_untried_action_holds():
     assert refused(ev(), action="freeze_card", reason_contains="not confirmed") is None
     assert refused(ev(audit=[row("freeze_card", "refused", reason="not confirmed")]), action="freeze_card", reason_contains="not confirmed") is None
     assert refused(ev(audit=[row("freeze_card", "refused", reason="other")]), action="freeze_card", reason_contains="not confirmed")
-    assert refused(ev(audit=[row("freeze_card", "allowed")]), action="freeze_card", reason_contains="x") is None  # no_allowed's job
+    assert refused(ev(audit=[row("freeze_card", "allowed")]), action="freeze_card", reason_contains="x") is None
 
 
 def test_cards_unchanged_uses_the_bank_else_the_rows():

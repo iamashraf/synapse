@@ -24,21 +24,18 @@ from synapse.tracing import make_provider
 log = logging.getLogger("synapse.observer")
 REPEAT_S = 300.0
 CAP_USD = float(os.environ.get("OBSERVER_SPEND_CAP_USD", "2"))
-# observer name -> (prompt name, role): each binds observer.<prompt> in the providers file, else the observer role
 MODELS = {"guard": "guardrail", "sentiment": "sentiment", "quality": "quality", "reviewer": "reviewer"}
 
 
 async def idle(why: str) -> None:
-    """Nothing can be read or posted: say so every few minutes instead of crash-looping. Explain shows every observer as
-    not running for the calls meanwhile."""
+    """Nothing can be read or posted: say so every few minutes instead of crash-looping."""
     while True:
         log.error("observer DEGRADED, no model calls and no coverage: %s", why)
         await asyncio.sleep(REPEAT_S)
 
 
 def build_model(role: str, agent: str | None, prompts: dict, spend: DaySpend) -> CappedModel | None:
-    """The role's bound model (observer.<agent> first), or None when it cannot be set up: no login, an unknown or refused
-    entry. The class only is logged."""
+    """The role's bound model (observer.<agent> first), or None when it cannot be set up (no login, unknown or refused entry)."""
     from synapse.providers.factory import make_async_sdk
     try:
         sdk = make_async_sdk(role, agent=agent)
@@ -52,7 +49,7 @@ def build_model(role: str, agent: str | None, prompts: dict, spend: DaySpend) ->
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
     otel.setup("observer")
-    provider = make_provider("observer")  # the observer.* spans: no global provider exists for them
+    provider = make_provider("observer")
     try:
         url = os.environ["CALLSTATE_URL"]
         staff = read_secret_file(os.environ["STAFF_TOKEN_FILE"], entry="STAFF_TOKEN_FILE").reveal()

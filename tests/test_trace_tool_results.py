@@ -1,4 +1,4 @@
-"""Owner decision 2026-12-06: a tool's result leaves for Langfuse only when its ToolSpec (or, for a connector tool, the owner's
+"""A tool's result leaves for Langfuse only when its ToolSpec (or, for a connector tool, the owner's
 connector file) says data_class public. A customer-data tool, an unknown tool and a result with no tool name are withheld, wherever the result rides: the tool
 span (lk.pii.function_tool.output, gen_ai.tool.call.result) and the next model request's history (gen_ai.input.messages,
 lk.pii.chat_ctx)."""
@@ -52,13 +52,13 @@ def test_history_keeps_text_and_public_results_and_withholds_the_rest():
         {"role": "user", "parts": [{"type": "text", "content": "what are my cards and the fee?"}]},
         {"role": "assistant", "parts": [{"type": "tool_call", "id": "c1", "name": "list_cards", "arguments": {}},
                                         {"type": "tool_call", "id": "c2", "name": "search_knowledge", "arguments": {"query": "fee"}}]},
-        {"role": "tool", "parts": [{"type": "tool_call_response", "id": "c1", "response": "debit, active"},  # no name: from c1
+        {"role": "tool", "parts": [{"type": "tool_call_response", "id": "c1", "response": "debit, active"},
                                    {"type": "tool_call_response", "id": "c2", "name": "search_knowledge", "response": "fee is low"},
-                                   {"type": "tool_call_response", "id": "c9", "response": "orphan"}]}]  # no call: unknown
+                                   {"type": "tool_call_response", "id": "c9", "response": "orphan"}]}]
     got = json.loads(exported({"gen_ai.input.messages": json.dumps(messages)})["gen_ai.input.messages"])
     assert got[0]["parts"][0]["content"] == "what are my cards and the fee?"
     assert [p["response"] for p in got[2]["parts"]] == [WITHHELD, "fee is low", WITHHELD]
-    assert got[1]["parts"][1]["arguments"] == {"query": "fee"}  # arguments follow the transcript policy, unchanged here
+    assert got[1]["parts"][1]["arguments"] == {"query": "fee"}
 
 
 def test_chat_ctx_withholds_customer_results():
@@ -74,7 +74,7 @@ def test_chat_ctx_withholds_customer_results():
 def test_history_that_does_not_parse_but_holds_a_result_is_withheld_whole():
     cut = '[{"role": "tool", "parts": [{"type": "tool_call_response", "id": "c1", "response": "debit, act'
     assert exported({"gen_ai.input.messages": cut})["gen_ai.input.messages"] == WITHHELD
-    plain = '[{"role": "user", "parts": [{"type": "text", "content": "hi'  # no result in it: masked as text, as before
+    plain = '[{"role": "user", "parts": [{"type": "text", "content": "hi'
     assert exported({"gen_ai.input.messages": plain})["gen_ai.input.messages"] != WITHHELD
 
 
@@ -84,23 +84,21 @@ def test_a_real_turn_exports_no_cards_result(tmp_path, provider):  # noqa: F811
     h.run("my cards please")
     provider.force_flush()
     text = exported_text(provider.inner.get_finished_spans())
-    assert "my cards please" in text and "You have one debit card." in text  # content still exported
+    assert "my cards please" in text and "You have one debit card." in text
     assert "card-1: debit plus" not in text and WITHHELD in text
 
 
 def test_a_connector_tool_result_is_kept_only_while_its_connector_is_declared_public(tmp_path, monkeypatch):
-    # the owner's data_class is the classification: a tool's connector never changes (the console has no re-point and no
-    # delete), and the worker, the one process that runs the tool, tells the exporter from the owner's file at each offer
     from synapse.workers import connector_tools
     from test_connector_tools import move, setup
-    assert tool_span("lookup_crm")[OUT] == WITHHELD  # nothing offered yet: unknown
+    assert tool_span("lookup_crm")[OUT] == WITHHELD
     (tmp_path / "pub").mkdir()
     (tmp_path / "cust").mkdir()
     w, env = setup(tmp_path / "pub", monkeypatch, percent=100, data_class="public", min_tier="unverified")
     move(env, "approve", "canary", "activate")
     assert [t.id for t in connector_tools.offered(connector_tools.runtime("c1", None), "c1")] == ["lookup_crm"]
     assert tool_span("lookup_crm")[OUT] == "cards: debit, active"
-    w, env = setup(tmp_path / "cust", monkeypatch, percent=100)  # the same name on a customer-data connector
+    w, env = setup(tmp_path / "cust", monkeypatch, percent=100)
     move(env, "approve", "canary", "activate")
     connector_tools.offered(connector_tools.runtime("c1", None), "c1")
     assert tool_span("lookup_crm")[OUT] == WITHHELD

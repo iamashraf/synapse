@@ -97,7 +97,6 @@ export default function LoginScreen({ onSignedIn, sessionEnded = false }: LoginS
           <Field label={messages.username} hint={messages.usernameHint} {...(usernameError && { error: usernameError })}>
             {(control) => {
               const common = { ...control, ref: first, 'data-testid': loginTestIds.username, autoComplete: 'username', onBlur: () => { setTouched((previous) => ({ ...previous, username: true })); } };
-              // Remembered names make the field a combobox with suggestions; without any it stays a plain input.
               return names.length === 0 ? <Input {...common} value={username} onChange={(event) => { setUsername(event.target.value); }} /> : (
                 <LazyAutocomplete
                   {...common}

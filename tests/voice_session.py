@@ -34,8 +34,8 @@ EVENTS: list[EventTypes] = ["user_state_changed", "agent_state_changed", "user_i
                             "user_transcription_timeout", "conversation_item_added", "agent_false_interruption",
                             "overlapping_speech", "function_tools_executed", "metrics_collected",
                             "session_usage_updated", "speech_created", "tool_execution_updated", "error", "close"]
-STT_DELAY = 0.2  # seconds from the end of the speech to its final transcript
-TICK = 0.1  # seconds of audio per pushed frame
+STT_DELAY = 0.2
+TICK = 0.1
 _STANDARD = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {"message", "asctime", "taskName"}
 
 
@@ -44,19 +44,19 @@ class Speech:
     transcript: str
     start: float
     end: float
-    audio: np.ndarray | None = None  # int16 mono; None is silence
+    audio: np.ndarray | None = None
     sample_rate: int = 24000
 
 
 @dataclass
 class VoiceRun:
-    said: list[str] = field(default_factory=list)  # every text sent to speech synthesis
-    events: list[str] = field(default_factory=list)  # repr of every session event
-    history: str = ""  # session.history as JSON
-    requests: list[str] = field(default_factory=list)  # each model request, serialised with its tool names
-    spans: list[str] = field(default_factory=list)  # every finished span, name and attributes
-    logs: list[str] = field(default_factory=list)  # every log record at DEBUG, with its extra fields
-    transcription: list[str] = field(default_factory=list)  # what reached the session's transcription output
+    said: list[str] = field(default_factory=list)
+    events: list[str] = field(default_factory=list)
+    history: str = ""
+    requests: list[str] = field(default_factory=list)
+    spans: list[str] = field(default_factory=list)
+    logs: list[str] = field(default_factory=list)
+    transcription: list[str] = field(default_factory=list)
     llm: FakeLLM | None = None
     session: AgentSession | None = None
 
@@ -112,7 +112,7 @@ async def run_voice_session(agent: Agent, speeches: list[Speech], *, llm: FakeLL
         stt=stt or FakeSTT(fake_user_speeches=fakes),
         llm=run.llm,
         tts=(tts := FakeTTS(tts_seconds)),
-        turn_handling=turn_handling(),  # the production values: a fake that skips them would prove nothing
+        turn_handling=turn_handling(),
         aec_warmup_duration=None,
         userdata=userdata,
     )
@@ -134,7 +134,7 @@ async def run_voice_session(agent: Agent, speeches: list[Speech], *, llm: FakeLL
     root.setLevel(logging.DEBUG)
     try:
         await session.start(agent)
-        if after_start is not None:  # as the worker does right after start (live_transcript.install)
+        if after_start is not None:
             after_start(session)
         duration = max([s.end for s in speeches], default=0.0) + settle
         await _feed(audio_input, speeches, duration)

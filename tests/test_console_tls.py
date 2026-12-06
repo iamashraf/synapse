@@ -64,12 +64,11 @@ def wait(cond, seconds=5.0):
 def test_sse_stays_open_flushes_each_event_and_closes_through_the_proxy(tmp_path):
     with behind_proxy(tmp_path) as (app, cs, front, live):
         origin = f"https://{NAME}:{front}"
-        sni = {"sni_hostname": NAME}  # connect to 127.0.0.1, check the certificate for the console's name
+        sni = {"sni_hostname": NAME}
         frames, pings, stop = [], [], threading.Event()
         with httpx.Client(base_url=f"https://127.0.0.1:{front}", verify=raw_ctx(live, None), timeout=10,
                           headers={"Host": f"{NAME}:{front}", "Origin": origin}) as c:
             assert c.post("/api/login", json={"username": "sam", "password": PW}, extensions=sni).status_code == 204
-            # the client keys its cookie jar on the Host header, so /api/me proves the session travels
             assert c.get("/api/me", extensions=sni).status_code == 200
 
             def read():
@@ -81,25 +80,25 @@ def test_sse_stays_open_flushes_each_event_and_closes_through_the_proxy(tmp_path
                         elif line == ": ping":
                             pings.append(time.monotonic())
                         if stop.is_set():
-                            return  # the client closes mid-stream
+                            return
 
             reader = threading.Thread(target=read, daemon=True)
             reader.start()
-            wait(lambda: pings)  # connected and the first small write arrived on its own
+            wait(lambda: pings)
             hub = app.state.hub
             cs.start(CALL)
-            wait(lambda: frames, 2.0)  # delivered while the stream is open, not held back until it ends
+            wait(lambda: frames, 2.0)
             idle_from = len(pings)
-            wait(lambda: len(pings) >= idle_from + 5)  # an idle second: only pings, and the stream stays up
+            wait(lambda: len(pings) >= idle_from + 5)
             before = len(frames)
-            for i in range(3):  # each one arrives before the next is sent
+            for i in range(3):
                 cs.say(CALL, "caller", f"line {i}")
                 wait(lambda: len(frames) > before + i, 2.0)
             assert hub.subs
             stop.set()
             reader.join(5)
             assert not reader.is_alive()
-        wait(lambda: not hub.subs)  # the proxy passed the disconnect on: no stream is left held
+        wait(lambda: not hub.subs)
 
 
 def test_probe_needs_the_host_override_to_pass_the_host_check(tmp_path):
@@ -109,7 +108,6 @@ def test_probe_needs_the_host_override_to_pass_the_host_check(tmp_path):
         assert probe(url, server_name=NAME, client_dir=None, ca=ca, host=f"{NAME}:{front}") == 200
 
 
-# compose and stack.sh
 
 def test_overlay_adds_one_loopback_port_one_origin_and_one_sidecar():
     over, merged = services(CONSOLE_TLS), render(DEPLOY / "compose.yaml", OVERLAY, CONSOLE_TLS, DEMO, DEMO_MTLS)
@@ -117,8 +115,8 @@ def test_overlay_adds_one_loopback_port_one_origin_and_one_sidecar():
     assert merged["console"]["ports"] == ["127.0.0.1:8900:8900/tcp", "127.0.0.1:8943:8943/tcp"]
     env = merged["console"]["environment"]
     assert public_hosts(env["CONSOLE_PUBLIC_ORIGINS"]) == ("console.localhost:8943",)
-    assert env["CONSOLE_INSECURE_LOOPBACK_COOKIES"] == "1"  # posture unchanged
-    assert not [v for v in merged["console"]["volumes"] if "console-server" in v]  # the server key stays out of the console
+    assert env["CONSOLE_INSECURE_LOOPBACK_COOKIES"] == "1"
+    assert not [v for v in merged["console"]["volumes"] if "console-server" in v]
     check_demo_mtls(render(DEPLOY / "compose.yaml", OVERLAY, CONSOLE_TLS, DEMO, DEMO_MTLS))
     side = merged["console-tls"]
     assert side["network_mode"] == "service:console" and "ports" not in side and "networks" not in side

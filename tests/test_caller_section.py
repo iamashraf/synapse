@@ -18,7 +18,6 @@ from synapse.workers import lines, providers_wiring
 from synapse.workers.base import SynapseAgent
 from synapse.workers.front_door import FrontDoor
 
-# from the fixtures: the verified customer C1001, card_last4 1111, and call-state's two cards
 CALLER_WORDS = ("card-1", "card-2", "1111", "2222", "C1001", "card ending")
 NOTES = [lines.verification_note(t) for t in specialists.TIERS]
 
@@ -32,10 +31,10 @@ def _all_subclasses(cls):
 def agent_classes():
     """From the registry (specialists.SPECIALISTS), plus the front door."""
     found = [FrontDoor] + [getattr(importlib.import_module(m), c) for m, c in (s.agent.split(":") for s in specialists.SPECIALISTS)]
-    for m in pkgutil.walk_packages(synapse.__path__, "synapse."):  # a subclass only exists once its module is imported
-        if not m.name.endswith(".__main__"):  # entry points: they start a server on import
+    for m in pkgutil.walk_packages(synapse.__path__, "synapse."):
+        if not m.name.endswith(".__main__"):
             importlib.import_module(m.name)
-    shipped = {c for c in _all_subclasses(SynapseAgent) if c.__module__.startswith("synapse.") and c.__name__ not in ("KnowledgeAgent", "StudioAgent")}  # the shared bases: KnowledgeAgent, and StudioAgent which a studio build subclasses
+    shipped = {c for c in _all_subclasses(SynapseAgent) if c.__module__.startswith("synapse.") and c.__name__ not in ("KnowledgeAgent", "StudioAgent")}
     assert shipped <= set(found), f"agent classes missing from the registry: {shipped - set(found)}"
     return found
 
@@ -47,11 +46,10 @@ def test_no_caller_field_is_rendered_before_the_marker_in_any_agent(tmp_path, cl
     text = system_text(h.llm.requests[-1])
     assert text.count(CALLER_SECTION) == 1
     fixed, caller = text.split(CALLER_SECTION, 1)
-    assert any(n in caller for n in NOTES)  # the verification facts are rendered, after the marker
+    assert any(n in caller for n in NOTES)
     assert not any(n in fixed for n in NOTES)
     for w in CALLER_WORDS:
         assert w not in fixed
-    # and what the static proxy would cache is exactly that fixed part
     cached = [b for b in _cached_system([{"type": "text", "text": text}]) if "cache_control" in b]
     assert [b["text"] for b in cached] == [fixed]
 
@@ -65,7 +63,7 @@ def test_what_reaches_the_api_marks_only_the_fixed_prefix_and_the_last_tool(tmp_
     sent = []
     msgs = SimpleNamespace(create=lambda **kw: sent.append(kw))
     client = _with_role_settings(SimpleNamespace(messages=msgs), _roles({"caching": mode}).resolve("voice"))
-    cc = {"type": "ephemeral"}  # what the livekit plugin's own ephemeral mode would have added
+    cc = {"type": "ephemeral"}
     client.messages.create(system=[{"type": "text", "text": text, "cache_control": cc}], tools=[{"name": "a"}, {"name": "b"}],
                            messages=[{"role": "assistant", "content": [{"type": "text", "text": "x", "cache_control": cc}]},
                                      {"role": "user", "content": [{"type": "text", "text": "card 1111", "cache_control": cc}]}])
@@ -105,7 +103,7 @@ def test_split_is_on_the_first_marker_only_and_the_rest_is_uncached():
                    {"type": "text", "text": CALLER_SECTION + "a" + CALLER_SECTION + "b"}]
 
 
-def test_with_no_marker_the_last_block_is_marked():  # the agent always writes the marker before any caller data
+def test_with_no_marker_the_last_block_is_marked():
     out = _cached_system([{"type": "text", "text": "one"}, {"type": "text", "text": "two"}])
     assert "cache_control" not in out[0] and out[1]["cache_control"] == {"type": "ephemeral"}
 
@@ -163,7 +161,6 @@ def test_only_the_one_fixed_block_is_marked_whatever_the_input_carried():
 
 @pytest.mark.parametrize("cls", [FrontDoor, specialists_cls("lost_card")], ids=lambda c: c.label)
 def test_unverified_instructions_have_no_marker_and_hold_no_caller_data(tmp_path, cls):
-    # with no marker the proxy caches the whole block, so that block must hold no caller data
     h = harness(tmp_path, start=cls, active=cls.label, verified=False, responses=[say("hello", "Hi.")])
     h.run("hello")
     text = system_text(h.llm.requests[-1])
@@ -192,7 +189,7 @@ def _anthropic_entry(caps):
 def test_no_cache_control_for_an_entry_that_is_not_ephemeral(caching, on):
     sent = []
     client = _with_role_settings(SimpleNamespace(messages=SimpleNamespace(create=lambda **k: sent.append(k))),
-                                 _anthropic_entry({"caching": caching}), on)  # an explicit caching skips the startup check
+                                 _anthropic_entry({"caching": caching}), on)
     client.messages.create(system="f" + CALLER_SECTION + "c", tools=[{"name": "a"}], messages=[])
     assert "cache_control" not in json.dumps(sent[0])
     assert sent[0]["system"] == "f" + CALLER_SECTION + "c"

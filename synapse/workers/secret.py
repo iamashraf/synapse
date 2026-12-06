@@ -42,8 +42,8 @@ _ORDINALS = {w: i for i, w in enumerate(["", "first", "second", "third", "fourth
                                          "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth",
                                          "nineteenth"])}
 _TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
-_TENTHS = {"twentieth": 20, "thirtieth": 30}  # ordinal tens
-_DAY_WORDS = {**_ONES, **_ORDINALS}  # a day is said "fourteen" or "fourteenth"
+_TENTHS = {"twentieth": 20, "thirtieth": 30}
+_DAY_WORDS = {**_ONES, **_ORDINALS}
 _FILLER = {"the", "of", "and"}
 _ISO = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
 _DAY_DIGITS = re.compile(r"(\d{1,2})(?:st|nd|rd|th)?")
@@ -124,7 +124,7 @@ def _around(before: list[str], after: list[str]) -> tuple[int, int] | None:
     if (day := _day(after)) and (year := _year(after[day[1]:])):
         return year, day[0]
     before = [t for t in before if t not in _FILLER]
-    for n in (2, 1):  # the day is the last one or two words before the month
+    for n in (2, 1):
         if len(before) >= n and (day := _day(before[-n:])) and day[1] == n and (year := _year(after)):
             return year, day[0]
     return None

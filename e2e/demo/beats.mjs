@@ -3,8 +3,8 @@
 // checkBeats() is run by scripts/check_demo_gaps.mjs on cues.json.
 
 // A line names the beats it speaks of: "shows": ["<kind>:<regex on the text>"] in narration.json.
-export const MAX_LAG = 4.5; // seconds from the agent's change (reply, form, status, phone, checklist) to the start of its line
-export const MAX_LAG_RESULT = 8; // me, alert, ended: results of an action a line introduces, so they may also appear while that line plays
+export const MAX_LAG = 4.5;
+export const MAX_LAG_RESULT = 8;
 const RESULT = new Set(['me', 'alert', 'ended']);
 
 // cues: [{ id, start, end, shows? }] and beats: [{ t, kind, text }], epoch ms, one seat. -> [{ beat, cue?, lag?, problem? }]
@@ -17,7 +17,6 @@ export function matchBeats(beats, cues) {
     const what = `${b.kind} "${b.text.slice(0, 60)}"`;
     if (!named.length) return { beat: b, problem: `unnarrated ${what}` };
     const result = RESULT.has(b.kind), max = (result ? MAX_LAG_RESULT : MAX_LAG) * 1000;
-    // a line about a reply must not start before the reply is there
     const cue = named.find((c) => c.end >= b.t && c.start <= b.t + max && (result || c.start >= b.t - 300));
     if (cue) return { beat: b, cue: cue.id, lag: (cue.start - b.t) / 1000 };
     return { beat: b, problem: `out of window ${what}: ${named.map((c) => `${c.id} starts ${((c.start - b.t) / 1000).toFixed(1)} s from it`).join(', ')}` };

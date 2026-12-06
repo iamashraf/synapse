@@ -36,7 +36,7 @@ describe('documents list', () => {
     expect(within(row(1)).getByText('Draft')).toBeTruthy();
     expect(within(row(0)).getByText('Approved')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Documents' })).toBeTruthy();
-    expect(within(row(0)).getByText('17 Nov 2026')).toBeTruthy();   // a date-only value is not shifted by the viewer's zone
+    expect(within(row(0)).getByText('17 Nov 2026')).toBeTruthy();
   });
 
   it('uploads a good file as a draft and shows it', async () => {
@@ -64,7 +64,7 @@ describe('documents list', () => {
     await pick('fees.md');
     await userEvent.click(screen.getByRole('button', { name: 'Upload as draft' }));
     expect(await screen.findByText('The document was not stored.')).toBeTruthy();
-    expect(screen.getByText(/Fixture error/)).toBeTruthy();   // the server's own sentence, shown as inert text
+    expect(screen.getByText(/Fixture error/)).toBeTruthy();
     expect(rows().length).toBe(3);
   });
 
@@ -165,7 +165,7 @@ it('a timeout on a write says the result is not known', async () => {
 });
 
 describe('withdraw', () => {
-  const approveFirst = async () => {   // the seed has no approved, non-built-in document: approve the draft through the page
+  const approveFirst = async () => {
     mountDetail('wire-fees');
     await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
     await userEvent.type(within(await screen.findByRole('dialog')).getByRole('textbox'), 'wire-fees');
@@ -300,12 +300,12 @@ describe('topics on upload (K2)', () => {
     await screen.findByText('Uploaded as a draft.');
     await waitFor(() => { expect(rows().length).toBe(4); });
     expect(within(row(3)).getByText('Lending, Mortgages')).toBeTruthy();
-    expect(within(topics).getByRole<HTMLInputElement>('checkbox', { name: 'Lending' }).checked).toBe(false);   // cleared for the next upload
+    expect(within(topics).getByRole<HTMLInputElement>('checkbox', { name: 'Lending' }).checked).toBe(false);
   });
   it('explains which agent finds what', async () => {
     mountList();
     expect(await screen.findByText(/products and loans agent only finds documents tagged lending/)).toBeTruthy();
-    expect(screen.getByText(/general help agent finds every approved document, tagged or not\./)).toBeTruthy(); // tagging never hides a document from general help
+    expect(screen.getByText(/general help agent finds every approved document, tagged or not\./)).toBeTruthy();
   });
 });
 
@@ -388,7 +388,7 @@ describe('a slow write (result not known)', () => {
       await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
       await screen.findByText(/Approved\. The knowledge agent can now find it/);
       expect(spy.mock.calls.map(([ms]) => ms)).toContain(50_000);
-      expect(spy.mock.calls.filter(([ms]) => ms !== 10_000)).toHaveLength(1);   // the approve only; every read stays at 10 s
+      expect(spy.mock.calls.filter(([ms]) => ms !== 10_000)).toHaveLength(1);
     } finally { spy.mockRestore(); }
   });
   it('an approve that landed after the timeout reads the document again and shows it approved', async () => {
@@ -398,7 +398,7 @@ describe('a slow write (result not known)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
     expect(await screen.findByText(/Approved\. The knowledge agent can now find it/)).toBeTruthy();
     expect(screen.queryByText('The result is not known.')).toBeNull();
-    expect(fixtureControl.writes).toBe(1);   // read again, never sent again
+    expect(fixtureControl.writes).toBe(1);
   });
   it('an edition that landed after the timeout shows the edition done', async () => {
     const dialog = await openApprove();
@@ -411,7 +411,7 @@ describe('a slow write (result not known)', () => {
   it('an edition still in flight stays not known and keeps Replaces selected', async () => {
     const dialog = await openApprove();
     await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Replaces (optional)' }), 'loan-rates-2025');
-    fixtureControl.scenario = 'midway';   // the old one already reads as withdrawn, the draft is still a draft
+    fixtureControl.scenario = 'midway';
     await userEvent.type(within(dialog).getByRole('textbox'), 'wire-fees');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and withdraw the old one' }));
     expect(await within(dialog).findByText('The result is not known.')).toBeTruthy();
@@ -442,7 +442,7 @@ describe('a slow write (result not known)', () => {
     mountList();
     await screen.findByRole('table', { name: 'Knowledge documents' });
     fixtureControl.scenario = 'lost';
-    await pick('wire-fees.md');   // the seed's draft: a draft under this name proves nothing
+    await pick('wire-fees.md');
     await userEvent.click(screen.getByRole('button', { name: 'Upload as draft' }));
     expect(await screen.findByText('The result is not known.')).toBeTruthy();
     expect(screen.queryByText('The document was not stored.')).toBeNull();

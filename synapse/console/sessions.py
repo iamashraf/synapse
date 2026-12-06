@@ -9,7 +9,7 @@ from .store import connect, tx
 
 IDLE = 15 * 60
 ABSOLUTE = 8 * 3600
-MAX_LIVE = 5  # per user; the oldest ends
+MAX_LIVE = 5
 
 
 @dataclass(frozen=True)

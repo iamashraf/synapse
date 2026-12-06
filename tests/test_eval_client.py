@@ -16,7 +16,7 @@ REPO = Path(__file__).resolve().parents[1]
 
 def test_default_sdk_has_timeout_and_bounded_retry(monkeypatch):
     seen = {}
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update({k: v for k, v in kw.items() if k != "http_client"}) or types.SimpleNamespace(messages=object()))  # http_client: the error-body hook, added by the factory
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update({k: v for k, v in kw.items() if k != "http_client"}) or types.SimpleNamespace(messages=object()))
     ClaudeClient(budget_tokens=1000)
     assert seen =={"timeout": 30.0, "max_retries": 2}
 
@@ -33,7 +33,7 @@ def test_budget_reserves_before_the_call():
     c = ClaudeClient(1000, sdk=sdk)
     c.create("x", model=MODEL, max_tokens=100, messages=[])
     with pytest.raises(BudgetExceeded):
-        c.create("x", model=MODEL, max_tokens=500, messages=[])  # 450 + 500 + 400 > 1000
+        c.create("x", model=MODEL, max_tokens=500, messages=[])
     assert len(sdk.calls) == 1 and c.used <= 1000
 
 
@@ -103,10 +103,9 @@ def test_judge_outage_propagates():
 
 def test_default_eval_client_resolves_to_todays_model_and_numbers(monkeypatch):
     seen = {}
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update({k: v for k, v in kw.items() if k != "http_client"}) or types.SimpleNamespace(messages=object()))  # http_client: the error-body hook, added by the factory
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update({k: v for k, v in kw.items() if k != "http_client"}) or types.SimpleNamespace(messages=object()))
     client = ClaudeClient(10)
     assert seen =={"timeout": 30.0, "max_retries": 2}
-    # the eval client is the judge role: one tier above the agents' default (deploy/providers.toml claude-judge)
     assert MODEL == "claude-haiku-5-5" and client.model == "claude-sonnet-5-5" and client.count_method == "api"
 
 
@@ -145,8 +144,8 @@ def test_reserve_uses_create_rule():
     c = ClaudeClient(1000, sdk=FakeSDK([text_reply("a", 400, 50)]))
     c.create("x", model=MODEL, max_tokens=100, messages=[])
     with pytest.raises(BudgetExceeded):
-        c.reserve(500)  # 450 + 500 + 400 > 1000, the same overflow as create
-    c.reserve(100)  # 450 + 100 + 400 fits
+        c.reserve(500)
+    c.reserve(100)
 
 
 def test_record_adds_usage_and_largest_input():
@@ -155,7 +154,7 @@ def test_record_adds_usage_and_largest_input():
     c.record("x", 100, 5)
     assert (c.usage["x"].input_tokens, c.usage["x"].output_tokens, c.used) == (400, 25, 425)
     with pytest.raises(BudgetExceeded):
-        c.reserve(300)  # 425 + 300 + largest input seen (300) > 1000
+        c.reserve(300)
 
 
 def test_remaining():
@@ -166,7 +165,7 @@ def test_remaining():
     assert c.remaining == 840
 
 
-@pytest.mark.slow  # runs pytest in a subprocess
+@pytest.mark.slow
 def test_claude_marker_deselected_by_default(tmp_path):
     f = tmp_path / "test_marked.py"
     f.write_text("import pytest\n\n@pytest.mark.claude\ndef test_live():\n    pass\n")
@@ -174,7 +173,7 @@ def test_claude_marker_deselected_by_default(tmp_path):
     out = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=60).stdout
     assert "1 deselected" in out, out
     out = subprocess.run(cmd + ["-m", "claude"], cwd=REPO, capture_output=True, text=True, timeout=60).stdout
-    assert "::test_live" in out and "1 test collected" in out, out  # the file is outside rootdir, so the id is bare
+    assert "::test_live" in out and "1 test collected" in out, out
 
 
 def test_budget_counts_cache_tokens():

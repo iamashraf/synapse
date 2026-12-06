@@ -51,7 +51,7 @@ ALLOWED = [
     ("otel-collector", "port", "8889", "the Prometheus scrape endpoint, loopback-published, allow-listed labels only"),
     ("jaeger", "port", "16686", "the Jaeger query UI and API, loopback-published, allow-listed span attributes only"),
 ]
-TLS_PORTS = {"callstate": "8800", "livekit": "9980", "langfuse-web": "3000"}  # published ports that are TLS listeners when the flag is on
+TLS_PORTS = {"callstate": "8800", "livekit": "9980", "langfuse-web": "3000"}
 
 
 def violations(services: dict, allowed=ALLOWED) -> tuple[list, set]:
@@ -124,11 +124,10 @@ def test_mutant_a_store_port_reopened_in_plain_fails():
     assert not _redis_mutual_only(s)
 
 
-# hops that are not URLs: the structure that makes them TLS
 
 def _redis_mutual_only(s):
     c = s["langfuse-redis"]["command"]
-    if c[:2] == ["sh", "-c"]:  # decision 0110: the shell writes the password file, then execs redis-server with these flags
+    if c[:2] == ["sh", "-c"]:
         c = c[2].split("exec redis-server", 1)[1].split()
     return c[c.index("--port") + 1] == "0" and "--tls-port" in c and c[c.index("--tls-auth-clients") + 1] == "yes" if "--tls-auth-clients" in c else False
 
@@ -139,7 +138,7 @@ def test_langfuse_stores_are_tls_only():
     for svc in ("langfuse-web", "langfuse-worker"):
         e = s[svc]["environment"]
         assert e["REDIS_TLS_ENABLED"] == "true" and e["REDIS_TLS_CERT_PATH"] and e["REDIS_TLS_KEY_PATH"]
-        assert "DATABASE_URL" not in e and "sslmode=require" in e["DATABASE_ARGS"] and "sslaccept=strict" in e["DATABASE_ARGS"]  # appended in-container (0110)
+        assert "DATABASE_URL" not in e and "sslmode=require" in e["DATABASE_ARGS"] and "sslaccept=strict" in e["DATABASE_ARGS"]
         assert "secure=true" in e["CLICKHOUSE_MIGRATION_URL"] and "skip_verify" not in e["CLICKHOUSE_MIGRATION_URL"]
         assert e["CLICKHOUSE_URL"].startswith("https://") and e["SSL_CERT_FILE"] and e["NODE_EXTRA_CA_CERTS"]
     hba = (DEPLOY / "langfuse-pg_hba.conf").read_text()
@@ -161,7 +160,7 @@ def test_langfuse_otlp_listener_requires_a_client_certificate_for_the_four_calle
     assert s["langfuse-tls"]["network_mode"] == "service:langfuse-web"
     for name in ("agent", "callstate", "memory"):
         assert s[name]["environment"]["LANGFUSE_HOST"] == "https://langfuse-web:3443" and s[name]["environment"]["TLS_CLIENT_DIR"]
-    assert s["langfuse-web"]["environment"]["HOSTNAME"] == "127.0.0.1"  # Next.js only reachable through the proxy
+    assert s["langfuse-web"]["environment"]["HOSTNAME"] == "127.0.0.1"
 
 
 def test_whisper_is_started_as_the_mtls_server_under_the_flag():
@@ -214,7 +213,7 @@ def test_staff_gateway_identity_matches_what_the_studio_checks(tmp_path):
         c = x509.load_pem_x509_certificate(ca.issue(IDENTITIES[name], "client", datetime.now(timezone.utc)).cert_pem)
         san = c.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
         return {"subjectAltName": [("URI", u) for u in san.get_values_for_type(x509.UniformResourceIdentifier)]}
-    assert peer_identity(peer("staff-gateway")) == "staff-gateway"  # studio-wire-r: synapse/studio/api/staff.py GATEWAY = "staff-gateway"
+    assert peer_identity(peer("staff-gateway")) == "staff-gateway"
     for other in ("console", "agent", "ops", "studio"):
         assert peer_identity(peer(other)) != "staff-gateway"
     assert any(v.endswith("/live/staff-gateway-client:/run/synapse/tls/gateway:ro") for v in merged()["console"]["volumes"])
@@ -235,7 +234,7 @@ def test_console_studio_client_presents_the_gateway_identity():
     assert _studio_client_dir_is_the_gateway_mount(c)
 
 
-@pytest.mark.parametrize("env", [None, "/run/synapse/tls/client"])  # mutants: line removed, pointing at the console-client dir
+@pytest.mark.parametrize("env", [None, "/run/synapse/tls/client"])
 def test_mutant_studio_client_dir_missing_or_console_client_fails(env):
     c = merged()["console"]
     c["environment"] = {k: v for k, v in c["environment"].items() if k != "STUDIO_CLIENT_TLS_DIR"}
@@ -285,7 +284,7 @@ def test_mutant_certless_studio_assistant_client_fails():
     assert not _studio_hop_is_mutual_tls(s)
 
 
-def test_mutant_studio_server_folder_dropped_fails():  # no TLS_SERVER_DIR: main() would serve plain http
+def test_mutant_studio_server_folder_dropped_fails():
     assert not _studio_hop_is_mutual_tls(_drop(merged(), "studio", "environment", "TLS_SERVER_DIR"))
 
 
@@ -306,7 +305,6 @@ def test_agent_has_knowledge_url_https_and_a_client_cert_and_knowledge_allows_ag
     assert "agent" in KNOWLEDGE["POST /search"] and "agent" in KNOWLEDGE["POST /answers"]
 
 
-# LiveKit hop: callstate's API calls (dispatch, list, remove) are https verify-only, so they need the CA from the client folder
 
 def _livekit_hop_ok(s):
     c = s["callstate"]

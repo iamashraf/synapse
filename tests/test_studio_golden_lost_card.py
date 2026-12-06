@@ -10,7 +10,6 @@ from synapse.studio import catalogue
 from synapse.studio.blocks.agent import AgentDef, validate_agent
 from synapse.studio.compose import compose_studio
 
-# Named lost_card_studio: the built-in names are reserved, so the golden cannot reuse the name lost_card.
 LOST_CARD = AgentDef(**body(
     name="lost_card_studio", title="Lost or stolen card", purpose="Helps a caller whose card is lost or stolen.",
     prompt={"role": "You help a caller whose bank card is lost or stolen. If the caller offers to say a PIN aloud, say only: "
@@ -28,7 +27,6 @@ def test_lost_card_definition_equals_registry_row():
     row = specialists.get("lost_card")
     impls = [catalogue.get(SET.tools[g][1].impl) for g in LOST_CARD.grants]
     granted = frozenset().union(*(i.call_actions for i in impls))
-    # open_dispute is the one action with no Impl: call-state refuses it for every caller
     assert specialists.allowed_actions("lost_card") - granted == {"open_dispute"}
     assert granted <= specialists.allowed_actions("lost_card")
     assert LOST_CARD.entry_tier == row.tier and LOST_CARD.routing.menu == row.menu

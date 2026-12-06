@@ -1,4 +1,3 @@
-/** Validators for the builder assistant routes (branch track-builder-chat, synapse/studio/api/assistant.py). */
 import { parseFlowGraph } from './schemas';
 import { arrayOf, bool, field, jsonValue, literal, nullable, num, object, optional, str, type Parser } from './validate';
 
@@ -17,13 +16,11 @@ export const parseDraft = object({
   graph: optional(nullable(parseFlowGraph)),
 });
 
-/** The studio draft a hand save wrote: only its new revision is read. */
 export const parseDraftSaved = object({ rev: num });
 
 /** A flow version: only its canvas graph is read (null when the stored body does not load). */
 export const parseFlowVersionGraph = object({ graph: nullable(parseFlowGraph) });
 
-/** One page of the studio's blocks of every kind (the workspace keeps the flows). */
 export const parseBlocks = object({
   items: arrayOf(object({
     kind: str, name: str, draftRev: field('draft_rev', nullable(num)),
@@ -49,10 +46,9 @@ export const parseChatMessages = object({
   next: nullable(num),
 });
 
-/** The studio's key path (a list, so a key holding a dot stays one key), shown as one dotted label. */
 const keyPath: Parser<string> = (value, path = '$') => arrayOf(str)(value, path).join('.');
 
-/** The differ's change (synapse/studio/assistant/staging.py diff_bodies). Only `id` is promised; the rest is read when present. */
+/** The differ's change. Only `id` is promised; the rest is read when present. */
 const parseChange = object({
   id: str,
   path: optional(keyPath),

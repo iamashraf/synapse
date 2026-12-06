@@ -20,7 +20,7 @@ from synapse.tls.clients import async_transport
 log = logging.getLogger("synapse.control.service")
 QUEUE_MAX = int(os.environ.get("OBSERVER_QUEUE_MAX", "100"))
 LINE_OBSERVERS = ("guard", "sentiment", "quality")
-DRAIN_WAIT_S = 30.0  # the reviewer waits this long, at most, for the line observers to finish a call before it logs the cost
+DRAIN_WAIT_S = 30.0
 COVERAGE_EVERY_S = 0.5
 
 
@@ -76,8 +76,8 @@ class Lane:
     def __init__(self, name: str, work: Callable[[object], Awaitable[str]], coverage: Coverage | None, maxlen: int = QUEUE_MAX):
         self.name, self.work, self.coverage = name, work, coverage
         self.q: deque = deque(maxlen=maxlen)
-        self.pending: Counter[str] = Counter()  # call id -> jobs queued or running
-        self.done: Counter[str] = Counter()  # status -> count, since start
+        self.pending: Counter[str] = Counter()
+        self.done: Counter[str] = Counter()
         self._wake = asyncio.Event()
 
     @staticmethod
@@ -110,7 +110,7 @@ class Lane:
                 x = self.q.popleft()
                 try:
                     status = await self.work(x)
-                except Exception as e:  # work contains its own failures; this is the last line
+                except Exception as e:
                     log.warning("observer lane failed: %s observer=%s", type(e).__name__, self.name)
                     status = "error"
                 self._finish(x, status)
@@ -161,7 +161,7 @@ def jobs_from_events(items: list[dict]) -> list[TurnJob]:
         d = e.get("data") or {}
         if e.get("kind") != "call.transcript" or not d.get("final", True) or d.get("who") not in ("caller", "agent"):
             continue
-        if d["who"] == "agent" and d.get("truncated"):  # cut off by the caller: a played start, not a reply to judge
+        if d["who"] == "agent" and d.get("truncated"):
             continue
         caller = d["who"] == "caller"
         out.append(TurnJob(call_id=e["id"], turn=d.get("seq", 0), caller_text=d["text"] if caller else "", agent="",
@@ -176,7 +176,7 @@ async def poll(svc: ObserverService, http: httpx.AsyncClient, stop: asyncio.Even
             r = await http.get("/staff/events", params={"after": after} if after is not None else {})
             r.raise_for_status()
             body = r.json()
-            if body.get("gap"):  # the feed trimmed rows we had not read: those lines are never judged, and Explain shows them unreported
+            if body.get("gap"):
                 gaps += 1
                 log.warning("feed gap: lines were trimmed before the observers read them gaps_total=%d", gaps)
             after = body["next"]
@@ -185,7 +185,7 @@ async def poll(svc: ObserverService, http: httpx.AsyncClient, stop: asyncio.Even
                     svc.submit(j)
                 if e.get("kind") == "call.ended":
                     svc.submit_end(e["id"])
-        except Exception as e:  # quiet: the class only, then try again
+        except Exception as e:
             log.warning("feed poll failed: %s", type(e).__name__)
         await asyncio.sleep(every)
 

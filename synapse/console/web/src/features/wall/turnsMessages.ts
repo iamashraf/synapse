@@ -1,6 +1,5 @@
 const count = (n: number) => `${String(n)} ${n === 1 ? 'turn' : 'turns'}`;
 
-/** Every visible string of the Turns panel. No em dashes. */
 export const turnsMessages = {
   title: 'Turns',
   label: 'Turn timings',

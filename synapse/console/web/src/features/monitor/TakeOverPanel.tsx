@@ -20,7 +20,7 @@ export function TakeOverPanel({ callId, ended }: { readonly callId: string; read
   const take = () => {
     setBusy(true); setProblem(undefined);
     request(endpoints.takeOver, { params: { id: callId } }).then(
-      () => { navigate(href('/desk/call/:cid', { cid: callId })); }, // the desk restores the call from GET .../mine
+      () => { navigate(href('/desk/call/:cid', { cid: callId })); },
       (error: unknown) => { setBusy(false); setProblem(problemOf(error)); },
     );
   };

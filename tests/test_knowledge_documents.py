@@ -49,7 +49,7 @@ def build(tmp_path, write_token=TOKEN, fail_rebuild=False):
     write(bank, "bank-doc", "public", "# Bank doc\nThe monthly fee is five pounds.")
     store = DocStore(bank, drafts, approved, withdrawn)
 
-    ready, broken = [], []   # append to broken to fail the next rebuilds after setup (a callable entry runs first)
+    ready, broken = [], []
 
     def rebuild():
         if (fail_rebuild and ready) or broken:
@@ -90,8 +90,6 @@ def env(tmp_path):
     return build(tmp_path)
 
 
-# ---- who may call ----------------------------------------------------------------------------------------------
-
 ROUTES = [("GET", "/documents"), ("GET", "/documents/wire-fees"), ("POST", "/documents"), ("POST", "/documents/wire-fees/approve"), ("DELETE", "/documents/wire-fees"),
           ("POST", "/documents/wire-fees/withdraw")]
 
@@ -112,7 +110,7 @@ def test_the_policy_table_is_console_only():
 @pytest.mark.parametrize("method,path", ROUTES)
 def test_bearer_is_required_and_uniform(env, method, path):
     outcomes = {(env(method, path, bearer=b, json_body={}).status_code) for b in (None, "", "x" * 48, READ, TOKEN + "x", "Bearer", "z" * 5000)}
-    assert outcomes == {403}   # the read token is not the write token
+    assert outcomes == {403}
     assert env(method, path, bearer=READ, json_body={}).json() == {"detail": "forbidden"}
 
 
@@ -136,8 +134,6 @@ def test_token_from_env_file(tmp_path, monkeypatch):
     assert write_token_from_env({}) is None
     assert write_token_from_env({"KNOWLEDGE_WRITE_TOKEN_FILE": str(tmp_path / "none")}) is None
 
-
-# ---- quarantine ------------------------------------------------------------------------------------------------
 
 def test_a_draft_is_listed_but_never_retrieved_until_approved(env):
     r = env.up()
@@ -214,10 +210,10 @@ def test_a_year_in_the_title_and_preview_stays_readable(env):
 
 def test_a_card_number_cut_by_the_preview_length_is_masked_whole(env):
     head = "# Wire fees\n\n"
-    pad = "x " * ((docstore.PREVIEW - len(head.strip()) - 10) // 2)  # the cut lands inside the number: "the 2025 |3847 ..."
+    pad = "x " * ((docstore.PREVIEW - len(head.strip()) - 10) // 2)
     env.up(content=head + pad + "the 2025 3847 5566 7788 more")
     p = env("GET", "/documents/wire-fees").json()["preview"]
-    assert "2025" not in p and "3847" not in p and p.endswith("x the ")  # the cut placeholder is dropped whole, never the number shown
+    assert "2025" not in p and "3847" not in p and p.endswith("x the ")
 
 
 def test_a_short_preview_is_the_whole_body_and_a_closed_bracket_stays():
@@ -230,15 +226,12 @@ def test_the_preview_masks_a_bounded_window_and_a_run_past_it_never_shows(env, m
     real = docstore.mask_display
     monkeypatch.setattr(docstore, "mask_display", lambda text, **kw: seen.append(len(text)) or real(text, **kw))
     head = "# Wire fees\n\n"
-    # a card straddling the window edge sits past the cut: its prefix is far beyond the first PREVIEW characters
     edge = "y " * ((docstore.PREVIEW * 4 - len(head.strip()) - 10) // 2) + "the 2025 3847 5566 7788 "
-    env.up(content=head + "x " * 270 + " 4 " * 1500 + edge + "z " * 50000)  # and a digit run from before the cut to past the window
+    env.up(content=head + "x " * 270 + " 4 " * 1500 + edge + "z " * 50000)
     p = env("GET", "/documents/wire-fees").json()["preview"]
-    assert max(seen) <= docstore.PREVIEW * 4  # the title and the window, never the whole 100 kB body
+    assert max(seen) <= docstore.PREVIEW * 4
     assert not any(c.isdigit() for c in p) and "[number withheld]" in p and len(p) <= docstore.PREVIEW
 
-
-# ---- hostile uploads ---------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("name", ["../etc.md", "a/b.md", "..\\x.md", "Wire.md", "wire fees.md", "wire.md.exe", "wire.exe", "wire", ".md", "-x.md", "1x.md",
                                   "a" * 60 + ".md", "x\x00.md", "x.md\x00", "wire\n.md", "wire.MD", "wíre.md", "/abs.md", "con:.md"])
@@ -256,19 +249,19 @@ def test_non_string_filename_is_422(env):
 
 
 def test_oversize_is_refused_before_anything_is_written(env):
-    assert docstore.MAX_UPLOAD == 2_000_000   # the pinned cap
+    assert docstore.MAX_UPLOAD == 2_000_000
     big = "# Big\n\n" + "a" * 2_000_010
     r = env.up(name="big.md", content=big)
     assert r.status_code in (413, 422) and not env.drafts.exists()
     assert env("POST", "/documents", json_body={"filename": "big.md", "content_b64": "A" * 4_000_000, "audience": "public"}).status_code in (413, 422)
     exact = env("POST", "/documents", json_body={"filename": "big.md", "content_b64": b64("# Big\n\n" + "a" * (2_000_000 - 7)), "audience": "public"})
-    assert exact.status_code == 200   # the cap is on the decoded bytes, and 2,000,000 passes
+    assert exact.status_code == 200
     one_over = env("POST", "/documents", json_body={"filename": "over.md", "content_b64": b64("# Big\n\n" + "a" * (2_000_000 - 6)), "audience": "public"})
     assert one_over.status_code == 422 and one_over.json() == {"detail": "too large"}
 
 
 def test_multibyte_text_over_the_byte_cap_is_refused_by_the_decoded_check(env):
-    text = "# Big\n\n" + "\u00e9" * 999_997   # about 1,000,004 characters but 2,000,001 bytes: only the byte cap can refuse it
+    text = "# Big\n\n" + "\u00e9" * 999_997
     assert len(text.encode()) == 2_000_001
     r = env.up(name="wide.md", content=text)
     assert r.status_code == 422 and r.json() == {"detail": "too large"} and not env.drafts.exists()
@@ -276,9 +269,9 @@ def test_multibyte_text_over_the_byte_cap_is_refused_by_the_decoded_check(env):
 
 def test_text_over_the_char_cap_is_refused(env, monkeypatch):
     from synapse.knowledge import docparse
-    big = "# Big\n\n" + ("word " * 500000)   # 2.5M chars in 2.5 MB, over MAX_UPLOAD and MAX_TEXT
+    big = "# Big\n\n" + ("word " * 500000)
     assert env.up(name="big.md", content=big).status_code in (413, 422)
-    ok = "# Mid\n\n" + ("word " * 300000)   # 1.5 MB, under both
+    ok = "# Mid\n\n" + ("word " * 300000)
     assert env.up(name="mid.md", content=ok).status_code == 200
     assert docparse.MAX_TEXT == 2_000_000
 
@@ -358,10 +351,10 @@ def test_the_child_gets_no_secrets(env, monkeypatch):
 
 def test_duplicate_stems_collide(env):
     assert env.up().status_code == 200
-    assert env.up().json() == {"detail": "already exists"}                      # a draft
-    assert env.up(name="bank-doc.md").json() == {"detail": "already exists"}    # the bank's own
+    assert env.up().json() == {"detail": "already exists"}
+    assert env.up(name="bank-doc.md").json() == {"detail": "already exists"}
     env("POST", "/documents/wire-fees/approve", json_body={"approved_by": "admin.one"})
-    assert env.up().json() == {"detail": "already exists"}                      # an approved one
+    assert env.up().json() == {"detail": "already exists"}
     assert (env.approved / "wire-fees.md").read_text().count("Wire fees") >= 1
 
 
@@ -381,10 +374,8 @@ def test_document_cap(env, monkeypatch):
 
 def test_the_upload_body_limit_is_not_the_search_limit(env):
     big = "# Mid\n\n" + "w " * 400000
-    assert env.up(name="mid2.md", content=big).status_code == 200   # body is over 4096 and over the answers cap
+    assert env.up(name="mid2.md", content=big).status_code == 200
 
-
-# ---- the production wiring: _dirs and _build_index, a real embedder -----------------------------------------------------
 
 def _prod_app(tmp_path, monkeypatch):
     bank = tmp_path / "bank"
@@ -410,7 +401,7 @@ def test_the_startup_index_loads_the_approved_folder_and_never_the_drafts(tmp_pa
     body = lambda q: client.post("/search", headers={"Authorization": "Bearer c"}, json={"call_id": "c1", "query": q, "tier": "verified"}).json()
     assert "live-doc#0" in [p["passage_id"] for p in body("giraffe surcharge eight pounds")["passages"]]
     assert all(not p["passage_id"].startswith("draft-doc") for q in ("zebra surcharge nine pounds", "draft doc") for p in body(q)["passages"])
-    assert client.get("/healthz").json()["passages"] == 2   # the bank's and the approved one
+    assert client.get("/healthz").json()["passages"] == 2
 
 
 @pytest.mark.needs_models
@@ -422,18 +413,15 @@ def test_end_to_end_with_the_real_wiring_a_new_upload_stays_out_until_approved(t
     ids = lambda q: [p["passage_id"] for p in client.post("/search", headers={"Authorization": "Bearer c"}, json={"call_id": "c1", "query": q, "tier": "verified"}).json()["passages"]]
     assert put("zebra-fees.md", "# Zebra fees\n\nThe zebra surcharge is nine pounds.\n").status_code == 200
     assert put("giraffe-fees.md", "# Giraffe fees\n\nThe giraffe surcharge is eight pounds.\n").status_code == 200
-    assert client.post("/documents/giraffe-fees/approve", headers=auth, json={"approved_by": "admin.one"}).status_code == 200   # a rebuild happens here
+    assert client.post("/documents/giraffe-fees/approve", headers=auth, json={"approved_by": "admin.one"}).status_code == 200
     assert "giraffe-fees#0" in ids("giraffe surcharge eight pounds")
-    assert not any(i.startswith("zebra-fees") for i in ids("zebra surcharge nine pounds"))   # still a draft, after a rebuild
+    assert not any(i.startswith("zebra-fees") for i in ids("zebra surcharge nine pounds"))
     assert (tmp_path / "data" / "drafts" / "zebra-fees.md").exists() and (tmp_path / "data" / "approved" / "giraffe-fees.md").exists()
-    # a restart: a fresh app reads the approved folder, not the drafts
     fresh = TestClient(create_app(callstate=State(), write_token=TOKEN, read_token=READ))
     got = [p["passage_id"] for p in fresh.post("/search", headers={"Authorization": "Bearer c"}, json={"call_id": "c1", "query": "giraffe surcharge eight pounds", "tier": "verified"}).json()["passages"]]
     assert "giraffe-fees#0" in got
     assert fresh.get("/healthz").json()["passages"] == 2
 
-
-# ---- review fixes ------------------------------------------------------------------------------------------------
 
 def test_a_draft_marker_never_loads_and_never_approves(env):
     env.up()
@@ -470,8 +458,6 @@ def test_a_timed_out_child_leaves_no_half_file(env, monkeypatch):
     assert env.up().json() == {"detail": "timeout"}
     assert not (env.drafts / ".wire-fees.ingest").exists()
 
-
-# ---- withdraw ----------------------------------------------------------------------------------------------------
 
 Q = "outbound wire forty two pounds"
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
@@ -520,7 +506,7 @@ def test_withdraw_rebuild_failure_rolls_back(env):
     assert r.status_code == 503 and r.json() == {"detail": "write failed"}
     env.broken.clear()
     assert (env.approved / "wire-fees.md").exists() and not (env.withdrawn / "wire-fees.md").exists()
-    assert not env.withdrawn.exists() or list(env.withdrawn.iterdir()) == []   # no sidecar, no temp file
+    assert not env.withdrawn.exists() or list(env.withdrawn.iterdir()) == []
     g = env("GET", "/documents/wire-fees").json()
     assert g["status"] == "approved" and g["withdrawn_by"] is None
     assert cited(env)
@@ -529,7 +515,7 @@ def test_withdraw_rebuild_failure_rolls_back(env):
 def test_withdraw_in_use_refused_before_any_move(env):
     approved_doc(env)
     env.drafts.mkdir(exist_ok=True)
-    for folder in (env.approved, env.bank, env.drafts):   # an uploaded edition, a built-in one or a draft names it as its replacement
+    for folder in (env.approved, env.bank, env.drafts):
         (folder / "old-fees.md").write_text(OLD, encoding="utf-8")
         calls = []
         with pytest.raises(docstore.DocRefused) as x:
@@ -543,11 +529,11 @@ def test_withdraw_in_use_refused_before_any_move(env):
 
 
 def test_withdraw_draft_bank_or_missing_is_not_found(env):
-    env.up()   # wire-fees is a draft
+    env.up()
     for doc_id in ("wire-fees", "bank-doc", "nothing-here", "Bank-Doc"):
         r = withdraw(env, doc_id)
         assert r.status_code == 404 and r.json() == {"detail": "not found"}
-    for doc_id in ("../bank/bank-doc", "../drafts/wire-fees", "/etc/passwd", "bank-doc.md", ""):   # never a path
+    for doc_id in ("../bank/bank-doc", "../drafts/wire-fees", "/etc/passwd", "bank-doc.md", ""):
         with pytest.raises(docstore.DocRefused) as x:
             env.store.withdraw(doc_id, "admin.one", lambda: None)
         assert x.value.reason == "not found"
@@ -585,7 +571,7 @@ def test_upload_refuses_a_withdrawn_name(env):
     approved_doc(env)
     withdraw(env)
     assert env.up().json() == {"detail": "already exists"}
-    env.up(name="spare.md")   # a draft left under the same name (approve keeps one if its unlink fails) cannot be approved over it
+    env.up(name="spare.md")
     (env.drafts / "spare.md").rename(env.drafts / "wire-fees.md")
     assert env("POST", "/documents/wire-fees/approve", json_body={"approved_by": "admin.one"}).json() == {"detail": "already exists"}
     assert not (env.approved / "wire-fees.md").exists()
@@ -625,8 +611,6 @@ def test_the_withdraw_policy_rows_match_the_policy_rule():
     assert KNOWLEDGE["POST /documents/{doc_id}/withdraw"] == allow[0].identities == frozenset({"console"})
 
 
-# ---- withdraw: crash safety and restart ------------------------------------------------------------------------------
-
 def test_recovery_drops_a_sidecar_left_without_its_move(tmp_path):
     """A crash after the sidecar is written and before the move, or one after a rollback's move back: the document is approved."""
     approved_dir, withdrawn_dir = tmp_path / "data" / "approved", tmp_path / "data" / "withdrawn"
@@ -635,7 +619,7 @@ def test_recovery_drops_a_sidecar_left_without_its_move(tmp_path):
     write(approved_dir, "wire-fees", "public", GOOD)
     (withdrawn_dir / "wire-fees.withdrawn.json").write_text('{"withdrawn_by": "admin.one", "withdrawn_at": "2026-11-24T10:00:00Z"}')
     (withdrawn_dir / ".wire-fees.withdrawn.tmp").write_text("{")
-    e = build(tmp_path)   # create_app runs the recovery
+    e = build(tmp_path)
     assert list(withdrawn_dir.iterdir()) == []
     g = e("GET", "/documents/wire-fees").json()
     assert g["status"] == "approved" and g["withdrawn_by"] is None and cited(e)
@@ -675,9 +659,9 @@ def test_withdrawn_not_loaded_after_restart(tmp_path, monkeypatch):
     assert client.post("/documents/giraffe-fees/withdraw", headers=auth, json={"withdrawn_by": "admin.one"}).status_code == 200
     assert not any(i.startswith("giraffe-fees#") for i in ids(client, "giraffe surcharge eight pounds"))
     assert (tmp_path / "data" / "withdrawn" / "giraffe-fees.md").exists()
-    fresh = TestClient(create_app(callstate=State(), write_token=TOKEN, read_token=READ))   # a restart over the same folders
+    fresh = TestClient(create_app(callstate=State(), write_token=TOKEN, read_token=READ))
     assert not any(i.startswith("giraffe-fees#") for i in ids(fresh, "giraffe surcharge eight pounds"))
-    assert fresh.get("/healthz").json()["passages"] == 1   # the bank's only
+    assert fresh.get("/healthz").json()["passages"] == 1
     assert fresh.get("/documents/giraffe-fees", headers=auth).json()["withdrawn_by"] == "admin.one"
 
 
@@ -700,13 +684,11 @@ def test_a_crash_after_the_move_before_the_rebuild_never_loads_it(tmp_path, monk
 
 def test_a_leftover_draft_does_not_hide_the_approved_file_from_withdraw(env):
     approved_doc(env)
-    env.up(name="spare.md")   # the state approve allows when its draft unlink fails: a draft and the live file under one name
+    env.up(name="spare.md")
     (env.drafts / "spare.md").rename(env.drafts / "wire-fees.md")
     assert withdraw(env).status_code == 200
     assert not cited(env) and (env.withdrawn / "wire-fees.md").exists()
 
-
-# ---- withdraw: fix round 1 ----------------------------------------------------------------------------------------
 
 def test_a_rebuild_and_rollback_double_fault_never_cites_it(env, caplog):
     """The rebuild fails and the move back fails (approved/ read-only): the file stays withdrawn and the live index drops it at once."""
@@ -720,7 +702,7 @@ def test_a_rebuild_and_rollback_double_fault_never_cites_it(env, caplog):
         env.broken.clear()
     assert r.status_code == 503 and r.json() == {"detail": "rollback failed"}
     assert not cited(env)
-    assert cited(env, "monthly fee five pounds", "bank-doc")   # the rest of the index is untouched
+    assert cited(env, "monthly fee five pounds", "bank-doc")
     g = env("GET", "/documents/wire-fees").json()
     assert g["status"] == "withdrawn" and g["withdrawn_by"] == "admin.one"
     errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
@@ -738,7 +720,7 @@ def test_index_without_drops_one_document_and_keeps_the_rest():
     assert len(full) == 2 and len(cut) == 1
     for hits in (cut.keyword("zebra surcharge", "verified"), cut.vector("zebra surcharge", "verified"), cut.fused("zebra surcharge", "verified")):
         assert [p.doc_id for p, _ in hits] == ["bb-doc"]
-    assert "aa-doc" in [p.doc_id for p, _ in full.keyword("zebra surcharge", "verified")]   # the old index is not changed
+    assert "aa-doc" in [p.doc_id for p, _ in full.keyword("zebra surcharge", "verified")]
 
 
 def _durability_trace(env, monkeypatch):
@@ -795,8 +777,6 @@ def test_a_withdraw_that_succeeded_answers_even_if_the_file_cannot_be_read_back(
     assert any(r.levelname == "ERROR" and r.getMessage() == "document withdrawn but not readable id=wire-fees" for r in caplog.records)
 
 
-# ---- withdraw: fix round 2 ----------------------------------------------------------------------------------------
-
 def test_index_without_the_middle_document_keeps_each_passage_its_own_vector(tmp_path):
     for doc_id, body in (("aa-doc", "# Aa\nZebra stripes cost nine pounds."), ("bb-doc", "# Bb\nGiraffe necks cost eight pounds."),
                          ("cc-doc", "# Cc\nPenguin flippers cost seven pounds.")):
@@ -828,7 +808,7 @@ def test_a_failed_sidecar_cleanup_after_a_good_move_back_is_still_write_failed(e
     assert r.status_code == 503 and r.json() == {"detail": "write failed"}
     assert (env.approved / "wire-fees.md").exists() and env("GET", "/documents/wire-fees").json()["status"] == "approved"
     assert cited(env)
-    assert [x.getMessage() for x in caplog.records if x.levelname == "ERROR"] == ["document withdraw sidecar left id=wire-fees"]   # once
+    assert [x.getMessage() for x in caplog.records if x.levelname == "ERROR"] == ["document withdraw sidecar left id=wire-fees"]
 
 
 def test_the_double_fault_index_swap_never_loses_a_concurrent_approve(tmp_path, monkeypatch):
@@ -858,17 +838,17 @@ def test_the_double_fault_index_swap_never_loses_a_concurrent_approve(tmp_path, 
 
         def __exit__(self, *exc):
             self.release()
-    with monkeypatch.context() as m:   # only the locks the app and store make in build()
+    with monkeypatch.context() as m:
         m.setattr(threading, "Lock", Probe)
         env = build(tmp_path)
     approved_doc(env)
     assert env.up(name="zebra-fees.md", content="# Zebra fees\n\nThe zebra surcharge is nine pounds exactly.\n").status_code == 200
-    env.broken.append(lambda: env.broken.clear())   # only the withdraw's rebuild fails
+    env.broken.append(lambda: env.broken.clear())
     real_replace = os.replace
 
     def replace(src, dst):
         if Path(dst) == env.approved / "wire-fees.md" and Path(src).parent == env.withdrawn:
-            raise PermissionError("no")   # the move back fails
+            raise PermissionError("no")
         return real_replace(src, dst)
     monkeypatch.setattr(docstore.os, "replace", replace)
     in_without = threading.Event()
@@ -876,7 +856,7 @@ def test_the_double_fault_index_swap_never_loses_a_concurrent_approve(tmp_path, 
 
     def without(self, doc_id):
         in_without.set()
-        assert reached.wait(timeout=2.0)   # set at once: the approve finished (no lock) or is waiting for the lock (the fix)
+        assert reached.wait(timeout=2.0)
         return real_without(self, doc_id)
     monkeypatch.setattr(Index, "without", without)
     out = {}

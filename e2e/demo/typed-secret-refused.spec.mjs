@@ -1,22 +1,19 @@
 // Demo typed-secret-refused: narrated, two seats. On "Branch hours and fees" (no verification, so no private field can be open) the customer
 // types a made-up card number in the open chat box: call-state refuses it (422, synapse/guard chat_secret), the page shows
 // "Message not sent", no chat message appears and the text stays in the box. A normal question then goes through. The supervisor opens
-// the call page: the transcript holds the question and not the refused message. Storyboard: demos/typed-secret-refused/README.md.
+// the call page: the transcript holds the question and not the refused message.
 // No caller id, no bank change. Spends one or two model calls (the question's reply). Refuses without DEMO_CONFIRM=1.
-// Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/typed-secret-refused.spec.mjs
-// Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 runs the supervisor chapter only, on a fixture call (the customer page is never opened).
 import { test, expect, signIn, useRole, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer, caption, callerView } from './ui.mjs';
 
 const ID = 'typed-secret-refused';
-const CARD = 'My card number is 1234 5678 9012 3456'; // made up; a 16-digit run: chat_secret() refuses it (checked offline)
-const QUESTION = 'When is a branch open on Saturday?'; // chat_secret() lets it through
-const HINT = 'Never type your PIN or card number in chat.'; // MSG.f_secure_note, under the Message box
-const REFUSED = 'We could not send that message. Check it for private details such as card numbers and try again.'; // MSG.e_refused
+const CARD = 'My card number is 1234 5678 9012 3456';
+const QUESTION = 'When is a branch open on Saturday?';
+const HINT = 'Never type your PIN or card number in chat.';
+const REFUSED = 'We could not send that message. Check it for private details such as card numbers and try again.';
 
-// call ids and trace ids on the supervisor page are cut to dots plus their last 4 characters from the first frame (as freeze-a-card-in-chat)
 const BLUR_IDS = `const mask = (t) => t.replace(/[0-9a-f]{12,}/g, (m) => '••••••••' + m.slice(-4));
 const run = () => {
   if (!document.body) return;
@@ -34,18 +31,18 @@ test(`${ID} a card number typed in chat is refused and never stored; the supervi
   if (!fixtureRunOk(FIXTURES, CONSOLE) && process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this places a live chat and spends model calls. Set DEMO_CONFIRM=1.');
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
-  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band
+  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 };
 
   const { page } = FIXTURES ? { page: null } : await kase.open('customer');
   const sup = await kase.open('supervisor', { initScript: BLUR_IDS });
   const s = sup.page;
   const nc = FIXTURES ? null : narrator(kase, lines, { page, seat: 'customer', ...opts });
   const ns = narrator(kase, lines, { page: s, seat: 'supervisor', ...opts });
-  const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); }; // the Demo data tag stays on screen for the whole video
+  const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); };
 
   try {
     await signIn(sup.context, 'supervisor');
-    await s.goto(`${CONSOLE}/wall`); // open before the chat starts: the wall lists an ended call only if it was open while the call was live
+    await s.goto(`${CONSOLE}/wall`);
     await useRole(s, 'supervisor');
     await mark(s);
 
@@ -55,7 +52,7 @@ test(`${ID} a card number typed in chat is refused and never stored; the supervi
       const composer = box.locator('xpath=ancestor::*[contains(@class,"comp")][1]');
       const bots = page.locator('.msg.bot .b'), mine = page.locator('.msg.me .b');
       const typing = page.locator('.typing');
-      const lineRadio = page.getByRole('radio', { name: /^Branch hours and fees/ }); // label from synapse/customer/routes_table.py LINES
+      const lineRadio = page.getByRole('radio', { name: /^Branch hours and fees/ });
       const lineLabel = lineRadio.locator('xpath=ancestor::label[1]');
       const alert = chat.getByRole('alert').filter({ hasText: 'Message not sent' });
 
@@ -70,13 +67,13 @@ test(`${ID} a card number typed in chat is refused and never stored; the supervi
 
       await test.step('1 a card number in the chat box', async () => {
         await chapterCard(page, nc, { num: 1, title: 'A card number in the chat box', subtitle: 'The customer\'s screen' }, { ms: 2400 });
-        const tab = page.getByRole('tab', { name: 'Chat with us' }); // the tabs only switch panels on a narrow viewport; at 1280 both panels show
+        const tab = page.getByRole('tab', { name: 'Chat with us' });
         if (await tab.isVisible()) await tab.click();
         await expect(chat).toBeVisible();
         await expect(lineRadio, 'the Branch hours and fees line is offered').toBeVisible({ timeout: 30000 });
-        await nc.show('line', lineLabel, () => lineRadio.check(), { actAt: 1500, hold: 1000, pad: 4 }); // the line goes with the first message only: pick it first
+        await nc.show('line', lineLabel, () => lineRadio.check(), { actAt: 1500, hold: 1000, pad: 4 });
         await expect(lineRadio).toBeChecked();
-        await callerView(page); // chat fills the frame; only now, because it hides the line chooser
+        await callerView(page);
         const hint = page.locator('#msg-h');
         await expect(hint, 'the warning under the Message box').toContainText(HINT);
         await nc.point('hint', hint, { hold: 1200, pad: 4 });
@@ -109,13 +106,13 @@ test(`${ID} a card number typed in chat is refused and never stored; the supervi
         const endBtn = chat.locator('header').getByRole('button', { name: 'End chat', exact: true });
         await nc.show('end-chat', endBtn, async () => {
           await endBtn.click();
-          await clearPointer(page); // the confirm strip opens over the chat: the spotlight is not left on the header
+          await clearPointer(page);
           await page.getByRole('alert').filter({ hasText: 'End this chat?' }).getByRole('button', { name: 'End chat' }).click();
           await page.getByText('Chat ended').scrollIntoViewIfNeeded({ timeout: 30000 });
         }, { hold: 1200 });
         await expect(page.getByText('Chat ended'), 'the chat ended').toBeVisible({ timeout: 30000 });
         await pause(page, 2000);
-        await caption(page, ''); // a last visible change: the mux ends a seat on its last changed frame
+        await caption(page, '');
       });
     }
 
@@ -124,12 +121,12 @@ test(`${ID} a card number typed in chat is refused and never stored; the supervi
       await ns.marker();
       await chapterCard(s, ns, { num: 3, title: 'Supervisor view', subtitle: 'The call page. A different seat.' }, { ms: 2400 });
       const ended = s.getByRole('button', { name: 'Ended', exact: true });
-      await ns.show('sup-ended', ended, () => ended.click(), { actAt: 2500, hold: 1500, pad: 1 }); // pad 1: the neighbour buttons stay clear
-      const row = s.getByTestId('wall-row').first(); // newest first
+      await ns.show('sup-ended', ended, () => ended.click(), { actAt: 2500, hold: 1500, pad: 1 });
+      const row = s.getByTestId('wall-row').first();
       await expect(row, 'the ended chat is on the wall').toBeVisible({ timeout: 60000 });
       if (!FIXTURES) await expect.soft(row, 'the wall row says Chat').toContainText('Chat', { timeout: 1000 });
       await ns.point('sup-row', row, { hold: 1500 });
-      await row.click(); // after the beat: the spotlight is fixed on screen and would be left over the call page
+      await row.click();
       await expect(s.getByTestId('call-detail-ended'), 'the call page says the call ended').toBeVisible({ timeout: 30000 });
       if (!FIXTURES) await expect(s.locator('.react-flow__node').first(), 'the flow graph has loaded (it moves what is below it)').toBeVisible({ timeout: 30000 });
       const log_ = s.getByRole('log', { name: 'Call transcript' });
@@ -138,23 +135,21 @@ test(`${ID} a card number typed in chat is refused and never stored; the supervi
       const asked = turns.filter({ hasText: QUESTION }).first();
       if (!FIXTURES) {
         const transcript = await log_.innerText();
-        // other agents share the stack: the newest ended row must be this take's chat
         expect(transcript, 'the opened call is this take\'s chat (its question)').toContain(QUESTION);
         expect(transcript, 'the refused message is not in the record').not.toMatch(/card number is/i);
         expect(transcript, 'no digits of the made-up card number').not.toMatch(/5678|9012|3456/);
       }
-      if (!FIXTURES) await asked.evaluate((e) => e.scrollIntoView({ block: 'center' })); // the transcript sits below the flow graph
+      if (!FIXTURES) await asked.evaluate((e) => e.scrollIntoView({ block: 'center' }));
       await kase.shot(s, '02-transcript');
       await ns.point('sup-transcript', FIXTURES ? log_ : asked, { hold: 2500 });
       await card(s, { title: 'Typed secret refused', subtitle: 'Refused in the chat. Absent from the record.', tag: 'Demo data' }, { n: ns, say: 'close', keep: true });
       await pause(s, 800);
     });
   } finally {
-    ns.write(); // one shared cue log for both seats
+    ns.write();
   }
 });
 
-// several locators as one spotlight target (their bounding box together). Copied from freeze-a-card-in-chat
 function together(...locs) {
   return {
     scrollIntoViewIfNeeded: () => locs[0].scrollIntoViewIfNeeded(),

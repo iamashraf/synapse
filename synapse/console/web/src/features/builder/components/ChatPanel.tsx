@@ -16,7 +16,6 @@ function sendError(error: unknown): string {
   return m.sendFailed;
 }
 
-/** Where the last turn stands, read from the thread: the assistant's own code says limit or unavailable. */
 export function jobOf(items: ChatMessages['items']): 'working' | 'done' | 'refused' | 'unavailable' | 'unconfigured' | 'failed' | null {
   const last = items[items.length - 1];
   if (last === undefined) return null;
@@ -47,11 +46,9 @@ export function ChatPanel({ sid, thread, onDown, onVoice, hold = false, onWaitin
   readonly hold?: boolean; readonly onWaiting?: (n: number) => void;
   /** No panel header (the workspace names the chat itself); the AI disclosure moves under the composer. */
   readonly bare?: boolean;
-  /** Why voice cannot start now. */
   readonly voiceBlocked?: string | undefined;
   /** Escape stops voice only when it comes from inside this element. */
   readonly escapeScope?: RefObject<HTMLElement | null>;
-  /** Between the log and the composer. */
   readonly children?: ReactNode;
 }) {
   const send = useSend(sid);

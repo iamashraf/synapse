@@ -11,7 +11,6 @@ from synapse.pki.spec import IDENTITIES, IdentitySpec
 from synapse.pki.store import write_identity
 from synapse.tls.asgi import serve_async
 
-# Real time, taken once: stdlib ssl checks validity against the system clock and cannot be told otherwise.
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
 
 
@@ -85,7 +84,7 @@ def issue_client_with_uris(ca: LocalCA, uris: list[str], now: datetime = NOW) ->
     from cryptography.x509.oid import ExtendedKeyUsageOID
     from synapse.pki.local_ca import BACKDATE, LEAF_LIFETIME, _key_pem, _pem, _serial
     key = ec.generate_private_key(ec.SECP256R1())
-    names = [x509.UniformResourceIdentifier(u) for u in uris] or [x509.IPAddress(ipaddress.ip_address("127.0.0.2"))]  # a SAN extension may not be empty
+    names = [x509.UniformResourceIdentifier(u) for u in uris] or [x509.IPAddress(ipaddress.ip_address("127.0.0.2"))]
     cert = (x509.CertificateBuilder().subject_name(x509.Name([])).issuer_name(ca.cert.subject).public_key(key.public_key())
             .serial_number(_serial()).not_valid_before(now - BACKDATE).not_valid_after(now + LEAF_LIFETIME)
             .add_extension(x509.SubjectAlternativeName(names), critical=True)
@@ -134,7 +133,7 @@ class LiveServer:
                               on_ready=lambda ports: (self.ports.update(ports), self._ready.set()))
         try:
             asyncio.run(main())
-        except BaseException as e:  # raised again by __enter__ if startup failed
+        except BaseException as e:
             self._error = e
             self._ready.set()
 

@@ -3,7 +3,7 @@ import { assistantRoutes, endpoints, foundationRoutes, hitlRoutes, monitorRoutes
 
 const sources = import.meta.glob<string>('/src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true });
 
-/** slice-api-contract.md v1.2, written out again here so a drift in either place fails. */
+/** The contract's route list, written out again here so a drift in either place fails. */
 const CONTRACT = [
   'POST /api/login', 'POST /api/logout', 'GET /api/me', 'GET /api/catalogue', 'GET /api/flows',
   'GET /api/flows/{name}/versions/{version}', 'POST /api/flows/validate', 'POST /api/flows/{name}/drafts',

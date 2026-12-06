@@ -11,20 +11,17 @@ import { getJson } from '../demo/sv-lib.mjs';
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const OUT = `${ROOT}/results/e2e`;
 const PAGE = 'http://127.0.0.1:8800/?test=1';
-const REAL_PAGE = 'http://127.0.0.1:8800/'; // the call page as a person gets it: its microphone is getUserMedia
+const REAL_PAGE = 'http://127.0.0.1:8800/';
 
-// keep every peer connection so a test can read its live ICE configuration
 const WATCH = `{ const P = window.RTCPeerConnection; window.__pcs = [];
   window.RTCPeerConnection = class extends P { constructor(...a) { super(...a); window.__pcs.push(this); } }; }`;
 
 const ARGS = [
-  '--mute-audio', '--disable-audio-output', // silent, always
+  '--mute-audio', '--disable-audio-output',
   // the page's test track is the mic; fake devices make sure a real one is never opened
   '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
   '--autoplay-policy=no-user-gesture-required',
-  // no mDNS candidates (they would add an mDNS listener), and loopback candidates allowed. Chromium still binds one
-  // WebRTC UDP socket per interface: observed on 127.0.0.1, [::1], the LAN IPv4 and the global IPv6 address
-  // (see chrome-sockets.txt). ICE servers are empty and media flows over loopback only.
+  // no mDNS candidates (they would add an mDNS listener); loopback candidates allowed, ICE servers empty.
   '--disable-features=WebRtcHideLocalIpsWithMdns', '--allow-loopback-in-peer-connection',
   '--disable-background-networking', '--disable-component-update', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
   '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
@@ -82,7 +79,7 @@ export async function openCall({ real = false, init = null } = {}) {
 }
 
 // The call's masked transcript as [t, who, text] (who: caller, agent or person; state() leaves system lines out), read from the console API as supervisor
-// (DEMO_ROSTER), as e2e/demo/cx-voice.mjs does: the agent sends no text into the room since fix/room-text-stream-off. The record
+// (DEMO_ROSTER), as e2e/demo/cx-voice.mjs does. The record
 // stamps whole seconds, so t is this process's clock when a poll first saw the line (`every` ms apart); a line that changes in place
 // (a partial made final) keeps its first t. Lines are posted when they finish, as the room stream logged them.
 const WATCHERS = new WeakMap();
@@ -119,7 +116,7 @@ export function watchLines(callId, { every = 250, read = null } = {}) {
   };
   const nap = new AbortController();
   const loop = (async () => { while (live) { await w.poll(); await sleep(every, null, { signal: nap.signal }).catch(() => {}); } })();
-  w.stop = async () => { live = false; nap.abort(); await loop; }; // the shared session stays for the next call
+  w.stop = async () => { live = false; nap.abort(); await loop; };
   return w;
 }
 
@@ -183,7 +180,7 @@ export async function intrude(token, wsUrl, wavPath) {
   const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args: ARGS });
   try {
     const page = context.pages()[0] ?? await context.newPage();
-    await page.goto(PAGE); // any page of the call-state origin, to load the SDK from it; its Call button is never clicked
+    await page.goto(PAGE);
     return await page.evaluate(async ([token, wsUrl, b64]) => {
       const { Room, Track } = await import('/sdk/livekit-client.esm.mjs');
       const ac = new AudioContext(), dest = ac.createMediaStreamDestination(), room = new Room();
@@ -216,7 +213,7 @@ export async function tryJoin(token, wsUrl, hold = 0) {
   const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args: ARGS });
   try {
     const page = context.pages()[0] ?? await context.newPage();
-    await page.goto(PAGE); // any page of the call-state origin, to load the SDK from it; its Call button is never clicked
+    await page.goto(PAGE);
     return await page.evaluate(async ([token, wsUrl, hold]) => {
       const { Room } = await import('/sdk/livekit-client.esm.mjs');
       const room = new Room();
@@ -248,7 +245,6 @@ export async function waitQuiet(page, afterMs, notBy = [], timeout = 90000) {
 
 export const agentText = (s, since, who = null) =>
   linesOf(s).filter(([t, w]) => t > since && w !== 'caller' && (!who || w === who)).map(([, , x]) => x).join(' ');
-// the page logs each caller line twice (interim and final), so drop repeats
 export const callerText = (s, since) => [...new Set(linesOf(s).filter(([t, w]) => t > since && w === 'caller').map(([, , x]) => x))].join(' ');
 
 // Asks the stack's text-to-speech (inside its container, so no port is published) for the caller's line as a wav.

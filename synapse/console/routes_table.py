@@ -1,8 +1,7 @@
 """The ONE route table: the role->action table, each /api route's required action, and the /api/me permission list.
 
 Action ids have exactly one dot. `require(action)` and `/api/me` read from here, and a test fails when a
-registered /api route is missing from ROUTES. A later policy adapter can turn each entry into a RouteSpec.
-Later tasks add their routes here, and add their actions to ROLE_PERMISSIONS.
+registered /api route is missing from ROUTES.
 """
 ROLE_PERMISSIONS = {
     "agent": ("calls.read", "desk.handle", "desk.transfer", "approvals.decide", "calls.correct"),
@@ -14,24 +13,21 @@ ROLE_PERMISSIONS = {
               "studio.read", "studio.build", "studio.promote", "studio.disable", "studio.stepup",
               "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
               "document.read", "document.approve", "document.withdraw", "sim.run", "prompts.read", "prompts.feedback", "prompts.release",
-              "audit.read", "erasure.run"),  # every superuser and flow designer power too; calls come with the supervisor persona
-    # builds, tests and publishes flows and studio blocks; no users.*, no erasure, no audit, no calls
+              "audit.read", "erasure.run"),
     "flow_designer": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "tools.read", "tools.draft",
                       "tools.transition", "retrieval.read", "sim.run", "studio.chat", "studio.read", "studio.build",
                       "studio.promote", "studio.disable", "studio.stepup"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
                   "users.read", "users.create", "users.disable", "audit.read", "erasure.run", "sim.run"),
 }
-# insights.read (read-only counts for people who build or supervise flows), attached by role name so no role's own list is edited here.
-# A new role that should see insights is added to this tuple.
 INSIGHTS_ROLES = ("supervisor", "flow_designer", "admin", "superuser")
 ROLE_PERMISSIONS = {r: (*p, "insights.read") if r in INSIGHTS_ROLES else p for r, p in ROLE_PERMISSIONS.items()}
-PUBLIC = frozenset({"health.read", "session.login", "session.activate", "demo.read"})                 # no session needed
-SIGNED_IN = frozenset({"session.logout", "session.read", "session.password"})            # any signed-in user, no role check
+PUBLIC = frozenset({"health.read", "session.login", "session.activate", "demo.read"})
+SIGNED_IN = frozenset({"session.logout", "session.read", "session.password"})
 ROLE_ACTIONS = frozenset(a for perms in ROLE_PERMISSIONS.values() for a in perms)
 ALL_ACTIONS = ROLE_ACTIONS | PUBLIC | SIGNED_IN
 
-ROUTES = (  # (method, path, action)
+ROUTES = (
     ("GET", "/api/health", "health.read"),
     ("GET", "/api/demo/simulator", "demo.read"),
     ("POST", "/api/login", "session.login"),
@@ -78,7 +74,7 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/sim/calls/{call_id}/voice-leg", "sim.run"),
     ("GET", "/api/calls", "calls.read"),
     ("GET", "/api/calls/{call_id}", "calls.read"),
-    ("GET", "/api/calls/{call_id}/live", "calls.read"),  # supervisor: any call; agent: offered to or held by them (checked in the route)
+    ("GET", "/api/calls/{call_id}/live", "calls.read"),
     ("GET", "/api/events", "calls.read"),
     ("POST", "/api/calls/{call_id}/monitor", "calls.monitor"),
     ("DELETE", "/api/calls/{call_id}/monitor", "calls.monitor"),
@@ -181,16 +177,14 @@ ROUTES = (  # (method, path, action)
     ("POST", "/api/prompts/{agent}/versions/{v}/promote", "prompts.release"),
     ("POST", "/api/prompts/{agent}/versions/{v}/rollback", "prompts.release"),
     ("GET", "/api/calls/{call_id}/prompts", "calls.watch"),
-    ("POST", "/api/customers/resolve", "audit.read"),  # an audit row's opaque customer ref to the person, audited
+    ("POST", "/api/customers/resolve", "audit.read"),
 )
 
-# What /api/me offers each role as navigation, in the groups below (the server orders it, groups first, then this table):
-# (id, label, group, icon, action the person must hold (or a tuple: any one of them), path = the UI route, roles that may see it or None = any holder).
-# Contract v1.4 keeps the wall's id `calls` (path /wall). The desk entries are the agent's: calls.read is held by supervisors too, so they are role-gated.
+# What /api/me offers each role as navigation: (id, label, group, icon, action the person must hold (or a tuple: any one), UI path, roles that may see it or None = any holder).
 NAV_GROUPS = ("My work", "Monitor", "Set up", "People")
 NAV = (
-    ("desk", "Desk", "My work", "desk", "calls.read", "/desk", ("agent", "supervisor")),  # a supervisor works a call they take over here
-    ("mycalls", "My calls", "My work", "calls", "calls.read", "/desk/calls", ("agent", "supervisor")),  # each sees only their own
+    ("desk", "Desk", "My work", "desk", "calls.read", "/desk", ("agent", "supervisor")),
+    ("mycalls", "My calls", "My work", "calls", "calls.read", "/desk/calls", ("agent", "supervisor")),
     ("approvals", "Approvals", "My work", "flag", "approvals.decide", "/approvals", None),
     ("calls", "Live wall", "Monitor", "activity", "calls.watch", "/wall", None),
     ("overview", "Overview", "Set up", "overview", "flows.draft", "/overview", None),
@@ -204,7 +198,7 @@ NAV = (
     ("audit", "Audit log", "Monitor", "list", "audit.read", "/audit", None),
     ("health", "Health", "Monitor", "activity", "cost.read", "/health", None),
     ("cost", "LLM cost", "Monitor", "overview", "cost.read", "/cost", None),
-    ("settings", "Settings", "Set up", "settings", ("users.manage", "routing.mode"), "/settings", None),  # Call routing lives there: a supervisor holds routing.mode
+    ("settings", "Settings", "Set up", "settings", ("users.manage", "routing.mode"), "/settings", None),
     ("users", "Users", "People", "users", "users.read", "/users", None),
     ("team", "Team", "Monitor", "users", "calls.watch", "/team", None),
     ("queue", "Queue and agents", "Monitor", "list", "calls.watch", "/queue", None),
@@ -212,7 +206,7 @@ NAV = (
     ("quality", "Quality", "Monitor", "quote", "reviews.read", "/quality", None),
     ("answers", "Answers", "Monitor", "quote", "answer.read", "/knowledge/answers", None),
     ("documents", "Documents", "Set up", "list", "document.read", "/knowledge/documents", None),
-    ("simulator", "Caller simulator", "Set up", "speaker", "sim.run", "/simulator", None),  # sim.run: only roles that may draft flows (a test call is a real call)
+    ("simulator", "Caller simulator", "Set up", "speaker", "sim.run", "/simulator", None),
     ("builder", "Builder chat", "Set up", "sparkle", "studio.chat", "/builder", None),
     ("workflows", "Workflows", "Set up", "layers", "studio.read", "/workflows", None),
     ("prompts", "Prompts", "Set up", "quote", "prompts.read", "/prompts", None),

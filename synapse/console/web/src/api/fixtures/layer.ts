@@ -4,7 +4,6 @@ import type { TransportRequest } from '../transport';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-/** Runs a fixture handler and writes its result, or the status of the ApiError it throws, as the gateway would. */
 export async function fixtureReply(make: () => unknown): Promise<Response> {
   try {
     return json(200, await make());
@@ -16,7 +15,6 @@ export async function fixtureReply(make: () => unknown): Promise<Response> {
 
 export const pathOf = (request: TransportRequest): string => request.url.split('?')[0] ?? '';
 
-/** A layer that answers `method path` with `make`, a regex path with its match handed over. Anything else falls through. */
 export function routeLayer(routes: readonly { method: string; path: RegExp; make: (request: TransportRequest, match: RegExpMatchArray) => unknown }[]): FixtureLayer {
   return async (request) => {
     for (const r of routes) {

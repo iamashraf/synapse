@@ -34,7 +34,7 @@ class Rows:
     def write(self, actor, action, resource, outcome, call_id=None, reason=None, role=None):
         if self.fail:
             raise OSError("disk full")
-        if reason is not None and reason not in REASONS:  # the real JsonlAudit refuses these too
+        if reason is not None and reason not in REASONS:
             raise ValueError("reason must be one of the closed codes")
         self.rows.append(dict(actor=actor, action=action, resource=resource, outcome=outcome, call_id=call_id, reason=reason, **({"role": role} if role else {})))
 
@@ -51,7 +51,7 @@ class Env:
             two_published(self.root, self.prompts)
         elif seed == "candidate":
             add(self.root, self.prompts)
-        if not cfg.pop("fail_closed", False):  # the test-only adopter; the real default refuses when call-state is absent
+        if not cfg.pop("fail_closed", False):
             cfg.setdefault("adopt", lambda flow, version: AdoptResult(True))
         self.events, self.audit = [], audit or Rows()
         self.cfg = FlowsConfig(root=self.root, prompts_root=self.prompts,
@@ -88,16 +88,15 @@ def draft(c, graph, base, layout=None, name="lost_card_line"):
     return c.post(f"/api/flows/{name}/drafts", json=body, headers=c.h)
 
 
-# ---- call-state fake: planted values the gateway must never let out ----------------------------------------------
 PIN, CARD, TOKEN, CUST = "1234", "4929 3847 5566 7788", "tok_live_9f8e7d6c5b4a3210", "cust_48213"
-PLANTED = (PIN, CARD, CARD.replace(" ", ""), TOKEN, CUST, "48213")  # every route and stream test scans for all of these
+PLANTED = (PIN, CARD, CARD.replace(" ", ""), TOKEN, CUST, "48213")
 CALL = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
 CALL2 = "0f9e8d7c6b5a49382716f5e4d3c2b1a0"
 TRACE = "4bf92f3577b34da6a3ce929d0e0e4736"
 SAY = f"my pin is {PIN} and card {CARD}, token {TOKEN}, {CUST}"
 
 
-SECRET = "stafftok_" + "Zq7" * 12  # a planted staff token (45 chars): must never appear anywhere
+SECRET = "stafftok_" + "Zq7" * 12
 URL = "http://callstate.test:8803"
 
 
@@ -132,7 +131,7 @@ class FakeCallState:
         self.requests.append(what)
         self.traceparents.append(inject_headers({}).get("traceparent"))
         if self.down:
-            raise CallStateDown(f"connection refused for pin {PIN}")  # carries a planted value on purpose
+            raise CallStateDown(f"connection refused for pin {PIN}")
         if self.garbage:
             raise CallStateDown("bad json")
 
@@ -169,7 +168,7 @@ class FakeCallState:
         self.emit("call.transcript", id, who=who, text=text)
 
     def end(self, id, reason="hangup"):
-        self.calls[id].update(state="ended", ended_reason=reason, ended_at="2026-11-13T16:33:05Z")  # call-state's detail carries it
+        self.calls[id].update(state="ended", ended_reason=reason, ended_at="2026-11-13T16:33:05Z")
         self.emit("call.ended", id, reason=reason)
 
     def scenario(self, id=CALL):

@@ -42,12 +42,12 @@ import type {
 export type { Infer, JsonValue, Parser } from './validate';
 export type { FlowNode };
 
-/** Contract v1.2: the role names GET /api/me returns. */
+/** The role names GET /api/me returns. */
 export type Role = Infer<typeof parseMe>['role'];
 
 /**
  * Permission names. The server's (routes_table.py ROLE_PERMISSIONS) are canonical: it enforces them, and
- * the web must send and test the same strings. The last four are routes from spec 4.2 that the gateway
+ * the web must send and test the same strings. The last four are routes that the gateway
  * does not serve yet: no fixture role holds them, so those screens stay forbidden.
  * The server sends plain strings, so an unknown string is never an error: it just denies.
  */
@@ -103,7 +103,6 @@ export const PERMISSIONS = [
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
-/** PUT /api/retrieval/settings/{scope}: wire names, every value validated by the server. */
 export interface RetrievalBody {
   readonly top_k: number;
   readonly temperature: number | null;
@@ -137,18 +136,15 @@ export type TransferTargets = Infer<typeof parseTransferTargets>;
 export type TransferOut = Infer<typeof parseTransferOut>;
 export type DeclineAck = Infer<typeof parseDeclineAck>;
 export type WrapupAck = Infer<typeof parseWrapupAck>;
-/** A person's typed turn to the caller. The server cleans and caps it (1000 characters). */
 export interface SayBody {
   readonly text: string;
 }
-/** The desk page's id, sent with a heartbeat and with leaving. */
 export interface PageBody {
   readonly page: string;
 }
 export interface WrapupBody {
   readonly disposition: WrapupAck['disposition'];
 }
-/** The closed hand-back topics (call-state HANDBACK_TOPICS). No free text reaches the assistant. */
 export type HandBackTopic = 'card_lost' | 'card_freeze' | 'card_replacement' | 'balance' | 'transactions' | 'complaint' | 'other';
 export type HandBackMood = 'calm' | 'upset' | 'confused';
 /** POST /api/agent/escalations/{eid}/end: the summary the assistant reads next. `done` and `todo` never share a topic. */

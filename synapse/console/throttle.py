@@ -37,11 +37,11 @@ class Throttle:
     def fail(self, user: str, dev: str) -> None:
         now = self.clock()
         with tx(self.path) as c:
-            c.execute("DELETE FROM lockout WHERE until < ? AND window_start < ?", (now, now - WINDOW))  # lazy purge
+            c.execute("DELETE FROM lockout WHERE until < ? AND window_start < ?", (now, now - WINDOW))
             row = c.execute("SELECT fails, window_start, until FROM lockout WHERE user=? AND dev=?", (user, dev)).fetchone()
             if row and row[2] > now:
-                return  # locked: not counted, not extended
-            fresh = not row or row[2] > 0 or now - row[1] > WINDOW  # none yet, a lock just ran out, or the window is over
+                return
+            fresh = not row or row[2] > 0 or now - row[1] > WINDOW
             fails, start = (1, now) if fresh else (row[0] + 1, row[1])
             c.execute("INSERT OR REPLACE INTO lockout VALUES(?,?,?,?,?)",
                       (user, dev, fails, start, now + LOCK if fails >= LIMIT else 0))
@@ -57,7 +57,7 @@ class Throttle:
     def unlock(self, user_id: int) -> None:
         """Clear every bucket of one user (the `users unlock` command)."""
         with tx(self.path) as c:
-            c.execute("DELETE FROM lockout WHERE user IN (?,?)", (str(user_id), "inv:" + str(user_id)))  # sign-in and activation buckets
+            c.execute("DELETE FROM lockout WHERE user IN (?,?)", (str(user_id), "inv:" + str(user_id)))
 
     # device cookies: only the hash is stored
     def new_device(self, user_id: int, old: str = "") -> str:
@@ -100,7 +100,7 @@ class RateLimit:
             if q is None:
                 if len(self._hits) >= self.cap:
                     self._hits = {k: v for k, v in self._hits.items() if v and v[-1] > now - self.window}
-                    while len(self._hits) >= self.cap:  # still full of live keys: the oldest key goes
+                    while len(self._hits) >= self.cap:
                         del self._hits[next(iter(self._hits))]
                 q = self._hits[key] = deque()
             while q and q[0] <= now - self.window:

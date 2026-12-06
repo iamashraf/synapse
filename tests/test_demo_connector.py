@@ -131,7 +131,7 @@ def test_a_different_host_is_refused_and_the_mock_host_is_let_through():
 def test_only_the_mock_host_may_resolve_privately(monkeypatch):
     monkeypatch.setattr(dc.socket, "gethostbyname", lambda h: "10.89.0.5")
     assert asyncio.run(dc.resolve(dc.HOST, dc.PORT)) == "10.89.0.5"
-    try:  # localhost is loopback, so the public-address rule refuses it with no DNS needed
+    try:
         asyncio.run(dc.resolve("localhost", 80))
     except PermissionError:
         return
@@ -156,7 +156,7 @@ def test_the_runtime_fetches_the_fixed_json_through_the_proxy():
     assert asyncio.run(go()) == dc.BODY
 
 
-def test_the_shipped_connector_is_typed_so_retry_breaker_and_the_fixed_line_cover_it():  # resilience J
+def test_the_shipped_connector_is_typed_so_retry_breaker_and_the_fixed_line_cover_it():
     from synapse.tools.spec import connector_spec, shape
     c = load_connectors(ROOT / "deploy" / "demo-connectors.json")["demo_crm"]
     spec = connector_spec("branch_lookup", c)
@@ -169,7 +169,7 @@ def test_overlay_services_are_internal_limited_hardened_and_publish_no_host_port
         s = OVERLAY[n]
         assert "ports" not in s and s["networks"] == ["offline"], n
         assert s["cpus"] and s["mem_limit"] and s["read_only"] and s["cap_drop"] == ["ALL"] and s["pull_policy"] == "never", n
-        assert n not in BASE, n  # additive: compose.yaml is not touched
+        assert n not in BASE, n
         assert (ROOT / "deploy" / "compose.yaml").read_text().count("demo_connector") == 0
 
 

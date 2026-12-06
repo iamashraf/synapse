@@ -13,7 +13,6 @@ const Settings = lazy(async () => {
   return { default: ThemedSettings };
 });
 
-/** Admin and set-up lane (U2): overview, flows, lines, knowledge, users, settings, audit. */
 export const adminRoutes = [
   { path: '/overview', title: 'Overview', permission: 'flows.draft', component: lazy(() => import('@/features/overview/OverviewScreen')) },
   { path: '/agents', title: 'Specialist agents', permission: 'flows.draft', component: lazy(() => import('@/features/agents/AgentsScreen')) },
@@ -29,7 +28,6 @@ export const adminRoutes = [
   // One entry per path serves both lanes: studio.read is held by admins and supervisors (supervisors see read and Disable only).
   { path: '/workflows', title: 'Workflows', permission: 'studio.read', component: lazy(() => import('@/features/workflows/WorkflowsScreen')) },
   { path: '/workflows/:kind/:name', title: 'Workflow', permission: 'studio.read', navPath: '/workflows', component: lazy(() => import('@/features/workflows/WorkflowDetailScreen')) },
-  // Supervisors and admins read, add feedback and release (prompts.release).
   { path: '/prompts', title: 'Prompts', permission: 'prompts.read', component: lazy(() => import('@/features/prompts/PromptsScreen')) },
   { path: '/prompts/:agent', title: 'Prompt', permission: 'prompts.read', navPath: '/prompts', component: lazy(() => import('@/features/prompts/PromptDetailScreen')) },
   { path: '/builder', title: 'Builder chat', permission: 'studio.chat', component: lazy(() => import('@/features/builder/BuilderScreen')) },

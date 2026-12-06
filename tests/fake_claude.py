@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 
 import anthropic
-import httpx2  # the anthropic SDK's own HTTP client; its errors take httpx2 requests and responses
+import httpx2
 
 _REQUEST = httpx2.Request("POST", "https://api.anthropic.invalid/v1/messages")
 _STATUS = {400: anthropic.BadRequestError, 401: anthropic.AuthenticationError, 403: anthropic.PermissionDeniedError,
@@ -20,7 +20,7 @@ class FakeSDK:
         self.messages = self
 
     def _next(self, kw):
-        self.calls.append(copy.deepcopy(kw))  # the harness keeps appending to its message list
+        self.calls.append(copy.deepcopy(kw))
         reply = self.replies.pop(0)
         if isinstance(reply, BaseException):
             raise reply

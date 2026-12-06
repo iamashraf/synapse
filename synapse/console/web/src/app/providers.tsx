@@ -53,17 +53,14 @@ export const signedInNow = { current: false };
 
 interface AppProvidersProps {
   readonly children: ReactNode;
-  /** Tests pass their own client and event source. */
   readonly queryClient?: QueryClient;
   readonly createSource?: SourceFactory;
 }
 
-/** Query client, router, toasts, session, theme and live updates, in the order they depend on each other. */
 export function AppProviders({ children, queryClient, createSource }: AppProvidersProps) {
   const [client] = useState(() => queryClient ?? createQueryClient());
   const fallback = useDefaultSource(createSource !== undefined);
   const [sessionEnded, setSessionEnded] = useState(false);
-  // Any API call answered 401 sends the user to the sign-in form; the URL stays, so sign-in lands back on the same screen.
   useEffect(() => {
     ended.current = false;
     setUnauthenticatedHandler(() => {

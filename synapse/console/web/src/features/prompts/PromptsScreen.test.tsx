@@ -176,7 +176,6 @@ describe('release', () => {
     const note = await screen.findByTestId('prompts-approval');
     expect(within(note).getByText('Waiting for a second person')).toBeTruthy();
     expect(await within(note).findByText(/requested by ari/)).toBeTruthy();
-    // The one who asked cannot be the second admin.
     expect(within(await about('v2')).getByRole('button', { name: /Request release/ }).getAttribute('aria-disabled')).toBe('true');
   });
 
@@ -201,7 +200,7 @@ describe('release', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Roll back v7?' });
     expect(within(dialog).getByText(/v6 becomes the registry's active version again/)).toBeTruthy();
     const confirm = within(dialog).getByRole('button', { name: 'Roll back' });
-    expect(confirm.getAttribute('aria-disabled')).toBe('true'); // no reason yet
+    expect(confirm.getAttribute('aria-disabled')).toBe('true');
     await giveReason(user, dialog, 'Callers complained');
     await user.click(within(dialog).getByRole('radio', { name: 'Reject it' }));
     await user.click(confirm);

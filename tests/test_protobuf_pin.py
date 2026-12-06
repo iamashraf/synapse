@@ -19,7 +19,7 @@ def test_runtime_is_the_pinned_line():
 def test_every_installed_pb2_module_imports():
     mods = _pb2_modules()
     for family in ("livekit", "opentelemetry", "google"):
-        assert any(m.startswith(family + ".") for m in mods), family  # the sweep reaches each stack that ships gencode
+        assert any(m.startswith(family + ".") for m in mods), family
     failed = {}
     for m in mods:
         try:

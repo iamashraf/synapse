@@ -45,10 +45,10 @@ def post(c, body=None, headers=True):
     return c.post("/api/admin/erasure", json={"customer_id": CID, "confirm": True, "confirm_customer_id": CID} if body is None else body, headers=c.h if headers else {})
 
 
-def test_gating_per_role(tmp_path):  # mutants: erasure granted to admin/supervisor/agent; route left unguarded
+def test_gating_per_role(tmp_path):
     e = world(tmp_path)
     for path in ("/api/admin/erasure/summary",):
-        assert e.su.get(path).status_code == 200 and e.admin.get(path).status_code == 200  # admin holds every superuser power
+        assert e.su.get(path).status_code == 200 and e.admin.get(path).status_code == 200
         assert all(c.get(path).status_code == 403 for c in (e.sup, e.agent))
         assert TestClient(e.app, base_url=ORIGIN, raise_server_exceptions=False).get(path).status_code == 401
     assert post(e.su).status_code == 200 and post(e.admin).status_code == 200
@@ -56,10 +56,10 @@ def test_gating_per_role(tmp_path):  # mutants: erasure granted to admin/supervi
     anon = TestClient(e.app, base_url=ORIGIN, headers={"Origin": ORIGIN}, raise_server_exceptions=False)
     assert anon.post("/api/admin/erasure", json={"customer_id": CID, "confirm": True, "confirm_customer_id": CID}).status_code == 401
     assert [r for r, p in ROLE_PERMISSIONS.items() if "erasure.run" in p] == ["admin", "superuser"]
-    assert e.cs.forgot == [CID, CID]  # only the superuser's and the admin's calls reached call-state
+    assert e.cs.forgot == [CID, CID]
 
 
-def test_csrf_required(tmp_path):  # mutant: CSRF check skipped
+def test_csrf_required(tmp_path):
     e = world(tmp_path)
     assert post(e.su, headers=False).status_code == 403
     assert e.cs.forgot == []
@@ -69,10 +69,10 @@ OK = {"customer_id": CID, "confirm": True, "confirm_customer_id": CID}
 
 
 @pytest.mark.parametrize("body", [{"customer_id": CID, "confirm_customer_id": CID}, {**OK, "confirm": False}, {**OK, "confirm": "yes"},
-                                  {**OK, "confirm": 1}, {**OK, "confirm": 1.0},  # mutant: confirm optional / truthy
-                                  {"customer_id": CID, "confirm": True},  # no typed id
+                                  {**OK, "confirm": 1}, {**OK, "confirm": 1.0},
+                                  {"customer_id": CID, "confirm": True},
                                   {**OK, "confirm_customer_id": "C4822"}, {**OK, "confirm_customer_id": CID.lower()}, {**OK, "confirm_customer_id": CID + " "},
-                                  {**OK, "confirm_customer_id": None},  # mutant: typed id not compared
+                                  {**OK, "confirm_customer_id": None},
                                   {"customer_id": "../x", "confirm": True, "confirm_customer_id": "../x"}, {"confirm": True}])
 def test_confirm_and_id_required(tmp_path, body):
     e = world(tmp_path)
@@ -81,7 +81,7 @@ def test_confirm_and_id_required(tmp_path, body):
     assert e.cs.forgot == [] and rows(e) == []
 
 
-def test_audit_rows_and_no_echo(tmp_path):  # mutants: raw id in audit resource; id echoed in response; unregistered reason
+def test_audit_rows_and_no_echo(tmp_path):
     e = world(tmp_path)
     r = post(e.su)
     assert r.json() == {"done": True, "remaining": [], "customer": "C**21"}
@@ -92,14 +92,14 @@ def test_audit_rows_and_no_echo(tmp_path):  # mutants: raw id in audit resource;
     assert all(x["reason"] in REASONS for x in rows(e))
 
 
-def test_a_ref_store_that_cannot_answer_erases_nothing(tmp_path):  # the rows must name the ref before the act
+def test_a_ref_store_that_cannot_answer_erases_nothing(tmp_path):
     e = world(tmp_path)
     e.cs.ref_down = True
     assert post(e.su).status_code == 503 and e.cs.forgot == []
     assert [(x["outcome"], x["reason"], x["resource"]) for x in rows(e)] == [("failure", "call_state_unavailable", "customer:unresolved")]
 
 
-def test_partial_is_reported(tmp_path):  # mutant: partial reported as done
+def test_partial_is_reported(tmp_path):
     e = world(tmp_path)
     e.cs.result = {"done": False, "remaining": ["voiceprint"]}
     r = post(e.su)
@@ -108,7 +108,7 @@ def test_partial_is_reported(tmp_path):  # mutant: partial reported as done
 
 
 @pytest.mark.parametrize("mode", ["down", "garbage"])
-def test_call_state_failure_is_clean(tmp_path, mode):  # mutant: upstream text / id in the error
+def test_call_state_failure_is_clean(tmp_path, mode):
     e = world(tmp_path)
     if mode == "down":
         e.cs.down = True
@@ -125,7 +125,7 @@ def test_not_configured(tmp_path):
     assert post(e.session("su")).status_code == 503
 
 
-def test_summary_counts_only(tmp_path):  # mutant: upstream dict passed through
+def test_summary_counts_only(tmp_path):
     e = world(tmp_path)
     r = e.su.get("/api/admin/erasure/summary")
     assert r.json() == {"enrolled": 3, "opted_out": 2, "erased": 1}
@@ -133,7 +133,7 @@ def test_summary_counts_only(tmp_path):  # mutant: upstream dict passed through
     assert e.su.get("/api/admin/erasure/summary").status_code == 503
 
 
-def test_nav_only_for_superuser_and_admin():  # mutant: nav roles widened; admin holds every superuser power
+def test_nav_only_for_superuser_and_admin():
     for role in ("agent", "supervisor", "flow_designer"):
         assert "/admin/privacy" not in [n["path"] for n in authz.nav(role)]
     assert all("/admin/privacy" in [n["path"] for n in authz.nav(r)] for r in ("superuser", "admin"))
@@ -143,12 +143,12 @@ def test_typed_mismatch_error_is_uniform_and_echoes_nothing(tmp_path):
     e = world(tmp_path)
     a = post(e.su, {**OK, "confirm_customer_id": "C4822"})
     b = post(e.su, {**OK, "confirm": False})
-    strip = lambda r: re.sub(r'"ref":"[A-Z0-9]+"', "", r.text)  # a random support ref differs per response
+    strip = lambda r: re.sub(r'"ref":"[A-Z0-9]+"', "", r.text)
     assert a.status_code == b.status_code == 422 and strip(a) == strip(b)
     assert "C4822" not in a.text and CID not in a.text and e.cs.forgot == []
 
 
-def test_rate_limited_to_three_a_minute_per_session_and_audited(tmp_path):  # mutant: limit 30 / no limit
+def test_rate_limited_to_three_a_minute_per_session_and_audited(tmp_path):
     e = world(tmp_path)
     assert [post(e.su).status_code for _ in range(3)] == [200, 200, 200]
     r = post(e.su)
@@ -163,7 +163,7 @@ def test_invalid_requests_do_not_spend_the_rate_limit(tmp_path):
     assert post(e.su).status_code == 200
 
 
-def test_get_on_the_erase_route_has_no_effect(tmp_path):  # mutant: a GET handler that erases
+def test_get_on_the_erase_route_has_no_effect(tmp_path):
     e = world(tmp_path)
     assert e.su.get("/api/admin/erasure").status_code in (404, 405)
     assert e.cs.forgot == [] and rows(e) == []

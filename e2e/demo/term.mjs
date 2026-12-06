@@ -1,5 +1,5 @@
-// Terminal demos (the EV set). Same pattern as prompt-promotion-gate (j8, owner-accepted 2026-11-27): every command runs OFF CAMERA first, then each
-// narrated screen is a plain page that shows one real command and its real output. Not a live terminal. Nothing is typed on camera.
+// Terminal demos: every command runs OFF CAMERA first, then each narrated screen is a plain page that shows one real command and its real output.
+// Nothing is typed on camera.
 // A spec gives: its commands (cmds), a run(sh) that runs them and returns { key: { cmd?, out, code } }, and the chapters to narrate.
 // Dry run: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 shows every screen as "(dry run: not run)" and runs no command.
 // Commands run in DEMO_REPO (default: the checkout this spec is in) with DEMO_PY (default .venv/bin/python); a linked worktree needs both set.
@@ -15,7 +15,6 @@ const HERE = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 export const REPO = process.env.DEMO_REPO ?? HERE;
 export const PY = process.env.DEMO_PY ?? '.venv/bin/python';
 
-// command output for the screen: no colour codes, hex ids cut, the home folder as ~
 export const tidy = (text) => text.replace(/\x1b\[[0-9;]*m/g, '').replace(/[0-9a-f]{12,}/g, (m) => '••••••••' + m.slice(-4)).replaceAll(process.env.HOME ?? '\0', '~').trimEnd();
 export const tail = (text, n) => text.split('\n').slice(-n).join('\n');
 export const head = (text, n) => text.split('\n').slice(0, n).join('\n');
@@ -41,7 +40,6 @@ export function gateWorktree(gate) {
   return at;
 }
 
-// one terminal screen: the command, its output, an optional note. Plain page, console light look, element.style only
 export const term = (page, { cmd, out = '', note = '' }) => page.evaluate(([s, L]) => {
   document.getElementById('term')?.remove();
   const mk = (parent, css, text, id) => { const e = document.createElement('div'); e.style.cssText = css; if (text) e.textContent = text; if (id) e.id = id; parent.append(e); return e; };
@@ -69,7 +67,7 @@ export function terminalDemo(cfg) {
     const shots = dry ? Object.fromEntries(Object.entries(cfg.cmds).map(([k, cmd]) => [k, { cmd, out: '(dry run: not run)' }])) : await cfg.run(sh);
     for (const k of Object.keys(shots)) shots[k] = { ...shots[k], out: tidy(shots[k].out ?? '') };
     for (const ch of cfg.chapters) for (const sc of ch.screens) if (!shots[sc.shot]) throw new Error(`screen "${sc.shot}" has no shot: add it to cmds and to what run() returns`);
-    writeFileSync(`${kase.dir}/outputs.json`, JSON.stringify(shots, null, 2)); // what the screens show, for the README and a review
+    writeFileSync(`${kase.dir}/outputs.json`, JSON.stringify(shots, null, 2));
 
     const lines = loadLines(cfg.id);
     const log = { marker: 0, cues: [] };
@@ -78,7 +76,7 @@ export function terminalDemo(cfg) {
     try {
       await t.setContent('<!doctype html><title>Terminal</title><body style="margin:0"></body>');
       await t.bringToFront();
-      await pause(t, 2000); // after a long cmds run the new window's first frames are not full size yet, so the black marker would read grey
+      await pause(t, 2000);
       await n.marker();
       await test.step('open', async () => {
         if (cfg.intro.cold) await card(t, { title: cfg.intro.coldTitle, subtitle: cfg.intro.coldSubtitle }, { n, say: cfg.intro.cold });

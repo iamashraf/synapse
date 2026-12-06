@@ -20,7 +20,7 @@ def make_root(tmp_path):
     shutil.copy(STACK, root / "scripts" / "stack.sh")
     for f in ("compose.yaml", "compose.mtls.yaml", "compose.demo.yaml", "compose.demo-mtls.yaml", "compose.studio-ant-login.yaml", "compose.console-tls.yaml"):
         shutil.copy(REPO / "deploy" / f, root / "deploy" / f)
-    app_id = root / "scripts" / "app_src_id.sh"  # the real one needs a git tree; the fake podman's label matches this id
+    app_id = root / "scripts" / "app_src_id.sh"
     app_id.write_text("#!/bin/sh\necho src1\n")
     app_id.chmod(0o755)
     for name, target in ((".venv", Path(sys.prefix)), ("synapse", REPO / "synapse"), ("scripts/audit_verify.py", REPO / "scripts" / "audit_verify.py")):
@@ -59,7 +59,7 @@ def test_ensure_secrets_creates_everything_once_mode_600(tmp_path):
     assert r.stdout.strip().endswith("ensure-secrets ok")
     fs = secret_files(root)
     keys = {p.relative_to(root).as_posix() for p in fs if p.name == "k0001.key"}
-    assert keys == {f".secrets/audit/{d}/k0001.key" for d in ("callstate", "studio", "tools")}   # tools: ensure-secrets forces STACK_DEMO=1
+    assert keys == {f".secrets/audit/{d}/k0001.key" for d in ("callstate", "studio", "tools")}
     assert {p.name for p in fs} >= {".env", "staff_token", "dob_pepper", ".lock", "token", "gateway_token", "read_token", "write_token"}
     for p in fs:
         assert stat.S_IMODE(p.stat().st_mode) == 0o600, p
@@ -73,7 +73,7 @@ def test_ensure_secrets_creates_everything_once_mode_600(tmp_path):
     for data in before.values():
         for tok in re.findall(r"[0-9A-Za-z+/=_-]{16,}", data.decode(errors="ignore")):
             assert tok not in out
-    assert not log.exists()  # no compose, no container
+    assert not log.exists()
 
 
 def test_the_tools_audit_key_is_made_only_under_stack_demo(tmp_path):
@@ -85,7 +85,7 @@ def test_the_tools_audit_key_is_made_only_under_stack_demo(tmp_path):
     assert stat.S_IMODE(tools.stat().st_mode) == 0o600
     before = tools.read_bytes()
     assert run(root, env, "recreate", "callstate", STACK_DEMO="1").returncode == 0
-    assert tools.read_bytes() == before   # made once, never rotated
+    assert tools.read_bytes() == before
 
 
 def test_recreate_only_uses_up_no_deps_force_recreate(tmp_path):
@@ -132,13 +132,13 @@ def test_the_open_trace_link_is_https_under_stack_mtls_and_a_set_value_wins(tmp_
     assert run(root, env, "recreate", "console", STACK_MTLS="1", CONSOLE_TRACE_URL="http://lf.example:3000").returncode == 0
     assert "TRACE=[http://lf.example:3000]" in log.read_text()
     log.unlink()
-    assert run(root, env, "recreate", "console", STACK_MTLS="1", CONSOLE_TRACE_URL="").returncode == 0  # set and empty: no link, as before
+    assert run(root, env, "recreate", "console", STACK_MTLS="1", CONSOLE_TRACE_URL="").returncode == 0
     assert "TRACE=[]" in log.read_text()
 
 
 def test_up_and_recreate_take_the_trace_link_default_from_one_place():
     t = STACK.read_text()
-    assert len(re.findall(r"^\s*console_trace_url$", t, re.M)) == 2  # called by up and by recreate
+    assert len(re.findall(r"^\s*console_trace_url$", t, re.M)) == 2
     assert "CONSOLE_TRACE_URL-http://127.0.0.1:3000" not in t
 
 
@@ -220,7 +220,7 @@ def test_recreate_accepts_every_name_rotate_prints_including_customer_under_demo
     assert r.returncode == 0, r.stderr
     assert "up -d --no-deps --force-recreate" in log.read_text() and "customer" in log.read_text()
     log.unlink()
-    assert run(root, env, "recreate", "customer").returncode == 2  # not defined without the demo overlay
+    assert run(root, env, "recreate", "customer").returncode == 2
 
 
 def test_recreate_of_livekit_passes_without_stack_mtls_and_refuses_with_it(tmp_path):
@@ -232,7 +232,7 @@ def test_recreate_of_livekit_passes_without_stack_mtls_and_refuses_with_it(tmp_p
     r = run(root, env, "recreate", "livekit", STACK_MTLS="1")
     assert r.returncode == 2 and "livekit-tls shares livekit's network namespace" in r.stderr and "Nothing done" in r.stderr
     assert "up -d" not in log.read_text()
-    r = run(root, env, "recreate", "livekit", "livekit-tls", STACK_MTLS="1")  # the combined up that failed live is refused too
+    r = run(root, env, "recreate", "livekit", "livekit-tls", STACK_MTLS="1")
     assert r.returncode == 2 and "up -d" not in log.read_text()
 
 
@@ -257,8 +257,8 @@ def test_recreate_refuses_a_netns_parent_before_stopping_anything_even_without_t
         r = run(root, env, "recreate", "callstate", svc)
         assert r.returncode == 2 and f"{side} shares {svc}'s network namespace" in r.stderr, r.stderr
     calls = log.read_text().splitlines()
-    assert calls and all(c == "ps -a --format {{.Names}}" for c in calls), calls  # no compose call: nothing stopped or removed
-    assert not (root / ".secrets").exists()  # refused before ensure_secret_files rewrites livekit/keys
+    assert calls and all(c == "ps -a --format {{.Names}}" for c in calls), calls
+    assert not (root / ".secrets").exists()
 
 
 CONSOLE_TLS = {"STACK_MTLS": "1", "STACK_CONSOLE_TLS": "1"}
@@ -309,7 +309,7 @@ def test_precheck_and_the_refusals_of_other_sidecars_remove_nothing(tmp_path):
     assert r.returncode == 2 and "livekit-tls shares livekit's network namespace" in r.stderr
     r = run(root, env, "recreate", "console", FAKE_IMAGE_LABEL="old", **CONSOLE_TLS)
     assert r.returncode == 1 and "stale synapse-app image" in r.stderr
-    r = run(root, env, "recreate", "console", STACK_MTLS="1")  # the shell forgot the flag: it could not create the sidecar again
+    r = run(root, env, "recreate", "console", STACK_MTLS="1")
     assert r.returncode == 2 and "STACK_CONSOLE_TLS=1" in r.stderr
     assert changes(log) == []
 
@@ -332,7 +332,7 @@ def test_console_tls_without_a_podman_list_fails_closed_only_under_its_flag(tmp_
     r = run(root, env, "precheck", "console", **CONSOLE_TLS)
     assert r.returncode == 2 and "whether console-tls" in r.stderr
     assert run(root, env, "precheck", "console").returncode == 0
-    assert run(root, env, "precheck", "console-tls", STACK_MTLS="1").returncode == 2  # without the flag there is no such service
+    assert run(root, env, "precheck", "console-tls", STACK_MTLS="1").returncode == 2
 
 
 def test_down_from_a_shell_without_the_flag_removes_the_console_sidecar_first(tmp_path):
@@ -357,7 +357,7 @@ def test_recreate_warns_about_an_orphan_container_and_removes_nothing(tmp_path):
 def test_the_netns_parser_matches_every_compose_file():
     import yaml
 
-    class Loader(yaml.SafeLoader):  # compose's merge tags (compose.local-models.yaml uses !override)
+    class Loader(yaml.SafeLoader):
         pass
     Loader.add_constructor("!override", lambda ld, n: ld.construct_sequence(n) if isinstance(n, yaml.SequenceNode) else ld.construct_mapping(n))
     want = set()
@@ -377,8 +377,8 @@ def test_recreate_refuses_a_stale_app_image_for_the_app_services(tmp_path):
         r = run(root, env, "recreate", svc, FAKE_IMAGE_LABEL="old")
         assert r.returncode == 1 and "the stack is up on a stale synapse-app image (label old, code src1)" in r.stderr, svc
     assert not log.exists()
-    assert run(root, env, "recreate", "langfuse-redis", FAKE_IMAGE_LABEL="old").returncode == 0  # not an app-image service
-    assert run(root, env, "recreate", "callstate").returncode == 0  # matching label
+    assert run(root, env, "recreate", "langfuse-redis", FAKE_IMAGE_LABEL="old").returncode == 0
+    assert run(root, env, "recreate", "callstate").returncode == 0
 
 
 def test_recreate_rejects_an_empty_service_name_before_any_podman_call(tmp_path):
@@ -390,15 +390,15 @@ def test_recreate_rejects_an_empty_service_name_before_any_podman_call(tmp_path)
 
 
 def test_recreate_fails_closed_when_podman_ps_gives_no_list(tmp_path):
-    root, env, log = make_root(tmp_path)  # the plain fake prints nothing for ps
+    root, env, log = make_root(tmp_path)
     r = run(root, env, "recreate", "livekit")
     assert r.returncode == 2 and "podman ps -a gave no container list" in r.stderr and "livekit-tls" in r.stderr
     assert "up -d" not in log.read_text()
-    (tmp_path / "bin" / "podman").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexit 125\n')  # podman errors
+    (tmp_path / "bin" / "podman").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexit 125\n')
     r = run(root, env, "recreate", "langfuse-web")
     assert r.returncode == 2 and "podman ps -a gave no container list" in r.stderr
     assert "up -d" not in log.read_text()
-    assert run(root, env, "recreate", "langfuse-redis").returncode != 2  # not a netns parent: no list needed
+    assert run(root, env, "recreate", "langfuse-redis").returncode != 2
 
 
 def test_precheck_runs_the_refusals_and_writes_nothing(tmp_path):
@@ -447,7 +447,7 @@ def test_rotate_of_a_netns_parent_refuses_before_writing_the_value(tmp_path, mon
 @pytest.mark.parametrize("flag,sidecar,rotated", [("1", True, True), ("1", False, True), (None, True, False)])
 def test_rotate_of_a_console_secret_goes_through_the_sidecar_handling(tmp_path, monkeypatch, flag, sidecar, rotated):
     root, env, _ = make_root(tmp_path)
-    log = console_podman(tmp_path, sidecar=sidecar)  # no sidecar: what a failed recreate leaves
+    log = console_podman(tmp_path, sidecar=sidecar)
     monkeypatch.setenv("PATH", env["PATH"])
     monkeypatch.setenv("STACK_MTLS", "1")
     for k in ("STACK_DEMO", "STUDIO_USE_ANT_LOGIN", "STACK_CONSOLE_TLS"):
@@ -493,7 +493,6 @@ def test_stack_otel_up_and_recreate_refuse_before_any_other_step(tmp_path):
 
 
 def test_status_lists_the_stt_relay_under_stack_mtls_only(tmp_path):
-    # builder voice input needs stt-relay (compose.mtls.yaml); status must show it missing instead of reporting a healthy stack
     root, env, _ = make_root(tmp_path)
     with_mtls = run(root, env, "status", STACK_MTLS="1").stdout
     assert any(line.split()[:1] == ["stt-relay"] for line in with_mtls.splitlines()), with_mtls
@@ -503,11 +502,11 @@ def test_status_lists_the_stt_relay_under_stack_mtls_only(tmp_path):
 def test_voice_enrol_set_on_a_recreate_reaches_compose_and_callstate_reads_it_from_there(tmp_path):
     root, env, log = make_root(tmp_path)
     assert run(root, env, "recreate", "callstate", SYNAPSE_VOICE_ENROL="1").returncode == 0
-    assert "ENROL=[1]" in log.read_text()  # stack.sh neither blanks nor filters it
+    assert "ENROL=[1]" in log.read_text()
     log.unlink()
     assert run(root, env, "recreate", "callstate").returncode == 0
     assert "ENROL=[]" in log.read_text()
     import yaml
     services = yaml.safe_load((REPO / "deploy" / "compose.yaml").read_text())["services"]
-    assert services["callstate"]["environment"]["SYNAPSE_VOICE_ENROL"] == "${SYNAPSE_VOICE_ENROL:-}"  # unset or empty = off
+    assert services["callstate"]["environment"]["SYNAPSE_VOICE_ENROL"] == "${SYNAPSE_VOICE_ENROL:-}"
     assert [n for n, d in services.items() if "SYNAPSE_VOICE_ENROL" in str(d.get("environment", {}))] == ["callstate"]

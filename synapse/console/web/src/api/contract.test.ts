@@ -12,7 +12,6 @@ const LATER = (route: { path: string }) => route.path === '/api/events';
 const graph = fixtureGraph('card-lost');
 const ids = { name: 'card-lost', version: 'v002' };
 
-/** One valid call per endpoint, as admin. Each answer is parsed by the endpoint's own parser inside request(). */
 const calls: Readonly<Record<string, () => Promise<unknown>>> = {
   login: () => request(endpoints.login, { body: { username: 'ari', password: 'fixture-pass' } }),
   logout: () => request(endpoints.logout),

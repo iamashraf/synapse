@@ -20,7 +20,6 @@ function ended(r: HandledCall): { readonly tone: Tone; readonly text: string; re
   return { tone: 'unverified', icon: 'minus', text: m.notRecorded };
 }
 
-// How it ended comes second: on a phone the table scrolls inside its panel and the outcome is in the first screen of it
 const columns: readonly Column<HandledCall>[] = [
   { id: 'at', header: m.columns.at, cell: (r) => <span className="mycalls-nowrap">{r.at === null ? m.unknownTime : formatDateTime(r.at)}</span> },
   { id: 'ended', header: m.columns.ended, cell: (r) => { const e = ended(r); return <Pill tone={e.tone} {...(e.icon === undefined ? {} : { icon: e.icon })}>{e.text}</Pill>; } },

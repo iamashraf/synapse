@@ -82,7 +82,7 @@ def _preview(body: str) -> str:
     """Mask, then cut: a cut first could leave "2025" of a card as a plain year. Only a window 4x the preview is masked, so the cost
     is bounded; a number straddling the window edge starts past the cut, and a run reaching from before the cut to past the edge
     still holds 4+ digits inside the window, so it is withheld. A placeholder the cut splits ("[numb") is dropped whole.
-    shortcut: a cue far down the same line (past the window) no longer reaches a year before the cut; document text only."""
+    """
     text = mask_display(body.strip()[:PREVIEW * 4], years=True)[:PREVIEW]
     return text[:text.rfind("[")] if text.rfind("[") > text.rfind("]") else text
 
@@ -234,7 +234,7 @@ class DocStore:
             stale = [p for p in (self.withdrawn.glob(f"*{SIDECAR}") if self.withdrawn.is_dir() else [])
                      if not (self.withdrawn / f"{p.name.removesuffix(SIDECAR)}.md").is_file()]
             try:
-                _write_synced(tmp, text, 0o666)   # write_text's mode: the umask decides, as before
+                _write_synced(tmp, text, 0o666)
                 passages._parse(tmp)
                 for p in stale:
                     p.unlink()

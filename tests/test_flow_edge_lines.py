@@ -1,4 +1,4 @@
-"""Edge lines (Task 6b): a transition may name the fixed line spoken when that edge is taken."""
+"""Edge lines: a transition may name the fixed line spoken when that edge is taken."""
 import json
 
 import pytest
@@ -24,7 +24,6 @@ def codes(doc):
 
 
 def test_a_flow_without_edge_lines_keeps_its_hash():
-    # the lines field is left out of the canonical form while empty, so every published hash stays valid
     assert b'"lines"' not in loader.canonical(mutate())
 
 
@@ -66,13 +65,13 @@ def test_built_line_cannot_be_a_step_line():
 
 def test_precedence_edge_line_wins_over_the_targets_entry_line():
     doc = mutate(with_lines(lost_card={"handoff_front_door": "BACK_AT_MENU"}))
-    assert machine.entry_line(doc, "lost_card", "handoff_front_door") == "BACK_AT_MENU"  # not GREETING
+    assert machine.entry_line(doc, "lost_card", "handoff_front_door") == "BACK_AT_MENU"
 
 
 def test_precedence_without_an_edge_line_the_targets_entry_line_applies():
     doc = mutate()
     assert machine.entry_line(doc, "lost_card", "handoff_front_door") == "GREETING"
-    assert machine.entry_line(doc, "front", "handoff_lost_card") is None  # the target has no entry_line
+    assert machine.entry_line(doc, "front", "handoff_lost_card") is None
 
 
 def test_call_start_speaks_the_start_steps_entry_line():
@@ -83,7 +82,7 @@ def test_graph_view_carries_edge_lines_and_round_trips():
     doc = mutate(with_lines(freeze_confirm={"no": "FREEZE_NOT_CONFIRMED"}, front={"handoff_lost_card": "TRANSFER_LINE"}))
     view = graph_view(doc)
     assert {"from": "freeze_confirm", "event": "no", "to": "lost_card", "line": "FREEZE_NOT_CONFIRMED"} in view["edges"]
-    assert {"from": "freeze_confirm", "event": "yes", "to": "lost_card"} in view["edges"]  # no key when no line
+    assert {"from": "freeze_confirm", "event": "yes", "to": "lost_card"} in view["edges"]
     assert all("lines" not in n for n in view["nodes"])
     for v in (view, json.loads(json.dumps(view))):
         assert loader.sha256(from_graph_view(v)) == loader.sha256(doc)
@@ -100,7 +99,6 @@ def test_graph_view_refuses_lines_on_a_node_and_a_non_string_line():
         from_graph_view(view)
 
 
-# ---- the catalogue against the code ----------------------------------------------------------------------------
 
 def test_every_constant_line_id_is_a_string_constant_of_the_worker_lines():
     for line_id in DEFAULT.line_ids:

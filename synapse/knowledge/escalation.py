@@ -23,7 +23,7 @@ Trigger = Literal["caller_request", "knowledge_refused", "regulated_topic", "low
 
 def regulated_topic(text: str) -> str | None:
     """The first regulated topic the caller's words touch. Every pattern is word-bounded; stems take suffixes ("complain\\w*") or an
-    explicit list ("investing" and "investment", not "investigate"). shortcut: English forms only, widen when a real call shows a miss."""
+    explicit list ("investing" and "investment", not "investigate")."""
     return next((k for k, p in REGULATED_TOPICS.items() if p.search(text.replace("’", "'"))), None)
 
 

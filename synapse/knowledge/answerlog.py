@@ -39,7 +39,7 @@ def _z(t: datetime) -> str:
 
 
 def _zs(v: str) -> str:
-    """A stored time in the Z form: rows an older release wrote carry +00:00."""
+    """A stored time in the Z form."""
     return v[:-6] + "Z" if v.endswith("+00:00") else v
 
 
@@ -82,8 +82,8 @@ class AnswerRecord(BaseModel):
         return v
 
 
-MISS_DAYS = 14   # the misses window is fixed
-MISS_ROWS = 5000   # most rows one read scans. shortcut: a busier 14 days counts only the newest 5000; split by agent if that ever bites
+MISS_DAYS = 14
+MISS_ROWS = 5000   # most rows one read scans
 MISS_REASONS = ("not_in_corpus", "failed_check", "partial", "low_grounding", "reviewed_incorrect")
 
 
@@ -125,7 +125,7 @@ class AnswerLog:
         db.execute("PRAGMA secure_delete=ON")  # per connection: a purge zeroes the freed pages, so the text leaves the file
         db.row_factory = sqlite3.Row
         try:
-            with db:   # commits on a clean exit, rolls back on an error
+            with db:
                 yield db
         finally:
             db.close()
@@ -229,7 +229,7 @@ class AnswerLog:
             grams = {tuple(w[i:i + k]) for i in range(len(w) - k + 1)}
             if k and any(tuple(h[i:i + k]) in grams for h in held for i in range(len(h) - k + 1)):
                 continue
-            rows.append({"question": mask_display(a["question"]),   # rows stored before a masker was added are masked again on the way out
+            rows.append({"question": mask_display(a["question"]),   # masked again on the way out
                          "verdict": a["review"]["verdict"], "answer_id": a["answer_id"],
                          "cited_docs": list(dict.fromkeys(p["document"] for p in a["passages"] if p["passage_id"] in a["cited"]))})
         Path(out).write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")

@@ -3,7 +3,6 @@ model, not spoken."""
 import functools
 import hashlib
 import sys
-from datetime import date
 from types import SimpleNamespace
 
 from synapse import specialists
@@ -26,33 +25,32 @@ ORDER_OTHER_DROPPED = "Tell me if you still want your other card replaced."
 FREEZE_UNKNOWN = ("I can't tell whether your card was frozen. Please don't assume either way. "
                   "Check your card in the banking app, or ask me again in a moment.")
 KEYPAD_ENTRY = SPOKEN["KEYPAD_ENTRY"]
-ENTRY_FAILED = "You're now with the right team. What do you need?"  # the transfer happened but its line could not be said
+ENTRY_FAILED = "You're now with the right team. What do you need?"
 BACK_AT_MENU = "You're back at the main menu. What else can I help you with?"
 FINISH_FIRST = "Let me finish this request first. Then I can transfer you."
 MODEL_TROUBLE = "Sorry, I'm having trouble getting an answer. Please give me a moment, or say that again."
-FILTER_APOLOGY = MODEL_TROUBLE  # an output check failed; the same words, so the fixed set holds them once
+FILTER_APOLOGY = MODEL_TROUBLE
 MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this call. Please call back in a few minutes. Goodbye."
-TTS_DOWN_TEXT = "Sorry, I'm having trouble with my voice."  # played from a recording; a person is asked for next (faults.py)
-STT_DOWN_TEXT = "Sorry, I'm having trouble hearing you."  # FAULT_HANDOFF follows: a person takes the call
-LAPSE = "I haven't heard from you, so I'm going to end the call now. Goodbye."  # before a hang-up after silence
-TURN_LIMIT = "We've covered a lot on this call, so I'm going to end it here. Please call again if you need anything else. Goodbye."  # a step's turn cap
-STILL_THERE = "Are you still there?"  # the first SPEECH_AWAY_TIMEOUT of silence (workers/away.py); the second gets LAPSE
-FEEDBACK_ASK = "Before you go, how was your call with us today?"  # the caller is done (workers/closing.py): asked once per call
-GOODBYE = "Thanks for calling Synapse Bank. Goodbye."  # after the feedback answer, a refusal or silence; then the call ends
-# Waiting lines: short, said as a person would, never promising an outcome, no number words (they would be masked in the
-# transcript). FILLER is (first, follow-up); the follow-up is in no other pool, so a long wait never repeats a line.
+TTS_DOWN_TEXT = "Sorry, I'm having trouble with my voice."
+STT_DOWN_TEXT = "Sorry, I'm having trouble hearing you."
+LAPSE = "I haven't heard from you, so I'm going to end the call now. Goodbye."
+TURN_LIMIT = "We've covered a lot on this call, so I'm going to end it here. Please call again if you need anything else. Goodbye."
+STILL_THERE = "Are you still there?"
+FEEDBACK_ASK = "Before you go, how was your call with us today?"
+GOODBYE = "Thanks for calling Synapse Bank. Goodbye."
+# Waiting lines: never promise an outcome, no number words (they would be masked in the transcript).
 FILLER = ("Right, let me check that for you.", "Still looking, thanks for waiting.")
-FILLER_FIRST = (FILLER[0], "Let me have a look.", "Bear with me a moment.", "Let me just pull that up.")  # first-fire variants, rotated per call (SPEECH_FILLER_VARIANTS, on by default)
+FILLER_FIRST = (FILLER[0], "Let me have a look.", "Bear with me a moment.", "Let me just pull that up.")
 FILLERS = frozenset((*FILLER, *FILLER_FIRST))  # every waiting line: never a turn's answer
-DIGIT_PROMPTS: frozenset[str] = frozenset()  # fixed lines that ask the caller to read digits; hearing one arms the digit pace. None yet: voice-auth adds them
-FILLER_DELAY = 0.6  # seconds of silence before the first filler (SPEECH_FILLER_DELAY); a knowledge turn that goes to the model says it at once
-FILLER_INTERVAL = 3.4  # seconds between fillers
+DIGIT_PROMPTS: frozenset[str] = frozenset()  # fixed lines that ask the caller to read digits; hearing one arms the digit pace
+FILLER_DELAY = 0.6  # seconds of silence before the first filler (SPEECH_FILLER_DELAY)
+FILLER_INTERVAL = 3.4
 from synapse.workers.escalation_lines import ESCALATION, FAULT_GAVE_UP, FAULT_HANDOFF, FAULT_NO_TEAM, FAULT_RETRY, UNAVAILABLE, escalation_line  # noqa: F401  (re-exported)
 RESUME_LINE = "Sorry, I lost the line for a moment. I'm back."
 RESUME_CONTINUE = ("The line dropped and you took over. Use the handoff note. Do not repeat anything already done. "
                    "Ask the caller what they still need.")
 KNOWLEDGE_DOWN = "Sorry, I can't look that up right now. Please try again in a moment."
-TOOL_UNAVAILABLE = "Sorry, I can't get that information right now. Please try again in a moment."  # a typed connector tool failed
+TOOL_UNAVAILABLE = "Sorry, I can't get that information right now. Please try again in a moment."
 WAITING_NOTICE = ("Our team hasn't picked up yet, and I can't help while you wait. You can keep holding, or say carry on and I'll "
                   "help you myself. You can also start a chat or call back later.")
 BANK_DOWN = "Sorry, I can't reach the bank right now. Please try again in a moment."
@@ -71,19 +69,19 @@ SYSTEM_LINES_NOTE = ("Lines the system speaks (read-backs, transfer lines, outco
                      "of the call record is final and true: anything listed there was completed, even though you have no tool "
                      "for it yourself, and you never say it may not have happened. A read-back alone is not a completed action. "
                      "Assistant messages that start with [<name> team] were said by that team, not by you.")
-_HOW = {"voice_verified": "by voice", "strong_verified": "fully (the keypad, or voice and date of birth)"}  # said of the tier, not the route
+_HOW = {"voice_verified": "by voice", "strong_verified": "fully (the keypad, or voice and date of birth)"}
 _VERIFIED_NOTE = ("Call system update: the caller HAS verified {how} (tier: {tier}). This is a fact from the "
                   "call system and overrides anything said earlier in this call about verification: do not say the caller is "
                   "unverified and do not ask them to verify. Use your tools for what they ask.")
 _UNVERIFIED_NOTE = ("Call system update: the caller is not verified. Bank actions and lookups of earlier calls need "
                     "verification on the on-screen keypad first.")
 SYSTEMS_DOWN = "Sorry, I can't check that right now. Please use the keypad on the page."
-ID_PLACEHOLDER = "[customer ID]"  # what the session sees in place of the spoken ID (and anything said with it)
+ID_PLACEHOLDER = "[customer ID]"
 ASK_CUSTOMER_ID = "To verify you by voice, please say your customer I D."
 REASK_ID = "Sorry, I didn't catch that. Please say your customer I D again."
 VOICE_RETRY = "That didn't match. Please say your customer I D once more."
 VOICE_OK = "Thanks, you're verified."
-VOICE_OK_AS_STRONG = "We have confirmed it is you."  # with SYNAPSE_VOICE_AS_STRONG on, a voice match is all the caller is asked for
+VOICE_OK_AS_STRONG = "We have confirmed it is you."
 VOICE_FAILED = SPOKEN["VOICE_FAILED"]
 ENROL_ASK = "Would you like me to recognise your voice next time? I would keep a voice profile, not a recording, only to check it's you on later calls, until you ask me to delete it. You can say forget my voice any time."
 ENROL_ASK_AGAIN = "Sorry, I need a plain yes or no. Shall I keep a voice profile to recognise you next time?"
@@ -105,8 +103,8 @@ FORGET_OK = "Done. What I saved from your earlier calls and your voice profile a
 FORGET_PARTIAL = "Part of that didn't finish, so some data is still there. Please ask me to try again."
 FORGET_REFUSED = "I can only do that once you are fully verified."
 FORGET_ASK_AGAIN = "Sorry, I need a plain yes or no. Shall I delete it?"
-CARD_STATUSES = ("active", "frozen")  # the statuses in the bank's seed data
-CARD_KINDS = ("debit", "credit")  # the kinds in the bank's seed data (synapse/callstate/app.py); code speaks only these
+CARD_STATUSES = ("active", "frozen")
+CARD_KINDS = ("debit", "credit")  # code speaks only these
 
 
 def transfer_line(target: str) -> str:
@@ -118,7 +116,7 @@ def transfer_line(target: str) -> str:
 def _menu(name: str) -> str:
     if name in specialists.names():
         return specialists.get(name).menu
-    from synapse.workers import studio_agent  # a pinned studio agent; imported here: it imports this module
+    from synapse.workers import studio_agent
     return studio_agent.menu(name)
 
 
@@ -137,7 +135,7 @@ def verification_note(tier: str) -> str:
 
 
 def step_goal_note(goal: str) -> str:
-    """The flow step's goal, publisher-approved and checked at publish; a note, so the cached instructions stay the same."""
+    """The flow step's goal, publisher-approved and checked at publish."""
     return f"Step goal: {goal}"
 
 
@@ -154,8 +152,7 @@ def verify_first(target: str) -> str:
 
 
 def verify_via_front_door() -> str:
-    """The same refusal for an agent with no verify_caller tool: the move it has is the way back to the front door,
-    which can verify. A fixed string: nothing from the caller or call-state is echoed."""
+    """The same refusal for an agent with no verify_caller tool: the way back to the front door. A fixed string."""
     return "Refused: the caller must verify first, and you cannot verify here. Call transfer with target front_door so the caller can verify, then they can ask again."
 
 
@@ -168,9 +165,9 @@ MASKED = "****"
 
 
 def _card_words(kind: str, last4: str) -> str:
-    if kind not in CARD_KINDS:  # the kind comes from bank data and is spoken by code: never free text
+    if kind not in CARD_KINDS:  # bank data spoken by code: never free text
         raise ValueError("unknown card kind")
-    if last4 == MASKED:  # call-state masks the last four below strong_verified (a voice match): say no digits
+    if last4 == MASKED:  # masked below strong_verified: say no digits
         return f"{kind} card"
     if not (len(last4) == 4 and last4.isascii() and last4.isdigit()):
         raise ValueError("last4 must be four digits")
@@ -181,7 +178,7 @@ def readback(kind: str, last4: str) -> str:
     return f"I'll freeze your {_card_words(kind, last4)}. Shall I go ahead?"
 
 
-def action_not_confirmed() -> str:  # the account actions' lines are functions, not constants: not in the pre-rendered fixed set
+def action_not_confirmed() -> str:
     return "Okay, I haven't done that. What would you like to do?"
 
 
@@ -211,7 +208,7 @@ def order_unknown() -> str:
     return "I can't tell whether the replacement was ordered. Please check in the banking app, or ask me again in a moment."
 
 
-def review_hold() -> str:  # a staff review holds the action: said by code while a colleague decides
+def review_hold() -> str:
     return "Before I go ahead, a colleague needs to check this. Please stay on the line, it should only take a minute."
 
 
@@ -232,7 +229,7 @@ def review_cancelled() -> str:
     return "Okay, I've stopped that, so nothing has changed. What would you like to do?"
 
 
-def detail_corrected() -> str:  # a colleague corrected the card: said by code before the new read-back
+def detail_corrected() -> str:
     return "Sorry, a colleague has just corrected that. Let me check it with you again."
 
 
@@ -263,7 +260,7 @@ def cards_note(cards: list[dict]) -> str:
 
 
 def knowledge_refusal() -> str:
-    """The line for a question the bank's information does not answer; the menus come from the specialist registry."""
+    """The line for a question the bank's information does not answer."""
     menus = [s.menu for s in specialists.SPECIALISTS]
     joined = menus[0] if len(menus) == 1 else " or ".join(menus) if len(menus) == 2 else ", ".join(menus[:-1]) + ", or " + menus[-1]
     return f"Sorry, I don't have that in our bank's information. I can help with {joined}."
@@ -274,26 +271,22 @@ def filler(step: int) -> str | None:
 
 
 def filler_offset(call_id: str) -> int:
-    """Where the call's first-filler rotation starts, from its id alone, so calls open differently and a replacement
-    worker starts at the same line. sha256 byte 1, not byte 0: call_voice uses byte 0, and sharing it would tie the opener
-    to the voice. No id (a test, a tool): 0."""
+    """Where the call's first-filler rotation starts, from its id alone, so a replacement worker starts at the same line.
+    sha256 byte 1, not byte 0: call_voice uses byte 0. No id: 0."""
     return hashlib.sha256(call_id.encode()).digest()[1] % len(FILLER_FIRST) if call_id else 0
 
 
 def filler_source(deps, variants: bool, delay: float = 0.0):
     """The callable for with_filler. With variants on, the first fire rotates through FILLER_FIRST from the call's
-    filler_offset by a count on the call's deps, taken when it fires (a fast tool never uses one up); later fires and the
-    default are FILLER."""
+    filler_offset by a count on the call's deps; later fires and the default are FILLER."""
     def source(step: int) -> str | None:
         if variants and step == 0:
             deps.filler_fired += 1
-            # shortcut: filler_fired is in worker memory, so a replacement worker restarts at the offset and can repeat
-            # the line said just before the hand-over once; persist the count in call-state if that is ever heard
             n = (filler_offset(getattr(deps, "call_id", "")) + deps.filler_fired - 1) % len(FILLER_FIRST)
             line, line_id = FILLER_FIRST[n], f"first.{n}"
         else:
             line, line_id = filler(step), f"step.{step}"
-        if line:  # the line id and the wait, never the words
+        if line:
             emit_span("filler", {"synapse.filler.line": line_id, "synapse.filler.step": step, "synapse.filler.delay_s": delay},
                       getattr(deps, "call_id", ""))
         return line
@@ -301,9 +294,8 @@ def filler_source(deps, variants: bool, delay: float = 0.0):
 
 
 def fixed_lines() -> tuple[str, ...]:
-    """Every line of constant text that code speaks (or the model's fixed lines inside a reply), the transfer lines
-    included, in the order the text-to-speech cache is warmed. Lines with a variable part (the read-back) are not here.
-    A new constant line is added here on purpose; a test checks that none is left out."""
+    """Every line of constant text that code speaks, the transfer lines included, in the order the text-to-speech cache
+    is warmed. Lines with a variable part are not here."""
     targets = [specialists.FRONT_DOOR, *sorted(specialists.names())]
     return (GREETING, *(transfer_line(t) for t in targets), BACK_AT_MENU, ENTRY_FAILED, KEYPAD_ENTRY, HOP_LIMIT, TRANSFER_NOT_POSSIBLE,
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
@@ -313,10 +305,9 @@ def fixed_lines() -> tuple[str, ...]:
             ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, FAULT_HANDOFF, FAULT_RETRY, FAULT_GAVE_UP, FAULT_NO_TEAM, ENTRY_ASK, *(t for t in ESCALATION.values() if "{" not in t), *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))
 
 
-# The written-text set for channel "chat": the same names as this module, so a call site reads `deps.lines.X` and gets
-# the voice wording or the chat wording. Only what is worded for the ear differs: digits are written, no "say" or "call".
+# The written-text set for channel "chat": the same names as this module, so `deps.lines.X` gives the voice or chat wording.
 def _chat_card(kind: str, last4: str) -> str:
-    _card_words(kind, last4)  # the same checks as the spoken form: kind and last four are plain data or nothing is written
+    _card_words(kind, last4)
     return f"{kind} card ending {last4}"
 
 
@@ -332,16 +323,14 @@ CHAT.FAULT_NO_TEAM = "Sorry, I'm having trouble on my side and can't help any fu
 CHAT.FAULT_GAVE_UP = "I'm sorry, I can't reach a colleague right now. Please try again later."
 CHAT.readback = lambda kind, last4: f"I'll freeze your {_chat_card(kind, last4)}. Shall I go ahead?"
 CHAT.frozen_line = lambda kind, last4: f"Done. Your {_chat_card(kind, last4)} is now frozen."
-# Added by code to the prompt of a chat call (not a registry section: the registry's frozen text and hashes are untouched).
 _CHAT_PROMPT_NOTE = ("Channel: this is a written chat, not a phone call. Reply in short written text. Do not use spoken-style "
                     "fillers (\"um\", \"let me see\", \"one moment\"), and do not talk about hearing or speaking. There is no keypad in this "
                      "chat: wherever your instructions mention the keypad, tell the caller to type the answer here in the chat, or to ask for a person.")
 CHAT.PROMPT_NOTE = _CHAT_PROMPT_NOTE
-# the only text the chat verification gate says or posts (workers/chat_verify.py); HELD is what the transcript shows for a secret
 CHAT.VERIFY = SimpleNamespace(
     **CHAT_VERIFY,
     REFUSED="I couldn't confirm who you are, so I can't continue with that request.",
-    DOWN="Sorry, I can't check who you are right now. Please try again in a few minutes.",  # not SYSTEMS_DOWN: a chat call has no keypad here
+    DOWN="Sorry, I can't check who you are right now. Please try again in a few minutes.",
     HELD={"id": "[customer ID withheld]", "dob": "[date of birth withheld]", "code": "[code withheld]"})
 
 
@@ -352,8 +341,7 @@ def for_channel(channel: str):
 
 @functools.cache
 def _line_ids() -> dict[str, str]:
-    """Each fixed line's text, in both wordings, to its name; the first name wins a shared text (MODEL_TROUBLE over
-    FILTER_APOLOGY: the turn's fault rows say which it was)."""
+    """Each fixed line's text, in both wordings, to its name; the first name wins a shared text."""
     spoken, ids = set(fixed_lines()), {}
     for name, text in vars(sys.modules[__name__]).items():
         if name.isupper() and isinstance(text, str) and text in spoken:
@@ -369,6 +357,5 @@ def _line_ids() -> dict[str, str]:
 
 
 def line_id(text: str | None) -> str | None:
-    """The name of the fixed line `text` is word for word (model_trouble, tool_unavailable), else None: a generated reply,
-    a filler (it has its own span) or a line with a variable part (a read-back)."""
+    """The name of the fixed line `text` is word for word (model_trouble, tool_unavailable), else None."""
     return _line_ids().get(text or "")

@@ -40,8 +40,8 @@ def test_every_refusal_is_explained_by_the_deciding_rule(case):
 
 def test_every_condition_is_used_by_a_rule_and_every_rule_names_real_conditions():
     used = {n for r in RULES for n in r.conditions}
-    production = {n for n, fn in CONDITIONS.items() if fn.__module__ in (conditions_module.__name__, conditions_escalation.__name__)}  # not the test-only ones
-    assert used == production  # nothing unused, nothing missing
+    production = {n for n, fn in CONDITIONS.items() if fn.__module__ in (conditions_module.__name__, conditions_escalation.__name__)}
+    assert used == production
 
 
 def test_every_registry_action_has_rule_and_route():
@@ -97,14 +97,14 @@ def test_a_subject_with_a_valid_credential_for_no_call_is_refused():
 
 def test_a_missing_call_fact_fails_closed_as_a_policy_error():
     d = authorize(AGENT_CAP, "call.read_record", call_res(), ctx(None))
-    assert d.allow  # reads need no call facts
+    assert d.allow
     d = authorize(AGENT_CAP, "bank.list_cards", bank_res("list_cards"), ctx(None))
     assert (d.allow, d.rule_id) == (False, "P-ERR")
 
 
 def test_policy_hash_covers_the_condition_code():
     src = inspect.getsource(conditions_module)
-    assert len(policy_sha256()) == 64 and src  # the hash is over RULES, ACTIONS and the bytes of conditions.py and calls.py
+    assert len(policy_sha256()) == 64 and src
     assert authorize(AGENT_CAP, "call.read_state", call_res(), OPEN).policy_sha256 == policy_sha256()
 
 

@@ -14,7 +14,7 @@ import json
 import sys
 from collections import defaultdict
 
-MIN_TOKENS = {"claude-haiku-5-5": 512, "claude-sonnet-5-5": 512}  # fetched 2026-11-22
+MIN_TOKENS = {"claude-haiku-5-5": 512, "claude-sonnet-5-5": 512}
 TTL_S = 300
 
 
@@ -80,8 +80,8 @@ class SimCache:
         return use
 
 
-# Token sizes are estimates (chars / 3.5 over the real prompt and tool files, 2026-11-22; see 02-diagnosis.md).
-# Shapes follow the code on main 15002bd2: voice marks system-before-caller-section + last tool only (never a message);
+# Token sizes are estimates (chars / 3.5 over the real prompt and tool files).
+# Shapes: voice marks system-before-caller-section + last tool only (never a message);
 # observers mark system + the one tool; the summariser sets no breakpoint.
 H = "claude-haiku-5-5"
 VOICE_PREFIX = {"front_door": 860, "lost_card": 1080, "products_loans": 578}

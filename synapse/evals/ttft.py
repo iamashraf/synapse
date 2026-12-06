@@ -30,8 +30,6 @@ UTTERANCES = ["Hi, I think I lost my debit card.", "Can you tell me my balance?"
 class Variant:
     agent: str
     settings: dict  # RoleBinding fields (thinking, effort, caching); retries=0 is always added
-    # caching "static" marks system and last tool. The livekit plugin's "ephemeral" marks the same two blocks (llm.py:265-270)
-    # and a user message only after an assistant one (llm.py:272-284), so on this single-message request they are identical.
 
 
 _OFF = {"thinking": "disabled", "effort": "low"}

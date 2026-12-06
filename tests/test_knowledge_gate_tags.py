@@ -15,10 +15,10 @@ from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
 from test_knowledge_app import FakeCallState, auth
 
-FLOOR = 0.5   # stands in for the production floor under FakeEmbedder scores
+FLOOR = 0.5
 FEES = "A SWIFT payment abroad costs 15 pounds and arrives in two days."
 SAVE = "Our savings rate for new customers is 3 percent a year."
-NEAR = "payment abroad savings rate new"   # shares words with both documents
+NEAR = "payment abroad savings rate new"
 
 
 def doc(root, name, tags, body):
@@ -45,9 +45,9 @@ def post(client, query, **kw):
 
 
 def test_floor_holds_when_configured_below(client, monkeypatch):
-    weak = "savings rate payment"   # scores under the floor
+    weak = "savings rate payment"
     assert 0 < post(client, weak)["gate_score"] < FLOOR
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)   # an operator tries to lower the gate
+    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
     body = post(client, weak)
     assert body["status"] == "not_in_context" and body["passages"] == []
 
@@ -80,7 +80,6 @@ def test_tag_filters_retrieval(client):
 
 
 def test_tag_gate_is_inside_the_tagged_domain(client):
-    # the savings tag cannot be answered from the fees passage even though fees is the best match overall
     body = post(client, "SWIFT payment abroad costs 15 pounds", tag="savings")
     assert body["status"] == "not_in_context" and body["passages"] == []
 
@@ -102,10 +101,10 @@ def docs(body):
 
 def test_tag_set_is_or_within_the_set_and_excludes_other_tags(multi):
     both = post(multi, "savings rate new lost card replaced", tags=["cards", "savings"])
-    assert docs(both) == {"cards-x", "savings-x"}   # a card doc and a savings doc are both found
-    assert "fees-x" not in docs(post(multi, NEAR, tags=["cards", "savings"]))   # a fees doc is not
+    assert docs(both) == {"cards-x", "savings-x"}
+    assert "fees-x" not in docs(post(multi, NEAR, tags=["cards", "savings"]))
     only = post(multi, "SWIFT payment abroad costs 15 pounds", tags=["cards", "savings"])
-    assert only["status"] == "not_in_context"   # the gate looks only inside the set
+    assert only["status"] == "not_in_context"
 
 
 def test_unknown_tag_in_set_is_rejected(multi):
@@ -133,8 +132,7 @@ def test_audit_log_and_span_carry_doc_tag_and_score_not_text(client, caplog):
     assert attrs["synapse.knowledge.gate_score"] == pytest.approx(body["gate_score"])
 
 
-# The owner's hard floor (2026-11-14): the tuning-split cosine threshold as shipped. Do not edit this literal to match a code change;
-# lowering the floor is an owner decision.
+# The shipped tuning-split cosine threshold. Do not edit this literal to match a code change.
 OWNER_FLOOR = 0.6559138298034668
 
 
@@ -176,5 +174,5 @@ def test_request_cannot_change_the_floor(client):
     weak = "savings rate payment"
     for field in ("floor", "threshold", "gate_floor"):
         body = post(client, weak, **{field: 0.0})
-        assert "detail" in body or (body["status"] == "not_in_context" and body["passages"] == [])   # refused or ignored, never honoured
+        assert "detail" in body or (body["status"] == "not_in_context" and body["passages"] == [])
     assert post(client, weak)["status"] == "not_in_context"

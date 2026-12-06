@@ -1,5 +1,5 @@
 /**
- * Runtime shape checks for every response (spec 6.2, 6.4). Small, hand-written, no library.
+ * Runtime shape checks for every response. Small, hand-written, no library.
  * A parser takes `unknown`, returns a typed value or throws ShapeError naming the bad path.
  * The static types in types.ts are inferred from these parsers, so there is one source of truth.
  */
@@ -30,7 +30,6 @@ export const num: Parser<number> = (value, path = '$') =>
 export const bool: Parser<boolean> = (value, path = '$') =>
   typeof value === 'boolean' ? value : fail(path, 'boolean');
 
-/** One of a fixed set of strings. */
 export function literal<const T extends readonly string[]>(...allowed: T): Parser<T[number]> {
   return (value, path = '$') => {
     const match = allowed.find((candidate) => candidate === value);
@@ -50,13 +49,11 @@ export function arrayOf<T>(item: Parser<T>): Parser<T[]> {
   };
 }
 
-/** A parser that reads a different (wire) key than the property it fills: `liveUpdates: field('live_updates', bool)`. */
 export type WireParser<T> = Parser<T> & { readonly wireKey: string };
 export function field<T>(wireKey: string, inner: Parser<T>): WireParser<T> {
   return Object.assign((value: unknown, path?: string) => inner(value, path), { wireKey });
 }
 
-/** Keys whose parser accepts undefined (see `optional`) become optional properties. */
 type Shape<S extends Record<string, Parser<unknown>>> = {
   [K in keyof S as undefined extends Infer<S[K]> ? never : K]: Infer<S[K]>;
 } & {
@@ -87,12 +84,10 @@ export function rowsOf<T>(item: Parser<T>): Parser<T[]> {
   };
 }
 
-/** How many rows `rowsOf(item)` drops, read from the same wire key, so the screen can say so: `dropped: field('items', droppedOf(row))`. */
 export function droppedOf(item: Parser<unknown>): Parser<number> {
   return (value) => (Array.isArray(value) ? (value as unknown[]).length - rowsOf(item)(value).length : 0);
 }
 
-/** A value or JSON null. */
 export function nullable<T>(inner: Parser<T>): Parser<T | null> {
   return (value, path = '$') => (value === null ? null : inner(value, path));
 }
@@ -108,7 +103,6 @@ export const jsonValue: Parser<JsonValue> = (value, path = '$') => {
   return fail(path, 'a JSON value');
 };
 
-/** An object with arbitrary keys, every value parsed by `item` (a layout keyed by node id). */
 export function recordOf<T>(item: Parser<T>): Parser<Record<string, T>> {
   return (value, path = '$') => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return fail(path, 'object');
@@ -116,5 +110,4 @@ export function recordOf<T>(item: Parser<T>): Parser<Record<string, T>> {
   };
 }
 
-/** For endpoints that return no body worth reading (204). */
 export const nothing: Parser<undefined> = () => undefined;

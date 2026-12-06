@@ -21,7 +21,6 @@ test('demo-1 preflight: login, wall, masked detail, ended', async () => {
   page.on('response', async (r) => { if (r.url().startsWith(`${BASE}/api/`)) bodies.push(await r.text().catch(() => '')); });
   const api = async (path) => { const r = await context.request.get(`${BASE}${path}`); bodies.push(await r.text().catch(() => '')); return r; };
   try {
-    // 1 login
     const login = 'sign in on the console with the generated admin';
     try {
       await page.goto('/');
@@ -32,7 +31,7 @@ test('demo-1 preflight: login, wall, masked detail, ended', async () => {
       add(login, 'PASS');
     } catch { add(login, 'FAIL', 'the sign-in form did not complete'); return; }
 
-    // 1b the session survives a reload over plain http (the cookie is not Secure on loopback)
+    // the session survives a reload over plain http (the cookie is not Secure on loopback)
     const surv = 'session survives over plain http';
     const seen = [];
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') seen.push(m.text().replace(/\?\S*/g, '').slice(0, 120)); });
@@ -46,7 +45,6 @@ test('demo-1 preflight: login, wall, masked detail, ended', async () => {
     if (who === user && stillIn) add(surv, 'PASS');
     else add(surv, 'FAIL', `GET /api/me status ${me.status()}, signed-in app shown ${stillIn}, page text ${shell.length} chars${/could not load your session/i.test(shell) ? ' (says it could not load the session)' : ''}; ${seen.slice(0, 3).join(' | ')}`);
 
-    // 2 wall
     const wall = 'wall shows a row for the call', detail = 'detail shows the step and a masked transcript line', ended = 'call shows as ended with a reason';
     const list = await api('/api/calls?state=all');
     if (list.status() === 404) {
@@ -137,7 +135,7 @@ test('demo-1 preflight: login, wall, masked detail, ended', async () => {
       }
     }
 
-    // 3 nothing unmasked in any API response seen (and in the event stream, when it exists)
+    // nothing unmasked in any API response seen (and in the event stream, when it exists)
     const ac = new AbortController();
     const cookie = (await context.cookies(BASE)).map((c) => `${c.name}=${c.value}`).join('; ');
     let sse = '';

@@ -8,7 +8,6 @@ const at = (day: string) => new Date(`${day}T00:00:00Z`);
 
 /** Money on the axis and in labels: whole cents, or four decimals under a cent so a small cost is not rounded to $0.00. */
 
-/** The first step that keeps three to five ticks under the top of the tallest bar. */
 function axis(max: number): { readonly top: number; readonly ticks: readonly number[] } {
   const step = STEPS.find((s) => max / s <= 4) ?? STEPS[STEPS.length - 1] ?? 1;
   const top = Math.max(step, Math.ceil(max / step) * step);

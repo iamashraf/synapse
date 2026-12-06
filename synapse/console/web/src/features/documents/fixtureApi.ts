@@ -1,6 +1,5 @@
 /**
  * In-browser fixtures for the documents screens: wire-shaped JSON, one in-memory list that upload, approve and reject change.
- * Scenario control for tests and dev tools. Nothing here reaches a normal build (queries.ts is the only caller, behind the VITE_FIXTURES check).
  */
 import { ApiError } from '@/api';
 import { fixtureLatency } from '@/api/fixtures/control';
@@ -26,7 +25,7 @@ async function serve(signal: AbortSignal, make: () => unknown): Promise<unknown>
   if (scenario === 'error') throw new ApiError('http', 'fixture error', 503, 'dependency_down', 'e-7f31c2');
   if (scenario === 'forbidden') throw new ApiError('http', 'fixture forbidden', 403, 'forbidden');
   if (scenario === 'timeout') throw new ApiError('timeout', 'fixture timeout');
-  if (scenario === 'bare') throw new ApiError('shape', 'fixture shape', 200);   // an error with no server sentence
+  if (scenario === 'bare') throw new ApiError('shape', 'fixture shape', 200);
   if (scenario === 'network') throw new ApiError('network', 'fixture network');
   if (scenario === 'notWired') throw new ApiError('http', 'fixture not wired', 503, 'not_configured');
   return JSON.parse(JSON.stringify(make())) as unknown;
@@ -43,7 +42,7 @@ export const allDocumentsWire = (): unknown => [{ documents: seed().map(summary)
 
 export const documentsLayer = routeLayer([
   { method: 'GET', path: /^\/api\/documents$/, make: (r) => serve(r.signal, () => {
-    if (fixtureControl.scenario === 'listError') throw new ApiError('http', 'fixture error', 503, 'dependency_down', 'e-3c81aa');   // the list only; the detail still loads
+    if (fixtureControl.scenario === 'listError') throw new ApiError('http', 'fixture error', 503, 'dependency_down', 'e-3c81aa');
     return { documents: fixtureControl.scenario === 'empty' ? [] : docs.map(summary) };
   }) },
   { method: 'GET', path: /^\/api\/documents\/([^/]+)$/, make: (r, m) => serve(r.signal, () => find(m[1])) },
@@ -51,12 +50,12 @@ export const documentsLayer = routeLayer([
     const body = JSON.parse(r.body ?? '{}') as { filename?: string; audience?: 'public' | 'verified'; content_b64?: string; tags?: string[] };
     if (fixtureControl.scenario === 'refuse') throw new ApiError('http', 'The document was refused: check its title and headings. A heading may not hold an identifier that is not in the file name.', 422, 'document_refused', 'e-4b2d19');
     const id = (body.filename ?? '').replace(/\.[a-z]+$/, '');
-    if (fixtureControl.scenario === 'lost') throw new ApiError('timeout', 'fixture timeout');   // never stored; the reads still answer
+    if (fixtureControl.scenario === 'lost') throw new ApiError('timeout', 'fixture timeout');
     if (docs.some((d) => d.id === id)) throw new ApiError('http', 'A document with this name already exists.', 422, 'document_refused');
-    const heading = /^# +(.*\S)/m.exec(new TextDecoder().decode(Uint8Array.from(atob(body.content_b64 ?? ''), (c) => c.charCodeAt(0))))?.[1];   // the server takes the title from the '# ' heading
+    const heading = /^# +(.*\S)/m.exec(new TextDecoder().decode(Uint8Array.from(atob(body.content_b64 ?? ''), (c) => c.charCodeAt(0))))?.[1];
     const d = base(id, { title: heading ?? id, audience: body.audience ?? 'verified', status: 'draft', builtin: false, approved_by: 'draft', chars: (body.content_b64 ?? '').length, preview: 'Uploaded text appears here.', tags: [...new Set(body.tags ?? [])].sort() });
     docs = [...docs, d];
-    if (fixtureControl.scenario === 'landed') throw new ApiError('timeout', 'fixture timeout');   // stored, but the answer came too late
+    if (fixtureControl.scenario === 'landed') throw new ApiError('timeout', 'fixture timeout');
     return { ...d, upload_sha256: 'd'.repeat(64), upload_bytes: (body.content_b64 ?? '').length };
   }) },
   { method: 'POST', path: /^\/api\/documents\/([^/]+)\/approve$/, make: (r, m) => serve(r.signal, () => {
@@ -68,7 +67,7 @@ export const documentsLayer = routeLayer([
     const old = supersedes === undefined ? undefined : docs.find((x) => x.id === supersedes && x.status === 'approved' && !x.builtin);
     if (supersedes !== undefined && old === undefined) throw new ApiError('http', 'not found', 404, 'not_found');
     if (old !== undefined && fixtureControl.scenario === 'inUse') throw new ApiError('http', 'Another document points to this one as its replacement. Withdraw or change that document first.', 422, 'document_refused', undefined, undefined, 'Another document points to this one as its replacement. Withdraw or change that document first.');
-    if (old !== undefined && fixtureControl.scenario === 'midway') { old.status = 'withdrawn'; throw new ApiError('http', 'The result is not known: the service did not answer in time. Check the document list before trying again.', 503, 'outcome_unknown'); }   // mid rebuild
+    if (old !== undefined && fixtureControl.scenario === 'midway') { old.status = 'withdrawn'; throw new ApiError('http', 'The result is not known: the service did not answer in time. Check the document list before trying again.', 503, 'outcome_unknown'); }
     d.status = 'approved';
     d.approved_by = 'ari';
     if (old !== undefined) Object.assign(old, { status: 'withdrawn', withdrawn_by: 'ari', withdrawn_at: '2026-11-27T10:00:00Z', superseded_by: d.id });

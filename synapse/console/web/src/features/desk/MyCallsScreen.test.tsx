@@ -38,8 +38,8 @@ describe('My calls', () => {
     expect(said[7]).toContain('Not connected: back to the queue');
     expect(said[1]).toContain('5 min');
     expect(said[1]).toContain('Sent with the offer');
-    expect(screen.queryByRole('button', { name: /Go Ready|Ready/ })).toBeNull(); // not the desk
-    expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull(); // one page: no pager
+    expect(screen.queryByRole('button', { name: /Go Ready|Ready/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
   });
 
   it('puts How it ended second, so a phone sees it before the table scrolls (mutant: it is last)', async () => {

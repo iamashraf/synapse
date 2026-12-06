@@ -1,6 +1,5 @@
 """The output check: the model's reply is held to a sentence end, each sentence passes an ordered list of checks, and only
-then is it released to speech. Spoken audio cannot be recalled, so this runs before it. Fixed lines said by code never
-come through here."""
+then is it released to speech. Fixed lines said by code never come through here."""
 import logging
 import re
 from collections.abc import AsyncIterable, AsyncIterator, Callable
@@ -13,7 +12,7 @@ from synapse.workers import lines
 
 log = logging.getLogger(__name__)
 MAX_HOLD_CHARS = 400  # past this many held characters with no sentence end, release at a safe space
-_BOUNDARY = re.compile(r"[.!?]+\s+|\n\s*")  # "£4.50" has no whitespace after its dot, so it is not an end
+_BOUNDARY = re.compile(r"[.!?]+\s+|\n\s*")
 _SPACE = re.compile(r"\s+")
 
 

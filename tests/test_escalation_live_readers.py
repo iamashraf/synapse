@@ -18,12 +18,12 @@ def store(tmp_path, *rows):
 
 @pytest.mark.parametrize("state,offered,owner,readers", [
     ("queued", None, None, []),
-    ("offered", "ann", None, ["ann"]),       # from the moment it is offered (owner ruling)
+    ("offered", "ann", None, ["ann"]),
     ("offered", None, None, []),
     ("connecting", None, "ann", ["ann"]),
     ("live", None, "ann", ["ann"]),
-    ("live", "bob", "ann", ["ann"]),         # a stale offered_to on a held row reads nothing
-    ("returned", None, "ann", []),           # handed back: the old owner is not a reader
+    ("live", "bob", "ann", ["ann"]),
+    ("returned", None, "ann", []),
     ("closed", None, "ann", []),
     ("unstaffed", "ann", None, []),
 ])
@@ -48,12 +48,12 @@ def test_through_the_engine_offer_accept_hand_back_and_decline(tmp_path, monkeyp
     w = World(tmp_path, monkeypatch)
     readers = lambda: w.app.state.escalation.store.live_readers_of(CALL)  # noqa: E731
     eid = w.offer()
-    assert readers() == ["ann"]  # offered: ann may follow before she accepts
+    assert readers() == ["ann"]
     w.c.post(f"/staff/escalations/{eid}/accept", headers=w.h())
     w.app.state.escalation.track_seen(CALL)
-    assert readers() == ["ann"]  # held
+    assert readers() == ["ann"]
     assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h()).status_code == 200
-    assert readers() == []  # handed back: the stream is revoked on its next check
+    assert readers() == []
 
 
 def test_through_the_engine_a_decline_drops_the_reader(tmp_path, monkeypatch):

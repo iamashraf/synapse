@@ -1,7 +1,4 @@
-/**
- * The page's state machine: a pure reducer over transport events and a few UI actions.
- * The verification tier is set only by the transport `verification` event. No secret value is ever an action or a field here.
- */
+/** The page's state machine: a pure reducer. The verification tier is set only by the transport `verification` event. No secret value is ever an action or a field. */
 import { t } from '../messages';
 import type { Channel, ErrorCode, Expect, From, Tier, TransportEvent, VoiceStatus } from '../transport/types';
 
@@ -80,7 +77,6 @@ export type UiAction =
 
 export type Action = TransportEvent | UiAction;
 
-/** True while a session exists and has not ended. */
 export const isActive = (s: State): boolean => s.ref !== null && !s.done;
 
 /** The call face when connected: a person, the queue or the assistant. */
@@ -106,25 +102,23 @@ function session(s: State, e: TransportEvent): State {
     case 'queue': {
       const queue = { ...(e.position === undefined ? {} : { position: e.position }), ...(e.etaMinutes === undefined ? {} : { etaMinutes: e.etaMinutes }) };
       const live = s.call === 'live' || s.call === 'hold' || s.call === 'agent';
-      return { ...s, queue, agent: null, call: live && s.mode === 'call' ? 'hold' : s.call }; // queued again (a transfer): nobody is with the customer
+      return { ...s, queue, agent: null, call: live && s.mode === 'call' ? 'hold' : s.call };
     }
     case 'agent':
       if (e.state === 'joined' && s.agent === e.name) return s;
       if (e.state === 'left') {
-        // also the assistant taking a timed-out queue back: the banner goes; the line only when a person was here, so a repeat adds none
         const back = { ...s, agent: null, queue: null, call: s.call === 'agent' || s.call === 'hold' ? 'live' as const : s.call };
         return s.agent === null ? back : sys(back, t('s_left'));
       }
       return sys({ ...s, agent: e.name, queue: null, call: s.mode === 'call' && s.call !== 'recon' ? 'agent' : s.call }, t('s_joined', e.name));
     case 'message': {
-      // The final takes its partial's place in the same step.
       const partials = e.seg === undefined ? s.partials : s.partials.filter((p) => p.seg !== e.seg);
       if (s.items.some((i) => i.id === e.id)) return partials === s.partials ? s : { ...s, partials };
       const item = { id: e.id, from: e.from, text: e.text, secret: e.secret === true, ...(e.seg === undefined ? {} : { seg: e.seg }), ...(e.truncated ? { truncated: true } : {}) };
       return { ...s, items: [...s.items, item], partials };
     }
     case 'partial': {
-      if (s.items.some((i) => i.seg === e.seg)) return s; // already final
+      if (s.items.some((i) => i.seg === e.seg)) return s;
       const old = s.partials.find((p) => p.from === e.from);
       if (old?.seg === e.seg && e.rev <= old.rev) return s;
       const next: LivePartial = { from: e.from, seg: e.seg, rev: e.rev, text: e.text, held: e.held, age: 0 };
@@ -139,7 +133,7 @@ function session(s: State, e: TransportEvent): State {
     case 'voice':
       return { ...s, voice: e.status };
     case 'expect':
-      return { ...s, expect: e.kind, secretNote: e.kind === s.expect ? s.secretNote : null }; // a repeat frame keeps the step and its note
+      return { ...s, expect: e.kind, secretNote: e.kind === s.expect ? s.secretNote : null };
     case 'secret_error':
       return { ...s, secretNote: e.attemptsLeft === undefined ? { reason: e.reason } : { reason: e.reason, attemptsLeft: e.attemptsLeft } };
     case 'idle_warning':
@@ -166,7 +160,6 @@ export function reduce(s: State, a: Action): State {
     case 'muted':
       return { ...s, muted: a.on };
     case 'tick': {
-      // shortcut: the orphan clock runs on the call timer's tick, so a chat-only partial is never aged out; partials come from voice, so that is fine until chat streams them.
       const partials = s.partials.flatMap((p) => (s.speaking[p.from] === true ? [p] : p.age + 1 >= ORPHAN_TICKS ? [] : [{ ...p, age: p.age + 1 }]));
       const aged = s.partials.length === 0 ? s : { ...s, partials };
       return s.call === 'live' || s.call === 'hold' || s.call === 'agent' ? { ...aged, seconds: s.seconds + 1 } : aged;
@@ -189,7 +182,7 @@ export function reduce(s: State, a: Action): State {
       if (a.code === 'expired') return s.done ? s : { ...initial, line: s.line, page: 'expired' };
       if (a.code === 'unavailable' && a.start === true) return { ...s, page: 'down', call: 'idle' };
       return { ...s, error: a.code };
-    case 'ended': // the stream's frame can come after the room closed and ended the session: it still says who ended it
+    case 'ended':
       return isActive(s) ? session(s, a) : s.done && a.reason === 'staff_end' ? { ...s, endedBy: 'staff' } : s;
     default:
       return isActive(s) ? session(s, a) : s;

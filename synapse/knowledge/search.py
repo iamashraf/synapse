@@ -1,21 +1,18 @@
-"""Search with a refusal gate. The constants are chosen on the tuning split by scripts/eval_retrieval.py.
-
-Refusal-gate idea from policy-rag (pipeline.py), re-implemented; no code copied.
-"""
+"""Search with a refusal gate. The constants are chosen on the tuning split by scripts/eval_retrieval.py."""
 from dataclasses import dataclass
 from typing import Literal
 
 from synapse.knowledge.index import Index, match_expression
 from synapse.knowledge.passages import DOMAIN_TAGS, SHARED, Passage
 
-# recommended by `scripts/eval_retrieval.py --split tuning` (tuning split only); gate rule chosen by the owner 2026-11-12
+# recommended by `scripts/eval_retrieval.py --split tuning` (tuning split only)
 METHOD: Literal["keyword", "vector", "fused"] = "fused"
 QUERY_INSTRUCTION_ON: bool = True
 GATE_SIGNAL: Literal["bm25_top", "cosine_top"] = "cosine_top"
-GATE_FLOOR: float = 0.6559138298034668   # hard floor (owner 2026-11-14): below it the agent cannot confirm and offers a human, whatever is configured
+GATE_FLOOR: float = 0.6559138298034668   # hard floor: below it the agent cannot confirm and offers a human, whatever is configured
 GATE_THRESHOLD: float = GATE_FLOOR   # configurable above the floor only (see effective_threshold)
 TOP_K = 3
-LOW_CONFIDENCE_MARGIN = 0.05   # a pass this close to the gate offers the caller a human; a starting value, measure it and set the final one
+LOW_CONFIDENCE_MARGIN = 0.05   # a pass this close to the gate offers the caller a human
 
 
 def effective_threshold() -> float:

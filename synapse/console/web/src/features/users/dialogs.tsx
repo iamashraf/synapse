@@ -87,7 +87,6 @@ export function AddDialog({ open, onClose, roles, onInvite }: Closing & { readon
   );
 }
 
-/** Disable a person; it ends in the user's list refreshing. */
 export function ConfirmUserDialog({ open, onClose, user, kind }: Closing & { readonly user: UserItem; readonly kind: 'disable' }) {
   const refresh = useRefresh();
   const { push } = useToast();

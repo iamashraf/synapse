@@ -20,13 +20,13 @@ def notes(ctx) -> list[str]:
 def test_the_note_comes_once_when_the_tier_changes_and_never_when_nothing_changed(tmp_path):
     h = lost_card_harness(tmp_path, verified=False, responses=[say("one", "a"), say("two", "b"), say("three", "c"), say("four", "d")])
     h.run("one")
-    assert notes(h.llm.requests[-1]) == []  # unverified at the start is what the model already assumes
+    assert notes(h.llm.requests[-1]) == []
     h.verify()
     h.run("two")
     assert notes(h.llm.requests[-1]) == [verification_note("strong_verified") + "\n" + SYSTEM_LINES_NOTE]
     h.run("three")
-    assert len(notes(h.llm.requests[-1])) == 1  # still the one, not a second
-    h.app.state.calls[h.call_id]["record"].tier = "unverified"  # the other way (a lock or a reset, in later pieces)
+    assert len(notes(h.llm.requests[-1])) == 1
+    h.app.state.calls[h.call_id]["record"].tier = "unverified"
     h.run("four")
     assert notes(h.llm.requests[-1])[-1] == verification_note("unverified") + "\n" + SYSTEM_LINES_NOTE
     assert len(notes(h.llm.requests[-1])) == 2
@@ -48,14 +48,14 @@ def test_the_note_survives_a_handoff_and_a_hand_back(tmp_path):
         call("back", "transfer", target="front_door"), say("next", "fine"), say("later", "yes")])
     h.verify()
     h.run("go")
-    first = h.llm.requests[0]  # the front door's request in the turn of the verify: told once
+    first = h.llm.requests[0]
     assert len(notes(first)) == 1
     handoff = [i.text_content for i in h.llm.requests[1].items if i.type == "message" and i.text_content.startswith("Handoff note")]
     assert len(handoff) == 1 and verification_note("strong_verified") in handoff[0] and SYSTEM_LINES_NOTE in handoff[0]
-    assert notes(h.llm.requests[1]) == []  # the specialist's context knows from the handoff note: no second note
+    assert notes(h.llm.requests[1]) == []
     h.run("back")
     h.run("next")
-    assert notes(h.llm.requests[-1]) == []  # and the front door after the hand-back knows too
+    assert notes(h.llm.requests[-1]) == []
     texts = [i.text_content for i in h.llm.requests[-1].items if i.type == "message"]
     assert any(t.startswith("Handoff note") and verification_note("strong_verified") in t for t in texts)
 
@@ -74,7 +74,6 @@ def test_a_record_that_takes_too_long_does_not_stop_the_turn(tmp_path, monkeypat
     assert "Hi there." in h.assistant_texts() and notes(h.llm.requests[-1]) == []
 
 
-# --- the hand-back is spoken by code
 
 def test_after_a_hand_back_the_front_door_answers_the_question_left_unanswered(tmp_path):
     h = lost_card_harness(tmp_path, responses=[call("back", "transfer", target="front_door"), say(CONTINUE, "Back with me."),
@@ -82,7 +81,7 @@ def test_after_a_hand_back_the_front_door_answers_the_question_left_unanswered(t
     h.app.state.calls[h.call_id]["record"].done.append("debit card ending 1111 frozen")
     h.run("back")
     assert h.assistant_texts()[-1] == "Back with me." and h.session.current_agent.label == "front_door"
-    assert len(h.llm.requests) == 2  # the transfer, then the front door's answer instead of the fixed line
+    assert len(h.llm.requests) == 2
     h.run("what now")
     assert len(h.llm.requests) == 3
     seen = [i.text_content for i in h.llm.requests[-1].items if i.type == "message"]
@@ -124,7 +123,6 @@ def test_a_call_with_a_freeze_and_a_hand_back_saves_no_retraction(tmp_path, monk
     assert h.assistant_texts()[-1] == "Back with me."
 
 
-# --- the worker reads every agent's prompt at start
 
 def test_start_up_loads_every_active_prompt_and_a_fault_stops_it_with_a_log_line(monkeypatch, caplog):
     import pytest
@@ -149,11 +147,11 @@ def test_the_worker_process_loads_the_prompts_before_it_runs_and_a_fault_stops_i
     order = []
     monkeypatch.setattr(agent, "refuse_dev_mode", lambda argv, env: order.append("refuse"))
     monkeypatch.setattr(agent, "load_prompts", lambda: order.append("prompts"))
-    monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: [])  # the recorded wav is not in the repository until Task 6
+    monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: [])
     monkeypatch.setattr(agent.dependency_health, "start", lambda: None)
     monkeypatch.setattr(agent.cli, "run_app", lambda server: order.append("run"))
     monkeypatch.setattr(agent.fixed_audio, "choose_directory", lambda: None)
-    monkeypatch.setattr(agent.fixed_audio, "warm", lambda url: None)  # the fixed lines have their own tests
+    monkeypatch.setattr(agent.fixed_audio, "warm", lambda url: None)
     agent.main()
     assert order == ["refuse", "prompts", "run"]
 
@@ -163,7 +161,7 @@ def test_the_worker_process_loads_the_prompts_before_it_runs_and_a_fault_stops_i
     monkeypatch.setattr(agent, "load_prompts", unreadable)
     with pytest.raises(PermissionError):
         agent.main()
-    assert "run" not in order  # the worker never registers
+    assert "run" not in order
 
 
 def test_a_line_another_team_said_is_tagged_for_the_agent_that_receives_the_call(tmp_path):
@@ -174,10 +172,9 @@ def test_a_line_another_team_said_is_tagged_for_the_agent_that_receives_the_call
     h.run("next")
     seen = [i.text_content for i in h.llm.requests[-1].items if i.type == "message" and i.role == "assistant"]
     assert "[lost_card team] Your debit card is frozen." in seen
-    assert "Back with me." in seen  # the front door's own line is not tagged
+    assert "Back with me." in seen
 
 
-# --- the fact is in the request's system text, and a reply made before the hook ran is never the one spoken
 
 def system_text(ctx) -> str:
     """The top-level system text the Anthropic plugin would send for this chat context."""
@@ -192,28 +189,28 @@ def speak_with_early_generation(h, text):
     async def go():
         activity = h.session._activity
         activity.on_preemptive_generation(_PreemptiveGenerationInfo(new_transcript=text, transcript_confidence=1.0, started_speaking_at=None))
-        await asyncio.sleep(0.05)  # the early request is sent and its reply is parked
+        await asyncio.sleep(0.05)
         activity.on_end_of_turn(_EndOfTurnInfo(skip_reply=False, new_transcript=text, transcript_confidence=1.0,
                                            metrics=_EndOfTurnMetrics(None, None, None, None)))
-        await activity._user_turn_completed_atask  # the hook has run: the early reply was dropped and a new one requested
-        await asyncio.sleep(0.05)  # (this harness has no audio output, so a reply's playout cannot be observed)
+        await activity._user_turn_completed_atask
+        await asyncio.sleep(0.05)
     h.runner.run(go())
 
 
 def test_the_verified_fact_is_in_the_system_text_of_the_request_that_is_spoken(tmp_path, caplog):
     ask = "Please check my earlier calls."
     h = lost_card_harness(tmp_path, verified=False, responses=[call("one", "list_cards"), say(ask, "early reply"), say(ask, "late reply")])
-    h.run("one")  # the model's list_cards is refused: the history now holds that refusal
-    assert verification_note("strong_verified") not in system_text(h.llm.requests[-1])  # (the prompt itself says "has verified")
+    h.run("one")
+    assert verification_note("strong_verified") not in system_text(h.llm.requests[-1])
     h.verify()
     speak_with_early_generation(h, ask)
-    assert len(h.llm.requests) == 4  # the call and its continuation, the early request, and the one made after the hook
-    assert "preemptive generation invalidated" in caplog.text  # the parked early reply was dropped, not adopted
-    spoken = h.llm.requests[-1]  # the request that produced the spoken reply
-    assert h.session._activity._preemptive_generation is None  # nothing parked is left to be adopted
+    assert len(h.llm.requests) == 4
+    assert "preemptive generation invalidated" in caplog.text
+    spoken = h.llm.requests[-1]
+    assert h.session._activity._preemptive_generation is None
     assert verification_note("strong_verified") in system_text(spoken)
-    assert system_text(spoken).startswith("## How to speak")  # merged into the prompt, not a second system text
-    assert verification_note("strong_verified") not in system_text(h.llm.requests[2])  # the early request could not have it
+    assert system_text(spoken).startswith("## How to speak")
+    assert verification_note("strong_verified") not in system_text(h.llm.requests[2])
 
 
 def test_the_request_after_a_tool_result_still_carries_the_fact_in_its_system_text(tmp_path):
@@ -225,9 +222,9 @@ def test_the_request_after_a_tool_result_still_carries_the_fact_in_its_system_te
     h.run("one")
     h.verify()
     h.run(ask)
-    assert h.llm.requests[-1].items[-1].type == "function_call_output"  # the request that follows the recall
+    assert h.llm.requests[-1].items[-1].type == "function_call_output"
     assert verification_note("strong_verified") in system_text(h.llm.requests[-1])
-    assert verification_note("strong_verified") in system_text(h.llm.requests[-2])  # and the one that made the call
+    assert verification_note("strong_verified") in system_text(h.llm.requests[-2])
 
 
 def test_every_model_request_logs_whether_it_carried_the_verification_fact(tmp_path, caplog):
@@ -251,7 +248,7 @@ def test_the_system_text_is_replaced_with_the_tier_and_a_handed_over_caller_gets
     h2 = harness(tmp_path / "2", verified=False, responses=[call("go", "transfer", target="lost_card"), say(CONTINUE, "ok"), say("q", "r")])
     h2.verify()
     h2.run("go")
-    h2.run("q")  # the specialist's own context began with only the handoff note: the system text still tells it
+    h2.run("q")
     assert verification_note("strong_verified") in system_text(h2.llm.requests[-1])
     assert len(notes(h2.llm.requests[-1])) == 0
 

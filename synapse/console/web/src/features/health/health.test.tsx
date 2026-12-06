@@ -79,7 +79,7 @@ describe('health screen', () => {
     expect(document.body.textContent).not.toMatch(/a day|daily budget/i);
   });
 
-  it('null cost shows a dash with the reason, never $0', async () => {  // mutant: null rendered as 0
+  it('null cost shows a dash with the reason, never $0', async () => {
     answer(body({ rows: [row({ cost_usd: null })] }));
     renderWithProviders(<HealthScreen />);
     const table = await screen.findByRole('table', { name: 'Agents and prompt versions' });

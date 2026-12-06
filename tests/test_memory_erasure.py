@@ -32,7 +32,7 @@ def plant(c, data):
     orphan = c.app.state.store().add("C1001", f"Orphan point about {CANARY}", "x", "strong_verified")
     assert c.put("/calls/a/checkpoint", json={"text": f"caller: {CANARY} checkpoint"}, headers=auth("a")).status_code == 200
     save(c, "b", "caller: hello")
-    result(c, claim(c).json(), [{"op": "add", "text": "Lives in Leeds"}])  # another customer: must survive
+    result(c, claim(c).json(), [{"op": "add", "text": "Lives in Leeds"}])
     assert orphan in c.app.state.store().ids() and orphan not in fact_map(data)
     present = scan(data, CANARY)
     assert "m.db" in present and QDRANT in present and "mem0/history.db" not in present, present
@@ -75,7 +75,7 @@ def _mutate(monkeypatch, data, what):
 @pytest.mark.parametrize("what,clean", [
     ("memory.db secure_delete", False), ("fts5 secure-delete", False),
     ("history.db secure_delete", False), ("storage.sqlite secure_delete", False),
-    ("vacuum", True),  # secure_delete alone clears Mem0's files
+    ("vacuum", True),
 ])
 def test_each_erasure_layer(tmp_path, monkeypatch, what, clean):
     from fastapi.testclient import TestClient
@@ -111,23 +111,23 @@ def test_a_vacuum_failure_still_erases_fences_and_audits(env, monkeypatch, caplo
     monkeypatch.setattr(Mem0Store, "vacuum", full)
     caplog.set_level("WARNING", "synapse.memory")
     assert forget(c, "staff") == 7
-    assert scan(data, CANARY) == []  # secure_delete already zeroed it
+    assert scan(data, CANARY) == []
     rows = [json.loads(x) for x in (data / "audit.jsonl").read_text().splitlines()]
     assert rows[-1]["action"] == "forget_customer"
-    assert c.put("/calls/a/checkpoint", json={"text": "x"}, headers=auth("a")).status_code == 409  # fenced
+    assert c.put("/calls/a/checkpoint", json={"text": "x"}, headers=auth("a")).status_code == 409
     assert any("vacuum not done" in r.getMessage() for r in caplog.records)
 
 
 def test_forget_during_a_queued_job_and_the_tombstone(env):
     c, clock, *_ = env
     add_fact(c, "Prefers email")
-    save(c, "a", "caller: second call")  # a queued job, then leased
+    save(c, "a", "caller: second call")
     late = claim(c).json()
-    assert forget(c, "call") == 5  # 2 transcripts, 2 episodes, 1 fact
+    assert forget(c, "call") == 5
     assert result(c, late, [{"op": "add", "text": "Prefers chat"}]).status_code == 409
     clock.t += timedelta(hours=2)  # past the checkpoint fence: the tombstone still holds for old jobs
     assert facts(c) == []
-    save(c, "a", "caller: a new call after the forget")  # a later call is remembered again
+    save(c, "a", "caller: a new call after the forget")
     assert result(c, claim(c).json(), [{"op": "add", "text": "Hard of hearing"}]).json()["applied"] == 1
 
 
@@ -180,7 +180,7 @@ def test_update_resets_expiry(env):
     clock.t += timedelta(days=60)
     save(c, "a", "caller: still email")
     result(c, claim(c).json(), [{"op": "update", "id": fid, "text": "Prefers email always"}])
-    clock.t += timedelta(days=60)  # 120 days after the add, 60 after the update
+    clock.t += timedelta(days=60)
     assert c.app.state.sweep() == 0 and [f["text"] for f in facts(c)] == ["Prefers email always"]
 
 
@@ -191,7 +191,7 @@ def test_tombstone_survives_sweep(env):
     c.delete("/customers/C1001/memory", headers=STAFF)
     clock.t += timedelta(days=4000)
     c.app.state.sweep()
-    save(c, "b", "caller: hi")  # a write path runs the row purge too
+    save(c, "b", "caller: hi")
     with sqlite3.connect(data / "m.db") as db:
         assert db.execute("SELECT customer_id FROM erased").fetchall() == [("C1001",)]
     assert result(c, job, []).status_code == 409
@@ -210,7 +210,7 @@ def test_an_exact_restatement_resets_expiry(env):
     """Claim hides an expired fact, so the extractor adds it again: the duplicate rule keeps one copy and its clock restarts."""
     c, clock, _, data = env
     add_fact(c, "Prefers email")
-    clock.t += timedelta(days=91)  # expired, not yet swept
+    clock.t += timedelta(days=91)
     save(c, "a", "caller: email please")
     job = claim(c).json()
     assert job["facts"] == []
@@ -232,9 +232,9 @@ def test_a_transcript_saved_after_a_staff_forget_queues_no_job_and_no_episode(en
 def test_the_callers_own_forget_fences_and_audits_too(env):
     c, _, _, data = env
     add_fact(c, "Prefers email")
-    assert forget(c, "call") == 3  # the transcript, its episode, the fact
-    assert c.put("/calls/a/checkpoint", json={"text": "x"}, headers=auth("a")).status_code == 409  # fenced
-    end_call(c)  # the call's own hang-up save after the forget
+    assert forget(c, "call") == 3
+    assert c.put("/calls/a/checkpoint", json={"text": "x"}, headers=auth("a")).status_code == 409
+    end_call(c)
     assert claim(c).json() == {}
     rows = [json.loads(x) for x in (data / "audit.jsonl").read_text().splitlines()]
     assert {k: v for k, v in rows[-1].items() if k != "ts"} == {"action": "forget_call", "customer_id": "C1001", "deleted": 3}

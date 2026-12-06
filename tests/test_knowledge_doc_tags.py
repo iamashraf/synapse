@@ -1,4 +1,4 @@
-"""Tags on upload (K2): an upload may carry tags from the closed set, so a tagged search (Products and loans) finds it."""
+"""Tags on upload: an upload may carry tags from the closed set, so a tagged search (Products and loans) finds it."""
 import pytest
 from test_knowledge_documents import GOOD, b64, build
 
@@ -31,7 +31,7 @@ def approve(env, doc_id="wire-fees"):
 def test_a_tagged_upload_is_found_by_the_products_and_loans_tags(env):
     r = up(env, ["mortgages", "lending", "lending"])
     assert r.status_code == 200, r.text
-    assert r.json()["tags"] == ["lending", "mortgages"]   # a set, sorted
+    assert r.json()["tags"] == ["lending", "mortgages"]
     assert "tags: lending, mortgages\n" in (env.drafts / "wire-fees.md").read_text()
     approve(env)
     assert "wire-fees" in tagged_search(env, PRODUCTS_LOANS_TAGS)

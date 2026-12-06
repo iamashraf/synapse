@@ -71,7 +71,7 @@ def test_gate_recomputes_not_reads_stored_result(rp):
     store.publish("lost_card_line", "v001", actor="t", channel="shell", approval=None, reason="r", root=root,
                   prompts_root=prompts)
     assert gate.run("lost_card_line", "v001", root=root, prompts_root=prompts).ok
-    (prompts / "lost_card" / "v001.md").unlink()  # the stored gate still says ok; the files no longer do
+    (prompts / "lost_card" / "v001.md").unlink()
     assert store.read("lost_card_line", "v001", root).flow == "lost_card_line"
     assert not gate.run("lost_card_line", "v001", root=root, prompts_root=prompts).ok
 
@@ -85,7 +85,6 @@ def test_gate_refuses_a_file_that_changed(rp):
 
 
 def test_gate_has_no_path_cap(tmp_path, monkeypatch):
-    # 30 say steps, each going to the next step or the one after: the number of paths is exponential
     n = 30
     steps = "\n".join(f"  s{i}: {{type: say, line: GREETING, timeout_s: 5, on: {{ok: s{i + 1}, timeout: s{min(i + 2, n)}}}}}"
                       for i in range(n))

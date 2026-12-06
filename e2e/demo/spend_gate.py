@@ -3,8 +3,8 @@ import contextlib, fcntl, math, os, re, sys, time, uuid
 from pathlib import Path
 
 LEDGER = Path(__file__).resolve().parents[2] / "notes/sdd/reports/demo-spend.md"
-APPROVED_CAP_USD = 20  # same approved cap as the integration-3 live-run guard (e2e/lib/live-run.mjs)
-DEFAULT_CAP_USD = 6  # owner's cap for the scripted-caller ledger (raised from 4 on 2026-12-05)
+APPROVED_CAP_USD = 20  # must equal the cap in e2e/lib/live-run.mjs
+DEFAULT_CAP_USD = 6
 CALLS_MADE = 0  # calls reserved by this process; gate refuses once it reaches --max-calls
 
 
@@ -18,10 +18,9 @@ def env_usd(name, default, env=os.environ):
     return v
 
 
-# DEMO_CALL_EST_USD 0.01 deliberately over-estimates the real ~$0.001/call (Langfuse): the cap is a ceiling on estimates, not a measured bill.
 def call_est(env=os.environ):
     v = env_usd("DEMO_CALL_EST_USD", "0.01", env)
-    if v < 1e-6:  # the ledger writes 6 decimals: anything smaller would book as 0
+    if v < 1e-6:
         sys.exit(f"refused: DEMO_CALL_EST_USD={v!r} is below 0.000001")
     return v
 
@@ -40,10 +39,10 @@ def ledger_total(text, path=LEDGER):
         m = re.search(r"~\$(\S+) est\. of", ln)
         if ln.startswith("Total") and m:
             base, extra, seen = _usd(m.group(1), path), 0.0, True
-        elif re.match(r"\| .*?\| (?:wav_caller|chat_case|d9)\[", ln):  # a per-call line: must parse or the run refuses
+        elif re.match(r"\| .*?\| (?:wav_caller|chat_case|d9)\[", ln):
             m = re.match(r"\| [^|]* \| (?:wav_caller|chat_case|d9)\[[^\]]*\] .*~\$(\S+) est\. \|\s*$", ln)
             if m: extra += _usd(m.group(1), path)
-            elif re.match(r"\| [^|]* \| (?:wav_caller|chat_case)\[[^\]]*\] correction \|[^~]*~\$-[0-9.]+ \|\s*$", ln): pass  # legacy negative correction: ignored, so the total only errs high
+            elif re.match(r"\| [^|]* \| (?:wav_caller|chat_case)\[[^\]]*\] correction \|[^~]*~\$-[0-9.]+ \|\s*$", ln): pass  # ignored, so the total only errs high
             else: sys.exit(f"refused: spend file {path} has a malformed per-call line: refusing")
     if not seen:
         sys.exit(f"refused: spend file {path} is unreadable: no 'Total ... ~$X est. of' line")
@@ -110,7 +109,7 @@ def reservation(line, live, env=os.environ, max_calls=1, path=None, init=False, 
 
 
 
-if __name__ == "__main__":  # `spend_gate.py reserve --label d9 --live [--est USD]`: book one call for a non-python caller; exit 0 = booked, non-zero = refused
+if __name__ == "__main__":  # `reserve --label d9 --live [--est USD]`: exit 0 = booked, non-zero = refused
     import argparse
     a = argparse.ArgumentParser(); a.add_argument("cmd", choices=["reserve"]); a.add_argument("--label", required=True)
     a.add_argument("--est"); a.add_argument("--live", action="store_true"); a.add_argument("--ledger"); a.add_argument("--init-ledger", action="store_true")

@@ -1,6 +1,4 @@
-// Demo edit-a-flow-by-voice (BD17): one admin seat. In a new chat beside the flow's canvas the admin asks, by voice, for a hand-off after two turns on the
-// flow build-a-flow-by-voice made; the proposal changes only that; voice mode saves it. Then "Undo that." and the draft is back as it was.
-// Filmed in the flow workspace (/builder/flows/<name>, canvas beside chat): the canvas redraws as each proposal is saved. One continuous narrated take, no cards. Storyboard and limits: demos/edit-a-flow-by-voice/README.md.
+// Demo edit-a-flow-by-voice: one admin seat. By voice, the admin asks for a hand-off on the flow build-a-flow-by-voice made; voice mode saves it; then "Undo that." restores the draft.
 // Needs $DEMO_OUT/voice-builder-flow.json from build-a-flow-by-voice (or DEMO_BUILDER_FLOW). Nothing is published.
 // Leaves: one studio chat (two turns), two saved proposals, the draft at a higher revision with its first body. Live only; DEMO_CONFIRM=1.
 import { test, expect, signIn, chatCloser, CONSOLE, FIXTURES } from './lib.mjs';
@@ -27,7 +25,7 @@ test(`${ID} change a flow by voice, then undo it`, async ({ kase }) => {
     await signIn(context, SEAT);
     const start = await getDraft();
     const b = builderChat(page);
-    await b.openWorkspace(flow); // the flow's canvas beside a new chat
+    await b.openWorkspace(flow);
     await expect(b.rev, 'the canvas shows the saved draft').toHaveText(`Draft rev ${start.rev}`);
     await demoTag(page);
 
@@ -46,7 +44,7 @@ test(`${ID} change a flow by voice, then undo it`, async ({ kase }) => {
     expect(edit, `the assistant proposed a change to ${flow}`).toBeTruthy();
     expect(edit.base_rev, 'an edit of the saved draft, not a new flow').toBe(start.rev);
     expect(edit.issues, 'the change has no problems').toEqual([]);
-    await b.savedProposal(flow); // voice mode saves it; the canvas redraws and the pill's revision goes up
+    await b.savedProposal(flow);
     await b.openSaved();
     const card = b.proposal(flow);
     await n.point('diff', card, { hold: 2000, pad: 4 });
@@ -63,7 +61,7 @@ test(`${ID} change a flow by voice, then undo it`, async ({ kase }) => {
     await b.answered();
     const back = (await b.proposalItems()).filter((x) => x.kind === 'flow' && x.name === flow).at(-1);
     expect(back.id, 'a second proposal, the reverse change').not.toBe(edit.id);
-    await b.savedProposal(flow); // the newest proposal is the reverse change, saved by voice mode
+    await b.savedProposal(flow);
     await expect.poll(() => b.revNumber(), { message: 'the pill shows the newest revision' }).toBeGreaterThan(edited.rev);
     await b.openSaved();
     const card2 = b.proposal(flow);

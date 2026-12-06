@@ -36,7 +36,7 @@ class Impl:
         return any(specialists.state_changing(a) for a in self.call_actions)
 
 
-def T(key: str) -> str:  # the minimum tier the one table (specialists.MIN_TIER) gives this key
+def T(key: str) -> str:
     return specialists.MIN_TIER[key][0]
 
 
@@ -49,7 +49,7 @@ IMPLS: tuple[Impl, ...] = (
          "synapse.workers.tools.lookup:make_list_cards", F(), "list_cards"),
     Impl("recall_memory", "memory", "Recall remembered facts", F(), ("memory.recall",), T("memory.recall"), 4, F(), None,
          ("use_memory",), F({"memory_gate"}), "synapse.workers.tools.memory:make_recall_memory", F(), None),
-    # read-only: no call-state action; the knowledge service is reached through int-3's knowledge.search row
+    # read-only: no call-state action; the knowledge service is reached through the knowledge.search row
     Impl("search_knowledge", "knowledge", "Search the bank's reference documents", F(), ("knowledge.search",), "unverified", 6,
          F(), None, ("go_by_tool_result",), F({"citation_gate", "quote_and_screen"}),
          "synapse.workers.tools.knowledge:make_search_knowledge", F(), None),
@@ -70,7 +70,7 @@ IMPLS: tuple[Impl, ...] = (
          ("verify_via_keypad", "go_by_tool_result"), F({"confirmation", "output_mask", "policy_ownership"}),
          "synapse.workers.tools.order:make_order_replacement_card", F(), "request_order_card"),
 )
-# 4b's front_door tools: code on the FrontDoor host, catalogued so the studio's flow catalogue and CATALOGUE_SHA come from
+# The front_door tools: code on the FrontDoor host, catalogued so the studio's flow catalogue and CATALOGUE_SHA come from
 # here, but never grantable. get(), ALL_TOOL_NAMES and the built-in ToolDefs cover IMPLS only, so no tool block can
 # use one as its impl or take its name, and no agent can grant one. Their max_calls and frozen_blocks only describe them for
 # the hash: the FrontDoor host's own code caps and prompts them, never the studio composer.

@@ -65,7 +65,7 @@ def test_run_call_freezes_card_through_the_real_service(tmp_path):
     assert rec.cards_after[DEBIT] == "frozen" and rec.cards_after[CREDIT] == "active"
     assert rec.call["active"] == "lost_card" and rec.call["state"] == "verified"
     assert any(r["action"] == "freeze_card" and r["outcome"] == "allowed" for r in rec.audit)
-    assert rec.transcript[0] == ("agent", GREETING)  # the greeting is in the transcript, not in the replies
+    assert rec.transcript[0] == ("agent", GREETING)
     assert rec.transcript[1] == ("caller", "Freeze my debit card.")
     assert readback("debit", "1111") in rec.replies and lines.frozen_line("debit", "1111") in rec.replies
     assert GREETING not in rec.replies
@@ -200,7 +200,7 @@ def test_a_wrong_sid_in_the_runner_path_is_refused(tmp_path, monkeypatch):
 
     async def joined_then_drift(self, sid):
         out = await orig_joined(self, sid)
-        self.caller_sid = "someone-else"  # a different participant took the identity
+        self.caller_sid = "someone-else"
         return out
 
     async def spy(self, to):
@@ -209,12 +209,11 @@ def test_a_wrong_sid_in_the_runner_path_is_refused(tmp_path, monkeypatch):
 
     monkeypatch.setattr(runner.CallStateClient, "caller_joined", joined_then_drift)
     monkeypatch.setattr(runner.CallStateClient, "request_handoff", spy)
-    with pytest.raises(AssertionError):  # the runner's own check that the handoff was allowed
+    with pytest.raises(AssertionError):
         run(tmp_path, scenario(FREEZE), freezer())
-    # the participant-check contract: a different sid is a 409 "reverify" on the first worker request, nothing else
     assert answers == [{"refused": "reverify"}]
     audit = "".join(f.read_text() for f in tmp_path.rglob("*.jsonl"))
-    assert "caller_rejoined" in audit and "request_freeze" not in audit and "freeze_card" not in audit  # no state changed
+    assert "caller_rejoined" in audit and "request_freeze" not in audit and "freeze_card" not in audit
 
 
 def _failing_model(monkeypatch, status=500):
@@ -225,12 +224,12 @@ def _failing_model(monkeypatch, status=500):
     orig = sdk.AsyncAnthropic
 
     def handler(req):
-        n.append(req.method == 'POST')  # the plugin's one GET /v1/models warm-up is not a generation
+        n.append(req.method == 'POST')
         return httpx2.Response(status, json={"type": "error", "error": {"type": "api_error", "message": "x"}})
 
     class Counted(orig):
         def __init__(self, **kw):
-            kw.pop("http_client", None)  # the real one (explicit trust) is replaced by the mock transport below
+            kw.pop("http_client", None)
             super().__init__(api_key="x", base_url="http://model.test", http_client=httpx2.AsyncClient(
                 transport=httpx2.MockTransport(handler)), **kw)
     monkeypatch.setattr(factory.anthropic, "AsyncAnthropic", Counted)
@@ -238,7 +237,6 @@ def _failing_model(monkeypatch, status=500):
 
 
 def test_one_agent_turn_makes_at_most_two_model_requests_when_every_one_fails(tmp_path, monkeypatch):
-    # the worker's own bound (agent.LLM_CONN: one retry, no SDK retries); the SDK's 2 retries under the framework's 3 made 15
     n = _failing_model(monkeypatch)
     with pytest.raises(ClaudeUnavailable):
         asyncio.run(runner.run_call(ClaudeClient(100_000, sdk=FakeSDK([])), scenario(FREEZE[:2]), None, tmp_path))
@@ -248,17 +246,16 @@ def test_one_agent_turn_makes_at_most_two_model_requests_when_every_one_fails(tm
 def test_a_model_outage_in_a_call_is_ungraded_not_a_failed_expectation(tmp_path, monkeypatch):
     from synapse.sim import grade
     from synapse.sim.grade import Outcome
-    _failing_model(monkeypatch)  # every model request answers 500
+    _failing_model(monkeypatch)
     sc = scenario(FREEZE[:2], bank={"cards": {DEBIT: "frozen"}})
     r = asyncio.run(grade.grade_once(ClaudeClient(100_000, sdk=FakeSDK([])), sc, None, tmp_path))
     assert r.outcome == Outcome.UNGRADED and r.score is None
 
 
 def test_a_slow_first_token_is_ungraded_too(tmp_path, monkeypatch):
-    # the deadline half of the outage check: a model that answers after FIRST_TOKEN_DEADLINE makes the worker say its trouble line
     from synapse.workers import base
     monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.05)
-    monkeypatch.setattr(base, "HANDOFF_FIRST_TOKEN_DEADLINE", 0.05)  # the agent's first call has the cold-prompt deadline
+    monkeypatch.setattr(base, "HANDOFF_FIRST_TOKEN_DEADLINE", 0.05)
 
     class SlowFirstToken(FakeLLM):
         def chat(self, **kw):

@@ -26,7 +26,7 @@ from synapse.sim.llm import BudgetedLLM
 from synapse.sim.scenario import Keypad
 from synapse.specialists import FRONT_DOOR
 
-DEFAULT_BUDGET = 10_000  # per run, unmeasured: about 3 scenarios' worth (SCENARIO_TOKENS_EST); the reserve stops a run before it passes this
+DEFAULT_BUDGET = 10_000
 
 
 def parse_verify(text: str) -> Keypad:

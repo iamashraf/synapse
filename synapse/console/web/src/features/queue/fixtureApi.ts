@@ -32,7 +32,6 @@ export const wireOverview = {
 
 const apiError = (status: number, code: string, ref?: string) => new ApiError('http', `queue fixture ${String(status)}`, status, code, ref);
 
-/** The wire JSON the gateway would send. */
 export async function fixtureWire(): Promise<unknown> {
   const { scenario, payload } = fixtureControl;
   if (scenario === 'slow') await new Promise((resolve) => setTimeout(resolve, 1500));

@@ -25,7 +25,7 @@ from synapse.studio.compose import compose_studio
 from synapse.studio.store import Draft, Gate, RevConflict, Store, StoreError, Version, _check
 
 Validators = Mapping[str, Callable[[dict, ActiveSet], list[BlockIssue]]]
-PoolProvider = Callable[[], frozenset[str]]  # active staff holding studio.approve (the staff directory supplies the real one)
+PoolProvider = Callable[[], frozenset[str]]
 GATE_STATUSES = ("queued", "running", "failed", "passed")
 _CODE = re.compile(r"[a-z][a-z_]{0,39}")
 _NEVER_AUTHOR = ("guardrail", "tool", "policy")
@@ -84,7 +84,6 @@ class Studio:
         self.activeset, self.owner, self.mode, self.clock = activeset, owner_os_user, mode, clock
         self.on_change = on_change
 
-    # -- plumbing
 
     def _run(self, action: str, ref: str, sha: str | None, subject: Actor, fn: Callable[[], Any],
              reason: str | Callable[[Any], str]) -> Any:
@@ -169,7 +168,7 @@ class Studio:
         else:
             risk = lifecycle.risk_of(v.kind, parent.body if parent else None, v.body)
         rule = required_signers(risk, v.created_by, frozenset(self.pool()) - self._authors(v), self.mode)
-        if v.kind in _NEVER_AUTHOR or had_history:  # ruling: the approver is never the author, at any risk class
+        if v.kind in _NEVER_AUTHOR or had_history:  # the approver is never the author, at any risk class
             rule = replace(rule, needs=tuple((c, "other" if w in ("author", "any") and c == "browser" else w) for c, w in rule.needs))
         return rule
 
@@ -184,7 +183,6 @@ class Studio:
         self.store.add_transition(v.kind, v.name, v.version, v.state, to, op, actor, reason)
         return self.store.set_state(v.kind, v.name, v.version, to, reason if to == "retired" else None)
 
-    # -- operations
 
     def submit(self, kind: str, name: str, *, expected_rev: int, locks: dict | None = None, subject: Actor) -> Version:
         _check(kind, name)
@@ -234,7 +232,7 @@ class Studio:
             self.store.put_gate(kind, name, version, status=status, version_sha=v.sha256, report_sha=report_sha,
                                 report=report, catalogue_sha256=report.get("catalogue_sha256"),
                                 floor_sha256=report.get("floor_sha256"), packs_sha256=report.get("packs_sha256"))
-            if status in ("passed", "failed"):  # the history shows every result
+            if status in ("passed", "failed"):
                 self.store.add_transition(kind, name, version, "candidate", "candidate", "gate", subject.user, status)
 
         self._version_run("studio.gate", kind, name, version, subject, go,
@@ -282,7 +280,7 @@ class Studio:
 
     def reject(self, kind: str, name: str, version: str, *, reason_code: str, subject: Actor, note: str = "") -> Version:
         _reason_code(reason_code)
-        note = " ".join(mask_display(note).split())[:200]  # one masked line
+        note = " ".join(mask_display(note).split())[:200]
         reason = f"{reason_code}: {note}" if note else reason_code
 
         def go(v: Version) -> Version:
@@ -354,7 +352,7 @@ class Studio:
         if t is None or (t.version, t.sha256) != (v.version, v.sha256):
             raise Refused("not_in_test")
         if v.kind == "agent" and actor not in self.store.impact_seen(v.kind, v.name, v.version):
-            raise Refused("shared_impact_unseen")  # the promoter has read which flows share this agent
+            raise Refused("shared_impact_unseen")
         check = self.validators.get(v.kind)
         if check is None or check(v.body, self.activeset()):
             raise Refused("revalidate")
@@ -396,7 +394,7 @@ class Studio:
         if not regate and floor is None:
             return
         flagged = {("agent", x.name, x.version): x for x in regate}
-        while True:  # templates and flows that ship a flagged item go too, until nothing more falls
+        while True:
             reduced = replace(a, agents={n: p for n, p in a.agents.items() if ("agent", n, p[0].version) not in flagged},
                               templates={n: p for n, p in a.templates.items() if ("template", n, p[0].version) not in flagged})
             more = {}
@@ -409,7 +407,7 @@ class Studio:
                     hit = any((k.partition(":")[0], k.partition(":")[2], lk.get("version")) in flagged
                               or old and (k, lk.get("version")) == (f"{old.kind}:{old.name}", old.version)
                               or floor is not None and k == f"tool:{v.name}" and self._tier_below(lk.get("version"), v.name, floor)
-                              for k, lk in (x.locks or {}).items() if isinstance(lk, dict))  # a non-dict lock is unresolvable: skipped
+                              for k, lk in (x.locks or {}).items() if isinstance(lk, dict))
                 if hit:
                     more[(x.kind, x.name, x.version)] = x
             if not more:
@@ -541,7 +539,7 @@ def _frozen_ok(body: dict, a: ActiveSet) -> bool:
     """The composer builds the prompt and every required frozen block is in it."""
     try:
         return frozen_complete(compose_studio(AgentDef.model_validate(body), {n: td for n, (_, td) in a.tools.items()}).raw)
-    except (ValueError, KeyError, TypeError):  # pydantic's ValidationError is a ValueError
+    except (ValueError, KeyError, TypeError):
         return False
 
 

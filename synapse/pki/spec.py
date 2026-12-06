@@ -3,7 +3,7 @@ import os
 from dataclasses import dataclass
 from datetime import timedelta
 
-from synapse.specialists import FRONT_DOOR, SPECIALISTS  # standard library only
+from synapse.specialists import FRONT_DOOR, SPECIALISTS
 
 TRUST_DOMAIN = "synapse.internal"
 CA_LIFETIME = timedelta(days=90)
@@ -22,7 +22,7 @@ def leaf_lifetime(raw: str | None) -> timedelta:
 
 LEAF_LIFETIME = leaf_lifetime(os.environ.get("SYNAPSE_PKI_LEAF_HOURS"))
 LEAF_RENEW_BEFORE = timedelta(hours=8)
-BACKDATE = timedelta(minutes=5)  # a Podman VM clock can lag the Mac after sleep
+BACKDATE = timedelta(minutes=5)
 
 
 @dataclass(frozen=True)
@@ -32,7 +32,7 @@ class IdentitySpec:
     ip: tuple[str, ...] = ()
     server: bool = False
     client: bool = False
-    public_trust: bool = False  # the client folder also gets trust.pem: public CAs plus the local CA
+    public_trust: bool = False
 
 
 def _spec(name: str, dns: tuple[str, ...] = (), *, ip: bool = False, server: bool = False, client: bool = False, public_trust: bool = False) -> IdentitySpec:
@@ -41,7 +41,7 @@ def _spec(name: str, dns: tuple[str, ...] = (), *, ip: bool = False, server: boo
 
 # one client identity per AI agent (dashes: identity names allow no underscore): front_door -> agent-front-door
 AGENT_IDENTITIES = tuple("agent-" + n.replace("_", "-") for n in (FRONT_DOOR, *(s.name for s in SPECIALISTS)))
-AGENTS = frozenset({"agent", *AGENT_IDENTITIES})  # `agent` stays the process identity during the rollout
+AGENTS = frozenset({"agent", *AGENT_IDENTITIES})
 
 IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
     _spec("callstate", ("callstate", "call.localhost"), ip=True, server=True, client=True),
@@ -69,7 +69,7 @@ IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
     _spec("optimiser", client=True),
     _spec("e2e", client=True),
     _spec("staff-gateway", client=True),  # the console's identity toward the studio, which trusts X-Synapse-Staff only from this peer
-    _spec("observer", client=True),  # the observer service: reads the event feed, writes signals, coverage, intervention proposals and post-call reviews
+    _spec("observer", client=True),
 )}
 
 

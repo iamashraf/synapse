@@ -1,5 +1,4 @@
-"""Task 11b: the eight guarantees the LangGraph spike could not keep behind an llm.LLM (strict xfails in
-tests/spikes/test_flow_parity.py on branch worktree-agent-a05252e7da9c8211a) now run as passing tests. Each runs the
+"""Eight guarantees of the LangGraph engine behind an llm.LLM. Each runs the
 existing scenario through the harness with the engine on (a real call-state, a flow, FLOW_ENGINE=langgraph): the
 agent, ConfirmedAction, transfer and llm_node code still run, and the graph sequences and checks beside them."""
 import asyncio
@@ -36,14 +35,14 @@ def freezer(tmp_path, **kw):
 
 
 def test_readback_cannot_be_interrupted(tmp_path):
-    """Spike: test_readback_cannot_be_interrupted (existing: test_confirm.test_readback_cannot_be_interrupted)."""
+    """The read-back allows no interruption."""
     h = freezer(tmp_path)
     h.run("freeze my debit card")
     assert h.said(READBACK).allow_interruptions is False
 
 
 def test_confirmation_keeps_own_endpointing_and_is_isolated_from_speculative_generation(tmp_path):
-    """Spike: test_the_confirmation_turn_handling_is_isolated (existing: test_the_task_has_no_model_and_no_early_reply)."""
+    """The confirmation turn is isolated from the model."""
     h = freezer(tmp_path)
     h.run("freeze my debit card")
     task = h.session.current_agent
@@ -57,11 +56,11 @@ def test_confirmation_keeps_own_endpointing_and_is_isolated_from_speculative_gen
         activity.on_preemptive_generation(_PreemptiveGenerationInfo("yes", 1.0, time.time()))
         await asyncio.sleep(0.1)
         return activity._preemptive_generation
-    assert h.runner.run(early()) is None  # no early reply is parked while the confirmation waits
+    assert h.runner.run(early()) is None
 
 
 def test_yes_the_caller_continues_after_is_judged_as_a_whole(tmp_path):
-    """Spike: test_a_yes_the_caller_continues_after_is_judged_as_a_whole_and_freezes_nothing (existing: the same name in test_confirm)."""
+    """A yes with more words after it is judged as a whole and freezes nothing."""
     h = freezer(tmp_path)
     h.run("freeze my debit card")
     task = h.session.current_agent
@@ -77,8 +76,7 @@ def test_yes_the_caller_continues_after_is_judged_as_a_whole(tmp_path):
 
 
 def test_silence_timer_speaks_the_lapse_line(tmp_path, monkeypatch):
-    """Spike: test_silence_ends_the_confirmation_with_a_fixed_line (existing: the same name in test_confirm). The
-    confirmation's own FREEZE_NOT_CONFIRMED line after WAIT_SECONDS; the LAPSE line is for end steps."""
+    """The confirmation's own FREEZE_NOT_CONFIRMED line after WAIT_SECONDS; the LAPSE line is for end steps."""
     monkeypatch.setattr(confirm, "WAIT_SECONDS", 0.05)
     h = freezer(tmp_path)
     h.run("freeze my debit card")
@@ -90,7 +88,7 @@ def test_silence_timer_speaks_the_lapse_line(tmp_path, monkeypatch):
 
 
 def test_two_cards_in_one_turn_are_queued(tmp_path):
-    """Spike: test_two_cards_in_one_turn_are_confirmed_one_after_the_other (existing: the same name in test_confirm)."""
+    """Two cards in one turn are confirmed one after the other."""
     h = lost_card_harness(tmp_path, engine=True, flows_root=flows_for(tmp_path, "v001"), responses=[
         calls("freeze both", ("request_freeze", {"card": "card-1"}), ("request_freeze", {"card": "card-2"}))])
     h.run("freeze both")
@@ -103,21 +101,20 @@ def test_two_cards_in_one_turn_are_queued(tmp_path):
 
 
 def test_transfer_moves_session_and_line_is_said_in_order(tmp_path):
-    """Spike: test_the_transfer_moves_the_session_to_the_next_agent (existing: test_handoffs.test_front_door_hands_off_to_lost_card
-    and test_texts_before_a_handoff_are_the_turn_that_ended_in_it_not_the_greeting)."""
-    h = harness(tmp_path, engine=True, flows_root=flows_for(tmp_path, "v001"), verified=True,  # int-3: a specialist is entered only by a verified caller
+    """A transfer moves the session to the next agent, and its line is said in order."""
+    h = harness(tmp_path, engine=True, flows_root=flows_for(tmp_path, "v001"), verified=True,
                
                 responses=[call("I lost my debit card", "transfer", target="lost_card")])
     r = h.run("I lost my debit card")
     r.expect.contains_agent_handoff(new_agent_type=LostCard)
     settle_posts(h)
     assert isinstance(h.session.current_agent, LostCard) and h.record()["active"] == "lost_card"
-    assert h.assistant_texts()[:2] == [lines.GREETING, transfer_line("lost_card")]  # the greeting, then the transfer line
+    assert h.assistant_texts()[:2] == [lines.GREETING, transfer_line("lost_card")]
     assert flow_now(h)["step"] == "lost_card" == h.engine.view.step
 
 
 def test_slow_bank_does_not_trigger_model_trouble_during_freeze(tmp_path, monkeypatch):
-    """Spike: test_a_slow_bank_does_not_trigger_the_model_trouble_line (the existing confirmation task has no model stream)."""
+    """A slow bank does not trigger the model-trouble line."""
     monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.1)
     h = freezer(tmp_path, delay={"freeze_card": 0.3})
     h.run("freeze my debit card")
@@ -126,8 +123,7 @@ def test_slow_bank_does_not_trigger_model_trouble_during_freeze(tmp_path, monkey
 
 
 def test_run_livekit_throws_away_commits_no_state(tmp_path):
-    """Spike: test_state_does_not_advance_on_a_run_that_was_thrown_away (existing: test_session_options.test_a_tool_call_on_an_early_reply_runs_nothing_when_the_reply_is_dropped).
-    A preemptive run that asks for the freeze is replaced: no bank call, no confirmation, no move in call-state or the engine."""
+    """A preemptive run that asks for the freeze is replaced: no bank call, no confirmation, no move in call-state or the engine."""
     h = freezer(tmp_path)
     settle_posts(h)
     before = (flow_now(h)["step"], flow_now(h)["seq"], h.engine.view.seq)
@@ -138,10 +134,10 @@ def test_run_livekit_throws_away_commits_no_state(tmp_path):
         activity.on_preemptive_generation(_PreemptiveGenerationInfo("freeze my debit card", 1.0, time.time()))
         await asyncio.sleep(0.3)
         reached = len(h.fake.requests)
-        activity._cancel_preemptive_generation()  # LiveKit throws the run away
+        activity._cancel_preemptive_generation()
         await asyncio.sleep(0.3)
         return reached
-    assert h.runner.run(go()) == 1  # the run did reach the model and got the tool call
+    assert h.runner.run(go()) == 1
     settle_posts(h)
     assert bank_actions(h) == [] and not in_task(h) and len(h.says) == said
     assert (flow_now(h)["step"], flow_now(h)["seq"], h.engine.view.seq) == before

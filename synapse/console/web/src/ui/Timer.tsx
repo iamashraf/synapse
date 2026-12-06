@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
 
-/** `04:12` under an hour, `1:04:12` over (design language 10.7). */
+/** `04:12` under an hour, `1:04:12` over. */
 export function formatDuration(totalSeconds: number): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));
   const h = Math.floor(seconds / 3600);

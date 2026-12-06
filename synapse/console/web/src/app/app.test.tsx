@@ -20,7 +20,7 @@ describe('shell', () => {
   it('draws only the navigation the server sent for this role', async () => {
     renderApp('/desk');
     await screen.findByRole('navigation', { name: 'Main' });
-    expect(navLinks()).toEqual(['Desk', 'My calls', 'Approvals', 'Panel states']); // the server's agent nav plus the fixture-only Panel states
+    expect(navLinks()).toEqual(['Desk', 'My calls', 'Approvals', 'Panel states']);
     expect(screen.getByRole('link', { name: 'Desk' }).getAttribute('aria-current')).toBe('page');
   });
 
@@ -76,7 +76,7 @@ describe('shell', () => {
     renderApp('/users');
     expect(await screen.findByText('Not available')).toBeTruthy();
     await screen.findByRole('main');
-    expect(spy.mock.calls.map(([request]) => request.url)).toEqual(['/api/me', '/api/agent/heartbeat']); // the agent's beat, and no data for /users
+    expect(spy.mock.calls.map(([request]) => request.url)).toEqual(['/api/me', '/api/agent/heartbeat']);
   });
 
   it('keeps the desk heartbeat running on another page for an agent', async () => {
@@ -179,7 +179,6 @@ describe('navigation drawer', () => {
 
 describe('theme and storage', () => {
   it('under 768 px the density and theme controls live in the profile menu, not the top bar', async () => {
-    // restoreMocks puts the setup's matchMedia back after the test.
     vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({ matches: query.includes('767.98'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }) as unknown as MediaQueryList);
     renderApp('/desk');
     const top = await screen.findByRole('banner');
@@ -201,7 +200,6 @@ describe('theme and storage', () => {
     await userEvent.click(screen.getByRole('link', { name: 'Panel states' }));
     await screen.findByRole('heading', { name: 'Panel states' });
 
-    // After a full flow: the theme key is the only thing in storage, and density and tokens are not.
     expect(Object.keys(window.localStorage)).toEqual(['synapse.theme.u-agent-1']);
     expect(window.sessionStorage.length).toBe(0);
     expect(document.cookie).toBe('');
@@ -229,8 +227,8 @@ describe('fixture user switcher', () => {
     await pickOption(userEvent.setup(), switcher, 'supervisor');
     await screen.findByRole('link', { name: 'Live wall' });
     expect(navLinks()).toContain('Flows');
-    expect(navLinks()).toContain('Desk'); // a supervisor works a call they take over at the desk
-    expect(navLinks()).toContain('My calls'); // their own handled calls
+    expect(navLinks()).toContain('Desk');
+    expect(navLinks()).toContain('My calls');
   });
 });
 

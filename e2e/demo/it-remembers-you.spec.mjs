@@ -4,7 +4,6 @@
 // Off camera, a gate: the post-chat memory job writes a fact for that chat (memory audit log on the host, read only; ids and counts only).
 // 2 customer2: a fresh browser, the same line, verified again, the balance, "Do you have a note of how I like my letters sent?", a reply with "large print".
 // 3 supervisor (demo-sup-1): the call page of chat 1 (the request) and of chat 2 (Verified, the question, the reply, values withheld).
-// Reuses j9's memory chapters (git show c2e7aafb^:e2e/demo/j9-everyday-requests.spec.mjs), without its narrated memory-log card: no product screen shows memory.
 // Spends model calls; writes memory facts for the persona (90 days). No bank write: the balance is read only.
 // Refuses without DEMO_CONFIRM=1, while the persona's memory fence is up (1 hour after an erase), and when the persona already holds facts.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/it-remembers-you.spec.mjs
@@ -22,25 +21,23 @@ import { endCallerChat } from './desk-common.mjs';
 const ID = 'it-remembers-you';
 const REPO = new URL('../..', import.meta.url).pathname;
 const CALLERS = process.env.DEMO_CALLERS ?? `${REPO}/.secrets/demo/seed-callers.env`;
-const PERSONA = process.env.DEMO_PERSONA ?? 'Fay Demo'; // C2006: fresh (never erased, no facts), so no 1-hour fence wait; the plan re-points this demo from C2001
-const STACK = process.env.DEMO_STACK_DIR ?? `${REPO}/results/stack`; // the live stack's bind mounts (memory/memory.db, memory/audit.jsonl), read only
-const FENCE_MS = 60 * 60 * 1000; // synapse/memory/app.py FORGET_FENCE: an erased customer's memory writes are refused for 1 hour
-const JOB_WAIT_MS = Number(process.env.DEMO_JOB_WAIT_MS ?? 300000); // the extractor claims a job within 30 s idle, then one model call
+const PERSONA = process.env.DEMO_PERSONA ?? 'Fay Demo';
+const STACK = process.env.DEMO_STACK_DIR ?? `${REPO}/results/stack`;
+const FENCE_MS = 60 * 60 * 1000;
+const JOB_WAIT_MS = Number(process.env.DEMO_JOB_WAIT_MS ?? 300000);
 const ASK = 'What is my balance, please?', ASK2 = 'Hello again. What is my balance, please?';
 const PREF = 'One more thing: please send my letters in large print from now on.';
-const RECALL = 'Do you have a note of how I like my letters sent?'; // does not say "large print"
-const BALANCE = /\byour balance (is|of)\b|(£|\$|€)\s?\d/i; // the sentence, not the amount: the bank seeds no accounts, so a reply may read "zero pounds" (as everyday-requests)
+const RECALL = 'Do you have a note of how I like my letters sent?';
+const BALANCE = /\byour balance (is|of)\b|(£|\$|€)\s?\d/i;
 const HEX = /^[0-9a-f]{32}$/; // call ids are token_hex(16): checked before one goes into a query
 const squash = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-// seed-callers.env rows are `key<TAB>name<TAB>value`; the persona's id and date of birth (never printed)
 function personaFrom(text, name) {
   const v = {};
   for (const line of text.split('\n')) { const [key, who, value] = line.split('\t'); if (who === name && value) v[key] ??= value.trim(); }
   if (!v['customer-id'] || !v.dob) throw new Error(`persona "${name}" has no customer-id and dob in the callers file`);
   return { id: v['customer-id'], dob: v.dob };
 }
-// read-only queries of the memory service's database on the host; rows as JSON, nothing printed
 const memRows = (sql) => JSON.parse(execFileSync('sqlite3', ['-readonly', '-json', `${STACK}/memory/memory.db`, sql], { encoding: 'utf8' }) || '[]');
 const fenceLifts = (customerId) => { // when the 1-hour fence of an erasure lifts for this customer (0: none). The id is compared here, never put in the query
   const row = memRows('SELECT customer_id, ts FROM forgotten').find((r) => r.customer_id === customerId);
@@ -55,9 +52,7 @@ const memAudit = (callId) => { // the memory audit rows of one call: actions, id
 };
 
 const COVER = `document.addEventListener('DOMContentLoaded', () => { const c = document.createElement('div'); c.id = 'demo-card'; c.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#F2F4F1'; document.body.append(c); });`;
-// the one-time code is blurred the moment it enters the DOM, so no frame shows it (j9)
 const BLUR_CODE = `new MutationObserver(() => { for (const el of document.querySelectorAll('.phone .code')) if (el.style.filter !== 'blur(8px)') el.style.filter = 'blur(8px)'; }).observe(document, { childList: true, subtree: true });`;
-// console pages: call ids cut to dots plus 4 characters, customer ids to C, dots and 2 digits (j4's mask, recorded)
 const ID_RE = '\\b[0-9a-f]{8,}\\b';
 const CID_RE = '\\bC(?!1234\\b)\\d{4}\\b';
 const MASK_IDS = `const mask = (t) => t.replace(new RegExp(${JSON.stringify(ID_RE)}, 'g'), (m) => '••••••••' + m.slice(-4)).replace(/\\bCall (?=[0-9A-Za-z]*\\d)[0-9A-Za-z]{4}\\b/g, 'Call ••••').replace(new RegExp(${JSON.stringify(CID_RE)}, 'g'), (m) => 'C••' + m.slice(-2));
@@ -86,12 +81,11 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
   if (held) throw new Error(`refused: ${PERSONA} already holds ${held} memory fact(s) on large print, so chat 2 could not prove it remembers chat 1. Erase ${PERSONA}, wait an hour, take again (README, take order).`);
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
-  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band
-  const api = await request.newContext(); // the console API as supervisor: call ids only (never shown or logged)
+  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 };
+  const api = await request.newContext();
   const apiCtx = { request: api };
-  const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); }; // the Demo data tag for the whole video
+  const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); };
 
-  // everything on one customer page (j9's seat helpers)
   const seat = (page, n) => {
     const chat = page.getByRole('region', { name: 'Chat with us' });
     const bots = page.locator('.msg.bot .b');
@@ -99,7 +93,7 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
     const composer = page.locator('#msg').locator('xpath=ancestor::*[contains(@class,"comp")][1]');
     const secretForm = page.locator('#secret').locator('xpath=ancestor::*[contains(@class,"comp")][1]');
     const status = page.getByRole('status', { name: 'Verification status' });
-    const settle = async () => { // typing dots gone and no new agent message for 1 s
+    const settle = async () => {
       for (let seen = -1; ;) {
         await expect(typing).toHaveCount(0, { timeout: 120000 });
         const c = await bots.count();
@@ -108,13 +102,12 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
         await pause(page, 1000);
       }
     };
-    const reply = async (re, what, after, timeout = 120000) => { // the agent's latest message once there are more than `after` and it matches `re`
+    const reply = async (re, what, after, timeout = 120000) => {
       await expect.poll(async () => (await bots.count()) > after && re.test((await bots.last().innerText().catch(() => '')).trim()) && (await typing.count()) === 0,
         { message: what, timeout, intervals: [200] }).toBe(true);
       await settle();
       return (await bots.last().innerText()).trim();
     };
-    // typing is the beat's action; Enter comes after the line, so the typed text (dots for a secret) stays lit while it is spoken
     const typed = async (id, target, sel, text, o = { hold: 600 }) => {
       await n.show(id, target, async () => { await page.locator(sel).click(); await page.locator(sel).pressSequentially(text, { delay: 60 }); }, o);
       await page.keyboard.press('Enter');
@@ -131,15 +124,14 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
       const endBtn = chat.locator('header').getByRole('button', { name: 'End chat', exact: true });
       await n.show(id, endBtn, async () => {
         await endBtn.click();
-        await clearPointer(page); // the confirm strip opens over the chat
+        await clearPointer(page);
         await page.getByRole('alert').filter({ hasText: 'End this chat?' }).getByRole('button', { name: 'End chat' }).click();
       }, { actAt: 900, hold: 1500 });
       await expect(chat.getByText('Chat ended'), 'the chat ended').toBeVisible({ timeout: 30000 });
     };
     let lastCode = '';
-    // a secret typed in its own beat when it has a line id; without one it is typed straight after (an earlier line named it)
     const enter = async (id, text, o) => { if (id) return typed(id, secretForm, '#secret', text, o); await page.locator('#secret').pressSequentially(text, { delay: 60 }); await page.keyboard.press('Enter'); };
-    const verify = async (ids) => { // { id, dob?, phone?, code?, verified? }: line ids
+    const verify = async (ids) => {
       await field('Customer ID');
       await typed(ids.id, secretForm, '#secret', persona.id);
       await expect(page.getByText('[customer ID withheld]').last()).toBeVisible({ timeout: 30000 });
@@ -169,11 +161,11 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
 
   const open = async (label) => {
     const { page } = await kase.open(label, { initScript: COVER + BLUR_CODE });
-    page.setDefaultTimeout(30000); // no action may hang the take: a hang past the run's alarm would skip `finally`
-    await page.goto(CALLER); // the only load of this seat; no zoom, each lit target is scrolled into view
+    page.setDefaultTimeout(30000);
+    await page.goto(CALLER);
     await page.evaluate(BIGGER);
     await mark(page);
-    const tab = page.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports; at 1280 both panels show
+    const tab = page.getByRole('tab', { name: 'Chat with us' });
     if (await tab.isVisible()) await tab.click();
     await expect(page.getByRole('region', { name: 'Chat with us' })).toBeVisible({ timeout: 30000 });
     await page.bringToFront();
@@ -201,20 +193,17 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
       await c.pickLine('line');
       const live = await liveIds(apiCtx, CONSOLE);
       await c.ask('ask-balance', ASK);
-      call1 = await newLiveCall(apiCtx, CONSOLE, live); // this chat's id, for the memory gate and the call page (never shown)
+      call1 = await newLiveCall(apiCtx, CONSOLE, live);
       await c.verify({ id: 'id-ask', dob: 'dob-ask', phone: 'phone', code: 'code', verified: 'verified' });
-      // the specialist may answer while the status beat plays: the newest message counts once it gives the balance (the sentence; the bank seeds no accounts, so no figure is required)
       expect(await c.reply(BALANCE, 'the balance reply', (await c.bots.count()) - 1), 'the balance is given').toMatch(BALANCE);
       await kase.shot(page, '01-balance');
       await n1.point('balance-reply', c.bots.last(), { hold: 2000 });
       const b = await c.ask('ask-pref', PREF);
       await c.reply(/./, 'a reply to the preference', b);
       await c.endChat('end-chat');
-      // a still end: mpdecimate drops the frames after it, so the off-camera wait below is not in the video
       await card(page, { title: 'Later', subtitle: 'The same customer, a fresh browser', tag: 'Demo data' }, { n: n1, say: 'later', keep: true });
     });
 
-    // off camera, a gate, not narrated: chat 2 can prove recall only if chat 1 left a fact. The customer seat ends on "Chat ended"
     await test.step('the memory job for chat 1 (off camera)', async () => {
       const outcome = () => {
         const rows = memAudit(call1);
@@ -232,7 +221,7 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
     });
 
     await test.step('2 the next chat', async () => {
-      const p2 = await open('customer2'); // a fresh browser: a new session, as a customer coming back later
+      const p2 = await open('customer2');
       const n2 = narrator(kase, lines, { page: p2, seat: 'customer2', ...opts });
       const c2 = seat(p2, n2);
       await n2.marker();
@@ -242,8 +231,7 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
       const live = await liveIds(apiCtx, CONSOLE);
       await c2.ask('ask-balance-2', ASK2);
       call2 = await newLiveCall(apiCtx, CONSOLE, live);
-      await c2.verify({ id: 'id-2' }); // one line names all three steps
-      // the balance first, as in chat 1: by then the recall pack (fetched in the background once verified) is in the record
+      await c2.verify({ id: 'id-2' });
       await c2.reply(BALANCE, 'the balance reply in chat 2', (await c2.bots.count()) - 1);
       const b = await c2.ask('ask-recall', RECALL);
       const w = await n2.say('wait-reply', { wait: false });
@@ -260,7 +248,7 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
       const s = sup.page;
       s.setDefaultTimeout(30000);
       await signIn(sup.context, 'supervisor');
-      await s.goto(`${CONSOLE}/wall/${call1}`); // an ended chat: opened by its address
+      await s.goto(`${CONSOLE}/wall/${call1}`);
       const turns = s.getByTestId('call-detail-turn');
       await expect(turns.first(), 'chat 1\'s transcript is shown').toBeVisible({ timeout: 30000 });
       await mark(s);
@@ -268,7 +256,7 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
       const ns = narrator(kase, lines, { page: s, seat: 'supervisor', ...opts });
       await ns.marker();
       await chapterCard(s, ns, { num: ++ch, title: 'On the record', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
-      const clean = async (what) => { // no customer id or date of birth in the transcript
+      const clean = async (what) => {
         const flat = squash((await turns.allInnerTexts()).join(' '));
         for (const [k, v] of [['customer id', persona.id], ['date of birth', persona.dob]]) expect(flat, `${what}: the ${k} is not in the transcript`).not.toContain(squash(v));
       };
@@ -279,8 +267,8 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
       await kase.shot(s, '03-chat-1');
       await ns.point('sup-first', asked, { hold: 2000 });
 
-      await s.goto(`${CONSOLE}/wall/${call2}`); // the cover hides the page until the card
-      await mark(s); // a new page load: padding and the Demo data tag again
+      await s.goto(`${CONSOLE}/wall/${call2}`);
+      await mark(s);
       await card(s, { title: 'The next chat', subtitle: 'Its call page', tag: 'Demo data' }, { n: ns, say: 'sup-cut' });
       await expect(turns.first(), 'chat 2\'s transcript is shown').toBeVisible({ timeout: 30000 });
       const dt = s.locator('dt').filter({ hasText: /^Verification$/ }), dd = dt.locator('xpath=following-sibling::dd[1]');
@@ -305,12 +293,12 @@ test(`${ID} it remembers you: a preference in one verified chat, recalled in the
       await withheld.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await ns.point('sup-withheld', withheld, { hold: 2000 });
       const end = { title: 'It remembers you', subtitle: 'Said once in a verified chat, recalled in the next verified chat. Try it: GUIDE.md', tag: 'Demo data' };
-      await card(s, end, { n: ns, say: 'limits', keep: true }); // the video ends on it
+      await card(s, end, { n: ns, say: 'limits', keep: true });
       await pause(s, 800);
     });
   } finally {
-    writeCueLog(kase.dir, log); // one cue log for the three seats
-    for (const p of pages) { // a live chat left behind fails the next take's call-id lookups
+    writeCueLog(kase.dir, log);
+    for (const p of pages) {
       await p.evaluate(() => { const c = document.getElementById('demo-card'); if (c) c.style.pointerEvents = 'none'; }).catch(() => {});
       await endCallerChat(p);
     }

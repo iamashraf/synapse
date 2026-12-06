@@ -24,14 +24,13 @@ class CallStateControl:
     def __init__(self, base_url: str, token: str, transport: httpx.AsyncBaseTransport | None = None):
         self._http = httpx.AsyncClient(base_url=base_url, timeout=TIMEOUT_S, transport=transport)
         self._token = token
-        self.refused = 0  # posts that did not land, since start: a counter the logs carry
-        # call-state refused a write with 403: this service has no identity it accepts (no mTLS client certificate). The
-        # engine then calls no model, since nothing it judged could be recorded; a restart with the certificate clears it.
+        self.refused = 0
+        # 403 on a write: no accepted identity (no mTLS client certificate); the engine calls no model until a restart.
         self.forbidden = False
 
     async def _send(self, method: str, path: str, **kw) -> httpx.Response:
         """One retry after 0.3 s on a connection error or a 5xx; the second failure raises or returns the 5xx."""
-        kw["headers"] = inject_headers({**kw.get("headers", {}), AGENT_HEADER: "control"})  # the current trace continues
+        kw["headers"] = inject_headers({**kw.get("headers", {}), AGENT_HEADER: "control"})
         for attempt in (0, 1):
             try:
                 r = await self._http.request(method, path, **kw)
@@ -42,14 +41,14 @@ class CallStateControl:
                 if r.status_code < 500 or attempt:
                     return r
             await asyncio.sleep(RETRY_AFTER_S)
-        raise AssertionError  # unreachable
+        raise AssertionError
 
     async def _request(self, method: str, call_id: str, path: str, body: dict | None = None) -> httpx.Response | None:
         """The response when it succeeded, else None after one error line (route word, status or class, call; never a body)."""
-        what = path.rsplit("/", 1)[-1]  # signals, interventions, verdict, coverage, ...: a fixed word, never a body
+        what = path.rsplit("/", 1)[-1]
         try:
             r = await self._send(method, f"/calls/{call_id}/{path}", json=body, headers={"X-Control-Token": self._token})
-            if not r.is_success:  # loud: an intervention that did not land must never look like one that did
+            if not r.is_success:
                 self.refused += 1
                 if r.status_code == 403 and not self.forbidden:
                     self.forbidden = True
@@ -58,7 +57,7 @@ class CallStateControl:
                 log.error("control post refused: route=%s status=%s call=%s refused_total=%d", what, r.status_code, call_id, self.refused)
                 return None
             return r
-        except Exception as e:  # the class name and call only: a message can carry a URL or a body
+        except Exception as e:
             self.refused += 1
             log.error("control post failed: route=%s %s call=%s refused_total=%d", what, type(e).__name__, call_id, self.refused)
             return None

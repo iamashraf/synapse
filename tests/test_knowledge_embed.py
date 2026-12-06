@@ -43,7 +43,7 @@ def test_query_instruction_changes_the_vector(bge):
 
 
 def test_batches_match_single_embeddings(bge):
-    texts = [f"passage number {i} " * (i % 7 + 1) for i in range(40)]   # crosses the batch size of 32, mixed lengths
+    texts = [f"passage number {i} " * (i % 7 + 1) for i in range(40)]
     single = np.vstack([bge.embed([t]) for t in texts])
     assert np.allclose(bge.embed(texts), single, atol=1e-4)
 
@@ -76,7 +76,6 @@ def test_model_dir_reads_env_at_call_time(monkeypatch, tmp_path):
 
 
 def test_offline_and_telemetry_settings_in_process():
-    # a fresh interpreter, so nothing set by other tests can hide a missing setting
     code = ("import os, sys; import synapse.knowledge.embed; "
             "print(os.environ.get('HF_HUB_OFFLINE'), os.environ.get('TOKENIZERS_PARALLELISM'), "
             "os.environ.get('ORT_DISABLE_TELEMETRY'), 'huggingface_hub' in sys.modules)")

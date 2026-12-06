@@ -13,7 +13,7 @@ import { creds, endUnended, keypadVerify, realAudioShortfalls } from '../lib/flo
 
 const SILENT_MIC = `navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream;`;
 // the control: the page's own silent source (a zero-offset ConstantSource) does nothing. On the test page (no microphone at all) nothing then
-// feeds the published track, the known-zero setup of the earlier 0 packets/s measurement
+// feeds the published track
 const NO_SILENT_SOURCE = `AudioContext.prototype.createConstantSource = function () { return { offset: {}, connect() {}, start() {}, stop() {} }; };`;
 const GREETING = "Hello, you're through to Synapse Bank. How can I help today?";
 const WINDOW_MS = 25000;
@@ -103,7 +103,7 @@ test('the real page with Chrome\'s fake capture device (a test tone): the caller
     // Real audio is told from the silent keep-alive source by direct measurements of the sent track (thresholds and the measured values
     // are with REAL_AUDIO in lib/flow.mjs): packets/s in the speech range, bytes/s, and the media source's total audio energy, which the
     // page's silent source (offset 0) cannot add to. The active-speaker count above is information, not an assertion: LiveKit's detector
-    // is a level-and-smoothing heuristic (1 to 3 hits in passing runs, 0 in one run that sent 49.5 packets/s). known-limit.
+    // is a level-and-smoothing heuristic (1 to 3 hits in passing runs, 0 in one run that sent 49.5 packets/s).
     test.info().annotations.push({ type: 'known-limit', description: `LiveKit active-speaker detection is a server heuristic that a short test tone does not reliably trip; seen ${s.heard.length} times, recorded not asserted` });
     expect(realAudioShortfalls(r), 'the published track carries real microphone audio, not only the silent source').toEqual([]);
     expect(consoleLines.filter((l) => /full reconnect/i.test(l))).toEqual([]);

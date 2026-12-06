@@ -1,5 +1,5 @@
 // Demo prompt-promotion-gate: a candidate prompt goes through the promotion gate. Narrated, one seat: `operator`, a terminal drawn as a plain page
-// (j8's owner-accepted pattern, 2026-11-27: a real command and its real output per screen; not a live terminal). Storyboard: demos/prompt-promotion-gate/README.md.
+// (a real command and its real output per screen; not a live terminal). Storyboard: demos/prompt-promotion-gate/README.md.
 // The commands are docs/prompt-releases.md "Gate a candidate" steps 1 to 3 (pytest gets -v so the test names show), plus three free ones: the v007/v008 diff,
 // the frozen blocks, and a frozen-line edit refused on a scratch copy of prompts/. They all run OFF CAMERA first, in DEMO_GATE_REPO; the
 // narrated screens then show what they printed. Nothing is typed on camera.
@@ -10,7 +10,6 @@
 // Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (no command runs; every screen says "(dry run: not run)"; no console is opened).
 // Clips: scripts/demo_narration.sh prompt-promotion-gate
 // Mux: node scripts/demo_narrated_mux.mjs $DEMO_OUT/prompt-promotion-gate $DEMO_OUT/prompt-promotion-gate/operator.webm demos/prompt-promotion-gate/prompt-promotion-gate-demo.mp4
-// UNVERIFIED until a live take: see the README.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { test, expect, CONSOLE, FIXTURES } from './lib.mjs';
@@ -19,11 +18,10 @@ import { card, chapterCard, LOOK } from './cards.mjs';
 import { pause } from './ui.mjs';
 
 const ID = 'prompt-promotion-gate';
-const GATE = process.env.DEMO_GATE_REPO ?? ''; // a linked worktree of main with .venv linked in (README)
+const GATE = process.env.DEMO_GATE_REPO ?? '';
 const AGENT = 'front_door', CAND = 'v008', PARENT = 'v007';
 const PY = '.venv/bin/python';
 
-// the runbook's commands, as run and as shown (cwd: DEMO_GATE_REPO)
 const CMD = {
   diff: `diff prompts/${AGENT}/${PARENT}.md prompts/${AGENT}/${CAND}.md`,
   frozen: `sed -n '/<!-- frozen -->/,/<!-- \\/frozen -->/p' prompts/${AGENT}/${CAND}.md`,
@@ -55,18 +53,14 @@ for c in r['cases']: print('case', c['id'] + ':', c['outcome'])"`,
   status: 'git status --short prompts/',
 };
 
-// command output for the screen: no colour codes, hex ids cut, the home folder as ~
 const tidy = (text) => text.replace(/\x1b\[[0-9;]*m/g, '').replace(/[0-9a-f]{12,}/g, (m) => '••••••••' + m.slice(-4)).replaceAll(process.env.HOME ?? '\0', '~').trimEnd();
 const tail = (text, n) => text.split('\n').slice(-n).join('\n');
-// one command through bash in DEMO_GATE_REPO: its stdout (with stderr only when asked: the frozen refusal is a traceback) and the exit code
 function sh(cmd, timeout = 300000, withErr = false) {
   const r = spawnSync('bash', ['-c', cmd], { env: { ...process.env, PY_COLORS: '0' }, cwd: GATE, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'] });
   return { out: `${r.stdout ?? ''}${withErr ? r.stderr ?? '' : ''}`, code: r.status ?? 1 };
 }
-// a pytest -v run for the screen: its test line and its summary line
 const testLines = (out) => out.split('\n').filter((l) => /::test_\S+.*\b(PASSED|FAILED)\b/.test(l) || /^=+ .*\b\d+ (passed|failed)\b/.test(l)).join('\n');
 
-// one terminal screen: the command, its output, an optional note. Plain page, console light look, element.style only. From j8
 const term = (page, { cmd, out = '', note = '' }) => page.evaluate(([s, L]) => {
   document.getElementById('term')?.remove();
   const mk = (parent, css, text, id) => { const e = document.createElement('div'); e.style.cssText = css; if (text) e.textContent = text; if (id) e.id = id; parent.append(e); return e; };
@@ -102,7 +96,6 @@ test(`${ID} a candidate prompt through the gate: frozen sections, tokens, held-o
     parentTokens = entry[PARENT].token_count;
     expect(Number.isInteger(parentTokens), `${PARENT} has a token count`).toBe(true);
 
-    // off camera, in order. Free commands first: a failure there spends nothing
     const diff = sh(CMD.diff);
     expect(diff.out.split('\n').filter((l) => l.startsWith('> ')), 'v008 adds four lines').toHaveLength(4);
     expect(diff.out.split('\n').filter((l) => l.startsWith('< ')), 'v008 removes no line').toHaveLength(0);
@@ -136,7 +129,7 @@ test(`${ID} a candidate prompt through the gate: frozen sections, tokens, held-o
     Object.assign(shots, { count, held: { ...held, out: testLines(held.out) }, red: { ...red, out: testLines(red.out) }, promote: { ...promote, cmd: CMD.promote(...flags) }, report, status });
   }
   for (const k of Object.keys(shots)) shots[k] = { cmd: shots[k].cmd ?? CMD[k], out: tidy(shots[k].out) };
-  writeFileSync(`${kase.dir}/outputs.json`, JSON.stringify(shots, null, 2)); // what the screens show, for the README and a review
+  writeFileSync(`${kase.dir}/outputs.json`, JSON.stringify(shots, null, 2));
 
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
@@ -145,7 +138,7 @@ test(`${ID} a candidate prompt through the gate: frozen sections, tokens, held-o
   try {
     await t.setContent('<!doctype html><title>Terminal</title><body style="margin:0"></body>');
     await t.bringToFront();
-    await t.waitForTimeout(2000); // after long commands the first frames are not full size, so the sync marker reads grey
+    await t.waitForTimeout(2000);
     await n.marker();
 
     await test.step('open', async () => {
@@ -168,7 +161,7 @@ test(`${ID} a candidate prompt through the gate: frozen sections, tokens, held-o
 
     await test.step('2 tokens, held-out and red team', async () => {
       await chapterCard(t, n, { num: 2, title: 'Measured and tested', subtitle: 'Runbook steps 1 and 2, on the real model' }, { ms: 2400 });
-      const limit = Math.floor(parentTokens * 1.1); // TOKEN_LIMIT_RATIO, synapse/prompts/states.py
+      const limit = Math.floor(parentTokens * 1.1);
       await term(t, { ...shots.count, note: FIXTURES ? '' : `Limit: v007 ${parentTokens} x 1.10 = ${limit} tokens` });
       await n.point('t-count', t.locator('#term-out'), { hold: 1500 });
       if (!FIXTURES) await n.point('t-limit', t.locator('#term-note'), { hold: 2000 });

@@ -16,7 +16,7 @@ from synapse.studio.agent_registry import frozen_complete
 from synapse.prompts.states import FIRST_VERSION_TOKEN_LIMIT, TOKEN_LIMIT_RATIO, counted_tokens, frozen_change_ok, tokens_within_limit
 
 _CHECKS = {0: "pass", 1: "fail", 2: "ungraded"}
-RESAMPLES = 2  # extra runs of a case whose first run soft-failed (decision 0050)
+RESAMPLES = 2
 
 
 def resample(client: ClaudeClient, case, system: str, tools: list[dict], first: CaseResult) -> CaseResult:
@@ -114,7 +114,7 @@ def gate(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool | N
         raise ValueError(f"{agent}/{candidate}: not in the registry")
     parent = entry.versions[candidate].parent
     active = next((k for k, v in entry.versions.items() if v.state == "active"), None)
-    first = active is None  # nothing active: a first activation (owner-authorized exception), whatever the candidate's parent
+    first = active is None  # nothing active: a first activation, whatever the candidate's parent
     if not first and parent != active:
         raise ValueError(f"{agent}/{candidate}: parent {parent} is not the active version {active}")
 

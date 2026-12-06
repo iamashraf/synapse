@@ -1,8 +1,7 @@
 /**
  * Fixture mode for the Users screen: a Transport wrapper that answers /api/users* and /api/teams* from typed fake data and
- * passes everything else to the base fixture transport. The shared fixtures have no users routes, and signed-in fixture users
- * hold no users.* permissions, so /api/me is topped up here with the backend's role table (routes_table.py).
- * Fake data only: staff ids and names are made up and the invite code is an obviously fake pattern.
+ * passes everything else to the base fixture transport. /api/me is topped up with the backend's role table (routes_table.py),
+ * because fixture users hold no users.* permissions. Fake data only: made-up staff ids and names, an obviously fake invite code.
  */
 import { getFixtureUser, fixtureLatency } from '@/api/fixtures/control';
 import type { Transport, TransportRequest } from '@/api';
@@ -182,7 +181,6 @@ export function withUsersFixtures(base: Transport): Transport {
       return json(200, me);
     }
     if (!path.startsWith('/api/users') && !path.startsWith('/api/teams')) return base(req);
-    // `?users=empty|error|forbidden` on the page URL picks a scenario for screenshots and demos.
     const asked = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('users');
     if (req.scenario === undefined && (asked === 'empty' || asked === 'error' || asked === 'forbidden')) req = { ...req, scenario: asked };
     if (req.scenario === 'hang') return base(req);

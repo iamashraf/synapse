@@ -27,7 +27,7 @@ const server = createServer((req, res) => {
   const path = new URL(req.url ?? '/', 'http://x').pathname;
   if (path.startsWith('/api/')) { res.writeHead(401, { 'content-type': 'application/json', 'content-security-policy': header }).end('{"title":"signed out"}'); return; }
   const file = join(dir, path);
-  const real = file.startsWith(dir) && existsSync(file) && statSync(file).isFile() ? file : join(dir, 'index.html'); // the SPA falls back to index.html
+  const real = file.startsWith(dir) && existsSync(file) && statSync(file).isFile() ? file : join(dir, 'index.html');
   res.writeHead(200, { 'content-type': TYPES[extname(real)] ?? 'application/octet-stream', 'content-security-policy': header });
   res.end(readFileSync(real));
 });
@@ -48,7 +48,6 @@ const inlineCount = () => page.evaluate(() => document.querySelectorAll('style, 
 const go = (to) => page.evaluate((p) => { history.pushState({}, '', p); dispatchEvent(new PopStateEvent('popstate')); }, to);
 let opened = 0;
 
-/** Opens every enabled select trigger and popup button on the page, then closes it with Escape. */
 async function openEverything(where) {
   const triggers = page.locator('[role="combobox"]:not([aria-disabled="true"]):not([disabled]), button[aria-haspopup]:not([aria-disabled="true"])');
   const count = Math.min(await triggers.count(), 8);
@@ -61,7 +60,7 @@ async function openEverything(where) {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(100);
   }
-  for (const tip of (await page.locator('[data-tip]').all()).slice(0, 4)) { // ui/Tooltip triggers
+  for (const tip of (await page.locator('[data-tip]').all()).slice(0, 4)) {
     if (await tip.isVisible()) { await tip.hover().catch(() => undefined); await page.waitForTimeout(250); }
   }
   const inline = await inlineCount();
@@ -73,17 +72,15 @@ await page.waitForTimeout(800);
 if (!fixtures) {
   if ((await page.locator('form').count()) === 0) problems.push('the sign-in form did not render');
   await openEverything('sign-in');
-  // Remembered usernames make the field a combobox that loads lazily (ui/LazyAutocomplete): it must keep focus and arrive styled.
   await page.evaluate(() => { localStorage.setItem('synapse.recent-usernames', JSON.stringify(['ari', 'bea'])); });
   await page.reload();
-  // Untouched: the field autofocuses; the lazy swap must keep focus and must not mark it touched (no blur, no error).
   await page.getByRole('combobox', { name: 'Username' }).waitFor({ timeout: 5000 });
   await page.waitForTimeout(300);
   const untouched = await page.evaluate(() => { const a = document.activeElement; return { role: a?.getAttribute('role'), invalid: a?.getAttribute('aria-invalid'), errors: document.querySelectorAll('form .err').length }; });
   if (untouched.role !== 'combobox' || untouched.invalid !== null || untouched.errors !== 0) problems.push(`sign-in: the untouched field lost focus or shows an error after the lazy swap (${JSON.stringify(untouched)})`);
   const field = page.getByLabel('Username');
   await field.focus();
-  await page.keyboard.type('a'); // may land in the plain fallback input before the chunk arrives
+  await page.keyboard.type('a');
   await page.getByRole('combobox', { name: 'Username' }).waitFor({ timeout: 5000 });
   await page.keyboard.type('r');
   const list = page.locator('[role="listbox"]:visible');
@@ -109,7 +106,6 @@ if (!fixtures) {
       await openEverything(`${role} ${p}`);
     }
   }
-  // A Select inside a modal <dialog> must open above it and take a pick (the page outside is inert under showModal).
   await go('/');
   await pickFixtureUser(page, 'admin');
   await go('/lines');

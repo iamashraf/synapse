@@ -15,7 +15,6 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const MINE = '/api/agent/escalations/mine';
 const refuse = (status: number, code: string) => json(status, { error: { code, message: 'x', ref: 'e-1' } });
 
-/** The fixture server, except where `override` answers first. */
 function serve(override: (path: string) => Response | Promise<Response> | undefined): void {
   const transport: Transport = (request) => {
     const path = new URL(request.url, 'http://x.invalid').pathname;
@@ -155,7 +154,7 @@ describe('desk follows the server presence', () => {
     expect(await screen.findByText('You are Not ready')).toBeTruthy();
     expect(screen.getByText('You missed an offer. Set Ready to take calls again.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('false');
-    expect(screen.queryByTestId(deskTestIds.awayReason)).toBeNull(); // no 'Away: Break' beside a server move
+    expect(screen.queryByTestId(deskTestIds.awayReason)).toBeNull();
   });
 
   it('shows the reason another tab chose, not the picker default', async () => {
@@ -188,7 +187,7 @@ describe('desk follows the server presence', () => {
     const banner = (await screen.findByText('Too many console tabs are open for this sign-in.')).closest('.alert');
     expect(banner?.getAttribute('role')).toBe('status');
     expect(banner?.textContent).toContain('Close the tabs you do not need to keep your status up to date.');
-    expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true'); // a refused beat does not move the agent
+    expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true');
     limited = false;
     await vi.advanceTimersByTimeAsync(15_000);
     await waitFor(() => { expect(screen.queryByText('Too many console tabs are open for this sign-in.')).toBeNull(); });
@@ -247,7 +246,7 @@ describe('desk follows the server presence', () => {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       renderApp('/desk');
       await screen.findByText('You are offline');
-      await vi.advanceTimersByTimeAsync(15_000); // beat 2 goes out and is held
+      await vi.advanceTimersByTimeAsync(15_000);
       await user.click(screen.getByRole('button', { name: 'Ready' }));
       await waitFor(() => { expect(pressed()).toBe('true'); });
       two.release(beat('offline'));
@@ -263,8 +262,8 @@ describe('desk follows the server presence', () => {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       renderApp('/desk');
       await screen.findByText('You are offline');
-      await user.click(screen.getByRole('button', { name: 'Ready' })); // the PUT is held
-      await vi.advanceTimersByTimeAsync(15_000); // beat 2 (sent after the click) answers while the PUT is pending
+      await user.click(screen.getByRole('button', { name: 'Ready' }));
+      await vi.advanceTimersByTimeAsync(15_000);
       expect(screen.queryByText('You are Not ready')).toBeNull();
       open();
       await waitFor(() => { expect(pressed()).toBe('true'); });
@@ -283,7 +282,7 @@ describe('desk follows the server presence', () => {
       renderApp('/desk');
       await screen.findByText('You are offline');
       await user.click(screen.getByRole('button', { name: 'Ready' }));
-      await vi.advanceTimersByTimeAsync(15_000); // beat 2 goes out during the PUT and is held
+      await vi.advanceTimersByTimeAsync(15_000);
       open();
       await waitFor(() => { expect(pressed()).toBe('true'); });
       two.release(beat('offline'));
@@ -353,10 +352,10 @@ describe('desk closing the page', () => {
     });
     renderApp('/nowhere');
     await waitFor(() => { expect(beats).toBeGreaterThan(0); });
-    await new Promise((done) => setTimeout(done, 20)); // the reply reaches the cache
+    await new Promise((done) => setTimeout(done, 20));
     window.dispatchEvent(new Event('pagehide'));
     await waitFor(() => { expect(sent).toHaveLength(1); });
-    expect(screen.queryByText('You are offline')).toBeNull(); // not the desk
+    expect(screen.queryByText('You are offline')).toBeNull();
   });
 
   it('sends nothing while offline', async () => {
@@ -417,7 +416,7 @@ describe('desk accept, reply and wrap-up', () => {
   });
 
   it('says Sent only once the caller\'s transcript shows the reply, and warns at wrap-up when it never does', async () => {
-    serve((path) => (path.endsWith('/say') ? json(200, { ok: true }) : undefined)); // taken, but dropped as stale: no person line
+    serve((path) => (path.endsWith('/say') ? json(200, { ok: true }) : undefined));
     const user = await acceptChat();
     const box = screen.getByRole('textbox', { name: 'Your reply to the caller' });
     await user.type(box, 'One moment please.');
@@ -476,7 +475,7 @@ describe('desk accept, reply and wrap-up', () => {
   it('keeps the wrap-up form open when the header toggle leaves wrap-up, and saves it', async () => {
     const user = await acceptChat();
     serve((path) => (path === '/api/agent/wrapup' ? json(200, { state: 'offline', disposition: 'callback_needed' })
-      : path === '/api/agent/presence' ? json(200, { state: 'offline' }) : undefined)); // the server moves a wrap-up by hand
+      : path === '/api/agent/presence' ? json(200, { state: 'offline' }) : undefined));
     await user.click(screen.getByRole('button', { name: 'Go to wrap-up' }));
     await user.click(screen.getByRole('button', { name: 'Offline' }));
     await waitFor(() => { expect(screen.getByRole('button', { name: 'Offline' }).getAttribute('aria-pressed')).toBe('true'); });
@@ -501,7 +500,6 @@ describe('desk accept, reply and wrap-up', () => {
     expect(screen.getByTestId(deskTestIds.active)).toBeTruthy();
   });
 
-  /** Opens the hand-back dialog and gives the two choices that have no default, then sends it. */
   async function handBack(user: ReturnType<typeof userEvent.setup>) {
     await user.click(screen.getByRole('button', { name: 'Hand back with summary' }));
     const dialog = await screen.findByRole('dialog');
@@ -522,13 +520,13 @@ describe('desk accept, reply and wrap-up', () => {
     expect(screen.getByRole('button', { name: 'Ready' }).getAttribute('aria-pressed')).toBe('true');
     const banner = screen.getByTestId(deskTestIds.handedBack);
     expect(banner.textContent).toContain('Handed back to the AI.');
-    expect(document.activeElement).toBe(banner); // the call view is gone: focus lands on the result, not on the page body
+    expect(document.activeElement).toBe(banner);
     const end = sent.find((r) => r.url.endsWith('/end'));
     expect(JSON.parse(end?.body ?? '{}')).toEqual({ disposition: 'callback_needed', done: ['card_lost'], todo: [], mood: 'calm', identity_checked: true });
   });
 
   it('warns in the hand-back dialog when the last reply never reached the caller', async () => {
-    serve((path) => (path.endsWith('/say') ? json(200, { ok: true }) : undefined)); // taken, but dropped as stale: no person line
+    serve((path) => (path.endsWith('/say') ? json(200, { ok: true }) : undefined));
     const user = await acceptChat();
     await user.type(screen.getByRole('textbox', { name: 'Your reply to the caller' }), 'One moment please.');
     await user.click(screen.getByRole('button', { name: 'Send' }));

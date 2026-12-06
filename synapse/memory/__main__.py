@@ -20,7 +20,7 @@ def build_listeners(env=os.environ) -> list[Listener]:
     return [Listener("memory", env.get("MEMORY_HOST", "127.0.0.1"), int(env.get("MEMORY_PORT", "8801")), folder, True)]
 
 
-SWEEP_EVERY = 24 * 3600  # the fact retention sweep; create_app runs it once at startup
+SWEEP_EVERY = 24 * 3600
 
 
 def _sweep_daily(app) -> None:
@@ -28,12 +28,12 @@ def _sweep_daily(app) -> None:
         time.sleep(SWEEP_EVERY)
         try:
             app.state.sweep()
-        except Exception as e:  # the type only; the next day retries
+        except Exception as e:
             log.warning("retention sweep failed: %s", type(e).__name__)
 
 
 def main() -> None:
-    check_secret_env()  # SYNAPSE_REQUIRE_SECRET_FILES=1: a plain credential in the environment stops the start
+    check_secret_env()
     listeners = build_listeners()
     app = create_app()
     threading.Thread(target=_sweep_daily, args=(app,), daemon=True, name="memory-retention").start()

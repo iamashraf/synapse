@@ -1,4 +1,3 @@
-/** Every visible string of the builder workspace (/builder/flows/:name). The chat's own words live in ../messages. */
 export const messages = {
   canvasRegion: 'Flow workspace',
   chatRegion: 'Builder chat',

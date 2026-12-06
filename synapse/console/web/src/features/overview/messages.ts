@@ -1,4 +1,3 @@
-/** Every visible string of the overview. */
 export const messages = {
   title: 'Overview',
   intro: 'What is set up and what needs a look. Each card opens its page.',

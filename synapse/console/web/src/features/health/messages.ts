@@ -1,4 +1,3 @@
-/** Every visible string of the Health page. */
 export const messages = {
   title: 'Health',
   lede: 'How the agents did, per prompt version. For supervisors.',

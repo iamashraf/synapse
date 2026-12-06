@@ -29,7 +29,7 @@ def test_model_is_logged_only_with_a_model_id_charset(model, kept):
     assert (_error_facts(resp).get("model") == model) is kept
 
 
-@pytest.mark.parametrize("cause", [httpx2.ConnectTimeout, httpx2.ReadTimeout, httpx2.PoolTimeout])  # what the SDK raises
+@pytest.mark.parametrize("cause", [httpx2.ConnectTimeout, httpx2.ReadTimeout, httpx2.PoolTimeout])
 def test_a_timeout_names_the_phase_that_ran_out(cause):
     """Which httpx timeout fired (connect, read: no byte for that long, pool) is a class name: safe to log, and the only
     way to tell a slow handshake from a provider that sent nothing."""

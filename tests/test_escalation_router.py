@@ -98,13 +98,11 @@ def test_queue_priority_breaks_ties():
     qs = {"general": queue("general"), "vip": queue("vip", priority=5)}
     escs = [esc("g", qid="general", queued_at=100.0), esc("v", qid="vip", queued_at=900.0)]
     assert pick(escs, [agent("a")], qs) == [("v", "a")]
-    # escalation priority still outranks the queue's
     escs = [esc("g", "high", qid="general"), esc("v", qid="vip")]
     assert pick(escs, [agent("a")], qs) == [("g", "a")]
 
 
 def test_hours_are_the_snapshot_not_rechecked_here():
-    # R2 decides hours at creation; a queue that has closed since must not strand a queued call.
     qs = {"general": queue(hours={"mon": [["00:00", "00:01"]]})}
     assert pick([esc()], [agent("a")], qs) == [("e1", "a")]
 

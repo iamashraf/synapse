@@ -1,6 +1,5 @@
 const count = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
 
-/** Every visible string of the Explain panel and drawer. No em dashes. */
 export const explainMessages = {
   title: 'Explain',
   label: 'Turns to explain',

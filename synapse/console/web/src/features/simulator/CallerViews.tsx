@@ -9,7 +9,7 @@ import type { Problem, useCaller } from './useCaller';
 
 export type Caller = ReturnType<typeof useCaller>;
 
-/** Each state has one h2. Focus moves to it when the state changes (build rule 16). */
+/** Each state has one h2. Focus moves to it when the state changes. */
 export const StateHeading = ({ children }: { readonly children: ReactNode }) => (
   <h2 tabIndex={-1}>{children}</h2>
 );

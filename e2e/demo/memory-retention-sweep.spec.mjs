@@ -1,10 +1,8 @@
-// Demo memory-retention-sweep (PL21): facts expire after 90 days, a customer keeps at most 50, and each sweep writes one audit row with a count. Narrated, one seat: `operator`,
-// a terminal drawn as a plain page (j8's pattern, e2e/demo/terminal-pb.mjs). Storyboard: demos/memory-retention-sweep/README.md. Nothing is typed on camera.
+// Demo memory-retention-sweep: facts expire after 90 days, a customer keeps at most 50, and each sweep writes one audit row with a count. Narrated, one seat: `operator`,
+// a terminal drawn as a plain page. Nothing is typed on camera.
 // Read only: the two limits from the code, five hermetic tests (they move a fake clock and use a temp store), then counts from the live memory.db (sqlite3 -readonly) and the live audit.jsonl.
 // No container is touched and no model credit is spent. The live screens show counts and audit rows (action and count), never fact text or ids.
 // Refuses without DEMO_CONFIRM=1, when a test fails, or when the live store holds a customer over 50 facts. Dry run: DEMO_FIXTURES=1 (no command runs).
-// Clips: scripts/demo_narration.sh memory-retention-sweep
-// UNVERIFIED until a live take: see the README.
 import { test } from './lib.mjs';
 import { sh, need, needEnv, play, tidy, PY } from './terminal-pb.mjs';
 
@@ -17,7 +15,6 @@ const T = [
   'tests/test_memory_layers.py::test_weak_tier_adds_cannot_push_out_strong_facts',
 ];
 const DB = 'results/stack/memory/memory.db', AUDIT = 'results/stack/memory/audit.jsonl';
-// a pytest -v run for the screen: its test lines and its summary line
 const testLines = (out) => out.split('\n').filter((l) => /::test_\S+.*\b(PASSED|FAILED)\b/.test(l) || /^=+ .*\b\d+ (passed|failed)\b/.test(l)).join('\n');
 
 test(`${ID} facts expire after 90 days, at most 50 per customer, shown in the audit rows`, async ({ kase }) => {

@@ -29,7 +29,6 @@ from synapse.workers.common import LlmFailures, log_turn_metrics
 CALL_ID = "ab" * 16
 
 
-# --- end-of-turn model and interruption stay local
 
 @pytest.mark.parametrize("env", [{}, {"LIVEKIT_DEV_MODE": "1"}, {"LIVEKIT_REMOTE_EOT_URL": "wss://example.invalid"}])
 def test_turn_handling_never_uses_livekit_cloud(monkeypatch, env):
@@ -43,10 +42,10 @@ def test_turn_handling_never_uses_livekit_cloud(monkeypatch, env):
 def test_starting_values():
     th = turn_handling()
     assert th["endpointing"] == {"min_delay": 0.3, "max_delay": 2.5}
-    assert th["preemptive_generation"] == {"enabled": False}  # explicit: the library default is on, and an early reply leaks raw digits to the model
+    assert th["preemptive_generation"] == {"enabled": False}
     assert th["interruption"]["min_duration"] == 0.25
     assert th["interruption"]["enabled"] is True
-    assert th["interruption"].get("discard_audio_if_uninterruptible", True) is True  # audio over a read-back is dropped
+    assert th["interruption"].get("discard_audio_if_uninterruptible", True) is True
 
 
 _TODAY = {"min_delay": 0.3, "max_delay": 2.5}
@@ -56,7 +55,7 @@ def test_unset_speech_settings_give_exactly_todays_turn_handling(monkeypatch):
     for k in ("SPEECH_ENDPOINTING", "SPEECH_ENDPOINT_MIN", "SPEECH_ENDPOINT_MAX"):
         monkeypatch.delenv(k, raising=False)
     th = turn_handling()
-    assert th["endpointing"] == _TODAY and "mode" not in th["endpointing"]  # no key the library did not already get
+    assert th["endpointing"] == _TODAY and "mode" not in th["endpointing"]
     assert th["preemptive_generation"] == {"enabled": False}
 
 
@@ -67,7 +66,7 @@ def test_endpointing_settings_reach_the_session_and_dynamic_is_opt_in(monkeypatc
     monkeypatch.setenv("SPEECH_ENDPOINTING", "dynamic")
     th = turn_handling()
     assert th["endpointing"] == {"mode": "dynamic", "min_delay": 0.4, "max_delay": 3.0}
-    assert th["preemptive_generation"] == {"enabled": False}  # the A/B flag never touches early generation
+    assert th["preemptive_generation"] == {"enabled": False}
 
 
 def test_main_validates_the_speech_turn_settings_at_start(monkeypatch):
@@ -88,14 +87,13 @@ def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(mon
     s = asyncio.run(build())
     assert no_llm_prewarm, "the plugin's warm-up ran, and this fixture took it"
     assert s.conn_options.llm_conn_options == LLM_CONN == agent.APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=5.0)
-    assert s.llm._client.max_retries == 0  # the vendor client does not retry on top of the framework
-    # speech: one retry with a 3 s connect, so a dead or unreachable Whisper or Kokoro reaches the fixed line in about 6 s
+    assert s.llm._client.max_retries == 0
     assert s.conn_options.stt_conn_options == s.conn_options.tts_conn_options == agent.SPEECH_CONN
     assert agent.SPEECH_CONN == agent.APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=3.0)
     assert s._interruption_detection == "vad" and s.options.interruption["min_duration"] == 0.25
     assert s.options.endpointing["max_delay"] == 2.5
-    assert s.options.turn_handling["preemptive_generation"]["enabled"] is False  # an early reply would send raw digits to the model
-    for part in (s.stt, s.tts, s.llm):  # objects, never a model string that resolves to LiveKit's gateway
+    assert s.options.turn_handling["preemptive_generation"]["enabled"] is False
+    for part in (s.stt, s.tts, s.llm):
         assert not isinstance(part, str)
 
 
@@ -146,14 +144,13 @@ def test_the_end_of_turn_model_and_the_detector_load_under_an_os_network_deny(tm
     assert r.returncode == 0 and r.stdout.strip() == "loaded", r.stderr[-500:]
 
 
-# --- dev mode and the other routes to LiveKit Cloud are refused at start-up
 
 @pytest.mark.parametrize("argv,env", [
     (["agent", "dev"], {}), (["agent", "console"], {}), (["agent", "start"], {"LIVEKIT_DEV_MODE": "1"}),
     (["agent", "start"], {"LIVEKIT_DEV_MODE": "0"}), (["agent", "start", "--dev"], {}),
     (["agent", "start"], {"LIVEKIT_REMOTE_EOT_URL": "wss://x.invalid"}), (["agent", "start"], {"LIVEKIT_REMOTE_EOT_URL": ""}),
     (["agent", "start", "--url", "wss://x.livekit.cloud"], {}), (["agent", "start", "--url=wss://x.livekit.cloud"], {}),
-    (["agent", "start", "--url", "wss://x.livekit.cloud"], {"LIVEKIT_URL": "ws://livekit:9980"}),  # the option wins
+    (["agent", "start", "--url", "wss://x.livekit.cloud"], {"LIVEKIT_URL": "ws://livekit:9980"}),
     (["agent", "start"], {"LIVEKIT_URL": "ws://192.168.1.20:7880"}), (["agent", "start"], {"LIVEKIT_URL": "wss://lk.example.com"}),
     (["agent", "start"], {"LIVEKIT_URL": "ws://livekit.evil.com:9980"}), (["agent", "start", "--url", "ws://10.0.0.5:7880"], {}),
     (["agent", "connect", "--room", "r"], {}), (["agent", "download-files"], {}),
@@ -173,7 +170,7 @@ def test_the_refusal_of_a_remote_host_names_the_setting():
 
 def test_the_allow_list_is_a_setting():
     refuse_dev_mode(["agent", "start"], {"LIVEKIT_URL": "ws://lk.lab:7880", "WORKER_LIVEKIT_HOSTS": "LK.lab, localhost"})
-    with pytest.raises(SystemExit):  # the default names are no longer allowed once the setting replaces them
+    with pytest.raises(SystemExit):
         refuse_dev_mode(["agent", "start"], {"LIVEKIT_URL": "ws://livekit:9980", "WORKER_LIVEKIT_HOSTS": "lk.lab"})
 
 
@@ -181,7 +178,7 @@ def test_the_compose_livekit_url_is_accepted():
     import pathlib
     import re
     compose = (pathlib.Path(__file__).parent.parent / "deploy" / "compose.yaml").read_text()
-    urls = re.findall(r"^\s+LIVEKIT_URL: (ws://\S+)", compose, re.M)  # the worker's; the others are http://
+    urls = re.findall(r"^\s+LIVEKIT_URL: (ws://\S+)", compose, re.M)
     assert urls == ["ws://livekit:9980"]
     refuse_dev_mode(["agent", "start"], {"LIVEKIT_URL": urls[0]})
     refuse_dev_mode(["agent", "start", "--url", urls[0]], {})
@@ -206,7 +203,6 @@ def test_the_entrypoint_refuses_when_dev_mode_is_set(monkeypatch):
     assert ctx.llm_requests == 0 and not ctx.session_started
 
 
-# --- the only input is the caller's audio
 
 def test_room_input_is_the_callers_audio_only():
     o = room_options(CALL_ID)
@@ -226,7 +222,7 @@ def test_no_room_text_output(channel):
 def room_text_writers(options):
     """A real RoomIO on an unconnected room, fed a caller transcript with digits. Returns every object that would write
     text to the room: the user and agent transcription outputs, the user transcript channel, the session's text output."""
-    class Room(rtc.Room):  # the SDK's text outputs read the agent's identity, which a real room has only once connected
+    class Room(rtc.Room):
         local_participant = SimpleNamespace(identity="agent-x", track_publications={})
 
     async def go():
@@ -235,7 +231,7 @@ def room_text_writers(options):
             await asyncio.wait_for(s.start(agent=Agent(instructions="x"), room=Room(),
                                            room_options=replace(options, audio_output=False), **SESSION_START), 5)
         except Exception:
-            pass  # an unconnected room fails after RoomIO has built its outputs
+            pass
         rio = s._room_io
         rio._on_user_input_transcribed(SimpleNamespace(transcript="my pin is 4 7 1 9", is_final=True))
         writers = [rio._user_tr_output, rio._agent_tr_output, rio._user_transcript_ch, s.output.transcription]
@@ -245,7 +241,7 @@ def room_text_writers(options):
 
 
 def test_a_turn_creates_no_room_text_writer():
-    assert all(w is not None for w in room_text_writers(room_io.RoomOptions(participant_identity="caller-x")))  # control
+    assert all(w is not None for w in room_text_writers(room_io.RoomOptions(participant_identity="caller-x")))
     assert room_text_writers(room_options("x")) == [None, None, None, None]
 
 
@@ -259,7 +255,6 @@ def test_entrypoint_starts_with_room_options(monkeypatch):
 
 @pytest.mark.parametrize("active,started", [("lost_card", "agent:lost_card"), ("front_door", None), (None, None)])
 def test_a_fresh_session_starts_with_the_agent_call_state_holds(monkeypatch, active, started):
-    # a job re-dispatched to another replica mid-call: the new session adopts call-state's active agent
     ctx = fake_job_ctx(monkeypatch, active=active)
     asyncio.run(agent.entrypoint(ctx))
     assert ctx.start_kwargs["agent"] == started
@@ -275,7 +270,7 @@ def start_real_room_io(options, **kw):
         try:
             await asyncio.wait_for(s.start(agent=Agent(instructions="x"), room=room, room_options=opts, **kw), 5)
         except Exception:
-            pass  # a room that is not connected fails later steps; the handlers are registered before that
+            pass
         handlers = (set(room._text_stream_handlers), set(room._byte_stream_handlers))
         await s.aclose()
         return handlers, s
@@ -283,13 +278,11 @@ def start_real_room_io(options, **kw):
 
 
 def test_the_sdk_default_registers_the_channels_and_ours_registers_none():
-    # the control: with the defaults, typed text, a pre-connect audio buffer and the remote session channel are open
     (text, byte), _ = start_real_room_io(room_io.RoomOptions(participant_identity="caller-x"))
     assert text == {"lk.chat"} and {"lk.agent.session", "lk.agent.pre-connect-audio-buffer"} <= byte
-    # ours: a typed message, a pre-connect buffer and a session request have no handler, so none can become a turn
     (text, byte), s = start_real_room_io(room_options("x"), **SESSION_START)
     assert text == set() and byte == set()
-    assert s.llm.requests == []  # and no model request was made
+    assert s.llm.requests == []
 
 
 def test_a_second_participant_is_not_linked_as_the_caller():
@@ -311,7 +304,6 @@ def test_a_second_participant_is_not_linked_as_the_caller():
     asyncio.run(go())
 
 
-# --- early generation never runs a tool on a reply that is then dropped
 
 class Spy:
     def __init__(self):
@@ -336,11 +328,11 @@ def test_a_tool_call_on_an_early_reply_runs_nothing_when_the_reply_is_dropped(tm
         activity.on_preemptive_generation(_PreemptiveGenerationInfo("transfer me to lost card", 1.0, time.time()))
         await asyncio.sleep(0.3)
         reached_model = len(h.llm.requests)
-        activity._cancel_preemptive_generation()  # the turn was revised or discarded
+        activity._cancel_preemptive_generation()
         await asyncio.sleep(0.3)
         return reached_model
-    assert h.runner.run(go()) == 1  # the early run did reach the model and was handed the tool call
-    assert spy.calls == [] and h.tool_outputs() == [] and [x.text for x in h.says] == [lines.GREETING]  # nothing ran, nothing said but the greeting
+    assert h.runner.run(go()) == 1
+    assert spy.calls == [] and h.tool_outputs() == [] and [x.text for x in h.says] == [lines.GREETING]
 
 
 def test_an_early_reply_made_on_words_the_guard_then_quotes_is_not_reused():
@@ -380,11 +372,10 @@ def test_no_agent_with_early_generation_stops_a_response():
     async def go():
         for name in specialists.names() | {specialists.FRONT_DOOR}:
             msg = llm.ChatMessage(role="user", content=["hello"])
-            await resolve(name)().on_user_turn_completed(llm.ChatContext(), msg)  # raises StopResponse if it stops
+            await resolve(name)().on_user_turn_completed(llm.ChatContext(), msg)
     asyncio.run(go())
 
 
-# --- fillers
 
 def test_slow_bank_call_speaks_one_filler(tmp_path):
     h = lost_card_harness(tmp_path, delay={"list_cards": 1.2}, responses=[call("my cards", "list_cards")])
@@ -422,7 +413,7 @@ def test_fillers_are_fixed_lines_without_a_promise():
 
 
 _PROMISE = ("will", "i'll", "going to", "promise", "frozen", "done", "soon", "guarantee",
-            "sure", "of course", "no problem", "okay", "can do")  # after "can you refund that?" these read as a yes
+            "sure", "of course", "no problem", "okay", "can do")
 
 
 def _slow_cards(tmp_path, monkeypatch, turns=1, **env):
@@ -436,20 +427,20 @@ def _slow_cards(tmp_path, monkeypatch, turns=1, **env):
     return h
 
 
-@pytest.mark.slow  # slow bank calls on the real clock
+@pytest.mark.slow
 def test_variants_are_on_by_default_so_two_slow_calls_hear_two_lines(tmp_path, monkeypatch):
     h = _slow_cards(tmp_path, monkeypatch, turns=2)
     k, n = lines.filler_offset(h.call_id), len(lines.FILLER_FIRST)
     assert [t for t in h.assistant_texts() if t in lines.FILLERS] == [lines.FILLER_FIRST[(k + i) % n] for i in range(2)]
 
 
-@pytest.mark.slow  # slow bank calls on the real clock
+@pytest.mark.slow
 def test_variants_off_say_the_first_line_every_time(tmp_path, monkeypatch):
     h = _slow_cards(tmp_path, monkeypatch, turns=2, SPEECH_FILLER_VARIANTS="0")
     assert [t for t in h.assistant_texts() if t in lines.FILLERS] == [lines.FILLER[0]] * 2
 
 
-@pytest.mark.slow  # slow bank calls on the real clock
+@pytest.mark.slow
 def test_variants_rotate_one_per_slow_call(tmp_path, monkeypatch):
     n = len(lines.FILLER_FIRST)
     h = _slow_cards(tmp_path, monkeypatch, turns=n + 1, SPEECH_FILLER_VARIANTS="1")
@@ -461,18 +452,18 @@ def test_variants_rotate_one_per_slow_call(tmp_path, monkeypatch):
 def test_no_filler_is_heard_twice_in_a_row_across_waits_of_one_or_two_lines():
     deps = SimpleNamespace(filler_fired=0)
     heard = []
-    for steps in (1, 2, 2, 1, 2, 1, 1, 2, 2, 2):  # a short wait says the first line only, a long one the follow-up too
+    for steps in (1, 2, 2, 1, 2, 1, 1, 2, 2, 2):
         src = lines.filler_source(deps, True)
         heard += [src(s) for s in range(steps)]
     assert all(a != b for a, b in zip(heard, heard[1:])), heard
-    assert lines.FILLER[1] not in lines.FILLER_FIRST  # the follow-up never repeats the line just said
+    assert lines.FILLER[1] not in lines.FILLER_FIRST
 
 
 def test_fillers_sound_like_a_person_and_carry_no_number_words():
     from synapse.guard.patterns import DIGIT_WORDS
     for text in lines.FILLERS:
         words = text.lower().replace(",", "").rstrip(".").split()
-        assert len(words) <= 7 and not set(words) & set(DIGIT_WORDS), text  # short; a number word would be masked in the transcript
+        assert len(words) <= 7 and not set(words) & set(DIGIT_WORDS), text
         assert not any(w in text.lower() for w in _PROMISE), text
 
 
@@ -480,7 +471,7 @@ def test_a_fast_call_does_not_use_up_a_variant(tmp_path, monkeypatch):
     monkeypatch.setenv("SPEECH_FILLER_VARIANTS", "1")
     deps = SimpleNamespace(filler_fired=0)
     src = lines.filler_source(deps, True)
-    assert deps.filler_fired == 0  # built when the tool starts, not counted until it fires
+    assert deps.filler_fired == 0
     assert src(0) == lines.FILLER_FIRST[0] and src(1) == lines.FILLER[1] and src(2) is None and deps.filler_fired == 1
 
 
@@ -490,11 +481,11 @@ def _first_filler(call_id):
 
 def test_calls_open_with_different_first_fillers_by_call_id():
     ids = [f"call-{i}" for i in range(40)]
-    assert {_first_filler(c) for c in ids} == set(lines.FILLER_FIRST)  # every opener is some call's first line
+    assert {_first_filler(c) for c in ids} == set(lines.FILLER_FIRST)
 
 
 def test_a_replacement_worker_opens_with_the_same_first_filler():
-    assert _first_filler("c-replaced") == _first_filler("c-replaced")  # fresh deps, same id: same line (sha256, not hash())
+    assert _first_filler("c-replaced") == _first_filler("c-replaced")
 
 
 def test_no_call_id_opens_with_the_first_variant():
@@ -510,14 +501,14 @@ def test_the_offset_rotation_covers_every_variant_without_a_repeat():
 def test_the_opener_does_not_follow_the_voice():
     from synapse.workers import fixed_audio
     ids = [f"v{i}" for i in range(200)]
-    for voice in fixed_audio.VOICES:  # both voices hear every opener: the offset is not the voice's hash byte
+    for voice in fixed_audio.VOICES:
         assert {_first_filler(c) for c in ids if fixed_audio.call_voice(c) == voice} == set(lines.FILLER_FIRST), voice
 
 
 def test_the_variants_are_fixed_lines_in_the_warm_set_without_a_promise():
     from synapse.workers import fixed_audio
     assert set(lines.FILLER_FIRST) <= set(lines.fixed_lines()) and set(lines.FILLER_FIRST) <= set(fixed_audio.sentences())
-    assert len(fixed_audio.sentences()) <= 129  # +1 ORDER_OTHER_DROPPED; +5 the fault handoff lines (three new, RESUME_FAILED gone); +1 the filler rewrite (five lines, one shared); +2 FEEDBACK_ASK and GOODBYE; +1 STILL_THERE; +2 TURN_LIMIT; +2 the take-over line; was 70 before voice-auth added its lines (100), then +5 voice opt-in (caller-stack-1) and +9 escalation/waiting (escalation-waiting-r), +1 the escalation cap line; caps warm-up size, and a fixed line is cached audio, so more of them means less live synthesis
+    assert len(fixed_audio.sentences()) <= 129
     for text in lines.FILLER_FIRST:
         assert not any(w in text.lower() for w in _PROMISE)
 
@@ -533,10 +524,9 @@ def test_the_front_doors_verification_check_covers_a_slow_service(tmp_path):
     assert h.assistant_texts().count(h.first_filler()) == 1
 
 
-# --- turn metrics
 
 def fake_item(role, text, metrics):
-    return SimpleNamespace(id="item_1", type="message", role=role, text_content=text, metrics=metrics)  # a real ChatMessage always has an id
+    return SimpleNamespace(id="item_1", type="message", role=role, text_content=text, metrics=metrics)
 
 
 def test_turn_metrics_log_has_no_text(caplog):
@@ -555,7 +545,7 @@ def test_turn_metrics_keep_only_the_known_numeric_keys(caplog):
     line = json.loads(caplog.records[-1].getMessage())
     assert set(line) == {"event", "call_id", "agent", "role", "transcription_delay", "llm_node_ttft", "tts_node_ttfb",
                          "e2e_latency", "on_user_turn_completed_delay"}
-    assert log_turn_metrics(fake_item("assistant", "t", None), "c1", "x") is None  # an item with no metrics is fine
+    assert log_turn_metrics(fake_item("assistant", "t", None), "c1", "x") is None
 
 
 def test_turn_metrics_go_to_the_trace_with_no_text(livekit_tracer, mem):
@@ -578,8 +568,8 @@ def test_failed_model_attempts_are_counted_and_cleared_by_the_next_assistant_lin
     f = LlmFailures()
     f.add(llm_error(APIStatusError("overloaded: my PIN is 4821", status_code=503), True))
     f.add(llm_error(TimeoutError("t"), True))
-    f.add(llm_error(APIStatusError("x", status_code=503), False))  # the last attempt: failed, not retried
-    f.add(SimpleNamespace(error=SimpleNamespace()))  # not a model error
+    f.add(llm_error(APIStatusError("x", status_code=503), False))
+    f.add(SimpleNamespace(error=SimpleNamespace()))
     out = f.take()
     assert out == {"llm_retries": 2, "llm_errors": ["503", "TimeoutError", "503"], "llm_errors_more": 0, "llm_deadline": 0,
                    "output_filtered": 0}
@@ -618,10 +608,10 @@ def test_the_voice_detector_waits_0_40_s_of_silence_and_the_confirmation_grace_i
     proc = SimpleNamespace(userdata={})
     common.prewarm(proc)
     opts = proc.userdata["vad"]._opts
-    assert common.VAD_MIN_SILENCE == 0.40 and opts.min_silence_duration == 0.40  # the library default is 0.55
-    assert opts.prefix_padding_duration == common.VAD_PREFIX_PADDING == 0.5  # unchanged
+    assert common.VAD_MIN_SILENCE == 0.40 and opts.min_silence_duration == 0.40
+    assert opts.prefix_padding_duration == common.VAD_PREFIX_PADDING == 0.5
     assert common.VAD_MIN_SILENCE != common.VAD_PREFIX_PADDING
-    assert "VAD_MIN_SILENCE" not in inspect.getsource(confirm)  # the grace window reads the padding only
+    assert "VAD_MIN_SILENCE" not in inspect.getsource(confirm)
     assert confirm.VAD_PREFIX_PADDING == common.VAD_PREFIX_PADDING
 
 
@@ -634,8 +624,7 @@ def test_the_echo_warm_up_is_set_explicitly_to_half_a_second(monkeypatch, no_llm
         return agent.build_session(None, SimpleNamespace())
     s = asyncio.run(build())
     assert no_llm_prewarm, "the plugin's warm-up ran, and this fixture took it"
-    assert agent.AEC_WARMUP == 0.5 and s.options.aec_warmup_duration == 0.5  # the library default is 3.0
-    # only an explicit value survives the caller's track linking: an unset one is put back to 3.0 s there
+    assert agent.AEC_WARMUP == 0.5 and s.options.aec_warmup_duration == 0.5
     assert s._aec_warmup_duration_explicit is True and s._aec_warmup_remaining == 0.5
 
 
@@ -649,12 +638,12 @@ def test_the_away_timeout_is_set_from_speech_away_timeout(monkeypatch, no_llm_pr
 
     async def build():
         return agent.build_session(None, SimpleNamespace())
-    assert asyncio.run(build()).options.user_away_timeout == seconds  # unset: the library's own 15 s, spelled out
+    assert asyncio.run(build()).options.user_away_timeout == seconds
 
 
 def test_the_greeting_can_be_interrupted_once_the_warm_up_is_over(tmp_path):
     h = harness(tmp_path)
-    assert "allow_interruptions" not in vars(h.said(lines.GREETING))  # not made uninterruptible
+    assert "allow_interruptions" not in vars(h.said(lines.GREETING))
     assert h.session._activity.allow_interruptions is True and h.session.options.interruption["enabled"] is True
 
 
@@ -696,9 +685,8 @@ def test_main_validates_stt_model_at_start(monkeypatch):
         agent.main()
 
 
-@pytest.mark.slow  # imports the plugins in a fresh interpreter
+@pytest.mark.slow
 def test_prewarm_imports_the_plugins_a_call_would_import_at_session_start():
-    # a call's build_session imported them on the event loop (461 ms measured in the owner's call, before the greeting)
     import subprocess
     import sys
     code = ("import sys; from types import SimpleNamespace; from synapse.workers import common; "
@@ -743,7 +731,7 @@ def test_without_a_first_chunk_the_adapter_is_on_only_with_a_min_sentence_length
     tts, adapter = _session_tts(monkeypatch, SPEECH_FIRST_CHUNK_CHARS="0")
     assert not isinstance(tts, adapter)
     tts, adapter = _session_tts(monkeypatch, SPEECH_FIRST_CHUNK_CHARS="0", SPEECH_STREAM_TTS="1")
-    assert not isinstance(tts, adapter)  # the adapter is keyed on SPEECH_MIN_SENTENCE_LEN alone
+    assert not isinstance(tts, adapter)
     tts, adapter = _session_tts(monkeypatch, SPEECH_FIRST_CHUNK_CHARS="0", SPEECH_MIN_SENTENCE_LEN="8")
     assert isinstance(tts, adapter)
 

@@ -23,7 +23,7 @@ export const joinRoom: JoinRoom = async (url, token, onLost) => {
   room.on(RoomEvent.Disconnected, () => { if (!leaving) onLost(); });
   const bail = async (error: unknown): Promise<never> => { leaving = true; await room.disconnect(); throw error; };
   try { await room.connect(url, token); } catch (error) { return bail(error); }
-  try { await room.localParticipant.setMicrophoneEnabled(true); } catch { return bail(new MicDeniedError()); } // the browser asks here
+  try { await room.localParticipant.setMicrophoneEnabled(true); } catch { return bail(new MicDeniedError()); }
   return {
     setMuted: async (on) => { await room.localParticipant.setMicrophoneEnabled(!on); },
     leave: async () => { leaving = true; await room.disconnect(); },

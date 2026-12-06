@@ -1,5 +1,5 @@
 """The event hub: a gateway-owned ring of events with increasing integer ids, a poller that reads call-state's
-event log (S3) from its own cursor, and per-stream subscribers.
+event log from its own cursor, and per-stream subscribers.
 
 Call-state's `seq` is only this poller's cursor. Ids on the wire are the hub's. Call-state down never closes a
 stream: the poller logs one line per failure and backs off (capped); streams just stay quiet.
@@ -21,15 +21,15 @@ from . import masking
 from synapse.ids import HEX32 as CALL_ID
 
 log = logging.getLogger("synapse.console")
-WATCH_KINDS = ("presence", "queue.counts", "alert.raised", "alert.cleared")  # supervisor-only, ids and counts
-ALERT_EVERY = 5.0  # seconds between alert checks, and only while someone is streaming
+WATCH_KINDS = ("presence", "queue.counts", "alert.raised", "alert.cleared")
+ALERT_EVERY = 5.0
 CALL_KINDS = ("call.started", "call.step", "call.transcript", "call.transcript_cut", "call.ended", "escalation")
-LIVE_PER_SESSION, LIVE_TOTAL = 4, 100  # followed-call views: their own budget, apart from /api/events
-LIVE_KINDS = ("call.transcript_partial", "call.speaking")  # per-call live view only: never in the ring, never on /api/events
+LIVE_PER_SESSION, LIVE_TOTAL = 4, 100
+LIVE_KINDS = ("call.transcript_partial", "call.speaking")
 
 
 class Event(NamedTuple):
-    id: int | None  # None: a per-stream reset, not part of the ring
+    id: int | None
     kind: str
     data: dict
 
@@ -39,7 +39,7 @@ class Subscriber:
 
     def __init__(self, size: int, last_id: int = -1):
         self.size, self.last_id, self.closed = size, last_id, False
-        self.call_id: str | None = None  # a live view of one call: it also gets that call's LIVE_KINDS
+        self.call_id: str | None = None
         self.frames: list[Event] = []
         self.wake = asyncio.Event()
 
@@ -93,21 +93,19 @@ class EventHub:
     def __init__(self, client: CallState | None, models, *, ring_size=1000, queue_size=256, max_streams=3, max_total=50,
                  poll_interval=1.0, backoff_cap=10.0, long_poll: float = 0.0):
         self.client, self.m = client, models
-        self.long_poll = long_poll  # seconds call-state may hold a feed read open for a new row (0: a plain poll)
+        self.long_poll = long_poll
         self.ring: deque[Event] = deque(maxlen=ring_size)
         self.max_total = max_total
         self.queue_size, self.max_streams, self.poll_interval, self.backoff_cap = queue_size, max_streams, poll_interval, backoff_cap
         self.next_id, self.cursor, self.backoff, self.fails = 1, None, 0.0, 0
-        # why live calls are unavailable, None while fine: "missing" or "rejected" (staff secret) or "down"
         self.cause = None if client is not None and getattr(client, "configured", True) else "missing"
         self.subs: set[Subscriber] = set()
-        self.alert_ids: set[str] | None = None  # None until the first look; that look publishes nothing
+        self.alert_ids: set[str] | None = None
         self.alert_at = float("-inf")
         self.streams: dict[str, int] = {}
         self.lock = threading.Lock()
         self.loop, self.task = None, None
 
-    # ---- ring ----------------------------------------------------------------------------------------------------
     def publish(self, kind: str, data: dict) -> int:
         data = masking.mask_value(data)
         with self.lock:  # scheduled under the lock: delivery keeps id order, or a subscriber's dedup drops the earlier id
@@ -128,7 +126,7 @@ class EventHub:
         """A partial or who is speaking: masked, given an id from the same counter, delivered only to the live views of
         its call. Never kept in the ring, so it can never push a final out of a replay and never reaches /api/events."""
         data = masking.mask_value(data)
-        with self.lock:  # scheduled under the lock, as in publish
+        with self.lock:
             ev = Event(self.next_id, kind, data)
             self.next_id += 1
             loop = self.loop
@@ -190,7 +188,6 @@ class EventHub:
             else:
                 self.streams[sid] -= 1
 
-    # ---- poller --------------------------------------------------------------------------------------------------
     async def poll_once(self) -> None:
         if self.client is None:
             return
@@ -205,7 +202,7 @@ class EventHub:
             self.backoff = min(self.backoff_cap, max(1.0, self.backoff * 2))
             log.warning(json.dumps({"event": "poll_failed", "error_type": type(e).__name__, "retry_in": self.backoff}))
             self.fails += 1
-            if self.fails >= 3:  # visible on the wall: one reset so UIs refetch, and the list routes answer 503
+            if self.fails >= 3:
                 first = self.cause is None
                 self.cause = e.reason if isinstance(e, NotConfigured) else "down"
                 if first:
@@ -232,7 +229,7 @@ class EventHub:
         """Call-state's presence and queue events become the SPA's: ids, a state name and a count, nothing else."""
         if kind == "presence":
             state = "on_call" if d["state"] == "reserved" else d["state"]
-            if state in ("ready", "not_ready", "on_call", "offline"):  # wrap_up has no live value: the poll shows it
+            if state in ("ready", "not_ready", "on_call", "offline"):
                 self.publish("presence", {"userId": d["user"], "presence": state})
         else:
             self.publish("queue.counts", {"queue": d["qid"], "waiting": d["queued"]})
@@ -276,7 +273,7 @@ class EventHub:
                 call = None
                 try:
                     call = await self.client.get_call(id)
-                except Exception as e:  # the ring is never blocked: the fields known now, the rest null
+                except Exception as e:
                     log.warning(json.dumps({"event": "call_fetch_failed", "error_type": type(e).__name__}))
                 call = call or {}
                 payload = self.m.CallBase.model_validate({
@@ -286,7 +283,7 @@ class EventHub:
             elif kind == "call.step":
                 payload = self.m.StepEvent.model_validate({"id": id, "at": at, "step": d["step"], "event": d["event"]}, context={"call_id": id})
             elif kind == "call.transcript":
-                seq, final = d.get("seq"), d.get("final")  # a bad seq or final is dropped, the line still shows
+                seq, final = d.get("seq"), d.get("final")
                 payload = self.m.TranscriptEvent.model_validate({
                     "id": id, "at": at, "who": d["who"], "text": d["text"], "channel": d.get("channel"),
                     "seq": seq if type(seq) is int and 0 <= seq <= self.m.SEQ_MAX else None, "final": final if type(final) is bool else None,
@@ -307,10 +304,10 @@ class EventHub:
         while True:
             try:
                 await self.poll_once()
-            except Exception as e:  # a bad item or alert check must not end the feed for good: the next poll runs
+            except Exception as e:
                 self.backoff = min(self.backoff_cap, max(1.0, self.backoff * 2))
                 log.error(json.dumps({"event": "poll_crashed", "error_type": type(e).__name__, "retry_in": self.backoff}))
-            await asyncio.sleep(max(0.0 if self.long_poll else self.poll_interval, self.backoff))  # a long poll waits upstream
+            await asyncio.sleep(max(0.0 if self.long_poll else self.poll_interval, self.backoff))
 
     def start(self) -> None:
         self.loop = asyncio.get_running_loop()

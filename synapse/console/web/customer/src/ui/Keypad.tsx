@@ -31,7 +31,7 @@ export function Keypad({ onPin, wrong = false }: { onPin: (entry: PinEntry) => v
   }, []);
 
   useEffect(() => {
-    if (wrong) idRef.current?.focus(); // a wrong PIN: back to the first field, under the message in this pad
+    if (wrong) idRef.current?.focus();
   }, [wrong]);
 
   const press = (key: string) => {

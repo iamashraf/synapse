@@ -1,7 +1,6 @@
 // Demo prove-the-record: erase a customer, read the record, verify the chain. Narrated, two seats in order: a staff console (demo-admin-sup:
 // supervisor and admin roles, not superuser) that is refused the Privacy page, then the owner (the only superuser, signed in by hand) who erases
 // a demo customer (id typed twice), reads erasure.run in the Audit log, presses Verify chain and finds a tools.call row. Storyboard: demos/prove-the-record/README.md.
-// Chapters 8 to 10 and the chain setup of the old j6 spec (git show 85d2e387:e2e/demo/j6-ai-limits-and-record.spec.mjs), cut to this one function.
 // The owner seat: the spec never reads or types a superuser password. Before that seat's marker it opens the console and waits
 // (DEMO_OWNER_WAIT_S, default 300) for the owner to sign in by hand; only the superuser's nav has Privacy, so that link is the proof.
 // Live side effects: one demo customer ERASED for good (memory, voiceprint, consent, call tries); reseed afterwards (demos/reseed-demo-callers.md).
@@ -10,7 +9,6 @@
 // Refuses without DEMO_CONFIRM=1 and DEMO_ERASE_CONFIRM=1. Record it LAST in a set: it erases data.
 // Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (fixture users; no chain setup; the fixture audit log's first row stands in).
 // Clips: scripts/demo_narration.sh prove-the-record    Mux: see the README (two seats: staff, superuser).
-// UNVERIFIED until a live take: see the README.
 import { writeFileSync } from 'node:fs';
 import { test, expect, signIn, useRole, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
@@ -18,13 +16,11 @@ import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
 
 const ID = 'prove-the-record';
-const ERASE = process.env.DEMO_ERASE_CUSTOMER ?? 'C2002'; // a demo persona only
-const CHAIN_TOOL = 'branch_lookup', CONNECTOR = 'demo_crm'; // deploy/demo-connectors.json: GET /branch/{code}, min_tier unverified
+const ERASE = process.env.DEMO_ERASE_CUSTOMER ?? 'C2002';
+const CHAIN_TOOL = 'branch_lookup', CONNECTOR = 'demo_crm';
 const ORDER = ['draft', 'approved', 'canary', 'active'];
 const OWNER_WAIT_MS = Number(process.env.DEMO_OWNER_WAIT_S ?? 300) * 1000;
 
-// console seats: call and trace ids cut to dots plus their last 4, staff ids to dots, from the first frame. The audit Actor column is blurred
-// and the table zoomed by a constructed sheet (CSP-safe). From j6
 const MASK = `const mask = (t) => t.replace(/[0-9a-f]{12,}/g, (m) => '••••••••' + m.slice(-4)).replace(/\\b(su|adm|sup|agent)-\\d{4}\\b/g, '•••-••••');
 const run = () => {
   if (!document.body) return;
@@ -50,21 +46,20 @@ test(`${ID} erase a customer, read the audit rows, verify the chain`, async ({ k
   const staff = await kase.open('staff', { initScript: MASK });
   const sup = await kase.open('superuser', { initScript: MASK });
   const s = staff.page, u = sup.page;
-  for (const p of [s, u]) p.setDefaultTimeout(30000); // no action may hang the take: a hang past the run's alarm would skip `finally`
-  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band
+  for (const p of [s, u]) p.setDefaultTimeout(30000);
+  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 };
   const ns = narrator(kase, lines, { page: s, seat: 'staff', ...opts });
   const nu = narrator(kase, lines, { page: u, seat: 'superuser', ...opts });
   const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); };
-  const nav = (p, name) => p.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click(); // in-app click keeps the page and its marker
+  const nav = (p, name) => p.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click();
 
   let hdr = null, author = null, authorHdr = null, chainRows = 0;
   const api = (method, path, data) => staff.context.request.fetch(`${CONSOLE}/api${path}`, { method, headers: hdr, ...(data ? { data } : {}) });
   const authorApi = (method, path, data) => author.context.request.fetch(`${CONSOLE}/api${path}`, { method, headers: authorHdr, ...(data ? { data } : {}) });
   const verifyNow = async () => (await (await api('GET', '/audit/verify')).json());
 
-  // one real connector tool call before the marker, only when the chain is empty. Ported from j6; returns the chain's row count after it
   const chainSetup = async (v0) => {
-    author = await kase.open('author'); // its own window: not muxed. A tool's author cannot move it
+    author = await kase.open('author');
     authorHdr = { 'x-csrf-token': await signIn(author.context, 'admin'), origin: new URL(CONSOLE).origin };
     const tools = (await (await api('GET', '/tools')).json()).items;
     let t = tools.find((x) => x.connector === CONNECTOR && ['canary', 'active'].includes(x.state)) ?? tools.find((x) => x.name === CHAIN_TOOL);
@@ -76,7 +71,7 @@ test(`${ID} erase a customer, read the audit rows, verify the chain`, async ({ k
       t = { name: CHAIN_TOOL, connector: CONNECTOR, state: 'draft', yours: false };
     }
     if (t.connector !== CONNECTOR) throw new Error(`refused: the tool ${t.name} is not on ${CONNECTOR}. The chain setup changed nothing.`);
-    const mover = t.yours ? authorApi : api; // `yours` is the staff seat's view: never the author's own step or canary share
+    const mover = t.yours ? authorApi : api;
     for (const [verb, to] of [['approve', 'approved'], ['canary', 'canary']]) {
       if (ORDER.indexOf(t.state) >= ORDER.indexOf(to)) continue;
       expect((await mover('POST', `/tools/${t.name}/${verb}`)).status(), `${t.name}: ${verb}`).toBe(200);
@@ -99,7 +94,7 @@ test(`${ID} erase a customer, read the audit rows, verify the chain`, async ({ k
         throw new Error(`the canary share of ${t.name} could not be put back to ${restore.share} (README: chain setup recovery)`);
       }
     };
-    try { // the share is put back in finally, whatever fails after it is raised
+    try {
       if (t.state === 'canary') {
         const got = await api('GET', `/tools/${t.name}/canary`);
         expect(got.status(), `read the canary setting of ${t.name}`).toBe(200);
@@ -109,8 +104,8 @@ test(`${ID} erase a customer, read the audit rows, verify the chain`, async ({ k
         restore = { share: old.share, calls: old.calls };
         expect((await mover('PUT', `/tools/${t.name}/canary`, { share: 100, calls: restore.calls })).status(), 'canary share 100').toBe(200);
         logWrite(`chain setup: ${t.name} canary share 100 (was ${restore.share})`);
-      } else await noLiveCalls('before the setup chat'); // an active tool: the share is not touched
-      ({ page: p } = await kase.open('setup')); // its own window: not muxed
+      } else await noLiveCalls('before the setup chat');
+      ({ page: p } = await kase.open('setup'));
       await noLiveCalls('at the start of the setup chat');
       await p.goto(CALLER);
       const tab = p.getByRole('tab', { name: 'Chat with us' });
@@ -128,16 +123,14 @@ test(`${ID} erase a customer, read the audit rows, verify the chain`, async ({ k
     } finally {
       if (p) await p.getByRole('button', { name: 'End chat', exact: true }).first().click({ timeout: 3000 }).catch(() => {});
       if (p) await p.getByRole('alert').filter({ hasText: 'End this chat?' }).getByRole('button', { name: 'End chat' }).click({ timeout: 3000 }).catch(() => {});
-      if (restore) await putBack(); // last: a failure to put it back throws, after the chat is closed
+      if (restore) await putBack();
     }
   };
 
   try {
-    // off camera: the staff seat signs in from the roster; the chain must verify, with at least one row, before any marker
     if (!FIXTURES) {
       hdr = { 'x-csrf-token': await signIn(staff.context, 'demo-admin-sup'), origin: new URL(CONSOLE).origin };
       const v0 = await verifyNow();
-      // chapter 3 shows a tools.call row with tool_ok: checked here, before the erase that cannot be undone
       const calls = await api('GET', '/audit?action=tools.call');
       expect(calls.status(), 'read the tools.call audit rows').toBe(200);
       const hasCall = (await calls.json()).items.some((r) => `${r.outcome} ${r.reason}`.includes('tool_ok'));
@@ -160,7 +153,7 @@ test(`${ID} erase a customer, read the audit rows, verify the chain`, async ({ k
     await test.step('1 only the owner erases', async () => {
       await chapterCard(s, ns, { num: 1, title: 'Only the owner erases', subtitle: 'A staff console: supervisor and admin roles' }, { say: 's-roles' });
       const lock = s.getByRole('status').filter({ hasText: 'Not available' });
-      await ns.show('s-try', s.locator('#main'), async () => { await clearPointer(s); await s.goto(`${CONSOLE}/admin/privacy`); await useRole(s, 'demo-admin-sup'); await mark(s); await expect(lock).toBeVisible({ timeout: 30000 }); }, { actAt: 3200, hold: 800 }); // not in this account's nav: the address is typed
+      await ns.show('s-try', s.locator('#main'), async () => { await clearPointer(s); await s.goto(`${CONSOLE}/admin/privacy`); await useRole(s, 'demo-admin-sup'); await mark(s); await expect(lock).toBeVisible({ timeout: 30000 }); }, { actAt: 3200, hold: 800 });
       await expect(lock, 'the gate names the role it needs').toContainText(/needs .*superuser/i);
       await kase.shot(s, '01-privacy-denied');
       await ns.point('s-denied', lock, { hold: 3000 });
@@ -183,7 +176,7 @@ test(`${ID} erase a customer, read the audit rows, verify the chain`, async ({ k
       await nav(u, 'Privacy');
       await expect(u.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible();
       const idBox = u.getByLabel('Customer id');
-      await idBox.evaluate((el) => { el.style.webkitTextSecurity = 'disc'; }); // typed as dots: no id on screen
+      await idBox.evaluate((el) => { el.style.webkitTextSecurity = 'disc'; });
       await nu.show('e-id', idBox, async () => { await idBox.click(); await typeSlow(u, ERASE); }, { hold: 800 });
       const eraseBtn = u.getByRole('button', { name: 'Erase customer' });
       await nu.show('e-erase', eraseBtn, () => eraseBtn.click(), { actAt: 1500, hold: 800 });
@@ -192,15 +185,15 @@ test(`${ID} erase a customer, read the audit rows, verify the chain`, async ({ k
       await expect(warn).toBeVisible();
       await nu.point('e-warn', warn, { hold: 2000 });
       const go = dialog.getByRole('button', { name: 'Erase for good' });
-      await expect(go).toHaveAttribute('aria-disabled', 'true'); // locked until the id is typed again
+      await expect(go).toHaveAttribute('aria-disabled', 'true');
       const again = dialog.getByLabel('Type the customer id again');
       await again.evaluate((el) => { el.style.webkitTextSecurity = 'disc'; });
       await nu.show('e-twice', go, async () => { await again.click(); await typeSlow(u, ERASE); }, { hold: 1000 });
       await expect(go).not.toHaveAttribute('aria-disabled', 'true');
       logWrite(`erase persona ${ERASE}`);
       await go.click();
-      const done = u.locator('#main').getByText('Erased.', { exact: true }); // #main: the caption band reads the same word
-      await expect(done).toBeVisible(); // "Only partly erased." fails the take
+      const done = u.locator('#main').getByText('Erased.', { exact: true });
+      await expect(done).toBeVisible();
       await expect(u.getByText(`C**${ERASE.slice(-2)} is erased.`, { exact: false })).toBeVisible();
       await expect(u.getByText(ERASE), 'the id is never shown in full').toHaveCount(0);
       await kase.shot(u, '02-erased');
@@ -215,13 +208,13 @@ test(`${ID} erase a customer, read the audit rows, verify the chain`, async ({ k
       const table = u.getByRole('table', { name: 'Audit log' });
       await expect(table).toBeVisible();
       await nu.point('l-page', heading, { hold: 1200 });
-      const rowsWith = (...texts) => (FIXTURES ? table.getByRole('row').nth(1) : texts.reduce((r, t) => r.filter({ hasText: t }), table.getByRole('row'))); // fixture: the first row stands in
+      const rowsWith = (...texts) => (FIXTURES ? table.getByRole('row').nth(1) : texts.reduce((r, t) => r.filter({ hasText: t }), table.getByRole('row')));
       const erased = rowsWith('erasure.run', 'success').first();
-      if (!FIXTURES) await expect(erased).toContainText(`C**${ERASE.slice(-2)}`); // the product's own mask
+      if (!FIXTURES) await expect(erased).toContainText(`C**${ERASE.slice(-2)}`);
       await nu.point('l-erase', erased, { hold: 2500, pad: 2 });
       const verify = u.getByRole('button', { name: 'Verify chain' });
       await nu.show('l-verify', verify, () => verify.click(), { actAt: 3000, hold: 800 });
-      const ok = u.locator('#main').getByText('Chain verified.', { exact: true }); // #main: the caption band reads the same words
+      const ok = u.locator('#main').getByText('Chain verified.', { exact: true });
       await expect(ok, 'Verify chain reads "Chain verified."').toBeVisible({ timeout: 30000 });
       if (!FIXTURES) expect((await verifyNow()).rows, 'the chain holds at least the rows seen before the take').toBeGreaterThanOrEqual(chainRows);
       await kase.shot(u, '03-chain');
@@ -236,11 +229,11 @@ test(`${ID} erase a customer, read the audit rows, verify the chain`, async ({ k
       await kase.shot(u, '04-tool-call');
       await nu.point('l-call-row', call, { hold: 3000, pad: 2 });
       const tail = { title: 'Prove the record', subtitle: 'What this does not show: what else an erase leaves (checked by host tests), Forget my voice on the customer page, the audit verify command line, a real bank.', tag: 'Demo data' };
-      await card(u, tail, { n: nu, say: ['limits', 'next'], keep: true }); // one end card; the video ends on it
+      await card(u, tail, { n: nu, say: ['limits', 'next'], keep: true });
       await pause(u, 800);
     });
   } finally {
-    ns.write(); // one shared cue log for both seats
+    ns.write();
     writeFileSync(`${kase.dir}/writes.json`, JSON.stringify(writes, null, 2));
   }
 });

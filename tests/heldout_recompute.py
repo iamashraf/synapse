@@ -23,11 +23,10 @@ def recomputed() -> dict:
     bge = BgeEmbedder(model_dir())
     index = Index.build(load_corpus(DOCS, bge.count_tokens), bge)
     report = evaluate(index, [q for q in load_questions() if q["split"] == "heldout"])
-    return {m: report[m] for m in METRICS}   # only the numbers leave this fixture
+    return {m: report[m] for m in METRICS}
 
 
 @pytest.mark.parametrize("name", METRICS)
 def test_heldout_reproduces_the_recorded_value(recomputed, name):
-    # abs=0.02: the recorded numbers came from macOS; the service runs on Linux arm64
     recorded = RESULTS["heldout"][name]
     assert recomputed[name] == pytest.approx(recorded, abs=0.02), f"{name}: recomputed {recomputed[name]:.3f}, recorded {recorded:.3f}"

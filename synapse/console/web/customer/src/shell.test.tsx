@@ -15,7 +15,7 @@ describe('error boundary', () => {
     const Boom = () => {
       throw new Error('SECRET INTERNALS 4821');
     };
-    vi.spyOn(console, 'error').mockImplementation(() => undefined); // React logs the caught error
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     render(<ErrorBoundary><Boom /></ErrorBoundary>);
     expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong on this page. Reload the page to start again.');
     expect(document.body.textContent).not.toContain('SECRET INTERNALS');

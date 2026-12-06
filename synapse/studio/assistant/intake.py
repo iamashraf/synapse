@@ -33,7 +33,7 @@ class UserMessage(Strict):
 class Part:
     name: str  # "text" for the typed text, else the attachment's name
     text: str
-    flagged: bool  # guard.screen found injection-like text
+    flagged: bool
 
 
 @dataclass(frozen=True)

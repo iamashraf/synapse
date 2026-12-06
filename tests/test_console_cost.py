@@ -18,7 +18,7 @@ def row(call=CALL, service="agent", at=None, text=None, **agents):
     a = {k: {"requests": 1, "input": 100, "cache_read": 0, "cache_creation": 0, "output": 10, "peak_input": 100,
              "cancelled": 0, "hit_rate": 0.0, "cost_usd": v} for k, v in agents.items()}
     if text:
-        a["voice"]["text"] = text  # a producer bug: the route must still not forward it
+        a["voice"]["text"] = text
     return json.dumps({"event": "usage_summary", "call_id": call, "service": service, "at": at or now(), "agents": a,
                        "total": {}, "framework": None, "cost_usd": None, "budget_usd": 0.05, "exceeded": False,
                        "counters": {}})
@@ -49,16 +49,15 @@ def test_call_cost_lists_each_role_with_tokens_and_usd(env):
     assert d["total_usd"] == pytest.approx(0.016) and d["unpriced"] is False
 
 
-def test_duplicate_summary_lines_are_not_double_counted(env):  # mutant: no dedupe
+def test_duplicate_summary_lines_are_not_double_counted(env):
     put(env, row(voice=0.01), row(voice=0.01), row(service="control", voice=0.5))
     d = env.sup.get(f"/api/calls/{CALL}/cost").json()
-    # same call+role+service twice counts once; a different service is a different producer and counts
     assert d["total_usd"] == pytest.approx(0.51)
     o = env.sup.get("/api/cost?days=7").json()
     assert by_role(o)["voice"]["cost_usd"] == pytest.approx(0.51) and by_role(o)["voice"]["calls"] == 1
 
 
-def test_lines_written_by_log_usage_summary_dedupe_on_call_role_service(env):  # the writer's own shape: a mutant keying on call+role only fails
+def test_lines_written_by_log_usage_summary_dedupe_on_call_role_service(env):
     import logging
     from synapse.usage import UsageLedger, log_usage_summary
     log = logging.getLogger("t")
@@ -66,8 +65,8 @@ def test_lines_written_by_log_usage_summary_dedupe_on_call_role_service(env):  #
     agent.record("voice", input=100, output=10)
     control = UsageLedger()
     control.record("observer", input=50, output=5)
-    control.record("voice", input=7, output=1)  # the same role name from the other service: counted, not merged away
-    for _ in range(2):  # a repeated agent line (shutdown callback twice) is one fact
+    control.record("voice", input=7, output=1)
+    for _ in range(2):
         log_usage_summary(agent, CALL, None, log, service="agent")
     log_usage_summary(control, CALL, None, log, service="control")
     d = env.sup.get(f"/api/calls/{CALL}/cost").json()
@@ -75,7 +74,7 @@ def test_lines_written_by_log_usage_summary_dedupe_on_call_role_service(env):  #
     assert by_role(d)["observer"]["input"] == 50
 
 
-def test_unpriced_model_says_unpriced_not_zero(env):  # mutant: None shown as 0
+def test_unpriced_model_says_unpriced_not_zero(env):
     put(env, row(voice=None, observer=0.001))
     d = env.sup.get(f"/api/calls/{CALL}/cost").json()
     assert by_role(d)["voice"]["cost_usd"] is None and by_role(d)["voice"]["priced"] is False
@@ -84,7 +83,7 @@ def test_unpriced_model_says_unpriced_not_zero(env):  # mutant: None shown as 0
     assert by_role(o)["voice"]["cost_usd"] is None and by_role(o)["observer"]["cost_usd"] == 0.001
 
 
-def test_no_call_text_in_any_cost_payload(env):  # mutant: payload carries text
+def test_no_call_text_in_any_cost_payload(env):
     put(env, row(voice=0.01, text=SAY))
     bodies = [env.sup.get(f"/api/calls/{CALL}/cost").text, env.sup.get("/api/cost").text]
     assert all(p not in b for b in bodies for p in PLANTED) and all('"text"' not in b and "my pin" not in b for b in bodies)
@@ -93,7 +92,7 @@ def test_no_call_text_in_any_cost_payload(env):  # mutant: payload carries text
 def test_roles_are_gated(env):
     put(env, row(voice=0.01))
     assert env.agent.get(f"/api/calls/{CALL}/cost").status_code == 403
-    assert env.admin.get(f"/api/calls/{CALL}/cost").status_code == 403  # calls.watch, not admin
+    assert env.admin.get(f"/api/calls/{CALL}/cost").status_code == 403
     assert env.admin.get("/api/cost").status_code == 403 and env.agent.get("/api/cost").status_code == 403
     assert env.sup.get("/api/cost").status_code == 200
 
@@ -105,7 +104,7 @@ def test_period_filters_the_overview(env):
 
 
 def test_unconfigured_empty_and_bad_id(env, monkeypatch):
-    assert env.sup.get(f"/api/calls/{CALL}/cost").json()["roles"] == []  # file absent: nothing recorded yet
+    assert env.sup.get(f"/api/calls/{CALL}/cost").json()["roles"] == []
     assert env.sup.get("/api/calls/not-an-id/cost").status_code == 404
     monkeypatch.delenv("USAGE_SUMMARY_FILE")
     assert env.sup.get(f"/api/calls/{CALL}/cost").status_code == 503
@@ -117,7 +116,7 @@ def test_garbage_lines_are_skipped(env):
     assert env.sup.get(f"/api/calls/{CALL}/cost").json()["total_usd"] == 0.01
 
 
-def test_an_oversize_file_is_read_from_its_tail_only(env, monkeypatch):  # mutant: MAX_BYTES cap removed (whole file read)
+def test_an_oversize_file_is_read_from_its_tail_only(env, monkeypatch):
     from synapse.console import cost_api
     old, new = row(call=OTHER, voice=0.5), row(voice=0.01)
     put(env, old, *(["x" * 500] * 20), new)
@@ -128,13 +127,13 @@ def test_an_oversize_file_is_read_from_its_tail_only(env, monkeypatch):  # mutan
 
 def test_overview_splits_by_day_and_reports_cache_hit_rate(env):
     hit = json.loads(row(voice=0.01))
-    hit["agents"]["voice"].update(input=20, cache_read=60, cache_creation=20)  # 60 of 100 input tokens came from the cache
-    put(env, json.dumps(hit), row(call=OTHER, at=now(2), voice=0.5))  # 100 uncached input tokens
+    hit["agents"]["voice"].update(input=20, cache_read=60, cache_creation=20)
+    put(env, json.dumps(hit), row(call=OTHER, at=now(2), voice=0.5))
     d = env.sup.get("/api/cost?days=7").json()
     earlier, today = d["by_day"]
     assert earlier["day"] < today["day"]
     assert by_role(today)["voice"]["cost_usd"] == pytest.approx(0.01) and by_role(earlier)["voice"]["cost_usd"] == pytest.approx(0.5)
-    assert d["total_usd"] == pytest.approx(0.51)  # the window total is unchanged by the split
+    assert d["total_usd"] == pytest.approx(0.51)
     assert by_role(today)["voice"]["hit_rate"] == 0.6 and by_role(earlier)["voice"]["hit_rate"] == 0.0
-    assert by_role(d)["voice"]["hit_rate"] == 0.3  # 60 cached of 200 input tokens
+    assert by_role(d)["voice"]["hit_rate"] == 0.3
     assert "by_day" not in env.sup.get(f"/api/calls/{CALL}/cost").json()

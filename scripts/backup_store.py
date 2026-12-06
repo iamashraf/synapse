@@ -4,9 +4,9 @@
   backup_store.py snapshot SRC OUT
       SQLite files by VACUUM INTO (a consistent copy with no free pages, so no freed text), other regular files copied.
   backup_store.py restore BACKUP STAGING [--ledger FILE]... [--no-newer-source]
-      Copies BACKUP into a new STAGING folder and re-applies every forget it can find (decision 0120). Never writes a live store.
+      Copies BACKUP into a new STAGING folder and re-applies every forget it can find. Never writes a live store.
 
-Credentials never enter a backup (decision 0110): a source under .secrets or .pki, or named .env, is refused, and inside a store
+Credentials never enter a backup: a source under .secrets or .pki, or named .env, is refused, and inside a store
 those names, key files, the staff token and symlinks are skipped.
 """
 import argparse

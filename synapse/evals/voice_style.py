@@ -21,7 +21,7 @@ _FILLER = re.compile(r"(?i)\b(?:umm?|uhh?|erm?|hmm|mm|ya)\b|\blike,")
 _PAUSE = r"(?:\.\.\.|…|—|\b(?:umm?|uhh?|erm?|hmm|mm|ya)\b)"
 FILLER_IN_NUMBER = re.compile(rf"(?i)\b{_WORD}\b[\s,]*{_PAUSE}[\s,]*\b{_WORD}\b|\d[\s,]*{_PAUSE}[\s,]*\d")
 CITATION = re.compile(r"\[\d{1,2}\]")  # general_help's passage markers: required by a frozen block, stripped before speech
-# text Kokoro reads aloud (measured 2026-12-02 on the live tts): tags, bracketed cues, asterisk actions
+# text Kokoro reads aloud: tags, bracketed cues, asterisk actions
 MARKUP = re.compile(r"<[^>]{1,80}>|\[[^\]\d][^\]]{0,40}\]|\*[^*\s][^*]{0,40}\*")
 ELLIPSIS = re.compile(r"\.\.\.|…")
 _SENTENCE = re.compile(r"(?<![.!?])[.!?]+(?:\s|$)")

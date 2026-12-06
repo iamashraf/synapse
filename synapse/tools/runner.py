@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from .spec import BadShape, ToolOutcome, ToolSpec
 
 log = logging.getLogger(__name__)
-BACKOFF = 0.2  # seconds before the first retry, doubled for the next
+BACKOFF = 0.2
 JITTER = 0.1
 OUTAGES = frozenset({"tool_breaker_open", "tool_gate_unavailable"})  # gate answers that are an outage, not a refusal
 
@@ -34,7 +34,7 @@ async def run(spec: ToolSpec, *, gate: Callable[[], Awaitable[str | None]], atte
     """gate() returns None to allow, else a refusal code; it runs once per logical call, so a retry never spends the cap again."""
     try:
         reason = await gate()
-    except Exception:  # call-state unreachable or broken: an outage, not a refusal
+    except Exception:
         log.warning("tool %s: gate unavailable", spec.name)
         reason = "tool_gate_unavailable"
     if reason is not None:
@@ -45,7 +45,7 @@ async def run(spec: ToolSpec, *, gate: Callable[[], Awaitable[str | None]], atte
         async with asyncio.timeout(spec.timeout_s):
             while n < tries:
                 wait = BACKOFF * 2 ** (n - 1) + rand() * JITTER if n else 0.0
-                if slot - wait <= 0:  # no budget left for another attempt
+                if slot - wait <= 0:
                     break
                 if n:
                     await sleep(wait)
@@ -53,7 +53,7 @@ async def run(spec: ToolSpec, *, gate: Callable[[], Awaitable[str | None]], atte
                 try:
                     async with asyncio.timeout(slot - wait):
                         body = await attempt(slot - wait)
-                except (Retryable, TimeoutError):  # TimeoutError here is this attempt's own bound; the deadline arrives as cancellation
+                except (Retryable, TimeoutError):
                     continue
                 return ToolOutcome(status="ok", reason="tool_ok", data=parse(body), attempts=n)
     except TimeoutError:
@@ -67,7 +67,7 @@ async def run(spec: ToolSpec, *, gate: Callable[[], Awaitable[str | None]], atte
         log.warning("tool %s: unexpected %s", spec.name, type(e).__name__)  # fails closed, never retried; the type only, never its text
         reason = "tool_failed"
     else:
-        reason = "tool_unavailable"  # every attempt hit a transient fault, or no budget was left
+        reason = "tool_unavailable"
     if spec.side_effect == "write" and n:  # it may have run: never reported as not done
         return ToolOutcome(status="unknown", reason="outcome unknown", attempts=n)
     return ToolOutcome(status="unavailable", reason=reason, attempts=n)

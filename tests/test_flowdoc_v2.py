@@ -55,7 +55,7 @@ steps:
 
 
 def data() -> dict:
-    return loader._parse(V2, "yaml")  # the strict parser: plain YAML would read `on` as True
+    return loader._parse(V2, "yaml")
 
 
 def load(d: dict):
@@ -73,7 +73,6 @@ def codes(issues):
     return sorted({i.code for i in issues})
 
 
-# ---- v1 identity ---------------------------------------------------------------------------------------------------
 
 def test_every_v1_flow_file_keeps_hash_view_and_body():
     files = sorted(ROOT.glob("flows/*/v*.yaml"))
@@ -104,7 +103,6 @@ def test_canonical_form_of_a_v1_doc_names_no_new_field():
         assert name not in text
 
 
-# ---- the model -----------------------------------------------------------------------------------------------------
 
 def test_v2_doc_loads_at_the_deepest_form_and_is_graph_only():
     d = doc()
@@ -126,16 +124,16 @@ def test_v2_doc_hash_covers_the_new_fields():
 
 
 @pytest.mark.parametrize("change", [
-    lambda d: d["state"]["card_kind"].update(colour="red"),                       # unknown key in a state entry
-    lambda d: d["state"]["card_kind"].update(type="text"),                        # type outside the closed list
-    lambda d: d["state"]["tries"].update(reducer="max"),                          # reducer outside the closed list
-    lambda d: d["state"].update({"Bad_Name": {"type": "bool", "default": False}}),  # name not lowercase snake
+    lambda d: d["state"]["card_kind"].update(colour="red"),
+    lambda d: d["state"]["card_kind"].update(type="text"),
+    lambda d: d["state"]["tries"].update(reducer="max"),
+    lambda d: d["state"].update({"Bad_Name": {"type": "bool", "default": False}}),
     lambda d: d["state"].update({"two__under": {"type": "bool", "default": False}}),
-    lambda d: d["state"].update({f"k{i}": {"type": "bool", "default": False} for i in range(13)}),  # 17 keys
+    lambda d: d["state"].update({f"k{i}": {"type": "bool", "default": False} for i in range(13)}),
     lambda d: d["steps"]["lost_card"]["when"]["timeout"][0].update(unknown=1),
     lambda d: d["steps"]["front"].update(goto="x"),
     lambda d: d.update(schema=3),
-    lambda d: d["state"]["note"].update(default="Free text, spoken"),            # str is an id, never text
+    lambda d: d["state"]["note"].update(default="Free text, spoken"),
 ])
 def test_the_model_refuses(change):
     with pytest.raises(FlowFormatError):
@@ -143,13 +141,11 @@ def test_the_model_refuses(change):
 
 
 def test_set_literal_keeps_its_wire_type():
-    # strict: a YAML true stays a bool and 1 stays an int; neither is coerced to the other
     d = doc()
     assert d.steps["freeze_confirm"].set["no"]["asked_twice"] is True
     assert type(d.steps["front"].set["handoff_lost_card"]["tries"]) is int
 
 
-# ---- validator: one document ---------------------------------------------------------------------------------------
 
 def issue(d, code):
     found = [i for i in validate_structure(d) if i.code == code]
@@ -172,14 +168,14 @@ def test_state_key_may_not_be_a_system_key():
 
 @pytest.mark.parametrize("entry, code", [
     ({"type": "bool", "default": 0}, "state_default_wrong"),
-    ({"type": "int", "default": True}, "state_default_wrong"),       # a bool is not an int here
+    ({"type": "int", "default": True}, "state_default_wrong"),
     ({"type": "int", "default": "three"}, "state_default_wrong"),
     ({"type": "str", "default": 3}, "state_default_wrong"),
     ({"type": "enum", "values": ["a", "b"], "default": "c"}, "state_default_wrong"),
-    ({"type": "enum", "default": "a"}, "state_values_wrong"),        # an enum needs its values
-    ({"type": "enum", "values": ["a"], "default": "a"}, "state_values_wrong"),  # at least two
+    ({"type": "enum", "default": "a"}, "state_values_wrong"),
+    ({"type": "enum", "values": ["a"], "default": "a"}, "state_values_wrong"),
     ({"type": "enum", "values": ["a", "a"], "default": "a"}, "state_values_wrong"),
-    ({"type": "bool", "values": ["a", "b"], "default": False}, "state_values_wrong"),  # values only on an enum
+    ({"type": "bool", "values": ["a", "b"], "default": False}, "state_values_wrong"),
     ({"type": "int", "default": 0, "reducer": "latch"}, "state_reducer_wrong"),
     ({"type": "bool", "default": False, "reducer": "add"}, "state_reducer_wrong"),
     ({"type": "str", "default": "a", "reducer": "add"}, "state_reducer_wrong"),
@@ -220,7 +216,6 @@ def test_a_step_reached_only_by_a_when_route_is_reachable():
     assert not [i for i in validate_structure(doc()) if i.code in ("unreachable", "no_exit")]
 
 
-# ---- the call step -------------------------------------------------------------------------------------------------
 
 def with_call(target="dispute_line", carry=("card_kind",)):
     def change(d):
@@ -282,7 +277,7 @@ def test_call_depth_over_three():
     d = doc(with_call(target="a_line", carry=()))
     chain = {"a_line": target_doc("a_line", calls="b_line"), "b_line": target_doc("b_line", calls="c_line"),
              "c_line": target_doc("c_line")}
-    assert validate_calls(d, chain.get) == []  # three calls deep
+    assert validate_calls(d, chain.get) == []
     chain["c_line"] = target_doc("c_line", calls="d_line")
     chain["d_line"] = target_doc("d_line")
     found = validate_calls(d, chain.get)
@@ -295,7 +290,6 @@ def test_validate_checks_calls_only_with_a_resolver():
     assert [i.code for i in validate(d, flows={}.get).issues] == ["call_unknown_flow"]
 
 
-# ---- graph view round trip -----------------------------------------------------------------------------------------
 
 def test_graph_view_round_trips_the_new_fields():
     d = doc(with_call())
@@ -317,7 +311,6 @@ def test_graph_view_of_a_v1_doc_has_no_state_key():
         from_graph_view(bad)
 
 
-# ---- catalogue and walk --------------------------------------------------------------------------------------------
 
 def test_step_catalogue_is_unchanged_but_for_the_call_type():
     from synapse.console.flows_api import step_types

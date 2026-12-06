@@ -9,7 +9,6 @@ import { reviewDir, sha256File, SLUG, takeMp4, type TakeInfo } from './store.ts'
 
 /** Integrated loudness in LUFS from ffmpeg's ebur128 filter, or null without ffmpeg. */
 export function loudness(file: string): number | null {
-  // ffmpeg prints the ebur128 summary on stderr.
   const r = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'ebur128', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return r.error ? null : parseLufs(r.stderr);
 }

@@ -1,8 +1,6 @@
-// Demo runs-on-this-machine (PL09): every role's model, and whether its data leaves the machine, under the cloud profile and the local profile.
-// Narrated, one seat: `operator` (terminal.mjs). Storyboard and owner steps: demos/runs-on-this-machine/README.md.
+// Demo runs-on-this-machine: every role's model, and whether its data leaves the machine, under the cloud profile and the local profile.
 // Read only: `synapse.providers status` reads deploy/providers.toml or providers.local.toml and prints; scripts/ollama_models.sh list reads the manifest and asks Ollama what is installed.
 // Starts nothing, pulls nothing, changes no setting. Refuses without DEMO_CONFIRM=1. Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (no command runs).
-// Clips: scripts/demo_narration.sh runs-on-this-machine. Mux: node scripts/demo_narrated_mux.mjs $D $D/operator.webm $D/runs-on-this-machine-demo.mp4
 import { test, expect, CONSOLE, FIXTURES } from './lib.mjs';
 import { fixtureRunOk } from './narrate.mjs';
 import { PY, filmOperator } from './terminal.mjs';

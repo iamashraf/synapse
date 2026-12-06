@@ -47,7 +47,7 @@ def test_validate_reports_typed_errors_with_their_path(tmp_path):
 
 
 def test_validate_checks_call_targets_against_active_flows(tmp_path):
-    env = Env(tmp_path, "one")  # lost_card_line v001 is active
+    env = Env(tmp_path, "one")
     d = validate(env, v2_graph(with_call(target="ghost_line", carry=())))
     assert [i["code"] for i in d["issues"]] == ["call_unknown_flow"]
     d = validate(env, v2_graph(with_call(target="lost_card_line", carry=())))
@@ -119,7 +119,6 @@ def test_check_graph_keeps_its_three_part_answer_for_studio():
     assert len(out) == 3 and out[0] == doc() and out[1] == []
 
 
-# ---- studio: its gate, line binding and the bundle publisher all check flows through service._flow ------------------
 
 def _studio_issues(d):
     from synapse.studio import activeset as A
@@ -141,7 +140,7 @@ def test_studio_v1_flow_check_is_unchanged(monkeypatch):
 
 def test_a_damaged_call_target_is_a_503_not_a_500(tmp_path):
     env = Env(tmp_path, "one")
-    (env.root / "lost_card_line" / "v001.yaml").write_text("schema: 1\n")  # the target's file no longer matches its hash
+    (env.root / "lost_card_line" / "v001.yaml").write_text("schema: 1\n")
     r = env.admin.post("/api/flows/validate", json={"graph": v2_graph(with_call(target="lost_card_line", carry=()))},
                        headers=env.admin.h)
     assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down"

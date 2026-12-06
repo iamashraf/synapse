@@ -1,11 +1,7 @@
-// Demo eval-gate-and-loop (EV01): judged knowledge answers, where a judge outage is never a pass, and the GEPA loop that writes a candidate prompt and never activates it.
-// Narrated, one seat: `operator`, a terminal drawn as a plain page (e2e/demo/term.mjs). Storyboard: demos/eval-gate-and-loop/README.md.
-// Commands, all run OFF CAMERA first in DEMO_GATE_REPO: `scripts/eval_gate.py --estimate` (free), `scripts/eval_gate.py --set tune --sample 8` (PAID, judged),
-// three free pytest runs on fakes (judge outage, GEPA), then `python -m synapse.evals.gepa <agent> --live` (PAID, writes a candidate into prompts/).
+// Demo eval-gate-and-loop: judged knowledge answers, where a judge outage is never a pass, and the GEPA loop that writes a candidate prompt and never activates it.
 // SPENDS MODEL CREDIT: the gate run is about 8 questions x 5 requests on the worker's model and the judge (sonnet); GEPA is capped by --budget-usd 2 (hard cap 20 in the code).
 // WRITES DEMO_GATE_REPO/prompts/ (a candidate version and a registry entry) only if GEPA finds an improvement. DEMO_GATE_REPO must be a linked git worktree. Nothing is committed.
 // Refuses without DEMO_CONFIRM=1 and DEMO_CREDIT_CONFIRM=1. Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (no command runs).
-// If GEPA stops with "no failures" (the active prompt passes every check) or proposes nothing, the spec fails after the spend: README, Risks. UNVERIFIED until a live take.
 import { terminalDemo, expect, PY, keep, tail, head, gateWorktree } from './term.mjs';
 
 const GATE = process.env.DEMO_GATE_REPO ?? '';
@@ -24,7 +20,6 @@ import json
 for k, v in json.load(open('prompts/registry.json'))['agents']['${AGENT}']['versions'].items(): print('${AGENT}', k, v['state'])"`,
   status: 'git status --short prompts/',
 };
-// a pytest -v run for the screen: its test lines and its summary line
 const testLines = (out) => out.split('\n').filter((l) => /::test_\S+.*\b(PASSED|FAILED)\b/.test(l) || /^=+ .*\b\d+ (passed|failed)\b/.test(l)).map((l) => l.replace(/^tests\//, '')).join('\n');
 
 terminalDemo({
@@ -45,7 +40,6 @@ terminalDemo({
     const before = at(CMD.states);
     expect(before.out, `${AGENT} has an active version and no candidate before`).toMatch(/ active$/m);
     expect(before.out, 'no candidate yet').not.toMatch(/ candidate$/m);
-    // PAID from here
     const gate = at(CMD.gate, { timeout: 1800000 });
     expect([0, 1, 2], `the gate exits with a verdict (3 is a crash)\n${gate.out.slice(-400)}`).toContain(gate.code);
     const gepa = at(CMD.gepa, { timeout: 3600000, withErr: true });

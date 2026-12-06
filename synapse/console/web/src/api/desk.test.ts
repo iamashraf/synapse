@@ -115,7 +115,7 @@ describe('desk fixtures', () => {
     await expect(request(endpoints.agentEnd, { params: { eid: chatOffer.eid }, body })).rejects.toMatchObject({ status: 409, code: 'conflict' });
     await request(endpoints.agentAccept, { params: { eid: chatOffer.eid } });
     expect(await request(endpoints.agentEnd, { params: { eid: chatOffer.eid }, body })).toEqual({ eid: chatOffer.eid, state: 'returned', presence: 'ready', disposition: 'resolved' });
-    expect((await request(endpoints.agentMine)).open).toBeNull(); // the outcome is saved with the hand-back: no wrap-up is left to restore
+    expect((await request(endpoints.agentMine)).open).toBeNull();
   });
   it('refuses a hand-back summary outside the closed lists with a 422', async () => {
     const { offers } = await request(endpoints.agentOffers);

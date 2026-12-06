@@ -21,7 +21,7 @@ def secret(tmp_path, name="s", content=DUMMY + "\n"):
 def test_exports_the_value_drops_the_file_var_and_execs(tmp_path):
     r = run(tmp_path, {"SALT_FILE": secret(tmp_path), "SSL_CERT_FILE": "/elsewhere/ca.crt"}, "sh", "-c", 'printf "%s|%s|%s" "$SALT" "${SALT_FILE-unset}" "${SSL_CERT-unset}"')
     assert r.returncode == 0, r.stderr
-    assert r.stdout == f"{DUMMY}|unset|unset"  # a _FILE outside the secrets root is left alone
+    assert r.stdout == f"{DUMMY}|unset|unset"
 
 
 def test_both_set_missing_and_empty_refuse_without_the_value(tmp_path):

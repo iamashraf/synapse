@@ -1,8 +1,4 @@
-/**
- * The Content-Security-Policy for the built customer page. It must equal the CSP in
- * synapse/customer/app.py (a test compares the two). The gateway sends it as a header on every
- * response. The build also injects it as a <meta> tag, minus `frame-ancestors`, which only a header can carry.
- */
+/** Must equal the CSP in synapse/customer/app.py (a test compares them). The meta variant omits `frame-ancestors`: only a header can carry it. */
 const directives: Readonly<Record<string, string>> = {
   'default-src': "'none'",
   'script-src': "'self'",
@@ -32,10 +28,8 @@ const serialise = (skip: ReadonlySet<string>): string =>
     .map(([name, value]) => `${name} ${value}`)
     .join('; ');
 
-/** Value for the `Content-Security-Policy` response header. */
 export const cspHeader = serialise(new Set());
 
-/** Value for the `<meta http-equiv>` variant (the header without `frame-ancestors`). */
 export const cspMeta = serialise(new Set(['frame-ancestors']));
 
 /** The same for a CUSTOMER_CSP_MODE value: the build (meta tag) and the header file must be built with the gateway's mode. */

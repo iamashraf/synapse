@@ -67,7 +67,7 @@ def test_call_events_arrive_one_by_one_within_a_poll_tick(tmp_path):
         got, sent = [], []
         reader = threading.Thread(target=read_frames, args=(base, 7, got), daemon=True)
         reader.start()
-        time.sleep(1.0)  # connected, first poll done
+        time.sleep(1.0)
         cs.start(CALL)
         sent.append(time.monotonic())
         time.sleep(0.3)
@@ -80,9 +80,9 @@ def test_call_events_arrive_one_by_one_within_a_poll_tick(tmp_path):
         reader.join(12)
         assert [g[1] for g in got] == ["call.started", "call.step"] + ["call.transcript"] * 5
         lag = [g[0] - s for g, s in zip(got, sent)]
-        assert all(0 <= x < 0.5 for x in lag), lag  # under a poll tick plus the fetch, never the 15 s ping
+        assert all(0 <= x < 0.5 for x in lag), lag
         gaps = [b[0] - a[0] for a, b in zip(got, got[1:])]
-        assert all(x > 0.15 for x in gaps), gaps  # spread over time, not delivered as one burst
+        assert all(x > 0.15 for x in gaps), gaps
 
 
 def test_hub_published_events_arrive_at_once(tmp_path):

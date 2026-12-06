@@ -1,4 +1,4 @@
-"""Speakable masking, the shared patterns, ISO dates (piece 7 task 1). In its own file to keep test_guard.py as it was."""
+"""Speakable masking, the shared patterns, ISO dates."""
 from pathlib import Path
 
 import pytest
@@ -23,7 +23,7 @@ def test_mask_speech(text, spoken):
 
 
 def test_mask_output_shares_the_patterns():
-    assert mask_output("acct 40118823") == "acct ****8823"  # unchanged form
+    assert mask_output("acct 40118823") == "acct ****8823"
     assert mask_output("four zero one one eight eight two three") == "ending eight eight two three"
     assert mask_output("on 2026-11-13") == "on 2026-11-13"
 

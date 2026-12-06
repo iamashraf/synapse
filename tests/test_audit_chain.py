@@ -79,7 +79,7 @@ def chain(tmp_path) -> Chain:
 def test_rows_chain_and_verify(chain):
     write_n(chain, 5)
     r = verify(chain)
-    assert r.ok and r.rows == 6 and r.error is None and r.segments == 1  # 5 events plus audit.start
+    assert r.ok and r.rows == 6 and r.error is None and r.segments == 1
     assert [x["seq"] for x in rows(chain)] == list(range(6)) and rows(chain)[0]["action"] == "audit.start"
 
 
@@ -88,7 +88,6 @@ def test_an_empty_directory_verifies(tmp_path):
     assert verify_dir(tmp_path / "empty", KeyRing(tmp_path / "k")).ok
 
 
-# ---- tamper tests: each is detected, with the file, the line and the code ---------------------------------
 
 def test_edit_one_row_names_that_row(chain):
     write_n(chain, 5)
@@ -138,12 +137,12 @@ def test_append_a_forged_row_without_the_key_fails_mac(chain):
 
 def test_forge_with_a_different_key_fails_mac(chain, tmp_path):
     write_n(chain, 3)
-    evil = make_chain(tmp_path, "evil")  # same shape, its own key
+    evil = make_chain(tmp_path, "evil")
     evil.open()
     evil.write(event(9))
     forged = lines_of(segs(evil.log_dir)[0])[-1]
     d = json.loads(forged)
-    d.update(seq=rows(chain)[-1]["seq"] + 1, prev=rows(chain)[-1]["mac"])  # fitted to this chain, MAC from the other key
+    d.update(seq=rows(chain)[-1]["seq"] + 1, prev=rows(chain)[-1]["mac"])
     with segs(chain.log_dir)[0].open("a") as f:
         f.write(json.dumps(d) + "\n")
     assert verify(chain).error.code == "mac"
@@ -165,11 +164,11 @@ def test_deleting_the_head_file_is_caught(chain):
 
 def test_splicing_two_valid_chains_is_detected(tmp_path):
     b = make_chain(tmp_path, "b")
-    a = make_chain(tmp_path, "a", key_from=b.keys.dir)  # both chains valid under the same key
+    a = make_chain(tmp_path, "a", key_from=b.keys.dir)
     a.open(), b.open()
     write_n(a, 4), write_n(b, 4)
     la, lb = lines_of(segs(a.log_dir)[0]), lines_of(segs(b.log_dir)[0])
-    segs(a.log_dir)[0].write_text("\n".join(la[:3] + lb[3:]) + "\n")  # chain A's first rows, then chain B's tail
+    segs(a.log_dir)[0].write_text("\n".join(la[:3] + lb[3:]) + "\n")
     r = verify(a, KeyRing(a.keys.dir))
     assert (r.error.code, r.error.line) == ("prev", 4)
 
@@ -181,7 +180,7 @@ def test_splicing_valid_segments_of_two_chains_is_detected(tmp_path):
     write_n(a, 12), write_n(b, 12)
     sa, sb = segs(a.log_dir), segs(b.log_dir)
     assert len(sa) > 3
-    shutil.copy(sb[2], sa[2])  # a whole, internally valid segment from the other chain
+    shutil.copy(sb[2], sa[2])
     r = verify(a, KeyRing(a.keys.dir))
     assert (r.error.code, r.error.file, r.error.line) == ("segment_link", sa[2].name, 1)
 
@@ -200,7 +199,6 @@ def test_a_row_with_a_free_text_field_added_is_malformed(chain):
     assert verify(chain).error.code == "malformed"
 
 
-# ---- segments, keys, restart ---------------------------------------------------------------------------
 
 def test_segments_roll_and_stay_linked(tmp_path):
     chain = make_chain(tmp_path, segment_bytes=600)
@@ -247,7 +245,7 @@ def test_key_rotation_keeps_the_chain_verifiable(chain):
     r = verify(chain, KeyRing(chain.keys.dir))
     assert r.ok and {row["kid"] for row in rows(chain)} == {"k0001", "k0002"} and new == "k0002"
     change = next(x for x in rows(chain) if x["action"] == "audit.key_change")
-    assert change["kid"] == "k0001" and change["resource"] == "key:k0002"  # MACed with the old key, names the new
+    assert change["kid"] == "k0001" and change["resource"] == "key:k0002"
     assert rows(chain)[-1]["kid"] == "k0002"
 
 
@@ -272,7 +270,7 @@ def test_a_kid_switch_without_a_key_change_row_fails(chain):
     write_n(chain, 2)
     keygen(chain.keys.dir)
     chain.keys.reload()
-    chain.kid = "k0002"  # the writer changes key without recording it
+    chain.kid = "k0002"
     chain.write(event(0))
     assert verify(chain, KeyRing(chain.keys.dir)).error.code == "key"
 
@@ -292,7 +290,7 @@ def _other_keys(chain) -> Path:
 
 def test_restart_resumes_the_chain(tmp_path):
     c1 = make_chain(tmp_path)
-    write_n(c1, 3)  # write opens the chain
+    write_n(c1, 3)
     c1.close()
     c2 = make_chain(tmp_path)
     rep = c2.open()
@@ -303,7 +301,7 @@ def test_restart_resumes_the_chain(tmp_path):
 def test_restart_after_a_clean_segment_close_opens_a_linked_segment(tmp_path):
     c1 = make_chain(tmp_path, segment_bytes=600)
     write_n(c1, 6)
-    c1._put(_system("audit.segment_close"))  # crash right after close
+    c1._put(_system("audit.segment_close"))
     c1.close()
     c2 = make_chain(tmp_path, segment_bytes=600)
     assert c2.open().resumed
@@ -320,7 +318,7 @@ def test_broken_tail_at_start_is_quarantined_and_service_continues(tmp_path):
     rep = c2.open()
     assert rep.broken == "mac" and not rep.resumed
     assert [p.name for p in c1.log_dir.glob("*.broken")] == ["audit-000001.jsonl.broken"]
-    c2.write(event(0))  # still serving
+    c2.write(event(0))
     r = verify(c2)
     assert r.ok and r.broken_files == ["audit-000001.jsonl.broken"]
     first = json.loads(lines_of(segs(c2.log_dir)[-1])[0])
@@ -348,7 +346,6 @@ def test_the_verifier_stays_non_zero_for_a_broken_live_chain(chain):
     assert out.returncode == 1 and out.stdout.strip() == "broken mac audit-000001.jsonl:3 seq=2"
 
 
-# ---- crashes, failures, concurrency -----------------------------------------------------------------
 
 def test_a_crash_between_write_and_fsync_leaves_a_verifiable_chain(tmp_path, monkeypatch):
     c = make_chain(tmp_path)
@@ -358,10 +355,10 @@ def test_a_crash_between_write_and_fsync_leaves_a_verifiable_chain(tmp_path, mon
         raise OSError("crash")
     monkeypatch.setattr(os, "fsync", crash)
     with pytest.raises(AuditUnavailable):
-        c.write(event(0, "attempt"))  # the row reached the file, the fsync did not
+        c.write(event(0, "attempt"))
     monkeypatch.undo()
     c.close()
-    assert verify(c).ok  # the file alone is a valid chain; the head is behind or equal, never ahead
+    assert verify(c).ok
     c2 = make_chain(tmp_path)
     assert c2.open().resumed
     write_n(c2, 3)
@@ -373,7 +370,7 @@ def test_a_torn_last_line_is_dropped_and_the_chain_resumes(tmp_path):
     write_n(c, 3)
     c.close()
     with segs(c.log_dir)[0].open("ab") as f:
-        f.write(b'{"action":"call.ver')  # the process died mid-write
+        f.write(b'{"action":"call.ver')
     c2 = make_chain(tmp_path)
     rep = c2.open()
     write_n(c2, 2)
@@ -388,7 +385,7 @@ def test_a_failed_write_raises_audit_unavailable_and_marks_degraded(chain, monke
         chain.write(event(0))
     assert chain.degraded
     monkeypatch.undo()
-    chain.write(event(1))  # the next write decides whether service continues
+    chain.write(event(1))
     assert not chain.degraded and verify(chain).ok
 
 
@@ -490,7 +487,6 @@ def test_editing_an_esc_resource_breaks_the_mac(chain):
     assert not r.ok and r.error.code == "mac"
 
 
-# ---- rows written before the optional ref and sha fields (fixture made by the unchanged writer) ----------------
 
 OLD = ROOT / "tests" / "fixtures" / "audit_old"
 
@@ -509,7 +505,7 @@ def test_old_chain_still_verifies(tmp_path):
     keys, log = _old_fixture(tmp_path)
     r = verify_dir(log, KeyRing(keys))
     assert r.ok and r.rows == 4
-    c = Chain("callstate", log, KeyRing(keys))  # a new row on top of the old chain keeps it valid
+    c = Chain("callstate", log, KeyRing(keys))
     c.write(event(9))
     assert verify_dir(log, KeyRing(keys)).ok
 
@@ -538,7 +534,7 @@ def test_ref_and_sha_in_the_mac(chain):
         assert not rep.ok and rep.error.code == "mac"
         edit_line(chain.log_dir, len(lines_of(segs(chain.log_dir)[-1])), field, r[field])
     assert verify(chain).ok
-    dropped = {k: v for k, v in r.items() if k not in ("ref", "sha")}  # removing the fields also breaks the MAC
+    dropped = {k: v for k, v in r.items() if k not in ("ref", "sha")}
     p = segs(chain.log_dir)[-1]
     ls = lines_of(p)
     ls[-1] = json.dumps(dropped, sort_keys=True, separators=(",", ":"))
@@ -546,14 +542,13 @@ def test_ref_and_sha_in_the_mac(chain):
     assert verify(chain).error.code == "mac"
 
 
-# ---- carry-ins (brief P) -----------------------------------------------------------------------------
 
 def test_a_second_writer_on_one_directory_is_refused_until_the_first_closes(tmp_path):
     from synapse.audit.chain import AuditLocked
     c1 = make_chain(tmp_path)
     c1.open()
     with pytest.raises(AuditLocked) as e:
-        make_chain(tmp_path).open()  # same process, its own fd
+        make_chain(tmp_path).open()
     assert issubclass(AuditLocked, AuditUnavailable) and str(c1.log_dir) not in str(e.value)
     code = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]);"
             "from synapse.audit.chain import Chain, AuditLocked; from synapse.audit.keys import KeyRing;"
@@ -561,11 +556,11 @@ def test_a_second_writer_on_one_directory_is_refused_until_the_first_closes(tmp_
             "try: c.open()\nexcept AuditLocked: sys.exit(7)")
     run = lambda: subprocess.run([sys.executable, "-c", code, str(ROOT), str(c1.log_dir), str(c1.keys.dir)],
                                  capture_output=True, timeout=60).returncode
-    assert run() == 7  # another process
+    assert run() == 7
     c1.close()
     assert run() == 0
     c3 = make_chain(tmp_path)
-    c3.open()  # the subprocess exited, so its lock went with it
+    c3.open()
     assert verify(c3).ok
 
 
@@ -595,7 +590,7 @@ def test_a_new_segment_syncs_its_directory_before_the_head_moves(tmp_path, monke
 def test_a_head_past_the_last_row_is_a_named_failure(chain):
     write_n(chain, 4)
     p = segs(chain.log_dir)[0]
-    p.write_text("\n".join(lines_of(p)[:-1]) + "\n")  # the last row never reached the disk, the head did
+    p.write_text("\n".join(lines_of(p)[:-1]) + "\n")
     r = verify(chain)
     assert not r.ok and r.error.code == "truncated" and r.error.file == "chain.head"
 
@@ -608,14 +603,14 @@ def test_a_broken_chain_at_start_is_set_aside_and_the_verifier_fails_until_clear
     c2 = make_chain(tmp_path)
     assert c2.open().broken == "mac"
     aside = list(c1.log_dir.glob("*.broken"))
-    assert [p.name for p in aside] == ["audit-000001.jsonl.broken"]  # renamed, not deleted
+    assert [p.name for p in aside] == ["audit-000001.jsonl.broken"]
     first = json.loads(lines_of(segs(c2.log_dir)[-1])[0])
     assert first["kind"] == "system" and first["reason"] == "chain broken"
     c2.write(event(0))
     cli = lambda: run_cli("verify", "--log-dir", str(c2.log_dir), "--key-dir", str(c2.keys.dir))
     out = cli()
     assert out.returncode != 0 and "set aside audit-000001.jsonl.broken" in out.stdout
-    aside[0].unlink()  # the operator clears it
+    aside[0].unlink()
     assert cli().returncode == 0
 
 

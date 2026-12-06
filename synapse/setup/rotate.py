@@ -12,12 +12,12 @@ from synapse.setup.paths import pki_argv, pki_env, stack_argv
 from synapse.setup.registry import REGISTRY, SecretClass, by_name
 
 OVERLAYS = ("STACK_DEMO", "STACK_MTLS", "STACK_CONSOLE_TLS", "STUDIO_USE_ANT_LOGIN")
-PY_SERVICES = "callstate console memory knowledge observer tts livekit-tls studio studio-assistant agent"  # services that mount live leaves
-CUSTOMER = "customer"  # demo+mtls only: file-mounts the CA, so a CA rotation needs a recreate
+PY_SERVICES = "callstate console memory knowledge observer tts livekit-tls studio studio-assistant agent"
+CUSTOMER = "customer"
 
 
 def new_value(cls: SecretClass, key: str | None = None) -> str:
-    if key == "LIVEKIT_API_KEY":  # the key id is API + 16 hex
+    if key == "LIVEKIT_API_KEY":
         return cls.prefix + secrets.token_hex(8)
     return secrets.token_hex(cls.hex_bytes)
 
@@ -43,7 +43,7 @@ def _overlay() -> str:
 
 def _write_file(path, text: str) -> None:
     tmp = path.with_name(path.name + ".tmp")
-    tmp.unlink(missing_ok=True)  # a stale tmp (any mode, even a symlink) is replaced, never reused
+    tmp.unlink(missing_ok=True)
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as f:
         os.fchmod(f.fileno(), 0o600)  # the umask can only tighten the create mode; this makes it exact before any byte is written
@@ -55,7 +55,7 @@ def _set_env_line(path, key: str, value: str) -> None:
     lines = path.read_text().splitlines(keepends=True)
     for i, line in enumerate(lines):
         if line.startswith(key + "="):
-            lines[i] = f"{key}={value}" + line[len(line.rstrip("\r\n")):]  # keep this line's own ending
+            lines[i] = f"{key}={value}" + line[len(line.rstrip("\r\n")):]
             break
     else:
         if lines and not lines[-1].endswith("\n"):
@@ -68,7 +68,7 @@ def _sh(ctx: Ctx, *argv: str, pki: bool = False, step: str = "", leaf_hours: int
     env = pki_env(ctx.paths, leaf_hours) if pki else dict(os.environ)
     try:
         return ctx.run(list(argv), env=env)
-    except OSError as e:  # a missing .venv/bin/python or script
+    except OSError as e:
         return RunResult(1, f"{step or argv[-1]} could not run: {e.strerror or type(e).__name__}")
 
 
@@ -88,7 +88,7 @@ def _apply_recreate(ctx: Ctx, c: SecretClass) -> int:
             print(f"value written; finish with: {line}", file=ctx.err)
             return 1
         if argv[2] == "ensure-secrets" and (made := present(ctx.paths) - before):
-            print(f"created: {_names(made)}", file=ctx.out)  # ensure-secrets can make other missing secrets (the demo pepper, a token file)
+            print(f"created: {_names(made)}", file=ctx.out)
     print(f"recreated: {services}", file=ctx.out)
     return 0
 
@@ -105,7 +105,6 @@ def _stack_prefix(ctx: Ctx) -> str | None:
         return None
     want = [k for k, name in (("STACK_DEMO", "synapse-demo-crm-1"), ("STACK_MTLS", "synapse-langfuse-tls-1"),
                               ("STACK_CONSOLE_TLS", "synapse-console-tls-1"))
-            # a flagged shell is not refused for a missing sidecar: a failed recreate leaves none, and recreating console makes it again
             if name in up or (k == "STACK_CONSOLE_TLS" and os.environ.get(k) == "1")]
     if want == [k for k in ("STACK_DEMO", "STACK_MTLS", "STACK_CONSOLE_TLS") if os.environ.get(k) == "1"]:
         return None
@@ -177,7 +176,7 @@ def _rotate_pki(ctx: Ctx, c: SecretClass, args) -> int:
             opens = ca.not_after - CA_ROLL_BEFORE
             if ctx.now() < opens:
                 print(f"no next CA yet: the roll window opens {opens:%Y-%m-%d}", file=ctx.err)
-            else:  # the renewer prepares it, and only a running renewer or a renew does
+            else:
                 leaf = f"{_overlay()} scripts/synapse rotate leaf --yes".strip()
                 print(f"the roll window is open but no next CA is prepared (no renewer is running): run `{leaf}` "
                       "(or `.venv/bin/python scripts/pki.py renew`) to prepare it, then run rotate ca again", file=ctx.err)
@@ -236,7 +235,7 @@ def run(args, ctx: Ctx) -> int:
         return 1
     if c.consumers and _refuse_posture(ctx, c, args):
         return 3
-    if c.consumers and podman_ok(ctx):  # recreate's refusals (a netns parent, a stale image) come before the new value is written
+    if c.consumers and podman_ok(ctx):
         r = _sh(ctx, *stack_argv(ctx.paths, "precheck", *c.consumers), step="stack.sh precheck")
         if r.rc != 0:
             if r.stdout.strip():
@@ -257,7 +256,7 @@ def run(args, ctx: Ctx) -> int:
             return 1
         print(f"added key id {r.stdout.strip()}; older key ids are kept", file=ctx.out)
     print(f"rotated {c.name}: {where}", file=ctx.out)
-    if not c.consumers:  # nothing reads it from a running container
+    if not c.consumers:
         print({"viewer-password": "run scripts/stack.sh up to re-seed the viewer login",
                "test-reset-token": "no service was recreated: run `scripts/stack.sh recreate callstate` (with the stack's overlays) for a running test posture, or the next `scripts/stack.sh up --test`"}[c.name], file=ctx.out)
         return 0

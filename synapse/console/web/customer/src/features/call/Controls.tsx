@@ -5,16 +5,15 @@ import type { State } from '../../state/machine';
 import { Keypad } from '../../ui/Keypad';
 import { Btn } from '../../ui/parts';
 
-/** Mute, Enter PIN, continue in chat, end call, and the PIN keypad. The PIN keypad opens whenever the assistant expects a PIN. */
 export function Controls({ state, actions, keypad = true }: { state: State; actions: Actions; keypad?: boolean }) {
-  const [pinOpen, setPinOpen] = useState(false); // the agent's synapse.expect attribute opens it on a voice call; the caller can also open it
+  const [pinOpen, setPinOpen] = useState(false);
   const [padCall, setPadCall] = useState(state.call);
-  if (padCall !== state.call) { setPadCall(state.call); setPinOpen(false); } // a pad opened in one call state does not outlive it
-  const [dismissed, setDismissed] = useState(false); // the caller closed the agent's pad: it stays closed until the agent asks again
+  if (padCall !== state.call) { setPadCall(state.call); setPinOpen(false); }
+  const [dismissed, setDismissed] = useState(false);
   if (dismissed && state.expect !== 'pin') setDismissed(false);
   const wrong = state.error === 'wrong_pin';
   const [sawWrong, setSawWrong] = useState(false);
-  if (wrong !== sawWrong) { setSawWrong(wrong); if (wrong) { setPinOpen(true); setDismissed(false); } } // a wrong PIN reopens the pad
+  if (wrong !== sawWrong) { setSawWrong(wrong); if (wrong) { setPinOpen(true); setDismissed(false); } }
   const pin = (state.expect === 'pin' && !dismissed) || pinOpen;
   return (
     <>

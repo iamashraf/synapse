@@ -178,10 +178,8 @@ class Providers:
         r = self.resolve(role, agent)
         return all(effective(self.cfg.providers[n]).sampling for n in (r.entry_name, *r.fallback))
 
-    # --- start-up check -------------------------------------------------------------------------------------------
-
     def _entry_problem(self, role: str, name: str, *, egress: EgressView | None) -> str | None:
-        """Steps 1 to 6 for one entry on one role; the first failure is the answer."""
+        """The start-up checks for one entry on one role; the first failure is the answer."""
         e = self.cfg.providers.get(name)
         if e is None:
             return f"role {role}: entry {name} is not in providers"
@@ -264,7 +262,7 @@ class Providers:
                               f"providers file does not declare; unset it or declare it as the base_url of an anthropic-key entry")
 
     def _gate_problems(self, role: str, agent: str, entries: Iterable[tuple[str, str]]) -> list[str]:
-        """Step 9: the agent's active prompt must be gated for the model of each entry (the primary, then each fallback).
+        """The agent's active prompt must be gated for the model of each entry (the primary, then each fallback).
         SYNAPSE_UNGATED_AGENTS skips this for the agents it names; every start then logs a warning."""
         out = []
         for label, name in entries:
@@ -299,8 +297,6 @@ class Providers:
 
     def all_roles(self) -> list[str]:
         return list(dict.fromkeys([*ROLES, *self.cfg.roles]))
-
-    # --- status ---------------------------------------------------------------------------------------------------
 
     def public_status(self) -> list[dict]:
         """One row per role. No key, no key path, no user info; the endpoint is scheme, host and port only."""

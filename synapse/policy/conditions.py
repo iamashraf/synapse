@@ -1,7 +1,7 @@
 """The named conditions. Each is (Subject, Resource, Context) -> a refusal reason, or None.
 
 Handlers read their facts first (the card they looked up, the origin check, the limiter's answer) and pass them in
-`Resource.attrs`; call facts come from `Context.call`. The reasons are the text call-state has always answered with.
+`Resource.attrs`; call facts come from `Context.call`.
 A condition that needs call facts and finds none raises, and the engine denies with P-ERR."""
 from synapse.policy.agent_view import BUILTIN, AgentView
 from synapse.specialists import FRONT_DOOR, TIERS, tier_ok
@@ -38,7 +38,7 @@ def origin_allowed(s: Subject, r: Resource, ctx: Context) -> str | None:
 
 @condition("admitted")
 def admitted(s: Subject, r: Resource, ctx: Context) -> str | None:
-    return r.attrs["admit_refusal"]  # the limiter's reason, read first as a fact: rate_limit, client_cap, peer_cap, concurrent_cap
+    return r.attrs["admit_refusal"]
 
 
 @condition("bound_to_call")
@@ -78,7 +78,7 @@ def call_verified(s: Subject, r: Resource, ctx: Context) -> str | None:
 @condition("handoff_ok")
 def handoff_ok(s: Subject, r: Resource, ctx: Context) -> str | None:
     c, to = _call(ctx), r.attrs["to"]
-    if c.pending_handoff == to:  # a repeat is the same request: no extra hop
+    if c.pending_handoff == to:
         return None
     call = _legacy_call(c)
     return calls.pending_refusal(call, to) or calls.handoff_refusal(call, c.record, to, ctx.limits["hop_limit"], _view(c))
@@ -97,7 +97,7 @@ def action_allowed(s: Subject, r: Resource, ctx: Context) -> str | None:
     return calls.action_refusal(c.record, r.attrs["name"], _view(c))
 
 
-CARDLESS = {"list_cards", "get_balance", "list_transactions", "open_dispute"}  # actions that name no card; open_dispute names a transaction, which call-state checks
+CARDLESS = {"list_cards", "get_balance", "list_transactions", "open_dispute"}
 
 
 OFF = {"open_dispute"}  # registry actions refused for every caller until they have a confirmation of their own
@@ -123,11 +123,11 @@ def card_owned(s: Subject, r: Resource, ctx: Context) -> str | None:
     return None if owner is not None and owner == _call(ctx).customer_id else "card does not belong to caller"
 
 
-RUN_OF = {"confirm_freeze": "freeze_card", "confirm_order_card": "order_card"}  # what a confirm stamps the yes for
+RUN_OF = {"confirm_freeze": "freeze_card", "confirm_order_card": "order_card"}
 
 
 def _pending_for(pending, card_real, run) -> bool:
-    """The call's one pending record is for this card and this action (a record from before `action` is a freeze)."""
+    """The call's one pending record is for this card and this action."""
     return bool(pending) and pending["card_id"] == card_real and pending.get("action", "freeze_card") == run
 
 
@@ -150,7 +150,7 @@ def confirmed_in_window(s: Subject, r: Resource, ctx: Context) -> str | None:
 @condition("caller_verified")
 def caller_verified(s: Subject, r: Resource, ctx: Context) -> str | None:
     c = _call(ctx)
-    ok_states = ("verified", "ended") if r.attrs.get("allow_ended") else ("verified",)  # a summary is saved at hang-up
+    ok_states = ("verified", "ended") if r.attrs.get("allow_ended") else ("verified",)
     return None if c.state in ok_states and c.customer_id else "caller not verified"
 
 

@@ -30,7 +30,7 @@ from .throttle import RateLimit
 from .upstream import Upstream
 
 log = logging.getLogger("synapse.console")
-LIST_CAP = 100   # the knowledge service's cap; a larger limit here is a 422 before any upstream call
+LIST_CAP = 100
 CALL_ID = r"^[A-Za-z0-9_-]{1,64}$"
 MAX_BODY = 512 * 1024
 PassageId = safe(r"[A-Za-z0-9_.:#-]{1,120}")
@@ -45,8 +45,8 @@ NOT_SAVED = ("dependency_down", "Nothing was changed.")
 
 @dataclass(frozen=True)
 class AnswersConfig:
-    client: httpx.AsyncClient | None = None   # to the knowledge service (base URL set); None: not configured, the routes answer 503
-    writer: httpx.AsyncClient | None = None   # the same service with the write bearer, for reviews only; None: the review answers 503
+    client: httpx.AsyncClient | None = None
+    writer: httpx.AsyncClient | None = None
 
 
 class Review(BaseModel):
@@ -57,7 +57,7 @@ class Review(BaseModel):
 class ReviewIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     verdict: Literal["correct", "incorrect"]
-    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""   # counted after the strip
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
 
 
 class Reviewed(BaseModel):
@@ -125,7 +125,7 @@ masking.check_models([ItemList, Detail, Reviewed, Misses])
 
 def build_router(cfg: AnswersConfig) -> APIRouter:
     r = APIRouter(prefix="/api")
-    limiter = RateLimit(time.time, limit=10)   # reviews: 10 a minute per session (under the app-wide 30, so this one answers)
+    limiter = RateLimit(time.time, limit=10)
 
     up = Upstream("answer_upstream_failed", "Answers are not configured on this server.", DOWN, MAX_BODY)
     parse = up.parse
@@ -166,7 +166,7 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
         out = parse(Detail, resp)
         if out["answer_id"] != answer_id:   # the service answered for another record: never show it
             raise ApiError(503, *DOWN)
-        await audit_off(request.app.state.ctx, who.user.id, "answer.read", f"answer:{answer_id}", "success", "ok")   # a failed write is a 503 and nothing is returned
+        await audit_off(request.app.state.ctx, who.user.id, "answer.read", f"answer:{answer_id}", "success", "ok")
         return out
 
     async def write(request: Request, path: str, body: dict) -> httpx.Response:
@@ -176,7 +176,7 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
                 resp = await cfg.writer.post(path, json=body, headers=inject_headers({}))
         except httpx.HTTPError as e:
             log.warning(json.dumps({"event": "answer_upstream_failed", "error_type": type(e).__name__}))
-            if isinstance(e, httpx.TimeoutException):   # the service may have saved it after we gave up
+            if isinstance(e, httpx.TimeoutException):
                 raise ApiError(503, "outcome_unknown", UNKNOWN) from None
             raise ApiError(503, *NOT_SAVED) from None
         if resp.status_code not in (200, 404):

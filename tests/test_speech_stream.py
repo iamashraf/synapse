@@ -51,7 +51,7 @@ def test_switch_on_asks_for_pcm_on_a_miss_and_replays_wav_on_a_hit(monkeypatch):
     monkeypatch.setenv("SPEECH_STREAM_TTS", "1")
     service = Recorder(body=b"\x00\x00" * 2400)
     tts = fixed_audio.cached_tts(client=service.client())
-    fixed_audio.warm("http://tts/v1", transport=Recorder().transport)  # warm-up still writes WAV files
+    fixed_audio.warm("http://tts/v1", transport=Recorder().transport)
     sentence = TODAY[0]
 
     async def go():
@@ -59,7 +59,7 @@ def test_switch_on_asks_for_pcm_on_a_miss_and_replays_wav_on_a_hit(monkeypatch):
         await spoken(tts, sentence)
 
     asyncio.run(go())
-    assert service.formats == ["pcm"]  # the miss asked for pcm; the fixed sentence was a hit
+    assert service.formats == ["pcm"]
     assert fixed_audio._fixed_key(sentence) in fixed_audio.fixed_keys()
 
 

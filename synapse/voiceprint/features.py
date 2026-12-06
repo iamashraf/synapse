@@ -1,4 +1,4 @@
-"""Audio to model input. Ported from spikes/voiceprint/run.py."""
+"""Audio to model input."""
 import av
 import kaldi_native_fbank as knf
 import numpy as np
@@ -15,7 +15,7 @@ def to_16k_mono(pcm: np.ndarray, sample_rate: int) -> np.ndarray:
 
 
 def trim_silence(pcm16k: np.ndarray, floor_db: float = -40.0, pad_s: float = 0.1) -> np.ndarray:
-    n = 320  # 20 ms at 16 kHz
+    n = 320
     frames = len(pcm16k) // n
     if not frames:
         return pcm16k[:0]

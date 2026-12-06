@@ -1,4 +1,4 @@
-// At the root (spec 6.2 lets root tests import any layer): it ties a styles token to a feature constant.
+// At the root: it ties a styles token to a feature constant.
 import { expect, it } from 'vitest';
 import tokens from '@/styles/tokens.css?raw';
 import canvasCss from '@/features/flows/canvas/FlowCanvas.css?raw';

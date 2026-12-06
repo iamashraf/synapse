@@ -31,7 +31,7 @@ def old_layout(root, key=KEY):
 
 def test_an_old_key_moves_to_its_own_folder_once(tmp_path):
     d = old_layout(tmp_path)
-    for _ in range(2):  # a second run changes nothing
+    for _ in range(2):
         r = run(tmp_path)
         assert r.returncode == 0 and "CONTINUED" in r.stdout, r.stderr
         assert not (d / "voiceprint/key").exists() and (d / "voiceprint-key/key").read_text() == KEY
@@ -61,4 +61,4 @@ def test_two_different_keys_stop_the_stack_and_change_nothing(tmp_path):
     r = run(tmp_path)
     assert r.returncode == 1 and "CONTINUED" not in r.stdout and "two different voiceprint keys" in r.stderr
     assert (d / "voiceprint/key").read_text() == KEY and (d / "voiceprint-key/key").read_text() == "n" * 64 + "\n"
-    assert KEY.strip() not in r.stderr  # never printed
+    assert KEY.strip() not in r.stderr

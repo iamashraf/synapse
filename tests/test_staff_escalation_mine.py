@@ -29,7 +29,7 @@ def accept(w, user="ann"):
 def test_none_open_is_200_open_null_with_the_presence(w):
     w.ready()
     assert get(w).json() == {"open": None, "presence": "ready", "reason": None}
-    assert get(w, "nobody").json() == {"open": None, "presence": None, "reason": None}  # same shape: no oracle on who exists
+    assert get(w, "nobody").json() == {"open": None, "presence": None, "reason": None}
 
 
 def test_the_away_reason_comes_back_with_the_presence(w):
@@ -54,7 +54,7 @@ def test_connecting_voice_returns_a_fresh_token_and_ws_url(w, monkeypatch):
     d = jwt.decode(o["token"], options={"verify_signature": False})
     assert d["sub"] == "agent-human-ann" and d["video"]["room"] == f"call-{CALL}" and d["exp"] - d["nbf"] <= 60
     assert b["presence"] == "reserved"
-    assert get(w).json()["open"]["token"] != "" and w.app.state.escalation.store.get(eid).state == "connecting"  # a read moves nothing
+    assert get(w).json()["open"]["token"] != "" and w.app.state.escalation.store.get(eid).state == "connecting"
 
 
 def test_reconnect_mints_no_second_owner(w):
@@ -62,7 +62,7 @@ def test_reconnect_mints_no_second_owner(w):
     get(w), get(w)
     e = w.app.state.escalation.store.get(eid)
     assert e.owner == "ann" and w.app.state.escalation.store.open_escalation_of(CALL).eid == eid
-    assert w.app.state.escalation.hooks.tokens == {}  # nothing left in the mint cache
+    assert w.app.state.escalation.hooks.tokens == {}
 
 
 def test_live_voice_returns_a_token(w):
@@ -77,7 +77,7 @@ def test_chat_live_returns_masked_history_and_no_token(tmp_path, monkeypatch):
     o = get(w).json()["open"]
     assert (o["eid"], o["state"], o["kind"], o["token"]) == (eid, "live", "chat", None)
     assert o["history"] and "4111" not in json.dumps(o)
-    w.app.state.calls[cid]["transcript"] = [  # stored raw, past the write-time mask: the read masks it again
+    w.app.state.calls[cid]["transcript"] = [
         {"seq": 0, "at": "2025-01-01T00:00:00Z", "who": "caller", "text": "my card is 4111 1111 1111 1111", "final": True}]
     t = json.dumps(get(w).json())
     assert "4111" not in t and "withheld" in t
@@ -93,7 +93,7 @@ def test_wrap_up_returns_the_returned_escalation_without_a_token(w):
     assert {k: b["open"][k] for k in ("eid", "call_id", "state")} == {"eid": eid, "call_id": CALL, "state": "wrap_up"}
     assert b["open"]["token"] is None and b["open"]["ws_url"] is None
     assert w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()).status_code == 200
-    assert get(w).json()["open"] is None  # wrap-up saved: nothing to restore
+    assert get(w).json()["open"] is None
 
 
 def test_wrap_up_after_a_transfer_says_transferred_and_names_the_queue(w):
@@ -102,7 +102,7 @@ def test_wrap_up_after_a_transfer_says_transferred_and_names_the_queue(w):
     eng = w.app.state.escalation
     eng.track_seen(CALL)
     o = get(w).json()["open"]
-    assert (o["transferred"], o["transferred_to"]) == (False, None)  # live: not transferred
+    assert (o["transferred"], o["transferred_to"]) == (False, None)
     _spec_queue(eng)
     w.ready("bob")
     assert w.c.post(f"/staff/escalations/{eid}/transfer", json={"qid": "spec"}, headers=w.h()).status_code == 200
@@ -131,16 +131,16 @@ def test_each_wrap_up_names_only_its_own_hop_along_a_chain(w):
     from tests.test_staff_escalation import _spec_queue
     eng, new = _ann_transfers_bob_lives(w)
     _spec_queue(eng, qid="third", name="Third")
-    w.ready("carol")  # ann is in wrap-up: someone ready must staff the target
+    w.ready("carol")
     assert w.c.post(f"/staff/escalations/{new}/transfer", json={"qid": "third"}, headers=w.h("bob")).status_code == 200
-    assert get(w).json()["open"]["transferred_to"] is None  # ann never chose Third
+    assert get(w).json()["open"]["transferred_to"] is None
     assert (get(w, "bob").json()["open"]["transferred"], get(w, "bob").json()["open"]["transferred_to"]) == (True, "Third")
 
 
 def test_a_fresh_escalation_after_the_receiver_hands_back_is_not_the_first_persons_hop(w):
     eng, new = _ann_transfers_bob_lives(w)
     assert w.c.post(f"/staff/escalations/{new}/hand_back", headers=w.h("bob")).status_code == 200
-    eng.trigger(CALL, "front_door", "caller_request", "asked_for_person")  # the AI raises a new one
+    eng.trigger(CALL, "front_door", "caller_request", "asked_for_person")
     assert eng.store.open_escalation_of(CALL) is not None
     assert get(w).json()["open"]["transferred_to"] is None
 
@@ -160,7 +160,7 @@ def test_ended_escalation_returns_no_token(w):
     eng.track_seen(CALL)
     eng.call_ended(CALL)
     assert eng.store.get(eid).state == "closed"
-    o = get(w).json()["open"]  # the agent is in wrap-up: restore that, with no way back into the room
+    o = get(w).json()["open"]
     assert o["state"] == "wrap_up" and o["token"] is None and o["ws_url"] is None
 
 
@@ -203,7 +203,7 @@ def test_the_token_is_not_logged_and_the_rows_carry_no_text(w):
 def test_a_wrap_up_agent_never_gets_another_agents_returned_escalation(w):
     eid = accept(w, "ann")
     w.app.state.escalation.track_seen(CALL)
-    assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h("ann")).status_code == 200  # ann's is now returned
+    assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h("ann")).status_code == 200
     w.ready("bob")
     store = w.app.state.escalation.store
     store.put_presence(replace(store.presence("bob"), state="wrap_up"))

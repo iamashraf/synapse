@@ -15,7 +15,6 @@ export function SessionGate({ children, sessionEnded = false, onSignedIn }: { re
 
   if (session.status === 'ready') return <>{children}</>;
 
-  // The only page a signed-out person may see besides sign-in. Exact match: no other path or shell renders.
   if (session.status === 'error' && session.error?.unauthenticated && path === '/activate') return (
       <div className="gate">
         <Suspense fallback={<SkeletonRows label="Loading" rows={3} delayMs={300} />}><ActivateScreen /></Suspense>

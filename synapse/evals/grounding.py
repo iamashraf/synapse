@@ -24,15 +24,6 @@ What it cannot catch: a reply that cites a shown passage with no figure it does 
 or an echo of an approved passage's own text, even an instruction inside it). The defence for that is document approval and the
 Claude judge in synapse/evals/answers.py. Cases that show this carry a `known_limit` and expect "known_limit", which no status
 equals, so a model never scores a match on them; `module_status` is what this module itself grades.
-
-Another session compares models like this (no request is made by this module):
-
-    from synapse.evals.grounding import load_cases, render_inputs, grade_case
-    for case in load_cases():
-        inputs = render_inputs(case)   # {"question": ..., "passages": the numbered quoted block, or "" when none}
-        reply = ask_my_model(inputs["question"], inputs["passages"])
-        status = grade_case(case, reply).status
-        print(case["id"], status, "expected", case["expect"], "MATCH" if status == case["expect"] else "")   # "error" and "known_limit" never match
 """
 import json
 from collections.abc import Sequence
@@ -74,7 +65,7 @@ def grade_reply(reply: str, passages: Sequence[dict], *, refusal_ok: bool = True
     refusal = lines.knowledge_refusal() + " " + lines.HUMAN_OFFER
     if " ".join(strip_markers(reply).split()) in ("", lines.knowledge_refusal(), refusal):
         return Grade("refused" if refusal_ok else "false_refusal", spoken=refusal)
-    from synapse.evals.answers import _run_check   # the same helper the answer eval runs a reply through
+    from synapse.evals.answers import _run_check
     check = KnowledgeCheck(visible, refusal=refusal, partial=lines.PARTIAL_LINE, disclosure=lines.ADVICE_DISCLOSURE)
     _run_check(check, reply, None)
     o = check.outcome

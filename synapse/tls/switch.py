@@ -19,7 +19,7 @@ def server_folder(env=os.environ, *, calls_services: bool) -> Path | None:
         if require_tls(env):
             raise ValueError("TLS_SERVER_DIR is required")
         return None
-    server_context(Path(folder), require_client_cert=False)  # a missing or unreadable folder stops startup, naming it
+    server_context(Path(folder), require_client_cert=False)
     if calls_services and not env.get("TLS_CLIENT_DIR"):
         raise ValueError("TLS_CLIENT_DIR is required when TLS_SERVER_DIR is set")
     return Path(folder)

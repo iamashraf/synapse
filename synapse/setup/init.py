@@ -8,7 +8,7 @@ from synapse.setup.paths import Paths, env_values, pki_argv, pki_env, stack_argv
 from synapse.setup.registry import REGISTRY
 
 HINT = "podman is not answering; start the podman machine, then re-run init"
-_TRACKED = [c for c in REGISTRY if c.kind != "external" and not c.optional]  # test-reset-token only exists for up --test
+_TRACKED = [c for c in REGISTRY if c.kind != "external" and not c.optional]
 
 
 def present(paths: Paths) -> set[str]:
@@ -24,7 +24,7 @@ def present(paths: Paths) -> set[str]:
             ok = p.is_dir() and any(p.glob("*.key"))
         elif c.name == "ca":
             ok = (paths.pki_dir / "ca/ca.key").is_file()
-        else:  # leaf
+        else:
             ok = all((paths.pki_dir / "live" / f / "tls.crt").is_file() for f, _, _ in folders())
         if ok:
             out.add(c.name)
@@ -71,7 +71,7 @@ def run(args, ctx: Ctx) -> int:
         print(f"exists: {_names(before) or 'nothing'}", file=ctx.out)
         _paths(ctx, missing | before)
         return 0
-    env = pki_env(ctx.paths, args.leaf_hours)  # the flag wins over an exported SYNAPSE_PKI_LEAF_HOURS
+    env = pki_env(ctx.paths, args.leaf_hours)
     steps = (
         (stack_argv(ctx.paths, "ensure-secrets"), None),
         (pki_argv(ctx.paths, "init", "--if-absent"), env),
@@ -92,13 +92,13 @@ def run(args, ctx: Ctx) -> int:
             if down:
                 print(HINT, file=ctx.err)
             _report(ctx, before)
-            if r.rc == 3 and not down:  # with podman down stack.sh assumes volumes exist, so a "refusal" would be false
+            if r.rc == 3 and not down:
                 m = re.search(r"^(\w+) is missing or empty", r.stdout, re.M)
                 print(f"init refused: {m.group(1) if m else 'a value that cannot be generated'}; no Langfuse value was written", file=ctx.err)
                 return 3
             print(f"init stopped at {step}; fix the cause and re-run init", file=ctx.err)
             return 1
-        if argv[-1] == "ensure-secrets" and args.leaf_hours is not None:  # after a refusal check, before leaves are issued
+        if argv[-1] == "ensure-secrets" and args.leaf_hours is not None:
             write_leaf_hours(ctx.paths.pki_dir, args.leaf_hours)
             print(f"leaf hours {args.leaf_hours}: {ctx.paths.pki_dir / 'leaf_hours'}", file=ctx.out)
     _report(ctx, before)

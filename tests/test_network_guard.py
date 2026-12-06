@@ -53,7 +53,7 @@ def test_loopback_udp_still_works():
         c.settimeout(5)
         assert c.recv(16) == b"pong"
         c.connect(srv.getsockname())
-        assert socket.gethostbyname("localhost")  # a loopback name resolves
+        assert socket.gethostbyname("localhost")
 
 
 def test_loopback_and_unix_sockets_still_work():

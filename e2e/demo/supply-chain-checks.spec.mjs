@@ -1,11 +1,8 @@
-// Demo supply-chain-checks (PL13): no credential inline in compose, secret files mode 600, the pinned downloads manifest, and the image scan reports.
-// Narrated, one seat: `operator` (terminal.mjs). Storyboard and owner steps: demos/supply-chain-checks/README.md.
+// Demo supply-chain-checks: no credential inline in compose, secret files mode 600, the pinned downloads manifest, and the image scan reports.
 // Screens 1 to 3 are read only. Screen 4 reads scan reports in DEMO_SCAN_DIR (default results/stack/scans in DEMO_REPO). Reports come from scripts/scan_images.sh, which runs
 // throwaway `podman run --rm` and `podman save` jobs (pinned trivy image, network for its database) and writes only its report folder. This spec runs it only with DEMO_SCAN_RUN=1
 // (into $DEMO_OUT/<id>/scratch/scans); otherwise it refuses when DEMO_SCAN_DIR has no reports.
 // Refuses without DEMO_CONFIRM=1. Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (no command runs).
-// UNVERIFIED live: screen 4 (the scan) was not run by the authoring session; its Total: line format is trivy's.
-// Clips: scripts/demo_narration.sh supply-chain-checks. Mux: node scripts/demo_narrated_mux.mjs $D $D/operator.webm $D/supply-chain-checks-demo.mp4
 import { existsSync, readdirSync } from 'node:fs';
 import { test, expect, CONSOLE, FIXTURES } from './lib.mjs';
 import { fixtureRunOk } from './narrate.mjs';

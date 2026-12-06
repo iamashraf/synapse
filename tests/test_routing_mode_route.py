@@ -23,7 +23,7 @@ def mode(w):
 
 def test_default_is_zero_and_save_then_read(w):
     assert w.c.get(PATH, headers=w.h()).json() == {"mode": 0, "version": 0, "changed_by": None, "changed_at": None}
-    assert mode(w) is None  # a read stores nothing
+    assert mode(w) is None
     saved = w.c.put(PATH, json={"mode": 2, "version": 0}, headers=w.h("sam")).json()
     ts = w.app.state.escalation.store.changes()[-1][0]
     assert saved == {"mode": 2, "version": 1, "changed_by": "sam", "changed_at": ts}
@@ -67,12 +67,12 @@ def test_a_refused_change_is_audited_as_refused(w):
 
 
 def test_a_stale_put_is_409_and_changes_nothing(w):
-    w.c.put(PATH, json={"mode": 1, "version": 0}, headers=w.h("sam"))  # sam moves it to version 1
-    r = w.c.put(PATH, json={"mode": 2, "version": 0}, headers=w.h("ann2"))  # ann2 still holds version 0
+    w.c.put(PATH, json={"mode": 1, "version": 0}, headers=w.h("sam"))
+    r = w.c.put(PATH, json={"mode": 2, "version": 0}, headers=w.h("ann2"))
     assert r.status_code == 409 and mode(w) == 1
     assert [(a, n) for _, a, _f, _o, n, _r in w.app.state.escalation.store.changes()] == [("sam", 1)]
     assert w.c.get(PATH, headers=w.h()).json()["changed_by"] == "sam"
-    assert w.c.put(PATH, json={"mode": 2, "version": 5}, headers=w.h()).status_code == 409  # a version from the future too
+    assert w.c.put(PATH, json={"mode": 2, "version": 5}, headers=w.h()).status_code == 409
 
 
 def test_a_stale_put_is_audited_as_refused(w):
@@ -85,11 +85,10 @@ def test_the_actor_is_the_session_never_the_body(w):
     r = w.c.put(PATH, json={"mode": 1, "version": 0, "changed_by": "eve"}, headers=w.h("sam"))
     assert r.status_code == 422 and w.c.get(PATH, headers=w.h()).json()["changed_by"] is None
     assert w.c.put(PATH, json={"mode": 1, "version": 0}, headers=w.h("sam")).json()["changed_by"] == "sam"
-    assert w.c.put(PATH, json={"mode": 1, "version": 1}, headers=w.h("zed")).json()["changed_by"] == "sam"  # same mode: no change recorded
+    assert w.c.put(PATH, json={"mode": 1, "version": 1}, headers=w.h("zed")).json()["changed_by"] == "sam"
     assert w.c.put(PATH, json={"mode": 2, "version": 1}, headers=w.h("zed")).json()["changed_by"] == "zed"
 
 
-# ---- the console side: who may ask --------------------------------------------------------------------------------
 
 class Up:
     def __init__(self):

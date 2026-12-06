@@ -84,7 +84,7 @@ describe('team screen: queues', () => {
     const rows = await screen.findAllByTestId(teamTestIds.queue);
     expect(within(at(rows, 0)).getByText('Target 00:30')).toBeTruthy();
     expect(within(at(rows, 0)).getByText('Over target')).toBeTruthy();
-    expect(within(at(rows, 1)).getByText('Within target').closest('.pill')?.classList.contains('tone-verified')).toBe(true); // a good state, not the AI colour
+    expect(within(at(rows, 1)).getByText('Within target').closest('.pill')?.classList.contains('tone-verified')).toBe(true);
     expect(within(at(rows, 1)).queryByText('Over target')).toBeNull();
     expect(within(at(rows, 2)).getByText('No one waiting')).toBeTruthy();
     expect(screen.getByRole('table', { name: 'Queues' })).toBeTruthy();

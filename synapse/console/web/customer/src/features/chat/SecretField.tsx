@@ -36,7 +36,7 @@ export function SecretField({ kind, note, onSubmit, onVoice }: { kind: SecretKin
     const value = el?.value.trim() ?? '';
     if (!el || value === '') return;
     if (kind === 'code' && !/^\d{6}$/.test(value)) {
-      setTooShort(true); // a wrong length is not a wrong code: no attempt is spent and the copy says so
+      setTooShort(true);
       return;
     }
     setTooShort(false);

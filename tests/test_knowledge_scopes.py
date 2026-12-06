@@ -55,16 +55,16 @@ def test_scope_never_sees_another_scopes_documents(scoped, method):
     q = "lost card complaint loans rate"
     cards, loans = (getattr(index, method)(q, "unverified", scope=s) for s in ("cards", "loans"))
     assert "loans-only#0" not in ids(cards) and "cards-only#0" not in ids(loans)
-    assert "policy-shared#0" in ids(cards) and "policy-shared#0" in ids(loans)   # shared text is visible to both
-    default = ids(getattr(index, method)(q, "unverified"))   # no scope: shared only
+    assert "policy-shared#0" in ids(cards) and "policy-shared#0" in ids(loans)
+    default = ids(getattr(index, method)(q, "unverified"))
     assert default <= {"policy-shared#0"}
 
 
 def test_shared_text_is_embedded_once(scoped):
     index, emb = scoped
-    assert len(emb.texts) == len(index) == 3   # one embedding per passage, however many scopes see it
+    assert len(emb.texts) == len(index) == 3
     index.vector("complaint", "unverified", scope="cards"), index.vector("complaint", "unverified", scope="loans")
-    assert len(emb.texts) == 3   # searching a scope never embeds a document
+    assert len(emb.texts) == 3
 
 
 def test_search_scope_reaches_the_gate_and_the_ranking(tmp_path, monkeypatch):
@@ -76,13 +76,13 @@ def test_search_scope_reaches_the_gate_and_the_ranking(tmp_path, monkeypatch):
 
 
 def test_floor_holds_through_search_when_threshold_is_configured_below_it(tmp_path, monkeypatch):
-    """Rebase hazard: the gate must use effective_threshold(), not the raw GATE_THRESHOLD, or a threshold below the floor lets weak matches through."""
+    """The gate must use effective_threshold(), not the raw GATE_THRESHOLD, or a threshold below the floor lets weak matches through."""
     index = Index.build(corpus(tmp_path), FakeEmbedder())
     monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
-    q = "rate"   # a weak match: scores under the floor
+    q = "rate"
     r = search.search(index, q, "unverified", scope="loans")
     assert 0 < r.gate_score < search.GATE_FLOOR and r.status == "not_in_context" and not r.passages
-    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)   # control: without the floor the same query passes
+    monkeypatch.setattr(search, "GATE_FLOOR", 0.0)
     assert search.search(index, q, "unverified", scope="loans").status == "ok"
 
 
@@ -103,8 +103,6 @@ def test_bad_scope_is_refused_at_load(tmp_path):
     with pytest.raises(ValueError, match="scope"):
         load_corpus(tmp_path, count_words)
 
-
-# --- the settings
 
 def test_defaults_equal_todays_behaviour():
     s = RetrievalSettings()
@@ -142,7 +140,7 @@ def _post(c, agent):
 def test_service_applies_top_k_and_scope_per_agent(tmp_path, monkeypatch):
     c = _client(tmp_path, monkeypatch, {"cards": RetrievalSettings(top_k=1, temperature=0.2, citation_required=False)})
     cards, loans = _post(c, "cards"), _post(c, "loans")
-    assert len(cards["passages"]) == 1 and len(loans["passages"]) == 2   # top_k 1 for cards, the default 3 caps loans at what it can see
+    assert len(cards["passages"]) == 1 and len(loans["passages"]) == 2
     assert cards["settings"] == {"temperature": 0.2, "citation_required": False}
     assert loans["settings"] == {"citation_required": True}
     assert {p["passage_id"] for p in loans["passages"]} <= {"policy-shared#0", "loans-only#0"}
@@ -162,8 +160,6 @@ def test_search_is_logged_with_scope_and_top_k(tmp_path, monkeypatch, caplog):
     assert "scope=cards top_k=3" in caplog.text and "lost card" not in caplog.text
 
 
-# --- citation_required
-
 VIS = {1: dict(passage_id="d#0", document="Doc", effective_date="2026-01-01", text="Freeze a lost card in the app.")}
 
 
@@ -174,15 +170,13 @@ def run(text, **kw):
 
 def test_citation_required_refuses_an_uncited_answer():
     assert run("You can freeze a lost card in the app.", citation_required=True) == "REFUSAL"
-    assert run("You can freeze a lost card in the app.") == "REFUSAL"   # the default
+    assert run("You can freeze a lost card in the app.") == "REFUSAL"
 
 
 def test_citation_not_required_lets_figure_free_text_through_but_never_a_figure():
     assert run("You can freeze a lost card in the app.", citation_required=False) == "You can freeze a lost card in the app."
     assert run("A replacement costs £15.", citation_required=False) == "REFUSAL"
 
-
-# --- the settings file is re-read when it changes (no restart)
 
 def _file_client(tmp_path, monkeypatch, body):
     f = tmp_path / "ks.json"
@@ -204,7 +198,7 @@ def test_unchanged_file_is_not_reloaded(tmp_path, monkeypatch):
     c, f, calls = _file_client(tmp_path, monkeypatch, '{"cards": {"top_k": 1}}')
     for _ in range(3):
         assert len(_post(c, "cards")["passages"]) == 1
-    assert len(calls) == 1   # the startup load only
+    assert len(calls) == 1
 
 
 def test_changed_file_takes_effect_on_next_search(tmp_path, monkeypatch):
@@ -213,7 +207,7 @@ def test_changed_file_takes_effect_on_next_search(tmp_path, monkeypatch):
     _rewrite(f, '{"cards": {"top_k": 2}}', 5_000_000_000)
     assert len(_post(c, "cards")["passages"]) == 2
     _post(c, "cards")
-    assert len(calls) == 2   # one reload, not one per call
+    assert len(calls) == 2
 
 
 def test_bad_file_keeps_old_value_and_logs_fixed_warning(tmp_path, monkeypatch, caplog):
@@ -225,7 +219,7 @@ def test_bad_file_keeps_old_value_and_logs_fixed_warning(tmp_path, monkeypatch, 
     assert "code=settings_reload_invalid" in caplog.text and "secret-marker" not in caplog.text and "99" not in caplog.text
     n = len(calls)
     _post(c, "cards")
-    assert len(calls) == n   # a bad file is not retried per call
+    assert len(calls) == n
 
 
 def test_missing_file_keeps_old_value(tmp_path, monkeypatch):

@@ -1,6 +1,6 @@
-"""Today's call-state refusals, recorded from the legacy code before it was moved, must come out of the library unchanged.
+"""The library's call-state refusals must match the answers recorded in the golden file.
 
-tests/fixtures/policy_golden.json holds the inputs and what the legacy functions and routes answered."""
+tests/fixtures/policy_golden.json holds the inputs and the recorded answers."""
 import json
 from pathlib import Path
 
@@ -27,13 +27,13 @@ def run_condition(fn: str, i: dict):
     if fn == "pending_refusal":
         return calls.pending_refusal({"pending_handoff": i["pending_handoff"]}, i["to"])
     if fn == "joined_refusal":
-        return calls.joined_refusal({"pending_handoff": i["pending_handoff"]}, i["agent"])  # joined_ok is covered by route.joined
+        return calls.joined_refusal({"pending_handoff": i["pending_handoff"]}, i["agent"])
     c = ctx(facts(active=i["active"], tier=i["tier"]))
     return CONDITIONS["action_allowed"](AGENT_CAP, call_res(name=i["name"]), c)
 
 
 def decide(entry: dict) -> tuple[int, str | None]:
-    """The library's answer for one route row, as the (status, reason) the legacy route gave."""
+    """The library's answer for one route row, as (status, reason)."""
     i, fn = entry["inputs"], entry["fn"]
     if fn == "route.handoff":
         c = ctx(facts(i["state"], None, i["pending_handoff"], active=i["active"], hops=i["hops"], tier=i.get("tier", "strong_verified")))

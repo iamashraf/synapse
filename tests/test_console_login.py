@@ -36,7 +36,7 @@ class Rows:
     def write(self, actor, action, resource, outcome, call_id=None, reason=None, role=None):
         if self.fail:
             raise OSError("disk full")
-        if reason is not None and reason not in REASONS:  # the real JsonlAudit refuses these too
+        if reason is not None and reason not in REASONS:
             raise ValueError("reason must be one of the closed codes")
         self.rows.append(dict(actor=actor, action=action, resource=resource, outcome=outcome, call_id=call_id, reason=reason))
 
@@ -93,18 +93,18 @@ def test_login_me_logout_cycle(env):
     me = c.get("/api/me").json()
     assert me["user"]["name"] == "alice" and me["user"]["role"] == "admin" and "flows.publish" in me["permissions"]
     assert set(me["user"]) == {"id", "staff_id", "name", "role", "roles"} and me["csrf"]
-    assert isinstance(me["user"]["id"], str) and me["user"]["id"].isdigit()  # a string on the wire
-    assert c.post("/api/logout").status_code == 403  # csrf required
+    assert isinstance(me["user"]["id"], str) and me["user"]["id"].isdigit()
+    assert c.post("/api/logout").status_code == 403
     assert c.post("/api/logout", headers={"X-CSRF-Token": me["csrf"]}).status_code == 204
     assert c.get("/api/me").status_code == 401
-    uid = int(me["user"]["id"])  # audit actors stay internal ints
+    uid = int(me["user"]["id"])
     assert [(r["actor"], r["action"], r["outcome"], r["reason"]) for r in audit.rows] == [
         (uid, "login", "success", "ok"), (uid, "csrf", "denied", "csrf_invalid"), (uid, "logout", "success", "ok")]
 
 
 NAV = {
-    "admin": ["agents", "audit", "builder", "documents", "flows", "lines", "overview", "policies", "privacy", "prompts", "settings", "simulator", "tools", "users", "workflows"],  # v1.6b: no calls view for an admin
-    "supervisor": ["alerts", "answers", "approvals", "audit", "calls", "cost", "customers", "desk", "flows", "health", "lines", "mycalls", "prompts", "quality", "queue", "settings", "team", "users", "workflows"],  # no simulator: a test call is a real call, only flow drafters place one. desk: a take-over. mycalls: their own handled calls. settings: Call routing (routing.mode)
+    "admin": ["agents", "audit", "builder", "documents", "flows", "lines", "overview", "policies", "privacy", "prompts", "settings", "simulator", "tools", "users", "workflows"],
+    "supervisor": ["alerts", "answers", "approvals", "audit", "calls", "cost", "customers", "desk", "flows", "health", "lines", "mycalls", "prompts", "quality", "queue", "settings", "team", "users", "workflows"],
     "agent": ["approvals", "desk", "mycalls"],
 }
 
@@ -144,7 +144,7 @@ def test_guard_401_403_and_csrf(env):
     assert c.get("/api/t/flows").json()["error"]["code"] == "unauthenticated"
     login(c, "sam")
     csrf = c.get("/api/me").json()["csrf"]
-    assert c.get("/api/t/flows").status_code == 200  # GET needs no csrf
+    assert c.get("/api/t/flows").status_code == 200
     r = c.post("/api/t/publish", headers={"X-CSRF-Token": csrf})
     assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden"
     r = c.post("/api/t/publish")
@@ -168,7 +168,7 @@ def test_rotation_old_cookie_dead_after_login(env):
     c, *_ , app = env
     login(c)
     old = c.cookies.get("__Host-session")
-    login(c, "sam")  # presents the old cookie
+    login(c, "sam")
     new = c.cookies.get("__Host-session")
     assert old != new
     c2 = client(app)
@@ -201,7 +201,7 @@ def test_disabling_a_user_ends_their_session(env):
 def test_every_request_rechecks_the_user_is_active(env):
     c, _, _, users, _ = env
     login(c, "sam")
-    users.raw("UPDATE users SET disabled=1 WHERE name='sam'")  # the session row is still there
+    users.raw("UPDATE users SET disabled=1 WHERE name='sam'")
     assert c.get("/api/me").status_code == 401 and c.get("/api/t/flows").status_code == 401
 
 
@@ -250,18 +250,17 @@ def test_logout_cookie_cleared_and_session_dead(env):
     assert c.get("/api/me").status_code == 401
 
 
-# lockout --------------------------------------------------------------
 def fails(c, n, name="alice"):
     return [login(c, name, BAD).status_code for _ in range(n)]
 
 
 def test_five_failures_lock_for_900_seconds_and_a_locked_attempt_does_not_extend(env):
     c, clock, *_ = env
-    assert fails(c, 5) == [401] * 5  # the fifth is still a 401: it starts the lock
-    r = login(c, "alice", PW)  # right password while locked: refused
+    assert fails(c, 5) == [401] * 5
+    r = login(c, "alice", PW)
     assert r.status_code == 429 and r.json()["error"]["code"] == "rate_limited" and r.headers["retry-after"] == "900"
     clock.t += 600
-    for _ in range(3):  # locked attempts are not counted and do not extend the lock
+    for _ in range(3):
         assert login(c, "alice", BAD).status_code == 429
     assert login(c, "alice", PW).headers["retry-after"] == "300"
     clock.t += 301
@@ -288,19 +287,19 @@ def test_unknown_names_lock_with_the_same_answer(env):
 
 def test_no_source_address_counting(env):
     c, *_ = env
-    for i in range(8):  # many names from one address: nobody is locked
+    for i in range(8):
         login(c, f"n{i}", BAD)
     assert login(c, "alice", PW).status_code == 204
 
 
 def test_a_stranger_cannot_lock_out_a_browser_that_signed_in_before(env):
     c1, clock, _, _, app = env
-    assert login(c1).status_code == 204  # sets syn_dev on this browser
+    assert login(c1).status_code == 204
     assert "syn_dev" in c1.cookies
     stranger = client(app)
     fails(stranger, 5)
-    assert login(stranger, "alice", PW).status_code == 429  # the anonymous bucket is locked
-    assert login(c1).status_code == 204  # the known browser is not
+    assert login(stranger, "alice", PW).status_code == 429
+    assert login(c1).status_code == 204
 
 
 def test_failures_with_a_known_device_count_in_that_devices_bucket(env):
@@ -308,7 +307,7 @@ def test_failures_with_a_known_device_count_in_that_devices_bucket(env):
     login(c1)
     fails(c1, 5)
     assert login(c1, "alice", PW).status_code == 429
-    assert login(client(app), "alice", PW).status_code == 204  # another device is unaffected
+    assert login(client(app), "alice", PW).status_code == 204
     clock.t += 901
     assert login(c1).status_code == 204
 
@@ -316,7 +315,7 @@ def test_failures_with_a_known_device_count_in_that_devices_bucket(env):
 def test_another_users_device_cookie_counts_as_anonymous(env):
     c1, _, _, _, app = env
     login(c1, "alice")
-    fails(c1, 5, "sam")  # alice's device, sam's name: anon bucket for sam
+    fails(c1, 5, "sam")
     assert login(client(app), "sam", PW).status_code == 429
     assert login(c1, "alice").status_code == 204
 
@@ -354,7 +353,6 @@ def test_lockout_state_survives_a_restart(tmp_path):
     assert login(client(app2), "alice", PW).status_code == 429
 
 
-# hardening before scrypt ---------------------------------------------
 @pytest.mark.parametrize("kw", [
     dict(headers={"Origin": "https://evil.example"}),
     dict(headers={"Origin": ORIGIN + "/"}),
@@ -420,7 +418,7 @@ def test_at_most_four_concurrent_scrypt_verifications(env):
     assert login(c).status_code == 204
     for _ in range(3):
         slots.release()
-    assert slots.acquire(blocking=False)  # the slot taken by the finished login was given back
+    assert slots.acquire(blocking=False)
 
 
 def test_a_gate_refusal_is_not_counted_as_a_failure(env):
@@ -435,7 +433,6 @@ def test_a_gate_refusal_is_not_counted_as_a_failure(env):
     assert login(c).status_code == 204
 
 
-# audit ---------------------------------------------------------------
 def test_failure_rows_carry_the_user_id_or_null_never_the_name_or_address(tmp_path, caplog):
     caplog.set_level(logging.DEBUG)
     app, clock, audit, users = build(tmp_path)
@@ -450,7 +447,7 @@ def test_failure_rows_carry_the_user_id_or_null_never_the_name_or_address(tmp_pa
     assert unknown["actor"] is None and known["actor"] == users.find("alice")
     for row in (unknown, known):
         assert (row["action"], row["outcome"], row["reason"]) == ("login", "failure", "sign_in_failed")
-        assert set(row) == {"actor", "action", "resource", "outcome", "call_id", "reason"}  # no free text field
+        assert set(row) == {"actor", "action", "resource", "outcome", "call_id", "reason"}
     assert all(r["reason"] in REASONS for r in audit.rows)
 
 
@@ -472,12 +469,12 @@ def test_reason_is_a_closed_set():
                             "tool_state_unreadable", "tool_bad_params", "tool_failed", "tool_tier", "tool_cap", "tool_denied",
                             "tool_config_invalid", "tool_bad_shape", "tool_breaker_open", "tool_gate_unavailable", "tool_no_flow", "tool_not_in_step", "tool_unavailable", "output_filtered", "first_token_deadline", "model_failed", "forgotten", "partial_memory", "partial_voiceprint", "refused", "call_state_unavailable",
                             "ingested", "approved", "rejected", "outcome unknown", "write failed", "invalid name", "unsupported type",
-                            "transferred", "unlocked", "was_not_locked",  # emitted by agent_api (transfer) and customers_api (unlock)
-                            "withdrawn", "in use", "rollback failed", "reviewed", "superseded",  # emitted by documents_api (withdraw, edition) and answers_api (review)
+                            "transferred", "unlocked", "was_not_locked",
+                            "withdrawn", "in use", "rollback failed", "reviewed", "superseded",
                             "too large", "too many pages", "archive too large", "encrypted", "corrupt", "invalid document", "already exists", "not found",
-                            "own_call_unlock", "own_call_score",  # separation of duties refusals
-                            "context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld",  # workers/compaction.py
-                            "engine_direct", "engine_langgraph", "graph_mismatch", "graph_failed",  # workers/flow_*.py
+                            "own_call_unlock", "own_call_score",
+                            "context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld",
+                            "engine_direct", "engine_langgraph", "graph_mismatch", "graph_failed",
                      "200", "201", "202", "400", "401", "403", "404", "409", "412", "413", "415", "422", "428", "429", "500", "502", "503"}
 
 
@@ -509,9 +506,9 @@ def test_audit_failure_makes_login_503_and_creates_no_session(env):
     audit.fail = False
     assert c.get("/api/me").status_code == 401
     audit.fail = True
-    assert login(c, "alice", BAD).status_code == 503  # the failure path fails closed too
+    assert login(c, "alice", BAD).status_code == 503
     audit.fail = False
-    assert login(c).status_code == 204  # and recovers
+    assert login(c).status_code == 204
 
 
 def test_audit_failure_leaves_no_live_session_row(env):
@@ -522,7 +519,6 @@ def test_audit_failure_leaves_no_live_session_row(env):
     assert sqlite3.connect(path).execute("SELECT count(*) FROM sessions").fetchone() == (0,)
 
 
-# fixed text ------------------------------------------------------------
 def test_error_text_is_constant_and_never_echoes_input(env):
     c, _, _, _, app = env
     evil = "<script>EVIL-Name</script>"
@@ -540,7 +536,7 @@ def test_error_text_is_constant_and_never_echoes_input(env):
     seen["403o"] = c.post("/api/login", json={"username": evil, "password": BAD}, headers={"Origin": "https://" + evil})
     for k, r in seen.items():
         assert "EVIL" not in r.text and "evil" not in r.text.lower(), k
-    assert len({seen[k].json()["error"]["message"] for k in ("403", "403o")}) == 2  # fixed, per-case strings
+    assert len({seen[k].json()["error"]["message"] for k in ("403", "403o")}) == 2
 
 
 def test_second_factor_hook_blocks_the_session(tmp_path):
@@ -574,8 +570,7 @@ def test_public_origin_may_sign_in_and_lookalikes_may_not(tmp_path, dev):
     assert c.post("/api/login", json=body, headers={"Origin": public, "Sec-Fetch-Site": "same-site"}).status_code == 403
     r = c.post("/api/login", json=body, headers={"Origin": public})
     assert r.status_code == 204
-    assert ("Secure" in r.headers["set-cookie"]) is (not dev)  # the cookie posture does not follow the public origin
-    # one process serves both listeners: the plain one accepts the https origin too, and keeps its own
+    assert ("Secure" in r.headers["set-cookie"]) is (not dev)
     plain = ("http://" if dev else "https://") + HOST
     for origin in (public, plain):
         assert TestClient(app, base_url=plain).post("/api/login", json=body, headers={"Origin": origin}).status_code == 204, origin

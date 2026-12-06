@@ -1,6 +1,5 @@
 // Demo reject-a-draft: narrated, one seat (admin). A candidate version of the throwaway flow `bd03_reject` is rejected from the editor bar: the dialog
 // refuses an empty reason, the admin types one, the version becomes Rejected and loses its Publish button. Storyboard: demos/reject-a-draft/README.md.
-// Written against the current console (features/flows: PublishControls, messages.reject), not run live.
 // SEEDS (API, flows/ backed up first, logged in writes.json): bd03_reject with a newest version that is a candidate. A retake seeds a new one, because a
 // rejected version stays rejected. Leaves: one Rejected version per take. Refuses without DEMO_CONFIRM=1 and DEMO_FLOWS_DIR (the live stack's flows/).
 // Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_FLOWS_DIR=<main>/flows npx playwright test -c demo/playwright.config.mjs --headed demo/reject-a-draft.spec.mjs
@@ -55,7 +54,6 @@ test(`${ID} reject a draft with a reason`, async ({ kase }) => {
     expect(newest(await getFlow(a, FLOW)).state).toBe('rejected');
     await n.point('state', pill, { hold: 1500 });
 
-    // the reason is in the flow's own audit record (flows/audit.jsonl), not in the console's closed-code audit rows
     const rows = readFileSync(`${FLOWS_DIR}/audit.jsonl`, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     expect(rows.findLast((r) => r.action === 'reject' && r.flow === FLOW)?.reason, 'the reason is kept in flows/audit.jsonl').toBe(REASON);
     const back = page.getByRole('tablist', { name: 'View' }).getByRole('tab', { name: 'Versions' });

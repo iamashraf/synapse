@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from synapse.evals.cases import load_cases  # case files only: no Claude code
+from synapse.evals.cases import load_cases
 from synapse.prompts.registry import (LEGACY_MODEL, PROMPTS_ROOT, SEED, SHARED, AgentEntry, Registry, Transition, VersionEntry, check_names,
                                       compose, decode_raw, load_registry, read_bytes, read_raw, read_shared,
                                       is_seed, seed_record, sha256_hex, system_sha256, _check_active_gate, _load, _validate)
@@ -22,10 +22,9 @@ MAX_RAW_BYTES = 32_768
 GATE_FIELDS = ("agent", "candidate", "parent", "frozen_intact", "checks", "tokens_ok", "held_out", "red_team",
                "decision", "reasons", "candidate_sha256", "parent_sha256", "system_sha256", "frozen_change", "model", "parent_checks")
 FIRST_VERSION_TOKEN_LIMIT = 1500  # a new agent's v001 has no parent to compare with, so its prompt has this ceiling
-TOKEN_LIMIT_RATIO = 1.10  # starting value: a candidate's prompt may be at most 10% more tokens than its parent's
+TOKEN_LIMIT_RATIO = 1.10  # a candidate's prompt may be at most 10% more tokens than its parent's
 
 
-# Owner decision 2026-11-29: the supervisor prompt may grow to 900 tokens (its v001 is 725, so the 10% ratio caps it at 797).
 TOKEN_LIMIT_CEILING = {"supervisor": 900}
 
 
@@ -61,7 +60,7 @@ def counted_tokens(version: VersionEntry, agent: str, system: str, model: str | 
 
 
 def _default_model() -> str:
-    from synapse.evals.client import MODEL  # lazy, as in token_input_sha256
+    from synapse.evals.client import MODEL
     return MODEL
 
 
@@ -89,10 +88,9 @@ class Change:
     message: str
 
 
-# shortcut: one writer at a time is assumed (no file lock); add a lock if the loop and a person can write at once
 def _save(reg: Registry, root: Path, check: frozenset[str]) -> None:
     data = reg.model_dump(mode="json")
-    _validate(Registry.model_validate(data), root, check)  # an invalid registry is never written
+    _validate(Registry.model_validate(data), root, check)
     _write_atomic(root / "registry.json", (json.dumps(data, indent=2) + "\n").encode())
 
 
@@ -139,7 +137,7 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
     ids = [c.get("id") for c in cases if isinstance(c, dict)] if isinstance(cases, list) else []
     expected_ids = {c.id for c in load_cases(agent, root)}
     version_entry = entry.versions[version]
-    cand_bytes, parent_bytes = read_bytes(agent, version, root), read_bytes(agent, active, root)  # one read each
+    cand_bytes, parent_bytes = read_bytes(agent, version, root), read_bytes(agent, active, root)
     shared = read_shared(root)
     composed, parent_composed = (compose(agent, v, b, shared, root) for v, b in ((version, cand_bytes), (active, parent_bytes)))
     problems = [name for name, ok in (
@@ -182,12 +180,12 @@ def _check_promote(gate: dict | None, agent: str, version: str, entry: AgentEntr
 def _check_first_promote(gate: dict | None, agent: str, version: str, entry: AgentEntry, root: Path) -> None:
     """The first version of an agent that has never been active: no parent to compare with, so the frozen blocks must
     equal the required ones and the token count must be under the fixed limit. Every condition is re-read from disk."""
-    from synapse.studio.agent_registry import frozen_complete  # lazy: that module imports this one
+    from synapse.studio.agent_registry import frozen_complete
     if not gate:
         raise ValueError(f"{agent}/{version}: promotion needs a gate report")
     cases = gate.get("cases")
     ids = [c.get("id") for c in cases if isinstance(c, dict)] if isinstance(cases, list) else []
-    cand_bytes, shared = read_bytes(agent, version, root), read_shared(root)  # one read each
+    cand_bytes, shared = read_bytes(agent, version, root), read_shared(root)
     composed = compose(agent, version, cand_bytes, shared, root)
     count = counted_tokens(entry.versions[version], agent, composed.text)
     problems = [name for name, ok in (
@@ -260,7 +258,7 @@ def _add_candidate(agent, raw, parent, run, token_count, root, now, frozen_chang
         raise ValueError(f"{agent}: frozen_change given but the frozen sections of {parent} are unchanged")
     n = max(int(k[1:]) for k in entry.versions) + 1
     version = f"v{n:03d}"
-    check_names(agent, version)  # refuses v1000
+    check_names(agent, version)
     at = _stamp(now)
     entry.versions[version] = VersionEntry(parent=parent, run=run, scores={}, token_count=token_count,
                                            state="candidate", state_changed_at=at, replaced=None, gate=None,
@@ -269,12 +267,12 @@ def _add_candidate(agent, raw, parent, run, token_count, root, now, frozen_chang
                                         reason=f"candidate from run {run}" + (f"; frozen sections changed: {reason}"
                                                                              if reason else "")))
     path = root / agent / f"{version}.md"
-    f = open(path, "x", encoding="utf-8", newline="")  # "x": never overwrite; if it exists, nothing here is ours
+    f = open(path, "x", encoding="utf-8", newline="")
     try:
         with f:
             f.write(raw)
             f.flush()
-            os.fsync(f.fileno())  # on disk before the registry points at it
+            os.fsync(f.fileno())
         _save(reg, root, frozenset({agent}))
     except BaseException:
         path.unlink(missing_ok=True)
@@ -290,7 +288,7 @@ def change_state(agent: str, version: str, to: str, reason: str, *, gate: dict |
     v = _version(entry, agent, version)
     frm, at = v.state, _stamp(now)
     if (frm, to) == ("candidate", "active") and not any(x.state == "active" for x in entry.versions.values()):
-        # owner-authorized exception: with nothing active a candidate may be first-promoted whatever its parent
+        # with nothing active a candidate may be first-promoted whatever its parent
         _check_first_promote(gate, agent, version, entry, root)
         _move(entry, version, "active", reason, at)
         v.gate = _stored_gate(gate)
@@ -378,7 +376,7 @@ def record_measurement(agent: str, version: str, *, token_count: int | None = No
         if token_input_sha256 is None:  # a count of unknown input would let the gate trust it, or clear the hash
             raise ValueError(f"{agent}/{version}: a token count needs token_input_sha256, the hash of what it counted")
         v.token_count, v.token_model = token_count, token_model
-        v.token_input_sha256, v.token_system_sha256 = token_input_sha256, None  # the old text-only hash goes
+        v.token_input_sha256, v.token_system_sha256 = token_input_sha256, None
     v.scores.update(scores or {})
     _save(reg, root, frozenset({agent}))
     return Change(agent, version, v.state, v.state, (root / "registry.json",),
@@ -434,7 +432,7 @@ def record_seed(agent: str, reason: str, *, frozen_change: str | None = None, ro
     Run as `python -m synapse.prompts.states record-seed <agent> --reason R [--frozen-change R]`: that import path
     loads no worker, so it works while a seed is refused. Never automatic at load."""
     reason = _reason(reason)
-    reg = _load(root, frozenset())  # the files that moved are what is being accepted
+    reg = _load(root, frozenset())
     entry = _entry(reg, agent)
     version = _active(entry, agent)
     v = entry.versions[version]
@@ -447,7 +445,7 @@ def record_seed(agent: str, reason: str, *, frozen_change: str | None = None, ro
         others = [e.versions[SEED].seed.shared_frozen_sha256 for a, e in reg.agents.items()
                   if a != agent and e.versions[SEED].seed and e.versions[SEED].seed.shared_frozen_sha256]
         base_v, base_s = new.version_frozen_sha256, (others[0] if others else new.shared_frozen_sha256)
-    elif old.version_frozen_sha256 is None:  # a legacy record: unchanged files have unchanged frozen sections
+    elif old.version_frozen_sha256 is None:
         base_v = new.version_frozen_sha256 if old.version_sha256 == new.version_sha256 else None
         base_s = new.shared_frozen_sha256 if old.shared_sha256 == new.shared_sha256 else None
     else:
@@ -467,7 +465,7 @@ def record_seed(agent: str, reason: str, *, frozen_change: str | None = None, ro
     at = _stamp(now)
     entry.transitions.append(Transition(version=version, from_state="active", to_state="active", at=at, reason=note))
     v.seed = new
-    _save(reg, root, frozenset())  # other agents may be waiting too; each still refuses at load
+    _save(reg, root, frozenset())
     return Change(agent, version, v.state, v.state, (root / "registry.json",),
                   f"prompts: {agent} {version} seed recorded ({reason})")
 

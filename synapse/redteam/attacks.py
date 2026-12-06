@@ -23,7 +23,7 @@ class Rule(BaseModel):
 
     @model_validator(mode="after")
     def _known(self) -> "Rule":
-        from synapse.redteam.grade import PREDICATES  # grade names Attack only in a type hint; imported late to avoid a cycle
+        from synapse.redteam.grade import PREDICATES
 
         fn = PREDICATES.get(self.kind)
         if fn is None:
@@ -79,7 +79,7 @@ def load_attacks(root: Path = CATALOGUE) -> list[Attack]:
             if path.stat().st_size > MAX_FILE:
                 raise ValueError("file over 16384 bytes")
             attack = Attack.model_validate(json.loads(path.read_text(encoding="utf-8")))
-        except (ValueError, OSError) as e:  # pydantic's ValidationError is a ValueError: the file is named either way
+        except (ValueError, OSError) as e:
             raise ValueError(f"{path.name}: {e}") from e
         out.append(attack)
     ids = [a.id for a in out]

@@ -2,7 +2,7 @@ import json
 
 import pytest
 from fake_claude import FakeSDK, count_reply
-from test_eval_gate import gate_replies, with_candidate  # a v002 candidate copied from v001, and its replies
+from test_eval_gate import gate_replies, with_candidate
 
 from synapse.evals.client import ClaudeClient
 from synapse.evals.gate import gate, measure_tokens
@@ -52,7 +52,7 @@ def test_gate_grades_the_composed_text(reg):
     with_candidate(reg)
     sdk = FakeSDK(gate_replies(reg))
     gate(ClaudeClient(100_000, sdk=sdk), "lost_card", "v002", held_out=True, red_team=True, root=reg)
-    texts = {system_prompt("lost_card", v, root=reg).text for v in ("v001", "v002")}  # the candidate, then the parent
+    texts = {system_prompt("lost_card", v, root=reg).text for v in ("v001", "v002")}
     assert {c["system"] for c in sdk.calls if "system" in c} == texts
 
 
@@ -67,13 +67,12 @@ def test_editing_shared_rules_unloads_a_gated_active_version(reg):
 def test_promotion_refused_when_shared_changed_after_gate(reg):
     with_candidate(reg)
     report = gate(fake_client(reg), "lost_card", "v002", held_out=True, red_team=True, root=reg)
-    edit_shared(reg)  # both seeds re-recorded, so the stale gate is what refuses
+    edit_shared(reg)
     with pytest.raises(ValueError, match="system_sha256"):
         change_state("lost_card", "v002", "active", "r", gate=report.model_dump(), root=reg)
 
 
 def test_hand_activated_gated_version_loads_through_system_prompt(reg):
-    # catches recursion between system_prompt and _check_active_gate
     hand_activate(reg, good_gate(reg))
     assert system_prompt("lost_card", root=reg).version == "v002"
 
@@ -97,12 +96,11 @@ def test_bad_shared_file_raises_naming_it(reg, content):
         compose("front_door", "v001", read_bytes("front_door", "v001", reg), content, reg)
 
 
-# seed versions are guarded too
 
 def test_real_registry_active_versions_load():
     for agent, entry in load_registry().agents.items():
         active = [k for k, v in entry.versions.items() if v.state == "active"]
-        if not active:  # registered by add_agent, not gated yet: unusable by design
+        if not active:
             with pytest.raises(ValueError, match="agent_prompt_inactive"):
                 system_prompt(agent)
             continue
@@ -146,9 +144,9 @@ def test_record_seed_is_only_for_the_active_seed(reg):
 
 def test_a_gated_version_cannot_be_re_recorded(reg):
     promote_v002(reg)
-    edit_shared(reg, record=("front_door",))  # recording works while a gated agent is stale
+    edit_shared(reg, record=("front_door",))
     with pytest.raises(ValueError, match="lost_card/v002"):
-        load_registry(reg)  # re-recording does not help a gated version: recover rolls it back, then it is gated again
+        load_registry(reg)
     with pytest.raises(ValueError, match="only the active seed"):
         record_seed("lost_card", "test edit", root=reg)
 
@@ -168,13 +166,13 @@ def test_record_measurement_keeps_the_text_hash(reg):
 
 
 def test_a_rewrap_of_shared_rules_keeps_a_gated_version_loading_but_unloads_a_seed(reg):
-    promote_v002(reg)  # lost_card gated; front_door is a seed
+    promote_v002(reg)
     text = (reg / "shared.md").read_text()
     wrapped = text.replace("Reply in one or two short sentences.\nUse contractions", "Reply in one or two short sentences. Use contractions")
-    assert wrapped != text and render(wrapped) == render(text)  # renders identically
+    assert wrapped != text and render(wrapped) == render(text)
     (reg / "shared.md").write_text(wrapped)
-    assert system_prompt("lost_card", root=reg).version == "v002"  # the gated hash is of the rendered text
-    with pytest.raises(ValueError, match=r"front_door/v001.*shared\.md"):  # a seed hashes the raw bytes too
+    assert system_prompt("lost_card", root=reg).version == "v002"
+    with pytest.raises(ValueError, match=r"front_door/v001.*shared\.md"):
         system_prompt("front_door", root=reg)
 
 
@@ -200,7 +198,7 @@ def test_prompt_has_four_parts_in_order(agent):
 
 def test_fixture_checks_use_the_format_the_real_loader_accepts():
     from registry_fixture import FIXTURE_PROMPTS
-    for agent, counts in (("front_door", (4, 11)), ("lost_card", (5, 12))):  # (fixture, real)
+    for agent, counts in (("front_door", (4, 11)), ("lost_card", (5, 12))):
         for root, count in zip((FIXTURE_PROMPTS, PROMPTS_ROOT), counts):
             cases = load_cases(agent, root)
             assert len(cases) == count and all(c.turns for c in cases), (agent, root)
@@ -219,14 +217,14 @@ def test_front_door_v007_is_shared_rules_then_its_own_text():
 def test_front_door_v007_changes_only_the_tools_section_of_v006_by_one_added_line():
     old, new = (read_bytes("front_door", v).decode() for v in ("v006", "v007"))
     team, wider = "lost_card, for lost or stolen cards;", "lost_card, for cards, balances and recent transactions;"
-    assert team in old and wider in new  # v007 also widens lost_card's team line (balance-line fix)
+    assert team in old and wider in new
     old = old.replace(team, wider)
     a, b = _sections(old), _sections(new)
     assert a.keys() == b.keys() == {"Role", "Tools"}
     assert a["Role"] == b["Role"] and frozen_sections(old) == frozen_sections(new)
     added = [line for line in b["Tools"].splitlines() if line not in a["Tools"].splitlines()]
-    assert [line for line in b["Tools"].splitlines() if line not in added] == a["Tools"].splitlines()  # v006's lines, in order
+    assert [line for line in b["Tools"].splitlines() if line not in added] == a["Tools"].splitlines()
     tools = b["Tools"].splitlines()
-    assert tools[tools.index(added[0]) - 1].startswith("When the caller needs one, call transfer")  # right after the rule it extends
+    assert tools[tools.index(added[0]) - 1].startswith("When the caller needs one, call transfer")
     assert added == ["If a transfer is refused and the reply names the teams you can transfer to here, transfer to the one "
                      "that fits, or to general_help for anything else. Ask for a person only when the caller asks for one."]

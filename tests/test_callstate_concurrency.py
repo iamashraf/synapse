@@ -1,7 +1,9 @@
 """Call-state under racing threads: each test parks one thread at the race window (Events, monkeypatched hooks) and
 checks the shared state the other thread leaves. A bounded wait marks where the fixed code blocks on the app lock."""
+import asyncio
 import json
 import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -64,3 +66,100 @@ def test_an_audit_row_written_outside_the_lock_never_joins_another_threads_rolle
     tb.join(T)
     assert out["b"] == "ok"
     assert [r["reason"] for r in rows(tmp_path) if r["action"] == "staff_note"] == ["outside row"]
+
+
+def loop_stays_free(work):
+    """A thread holds a lock; `work(reached, lock)` is a coroutine whose code takes that lock once it sets `reached`.
+    True when the loop ran another task while the lock was still held, i.e. the lock was waited for off the loop."""
+    lock, held, go, released, reached = threading.RLock(), threading.Event(), threading.Event(), threading.Event(), threading.Event()
+
+    def hold():
+        with lock:
+            held.set()
+            go.wait(2)  # unfixed, the loop is stuck in acquire and nobody sets go: the holder gives up
+            released.set()
+    th = threading.Thread(target=hold, daemon=True)
+    th.start()
+    assert held.wait(T)
+
+    async def main():
+        task = asyncio.create_task(work(reached, lock))
+        await asyncio.to_thread(reached.wait, T)  # its answer reaches this task only when the loop is free
+        seen = released.is_set()
+        go.set()
+        await asyncio.wait_for(task, T)
+        return seen
+    seen = asyncio.run(main())
+    th.join(T)
+    return not seen
+
+
+class Reaching:
+    """A lock that says when someone reaches for it."""
+
+    def __init__(self, reached, lock):
+        self.reached, self.lock = reached, lock
+
+    def __enter__(self):
+        self.reached.set()
+        return self.lock.__enter__()
+
+    def __exit__(self, *a):
+        return self.lock.__exit__(*a)
+
+
+async def asgi_receive():
+    return {"type": "http.request", "body": b"x" * 99, "more_body": False}
+
+
+def test_the_watcher_takes_its_snapshot_of_live_calls_off_the_event_loop():
+    from synapse.callstate.watcher import AgentWatcher
+
+    class Lister:
+        async def list(self, room):
+            return []
+
+    async def work(reached, lock):
+        state = SimpleNamespace(lock=Reaching(reached, lock), calls={})
+        await AgentWatcher(state, Lister(), lambda *a: True, lambda *a: None).tick()
+    assert loop_stays_free(work)
+
+
+def test_a_call_requests_stored_trace_lookup_runs_off_the_event_loop():
+    from opentelemetry.sdk.trace import TracerProvider
+
+    from synapse.tracing import _TraceRequests
+
+    async def inner(scope, receive, send):
+        await send({"type": "http.response.start", "status": 404, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    async def work(reached, lock):
+        def stored(cid):  # an unknown or ended id: call-state reads the store under its lock
+            with Reaching(reached, lock):
+                return None
+        mw = _TraceRequests(inner, service="callstate", provider=TracerProvider(), stored_trace=stored)
+        scope = {"type": "http", "method": "GET", "path": "/calls/" + "a" * 32 + "/state", "headers": []}
+        await mw(scope, asgi_receive, lambda m: asyncio.sleep(0))
+    assert loop_stays_free(work)
+
+
+def test_an_oversize_bodys_refusal_hook_runs_off_the_event_loop():
+    from synapse.bodylimit import BodyLimit
+
+    async def inner(scope, receive, send):
+        raise AssertionError("an oversize body never reaches the app")
+
+    async def work(reached, lock):
+        def refused(match, size, headers):  # call-state audits it under its lock
+            with Reaching(reached, lock):
+                pass
+        mw = BodyLimit(inner, 10, overrides={("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/transcript"): 10}, on_refused=refused)
+        scope = {"type": "http", "method": "POST", "path": "/calls/" + "a" * 32 + "/transcript", "headers": [(b"content-length", b"99")]}
+        out = []
+
+        async def send(m):
+            out.append(m)
+        await mw(scope, asgi_receive, send)
+        assert out[0]["status"] == 413
+    assert loop_stays_free(work)

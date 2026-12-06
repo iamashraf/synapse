@@ -524,7 +524,8 @@ class _TraceRequests:
                 status = message["status"]
             await send(message)
 
-        parent = self._parent(path, scope["method"])
+        # the stored-trace hook may wait on call-state's lock and SQLite: off the loop
+        parent = await asyncio.to_thread(self._parent, path, scope["method"]) if self.stored_trace else otel_context.Context()
         stored = trace.get_current_span(parent).get_span_context().is_valid
         # a stored-trace span is kept off the export path until the handler says whether the request carried a valid credential
         # bound to this call: that one joins the call's trace whatever its outcome (a refused 404/409/429 included); an

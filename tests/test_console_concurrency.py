@@ -13,6 +13,7 @@ from synapse.console import events, users as users_mod
 from synapse.console.auth import Subject
 from synapse.console.errors import ApiError
 from synapse.console.sim_api import SimConfig
+from synapse.console.throttle import ANON, LIMIT
 
 NEW = "my fresh passphrase 42"
 
@@ -184,3 +185,35 @@ def test_concurrent_sim_streams_past_the_cap_get_exactly_one_429(tmp_path):
     out = asyncio.run(go())
     refused = [o for o in out if isinstance(o, ApiError)]
     assert len(refused) == 1 and refused[0].status == 429 and len(arrived) == 2
+
+
+# ---- D7: a lock set while a right password was being compared stands --------------------------------------------
+def test_a_lock_set_during_a_right_passwords_compare_is_not_cleared(tmp_path, monkeypatch):
+    env = Env(tmp_path)
+    ctx = env.app.state.ctx
+    uid = ctx.users.find("sam")
+    for _ in range(LIMIT - 1):
+        ctx.throttle.fail(str(uid), ANON)
+    b_in, a_failed = threading.Event(), threading.Event()
+    real_check, real_fail = ctx.users.check, ctx.throttle.fail
+
+    def check(name, password):  # the right password passed the lock check, then waits in its compare for A's failure
+        out = real_check(name, password)
+        if password == PW:
+            b_in.set()
+            a_failed.wait(5)
+        return out
+
+    def fail(*a):
+        real_fail(*a)
+        a_failed.set()
+    monkeypatch.setattr(ctx.users, "check", check)
+    monkeypatch.setattr(ctx.throttle, "fail", fail)
+    got = {}
+    b = threading.Thread(target=lambda: got.update(b=fresh(env).post("/api/login", json={"username": "sam", "password": PW})))
+    b.start()
+    assert b_in.wait(5)
+    assert fresh(env).post("/api/login", json={"username": "sam", "password": "wrong password!!"}).status_code == 401
+    b.join(5)
+    assert got["b"].status_code == 429 and "syn_dev" not in got["b"].cookies
+    assert ctx.throttle.retry_after(str(uid), ANON) > 0  # the lock A earned is still there

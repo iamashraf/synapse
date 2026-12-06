@@ -154,6 +154,13 @@ def _read_login(ctx: Ctx, request: Request, raw: bytes, model=LoginBody):
         raise ApiError(422, "invalid_request", "The request has the wrong shape.") from None
 
 
+def _locked(ctx: Ctx, uid, wait: int):
+    audit(ctx, uid, "login", "session", "denied", "locked")
+    e = error_response(429, "rate_limited", "Too many sign-in attempts. Try again later.")
+    e.headers["Retry-After"] = str(max(wait, 1))
+    return e
+
+
 def _attempt(ctx: Ctx, body: LoginBody, device: str, replace: str | None):
     uid = ctx.users.find(body.username)
     # an unknown name gets a bucket too (keyed by a hash, never stored in the audit), so both answer alike
@@ -161,10 +168,7 @@ def _attempt(ctx: Ctx, body: LoginBody, device: str, replace: str | None):
     dev = ctx.throttle.device_bucket(uid, device) if uid else ANON
     wait = ctx.throttle.retry_after(who, dev)
     if wait:
-        audit(ctx, uid, "login", "session", "denied", "locked")
-        e = error_response(429, "rate_limited", "Too many sign-in attempts. Try again later.")
-        e.headers["Retry-After"] = str(wait)
-        return e
+        return _locked(ctx, uid, wait)
     if not ctx.slots.acquire(blocking=False):
         e = error_response(429, "rate_limited", "The server is busy. Try again in a few seconds.")
         e.headers["Retry-After"] = "5"
@@ -177,7 +181,8 @@ def _attempt(ctx: Ctx, body: LoginBody, device: str, replace: str | None):
         ctx.throttle.fail(who, dev)
         audit(ctx, uid, "login", "session", "failure", "sign_in_failed")
         raise ApiError(401, "invalid_credentials", BAD_LOGIN)
-    ctx.throttle.clear(who, dev)
+    if not ctx.throttle.clear(who, dev):  # a parallel wrong guess locked the bucket during this compare: the lock stands
+        return _locked(ctx, uid, ctx.throttle.retry_after(who, dev))
     if ctx.second_factor.required(user):
         audit(ctx, user.id, "login", "session", "second_factor_required", "ok")
         return JSONResponse({"second_factor": "totp"})  # the second step is not built; no session is issued

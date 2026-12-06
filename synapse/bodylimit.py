@@ -1,4 +1,5 @@
 """Request body cap shared by the HTTP services."""
+import asyncio
 import re
 
 from fastapi.responses import JSONResponse
@@ -29,7 +30,7 @@ class BodyLimit:
         length = headers.get(b"content-length")
         # a length of more than 12 digits is refused before int() sees it
         if length is not None and (not length.isdigit() or len(length) > 12 or int(length) > limit):
-            self._refused(match, int(length) if length.isdigit() and len(length) <= 12 else 0, headers)
+            await self._refused(match, int(length) if length.isdigit() and len(length) <= 12 else 0, headers)
             return await self._too_large(scope, receive, send)
         body, more = b"", True
         while more:
@@ -39,7 +40,7 @@ class BodyLimit:
             body += message.get("body", b"")
             more = message.get("more_body", False)
             if len(body) > limit:
-                self._refused(match, len(body), headers)
+                await self._refused(match, len(body), headers)
                 return await self._too_large(scope, receive, send)
         sent = False
 
@@ -51,9 +52,9 @@ class BodyLimit:
             return await receive()
         await self.app(scope, replay, send)
 
-    def _refused(self, match, size, headers):
+    async def _refused(self, match, size, headers):
         if match and self.on_refused:
-            self.on_refused(match, size, headers)
+            await asyncio.to_thread(self.on_refused, match, size, headers)  # the hook may take a lock and write a file
 
     @staticmethod
     async def _too_large(scope, receive, send):

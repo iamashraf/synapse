@@ -39,7 +39,7 @@ class TokenReplaced(PermissionError):
 
 class HttpCallState:
     def __init__(self, url: str | None = None, transport: httpx.BaseTransport | None = None):
-        # shortcut: an http URL stays plain with the bearer token only; SYNAPSE_REQUIRE_TLS=1 refuses it (cutover, piece 15 Task 5)
+        # shortcut: an http URL stays plain with the bearer token only; SYNAPSE_REQUIRE_TLS=1 refuses it (the TLS cutover)
         self._url = (url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")).rstrip("/")
         self._client = httpx.Client(transport=transport or sync_transport(self._url), timeout=5)
 

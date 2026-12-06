@@ -47,7 +47,7 @@ def _app_keys(app) -> set[str]:
         if isinstance(route, Mount):
             keys.add(f"MOUNT {route.path or '/'}")
             continue
-        # HEAD and OPTIONS never have an entry: piece 15's check_policy ignores them too
+        # HEAD and OPTIONS never have an entry: tls.asgi.check_policy ignores them too
         keys.update(f"{m} {route.path}" for m in (getattr(route, "methods", None) or {"WEBSOCKET"}) if m not in ("HEAD", "OPTIONS"))
     return keys
 
@@ -60,7 +60,7 @@ def check_routes(app, routes: Mapping[str, RouteSpec]) -> None:
 
 
 def check_alignment(routes: Mapping[str, RouteSpec], tls_policy: Mapping[str, frozenset[str]]) -> None:
-    """This table and piece 15's identity table must never contradict each other."""
+    """This table and the mTLS identity table (synapse/tls/policies.py) must never contradict each other."""
     problems = [f"{k}: in one table only" for k in sorted(set(routes) ^ set(tls_policy))]
     for key, spec in routes.items():
         allowed = tls_policy.get(key, frozenset())

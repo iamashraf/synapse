@@ -128,7 +128,7 @@ def make_engine(name: str | None = None, **kw) -> FlowEngine:
     if name == "langgraph":
         from synapse.workers.flow_langgraph import LangGraphEngine  # the langgraph group is imported only when asked for
         return LangGraphEngine(**kw)
-    from synapse.workers.flow_direct import DirectEngine  # Task 8a-2
+    from synapse.workers.flow_direct import DirectEngine
     return DirectEngine(**kw)
 
 

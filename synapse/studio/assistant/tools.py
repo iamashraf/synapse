@@ -131,7 +131,7 @@ def wire_schemas() -> list[dict]:
 
 
 class Stager(Protocol):
-    """Task 3 (staging.py) supplies this. Both calls only stage; neither writes a draft or runs a gate."""
+    """staging.py supplies this. Both calls only stage; neither writes a draft or runs a gate."""
 
     def propose(self, ctx: "ToolContext", kind: str, name: str, base_rev: int | None, body: dict) -> Any:
         """Returns an object with as_dict(), or a dict."""
@@ -140,7 +140,7 @@ class Stager(Protocol):
 
 
 class Jobs(Protocol):
-    """Piece 37 Task 1 supplies the queue; only enqueue is used here."""
+    """The job queue (synapse/studio/jobs.py); only enqueue is used here."""
 
     def enqueue(self, kind: str, payload: dict, *, user: str) -> str: ...
 

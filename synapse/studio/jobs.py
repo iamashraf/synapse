@@ -1,4 +1,4 @@
-"""The job queue (piece 37) of the builder assistant: one job is one turn of one session. A job is queued, claimed by the
+"""The job queue of the builder assistant: one job is one turn of one session. A job is queued, claimed by the
 worker, and ends in one of the worker's statuses. Every transition writes one audit row in the same transaction as the
 change, so no row means no change. A claimed job that is not reported within LEASE is claimed again."""
 import secrets

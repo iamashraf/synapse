@@ -1,4 +1,4 @@
-"""Routes of the job queue and the worker's port (piece 37). All are machine routes: the peer identity is the subject.
+"""Routes of the job queue and the worker's port. All are machine routes: the peer identity is the subject.
 `studio.job_work` (submit, status, claim, report, port) is for studio-assistant only; staff submit through the message route.
 The worker is untrusted: a port call is refused unless it holds a running job for that session, and what it may write is narrowed here (no admin messages, no negative usage, one status)."""
 from dataclasses import asdict, is_dataclass

@@ -105,7 +105,7 @@ class Chain:
             self._lock_fd = None
 
     def _open_locked(self) -> OpenReport:
-        # room for a chain.base anchor and a reseal journal (piece 20): a chain starts at the first row of the oldest segment
+        # room for a chain.base anchor and a reseal journal: a chain starts at the first row of the oldest segment
         segs = segments(self.log_dir)
         if not segs:
             self._start_segment(1, None, _system("audit.start"))

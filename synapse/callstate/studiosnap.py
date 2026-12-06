@@ -1,4 +1,4 @@
-"""The studio's published bundle, verified, in call-state's memory (piece 32 Task 7, piece 33 Task 6 resolve).
+"""The studio's published bundle, verified, in call-state's memory.
 
 STUDIO_PUBLISHED is the bundle volume (mounted read-only here) and STUDIO_BUNDLE_KEY_DIR its MAC key ring (its own ring:
 never call-state's or the studio's audit key). Every read goes through bundle.read_bundle, which checks the pointer, the

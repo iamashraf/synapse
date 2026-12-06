@@ -28,7 +28,7 @@ DEFAULT_HOSTS = {"anthropic-login": "api.anthropic.com", "anthropic-key": "api.a
 
 @dataclass(frozen=True)
 class ModelPrice:
-    """USD per million tokens. Same shape as piece 5b's; 5b imports this one."""
+    """USD per million tokens."""
     input: float
     cache_read: float
     cache_write: float
@@ -357,7 +357,7 @@ def span_tags(resolved: Resolved | None) -> dict:
 
 
 def price_for(resolved: Resolved) -> ModelPrice | None:
-    """None for 'builtin' (piece 5b fills it and fails closed on an unknown price), zero for 'free'."""
+    """None for 'builtin' (the usage ledger's own table holds it and fails closed on an unknown price), zero for 'free'."""
     spec = resolved.price_spec
     if spec == "builtin":
         return None

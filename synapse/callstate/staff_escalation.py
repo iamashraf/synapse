@@ -1,4 +1,4 @@
-"""Staff routes for a human agent (piece 22, T7): presence, offers, accept, decline, wrap-up. Mounted only when
+"""Staff routes for a human agent: presence, offers, accept, decline, wrap-up. Mounted only when
 ESCALATION_HUMANS=1. X-Staff-Token proves the gateway; X-Staff-User names the signed-in console user the gateway vouches for."""
 import asyncio
 import logging

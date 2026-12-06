@@ -1,4 +1,4 @@
-"""Routes of the builder assistant (piece 41). The rows are in synapse/studio/routes.py; these are their handlers.
+"""Routes of the builder assistant. The rows are in synapse/studio/routes.py; these are their handlers.
 The studio never imports the worker or a model client: with the assistant container down, only these routes answer 503.
 Reply is imported inside each handler because routes.py imports this module while it is still being defined."""
 import json
@@ -23,7 +23,7 @@ LIMITS = AssistantLimits.from_env()  # the studio shows what the assistant enfor
 
 
 class Turns(Protocol):
-    """Piece 37's job queue, seen from the studio: enqueue a turn, and ask whether a worker holds a job for a session."""
+    """The job queue, seen from the studio: enqueue a turn, and ask whether a worker holds a job for a session."""
 
     def enqueue(self, session: str, message_id: int) -> str: ...
 

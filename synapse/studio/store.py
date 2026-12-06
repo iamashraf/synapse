@@ -535,7 +535,7 @@ class Store:
                 "SELECT kind, name FROM drafts UNION SELECT kind, name FROM versions ORDER BY kind, name")]
 
     def record_impact_seen(self, kind: str, name: str, version: str, user: str) -> None:
-        """Set by piece 36's impact route when an approver has viewed which flows share this agent."""
+        """Set by the impact route when an approver has viewed which flows share this agent."""
         _check(kind, name, version)
         with self._lock:
             self._db.execute("INSERT OR IGNORE INTO impact_seen VALUES (?,?,?,?,?)", (kind, name, version, user, self._now()))

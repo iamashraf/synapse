@@ -127,8 +127,8 @@ TRANSCRIPT_MAX_BODY = 12288  # a transcript line is up to 2000 characters, 4 byt
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 REVIEWABLE = review_rules.reviewable(FLOW_CATALOGUE)  # tool -> (request, confirm, run): what a staff review can hold
 REVIEW_TOOL = {a: t for t, acts in REVIEWABLE.items() for a in acts}  # action -> its tool
-INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
-# the flow routes are internal in the same way: piece 16 moves these too (kept apart so the line above stays as it was)
+INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # internal: synapse/tls/policies.py names who may call them
+# the flow routes are internal in the same way
 FLOW_ROUTES = ("/calls/{call_id}/flow", "/calls/{call_id}/flow/graph", "/calls/{call_id}/flow/turn",
                "/calls/{call_id}/flow/event", "/calls/{call_id}/flow/entered", "/calls/{call_id}/flow/spoken", "/calls/{call_id}/flow/hold")
 
@@ -401,7 +401,7 @@ class Reverify(HTTPException):
 
 def http_memory_delete(base_url: str | None = None, transport: httpx.BaseTransport | None = None) -> Callable[[str], int]:
     """Delete one customer's saved memory through the memory service; returns the row count, raises on any failure.
-    Over mutual TLS when TLS_CLIENT_DIR names this service's client identity (piece 15), as the stack runs it."""
+    Over mutual TLS when TLS_CLIENT_DIR names this service's client identity, as the stack runs it."""
     base_url = base_url or os.environ.get("MEMORY_URL", "http://127.0.0.1:8801")
     headers = {"X-Staff-Token": token} if (token := read_token()) else {}  # none: memory answers 503, the forget stays partial
     cache = []  # the client, built on first use: startup never fails on the TLS client folder
@@ -793,7 +793,7 @@ def token_ok(presented: str, stored_hash: str) -> bool:
     return hmac.compare_digest(hashlib.sha256(presented.encode()).hexdigest(), stored_hash)
 
 
-ENROL_SAMPLES = 3  # clips averaged into one template (piece 11 plan)
+ENROL_SAMPLES = 3  # clips averaged into one template
 FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}", "POST /calls/{call_id}/chat/expect", "POST /calls/{call_id}/chat/voice",
              "POST /calls/{call_id}/caller/chat/verify/start", "POST /calls/{call_id}/caller/chat/verify/code", "GET /calls/{call_id}/caller/demo-phone"}  # rows whose route exists only behind an env flag
 

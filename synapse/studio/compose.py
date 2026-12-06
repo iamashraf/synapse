@@ -1,6 +1,6 @@
 """Composer: builds an agent's prompt from the admin's bounded text and frozen blocks from one code library.
 
-Admin text is one line (Task 1), so it cannot add a heading or a marker. Every frozen text below is copied verbatim
+Admin text is one line, so it cannot add a heading or a marker. Every frozen text below is copied verbatim
 from a section of an existing prompts/*/v*.md; a test proves it."""
 from dataclasses import dataclass
 from pathlib import Path

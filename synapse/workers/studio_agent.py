@@ -1,4 +1,4 @@
-"""Studio-defined agents in the worker (piece 35 Task 4 and 6, cut down).
+"""Studio-defined agents in the worker.
 
 The worker builds a studio agent only from the record call-state pinned on the call (callstate/studiopin.py), delivered
 with the flow view. It never runs code from the bundle: the definition and tool bodies are re-parsed with the worker's

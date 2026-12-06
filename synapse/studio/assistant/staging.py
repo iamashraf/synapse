@@ -104,7 +104,7 @@ def _issues_json(issues) -> str:
 
 class Staging:
     def __init__(self, studio: Studio, assistant: AssistantStore, chain, *, roles: Callable[[str], str | None]):
-        """`roles` gives a user's role now (the staff directory, piece 19); None when the user is no longer staff."""
+        """`roles` gives a user's role now (the staff directory); None when the user is no longer staff."""
         self.studio, self.assistant, self.chain, self.roles = studio, assistant, chain, roles
         self.store = studio.store
 

@@ -45,7 +45,7 @@ class Route:
 
 ROUTES: tuple[Route, ...] = (
     Route("GET", "/healthz", "health.read", "health", principal="machine"),
-    # piece 41: the builder assistant. Handlers live in synapse/studio/api/assistant.py
+    # the builder assistant. Handlers live in synapse/studio/api/assistant.py
     Route("POST", BASE + "/assistant/sessions", "studio.assistant_use", "assistant_session_create"),
     Route("GET", BASE + "/assistant/sessions/{sid}", "studio.assistant_use", "assistant_session_get"),
     Route("DELETE", BASE + "/assistant/sessions/{sid}", "studio.assistant_use", "assistant_session_end"),
@@ -63,14 +63,14 @@ ROUTES: tuple[Route, ...] = (
     # staff review of a draft: read it whole, submit it as a candidate. Handlers live in synapse/studio/api/drafts.py
     Route("GET", BASE + "/drafts/{kind}/{name}", "studio.read", "draft_get"),
     Route("POST", BASE + "/drafts/{kind}/{name}/submit", "studio.submit", "draft_submit"),
-    # piece 37: the job queue, and the worker's port over HTTP. Handlers live in synapse/studio/api/jobs.py
+    # the job queue, and the worker's port over HTTP. Handlers live in synapse/studio/api/jobs.py
     Route("POST", BASE + "/jobs", "studio.job_work", "job_submit", request=jobs_api.SubmitBody, principal="machine"),
     Route("GET", BASE + "/jobs/{jid}", "studio.job_work", "job_status", principal="machine"),
     Route("POST", BASE + "/jobs/claim", "studio.job_work", "job_claim", request=jobs_api.ClaimBody, principal="machine"),
     Route("POST", BASE + "/jobs/{jid}/report", "studio.job_work", "job_report", request=jobs_api.ReportBody, principal="machine"),
     Route("POST", BASE + "/assistant/port/{op}", "studio.job_work", "port_call", request=jobs_api.PortBody, principal="machine",
           body_cap=BODY_CAPS["document"]),
-    # piece 36 Task 5, cosign only: the owner shell co-sign (scripts/studio.sh cosign). Handler in synapse/studio/api/review.py
+    # cosign only: the owner shell co-sign (scripts/studio.sh cosign). Handler in synapse/studio/api/review.py
     Route("POST", BASE + "/cosign", "studio.cosign", "cosign", request=review_api.CosignBody, principal="machine"),
     # plan 2026-11-28: the lifecycle (no four-eyes). Handlers live in synapse/studio/api/lifecycle.py
     Route("GET", BASE + "/blocks", "studio.read", "lc_blocks"),

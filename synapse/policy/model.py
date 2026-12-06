@@ -10,7 +10,7 @@ BOTH = frozenset({"public", "internal"})
 
 @dataclass(frozen=True)
 class Subject:
-    identity: str | None = None  # mTLS name from piece 15; None means no identity
+    identity: str | None = None  # mTLS name; None means no identity
     listener: str = "internal"  # "public" or "internal"
     audience: str | None = None  # the credential audience verified for this request; None means no valid credential
     bound_call: str | None = None  # the call id the verified credential belongs to

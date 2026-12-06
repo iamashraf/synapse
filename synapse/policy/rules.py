@@ -1,4 +1,4 @@
-"""The production rule table, as data. Rows marked legacy are removed by piece 16 Part 15, after the proofs pass."""
+"""The production rule table, as data. Rows marked legacy are removed after the proofs pass."""
 from functools import lru_cache
 from pathlib import Path
 

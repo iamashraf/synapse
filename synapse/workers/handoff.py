@@ -16,7 +16,7 @@ from synapse.guard import mask_display
 from synapse.workers import lines
 from synapse.workers.common import safe_tool_result, summarise
 
-HANDOFF_TURNS = 6  # spoken messages carried across; starting value, Task 7 measures it
+HANDOFF_TURNS = 6  # spoken messages carried across; starting value, measure it
 # the running summary's size: about 150 words fit SUMMARY_MAX (1200 characters) in about 300 output tokens
 SUMMARY_ASK = "in at most 150 words: what the caller needed, every fact they gave or were told, and what was done or is still open"
 SUMMARY_TOKENS = 320

@@ -178,14 +178,18 @@ def _new_eid() -> str:
 
 class EscalationEngine:
     def __init__(self, store: EscalationStore, *, events, hooks: Hooks | None = None,
-                 audit: Callable[[AuditEvent], None] | None = None, clock=time.time, lock=None):
+                 audit: Callable[[AuditEvent], None] | None = None, clock=time.time, lock=None,
+                 fence: Callable[[], None] | None = None):
+        """fence(): run under the lock before every move; it raises to refuse the move (a caller fenced out since its check)."""
         self.store, self.events, self.hooks = store, events, hooks or NoHooks()
-        self.audit, self.clock, self.lock = audit, clock, lock or threading.RLock()
+        self.audit, self.clock, self.lock, self.fence = audit, clock, lock or threading.RLock(), fence
 
     # transaction plumbing
     def _do(self, fn):
         op = _Op()
         with self.lock:
+            if self.fence is not None:
+                self.fence()
             try:
                 with self.store.tx():
                     res = fn(op)

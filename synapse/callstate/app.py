@@ -1543,6 +1543,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if not worker_token_ok(call, authorization):
             raise HTTPException(403, "bad token")
 
+    def worker_fence():
+        """Under the lock, before an escalation move: every call this request passed the worker check for still has its worker."""
+        for cid, auth in list((WORKER_AUTH.get() or {}).items()):
+            if (c := calls.get(cid)) is not None:
+                still_worker(c, auth)
+
     def subject_of(request, audience, call_id=None):
         # audience: "caller" when the keypad token matched, "capability" when the worker token matched, None otherwise.
         # Task E swaps in per-audience credentials; until then these two checks are the authentication.
@@ -3470,7 +3476,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     if os.environ.get("ESCALATION_HUMANS") == "1":  # human agents: off unless set
         esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows, decider=decider,
                                                                     lk_key=lk_key, lk_secret=lk_secret, dispatcher=dispatcher,
-                                                                    taken=taken_from_ai,
+                                                                    taken=taken_from_ai, fence=worker_fence,
                                                                     end_call=lambda cid: finish(get_call(cid), "end", "staff_end"))
         app.router.routes.extend(esc_router.routes)
         if demo_seed:  # the demo's second queue, so a transfer has somewhere to go; no agent maps to it

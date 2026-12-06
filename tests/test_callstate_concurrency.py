@@ -166,6 +166,51 @@ def test_a_worker_gate_route_fenced_by_a_redispatch_while_it_waits_changes_nothi
     assert not [r for r in rows(tmp_path)[n:] if r.get("outcome") == "allowed"]
 
 
+ESCALATION_ROUTES = [("escalate", {"trigger": "caller_request", "reason": "asked_for_person"}, "trigger"),
+                     ("escalation/cancel", None, "cancel"),
+                     ("escalation/media", {"identity": "agent-human-ann", "event": "track_published"}, "track_seen")]
+
+
+@pytest.mark.parametrize("path,body,step", ESCALATION_ROUTES, ids=[p for p, _, _ in ESCALATION_ROUTES])
+def test_an_escalation_route_fenced_by_a_redispatch_before_the_engine_acts_changes_nothing(tmp_path, monkeypatch, path, body, step):
+    from test_escalation_media_relay import connecting
+    from test_staff_escalation import World
+
+    w = World(tmp_path, monkeypatch)
+    eng = w.app.state.escalation
+    if path == "escalate":
+        cid = w.c.post("/calls").json()["call_id"]
+        w.ready()
+    elif path == "escalation/cancel":
+        cid = w.c.post("/calls").json()["call_id"]
+        w.ready()
+        eng.trigger(cid, "front_door", "caller_request", "asked_for_person")  # queued: no tick has offered it yet
+    else:
+        cid, _ = connecting(w)
+    park, real = Park(), getattr(eng, step)
+
+    def parked(*a, **kw):  # the route's token check is done; the engine has not moved anything
+        park()
+        return real(*a, **kw)
+    monkeypatch.setattr(eng, step, parked)
+    token, out = w.app.state.calls[cid]["worker_token"], {}
+
+    def stale():
+        park.thread = "any"
+        out["r"] = client(w.app).post(f"/calls/{cid}/{path}", headers={"Authorization": f"Bearer {token}"},
+                                      **({"json": body} if body is not None else {}))
+    th = threading.Thread(target=stale, daemon=True)
+    th.start()
+    assert park.parked.wait(T)
+    assert w.app.state.watcher.redispatch(cid, True) is True
+    snap = lambda: eng.store.conn.execute("SELECT eid, state, owner, media_lost_since FROM escalations WHERE call_id=? ORDER BY eid", (cid,)).fetchall()
+    before = snap()
+    park.go.set()
+    th.join(T)
+    assert (out["r"].status_code, out["r"].json().get("detail")) == (403, "bad token"), out["r"].text
+    assert snap() == before
+
+
 def test_the_old_owners_media_event_never_clears_a_take_over_owners_lost_media(tmp_path, monkeypatch):
     from test_escalation_media_relay import connecting, post, worker
     from test_staff_escalation import World

@@ -1,5 +1,6 @@
 """The typed definition of every tool an agent can call. No worker import, so flow/, studio/, call-state and the
 console can all read it. The built-in specs derive from synapse.studio.catalogue; only the rows below are new data."""
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
@@ -48,7 +49,33 @@ class ToolOutcome(BaseModel, frozen=True):
     attempts: int = 1
 
 
-CONTROL: frozenset[str] = frozenset({"transfer", "request_human", "end_call"})
+@dataclass(frozen=True)
+class Param:
+    """One typed connector param from the owner file. The pattern is required: the value lands in the owner's URL."""
+    pattern: str
+    type: Literal["string", "number", "integer"] = "string"
+    description: str = ""
+    minimum: float | None = None
+    maximum: float | None = None
+    decimals: int = 4
+
+
+@dataclass(frozen=True)
+class ResultField:
+    """One declared result field: a dotted path into the upstream JSON and the type it must have there."""
+    path: str
+    type: Literal["string", "number", "integer"]
+
+
+def format_number(v: float, decimals: int) -> str:
+    """Rounded, fixed-point, no exponent, trailing zeros and dot stripped, so the owner's regex sees 40.7128, never 4.07e1."""
+    s = f"{round(v, decimals):.{decimals}f}"
+    if "." in s:
+        s = s.rstrip("0").rstrip(".")
+    return "0" if s == "-0" else s
+
+
+CONTROL: frozenset[str] =frozenset({"transfer", "request_human", "end_call"})
 _CONTROL_TITLES = {"transfer": "Transfer to another agent", "request_human": "Hand the call to a person", "end_call": "End the call"}
 # No call action marks these state-changing, but each one changes the call: verify_caller sets the tier, forget_me deletes data.
 _WRITES = frozenset({"verify_caller", "forget_me"})

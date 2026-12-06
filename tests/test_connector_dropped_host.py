@@ -48,10 +48,16 @@ class BreakerClient:
         self.b.record("connector:crm", self.call, outcome == "ok", outcome == "cancelled", req)
 
 
+CUT = b"HTTP/1.1 200 OK\r\nContent-Type: appl"  # the host died mid-head: some bytes, no end of head
+
+
 def dropping_host(mode, hits):
     async def host(r, w):
         hits.append(1)
         await r.readline()
+        if mode in ("cut", "malformed"):
+            w.write(CUT if mode == "cut" else b"NOT HTTP\r\n\r\n{}")  # malformed: a whole reply, just not HTTP
+            await w.drain()
         if mode == "reset":  # an abortive close: RST
             w.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
         w.close()  # otherwise an orderly close with no reply bytes
@@ -84,7 +90,7 @@ async def via_proxy(tmp_path, mode, calls):
     return hits, out
 
 
-@pytest.mark.parametrize("mode", ["reset", "close"])
+@pytest.mark.parametrize("mode", ["reset", "close", "cut"])
 def test_a_host_that_drops_the_connection_is_unavailable_retried_and_reported_unavailable(tmp_path, mode):
     client, audit = Client(), Audit()
 
@@ -100,7 +106,7 @@ def test_a_host_that_drops_the_connection_is_unavailable_retried_and_reported_un
     assert client.results == ["unavailable"]
 
 
-@pytest.mark.parametrize("mode", ["reset", "close"])
+@pytest.mark.parametrize("mode", ["reset", "close", "cut"])
 def test_a_host_that_keeps_dropping_opens_the_breaker(tmp_path, mode):
     b = Breaker()
 
@@ -133,3 +139,16 @@ def test_a_proxy_that_closes_before_answering_connect_is_unavailable(tmp_path):
         return said, client.results
     said, results = asyncio.run(go())
     assert said == lines.TOOL_UNAVAILABLE and hits == [1, 1] and results == ["unavailable"]
+
+
+def test_a_complete_but_malformed_reply_is_a_host_answer_not_an_outage(tmp_path):
+    client, audit = Client(), Audit()
+
+    async def calls(make):
+        rt = make(client, audit)
+        said = await rt.call("lookup_crm", "c1", {"cid": "C1001"})
+        await asyncio.gather(*rt.reports)
+        return said
+    hits, said = asyncio.run(via_proxy(tmp_path, "malformed", calls))
+    assert said == lines.TOOL_UNAVAILABLE and hits == [1]  # never retried
+    assert audit.rows == [("error", "tool_failed")] and client.results == ["ok"]  # the host answered: not counted

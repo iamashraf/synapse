@@ -52,7 +52,9 @@ def openai_client(url: str, agent: str | None = None):
     import httpx2
     import openai
     tls = agent_tls(agent) if agent and identities_on() else ClientTls.from_env()
-    return openai.AsyncClient(base_url=url, api_key="local", http_client=httpx2.AsyncClient(verify=tls.context(), timeout=10.0))
+    # max_retries=0: the framework retries (agent.SPEECH_CONN), as the plugin's own client does for plain http
+    return openai.AsyncClient(base_url=url, api_key="local", max_retries=0,
+                              http_client=httpx2.AsyncClient(verify=tls.context(), timeout=10.0))
 
 
 # Per-agent client identities. SYNAPSE_AGENT_IDENTITIES=off (default): every worker call presents TLS_CLIENT_DIR's `agent`

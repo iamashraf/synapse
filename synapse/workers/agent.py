@@ -85,9 +85,11 @@ ANSWER_BUDGET = 5.0  # the last answer record: two tries of 2 s
 # The caller hears a fixed line at base.FIRST_TOKEN_DEADLINE, not after the last attempt.
 LLM_CONN = APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=5.0)
 # Speech (Whisper, Kokoro): the openai plugin uses `timeout` as the connect bound only; its read bound is a fixed 30 s
-# (httpx.Timeout(30, connect=...)), so no value here cuts a long reply. The library default (3 retries, 10 s) kept a caller
-# silent about 44 s before STT_DOWN_TEXT or the recorded line when the host did not answer; this is 3 + 0.1 + 3 s. A local
-# connect, mTLS handshake included, takes milliseconds. A service that accepts and then hangs still costs 2 x 30 s.
+# (httpx.Timeout(30, connect=...)), so no value here cuts a long reply. The SDK client does not retry (max_retries=0, the
+# plugin's for http, tls.clients.openai_client for https), so these are the only retries. The library default (3 retries,
+# 10 s) kept a caller silent about 44 s before STT_DOWN_TEXT or the recorded line when the host did not answer; this is
+# 3 + 0.1 + 3 s. A local connect, mTLS handshake included, takes milliseconds. A service that accepts and then hangs
+# still costs 2 x 30 s.
 SPEECH_CONN = APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=3.0)
 
 # Passed to session.start. record=False: the SDK's default follows the job's server-side flag, and a recording

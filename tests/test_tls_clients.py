@@ -270,6 +270,8 @@ def test_build_session_gives_https_speech_services_their_own_client(with_client_
     t = getattr(s.tts, "_wrapped_tts", s.tts)  # the first-chunk StreamAdapter wraps it by default
     assert str(s.stt._client.base_url).startswith("https://stt:8711") and str(t._client.base_url).startswith("https://tts:8712")
     assert s.stt._client._client.timeout.read == 10.0 and t._client._client.timeout.read == 10.0  # ours, not the plugin's
+    # the framework retries (agent.SPEECH_CONN); the SDK's default 2 would run up to 3 requests inside each attempt
+    assert s.stt._client.max_retries == 0 and t._client.max_retries == 0
     monkeypatch.setenv("STT_URL", "http://stt:8711/v1")
     monkeypatch.setenv("TTS_URL", "http://tts:8712/v1")
     assert str(asyncio.run(build()).stt._client.base_url).startswith("http://stt:8711")

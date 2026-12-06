@@ -163,6 +163,9 @@ class StepRealiser:
         ask, self._ask = self._ask, None
         if ask is None:
             return False
+        if ask.get("ended"):  # the closing line is playing: later turns are taken and dropped
+            self._ask = ask
+            return True
         view = ask["view"]
         label = classifier.classify(text, dict(view.options))
         if label == "unclear" and ask["asks"] < view.tries:
@@ -171,11 +174,15 @@ class StepRealiser:
             await self._speak(ask["session"], view.prompt_line)
             return True
         if not await self._deliver(label if label == "unclear" else f"choice_{label}", view):
-            moved = (self.engine.view.step, self.engine.view.seq) != (view.step, view.seq)
-            if not moved and not ask.get("failed"):  # once per ask: the caller's repeat comes back here, not to the model
-                ask["failed"] = True
-                self._ask = ask
-            await ask["session"].say(lines.MODEL_TROUBLE)  # the answer was not taken; never silence
+            if (self.engine.view.step, self.engine.view.seq) != (view.step, view.seq):
+                return True  # call-state took the answer; only realising the next step failed (logged)
+            self._ask = ask  # the step keeps the caller's turns: a collect answer never reaches the model
+            if ask.get("failed"):  # twice: call-state cannot take the answer; the call ends as a second flow hold does
+                ask["ended"] = True
+                end(ask["session"], "agent_fault", lines.MODEL_CLOSING)
+                return True
+            ask["failed"] = True
+            await ask["session"].say(lines.MODEL_TROUBLE)  # "...or say that again": the repeat comes back here
         return True
 
     async def _deliver(self, event: str, view: PositionView) -> bool:

@@ -321,7 +321,11 @@ class DirectEngine:
         return taken
 
     async def _post_turn(self, heard: str | None = None) -> None:
-        r = await self.client.flow_turn()
+        try:
+            r = await self.client.flow_turn()
+        except Exception as e:  # the type only; a taken answer still reaches its collect, which says a line when call-state is down
+            log.warning("call %s: flow turn not counted: %s", self.client.call_id, type(e).__name__)
+            r = {"refused": "unreachable"}
         if r.get("status") == 403:
             return await self._stop()
         if "refused" not in r:

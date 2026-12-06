@@ -89,6 +89,17 @@ def test_worker_refusal_gets_a_row_with_agent_turn_and_reason(cs):
     assert len([x for x in rows(path) if x["reason"] == "guard lock engaged"]) == 1  # the refusal report never re-locks
 
 
+def test_worker_refusals_past_the_per_call_cap_fold_into_one_row_at_the_end(cs):
+    from synapse.callstate.app import WORKER_REFUSAL_ROWS
+    app, c, call, path = cs
+    for _ in range(WORKER_REFUSAL_ROWS + 7):
+        assert lock(app, c, call, refused="step_refused", turn=1).status_code == 204
+    assert len([x for x in rows(path) if x["action"] == "tool_refused"]) == WORKER_REFUSAL_ROWS  # a flood never fills the read cap
+    assert c.post(f"/calls/{call['call_id']}/end", headers=worker(call)).status_code == 200
+    folded = [x for x in rows(path) if x["action"] == "tool_refused"][WORKER_REFUSAL_ROWS:]
+    assert [(x["outcome"], x["reason"], x["suppressed"]) for x in folded] == [("refused", "too many requests", 7)]
+
+
 def test_each_worker_refusal_code_writes_its_own_action_and_reason(cs):
     app, c, call, path = cs
     for code in ("step_refused", "verify_first"):

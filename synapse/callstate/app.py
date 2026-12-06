@@ -102,6 +102,9 @@ log = logging.getLogger("synapse.callstate")
 # worker answered "verify first" without asking call-state: a hand-off row, not a policy denial
 WORKER_REFUSALS = {"call_locked": ("tool_refused", "call locked"), "step_refused": ("tool_refused", "tool_not_in_step"),
                    "verify_first": ("handoff", "verify first")}
+# worker refusal rows written per call; past it they are counted and folded into one row at the call's end, so a caller
+# who provokes refusals cannot push real ones past the 100-row read cap of Refused attempts (callstate/refusals.py)
+WORKER_REFUSAL_ROWS = 20
 MAX_FAILURES = 3
 PIN_LOCK_DECAY = 86400.0  # wall-clock seconds after the last wrong PIN that the keypad lock and its count end
 VERIFY_FAILED = "verification failed"  # the keypad route's 401 detail; the customer gateway tells it from a missing peer identity by this text
@@ -2496,8 +2499,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if call["state"] == "ended":
                     raise HTTPException(409, "call ended")
                 if refused:  # a refusal the worker made on its own (no call-state action ran): one row, the lock is untouched
-                    action, reason = WORKER_REFUSALS[refused]
-                    audit(call, action, "refused", reason, **{} if turn is None else {"turn": turn})
+                    call["worker_refusals"] = call.get("worker_refusals", 0) + 1
+                    if call["worker_refusals"] <= WORKER_REFUSAL_ROWS:
+                        action, reason = WORKER_REFUSALS[refused]
+                        audit(call, action, "refused", reason, **{} if turn is None else {"turn": turn})
                     return
                 if not call.get("guard_locked"):
                     call["guard_locked"] = True
@@ -2953,6 +2958,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             for r, n in (c.get("chat") or {}).pop("refused", {}).items():  # before the end's own row, which sets the span outcome
                 if fold_left(n):
                     fold_chat(c, r, fold_left(n))
+            if (over := c.get("worker_refusals", 0) - WORKER_REFUSAL_ROWS) > 0:  # the refusals past the cap: one row, the count
+                audit(c, "tool_refused", "refused", "too many requests", suppressed=over)
             audit(c, action, "allowed", detail or reason)
             try:  # the chain's one row per end: who ended the call and why
                 system(c, "call.end", reason)

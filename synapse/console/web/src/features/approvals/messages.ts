@@ -13,7 +13,6 @@ export const messages = {
   kinds: { debit: 'Debit card', credit: 'Credit card' },
   card: (kind: string, status: string) => `${kind} · ${status}`,
   noCard: 'No card picked yet',
-  cardLabel: 'Card',
   answerWithin: 'Answer within',
   timeUp: 'Time is up',
   holder: {

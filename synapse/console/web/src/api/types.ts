@@ -22,7 +22,6 @@ import type {
   parseAcceptHandoff,
   parseAgentPresenceAck,
   parseHeartbeat,
-  parseRestore,
   parseDeclineAck,
   parseOffer,
   parseOfferList,
@@ -132,7 +131,6 @@ export type DecideBody =
 /** The fixed coach notes (synapse/interventions.py COACH_NOTES). No free text reaches the assistant. */
 export type CoachCode = 'apologise_then_answer' | 'calm_and_brief' | 'check_in';
 export type AcceptHandoff = Infer<typeof parseAcceptHandoff>;
-export type Restore = Infer<typeof parseRestore>;
 export type AgentPresenceAck = Infer<typeof parseAgentPresenceAck>;
 export type Heartbeat = Infer<typeof parseHeartbeat>;
 export type TransferTargets = Infer<typeof parseTransferTargets>;

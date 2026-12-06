@@ -8,7 +8,6 @@ import { routeLayer } from '@/api/fixtures/layer';
 
 type Scenario = 'ok' | 'partial' | 'error' | 'slow' | 'forbidden' | 'notWired';
 export const fixtureControl: { scenario: Scenario } = { scenario: 'ok' };
-export const resetPrivacyFixtures = (): void => { fixtureControl.scenario = 'ok'; };
 let erased = 1;
 
 async function serve(signal: AbortSignal, make: () => unknown): Promise<unknown> {

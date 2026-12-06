@@ -10,7 +10,6 @@ export type UserRole = (typeof ROLE_ORDER)[number];
 const role = literal(...ROLE_ORDER);
 
 const team = object({ id: str, name: str });
-export type TeamItem = ReturnType<typeof team>;
 
 const user = object({
   id: str,

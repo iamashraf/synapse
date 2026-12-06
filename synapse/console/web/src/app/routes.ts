@@ -10,7 +10,7 @@ import { supervisorRoutes } from './routes.supervisor';
  * - `path` is a pattern: `/desk/call/:cid` gives the screen `{ cid }` through useParams().
  * - `permission` is what `can()` must allow, or null for any signed-in user. The guard runs before
  *   the chunk loads, so a route the role lacks loads no code and no data.
- * - `component` is a lazy chunk. Replace the NotBuilt line with your feature's screen:
+ * - `component` is a lazy chunk of the feature's screen:
  *   `lazy(() => import('@/features/desk/DeskScreen'))`.
  *
  * Each lane owns its own file (routes.supervisor.ts, routes.admin.ts, routes.caller.ts), so lanes can be added in parallel without conflicts.
@@ -57,6 +57,3 @@ const fixtureRoutes =
     : ([] as const satisfies readonly RouteDef[]);
 
 export const routes: readonly RouteDef[] = [...appRoutes, ...fixtureRoutes];
-
-/** Every path the console knows, as a union. Use it where a path must be one of the routes. */
-export type AppRoutePath = (typeof appRoutes)[number]['path'] | (typeof fixtureRoutes)[number]['path'];

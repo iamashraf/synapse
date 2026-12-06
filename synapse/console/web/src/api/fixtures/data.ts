@@ -456,7 +456,6 @@ const baseLines: readonly Line[] = [
 
 /** The lines as bound now, including bindings made in this session. */
 export const currentLines = (): readonly Line[] => baseLines.map((l) => ({ ...l, ...rebound[l.id] }));
-export const fixtureLines: readonly Line[] = baseLines;
 
 const listOf = (names: readonly string[]): FlowList => ({
   items: names.map((name) => {

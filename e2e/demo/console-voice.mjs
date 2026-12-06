@@ -55,13 +55,14 @@ export function builderChat(page) {
     await startChat();
   };
   // The flow workspace (/builder/flows/:name): the canvas beside the chat. With `via` (the Main nav's Builder chat link) it walks the
-  // router links, Builder chat, the flow list, the flow, so the page and MIXER_INIT's recorder stay. Its cards are plain (no status
+  // router links, Builder chat, the flow list, the flow, Edit with assistant, so the page and MIXER_INIT's recorder stay. Its cards are plain (no status
   // pill), a saved card sits under "Saved (n)", and the bar's pill "Draft rev N" follows the draft (the page polls it every 3 seconds).
   b.openWorkspace = async (name, { via } = {}) => {
     if (via) {
       await via.click();
-      await page.getByRole('link', { name: 'Open a flow with its canvas and chat' }).click();
+      await page.getByRole('link', { name: 'Pick a flow to edit with its canvas and chat' }).click();
       await page.getByRole('link', { name: `Open ${name}`, exact: true }).click();
+      await page.getByRole('link', { name: 'Edit with assistant' }).click();
     } else await page.goto(`${CONSOLE}/builder/flows/${name}`);
     await startChat();
   };

@@ -44,7 +44,7 @@ export default function BuilderScreen() {
     <>
       <PageHeader title={m.title}>{m.intro}</PageHeader>
       <Banner tone="ai" title={m.nothingActive} />
-      <p><Link to="/builder/flows">{m.flowsLink}</Link></p>
+      <p><Link to="/workflows?kind=flow">{m.flowsLink}</Link></p>
       {body}
     </>
   );

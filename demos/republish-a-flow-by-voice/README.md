@@ -11,7 +11,7 @@ The draft from the two voice demos goes live as v1 by clicks: Test draft, Publis
 | v1 | Workflows `/workflows/flow/<name>`: Test draft "No problems found.", Publish "Published v1.", the v1 row | G9 |
 | Gate and test | Actions for v1: Run gate "Gate passed on v1.", Promote to test "v1 is in test." | G9 |
 | Live | Promote to live, the "Confirm it is you" password dialog (dots), "v1 is live in the studio." | G9 |
-| A spoken change | The flow workspace (`/builder/flows/<name>`: canvas beside chat, reached by Builder chat, the flow list and the flow), voice on; the canvas redraws and the label reads "Draft rev N"; the card "Proposed change to hours_line" is saved | G7 |
+| A spoken change | The flow workspace (`/builder/flows/<name>`: canvas beside chat, reached by Builder chat, the flow list, the flow and Edit with assistant), voice on; the canvas redraws and the label reads "Draft rev N"; the card "Proposed change to hours_line" is saved | G7 |
 | v2 | Test, Publish v2, gate, test, live with the password; v1 "Retired" | G9 |
 | Roll back | Actions for v1: Roll back to this, "Rolled back: v3 is a new candidate."; v3 gate, test, live with the password; v2 "Retired" | G9 |
 

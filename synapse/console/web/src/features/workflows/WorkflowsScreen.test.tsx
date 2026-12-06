@@ -8,12 +8,12 @@ import { renderApp } from '@/test/helpers';
 import { pickOption } from '@/test/pick';
 import { fixtureControl, resetWorkflowsFixture, workflowsLayer, type WorkflowsScenario } from './fixtureApi';
 
-const open = async (user: FixtureUserKey = 'admin', scenario: WorkflowsScenario = 'ok') => {
+const open = async (user: FixtureUserKey = 'admin', scenario: WorkflowsScenario = 'ok', path = '/workflows') => {
   resetWorkflowsFixture(scenario);
   fixtureControl.stepUpFresh = false;
   setTransport(async (r) => (await workflowsLayer(r)) ?? fixtureTransport(r));
   setFixtureUser(user);
-  renderApp('/workflows');
+  renderApp(path);
   await screen.findByRole('heading', { name: 'Workflows', level: 1 });
 };
 const table = () => screen.findByRole('table', { name: 'Studio objects' });
@@ -50,6 +50,18 @@ describe('workflows list', () => {
     const rows = within(await table()).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(1);
     expect(within(rows[0] ?? document.body).getByText('strict_bank')).toBeTruthy();
+  });
+
+  it('opens on the kind the address names (the Builder chat flows link)', async () => {
+    await open('admin', 'ok', '/workflows?kind=flow');
+    const ids = within(await table()).getAllByRole('row').slice(1).map((r) => r.getAttribute('data-testid'));
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids.every((id) => id?.startsWith('wf-row-flow-'))).toBe(true);
+  });
+
+  it('ignores a kind the studio does not have in the address', async () => {
+    await open('admin', 'ok', '/workflows?kind=junk');
+    expect(await rowOf('guardrail', 'strict_bank')).toBeTruthy();
   });
 
   it('points an empty studio at the Builder chat', async () => {

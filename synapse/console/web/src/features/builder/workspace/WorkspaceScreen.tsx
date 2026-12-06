@@ -84,7 +84,7 @@ export default function WorkspaceScreen() {
   }, [layout, midTab, narrowTab]);
 
   const head = (
-    <Link to="/builder/flows" className="btn icon quiet builder-ws-back" onClick={(event) => { if (dirty) { event.preventDefault(); setAsking('leave'); } }}>
+    <Link to="/workflows?kind=flow" className="btn icon quiet builder-ws-back" onClick={(event) => { if (dirty) { event.preventDefault(); setAsking('leave'); } }}>
       <Icon name="chevron-right" />
       <span className="sr">{m.back}</span>
     </Link>
@@ -207,7 +207,7 @@ export default function WorkspaceScreen() {
         consequence={m.leave.consequence}
         confirmLabel={m.leave.confirm}
         tone="danger"
-        onConfirm={() => { setAsking(null); setDirty(false); navigate('/builder/flows'); }}
+        onConfirm={() => { setAsking(null); setDirty(false); navigate('/workflows?kind=flow'); }}
         onCancel={() => { setAsking(null); }}
       />
     </div>

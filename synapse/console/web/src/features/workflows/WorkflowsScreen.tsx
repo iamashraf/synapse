@@ -28,7 +28,7 @@ export default function WorkflowsScreen() {
 function ObjectList() {
   const query = useBlocks();
   const me = useMe();
-  const [kind, setKind] = useState('all');
+  const [kind, setKind] = useState<string>(() => KINDS.find((k) => k === new URLSearchParams(window.location.search).get('kind')) ?? 'all');
   if (query.isError) {
     if (isApiError(query.error) && query.error.forbidden) return <ForbiddenNotice what={messages.forbiddenWhat} needed={rolesFor('studio.read')} yours={roleName(me.roles)} />;
     return <ErrorState title={messages.error.title} onRetry={() => { void query.refetch(); }} reference={isApiError(query.error) ? query.error.ref : undefined}>{messages.error.body}</ErrorState>;

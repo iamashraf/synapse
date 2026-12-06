@@ -1,4 +1,4 @@
-/** Every visible string of the builder workspace (/builder/flows). The chat's own words live in ../messages. */
+/** Every visible string of the builder workspace (/builder/flows/:name). The chat's own words live in ../messages. */
 export const messages = {
   canvasRegion: 'Flow workspace',
   chatRegion: 'Builder chat',
@@ -39,22 +39,4 @@ export const messages = {
   failed: { title: 'Could not load the draft.', body: 'Try again. Nothing was changed.' },
   forbiddenWhat: 'this flow draft',
   chatNeeded: { title: 'No chat open', body: 'Start a chat to change this flow.' },
-  picker: {
-    title: 'Flows',
-    pickTitle: 'Pick a flow to chat about it',
-    pickBody: 'The chat changes only the flow you pick. For other blocks use',
-    find: 'Find a flow by name',
-    columns: { flow: 'Flow', state: 'State', live: 'Live' },
-    draft: (rev: number) => `Draft rev ${String(rev)}`,
-    candidate: (version: string) => `Candidate ${version}`,
-    noDraft: 'No draft',
-    noLive: 'No live version',
-    emptyTitle: 'No flows yet',
-    emptyBody: 'Describe one in Builder chat. It shows here once it has a draft.',
-    noMatch: 'No flow matches that name.',
-    toBuilder: 'Builder chat',
-    loading: 'Loading flows',
-    failed: 'Could not load the flows.',
-    open: (name: string) => `Open ${name}`,
-  },
 };

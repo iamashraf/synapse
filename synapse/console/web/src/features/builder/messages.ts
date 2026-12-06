@@ -4,7 +4,7 @@ export const messages = {
   intro: 'Describe an agent, flow, tool or guardrail in plain words. The assistant proposes it as a stored draft for you to review.',
   nothingActive: 'Nothing is activated by chat. A draft goes through the Tools and Flows approval steps before anyone can use it.',
   forbiddenWhat: 'the builder chat',
-  flowsLink: 'Open a flow with its canvas and chat',
+  flowsLink: 'Pick a flow to edit with its canvas and chat',
   signedOut: 'Your session ended. Sign in again to use the builder chat.',
   down: 'The assistant is not running.',
   downNext: 'Your flows and drafts still work. Try again in a minute, or ask an administrator to start the studio assistant.',

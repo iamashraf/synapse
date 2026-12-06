@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -446,6 +447,67 @@ def test_async_rotating_transport_closes_the_old_one_after_the_grace(tmp_path, m
         return closed == [first]
 
     assert asyncio.run(go())
+
+
+@pytest.mark.parametrize("cls", [RotatingTransport, AsyncRotatingTransport])
+def test_rotating_transport_never_pins_a_context_read_before_a_reload(tmp_path, monkeypatch, cls):
+    import asyncio
+    made = []
+    ca = make_pki(tmp_path, NOW)
+    tls = ClientTls(tmp_path / "live" / "agent-client", interval=0)
+    monkeypatch.setattr(cls, "_make", staticmethod(lambda ctx: made.append(ctx) or SimpleNamespace(close=lambda: None)))
+    t = cls(tls, grace=60)
+    write_identity(tmp_path / "live", "agent-client", ca.issue(IDENTITIES["agent"], "client", NOW))
+    real = tls.context
+
+    def stale():  # the reload lands after the context is read and before the version is
+        old = tls._context
+        real()
+        return old
+    monkeypatch.setattr(tls, "context", stale)
+
+    async def go():
+        t._current()
+    asyncio.run(go())
+    assert tls.version == 1 and made[-1] is tls._context
+
+
+def test_rotating_transport_swaps_once_when_two_threads_see_a_reload(monkeypatch):
+    made, entered, arrived = [], threading.Event(), threading.Event()
+
+    def make(ctx):
+        made.append(ctx)
+        if len(made) == 2:  # the first swap: hold it until the second thread is at the swap too
+            entered.set()
+            assert arrived.wait(5)
+        elif len(made) == 3:  # a second swap: the race this test exists for
+            arrived.set()
+        return SimpleNamespace(close=lambda: None)
+
+    tls = SimpleNamespace(version=0, context=lambda: "ctx", current=lambda: ("ctx", tls.version))
+    monkeypatch.setattr(RotatingTransport, "_make", staticmethod(make))
+    t = RotatingTransport(tls, grace=60)
+    tls.version = 1
+    second = threading.Thread(target=t._current)
+
+    class Watched:  # marks the second thread's arrival at the lock, then waits on it
+        def __init__(self, lock):
+            self.lock = lock
+
+        def __enter__(self):
+            if threading.current_thread() is second:
+                arrived.set()
+            return self.lock.__enter__()
+
+        def __exit__(self, *a):
+            return self.lock.__exit__(*a)
+    t._swap = Watched(getattr(t, "_swap", threading.Lock()))
+    first = threading.Thread(target=t._current)
+    first.start()
+    assert entered.wait(5)
+    second.start()
+    first.join(5), second.join(5)
+    assert len(made) == 2
 
 
 # probe

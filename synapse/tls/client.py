@@ -37,11 +37,15 @@ class ClientTls:
         return cls(Path(folder))
 
     def context(self) -> ssl.SSLContext:
+        return self.current()[0]
+
+    def current(self) -> tuple[ssl.SSLContext, int]:
+        """The context and its version, read together: a reload between two reads would pin the old certificate."""
         with self._lock:
             if time.monotonic() - self._checked >= self.interval:
                 self._checked = time.monotonic()
                 self._reload()
-            return self._context
+            return self._context, self.version
 
     def _reload(self) -> None:
         fingerprint = self.folder.fingerprint()
@@ -60,23 +64,24 @@ class ClientTls:
 class RotatingTransport(httpx.BaseTransport):
     def __init__(self, tls: ClientTls, *, grace: float = GRACE_SECONDS) -> None:
         self._tls, self._grace = tls, grace
-        self._ctx = tls.context()
-        self._version = tls.version
+        self._ctx, self._version = tls.current()
         self._inner = self._make(self._ctx)
+        self._swap = threading.Lock()  # two threads seeing one reload build one transport and close the old once
 
     @staticmethod
     def _make(ctx: ssl.SSLContext) -> httpx.BaseTransport:
         return httpx.HTTPTransport(verify=ctx)
 
     def _current(self) -> httpx.BaseTransport:
-        ctx = self._tls.context()
-        if self._tls.version != self._version:
-            old, self._inner = self._inner, self._make(ctx)
-            self._version = self._tls.version
-            timer = threading.Timer(self._grace, old.close)
-            timer.daemon = True
-            timer.start()
-        return self._inner
+        with self._swap:
+            ctx, version = self._tls.current()
+            if version != self._version:
+                old, self._inner = self._inner, self._make(ctx)
+                self._version = version
+                timer = threading.Timer(self._grace, old.close)
+                timer.daemon = True
+                timer.start()
+            return self._inner
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         return self._current().handle_request(request)
@@ -88,8 +93,7 @@ class RotatingTransport(httpx.BaseTransport):
 class AsyncRotatingTransport(httpx.AsyncBaseTransport):
     def __init__(self, tls: ClientTls, *, grace: float = GRACE_SECONDS) -> None:
         self._tls, self._grace = tls, grace
-        self._ctx = tls.context()
-        self._version = tls.version
+        self._ctx, self._version = tls.current()
         self._inner = self._make(self._ctx)
         self._closing: set[asyncio.Task] = set()  # a task with no reference can be collected before it finishes
 
@@ -97,11 +101,11 @@ class AsyncRotatingTransport(httpx.AsyncBaseTransport):
     def _make(ctx: ssl.SSLContext) -> httpx.AsyncBaseTransport:
         return httpx.AsyncHTTPTransport(verify=ctx)
 
-    def _current(self) -> httpx.AsyncBaseTransport:
-        ctx = self._tls.context()
-        if self._tls.version != self._version:
+    def _current(self) -> httpx.AsyncBaseTransport:  # no swap lock: it runs on the one loop thread with no await
+        ctx, version = self._tls.current()
+        if version != self._version:
             old, self._inner = self._inner, self._make(ctx)
-            self._version = self._tls.version
+            self._version = version
             asyncio.get_running_loop().call_later(self._grace, self._close_later, old)
         return self._inner
 

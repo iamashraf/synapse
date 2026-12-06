@@ -4015,12 +4015,37 @@
       "ToolOut": {
         "additionalProperties": false,
         "properties": {
+          "kind": {
+            "enum": [
+              "lookup",
+              "bank_action",
+              "session",
+              "memory",
+              "knowledge",
+              "connector",
+              "control"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "label": {
             "title": "Label",
             "type": "string"
           },
           "name": {
             "title": "Name",
+            "type": "string"
+          },
+          "side_effect": {
+            "enum": [
+              "read",
+              "write"
+            ],
+            "title": "Side Effect",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
             "type": "string"
           },
           "state_changing": {
@@ -4031,7 +4056,10 @@
         "required": [
           "name",
           "label",
-          "state_changing"
+          "state_changing",
+          "kind",
+          "side_effect",
+          "state"
         ],
         "title": "ToolOut",
         "type": "object"

@@ -150,6 +150,9 @@ const parseCatalogueField = object({
   options: optional(arrayOf(str)),
 });
 
+/** synapse.tools.spec.Kind, in the order the canvas picker groups them. */
+export const TOOL_KINDS = ['lookup', 'bank_action', 'session', 'memory', 'knowledge', 'connector', 'control'] as const;
+
 export const parseCatalogue = object({
   stepTypes: field(
     'step_types',
@@ -162,7 +165,17 @@ export const parseCatalogue = object({
     ),
   ),
   agents: arrayOf(object({ id: str, label: str, tools: arrayOf(str), promptVersion: field('prompt_version', nullable(str)) })),
-  tools: arrayOf(object({ name: str, label: str, stateChanging: field('state_changing', bool) })),
+  tools: arrayOf(
+    object({
+      name: str,
+      label: str,
+      stateChanging: field('state_changing', bool),
+      kind: literal(...TOOL_KINDS),
+      sideEffect: field('side_effect', literal('read', 'write')),
+      /** Built-ins are active; a connector tool carries its console state. */
+      state: str,
+    }),
+  ),
   lines: arrayOf(object({ id: str, kind: literal('fixed', 'built'), label: str, text: optional(str) })),
   limits: recordOf(jsonValue),
 });

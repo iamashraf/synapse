@@ -37,6 +37,7 @@ class Catalogue:
     runnable_actions: frozenset[str]  # actions call-state itself may run in an `action` step
     built: tuple[Built, ...] = ()  # lines built by code, only on edges (a step cannot speak one)
     agents: frozenset[str] = frozenset()  # studio agents (ADR 0155): active definitions, prompt composed from the pinned body
+    connectors: frozenset[str] | None = None  # registered connector tools (publish mode); None is load mode (flow.connectors)
 
     def built_line(self, line_id: str) -> Built | None:
         return next((b for b in self.built if b.id == line_id), None)

@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.audit.keys import KeyRing
 from synapse.flow import lines
+from synapse.flow.connectors import ConnectorExportError, publish_catalogue
 from synapse.flow.loader import FlowFormatError, load_text
 from synapse.flow.validate import validate as flow_validate
 from synapse.providers.secrets import read_secret_file
@@ -61,7 +62,11 @@ def _flow(body: dict, active: ActiveSet) -> list[BlockIssue]:
         doc = load_text(json.dumps(body), fmt="json")
     except (FlowFormatError, ValueError, RecursionError):
         return [BlockIssue("flow_format", "", "the flow does not load")]  # no parser text: it may quote the draft
-    return [BlockIssue(i.code, i.step or "", i.message) for i in flow_validate(doc, active.to_flow_catalogue()).issues]
+    try:  # publish mode: a connector tool must be registered in TOOLS_EXPORT
+        cat = publish_catalogue(active.to_flow_catalogue())
+    except ConnectorExportError:
+        return [BlockIssue("tools_export_unreadable", "", "the tools export cannot be read, so connector tools cannot be checked")]
+    return [BlockIssue(i.code, i.step or "", i.message) for i in flow_validate(doc, cat).issues]
 
 
 def _binding(store: Store) -> Callable[[dict, ActiveSet], list[BlockIssue]]:

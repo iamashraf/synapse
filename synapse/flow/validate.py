@@ -5,9 +5,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from synapse import specialists
-from synapse.flow.catalogue import DEFAULT, Catalogue
+from synapse.flow.catalogue import DEFAULT, RESERVED, Catalogue
 from synapse.flow.model import MAX_EVENTS, ActionStep, AgentStep, CollectStep, ConfirmStep, EndStep, FlowDoc, ReviewStep, Step
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
+from synapse.studio.catalogue import FRONT_DOOR_NAMES, PLANNED
+
+# Names a step may never list as a connector tool, even in load mode: built-ins (a studio catalogue may leave one out),
+# front-door tools, the planned open_dispute and the control names.
+NOT_CONNECTORS: frozenset[str] = frozenset(t.name for t in DEFAULT.tools) | FRONT_DOOR_NAMES | PLANNED | RESERVED
 
 # The events each step type must have a target for. Optional families are in PREFIXES_BY_TYPE.
 EVENTS_BY_TYPE: dict[str, frozenset[str]] = {
@@ -200,7 +205,9 @@ def _agent_policy(doc, cat, sid, step, add, prompts, prompts_root) -> None:
     for name in step.tools:
         tool = cat.tool(name)
         if tool is None:
-            add("unknown_tool", sid, f"tool {name} is not in the catalogue")
+            # a connector tool: call-state's connector_call decision is its policy, and a read needs no confirm edge
+            if name in NOT_CONNECTORS or (cat.connectors is not None and name not in cat.connectors):
+                add("unknown_tool", sid, f"tool {name} is not in the catalogue")
             continue
         if step.agent not in tool.agents:
             add("tool_not_for_agent", sid, f"tool {name} is not implemented for agent {step.agent}")

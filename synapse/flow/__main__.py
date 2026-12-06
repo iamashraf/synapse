@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from synapse.flow import lines, simulate, store
-from synapse.flow.catalogue import DEFAULT
+from synapse.flow.connectors import ConnectorExportError, publish_catalogue
 from synapse.flow.loader import FlowFormatError, load_file
 from synapse.flow.validate import validate
 from synapse.prompts.registry import PROMPTS_ROOT
@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None, *, root: Path = store.FLOWS_ROOT, prompt
     who = {"actor": getpass.getuser(), "channel": CHANNEL}
     try:
         return _run(args, who, root, prompts_root)
-    except (ValueError, OSError, FlowFormatError) as e:  # PublishRefused, FlowRegistryError, AuditChainError, bad names
+    except (ValueError, OSError, FlowFormatError, ConnectorExportError) as e:  # PublishRefused, FlowRegistryError, AuditChainError, bad names
         print(f"refused: {e}", file=sys.stderr)
         return 1
 
@@ -64,7 +64,8 @@ def _run(args: argparse.Namespace, who: dict, root: Path, prompts_root: Path) ->
     cmd = args.command
     if cmd == "validate":
         doc, _ = load_file(args.file)
-        issues = [*validate(doc, DEFAULT, prompts_root=prompts_root).issues, *simulate.walk(doc, DEFAULT).issues]
+        cat = publish_catalogue(required=False)  # publish mode when TOOLS_EXPORT is set, else load mode with a warning
+        issues = [*validate(doc, cat, prompts_root=prompts_root).issues, *simulate.walk(doc, cat).issues]
         for i in issues:
             print(f"{i.code}\t{i.step or '-'}\t{i.message}")
         return 1 if issues else 0

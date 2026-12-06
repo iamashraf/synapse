@@ -52,8 +52,9 @@ def test_inactive_prompt_refused(tmp_path):
     assert {("agent_prompt_inactive", "front"), ("agent_prompt_inactive", "lost_card")} <= set(got)
 
 
-def test_unknown_tool():
-    assert ("unknown_tool", "front") in issues(mutate(lambda d: steps(d)["front"]["tools"].append("wire_money")))
+def test_unknown_tool():  # publish mode with nothing registered; load mode (DEFAULT) accepts the name as a connector tool
+    publish = replace(DEFAULT, connectors=frozenset())
+    assert ("unknown_tool", "front") in issues(mutate(lambda d: steps(d)["front"]["tools"].append("wire_money")), publish)
 
 
 def test_tool_for_wrong_agent():
@@ -222,7 +223,7 @@ def test_validate_runs_structure_first_and_reports_both():
     def f(d):
         steps(d)["front"]["on"].pop("timeout")
         steps(d)["front"]["tools"].append("wire_money")
-    report = validate(mutate(f))
+    report = validate(mutate(f), replace(DEFAULT, connectors=frozenset()))
     codes = [i.code for i in report.issues]
     assert not report.ok and codes.index("event_missing") < codes.index("unknown_tool")
 

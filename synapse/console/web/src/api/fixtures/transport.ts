@@ -65,7 +65,7 @@ const wireLine = <T extends { testOnly: boolean; boundAt: string | null }>({ tes
 const wireCatalogue = (c: typeof fixtureCatalogue) => ({
   step_types: c.stepTypes,
   agents: c.agents.map(({ promptVersion, ...rest }) => ({ ...rest, prompt_version: promptVersion })),
-  tools: c.tools.map(({ stateChanging, ...rest }) => ({ ...rest, state_changing: stateChanging })),
+  tools: c.tools.map(({ stateChanging, sideEffect, ...rest }) => ({ ...rest, state_changing: stateChanging, side_effect: sideEffect })),
   lines: c.lines,
   limits: c.limits,
 });

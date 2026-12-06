@@ -339,6 +339,8 @@ export const messages = {
       toolsMine: "This agent's tools",
       toolsNoAgent: "Choose an agent to see its own tools first. All tools are listed below.",
       toolsOther: 'Other tools',
+      toolKinds: { lookup: 'Lookups', bank_action: 'Bank actions', session: 'Session', memory: 'Memory', knowledge: 'Knowledge', connector: 'Connectors', control: 'Call control' },
+      notActive: 'not offered until active',
       toolsCount: (n: number, max: number | undefined) => (max === undefined ? `${String(n)} selected` : `${String(n)} of ${String(max)}`),
       toolsFull: (max: number) => `At most ${String(max)} tools. Untick one first.`,
       toolMissing: (name: string) => `${name} (not in the catalogue)`,

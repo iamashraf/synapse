@@ -9,6 +9,7 @@ A publish needs no push to call-state: it re-checks the flow set's stamp at each
 import json
 import logging
 import math
+import os
 import re
 import threading
 import types
@@ -25,10 +26,12 @@ from synapse import specialists
 from synapse.guard import mask_display
 from synapse.flow import lines, loader, model, simulate, store, validate as flow_validate
 from synapse.flow.catalogue import DEFAULT, Catalogue
+from synapse.flow.connectors import ConnectorExportError, exported, publish_catalogue
 from synapse.flow.graphview import from_graph_view, graph_view
 from synapse.flow.loader import FlowFormatError
 from synapse.flow.lock import LockTimeout
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
+from synapse.tools.spec import builtin_specs
 from synapse.versioned import write_atomic
 from synapse.workers import lines as spoken
 from .auth import Subject, audit, require
@@ -103,6 +106,9 @@ class ToolOut(_Out):
     name: str
     label: str
     state_changing: bool
+    kind: Literal["lookup", "bank_action", "session", "memory", "knowledge", "connector", "control"]
+    side_effect: Literal["read", "write"]
+    state: str  # built-ins are active; a connector tool carries the export's state
 
 
 class LineKindOut(_Out):
@@ -322,14 +328,38 @@ def catalogue(prompts_root: Path, cat: Catalogue = DEFAULT) -> dict:
         "step_types": step_types(),
         "agents": [{"id": a, "label": _label(a), "tools": sorted(t.name for t in cat.tools if a in t.agents),
                     "prompt_version": _prompt_version(a, prompts_root)} for a in agents],
-        "tools": [{"name": t.name, "label": _label(t.name), "state_changing": t.state_changing}
-                  for t in sorted(cat.tools, key=lambda t: t.name)],
+        "tools": sorted(_builtin_entries(cat) + _connector_entries(cat), key=lambda t: t["name"]),
         "lines": [{"id": i, "kind": "fixed" if isinstance(t, str) else "built", "label": _label(i),
                    **({"text": t} if isinstance(t, str) else {})} for i, t in texts.items()],
         "limits": {"max_steps": model.MAX_STEPS, "max_events": model.MAX_EVENTS, "max_tools": model.MAX_TOOLS,
                    "max_bytes": model.MAX_BYTES, "max_depth": model.MAX_DEPTH, "layout_max_bytes": LAYOUT_MAX,
                    "reason_max": REASON_MAX},
     }
+
+
+def _builtin_entries(cat: Catalogue) -> list[dict]:
+    specs = builtin_specs()
+    out = []
+    for t in cat.tools:
+        s = specs.get(t.name)  # None: a studio tool under its own name; its kind is not in the flow catalogue
+        kind = s.kind if s else "bank_action" if t.state_changing else "lookup"
+        side = s.side_effect if s else "write" if t.state_changing else "read"
+        out.append({"name": t.name, "label": _label(t.name), "state_changing": t.state_changing, "kind": kind,
+                    "side_effect": side, "state": "active"})
+    return out
+
+
+def _connector_entries(cat: Catalogue) -> list[dict]:
+    """The connector tools in TOOLS_EXPORT that a step could list. No or an unreadable export: none."""
+    path = os.environ.get("TOOLS_EXPORT")
+    try:
+        tools = exported(path) if path else {}
+    except ConnectorExportError:
+        log.warning(json.dumps({"event": "tools_export_unreadable"}))
+        return []
+    return [{"name": n, "label": _label(n), "state_changing": False, "kind": "connector", "side_effect": "read", "state": s}
+            for n, s in tools.items()
+            if model.NAME_ID.fullmatch(n) and n not in flow_validate.NOT_CONNECTORS and cat.tool(n) is None]
 
 
 # ---- helpers -----------------------------------------------------------------------------------------------------
@@ -423,7 +453,17 @@ def _issue(i: flow_validate.Issue) -> dict:
 
 
 def _check_doc(cfg: FlowsConfig, graph: dict) -> tuple[model.FlowDoc | None, list[dict], dict]:
-    return check_graph(graph, DEFAULT, cfg.prompts_root)
+    return publish_check(graph, DEFAULT, cfg.prompts_root)
+
+
+def publish_check(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT) -> tuple[model.FlowDoc | None, list[dict], dict]:
+    """check_graph in publish mode: a connector tool must be registered in TOOLS_EXPORT, and an unreadable export is one issue."""
+    try:
+        cat = publish_catalogue(cat)
+    except ConnectorExportError:
+        return None, [{"code": "tools_export_unreadable", "severity": "error",
+                       "message": "The tools export cannot be read, so connector tools cannot be checked."}], {"edges": 0, "covered": 0}
+    return check_graph(graph, cat, prompts_root)
 
 
 def check_graph(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT) -> tuple[model.FlowDoc | None, list[dict], dict]:

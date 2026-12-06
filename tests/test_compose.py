@@ -268,10 +268,13 @@ def test_default_stack_sets_no_connector_variable_and_no_tools_volume():
 
 def test_demo_overlay_sets_both_connector_variables_on_exactly_agent_console_and_callstate():
     demo = demo_doc()["services"]
-    assert {n for n, s in demo.items() if any(v in s.get("environment", {}) for v in TOOLS_VARS)} == {"agent", "console", "callstate"}
+    assert {n for n, s in demo.items() if any(v in s.get("environment", {}) for v in TOOLS_VARS)} == {"agent", "console", "callstate", "studio"}
     for n in ("agent", "console", "callstate"):
         assert all(v in demo[n]["environment"] for v in TOOLS_VARS), n
     assert demo["agent"]["environment"]["TOOLS_EXPORT"] == demo["console"]["environment"]["TOOLS_EXPORT"] == f"{EXPORT_DIR}/tools-export.json"
+    # studio validates a flow draft in publish mode: the registered names only, read-only, and no connector hosts
+    assert demo["studio"]["environment"]["TOOLS_EXPORT"] == f"{EXPORT_DIR}/tools-export.json"
+    assert "CONSOLE_CONNECTORS_FILE" not in demo["studio"]["environment"] and demo["studio"]["volumes"] == [f"tools-export:{EXPORT_DIR}:ro"]
     assert demo["agent"]["environment"]["CONSOLE_CONNECTORS_FILE"] == demo["console"]["environment"]["CONSOLE_CONNECTORS_FILE"]
 
 

@@ -7,7 +7,7 @@ from synapse.console import __main__ as cli
 from synapse.knowledge.settings import load_settings
 
 URL = "/api/retrieval/settings"
-BODY = {"top_k": 5, "temperature": 0.1, "top_p": None, "citation_required": True}
+BODY = {"top_k": 5, "temperature": None, "top_p": None, "citation_required": True}
 
 
 def served_app(monkeypatch, tmp_path, settings):
@@ -36,6 +36,16 @@ def test_env_file_is_served_and_a_put_round_trips(monkeypatch, tmp_path):
     assert c.put(f"{URL}/general_help", json=BODY, headers=h).status_code == 200
     assert load_settings(f)["general_help"].top_k == 5
     assert c.get(URL).json()["items"][0]["settings"]["top_k"] == 5
+
+
+def test_the_real_entry_reads_the_serving_model(monkeypatch, tmp_path):
+    """deploy/providers.toml serves knowledge answers on Claude, which refuses temperature: not offered, not saved."""
+    monkeypatch.delenv("SYNAPSE_MODEL_PROFILE", raising=False)
+    monkeypatch.delenv("SYNAPSE_PROVIDERS_FILE", raising=False)
+    c, h = admin(served_app(monkeypatch, tmp_path, tmp_path / "knowledge_settings.json"))
+    assert c.get(URL).json()["sampling"] is False
+    r = c.put(f"{URL}/general_help", json={**BODY, "temperature": 0.1}, headers=h)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "sampling_unsupported"
 
 
 def test_unset_env_stays_503(monkeypatch, tmp_path):

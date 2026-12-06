@@ -7,6 +7,7 @@ const p = messages.problem;
 export function saveProblem(error: unknown): string {
   if (!isApiError(error)) return p.other;
   if (error.code === 'citation_mandatory') return p.citation;
+  if (error.code === 'sampling_unsupported') return p.sampling;
   if (error.status === 422) return p.invalid;
   if (error.status === 403) return p.forbidden;
   if (error.status === 503) return p.unavailable;
@@ -15,10 +16,11 @@ export function saveProblem(error: unknown): string {
 
 export interface Draft { readonly topK: string; readonly temperature: string; readonly topP: string; readonly citation: boolean }
 
-/** The wire body for a draft, or the first problem with it. Mirrors the server's bounds; the server still decides. */
-export function toBody(d: Draft): { readonly body: { top_k: number; temperature: number | null; top_p: number | null; citation_required: boolean } } | { readonly problem: string } {
+/** The wire body for a draft, or the first problem with it. Mirrors the server's bounds; the server still decides.
+ *  Without `sampling` (the model refuses temperature and top-p) both go as null, so an old saved value is cleared. */
+export function toBody(d: Draft, sampling: boolean): { readonly body: { top_k: number; temperature: number | null; top_p: number | null; citation_required: boolean } } | { readonly problem: string } {
   const k = d.topK.trim() === '' ? NaN : Number(d.topK);
-  const opt = (s: string) => (s.trim() === '' ? null : Number(s));
+  const opt = (s: string) => (!sampling || s.trim() === '' ? null : Number(s));
   const t = opt(d.temperature);
   const tp = opt(d.topP);
   if (!Number.isInteger(k) || k < 1 || k > 6) return { problem: p.topK };

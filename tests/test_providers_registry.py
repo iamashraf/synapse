@@ -305,3 +305,15 @@ def test_anthropic_base_url_in_the_environment_is_refused_when_it_is_neither_def
 def test_the_environment_url_does_not_matter_to_a_role_on_an_entry_that_is_not_anthropic():
     p = providers({"o": compat()}, roles={"voice": {"provider": "o"}}, env={"ANTHROPIC_BASE_URL": EVIL})
     assert "ANTHROPIC_BASE_URL" not in " ".join(p.startup_check(["voice"]).reasons("voice"))
+
+
+def test_sampling_is_refused_by_claude_and_accepted_by_other_kinds_unless_declared():
+    p = providers({"loc": compat(**FULL), "loc-off": compat(**FULL, sampling=False), "oai": {"kind": "openai", "model": "gpt-x", "secret_file": "/k"}})
+    assert [effective(p.cfg.providers[n]).sampling for n in ("claude", "loc", "loc-off", "oai")] == [False, True, False, True]
+
+
+def test_sampling_needs_the_entry_and_every_fallback_to_accept_it():
+    assert not providers().accepts_sampling("voice", "front_door")
+    assert providers({"loc": compat(**FULL)}, roles={"voice": {"provider": "loc"}}).accepts_sampling("voice", "front_door")
+    mixed = providers({"loc": compat(**FULL)}, roles={"voice": {"provider": "loc", "fallback": ["claude"]}})
+    assert not mixed.accepts_sampling("voice", "front_door")

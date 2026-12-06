@@ -84,6 +84,7 @@ class CallDeps:
     knowledge: "KnowledgeClient | None" = None  # the knowledge service client; None when there is none (a knowledge agent then refuses)
     engine: object | None = None  # the flow engine, when call-state holds a flow for this call; None: the old path
     provider_report: object = None  # the worker's start-up check of the model roles (None: not checked)
+    sampling: bool = False  # the call's model accepts temperature and top_p (knowledge settings); False: neither is ever sent
     forgotten: bool = False  # the caller's data was deleted on this call: nothing of it is saved at hang-up
     embedder: "Embedder | None" = None  # the voiceprint model, loaded once per process; None: voice verification is unavailable
     enrol_offered: bool = False  # the voice-enrolment question was asked (or ruled out) on this call: once only

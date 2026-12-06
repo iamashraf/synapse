@@ -400,6 +400,8 @@ export const resetFixtureDrafts = (): void => { savedDrafts = {}; stateChanges =
 /** Retrieval settings saved in this session, keyed by scope (wire shape). */
 const retrievalDefault: RetrievalBody = { top_k: 3, temperature: null, top_p: null, citation_required: true };
 let retrievalSaved: Readonly<Record<string, RetrievalBody>> = {};
+/** The fixture's model is Claude, which refuses temperature and top-p (synapse/providers/capabilities.py). */
+export const RETRIEVAL_SAMPLING = false as boolean;
 export const RETRIEVAL_SCOPES: readonly { readonly scope: string; readonly citation_locked: boolean }[] = [
   { scope: 'general_help', citation_locked: false }, { scope: 'products_loans', citation_locked: true },
 ];

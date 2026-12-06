@@ -24,6 +24,7 @@ export const messages = {
     topP: 'Top-p must be above 0 and at most 1.',
     both: 'Set temperature or top-p, not both.',
     citation: 'Citations cannot be switched off for this specialist.',
+    sampling: 'The model that answers does not take temperature or top-p. Leave both empty.',
     invalid: 'The server refused these values. Check each field.',
     unavailable: 'Settings are not configured on this console, so nothing was saved.',
     forbidden: 'Only an administrator can change these settings.',

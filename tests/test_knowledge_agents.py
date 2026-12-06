@@ -206,9 +206,21 @@ def test_service_settings_reach_the_model_call_and_the_citation_check(tmp_path, 
     """The search answer's settings block: temperature goes to the model request; citation_required false lets a figure-free sentence through."""
     h = kharness(tmp_path, knowledge={Q: {**SWIFT, "settings": {"temperature": 0.2, "citation_required": False}}},
                  responses=[say(Q, "Payments abroad go through the international desk.")])
+    h.deps.sampling = True  # a model that accepts temperature (a local one)
     h.run(Q)
     assert h.assistant_texts()[-1] == "Payments abroad go through the international desk."
     assert h.llm.extra_kwargs[-1] == {"extra_body": {"temperature": 0.2}}
+    assert h.knowledge_log()[-1]["temperature"] == 0.2
+
+
+def test_a_saved_temperature_is_not_sent_to_a_model_that_refuses_it(tmp_path, placement):
+    """An old settings file still holds a temperature; the call's model (Claude) refuses it: nothing is sent or recorded."""
+    h = kharness(tmp_path, knowledge={Q: {**SWIFT, "settings": {"temperature": 0.2, "citation_required": False}}},
+                 responses=[say(Q, "Payments abroad go through the international desk.")])
+    h.run(Q)
+    assert h.assistant_texts()[-1] == "Payments abroad go through the international desk."
+    assert not isinstance(h.llm.extra_kwargs[-1], dict)
+    assert "temperature" not in h.knowledge_log()[-1]
 
 
 def test_defaults_send_no_sampling_and_keep_citations_required(tmp_path, placement):

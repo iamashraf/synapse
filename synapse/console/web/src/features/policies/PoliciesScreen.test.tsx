@@ -14,13 +14,16 @@ describe('policy settings form checks', () => {
     [{ temperature: '1.1' }, /Temperature/], [{ temperature: '-1' }, /Temperature/], [{ topP: '0' }, /Top-p/], [{ topP: '2' }, /Top-p/],
     [{ temperature: '0.5', topP: '0.5' }, /not both/],
   ])('refuses %j', (over, text) => {
-    const out = toBody({ ...d, ...over });
+    const out = toBody({ ...d, ...over }, true);
     expect('problem' in out && out.problem).toMatch(text);
   });
   it('accepts the edges', () => {
-    expect('body' in toBody({ ...d, topK: '6', temperature: '1' })).toBe(true);
-    expect('body' in toBody({ ...d, topK: '1', temperature: '0' })).toBe(true);
-    expect('body' in toBody({ ...d, topP: '1' })).toBe(true);
+    expect('body' in toBody({ ...d, topK: '6', temperature: '1' }, true)).toBe(true);
+    expect('body' in toBody({ ...d, topK: '1', temperature: '0' }, true)).toBe(true);
+    expect('body' in toBody({ ...d, topP: '1' }, true)).toBe(true);
+  });
+  it('sends neither sampler to a model that refuses them, even one an old file still holds', () => {
+    expect(toBody({ ...d, temperature: '0.3', topP: '0.9' }, false)).toEqual({ body: { top_k: 3, temperature: null, top_p: null, citation_required: true } });
   });
 });
 
@@ -35,6 +38,14 @@ describe('policies page', () => {
     await userEvent.click(p.getByRole('button', { name: 'Save settings for General help' }));
     expect(await screen.findByText('General help settings saved.')).toBeTruthy();
     await waitFor(async () => { expect((await panel('General help')).getByRole<HTMLInputElement>('textbox', { name: /Passages per answer/ }).value).toBe('5'); });
+  });
+
+  it('does not offer temperature or top-p when the model refuses them', async () => {
+    setFixtureUser('admin');
+    renderApp('/policies');
+    const p = await panel('General help');
+    expect(p.queryByRole('textbox', { name: /Temperature/ })).toBeNull();
+    expect(p.queryByRole('textbox', { name: /Top-p/ })).toBeNull();
   });
 
   it('says what is wrong before sending an out-of-range value', async () => {

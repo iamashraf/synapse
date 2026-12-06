@@ -11,7 +11,7 @@ import { fixtureApprovalList, fixtureClaim, fixtureCoach, fixtureCorrect, fixtur
 import { fixtureLatency, getFixtureUser } from './control';
 import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureReject, currentLines,
-  currentRetrieval, fixtureSaveRetrieval, RETRIEVAL_SCOPES, fixtureUsers, fixtureValidate,
+  currentRetrieval, fixtureSaveRetrieval, RETRIEVAL_SAMPLING, RETRIEVAL_SCOPES, fixtureUsers, fixtureValidate,
 } from './data';
 import type { RetrievalBody, BindBody, DraftBody, FlowGraph, Me, PresenceAck } from '../types';
 
@@ -256,7 +256,7 @@ const routes: readonly Route[] = [
     fixtureBind(line.id, flow, version, number);
     return { status: 200, body: { ...wireLine({ ...line, flow, version, ...(number === undefined ? {} : { number }), boundAt: new Date().toISOString() }), can: can(permissions, 'lines.read', 'lines.bind') } };
   }, 'lines.bind'),
-  route('GET', '/api/retrieval/settings', () => ({ status: 200, body: { items: currentRetrieval() } }), 'retrieval.read'),
+  route('GET', '/api/retrieval/settings', () => ({ status: 200, body: { items: currentRetrieval(), sampling: RETRIEVAL_SAMPLING } }), 'retrieval.read'),
   // The same rules as synapse/console/retrieval_api.py: the bounds, one sampler, a financial scope keeps its citations.
   route('PUT', '/api/retrieval/settings/{scope}', ({ params, body }) => {
     const scope = RETRIEVAL_SCOPES.find((s) => s.scope === params['scope']);
@@ -268,6 +268,7 @@ const routes: readonly Route[] = [
       return failure(422, 'invalid_request', 'The request has the wrong shape.');
     }
     if (scope.citation_locked && !c) return failure(422, 'citation_mandatory', 'Answers for this scope must always carry a citation.');
+    if (!RETRIEVAL_SAMPLING && (t !== null || p !== null)) return failure(422, 'sampling_unsupported', 'The model that answers knowledge questions does not accept temperature or top-p. Leave both empty.');
     const settings = { top_k: k, temperature: t, top_p: p, citation_required: c };
     fixtureSaveRetrieval(scope.scope, settings);
     return { status: 200, body: { scope: scope.scope, settings } };

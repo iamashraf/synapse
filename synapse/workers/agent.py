@@ -291,7 +291,7 @@ async def entrypoint(ctx: JobContext):
                                 caller_sid=lambda: client.caller_sid)
     client.origin = "chat" if channel == "chat" else "voice"
     deps = CallDeps(call_id, client, memory, evidence=evidence, knowledge=knowledge,
-                    provider_report=ctx.proc.userdata.get("providers"), channel=channel,
+                    provider_report=ctx.proc.userdata.get("providers"), channel=channel, sampling=ctx.proc.userdata.get("sampling", False),
                     embedder=ctx.proc.userdata.get("embedder"))
     # the page opens the PIN pad on this attribute (a voice call has no event stream); the value is "pin" or "", never text
     deps.publish_expect = lambda kind: ctx.room.local_participant.set_attributes({"synapse.expect": kind})

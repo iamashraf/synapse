@@ -173,6 +173,11 @@ class Providers:
             thinking=setting("thinking", "default"), effort=setting("effort", None), caching=setting("caching", False),
             reasoning_effort=e.reasoning_effort, forced_tool_via=e.forced_tool_via, escalate=first("escalate"))
 
+    def accepts_sampling(self, role: str, agent: str | None = None) -> bool:
+        """temperature and top_p may be sent: the role's entry and every fallback accept them (a fallback may answer the same request)."""
+        r = self.resolve(role, agent)
+        return all(effective(self.cfg.providers[n]).sampling for n in (r.entry_name, *r.fallback))
+
     def _foreign_base_url_in_env(self) -> bool:
         """ANTHROPIC_BASE_URL redirects the SDK, with the login token or key. It is accepted only when unset or empty,
         exactly the Anthropic default (a trailing slash tolerated), or exactly a base_url the providers file declares on

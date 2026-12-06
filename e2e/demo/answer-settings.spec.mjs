@@ -1,7 +1,7 @@
-// Demo answer-settings (KB04): the admin changes how a knowledge specialist searches and writes (passages per answer, temperature), is refused bad values, sees citations
-// locked for the financial specialist, and puts everything back. One seat: admin, on /policies. Storyboard: demos/answer-settings/README.md.
+// Demo answer-settings (KB04): the admin changes how many passages a knowledge specialist reads, sees temperature and top-p are not offered (the
+// answering model, Claude, refuses them), is refused a bad value, sees citations locked for the financial specialist, and puts everything back. One seat: admin, on /policies. Storyboard: demos/answer-settings/README.md.
 // CURRENT product (ADR 0029): a saved change applies to the NEXT question with no restart, so a take must not run beside an answer take (README, State).
-// Writes: two saves on General help (new values, then the originals back). `finally` restores the originals through the API if the take stopped half way.
+// Writes: two saves on General help (a new top-k, then the original back). `finally` restores the originals through the API if the take stopped half way.
 // The refusals are the console's own checks before anything is sent (features/policies/problem.ts); the server enforces the same bounds.
 // Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 runs everything on the fixture console (no write reaches a stack).
 // Live: refuses without DEMO_CONFIRM=1. Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md npx playwright test -c demo/playwright.config.mjs --headed demo/answer-settings.spec.mjs
@@ -16,7 +16,7 @@ import { mark } from './kb-lib.mjs';
 const ID = 'answer-settings';
 const SCOPE = 'general_help';
 
-test(`${ID} answer settings: passages per answer, temperature, refusals, citations locked, restored`, async ({ kase }) => {
+test(`${ID} answer settings: passages per answer, no sampling for this model, refusal, citations locked, restored`, async ({ kase }) => {
   test.setTimeout(10 * 60 * 1000);
   if (!fixtureRunOk(FIXTURES, CONSOLE) && process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this saves General help retrieval settings on the live stack (and puts them back). Set DEMO_CONFIRM=1.');
   const lines = loadLines(ID);
@@ -38,10 +38,10 @@ test(`${ID} answer settings: passages per answer, temperature, refusals, citatio
     await mark(a);
     await a.bringToFront();
     const gh = a.getByRole('region', { name: 'General help' }), pl = a.getByRole('region', { name: 'Products and loans' });
-    const topk = gh.getByRole('textbox', { name: /Passages per answer/ }), temp = gh.getByRole('textbox', { name: /^Temperature/ }), topp = gh.getByRole('textbox', { name: /^Top-p/ });
+    const topk = gh.getByRole('textbox', { name: /Passages per answer/ });
     const save = gh.getByRole('button', { name: 'Save settings for General help' });
     await expect(topk).toBeVisible({ timeout: 30000 });
-    const was = { topk: await topk.inputValue(), temp: await temp.inputValue(), topp: await topp.inputValue() };
+    const was = { topk: await topk.inputValue() };
     const nextK = was.topk === '3' ? '4' : '3';
     const n = narrator(kase, lines, { page: a, seat: 'admin', dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 });
     const setField = async (loc, text) => { await loc.click(); await loc.press('ControlOrMeta+a'); if (text === '') await loc.press('Backspace'); else await typeSlow(a, text); };
@@ -58,16 +58,15 @@ test(`${ID} answer settings: passages per answer, temperature, refusals, citatio
       await chapterCard(a, n, { num: 1, title: 'The settings', subtitle: 'One panel for each knowledge specialist' }, { ms: 2400 });
       await n.point('panels', gh, { hold: 2200 });
       await n.point('topk', box(topk), { pad: 2, hold: 2200 });
-      await n.point('temp', box(temp), { pad: 2, hold: 2200 });
+      await expect(gh.getByRole('textbox', { name: /^(Temperature|Top-p)/ }), 'not offered: the answering model refuses them').toHaveCount(0);
+      await n.point('no-temp', gh, { hold: 2600 });
       await n.point('locked', box(pl.getByText('Always required here', { exact: false })), { pad: 2, hold: 3000 });
     });
 
-    await test.step('2 change two values', async () => {
+    await test.step('2 change a value', async () => {
       await chapterCard(a, n, { num: 2, title: 'Change and save', subtitle: 'General help' }, { ms: 2400 });
-      if (was.topp !== '') await setField(topp, ''); // the server takes temperature or top-p, not both: the original top-p is put back in step 4
       await n.show('set-topk', box(topk), () => setField(topk, nextK), { pad: 2, actAt: 1200, hold: 800 });
-      await n.show('set-temp', box(temp), () => setField(temp, '0.3'), { pad: 2, actAt: 1200, hold: 800 });
-      logWrite(kase.dir, `save General help: top-k ${nextK}, temperature 0.3 (originals ${JSON.stringify(was)})`);
+      logWrite(kase.dir, `save General help: top-k ${nextK} (originals ${JSON.stringify(was)})`);
       await n.show('save', save, () => save.click(), { actAt: 1000, hold: 800 });
       const saved = a.getByText('General help settings saved.');
       await expect(saved, 'the save is confirmed').toBeVisible({ timeout: 15000 });
@@ -75,27 +74,19 @@ test(`${ID} answer settings: passages per answer, temperature, refusals, citatio
       await n.say('saved'); // no spotlight: the toast leaves before the line ends
     });
 
-    await test.step('3 bad values are refused', async () => {
-      await chapterCard(a, n, { num: 3, title: 'Bad values', subtitle: 'Refused with a reason' }, { ms: 2400 });
+    await test.step('3 a bad value is refused', async () => {
+      await chapterCard(a, n, { num: 3, title: 'A bad value', subtitle: 'Refused with a reason' }, { ms: 2400 });
       const alert = gh.getByRole('alert');
       await n.show('bad-topk', box(topk), () => setField(topk, '9'), { pad: 2, actAt: 1000, hold: 600 });
       await save.click();
       await expect(alert).toContainText('whole number from 1 to 6');
-      await n.point('bad-topk-says', alert, { pad: 2, hold: 2500 });
-      await setField(topk, nextK);
-      await n.show('bad-both', box(topp), () => setField(topp, '0.9'), { pad: 2, actAt: 1000, hold: 600 });
-      await save.click();
-      await expect(alert).toContainText('temperature or top-p, not both');
       await kase.shot(a, '02-refused');
-      await n.point('bad-both-says', alert, { pad: 2, hold: 2800 });
-      await setField(topp, '');
+      await n.point('bad-topk-says', alert, { pad: 2, hold: 2500 });
     });
 
     await test.step('4 put it back', async () => {
       await chapterCard(a, n, { num: 4, title: 'Restore', subtitle: 'The originals, saved again' }, { ms: 2400 });
       await n.show('restore-topk', box(topk), () => setField(topk, was.topk), { pad: 2, actAt: 1000, hold: 600 });
-      await n.show('restore-temp', box(temp), () => setField(temp, was.temp), { pad: 2, actAt: 1000, hold: 600 });
-      if (was.topp !== '') await setField(topp, was.topp);
       logWrite(kase.dir, 'save General help: the originals back');
       const again = await n.say('restore-save', { wait: false }); // the save and the reload are on screen
       await save.click();
@@ -103,24 +94,22 @@ test(`${ID} answer settings: passages per answer, temperature, refusals, citatio
       await a.reload();
       if (FIXTURES) await useRole(a, 'admin'); // the fixture user lives in memory: a reload drops it (and the fixture's saved values)
       await expect(topk).toHaveValue(was.topk, { timeout: 30000 });
-      await expect(temp).toHaveValue(was.temp);
-      await expect(topp).toHaveValue(was.topp);
       await again.done();
       await n.point('restored', gh, { hold: 2800 });
       await pause(a, 500);
       await card(a, { title: 'Answer settings', subtitle: 'What this does not show: the answers these settings shape, or switching citations off for General help.', tag: 'Demo data' }, { n, say: ['limits', 'next'], keep: true });
     });
-    if (orig) { // the stack agrees the originals are back
+    if (orig) { // the stack agrees the originals are back (a temperature an old file held is cleared: this model refuses it)
       const now = (await (await api('/retrieval/settings')).json()).items.find((i) => i.scope === SCOPE).settings;
-      expect(now, 'the stack holds the original settings again').toEqual(orig);
+      expect(now, 'the stack holds the original settings again').toEqual({ ...orig, temperature: null, top_p: null });
     }
   } finally {
     try {
       if (orig && hdr) {
         const now = (await (await api('/retrieval/settings')).json()).items.find((i) => i.scope === SCOPE)?.settings;
-        if (JSON.stringify(now) !== JSON.stringify(orig)) {
+        if (now?.top_k !== orig.top_k) {
           logWrite(kase.dir, 'restore General help through the API (the take stopped early)');
-          await api(`/retrieval/settings/${SCOPE}`, { method: 'PUT', data: { top_k: orig.top_k, temperature: orig.temperature, top_p: orig.top_p, citation_required: orig.citation_required } });
+          await api(`/retrieval/settings/${SCOPE}`, { method: 'PUT', data: { top_k: orig.top_k, temperature: null, top_p: null, citation_required: orig.citation_required } });
         }
       }
     } finally { writeCueLog(kase.dir, log); }

@@ -2,6 +2,7 @@
 
 The settings file IS the store: the same JSON the knowledge service loads from KNOWLEDGE_SETTINGS at start, so the console
 validates with the service's own RetrievalSettings and a value the console accepts can never stop the service starting.
+temperature and top_p are offered only when the model that speaks knowledge answers accepts them (RetrievalConfig.sampling).
 A saved change is picked up by the knowledge service on its next request, with no restart. The index type is one service-wide switch (KNOWLEDGE_INDEX_TYPE), not a scope setting.
 """
 import json
@@ -24,6 +25,7 @@ CITATION_LOCKED = frozenset({"products_loans"})   # rates, fees and limits are f
 @dataclass(frozen=True)
 class RetrievalConfig:
     path: Path | None = None   # the file named by KNOWLEDGE_SETTINGS on the service; None: not configured
+    sampling: bool = False   # the serving model accepts temperature and top_p (synapse.knowledge.settings.sampling_offered)
 
 
 class SettingsIn(RetrievalSettings):
@@ -45,7 +47,7 @@ def build_router(cfg: RetrievalConfig) -> APIRouter:
     def list_settings(_: Subject = Depends(require("retrieval.read"))):
         have = current()
         return {"items": [{"scope": s, "settings": have.get(s, RetrievalSettings()).model_dump(), "citation_locked": s in CITATION_LOCKED}
-                          for s in SCOPES]}
+                          for s in SCOPES], "sampling": cfg.sampling}
 
     @r.put("/retrieval/settings/{scope}")
     def put_settings(scope: str, body: SettingsIn, request: Request, who: Subject = Depends(require("retrieval.write"))):
@@ -55,6 +57,10 @@ def build_router(cfg: RetrievalConfig) -> APIRouter:
         if scope in CITATION_LOCKED and not body.citation_required:
             audit(ctx, who.user.id, "retrieval.update", res, "refused", "citation_mandatory")
             raise ApiError(422, "citation_mandatory", "Answers for this scope must always carry a citation.")
+        if not cfg.sampling and (body.temperature is not None or body.top_p is not None):
+            audit(ctx, who.user.id, "retrieval.update", res, "refused", "sampling_unsupported")
+            raise ApiError(422, "sampling_unsupported", "The model that answers knowledge questions does not accept temperature or "
+                                                        "top-p. Leave both empty.")
         have = current()   # after validation: a refusal never depends on the store
         audit(ctx, who.user.id, "retrieval.update", res, "attempt", "ok")
         raw = {k: v.model_dump(mode="json") for k, v in have.items()} | {scope: body.model_dump(mode="json")}

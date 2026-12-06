@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from synapse import serving
+from synapse.knowledge.settings import sampling_offered
 from synapse.providers.secrets import check_secret_env
 from .answers_api import AnswersConfig
 from .documents_api import DocumentsConfig
@@ -80,7 +81,7 @@ def retrieval_config(env=os.environ) -> RetrievalConfig:
         return RetrievalConfig()
     if not Path(p).parent.is_dir():
         raise SystemExit("KNOWLEDGE_SETTINGS names a file in a folder that does not exist")
-    return RetrievalConfig(Path(p))
+    return RetrievalConfig(Path(p), sampling_offered())
 
 
 def calls_config() -> CallsConfig | None:

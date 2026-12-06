@@ -1,8 +1,8 @@
-# answer-settings: how many passages an answer reads, and how freely it is written
+# answer-settings: how many passages an answer reads
 
 > Status: not recorded. Authored 2026-11-30 and never run: no live take, no fixture dry run. The spec and the narration are written against the current product. Times are filled in after the first accepted take.
 
-An admin changes two settings for the General help specialist, passages per answer and temperature. A saved change applies to the next question with no restart. Bad values are refused with a reason, citations are locked on for Products and loans, and the originals are put back. One seat: the admin, on `/policies`. About 1.75 minutes, 20 narrated lines.
+An admin changes passages per answer for the General help specialist. A saved change applies to the next question with no restart. Temperature and top-p are not offered, because the model that answers (Claude) refuses them. A bad value is refused with a reason, citations are locked on for Products and loans, and the original is put back. One seat: the admin, on `/policies`. About 1.5 minutes, 16 narrated lines.
 
 ## Current product
 
@@ -12,12 +12,12 @@ Written against the current product (`/policies`, ADR 0029). The refusals shown 
 
 | Chapter | On screen | Function ids |
 |---|---|---|
-| 1 The settings | One panel per specialist; Passages per answer (1 to 6), Temperature (0 to 1); Products and loans: "Always required here" | KN9, KN10 |
-| 2 Change and save | Passages and temperature changed on General help; "General help settings saved." | KN9 |
-| 3 Bad values | Nine passages: "must be a whole number from 1 to 6"; top-p with temperature: "Set temperature or top-p, not both." | KN9 |
-| 4 Restore | The originals typed back and saved; after a reload the panel shows them; the stack reports them again | KN9 |
+| 1 The settings | One panel per specialist; Passages per answer (1 to 6); no Temperature or Top-p field for this model; Products and loans: "Always required here" | KN9, KN10 |
+| 2 Change and save | Passages changed on General help; "General help settings saved." | KN9 |
+| 3 A bad value | Nine passages: "must be a whole number from 1 to 6" | KN9 |
+| 4 Restore | The original typed back and saved; after a reload the panel shows it; the stack reports it again | KN9 |
 
-The spec asserts each save toast, both refusal texts, the reloaded values, and, live, that the stack's General help settings equal what they were before. `finally` restores them through the API when a take stops half way.
+The spec asserts each save toast, that no Temperature or Top-p field is shown, the refusal text, the reloaded values, and, live, that the stack's General help settings equal what they were before. `finally` restores them through the API when a take stops half way.
 
 ## What it does not show
 
@@ -29,7 +29,7 @@ The spec asserts each save toast, both refusal texts, the reloaded values, and, 
 
 | Change | Lasts | Clean up |
 |---|---|---|
-| General help top-k and temperature, then restored (two saves, both in the audit log) | Minutes | Restored by the spec; `finally` restores through the API |
+| General help top-k, then restored (two saves, both in the audit log). A temperature an old settings file held is cleared by the first save | Minutes | Restored by the spec; `finally` restores through the API |
 | Nothing else | - | - |
 
 ## Seats and logins

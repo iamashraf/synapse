@@ -24,7 +24,7 @@ function Scopes() {
   if (query.data) {
     return (
       <>
-        {query.data.items.map((item) => <ScopePanel key={item.scope} item={item} />)}
+        {query.data.items.map((item) => <ScopePanel key={item.scope} item={item} sampling={query.data.sampling} />)}
         <p className="muted">{m.indexNote}</p>
       </>
     );
@@ -33,7 +33,7 @@ function Scopes() {
   return <SkeletonRows label={m.loading} />;
 }
 
-function ScopePanel({ item }: { readonly item: RetrievalItem }) {
+function ScopePanel({ item, sampling }: { readonly item: RetrievalItem; readonly sampling: boolean }) {
   const client = useQueryClient();
   const { push } = useToast();
   const s = item.settings;
@@ -51,7 +51,7 @@ function ScopePanel({ item }: { readonly item: RetrievalItem }) {
   });
   const set = (patch: Partial<Draft>) => { setDraft({ ...draft, ...patch }); setProblem(null); };
   const submit = () => {
-    const out = toBody(draft);
+    const out = toBody(draft, sampling);
     if ('problem' in out) setProblem(out.problem);
     else save.mutate(out.body);
   };
@@ -61,12 +61,16 @@ function ScopePanel({ item }: { readonly item: RetrievalItem }) {
       <Field label={m.fields.topK.label} hint={m.fields.topK.hint}>
         {(c) => <Input {...c} inputMode="numeric" value={draft.topK} onChange={(e) => { set({ topK: e.target.value }); }} />}
       </Field>
-      <Field label={m.fields.temperature.label} hint={m.fields.temperature.hint}>
-        {(c) => <Input {...c} inputMode="decimal" value={draft.temperature} onChange={(e) => { set({ temperature: e.target.value }); }} />}
-      </Field>
-      <Field label={m.fields.topP.label} hint={m.fields.topP.hint}>
-        {(c) => <Input {...c} inputMode="decimal" value={draft.topP} onChange={(e) => { set({ topP: e.target.value }); }} />}
-      </Field>
+      {sampling && (
+        <>
+          <Field label={m.fields.temperature.label} hint={m.fields.temperature.hint}>
+            {(c) => <Input {...c} inputMode="decimal" value={draft.temperature} onChange={(e) => { set({ temperature: e.target.value }); }} />}
+          </Field>
+          <Field label={m.fields.topP.label} hint={m.fields.topP.hint}>
+            {(c) => <Input {...c} inputMode="decimal" value={draft.topP} onChange={(e) => { set({ topP: e.target.value }); }} />}
+          </Field>
+        </>
+      )}
       <Field label={m.fields.citation.label} {...(item.citationLocked ? { hint: m.locked } : {})}>
         {(c) => (
           <Select {...c} disabled={item.citationLocked} value={draft.citation ? 'yes' : 'no'} options={[{ value: 'yes', label: m.fields.citation.required }, { value: 'no', label: m.fields.citation.optional }]} onValueChange={(v) => { set({ citation: v === 'yes' }); }} />

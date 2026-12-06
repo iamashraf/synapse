@@ -553,7 +553,7 @@ class KnowledgeAgent(SynapseAgent):
                                disclosure=lines.ADVICE_DISCLOSURE, after_answer=after,
                                citation_required=self._cfg.citation_required or self._below_floor)  # no passages: nothing uncited is said
         self._model_calls += 1
-        stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()], self._cfg.model_kwargs())
+        stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()], self._sampling())
         try:
             async for chunk in stream:
                 self._first = self._first or time.monotonic()
@@ -575,6 +575,10 @@ class KnowledgeAgent(SynapseAgent):
         elif o.status != "tool_step":
             self._record(o.status, o.cited, o.documents, o.failures, spoken=o.spoken, shown=list(self.sources.reply.values()))
 
+    def _sampling(self) -> dict:
+        """The temperature or top_p sent with the model call: none to a model that refuses them, whatever the settings file holds."""
+        return self._cfg.model_kwargs() if self.session.userdata.sampling else {}
+
     def _record(self, status: str, passages=(), documents=(), failures=(), *, spoken: str = "", shown=()) -> None:
         """One log line and one span per finished reply, and the answer record to post: the log and the span carry ids,
         counts and kinds only, never the caller's or the model's text. The record's question is masked here and again on store."""
@@ -590,7 +594,7 @@ class KnowledgeAgent(SynapseAgent):
                 "passages": list(passages), "documents": list(documents), "failures": list(failures),
                 "model_calls": self._model_calls, "tokens": dict(self._tokens), "first_text_ms": first_ms, "total_ms": total_ms,
                 "gate_score": self._gate, "tags": sorted({t for p in shown for t in p.get("tags", ())}),
-                "top_k": self._cfg.top_k, "citation_required": self._cfg.citation_required, **self._cfg.model_kwargs()}
+                "top_k": self._cfg.top_k, "citation_required": self._cfg.citation_required, **self._sampling()}
         if escalation:
             line["escalation"] = escalation
         log.info(json.dumps(line))

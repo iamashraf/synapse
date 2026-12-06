@@ -27,6 +27,7 @@ from synapse.providers.registry import span_tags
 from synapse import otel
 from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider, use_moments
 from synapse.workers import lines
+from synapse.knowledge.settings import sampling_offered
 from synapse.workers.providers_wiring import check_providers, require_ok
 
 log = logging.getLogger(__name__)
@@ -1257,6 +1258,7 @@ def prewarm(proc):
     refuse_foreign_anthropic_base_url()
     load_prompts()
     proc.userdata["providers"] = check_providers()  # raises when the front door has no usable model: the worker does not start
+    proc.userdata["sampling"] = sampling_offered()  # the call's model accepts the knowledge settings' temperature and top_p
 
     proc.userdata["vad"] = silero.VAD.load(prefix_padding_duration=VAD_PREFIX_PADDING, min_silence_duration=vad_min_silence())
     proc.userdata["embedder"] = load_voice_embedder()

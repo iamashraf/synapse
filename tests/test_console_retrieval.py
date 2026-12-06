@@ -12,7 +12,12 @@ OK = {"top_k": 4, "temperature": 0.2, "top_p": None, "citation_required": True}
 
 
 @pytest.fixture
-def env(tmp_path):
+def env(tmp_path):   # a model that accepts temperature and top_p (a local one)
+    return Env(tmp_path, retrieval=RetrievalConfig(tmp_path / "knowledge_settings.json", sampling=True))
+
+
+@pytest.fixture
+def claude(tmp_path):   # the default: the model that answers knowledge questions refuses temperature and top_p
     return Env(tmp_path, retrieval=RetrievalConfig(tmp_path / "knowledge_settings.json"))
 
 
@@ -29,6 +34,28 @@ def test_get_lists_both_knowledge_scopes_with_defaults(env):
     assert [i["scope"] for i in body["items"]] == ["general_help", "products_loans"]
     assert body["items"][0]["settings"] == {"top_k": 3, "temperature": None, "top_p": None, "citation_required": True}
     assert body["items"][1]["citation_locked"] is True and body["items"][0]["citation_locked"] is False
+    assert body["sampling"] is True
+
+
+def test_get_says_when_the_model_refuses_sampling(claude):
+    assert claude.admin.get(URL).json()["sampling"] is False
+
+
+@pytest.mark.parametrize("over", [dict(temperature=0.2), dict(temperature=None, top_p=0.9), dict(temperature=0.0)])
+def test_sampling_refused_for_a_model_that_rejects_it(claude, tmp_path, over):
+    r = put(claude.admin, **over)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "sampling_unsupported"
+    assert "temperature" in r.json()["error"]["message"].lower()
+    assert not (tmp_path / "knowledge_settings.json").exists()
+    assert rows(claude)[-1] == ("retrieval.update", "scope:general_help", "refused", "sampling_unsupported")
+
+
+def test_without_sampling_the_rest_still_saves_and_clears_an_old_value(claude, tmp_path):
+    p = tmp_path / "knowledge_settings.json"
+    p.write_text(json.dumps({"general_help": {"top_k": 3, "temperature": 0.3}}))   # an old file still loads
+    assert claude.admin.get(URL).json()["items"][0]["settings"]["temperature"] == 0.3
+    assert put(claude.admin, temperature=None).status_code == 200
+    assert load_settings(p)["general_help"].temperature is None
 
 
 def test_put_is_stored_where_the_service_reads_it_and_listed(env, tmp_path):
@@ -90,7 +117,7 @@ def test_audit_failure_stores_nothing(env, tmp_path):
 
 def test_not_configured_is_503(tmp_path):
     e = Env(tmp_path, retrieval=RetrievalConfig(None))
-    assert e.admin.get(URL).status_code == 503 and put(e.admin).status_code == 503
+    assert e.admin.get(URL).status_code == 503 and put(e.admin, temperature=None).status_code == 503
 
 
 def test_bad_existing_file_refuses_to_overwrite(env, tmp_path):
@@ -124,5 +151,5 @@ def test_every_reason_the_retrieval_route_audits_is_a_registered_code():
     calls = [n for n in ast.walk(ast.parse(inspect.getsource(retrieval_api)))
              if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "audit"]
     emitted = {n.args[5].value for n in calls}   # audit(ctx, actor, action, resource, outcome, reason)
-    assert len(calls) == 3 and emitted >= {"ok", "citation_mandatory"}
+    assert len(calls) == 4 and emitted >= {"ok", "citation_mandatory", "sampling_unsupported"}
     assert emitted <= REASONS

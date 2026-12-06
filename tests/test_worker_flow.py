@@ -277,6 +277,7 @@ def test_tool_call_outside_step_gets_refusal_result_never_silence(tmp_path, monk
     inner = FakeLLM([call("hello", "list_cards")])
     h = lost_card_harness(tmp_path, llm=StepGuardLLM(inner, lambda: position()), start=lambda **k: LostCard(step=LOST, **k))
     h.run("hello")
+    h.runner.run(asyncio.gather(*h.deps.client._reports))  # the refusal report posts in the background: let it land
     items = [i for r in inner.requests for i in r.items]
     assert [i.name for i in items if i.type == "function_call"] == [STEP_REFUSED_TOOL]
     assert [i.output for i in items if i.type == "function_call_output"] == [STEP_REFUSED]

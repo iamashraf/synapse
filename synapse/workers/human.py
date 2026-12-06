@@ -71,7 +71,8 @@ async def queued_now(deps) -> dict | None:
     try:
         after = deps.pump.after if getattr(deps, "pump", None) is not None else 0
         answer = await deps.client.directives(after, 0)
-    except Exception:
+    except Exception as e:
+        log.warning("call %s: queue state unreadable after a failed escalate: %s", getattr(deps, "call_id", "?"), type(e).__name__)
         return None
     return answer if answer.get("mode") == "waiting" else None
 

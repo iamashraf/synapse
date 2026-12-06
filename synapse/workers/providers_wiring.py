@@ -86,5 +86,5 @@ async def reachable(reg: Providers | None = None, role: str = "voice", agent: st
         if sdk is not None:
             try:
                 await sdk.close()
-            except Exception:
-                pass
+            except Exception as e:
+                log.warning("call-start check client not closed: %s", type(e).__name__)

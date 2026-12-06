@@ -193,7 +193,8 @@ def install(session, poster: PartialPoster) -> MaskedSink | None:
         while session.output.audio is audio:  # someone else replaced the output: leave it
             try:
                 await session.wait_for_idle()  # waits out the current speech and the queue; re-targets on a handoff
-            except Exception:  # raised only when the session is closing
+            except Exception as e:  # raised only when the session is closing
+                log.info("live transcript: session closing: %s", type(e).__name__)
                 return
             if idle():
                 return swap()  # checked and done in one step: no speech can start in between

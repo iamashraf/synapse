@@ -224,6 +224,64 @@ def test_a_flow_part_that_cannot_be_read_is_unusable_and_logged(caplog):
     assert _warned(caplog) and _warned(caplog)[0].startswith("stored flow part check failed: ")
 
 
+# ---- worker: never ends the call, never silent, the class only
+
+
+def test_bank_down_names_the_class_it_fell_on(caplog):
+    from types import SimpleNamespace
+    from livekit.agents import StopResponse
+    from synapse.workers.account_tools import bank_down
+    said = []
+    ctx = SimpleNamespace(userdata=SimpleNamespace(call_id="c1", lines=SimpleNamespace(BANK_DOWN="down")),
+                          session=SimpleNamespace(say=said.append))
+    with caplog.at_level(logging.WARNING), pytest.raises(StopResponse):
+        bank_down(ctx, KeyError("4111"))
+    assert said == ["down"] and "error=KeyError" in caplog.text and "4111" not in caplog.text
+
+
+def test_a_failed_post_to_call_state_is_logged_and_never_raises(caplog):
+    import asyncio
+    from synapse.workers.common import CallStateClient
+
+    class Down:
+        async def post(self, *a, **k):
+            raise ConnectionError("http://callstate/secret")
+    c = object.__new__(CallStateClient)
+    c._http, c.call_id, c._sid = Down(), "c1", lambda: {}
+    with caplog.at_level(logging.WARNING):
+        assert asyncio.run(c.speaking("caller", True)) is False
+        assert asyncio.run(c.flow_hold("x")) is False
+    assert _warned(caplog) == ["call-state speaking failed: ConnectionError", "call-state flow hold failed: ConnectionError"]
+    assert "secret" not in caplog.text
+
+
+def test_a_dependency_probe_failure_says_which_class(caplog):
+    from synapse.workers.faults import DependencyHealth
+    h = DependencyHealth({"stt": lambda: (_ for _ in ()).throw(TimeoutError())}, failures=2)
+    with caplog.at_level(logging.WARNING):
+        h.probe_once()
+    assert _warned(caplog) == ["dependency probe stt failed: TimeoutError"] and h.healthy
+
+
+def test_a_masking_fault_in_the_log_filter_withholds_and_says_so(caplog, monkeypatch):
+    from synapse.workers import common
+    monkeypatch.setattr(common, "_mask_value", lambda v: (_ for _ in ()).throw(TypeError()))
+    rec = logging.LogRecord("x", logging.INFO, "f", 1, "m", None, None)
+    rec.__dict__["lk.pii.text"] = "4111 1111"
+    with caplog.at_level(logging.WARNING):
+        assert common._PII_FILTER.filter(rec) is True
+    assert rec.__dict__["lk.pii.text"] == "[withheld]" and _warned(caplog) == ["log pii mask failed: TypeError"]
+
+
+def test_not_joined_reads_only_the_409_body():
+    import httpx
+    from synapse.workers.verify import _not_joined
+    e = httpx.HTTPStatusError("x", request=httpx.Request("GET", "http://x"), response=httpx.Response(409, content=b"<html>"))
+    assert _not_joined(e) is False
+    e = httpx.HTTPStatusError("x", request=httpx.Request("GET", "http://x"), response=httpx.Response(409, json={"detail": "caller not joined"}))
+    assert _not_joined(e) is True
+
+
 def test_the_guard_masks_strictly_and_logs_when_its_cue_state_fails(caplog, monkeypatch):
     from synapse import guard
     monkeypatch.setattr(guard.cue_state, "step", lambda *a: (_ for _ in ()).throw(RuntimeError("x")))

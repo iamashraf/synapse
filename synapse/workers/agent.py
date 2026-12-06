@@ -333,7 +333,7 @@ async def entrypoint(ctx: JobContext):
     async def flush_answer() -> None:
         try:
             agent = session.current_agent
-        except Exception:  # no session was started: no answer to post
+        except (AttributeError, RuntimeError):  # no session (None), or one never started ("VoiceAgent isn't running"): no answer to post
             return
         if isinstance(agent, KnowledgeAgent):
             await agent.flush_answer()

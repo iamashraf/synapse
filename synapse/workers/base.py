@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 
 from synapse import specialists
+from synapse.errlog import warn_limited
 from synapse.callmemory import CallMemory
 from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
@@ -442,7 +443,7 @@ class SynapseAgent(Agent):
         finally:
             if not first.done():
                 first.cancel()
-                await asyncio.gather(first, return_exceptions=True)
+                await asyncio.gather(first, return_exceptions=True)  # noqa: BLE001 not done, so cancelled here: the cancel is its only outcome
             await it.aclose()
 
     def stt_node(self, audio, model_settings):
@@ -472,8 +473,8 @@ class SynapseAgent(Agent):
             if getattr(self.session.userdata, "closing", "") == "asked":  # the caller spoke after the feedback question (closing.py)
                 answering = True
                 self.session.userdata.closing = "answered"  # so a silence now is the usual idle path, not the goodbye
-        except Exception:  # no session (a hook run alone): nothing to time
-            pass
+        except Exception as e:  # no session (a hook run alone): nothing to time; any other fault must not cost the turn
+            warn_limited("turn hook", e)
         if taken:  # the answer was for a flow step, not for the model; the screen still reads it, so an injection locks the call
             raw = new_message.text_content or ""
             if screen(raw).flagged:
@@ -726,7 +727,8 @@ class SynapseAgent(Agent):
         own step does not list."""
         try:
             pos = await deps.client.get_flow()
-        except Exception:  # unreadable: call-state decides on the handoff itself
+        except Exception as e:  # unreadable: call-state decides on the handoff itself
+            log.warning("call %s: flow position unreadable before a handoff: %s", getattr(deps, "call_id", "?"), type(e).__name__)
             return None
         handoffs = (pos.get("body") or {}).get("handoffs", (target,))
         return list(handoffs) if pos.get("type") == "agent" and target not in handoffs else None

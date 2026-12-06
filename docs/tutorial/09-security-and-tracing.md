@@ -4,7 +4,7 @@ This section covers the security controls and how to find a call's trace. Contro
 
 ## Langfuse traces
 
-Open https://127.0.0.1:3000/ and sign in as `admin@synapse.local`. The password is in `.secrets/langfuse/admin_password` (decision 0110). `stack.sh up` also seeds a viewer login, `viewer@synapse.local`, whose password is `LANGFUSE_VIEWER_PASSWORD`.
+Open https://127.0.0.1:3000/ and sign in as `admin@synapse.local`. The password is in `.secrets/langfuse/admin_password`. `stack.sh up` also seeds a viewer login, `viewer@synapse.local`, whose password is `LANGFUSE_VIEWER_PASSWORD`.
 
 - Every login sees every masked trace. There is no per-role limit.
 - Read traces by API with `GET /api/public/v2/observations` and always give `fromStartTime` and `toStartTime`.

@@ -37,7 +37,7 @@ STACK_DEMO=1 STACK_MTLS=1 scripts/stack.sh status
 
 ## What `up` does for you
 
-- Creates `.env` (mode 600) with the generated ids, and one mode-600 file per credential under `.secrets/` (decision 0110), including `.secrets/langfuse/admin_password`. Read secrets from those files. Do not paste them anywhere.
+- Creates `.env` (mode 600) with the generated ids, and one mode-600 file per credential under `.secrets/`, including `.secrets/langfuse/admin_password`. Read secrets from those files. Do not paste them anywhere.
 - With `STACK_MTLS=1`: creates a local certificate authority under `.pki/` and starts a certificate renewer.
 - Rebuilds the `synapse-app` image only when its source changed.
 

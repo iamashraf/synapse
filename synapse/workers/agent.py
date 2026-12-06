@@ -517,6 +517,18 @@ async def entrypoint(ctx: JobContext):
         await bounded("last lines", CLOSED_BUDGET, transcript.join)
         ctx.shutdown("agent ended")
 
+    def post_line(text: str) -> None:  # a lost chat's line: its session is closed, so straight to the record the chat page reads
+        try:
+            transcript.put_nowait(QueuedLine("agent", text, "chat"))
+        except asyncio.QueueFull:
+            log.warning("call %s: transcript line dropped, the queue is full", call_id)
+
+    def hand_lost_chat() -> None:  # a lost chat goes to a person; its caller reads that they are being passed on
+        new = deps.fault is None  # an earlier fault's handoff already said its line, while the session was up
+        start_fault_handoff(deps, session, said=True)
+        if new:
+            post_line(deps.lines.FAULT_HANDOFF)
+
     def relieve() -> None:
         """The session closed while a person had the call, or one may still come (a fault handoff not given up). Once
         neither holds (a hand-back, a lost staff connection, nobody can come), this job leaves the room without ending the
@@ -531,11 +543,7 @@ async def entrypoint(ctx: JobContext):
                 log.warning("call %s: the assistant was lost on a chat and no person can come; ending it", call_id)
                 if not deps.end_reason:  # a fault; an assistant end (a lapse while a person had the chat) keeps its own reason, no fault line
                     deps.end_reason = "no_colleague"
-                    line = deps.lines.FAULT_GAVE_UP if getattr(deps, "staff", None) is not None else deps.lines.FAULT_NO_TEAM
-                    try:
-                        transcript.put_nowait(QueuedLine("agent", line, "chat"))
-                    except asyncio.QueueFull:
-                        log.warning("call %s: transcript line dropped, the queue is full", call_id)
+                    post_line(deps.lines.FAULT_GAVE_UP if getattr(deps, "staff", None) is not None else deps.lines.FAULT_NO_TEAM)
                 t = asyncio.create_task(hang_up())  # the line reaches the record, then the closed report ends the call
                 background.add(t)
                 t.add_done_callback(background.discard)
@@ -556,7 +564,9 @@ async def entrypoint(ctx: JobContext):
             # without a word: never an end (owner rule). An end already under way (a goodbye, a flow end) still ends
             log.warning("call %s: the assistant's session failed; the call goes on for a new assistant or a person", call_id)
             lost = True  # relieve() leaves without ending the call: the watcher sends a new assistant, which resumes
-            if humans:  # a person first: a new assistant on the same failing service fails the same way
+            if humans and channel == "chat":
+                hand_lost_chat()
+            elif humans:  # a person first: a new assistant on the same failing service fails the same way
                 start_fault_handoff(deps, session, said=True)  # once per fault, held while the job starts; nothing can be said now
             relieve()  # while the job starts it stays: release_faults below decides
             return
@@ -709,7 +719,7 @@ async def entrypoint(ctx: JobContext):
             elif deps.fault is not None and was == "passive" and deps.mode == "active":  # a person handed the call back
                 deps.fault = None  # the assistant takes it again; deps.fault_tries is kept, so a new fault has no fresh budget
                 if lost and channel == "chat":  # a lost chat goes to a person again; once nobody can come relieve() ends it honestly
-                    start_fault_handoff(deps, session, said=True)
+                    hand_lost_chat()
                 elif deps.engine is not None:  # the flow goes on from call-state's position (halted by the fault handoff)
                     r = asyncio.create_task(deps.engine.resume())
                     background.add(r)

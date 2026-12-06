@@ -292,9 +292,25 @@ def _ended_honestly(ctx, line):
     assert ctx.closed_reason == "no_colleague"
 
 
+def _agent_lines(ctx):
+    return [text for who, text, _ in ctx.lines if who == "agent"]
+
+
+def test_a_chat_whose_session_failed_sees_it_is_being_passed_to_a_person(monkeypatch):
+    ctx, asked = _error_close(monkeypatch, QUEUED, metadata=CHAT)
+    assert asked == [("ai_flag", "cannot_help")] and ctx.after_close is None
+    assert _agent_lines(ctx) == [lines.CHAT.FAULT_HANDOFF]  # posted: the closed session cannot say it
+
+
+def test_a_voice_call_whose_session_failed_posts_no_line(monkeypatch):
+    ctx, _ = _error_close(monkeypatch, QUEUED)
+    assert _agent_lines(ctx) == []
+
+
 def test_a_chat_whose_session_failed_with_nobody_able_to_come_is_told_and_ended(monkeypatch):
     ctx, asked = _error_close(monkeypatch, NOBODY, metadata=CHAT)
     assert asked == [("ai_flag", "cannot_help")]
+    assert _agent_lines(ctx) == [lines.CHAT.FAULT_HANDOFF, lines.CHAT.FAULT_GAVE_UP]
     _ended_honestly(ctx, lines.CHAT.FAULT_GAVE_UP)
 
 
@@ -304,6 +320,7 @@ def test_a_chat_whose_session_failed_is_told_and_ended_when_nobody_can_come_afte
         deps.pump.on_mode("active")  # a person again (QUEUED was the first answer); this time nobody can come
     ctx, asked = _error_close(monkeypatch, [QUEUED, NOBODY], then=took_then_handed_back, metadata=CHAT)
     assert asked == [("ai_flag", "cannot_help")] * 2 and ctx.after_close is None
+    assert _agent_lines(ctx) == [lines.CHAT.FAULT_HANDOFF] * 2 + [lines.CHAT.FAULT_GAVE_UP]
     _ended_honestly(ctx, lines.CHAT.FAULT_GAVE_UP)
 
 

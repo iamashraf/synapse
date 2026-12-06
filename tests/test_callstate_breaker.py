@@ -25,17 +25,34 @@ def report(b, ok, call_id="c1", key=K):
     return b.record(key, call_id, ok)
 
 
-def open_it(b, c, call_id="c1"):
-    for _ in range(5):
+def open_it(b, c, calls=("c1", "c2")):
+    for i in range(5):
         c.t += 1
-        report(b, False, call_id)
+        report(b, False, calls[i % len(calls)])
     assert b.state(K) == "open"
 
 
-def test_five_failures_within_a_minute_open_it_and_it_refuses():
+def test_five_failures_within_a_minute_from_two_calls_open_it_and_it_refuses():
     c, b = fresh()
-    changes = [report(b, False)[1] for _ in range(5)]
-    assert changes == [None] * 4 + ["opened"] and b.state(K) == "open" and b.allow(K, "c2") is None
+    changes = [report(b, False, f"c{i % 2}")[1] for i in range(5)]
+    assert changes == [None] * 4 + ["opened"] and b.state(K) == "open" and b.allow(K, "c3") is None
+
+
+def test_one_call_alone_never_opens_it():  # the per-call cap (5) equals the threshold: one caller must not pause it for everyone
+    c, b = fresh()
+    for _ in range(8):
+        report(b, False, "c1")
+    assert b.state(K) == "closed"
+    report(b, False, "c2")
+    assert b.state(K) == "open"
+
+
+def test_a_failed_probe_from_a_call_that_tripped_it_does_not_reopen_it():
+    c, b = fresh()
+    open_it(b, c)
+    c.t += 30
+    assert b.allow(K, "c1") == "probe" and b.record(K, "c1", False) == (True, None) and b.state(K) == "half_open"
+    assert b.allow(K, "c3") == "probe" and b.record(K, "c3", False) == (True, "opened")  # another call's failed probe does
 
 
 def test_an_ok_resets_the_streak():
@@ -122,12 +139,15 @@ def breaker_rows(h):
 
 @pytest.fixture
 def h(tmp_path, monkeypatch):
-    monkeypatch.setenv("CONNECTOR_MAX_CALLS", "50")
-    return on_flow(tmp_path, monkeypatch)
+    return on_flow(tmp_path, monkeypatch)  # the real default cap (5)
 
 
 def trip(h):
-    for _ in range(5):
+    """One failure from another call, then four from this one: two calls, so the breaker may open; this call spends 4 of its 5."""
+    b = h.app.state.breaker
+    b.allow(K, "other")
+    b.record(K, "other", False)
+    for _ in range(4):
         assert gate(h) == {"ok": True}
         assert post_result(h, "unavailable").status_code == 200
 
@@ -143,9 +163,9 @@ def test_five_unavailable_reports_open_it_and_the_gate_refuses_without_spending_
 def test_the_probe_is_audited_and_its_ok_closes_it(h):
     trip(h)
     h.app.state.breaker.clock = lambda t=h.app.state.breaker.clock(): t + 31
-    assert gate(h) == {"ok": True} and gate(h) == {"refused": "breaker open"}  # one probe
+    assert gate(h) == {"ok": True} and h.app.state.breaker.allow(K, "another") is None  # one probe (this call's cap is now spent)
     assert post_result(h, "ok").status_code == 200
-    assert breaker_rows(h) == ["breaker opened", "breaker half open", "breaker closed"] and gate(h) == {"ok": True}
+    assert breaker_rows(h) == ["breaker opened", "breaker half open", "breaker closed"] and h.app.state.breaker.state(K) == "closed"
 
 
 def test_a_report_with_no_grant_or_an_unknown_tool_is_refused(h):
@@ -158,7 +178,7 @@ def test_a_report_with_no_grant_or_an_unknown_tool_is_refused(h):
 def test_the_cap_is_checked_before_the_probe_slot_is_taken(h, monkeypatch):
     trip(h)
     h.app.state.breaker.clock = lambda t=h.app.state.breaker.clock(): t + 31
-    call(h)["connector_calls"] = 50
+    call(h)["connector_calls"] = 5
     assert gate(h) == {"refused": "call cap reached"}
     call(h)["connector_calls"] = 0
     assert gate(h) == {"ok": True}  # the slot was not burnt by the capped call
@@ -169,7 +189,6 @@ def test_the_staff_read_lists_each_breaker_and_needs_the_staff_token(tmp_path, m
     (tmp_path / "staff").write_text(staff + "\n")
     (tmp_path / "staff").chmod(0o600)
     monkeypatch.setenv("STAFF_TOKEN_FILE", str(tmp_path / "staff"))
-    monkeypatch.setenv("CONNECTOR_MAX_CALLS", "50")
     h = on_flow(tmp_path, monkeypatch)
     trip(h)
     read = lambda tok: h.runner.run(h.http.get("/staff/connectors/breakers", headers={"X-Staff-Token": tok}))  # noqa: E731

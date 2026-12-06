@@ -268,20 +268,18 @@ def test_no_report_for_a_refusal_bad_params_or_a_gate_outage(tmp_path, monkeypat
 
 
 def test_an_open_breaker_is_tool_breaker_open_and_tool_unavailable_with_no_fetch(tmp_path, monkeypatch):
-    w = setup(tmp_path / "a", monkeypatch, ("503 Service Unavailable", ""))
-    monkeypatch.setenv("CONNECTOR_MAX_CALLS", "50")
+    w = setup(tmp_path / "a", monkeypatch, ("503 Service Unavailable", ""))  # the real default cap (5)
     h = lost_card_harness(tmp_path / "h", start=listed, flows_root=connector_flows(tmp_path / "h"),
-                          responses=[call(f"who{i}", "lookup_crm", cid="C1001") for i in range(4)])
-    for i in range(3):  # 2 fetches each (one retry), one report per logical call: 3 failures
+                          responses=[call(f"who{i}", "lookup_crm", cid="C1001") for i in range(5)])
+    b = h.app.state.breaker
+    b.allow("connector:crm", "other")  # one failure from another call: one caller alone never opens it
+    b.record("connector:crm", "other", False)
+    for i in range(4):  # 2 fetches each (one retry), one report per logical call
         h.run(f"who{i}")
-    h.runner.run(asyncio.sleep(0.3))  # the background reports land
-    assert len(w.hits) == 6 and h.app.state.breaker.state("connector:crm") == "closed"
-    for _ in range(2):  # two more failures in a row open it
-        assert h.runner.run(h._real_client.connector_call("lookup_crm", "")) == {"ok": True}
-        h.runner.run(h._real_client.connector_result("lookup_crm", "unavailable"))
-    assert h.app.state.breaker.state("connector:crm") == "open"
-    h.run("who3")
-    assert len(w.hits) == 6 and [s.text for s in h.says][-1] == lines.TOOL_UNAVAILABLE
+        h.runner.run(asyncio.sleep(0.2))  # the background report lands
+    assert len(w.hits) == 8 and b.state("connector:crm") == "open"
+    h.run("who4")  # the fifth call: under the cap, refused by the breaker
+    assert len(w.hits) == 8 and [s.text for s in h.says][-1].startswith(lines.TOOL_UNAVAILABLE)
     assert audit_rows(tmp_path / "a")[-1]["reason"] == "tool_breaker_open"
 
 

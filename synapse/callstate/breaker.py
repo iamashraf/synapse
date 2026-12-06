@@ -1,8 +1,10 @@
 """A circuit breaker per connector (key "connector:<id>"), held by call-state: LiveKit runs one job per process, so a breaker
 in the worker would reset on every call. Memory only: a restart starts closed, which fails open by design.
 
-Closed: `fails` reported failures in a row inside `window` seconds open it. Open: every call is refused for `open_for`
-seconds. Half open: then one call (the probe) may go; only the probe's report closes it (ok) or opens it again. A probe
+Closed: `fails` reported failures in a row inside `window` seconds, from at least MIN_CALLS calls, open it (the per-call cap
+equals `fails`, so one caller alone must never pause a connector for everyone). Open: every call is refused for `open_for`
+seconds. Half open: then one call (the probe) may go; only the probe's report closes it (ok) or opens it again, and a failed
+probe from a call that helped open it does not (it frees the slot for another call). A probe
 whose report never comes frees its slot after another `open_for` seconds, so a lost report never keeps it open forever.
 
 A report counts only against a grant: each allowed gate grants its call one report for that key, so a buggy or repeating
@@ -14,12 +16,14 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 State = Literal["closed", "open", "half_open"]
+MIN_CALLS = 2  # distinct calls among the failures that open a breaker
 
 
 @dataclass
 class _Key:
-    fails: deque = field(default_factory=deque)  # times of the failures in a row
+    fails: deque = field(default_factory=deque)  # (time, call id) of the failures in a row
     opened_at: float | None = None
+    opened_by: frozenset = frozenset()  # the calls whose failures opened it
     probe: tuple[str, float] | None = None  # (call id, when) of the call let through while half open
 
 
@@ -79,19 +83,22 @@ class Breaker:
                     return True, None
                 k.probe = None
                 if ok:
-                    k.opened_at = None
+                    k.opened_at, k.opened_by = None, frozenset()
                     k.fails.clear()
                     return True, "closed"
+                if call_id in k.opened_by:  # the same caller cannot keep it open alone: the slot goes to another call
+                    return True, None
                 k.opened_at = now
                 return True, "opened"
             if ok:
                 k.fails.clear()
                 return True, None
-            k.fails.append(now)
-            while k.fails and now - k.fails[0] > self.window:
+            k.fails.append((now, call_id))
+            while k.fails and now - k.fails[0][0] > self.window:
                 k.fails.popleft()
-            if len(k.fails) >= self.fails:
-                k.opened_at, k.probe = now, None
+            callers = frozenset(c for _, c in k.fails)
+            if len(k.fails) >= self.fails and len(callers) >= MIN_CALLS:
+                k.opened_at, k.probe, k.opened_by = now, None, callers
                 k.fails.clear()
                 return True, "opened"
             return True, None

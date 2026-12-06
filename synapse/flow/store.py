@@ -40,6 +40,11 @@ class FlowRegistryError(ValueError):
     """The registry or a version file is not what was recorded. Never served around."""
 
 
+class CallTargetDamaged(FlowRegistryError):
+    """The active version of a flow that a call step hands to is not what was recorded: that flow is damaged, not the
+    version that calls it."""
+
+
 class AuditChainError(ValueError):
     pass
 
@@ -261,7 +266,12 @@ def active_docs(root: Path = FLOWS_ROOT):
     def find(flow: str):
         entry = reg.flows.get(flow)
         active = _active(entry) if entry else None
-        return _read_checked(root, flow, active, entry.versions[active])[0] if active else None
+        if not active:
+            return None
+        try:
+            return _read_checked(root, flow, active, entry.versions[active])[0]
+        except FlowRegistryError as e:
+            raise CallTargetDamaged(f"call target {e}") from e
     return find
 
 
@@ -412,6 +422,8 @@ def publish(flow: str, version: str, *, actor: str, channel: str, approval: str 
         raise PublishRefused(("not_a_candidate",), f"{flow}/{version} is {v.state}")
     try:
         result = gate.run(flow, version, root=root, prompts_root=prompts_root)
+    except CallTargetDamaged as e:
+        raise PublishRefused(("call_target_damaged",), str(e)) from e
     except FlowRegistryError as e:
         raise PublishRefused(("file_changed",), str(e)) from e
     if not result.ok:

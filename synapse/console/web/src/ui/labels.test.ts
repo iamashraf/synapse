@@ -30,6 +30,7 @@ describe('labels', () => {
   });
   it('names refusal reasons in words and never shows an unknown code', () => {
     expect(refusalLabel('version_rejected')).toBe('This version was rejected.');
+    expect(refusalLabel('call_target_damaged')).toContain('flow this version calls is damaged');
     expect(refusalLabel('some_new_code')).not.toContain('some_new_code');
   });
 });

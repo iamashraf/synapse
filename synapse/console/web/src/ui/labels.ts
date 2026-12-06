@@ -39,6 +39,7 @@ const refusals: Readonly<Record<string, string>> = {
   adopt_refused: 'The call service refused this version.',
   not_a_candidate: 'Only a draft can be published, and this version is not a draft.',
   file_changed: 'The version changed after it was saved. Save it again, then publish.',
+  call_target_damaged: 'A flow this version calls is damaged in the store. Fix that flow first, then publish.',
   prompt_not_active: 'An AI step uses a prompt that is not active.',
   validation_failed: 'The flow has errors that the checks found.',
   walk_failed: 'The test walk through the flow failed.',

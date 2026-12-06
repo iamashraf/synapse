@@ -55,7 +55,7 @@ def test_fatal_is_not_retried(caplog):
     with caplog.at_level("WARNING", logger="synapse.tools.runner"):
         out = go(spec(), w)
     assert "http_404" in caplog.text and "weather_now" in caplog.text
-    assert (out.status, out.reason, out.attempts, len(w.timeouts)) == ("unavailable", "tool_unavailable", 1, 1)
+    assert (out.status, out.reason, out.attempts, len(w.timeouts)) == ("unavailable", "tool_failed", 1, 1)  # not a transient fault: the breaker never counts it
 
 
 def test_a_write_never_retries():  # model_construct: the validator would already zero retries on a write; this pins the runner's own check
@@ -105,7 +105,12 @@ def test_bad_shape_is_not_retried():
 
 def test_an_unexpected_error_is_unavailable_not_raised():
     out = go(spec(), World(RuntimeError("bug"), b"never"))
-    assert (out.status, out.reason, out.attempts) == ("unavailable", "tool_unavailable", 1)
+    assert (out.status, out.reason, out.attempts) == ("unavailable", "tool_failed", 1)
+
+
+def test_a_proxy_closing_mid_handshake_is_an_outcome_not_raised():
+    out = go(spec(), World(asyncio.IncompleteReadError(b"HTTP/1.1", 4), b"never"))
+    assert (out.status, out.reason, out.attempts) == ("unavailable", "tool_failed", 1)
 
 
 def test_ok_carries_the_typed_result():

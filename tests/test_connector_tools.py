@@ -420,6 +420,22 @@ def test_gate_error_fails_closed(tmp_path, monkeypatch):  # mutant: an exception
     assert w.hits == [] and audit_rows(tmp_path)[-1]["reason"] == "tool_denied"
 
 
+@pytest.mark.parametrize("reply", [b"HTTP/1.1", b"HTTP/1.1 200 " + b"x" * 70000])
+def test_a_proxy_closing_mid_handshake_or_an_oversized_head_is_audited_not_raised(tmp_path, monkeypatch, reply):  # resilience A
+    w, env = setup(tmp_path, monkeypatch, percent=100)
+    move(env, "approve", "canary", "activate")
+
+    async def rude(r, wr):
+        await r.readuntil(b"\r\n\r\n")
+        wr.write(reply)  # cut: IncompleteReadError; past the stream limit: LimitOverrunError
+        await wr.drain()
+        wr.close()
+    srv = asyncio.run_coroutine_threadsafe(asyncio.start_server(rude, "127.0.0.1", 0), w.loop).result(5)
+    monkeypatch.setenv("TOOLS_EGRESS_PROXY", f"127.0.0.1:{srv.sockets[0].getsockname()[1]}")
+    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"})) == "The lookup did not work."
+    assert [(r["outcome"], r["reason"]) for r in audit_rows(tmp_path)] == [("error", "tool_failed")]
+
+
 def test_audit_write_failure_never_returns_the_reply(tmp_path, monkeypatch):  # mutant: _audit swallows the error
     w, env = setup(tmp_path, monkeypatch, percent=100)
     move(env, "approve", "canary", "activate")

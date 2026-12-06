@@ -1,6 +1,8 @@
 """The wrapper every connector call goes through: one gate, then attempts inside one deadline, a retry only for a read on a
 transient fault, and a typed outcome. An attempt or parse fault never raises, so the caller always has an outcome to audit;
-a gate fault does raise (no attempt is made) and the caller audits it."""
+a gate fault does raise (no attempt is made) and the caller audits it. Reasons: tool_unavailable is a transient fault (connect
+error, timeout, 502/503/504, spent deadline: what the breaker counts); tool_failed is anything else that failed (4xx, egress
+refused, too large, an unexpected error)."""
 import asyncio
 import logging
 import random
@@ -50,11 +52,15 @@ async def run(spec: ToolSpec, *, gate: Callable[[], Awaitable[str | None]], atte
                     continue
                 return ToolOutcome(status="ok", reason="tool_ok", data=parse(body), attempts=n)
     except TimeoutError:
-        pass
+        reason = "tool_unavailable"
     except BadShape:
-        return ToolOutcome(status="unavailable", reason="tool_bad_shape", attempts=n)
+        reason = "tool_bad_shape"
     except Fatal as e:
         log.warning("tool %s: fatal %s", spec.name, e.reason)  # the reason code only: never args or the body
-    except Exception:
-        log.exception("tool %s: unexpected error", spec.name)  # fails closed as unavailable, never retried
-    return ToolOutcome(status="unavailable", reason="tool_unavailable", attempts=n)
+        reason = "tool_failed"
+    except Exception as e:
+        log.warning("tool %s: unexpected %s", spec.name, type(e).__name__)  # fails closed, never retried; the type only, never its text
+        reason = "tool_failed"
+    else:
+        reason = "tool_unavailable"  # every attempt hit a transient fault, or no budget was left
+    return ToolOutcome(status="unavailable", reason=reason, attempts=n)

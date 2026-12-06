@@ -151,7 +151,8 @@ class ConnectorRuntime:
         path = conn.path.format(**{k: quote(v, safe="") for k, v in args.items()})
         try:
             body = await asyncio.wait_for(self._fetch(conn, path), conn.timeout)
-        except (Refused, OSError, TimeoutError, ValueError):
+        except Exception as e:  # any fetch fault (a proxy closing mid-handshake raises IncompleteReadError) still gets its row
+            log.warning("tool %s: fetch failed %s", name, type(e).__name__)
             self._audit("error", "tool_failed", call_id, name)
             return "The lookup did not work.", "error"
         self._audit("success", "tool_ok", call_id, name)

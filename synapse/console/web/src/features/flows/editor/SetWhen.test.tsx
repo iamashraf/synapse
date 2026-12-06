@@ -87,7 +87,7 @@ describe('set and routes on a connection', () => {
   it('a number that adds up says add; removing the last set removes the field for that event', async () => {
     render(<Harness />);
     expect(screen.getByText('add')).toBeTruthy();
-    expect((screen.getByRole('textbox', { name: 'Set tries, value' }) as HTMLInputElement).value).toBe('1');
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Set tries, value' }).value).toBe('1');
     await userEvent.click(screen.getByRole('button', { name: 'Remove set tries' }));
     expect('set' in (nodeOf('lost_card') ?? {})).toBe(false);
   });

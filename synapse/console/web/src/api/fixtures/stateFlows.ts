@@ -50,8 +50,8 @@ export const cardStateV1: FlowGraph = {
 };
 
 const SYSTEM_KEYS = new Set(['connector_calls', 'ended', 'ended_reason', 'event', 'fault', 'faults', 'guard_escalated', 'guard_locked', 'phase', 'seq', 'step', 'tier', 'verified']);
-type Var = { readonly type?: unknown; readonly values?: unknown };
-type Rt = { readonly key: string; readonly eq?: unknown; readonly to: string };
+interface Var { readonly type?: unknown; readonly values?: unknown }
+interface Rt { readonly key: string; readonly eq?: unknown; readonly to: string }
 
 /** True when the graph uses a schema-2 field, as synapse/flow/model.py graph_only. */
 export const fixtureGraphOnly = (graph: FlowGraph): boolean =>

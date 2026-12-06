@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal, Protocol
 
+import anyio.to_thread
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Path as PathParam, Query
 from opentelemetry.sdk.trace import TracerProvider
@@ -212,6 +213,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     db.commit()
     _clear_freed_text(db, now().isoformat(timespec="seconds"))
     lock = threading.RLock()
+    health_limiter = anyio.CapacityLimiter(1)
     staff = (read_token() or "").encode()  # the staff token (STAFF_TOKEN_FILE); none: the customer delete answers 503
     if job_token is None:
         job_token = read_job_token()
@@ -348,14 +350,18 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         db.execute("DELETE FROM jobs WHERE ts < ?", (cutoff,))
         db.execute("DELETE FROM forgotten WHERE ts < ?", (stamp(now() - FORGET_FENCE),))
 
-    @app.get("/healthz")
-    def healthz():
+    def facts():
         # its own short read, never the app lock: an erasure's VACUUM holds that lock for as long as the files take
         try:
             with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1)) as ro:
-                n = ro.execute("SELECT count(*) FROM fact_map").fetchone()[0]
+                return ro.execute("SELECT count(*) FROM fact_map").fetchone()[0]
         except sqlite3.OperationalError:
-            n = None
+            return None
+
+    @app.get("/healthz")
+    async def healthz():
+        # its own thread token: requests parked on the app lock can hold every token of the shared pool
+        n = await anyio.to_thread.run_sync(facts, limiter=health_limiter)
         return {"status": "ok", "facts": n}  # alert over 15,000: Qdrant local keeps every point in memory
 
     @app.post("/calls/{call_id}/memory")

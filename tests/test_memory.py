@@ -158,6 +158,27 @@ def test_healthz_needs_no_token(env):
     assert r.status_code == 200 and r.json() == {"status": "ok", "facts": 0}
 
 
+def test_healthz_answers_while_every_worker_thread_waits_on_the_app_lock(tmp_path):
+    import asyncio
+
+    import anyio.to_thread
+    import httpx
+    app = create_app(FakeCallState(), str(tmp_path / "m.db"), retention_days=90)
+
+    async def go():
+        pool = anyio.to_thread.current_default_thread_limiter()
+        pool.total_tokens = 1
+        parked = object()
+        await pool.acquire_on_behalf_of(parked)  # the pool's one token, as held by a request parked on the lock behind a VACUUM
+        try:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://m") as c:
+                return await asyncio.wait_for(c.get("/healthz"), 5)
+        finally:
+            pool.release_on_behalf_of(parked)
+    r = asyncio.run(go())
+    assert r.status_code == 200 and r.json() == {"status": "ok", "facts": 0}
+
+
 def stored_text(c, call="a"):
     return " ".join(e["text"] for e in c.get(f"/calls/{call}/memory", headers=auth(call)).json()["entries"])
 

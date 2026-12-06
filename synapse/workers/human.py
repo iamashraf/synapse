@@ -165,7 +165,8 @@ async def ask_for_person(deps, session, reason: str) -> None:
     try:
         gone = apply(await deps.client.escalate("caller_request", reason, None))
     except Exception as e:
-        log.warning("request_human failed: %s", type(e).__name__)
+        code = getattr(getattr(e, "response", None), "status_code", 500)
+        log.warning("request_human failed: %s %s", type(e).__name__, code)
         # a timeout may have come after call-state queued the caller: ask it, so the caller is not told "I'll keep helping
         # you myself" and then "queued". A flow edge to a person with the flag off lands here too (no route): UNAVAILABLE.
         try:
@@ -176,6 +177,8 @@ async def ask_for_person(deps, session, reason: str) -> None:
             answer, queued = None, False
         if queued:
             gone = apply(answer)
+        elif only and not 400 <= code < 500:  # call-state unreachable on a person-only step: a fault, never an end (owner rule)
+            start_fault_handoff(deps, session)
         elif not await end_call_no_colleague(deps, session):
             session.say(UNAVAILABLE)
     if gone:

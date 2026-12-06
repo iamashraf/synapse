@@ -3,9 +3,11 @@ ends through its own `bye` edge. The four cases: flag off, nobody signed in, out
 import asyncio
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from livekit.agents import StopResponse
+from synapse.workers import lines
 from synapse.workers.escalation_lines import NO_COLLEAGUE, UNAVAILABLE, escalation_line
 from synapse.workers.human import make_request_human_tool
 from synapse.workers.waiting import DirectivePump
@@ -31,8 +33,11 @@ class Client:
         self.answer, self.boom, self.polled = answer, boom, directives
 
     async def escalate(self, trigger, reason, attachment=None):
-        if self.boom:
-            raise RuntimeError("no route")
+        if self.boom == "down":
+            raise httpx.ConnectError("call-state down")
+        if self.boom:  # the flag off: call-state has no route (404)
+            req = httpx.Request("POST", "http://cs/escalate")
+            raise httpx.HTTPStatusError("no route", request=req, response=httpx.Response(404, request=req))
         return self.answer
 
     async def directives(self, after, wait, mode=None):
@@ -56,7 +61,8 @@ class Agent:
 
 def setup(step=HUMAN_ONLY, **kw):
     said, engine = [], Engine()
-    deps = SimpleNamespace(client=Client(**kw), mode="active", pump=None, engine=engine, end_reason="", end_hint="")
+    deps = SimpleNamespace(client=Client(**kw), mode="active", pump=None, engine=engine, end_reason="", end_hint="",
+                           call_id="c1", fault=None, lines=lines, ended=asyncio.Event())
     session = SimpleNamespace(say=lambda text, **kw: said.append(text), current_agent=Agent(step))
     return SimpleNamespace(userdata=deps, session=session), said, engine
 
@@ -74,6 +80,20 @@ def test_flag_off_no_route_says_goodbye_and_ends_by_the_bye_edge():
     ctx, said, engine = setup(boom=True)
     run(ctx)
     assert said == [GOODBYE] and engine.delivered == [("max_turns", True)]
+
+
+def test_call_state_unreachable_on_a_person_only_step_hands_over_and_never_ends():
+    """Owner rule: call-state down is a fault, not "nobody can come". The fault line, a bounded retry, and no bye edge."""
+    async def go():
+        ctx, said, engine = setup(boom="down")
+        engine.halt = lambda: None
+        with pytest.raises(StopResponse):
+            await make_request_human_tool()(ctx, reason="asked_for_person")
+        await asyncio.sleep(0)
+        return ctx, said, engine
+    ctx, said, engine = asyncio.run(go())
+    assert said[0] == lines.FAULT_HANDOFF and GOODBYE not in said and engine.delivered == []
+    assert ctx.userdata.fault is not None and ctx.userdata.end_reason == ""
 
 
 @pytest.mark.parametrize("key", ["nobody", "outside_hours", "escalation_limit"])

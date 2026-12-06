@@ -25,6 +25,7 @@ from synapse import specialists
 from synapse.guard import mask_display
 from synapse.flow import lines, loader, model, simulate, store, validate as flow_validate
 from synapse.flow.catalogue import DEFAULT, Catalogue
+from synapse.flow.connectors import ConnectorExportError, publish_catalogue
 from synapse.flow.graphview import from_graph_view, graph_view
 from synapse.flow.loader import FlowFormatError
 from synapse.flow.lock import LockTimeout
@@ -424,6 +425,16 @@ def _issue(i: flow_validate.Issue) -> dict:
 
 def _check_doc(cfg: FlowsConfig, graph: dict) -> tuple[model.FlowDoc | None, list[dict], dict]:
     return check_graph(graph, DEFAULT, cfg.prompts_root)
+
+
+def publish_check(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT) -> tuple[model.FlowDoc | None, list[dict], dict]:
+    """check_graph in publish mode: a connector tool must be registered in TOOLS_EXPORT, and an unreadable export is one issue."""
+    try:
+        cat = publish_catalogue(cat)
+    except ConnectorExportError:
+        return None, [{"code": "tools_export_unreadable", "severity": "error",
+                       "message": "The tools export cannot be read, so connector tools cannot be checked."}], {"edges": 0, "covered": 0}
+    return check_graph(graph, cat, prompts_root)
 
 
 def check_graph(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT) -> tuple[model.FlowDoc | None, list[dict], dict]:

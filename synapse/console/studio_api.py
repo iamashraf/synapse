@@ -27,7 +27,7 @@ from synapse.prompts.registry import PROMPTS_ROOT
 from . import stepup as grants
 from .auth import BAD_LOGIN, DEVICE_COOKIE, Subject, _guarded, _read_login, audit, require
 from .errors import ApiError
-from .flows_api import catalogue as flow_palette, check_graph
+from .flows_api import catalogue as flow_palette, publish_check
 from .throttle import RateLimit
 
 log = logging.getLogger("synapse.console")
@@ -398,7 +398,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
     @r.post("/flow-check")
     async def flow_check(request: Request, who: Subject = Depends(require("studio.build", own=check_limit))):
         graph = await graph_body(request)
-        _, issues, coverage = check_graph(graph, await studio_catalogue(request, who, quiet=True))
+        _, issues, coverage = publish_check(graph, await studio_catalogue(request, who, quiet=True))
         return {"ok": not issues, "issues": issues, "coverage": coverage}
 
     def _stepup(ctx, who: Subject, body: StepUpBody, device: str):

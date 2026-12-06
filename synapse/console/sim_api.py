@@ -231,26 +231,31 @@ def build_router(sim: SimConfig) -> APIRouter:
         h = ids(call_id, x_keypad_token, who.user.id)
         if streams.get(who.sid, 0) >= sim.max_streams:
             raise ApiError(429, "rate_limited", "Too many streams are open.", headers={"Retry-After": "5"})
-        last = request.headers.get("last-event-id", "")
-        if last.isdigit() and len(last) <= 19:
-            h["Last-Event-ID"] = last
-        try:
-            up = await upstream().send(upstream().build_request("GET", f"/calls/{call_id}/chat/stream", headers=h), stream=True)
-        except httpx.HTTPError:
-            raise _down() from None
-        if up.status_code != 200:
-            await up.aclose()
-            raise _refused(up)
-        streams[who.sid] = streams.get(who.sid, 0) + 1
-        open_ = [True]
+        streams[who.sid] = streams.get(who.sid, 0) + 1  # reserved before the await, so concurrent opens cannot overshoot
+        open_, up = [True], None
 
-        async def release():  # once, from the body or from the response ending
+        async def release():  # once: from the body, from the response ending, or from a failed open
             if open_[0]:
                 open_[0] = False
                 streams[who.sid] -= 1
                 if not streams[who.sid]:
                     del streams[who.sid]
-                await up.aclose()
+                if up is not None:
+                    await up.aclose()
+
+        last = request.headers.get("last-event-id", "")
+        if last.isdigit() and len(last) <= 19:
+            h["Last-Event-ID"] = last
+        try:
+            up = await upstream().send(upstream().build_request("GET", f"/calls/{call_id}/chat/stream", headers=h), stream=True)
+        except BaseException as e:  # a cancelled open gives its slot back too
+            await release()
+            if isinstance(e, httpx.HTTPError):
+                raise _down() from None
+            raise
+        if up.status_code != 200:
+            await release()
+            raise _refused(up)
 
         async def gen():
             try:

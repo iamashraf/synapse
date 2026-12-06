@@ -3,6 +3,7 @@ import asyncio
 import re
 import threading
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
@@ -10,6 +11,8 @@ from starlette.requests import Request
 from console_fixtures import CALL, ORIGIN, PW, Env, calls_env
 from synapse.console import events, users as users_mod
 from synapse.console.auth import Subject
+from synapse.console.errors import ApiError
+from synapse.console.sim_api import SimConfig
 
 NEW = "my fresh passphrase 42"
 
@@ -148,3 +151,36 @@ def test_events_replay_goes_out_before_a_frame_delivered_during_the_first_yield(
         await resp.background()
         return [int(re.match(r"id: (\d+)", f).group(1)) for f in out]
     assert asyncio.run(go()) == [1, 2, 3]
+
+
+# ---- D5: the sim stream cap is reserved before the upstream open --------------------------------------------------
+KEYPAD = "kp-" + "s3cr3t" * 4
+
+
+def test_concurrent_sim_streams_past_the_cap_get_exactly_one_429(tmp_path):
+    arrived, ev = [], {}
+
+    async def handler(req):  # call-state holds every stream open until the test lets go
+        arrived.append(req)
+        if len(arrived) == 3:
+            ev["all_in"].set()
+        await ev["gate"].wait()
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=b"")
+
+    cfg = SimConfig(httpx.AsyncClient(base_url="https://callstate:8800", transport=httpx.MockTransport(handler)),
+                    origin="http://console.localhost:8900", max_streams=2)
+    env = Env(tmp_path, sim=cfg)
+    cfg.live[env.admin.id] = {CALL: cfg.clock()}
+    who, path = subject(env, env.admin), f"/api/sim/calls/{CALL}/stream"
+    stream = route(env.app, "/api/sim/calls/{call_id}/stream")
+
+    async def go():
+        ev.update(gate=asyncio.Event(), all_in=asyncio.Event())
+        tasks = [asyncio.create_task(stream(call_id=CALL, request=request(env.app, path), who=who, x_keypad_token=KEYPAD)) for _ in range(3)]
+        # before the fix all three pass the cap and reach upstream; after it the third is refused without going there
+        await asyncio.wait([asyncio.create_task(ev["all_in"].wait()), *tasks], return_when=asyncio.FIRST_COMPLETED)
+        ev["gate"].set()
+        return await asyncio.gather(*tasks, return_exceptions=True)
+    out = asyncio.run(go())
+    refused = [o for o in out if isinstance(o, ApiError)]
+    assert len(refused) == 1 and refused[0].status == 429 and len(arrived) == 2

@@ -200,18 +200,19 @@ class Store:
              call.get("channel", "voice"), call.get("chat_consumed", 0), call.get("connector_calls", 0), int(bool(call.get("guard_locked"))) + int(bool(call.get("guard_escalated"))), call.get("last_message_at"), call.get("keypad_misses", 0),
              int(bool(call.get("summary_off")))))
 
-    def add_events(self, rows: list[dict]) -> None:
-        """Append events and trim to the newest EVENT_CAP. Joins an open tx, else runs in its own."""
+    def add_events(self, rows: list[dict]) -> list[int]:
+        """Append events and trim to the newest EVENT_CAP; the new rows' seqs. Joins an open tx, else runs in its own."""
         for r in rows:
             if set(r) - {"replaces"} != EVENT_KEYS or r.get("replaces", "seq") not in REPLACES:
                 raise ValueError("event keys must be exactly " + ", ".join(sorted(EVENT_KEYS)))
+        seqs: list[int] = []
 
         def write():
             for r in rows:  # delete-then-insert in one transaction: the replacement gets a larger seq, so a cursor on the old row skips nothing
                 if key := r.get("replaces"):
                     self.conn.execute(REPLACES[key], (r["call_id"], r["kind"], r["data"][key]))
-                self.conn.execute("INSERT INTO call_events(call_id, trace_id, at, kind, data) VALUES(?,?,?,?,?)",
-                                  (r["call_id"], r["trace_id"], r["at"], r["kind"], json.dumps(r["data"])))
+                seqs.append(self.conn.execute("INSERT INTO call_events(call_id, trace_id, at, kind, data) VALUES(?,?,?,?,?)",
+                                              (r["call_id"], r["trace_id"], r["at"], r["kind"], json.dumps(r["data"]))).lastrowid)
             self.conn.execute("DELETE FROM call_events WHERE seq <= "
                               "(SELECT seq FROM call_events ORDER BY seq DESC LIMIT 1 OFFSET ?)", (EVENT_CAP,))
             self.wake_events({r["call_id"] for r in rows})
@@ -220,6 +221,7 @@ class Store:
         else:
             with self.tx():
                 write()
+        return seqs
 
     def drop_partials(self, call_id: str, who: str | None = None, seg: str | None = None) -> None:
         """Delete a call's live partial rows: all, one speaker's, or one speaker's segment. Joins an open tx."""

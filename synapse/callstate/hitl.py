@@ -61,6 +61,12 @@ def add_intervention(conn, call_id: str, kind: str, code: str | None, source: st
                         (call_id, kind, code, source, turn, at)).lastrowid
 
 
+def has_intervention(conn, call_id: str, kind: str, turn: int) -> bool:
+    """An observer row for (call, kind, turn) exists: the dedupe key. Checked inside `mutate`, which serialises the call."""
+    return conn.execute("SELECT 1 FROM hitl_interventions WHERE call_id=? AND kind=? AND turn=? AND source='observer' LIMIT 1",
+                        (call_id, kind, turn)).fetchone() is not None
+
+
 def coach_refusal(conn, call_id: str, now: float) -> str | None:
     """None when one more coach note may land on this call now; else a fixed reason. Counted in SQLite, so a restart keeps it."""
     n, last = conn.execute("SELECT COUNT(*), MAX(at) FROM hitl_interventions WHERE call_id=? AND kind='coach'", (call_id,)).fetchone()

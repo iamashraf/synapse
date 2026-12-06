@@ -37,7 +37,7 @@ def test_only_the_observer_identity_posts_signals(world, peer):
 
 def test_the_observer_signal_lands_in_the_feed_with_its_reason_masked_again(world):
     app, cid, obs, _ = world
-    assert sig(obs, cid, reason="raised voice, my pin is 4821").status_code == 204
+    assert sig(obs, cid, reason="raised voice, my pin is 4821").status_code == 200
     [e] = [e for e in app.state.store.events_after(0)[0] if e["kind"] == "call.signal"]
     assert e["call_id"] == cid and e["data"]["name"] == "sentiment" and e["data"]["value"] == "angry" and e["data"]["turn"] == 1
     assert e["data"]["reason"].startswith("raised voice") and "4821" not in e["data"]["reason"]  # call-state masks on write too
@@ -75,7 +75,7 @@ def test_a_value_outside_the_enums_is_refused(world, body):
 @pytest.mark.parametrize("name,value", [(n, v) for n, vs in NAMES.items() for v in vs])
 def test_every_enum_value_is_accepted(world, name, value):
     _, cid, obs, _ = world
-    assert sig(obs, cid, name, value).status_code == 204
+    assert sig(obs, cid, name, value).status_code == 200
 
 
 def test_unknown_call_and_ended_call(world):

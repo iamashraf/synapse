@@ -60,6 +60,7 @@ from synapse.voiceprint import EMBEDDING_DIM
 from synapse.policy.model import CallFacts, Resource
 from synapse.policy.conditions import CARDLESS
 from synapse.policy.routes import CALLSTATE_ROUTES, ESCALATION_ROUTES, RouteSpec
+from synapse import interventions
 from synapse.policy import agent_identity
 from synapse.policy.service import PEER_AGENT, Decider, DecisionGuard, check_alignment, check_routes
 from synapse.tls import policies
@@ -977,6 +978,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise ValueError("AUDIT_DIR cannot be locked or opened (another writer, or no write access)") from None
     decider = Decider("callstate", chain=audit_chain, strict_identity=strict_identity)
     id_mode, id_legacy_ok = agent_identity.settings()  # off | log | strict, read once: a bad value stops startup
+    observer_kinds = interventions.allowed_kinds(os.environ.get("OBSERVER_INTERVENTIONS", ""))  # read once; a bad list stops startup
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.decider, app.state.chain = decider, audit_chain  # exposed for tests
@@ -1066,7 +1068,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         chain_write = audit_chain.write
         audit_chain.write = lambda e: chain_write(e.model_copy(update={"customer": cref(e.customer)}) if e.customer else e)
 
-    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, staff=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None):
+    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, staff=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None, evidence=None):
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": cref(call["customer_id"]), "action": action, "outcome": outcome, "reason": reason}
@@ -1095,6 +1097,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["policy_sha256"] = policy
         if turn is not None:
             row["turn"] = turn
+        if evidence:  # the signal event seqs an observer intervention cited
+            row["evidence"] = evidence
         if admitted_by:  # SYNAPSE_VOICE_AS_STRONG let a voice_verified caller past a strong_verified requirement
             row["admitted_by"] = admitted_by
         if suppressed:  # refusals folded into this row since the last one for the same client and reason
@@ -2488,6 +2492,41 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                   **({"ended_reason": call["ended_reason"]} if call.get("ended_reason") else {})}
             return out
 
+    def guard_escalate(call_id, agent, label) -> bool:
+        """A locked call asks for a person, once per call (the worker's guard flag and an observer lock). False when the
+        engine failed, so the next flag retries; the lock is never undone and the call never ends here. Blocking."""
+        eng = getattr(app.state, "escalation", None)
+        try:
+            m = eng.trigger(call_id, agent, "ai_flag", "guard_flag", kind=escalation_kind(call_id),  # a repeat on an open escalation adds none (engine R18)
+                            admit=lambda: limiter.admit_escalation(call_id, clock()) is None)  # counted like every trigger
+            if m.eid is None:
+                capped_row(call_id)
+            with mutate(call_id) as call:  # the once-per-call mark only after the engine took it: a failure is retried by the next flag
+                call["guard_escalated"] = True
+                audit(call, "guard_flag", "allowed", "guard escalation requested")
+            if m.mode == "waiting":
+                staff_escalation.enter_escalate_step(ctx, call_id)
+            else:  # R1 unstaffed, R2 outside hours or R18 repeat: the flow is not moved; leave a trace (class and engine row only)
+                log.warning("guard flag kind=%s row=%s mode=%s: not queued", label, m.row, m.mode)
+                with mutate(call_id) as call:
+                    audit(call, "guard_flag", "allowed", "guard escalation not queued")
+        except Exception as e:
+            log.error("guard escalation failed: %s", type(e).__name__)
+            return False
+        return True
+
+    def observer_asks_person(call_id) -> None:
+        """An observer lock asks for a person as the worker's guard flag does: the escalation engine must be on."""
+        if getattr(app.state, "escalation", None) is None:
+            log.warning("observer lock: no escalation engine, no person asked call=%s", call_id[:8])
+            return
+        agent = None
+        with mutate(call_id) as call:
+            if call["state"] != "ended" and not call.get("guard_escalated"):
+                agent = call["record"].active
+        if agent is not None:
+            guard_escalate(call_id, agent, "observer")
+
     @app.post("/calls/{call_id}/guard_flag", status_code=204)
     async def guard_flag(call_id: str, request: Request, _gate=worker_gate("call.guard_flag")):
         """The worker's guard flagged a caller turn: lock the call for the rest of its life. The body is the class enum, never
@@ -2523,24 +2562,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         and not call.get("guard_escalated"):
                     agent = call["record"].active
             if agent is not None:  # after the lock is committed: an engine failure never undoes it
-                try:
-                    m = eng.trigger(call_id, agent, "ai_flag", "guard_flag", kind=escalation_kind(call_id),  # a repeat on an open escalation adds none (engine R18)
-                                    admit=lambda: limiter.admit_escalation(call_id, clock()) is None)  # counted like every trigger
-                    if m.eid is None:
-                        capped_row(call_id)
-                    with mutate(call_id) as call:  # the once-per-call mark only after the engine took it: a failure is retried by the next flag
-                        call["guard_escalated"] = True
-                        audit(call, "guard_flag", "allowed", "guard escalation requested")
-                    verdict("escalate")
-                    if m.mode == "waiting":
-                        staff_escalation.enter_escalate_step(ctx, call_id)
-                    else:  # R1 unstaffed, R2 outside hours or R18 repeat: the flow is not moved; leave a trace (class and engine row only)
-                        log.warning("guard flag kind=%s row=%s mode=%s: not queued", kind, m.row, m.mode)
-                        with mutate(call_id) as call:
-                            audit(call, "guard_flag", "allowed", "guard escalation not queued")
-                except Exception as e:
-                    log.error("guard escalation failed: %s", type(e).__name__)
+                if not guard_escalate(call_id, agent, kind):
                     return True
+                verdict("escalate")
         retry = await run_in_threadpool(work)  # the store and the engine block: not on the event loop
         if retry:  # the lock holds but the escalation did not queue: 202 tells the worker not to treat this kind as done
             return Response(status_code=202)
@@ -3346,9 +3370,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             ended = store.load_ended(200)
         return live + [c for c in ended if c["id"] not in calls]
 
-    def staff_audit(call, action, outcome, reason):
+    def staff_audit(call, action, outcome, reason, **kw):
         # no call: the folded refusal table, so a flood of bad staff tokens cannot fill the audit file
-        audit_refusal("staff", reason, action) if call is None else audit(call, action, outcome, reason)
+        audit_refusal("staff", reason, action) if call is None else audit(call, action, outcome, reason, **kw)
 
     if not (os.environ.get("TLS_SERVER_DIR") or os.environ.get("TLS_CLIENT_DIR")):
         log.warning("staff routes are served without TLS: loopback and the shared staff token are the only protection")
@@ -3374,14 +3398,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         app.router.routes.extend(module.router(ctx).routes)
     app.router.routes.extend(flow_admin.router(ctx, flows, studio, store_row).routes)
 
-    def end_by_intervention(call_id, detail):
-        finish(get_call(call_id), "intervention", "observer_end", detail)
-        call_ended(call_id)
-
-    def remove_caller(call):
-        if call.get("room") and getattr(dispatcher, "remove_participant", None) is not None:
-            dispatcher.remove_participant(call["room"], f"caller-{call['id']}")
-
     def person_waited_for(call_id):
         eng = getattr(app.state, "escalation", None)
         if eng is None:
@@ -3390,8 +3406,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             e = eng.store.open_escalation_of(call_id)
         return e is not None  # queued, offered, connecting or live: the assistant is not the one answering
 
-    app.router.routes.extend(intervention_routes.router(ctx, end_call=end_by_intervention, remove_caller=remove_caller,
-                                                        waiting=person_waited_for).routes)
+    app.router.routes.extend(intervention_routes.router(ctx, waiting=person_waited_for, allowed=observer_kinds,
+                                                        ask_person=lambda cid: observer_asks_person(cid)).routes)
     app.router.routes.extend(review_routes.router(
         ctx, cards=review_cards, decided=decided, release=release,
         audit_as=lambda call, action, outcome, reason, actor: audit(call, action, outcome, reason, actor=actor),

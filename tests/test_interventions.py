@@ -1,5 +1,5 @@
 """The observer's intervention and verdict routes and the supervisor's coach note (HITL phase 1): who may post,
-what each kind does in call-state, the closed codes, and the coach limits that survive a restart."""
+what each kind does in call-state, the closed codes and list, the evidence check, dedupe, and the coach limits that survive a restart."""
 import asyncio
 import logging
 import os
@@ -29,7 +29,11 @@ class Room:
         self.removed.append((room, identity))
 
 
-def build(tmp_path, monkeypatch, dispatcher):
+ALL = "coach,flag,redirect,lock"
+
+
+def build(tmp_path, monkeypatch, dispatcher, kinds=ALL):
+    monkeypatch.setenv("OBSERVER_INTERVENTIONS", kinds)
     f = tmp_path / "staff"
     f.write_text(STAFF + "\n")
     os.chmod(f, 0o600)
@@ -47,8 +51,29 @@ def world(tmp_path, monkeypatch):
     return app, c, call, peer_client(app, "observer"), room
 
 
-def iv(pc, cid, kind, **kw):
-    return pc.post(f"/calls/{cid}/interventions", json={"kind": kind, "turn": 1, **kw})
+def line(c, call, seq, who="caller"):
+    r = c.post(f"/calls/{call['call_id']}/transcript", json={"who": who, "text": "hello", "seq": seq}, headers=w(call))
+    assert r.status_code == 204
+
+
+def sig(obs, cid, turn, name, value):
+    r = obs.post(f"/calls/{cid}/signals", json={"turn": turn, "name": name, "value": value})
+    assert r.status_code == 200
+    return r.json()["seq"]
+
+
+BACKING = {"coach": ("sentiment", "angry"), "flag": ("sentiment", "distressed"), "redirect": ("quality", "weak"),
+           "lock": ("guard", "high"), "end": ("guard", "high")}
+
+
+def iv(pc, cid, kind, turn=1, evidence=None, **kw):
+    return pc.post(f"/calls/{cid}/interventions", json={"kind": kind, "turn": turn, "evidence": evidence or [1], **kw})
+
+
+def backed(c, call, obs, kind, turn=1, **kw):
+    """A fresh transcript line and the signal that backs `kind`, then the intervention citing it."""
+    line(c, call, turn)
+    return iv(obs, call["call_id"], kind, turn, [sig(obs, call["call_id"], turn, *BACKING[kind])], **kw)
 
 
 def audit_rows(tmp_path):
@@ -70,27 +95,94 @@ def test_lock_engages_the_guard_lock_that_every_action_obeys(world):
     cid = call["call_id"]
     go_lost_card(c, call)
     assert c.post(f"/calls/{cid}/action/list_cards", json={"card": ""}, headers=w(call)).status_code == 200
-    assert iv(obs, cid, "lock", reason="high injection risk").status_code == 204
+    line(c, call, 1)
+    ev = [sig(obs, cid, 1, "guard", "high")]
+    assert iv(obs, cid, "lock", 1, ev, reason="high injection risk").status_code == 204
     assert app.state.calls[cid]["guard_locked"] is True
     r = c.post(f"/calls/{cid}/action/list_cards", json={"card": ""}, headers=w(call))
     assert r.status_code == 403 and r.json()["detail"] == "call locked"
-    assert iv(obs, cid, "lock").status_code == 204  # a repeat changes nothing
+    assert iv(obs, cid, "lock", 1, ev).status_code == 204  # a repeat changes nothing
+    assert app.state.store.conn.execute("SELECT COUNT(*) FROM hitl_interventions WHERE kind='lock'").fetchone()[0] == 1
 
 
-def test_end_ends_the_call_and_removes_the_caller_from_the_room(world):
-    app, _, call, obs, room = world
+def test_an_observer_lock_also_asks_for_a_person(tmp_path, monkeypatch):
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    app, c, _ = build(tmp_path, monkeypatch, dispatcher=Room())
+    call = new(c, app)
+    assert backed(c, call, peer_client(app, "observer"), "lock").status_code == 204
     cid = call["call_id"]
-    assert iv(obs, cid, "end", signals=["guard_risk=high"]).status_code == 204
-    assert app.state.calls[cid]["state"] == "ended"
-    assert room.removed == [(app.state.calls[cid]["room"], f"caller-{cid}")]
-    assert iv(obs, cid, "end").status_code == 409
+    assert app.state.calls[cid]["guard_locked"] and app.state.calls[cid]["guard_escalated"]
+    assert ("guard_flag", "guard escalation requested") in [(r["action"], r["reason"]) for r in audit_rows(tmp_path)]
+    assert app.state.calls[cid]["state"] != "ended"
+
+
+def test_end_is_never_accepted_and_cannot_be_listed(world, tmp_path, monkeypatch):
+    app, c, call, obs, room = world
+    cid = call["call_id"]
+    r = backed(c, call, obs, "end", signals=["guard_risk=high"])
+    assert r.status_code == 409 and r.json()["detail"] == "intervention not allowed"
+    assert app.state.calls[cid]["state"] != "ended" and room.removed == []
+    [row] = [r for r in audit_rows(tmp_path) if r["action"] == "intervention"]
+    assert (row["outcome"], row["reason"], row["actor"], row["turn"]) == ("refused", "intervention not allowed", "observer", 1)
+    assert len(row["evidence"]) == 1
+    with pytest.raises(ValueError, match="end"):
+        build(tmp_path, monkeypatch, dispatcher=Room(), kinds="flag,end")
+
+
+@pytest.mark.parametrize("kind", ["coach", "flag", "redirect", "lock"])
+def test_the_default_empty_list_is_score_only(tmp_path, monkeypatch, kind):
+    app, c, _ = build(tmp_path, monkeypatch, dispatcher=Room(), kinds="")
+    call = new(c, app)
+    extra = {"code": CODE} if kind == "coach" else {"target": "front_door"} if kind == "redirect" else {}
+    r = backed(c, call, peer_client(app, "observer"), kind, **extra)
+    assert r.status_code == 409 and r.json()["detail"] == "intervention not allowed"
+    assert app.state.store.conn.execute("SELECT COUNT(*) FROM hitl_interventions").fetchone()[0] == 0
+    assert not app.state.calls[call["call_id"]].get("guard_locked")
+    assert [(r["outcome"], r["reason"]) for r in audit_rows(tmp_path) if r["action"] == "intervention"] == [("refused", "intervention not allowed")]
+
+
+def test_evidence_must_be_this_calls_fresh_signal_that_backs_the_kind(world, tmp_path):
+    app, c, call, obs, _ = world
+    cid = call["call_id"]
+    other = new(c, app)
+    line(c, other, 1)
+    foreign = sig(obs, other["call_id"], 1, "guard", "high")
+    line(c, call, 1)
+    calm = sig(obs, cid, 1, "sentiment", "calm")
+    high = sig(obs, cid, 1, "guard", "high")
+    not_signal = app.state.store.conn.execute("SELECT MIN(seq) FROM call_events WHERE call_id=? AND kind='call.transcript'", (cid,)).fetchone()[0]
+    for ev, turn, why in (([foreign], 1, "evidence invalid"), ([not_signal], 1, "evidence invalid"), ([calm], 1, "evidence does not back it"),
+                          ([high], 2, "evidence invalid"), ([999999], 1, "evidence invalid")):
+        r = iv(obs, cid, "lock", turn, ev)
+        assert r.status_code == 409 and r.json()["detail"] == why, (ev, why)
+    for seq in range(2, 8):  # six newer lines: turn 1 is out of the window
+        line(c, call, seq)
+    r = iv(obs, cid, "lock", 1, [high])
+    assert r.status_code == 409 and r.json()["detail"] == "evidence stale"
+    assert obs.post(f"/calls/{cid}/interventions", json={"kind": "lock", "turn": 1}).status_code == 422  # no evidence
+    assert not app.state.calls[cid].get("guard_locked")
+    assert app.state.store.conn.execute("SELECT COUNT(*) FROM hitl_interventions").fetchone()[0] == 0
+    assert all(r["outcome"] == "refused" and r["actor"] == "observer" for r in audit_rows(tmp_path) if r["action"] == "intervention")
+
+
+def test_a_repeat_post_is_one_row_and_one_wall_event_and_the_audit_names_cert_and_evidence(world, tmp_path):
+    app, c, call, obs, _ = world
+    cid = call["call_id"]
+    line(c, call, 1)
+    ev = [sig(obs, cid, 1, "sentiment", "distressed")]
+    assert iv(obs, cid, "flag", 1, ev).status_code == 204
+    assert iv(obs, cid, "flag", 1, ev).status_code == 204
+    assert app.state.store.conn.execute("SELECT COUNT(*) FROM hitl_interventions WHERE kind='flag'").fetchone()[0] == 1
+    assert len([e for e in app.state.store.events_after(0)[0] if e["kind"] == "call.intervention"]) == 1
+    [row] = [r for r in audit_rows(tmp_path) if r["action"] == "intervention"]
+    assert (row["reason"], row["actor"], row["evidence"], row["turn"]) == ("observer flag", "observer", ev, 1)
 
 
 def test_coach_reaches_the_record_once_with_its_code_and_never_the_reason(world):
     app, c, call, obs, _ = world
     cid = call["call_id"]
     assert c.get(f"/calls/{cid}/record", headers=w(call)).json().get("coach") is None  # the key is absent without a note
-    assert iv(obs, cid, "coach", code=CODE, reason="my pin is 4821").status_code == 204
+    assert backed(c, call, obs, "coach", code=CODE, reason="my pin is 4821").status_code == 204
     coach = c.get(f"/calls/{cid}/record", headers=w(call)).json()["coach"]
     assert coach["code"] == CODE and isinstance(coach["seq"], int)
     rows = app.state.store.conn.execute("SELECT * FROM hitl_interventions").fetchall()
@@ -101,35 +193,35 @@ def test_coach_reaches_the_record_once_with_its_code_and_never_the_reason(world)
     {"kind": "coach"}, {"kind": "coach", "code": "say_anything"}, {"kind": "lock", "code": CODE},
     {"kind": "redirect"}, {"kind": "redirect", "target": "lost_card"}, {"kind": "barge"},
     {"kind": "flag", "extra": 1}, {"kind": "flag", "reason": "x" * 201}, {"kind": "flag", "turn": -1},
-    {"kind": "flag", "signals": ["x" * 81]}])
+    {"kind": "flag", "signals": ["x" * 81]}, {"kind": "flag", "evidence": []}, {"kind": "flag", "evidence": list(range(1, 10))}])
 def test_anything_outside_the_closed_codes_is_refused(world, body):
     app, _, call, obs, _ = world
-    assert obs.post(f"/calls/{call['call_id']}/interventions", json={"turn": 1, **body}).status_code == 422
+    assert obs.post(f"/calls/{call['call_id']}/interventions", json={"turn": 1, "evidence": [1], **body}).status_code == 422
     assert app.state.store.conn.execute("SELECT COUNT(*) FROM hitl_interventions").fetchone()[0] == 0
 
 
 def test_coach_notes_are_capped_and_spaced_and_the_limit_survives_a_restart(world, tmp_path, monkeypatch):
-    app, _, call, obs, _ = world
+    app, c, call, obs, _ = world
     cid = call["call_id"]
-    assert iv(obs, cid, "coach", code=CODE).status_code == 204
-    r = iv(obs, cid, "coach", code="calm_and_brief")
+    assert backed(c, call, obs, "coach", 1, code=CODE).status_code == 204
+    r = backed(c, call, obs, "coach", 2, code="calm_and_brief")
     assert r.status_code == 409 and r.json()["detail"] == "coach too soon"
     conn = app.state.store.conn
     conn.execute("UPDATE hitl_interventions SET at = at - 30")  # 30 s later
-    assert iv(obs, cid, "coach", code="calm_and_brief").status_code == 204
+    assert backed(c, call, obs, "coach", 3, code="calm_and_brief").status_code == 204
     conn.execute("UPDATE hitl_interventions SET at = at - 30")
-    assert iv(obs, cid, "coach", code="check_in").status_code == 204
+    assert backed(c, call, obs, "coach", 4, code="check_in").status_code == 204
     conn.execute("UPDATE hitl_interventions SET at = at - 30")
-    app2, _, _ = build(tmp_path, monkeypatch, dispatcher=Room())  # a restart on the same file
-    r = iv(peer_client(app2, "observer"), cid, "coach", code=CODE)
+    app2, c2, _ = build(tmp_path, monkeypatch, dispatcher=Room())  # a restart on the same file
+    r = backed(c2, call, peer_client(app2, "observer"), "coach", 5, code=CODE)
     assert r.status_code == 409 and r.json()["detail"] == "coach limit"
 
 
 def test_flag_and_redirect_are_recorded_and_flag_raises_a_wall_alert(world, monkeypatch):
-    app, _, call, obs, _ = world
+    app, c, call, obs, _ = world
     cid = call["call_id"]
-    assert iv(obs, cid, "flag").status_code == 204
-    assert iv(obs, cid, "redirect", target="front_door").status_code == 204
+    assert backed(c, call, obs, "flag").status_code == 204
+    assert backed(c, call, obs, "redirect", 2, target="front_door").status_code == 204
     kinds = {r[0] for r in app.state.store.conn.execute("SELECT kind FROM hitl_interventions WHERE call_id=?", (cid,))}
     assert kinds == {"flag", "redirect"}
     assert app.state.calls[cid]["state"] != "ended" and not app.state.calls[cid].get("guard_locked")  # neither moves the call
@@ -163,11 +255,13 @@ def test_the_supervisor_coach_route_needs_the_staff_token_the_console_and_the_su
 
 
 def test_a_coach_note_is_refused_while_a_review_holds_the_call(world):
-    app, _, call, obs, _ = world
+    app, c, call, obs, _ = world
     cid = call["call_id"]
+    line(c, call, 1)
+    ev = [sig(obs, cid, 1, "sentiment", "angry")]
     # written straight to the table: through mutate, the invariant would close a review no pending action names
     hitl.open_review(app.state.store.conn, cid, "order_replacement_card", None, {}, ["agent"], [], 0.0, 1e12, 30)
-    r = iv(obs, cid, "coach", code=CODE)
+    r = iv(obs, cid, "coach", 1, ev, code=CODE)
     assert r.status_code == 409 and r.json()["detail"] == "review open"
 
 
@@ -191,20 +285,11 @@ def test_a_refused_control_post_is_logged_as_an_error(caplog):
     assert "route=interventions status=404" in caplog.text and cs.refused == 1
 
 
-def test_the_signal_only_observer_says_it_dropped_an_intervention_once(caplog):
-    from synapse.control.service import SignalOnly
-    from synapse.control.supervisor import Intervention
-    so = SignalOnly(None)
-    with caplog.at_level(logging.WARNING, "synapse.control.service"):
-        for _ in range(3):
-            assert not asyncio.run(so.post_intervention("c1", Intervention("coach", code=CODE), 1))
-    assert caplog.text.count("intervention not sent") == 1
-
-
 def test_a_flag_shows_on_the_supervisor_wall(tmp_path, monkeypatch):
     monkeypatch.setenv("ESCALATION_HUMANS", "1")
     app, c, _ = build(tmp_path, monkeypatch, dispatcher=Room())
-    cid = new(c, app)["call_id"]
-    assert iv(peer_client(app, "observer"), cid, "flag").status_code == 204
+    call = new(c, app)
+    cid = call["call_id"]
+    assert backed(c, call, peer_client(app, "observer"), "flag").status_code == 204
     alerts = peer_client(app, "console").get("/staff/monitor", headers=H).json()["alerts"]
-    assert [(a["kind"], a["call_id"], a["detail_code"]) for a in alerts] == [("observer_flag", cid, "flag")]
+    assert [(a["kind"], a["call_id"], a["detail_code"]) for a in alerts if a["kind"] == "observer_flag"] == [("observer_flag", cid, "flag")]

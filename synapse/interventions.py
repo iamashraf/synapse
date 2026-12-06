@@ -4,7 +4,22 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-KINDS = ("coach", "redirect", "lock", "end", "flag")
+KINDS = ("coach", "redirect", "lock", "flag")  # what an observer may propose; ending a call is never one
+# the (signal name, value) pairs that back each kind: an intervention cites at least one such signal of the same call
+EVIDENCE: dict[str, frozenset[tuple[str, str]]] = {
+    "coach": frozenset({("sentiment", "frustrated"), ("sentiment", "angry"), ("sentiment", "distressed")}),
+    "flag": frozenset({("sentiment", "angry"), ("sentiment", "distressed"), ("guard", "medium"), ("guard", "high")}),
+    "redirect": frozenset({("quality", "weak")}),
+    "lock": frozenset({("guard", "medium"), ("guard", "high")}),
+}
+
+
+def allowed_kinds(raw: str) -> frozenset[str]:
+    """OBSERVER_INTERVENTIONS: a comma list from KINDS. Empty, the default, is score-only. Anything else (`end` too) stops the start."""
+    got = {k.strip() for k in raw.split(",") if k.strip()}
+    if bad := got - set(KINDS):
+        raise ValueError("OBSERVER_INTERVENTIONS: not allowed: " + ", ".join(sorted(bad)))
+    return frozenset(got)
 
 COACH_NOTES: dict[str, str] = {
     "apologise_then_answer": "The caller is frustrated. Apologise once in a few words, then give the answer first.",

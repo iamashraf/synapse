@@ -4,7 +4,7 @@ masked here as a transcript line is. Each post is its own row, so the call keeps
 The route policy (P36) names the observer identity alone, so the route itself holds no credential."""
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from synapse.versioned import iso_z
@@ -34,18 +34,19 @@ class SignalBody(BaseModel):
 def router(ctx: Ctx) -> APIRouter:
     r = APIRouter()
 
-    @r.post("/calls/{call_id}/signals", status_code=204)
-    def post_signal(call_id: str, body: SignalBody):
+    @r.post("/calls/{call_id}/signals")
+    def post_signal(call_id: str, body: SignalBody) -> dict:
+        """{"seq": n}: the event's seq, which an intervention cites as its evidence."""
         call = ctx.fresh(call_id)  # 404 for an unknown call
         if call["state"] == "ended":
             raise HTTPException(409, "call ended")
         at = iso_z(ctx.wall())
         # final=False: every number run is withheld (a reason needs none), and the call's transcript cue window is not stepped
         reason = mask(body.reason, (call.get("keypad_token", ""), call.get("worker_token", "")), final=False)
-        ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.signal",
+        [seq] = ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.signal",
                                "data": {"name": body.name, "value": body.value, "turn": body.turn, "reason": reason}}])
         # the Langfuse score targets call-state's own record of the call, never an id the observer sends
         ctx.scores.put(Score(call_id, body.turn, body.name, body.value, call.get("trace_id"), reason))
-        return Response(status_code=204)
+        return {"seq": seq}
 
     return r

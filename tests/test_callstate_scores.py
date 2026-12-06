@@ -160,7 +160,7 @@ def test_a_signal_is_forwarded_with_the_reason_call_state_masked_and_its_own_tra
     cid = call["call_id"]
     app.state.calls[cid]["trace_id"] = TRACE
     assert sig(obs, cid, reason="raised voice, my pin is 4821", trace_id="f" * 32).status_code == 422  # no trace from the body
-    assert sig(obs, cid, reason="raised voice, my pin is 4821").status_code == 204
+    assert sig(obs, cid, reason="raised voice, my pin is 4821").status_code == 200
     [s] = sink.out
     stored = [e["data"]["reason"] for e in app.state.store.events_after(0)[0] if e["kind"] == "call.signal"]
     assert (s.call_id, s.turn, s.name, s.value, s.trace_id) == (cid, 1, "sentiment", "angry", TRACE)

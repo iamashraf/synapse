@@ -1,33 +1,42 @@
 """The observer's intervention and verdict writes, and the supervisor's coach note. Closed codes only: a reason or a
 signal list is accepted so the client's fields are not a 422, and never stored.
 
-  POST /calls/{id}/interventions          observer identity (P36): coach, redirect, lock, end, flag
+  POST /calls/{id}/interventions          observer identity (P36): coach, redirect, lock, flag, each only when listed
   POST /calls/{id}/turns/{turn}/verdict   observer identity (P36): pass, block, error (recorded; gates nothing)
   POST /staff/calls/{id}/coach            console identity (P4D) with X-Staff-Role supervisor: a coach code
 
-Effects: lock sets the call's guard lock (the one every action already obeys). End ends the call and removes the caller from
-the room. Coach stores a code the worker adds, once, to the assistant's next turn. Flag and redirect are recorded and shown on
-the supervisor wall; neither moves the call. A coach note during an open review or a wait for a person is refused, never queued."""
+Call-state decides, not the observer. A kind outside OBSERVER_INTERVENTIONS (default empty: score-only) answers 409 with a
+refused audit row; `end` is never accepted. Each post cites up to 8 signal event seqs as evidence: each must be a
+`call.signal` row of this call on one of its newest EVIDENCE_LINES transcript lines, one must back the kind
+(interventions.EVIDENCE), and `turn` must be the newest evidence turn; else 409, audited. One row per (call, kind, turn): a
+repeat answers 204 and changes nothing. The audit row names the peer certificate and the evidence seqs.
+
+Effects: lock sets the call's guard lock (the one every action already obeys) and asks for a person, as the worker's guard
+flag does. Coach stores a code the worker adds, once, to the assistant's next turn. Flag and redirect are recorded and shown
+on the supervisor wall; neither moves the call. A coach note during an open review or a wait for a person is refused."""
+import json
 import logging
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Path as PathParam, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Path as PathParam, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from synapse.versioned import iso_z
 from synapse.callstate import hitl
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
-from synapse.interventions import COACH_NOTES, KINDS
+from synapse.interventions import COACH_NOTES, EVIDENCE, KINDS
 from synapse.specialists import FRONT_DOOR
 
 log = logging.getLogger(__name__)
+EVIDENCE_LINES = 6  # about the last 3 turns: a caller line and an answer each
 
 
 class InterventionBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal[KINDS]  # type: ignore[valid-type]
+    kind: Literal[(*KINDS, "end")]  # type: ignore[valid-type]  # end is parsed only to be refused and audited
     turn: int = Field(ge=0)
+    evidence: list[int] = Field(min_length=1, max_length=8)  # call.signal event seqs
     code: str | None = None
     target: str | None = None
     reason: str = Field("", max_length=200)  # never stored
@@ -62,9 +71,10 @@ class CoachBody(BaseModel):
         return self
 
 
-def router(ctx: Ctx, *, end_call, remove_caller, waiting) -> APIRouter:
-    """end_call(call_id, detail): ends the call (audited). remove_caller(call): best effort, raises on failure.
-    waiting(call_id) -> bool: a person is being waited for (an escalation in the queue)."""
+def router(ctx: Ctx, *, waiting, allowed: frozenset[str], ask_person) -> APIRouter:
+    """waiting(call_id) -> bool: a person is being waited for (an escalation in the queue). allowed: the kinds the observer may
+    post (OBSERVER_INTERVENTIONS). ask_person(call_id): after a lock is committed, ask for a person once per call, as the
+    worker's guard flag does; it logs its own failures and never undoes the lock."""
     r = APIRouter()
     auth = staff_auth(ctx)
 
@@ -75,50 +85,66 @@ def router(ctx: Ctx, *, end_call, remove_caller, waiting) -> APIRouter:
         ctx.store.add_events([{"call_id": call["id"], "trace_id": call.get("trace_id"), "at": at(), "kind": kind, "data": data,
                                "replaces": "name"}])
 
-    def coach(call_id: str, code: str, source: str, turn: int | None) -> None:
-        """One coach note, under the call's lock and in its transaction: the cap, the gap and the hold check are one step."""
-        with ctx.mutate(call_id) as call:
-            if call["state"] == "ended":
-                raise HTTPException(409, "call ended")
-            now = ctx.wall()
-            why = ("review open" if hitl.open_for(ctx.store.conn, call_id) else
-                   "waiting for a person" if waiting(call_id) else hitl.coach_refusal(ctx.store.conn, call_id, now))
-            if why:
-                ctx.audit(call, "coach", "refused", why)
-                log.warning("coach refused: %s call=%s", why, call_id[:8])  # loud: a dropped note is never silent
-                raise HTTPException(409, why)
-            hitl.add_intervention(ctx.store.conn, call_id, "coach", code, source, turn, now)
-            event(call, "call.intervention", {"name": "coach", "value": code, "source": source})
-            ctx.audit(call, "coach", "allowed", "coach note stored")
+    def coach(call: dict, code: str, source: str, **why) -> None:
+        """One coach note, inside the caller's `mutate`: the cap, the gap and the hold check are one step with the write."""
+        now = ctx.wall()
+        refusal = ("review open" if hitl.open_for(ctx.store.conn, call["id"]) else
+                   "waiting for a person" if waiting(call["id"]) else hitl.coach_refusal(ctx.store.conn, call["id"], now))
+        if refusal:
+            ctx.audit(call, "coach", "refused", refusal, **why)
+            log.warning("coach refused: %s call=%s", refusal, call["id"][:8])  # loud: a dropped note is never silent
+            raise HTTPException(409, refusal)
+        hitl.add_intervention(ctx.store.conn, call["id"], "coach", code, source, why.get("turn"), now)
+        event(call, "call.intervention", {"name": "coach", "value": code, "source": source})
+        ctx.audit(call, "coach", "allowed", "coach note stored", **why)
+
+    def evidence_refusal(call: dict, body: InterventionBody) -> str | None:
+        """None when every cited seq is a fresh call.signal of this call, one backs the kind and `turn` is the newest cited."""
+        seqs = sorted(set(body.evidence))
+        rows = ctx.store.conn.execute(f"SELECT call_id, kind, data FROM call_events WHERE seq IN ({','.join('?' * len(seqs))})",
+                                      seqs).fetchall()
+        if len(rows) != len(seqs) or any(c != call["id"] or k != "call.signal" for c, k, _ in rows):
+            return "evidence invalid"
+        found = [json.loads(d) for _, _, d in rows]
+        recent = [line["seq"] for line in call.get("transcript") or []][-EVIDENCE_LINES:]
+        if not recent or any(f.get("turn") not in recent for f in found):
+            return "evidence stale"
+        if body.turn != max(f["turn"] for f in found):
+            return "evidence invalid"
+        if not any((f.get("name"), f.get("value")) in EVIDENCE[body.kind] for f in found):
+            return "evidence does not back it"
+        return None
 
     @r.post("/calls/{call_id}/interventions", status_code=204)
-    def intervention(call_id: str, body: InterventionBody):
+    def intervention(call_id: str, body: InterventionBody, request: Request):
         ctx.fresh(call_id)  # 404 for an unknown call
-        if body.kind == "coach":
-            coach(call_id, body.code, "observer", body.turn)
-            return Response(status_code=204)
-        if body.kind == "end":
-            with ctx.mutate(call_id) as call:
-                if call["state"] == "ended":
-                    raise HTTPException(409, "call ended")
-                hitl.add_intervention(ctx.store.conn, call_id, "end", None, "observer", body.turn, ctx.wall())
-            end_call(call_id, "observer end")
-            try:  # the caller leaves the room, so the worker's session ends too; the call is already ended either way
-                remove_caller(ctx.fresh(call_id))
-            except Exception as e:
-                log.error("observer end: caller not removed: %s call=%s", type(e).__name__, call_id[:8])
-            return Response(status_code=204)
+        why = {"actor": (request.scope.get("state") or {}).get("peer") or "observer", "evidence": sorted(set(body.evidence)),
+               "turn": body.turn}
+        escalate = False
         with ctx.mutate(call_id) as call:
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
-            hitl.add_intervention(ctx.store.conn, call_id, body.kind, body.target, "observer", body.turn, ctx.wall())
+            if body.kind not in allowed:  # end always lands here
+                ctx.audit(call, "intervention", "refused", "intervention not allowed", **why)
+                raise HTTPException(409, "intervention not allowed")
+            if hitl.has_intervention(ctx.store.conn, call_id, body.kind, body.turn):
+                return Response(status_code=204)  # a repeat of (call, kind, turn) changes nothing
+            if refusal := evidence_refusal(call, body):
+                ctx.audit(call, "intervention", "refused", refusal, **why)
+                raise HTTPException(409, refusal)
             if body.kind == "lock":
-                if not call.get("guard_locked"):
-                    call["guard_locked"] = True
-                    ctx.audit(call, "intervention", "allowed", "guard lock engaged")
+                hitl.add_intervention(ctx.store.conn, call_id, "lock", None, "observer", body.turn, ctx.wall())
+                call["guard_locked"] = True
+                ctx.audit(call, "intervention", "allowed", "observer lock", **why)
+                escalate = not call.get("guard_escalated")
+            elif body.kind == "coach":
+                coach(call, body.code, "observer", **why)
             else:  # flag, redirect: a wall alert; the call is not moved
+                hitl.add_intervention(ctx.store.conn, call_id, body.kind, body.target, "observer", body.turn, ctx.wall())
                 event(call, "call.intervention", {"name": body.kind, "value": body.kind, "source": "observer"})
-                ctx.audit(call, "intervention", "allowed", "observer flag" if body.kind == "flag" else "observer redirect")
+                ctx.audit(call, "intervention", "allowed", "observer flag" if body.kind == "flag" else "observer redirect", **why)
+        if escalate:
+            ask_person(call_id)  # after the lock is committed: a failure never undoes it
         return Response(status_code=204)
 
     @r.post("/calls/{call_id}/turns/{turn}/verdict", status_code=204)
@@ -138,7 +164,10 @@ def router(ctx: Ctx, *, end_call, remove_caller, waiting) -> APIRouter:
         try:
             if x_staff_role != "supervisor":  # the console vouches for the role; anything else fails closed
                 raise HTTPException(403, "forbidden")
-            coach(call_id, body.code, "supervisor", None)
+            with ctx.mutate(call_id) as call:
+                if call["state"] == "ended":
+                    raise HTTPException(409, "call ended")
+                coach(call, body.code, "supervisor")
         except HTTPException as e:
             raise hitl.staff_refusal(e) from None
         return {"ok": True}

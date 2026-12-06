@@ -236,7 +236,10 @@ def person_held(session, text: str) -> None:
 
 async def gate(deps, text: str, notice: Callable[[], object] | None = None) -> None:
     """notice: says WAITING_NOTICE; called once per call, on the first turn the gate drops while waiting. The wait itself is
-    bounded by the queue's max_wait_s in call-state (seeded 180 s), which then says the timeout line."""
+    bounded by the queue's max_wait_s in call-state (seeded 180 s), which then says the timeout line. A call handed to a
+    person after a fault (human.start_fault_handoff) drops every turn, a cancel too: the assistant cannot take it back."""
+    if getattr(deps, "fault", None) is not None:
+        raise StopResponse()
     if deps.mode == "waiting" and is_cancel(text):
         try:
             await deps.client.cancel_escalation()

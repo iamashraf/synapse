@@ -202,6 +202,12 @@ class DirectEngine:
             if self._idle < NO_PROGRESS_LIMIT:
                 self._arm(new, floor=RETRY_FLOOR)
 
+    def halt(self) -> None:
+        """A fault handed the call to a person (human.start_fault_handoff): the assistant acts on the flow no more. Call-state
+        keeps the position; no event, turn or timer is sent from here on."""
+        self._stopped = True
+        self._cancel_timer()
+
     async def _stop(self) -> None:
         log.warning("call %s: flow engine stopped: this worker is stale", self.client.call_id)
         self._stopped = True

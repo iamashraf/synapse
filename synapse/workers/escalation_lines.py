@@ -21,6 +21,12 @@ UNAVAILABLE = "I can't put you through to a person right now, so I'll keep helpi
 
 # a line whose agent only passes callers to a person says this, then ends, when no person can take the call
 NO_COLLEAGUE = "I am sorry, I cannot reach a colleague right now. Please call back later. Goodbye."
+# a fault the assistant cannot carry on through (a broken flow, the model or speech failing): the call goes to a person and
+# never ends (human.start_fault_handoff). The first line, the one after an attempt that found nobody or could not reach the
+# team, and the one once the attempts are spent; the call stays open after each.
+FAULT_HANDOFF = "Sorry, I'm having trouble on my side, so I'm passing you to a colleague. Please stay on the line."
+FAULT_RETRY = "I couldn't reach a colleague yet. Please stay on the line while I keep trying."
+FAULT_GAVE_UP = "I'm sorry, I can't reach a colleague right now. Please call back later."
 DEAD_ENDS = frozenset({"nobody", "outside_hours", "timeout", "escalation_limit"})  # the directive keys after which no person is coming
 
 _SAFE_NAME = re.compile(r"[A-Za-z .'-]{1,40}")

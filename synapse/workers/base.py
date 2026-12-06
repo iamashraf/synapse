@@ -108,6 +108,7 @@ class CallDeps:
     end_reason: str = ""  # why the call ended (store.END_REASONS), the first set wins; the closed report carries it (agent.py)
     end_hint: str = ""  # why the coming end step ends the call (closing.note_end); closing.end takes it
     staff: Any = None  # the call's StaffOnCall (agent.py, with the humans flag); None: no staff voice can be on the call
+    fault: Any = None  # human.FaultHandoff once a fault handed the call to a person: the assistant acts no more on this call
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
     def __post_init__(self):

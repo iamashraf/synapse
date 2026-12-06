@@ -125,6 +125,24 @@ def test_tls_reload_keeps_running_after_a_failed_round(caplog):
     assert len(calls) == 3 and "tls reload failed for api: OSError" in caplog.text
 
 
+def test_the_tools_export_timer_survives_a_failed_write(caplog):
+    import asyncio
+    from types import SimpleNamespace
+    from synapse.console.app import _export_timer
+    calls = []
+
+    def publish():
+        calls.append(1)
+        if len(calls) == 1:
+            raise ValueError("bad row")
+        if len(calls) == 2:
+            raise asyncio.CancelledError
+    app = SimpleNamespace(state=SimpleNamespace(tools_every=0, tools_publish=publish))
+    with caplog.at_level(logging.WARNING), pytest.raises(asyncio.CancelledError):
+        asyncio.run(asyncio.wait_for(_export_timer(app), 5))
+    assert len(calls) == 2 and _warned(caplog) == ["tools export timer failed: ValueError"]
+
+
 # ---- narrowed parsers: the expected bad input still falls back; a bug is not hidden
 
 

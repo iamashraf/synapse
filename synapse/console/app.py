@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from starlette.datastructures import MutableHeaders
 
 from synapse.bodylimit import BodyLimit
+from synapse.errlog import warn_limited
 from synapse.pki.spec import IDENTITIES
 from . import errors
 from .audit import AuditWriter, JsonlAudit
@@ -161,7 +162,10 @@ def _static_file(web_dir: Path | None, rel: str) -> Path | None:
 async def _export_timer(app) -> None:
     while True:
         await asyncio.sleep(app.state.tools_every)
-        await asyncio.to_thread(app.state.tools_publish)
+        try:
+            await asyncio.to_thread(app.state.tools_publish)
+        except Exception as e:  # one failed write must not stop the timer: a stale export hides every tool from the worker
+            warn_limited("tools export timer", e)
 
 
 def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = (), max_body: int = MAX_BODY,

@@ -79,7 +79,7 @@ from synapse.guard.email import mask_email
 from synapse.escalation.model import Queue
 
 CALLER_ENDED_TOKEN_SECONDS_DEFAULT = "600"  # how long a caller's keypad token still works after the call ends; the caller page's download copy pins to it
-from .transcript import mask, sources as transcript_sources
+from .transcript import add_line, mask, sources as transcript_sources
 from .transcript_routes import Window
 from . import chat_routes, feed, flow_admin, hitl, intervention_routes, observer_routes, review_routes, review_rules, signals, staff, staff_escalation, staff_state, transcript_routes
 from .staff_auth import staff_auth
@@ -3593,6 +3593,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if not ((call := calls.get(call_id)) and call["state"] != "ended"):
                 return
             # the watcher's end: the caller left (the worker reports the same end as caller_left), or no agent came (expired)
+            if detail == "no agent" and call.get("channel", "voice") != "voice":  # a chat's caller reads why, not just "timed out"
+                from synapse.workers.lines import CHAT  # lazy, as service_alerts: the worker's chat line text
+                with mutate(call_id) as c:
+                    lines = c.setdefault("transcript", [])
+                    if line := add_line(lines, "agent", CHAT.FAULT_NO_TEAM, lines[-1]["seq"] + 1 if lines else 0, iso_z(time.time()),
+                                        call_id=call_id):
+                        line["channel"] = "chat"
             finish(call, "end", "caller_left" if detail == "caller left" else "expired", detail)
         if detail == "no agent":
             service.starts.no_agent(call_id)

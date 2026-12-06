@@ -200,6 +200,17 @@ def test_a_chat_whose_agent_was_lost_gets_a_new_one_and_ends_at_the_limit(rig, c
     for _ in range(3):
         t += 10.1; rig.tick(t)
     assert len(rig.d.calls) == 3 and rig.ended() and rig.last() == ("end", "allowed", "no agent")
+    from synapse.workers.lines import CHAT
+    last = rig.app.state.calls[rig.cid]["transcript"][-1]  # the chat page shows why: no assistant could come back
+    assert (last["who"], last["text"], last["channel"]) == ("agent", CHAT.FAULT_NO_TEAM, "chat")
+
+
+def test_a_voice_call_ended_for_no_agent_gets_no_line(rig):
+    rig.lister.set(rig.cid, agent=False)
+    t = 0
+    for _ in range(4):
+        rig.tick(t); t += 10.1; rig.tick(t); t += 0.1
+    assert rig.ended() and not rig.app.state.calls[rig.cid].get("transcript")
 
 
 def test_a_chat_whose_agent_was_lost_stays_while_a_person_has_it(rig):

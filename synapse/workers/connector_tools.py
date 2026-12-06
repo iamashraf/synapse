@@ -170,13 +170,17 @@ class ConnectorRuntime:
             return await self._fetch(conn, path)
 
         parse = (lambda b: shape(spec, b)) if spec.output else text_result
-        out = None
+        out, cancelled = None, False
         try:
             async with _filler(context):  # left before TOOL_UNAVAILABLE is said, so the two never overlap
                 out = await run_tool(spec, gate=gate, attempt=attempt, parse=parse)
-        finally:  # one report per allowed gate, a cancelled call included (unavailable: it never closes a probe it did not finish)
+        except asyncio.CancelledError:  # a caller barge-in: nothing is said, and the breaker counts nothing
+            cancelled = True
+            raise
+        finally:  # one report per allowed gate; a cancel releases the grant (and a probe's slot) without a verdict
             if granted:  # only a transient fault counts against the breaker (a 404 means the host answered)
-                self._report(name, "unavailable" if out is None or out.reason == "tool_unavailable" else "ok")
+                self._report(name, "cancelled" if cancelled else
+                             "unavailable" if out is None or out.reason == "tool_unavailable" else "ok")
         self._audit(_AUDIT_OUTCOME[out.status], out.reason, call_id, name)
         span.update({"synapse.tool.outcome": out.status, "synapse.tool.reason": out.reason, "synapse.tool.attempts": out.attempts})
         if out.status == "ok":

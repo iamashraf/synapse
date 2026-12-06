@@ -38,6 +38,30 @@ def test_five_failures_within_a_minute_from_two_calls_open_it_and_it_refuses():
     assert changes == [None] * 4 + ["opened"] and b.state(K) == "open" and b.allow(K, "c3") is None
 
 
+def test_cancelled_calls_never_open_it_and_never_count_as_failures():  # a caller barge-in cancels the tool, not the host failing
+    c, b = fresh()
+    for i in range(10):
+        assert b.allow(K, f"c{i % 2}") is not None
+        assert b.record(K, f"c{i % 2}", False, cancelled=True) == (True, None)
+    assert b.state(K) == "closed" and b.recent(60) == (0, 0)
+    changes = [report(b, False, f"c{i % 2}")[1] for i in range(5)]  # the streak starts from nothing
+    assert changes == [None] * 4 + ["opened"]
+
+
+def test_a_cancelled_probe_frees_its_slot_and_decides_nothing():
+    c, b = fresh()
+    open_it(b, c)
+    c.t += 30
+    assert b.allow(K, "p1") == "probe"
+    assert b.record(K, "p1", False, cancelled=True) == (True, None) and b.state(K) == "half_open"
+    assert b.allow(K, "p2") == "probe"  # the next call probes at once, not after another 30 s
+
+
+def test_a_cancelled_report_still_needs_a_grant():
+    c, b = fresh()
+    assert b.record(K, "c1", False, cancelled=True) == (False, None)
+
+
 def test_one_call_alone_never_opens_it():  # the per-call cap (5) equals the threshold: one caller must not pause it for everyone
     c, b = fresh()
     for _ in range(8):
@@ -175,6 +199,15 @@ def test_a_report_with_no_grant_or_an_unknown_tool_is_refused(h):
     assert post_result(h, "maybe").status_code == 422
 
 
+def test_a_cancelled_report_is_accepted_and_moves_nothing(h):
+    b = h.app.state.breaker
+    b.allow(K, "other")
+    b.record(K, "other", False)
+    for outcome in ("unavailable", "unavailable", "unavailable", "cancelled", "cancelled"):  # 4 failures in all: one more would open it
+        assert gate(h) == {"ok": True} and post_result(h, outcome).status_code == 200
+    assert b.state(K) == "closed" and breaker_rows(h) == []
+
+
 def test_the_cap_is_checked_before_the_probe_slot_is_taken(h, monkeypatch):
     trip(h)
     h.app.state.breaker.clock = lambda t=h.app.state.breaker.clock(): t + 31
@@ -201,9 +234,9 @@ def test_a_report_records_and_audits_under_the_call_state_lock(h):
     lock, seen = h.app.state.lock, []
     real = h.app.state.breaker.record
 
-    def record(*a):
+    def record(*a, **kw):
         seen.append(lock._is_owned())
-        return real(*a)
+        return real(*a, **kw)
     h.app.state.breaker.record = record
     gate(h)
     assert post_result(h, "ok").status_code == 200 and seen == [True]

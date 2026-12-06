@@ -330,7 +330,7 @@ def test_a_cancelled_call_still_reports_its_grant_and_the_cancel_propagates(tmp_
             await t
         await asyncio.gather(*rt.reports)
     asyncio.run(go())
-    assert client.results == [("lookup_crm", "unavailable")]  # never closes a probe it did not finish
+    assert client.results == [("lookup_crm", "cancelled")]  # the grant is released; a barge-in is no outage, and closes no probe
 
 
 @pytest.mark.parametrize("body,reason", [("Gold tier.\n", "tool_ok"), ("gold\x1b[2J", "tool_bad_shape"), ("g" * 501, "tool_bad_shape")])

@@ -65,8 +65,9 @@ class Breaker:
             self._grants.setdefault((call_id, key), deque()).append(now)
             return "closed" if s == "closed" else "probe"
 
-    def record(self, key: str, call_id: str, ok: bool) -> tuple[bool, Literal["opened", "closed"] | None]:
-        """(accepted, state change). A report with no grant is not accepted. While open or half open only the probe's counts."""
+    def record(self, key: str, call_id: str, ok: bool, cancelled: bool = False) -> tuple[bool, Literal["opened", "closed"] | None]:
+        """(accepted, state change). A report with no grant is not accepted. While open or half open only the probe's counts.
+        cancelled (the caller cut the call off): the grant is used up and nothing is counted; a probe's slot is freed."""
         with self._lock:
             now = self.clock()
             self._prune(now)
@@ -76,6 +77,10 @@ class Breaker:
             g.popleft()
             if not g:
                 del self._grants[(call_id, key)]
+            if cancelled:  # no verdict on the host: a barge-in must not open a healthy connector's breaker
+                if (k := self._keys.get(key)) is not None and k.probe is not None and k.probe[0] == call_id:
+                    k.probe = None
+                return True, None
             self._log.append((now, ok))
             k = self._keys.setdefault(key, _Key())
             if k.opened_at is not None:

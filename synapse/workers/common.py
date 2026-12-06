@@ -411,7 +411,7 @@ class CallStateClient:
         return await self._action("connector_call", tool=tool, need=need)
 
     async def connector_result(self, tool: str, outcome: str) -> None:
-        """Report one allowed connector fetch to call-state's breaker: "ok", or "unavailable" for a transient fault. A direct
+        """Report one allowed connector fetch to call-state's breaker: "ok", "unavailable" for a transient fault, or "cancelled" (never counted). A direct
         post with no caller sid, never through _action: an unsent guard flag or a new participant must not turn a report into a
         refusal. Short, and never raises: a lost report only undercounts."""
         try:

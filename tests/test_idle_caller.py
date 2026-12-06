@@ -107,13 +107,29 @@ def test_no_prompt_while_a_person_has_the_call_or_the_caller_is_busy(tmp_path, s
         h.deps.expecting = "pin"  # typing the PIN on the keypad is silent
     elif state == "staff":
         staff.joined("agent-human-ann")
-    elif state == "fault":
-        h.deps.fault = object()  # a fault handed the call to a person and nobody came yet: never hung up on for silence
+    elif state == "fault":  # a fault handoff's attempt to reach a person is waiting: never hung up on for silence
+        from synapse.workers.human import FaultHandoff
+        h.deps.fault = FaultHandoff()
+        h.deps.fault.retry = h.runner.run(_pending())
     else:
         h.deps.mode = state  # taken over, or waiting for the hand-off to a person
     idle(h)
     idle(h)
     assert len(h.aways) >= 2 and lines.STILL_THERE not in said(h) and not h.closed
+
+
+async def _pending():
+    return asyncio.get_running_loop().create_future()  # never done: an attempt still waiting
+
+
+def test_after_a_fault_handoff_gave_up_the_silence_time_out_ends_the_call(tmp_path):
+    """Ruling: the silence time-out is not an error. Once no attempt is pending, a silent caller hears LAPSE and the call ends."""
+    from synapse.workers.human import FaultHandoff
+    h = watched(harness(tmp_path))
+    h.deps.fault = FaultHandoff()
+    idle(h)
+    idle(h)
+    assert said(h)[-1] == lines.LAPSE and h.closed and h.deps.end_reason == "lapse"
 
 
 def test_a_quiet_stretch_after_the_prompt_starts_the_count_again(tmp_path):

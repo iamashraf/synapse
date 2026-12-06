@@ -3,8 +3,8 @@ speaking, and holds its timer while one of the current agent's tools runs. The f
 LAPSE and the end of the call; caller speech starts the count again. Right after the feedback question (closing.py)
 the first away gets the goodbye instead. Silence that is expected says nothing: a chat, a
 person on the call or one being waited for, keypad entry, a confirmation or verification step (an AgentTask, whose
-parent's tool no longer holds the timer: agent_session.py:2124-2128), and a call a fault handed to a person (human.py):
-the caller waits on us there, and is never hung up on."""
+parent's tool no longer holds the timer: agent_session.py:2124-2128), and a fault handoff's attempt to reach a person
+that is running or waiting (human.py). Once the attempts are spent the silence time-out applies again: it is not an error."""
 import asyncio
 import logging
 
@@ -12,6 +12,7 @@ from livekit.agents import AgentTask
 
 from synapse.workers import lines
 from synapse.workers.closing import end, say_goodbye
+from synapse.workers.human import fault_pending
 
 log = logging.getLogger(__name__)
 
@@ -21,7 +22,7 @@ def watch_away(session, deps, staff=None) -> None:
 
     def quiet() -> bool:
         return (deps.channel == "chat" or deps.mode != "active" or bool(deps.expecting) or (staff is not None and staff.live)
-                or isinstance(session.current_agent, AgentTask) or getattr(deps, "fault", None) is not None)
+                or isinstance(session.current_agent, AgentTask) or fault_pending(deps))
 
     @session.on("user_state_changed")
     def _(ev):

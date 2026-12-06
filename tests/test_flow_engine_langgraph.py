@@ -561,3 +561,71 @@ def test_action_and_confirm_steps_offer_no_tools_even_when_the_node_lists_some(k
     v = PositionView(flow="f", version="v", sha256="a" * 64, step="s", type=kind, deadline_in=None, turns=0,
                      effects_done=False, seq=1, tools=("list_cards",))
     assert v.tool_names == frozenset()
+
+
+@pytest.fixture
+def graph_trail(monkeypatch, tmp_path):
+    """The flow.graph spans as (move, step, event) through the masking exporter, and the worker's audit rows (JSONL sink)."""
+    import json
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from synapse.tracing import MaskingExporter
+    mem, provider = InMemorySpanExporter(), TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(MaskingExporter(mem)))
+    monkeypatch.setattr(flow_direct, "tracer", provider.get_tracer("test"))
+    monkeypatch.setenv("TOOLS_AUDIT_JSONL", "1")
+    monkeypatch.setenv("TOOLS_AUDIT_FILE", str(tmp_path / "a.jsonl"))
+    spans = lambda: [s.attributes for s in mem.get_finished_spans() if s.name == "flow.graph"]  # noqa: E731
+    rows = lambda: [(r["action"], r["reason"]) for r in map(json.loads, (tmp_path / "a.jsonl").read_text().splitlines())] \
+        if (tmp_path / "a.jsonl").exists() else []  # noqa: E731
+    return spans, rows
+
+
+def test_graph_resume_and_pause_are_spans_and_no_audit_row(clock, graph_trail):
+    spans, rows = graph_trail
+
+    async def go():
+        e, c, r, _ = lg()
+        await e.start()
+        await e.observed(d("lost_card", seq=1, path=P(("lost_card", "handoff_lost_card"))))
+        await e.aclose()
+    asyncio.run(go())
+    got = [(a["synapse.flow.graph"], a.get("synapse.flow.step"), a.get("synapse.flow.event")) for a in spans()]
+    assert got == [("resync", "front", None), ("pause", "front", None), ("resume", None, "handoff_lost_card"),
+                   ("pause", "lost_card", None)]
+    assert all(a["synapse.flow.engine"] == "langgraph" and a["langfuse.session.id"] == CALL for a in spans())
+    assert rows() == []
+
+
+def test_a_mismatch_is_a_span_and_a_worker_row_beside_the_hold(clock, graph_trail):
+    spans, rows = graph_trail
+
+    async def go():
+        e, c, r, _ = lg(events=[d("lost_card", seq=1, path=P(("lost_card", "timeout")))])  # the graph says bye
+        await e.start()
+        await e.deliver("timeout")
+        assert e.holds == 1
+        await e.aclose()
+    asyncio.run(go())
+    assert "mismatch" in [a["synapse.flow.graph"] for a in spans()]
+    assert rows() == [("flow.graph", "graph_mismatch")]
+
+
+def test_a_failed_graph_run_is_told_apart_from_a_mismatch(clock, graph_trail):
+    spans, rows = graph_trail
+
+    async def go():
+        e, c, r, _ = lg()
+        await e.start()
+
+        async def broken(*a, **kw):
+            raise RuntimeError("caller words never reach a span")
+        e._lg.ainvoke = broken
+        await e.observed(d("lost_card", seq=1, path=P(("lost_card", "handoff_lost_card"))))
+        assert e.holds == 1 and e.session.said == [lines.MODEL_TROUBLE]  # the call goes on: trouble line, then a person
+        await e.aclose()
+    asyncio.run(go())
+    (failed,) = [a for a in spans() if a["synapse.flow.graph"] == "failed"]
+    assert failed["error.type"] == "RuntimeError" and "caller words" not in repr(dict(failed))
+    assert rows() == [("flow.graph", "graph_failed")]

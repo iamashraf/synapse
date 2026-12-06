@@ -14,6 +14,9 @@ from pydantic import TypeAdapter, ValidationError
 from synapse.flow.graphview import from_graph_view
 from synapse.flow.loader import FlowFormatError
 from synapse.flow.machine import Refused
+from synapse.tracing import call_attributes
+from synapse.workers import flow_direct
+from synapse.workers.common import audit_rows
 from synapse.workers.flow_direct import DirectEngine
 from synapse.workers.flow_engine import FlowRefused, PositionView, StepGuardLLM
 from synapse.workers.flow_graph import FlowState, build, is_waiting
@@ -82,6 +85,7 @@ class LangGraphEngine(DirectEngine):
                 raise
             except Exception as e:  # the type only; the call goes on
                 log.warning("call %s: graph run failed: %s", self.client.call_id, type(e).__name__)
+                self._fault("failed", "graph_failed", **{"error.type": type(e).__name__})
                 self._gseq = None  # the thread may sit at a failed node: the next view resyncs
                 if first and not done.done():
                     done.set_exception(e)  # start() raises: the worker falls back to the legacy path
@@ -90,6 +94,25 @@ class LangGraphEngine(DirectEngine):
             finally:
                 if not done.done():
                     done.set_result(None)
+
+    # --- traceability: one flow.graph span per graph move, and a worker audit row per fault
+
+    def _graph_span(self, move: str, step: str | None = None, **more) -> None:
+        v = self.view
+        attrs = {**call_attributes(self.client.call_id, (v.agent if v else None) or ""), "synapse.flow.graph": move,
+                 "synapse.flow.engine": self.name, **({"synapse.flow.step": step} if step else {}), **more}
+        with flow_direct.tracer.start_as_current_span("flow.graph", attributes=attrs):
+            pass
+
+    def _paused(self, out) -> None:
+        """The graph stopped at a step's interrupt: it waits there for call-state's next move."""
+        if waits := (out or {}).get("__interrupt__"):
+            self._graph_span("pause", (getattr(waits[0], "value", None) or {}).get("step"))
+
+    def _fault(self, move: str, reason: str, **more) -> None:
+        """A failed run or a disagreement with call-state: the span, and a row in the worker's trail for Explain."""
+        self._graph_span(move, self.view.step if self.view else None, **more)
+        audit_rows(self.client.call_id, (self.view.agent if self.view else None) or "", [("flow.graph", "error", reason)])
 
     # --- one run
 
@@ -140,7 +163,10 @@ class LangGraphEngine(DirectEngine):
         job.events = deque(e for _, e in job.entries)
         try:
             while job.events:
-                out = await self._lg.ainvoke(Command(resume=job.events.popleft()), self._cfg)
+                event = job.events.popleft()
+                self._graph_span("resume", **{"synapse.flow.event": event})
+                out = await self._lg.ainvoke(Command(resume=event), self._cfg)
+                self._paused(out)
                 if "__interrupt__" not in out and job.events:
                     return False
         except Refused:  # the graph's router has no such edge
@@ -149,6 +175,7 @@ class LangGraphEngine(DirectEngine):
 
     async def _mismatch(self, job: _Drive) -> None:
         """The graph and call-state disagree: hold, adopt call-state's step, never move call-state."""
+        self._fault("mismatch", "graph_mismatch")
         job.visited.clear()
         await self._resync(job)
         await self.hold("graph_mismatch")
@@ -193,7 +220,8 @@ class LangGraphEngine(DirectEngine):
             prev, event = self._before(step)
             values, as_node = {"step": prev, "event": event, "seq": seq - 1}, f"{prev}__{'wait' if is_waiting(self._doc.steps[prev]) else 'enter'}"
         await self._lg.aupdate_state(self._cfg, values, as_node=as_node)
-        await self._lg.ainvoke(None, self._cfg)
+        self._graph_span("resync", step)
+        self._paused(await self._lg.ainvoke(None, self._cfg))
         self._gseq = seq
 
     async def aclose(self) -> None:

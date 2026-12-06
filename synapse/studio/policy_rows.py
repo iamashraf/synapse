@@ -27,11 +27,11 @@ STUDIO_RULES: tuple[Rule, ...] = (
     _staff("P52", {"studio.submit"}, {A, D}, "draft_owner_or_admin"),
     Rule("P53", F({"studio.gate_report"}), listeners=INTERNAL, identities=F({"studio-runner"})),
     _staff("P54", {"studio.approve"}, {A}, "stepup_fresh"),
-    _staff("P54R", {"studio.reject"}, {A, D, S}, "stepup_fresh", "reason_code_valid"),  # the designer or a supervisor discards a candidate (owner 2026-11-29)
+    _staff("P54R", {"studio.reject"}, {A, D, S}, "stepup_fresh", "reason_code_valid"),  # the designer or a supervisor discards a candidate
     Rule("P55", F({"studio.cosign"}), listeners=INTERNAL, identities=F({"owner-cli"})),
-    _staff("P56", {"studio.activate"}, {A, D}, "stepup_fresh"),  # the flow designer publishes
+    _staff("P56", {"studio.activate"}, {A, D}, "stepup_fresh"),
     _staff("P57", {"studio.retire"}, {A}, "stepup_fresh", "reason_code_valid"),
-    _staff("P57R", {"studio.rollback"}, {A, D}, "stepup_fresh"),  # and rolls back
+    _staff("P57R", {"studio.rollback"}, {A, D}, "stepup_fresh"),
     _staff("P58", {"studio.disable"}, {A, S}, "stepup_fresh", "reason_code_valid"),
     _staff("P59", {"studio.kill_switch"}, {A}, "stepup_fresh", "reason_code_valid"),
     Rule("P59W", F({"studio.kill_switch"}), listeners=INTERNAL, identities=F({"studio-watch"}),
@@ -48,7 +48,7 @@ STUDIO_ACTIONS: dict[str, ActionSpec] = {
 
 RULES: tuple[Rule, ...] = production.RULES + STUDIO_RULES
 ACTIONS: dict[str, ActionSpec] = {**production.ACTIONS, **STUDIO_ACTIONS}
-check_rules(RULES, ACTIONS)  # distinct ids, known conditions, an ActionSpec for every action
+check_rules(RULES, ACTIONS)
 
 
 def policy_sha256() -> str:

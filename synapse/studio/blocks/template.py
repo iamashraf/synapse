@@ -1,4 +1,4 @@
-"""Step templates: generators of plain 4b steps. The stored flow holds the expanded steps; no step type is added."""
+"""Step templates: generators of plain steps. The stored flow holds the expanded steps; no step type is added."""
 import re
 from dataclasses import dataclass
 from typing import Any, Literal, Mapping

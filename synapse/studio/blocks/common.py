@@ -8,7 +8,7 @@ from typing import Annotated, Literal, Mapping
 
 from pydantic import AfterValidator, BaseModel, ConfigDict
 
-from synapse.versioned import VERSION
+from synapse.versioned import VERSION as VERSION
 from synapse.guard import screen
 from synapse.specialists import TIERS
 

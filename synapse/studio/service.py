@@ -2,7 +2,7 @@
 
 Staff routes take the staff identity from X-Synapse-Staff, trusted only from the mTLS peer `staff-gateway` (the console gateway,
 synapse/console/studio_api.py). The assistant tools judge the admin by the role the gateway last asserted for them. The machine routes
-(health, jobs, the worker's port) work now; they are authenticated by the mTLS peer identity, or on plain http (`with_token`) by a bearer
+(health, jobs, the worker's port) are authenticated by the mTLS peer identity, or on plain http (`with_token`) by a bearer
 token whose file STUDIO_SERVICE_TOKEN_FILE names (its identity is studio-assistant); a second token, STUDIO_GATEWAY_TOKEN_FILE,
 is the console's and maps to staff-gateway only."""
 import hmac
@@ -44,7 +44,7 @@ from synapse.studio.jobs import JobStore
 from synapse.studio.ops import Studio
 from synapse.studio.store import Store
 
-WORKER = "studio-assistant"  # the identity a valid bearer token stands for
+WORKER = "studio-assistant"
 log = logging.getLogger(__name__)
 
 
@@ -166,7 +166,7 @@ class Publisher:
         with self._mutex:  # the hook and the loop never publish at once in this process (bundle.py locks across processes)
             try:
                 self.keys.reload()  # a key added by `stack.sh rotate-bundle-key` signs from the next publish
-                if self._stale():  # rotation or a new image: publish again now, under the new key and hashes (fpv2 F3)
+                if self._stale():  # rotation or a new image: publish again now, under the new key and hashes
                     self.store.transaction(self._bump)
                 bundle.reconcile(self.store, self.root, self.keys, now=datetime.now(timezone.utc), lock_timeout=self.lock_timeout,
                                  check=(_flow, bundle.locks_check))
@@ -228,7 +228,7 @@ def build_service(env=os.environ, *, chain=None, staff: StaffContext | None = No
                             JobStore(store, chain), roles)
     app = routes.build_app(studio, None, staff, decider=routes.studio_decider(chain), ports={port: "internal"},
                            assistant=svc)
-    app.state.publisher = publisher  # __main__ starts its loop
+    app.state.publisher = publisher
     return app
 
 

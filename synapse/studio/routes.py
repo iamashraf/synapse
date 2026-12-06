@@ -1,5 +1,5 @@
 """The route table and the app builder. ROUTES is the one list: the app is built from it, check_routes reads it and the
-API document is generated from it. Pieces 36 Tasks 3 to 6, 37 and 41 append rows and register handlers in HANDLERS."""
+API document is generated from it."""
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -34,7 +34,7 @@ class Route:
     method: str
     path: str
     action: str
-    handler: str  # a key of HANDLERS
+    handler: str
     request: type[BaseModel] | None = None
     response: type[BaseModel] | None = None
     risk: str | None = None
@@ -72,7 +72,7 @@ ROUTES: tuple[Route, ...] = (
           body_cap=BODY_CAPS["document"]),
     # cosign only: the owner shell co-sign (scripts/studio.sh cosign). Handler in synapse/studio/api/review.py
     Route("POST", BASE + "/cosign", "studio.cosign", "cosign", request=review_api.CosignBody, principal="machine"),
-    # plan 2026-11-28: the lifecycle (no four-eyes). Handlers live in synapse/studio/api/lifecycle.py
+    # the lifecycle. Handlers live in synapse/studio/api/lifecycle.py
     Route("GET", BASE + "/blocks", "studio.read", "lc_blocks"),
     Route("GET", BASE + "/blocks/{kind}/{name}", "studio.read", "lc_block"),
     Route("GET", BASE + "/blocks/{kind}/{name}/draft", "studio.read", "lc_draft_get"),
@@ -233,7 +233,7 @@ def _endpoint(s: Services, route: Route, handlers: Mapping[str, Callable[[Call],
             subject = s.staff.subject(request)
             if subject is None:
                 await run_in_threadpool(_deny_no_staff, s, request, route)
-        else:  # strict: no peer identity is a 401
+        else:
             subject = await run_in_threadpool(s.decider.subject, request, audience=None, bound_call=None)
         body, raw = None, b""
         if route.request is not None and request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":

@@ -1,5 +1,5 @@
-"""Assistant sessions, messages and proposals, kept in the studio database (tables from schema_v6). Message text lives
-only here and is deleted after 30 days."""
+"""Assistant sessions, messages and proposals, kept in the studio database. Message text lives only here and is
+deleted after 30 days."""
 import json
 import secrets
 from collections.abc import Callable
@@ -42,7 +42,7 @@ class AssistantStore:
                  pending_max: timedelta = DEFAULT_PENDING_MAX):
         self._s, self._idle, self._pending_max = store, idle, pending_max
         self._clock = clock or store._clock
-        self.purge_if_due(now=self._clock())  # startup
+        self.purge_if_due(now=self._clock())
 
     def _now(self) -> str:
         return self._clock().isoformat()

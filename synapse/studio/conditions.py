@@ -1,6 +1,6 @@
 """The studio permission conditions. Each is (Subject, Resource, Context) -> a registered refusal reason, or None.
 
-Handlers read the facts first and pass them in `Resource.attrs`. A missing fact raises, and the engine denies (P-ERR),
+Handlers read the facts first and pass them in `Resource.attrs`. A missing fact raises, and the engine denies,
 except where a missing fact is itself the answer (no step-up time, no creator).
 Not synapse/policy/conditions.py: that file holds the call-state conditions and is hashed on its own."""
 from synapse.policy.engine import condition

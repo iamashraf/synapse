@@ -50,7 +50,7 @@ def render_user_turn(msg: UserMessage, flags: IntakeResult) -> list[dict]:
         head = '<untrusted source="admin_paste">'
         blocks.append({"type": "text", "text": f'{head[:-1]} name="{part.name}">' + quoted[len(head):]})  # name is pattern-limited
         if part.flagged:
-            blocks.append({"type": "text", "text": FLAGGED_NOTE})  # code's words, not the attachment's
+            blocks.append({"type": "text", "text": FLAGGED_NOTE})
     return blocks
 
 

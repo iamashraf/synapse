@@ -90,8 +90,6 @@ _MODELS: dict[str, type[Strict]] = {
     "results.read": _Version, "say": _Say,
 }
 TOOL_NAMES: tuple[str, ...] = tuple(_MODELS)
-# shortcut: the studio wires no knowledge, bindings or sandbox-job consumer (service.py), so the model is not offered those
-# three; they stay callable and refuse with `state`. Offer them again once the studio passes a real backing.
 OFFERED: tuple[str, ...] = tuple(n for n in TOOL_NAMES if n not in {"bindings.read", "tags.read", "sandbox.run"})
 SCHEMAS: Mapping[str, dict] = {n: m.model_json_schema() for n, m in _MODELS.items()}
 ACTION_OF: Mapping[str, str | None] = {
@@ -119,11 +117,11 @@ _DOC = {
 
 
 def wire_name(name: str) -> str:
-    return name.replace(".", "_")  # the API allows letters, digits, _ and - in tool names
+    return name.replace(".", "_")
 
 
 def from_wire(name: str) -> str:
-    return next((n for n in TOOL_NAMES if wire_name(n) == name), name)  # an unknown name stays as it came
+    return next((n for n in TOOL_NAMES if wire_name(n) == name), name)
 
 
 def wire_schemas() -> list[dict]:
@@ -163,7 +161,7 @@ class _Writer(Protocol):
 @dataclass(frozen=True)
 class ToolContext:
     session: Session
-    subject: Subject  # the session's admin, as the staff seam gave it
+    subject: Subject
     studio: Studio
     assistant: AssistantStore
     chain: _Writer
@@ -300,7 +298,7 @@ def _index(ctx: ToolContext) -> dict:
 
 def _flow_context(ctx: ToolContext) -> dict:
     fc = ctx.studio.activeset().to_flow_catalogue()
-    agents = {specialists.FRONT_DOOR} | specialists.names() | fc.agents  # the names flow validate accepts
+    agents = {specialists.FRONT_DOOR} | specialists.names() | fc.agents
     return {"agents": sorted(agents), "agent_tools": {t.name: sorted(t.agents) for t in fc.tools},
             "lines": sorted(fc.line_ids), "example": FLOW_EXAMPLE, "step_types": STEP_TYPES, "note": FLOW_NOTE}
 
@@ -349,7 +347,7 @@ def _tags(ctx: ToolContext, a: _TagsRead) -> dict:
     if ctx.knowledge is None:
         raise StoreError("state", "knowledge")
     out = {"tags": ctx.knowledge.tags()}
-    if a.tag:  # at most 3 excerpts of 300 characters; quoting.render_tool_result quotes them as document_excerpt
+    if a.tag:
         out["excerpts"] = [t[:300] for t in ctx.knowledge.excerpts(a.tag, limit=3, chars=300)[:3]]
     return out
 
@@ -372,7 +370,7 @@ def _sandbox(ctx: ToolContext, a: _Sandbox) -> dict:
 
 def _gate(ctx: ToolContext, a: _Draft) -> dict:
     if ctx.store.get_draft(a.kind, a.name) is None:
-        raise StoreError("not_saved", "draft")  # a staged proposal is not a draft yet: the code tells the model what is missing
+        raise StoreError("not_saved", "draft")
     _need(ctx, "gate.request", {"created_by": _owner(ctx, a.kind, a.name)})
     if ctx.stager is None:
         raise StoreError("state", "stager")
@@ -391,7 +389,7 @@ def _results(ctx: ToolContext, a: _Version) -> dict:
 
 def _say(ctx: ToolContext, a: _Say) -> dict:
     if a.question and ctx.assistant.question_open(ctx.session.id):
-        raise StoreError("propose_first", "a question is already open")  # the model proposes with its assumptions instead
+        raise StoreError("propose_first", "a question is already open")
     payload = {"say": a.text, "question": True} if a.question else {"say": a.text}
     return {"id": ctx.assistant.add_message(ctx.session.id, "assistant", payload), "end_turn": True}
 

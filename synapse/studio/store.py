@@ -31,7 +31,7 @@ class Draft:
     updated_by: str
     updated_at: str
     last_validation: dict | None
-    editors: tuple[str, ...] = ()  # everyone who wrote this draft since it was created
+    editors: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -49,14 +49,14 @@ class Version:
     disabled: bool
     created_by: str
     created_at: str
-    editors: tuple[str, ...] = ()  # every editor of the draft it came from, the submitter included
+    editors: tuple[str, ...] = ()
     regate: bool = False  # active but out of the bundle until a new gate passes (a raised tool tier broke its entry tier)
 
 
 @dataclass(frozen=True)
 class Page(Generic[T]):
     items: tuple[T, ...]
-    next: str | None  # opaque cursor: base64 of the last sort key
+    next: str | None
 
 
 @dataclass(frozen=True)
@@ -90,7 +90,7 @@ class Transition:
 
 @dataclass(frozen=True)
 class TestPointer:
-    __test__ = False  # not a pytest class
+    __test__ = False
     version: str
     sha256: str
     promoted_by: str
@@ -242,7 +242,7 @@ class Store:
 
     def _write(self, fn):
         with self._lock:
-            if self._in_tx:  # a call made inside transaction(): it joins that transaction
+            if self._in_tx:
                 return fn()
             self._db.execute("BEGIN IMMEDIATE")
             self._in_tx = True
@@ -538,7 +538,7 @@ class Store:
         return TestPointer(*r) if r else None
 
     def objects(self) -> list[tuple[str, str]]:
-        """Every (kind, name) with a draft or a version, sorted. shortcut: unpaged, fine for the hundreds a studio holds."""
+        """Every (kind, name) with a draft or a version, sorted."""
         with self._lock:
             return [tuple(r) for r in self._db.execute(
                 "SELECT kind, name FROM drafts UNION SELECT kind, name FROM versions ORDER BY kind, name")]

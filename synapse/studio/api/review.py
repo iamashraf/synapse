@@ -25,7 +25,7 @@ def cosign(call):
     from synapse.studio.routes import Reply
     call.authorize()
     owner, b = call.studio.owner, call.body
-    if owner is None:  # no owner configured: nobody can co-sign
+    if owner is None:
         raise ApiError(403, "forbidden")
     try:
         req = call.studio.cosign(b.kind, b.name, b.version, sha=b.sha, subject=Actor(owner, "owner", "shell", None))

@@ -1,6 +1,5 @@
 """Staff review of one draft: read it whole, and submit it as a candidate version. Gate, approve and promote are the
-lifecycle routes (synapse/studio/api/lifecycle.py), which the console's Workflows page serves.
-Reply is imported inside each handler because routes.py imports this module while it is still being defined."""
+lifecycle routes (synapse/studio/api/lifecycle.py)."""
 from synapse.studio.api.errors import ApiError
 from synapse.studio.blocks.common import Strict, version_sha
 from synapse.studio.ops import Actor, Refused
@@ -26,7 +25,6 @@ def _draft(call):
 def _waiting(call, d) -> str | None:
     """The candidate already made from exactly this body, if one waits; a second submit of it would only add a duplicate."""
     sha = version_sha(d.body)
-    # shortcut: the first 100 versions only, and two clicks at once can both pass; a draft has a handful of versions
     page = call.studio.store.list_versions(d.kind, d.name, after=None, limit=100)
     return next((v.version for v in page.items if v.state == "candidate" and v.sha256 == sha), None)
 

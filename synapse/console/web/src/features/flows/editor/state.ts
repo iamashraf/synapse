@@ -2,6 +2,7 @@
 import type { FlowEdge, FlowGraph, FlowLayout, JsonValue, StepType } from '@/api';
 import { COLUMN_GAP, edgeIds, layoutFlow, NODE_H, NODE_W } from '../canvas';
 import { messages } from '../messages';
+import { dropRoutesTo, moveEvent, withSchema } from './flowState';
 
 export type Layout = NonNullable<FlowLayout>;
 export interface Position { readonly x: number; readonly y: number }
@@ -50,6 +51,8 @@ export type Action =
   | { readonly type: 'tidy'; readonly layout: Layout }
   /** The selected step's fields under the next free id, no edges, selected. */
   | { readonly type: 'duplicateSelection' }
+  /** A whole-graph edit made by a pure helper (flow state keys): one undo step, selection kept. */
+  | { readonly type: 'editGraph'; readonly graph: FlowGraph; readonly notice: string | null }
   | { readonly type: 'undo' }
   | { readonly type: 'redo' };
 
@@ -83,6 +86,8 @@ function commit(state: EditorState, next: Partial<Snapshot> & { readonly selecti
   return {
     ...state,
     ...next,
+    // Every content edit keeps `schema` in step with the typed fields, so a flow that drops its last one is plain again.
+    ...(next.graph ? { graph: withSchema(state.graph, next.graph) } : {}),
     past: [...state.past, snap(state)].slice(-HISTORY_CAP),
     future: [],
     notice,
@@ -168,21 +173,23 @@ export function reduce(state: EditorState, action: Action): EditorState {
         const { [id ?? '']: _gone, ...rest } = layout;
         return commit(
           state,
-          { graph: { ...graph, nodes: graph.nodes.filter((n) => n.id !== id), edges: graph.edges.filter((e) => e.from !== id && e.to !== id) }, layout: rest, selection: none },
+          { graph: dropRoutesTo({ ...graph, nodes: graph.nodes.filter((n) => n.id !== id), edges: graph.edges.filter((e) => e.from !== id && e.to !== id) }, id ?? ''), layout: rest, selection: none },
           messages.editor.notice.deleted,
         );
       }
       if (kind === 'edge') {
         const index = edgeIds(graph).indexOf(id);
-        if (index < 0) return state;
-        return commit(state, { graph: { ...graph, edges: graph.edges.filter((_, i) => i !== index) }, selection: none }, messages.editor.notice.edgeDeleted);
+        const gone = graph.edges[index];
+        if (!gone) return state;
+        return commit(state, { graph: moveEvent({ ...graph, edges: graph.edges.filter((_, i) => i !== index) }, gone.from, gone.event, null), selection: none }, messages.editor.notice.edgeDeleted);
       }
       return state;
     }
     case 'deleteEdge': {
       const index = edgeIds(graph).indexOf(action.id);
-      if (index < 0) return state;
-      return commit(state, { graph: { ...graph, edges: graph.edges.filter((_, i) => i !== index) }, selection: { kind: 'node', id: action.from } }, messages.editor.notice.edgeDeleted);
+      const gone = graph.edges[index];
+      if (!gone) return state;
+      return commit(state, { graph: moveEvent({ ...graph, edges: graph.edges.filter((_, i) => i !== index) }, gone.from, gone.event, null), selection: { kind: 'node', id: action.from } }, messages.editor.notice.edgeDeleted);
     }
     case 'moveNode':
       if (!graph.nodes.some((n) => n.id === action.id)) return state;
@@ -207,7 +214,9 @@ export function reduce(state: EditorState, action: Action): EditorState {
       const { line, ...rest } = action.patch;
       const { line: _line, ...bare } = old;
       const edge: FlowEdge = { ...bare, ...rest, ...(line === undefined ? (old.line === undefined ? {} : { line: old.line }) : line === null ? {} : { line }) };
-      const next = { ...graph, edges: graph.edges.map((e, i) => (i === index ? edge : e)) };
+      const moved = { ...graph, edges: graph.edges.map((e, i) => (i === index ? edge : e)) };
+      // The set and routes of an event belong to its connection: a renamed event takes them along.
+      const next = edge.event === old.event ? moved : moveEvent(moved, old.from, old.event, edge.event);
       return commit(state, { graph: next, selection: withEdgeSelection(next, index) }, null);
     }
     case 'setStart':
@@ -226,6 +235,8 @@ export function reduce(state: EditorState, action: Action): EditorState {
         messages.editor.notice.added(id),
       );
     }
+    case 'editGraph':
+      return same(action.graph, graph) ? state : commit(state, { graph: action.graph }, action.notice);
     case 'undo': {
       const previous = state.past.at(-1);
       return previous ? restore(state, previous, state.past.slice(0, -1), [snap(state), ...state.future].slice(0, HISTORY_CAP), messages.editor.notice.undone) : state;

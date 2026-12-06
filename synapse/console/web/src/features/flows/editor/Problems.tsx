@@ -5,9 +5,7 @@ import type { Selection } from './state';
 
 const m = messages.editor.problems;
 
-/** True when the graph uses a schema-2 field (state, set, when or a call step): only the graph engine runs it. */
-export const graphOnly = (graph: FlowGraph): boolean =>
-  graph.state !== undefined || graph.nodes.some((n) => n.type === 'call' || n['set'] !== undefined || n['when'] !== undefined);
+export { graphOnly } from './flowState';
 
 /**
  * Every validation problem of the flow, placed or not. A row with a step that is on the canvas has a button that selects it; the canvas pans to it.

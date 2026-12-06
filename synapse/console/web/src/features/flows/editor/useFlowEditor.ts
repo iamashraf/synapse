@@ -31,6 +31,7 @@ export function useFlowEditor(source: Source, catalogue: Catalogue | undefined) 
     updateNode: useCallback((id: string, patch: Readonly<Record<string, JsonValue>>) => { dispatch({ type: 'updateNode', id, patch }); }, []),
     updateEdge: useCallback((id: string, patch: EdgePatch) => { dispatch({ type: 'updateEdge', id, patch }); }, []),
     setStart: useCallback((id: string) => { dispatch({ type: 'setStart', id }); }, []),
+    editGraph: useCallback((graph: FlowGraph, notice: string | null) => { dispatch({ type: 'editGraph', graph, notice }); }, []),
     tidy: useCallback((layout: Layout) => { dispatch({ type: 'tidy', layout }); }, []),
     duplicate: useCallback(() => { dispatch({ type: 'duplicateSelection' }); }, []),
     undo: useCallback(() => { dispatch({ type: 'undo' }); }, []),

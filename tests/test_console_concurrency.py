@@ -1,8 +1,11 @@
 """Races between requests: each test forces one interleaving with an injected hook, never with sleeps."""
+import threading
+
+import pytest
 from fastapi.testclient import TestClient
 
 from console_fixtures import ORIGIN, PW, Env
-from synapse.console import users as users_mod
+from synapse.console import events, users as users_mod
 
 NEW = "my fresh passphrase 42"
 
@@ -55,3 +58,41 @@ def test_an_admin_reset_between_set_password_and_the_rotated_session_leaves_no_s
     r = env.sup.post("/api/me/password", json={"current": PW, "new": NEW}, headers=env.sup.h)
     assert r.status_code == 401
     assert env.sup.get("/api/me").status_code == 401 and ctx.users.status(uid) == "invited"
+
+
+# ---- D4: events are scheduled onto the loop in id order --------------------------------------------------------------
+class ShimLoop:
+    """Records scheduled callbacks. The first publisher waits inside call_soon_threadsafe for the second to schedule
+    first; with scheduling under the hub lock the second cannot, so the wait ends by its timeout (the passing path)."""
+
+    def __init__(self):
+        self.queued, self.a_in, self.b_done = [], threading.Event(), threading.Event()
+
+    def is_running(self):
+        return True
+
+    def call_soon_threadsafe(self, cb, *args):
+        if threading.current_thread().name == "A":
+            self.a_in.set()
+            self.b_done.wait(0.5)
+        self.queued.append((cb, args))
+        if threading.current_thread().name == "B":
+            self.b_done.set()
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_two_publishers_are_delivered_in_id_order(live):
+    hub, loop = events.EventHub(None, None), ShimLoop()
+    hub.loop = loop
+    sub = events.Subscriber(10, 0)
+    sub.call_id = "c1"
+    hub.subs.add(sub)
+    pub = (lambda: hub.publish_live("call.speaking", {"id": "c1"})) if live else (lambda: hub.publish("line.bound", {"id": "c1"}))
+    a, b = threading.Thread(target=pub, name="A"), threading.Thread(target=pub, name="B")
+    a.start()
+    assert loop.a_in.wait(5)  # A holds id 1 and is scheduling it
+    b.start()
+    a.join(5), b.join(5)
+    for cb, args in loop.queued:
+        cb(*args)
+    assert [f.id for f in sub.drain()] == [1, 2]

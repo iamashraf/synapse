@@ -603,7 +603,7 @@ def test_voice_alone_is_refused_every_action_while_lost_card_is_already_active(e
 
 
 def test_handoff_to_front_door_never_needs_a_tier(env):
-    from synapse.callstate.policy import handoff_refusal
+    from synapse.policy.calls import handoff_refusal
     from synapse.callmemory import CallMemory
     assert handoff_refusal({"state": "unverified"}, CallMemory(active="lost_card"), "front_door", 6) is None
 

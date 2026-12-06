@@ -1,6 +1,6 @@
 """Call-state policy: one named function per rule. Each takes plain values and returns a refusal reason or None.
 
-Moved unchanged from synapse/callstate/policy.py, so they import nothing from the app."""
+They import nothing from the app."""
 from synapse.callmemory import CallMemory
 from synapse.policy.agent_view import BUILTIN, AgentView
 from synapse.specialists import FRONT_DOOR, tier_ok

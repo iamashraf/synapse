@@ -85,7 +85,7 @@ from .staff_auth import staff_auth
 from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKED, REASON_DOB_UNAVAILABLE, REASON_NO_MATCH,
                           REASON_OTP_DEAD, REASON_OTP_EXPIRED, REASON_OTP_WRONG, REASON_TIER_TOO_LOW, REASON_TOO_MANY_ATTEMPTS, VoicePrints)
 from .watcher import AgentWatcher, LiveKitRoomLister, RoomLister
-from .policy import flow_handoff_refusal, flow_refusal
+from synapse.policy.calls import flow_handoff_refusal, flow_refusal
 from synapse.flow.catalogue import DEFAULT as FLOW_CATALOGUE
 from synapse.guard import chat_secret, mask_display
 from synapse.flow.graphview import graph_view

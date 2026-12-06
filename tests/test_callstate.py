@@ -1293,7 +1293,7 @@ def test_a_handoff_waiting_on_the_lock_sees_the_ended_call(env):
 
 def test_policy_functions_are_pure():
     from synapse.callmemory import CallMemory
-    from synapse.callstate.policy import action_refusal, handoff_refusal, joined_refusal
+    from synapse.policy.calls import action_refusal, handoff_refusal, joined_refusal
     live, rec = {"state": "verified"}, CallMemory()
     assert handoff_refusal({"state": "ended"}, rec, "lost_card", 6) == "state is ended"
     assert handoff_refusal({"state": "ended"}, rec, "nope", 6) == "state is ended"  # the first row wins

@@ -15,7 +15,8 @@ from synapse.prompts.registry import PROMPTS_ROOT, load_active
 
 MODEL = LEGACY_MODEL  # the fallback name for an injected SDK; a bound SDK names its own model
 MAX_TOKENS = 200
-OBSERVERS = ("sentiment", "guardrail", "quality", "supervisor")
+REVIEW_MAX_TOKENS = 900  # the post-call review writes a summary and short lists: one call per call, after it ends
+OBSERVERS = ("sentiment", "guardrail", "quality", "supervisor", "reviewer")
 ESCALATE_ON = frozenset({"NoToolCall", "ValidationError"})  # a failed validation; a timeout or an outage never escalates
 log = logging.getLogger(__name__)
 
@@ -44,6 +45,20 @@ class QualityOut(_Strict):
 class SupervisorOut(_Strict):
     action: Literal["none", "flag", "lock"]
     reason: str = Field(max_length=200)
+
+
+class ReviewQuestion(_Strict):
+    turn: int | None = Field(ge=0)  # the transcript line seq the decision was on; null: the call as a whole
+    about: str = Field(max_length=160)
+
+
+class ReviewOut(_Strict):
+    """The post-call review: what happened, how well, and which decisions a person should look at. Text only about the call."""
+    summary: str = Field(max_length=600)
+    quality: int = Field(ge=1, le=5)
+    went_well: list[str] = Field(max_length=5)
+    went_badly: list[str] = Field(max_length=5)
+    questions: list[ReviewQuestion] = Field(max_length=5)
 
 
 @dataclass
@@ -83,8 +98,9 @@ class ObserverModel:
     def system(self, observer: str) -> str:
         return self._prompts[observer] if self._prompts is not None else load_active(observer).text
 
-    async def ask(self, observer: str, system: str, user: str, schema: type[BaseModel], timeout: float) -> Observation:
-        obs = await self._attempt(self._sdk, self.model, observer, system, user, schema, timeout)
+    async def ask(self, observer: str, system: str, user: str, schema: type[BaseModel], timeout: float,
+                  max_tokens: int = MAX_TOKENS) -> Observation:
+        obs = await self._attempt(self._sdk, self.model, observer, system, user, schema, timeout, max_tokens)
         if obs.error not in ESCALATE_ON or self._escalate is None:
             return obs
         to = self._escalate.resolved
@@ -92,7 +108,7 @@ class ObserverModel:
                 "to": to.entry_name, "reason": obs.error}
         log.info(json.dumps(line))
         trace.get_current_span().set_attribute("synapse.llm_escalate", f"{line['from']}->{line['to']}")
-        again = await self._attempt(self._escalate, to.model, observer, system, user, schema, timeout)
+        again = await self._attempt(self._escalate, to.model, observer, system, user, schema, timeout, max_tokens)
         u, v = obs.usage, again.usage
         # shortcut: the engine's per-call ledger books the sum under the primary model; both tiers are local and free today
         again.usage = Usage(u.input_tokens + v.input_tokens, u.output_tokens + v.output_tokens,
@@ -101,11 +117,11 @@ class ObserverModel:
         return again
 
     async def _attempt(self, sdk: Any, model: str, observer: str, system: str, user: str, schema: type[BaseModel],
-                       timeout: float) -> Observation:
+                       timeout: float, max_tokens: int = MAX_TOKENS) -> Observation:
         t0, usage, tool = time.monotonic(), Usage(), schema.__name__
         try:
             r = await asyncio.wait_for(sdk.messages.create(
-                model=model, max_tokens=MAX_TOKENS, thinking={"type": "disabled"}, system=system,
+                model=model, max_tokens=max_tokens, thinking={"type": "disabled"}, system=system,
                 tools=[{"name": tool, "description": "Record your answer.", "input_schema": schema.model_json_schema()}],
                 tool_choice=_forced(tool), messages=[{"role": "user", "content": user}]), timeout)
             u = r.usage
@@ -148,6 +164,19 @@ async def run_quality(model: ObserverModel, agent_text: str, tool_outputs: list[
         QualityOut, timeout)
 
 
+def review_input(lines: list[dict], decisions: list[dict]) -> str:
+    """The reviewer's one message: each line quoted as untrusted data with its seq and speaker, then call-state's closed
+    decision rows (codes only). Masked again before it leaves."""
+    said = [_quote(f"[{l['seq']}] {l['who']}: {l['text']}", "call_record") for l in lines]
+    acts = [" ".join(f"{k}={d[k]}" for k in ("action", "outcome", "reason", "step") if d.get(k)) for d in decisions]
+    return _user(*said, _quote("\n".join(acts), "call_decisions") if acts else "")
+
+
+async def run_review(model: ObserverModel, lines: list[dict], decisions: list[dict], timeout: float) -> Observation:
+    return await model.ask("reviewer", model.system("reviewer"), review_input(lines, decisions), ReviewOut, timeout,
+                           REVIEW_MAX_TOKENS)
+
+
 _RANK = {"calm": 0, "frustrated": 1, "angry": 2, "distressed": 2}
 
 
@@ -158,6 +187,13 @@ def sentiment_trend(labels: list[str]) -> str:
     return "worsening" if b > a else "improving" if b < a else "steady"
 
 
-def observer_prompts(root=PROMPTS_ROOT) -> dict[str, str]:
-    """A missing or stale prompt raises ValueError here, so the control service stops at startup."""
-    return {name: load_active(name, root).text for name in OBSERVERS}
+def observer_prompts(root=PROMPTS_ROOT) -> tuple[dict[str, str], dict[str, str]]:
+    """({name: active prompt text}, {name: why it has none}). Each observer stands alone: one without an active prompt
+    reports itself as not running and the rest still run."""
+    found, missing = {}, {}
+    for name in OBSERVERS:
+        try:
+            found[name] = load_active(name, root).text
+        except ValueError as e:  # no active version, or a stale one: the class only, a message can name a path
+            missing[name] = type(e).__name__
+    return found, missing

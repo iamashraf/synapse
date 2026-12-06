@@ -84,6 +84,11 @@ ANSWER_BUDGET = 5.0  # the last answer record: two tries of 2 s
 # retry_interval (1.0 s) before later ones (types.py _interval_for_retry), so with one retry the interval is unused.
 # The caller hears a fixed line at base.FIRST_TOKEN_DEADLINE, not after the last attempt.
 LLM_CONN = APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=5.0)
+# Speech (Whisper, Kokoro): the openai plugin uses `timeout` as the connect bound only; its read bound is a fixed 30 s
+# (httpx.Timeout(30, connect=...)), so no value here cuts a long reply. The library default (3 retries, 10 s) kept a caller
+# silent about 44 s before STT_DOWN_TEXT or the recorded line when the host did not answer; this is 3 + 0.1 + 3 s. A local
+# connect, mTLS handshake included, takes milliseconds. A service that accepts and then hangs still costs 2 x 30 s.
+SPEECH_CONN = APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=3.0)
 
 # Passed to session.start. record=False: the SDK's default follows the job's server-side flag, and a recording
 # uploads audio, transcript and traces to LiveKit Cloud. session_host=False: the default lets any participant in the
@@ -246,7 +251,7 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
         turn_handling=turn_handling(),
         aec_warmup_duration=AEC_WARMUP,  # explicit: an unset value is also reset to 3.0 s when the caller's track links
         user_away_timeout=pace.settings().away_timeout,  # the silence before away.py asks if the caller is still there
-        conn_options=SessionConnectOptions(llm_conn_options=LLM_CONN),
+        conn_options=SessionConnectOptions(llm_conn_options=LLM_CONN, stt_conn_options=SPEECH_CONN, tts_conn_options=SPEECH_CONN),
         userdata=deps,
     )
 

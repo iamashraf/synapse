@@ -143,7 +143,8 @@ class ConnectorRuntime:
             gate = {"refused": "gate unavailable"}
         if "refused" in gate:
             why = gate["refused"]
-            self._audit("refused", "tool_cap" if "cap" in why else "tool_tier" if "tier" in why else "tool_denied", call_id, name)
+            self._audit("refused", "tool_cap" if "cap" in why else "tool_tier" if "tier" in why else "tool_not_in_step" if "step" in why
+                        else "tool_no_flow" if "flow" in why else "tool_denied", call_id, name)
             return "That tool is not available.", "refused"
         path = conn.path.format(**{k: quote(v, safe="") for k, v in args.items()})
         try:

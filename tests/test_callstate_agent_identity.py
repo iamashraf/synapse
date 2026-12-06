@@ -297,7 +297,8 @@ def connector_rows(chain):
     return [r for r in all_rows(chain) if r.get("action") == "tool.connector_call"]
 
 
-@pytest.mark.parametrize("tool,ref,code", [("lookup_crm", "tool:lookup_crm", 200), ("no_such_tool", "tool:*", 403),
+# a registered tool is refused 403 "not in step" here: no step of the stack's flow lists it; the row still names it
+@pytest.mark.parametrize("tool,ref,code", [("lookup_crm", "tool:lookup_crm", 403), ("no_such_tool", "tool:*", 403),
                                            ("a" * 64, "tool:*", 403), ("Bad Name!", None, 422), ("a" * 65, None, 422)])
 def test_connector_call_audit_ref_is_the_grammar_form_and_never_a_raw_name(stack, monkeypatch, tmp_path, tool, ref, code):
     """A registered tool is named `tool:<name>`; an unregistered one is `tool:*`; an odd or long name is a clean 422. Never a 500."""

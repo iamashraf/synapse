@@ -215,7 +215,7 @@ def test_end_to_end_admin_approves_canary_active_agent_calls_and_reply_is_ground
     assert "lookup_crm" not in h0.llm.tools[-1]  # draft: the model is never offered it
     move(env, "approve", "canary", "activate")
     result = safe_tool_result(mask_display(BODY))
-    h = lost_card_harness(tmp_path / "b", start=listed, responses=[call("who", "lookup_crm", cid="C1001"),
+    h = lost_card_harness(tmp_path / "b", start=listed, flows_root=connector_flows(tmp_path / "b"), responses=[call("who", "lookup_crm", cid="C1001"),
                                                      say(result, "The customer is on the gold tier.")])
     h.run("who")
     assert "lookup_crm" in h.llm.tools[0] and h.tool_outputs() == [result]
@@ -231,7 +231,7 @@ def active_crm(tmp_path, monkeypatch, **conn):
 
 
 def ask(tmp_path, verified, n=1):
-    h = lost_card_harness(tmp_path, verified=verified, start=listed, responses=[call("who", "lookup_crm", cid="C1001"), say("x", "done")] * n)
+    h = lost_card_harness(tmp_path, verified=verified, start=listed, flows_root=connector_flows(tmp_path), responses=[call("who", "lookup_crm", cid="C1001"), say("x", "done")] * n)
     for _ in range(n):  # one tool call per turn
         h.run("who")
     return h
@@ -342,7 +342,7 @@ def test_cap_survives_a_call_state_restart(tmp_path):  # mutant: connector_calls
 
 def test_cap_is_exactly_five_under_twelve_parallel_calls(tmp_path, monkeypatch):
     w = active_crm(tmp_path / "a", monkeypatch)
-    h = lost_card_harness(tmp_path / "h", verified=True)
+    h = lost_card_harness(tmp_path / "h", verified=True, flows_root=connector_flows(tmp_path / "h"))
     async def burst():
         return await asyncio.gather(*[h._real_client.connector_call("lookup_crm", "strong_verified") for _ in range(12)])
     out = h.runner.run(burst())
@@ -486,7 +486,7 @@ def test_worker_supplied_need_is_ignored_the_owner_file_decides(tmp_path, monkey
     h = lost_card_harness(tmp_path / "h", verified=False)
     assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified")) == {"refused": "tier too low"}  # a lowered need does not help
     w2 = active_crm(tmp_path / "b", monkeypatch, data_class="public", min_tier="unverified")  # owner file: open to anyone
-    h2 = lost_card_harness(tmp_path / "h2", verified=False)
+    h2 = lost_card_harness(tmp_path / "h2", verified=False, flows_root=connector_flows(tmp_path / "h2"))
     assert h2.runner.run(h2._real_client.connector_call("lookup_crm", "strong_verified")) == {"ok": True}  # a raised need does not hurt either
 
 
@@ -591,7 +591,7 @@ def age_export(tmp_path, seconds):
 
 def test_callstate_refuses_a_stale_export_to_the_floor_and_audits_it(tmp_path, monkeypatch, caplog):  # mutant: stale export still serves the tier
     active_crm(tmp_path / "a", monkeypatch, data_class="public", min_tier="unverified")
-    h = lost_card_harness(tmp_path / "h", verified=False)
+    h = lost_card_harness(tmp_path / "h", verified=False, flows_root=connector_flows(tmp_path / "h"))
     assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified")) == {"ok": True}  # fresh: open connector serves an unverified caller
     age_export(tmp_path / "a", 200)
     assert h.runner.run(h._real_client.connector_call("lookup_crm", "unverified")) == {"refused": "tier too low"}
@@ -787,7 +787,7 @@ def test_a_canary_tool_allow_listed_mid_call_is_offered_next_turn_and_withdrawn_
     w, env = setup(tmp_path, monkeypatch)
     move(env, "approve", "canary")
     result = safe_tool_result(mask_display(BODY))
-    h = lost_card_harness(tmp_path / "h", start=listed, responses=[say("one", "ok"), call("two", "lookup_crm", cid="C1001"), say(result, "gold"),
+    h = lost_card_harness(tmp_path / "h", start=listed, flows_root=connector_flows(tmp_path / "h"), responses=[say("one", "ok"), call("two", "lookup_crm", cid="C1001"), say(result, "gold"),
                                                      say("three", "ok")])
     h.run("one")
     assert "lookup_crm" not in h.llm.tools[-1]  # the call opened before the tool was allowed for it
@@ -875,14 +875,14 @@ def test_a_connector_tool_a_flow_step_lists_is_offered_only_while_the_registry_a
     # the step's list and the registry are two gates: listed and active is offered and runs; listed but canary (not allow-listed) is not
     from synapse.workers.lost_card import LostCard
     w = active_crm(tmp_path / "a", monkeypatch)
-    h = lost_card_harness(tmp_path / "h", start=lambda **k: LostCard(step=_lost_step("lookup_crm"), **k),
+    h = lost_card_harness(tmp_path / "h", start=listed, flows_root=connector_flows(tmp_path / "h"),
                           responses=[call("who", "lookup_crm", cid="C1001"), say("x", "done")])
     h.run("who")
     assert "lookup_crm" in h.llm.tools[0] and "gold" in h.tool_outputs()[0] and w.hits == ["/customers/C1001"]
     (tmp_path / "b").mkdir()
     w2, env = setup(tmp_path / "b", monkeypatch)
     move(env, "approve", "canary")  # share 0, no allow-list
-    h2 = lost_card_harness(tmp_path / "h2", start=lambda **k: LostCard(step=_lost_step("lookup_crm"), **k), responses=[say("who", "done")])
+    h2 = lost_card_harness(tmp_path / "h2", start=listed, flows_root=connector_flows(tmp_path / "h2"), responses=[say("who", "done")])
     h2.run("who")
     assert "lookup_crm" not in h2.llm.tools[0] and w2.hits == []
 

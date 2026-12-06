@@ -90,7 +90,7 @@ from synapse.guard import chat_secret, mask_display
 from synapse.flow.graphview import graph_view
 from synapse.flow.lines import UNAVAILABLE, LineUnavailable
 from synapse.flow.machine import Refused
-from synapse.flow.model import EVENT_ID, STEP_ID, ActionStep
+from synapse.flow.model import EVENT_ID, STEP_ID, ActionStep, AgentStep
 from synapse.flow.store import FLOWS_ROOT
 from synapse.prompts.registry import PROMPTS_ROOT, prompt_pin
 
@@ -2768,6 +2768,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if ref == "tool:*":  # unregistered: refused without the name
                 audit(call, action, "refused", "unknown tool")
                 raise HTTPException(403, "unknown tool")
+            part = call.get("flow")
+            if part is None:  # no flow position, so no step lists the tool
+                audit(call, action, "refused", "no flow")
+                raise HTTPException(403, "no flow")
+            step = flowstate.step_of(part)
+            if not isinstance(step, AgentStep) or body.tool not in step.tools:
+                audit(call, action, "refused", "not in step")
+                raise HTTPException(403, "not in step")
             if call.get("connector_calls", 0) >= connector_cap:
                 audit(call, action, "refused", "call cap reached")
                 raise HTTPException(403, "call cap reached")

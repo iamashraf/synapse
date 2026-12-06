@@ -149,7 +149,8 @@ class Monitors:
     def _ended(self, call_id) -> bool:
         try:
             return bool(self.ended(call_id))
-        except Exception:  # fail closed: a call that cannot be read is treated as over
+        except Exception as e:  # fail closed: a call that cannot be read is treated as over
+            log.warning("call %s: monitor: call unreadable, treated as over: %s", call_id, type(e).__name__)
             return True
 
     def stop(self, call_id, staff) -> bool:

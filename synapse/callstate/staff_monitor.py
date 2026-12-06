@@ -6,6 +6,7 @@ import hashlib
 
 from synapse.versioned import iso_z
 from synapse.callstate.ctx import Ctx
+from synapse.errlog import warn_limited
 from synapse.escalation import presence as pres
 from synapse.escalation.engine import EscalationEngine
 
@@ -28,7 +29,8 @@ def _label(call_id: str) -> str:
 def _line(ctx: Ctx, call_id: str) -> str:
     try:
         flow = ctx.fresh(call_id).get("flow")
-    except Exception:  # a call that is gone or unreadable: the row still shows
+    except Exception as e:  # a call that is gone or unreadable: the row still shows
+        warn_limited("staff monitor call line", e)
         flow = None
     return flow["line"] if flow else "Unknown line"
 

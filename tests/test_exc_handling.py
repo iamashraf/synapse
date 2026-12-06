@@ -148,6 +148,82 @@ def test_gepa_version_is_none_only_when_not_installed(monkeypatch):
         p.version
 
 
+def test_a_ctrl_c_during_a_seed_write_rolls_back_and_stays_a_ctrl_c(tmp_path, monkeypatch):
+    from synapse import seedfile
+    p = tmp_path / "seed"
+    seedfile.write_text_0600(p, "old\n")
+    monkeypatch.setattr(seedfile, "_write_all", lambda fd, data: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        seedfile.write_text_0600(p, "new\n")
+    monkeypatch.undo()
+    assert seedfile.read_text(p) == "old\n"
+
+
+def test_a_ctrl_c_during_an_in_place_write_stays_a_ctrl_c(monkeypatch):
+    from synapse import seedfile
+    import os
+    r, w = os.pipe()
+    writes = []
+
+    def write_all(fd, data):  # the new bytes fail; the rollback's old bytes go through
+        writes.append(data)
+        if data == b"new":
+            raise first
+    monkeypatch.setattr(seedfile.os, "ftruncate", lambda *a: None)
+    monkeypatch.setattr(seedfile.os, "lseek", lambda *a: 0)
+    monkeypatch.setattr(seedfile, "_write_all", write_all)
+    try:
+        first = KeyboardInterrupt()
+        with pytest.raises(KeyboardInterrupt):
+            seedfile._in_place(w, b"new", b"old")
+        first = OSError(28, "full")
+        with pytest.raises(seedfile.SeedFileError):
+            seedfile._in_place(w, b"new", b"old")
+        assert writes == [b"new", b"old", b"new", b"old"]
+    finally:
+        os.close(r)
+        os.close(w)
+
+
+def test_a_dispatch_retry_is_logged_by_class(caplog):
+    from synapse.callstate.app import dispatch_with_retry
+
+    class D:
+        n = 0
+
+        def dispatch(self, *a):
+            self.n += 1
+            if self.n == 1:
+                raise ConnectionError("http://secret-host/")
+            return "ok"
+    with caplog.at_level(logging.WARNING):
+        assert dispatch_with_retry(D(), "a", "room-1", "m", sleep=lambda s: None) == "ok"
+    assert "room-1: dispatch try 1 failed: ConnectionError" in caplog.text and "secret-host" not in caplog.text
+
+
+def test_tool_lookups_fall_back_on_a_bad_export_and_not_on_a_bug(tmp_path, monkeypatch):
+    from synapse.callstate import app
+    monkeypatch.delenv("TOOLS_EXPORT", raising=False)
+    assert app.tool_ref("x") == "tool:*" and app.tool_connector("x") is None and app.owner_need("x") == ""
+    bad = tmp_path / "export.json"
+    bad.write_text("not json")
+    monkeypatch.setenv("TOOLS_EXPORT", str(bad))
+    assert app.tool_ref("x") == "tool:*" and app.tool_connector("x") is None and app.owner_need("x") == ""
+    monkeypatch.setattr(app.json, "loads", lambda _: (_ for _ in ()).throw(RuntimeError("bug")))
+    for f in (app.tool_ref, app.tool_connector, app.owner_need):
+        with pytest.raises(RuntimeError):
+            f("x")
+
+
+def test_a_flow_part_that_cannot_be_read_is_unusable_and_logged(caplog):
+    from synapse.callstate import flowstate
+    fn = next(v for k, v in vars(flowstate).items() if callable(v) and getattr(v, "__doc__", "") and
+              "still is what it was pinned as" in v.__doc__)
+    with caplog.at_level(logging.WARNING):
+        assert fn({"no": "doc"}) is False
+    assert _warned(caplog) and _warned(caplog)[0].startswith("stored flow part check failed: ")
+
+
 def test_the_guard_masks_strictly_and_logs_when_its_cue_state_fails(caplog, monkeypatch):
     from synapse import guard
     monkeypatch.setattr(guard.cue_state, "step", lambda *a: (_ for _ in ()).throw(RuntimeError("x")))

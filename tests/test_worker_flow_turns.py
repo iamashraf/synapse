@@ -153,7 +153,7 @@ def test_the_entrypoint_hands_the_sessions_speaking_state_to_the_engine(monkeypa
     from test_worker_flow import entry_with, worker_agent
 
     class Eng:
-        session, first_agent, states = None, "the-flow-agent", []
+        session, first_agent, states, name = None, "the-flow-agent", [], "direct"
 
         async def start(self): ...
 

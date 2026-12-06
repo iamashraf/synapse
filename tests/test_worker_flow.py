@@ -458,7 +458,7 @@ def test_no_flow_call_uses_legacy_path(monkeypatch):
 
 def test_flow_call_builds_the_engine_binds_the_session_and_starts_with_its_agent(monkeypatch):
     class Eng:
-        session = None
+        session, name = None, "direct"
         first_agent = "the-flow-agent"
         started = closed = False
         spoken_items = []
@@ -482,11 +482,12 @@ def test_flow_call_builds_the_engine_binds_the_session_and_starts_with_its_agent
     asyncio.run(go())
     assert made[0][0] == "direct" and decks[0].engine is eng and eng.session is ctx.session
     assert eng.started and ctx.start_kwargs["agent"] == "the-flow-agent" and eng.closed
+    assert ctx.proc.userdata["synapse_flow_engine"] == "direct"  # every later span of the call is labelled
 
 
 def test_langgraph_engine_name_is_passed_to_make_engine(monkeypatch):
     class Eng:
-        session = None
+        session, name = None, "langgraph"
         first_agent = "the-flow-agent"
 
         async def start(self):
@@ -528,6 +529,7 @@ def test_engine_start_failing_continues_on_the_legacy_path(monkeypatch, caplog):
     with caplog.at_level("WARNING"):
         asyncio.run(go())
     assert ctx.session_started and ctx.start_kwargs["agent"] != "flow-agent" and decks[0].engine is None and eng.closed
+    assert "synapse_flow_engine" not in ctx.proc.userdata  # an engine that never ran is not named
     msgs = " ".join(r.getMessage() for r in caplog.records)
     assert "RuntimeError" in msgs and "c1" in msgs and "secret detail" not in msgs
 

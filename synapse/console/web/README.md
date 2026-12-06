@@ -100,7 +100,7 @@ BASE=http://127.0.0.1:5174 node pw/flow-editor-shots.mjs editor readonly conflic
 
 ## Fonts
 
-IBM Plex Sans and Mono (400, 500, 600) are self-hosted in `fonts/IBM-Plex/` and declared in `fonts/plex.css`, which the console and the customer page both import. The files are IBM's unmodified release files: never subset, re-encode or rename them ("Plex" is a Reserved Font Name under the OFL). `THIRD_PARTY_NOTICES.md` lists their versions and sha256, and `fonts/plex.test.ts` checks it. Both builds copy `LICENSE.txt` next to the fonts in `assets/`.
+IBM Plex Sans and Mono (400, 500, 600) are self-hosted in `fonts/IBM-Plex/` and declared in `fonts/plex.css`, which the console and the customer page both import. The files are IBM's unmodified release files: never subset, re-encode or rename them ("Plex" is a Reserved Font Name under the OFL). `THIRD_PARTY_NOTICES.md` lists their versions and sha256, and `src/styles/fonts.test.ts` checks it. Both builds copy `LICENSE.txt` next to the fonts in `assets/`.
 
 ## Security
 

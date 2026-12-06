@@ -43,7 +43,7 @@ To move every role to Ollama at once, use the local profile instead: [local-mode
 [providers.ollama-local]
 kind = "openai-compatible"
 model = "llama3.1"
-base_url = "http://egress:11434/v1"
+base_url = "http://127.0.0.1:11434/v1"  # the host loopback; the model relay carries it from inside the stack
 prices = "free"
 forced_tool_via = "response_format"  # Ollama /v1 has no tool_choice: a forced tool goes as a JSON-schema reply
 capabilities = { streaming = true, tools = true, usage = "exact", token_count = "probe", context_window = 32768 }
@@ -52,7 +52,7 @@ capabilities = { streaming = true, tools = true, usage = "exact", token_count = 
 provider = "ollama-local"
 ```
 
-3. Ask the owner to add `11434=host.containers.internal:11434` to `EGRESS_FORWARD`. Nothing adds it for you.
+3. Run the stack with `deploy/compose.local-models.yaml`. Its `model-relay` service is the only route to Ollama, and it forwards chat and model-list calls only. See [local-models.md](local-models.md).
 4. Probe the server: `python -m synapse.providers probe ollama-local`. It tests each declared capability and the real context size.
 5. Gate the prompt: `python -m synapse.evals.regate lost_card --provider ollama-local --held-out pass --red-team pass`.
 6. Check the result: `python -m synapse.providers status` and `python -m synapse.providers check --stack`.
@@ -70,7 +70,7 @@ secret_file = "/run/secrets/openai"
 prices = { input = 0.0, output = 0.0 }  # fill in from the provider's price page, note the date
 ```
 
-3. Ask the owner to add `api.openai.com:443` to `EGRESS_ALLOW`.
+3. Add `api.openai.com:443` to `EGRESS_ALLOW`. Nothing adds it for you.
 4. Bind a role, then run `status`, `check --stack` and `regate` as above.
 
 ## Prompts are gated per model

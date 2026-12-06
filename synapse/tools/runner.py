@@ -1,0 +1,60 @@
+"""The wrapper every connector call goes through: one gate, then attempts inside one deadline, a retry only for a read on a
+transient fault, and a typed outcome. An attempt or parse fault never raises, so the caller always has an outcome to audit;
+a gate fault does raise (no attempt is made) and the caller audits it."""
+import asyncio
+import logging
+import random
+from collections.abc import Awaitable, Callable
+
+from pydantic import BaseModel
+
+from .spec import BadShape, ToolOutcome, ToolSpec
+
+log = logging.getLogger(__name__)
+BACKOFF = 0.2  # seconds before the first retry, doubled for the next
+JITTER = 0.1
+
+
+class Retryable(Exception):
+    """Connect error, attempt timeout, HTTP 502/503/504."""
+
+
+class Fatal(Exception):
+    """4xx, any other status, egress refused, reply too large."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+async def run(spec: ToolSpec, *, gate: Callable[[], Awaitable[str | None]], attempt: Callable[[float], Awaitable[bytes]],
+              parse: Callable[[bytes], BaseModel | str], sleep=asyncio.sleep, rand=random.random) -> ToolOutcome:
+    """gate() returns None to allow, else a refusal code; it runs once per logical call, so a retry never spends the cap again."""
+    if (reason := await gate()) is not None:
+        return ToolOutcome(status="unavailable" if reason == "tool_breaker_open" else "refused", reason=reason, attempts=0)
+    tries = spec.retries + 1 if spec.side_effect == "read" else 1  # a write never runs twice
+    slot, n = spec.timeout_s / tries, 0
+    try:
+        async with asyncio.timeout(spec.timeout_s):
+            while n < tries:
+                wait = BACKOFF * 2 ** (n - 1) + rand() * JITTER if n else 0.0
+                if slot - wait <= 0:  # no budget left for another attempt
+                    break
+                if n:
+                    await sleep(wait)
+                n += 1
+                try:
+                    async with asyncio.timeout(slot - wait):
+                        body = await attempt(slot - wait)
+                except (Retryable, TimeoutError):  # TimeoutError here is this attempt's own bound; the deadline arrives as cancellation
+                    continue
+                return ToolOutcome(status="ok", reason="tool_ok", data=parse(body), attempts=n)
+    except TimeoutError:
+        pass
+    except BadShape:
+        return ToolOutcome(status="unavailable", reason="tool_bad_shape", attempts=n)
+    except Fatal:
+        pass
+    except Exception:
+        log.exception("tool %s: unexpected error", spec.name)  # fails closed as unavailable, never retried
+    return ToolOutcome(status="unavailable", reason="tool_unavailable", attempts=n)

@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None, ctx: Ctx | None = None) -> int:
     p, _ = build_parser()
     try:
         args = p.parse_args(argv)
-    except SystemExit as e:  # argparse exits 2 on a usage error, 0 on --help
+    except SystemExit as e:
         return e.code if isinstance(e.code, int) else 2
     if not args.cmd:
         if ctx.tty:

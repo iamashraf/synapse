@@ -45,9 +45,7 @@ export function undoText(p: Proposal): string | null {
 export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false, plain = false, blockedReason }: {
   readonly sid: string; readonly proposal: Proposal; readonly onDown: (error: unknown) => void;
   readonly onUndo?: (text: string, onError: (error: unknown) => void) => void; readonly undoBusy?: boolean;
-  /** The workspace's card: the title, a pill only when risk is raised, the changes and the buttons. */
   readonly plain?: boolean;
-  /** Why Save as draft cannot be used now. */
   readonly blockedReason?: string | undefined;
 }) {
   const toast = useToast();

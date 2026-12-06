@@ -1,4 +1,4 @@
-"""Retrieval and answer settings per agent (scope). Defaults equal the behaviour before they existed.
+"""Retrieval and answer settings per agent (scope).
 
 Set in the file named by KNOWLEDGE_SETTINGS (JSON: {"<agent label>": {...}}); an agent with no entry gets the defaults.
 Every value is validated on load, so a bad file stops startup instead of changing answers silently."""

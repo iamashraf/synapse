@@ -29,7 +29,6 @@ export function fakeTransport() {
       for (const e of events) listeners.forEach((l) => { l(e); });
     });
   };
-  /** Emits `started` the way the real transport does after start() resolves. */
   const open = (channel: 'call' | 'chat' = 'chat') => { emit({ type: 'started', ref: 'ab12cd34', channel }); };
   return { transport, emit, open };
 }

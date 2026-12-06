@@ -19,7 +19,7 @@ def tracked(file: Path) -> bool:
         raise RuntimeError(f"cannot tell whether git tracks {file} (git ls-files exit {r.returncode}): {r.stderr.strip()}")
     r = git("rev-parse", "-q", "--verify", "HEAD")
     if r.returncode == 1:
-        return False   # no commits yet
+        return False
     if r.returncode != 0:
         raise RuntimeError(f"cannot read git HEAD for {file} (exit {r.returncode}): {r.stderr.strip()}")
     r = git("log", "-1", "--format=%H", "--", file.name)

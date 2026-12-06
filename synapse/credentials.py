@@ -9,7 +9,7 @@ _BY_PREFIX = {p: a for a, p in AUDIENCES.items() if p}
 
 
 def mint(audience: str) -> tuple[str, str]:
-    """Return (token, digest). The caller and capability tokens keep today's 24-byte, unprefixed form."""
+    """Return (token, digest). Caller and capability tokens are 24-byte and unprefixed."""
     if audience not in AUDIENCES:
         raise ValueError(f"unknown audience {audience!r}")
     prefix = AUDIENCES[audience]

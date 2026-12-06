@@ -59,7 +59,7 @@ describe('check-dist bundle budget', () => {
   it('records the pre-Base UI baseline, and the ceiling is a deliberate number above it', () => {
     expect(INITIAL_GZIP_BASELINE).toBe(107_488);
     expect(INITIAL_GZIP_CEILING).toBeGreaterThan(INITIAL_GZIP_BASELINE);
-    expect(INITIAL_GZIP_CEILING - INITIAL_GZIP_BASELINE).toBeLessThanOrEqual(45_000); // the owner approved about +39 KB for Base UI on the first screen
+    expect(INITIAL_GZIP_CEILING - INITIAL_GZIP_BASELINE).toBeLessThanOrEqual(45_000);
     expect(INITIAL_GZIP_CEILING).toBe(152_000);
   });
 });

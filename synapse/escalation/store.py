@@ -61,34 +61,34 @@ class EscalationStore:
             self.conn.execute("""CREATE TABLE IF NOT EXISTS presence(user TEXT PRIMARY KEY, state TEXT, reason TEXT, since REAL,
         last_heartbeat REAL, last_idle_at REAL, skills TEXT, team TEXT, display_name TEXT, wrapup_until REAL,
         wrapup_extended INT, left_at REAL, left_page TEXT, wrapup_expired TEXT)""")
-            # every user who ever owned a row (accept or take-over): R14 replaces the owner, the separation of duties needs them all
+            # every user who ever owned a row: separation of duties needs them all
             self.conn.execute("CREATE TABLE IF NOT EXISTS escalation_owners(eid TEXT, call_id TEXT, user TEXT, PRIMARY KEY(eid, user))")
             self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner_user ON escalation_owners(user)")
-            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner_call ON escalation_owners(call_id)")  # every staff call read asks it
-            if "owner" in [r[1] for r in self.conn.execute("PRAGMA table_info(escalations)")]:  # owners from before this table
+            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner_call ON escalation_owners(call_id)")
+            if "owner" in [r[1] for r in self.conn.execute("PRAGMA table_info(escalations)")]:
                 self.conn.execute("INSERT OR IGNORE INTO escalation_owners SELECT eid, call_id, owner FROM escalations WHERE owner IS NOT NULL")
-                self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner ON escalations(owner, queued_at)")  # the desk's own rows: mine, wrap-up, My calls
-            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_queued_at ON escalations(queued_at)")  # the team tiles read by time
-            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_call_id ON escalations(call_id, queued_at)")  # the chat stream's person_state, every 0.5 s
+                self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner ON escalations(owner, queued_at)")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_queued_at ON escalations(queued_at)")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_call_id ON escalations(call_id, queued_at)")
             cols = [r[1] for r in self.conn.execute("PRAGMA table_info(presence)")]
-            if "left_at" not in cols:  # a database from before the leaving mark
+            if "left_at" not in cols:
                 self.conn.execute("ALTER TABLE presence ADD COLUMN left_at REAL")
                 self.conn.execute("ALTER TABLE presence ADD COLUMN left_page TEXT")
-            if "wrapup_expired" not in cols:  # a database from before the late wrap-up save
+            if "wrapup_expired" not in cols:
                 self.conn.execute("ALTER TABLE presence ADD COLUMN wrapup_expired TEXT")
             self.conn.execute("""CREATE TABLE IF NOT EXISTS directives(call_id TEXT, seq INT, eid TEXT, key TEXT, ts REAL,
         text TEXT, PRIMARY KEY(call_id, seq))""")
             have = [r[1] for r in self.conn.execute("PRAGMA table_info(directives)")]
-            if "text" not in have:  # a database from before person_say
+            if "text" not in have:
                 self.conn.execute("ALTER TABLE directives ADD COLUMN text TEXT")
-            if "taken" not in have:  # a database from before the worker's cursor
+            if "taken" not in have:
                 self.conn.execute("ALTER TABLE directives ADD COLUMN taken INT NOT NULL DEFAULT 0")
-                self.conn.execute("UPDATE directives SET taken = 1")  # rows from before were handled by the old protocol: never replayed
-            if "author" not in have:  # a database from before a person turn named its author: such an open turn is refused as not current
+                self.conn.execute("UPDATE directives SET taken = 1")
+            if "author" not in have:
                 self.conn.execute("ALTER TABLE directives ADD COLUMN author TEXT")
             if not self.conn.execute("SELECT 1 FROM schema_version").fetchone():
                 self.conn.execute("INSERT INTO schema_version VALUES(?)", (1,))
-            if not self.conn.execute("SELECT 1 FROM queues").fetchone():  # seed only on first run
+            if not self.conn.execute("SELECT 1 FROM queues").fetchone():
                 g = Queue("general", "General", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)
                 self.put_queues([g], {n: "general" for n in ("front_door", *sorted(specialists.names()))})
                 self.set_setting("skill_fallback_s", 60)
@@ -118,7 +118,6 @@ class EscalationStore:
         except sqlite3.Error as e:
             raise EscalationUnavailable(type(e).__name__) from None
 
-    # queues and settings
     @_guard
     def queues(self) -> list[Queue]:
         return [_queue(r) for r in self.conn.execute("SELECT * FROM queues ORDER BY qid")]
@@ -180,7 +179,6 @@ class EscalationStore:
         return [(ts, a, f, json.loads(o), json.loads(n), r) for ts, a, f, o, n, r in self.conn.execute(
             "SELECT ts, actor, field, old, new, reason FROM routing_changes ORDER BY id")]
 
-    # escalations
     @_guard
     def get(self, eid: str) -> Escalation | None:
         r = self.conn.execute("SELECT * FROM escalations WHERE eid = ?", (eid,)).fetchone()
@@ -280,7 +278,7 @@ class EscalationStore:
 
     @_guard
     def put(self, e: Escalation) -> None:
-        v = list(astuple(e))  # astuple turns the snapshot into a plain tuple; rebuild it as a dict
+        v = list(astuple(e))
         s = e.snapshot
         v[17] = json.dumps(e.declined_by)
         v[18] = None if e.attachment is None else json.dumps(e.attachment)
@@ -291,7 +289,6 @@ class EscalationStore:
         if e.owner is not None:  # in the same transaction as the row: an owner is never set without its history
             self.conn.execute("INSERT OR IGNORE INTO escalation_owners VALUES(?,?,?)", (e.eid, e.call_id, e.owner))
 
-    # presence
     @_guard
     def presence(self, user: str) -> Presence | None:
         r = self.conn.execute("SELECT * FROM presence WHERE user = ?", (user,)).fetchone()
@@ -306,10 +303,9 @@ class EscalationStore:
         v = list(astuple(p))
         v[6] = json.dumps(p.skills)
         v[10] = int(p.wrapup_extended)
-        v[12] = ",".join(p.left_pages) or None  # the column keeps its first name; one id (the first version) reads as a set of one
+        v[12] = ",".join(p.left_pages) or None
         self.conn.execute("INSERT OR REPLACE INTO presence VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", v)
 
-    # directives
     @_guard
     def add_directive(self, call_id: str, eid: str, key: str, ts: float, text: str | None = None, author: str | None = None) -> int:
         r = self.conn.execute(
@@ -358,6 +354,6 @@ class EscalationStore:
 
     @_guard
     def purge_directive_text(self, older_than: float) -> int:
-        """Chat text keeps 30 days (chat-channel spec); the row stays. Returns how many were blanked."""
+        """Chat text keeps 30 days; the row stays. Returns how many were blanked."""
         return self.conn.execute("UPDATE directives SET text = NULL WHERE ts < ? AND text IS NOT NULL",
                                  (older_than,)).rowcount

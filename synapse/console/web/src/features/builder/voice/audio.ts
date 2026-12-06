@@ -1,6 +1,5 @@
-/** Pure audio helpers for builder voice input: downsample, cut utterances on silence, encode the WAV the console accepts. */
 export const RATE = 16000;
-const MAX = 30 * RATE; // the console's cap
+const MAX = 30 * RATE;
 const MIN = 0.3 * RATE;
 const SILENCE = 1.2 * RATE;
 const THRESHOLD = 0.015; // RMS of a 100 ms frame; room noise sits well below, speech well above

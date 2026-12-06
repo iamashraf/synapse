@@ -54,7 +54,7 @@ interface CallDetailScreenProps {
   readonly promptsLine?: (callId: string) => ReactNode;
 }
 
-/** Below this width the three panels share one tab strip (design language 5). */
+/** Below this width the three panels share one tab strip. */
 const narrowQuery = '(max-width: 1100px)';
 function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(narrowQuery).matches);

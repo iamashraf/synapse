@@ -31,7 +31,6 @@ function gateway(routes: Record<string, (n: number) => Response>) {
   return { fetch: fetchFn as unknown as typeof fetch, seen, count: (key: string) => counts[key] ?? 0 };
 }
 
-// an open stream that never ends, like a quiet real one
 const quiet = { 'GET /customer/events': () => new Response(new ReadableStream({ start: () => undefined }), { status: 200 }) };
 const make = (routes: Record<string, (n: number) => Response>, extra = {}) => {
   const gw = gateway({ 'POST /customer/session': () => json(200, { ref: 'ab12cd34', channel: 'chat', line: 'main' }), ...quiet, ...routes });
@@ -167,7 +166,7 @@ describe('secrets', () => {
     const everythingElse = JSON.stringify(gw.seen.map((s) => [s.url, s.init.headers, s.init.method]));
     expect(everythingElse).not.toMatch(/C1042|1990|482913/);
     expect(JSON.stringify(events)).not.toMatch(/C1042|1990|482913/);
-    expect(events.filter((e) => e.type === 'message' || e.type === 'expect')).toEqual([]); // the transcript and the step come from the stream
+    expect(events.filter((e) => e.type === 'message' || e.type === 'expect')).toEqual([]);
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   });
   it('a spoken answer is one base64 PCM clip to the voice route, and no event comes back from the post', async () => {
@@ -256,26 +255,26 @@ describe('frames', () => {
     expect(frame('state', { state: 'ai', verification: 'voice_verified', expect: 'code' })).toEqual([
       { type: 'verification', tier: 'voice_verified' },
       { type: 'expect', kind: 'code' },
-      { type: 'agent', state: 'left' }, // 'ai': the assistant has the chat
+      { type: 'agent', state: 'left' },
     ]);
     expect(frame('state', { state: 'ai', verification: 'strong_verified' })).toEqual([{ type: 'verification', tier: 'strong_verified' }, { type: 'agent', state: 'left' }]);
     expect(frame('state', { state: 'ai', expect: 'none' })).toEqual([{ type: 'expect', kind: null }, { type: 'agent', state: 'left' }]);
     expect(frame('state', { state: 'queued', queue_position: 2, eta_minutes: 1 })).toEqual([{ type: 'queue', position: 2, etaMinutes: 1 }]);
-    expect(frame('state', { state: 'person_joined', agent: 'Sam' })).toEqual([{ type: 'agent', state: 'joined', name: 'A colleague' }]); // a name in the frame is never shown
+    expect(frame('state', { state: 'person_joined', agent: 'Sam' })).toEqual([{ type: 'agent', state: 'joined', name: 'A colleague' }]);
     expect(frame('state', { state: 'ended', reason: 'hangup' })).toEqual([{ type: 'ended' }]);
-    expect(frame('state', { state: 'ended', reason: 'staff_end' })).toEqual([{ type: 'ended', reason: 'staff_end' }]); // the one end the page words
+    expect(frame('state', { state: 'ended', reason: 'staff_end' })).toEqual([{ type: 'ended', reason: 'staff_end' }]);
     expect(frame('state', { state: 'ended', reason: 'anything else' })).toEqual([{ type: 'ended' }]);
   });
   it('maps the escalation states call-state sends: queued without a position, a person with no name, back to the assistant', () => {
     expect(frame('state', { state: 'queued', channel: 'chat', verification: 'unverified' })).toEqual([{ type: 'queue' }]);
     expect(frame('state', { state: 'person_joined', channel: 'chat' })).toEqual([{ type: 'agent', state: 'joined', name: 'A colleague' }]);
     expect(frame('state', { state: 'person_left', channel: 'chat' })).toEqual([{ type: 'agent', state: 'left' }]);
-    expect(frame('state', { state: 'ai', channel: 'chat' })).toEqual([{ type: 'agent', state: 'left' }]); // a queue that timed out clears
-    expect(frame('state', { state: 'voice_leg', channel: 'chat+voice' })).toEqual([{ type: 'agent', state: 'left' }]); // the same with a voice leg
+    expect(frame('state', { state: 'ai', channel: 'chat' })).toEqual([{ type: 'agent', state: 'left' }]);
+    expect(frame('state', { state: 'voice_leg', channel: 'chat+voice' })).toEqual([{ type: 'agent', state: 'left' }]);
   });
   it('ignores junk and unknown tiers', () => {
     expect(mapFrame('message', 'not json')).toEqual([]);
-    expect(frame('state', { state: 'ai', verification: 'god_mode' })).toEqual([{ type: 'agent', state: 'left' }]); // no verification event
+    expect(frame('state', { state: 'ai', verification: 'god_mode' })).toEqual([{ type: 'agent', state: 'left' }]);
     expect(frame('message', { seq: 'x', role: 'assistant', text: 'a' })).toEqual([]);
     expect(frame('other', {})).toEqual([]);
   });

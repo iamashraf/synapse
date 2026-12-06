@@ -7,7 +7,6 @@ import { messages } from './messages';
 import { clearSessionEnding, markSessionEnding } from './providers';
 import './ProfileMenu.css';
 
-/** Ends the session on the server, then drops every cached answer so the gate asks /api/me again and shows sign-in. */
 function endSession(queryClient: QueryClient) {
   // Stop what is in flight and drop every other screen's data, so nothing refetches and answers 401
   // ("session ended"). Only /api/me is reset: the gate then shows the truth, even if logout failed.

@@ -25,7 +25,7 @@ describe('Tooltip', () => {
     await waitFor(() => { expect(document.querySelector('.tip-pop')).not.toBeNull(); });
     const pop = document.querySelector('.tip-pop');
     expect(pop?.textContent).toBe('Hint');
-    expect(pop?.getAttribute('aria-hidden')).toBe('true'); // the description is the always-present role=tooltip span
+    expect(pop?.getAttribute('aria-hidden')).toBe('true');
     expect(screen.getByRole('button').parentElement?.contains(pop ?? null)).toBe(false);
     await userEvent.keyboard('{Escape}');
     await waitFor(() => { expect(document.querySelector('.tip-pop')).toBeNull(); });

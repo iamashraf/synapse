@@ -9,7 +9,7 @@ export const messages = {
   title: 'Call or chat with the bank',
   purpose: "Talk or type to the bank's AI from this browser and watch what it does.",
   banner: 'Caller simulator: test calls are real calls. Use demo customers only.',
-  /** Owner ruling 2026-11-23: a test call is a real call through the flow's real tools. Asked before every call. */
+  /** A test call is a real call through the flow's real tools. Asked before every call. */
   realCall: {
     title: 'Place a real test call?',
     consequence: (line: ReactNode) => frag('This is a real call on ', line, ', not a rehearsal. Every tool in its flow really runs: a freeze or a card order really happens to the customer you pretend to be. The call is recorded in the audit log under your name.'),

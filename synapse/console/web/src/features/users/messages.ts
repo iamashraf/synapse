@@ -1,4 +1,3 @@
-/** Every visible string of the Users screen. */
 export type Action = 'create' | 'disable' | 'enable' | 'roles' | 'team' | 'teamCreate';
 
 const notDone: Readonly<Record<Action, string>> = {

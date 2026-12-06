@@ -7,13 +7,11 @@ import { renderApp } from '@/test/helpers';
 import { overviewLayer } from './fixtureApi';
 
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-/** Fixture API plus the overview layer, with `override` answering first. */
 const serve = (override: (path: string) => Response | undefined = () => undefined) => {
   setTransport(async (r) => override(r.url.split('?')[0] ?? '') ?? (await overviewLayer(r)) ?? fixtureTransport(r));
 };
 const forbidden = () => reply(403, { error: { code: 'forbidden', message: 'x', ref: 'e-9' } });
 
-// admin+supervisor holds cost, quality and audit; a plain admin no longer does (Monitor is supervisor-only).
 beforeEach(() => { setFixtureUser('admin+supervisor'); serve(); });
 
 /** An admin session whose permission set is cut down, as a superuser's is (no cost.read, reviews.read, tools.read). */
@@ -54,7 +52,6 @@ describe('overview gates each card by permission', () => {
 });
 
 describe('overview for a plain admin', () => {
-  // admin holds the superuser's audit.read, so its one Monitor card is the audit
   it('shows no cost or quality card and makes no request for them, but shows the recent audit', async () => {
     setFixtureUser('admin');
     const seen: string[] = [];
@@ -77,7 +74,7 @@ describe('overview', () => {
     }
     expect(await screen.findByText('$4.37')).toBeTruthy();
     expect(await screen.findByRole('table', { name: 'Recent audit rows' })).toBeTruthy();
-    expect(screen.getByText('Console API healthy, plain HTTP demo mode')).toBeTruthy(); // the fixture health sends dev_banner
+    expect(screen.getByText('Console API healthy, plain HTTP demo mode')).toBeTruthy();
   });
 
   it('asks for no call, queue or alert data (the admin role does not hold it)', async () => {
@@ -110,7 +107,7 @@ describe('overview', () => {
     expect(screen.getAllByRole('button', { name: 'Try again' }).length).toBeGreaterThan(0);
   });
 
-  it('shows unpriced, never $0, when a model has no price', async () => {  // mutant: null as 0
+  it('shows unpriced, never $0, when a model has no price', async () => {
     serve((p) => (p === '/api/cost' ? reply(200, { roles: [], total_usd: null, unpriced: true }) : undefined));
     renderApp('/overview');
     expect(await screen.findByText('A model has no price, so there is no total.')).toBeTruthy();

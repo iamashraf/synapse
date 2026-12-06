@@ -43,8 +43,7 @@ SPAN_KEYS = frozenset({
     "synapse.flow", "synapse.flow.engine", "synapse.flow.step", "synapse.flow.event", "synapse.tool.name", "synapse.tool.outcome",
     "synapse.tool.latency_s", "synapse.tool.kind", "synapse.tool.reason", "synapse.tool.attempts", "synapse.handoff.from", "synapse.handoff.to"})
 SPAN_PREFIXES = ("gen_ai.usage.", "synapse.turn.")
-# keys matched by prefix take numbers only, except the turn's role, from livekit's closed set (common.log_turn_metrics writes
-# item.role, timings, counts and JSON text, which is dropped). Tool names: a short lower-case code.
+# keys matched by prefix take numbers only, except the turn's role, from livekit's closed set. Tool names: a short lower-case code.
 TURN_ROLES = frozenset({"user", "assistant", "system", "developer"})
 ENUM_KEYS = frozenset({"gen_ai.tool.name", "synapse.tool.name"})
 _ENUM = re.compile(r"[a-z][a-z0-9_]{0,39}")
@@ -59,12 +58,12 @@ LOG_KEYS = frozenset({"exception.type"})  # not the message or stack trace: eith
 # other logger (livekit, httpx, a library) sends its level, logger name and ids with no body.
 LOG_BODY_LOGGERS = ("synapse", "uvicorn.error")
 LOG_BODY_MAX = 160
-MAX_TEXT = 256  # a longer allowed string value is not an id or a code: dropped
+MAX_TEXT = 256
 
 _METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
-_QUIET = frozenset({"/healthz", "/api/health", "/"})  # health probes every 5 s: timed, never a span
-_QUERY = re.compile(r"\?[^\n]+")  # a query runs to the end of the line: everything after "?" goes
-_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10)  # seconds, as the convention advises
+_QUIET = frozenset({"/healthz", "/api/health", "/"})
+_QUERY = re.compile(r"\?[^\n]+")
+_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10)
 
 
 def _allowed(key: str, value) -> bool:
@@ -116,9 +115,9 @@ class MaskLogs(LogRecordProcessor):
         try:
             r.body = mask_log(str(r.body))[:LOG_BODY_MAX] if r.body else None
             r.attributes = {k: v for k, v in (r.attributes or {}).items() if k in LOG_KEYS}
-        except Exception as e:  # never the raw line
+        except Exception as e:
             r.body, r.attributes = "[withheld]", {}
-            warn_limited("otel log masking", e)  # rate-limited: its own line, masked again, cannot loop
+            warn_limited("otel log masking", e)
 
     def shutdown(self) -> None:
         pass
@@ -139,7 +138,6 @@ class _TemplateHandler(LoggingHandler):
 
 
 def _own_record(record: logging.LogRecord) -> bool:
-    # a job process's lines reach the worker's main process too (livekit forwards them): each process sends only its own.
     # The exporter's own warnings are never sent: a collector outage would feed itself.
     return record.process == os.getpid() and not record.name.startswith("opentelemetry")
 
@@ -209,7 +207,7 @@ def setup(service: str, env=os.environ, *, global_meter: bool = False) -> Teleme
     """Once per process. OTEL_SERVICE_NAME (the compose service name) wins over `service`. TLS as for Langfuse: https
     presents TLS_CLIENT_DIR's certificate; plain http is refused under SYNAPSE_REQUIRE_TLS=1.
 
-    No global provider is set unless `global_meter` (the agent worker, for livekit's own metrics): FastAPI 0.162 records
+    No global provider is set unless `global_meter` (the agent worker, for livekit's own metrics): FastAPI records
     its own request metrics, spans and exception logs on any global provider, which would double ours and carry the path."""
     global _current
     endpoint = env.get("OTEL_EXPORTER_OTLP_ENDPOINT", "").rstrip("/")
@@ -220,13 +218,13 @@ def setup(service: str, env=os.environ, *, global_meter: bool = False) -> Teleme
             return _current
         tls = tls_files(endpoint, env, "OTEL_EXPORTER_OTLP_ENDPOINT")
         resource = Resource.create({"service.name": env.get("OTEL_SERVICE_NAME") or service or "unknown_service",
-                                    "service.instance.id": uuid.uuid4().hex})  # replicas and job processes apart
+                                    "service.instance.id": uuid.uuid4().hex})
         t = Telemetry(resource, OTLPSpanExporter(endpoint=f"{endpoint}/v1/traces", timeout=5, **tls),
                       PeriodicExportingMetricReader(OTLPMetricExporter(endpoint=f"{endpoint}/v1/metrics", timeout=5, **tls),
                                                     export_interval_millis=15000),
                       OTLPLogExporter(endpoint=f"{endpoint}/v1/logs", timeout=5, **tls))
         if global_meter:
-            metrics.set_meter_provider(t.meter_provider)  # livekit's own metrics (turn latency, gen_ai.*) use the global one
+            metrics.set_meter_provider(t.meter_provider)
         t.handler = t.log_handler()
         logging.getLogger().addHandler(t.handler)
         _patch_httpx()
@@ -281,7 +279,7 @@ class _Requests:
 
         span = None if scope.get("path") in _QUIET else self.t.tracer.start_span(
             method, kind=SpanKind.SERVER, context=otel_context.Context())
-        token = otel_context.attach(trace.set_span_in_context(span)) if span else None  # log lines carry its ids
+        token = otel_context.attach(trace.set_span_in_context(span)) if span else None
         started = time.perf_counter()
         try:
             await self.app(scope, receive, send_wrapper)

@@ -15,7 +15,7 @@ const row = object({
 });
 export type ReviewRow = ReturnType<typeof row>;
 
-/** A bad row is dropped, not the whole list (design 7); `dropped` says how many. */
+/** A bad row is dropped, not the whole list; `dropped` says how many. */
 const parseList = object({ reviews: rowsOf(row), dropped: field('reviews', droppedOf(row)) });
 
 /** Exactly the five items, each once. */
@@ -55,7 +55,6 @@ const listEndpoint = (state: ListState): Endpoint<'/api/reviews', never, ReturnT
 const reviewEndpoint: Endpoint<'/api/reviews/{cid}', never, Review> = { key: 'qualityReview', method: 'GET', path: '/api/reviews/{cid}', parse: parseReview };
 const scoreEndpoint: Endpoint<'/api/reviews/{cid}/score', ScoreBody, Saved> = { key: 'qualityScore', method: 'PUT', path: '/api/reviews/{cid}/score', parse: parseSaved };
 
-// The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).qualityLayer(r));
 
 export function useReviewList(state: ListState) {

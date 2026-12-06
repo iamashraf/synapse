@@ -8,9 +8,9 @@ interface UntrustedTextProps {
 }
 
 /**
- * The only way caller or model text reaches the screen (spec 6.4).
+ * The only way caller or model text reaches the screen.
  * It is a React text child: markup shows as characters, a URL is not a link, nothing is parsed.
- * Screen readers hear "untrusted text" first (design language 12).
+ * Screen readers hear "untrusted text" first.
  */
 export function UntrustedText({ text, srLabel = 'Untrusted text: ' }: UntrustedTextProps) {
   return (

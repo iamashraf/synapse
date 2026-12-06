@@ -1,7 +1,6 @@
 """Proposers: where a candidate prompt comes from. The loop grades and gates whatever a proposer returns.
 
-Ideas credited: GEPA's reflective prompt update (the `gepa` package, MIT) and the onyx project's feedback record
-shape. No code is copied. `gepa` is imported only inside GepaProposer, so nothing here needs it installed."""
+`gepa` is imported only inside GepaProposer, so nothing here needs it installed."""
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -64,7 +63,7 @@ def reflective_record(scenario: Scenario, result: ScenarioResult) -> dict:
 
 
 def _size(raw: str) -> int:
-    return max(1, len(raw.split()))  # shortcut: words stand in for tokens (no model call per candidate); count_tokens if the penalty needs precision
+    return max(1, len(raw.split()))
 
 
 class GepaProposer:
@@ -74,7 +73,7 @@ class GepaProposer:
         """`client` is the reflection model unless `reflector` (the optimiser role's own client) is given."""
         self.client, self.max_metric_calls = client, max_metric_calls
         self.reflector = reflector or client
-        self.clients = (reflector,) if reflector else ()  # spend the loop adds to its own client's
+        self.clients = (reflector,) if reflector else ()
         self.stopped: str | None = None
 
     @property
@@ -82,7 +81,7 @@ class GepaProposer:
         try:
             from importlib.metadata import PackageNotFoundError, version
             return version("gepa")
-        except PackageNotFoundError:  # not installed: propose() says so
+        except PackageNotFoundError:
             return None
 
     def propose(self, seed_raw: str, tune: list[Scenario], evaluate: EvalFn, run_dir: Path) -> list[Proposal]:
@@ -92,7 +91,7 @@ class GepaProposer:
         except ImportError:
             raise RuntimeError("gepa is not installed: run `uv sync --locked --group optimiser`") from None
         seed_size, ids = _size(seed_raw), {s.id for s in tune}
-        scored: dict[str, dict[str, float]] = {}  # raw text -> raw score per tune scenario
+        scored: dict[str, dict[str, float]] = {}
 
         def one(raw: str, s: Scenario) -> tuple[float, ScenarioResult | None]:
             try:
@@ -100,14 +99,14 @@ class GepaProposer:
             except ValueError:
                 intact = False
             if not intact:
-                return 0.0, None  # scored zero without a model call
+                return 0.0, None
             r = evaluate(raw, s)
-            if r.score is not None:  # an ungraded scenario leaves the candidate not fully scored
+            if r.score is not None:
                 scored.setdefault(raw, {})[s.id] = r.score
             return (r.score or 0.0), r
 
         class Adapter:
-            propose_new_texts = None  # gepa reads this: None means its own reflection step (uses reflection_lm)
+            propose_new_texts = None
 
             def evaluate(self, batch, candidate, capture_traces=False):
                 raw = candidate["prompt"]

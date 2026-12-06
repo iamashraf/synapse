@@ -3,7 +3,6 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [react()],
-  // The CSP test reads the gateway source (synapse/customer/app.py) as text.
   server: { fs: { allow: ['../..'] } },
   test: {
     environment: 'jsdom',

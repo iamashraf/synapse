@@ -17,7 +17,7 @@ export interface RoutingState {
   readonly changed_at: number | null;
 }
 
-/** A local copy, like changePasswordEndpoint: api/endpoints.ts is shared. The PUT carries the version read; a stale one is a 409. */
+/** The PUT carries the version read; a stale one is a 409. */
 export const routingGet: Endpoint<'/api/routing/mode', never, RoutingState> = { key: 'routingGet', method: 'GET', path: '/api/routing/mode', parse: parseRouting };
 export const routingPut: Endpoint<'/api/routing/mode', { readonly mode: RoutingMode; readonly version: number }, RoutingState> = { key: 'routingPut', method: 'PUT', path: '/api/routing/mode', parse: parseRouting };
 

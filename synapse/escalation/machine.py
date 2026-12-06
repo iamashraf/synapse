@@ -3,7 +3,6 @@ from dataclasses import dataclass
 
 from .model import Escalation, Snapshot
 
-# Events
 @dataclass(frozen=True)
 class Trigger:
     trigger: str
@@ -56,7 +55,6 @@ class ReassureDue: pass
 Event = (Trigger | Offer | Decline | RingExpired | Accept | TrackSeen | ConnectTimeout | MaxWait | Cancel
          | HandBack | MediaLost | TakeOver | CallEnded | ReassureDue | Transfer)
 
-# Effects (closed set; AddDeclined and SetOwner are additions to the plan's list, see the decision record)
 @dataclass(frozen=True)
 class Say:
     key: str
@@ -136,7 +134,7 @@ FINAL = ("unstaffed", "returned", "closed")
 
 # (state, event class name) -> row id
 TABLE: dict[tuple[str | None, str], str] = {
-    (None, "Trigger"): "R3",  # R1 to R3 chosen by open_escalation
+    (None, "Trigger"): "R3",
     ("returned", "Trigger"): "R16",
     ("queued", "Offer"): "R4",
     ("offered", "Decline"): "R5",
@@ -153,10 +151,10 @@ TABLE: dict[tuple[str | None, str], str] = {
     ("queued", "ReassureDue"): "R17",
     **{(s, "Trigger"): "R18" for s in OPEN},
     ("live", "Transfer"): "R19",
-    (None, "Transfer"): "R20",  # the target side: the new row, through open_transfer
-    (None, "TakeOver"): "R21",  # a supervisor takes a call the assistant handles alone: a new row, live at once
+    (None, "Transfer"): "R20",
+    (None, "TakeOver"): "R21",
 }
-for _r in ("R1", "R2"):  # rows reached only through open_escalation
+for _r in ("R1", "R2"):
     TABLE[(None, f"Trigger:{_r}")] = _r
 
 
@@ -213,7 +211,7 @@ def step(state: str | None, ev, esc: Escalation | None, ctx: StepCtx) -> Move | 
         return _call_ended(state, esc, ctx)
     if name == "Trigger":
         if state is None or state == "returned":
-            return open_escalation(ev, ctx)  # R16 for returned: the old row is untouched
+            return open_escalation(ev, ctx)
         if state in OPEN:
             return _trigger_open(state, ev, esc, ctx)
     h = _HANDLERS.get((state, name))

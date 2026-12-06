@@ -98,7 +98,6 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
           const old = replaces === NONE ? undefined : replaces;
           approve.mutate({ id: d.id, supersedes: old }, {
             onSuccess: () => { setDone({ title: old === undefined ? m.detail.approvedDone : m.detail.editionDone(old), note: m.detail.approvedNote, tone: 'verified' }); close(); },
-            // The edition is in place but the service could not undo or finish cleanly: show the server's notice, as withdraw does.
             onError: (e) => { if (isApiError(e) && e.code === 'edition_needs_attention') { setDone({ title: e.serverMessage ?? m.detail.approvedDone, tone: 'warning' }); close(); } },
           });
         }}
@@ -137,7 +136,6 @@ function Detail({ d, back }: { readonly d: DocDetail; readonly back: () => void 
         onConfirm={() => {
           withdraw.mutate(d.id, {
             onSuccess: () => { setDone({ title: m.detail.withdrawnDone, tone: 'verified' }); close(); },
-            // The server withdrew it, then its own cleanup failed: show it as withdrawn, with the server's notice.
             onError: (e) => { if (isApiError(e) && e.code === 'withdrawn_needs_attention') { setDone({ title: e.serverMessage ?? m.detail.withdrawnDone, tone: 'warning' }); close(); } },
           });
         }}

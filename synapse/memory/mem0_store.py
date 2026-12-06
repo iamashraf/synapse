@@ -19,7 +19,6 @@ from importlib.metadata import version
 from pathlib import Path
 
 # Both are read once, at import of mem0. Telemetry is assigned, never defaulted: off whatever the environment says.
-# MEM0_DIR (Mem0's config.json) lands beside the memory database unless compose names it (/data/mem0).
 os.environ["MEM0_TELEMETRY"] = "False"
 os.environ.setdefault("MEM0_DIR", str(Path(os.environ.get("MEMORY_DB", "results/memory.db")).resolve().parent / "mem0"))
 
@@ -36,8 +35,8 @@ for _name in ("mem0", "qdrant_client"):
 
 PINNED = {"mem0ai": "2.2.1", "qdrant-client": "1.20.0"}
 COLLECTION = "facts"
-DIMS = 384  # bge-small-en-v1.5
-LOCK = threading.Lock()  # process-wide: Qdrant local allows one client per folder; every Mem0 call, purge and VACUUM
+DIMS = 384
+LOCK = threading.Lock()  # process-wide: Qdrant local allows one client per folder
 
 
 class SeamError(RuntimeError):
@@ -82,7 +81,7 @@ class Mem0Store:
         self.root.mkdir(parents=True, exist_ok=True)
         with LOCK:
             self.m = Memory.from_config({
-                "llm": {"provider": "openai", "config": {"api_key": "unused"}},  # replaced below; never called
+                "llm": {"provider": "openai", "config": {"api_key": "unused"}},
                 "embedder": {"provider": "openai", "config": {"api_key": "unused", "embedding_dims": dims}},
                 "vector_store": {"provider": "qdrant", "config": {
                     "path": str(self.root / "qdrant"), "on_disk": True, "collection_name": COLLECTION, "embedding_model_dims": dims}},
@@ -104,7 +103,7 @@ class Mem0Store:
     def _purge_history(self) -> None:  # seam 2: the whole table, not by id (delete_all writes rows for points we never mapped)
         with self.m.db._lock:
             self.m.db.connection.execute("DELETE FROM history")
-            self.m.db.connection.execute("DELETE FROM messages")  # empty under infer=False; cleared all the same
+            self.m.db.connection.execute("DELETE FROM messages")
             self.m.db.connection.commit()
 
     def add(self, customer: str, text: str, call_id: str, tier: str) -> str:

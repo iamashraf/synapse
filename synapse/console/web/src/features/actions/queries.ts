@@ -8,7 +8,6 @@ const callActions = object({ callId: field('call_id', str), items: arrayOf(item)
 export type CallActions = ReturnType<typeof callActions>;
 export type ActionItem = CallActions['items'][number];
 
-/** Defined here because src/api/endpoints.ts is shared. */
 export const callActionsEndpoint: Endpoint<'/api/calls/{id}/actions', never, CallActions> = {
   key: 'callActions', method: 'GET', path: '/api/calls/{id}/actions', parse: callActions,
 };
@@ -26,6 +25,5 @@ export const callRefusalsEndpoint: Endpoint<'/api/calls/{id}/refusals', never, C
   key: 'callRefusals', method: 'GET', path: '/api/calls/{id}/refusals', parse: callRefusals,
 };
 
-/** Same rule as the actions: a live call refetches every 30 s, an ended call is read once. */
 export const useCallRefusals = (id: string, live: boolean) =>
   useQuery({ ...apiQuery(callRefusalsEndpoint, { params: { id } }), refetchInterval: live ? 30000 : false });

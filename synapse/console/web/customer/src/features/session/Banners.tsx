@@ -2,7 +2,6 @@ import { t } from '../../messages';
 import { Alert, Btn } from '../../ui/parts';
 import { Icon } from '../../ui/Icon';
 
-/** The page-level notice when the services are down. The fixed line stays visible. */
 export function Unavailable({ onCheck }: { onCheck: () => void }) {
   return (
     <Alert className="first" tone="danger" icon="alert" role="alert" title={t('down_h')} actions={<Btn onClick={onCheck}>{t('down_try')}</Btn>}>

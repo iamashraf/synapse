@@ -25,7 +25,7 @@ ACK_WORDS = frozenset({"thanks", "thank", "you", "ok", "okay", "great", "cheers"
 FAREWELL = re.compile(r"\b(?:bye|goodbye|that'?s (?:all|everything)\b(?! right))")  # in an ack: the caller is finishing the call ("that's all right" is not)
 _WORD = re.compile(r"\w+")
 _PAST = re.compile(r"\b(last year|previous|used to|back in|old rate|old fee|before the change)\b", re.I)
-_YEAR = re.compile(r"\b(?:19|20)\d{2}\b")   # shortcut: a run such as 1500 is read as an amount, not a year; widen if a past year outside 1900-2099 matters
+_YEAR = re.compile(r"\b(?:19|20)\d{2}\b")   # a run such as 1500 is read as an amount, not a year
 
 
 def worth_searching(text: str) -> bool:
@@ -38,8 +38,7 @@ MAX_ROUTING_WORDS = 10
 
 
 def is_routing(text: str) -> bool:
-    """A request to be moved to a team ("Connect me to general help"), not a question the bank's documents could answer.
-    shortcut: English phrasings only, anchored at the start; a miss searches on the routing words as before, widen on a real miss."""
+    """A request to be moved to a team ("Connect me to general help"), not a question the bank's documents could answer."""
     return len(_WORD.findall(text)) <= MAX_ROUTING_WORDS and bool(_ROUTING.search(text))
 
 
@@ -55,8 +54,7 @@ def asks_for_human(text: str) -> bool:
     """The caller asks for a person ("get me a person", "I want to speak to someone", "agent please"), which is no question for the
     documents: the search is skipped so the turn reaches the model and its request_human tool. A short utterance with an asking verb
     before a person word, or that word alone. Boundary: "can I talk to someone about my card" counts (they asked for someone; the
-    model may still search); "how do I contact the bank by phone" and "what is the representative APR" do not (no person word).
-    shortcut: English phrasings only, verb before noun; a miss searches as before, widen on a real miss."""
+    model may still search); "how do I contact the bank by phone" and "what is the representative APR" do not (no person word)."""
     return len(_WORD.findall(text)) <= MAX_HUMAN_WORDS and bool(_ASK_HUMAN.search(text) or _ASK_HUMAN_BARE.search(text))
 
 
@@ -147,7 +145,7 @@ def _words_value(run: str) -> Decimal:
             current += Decimal("0.5")
         elif w == "hundred":
             current = (current or 1) * 100
-        elif w in _BIG:   # thousand, million: closes the group
+        elif w in _BIG:
             total += (current or 1) * _BIG[w]
             current = Decimal(0)
     return total + current
@@ -173,7 +171,7 @@ def ids_registered(sentence: str, passages: Sequence[Mapping]) -> bool:
 
 
 ADVICE = tuple(re.compile(p, re.I) for p in (
-    r"\b(i|we)(\s+would|\s*'d)?\s+(recommend|suggest|advise)\b",   # the plan's "'d\s+" could not match "I'd"
+    r"\b(i|we)(\s+would|\s*'d)?\s+(recommend|suggest|advise)\b",
     r"\byou\s+(should|ought to)\s+(open|choose|pick|switch|apply for|take out|go for|invest|move your money)\b",
     r"\bif i were you\b",
     r"\b(best|better|ideal|right)\s+(\w+\s+)?for\s+you\b",

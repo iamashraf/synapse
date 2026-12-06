@@ -1,7 +1,6 @@
 """Check [n] citation markers in a model answer against the passages it was shown.
 
-Model output is data: parsed with one bounded pattern, never evaluated. The streaming hold-back idea
-comes from onyx citation_processor.py and ragflow citation.go, re-implemented without copying.
+Model output is data: parsed with one bounded pattern, never evaluated.
 """
 import re
 from collections.abc import Sequence

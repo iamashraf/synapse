@@ -84,7 +84,7 @@ describe('desk: in the real app tree', () => {
     await screen.findByText('You are offline');
     await user.click(screen.getByRole('button', { name: 'Ready' }));
     const offers = await screen.findAllByTestId(deskTestIds.offer);
-    await waitFor(() => { expect(urls.filter((u) => u.endsWith('/live'))).toHaveLength(1); }); // one card follows, not each
+    await waitFor(() => { expect(urls.filter((u) => u.endsWith('/live'))).toHaveLength(1); });
     const chat = offers.find((o) => within(o).queryByText('Chat'));
     if (!chat) throw new Error('no chat offer');
     await user.click(within(chat).getByRole('button', { name: 'Accept' }));

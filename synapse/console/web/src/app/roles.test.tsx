@@ -49,7 +49,6 @@ describe('role-based nav', () => {
 });
 
 describe('each role sees exactly its nav items', () => {
-  // The server's nav for the role (nav-by-roles.json, generated from routes_table.py) plus the fixture-only rows.
   const tail = fixtureOnlyNav.map((entry) => entry.label);
   const server = navByRoles as Record<string, { nav: { label: string }[] }>;
   it.each(['agent', 'supervisor', 'admin', 'admin+supervisor', 'agent+supervisor', 'superuser'] as const)('%s', async (user) => {
@@ -60,7 +59,7 @@ describe('each role sees exactly its nav items', () => {
   it.each([
     ['agent', 'Desk', 'Live wall'],
     ['supervisor', 'Team', 'Caller simulator'],
-    ['supervisor', 'Settings', 'Privacy'], // Settings holds Call routing (routing.mode)
+    ['supervisor', 'Settings', 'Privacy'],
     ['admin', 'Settings', 'Live wall'],
     ['superuser', 'Privacy', 'Desk'],
   ] as const)('spot check: %s sees %s and not %s', async (user, has, hasNot) => {
@@ -152,7 +151,6 @@ describe('who you are', () => {
 
 const unauth = () => Promise.resolve(new Response(JSON.stringify({ error: { code: 'unauthenticated', message: 'x', ref: 'e-1' } }), { status: 401 }));
 
-/** The server says 401 on /api/me until the login call, as in the login tests. */
 async function signInAt(user: FixtureUserKey, asked: string) {
   let signedIn = false;
   setTransport((request) => {
@@ -168,7 +166,6 @@ async function signInAt(user: FixtureUserKey, asked: string) {
 }
 
 describe('signed out', () => {
-  /** Every request a signed-out visit makes, answered 401 except the activation call itself. */
   function signedOut(): string[] {
     const seen: string[] = [];
     setTransport((request) => {

@@ -43,7 +43,6 @@ export const queueOverviewEndpoint: Endpoint<'/api/queue/overview', never, Queue
 export const DEFAULT_WAIT_LIMIT_SECONDS = 180;
 export const POLL_MS = 5000;
 
-// The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).queueLayer(r));
 
 export function useQueueOverview() {
@@ -52,6 +51,6 @@ export function useQueueOverview() {
     queryFn: ({ signal }) =>
       request(queueOverviewEndpoint, { signal }),
     refetchInterval: POLL_MS,
-    retry: false, // the poll is the retry
+    retry: false,
   });
 }

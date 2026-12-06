@@ -6,12 +6,11 @@ import { ShapeError } from './validate';
 const DEFAULT_TIMEOUT_MS = 10_000;
 const CSRF_HEADER = 'X-CSRF-Token';
 
-/** The CSRF token lives in memory only (spec 6.4). Auth sets it from /api/me. */
+/** The CSRF token lives in memory only. Auth sets it from /api/me. */
 let csrfToken: string | undefined;
 export function setCsrfToken(token: string | undefined): void {
   csrfToken = token;
 }
-/** For the few callers that use `fetch` themselves (a stream), not `request`. */
 export function getCsrfToken(): string | undefined {
   return csrfToken;
 }
@@ -24,7 +23,6 @@ export function setUnauthenticatedHandler(next: (() => void) | undefined): void 
 
 let transport: Transport | undefined;
 
-/** Tests and tools replace the transport. Pass undefined to go back to the default. */
 export function setTransport(next: Transport | undefined): void {
   transport = next;
 }
@@ -60,7 +58,6 @@ type NeedsParams<P extends string> = [Names<P>] extends [never] ? false : true;
 interface CommonOptions {
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
-  /** Lets the request outlive the page (a pagehide). */
   readonly keepalive?: boolean;
   /** Fixture mode only. The real transport ignores it. */
   readonly scenario?: Scenario;
@@ -80,7 +77,6 @@ export type RequestArgs<P extends string, B> =
   : [B] extends [never] ? [options?: RequestOptions<P, B>]
   : [options: RequestOptions<P, B>];
 
-/** The loose form the engine works with. The typed wrappers above it guarantee the shape. */
 export interface LooseOptions extends CommonOptions {
   readonly params?: Readonly<Record<string, string>> | undefined;
   readonly body?: unknown;
@@ -103,10 +99,9 @@ function parseJson(text: string): unknown {
   }
 }
 
-/** The contract's error body: `{"error": {code, message, ref, details?}}`. */
 export function httpError(describe: string, status: number, payload: unknown): ApiError {
   const outer = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>)['error'] : undefined;
-  // The flows API may name a 409 by `reason` (contract v1.6h) rather than `code`, inside `error` or at the top: read both.
+  // The flows API may name a 409 by `reason` rather than `code`, inside `error` or at the top: read both.
   const top = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {};
   const fields = typeof outer === 'object' && outer !== null ? (outer as Record<string, unknown>) : top;
   const text = (key: string) => (typeof fields[key] === 'string' ? fields[key] : undefined);
@@ -133,7 +128,6 @@ function toWireBody(body: unknown): unknown {
   return Object.fromEntries(Object.entries(body).map(([name, value]) => [toSnake(name), value]));
 }
 
-/** The engine behind `request` and `apiQuery`. One attempt, always. */
 export async function sendRequest<Res>(
   endpoint: Endpoint<string, unknown, Res>,
   options: LooseOptions = {},
@@ -150,7 +144,7 @@ export async function sendRequest<Res>(
   let response: Awaited<ReturnType<Transport>>;
   try {
     const transmit = await activeTransport();
-    signal.throwIfAborted(); // cancelled while the transport was loading
+    signal.throwIfAborted();
     // A POST must never be repeated, so there is no retry here. TanStack Query decides about GETs.
     response = await transmit({
       method: endpoint.method,

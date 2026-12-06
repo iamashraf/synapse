@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Banner, Button, ConfirmDialog, Panel, useToast } from '@/ui';
 
-/** A dangerous action behind a typed confirmation, plus alerts and a toast (design language 9.3 and 10.4). */
+/** A dangerous action behind a typed confirmation, plus alerts and a toast. */
 export function FeedbackPanel() {
   const [confirming, setConfirming] = useState(false);
   const { push } = useToast();

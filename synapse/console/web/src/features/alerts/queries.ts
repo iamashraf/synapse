@@ -29,7 +29,6 @@ export type Alert = ReturnType<typeof parseAlert>;
 
 const parseEnvelope = object({ alerts: arrayOf((v) => v), truncated: nullable((v): boolean => v === true), server_time: str });
 
-/** A bad row is dropped, not the whole list; unknown fields are ignored. */
 export const parseAlerts: Parser<{ readonly alerts: Alert[]; readonly dropped: number; readonly truncated: boolean; readonly serverTime: string }> = (value, path) => {
   const top = parseEnvelope(value, path);
   const alerts = top.alerts.flatMap((row) => {

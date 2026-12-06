@@ -27,7 +27,6 @@ export function withPasswordFixtures(base: Transport): Transport {
   };
 }
 
-/** The base fixture transport is loaded on the first call, so a normal build never pulls it in. */
 export function installPasswordFixtures(): void {
   setTransport(withRoutingFixtures(withPasswordFixtures(async (request) => (await import('@/api/fixtures/transport')).fixtureTransport(request))));
 }

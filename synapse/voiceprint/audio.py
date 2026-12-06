@@ -1,4 +1,4 @@
-"""Test-signal and scoring helpers. Ported from spikes/voiceprint/run.py."""
+"""Test-signal and scoring helpers."""
 import io
 from collections.abc import Sequence
 

@@ -25,7 +25,7 @@ export default function WorkflowDetailScreen() {
 function DetailBody({ kind, name }: { readonly kind: string; readonly name: string }) {
   const query = useBlock(kind, name);
   const me = useMe();
-  const can = useCan(); // the studio has this flow: the page loaded it
+  const can = useCan();
   const [picked, setPicked] = useState<string | null>(null);
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<{ readonly action: Action; readonly open: boolean; readonly n: number } | null>(null);
@@ -45,7 +45,7 @@ function DetailBody({ kind, name }: { readonly kind: string; readonly name: stri
   }
 
   const d = query.data;
-  const versions = [...d.versions.items].reverse(); // newest first
+  const versions = [...d.versions.items].reverse();
   const selected = versions.find((v) => v.version === picked) ?? versions.find((v) => v.version === d.test?.version) ?? versions[0];
   const open = (action: Action) => { setDialog((x) => ({ action, open: true, n: (x?.n ?? 0) + 1 })); };
   return (

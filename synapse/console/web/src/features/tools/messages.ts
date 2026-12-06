@@ -1,6 +1,5 @@
 import type { ToolState } from './queries';
 
-/** Every visible string of the Tools page. */
 export const messages = {
   title: 'Tools',
   intro: 'Tools are what the AI can call during a call. A tool moves one step at a time: draft, approved, canary, active.',

@@ -34,7 +34,6 @@ interface Route {
   readonly method: Method;
   readonly pattern: RegExp;
   readonly names: readonly string[];
-  /** Permission the caller must hold, else 403. Omit for any signed-in user. */
   readonly needs?: string;
   readonly handle: (context: Context) => Reply;
 }
@@ -48,17 +47,14 @@ function route(method: Method, path: string, handle: Route['handle'], needs?: st
   return { method, pattern: new RegExp(`^${source}$`), names, handle, ...(needs === undefined ? {} : { needs }) };
 }
 
-/** The contract's GET /api/me body: the flat UI session written back to its wire shape. */
 function meWire({ id, name, role, liveUpdates, home, ...rest }: Me) {
   return { user: { id, name, role }, ...rest, ...(home === null ? {} : { home }), live_updates: liveUpdates };
 }
 
-/** The contract's error body. */
 function failure(status: number, code: string, message: string, details?: Record<string, unknown>): Reply {
   return { status, body: { error: { code, message, ref: 'e-7f31c2', ...(details === undefined ? {} : { details }) } } };
 }
 
-/** The contract's snake_case wire names for the UI types the fixtures hold. */
 const wireVersionInfo = <T extends { createdAt: string }>({ createdAt, ...rest }: T) => ({ ...rest, created_at: createdAt });
 const wireBinding = ({ testOnly, ...rest }: { readonly testOnly: boolean; readonly line: string; readonly version: string }) => ({ ...rest, test_only: testOnly });
 const wireLine = <T extends { testOnly: boolean; boundAt: string | null }>({ testOnly, boundAt, ...rest }: T) => ({ ...rest, test_only: testOnly, bound_at: boundAt });
@@ -70,7 +66,6 @@ const wireCatalogue = (c: typeof fixtureCatalogue) => ({
   limits: c.limits,
 });
 
-/** Per-user actions on a resource, from the permissions the signed-in fixture user holds. */
 const can = (permissions: readonly string[], ...actions: string[]) => actions.filter((a) => permissions.includes(a));
 
 /** Marker rule: a version whose sha contains "refuse", or one that was rejected, cannot be published or bound. Reasons are the gateway's snake_case codes. */
@@ -90,18 +85,15 @@ const refuseReasons = (name: string, version: string, use: 'publish' | 'bind'): 
 };
 
 
-/** An assistant fixture outcome as a reply. */
 const assistantReply = (outcome: ReturnType<typeof assistantFixture.create>): Reply =>
   outcome.ok ? { status: outcome.status, body: outcome.body } : failure(outcome.error.status, outcome.error.code, outcome.error.message);
 
-/** An approvals fixture outcome as a reply, with the contract's error body. */
 const outcomeReply = ({ status, body, code }: { readonly status: number; readonly body?: unknown; readonly code?: string }): Reply =>
   code === undefined ? { status, body } : failure(status, code, 'The request conflicts with the current state.');
 
 /** call-state's staff user: the console login name, lower-cased (review_routes.py who()). */
 const staffName = () => fixtureUsers[getFixtureUser()].name.toLowerCase();
 
-/** Presence the agent set in this session. Reset by reloading. */
 let myPresence: PresenceAck['presence'] = 'ready';
 
 const routes: readonly Route[] = [
@@ -188,7 +180,6 @@ const routes: readonly Route[] = [
   route('GET', '/api/audit/verify', () => ({ status: 200, body: { status: 'verified', segments: 1, rows: 2, code: null } }), 'audit.read'),
   route('POST', '/api/login', ({ body }) => {
     const { username, password } = (body ?? {}) as { username?: unknown; password?: unknown };
-    // Fake credentials: any non-empty pair signs in, except the pair that shows the failure.
     if (typeof username !== 'string' || username === '' || typeof password !== 'string' || password === '' || password === 'wrong') {
       return failure(401, 'invalid_credentials', 'Check your username and password.');
     }
@@ -233,7 +224,6 @@ const routes: readonly Route[] = [
     if (!found) return failure(404, 'not_found', 'There is no such flow version.');
     const reasons = refuseReasons(name, version, 'publish');
     if (reasons.length > 0) return failure(409, 'publish_refused', 'This version cannot be published.', { reasons });
-    // the gateway's own check names and detail shapes (flows_api.publish)
     const checks = empty ? [] : [{ name: 'validation', ok: true, detail: 'no issues' }, { name: 'prompts_active', ok: true, detail: 'lost-card-agent@p-2026-11-01' }, { name: 'walk', ok: true, detail: '6 of 6 edges covered' }];
     fixturePublish(name, version);
     return { status: 200, body: { state: 'active', gate: { ok: true, checks } } };

@@ -24,11 +24,11 @@ const refOf = (error: unknown): string | undefined => (error instanceof Transpor
 /** All the caller page's state and its one transport. The page only renders this. */
 export function useCaller() {
   const transport = useRef<CallerTransport | undefined>(undefined);
-  const idle = useRef<CallerTransport | undefined>(undefined); // lists the callers on the ready form; the next start reuses it
+  const idle = useRef<CallerTransport | undefined>(undefined);
   const [callers, setCallers] = useState<readonly string[] | undefined>();
   const unsubscribe = useRef<() => void>(() => undefined);
   const run = useRef(0);
-  const muting = useRef(-1); // the run a mute is pending for
+  const muting = useRef(-1);
   const phaseRef = useRef<Phase>('ready');
   const startedAt = useRef(0);
   const [phase, setPhaseState] = useState<Phase>('ready');
@@ -50,7 +50,7 @@ export function useCaller() {
   const [elapsed, setElapsed] = useState(0);
   const [since, setSince] = useState(0);
   const seq = useRef(0);
-  const pending = useRef<{ id: string; text: string }[]>([]); // our sent lines the stream has not echoed yet
+  const pending = useRef<{ id: string; text: string }[]>([]);
 
   const go = useCallback((next: Phase) => { phaseRef.current = next; setPhaseState(next); }, []);
   const append = useCallback((m: Omit<ThreadMessage, 'id'>) => { setThread((t) => [...t, { ...m, id: `m${String(++seq.current)}` }]); }, []);
@@ -70,7 +70,6 @@ export function useCaller() {
       case 'message': {
         const m = event.message;
         if (!FAR_SIDE.has(m.from)) break;
-        // Our own echo replaces the pending line with the same text; the server's id (seq) takes over.
         const mine = m.from === 'you' ? pending.current.findIndex((p) => p.text === m.text) : -1;
         const pend = mine >= 0 ? pending.current.splice(mine, 1)[0] : undefined;
         setThread((t) => (pend ? t.map((x) => (x.id === pend.id ? m : x)) : [...t, m]));
@@ -136,7 +135,6 @@ export function useCaller() {
       await transport.current?.send(text);
     } catch (error) {
       pending.current = pending.current.filter((p) => p.id !== id);
-      // The server's fixed refusal line (guard, ended call) is shown as a line, through UntrustedText.
       if (error instanceof TransportError && error.line) append({ from: 'system', icon: 'lock', name: error.line, text: '', at: Date.now() });
       const limit = limitOf(error);
       if (limit) append({ from: 'system', icon: 'alert', text: messages.chat.limit[limit], at: Date.now() });
@@ -180,7 +178,6 @@ export function useCaller() {
 
   const stay = useCallback(() => { run.current += 1; go('live'); }, [go]);
 
-  // The state follows the transport: it flips only after the mic really changed.
   const setMute = useCallback(async (on: boolean) => {
     const t = transport.current;
     if (!t) { setMuteError(true); return; }

@@ -70,7 +70,7 @@ describe('isLiveStale', () => {
 
 describe('backoffMs', () => {
   it('follows 1, 2, 4, 8, 16 then 30 seconds', () => {
-    const middle = () => 0.5; // no jitter
+    const middle = () => 0.5;
     expect([1, 2, 3, 4, 5, 6, 7, 20].map((n) => backoffMs(n, middle))).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]);
   });
 
@@ -152,7 +152,7 @@ describe('LiveProvider', () => {
     expect(FakeSource.instances).toHaveLength(9);
     expect(screen.getByRole('status').textContent).toContain('Live updates paused.');
 
-    latest().emit('open'); // a good open resets the counter: it takes 8 new failures to stop
+    latest().emit('open');
     for (let n = 1; n <= 7; n++) {
       latest().emit('error');
       act(() => { vi.advanceTimersByTime(30_000); });
@@ -172,7 +172,7 @@ describe('LiveProvider', () => {
   it('writes events into the Query cache: new calls go on top, ended calls are marked ended', async () => {
     setFixtureUser('supervisor');
     setTransport((req) => {
-      expect(req.url).toBe('/api/calls?state=live'); // call.ended rereads the detail, not the list
+      expect(req.url).toBe('/api/calls?state=live');
       return Promise.resolve(new Response(JSON.stringify(wireCallList(callList(fixtureCalls)))));
     });
     function Calls() {

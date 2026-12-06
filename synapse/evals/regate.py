@@ -1,4 +1,4 @@
-"""Grade the ACTIVE prompt of an agent on another model and record the verdict under that model (decision 0069).
+"""Grade the ACTIVE prompt of an agent on another model and record the verdict under that model.
 
 The prompt text does not change, so nothing is compared with a parent: the checks run on the subject model, the prompt's
 token count is measured on it, and the registry keeps the verdict in model_gates. The active version stays active.
@@ -18,7 +18,7 @@ from synapse.providers.errors import ModelRejected
 from synapse.providers.factory import make_sdk
 from synapse.providers.registry import Providers
 
-WINDOW_SHARE = 0.5  # starting value: the prompt and its tools may fill at most half of the entry's declared window
+WINDOW_SHARE = 0.5  # the prompt and its tools may fill at most half of the entry's declared window
 
 
 class Refused(Exception):
@@ -70,7 +70,7 @@ def graded_client(agent: str | None, budget_tokens: int) -> SplitClient:
 def regate(client: ClaudeClient, agent: str, *, held_out: bool, red_team: bool, root: Path = PROMPTS_ROOT,
            results_dir: Path = RESULTS) -> tuple[GateReport, Change | None]:
     check_names(agent)
-    entry = load_registry(root, agent).agents.get(agent)  # one active version, files match their hashes
+    entry = load_registry(root, agent).agents.get(agent)
     if entry is None:
         raise ValueError(f"{agent}: not in the registry")
     version = next(k for k, v in entry.versions.items() if v.state == "active")

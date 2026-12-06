@@ -132,7 +132,7 @@ describe('tools page: lifecycle buttons', () => {
     await userEvent.click(buttonOf(await rowOf('Order status'), 'Approve', 'Order status'));
     const dialog = await screen.findByRole('dialog');
     const moved = fixtureControl.tools.find((t) => t.name === 'order_status');
-    if (moved) moved.state = 'approved'; // someone else moved it first
+    if (moved) moved.state = 'approved';
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve Order status' }));
     expect(await within(dialog).findByText(/Not moved. This step is not allowed from the tool's current state/)).toBeTruthy();
     await waitFor(() => { expect(within(await_row()).getByText('Approved')).toBeTruthy(); });

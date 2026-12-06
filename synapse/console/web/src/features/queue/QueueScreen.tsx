@@ -47,7 +47,7 @@ interface HeldProps<Row> {
 }
 
 /**
- * Design principle 5: a refresh never moves the row being read. While focus is inside, the rows keep the order
+ * A refresh never moves the row being read. While focus is inside, the rows keep the order
  * they had; new rows go last; gone rows drop out and focus moves to the row that took their place.
  */
 function Held<Row>({ rows, getId, className, children }: HeldProps<Row>) {

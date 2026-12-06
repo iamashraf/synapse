@@ -58,7 +58,7 @@ describe('first visit and the call', () => {
     await user.click(screen.getByRole('button', { name: 'Mute' }));
     expect(transport.mute).toHaveBeenCalledWith(true);
     expect(await screen.findByRole('button', { name: 'Unmute' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('button', { name: 'Keypad' })).toBeNull(); // nothing on the server reads menu keys
+    expect(screen.queryByRole('button', { name: 'Keypad' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'End call' }));
     expect(transport.hangup).toHaveBeenCalledOnce();
   });
@@ -289,7 +289,7 @@ describe('private fields', () => {
     vi.mocked(recordClip).mockResolvedValue({ stop });
     const { transport, emit, open, user } = setup();
     open('chat');
-    expect(screen.queryByRole('button', { name: 'Say it' })).not.toBeInTheDocument(); // only while the assistant asks
+    expect(screen.queryByRole('button', { name: 'Say it' })).not.toBeInTheDocument();
     emit({ type: 'expect', kind: 'id' });
     expect(screen.getByText(/only where no one can hear you/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Say it' }));
@@ -629,7 +629,7 @@ describe('page states', () => {
     open('chat');
     emit({ type: 'verification', tier: 'strong_verified' }, { type: 'failed', code: 'expired' });
     expect(screen.getByText('Your session has expired', { selector: 'h2' })).toBeInTheDocument();
-    expect(screen.getByText(/ended your session after a period without activity/)).toBeInTheDocument();  // a chat idles out at 10 min, a call at 30: no fixed figure
+    expect(screen.getByText(/ended your session after a period without activity/)).toBeInTheDocument();
     expect(screen.getByRole('status', { name: 'Verification status' })).toHaveTextContent('Not yet verified');
     expect(screen.queryByRole('log')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Start again' }));
@@ -677,7 +677,7 @@ describe('the fixture demo path', () => {
     expect(screen.queryByRole('group', { name: 'Enter your PIN on this keypad' })).toBeNull();
     await user.type(screen.getByLabelText('Message'), 'yes');
     await user.click(first(screen.getAllByRole('button', { name: 'Send' })));
-    expect(await within(screen.getByRole('log')).findByText(/Your card is blocked/)).toBeInTheDocument(); // the announcer reads it too
+    expect(await within(screen.getByRole('log')).findByText(/Your card is blocked/)).toBeInTheDocument();
     expect(screen.getByRole('status', { name: 'Verification status' })).toHaveTextContent('We have confirmed it is you');
     expect(document.body.textContent).toContain('[date of birth withheld]');
     expect(dump()).not.toMatch(/C1042|02041990|482913/);

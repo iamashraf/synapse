@@ -1,5 +1,5 @@
 """Which agents exist for a call and what each may do: the built-in specialists plus the studio agents pinned on that
-call (synapse/callstate/studiopin.py). BUILTIN is exactly today's specialists table."""
+call (synapse/callstate/studiopin.py)."""
 from collections.abc import Mapping
 
 from synapse import specialists
@@ -22,7 +22,7 @@ class AgentView:
         if self.is_studio(agent):
             return frozenset() if agent in self.disabled else frozenset(self.studio[agent]["action_tiers"])
         if agent != specialists.FRONT_DOOR and agent not in specialists.names():
-            return frozenset()  # default deny: a name nothing pinned
+            return frozenset()
         return specialists.allowed_actions(agent)
 
     def entry_tier(self, agent: str) -> str:

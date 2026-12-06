@@ -59,7 +59,7 @@ export const detailMessages = {
   none: '-',
   tabsLabel: 'Call views',
   copyFailed: 'Could not copy. Select the id and copy it.',
-  factsTitle: 'Details', // the page title already names the call
+  factsTitle: 'Details',
   chatLength: 'Chat length',
   facts: {
     state: 'State', channel: 'Type', verification: 'Verification', line: 'Line', flow: 'Flow', step: 'Step', handledBy: 'Handled by',

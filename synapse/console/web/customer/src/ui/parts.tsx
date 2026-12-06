@@ -12,7 +12,7 @@ export function Pill({ tone = '', icon, children }: { tone?: Tone; icon: IconNam
   );
 }
 
-/** `disabled` keeps the button focusable and explains itself through aria-disabled, like the mockup. */
+/** `disabled` keeps the button focusable and explains itself through aria-disabled. */
 export function Btn({ variant = '', icon, small = false, disabled = false, onClick, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'end' | 'dangerbtn' | ''; icon?: IconName; small?: boolean }) {
   return (
     <button

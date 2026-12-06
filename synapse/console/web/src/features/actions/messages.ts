@@ -1,4 +1,3 @@
-/** Every visible string of the actions panel. No em dashes. */
 export const ACTIONS = ['request_freeze', 'confirm_freeze', 'freeze_card', 'request_order_card', 'confirm_order_card', 'order_card'] as const;
 export type ActionName = (typeof ACTIONS)[number];
 

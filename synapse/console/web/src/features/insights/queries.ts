@@ -13,7 +13,6 @@ const missRow = object({
 });
 const misses = object({ days: num, total: num, byReason: field('by_reason', recordOf(num)), byTag: field('by_tag', recordOf(num)), rows: rowsOf(missRow), dropped: field('rows', droppedOf(missRow)) });
 
-// The part of GET /api/prompts/{agent} this panel reads. Features never import each other, so the prompts page's parser is not reused.
 const count = optional(num);
 const promptVersion = object({
   version: str, state: str,
@@ -35,14 +34,11 @@ const missesEndpoint = (agent: string | undefined): Endpoint<'/api/insights/know
 
 const promptEndpoint: Endpoint<'/api/prompts/{agent}', never, PromptDetail> = { key: 'insightsPrompt', method: 'GET', path: '/api/prompts/{agent}', parse: promptDetail };
 
-// The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
-// This module loads with the app shell, so the layer looks at the path before it loads the fixtures: no other request waits for them.
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (r.url.startsWith('/api/insights/') ? (await import('./fixtureApi')).insightsLayer(r) : undefined));
 
 export const usePromptDetail = (agent: string) => useQuery(apiQuery(promptEndpoint, { params: { agent } }));
 /** `enabled` is false when the role lacks insights.read, so no request goes out. */
 export const useInsightAgents = (enabled: boolean) => useQuery({ ...apiQuery(agentsEndpoint), enabled });
-// The agent is part of the query string, so it goes in the key too.
 export const useMisses = (agent: string | undefined, enabled: boolean) => useQuery({
   queryKey: ['insightsMisses', agent ?? null],
   queryFn: ({ signal }) => request(missesEndpoint(agent), { signal }),

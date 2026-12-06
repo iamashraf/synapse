@@ -53,7 +53,6 @@ describe('login screen', () => {
   it('has no role picker', () => {
     renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
     expect(screen.queryByText('Fixture user')).toBeNull();
-    // the username input is a combobox only because of its recent-names list
     expect(document.querySelector('select')).toBeNull();
   });
 
@@ -395,7 +394,7 @@ describe('login screen: recent usernames', () => {
     rememberUsername('bea');
     rememberUsername('ari');
     renderWithProviders(<LoginScreen onSignedIn={() => undefined} />);
-    const field = await screen.findByRole('combobox', { name: 'Username' }); // the sign-in combobox loads lazily (ui/LazyAutocomplete)
+    const field = await screen.findByRole('combobox', { name: 'Username' });
     expect(field.getAttribute('autocomplete')).toBe('username');
     await user.type(field, 'a');
     const list = await screen.findByRole('listbox', { name: messages.recentUsernames });

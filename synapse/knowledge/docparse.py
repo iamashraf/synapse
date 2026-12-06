@@ -103,7 +103,6 @@ def _pdf(data: bytes) -> str:
         raise
     except Exception:
         raise IngestRefused("corrupt") from None
-    # shortcut: a PDF has no heading or table markup; two or more runs of 2+ spaces mark a table row, and no line is a heading. Upgrade with font-size rules.
     out: list[str] = []
     table: list[list[str]] = []
 

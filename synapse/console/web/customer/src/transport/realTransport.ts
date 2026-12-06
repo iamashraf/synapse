@@ -31,7 +31,7 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
   const emit = (event: TransportEvent) => {
     listeners.forEach((l) => { l(event); });
   };
-  let abort = new AbortController(); // one per session: hangup aborts it, the next start makes a fresh one
+  let abort = new AbortController();
   let room: RoomHandle | undefined;
   let channel: Channel | undefined;
   let following = false;
@@ -58,7 +58,7 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
         doFetch('/customer/events', { credentials: 'same-origin', signal, headers: { Accept: 'text/event-stream', ...(lastId ? { 'Last-Event-ID': lastId } : {}) } }),
       onRecord: (rec) => { mapFrame(rec.event, rec.data).forEach(emit); },
       onGiveUp: (code) => {
-        following = false; // a later switch to chat may open it again
+        following = false;
         // On a call the room carries the call: a lost transcript stream must not show an error on a healthy call.
         if (channel === 'call' && code !== 'expired') return;
         emit({ type: 'failed', code });
@@ -79,7 +79,7 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
         const { verification } = (await res.json()) as { verification?: unknown };
         const tier = verification === 'unverified' ? 'none' : verification;
         if ((tier === 'none' || tier === 'voice_verified' || tier === 'strong_verified') && tier !== last) { last = tier; emit({ type: 'verification', tier }); }
-      }).catch(() => undefined); // a missed poll is retried at the next tick
+      }).catch(() => undefined);
     }, pollMs);
   }
 
@@ -98,7 +98,6 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
         onLost: () => {
           room = undefined;
           emit({ type: 'call', state: 'reconnecting' });
-          // The room closed on us: one fresh join with a new token, else the call is over.
           if (attempt === 0) void joinCall(1).catch(() => { emit({ type: 'ended' }); });
           else emit({ type: 'ended' });
         },
@@ -126,14 +125,12 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
     async start(ch, line, toNumber) {
       const res = await api('/customer/session', 'POST', toNumber === undefined ? { line, channel: ch } : { to_number: toNumber, channel: ch });
       const made = (await res.json().catch(() => ({}))) as { ref?: unknown };
-      // a new session (after hangup or a server end) drops the old stream and poll and follows its own
       abort.abort();
       abort = new AbortController();
       following = false;
       polling = false;
       channel = ch;
       emit({ type: 'started', ref: typeof made.ref === 'string' ? made.ref : '', channel: ch });
-      // the stream serves voice calls too: it carries the call's lines, partials and speaking frames into the one log
       startStream();
       if (ch === 'call') { await joinCall(); startPoll(); }
     },
@@ -141,8 +138,7 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
       await api('/customer/chat/messages', 'POST', { text });
     },
     async submitSecret(_kind, value) {
-      // The agent's chat gate owns verification: while its ask is open the gateway holds this message as the secret answer and the
-      // transcript row (a placeholder) comes back on the stream. The kind is the gate's, not the page's.
+      // While the agent's chat gate asks, the gateway holds this message as the secret answer; the transcript row is a placeholder.
       await api('/customer/chat/messages', 'POST', { text: value });
     },
     async speakSecret(_kind, clip) {
@@ -153,10 +149,10 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
     },
     async keypad(input) {
       await api('/customer/keypad', 'POST', { customer_id: input.customerId, pin: input.pin, card_last4: input.cardLast4 });
-      if (channel === 'call') emit({ type: 'expect', kind: null }); // a call has no stream to say the PIN arrived: the pad closes on send
+      if (channel === 'call') emit({ type: 'expect', kind: null });
     },
     async switchChannel(to) {
-      if (to === channel && (to === 'chat' || room)) return; // a call with no room is a mic retry
+      if (to === channel && (to === 'chat' || room)) return;
       if (to === 'call') {
         if (channel !== 'call') emit({ type: 'switched', to });
         channel = to;
@@ -165,7 +161,7 @@ export function createRealTransport({ fetch: doFetch = (...a) => fetch(...a), jo
         return;
       }
       await api('/customer/chat/switch', 'POST');
-      startStream(); // a call that switches to chat gains the stream here
+      startStream();
       await room?.leave();
       room = undefined;
       channel = to;

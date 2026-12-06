@@ -39,13 +39,10 @@ _FILES = (
     ("studio-token", ".secrets/studio/token", ("studio", "studio-assistant")),
 )
 
-# Credentials that were .env values are files since decision 0110 (scripts/stack.sh SECRET_FILES; a test pins the two lists).
 REGISTRY: tuple[SecretClass, ...] = (
     *(SecretClass(n, "file", loc, "roll-safe", cons, 24) for n, loc, cons in _FILES),
     SecretClass("test-reset-token", "file", ".secrets/callstate/test_reset_token", "roll-safe", (), 24),
-    # the secret only; recreate re-derives .secrets/livekit/keys (LiveKit's --key-file) from it and the key id
     SecretClass("livekit", "file", ".secrets/livekit/api_secret", "roll-safe", ("livekit", "callstate", "agent"), 32),
-    # the key id (API + 16 hex, stack.sh make_env) is config in .env, not a credential
     SecretClass("livekit-key-id", "env", "LIVEKIT_API_KEY", "roll-safe", ("livekit", "callstate", "agent"), prefix="API"),
     SecretClass("nextauth", "file", ".secrets/langfuse/nextauth_secret", "roll-safe", ("langfuse-web",), 32),
     SecretClass("redis-auth", "file", ".secrets/langfuse/redis_auth", "roll-safe", ("langfuse-redis", "langfuse-web", "langfuse-worker"), 24),
@@ -62,7 +59,6 @@ REGISTRY: tuple[SecretClass, ...] = (
     SecretClass("langfuse-minio-password", "file", ".secrets/langfuse/minio_password", "data-tied", refusal=_LF_DEFAULT),
     SecretClass("langfuse-admin-password", "file", ".secrets/langfuse/admin_password", "data-tied", refusal=_LF_DEFAULT),
     SecretClass("langfuse-project-secret-key", "file", ".secrets/langfuse/secret_key", "data-tied", refusal=_LF_DEFAULT),
-    # ids, not credentials, in .env: the project's public key and the MinIO user (both fixed at Langfuse's first start)
     SecretClass("langfuse-ids", "env", "LANGFUSE_PUBLIC_KEY,LANGFUSE_MINIO_USER", "data-tied", refusal=_LF_DEFAULT),
     SecretClass("ant-login", "external", "ant_dir", "external"),
     SecretClass("console-users", "external", "", "external"),
@@ -70,7 +66,6 @@ REGISTRY: tuple[SecretClass, ...] = (
 
 _BY_NAME = {c.name: c for c in REGISTRY}
 
-# the ids that stay in .env; order matches LIVEKIT_API_KEY then LF_KEYS in scripts/stack.sh (a test pins it)
 ENV_KEYS: tuple[str, ...] = ("LIVEKIT_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_MINIO_USER")
 LF_REGENERABLE = {"LANGFUSE_NEXTAUTH_SECRET", "LANGFUSE_REDIS_AUTH", "LANGFUSE_VIEWER_PASSWORD"}
 

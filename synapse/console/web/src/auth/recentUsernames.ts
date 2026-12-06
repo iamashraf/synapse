@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 
-/** Usernames only (owner decision 2026-11-14): never a password, token or anything else. */
+/** Usernames only: never a password, token or anything else. */
 const key = 'synapse.recent-usernames';
 const max = 5;
 const maxLength = 64;
@@ -33,7 +33,7 @@ export function forgetRecentUsernames(): void {
   try {
     window.localStorage.removeItem(key);
   } catch {
-    // Nothing to clear if storage is blocked.
+    // storage blocked: nothing to clear
   }
 }
 

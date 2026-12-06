@@ -2,7 +2,6 @@
 import { FALLBACK_LINES } from './lines';
 import { TransportError, type CallerTransport, type DemoPhone, type From, type SecretKind, type TransportEvent } from './types';
 
-/** The code the fixture phone shows and the fixture accepts. */
 export const FIXTURE_CODE = '482913';
 export const fixtureDemoPhone: DemoPhone = { read: () => Promise.resolve({ code: FIXTURE_CODE, contactLast2: '42' }) };
 
@@ -28,7 +27,7 @@ export function createFixtureTransport({ delay = 400 }: { delay?: number } = {})
   let started = false;
   let ids = 0;
   let wrongTries = 0;
-  let readback = false; // a chat has no keypad: after the code the agent reads the freeze back and waits for a yes
+  let readback = false;
   const emit = (event: TransportEvent) => {
     listeners.forEach((l) => { l(event); });
   };
@@ -63,13 +62,13 @@ export function createFixtureTransport({ delay = 400 }: { delay?: number } = {})
         goLive();
         later(() => { say('assistant', SAY.callGreet); }, 3);
         later(() => { emit({ type: 'verification', tier: 'voice_verified' }); }, 4);
-        later(() => { say('assistant', SAY.pin); emit({ type: 'expect', kind: 'pin' }); }, 5); // the agent's synapse.expect attribute, as a voice call sends it
+        later(() => { say('assistant', SAY.pin); emit({ type: 'expect', kind: 'pin' }); }, 5);
       }
       return Promise.resolve();
     },
     send(text) {
-      if (/\d{12}/.test(text.replace(/[\s-]/g, ''))) return Promise.reject(new TransportError('refused')); // a card number: the gateway refuses it unsent
-      if (/^offline$/i.test(text.trim())) return Promise.reject(new TransportError('unavailable')); // shows the connection error
+      if (/\d{12}/.test(text.replace(/[\s-]/g, ''))) return Promise.reject(new TransportError('refused'));
+      if (/^offline$/i.test(text.trim())) return Promise.reject(new TransportError('unavailable'));
       say('you', text);
       if (readback && /^\s*yes\b/i.test(text)) {
         readback = false;
@@ -105,7 +104,7 @@ export function createFixtureTransport({ delay = 400 }: { delay?: number } = {})
       return Promise.resolve();
     },
     speakSecret(kind) {
-      return this.submitSecret(kind, kind === 'code' ? FIXTURE_CODE : 'spoken'); // the fixture hears every spoken answer as right
+      return this.submitSecret(kind, kind === 'code' ? FIXTURE_CODE : 'spoken');
     },
     keypad() {
       emit({ type: 'expect', kind: null });

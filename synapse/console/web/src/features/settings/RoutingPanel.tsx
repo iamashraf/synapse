@@ -45,7 +45,6 @@ export function RoutingPanel() {
     },
     onError: async (error) => {
       if (isApiError(error) && error.status === 409) {
-        // Someone saved first: drop the pick, show what is there now and say so.
         setConflict(true);
         setAnnounce(`${m.conflict.title} ${m.conflict.body}`);
         setChosen(undefined);

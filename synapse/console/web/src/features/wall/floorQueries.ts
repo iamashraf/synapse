@@ -21,7 +21,6 @@ const POLL_MS = 10_000;
 export const useFloorTeam = () => useQuery({ queryKey: ['floor', 'team'], queryFn: ({ signal }) => request(teamEndpoint, { signal }), refetchInterval: POLL_MS, retry: false });
 export const useFloorAlerts = () => useQuery({ queryKey: ['floor', 'alerts'], queryFn: ({ signal }) => request(alertsEndpoint, { signal }), refetchInterval: POLL_MS, retry: false });
 
-// The check is spelled out so a normal build drops the fixture (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') {
   const w = { service_level: 0.88, containment_rate: 0.86, escalation_rate: 0.14 };
   const presences = ['on_call', 'on_call', 'wrap_up', 'ready', 'ready', 'not_ready', 'offline'];

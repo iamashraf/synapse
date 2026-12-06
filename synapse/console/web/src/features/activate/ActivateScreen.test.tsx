@@ -12,11 +12,9 @@ import { FIXTURE_INVITE, resetFixtureInvites, withActivateFixtures } from './fix
 import { formatInviteCode } from './inviteCode';
 import { messages } from './messages';
 
-// These tests type passwords key by key and wait for several screens: under a loaded machine the defaults (the 5 s default for a test) are too tight.
-// Only the limit is longer; every assertion is the same (the 5 s query wait is set in src/test/setup.ts).
+// Slow typing across several screens: the per-test timeout is raised. Only the limit changes; every assertion is the same.
 vi.setConfig({ testTimeout: 20_000 });
 
-// Obvious placeholders: nothing here resembles a real password or invite.
 const GOOD = 'placeholder-pass-1234';
 const SAME = 'aaaaaaaaaaaaaa';
 
@@ -169,7 +167,6 @@ describe('activate screen: outcomes', () => {
     expect(label(messages.username).getAttribute('aria-invalid')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(document.activeElement).toBe(label(messages.code));
-    // the person can fix the code and try again with the same form
     await userEvent.clear(label(messages.code));
     await userEvent.type(label(messages.code), FIXTURE_INVITE);
     expect(screen.queryByText(messages.invalidInvite)).toBeNull();

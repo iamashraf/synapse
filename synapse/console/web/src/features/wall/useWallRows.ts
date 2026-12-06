@@ -6,7 +6,7 @@ const FADE_MS = 2400;
 const ANNOUNCE_GAP_MS = 5000;
 
 /**
- * Turns the cached call list into what the wall shows (design language 10.1).
+ * Turns the cached call list into what the wall shows.
  * A call that arrives after the first load is "fresh" for 2.4 s. When the user is scrolled down it is
  * held back instead, so nothing moves; `release()` (the "N new" chip) shows the held calls.
  * Arrivals also feed one batched announcement, at most once per 5 s.

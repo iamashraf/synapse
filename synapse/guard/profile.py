@@ -45,7 +45,7 @@ class MaxSentencesCheck:
 class ExtraMaskCheck:
     def __init__(self, ids: Iterable[str]):
         self._ids = tuple(ids)
-        masks.apply_masks("", self._ids)  # an unknown id fails here, not mid-call
+        masks.apply_masks("", self._ids)
 
     def push(self, sentence: str) -> list[str]:
         return [masks.apply_masks(sentence, self._ids)]
@@ -54,6 +54,5 @@ class ExtraMaskCheck:
         return []
 
 
-# What call-state runs with: the floor plus the escalations the platform always applies. Call-state consumes `escalate_on`
-# of this; a studio profile can only add (shortcut: the studio's stored profile has no path to call-state yet).
+# What call-state runs with: the floor plus the escalations the platform always applies. Call-state consumes `escalate_on` of this.
 RUNTIME = effective(FLOOR, replace(FLOOR, escalate_on=frozenset({"prompt_injection"})))

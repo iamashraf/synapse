@@ -1,6 +1,4 @@
-"""Scenario files: prompts/<agent>/scenarios/<set>/<id>.json, one scripted call each.
-
-Ideas credited: the simulator project's caller DSL (MIT): scripted `say` steps, Claude-phrased `do` steps."""
+"""Scenario files: prompts/<agent>/scenarios/<set>/<id>.json, one scripted call each."""
 import json
 import re
 from pathlib import Path
@@ -107,7 +105,7 @@ def load_scenarios(agent: str, set_name: str, root: Path = PROMPTS_ROOT) -> list
                 raise ValueError(f"agent {s.agent!r} differs from the folder")
             if set_name == "spoken" and any(isinstance(x, Do) for x in s.steps):
                 raise ValueError("a spoken scenario has no do step")
-        except (ValueError, OSError) as e:  # ValidationError and JSONDecodeError are ValueErrors
+        except (ValueError, OSError) as e:
             what = "invalid fields" if isinstance(e, ValidationError) else str(e)
             raise ValueError(f"{path.name}: {what}") from None
         out.append(s)

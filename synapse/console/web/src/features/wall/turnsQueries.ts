@@ -23,7 +23,6 @@ export type CallTurns = ReturnType<typeof callTurns>;
 export type TurnTiming = CallTurns['items'][number];
 export type ContextEvent = NonNullable<CallTurns['context']>[number];
 
-/** Defined here because src/api/endpoints.ts is shared. */
 export const callTurnsEndpoint: Endpoint<'/api/calls/{id}/turns', never, CallTurns> = {
   key: 'callTurns', method: 'GET', path: '/api/calls/{id}/turns', parse: callTurns,
 };

@@ -85,7 +85,6 @@ describe('desk restore after a reload', () => {
       : undefined));
     renderApp('/desk');
     await screen.findByRole('button', { name: 'Join audio' });
-    // text and attributes both, and nothing in browser storage
     const dom = new XMLSerializer().serializeToString(document);
     const stored = JSON.stringify(Object.entries(window.localStorage)) + JSON.stringify(Object.entries(window.sessionStorage));
     expect(dom).not.toContain('jwt-restored-secret');

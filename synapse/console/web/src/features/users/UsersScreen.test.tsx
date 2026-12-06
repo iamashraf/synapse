@@ -332,7 +332,7 @@ describe('actions', () => {
     await userEvent.keyboard('{Escape}');
     await pickOption(userEvent.setup(), select, '');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Move demo-agent-6' }));
-    await waitFor(() => { expect(within(screen.getByRole('table')).queryByText('demo-agent-6')).toBeNull(); });  // unassigned, so out of this supervisor's scope
+    await waitFor(() => { expect(within(screen.getByRole('table')).queryByText('demo-agent-6')).toBeNull(); });
   });
 
   it('an admin assigns a supervisor to any team; teams can be created and a duplicate is refused on the field', async () => {

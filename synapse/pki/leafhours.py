@@ -22,7 +22,7 @@ def validate_hours(raw: str) -> int:
         hours = float(raw)
     except ValueError:
         hours = float("nan")
-    if not 9 <= hours <= 720:  # same bounds as spec.leaf_lifetime; False for nan
+    if not 9 <= hours <= 720:
         raise ValueError(f"{ENV} must be 9 to 720, got {raw!r}")
     return int(hours)
 

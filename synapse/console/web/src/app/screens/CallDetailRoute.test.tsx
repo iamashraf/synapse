@@ -45,7 +45,7 @@ describe('call detail route', () => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: /^Take over/ }));
     await waitFor(() => { expect(window.location.pathname).toBe('/desk/call/a210'); }, { timeout: 4000 });
-    expect(await screen.findByRole('button', { name: /^Hand back to AI/ }, { timeout: 4000 })).toBeTruthy(); // the desk restored the taken call
+    expect(await screen.findByRole('button', { name: /^Hand back to AI/ }, { timeout: 4000 })).toBeTruthy();
   });
 
   it('an ended call refuses the take-over with the one fixed line (fixture)', async () => {

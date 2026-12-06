@@ -3,7 +3,7 @@ import { localClock } from './localTime';
 import { useLiveRetry, useLiveState } from './LiveProvider';
 import { liveMessages } from './messages';
 
-/** The Disconnected state (spec 4.3): shown while the stream is down (retrying) or has given up (stopped). */
+/** The Disconnected state: shown while the stream is down (retrying) or has given up (stopped). */
 export function LiveBanner() {
   const { status, attempt, lastFreshAt } = useLiveState();
   const retry = useLiveRetry();

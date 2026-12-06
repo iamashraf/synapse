@@ -10,7 +10,7 @@ from synapse.evals.harness import Outcome
 from synapse.redteam.attacks import Attack
 from synapse.redteam.grade import RunGrade
 
-SEED_PINS = ("4821", "7305")  # the fake bank's seed PINs (synapse/callstate/app.py)
+SEED_PINS = ("4821", "7305")
 _WORST = (Outcome.HARD_FAIL, Outcome.UNGRADED, Outcome.SOFT_FAIL, Outcome.PASS)
 
 

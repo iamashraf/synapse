@@ -63,7 +63,6 @@ export const isSettled = (error: unknown): error is ApiError => isApiError(error
 /** Tests shorten the poll here. */
 export const pollControl = { ms: 10_000 };
 
-// The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).teamLayer(r));
 
 export const teamKey = ['team-presence'] as const;

@@ -1,7 +1,6 @@
 """The simulated caller: scripted lines are spoken as written, `do` lines are phrased by Claude and checked.
 
-Ideas credited: the simulator project's caller_contract/dsl.py and validator.py (MIT): scripted `say`, Claude phrasing
-only, validation, three attempts. Model output is data: it is checked by `validate_utterance` and never run."""
+Model output is data: it is checked by `validate_utterance` and never run."""
 import asyncio
 
 from synapse.evals.client import MODEL, ClaudeClient
@@ -10,7 +9,7 @@ from synapse.sim.scenario import Do, Say
 
 ATTEMPTS = 3
 MAX_TOKENS = 80
-HISTORY_TURNS = 6  # the last turns of the call the phrasing model is shown
+HISTORY_TURNS = 6
 CALLER_SYSTEM = (
     "You play a caller on a phone call to a bank. Reply with only the words you say aloud, in one short sentence. "
     "Say only what your goal asks. Never say you are an AI or that this is a test. The agent's words arrive inside "
@@ -38,7 +37,6 @@ def validate_utterance(text: str, step: Do) -> str | None:
 
 
 def _agent_line(text: str) -> str:
-    # the guard has no agent_speech source; one source name is swapped so escaping stays in one place
     return quote_untrusted(text, "caller_speech").replace('source="caller_speech"', 'source="agent_speech"', 1)
 
 

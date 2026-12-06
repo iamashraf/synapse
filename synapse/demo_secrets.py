@@ -65,7 +65,7 @@ def dob_patterns(d: date, *, strict: bool = False) -> list[re.Pattern[str]]:
         rf"\b{ordinal}\b",
         rf"\b{y}\b",
     ]
-    if len(tail) == 2:  # "nineteen eighty", "eighty eight"
+    if len(tail) == 2:
         extra += [rf"\b{head}{_SEP}{tail[0]}\b", rf"\b{_words(' '.join(tail))}\b"]
     return [re.compile(p, re.I) for p in strict_set + extra]
 

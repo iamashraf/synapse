@@ -4,13 +4,12 @@ import { setFixtureLatency, setFixtureUser } from '@/api/fixtures/control';
 import { resetFixtureDrafts } from '@/api/fixtures/data';
 import { setCsrfToken, setTransport } from '@/api';
 
-// The lazy canvas chunk is slow to mount on a loaded machine; the 1 s default made findBy* flaky.
 configure({ asyncUtilTimeout: 5000 });
 
 /**
  * jsdom has no modal <dialog> behaviour. This stand-in sets and clears `open`, which is all the
  * components rely on. Real focus trapping and Escape are the browser's job, checked in the
- * Playwright pass (spec 6.7).
+ * Playwright pass.
  */
 function polyfillDialog(): void {
   const proto = HTMLDialogElement.prototype;

@@ -17,7 +17,6 @@ export function useVoiceAutoSave(
   const down = (e: unknown) => { if (isDown(e)) onDown(isUnconfigured(e) ? 'unconfigured' : 'down'); };
   const [voice, setVoice] = useState(false);
   const [saveFailed, setSaveFailed] = useState<string | null>(null);
-  // proposals that were already there when voice started, or that failed to save: they wait for a click
   const [skip, setSkip] = useState<ReadonlySet<string>>(new Set());
   const tried = useRef(new Set<string>());
   const autoSave = useAutoSave(sid);

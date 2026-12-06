@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, request } from '@/api';
 
-/** No server push yet, so the open chat is polled. */
 const POLL_MS = 3000;
 
 /** The gateway answers 503 while the studio is down (dependency_down) or not wired (not_configured). */
@@ -12,7 +11,6 @@ export const retryUnlessClient = (count: number, error: unknown) => count < 2 &&
 
 export const useStartChat = () => useMutation({ mutationFn: () => request(endpoints.assistantSessionCreate) });
 
-/** Ends the chat on the server, which frees one of the studio's three open chats per admin. */
 export const useEndChat = (sid: string) => useMutation({ mutationFn: () => request(endpoints.assistantSessionEnd, { params: { s: sid } }) });
 
 export const useMessages = (sid: string) =>

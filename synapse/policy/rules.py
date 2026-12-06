@@ -1,4 +1,4 @@
-"""The production rule table, as data. Rows marked legacy are removed after the proofs pass."""
+"""The production rule table, as data."""
 from functools import lru_cache
 from pathlib import Path
 
@@ -11,7 +11,7 @@ from .model import ActionSpec, Rule
 from .rules_escalation import RULES as ESCALATION_RULES
 
 F = frozenset
-BANK = {"bank." + a for s in SPECIALISTS for a in s.actions}  # a new registry action gets its rule row automatically
+BANK = {"bank." + a for s in SPECIALISTS for a in s.actions}
 CONFIRM, FREEZE = "bank.confirm_freeze", "bank.freeze_card"
 CONFIRMS, RUNS = F({CONFIRM, "bank.confirm_order_card"}), F({FREEZE, "bank.order_card"})  # one pending record, asked then confirmed
 INTERNAL, PUBLIC = F({"internal"}), F({"public"})
@@ -62,8 +62,6 @@ RULES: tuple[Rule, ...] = (
     Rule("P6", F(BANK - CONFIRMS - RUNS), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=P6_CONDITIONS + ("action_available",)),
     Rule("P7", F(BANK & CONFIRMS), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("pending_for_card",)),
-    # not P7's pending_for_card first: today's freeze_card answers "not confirmed" when nothing is pending, and
-    # confirmed_in_window already checks that a freeze is pending for this card
     Rule("P7a", F(BANK & RUNS), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=P6_CONDITIONS + ("confirmed_in_window",)),
     Rule("P8", F({"memory.save"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
     Rule("P8L", F({"memory.save"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),

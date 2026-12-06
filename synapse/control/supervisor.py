@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from synapse.control.observers import ObserverModel, SupervisorOut, sentiment_trend
 from synapse.usage import UsageLedger
 
-COACH_COOLDOWN = 3  # turns between coach notes
+COACH_COOLDOWN = 3
 MAX_COACHES = 3
 MAX_RISKY_TURNS = 3
 _COACH = {"angry": "calm_and_brief", "distressed": "check_in", "frustrated": "apologise_then_answer"}
@@ -30,8 +30,8 @@ class CallWatch:
     last_coach_turn: int = -COACH_COOLDOWN
     distressed: int = 0
     angry_run: int = 0
-    flagged: set[str] = field(default_factory=set)  # one-shot rules that already fired
-    locked: bool = False  # a lock was proposed: one per call
+    flagged: set[str] = field(default_factory=set)
+    locked: bool = False
 
 
 @dataclass(frozen=True)

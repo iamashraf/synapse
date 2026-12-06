@@ -14,7 +14,7 @@ class Role:
     service: str
     sees_caller_content: bool
     needs: frozenset[str]  # capability names: streaming, tools, forced_tool, usage, token_count
-    timeout_s: float | None  # today's numbers; None leaves the SDK default
+    timeout_s: float | None  # None leaves the SDK default
     retries: int | None
 
 

@@ -16,16 +16,12 @@ const columns: readonly Column<Row>[] = [
 ];
 
 interface RecentCallsPanelProps {
-  /** Label in the header: which state this panel is showing. */
   readonly stateLabel: string;
   /** Fixture mode only: ask the fake server for a state. Leave out for the real answer. */
   readonly scenario?: Scenario;
 }
 
-/**
- * One panel, driven by one query. `PanelBody` is the pattern every screen copies:
- * loading, then forbidden, error, empty or data. Data the user already has is never hidden by an error.
- */
+/** One panel, one query: loading, then forbidden, error, empty or data. Data the user already has is never hidden by an error. */
 export function RecentCallsPanel({ stateLabel, scenario }: RecentCallsPanelProps) {
   const query = useRecentCalls(scenario);
   const hasRows = query.data !== undefined && query.data.items.length > 0;

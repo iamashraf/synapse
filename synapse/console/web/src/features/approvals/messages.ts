@@ -1,4 +1,3 @@
-/** Every string the Approvals screen shows. No em dashes. Caller labels and lines are data and go through UntrustedText. */
 export const messages = {
   title: 'Approvals',
   subtitle: 'Check an action the assistant is about to take for a caller, then approve or reject it.',

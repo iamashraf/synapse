@@ -7,8 +7,7 @@ from pathlib import Path
 
 from synapse.providers.config import ProviderEntry
 
-# Copied from livekit-plugins-anthropic 1.8.11, plugins/anthropic/llm.py:50-55 (_NO_FORCED_TOOL_CHOICE_PATTERNS):
-# the plugin sends tool_choice "auto" instead of a forced choice for these models.
+# The plugin sends tool_choice "auto" instead of a forced choice for these models (livekit-plugins-anthropic _NO_FORCED_TOOL_CHOICE_PATTERNS).
 NO_FORCED_TOOL = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-mythos-5-1")
 # Models that accept thinking={"type": "disabled"} (at effort high or below). Sonnet 5.5, Opus 5.5, Fable and Mythos
 # reject it with a 400; an unknown model is treated as rejecting it.

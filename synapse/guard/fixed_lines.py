@@ -10,7 +10,7 @@ CHAT_VERIFY = dict(
     CODE_DEAD="That code can't be used any more. I'll send a new one: please type your date of birth again.",
 )
 _PIN_STEPS = ("Tap Enter PIN on the page, then type your customer ID, your card's last four digits and your PIN, "
-              "press Send PIN, then tell me when you're done. Don't say them aloud.")  # naturalness check 3: 45 words, 3 sentences
+              "press Send PIN, then tell me when you're done. Don't say them aloud.")
 # spoken lines (workers/lines.py, escalation_lines.py) whose number words are wording, not caller data
 SPOKEN = dict(
     KEYPAD_ENTRY="First I need to check who you are. " + _PIN_STEPS,

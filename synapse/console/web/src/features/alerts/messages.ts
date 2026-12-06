@@ -1,4 +1,3 @@
-/** Every string the Alerts screen shows. Caller labels and lines are data and go through UntrustedText. */
 export const messages = {
   title: 'Alerts',
   listLabel: 'Alerts',

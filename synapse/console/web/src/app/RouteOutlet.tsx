@@ -5,7 +5,6 @@ import { messages } from './messages';
 import { signedInNow } from './providers';
 import { routes, type RouteDef } from './routes';
 
-/** Finds the route for a path. Exported for the shell's breadcrumb and for tests. */
 export function findRoute(path: string): { route: RouteDef; params: Record<string, string> } | undefined {
   for (const route of routes) {
     const params = matchPath(route.path, path);
@@ -14,7 +13,6 @@ export function findRoute(path: string): { route: RouteDef; params: Record<strin
   return undefined;
 }
 
-/** Pages every signed-in person may open, whatever the nav says. */
 const alwaysAllowed = (path: string): boolean => path === '/' || path === '/settings';
 
 /**
@@ -30,7 +28,6 @@ export function RouteOutlet() {
   const outside = !alwaysAllowed(path) && !inNav(me, findRoute(path)?.route.navPath ?? path);
 
   useEffect(() => {
-    // Right after sign-in, keep the page they asked for only when it is one of their views.
     const signedIn = signedInNow.current;
     signedInNow.current = false;
     if (home && (path === '/' || (signedIn && outside))) navigate(home, { replace: true });

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useMe } from '@/auth';
 import { useRouter } from '@/ui';
 
-/** Alt+1 to Alt+9 go to the navigation entries in order (spec 4.1). Alt, so typing never fires one. */
+/** Alt+1 to Alt+9 go to the navigation entries in order. Alt, so typing never fires one. */
 export function useNavShortcuts(): void {
   const me = useMe();
   const { navigate } = useRouter();

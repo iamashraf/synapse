@@ -45,7 +45,6 @@ function Upload() {
   const upload = useUpload();
   const [file, setFile] = useState<File | null>(null);
   const [audience, setAudience] = useState<Audience>('verified');
-  // A link from the insights panels (`?tag=fees`) pre-ticks that topic; an unknown value ticks nothing.
   const [tags, setTags] = useState<readonly Tag[]>(() => TAGS.filter((t) => t === new URLSearchParams(window.location.search).get('tag')));
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);

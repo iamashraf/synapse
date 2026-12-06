@@ -21,9 +21,7 @@ const cardText = (card: Approval['card']) => (card === null ? m.noCard : m.card(
 
 interface CardProps {
   readonly approval: Approval;
-  /** The signed-in user's staff name, lower-cased as call-state stores it. */
   readonly user: string;
-  /** Seconds since the list was fetched. */
   readonly elapsed: number;
   readonly decided: Outcome | undefined;
   readonly busy: boolean;

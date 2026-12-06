@@ -1,4 +1,3 @@
-/** Every visible string of the phone numbers feature. */
 export const messages = {
   title: 'Phone numbers',
   intro: 'Each phone number runs one version of a call flow. Change which version it runs, or roll back to an earlier one.',

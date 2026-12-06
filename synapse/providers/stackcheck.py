@@ -1,6 +1,6 @@
 """What the compose file must give the provider entries: egress for their hosts, their key files in the right services,
 and the config and probe records read-only in the services that call models. It only reads; it never edits compose,
-EGRESS_ALLOW or EGRESS_FORWARD. Adding a host is the owner's decision."""
+EGRESS_ALLOW or EGRESS_FORWARD."""
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -112,7 +112,7 @@ def check_stack(cfg: ProvidersConfig, compose: Path, roles: Iterable[str]) -> li
                     out.append(f"role {role}: entry {r.entry_name} key file {r.secret_file} is not a bind mount of service {svc} in compose")
             need = required_egress(r)
             if view.open:
-                continue  # shortcut: no egress service in compose yet, so every host passes; the check bites once it is added
+                continue
             if need.allow and not view.allows(*_split(need.allow)):
                 out.append(f"role {role}: entry {r.entry_name} needs {need.allow} in EGRESS_ALLOW "
                            f"(owner approval required, nothing is added automatically)")

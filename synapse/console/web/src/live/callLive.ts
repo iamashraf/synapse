@@ -3,7 +3,7 @@ import { arrayOf, bool, citedSources, lenientSeq, literal, nullable, num, object
 import { backoffMs, LiveContext, MAX_ATTEMPTS } from './LiveProvider';
 
 /**
- * One call's live transcript (spec 4.2): GET /api/calls/{id}/live. Its own stream, apart from the firehose, so partials and
+ * One call's live transcript: GET /api/calls/{id}/live. Its own stream, apart from the firehose, so partials and
  * speaking frames never reach the wall. The first frame of every (re)connect is a snapshot that replaces all state.
  */
 type Who = 'caller' | 'agent' | 'person';

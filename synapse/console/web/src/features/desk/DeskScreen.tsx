@@ -59,7 +59,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   const [wrapping, setWrapping] = useState(false);
   /** The call was just handed back with its summary: say so where focus lands, since the call view is gone. */
   const [handedBack, setHandedBack] = useState(false);
-  const focusOnMount = useCallback((el: HTMLDivElement | null) => { el?.focus(); }, []); // stable: focus once when it mounts, not on every render
+  const focusOnMount = useCallback((el: HTMLDivElement | null) => { el?.focus(); }, []);
   /** The call went to another queue: its name (null when unknown). Set by a transfer here or by a restore. */
   const [movedTo, setMovedTo] = useState<{ readonly name: string | null } | undefined>();
   const canTransfer = useCan()('desk.transfer');
@@ -80,7 +80,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
   const [changedAt, setChangedAt] = useState(0);
   if (restore.data && !restored) {
     setRestored(true);
-    setChangedAt(lastBeatSeq()); // the restore answer is the newest word: older beats stay unheard
+    setChangedAt(lastBeatSeq());
     const open = restore.data.open;
     setPresence(presenceOf(restore.data.presence));
     setAwayWhy(awayReasonOf(restore.data.reason));
@@ -89,7 +89,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
       setWrapping(open.wrapUp || open.transferred); // a transferred call is never shown as active, whatever state mine reports
       setMovedTo(open.transferred ? { name: open.transferredTo } : undefined);
       const wanted = matchPath('/desk/call/:cid', route)?.['cid'] ?? matchPath('/desk/wrapup/:cid', route)?.['cid'];
-      if (wanted !== undefined && wanted !== open.callId) setNotice(m.restore.otherCall); // never another call: show the open one
+      if (wanted !== undefined && wanted !== open.callId) setNotice(m.restore.otherCall);
     }
   }
 
@@ -106,7 +106,7 @@ export default function DeskScreen({ joinVoice = defaultJoin, joinAside = defaul
     mutationFn: (state: DeskPresence) => request(endpoints.agentPresence, { body: state === 'not_ready' ? { state, reason } : { state } }),
     onSuccess: (ack, sent) => {
       setPresence(ack.state); setAwayWhy(sent === 'not_ready' ? reason : undefined); setNotice(undefined); setFailures(0); setChangedAt(lastBeatSeq());
-      notePresence(ack.state, sent === 'not_ready' ? reason : null); // the shell arms leaving at once, not at the next beat
+      notePresence(ack.state, sent === 'not_ready' ? reason : null);
     },
     onError: (error) => {
       setFailures(failures + 1);

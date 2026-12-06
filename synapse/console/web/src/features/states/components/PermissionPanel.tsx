@@ -1,10 +1,7 @@
 import { Can } from '@/auth';
 import { Button, Panel } from '@/ui';
 
-/**
- * Hide when the role never allows it. Disable, with the reason beside it, when the role allows it
- * and the state does not (design language 10.3).
- */
+/** Hide when the role never allows it. Disable, with the reason beside it, when the role allows it and the state does not. */
 export function PermissionPanel() {
   return (
     <Panel title="Hidden or disabled">

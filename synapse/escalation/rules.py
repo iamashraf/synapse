@@ -17,7 +17,7 @@ class Candidate:
 @dataclass(frozen=True)
 class Choice:
     agent_id: str | None
-    reason: str  # a registered audit reason
+    reason: str
 
 
 def _skill_reason(need: tuple[str, ...]) -> str:

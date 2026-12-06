@@ -7,7 +7,6 @@ import { PasswordForm } from './PasswordForm';
 import { RoutingPanel } from './RoutingPanel';
 import './SettingsScreen.css';
 
-// Fixture mode only. Spelled out so a normal build drops the fake rules.
 if (import.meta.env.VITE_FIXTURES === '1') installPasswordFixtures();
 
 export type ThemeChoice = 'system' | 'light' | 'dark';

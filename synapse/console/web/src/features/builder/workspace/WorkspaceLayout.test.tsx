@@ -60,7 +60,7 @@ describe('workspace layouts', () => {
     const bar = tabBar();
     expect(bar.getByRole('tab', { name: 'Canvas' }).getAttribute('aria-selected')).toBe('true');
     expect(root.querySelector('.builder-ws-side')?.hasAttribute('hidden')).toBe(true);
-    expect(root.querySelector('.builder-ws-side')?.querySelector('button')).not.toBeNull(); // mounted, so voice would keep running
+    expect(root.querySelector('.builder-ws-side')?.querySelector('button')).not.toBeNull();
     select(/./);
     const dock = (await screen.findByRole('tablist', { name: 'Step panel' })).closest('.flows-dock');
     expect(root.querySelector('.builder-ws-inspector')?.contains(dock)).toBe(true);

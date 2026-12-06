@@ -1,4 +1,3 @@
-/** Every visible string of the audit screen. No em dashes. */
 export const auditMessages = {
   title: 'Audit log',
   intro: 'Who did what, newest first. Values are masked. The tool-call chain is checked when you press Verify chain.',

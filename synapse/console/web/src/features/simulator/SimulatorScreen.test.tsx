@@ -30,7 +30,7 @@ function fake(overrides: Partial<CallerTransport> = {}) {
 }
 
 const user = () => userEvent.setup();
-/** Every way to place a call asks first: a test call is a real call (owner ruling 2026-11-23). */
+/** Every way to place a call asks first: a test call is a real call. */
 const confirmReal = async (u: ReturnType<typeof user>) => {
   await u.click(await within(await screen.findByRole('dialog', { name: 'Place a real test call?' })).findByRole('button', { name: 'Place the test call' }));
 };
@@ -141,8 +141,8 @@ describe('caller page: a test call is a real call', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Set up your test' })).toBeTruthy();
     await u.click(screen.getByRole('button', { name: 'Start chat' }));
     const again = await screen.findByRole('dialog', { name: 'Place a real test call?' });
-    within(again).getByRole('button', { name: 'Cancel' }).focus(); // a native modal: the browser moves focus in (jsdom does not), as in ui/Dialog.test.tsx
-    await u.keyboard('{Escape}'); // and Escape cancels
+    within(again).getByRole('button', { name: 'Cancel' }).focus();
+    await u.keyboard('{Escape}');
     await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
     expect(f.calls).toHaveLength(0);
     await u.click(screen.getByRole('button', { name: 'Start chat' }));

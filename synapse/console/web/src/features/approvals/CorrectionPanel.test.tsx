@@ -16,7 +16,6 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const refuse = (status: number, code: string) => json(status, { error: { code, message: 'server words', ref: 'e-1' } });
 
 let sent: TransportRequest[] = [];
-/** The fixture server, except where `override` answers a POST first. */
 function serve(override?: (r: TransportRequest) => Response | undefined) {
   sent = [];
   setTransport((r) => { sent.push(r); return Promise.resolve(r.method === 'POST' ? override?.(r) : undefined).then((own) => own ?? fixtureTransport(r)); });
@@ -73,7 +72,7 @@ describe('CorrectionPanel', () => {
     await user.click(within(dialog()).getByRole('button', { name: new RegExp(`^${m.confirm}`) }));
     expect((await within(panel()).findByRole('status')).textContent).toContain(m.done);
     expect(posts()).toEqual([{ field: 'card', value: 'card-2', current: 'card-1' }]);
-    await waitFor(() => { expect(panel().textContent).toMatch(new RegExp(`${m.captured}:\\s+Credit card · active\\s+card-2`)); }); // refetched
+    await waitFor(() => { expect(panel().textContent).toMatch(new RegExp(`${m.captured}:\\s+Credit card · active\\s+card-2`)); });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

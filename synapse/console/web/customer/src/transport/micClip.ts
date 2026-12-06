@@ -1,6 +1,6 @@
 /** One spoken answer from the microphone, as 16 kHz mono PCM16 (what the assistant's speech-to-text reads). Nothing is kept after stop(). */
 export const CLIP_RATE = 16000;
-export const CLIP_MAX_MS = 8000; // call-state refuses a longer clip
+export const CLIP_MAX_MS = 8000;
 
 export interface ClipRecording {
   /** Ends the recording, releases the microphone and returns the clip. */
@@ -28,7 +28,7 @@ export async function recordClip(onLimit: () => void): Promise<ClipRecording> {
       try {
         const audio = await ctx.decodeAudioData(encoded);
         const frames = Math.min(Math.ceil(audio.duration * CLIP_RATE), (CLIP_RATE * CLIP_MAX_MS) / 1000);
-        const off = new OfflineAudioContext(1, Math.max(frames, 1), CLIP_RATE); // resamples and mixes down to mono
+        const off = new OfflineAudioContext(1, Math.max(frames, 1), CLIP_RATE);
         const src = off.createBufferSource();
         src.buffer = audio;
         src.connect(off.destination);

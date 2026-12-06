@@ -40,7 +40,7 @@ class DaySpend:
             if not isinstance(day, str) or usd < 0 or usd != usd:
                 raise ValueError
         except FileNotFoundError:
-            return  # a first start: nothing spent yet
+            return
         except (OSError, ValueError, KeyError, TypeError) as e:
             self._break(type(e).__name__)
             return
@@ -70,7 +70,7 @@ class DaySpend:
             usd = (u.input_tokens * p.input + u.cache_read_tokens * p.cache_read + u.cache_creation_tokens * p.cache_write
                    + u.output_tokens * p.output) / 1e6
         except KeyError:
-            usd = float("inf")  # an unpriced model is not free
+            usd = float("inf")
             log.error("observer model %s has no price: the day's cap is reached", model)
         async with self._lock:
             if self._today() != self.day:

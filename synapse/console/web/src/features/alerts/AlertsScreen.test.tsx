@@ -295,7 +295,6 @@ describe('coach the assistant', () => {
   const coachOf = (row: HTMLElement) => within(row).queryByRole('combobox', { name: /Coach the assistant/ });
 
   it('sends the picked fixed code for the row\'s call, then refuses a second note too soon with a plain line', async () => {
-    // The alerts list comes from this feature's own fixture layer; everything else from the shared fixture transport.
     const spy = vi.fn(async (r: TransportRequest) => (await alertsLayer(r)) ?? fixtureTransport(r));
     setTransport(spy);
     setFixtureAlerts([longWait]);

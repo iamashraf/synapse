@@ -10,7 +10,6 @@ import { renderApp, testQueryClient } from '@/test/helpers';
 import type * as MicModule from '../voice/mic';
 import type { MicEvents } from '../voice/mic';
 
-/** The fake microphone: tests speak through `events`. */
 const mic = vi.hoisted(() => ({ events: null as MicEvents | null, stop: vi.fn() }));
 vi.mock('../voice/mic', async (real) => {
   const actual = await real<typeof MicModule>();
@@ -70,7 +69,7 @@ describe('the flow workspace', () => {
     const tools = screen.getByRole('group', { name: 'Canvas tools' });
     for (const name of [/^Undo/, /^Redo/, 'Add step', /^Tidy/, 'List', 'Zoom in']) expect(within(tools).getByRole('button', { name })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Return paths' })).toBeNull();
-    expect(screen.getByText('Write a message first').className).toBe('sr'); // described for assistive tech, not shown
+    expect(screen.getByText('Write a message first').className).toBe('sr');
     expect(screen.queryByText(/The message is refused/)).toBeNull();
     expect(screen.getAllByText(/can make mistakes/)).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Send message' }).getAttribute('aria-disabled')).toBe('true');
@@ -83,13 +82,12 @@ describe('the flow workspace', () => {
     await startChat();
     await say('freeze first');
     const card = await proposal();
-    expect(within(card).queryByText('Waiting for you')).toBeNull(); // the plain card: no status pill, no Copy
+    expect(within(card).queryByText('Waiting for you')).toBeNull();
     expect(within(card).queryByRole('button', { name: 'Copy draft' })).toBeNull();
     await userEvent.click(within(card).getByRole('button', { name: 'Save as draft' }));
     expect(await screen.findByText('Draft rev 4')).toBeTruthy();
     await waitFor(() => { expect(nodes()).toBe(before + 1); });
-    expect(screen.getByText('Revision 4 loaded.')).toBeTruthy(); // said once, in the editor's own status
-    // saved proposals sit behind one disclosure, with their Undo
+    expect(screen.getByText('Revision 4 loaded.')).toBeTruthy();
     const saved = await screen.findByText('Saved (1)');
     expect(saved.closest('details')?.open).toBe(false);
     await userEvent.click(saved);
@@ -107,7 +105,7 @@ describe('the flow workspace', () => {
     bumpFixtureFlowDraft(NAME);
     await refresh(client);
     expect(await screen.findByText('Revision 4 arrived while you were editing.')).toBeTruthy();
-    expect(nodes()).toBe(before + 1); // the edits stay, and the new step has not been drawn
+    expect(nodes()).toBe(before + 1);
     expect(screen.getByText('Draft rev 3')).toBeTruthy();
     expect(screen.getByText('Save or discard your canvas edits first.', { selector: 'p' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save as draft' }).getAttribute('aria-disabled')).toBe('true');
@@ -115,7 +113,7 @@ describe('the flow workspace', () => {
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard mine and load 4' }));
     expect(await screen.findByText('Draft rev 4')).toBeTruthy();
     expect(screen.queryByText('Revision 4 arrived while you were editing.')).toBeNull();
-    expect(nodes()).toBe(before + 1); // the other writer's step, not mine
+    expect(nodes()).toBe(before + 1);
     expect(screen.getByText('Revision 4 loaded.')).toBeTruthy();
   });
 
@@ -194,7 +192,7 @@ describe('the flow workspace', () => {
     act(() => { node.focus(); });
     await userEvent.keyboard('{Escape}');
     await waitFor(() => { expect(dock.isConnected).toBe(false); });
-    expect(screen.getByRole('button', { name: 'Stop voice input' })).toBeTruthy(); // still listening
+    expect(screen.getByRole('button', { name: 'Stop voice input' })).toBeTruthy();
     act(() => { screen.getByRole('textbox', { name: /Message to the assistant/ }).focus(); });
     await userEvent.keyboard('{Escape}');
     expect(await screen.findByRole('button', { name: 'Start voice input' })).toBeTruthy();
@@ -247,7 +245,7 @@ describe('the flow workspace', () => {
   it('a Save refused as stale shows the conflict strip only, and the bar Save steps aside', async () => {
     await open();
     await addSay();
-    bumpFixtureFlowDraft(NAME); // no refresh: the Save itself finds out
+    bumpFixtureFlowDraft(NAME);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Revision 4 arrived while you were editing.')).toBeTruthy();
     expect(screen.queryByText(/Not saved/)).toBeNull();
@@ -305,6 +303,6 @@ describe('the flow workspace', () => {
     setFixtureHeard('two drafts please');
     await act(async () => { mic.events?.onUtterance(new Uint8Array([82, 73, 70, 70])); await Promise.resolve(); });
     expect(await screen.findByText('1 more for other flows', {}, { timeout: 4000 })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: /more/ })).toBeNull(); // a link would leave the screen and end the chat
+    expect(screen.queryByRole('link', { name: /more/ })).toBeNull();
   });
 });

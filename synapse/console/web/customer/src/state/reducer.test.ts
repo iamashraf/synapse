@@ -24,7 +24,7 @@ describe('call phases', () => {
     s = reduce(s, { type: 'call', state: 'reconnecting' });
     expect(s.call).toBe('recon');
     s = reduce(s, { type: 'call', state: 'live' });
-    expect(s.call).toBe('agent'); // the face before the drop comes back
+    expect(s.call).toBe('agent');
     s = reduce(s, { type: 'ended' });
     expect(s.call).toBe('ended');
   });
@@ -40,8 +40,8 @@ describe('call phases', () => {
   });
   it('a person ending the call is kept whichever end event comes first, and a new session forgets it', () => {
     const staff: Action = { type: 'ended', reason: 'staff_end' };
-    expect(run(started('call'), staff, { type: 'ended' }).endedBy).toBe('staff'); // the room closing after the stream's frame
-    expect(run(started('call'), { type: 'ended' }, staff).endedBy).toBe('staff'); // the stream's frame after the room closed
+    expect(run(started('call'), staff, { type: 'ended' }).endedBy).toBe('staff');
+    expect(run(started('call'), { type: 'ended' }, staff).endedBy).toBe('staff');
     expect(run(started('call'), { type: 'ended' }).endedBy).toBeNull();
     expect(run(started('call'), staff, { type: 'new_session' }).endedBy).toBeNull();
   });
@@ -65,16 +65,16 @@ describe('chat phases', () => {
     expect(s.queue).toEqual({});
     s = reduce(s, { type: 'agent', state: 'joined', name: 'A colleague' });
     expect([s.queue, s.agent]).toEqual([null, 'A colleague']);
-    s = reduce(s, { type: 'queue' }); // a transfer: nobody is with the customer while the next queue waits
+    s = reduce(s, { type: 'queue' });
     expect([s.queue, s.agent]).toEqual([{}, null]);
     s = reduce(s, { type: 'agent', state: 'joined', name: 'A colleague' });
     s = reduce(s, { type: 'agent', state: 'left' });
     expect([s.queue, s.agent]).toEqual([null, null]);
     expect(s.items.at(-1)).toMatchObject({ from: 'system', text: 'The person has left. The assistant is helping you again.' });
     const n = s.items.length;
-    s = reduce(s, { type: 'agent', state: 'left' }); // a reconnect sends the state again: no second line
+    s = reduce(s, { type: 'agent', state: 'left' });
     expect(s.items).toHaveLength(n);
-    s = reduce(reduce(s, { type: 'queue' }), { type: 'agent', state: 'left' }); // the wait timed out: the banner goes, no line
+    s = reduce(reduce(s, { type: 'queue' }), { type: 'agent', state: 'left' });
     expect([s.queue, s.items.length]).toEqual([null, n]);
   });
   it('typing, queue, agent joined, warn and error each set and clear', () => {

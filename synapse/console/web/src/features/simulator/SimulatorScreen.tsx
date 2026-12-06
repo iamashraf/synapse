@@ -25,7 +25,6 @@ export default function SimulatorScreen() {
   const first = useRef(true);
   const stateKey = `${c.phase}-${c.channel}-${String(c.switched)}`;
 
-  // Focus moves to the state heading on each state change (not on the first render).
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     const heading = stage.current?.querySelector('h2');

@@ -1,12 +1,8 @@
 export type ApiErrorKind =
-  /** The server answered with a non-2xx status. */
   | 'http'
-  /** The request never got an answer. */
   | 'network'
   | 'timeout'
-  /** The caller cancelled (a screen closed, a newer query replaced this one). */
   | 'aborted'
-  /** The answer did not have the expected shape. */
   | 'shape';
 
 /**
@@ -21,7 +17,6 @@ export class ApiError extends Error {
     readonly code?: string,
     /** Support reference from the error body, such as "e-7f31c2". */
     readonly ref?: string,
-    /** The error body's `details` (for example `reasons` on a refused publish). */
     readonly details?: Readonly<Record<string, unknown>>,
     /** The server's plain-words message. Screens may use it only after review; it is not trusted text. */
     readonly serverMessage?: string,

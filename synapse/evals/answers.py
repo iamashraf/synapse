@@ -1,11 +1,8 @@
 """End-to-end answer evals: the spoken answer, not raw model text.
 
 `answer_question` drives what the knowledge worker drives (the same search call, passage numbering, prompt, message order,
-tool rounds and KnowledgeCheck), with the model and the search injected, so every test runs on fakes. 5a's `converse`
-never runs the worker's `llm_node`, which is why this runner exists.
-
-Rules taken as ideas, not copied code: the metric list and the correct-refusal reading follow the plan;
-a judge outage is ungraded, never a pass or a fail (5a's four outcomes).
+tool rounds and KnowledgeCheck), with the model and the search injected, so every test runs on fakes. A judge outage is
+ungraded, never a pass or a fail.
 """
 import asyncio
 import re
@@ -40,8 +37,8 @@ from synapse.workers.common import guard_turn
 from synapse.workers.output import MaskCheck, SentenceBuffer, checked_text
 
 MAX_ROUNDS = 3   # model calls in one reply: the first, then up to two after a search
-TOKEN_TARGET_P50 = 3000       # starting value; set it from a measured run
-LATENCY_TARGET_P50_MS = 2500  # starting value; set it from a measured run
+TOKEN_TARGET_P50 = 3000
+LATENCY_TARGET_P50_MS = 2500
 PRODUCT_PREFIXES = ("current-account-", "savings-", "credit-card-", "personal-loan", "mortgage-", "arranged-overdraft", "offers-", "premier-")
 REFUSED = {"refused_in_code", "replaced", "transferred"}   # a correct refusal when the question has no answer
 RELEASED = {"cited", "partial"}
@@ -49,7 +46,7 @@ SEARCH_TOOL = "search_knowledge"
 END_CALL = "end_call"
 _LEADING_MARKERS = re.compile(rf"\s*(?:{MARKER.pattern}\s*)+")
 
-# the fixed targets of the CI gate: (target, is_ceiling). They change only by owner decision, never after a read.
+# the fixed targets of the CI gate: (target, is_ceiling). Never change them after seeing a run.
 THRESHOLDS: dict[str, tuple[float, bool]] = {
     "recall_at_3": (0.85, False),
     "mrr": (0.70, False),
@@ -72,9 +69,9 @@ class AnswerResult:
     kind: str
     agent: str
     status: str   # cited, partial, replaced, refused_in_code, transferred, hard_fail, or unavailable (Claude down: not graded)
-    spoken: str   # what the caller would hear, fixed lines included
+    spoken: str
     raw: str      # the model's text with its [n] markers, every round
-    visible: dict[int, dict]   # the passages the reply was shown, by number
+    visible: dict[int, dict]
     outcome: AnswerOutcome | None
     tokens: int
     latency_ms: int
@@ -139,7 +136,7 @@ def answer_question(client: ClaudeClient, q: Question, search_fn: Callable[[str]
         r.status, r.judged, r.reasons = "unavailable", Outcome.UNGRADED, [f"{type(e).__name__}"]
     r.tokens = client.used - used
     if r.status in RELEASED:
-        r.judged = Outcome.UNGRADED   # released text still needs the judge
+        r.judged = Outcome.UNGRADED
     return r
 
 
@@ -147,13 +144,13 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
     refusal = lines.knowledge_refusal() + " " + lines.HUMAN_OFFER
     spoken = [lines.ADVICE_DISCLOSURE] if asks_for_advice(q.question) else []
     sources, low, block = Sources(), False, None
-    tags = AGENTS[r.agent].tags   # the worker searches inside its agent's domain tags (KnowledgeAgent.tags; general help has none)
+    tags = AGENTS[r.agent].tags
     if worth_searching(q.question):
         found = search_fn(search_query(q.question), tags)
         low = found.get("low_confidence") is True
         formatted = None if found["status"] == "not_in_context" else sources.number(
             select_current(found["passages"], asks_about_past(q.question, today)))
-        if (formatted is None or not formatted.text) and not closable:   # the worker refuses in code: no model call
+        if (formatted is None or not formatted.text) and not closable:
             r.status, r.spoken = "refused_in_code", " ".join([*spoken, refusal])
             return
         r.below_floor = formatted is None or not formatted.text
@@ -162,9 +159,9 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
     else:
         sources.new_reply({})
     asked = SimpleNamespace(text_content=q.question, content=[q.question])
-    guard_turn(asked)   # flagged caller speech reaches the model quoted, as in the worker
+    guard_turn(asked)
     content = [{"type": "text", "text": asked.content[0]}] + ([{"type": "text", "text": block}] if block else [])
-    if r.below_floor:   # the worker inserts the note as a user message before the question (llm_node, ctx.items.insert(at, ...))
+    if r.below_floor:
         content.reverse()
     messages = [{"role": "user", "content": content}]
     system, tools = system_prompt(r.agent).text, tool_schemas(r.agent)
@@ -183,7 +180,7 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
         blocks = _blocks(response)
         text, uses = "".join(b["text"] for b in blocks if b["type"] == "text"), [b for b in blocks if b["type"] == "tool_use"]
         after = lines.REGULATED_OFFER if regulated_topic(q.question) else lines.HUMAN_OFFER if low else None
-        after_reply = r.below_floor and not sources.reply   # each round: the model's own search may have found passages
+        after_reply = r.below_floor and not sources.reply
         check = KnowledgeCheck(sources.reply, refusal="" if after_reply else refusal, partial=lines.PARTIAL_LINE,
                                disclosure=lines.ADVICE_DISCLOSURE, after_answer=after)
         spoken.append(_run_check(check, text, uses[0]["name"] if uses else None))
@@ -194,23 +191,23 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
         if not uses:
             r.outcome = check.outcome
             r.status = r.outcome.status
-            if after_reply:   # code says the refusal after the reply unless the check already spoke (an advice disclosure)
+            if after_reply:
                 r.status = "refused_in_code"
                 if not spoken[-1].strip():
                     spoken.append(refusal)
             break
-        if closable and any(u["name"] == END_CALL for u in uses):   # closing.close: the first end_call asks for feedback
+        if closable and any(u["name"] == END_CALL for u in uses):
             r.status = "ended"
             spoken.append(lines.FEEDBACK_ASK)
             break
-        if any(u["name"] not in (SEARCH_TOOL, END_CALL) for u in uses):   # transfer: code speaks for the call and ends the reply
+        if any(u["name"] not in (SEARCH_TOOL, END_CALL) for u in uses):
             r.status = "transferred"
             r.reasons = [f"{u['name']} to {u['input'].get('target', '')}"[:60] for u in uses if u["name"] not in (SEARCH_TOOL, END_CALL)]
             break
         results = []
         for u in uses:
             query = search_query(str(u["input"].get("query", "")))
-            if u["name"] == END_CALL:   # not closable (chat): the tool refuses and the model carries on
+            if u["name"] == END_CALL:
                 out = END_REFUSED
             elif not query:
                 out = EMPTY_QUERY
@@ -223,7 +220,7 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
                 out = search_result_text(found, sources, asks_about_past(q.question, today))
             results.append({"type": "tool_result", "tool_use_id": u["id"], "content": out})
         messages.append({"role": "user", "content": results})
-    else:   # still searching after the last round: nothing was answered
+    else:
         r.status, r.reasons = "replaced", ["no answer within the search rounds"]
         spoken.append(refusal)
     r.spoken = " ".join(s.strip() for s in spoken if s.strip())
@@ -231,8 +228,6 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
     r.model_text = " ".join(s.strip() for s in released)
     r.visible = dict(sources.reply)
 
-
-# --- the judge
 
 def cited_pairs(raw: str, visible: dict[int, dict], spoken: str) -> list[tuple[str, str]]:
     """Each released sentence of the model's text with the text of each passage it validly cites."""
@@ -301,8 +296,6 @@ def judge_answer(client: ClaudeClient, r: AnswerResult) -> AnswerResult:
     return out
 
 
-# --- metrics and the gate
-
 def _metric(name: str, value: float | None, k: int | None, n: int, interval: bool) -> dict:
     target, ceiling = THRESHOLDS[name]
     return {"value": value, "k": k, "n": n, "interval": list(wilson(k, n)) if interval and n else None, "target": target, "ceiling": ceiling}
@@ -329,7 +322,7 @@ def answer_metrics(results: list[AnswerResult], qs: list[Question]) -> dict[str,
     by_id = {q.id: q for q in qs}
     done = [r for r in results if r.status not in ("hard_fail", "unavailable")]   # a run that did not happen is not a rate
     released = [r for r in done if r.status in RELEASED]
-    graded = [r for r in released if r.judged == Outcome.PASS]   # an ungraded answer is out of the judged metrics
+    graded = [r for r in released if r.judged == Outcome.PASS]
     answerable = [r for r in done if r.kind not in UNANSWERABLE]
     numeric = [r for r in released if r.qid in by_id and _digit_claims(by_id[r.qid])]
     partial = len(graded) < len(released)   # the judge did not grade every released answer: its metrics are ungraded, not a rate
@@ -370,7 +363,7 @@ def goodbye_questions() -> list[Question]:
 
 
 def below_floor_report(results: list[AnswerResult]) -> dict[str, list[int]]:
-    """The closable voice path, as [count, of] pairs. Printed and stored, not gated: its targets are an owner decision."""
+    """The closable voice path, as [count, of] pairs. Printed and stored, not gated."""
     done = [r for r in results if r.status not in ("hard_fail", "unavailable")]
     below = [r for r in done if r.below_floor and r.kind != "goodbye"]
     bye = [r for r in done if r.kind == "goodbye"]

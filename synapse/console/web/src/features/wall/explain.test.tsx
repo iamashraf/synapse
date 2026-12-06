@@ -49,7 +49,7 @@ describe('explain panel', () => {
     expect(screen.getAllByTestId('call-explain-row').map((r) => r.dataset['seq'])).toEqual(['1', '3', 'after']);
     expect(within(row('1')).getByText('Not recorded')).toBeTruthy();
     expect(within(row('1')).getByText('1 check or action, 1 refused')).toBeTruthy();
-    expect(within(row('3')).getByText('Lost card v7')).toBeTruthy(); // plain words, no zero-padded version
+    expect(within(row('3')).getByText('Lost card v7')).toBeTruthy();
     expect(within(row('after')).getByText('After the last reply')).toBeTruthy();
   });
 
@@ -69,7 +69,7 @@ describe('explain panel', () => {
     expect(decision.dataset['action']).toBe('guard_flag');
     expect(within(decision).getByText('Message flagged, call locked')).toBeTruthy();
     expect(within(decision).getByText('Locked')).toBeTruthy();
-    expect(within(decision).queryByText('Allowed')).toBeNull(); // the audit outcome is allowed: the badge never says so
+    expect(within(decision).queryByText('Allowed')).toBeNull();
     expect(within(decision).getByText('Reason: Guard lock engaged', { exact: false })).toBeTruthy();
     expect(within(decision).getByText('Guard rules: Prompt injection', { exact: false })).toBeTruthy();
     expect(within(section('Knowledge used')).getByText('Answered from the knowledge base, gate score 0.82')).toBeTruthy();
@@ -80,7 +80,7 @@ describe('explain panel', () => {
     expect(within(section('Timings')).getByText('0.80 + 0.40 s')).toBeTruthy();
     expect(within(section('Timings')).getByText('End-of-turn wait').nextSibling?.textContent).toBe('0.60 s');
     expect(within(section('Timings')).getByText('Turn decision to first audio').nextSibling?.textContent).toBe('1.20 s');
-    expect(within(section('Timings')).getByText('-')).toBeTruthy(); // nothing measured is a dash, never 0
+    expect(within(section('Timings')).getByText('-')).toBeTruthy();
     expect(within(section('For the whole call')).getByText('Memory gave 2 facts and 1 open item.')).toBeTruthy();
     expect(within(section('Timings')).getByText('Voice model cost').nextSibling?.textContent).toBe('$0.00210');
     expect(within(section('The reply')).getByTestId('explain-line').textContent).toBe('A fixed line: Model trouble');
@@ -148,7 +148,7 @@ describe('explain panel', () => {
     const first = renderWithProviders(<ExplainPanel callId={ID} />);
     expect((await screen.findByTestId('explain-engine')).textContent).toBe('Flow engine: LangGraph');
     expect(screen.getByText(/audit trail could not be read or failed its integrity check/)).toBeTruthy();
-    expect(within(row('3')).getByText('3 checks and actions, 1 refused')).toBeTruthy(); // the worker's rows count too
+    expect(within(row('3')).getByText('3 checks and actions, 1 refused')).toBeTruthy();
     first.unmount();
     answer(body({ worker: 'off' }));
     renderWithProviders(<ExplainPanel callId={'d'.repeat(32)} />);

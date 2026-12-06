@@ -1,4 +1,3 @@
-/** Every visible string of the builder chat. */
 export const messages = {
   title: 'Builder chat',
   intro: 'Describe an agent, flow, tool or guardrail in plain words. The assistant proposes it as a stored draft for you to review.',

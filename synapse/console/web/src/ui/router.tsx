@@ -1,5 +1,5 @@
 /**
- * The small router runtime (spec 6.2): History API, typed params, no library.
+ * The small router runtime: History API, typed params, no library.
  * The route TABLE, guards and lazy chunks live in app/routes.ts and app/RouteOutlet.tsx.
  * The runtime lives here so features can link and read params without importing app/.
  */

@@ -188,7 +188,7 @@ describe('live wall', () => {
   it('shows a new call at once when the page is scrolled only as far as the wall (the Floor panels above it)', async () => {
     await openWall();
     Object.defineProperty(main(), 'scrollTop', { configurable: true, writable: true, value: 400 });
-    wallAt(120); // the wall's top is in view: nothing the user reads moves
+    wallAt(120);
     started('n1');
     await screen.findByText('n1');
     expect(rowIds()[0]).toBe('n1');
@@ -209,7 +209,7 @@ describe('live wall', () => {
 
   it('an ended row is as long as the call ran, from the call.ended time, not up to its last step', async () => {
     await openWall();
-    source.emit('call.ended', { id: 'b7c4', at: '2026-11-13T14:03:00Z', reason: 'hangup' }); // started 14:02:06, its only step at the start
+    source.emit('call.ended', { id: 'b7c4', at: '2026-11-13T14:03:00Z', reason: 'hangup' });
     const row = () => within(table()).getAllByRole('row').find((r) => r.getAttribute('data-call-id') === 'b7c4') ?? document.body;
     await waitFor(() => { expect(within(row()).getByTitle('How long the call ran').textContent).toBe('00:54'); });
   });

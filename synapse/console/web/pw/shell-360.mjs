@@ -12,7 +12,6 @@ try {
   console.error('playwright not found: run npm ci in e2e/ or set PW_FROM to a package.json that has it');
   process.exit(2);
 }
-// The page clock is frozen at the same time `npm run dev:shots` pins as the fixture "now", so timers and dates repeat run to run.
 const NOW = new Date(process.env.FIXTURE_NOW ?? '2026-11-13T14:02:11Z');
 const BASE = process.env.BASE ?? 'http://127.0.0.1:5174';
 const paths = ['/', '/wall', '/desk', '/desk/calls', '/desk/call/x', '/desk/wrapup/x', '/states', '/overview', '/agents', '/knowledge/answers', '/knowledge/answers/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2', '/admin/privacy', '/knowledge/documents', '/knowledge/documents/wire-fees', '/flows/lost_card_line'];
@@ -24,14 +23,14 @@ for (const role of ['agent', 'supervisor', 'admin', 'superuser']) {
   await ctx.clock.setFixedTime(NOW);
   const page = await ctx.newPage();
   await page.goto(BASE + '/');
-  await pickFixtureUser(page, role); // fixture user lives in memory: switch, then navigate client-side
+  await pickFixtureUser(page, role);
   for (const p of paths) {
     await page.evaluate((to) => { history.pushState({}, '', to); dispatchEvent(new PopStateEvent('popstate')); }, p);
     await page.waitForTimeout(800);
     const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
     console.log(`${role} ${p}: scrollWidth ${sw} clientWidth ${cw} ${sw <= cw ? 'ok' : 'FAIL'}`);
     if (sw > cw) failed++;
-    for (const tip of await page.locator('.top [data-tip]').all()) { // every top-bar tooltip, shown, fits in the viewport
+    for (const tip of await page.locator('.top [data-tip]').all()) {
       if (!(await tip.isVisible())) continue;
       await tip.hover();
       await page.locator('.tip-pop').last().waitFor({ state: 'visible', timeout: 2000 }).catch(() => undefined);

@@ -27,7 +27,7 @@ class Issued:
 
 
 class Issuer(Protocol):
-    """The one place that issues. A cluster swaps LocalCA for cert-manager and nothing else changes."""
+    """The one place that issues."""
 
     def issue(self, spec: IdentitySpec, role: Role, now: datetime) -> Issued: ...
 
@@ -41,14 +41,14 @@ def _key_pem(key: ec.EllipticCurvePrivateKey) -> bytes:
 
 
 def _serial() -> int:
-    return secrets.randbits(128) | (1 << 127)  # 128 bits, never zero
+    return secrets.randbits(128) | (1 << 127)
 
 
 def permitted_subtrees() -> list[x509.GeneralName]:
     """Exactly the names the identities need, derived from the spec: their DNS names, their IPs (as /32 or /128) and the SPIFFE trust domain."""
     out: list[x509.GeneralName] = [x509.DNSName(d) for d in sorted({d for s in IDENTITIES.values() for d in s.dns})]
     out += [x509.IPAddress(ipaddress.ip_network(a)) for a in sorted({a for s in IDENTITIES.values() for a in s.ip})]
-    out.append(x509.UniformResourceIdentifier(TRUST_DOMAIN))  # host-form URI constraint: covers spiffe://<TRUST_DOMAIN>/...
+    out.append(x509.UniformResourceIdentifier(TRUST_DOMAIN))
     return out
 
 
@@ -161,7 +161,7 @@ class LocalCA:
             if not any(ipaddress.ip_address(a) in n for n in nets):
                 raise ValueError(f"{a!r} is outside the CA's name constraints; refusing to issue for {spec.name!r}")
         host = urlsplit(spiffe_id(spec.name)).hostname or ""
-        if hosts and not any(host == h or host.endswith("." + h) for h in hosts):  # no URI subtree = URIs unconstrained (RFC 5280): an older CA
+        if hosts and not any(host == h or host.endswith("." + h) for h in hosts):
             raise ValueError(f"URI host {host!r} is outside the CA's name constraints; refusing to issue for {spec.name!r}")
 
     def _sign(self, spec: IdentitySpec, role: Role, now: datetime) -> Issued:
@@ -173,7 +173,6 @@ class LocalCA:
         names.append(x509.UniformResourceIdentifier(spiffe_id(spec.name)))
         eku = ExtendedKeyUsageOID.SERVER_AUTH if role == "server" else ExtendedKeyUsageOID.CLIENT_AUTH
         not_after = min(now + LEAF_LIFETIME, self.not_after)
-        # empty subject + critical SAN: OpenSSL never falls back to a CN, so the CA's DNS constraints cover every name
         cert = (x509.CertificateBuilder().subject_name(x509.Name([])).issuer_name(self.cert.subject).public_key(key.public_key())
                 .serial_number(_serial()).not_valid_before(now - BACKDATE).not_valid_after(not_after)
                 .add_extension(x509.SubjectAlternativeName(names), critical=True)

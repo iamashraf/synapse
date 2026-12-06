@@ -10,12 +10,10 @@ const row = object({
 export type HandledCall = ReturnType<typeof row>;
 const page = object({ items: rowsOf(row), dropped: field('items', droppedOf(row)), total: num, offset: num, limit: num });
 
-/** Defined here, not in src/api/endpoints.ts, so the page's parser stays in its own chunk. */
 const list = (offset: number): Endpoint<'/api/agent/calls', never, ReturnType<typeof page>> => ({
   key: `myCalls-${String(offset)}`, method: 'GET', path: '/api/agent/calls', parse: page, search: `offset=${String(offset)}`,
 });
 
-// The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./myCallsFixture')).myCallsLayer(r));
 
 export const useMyCalls = (offset: number) => useQuery(apiQuery(list(offset)));

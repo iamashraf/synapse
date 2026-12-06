@@ -13,7 +13,7 @@ interface EmptyStateProps {
   readonly action?: ReactNode;
 }
 
-/** Design language 9 and 10.7: one outline drawing, a title, one sentence and one action. */
+/** One outline drawing, a title, one sentence and one action. */
 export function EmptyState({ title, children, action }: EmptyStateProps) {
   return (
     <div className="empty">

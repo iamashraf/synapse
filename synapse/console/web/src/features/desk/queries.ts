@@ -121,7 +121,7 @@ export function useLeaving(on: boolean): void {
     if (!on) return;
     const leave = () => {
       request(endpoints.agentLeaving, { body: { page }, keepalive: true }).catch(() => undefined);
-      page = newPage(); // a page kept for back/forward comes back as a new page: its beats must count
+      page = newPage();
       const channel = deskChannel();
       channel?.postMessage({ tab: TAB });
       channel?.close();

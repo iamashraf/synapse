@@ -31,7 +31,7 @@ def frozen_intact(candidate_raw: str, parent_raw: str) -> bool:
 
 def render(raw: str) -> str:
     """Drop marker lines; lines in a paragraph join with one space, paragraphs with a blank line."""
-    frozen_sections(raw)  # refuse bad markers
+    frozen_sections(raw)
     paragraphs, current = [], []
     for line in raw.split("\n"):
         if line in (FROZEN_START, FROZEN_END):

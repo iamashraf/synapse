@@ -7,7 +7,7 @@ const REVEAL_MS = 10_000;
 const FULL = '4000 0000 0000 1111';
 const MASKED = '•••• •••• •••• 1111';
 
-/** Masked values show the last 4. Reveal is a click, is audited, shows for 10 s and says so (design 10.7). */
+/** Masked values show the last 4. Reveal is a click, is audited, shows for 10 s and says so. */
 export function MaskedValuePanel() {
   const [revealed, setRevealed] = useState(false);
 

@@ -88,7 +88,7 @@ describe('phone numbers page', () => {
     const dialog = await change('Main line');
     const field = within(dialog).getByRole('textbox', { name: 'Phone number' });
     await userEvent.clear(field);
-    await userEvent.type(field, '+15550101'); // the Test line's number, spaces aside
+    await userEvent.type(field, '+15550101');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save phone number' }));
     expect(await within(dialog).findByText(/already on another phone number line/)).toBeTruthy();
   });
@@ -106,7 +106,6 @@ describe('phone numbers page', () => {
     setFixtureUser('admin');
     renderApp('/lines');
     const dialog = await change('Main line');
-    // someone else binds it first
     await request(endpoints.bindLine, { params: { id: 'main' }, body: { flow: 'card-lost', version: 'v001', expected: { flow: 'card-lost', version: 'v002' } } });
     await pickOption(userEvent.setup(), within(dialog).getByRole('combobox', { name: 'Version' }), 'v003');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Switch to card-lost v3' }));

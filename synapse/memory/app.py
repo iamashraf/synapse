@@ -40,46 +40,41 @@ class TokenReplaced(PermissionError):
 
 class HttpCallState:
     def __init__(self, url: str | None = None, transport: httpx.BaseTransport | None = None):
-        # shortcut: an http URL stays plain with the bearer token only; SYNAPSE_REQUIRE_TLS=1 refuses it (the TLS cutover)
         self._url = (url or os.environ.get("CALLSTATE_URL", "http://127.0.0.1:8800")).rstrip("/")
         self._client = httpx.Client(transport=transport or sync_transport(self._url), timeout=5)
 
     def get_state(self, call_id, token, caller_sid=""):
         headers = {"Authorization": f"Bearer {token}", AGENT_HEADER: "memory", **({"X-Caller-Sid": caller_sid} if caller_sid else {})}
         r = self._client.get(f"{self._url}/calls/{call_id}/state", headers=inject_headers(headers))
-        if r.status_code in (401, 403, 404, 409):  # 409: call-state dropped the verification (a new participant)
+        if r.status_code in (401, 403, 404, 409):
             try:
                 replaced = r.status_code == 403 and r.json().get("detail") == "bad token"
-            except (ValueError, AttributeError):  # not call-state's JSON body (not JSON, not an object)
+            except (ValueError, AttributeError):
                 replaced = False
             raise TokenReplaced if replaced else PermissionError
         r.raise_for_status()
         return r.json()
 
 
-# a 30-minute call is about 30 KB of transcript; 50,000 characters of up to 4 UTF-8 bytes each, plus JSON, fits in the body cap
 MAX_TEXT = 50_000
 MAX_BODY = 256 * 1024
-FORGET_FENCE = timedelta(hours=1)  # longer than a call lives (CALL_MAX_SECONDS, 30 minutes)
-LOCK_WAIT = 5.0  # seconds a statement waits for another connection's lock
-CLEAR_DEADLINE = 30.0  # seconds the one-time clear may take at startup; past it, the service starts and the next start retries
+FORGET_FENCE = timedelta(hours=1)
+LOCK_WAIT = 5.0
+CLEAR_DEADLINE = 30.0
 log = logging.getLogger("synapse.memory")
 
-# episodic and semantic memory
 FACT_MAX, FACTS_PER_CUSTOMER, RECALL_FACTS, RECALL_EPISODES, RECALL_ITEMS, RECALL_ITEM_MAX = 200, 50, 10, 5, 12, 300
-FACT_TTL = timedelta(days=90)  # from the fact's last write: an update resets it
+FACT_TTL = timedelta(days=90)
 MAX_TRIES = 3
-LEASE = timedelta(minutes=10)  # longer than one extraction (two model tries); a dead worker's job is claimed again after it
-# cosine scores of bge-small-en-v1.5, set by tests/test_memory_calibration.py (40 labelled pairs, 5 queries)
-NEAR_DUP = 0.95  # passage against passage: an add this close to a fact the call may change becomes an update of it
-RECALL_MIN = 0.30  # query against passage: a floor under every measured fact score, so ranking, not the floor, picks the 10
+LEASE = timedelta(minutes=10)
+NEAR_DUP = 0.95
+RECALL_MIN = 0.30
 Q_MAX = 200
-TIER_RANK = "CASE tier " + " ".join(f"WHEN '{t}' THEN {i}" for i, t in enumerate(TIERS)) + " ELSE -1 END"  # TIERS: fixed names
+TIER_RANK = "CASE tier " + " ".join(f"WHEN '{t}' THEN {i}" for i, t in enumerate(TIERS)) + " ELSE -1 END"
 
 
 # episodic: one code-written row per call. Semantic: the facts live in Mem0; fact_map is ours (owner, tier, dedup key,
 # retention clock, erasure list) and holds no fact text. erased is the tombstone: never purged, never expired.
-# The first start after the upgrade needs the write lock once to create them.
 MEMORY_TABLES = (
     "CREATE TABLE IF NOT EXISTS episodes(call_id TEXT PRIMARY KEY, customer_id TEXT, ts TEXT, tier TEXT,"
     " intent TEXT, done TEXT, pending TEXT, outcome TEXT, summary TEXT DEFAULT '')",
@@ -100,7 +95,7 @@ class CheckpointBody(BaseModel):
     text: str = Field(max_length=MAX_TEXT)
 
 
-class FactOp(BaseModel):  # the extractor's answer: model output, so closed keys and bounded values
+class FactOp(BaseModel):
     model_config = ConfigDict(extra="forbid")
     op: Literal["add", "update", "delete"]
     id: str = Field("", max_length=64)
@@ -114,12 +109,12 @@ class ResultBody(BaseModel):
 
 
 def _outcome(ep: dict) -> str:  # code-derived from the record, never model text
-    if ep.get("ended_reason") in ("expired", "caller_left"):  # call-state's store.END_REASONS: the call was cut off, not finished
+    if ep.get("ended_reason") in ("expired", "caller_left"):
         return "dropped"
     return "open" if ep.get("pending") else "resolved" if ep.get("done") else "no action"
 
 
-JOB_TOKEN_MIN = 32  # as the staff token (synapse/callstate/staff_auth.py)
+JOB_TOKEN_MIN = 32
 
 
 def read_job_token() -> str | None:
@@ -155,7 +150,6 @@ class _LazyBge:
 
 def _fts_query(q: str) -> str:
     # Quote every word so FTS5 operators and punctuation in caller text are plain terms.
-    # shortcut: keyword (OR) search only, no embeddings or ranking tuning; upgrade if recall quality matters
     return " OR ".join(f'"{w}"' for w in re.findall(r"\w+", q))
 
 
@@ -169,14 +163,14 @@ def _clear_freed_text(db: sqlite3.Connection, ts: str) -> None:
         return
     pages, free = (db.execute(f"PRAGMA {p}").fetchone()[0] for p in ("page_count", "freelist_count"))
     deadline = time.monotonic() + CLEAR_DEADLINE
-    db.set_progress_handler(lambda: time.monotonic() > deadline, 1000)  # a true return interrupts the statement
+    db.set_progress_handler(lambda: time.monotonic() > deadline, 1000)
     try:
-        db.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)")  # a write: inside, so a lock cannot stop the start
-        db.execute("INSERT INTO mem(mem, rank) VALUES('secure-delete', 1)")  # FTS5 removes index entries instead of leaving delete markers
-        db.commit()  # its own commit: a store too big to clear in time still gets it
+        db.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)")
+        db.execute("INSERT INTO mem(mem, rank) VALUES('secure-delete', 1)")
+        db.commit()
         db.execute("INSERT INTO mem(mem) VALUES('rebuild')")
         db.commit()
-        db.execute("VACUUM")  # outside a transaction: the commit above closed it
+        db.execute("VACUUM")
         db.execute("INSERT INTO meta(key, value) VALUES('freed_text_cleared', ?)", (ts,))
         db.commit()
     except sqlite3.OperationalError as e:
@@ -199,7 +193,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         retention_days = int(os.environ.get("RETENTION_DAYS", "90"))
     now = now or (lambda: datetime.now(timezone.utc))
     audit_path = Path(audit_path or db_path.parent / "audit.jsonl")
-    mem0_root = db_path.parent / "mem0"  # Mem0's history.db and Qdrant's folder; MEM0_DIR (compose) is the same folder
+    mem0_root = db_path.parent / "mem0"
 
     db = sqlite3.connect(db_path, timeout=LOCK_WAIT, check_same_thread=False)
     db.execute("PRAGMA secure_delete=ON")  # freed pages are zeroed: a forget leaves no text in the file
@@ -207,17 +201,17 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                "(text, customer_id UNINDEXED, kind UNINDEXED, ts UNINDEXED)")
     # a call's running transcript, replaced on every write and dropped when its transcript is saved
     db.execute("CREATE TABLE IF NOT EXISTS checkpoints(call_id TEXT PRIMARY KEY, customer_id TEXT, ts TEXT, text TEXT)")
-    db.execute("CREATE TABLE IF NOT EXISTS forgotten(customer_id TEXT PRIMARY KEY, ts TEXT)")  # a customer delete's fence
+    db.execute("CREATE TABLE IF NOT EXISTS forgotten(customer_id TEXT PRIMARY KEY, ts TEXT)")
     for ddl in MEMORY_TABLES:
         db.execute(ddl)
     db.commit()
     _clear_freed_text(db, now().isoformat(timespec="seconds"))
     lock = threading.RLock()
     health_limiter = anyio.CapacityLimiter(1)
-    staff = (read_token() or "").encode()  # the staff token (STAFF_TOKEN_FILE); none: the customer delete answers 503
+    staff = (read_token() or "").encode()
     if job_token is None:
         job_token = read_job_token()
-    jobs_key = (job_token or "").encode()  # the extraction worker's bearer; none: the job routes answer 503
+    jobs_key = (job_token or "").encode()
     _store = []
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(BodyLimit, limit=MAX_BODY)
@@ -234,7 +228,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     def stamp(t=None) -> str:
         return (t or now()).isoformat(timespec="seconds")
 
-    def verified_customer(call_id, authorization, caller_sid, allow_ended=False, strong=None, state=False):  # strong: the MIN_TIER key whose tier the caller must meet
+    def verified_customer(call_id, authorization, caller_sid, allow_ended=False, strong=None, state=False):
         scheme, _, token = (authorization or "").partition(" ")
         if scheme != "Bearer" or not 1 <= len(token) <= 256:
             set_outcome("refused", "call refused")
@@ -321,8 +315,6 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             store().delete_all(cust)
         n = len(ids) + sum(db.execute(f"DELETE FROM {t} WHERE customer_id=?", (cust,)).rowcount for t in ("mem", "checkpoints", "episodes"))
         db.execute("DELETE FROM fact_map WHERE customer_id=?", (cust,))
-        # shortcut: fences the customer, not one call (memory is not told which call forgot); a call in flight stops
-        # checkpointing and its later transcript queues nothing; a new call after the fence lapses works again
         db.execute("INSERT OR REPLACE INTO forgotten(customer_id,ts) VALUES(?,?)", (cust, stamp()))
         db.commit()
         audit({"action": action, "customer_id": cust, "deleted": n})
@@ -344,7 +336,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
 
     def purge():
         cutoff = stamp(now() - timedelta(days=retention_days))
-        db.execute("DELETE FROM mem WHERE ts < ?", (cutoff,))  # ISO UTC strings sort by time
+        db.execute("DELETE FROM mem WHERE ts < ?", (cutoff,))
         db.execute("DELETE FROM checkpoints WHERE ts < ?", (cutoff,))
         db.execute("DELETE FROM episodes WHERE ts < ?", (cutoff,))
         db.execute("DELETE FROM jobs WHERE ts < ?", (cutoff,))
@@ -362,20 +354,20 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     async def healthz():
         # its own thread token: requests parked on the app lock can hold every token of the shared pool
         n = await anyio.to_thread.run_sync(facts, limiter=health_limiter)
-        return {"status": "ok", "facts": n}  # alert over 15,000: Qdrant local keeps every point in memory
+        return {"status": "ok", "facts": n}
 
     @app.post("/calls/{call_id}/memory")
     def save(call_id: str, body: SaveBody, authorization: str = Header(""), x_caller_sid: str = Header("")):
-        st = verified_customer(call_id, authorization, x_caller_sid, allow_ended=True, state=True)  # the summary is saved at hang-up
+        st = verified_customer(call_id, authorization, x_caller_sid, allow_ended=True, state=True)
         cust, ts, tier = st["customer_id"], stamp(), st.get("tier", "unverified")
         with lock:
             purge()
             cur = db.execute("INSERT INTO mem(text,customer_id,kind,ts) VALUES(?,?,?,?)",
                              (mask_display(body.text), cust, body.kind, ts))
             fenced = db.execute("SELECT 1 FROM forgotten WHERE customer_id=?", (cust,)).fetchone()
-            if body.kind == "transcript":  # the whole call is saved: the running copy is no longer needed
+            if body.kind == "transcript":
                 db.execute("DELETE FROM checkpoints WHERE call_id=?", (call_id,))
-                if not fenced:  # the extraction job and the episode commit with the transcript, once per call
+                if not fenced:
                     db.execute("INSERT OR IGNORE INTO jobs(call_id,customer_id,tier,ts,mem_rowid) VALUES(?,?,?,?,?)",
                                (call_id, cust, tier, ts, cur.lastrowid))
                     if isinstance(ep := st.get("episode"), dict):
@@ -391,10 +383,10 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
 
     @app.put("/calls/{call_id}/checkpoint")
     def put_checkpoint(call_id: str, body: CheckpointBody, authorization: str = Header(""), x_caller_sid: str = Header("")):
-        cust = verified_customer(call_id, authorization, x_caller_sid)  # a call that has ended saves its transcript instead
+        cust = verified_customer(call_id, authorization, x_caller_sid)
         with lock:
             purge()
-            if db.execute("SELECT 1 FROM forgotten WHERE customer_id=?", (cust,)).fetchone():  # deleted while this call ran: a write would bring it back
+            if db.execute("SELECT 1 FROM forgotten WHERE customer_id=?", (cust,)).fetchone():
                 set_outcome("refused", "forgotten")
                 raise HTTPException(409, "forgotten")
             db.execute("INSERT INTO checkpoints(call_id,customer_id,ts,text) VALUES(?,?,?,?) ON CONFLICT(call_id) DO UPDATE "
@@ -422,11 +414,11 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             if fq:
                 rows = db.execute("SELECT rowid,kind,ts,text FROM mem WHERE mem MATCH ? AND customer_id=? "
                                   "ORDER BY rank LIMIT ?", (fq, cust, limit)).fetchall()
-            else:  # no usable terms: newest entries
+            else:
                 rows = db.execute("SELECT rowid,kind,ts,text FROM mem WHERE customer_id=? "
                                   "ORDER BY ts DESC LIMIT ?", (cust, limit)).fetchall()
-        rows.sort(key=lambda r: (r[2], r[0]), reverse=True)  # the best matches, newest first (same second: the later row)
-        if len(rows) < limit:  # then the customer's calls that are not closed yet, within the limit
+        rows.sort(key=lambda r: (r[2], r[0]), reverse=True)
+        if len(rows) < limit:
             with lock:
                 rows += [(r[0], "checkpoint", r[1], r[2]) for r in db.execute(
                     "SELECT rowid,ts,text FROM checkpoints WHERE customer_id=? ORDER BY ts DESC LIMIT ?",
@@ -438,7 +430,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
 
     @app.delete("/calls/{call_id}/memory")
     def forget(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header("")):
-        cust = verified_customer(call_id, authorization, x_caller_sid, strong="memory.forget")  # strong_verified; the demo switch cannot lift it
+        cust = verified_customer(call_id, authorization, x_caller_sid, strong="memory.forget")
         with lock:
             n = erase(cust, "forget_call")
             compact()
@@ -453,7 +445,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         if len(got) != len(staff) or not hmac.compare_digest(got, staff):
             raise HTTPException(403, "forbidden")
         with lock:
-            n = erase(customer_id, "forget_customer")  # the forgetting call's checkpoint, queued extractions and facts too
+            n = erase(customer_id, "forget_customer")
             compact()
         return {"deleted": n}
 
@@ -464,7 +456,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         t = now()
         with lock:
             purge()
-            db.execute("DELETE FROM jobs WHERE tries >= ? AND lease_until < ?", (MAX_TRIES, stamp(t)))  # a poison job: given up
+            db.execute("DELETE FROM jobs WHERE tries >= ? AND lease_until < ?", (MAX_TRIES, stamp(t)))
             row = db.execute("SELECT call_id,customer_id,mem_rowid FROM jobs WHERE lease_until IS NULL OR lease_until < ?"
                              " ORDER BY ts LIMIT 1", (stamp(t),)).fetchone()
             if not row:
@@ -488,13 +480,13 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         with lock:
             job = db.execute("SELECT customer_id,tier,ts FROM jobs WHERE call_id=? AND lease=?", (call_id, body.lease)).fetchone()
             gone = db.execute("SELECT ts FROM erased WHERE customer_id=?", (job[0],)).fetchone() if job else None
-            if not job or (gone and gone[0] >= job[2]):  # done, re-leased, or forgotten since: nothing may land
+            if not job or (gone and gone[0] >= job[2]):
                 set_outcome("refused", "job gone")
                 raise HTTPException(409, "job gone")
             cust, tier, ts = job
             ts, expires = stamp(), stamp(now() + FACT_TTL)
 
-            def owned(fid):  # the fact's own row, when this customer owns it and this call's tier may change it
+            def owned(fid):
                 row = db.execute("SELECT tier FROM fact_map WHERE mem0_id=? AND customer_id=?", (fid, cust)).fetchone()
                 return row and meets_tier(tier, row[0])
 
@@ -503,7 +495,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                 if op.op != "delete" and (not text or len(text) > FACT_MAX or screen(text).flagged):
                     dropped += 1
                     continue
-                if op.op != "add" and not owned(op.id):  # a voice match cannot rewrite a strong fact, nor anyone another's
+                if op.op != "add" and not owned(op.id):
                     dropped += 1
                     continue
                 if op.op == "delete":
@@ -513,17 +505,17 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                     continue
                 h = text_hash(text)
                 same = db.execute("SELECT mem0_id FROM fact_map WHERE customer_id=? AND text_hash=?", (cust, h)).fetchone()
-                if same and same[0] != op.id:  # the customer already has this fact
-                    if op.op == "update":  # the updated fact now says what another one does: one copy stays
+                if same and same[0] != op.id:
+                    if op.op == "update":
                         drop_facts([op.id])
-                    if owned(same[0]):  # restated by a call that may change it: its 90 days start again
+                    if owned(same[0]):
                         db.execute("UPDATE fact_map SET ts=?, expires_at=? WHERE mem0_id=?", (ts, expires, same[0]))
                         db.commit()
                     audit({"action": "memory.dup", "call_id": call_id})
                     dropped += 1
                     continue
                 fid = op.id if op.op == "update" else ""
-                if not fid:  # a near duplicate of a fact this call may change is that fact, updated; a stronger one is kept
+                if not fid:
                     hit = store().near(cust, text, NEAR_DUP)
                     if hit and owned(hit["id"]):
                         fid = hit["id"]
@@ -532,15 +524,14 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                     db.execute("UPDATE fact_map SET tier=?, text_hash=?, call_id=?, ts=?, expires_at=? WHERE mem0_id=?",
                                (tier, h, call_id, ts, expires, fid))
                     audit({"action": "fact_update", "call_id": call_id, "fact": fid})
-                else:  # Mem0 first, then the map: a crash between leaves an orphan point the next start deletes
+                else:
                     fid = store().add(cust, text, call_id, tier)
                     db.execute("INSERT INTO fact_map(mem0_id,customer_id,call_id,tier,text_hash,ts,expires_at) VALUES(?,?,?,?,?,?,?)",
                                (fid, cust, call_id, tier, h, ts, expires))
                     audit({"action": "fact_add", "call_id": call_id, "fact": fid})
                 db.commit()
                 applied += 1
-            # over the cap: the weakest tier goes first, then the oldest within a tier (owner ruling 2026-11-27), so
-            # voice-match calls can never push out what a strongly verified call recorded
+            # over the cap: the weakest tier goes first, then the oldest within a tier, so voice-match calls can never push out what a strongly verified call recorded
             over = [r[0] for r in db.execute("SELECT mem0_id FROM fact_map WHERE customer_id=? ORDER BY " + TIER_RANK + " DESC,"
                                              " ts DESC, rowid DESC LIMIT -1 OFFSET ?", (cust, FACTS_PER_CUSTOMER))]
             drop_facts(over)
@@ -560,10 +551,10 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             eps = db.execute("SELECT ts,tier,intent,done,pending,outcome,summary FROM episodes WHERE customer_id=?"
                              " ORDER BY ts DESC, rowid DESC LIMIT ?", (cust, RECALL_EPISODES)).fetchall()
             rows = {r[0]: r[1:] for r in db.execute("SELECT mem0_id,ts,tier FROM fact_map WHERE customer_id=? AND expires_at >= ?"
-                                                    " ORDER BY ts DESC", (cust, stamp()))}  # an expired fact is never served
+                                                    " ORDER BY ts DESC", (cust, stamp()))}
             hits = store().search(cust, q, top_k=RECALL_FACTS, threshold=RECALL_MIN) if q and rows else []
             facts = [(h["id"], h["text"]) for h in hits if h["id"] in rows]
-            if not facts:  # no question, or nothing near it: the newest facts
+            if not facts:
                 facts = [(i, x) for i in list(rows)[:RECALL_FACTS] if (x := store().get(i)) is not None]
         facts = [(i, x) for i, x in ((i, mask_display(x)[:RECALL_ITEM_MAX]) for i, x in facts) if x.strip() and not screen(x).flagged]
         return {"untrusted": True, "source": "memory",
@@ -574,5 +565,5 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
     reconcile()
     sweep()
     app.state.sweep, app.state.store = sweep, store
-    app.state.close = lambda: _store and _store.pop().close()  # releases Qdrant's folder lock (tests, shutdown)
+    app.state.close = lambda: _store and _store.pop().close()
     return app

@@ -45,7 +45,7 @@ async def _pipe(src: asyncio.StreamReader, dst: asyncio.StreamWriter) -> None:
             dst.write(data)
             await dst.drain()
         if dst.can_write_eof():
-            dst.write_eof()  # a plain upstream sees the client finish; a TLS peer cannot half-close, so it is closed below
+            dst.write_eof()
         else:
             dst.close()
     except OSError:
@@ -126,7 +126,7 @@ async def run_proxy(listeners: list[ProxyListener], upstream: tuple[str, int], *
         for t in (*background, gone, stopper):
             t.cancel()
         for r in await asyncio.gather(*background, gone, stopper, return_exceptions=True):
-            if isinstance(r, Exception):  # a cancel is not one: only a task that failed on its own
+            if isinstance(r, Exception):
                 log.error("proxy task failed: %s", type(r).__name__)
     if gone in done:
         log.error("upstream %s:%d unreachable; exiting so the container restarts", *upstream)

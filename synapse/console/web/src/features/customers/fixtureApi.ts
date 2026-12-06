@@ -5,7 +5,6 @@
  *   C9001 the check is rate limited, C9002 the service is down, C9003 not configured, C9008 a slow check,
  *   then, all with both locks on: C9004 the unlock outcome is unknown, C9005 the lock was already lifted,
  *   C9006 the unlock is rate limited, C9007 the unlock fails because the service is down.
- * Nothing here reaches a normal build (queries.ts is the only caller, behind the VITE_FIXTURES check).
  */
 import { fixtureLatency } from '@/api/fixtures/control';
 import { pathOf } from '@/api/fixtures/layer';

@@ -40,7 +40,6 @@ const detail = object({ ...summaryFields, draft: nullable(draft), versions: obje
 const gate = object({
   version: str, status: str, at: str,
   report: object({ checks: arrayOf(object({ id: str, ok: bool })), modelEval: field('model_eval', str) }),
-  /** Not in the studio's gate view today; read when the console adds it. */
   stale: optional(bool),
 });
 const walk = object({ edges: num, edgesCovered: field('edges_covered', num), issues: arrayOf(str) });
@@ -73,7 +72,7 @@ const V = `${B}/versions/{v}` as const;
 // Pages hold 25 by default; one fixed larger page, and the screens say when there is more.
 const PAGE = 'limit=100';
 
-/** Defined here because src/api/endpoints.ts is shared with other pages. Every key starts with "studio", so one refresh finds them all. */
+/** Every key starts with "studio", so one refresh finds them all. */
 export const studioEndpoints = {
   blocks: ep<'/api/studio/blocks', never, ReturnType<typeof listOf>>('studioBlocks', 'GET', '/api/studio/blocks', listOf, PAGE),
   block: ep<typeof B, never, Detail>('studioBlock', 'GET', B, detail, PAGE),
@@ -98,7 +97,6 @@ const diffEndpoint = (from: string, to: string) => ep<`${typeof B}/diff`, never,
 const impactEndpoint = (v: string) =>
   ep<'/api/studio/blocks/agent/{name}/impact', never, ReturnType<typeof impact>>('studioImpact', 'GET', '/api/studio/blocks/agent/{name}/impact', impact, `version=${q(v)}`);
 
-// The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).workflowsLayer(r));
 
 export const useBlocks = () => useQuery(apiQuery(studioEndpoints.blocks));

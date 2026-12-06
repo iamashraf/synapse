@@ -27,7 +27,6 @@ const seed = () => [
   row(4, { status: 'unavailable', gate_score: null, cited: [], passages: [], review: { verdict: 'correct', reviewed_at: `${day}T09:30:00Z` } }),
 ];
 let all = seed();
-/** Bodies the review route accepted, for tests. */
 export const reviewPosts: { verdict: string; note: string }[] = [];
 export const resetAnswersFixtures = (): void => { fixtureControl.scenario = 'ok'; all = seed(); reviewPosts.length = 0; };
 const summary = ({ answer_id, call_id, created_at, agent, question, status, gate_score, cited, tags, review }: ReturnType<typeof row>) =>
@@ -43,7 +42,6 @@ async function serve(signal: AbortSignal, make: () => unknown): Promise<unknown>
   return JSON.parse(JSON.stringify(make())) as unknown;
 }
 
-/** Every wire answer the fixtures can give, for the masking test. */
 export const allAnswersWire = (): unknown => [{ answers: all.map(summary) }, ...all];
 
 const reviewFailures: Partial<Record<Scenario, [number, string, string]>> = {

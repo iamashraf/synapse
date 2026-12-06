@@ -33,7 +33,7 @@ class Check:
     hint: str = ""
 
 
-def fetch_cert(addr: tuple[str, int], **kw) -> str:  # a seam: tests never touch the network
+def fetch_cert(addr: tuple[str, int], **kw) -> str:
     return ssl.get_server_certificate(addr, **kw)
 
 
@@ -72,12 +72,12 @@ def secret_files(ctx: Ctx) -> Check:
     for c, loc in _file_classes():
         p = ctx.paths.root / loc
         if not p.is_file():
-            if c.name == "dob-pepper" and os.environ.get("STACK_DEMO") != "1":  # up makes the pepper only in demo mode
+            if c.name == "dob-pepper" and os.environ.get("STACK_DEMO") != "1":
                 continue
             bad.append(f"{c.name} (missing)")
         elif _mode(p) != 0o600:
             bad.append(f"{c.name} (mode {_mode(p):o})")
-        elif loc.startswith(".secrets/") and _mode(p.parent) != 0o700:  # results/stack is made by plain mkdir -p, so only .secrets dirs are held to 700
+        elif loc.startswith(".secrets/") and _mode(p.parent) != 0o700:
             bad.append(f"{c.name} (directory mode {_mode(p.parent):o})")
     if bad:
         return Check("secret.files", "fail", _names(bad), "run `synapse init`; fix modes with chmod 600 (files) and 700 (directories)")
@@ -145,7 +145,7 @@ def pki_leaves(ctx: Ctx) -> Check:
     now = ctx.now()
     wanted = [f for f, _, _ in folders()]
     missing = [f for f in wanted if f not in found]
-    have = {f: found[f] for f in wanted if f in found}  # a folder the spec no longer names is never renewed, so it is not judged
+    have = {f: found[f] for f in wanted if f in found}
     short = [f for f, t in have.items() if t - now < timedelta(hours=1)]
     soon = [f for f, t in have.items() if timedelta(hours=1) <= t - now < LEAF_RENEW_BEFORE]
     if missing or short:
@@ -157,7 +157,7 @@ def pki_leaves(ctx: Ctx) -> Check:
 
 
 def pki_leaf_hours(ctx: Ctx) -> Check:
-    if (env := os.environ.get("SYNAPSE_PKI_LEAF_HOURS")):  # the renewer reads the environment first, so it is the source when set
+    if (env := os.environ.get("SYNAPSE_PKI_LEAF_HOURS")):
         try:
             return Check("pki.leaf_hours", "ok", f"leaf hours {validate_hours(env)} (from SYNAPSE_PKI_LEAF_HOURS)")
         except ValueError as e:
@@ -171,7 +171,6 @@ def pki_leaf_hours(ctx: Ctx) -> Check:
             return Check("pki.leaf_hours", "ok", f"leaf hours {validate_hours(raw)}")
         except ValueError as e:
             return Check("pki.leaf_hours", "fail", str(e), "fix or delete the leaf_hours file, or run `synapse init --leaf-hours N`")
-    # shortcut: time left on a leaf is a lower bound of its lifetime; a long-lived leaf near its end reads as 24h, upgrade by reading NotBefore
     if any(t - ctx.now() > timedelta(hours=25) for t in expiry(ctx.paths.pki_dir / "live").values()):
         return Check("pki.leaf_hours", "warn", "leaves live longer than 25h but there is no leaf_hours file",
                      "run `synapse init --leaf-hours N` so renewals keep that lifetime")
@@ -233,7 +232,7 @@ def services_certs(ctx: Ctx) -> Check:
         try:
             served = fetch_cert(("127.0.0.1", port), timeout=2)
             disk = crt.read_text()
-        except (OSError, ssl.SSLError):  # refused, timeout, plain-http service or no file: nothing to compare
+        except (OSError, ssl.SSLError):
             continue
         seen += 1
         fp = lambda pem: hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem.strip().split("-----END CERTIFICATE-----")[0] + "-----END CERTIFICATE-----\n")).hexdigest()

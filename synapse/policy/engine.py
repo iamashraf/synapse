@@ -57,7 +57,7 @@ def _failed_condition(rule: Rule, s: Subject, r: Resource, c: Context) -> str | 
 
 def _defaults(rules, actions):
     if rules is None or actions is None:
-        from . import rules as production  # late: rules.py imports this module
+        from . import rules as production
         rules = production.RULES if rules is None else rules
         actions = production.ACTIONS if actions is None else actions
     return rules, actions
@@ -69,12 +69,12 @@ def authorize(subject: Subject, action: str, resource: Resource, ctx: Context, *
     try:
         if rules is None and actions is None:
             from . import rules as production
-            sha = production.policy_sha256()  # includes the condition code
+            sha = production.policy_sha256()
         rules, actions = _defaults(rules, actions)
         if sha == "-":
             sha = policy_sha256(rules, actions)
         named = [r for r in rules if action in r.actions]
-        for r in named:  # a matching deny rule decides before any allow rule is looked at
+        for r in named:
             if r.effect == "deny" and _mismatch(r, subject) is None:
                 return Decision(False, action, r.id, "denied by rule", sha)
         for r in named:

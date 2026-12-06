@@ -19,10 +19,7 @@ const columns: readonly Column<Row>[] = [
   { id: 'time', header: 'Time', align: 'end', cell: (row) => <span className="mono">{row.time}</span> },
 ];
 
-/**
- * Disconnected (spec 4.3): the stream is down, so data dims and is timestamped, and the banner says
- * when it comes back. Real screens get this from useLiveState() and LiveBanner; this panel shows the look.
- */
+/** The stream is down: data dims and is timestamped. Real screens get this from useLiveState() and LiveBanner. */
 export function DisconnectedPanel() {
   return (
     <Panel title="Recent calls" body="flat" actions={<Pill tone="unverified" icon="layers">Disconnected</Pill>}>

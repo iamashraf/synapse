@@ -54,7 +54,7 @@ class BodyLimit:
 
     async def _refused(self, match, size, headers):
         if match and self.on_refused:
-            await asyncio.to_thread(self.on_refused, match, size, headers)  # the hook may take a lock and write a file
+            await asyncio.to_thread(self.on_refused, match, size, headers)
 
     @staticmethod
     async def _too_large(scope, receive, send):

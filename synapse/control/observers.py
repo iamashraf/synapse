@@ -13,9 +13,9 @@ from synapse.guard import mask_display, quote_untrusted
 from synapse.providers.legacy import LEGACY_MODEL
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
 
-MODEL = LEGACY_MODEL  # the fallback name for an injected SDK; a bound SDK names its own model
+MODEL = LEGACY_MODEL
 MAX_TOKENS = 200
-REVIEW_MAX_TOKENS = 900  # the post-call review writes a summary and short lists: one call per call, after it ends
+REVIEW_MAX_TOKENS = 900
 OBSERVERS = ("sentiment", "guardrail", "quality", "supervisor", "reviewer")
 ESCALATE_ON = frozenset({"NoToolCall", "ValidationError"})  # a failed validation; a timeout or an outage never escalates
 log = logging.getLogger(__name__)
@@ -74,24 +74,22 @@ class Observation:
     observer: str
     output: BaseModel | None = None
     usage: Usage = field(default_factory=Usage)
-    error: str | None = None  # the exception class name only
+    error: str | None = None
     seconds: float = 0.0
 
 
 def _forced(tool: str) -> dict:
-    """The one place that forces the tool. Haiku accepts it. If that changes,
-    swap this for {"type": "auto"}: the strict schema and the one-block check in ask() already hold the line."""
+    """The one place that forces the tool choice."""
     return {"type": "tool", "name": tool}
 
 
 class ObserverModel:
     def __init__(self, sdk: Any = None, prompts: dict[str, str] | None = None, escalate_sdk: Any = None):
-        from synapse.providers.factory import make_async_sdk  # lazy: building the SDK reads the provider config
-        # no SDK retry (roles.observer retries = 0): the caller owns the policy, and a guard verdict must not wait on a backoff
+        from synapse.providers.factory import make_async_sdk
+        # no SDK retry: a guard verdict must not wait on a backoff
         self._sdk = sdk if sdk is not None else make_async_sdk("observer")
         self.model = getattr(getattr(self._sdk, "resolved", None), "model", MODEL)
-        self._prompts = prompts  # the control service passes observer_prompts(); None reads the registry per call
-        # roles.observer escalate: one retry on the next tier after a failed validation (deploy/providers.local.toml)
+        self._prompts = prompts
         esc = getattr(getattr(self._sdk, "resolved", None), "escalate", None) if sdk is None else None
         self._escalate = escalate_sdk if escalate_sdk is not None else (make_async_sdk("observer", entry=esc) if esc else None)
 
@@ -110,7 +108,6 @@ class ObserverModel:
         trace.get_current_span().set_attribute("synapse.llm_escalate", f"{line['from']}->{line['to']}")
         again = await self._attempt(self._escalate, to.model, observer, system, user, schema, timeout, max_tokens)
         u, v = obs.usage, again.usage
-        # shortcut: the engine's per-call ledger books the sum under the primary model; both tiers are local and free today
         again.usage = Usage(u.input_tokens + v.input_tokens, u.output_tokens + v.output_tokens,
                             u.cache_read_tokens + v.cache_read_tokens, u.cache_creation_tokens + v.cache_creation_tokens)
         again.seconds += obs.seconds
@@ -132,7 +129,6 @@ class ObserverModel:
                 raise LookupError
             return Observation(observer, schema.model_validate(calls[0].input), usage, None, time.monotonic() - t0)
         except Exception as e:
-            # the class name only: a message can quote the caller
             return Observation(observer, None, usage, "NoToolCall" if isinstance(e, LookupError) else type(e).__name__,
                                time.monotonic() - t0)
 
@@ -194,6 +190,6 @@ def observer_prompts(root=PROMPTS_ROOT) -> tuple[dict[str, str], dict[str, str]]
     for name in OBSERVERS:
         try:
             found[name] = load_active(name, root).text
-        except ValueError as e:  # no active version, or a stale one: the class only, a message can name a path
+        except ValueError as e:  # class only: a message can name a path
             missing[name] = type(e).__name__
     return found, missing

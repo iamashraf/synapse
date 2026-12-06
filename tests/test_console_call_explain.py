@@ -165,6 +165,12 @@ def test_a_refused_join_keeps_the_pin(tmp_path):
     assert second["prompt"] == first["prompt"] and second["decisions"][0]["outcome"] == "refused"
 
 
+def test_the_check_models_match_call_states():
+    from synapse.callstate.transcript_routes import Checks as Stored
+    from synapse.console.explain_api import Checks
+    assert Checks.model_json_schema()["properties"] == Stored.model_json_schema()["properties"]
+
+
 def test_grounding_carries_the_check_verdicts_and_an_old_line_has_none(tmp_path):
     checks = {"citation": "pass", "figures": "fail", "advice": "pass", "currency": "not_run"}
     env = env_with(tmp_path)

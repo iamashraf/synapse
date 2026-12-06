@@ -9,6 +9,7 @@ import pytest
 from synapse.flow import loader
 from synapse.flow.graphview import graph_view
 from synapse.flow.validate import validate
+from synapse.workers import lines
 from synapse.workers.flow_direct import DirectEngine
 from synapse.workers.flow_steps import LINES, StepRealiser
 
@@ -209,6 +210,30 @@ def test_collect_label_event_is_in_the_closed_set(text):
         await r.start()
         await r.hear(text)
         assert r.client.events()[1:] and set(r.client.events()[1:]) <= CLOSED
+    run(go)
+
+
+def test_collect_whose_event_post_fails_says_trouble_and_listens_once_more():
+    async def go():
+        r = Rig(fixture())
+        await r.start()
+        fails = [0]
+
+        async def down(*a, **kw):
+            fails[0] += 1
+            raise OSError("call-state down")
+        r.client.flow_event = down
+        await r.hear("yes please block my card")
+        assert r.session.said[-1] == lines.MODEL_TROUBLE and r.engine.realiser.listening and r.engine.view.step == "pick"
+        await r.hear("yes please block my card")  # said again: still down, the line once more, and the collect is closed
+        assert fails[0] == 2 and r.session.said[-2:] == [lines.MODEL_TROUBLE] * 2 and not r.engine.realiser.listening
+        r2 = Rig(fixture())
+        await r2.start()
+        post2, r2.client.flow_event = r2.client.flow_event, down
+        await r2.hear("yes please block my card")
+        r2.client.flow_event = post2  # back: the repeat goes to the step, never to the model (its model raises)
+        await r2.hear("yes please block my card")
+        assert r2.client.events()[-1] == "choice_freeze" and r2.engine.view.step == "done"
     run(go)
 
 

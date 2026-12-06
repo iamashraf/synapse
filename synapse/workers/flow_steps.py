@@ -170,11 +170,18 @@ class StepRealiser:
             self._ask = ask  # open again before the line is said: the next turn may come as soon as it ends
             await self._speak(ask["session"], view.prompt_line)
             return True
-        await self._deliver(label if label == "unclear" else f"choice_{label}", view)
+        if not await self._deliver(label if label == "unclear" else f"choice_{label}", view):
+            moved = (self.engine.view.step, self.engine.view.seq) != (view.step, view.seq)
+            if not moved and not ask.get("failed"):  # once per ask: the caller's repeat comes back here, not to the model
+                ask["failed"] = True
+                self._ask = ask
+            await ask["session"].say(lines.MODEL_TROUBLE)  # the answer was not taken; never silence
         return True
 
-    async def _deliver(self, event: str, view: PositionView) -> None:
+    async def _deliver(self, event: str, view: PositionView) -> bool:
         try:
             await self.engine.deliver(event)
+            return True
         except Exception as e:  # the type only: a refused event leaves the call-state position as it is
             log.warning("call %s: step %s event %s not delivered: %s", self.client.call_id, view.step, event, type(e).__name__)
+            return False

@@ -1,4 +1,3 @@
-// Same rules as synapse/console/web/eslint.config.js (strict type-checked, no raw HTML, no eval).
 import js from '@eslint/js';
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';

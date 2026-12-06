@@ -194,8 +194,9 @@ def audit_strict(monkeypatch):
 @pytest.fixture(autouse=True)
 def no_public_connectors_left(monkeypatch):
     """A connector offer tells the trace exporter which tools are public (process-wide): each test starts from none."""
-    from synapse import tracing
-    monkeypatch.setattr(tracing, "_public_connectors", frozenset())
+    import sys
+    if tracing := sys.modules.get("synapse.tracing"):  # not imported yet: its set starts empty anyway
+        monkeypatch.setattr(tracing, "_public_connectors", frozenset())
 
 
 @pytest.fixture(autouse=True)

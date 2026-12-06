@@ -520,7 +520,7 @@ async def entrypoint(ctx: JobContext):
         call: the watcher sees no agent and redispatches one that resumes from the record (no new-call greeting). Until
         then the job stays: the watcher sends nobody and ends nothing, and the job relays the person's audio events."""
         nonlocal relieved
-        if lost and not relieved and not person_has_call(deps) and not person_may_come(deps):
+        if lost and not relieved and not deps.fault_hold and not person_has_call(deps) and not person_may_come(deps):
             relieved = True
             log.warning("call %s: the assistant was lost while a person had the call; leaving for a new one", call_id)
             ctx.shutdown("assistant lost")
@@ -537,9 +537,9 @@ async def entrypoint(ctx: JobContext):
             # without a word: never an end (owner rule). An end already under way (a goodbye, a flow end) still ends
             log.warning("call %s: the assistant's session failed; the call goes on for a new assistant or a person", call_id)
             lost = True  # relieve() leaves without ending the call: the watcher sends a new assistant, which resumes
-            if deps.staff is not None:  # a person first: a new assistant on the same failing service fails the same way
-                start_fault_handoff(deps, session, said=True)  # once per fault; the session can say nothing now
-            relieve()
+            if humans:  # a person first: a new assistant on the same failing service fails the same way
+                start_fault_handoff(deps, session, said=True)  # once per fault, held while the job starts; nothing can be said now
+            relieve()  # while the job starts it stays: release_faults below decides
             return
         if END_REASONS.get(deps.end_reason) != "agent":
             return
@@ -680,6 +680,8 @@ async def entrypoint(ctx: JobContext):
                     log.warning("call %s: interrupt on take-over failed: %s", call_id, type(e).__name__)
             elif deps.fault is not None and was == "passive" and deps.mode == "active":  # a person handed the call back
                 deps.fault = None  # the assistant takes it again; deps.fault_tries is kept, so a new fault has no fresh budget
+                if lost and channel == "chat":  # a chat is never redispatched: with no assistant left, a person again
+                    start_fault_handoff(deps, session, said=True)
             elif deps.fault is not None and was == "waiting" and deps.mode == "active":  # the wait failed (polls down): again
                 fault_again(deps, session)
             relieve()  # last: after a hand-back clears the fault or a new attempt starts
@@ -729,6 +731,7 @@ async def entrypoint(ctx: JobContext):
         background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate, on_ended=call_over).run()))
     watch_away(session, deps, staff)
     release_faults(deps, session)  # after the pump, as `down` below
+    relieve()  # a session lost while the job started: it leaves now unless a person may come
     if down:  # after the pump: it follows the escalation's mode
         start_fault_handoff(deps, session)
 

@@ -412,12 +412,12 @@ class Watcher:
         # shortcut: the seen views live in this process only and are lost on a restart (a restart audits each view again, the
         # safe direction), move them to a shared store when the console runs more than one process
         self.seen: OrderedDict[tuple[str, str], None] = OrderedDict()
-        self.trail_reads = RateLimit(time.time, limit=20)  # per user, over every session: see trail_read
+        self.trail_reads = RateLimit(time.time, limit=20)  # per session, as calls_reads: see trail_read
 
     def trail_read(self, request: Request, who: Subject, call_id: str) -> None:
-        """The reads that verify the worker's whole audit chain (turns, explain): 20 a minute per user, so reopening a panel
+        """The reads that verify the worker's whole audit chain (turns, explain): 20 a minute per session, so reopening a panel
         in a loop cannot load the console without bound. The chain is still verified on every read that is allowed."""
-        if not self.trail_reads.allow(who.user.id):
+        if not self.trail_reads.allow(who.sid):
             audit(request.app.state.ctx, who.user.id, "calls.watch", request.url.path, "denied", "rate_limit", call_id=call_id)
             raise ApiError(429, "rate_limited", "Too many requests. Try again in a minute.", headers={"Retry-After": "60"})
 

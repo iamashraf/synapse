@@ -253,7 +253,7 @@ def test_a_fixed_line_is_named_beside_the_fault_that_made_code_say_it(tmp_path):
     assert second["timing"]["cost_usd"] == 0.0042  # the voice model's cost of that turn
 
 
-def test_reads_that_verify_the_whole_worker_trail_are_rate_limited_per_user(tmp_path):
+def test_reads_that_verify_the_whole_worker_trail_are_rate_limited_per_session(tmp_path):
     # explain and turns each verify the worker's whole audit chain per read: reopening a panel in a loop must not cost
     # the console without bound, and the check itself is never skipped or cached
     env = env_with(tmp_path)

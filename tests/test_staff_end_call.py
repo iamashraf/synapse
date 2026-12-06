@@ -224,9 +224,9 @@ QUEUED = {"eid": "e1", "mode": "waiting", "directives": []}
 NOBODY = {"eid": "e1", "mode": "active", "directives": [{"seq": 1, "key": "nobody"}]}
 
 
-def _error_close(monkeypatch, answer, *, then=lambda deps: None):
+def _error_close(monkeypatch, answer, *, then=lambda deps: None, **kw):
     monkeypatch.setenv("ESCALATION_HUMANS", "1")
-    ctx = fake_job_ctx(monkeypatch)
+    ctx = fake_job_ctx(monkeypatch, **kw)
     box, built = [], agent.build_session
     monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
     asked = []
@@ -269,3 +269,13 @@ def test_after_an_error_close_the_person_s_hand_back_makes_way_for_a_new_assista
 def test_after_an_error_close_with_nobody_able_to_come_the_job_makes_way(monkeypatch):
     ctx, asked = _error_close(monkeypatch, NOBODY)  # a new assistant may come; if none can, the watcher's existing end applies
     assert asked == [("ai_flag", "cannot_help")] and ctx.shutdown_reason == "assistant lost"
+
+
+def test_a_chat_whose_session_failed_goes_to_a_person_again_at_the_hand_back(monkeypatch):
+    # a chat is never redispatched (no caller in the room for the watcher), so leaving would leave nobody serving it
+    def took_then_handed_back(deps):
+        deps.pump.on_mode("passive")
+        deps.pump.on_mode("active")
+    ctx, asked = _error_close(monkeypatch, QUEUED, then=took_then_handed_back,
+                              metadata={"call_id": "c1", "worker_token": "t", "channel": "chat"})
+    assert asked == [("ai_flag", "cannot_help")] * 2 and ctx.after_close is None and ctx.shutdown_reason is None

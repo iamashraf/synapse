@@ -377,6 +377,26 @@ def test_a_first_report_that_never_lands_while_the_worker_starts_still_queues_th
     assert lines.FAULT_HANDOFF in ctx.said and lines.FAULT_NO_TEAM not in ctx.said
 
 
+def test_a_library_error_close_while_the_worker_starts_still_queues_the_caller_and_the_job_stays(monkeypatch):
+    from livekit.agents import CloseReason
+    box = {}
+
+    def close():  # speech failed for good inside the start: staff and the pump do not exist yet
+        box["ctx"].session.handlers["close"](SimpleNamespace(reason=CloseReason.ERROR))
+    ctx, asked = _humans_entry(monkeypatch, at={"start": close})
+    box["ctx"] = ctx
+    from session_harness import run_shutdown
+    from synapse.workers import agent
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await asyncio.sleep(0.01)
+        ctx.after_start = ctx.shutdown_reason
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert asked == [("ai_flag", "cannot_help")] and ctx.after_start is None  # queued once staff exist; the job stays in the room
+
+
 @pytest.mark.parametrize("answer,after", [(NOBODY, [lines.FAULT_GAVE_UP, lines.GOODBYE]), (QUEUED, [])])
 def test_caller_turns_after_nobody_can_come_hear_the_line_again_then_end_and_never_while_a_person_may_come(answer, after):
     async def go():

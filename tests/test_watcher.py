@@ -173,6 +173,9 @@ def test_the_redispatch_limit_never_ends_a_call_a_person_has_or_is_coming_to(rig
     assert len(rig.d.calls) == 3 and not rig.ended()  # the limit is spent and nothing more is sent, but nothing ends
     rig.app.state.escalation = SimpleNamespace(mode=lambda cid: "active")  # the person handed back, or the wait lapsed
     rig.tick(t)
+    assert len(rig.d.calls) == 4 and not rig.ended()  # one more assistant is tried first: the fleet may be back
+    t += 10.1
+    rig.tick(t)
     assert rig.ended() and rig.last() == ("end", "allowed", "no agent")
 
 

@@ -2,8 +2,7 @@
 //   npx playwright test tests/demo3.spec.mjs --project=demo3
 // Reads the roster (secrets/demo-roster.md, never printed). Starts, resets and writes nothing, except the routing-mode PUT (gated behind
 // DEMO3_ALLOW_WRITES=1, skipped by default) that sets the mode it just read. NO model is called by any spec in this file, so no spend guard is needed. Live (needs the running console): all of
-// them. Live MODEL (paid, needs the owner-approved run and a spend guard): none active; the fixme specs name theirs.
-// test.fixme titles carry the branch to switch on after its merge.
+// them.
 import { test, expect, chromium } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { ROOT } from '../lib/caller.mjs';
@@ -77,18 +76,3 @@ test('RAG answer path through the API: a cited passage for a seeded question', a
   expect(body.status).toBe('ok');
   expect(body.passages.some((p) => p.document)).toBe(true);
 });
-
-// Not on int-3: each is switched on by removing .fixme after the named branch merges.
-test.fixme('studio chat API with a fake model: needs a studio fake-model posture (none on int-3); the live-model variant needs STUDIO_ANTHROPIC_KEY_FILE and the studio spend cap [live model, paid]', async () => {});
-test.fixme('quality screen /quality [review.read is in no ROLE_PERMISSIONS on int-3; branch: the quality backend, not yet named]', async () => {});
-test.fixme('tools lifecycle through the console UI: draft, approve, canary, activate [branch: tools-ui-r]', async () => {});
-test.fixme('routing mode page in the console [branch: routing-ui-r]', async () => {});
-test.fixme('studio page in the console [branch: studio-ui-r]', async () => {});
-test.fixme('registered connector tool call returns and writes the tools-audit file [branches: tools-registry-r2 + tools-runtime-r2]', async () => {});
-test.fixme('voice opt-in enrol, verify by voice, erase (consent row gone) [branches: voice-optin + voice-optin-b3]', async () => {});
-test.fixme('chat verification with a typed secret, then chat switches to call [branch: chat-verify-v3]', async () => {});
-test.fixme('caller page with 10 simultaneous lines [branches: caller-page-r + caller-ui-fix-r + a customer compose service, not built]', async () => {});
-test.fixme('human-feel turn-taking [branch: turn-taking-r2]', async () => {});
-test.fixme('cost per role in the console [branches: model-cost-roles-r + cost-ui-r]', async () => {});
-test.fixme('the same specs over https with STACK_MTLS=1 [branches: mtls-pin-r + mtls-hops-r2; run scripts/prove_mtls_compose.py first]', async () => {});
-test.fixme('listen-in / whisper on the supervisor wall [no branch: not proven on int-3, owner to name one]', async () => {});

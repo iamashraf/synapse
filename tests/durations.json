@@ -255,8 +255,6 @@
 "tests/test_knowledge_index.py": 0.2,
 "tests/test_knowledge_misses.py": 0.0,
 "tests/test_knowledge_scopes.py": 1.0,
-"tests/test_knowledge_studio_checks.py": 0.1,
-"tests/test_knowledge_studio_store.py": 0.3,
 "tests/test_knowledge_trim.py": 0.0,
 "tests/test_knowledge_vector_cache.py": 1.1,
 "tests/test_langfuse_viewer.py": 0.8,

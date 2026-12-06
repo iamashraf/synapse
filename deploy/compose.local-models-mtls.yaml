@@ -1,0 +1,10 @@
+# The local model profile under STACK_MTLS=1. scripts/stack.sh layers this file after compose.local-models.yaml, and only when
+# both are on. That file is last and gives the agent a plain speech-to-text URL; here it gets Whisper's mTLS listener back,
+# through model-relay's plain TCP forward (TLS runs end to end, so Whisper's route policy sees the agent's own certificate).
+# The relay's name is not on the stt certificate and the CA's name constraints allow no new name, so the client checks the
+# certificate for its existing `egress` name, as the console does through stt-relay.
+services:
+  agent:
+    environment:
+      STT_URL: https://model-relay:8711/v1
+      STT_SERVER_NAME: egress

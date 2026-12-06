@@ -12,8 +12,6 @@ if [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && [ "${STACK_MTLS:-0}" != 1 ]; then echo "
 # SYNAPSE_MODEL_PROFILE=local: every model call goes to Ollama on this Mac (deploy/providers.local.toml, compose.local-models.yaml)
 case "${SYNAPSE_MODEL_PROFILE-cloud}" in cloud | local | "") ;; *) echo "SYNAPSE_MODEL_PROFILE must be unset, cloud or local; nothing started" >&2; exit 1 ;; esac
 if [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ]; then
-  # the agent's speech-to-text checks Whisper's certificate for host.containers.internal, which model-relay is not
-  [ "${STACK_MTLS:-0}" = 1 ] && { echo "SYNAPSE_MODEL_PROFILE=local does not run with STACK_MTLS=1 yet (docs/local-models.md); nothing started" >&2; exit 1; }
   [ "${STUDIO_USE_ANT_LOGIN:-0}" = 1 ] && { echo "SYNAPSE_MODEL_PROFILE=local mounts no ant login: unset STUDIO_USE_ANT_LOGIN; nothing started" >&2; exit 1; }
   export SYNAPSE_MODEL_PROFILE  # the host's own provider check reads the local file too
 fi
@@ -51,7 +49,9 @@ compose() {
   # set and empty, never unset: the process env wins over the --env-file in both compose tools, so neither a
   # caller's nor an .env line's profile list can start the held otel services past the gate; profiles are chosen here
   export COMPOSE_PROFILES=
-  # first here, so it is the last file: the local model profile's network and mount changes win over every other overlay
+  # first here, so it is the last file: under mTLS the local profile's speech-to-text goes back to Whisper's TLS listener
+  [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.local-models-mtls.yaml" "$@"
+  # the local model profile's network and mount changes win over every other overlay
   [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ] && set -- -f "$ROOT/deploy/compose.local-models.yaml" "$@"
   # STACK_OTEL=1 (`stack.sh otel`): telemetry on. The services get the collector's address and the otel profile starts.
   [ "${STACK_OTEL:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.otel.yaml" --profile otel "$@"

@@ -330,3 +330,42 @@ def test_mutant_livekit_hop_without_the_ca_fails(mutate):
     s = merged()
     mutate(s)
     assert not _livekit_hop_ok(s)
+
+
+# the local model profile under STACK_MTLS=1: stack.sh layers compose.local-models.yaml last, then its TLS restore
+
+class _Local(yaml.SafeLoader):
+    pass
+
+
+_Local.add_constructor("!override", lambda ld, n: ld.construct_sequence(n))  # a list replaced, which merge() already does
+
+
+def merged_local(restore: bool = True) -> dict:
+    out = merged()
+    for f in ["compose.local-models.yaml", *(["compose.local-models-mtls.yaml"] if restore else [])]:
+        out = merge(out, yaml.load((DEPLOY / f).read_text(), Loader=_Local)["services"])
+    return out
+
+
+def test_local_profile_under_mtls_has_no_new_plain_hop():
+    bad, _ = violations(merged_local())
+    assert not bad, bad
+    assert merged_local()["agent"]["environment"]["STT_SERVER_NAME"] == "egress"
+
+
+def test_mutant_local_profile_without_its_tls_restore_sends_speech_in_plain():
+    assert violations(merged_local(restore=False))[0] == [("agent", "env STT_URL", "http://model-relay:8711/v1")]
+
+
+def test_the_one_plain_model_hop_of_the_local_profile_is_pinned():
+    """Ollama has no TLS, so under mTLS the local profile keeps one plain hop: a model client to model-relay:11434, then the host.
+    It sits in the providers file (swapped to the relay by SYNAPSE_MODEL_RELAY), where the env scan above cannot see it."""
+    import tomllib
+    s = merged_local()
+    relay = s["model-relay"]["environment"]
+    assert relay["EGRESS_HTTP_FORWARD"] == "11434=host.containers.internal:11434" and "EGRESS_ALLOW" not in relay
+    for name in ("agent", "observer", "studio-assistant"):
+        assert s[name]["environment"]["SYNAPSE_MODEL_RELAY"] == "model-relay", name
+    providers = tomllib.loads((DEPLOY / "providers.local.toml").read_text())["providers"]
+    assert {p["base_url"] for p in providers.values()} == {"http://127.0.0.1:11434/v1"}

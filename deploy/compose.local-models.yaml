@@ -3,8 +3,8 @@
 # credential. Their one way off the offline network is model-relay: Ollama's chat and model-list routes (never pull, delete,
 # create or push) and the Whisper port, both on the host. The model config is deploy/providers.local.toml, read-only; its
 # [policy] profile = "local" makes every start refuse an Anthropic or off-machine entry. docs/local-models.md has the steps.
-# Not with STACK_MTLS=1 yet: the agent's speech-to-text names host.containers.internal in its TLS check, which the relay is
-# not (stack.sh refuses the pair). base compose.yaml is unchanged; `!override` replaces a list where compose would merge it.
+# Under STACK_MTLS=1 stack.sh layers compose.local-models-mtls.yaml after this file: the agent's speech-to-text goes back to
+# Whisper's mTLS listener. base compose.yaml is unchanged; `!override` replaces a list where compose would merge it.
 x-local: &local-env
   SYNAPSE_MODEL_PROFILE: local
   SYNAPSE_MODEL_RELAY: model-relay  # a loopback base_url in the file goes to this service, same port and path

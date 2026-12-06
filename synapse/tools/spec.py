@@ -160,6 +160,14 @@ def check_params(spec: ToolSpec, conn: "Connector", args) -> dict[str, str] | No
     return out
 
 
+def text_result(body: bytes) -> str:
+    """A text body (no declared result): the same limits as a declared string field, after the outer whitespace, or BadShape."""
+    t = body.decode("utf-8", "replace").strip()
+    if len(t) > RESULT_TEXT_MAX or re.search(r"[\x00-\x1f\x7f]", t):
+        raise BadShape("text")
+    return t
+
+
 def shape(spec: ToolSpec, body: bytes) -> BaseModel:
     """The declared fields of a JSON body, each at its dotted path with its type, checked strictly. Anything else raises BadShape."""
     try:

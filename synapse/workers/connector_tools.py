@@ -28,7 +28,7 @@ from synapse.console.audit import JsonlAudit
 from synapse.console.tools_api import Connector, load_connectors
 from synapse.guard import mask_display
 from synapse.tools.runner import Fatal, Retryable, run as run_tool
-from synapse.tools.spec import check_params, connector_spec, shape
+from synapse.tools.spec import check_params, connector_spec, shape, text_result
 from synapse.tracing import emit_span
 from synapse.workers import lines
 from synapse.workers.common import safe_tool_result
@@ -169,7 +169,7 @@ class ConnectorRuntime:
         async def attempt(_budget: float) -> bytes:  # the runner bounds each attempt
             return await self._fetch(conn, path)
 
-        parse = (lambda b: shape(spec, b)) if spec.output else (lambda b: b.decode("utf-8", "replace"))
+        parse = (lambda b: shape(spec, b)) if spec.output else text_result
         out = None
         try:
             async with _filler(context):  # left before TOOL_UNAVAILABLE is said, so the two never overlap

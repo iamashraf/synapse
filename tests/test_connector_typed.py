@@ -331,3 +331,10 @@ def test_a_cancelled_call_still_reports_its_grant_and_the_cancel_propagates(tmp_
         await asyncio.gather(*rt.reports)
     asyncio.run(go())
     assert client.results == [("lookup_crm", "unavailable")]  # never closes a probe it did not finish
+
+
+@pytest.mark.parametrize("body,reason", [("Gold tier.\n", "tool_ok"), ("gold\x1b[2J", "tool_bad_shape"), ("g" * 501, "tool_bad_shape")])
+def test_a_typed_tool_with_no_declared_result_gets_the_same_text_limits(tmp_path, monkeypatch, body, reason):
+    setup(tmp_path, monkeypatch, ("200 OK", body), result={})
+    out = run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"}))
+    assert audit_rows(tmp_path)[-1]["reason"] == reason and ("Gold tier." in out) == (reason == "tool_ok")

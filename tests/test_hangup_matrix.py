@@ -269,16 +269,18 @@ def test_a_flow_end_step_names_the_edge_that_led_there(event, reason):
     assert e.session.shut == [{"drain": True}] and e.session.userdata.end_reason == reason
 
 
-def test_a_second_flow_hold_ends_as_agent_fault():
+def test_a_second_flow_hold_never_ends_the_call_it_goes_to_a_person():
     async def go():
         e, _ = engine()
         await e.start()
         await e.hold("graph_mismatch")
         await e.hold("graph_mismatch")
+        await asyncio.wait([e.session.userdata.fault.retry])
         await e.aclose()
         return e
     e = asyncio.run(go())
-    assert e.session.said[-1] == lines.MODEL_CLOSING and e.session.userdata.end_reason == "agent_fault"
+    assert lines.FAULT_HANDOFF in e.session.said and lines.MODEL_CLOSING not in e.session.said
+    assert e.session.shut == [] and e.session.userdata.end_reason == ""
 
 
 def test_no_colleague_says_its_line_in_full_and_ends_as_no_colleague():

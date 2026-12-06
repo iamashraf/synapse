@@ -11,9 +11,10 @@ from synapse.callstate.flowstate import worker_deliverable
 from synapse.flow.model import AgentStep
 from synapse.tracing import call_attributes
 from synapse.workers import lines
-from synapse.workers.closing import end, note_end, person_has_call
+from synapse.workers.closing import note_end, person_has_call
 from synapse.workers.flow_engine import FlowRefused, PositionView, StepGuardLLM
 from synapse.workers.flow_steps import LINES, StepRealiser
+from synapse.workers.human import start_fault_handoff
 
 log = logging.getLogger(__name__)
 sleep = asyncio.sleep  # a name of this module, so a test can run the timer on a fake clock
@@ -252,7 +253,7 @@ class DirectEngine:
 
     async def hold(self, reason: str) -> None:
         """The graph and call-state disagree: stay on this step. The first time the caller hears the trouble line;
-        the second time the call ends. The reason code is logged; call-state has no audit route for it yet."""
+        the second time the call goes to a person (never ended for it). The reason code is logged and reported."""
         if reason not in HOLD_REASONS:  # never a step id or free text in a log or an audit row
             raise ValueError("unknown hold reason")
         self.holds += 1
@@ -262,9 +263,9 @@ class DirectEngine:
         if self.holds == 1:
             self.session.say(lines.MODEL_TROUBLE)
         else:
-            log.warning("call %s: hold_limit, the call ends", self.client.call_id)
-            await asyncio.wait([self._report("hold_limit")], timeout=HOLD_POST_WAIT)  # before the closing
-            end(self.session, "agent_fault", lines.MODEL_CLOSING)
+            log.warning("call %s: hold_limit, the call goes to a person", self.client.call_id)
+            await asyncio.wait([self._report("hold_limit")], timeout=HOLD_POST_WAIT)  # before the handoff halts the engine
+            start_fault_handoff(self.session.userdata, self.session)
 
     def _report(self, reason: str) -> asyncio.Task:
         """Tell call-state (fire and forget, bounded): a failure or a False answer never disturbs the call."""

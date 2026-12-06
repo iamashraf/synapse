@@ -294,3 +294,22 @@ def test_a_failed_report_is_logged_and_swallowed(caplog):
     with caplog.at_level("WARNING"):
         assert asyncio.run(c.connector_result("lookup_crm", "ok")) is None
     assert "connector_result_failed" in caplog.text and "ConnectError" in caplog.text
+
+
+# --- a failed tool never strands the caller: a person is offered (owner rule: errors never end a call)
+
+def test_tool_unavailable_offers_a_person_where_the_agent_can_hand_over(tmp_path, monkeypatch):
+    from synapse.workers.lost_card import LostCard
+    from test_connector_tools import _lost_step
+    setup(tmp_path / "a", monkeypatch, ("404 Not Found", "{}"))
+    h = lost_card_harness(tmp_path / "h", start=lambda **k: LostCard(step=_lost_step("lookup_crm"), **{**k, "humans": True}),
+                          flows_root=connector_flows(tmp_path / "h"), responses=[call("who", "lookup_crm", cid="C1001")])
+    h.run("who")
+    assert [s.text for s in h.says][-1] == f"{lines.TOOL_UNAVAILABLE} {lines.HUMAN_OFFER}"
+    assert "request_human" in h.llm.tools[-1]  # a "yes" next turn goes through the existing request_human handoff
+
+
+def test_without_a_way_to_a_person_the_line_promises_none(tmp_path, monkeypatch):
+    setup(tmp_path / "a", monkeypatch, ("404 Not Found", "{}"))
+    h = ask(tmp_path)
+    assert [s.text for s in h.says][-1] == lines.TOOL_UNAVAILABLE

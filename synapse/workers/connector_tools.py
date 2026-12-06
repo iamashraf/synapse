@@ -186,7 +186,10 @@ class ConnectorRuntime:
         if context is None:
             return lines.TOOL_UNAVAILABLE
         log.warning("call %s: tool_unavailable tool=%s reason=%s", call_id, name, out.reason)  # codes only
-        context.session.say(context.userdata.lines.TOOL_UNAVAILABLE)
+        ln = context.userdata.lines
+        # errors never end a call: where this agent can hand over (request_human), a person is offered; a "yes" uses that tool
+        offer = any(t.id == "request_human" for t in getattr(context.session.current_agent, "tools", ()))
+        context.session.say(f"{ln.TOOL_UNAVAILABLE} {ln.HUMAN_OFFER}" if offer else ln.TOOL_UNAVAILABLE)
         raise StopResponse()
 
     def _report(self, name: str, outcome: str) -> None:

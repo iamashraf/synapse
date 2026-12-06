@@ -1092,11 +1092,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["admitted_by"] = admitted_by
         if suppressed:  # refusals folded into this row since the last one for the same client and reason
             row["suppressed"] = suppressed
-        if moved and action != "flow":  # the step this action moved the call to rides on the action's own row
-            row["step"] = moved.pop()
-        if deferred is not None:
-            deferred.append(row)
-            return
+        with lock:  # deferred and moved belong to the thread in mutate: an outside row waits, never joins its batch
+            if moved and action != "flow":  # the step this action moved the call to rides on the action's own row
+                row["step"] = moved.pop()
+            if deferred is not None:
+                deferred.append(row)
+                return
         write_rows([row])
 
     def write_rows(rows):
@@ -1113,7 +1114,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         """A chain row for a change no request made (a lapse). Held with the legacy rows until the write it describes commits."""
         row = AuditEvent(kind="system", action=action, decision="ok", rule_id="P-SYS", reason=reason,
                          subject=SubjectRef(listener="internal"), call_id=call["id"], customer=call["customer_id"])
-        deferred.append(row) if deferred is not None else write_rows([row])
+        with lock:  # as in audit: only the thread in mutate may add to its batch
+            deferred.append(row) if deferred is not None else write_rows([row])
 
     def fold_chat(call, reason, count):
         """One row for `count` chat refusals past the audited ones: the reason and the count, never the text."""
@@ -1121,7 +1123,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         row = AuditEvent(kind="system", action="call.chat_send", decision="error", rule_id="P-SYS", reason=reason,
                          subject=SubjectRef(listener="internal"), call_id=call["id"], customer=call["customer_id"],
                          suppressed=count)
-        deferred.append(row) if deferred is not None else write_rows([row])
+        with lock:  # as in audit: only the thread in mutate may add to its batch
+            deferred.append(row) if deferred is not None else write_rows([row])
 
     def fold_left(n):  # refusals folded since the last fold row, for a reason refused n times in all
         return (n - CHAT_AUDITED) % CHAT_FOLD if n > CHAT_AUDITED else 0
@@ -1654,6 +1657,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 raise HTTPException(503, "state unavailable") from None
             finally:
                 rows, deferred = deferred, None
+                moved.clear()  # a step no row took must not ride on the next outside row
             calls[call_id] = work
             write_rows(rows)
             if refusal:

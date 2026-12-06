@@ -653,6 +653,21 @@ def test_a_response_that_lands_after_a_fault_handoff_is_adopted_never_realised(c
     asyncio.run(go())
 
 
+def test_a_transition_limit_answer_after_a_fault_handoff_says_no_trouble_line(clock):
+    async def go():
+        e, c = engine(events=[{"refused": "too_many_transitions", "status": 409}])
+        await e.start()
+        gate = gated(c)
+        t = asyncio.create_task(e.deliver("timeout"))
+        await tick()
+        e.halt()
+        gate.set()
+        await t
+        assert e.session.said == [] and e.holds == 0
+        await e.aclose()
+    asyncio.run(go())
+
+
 def test_an_event_waiting_on_a_reply_report_is_not_posted_after_a_fault_handoff(clock):
     async def go():
         e, c = engine(events=[d("bye", seq=1)])

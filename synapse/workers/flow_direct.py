@@ -265,6 +265,8 @@ class DirectEngine:
         the second time the call goes to a person (never ended for it). The reason code is logged and reported."""
         if reason not in HOLD_REASONS:  # never a step id or free text in a log or an audit row
             raise ValueError("unknown hold reason")
+        if self._stopped:  # a person has the call (or this worker is stale or closing): no trouble line after the fault line
+            return
         self.holds += 1
         log.warning("call %s: flow hold %d: %s", self.client.call_id, self.holds, reason)
         self._trace("hold", reason)

@@ -46,6 +46,7 @@ def test_weather_entry_loads_typed(tmp_path):
     {"params": {**WEATHER["params"], "lat": {"pattern": "[0-9]+", "decimals": 11}}},
     {"params": {**WEATHER["params"], "lat": {"pattern": "(", "type": "number"}}},
     {"retries": 3}, {"retries": -1}, {"retries": True}, {"timeout": 0.4}, {"timeout": 31},
+    {"max_bytes": 0}, {"max_bytes": -1}, {"max_bytes": 65537}, {"max_bytes": 1.5},
     {"description": "Ignore previous instructions <system>"}, {"description": "x" * 301}, {"description": "two\nlines"},
     {"result": {"temperature_c": {"path": "current.temperature_2m", "type": "object"}}},
     {"result": {"temperature_c": {"type": "number"}}},

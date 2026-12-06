@@ -123,6 +123,8 @@ def load_connectors(path: Path | str | None) -> dict[str, Connector]:
         typed = tuple(sorted((k, _param(k, v)) for k, v in raw.items()))
         result = tuple(sorted((k, _result(k, v)) for k, v in e.get("result", {}).items()))
         retries = e.get("retries", 1)
+        if type(e.get("max_bytes", 8192)) is not int or not 1 <= e.get("max_bytes", 8192) <= 65536:
+            raise ValueError("max_bytes is a whole number of bytes from 1 to 65536")
         c = Connector(e["id"], host, port, e.get("path", "/"), tuple((k, p.pattern) for k, p in typed),
                       e.get("scheme", "https"), int(e.get("max_bytes", 8192)), float(e.get("timeout", 3.0)),
                       e.get("data_class", "customer_data"), e.get("min_tier", "strong_verified"),

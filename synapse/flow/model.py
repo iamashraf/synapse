@@ -80,6 +80,8 @@ class AgentStep(_Step):
     entry_line: LineId | None = None
     max_turns: int = Field(ge=1, le=500)
     timeout_s: int = Field(ge=5, le=1800)
+    # one line the agent sees at step entry; left out of the canonical form while empty, so flows without one keep their hash
+    goal: str = Field("", max_length=200, exclude_if=lambda v: not v)
 
 
 class ConfirmStep(_Step):

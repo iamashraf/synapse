@@ -420,6 +420,8 @@ class CallStateClient:
             r = await self._http.post(f"/calls/{self.call_id}/transcript", json={**body, **live}, headers=self._sid())
             if r.status_code == 422 and (live or older is not body):  # a call-state from before these fields (a rolling deploy): the line without them
                 log.warning("call_id=%s event=transcript_fields_refused status=422", self.call_id)
+                if older is not body:  # the reply's check verdicts are lost for this line (an older call-state)
+                    log.warning("call_id=%s event=transcript_checks_dropped", self.call_id)
                 r = await self._http.post(f"/calls/{self.call_id}/transcript", json=older, headers=self._sid())
                 if r.status_code == 204 and truncated:
                     await self.transcript_cut(who)

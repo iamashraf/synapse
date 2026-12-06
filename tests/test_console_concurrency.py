@@ -1,11 +1,15 @@
 """Races between requests: each test forces one interleaving with an injected hook, never with sleeps."""
+import asyncio
+import re
 import threading
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
-from console_fixtures import ORIGIN, PW, Env
+from console_fixtures import CALL, ORIGIN, PW, Env, calls_env
 from synapse.console import events, users as users_mod
+from synapse.console.auth import Subject
 
 NEW = "my fresh passphrase 42"
 
@@ -96,3 +100,51 @@ def test_two_publishers_are_delivered_in_id_order(live):
     for cb, args in loop.queued:
         cb(*args)
     assert [f.id for f in sub.drain()] == [1, 2]
+
+
+# ---- streams called straight through their route function, so a test controls when the body runs --------------------
+def route(app, path):
+    flat = [s for r in app.routes for s in (r.original_router.routes if hasattr(r, "original_router") else [r])]
+    return next(r.endpoint for r in flat if getattr(r, "path", None) == path)
+
+
+def request(app, path, headers=()):
+    return Request({"type": "http", "app": app, "method": "GET", "path": path, "query_string": b"",
+                    "headers": [(k.encode(), v.encode()) for k, v in headers]})
+
+
+def subject(env, c):
+    return Subject(env.app.state.ctx.users.get(c.id), c.cookies.get("__Host-session"), c.csrf)
+
+
+def test_a_live_view_whose_body_never_starts_still_unsubscribes(tmp_path):
+    env = calls_env(tmp_path)
+    env.cs.start()
+    hub, path = env.app.state.hub, f"/api/calls/{CALL}/live"
+
+    async def go():
+        resp = await route(env.app, "/api/calls/{call_id}/live")(call_id=CALL, request=request(env.app, path), who=subject(env, env.sup))
+        assert hub.subs
+        await resp.background()  # the response ended before its body ran
+    asyncio.run(go())
+    assert not hub.subs and not hub.streams
+
+
+def test_events_replay_goes_out_before_a_frame_delivered_during_the_first_yield(tmp_path):
+    env = calls_env(tmp_path)
+    hub = env.app.state.hub
+    for _ in range(2):
+        hub.publish("call.step", {"id": CALL})
+
+    async def go():
+        resp = await route(env.app, "/api/events")(request=request(env.app, "/api/events", [("last-event-id", "0")]),
+                                                    who=subject(env, env.sup))
+        body = resp.body_iterator
+        assert (await anext(body)).startswith("retry")
+        hub.publish("call.step", {"id": CALL})
+        await asyncio.sleep(0)  # one loop turn: the scheduled delivery runs
+        out = [await anext(body) for _ in range(3)]
+        await body.aclose()
+        await resp.background()
+        return [int(re.match(r"id: (\d+)", f).group(1)) for f in out]
+    assert asyncio.run(go()) == [1, 2, 3]

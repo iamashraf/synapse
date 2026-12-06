@@ -613,8 +613,12 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
                 hub.unsubscribe(sub)
                 lease.release()
 
+        def end() -> None:  # also when the body never starts: unsubscribe and release are idempotent
+            hub.unsubscribe(sub)
+            lease.release()
+
         return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
-                                 background=BackgroundTask(lease.release))
+                                 background=BackgroundTask(end))
 
     @r.get("/events", response_class=Response, responses={200: {"description": "Server-sent events", "content": {
         "text/event-stream": {"schema": {"type": "string"}}}}})
@@ -627,14 +631,14 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
             sub = None
             try:
                 sub, replay, reset = hub.subscribe(last, invalid)
+                if len(replay) <= calls.queue_size:
+                    sub.frames[:0] = replay  # ahead of any live frame delivered while this generator yields
                 yield "retry: 2000\n\n"
                 if reset:
                     yield _sse(events.Event(None, "reset", {}))
                 if len(replay) > calls.queue_size:
                     yield _sse(events.Event(None, "reset", {}))
                     return
-                for ev in replay:
-                    sub.frames.append(ev)
                 pinged = time.monotonic()
                 while ctx.sessions.peek(who.sid) and ctx.users.get(who.user.id):
                     sub.wake.clear()

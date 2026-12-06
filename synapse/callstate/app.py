@@ -60,7 +60,7 @@ from synapse.policy.model import CallFacts, Resource
 from synapse.policy.conditions import CARDLESS
 from synapse.policy.routes import CALLSTATE_ROUTES, ESCALATION_ROUTES, RouteSpec
 from synapse.policy import agent_identity
-from synapse.policy.service import PEER_AGENT, Decider, DecisionGuard, _app_keys, check_alignment, check_routes
+from synapse.policy.service import PEER_AGENT, Decider, DecisionGuard, check_alignment, check_routes
 from synapse.tls import policies
 from synapse.tls.clients import _check, livekit_session
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
@@ -797,15 +797,12 @@ ENROL_SAMPLES = 3  # clips averaged into one template (piece 11 plan)
 FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}", "POST /calls/{call_id}/chat/expect", "POST /calls/{call_id}/chat/voice",
              "POST /calls/{call_id}/caller/chat/verify/start", "POST /calls/{call_id}/caller/chat/verify/code", "GET /calls/{call_id}/caller/demo-phone"}  # rows whose route exists only behind an env flag
 
-# shortcut: rows merged ahead of their route (the chat lineage); create_app drops one whose route is absent. Empty it once the route lands
-PENDING_ROWS: set[str] = set()
-
 
 def policy_for(app) -> dict:
     """The shared table, minus a MOUNT entry for a mount this app does not have (no SDK_DIST) and the test-posture route when absent."""
     mounts = {f"MOUNT {r.path or '/'}" for r in app.routes if type(r).__name__ == "Mount"}
     return {k: v for k, v in policies.CALLSTATE.items()
-            if (not k.startswith("MOUNT ") or k in mounts) and (k not in FLAG_ROWS | PENDING_ROWS or k in app.state.routes)
+            if (not k.startswith("MOUNT ") or k in mounts) and (k not in FLAG_ROWS or k in app.state.routes)
             and (k not in ESCALATION_ROUTES or k in app.state.routes)}
 
 
@@ -3534,7 +3531,5 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     web = Path(__file__).resolve().parent.parent / "web"
     if web.is_dir():
         app.mount("/", StaticFiles(directory=web, html=True))
-    for key in PENDING_ROWS - _app_keys(app):  # a pending row's route is not on this branch yet: no row for it here
-        routes.pop(key, None)
     check_registered(app)
     return app

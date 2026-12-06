@@ -4,7 +4,6 @@ render_tool_result. The worker holds no key, no report credential and no route t
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient
@@ -305,7 +304,3 @@ class ClaudeForced:
         if block is None:
             raise ModelRejected("no tool call")
         return ModelReply(tools.from_wire(block.name), dict(block.input), client.used)
-
-
-def now_utc() -> datetime:
-    return datetime.now(UTC)

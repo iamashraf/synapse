@@ -23,7 +23,6 @@ from synapse.providers.config import ConfigError
 
 DEADLINE_S, LEASE_S = 90, 30
 ROLES = ("agent", "supervisor")
-EDITABLE = ("card",)  # the fields of a reviewed tool a person may change; each is a closed choice
 
 
 @dataclass(frozen=True)

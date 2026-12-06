@@ -37,36 +37,11 @@ def test_create_app_refuses_a_route_missing_from_the_pinned_identity_table(tmp_p
         make_app(tmp_path)
 
 
-def _later_row(monkeypatch, key, pending=True):
-    """A row in both tables for a route this app does not have, listed as pending or not."""
-    from synapse.callstate import app as app_mod
+def test_a_row_whose_route_is_absent_stops_startup(tmp_path, monkeypatch):
     from synapse.policy.routes import CALLSTATE_ROUTES, RouteSpec
     from synapse.tls import policies
+    key = "POST /calls/{call_id}/later"
     monkeypatch.setitem(CALLSTATE_ROUTES, key, RouteSpec("call.chat_send", frozenset({"public"})))
     monkeypatch.setitem(policies.CALLSTATE, key, frozenset({"browser"}))
-    if pending:
-        monkeypatch.setattr(app_mod, "PENDING_ROWS", app_mod.PENDING_ROWS | {key})
-
-
-def test_a_pending_row_whose_route_is_absent_does_not_stop_startup(tmp_path, monkeypatch):
-    from synapse.callstate.app import policy_for
-    from synapse.tls.asgi import check_policy
-    _later_row(monkeypatch, "POST /calls/{call_id}/later")
-    app = make_app(tmp_path)
-    assert "POST /calls/{call_id}/later" not in app.state.routes and "POST /calls/{call_id}/later" not in policy_for(app)
-    check_policy(app, policy_for(app))  # the TLS listener's own strict check passes too
-
-
-def test_a_stale_row_not_listed_as_pending_still_stops_startup(tmp_path, monkeypatch):
-    _later_row(monkeypatch, "POST /calls/{call_id}/later", pending=False)
     with pytest.raises(ValueError, match=r"entries with no route: \['POST /calls/\{call_id\}/later'\]"):
-        make_app(tmp_path)
-
-
-def test_a_registered_route_with_no_row_stops_startup_even_when_listed_as_pending(tmp_path, monkeypatch):
-    from synapse.callstate import app as app_mod
-    from synapse.policy.routes import CALLSTATE_ROUTES
-    monkeypatch.setattr(app_mod, "PENDING_ROWS", app_mod.PENDING_ROWS | {"GET /calls/{call_id}/state"})
-    monkeypatch.delitem(CALLSTATE_ROUTES, "GET /calls/{call_id}/state")
-    with pytest.raises(ValueError, match=r"routes with no entry: \['GET /calls/\{call_id\}/state'\]"):
         make_app(tmp_path)

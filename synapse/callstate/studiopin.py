@@ -8,7 +8,6 @@ studio agent (AgentView); the worker rebuilds the prompt and must get the same s
 from collections.abc import Mapping
 
 from synapse import specialists
-from synapse.policy.agent_view import AgentView  # noqa: F401  (re-exported for call-state)
 from synapse.studio import catalogue
 from synapse.studio.activeset import ActiveSet
 from synapse.studio.compose import compose_studio

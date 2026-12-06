@@ -118,7 +118,7 @@ def test_providers_toml_mounted_read_only_into_agent_and_control_only():
     s = compose_dict()["services"]
     for name, d in s.items():
         has = [m for m in mounts(d) if m.split(":")[1:2] == [TOML] or m.split(":")[1:2] == [RESULTS]]
-        if name in ("agent", "control"):
+        if name in ("agent", "observer"):
             assert sorted(m.split(":")[1] for m in has) == sorted([RESULTS, TOML]), name
             assert all(m.endswith(":ro") for m in has), name
         else:

@@ -133,6 +133,8 @@ class Engine:
     async def _run(self, job: TurnJob, name: str, prompt: str, call) -> tuple[Observation, str | None, str | None]:
         """No prompt or no model: the status says so and no model is called."""
         model = self._m(name)
+        if getattr(self.cs, "forbidden", False):  # nothing judged could be recorded: spend nothing
+            return Observation(prompt, error="NoIdentity"), None, None
         if prompt not in self.prompts:
             return Observation(prompt, error="NoPrompt"), None, None
         if model is None:
@@ -213,6 +215,8 @@ class Engine:
         (which masks it again and forwards the score to Langfuse). Its cost is booked under role "reviewer". Never raises."""
         job = TurnJob(call_id, 0, "", "", "", [], "", True, {})
         try:
+            if getattr(self.cs, "forbidden", False):
+                return "error"
             if "reviewer" not in self.prompts or self._m("reviewer") is None:
                 status = "no_prompt" if "reviewer" not in self.prompts else "no_model"
                 await self.cs.post_review(call_id, {"status": status})

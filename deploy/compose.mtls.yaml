@@ -177,7 +177,7 @@ services:
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/studio-assistant-client:/run/synapse/tls/client:ro
 
-  # the observer (profile `observer`): its own client certificate, the only identity the policy lets write signals
+  # the observer: its own client certificate, the only identity the policy (P36) lets read the feed and write signals, coverage and reviews
   observer:
     environment:
       <<: *tls

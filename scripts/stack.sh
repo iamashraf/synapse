@@ -660,7 +660,7 @@ reset() {
 # Volumes are removed by explicit name only (compose project "synapse"), never by pattern or label. The Langfuse
 # instance is shared with other tenants, so its five volumes are not in SYNAPSE_VOLUMES.
 # tests/test_stack_script.py keeps both lists equal to the volumes in deploy/compose*.yaml.
-SYNAPSE_VOLUMES="fixed_audio callstate_state knowledge-data callstate-audit studio-data studio-audit studio-published console_data tools-export tools-audit customer_data usage_summary retrieval_cfg"
+SYNAPSE_VOLUMES="fixed_audio observer-state callstate_state knowledge-data callstate-audit studio-data studio-audit studio-published console_data tools-export tools-audit customer_data usage_summary retrieval_cfg"
 LANGFUSE_VOLUMES="langfuse_postgres_data langfuse_clickhouse_data langfuse_clickhouse_logs langfuse_minio_data langfuse_redis_data"
 remove_volumes() {
   for v in "$@"; do
@@ -875,7 +875,7 @@ netns_sharers() {
 # Additive: only `up -d --no-deps --force-recreate` on the named services, so new secret files and env values reach them.
 # One exception: console under STACK_CONSOLE_TLS=1 first has its stateless console-tls sidecar removed by name, then both are created,
 # parent first (restart_langfuse.sh's order; a restart would not do here, since podman cannot replace a parent its sidecar holds).
-# Any compose service name works ($SERVICES omits console and observer). The caller's STACK_DEMO, STACK_MTLS and STUDIO_USE_ANT_LOGIN pick the overlays.
+# Any compose service name works ($SERVICES omits console and observer, which `up` starts too). The caller's STACK_DEMO, STACK_MTLS and STUDIO_USE_ANT_LOGIN pick the overlays.
 recreate() {
   [ $# -gt 0 ] || usage
   [ "${STACK_OTEL:-0}" = 1 ] && otel_gate  # first, as in up
@@ -902,7 +902,7 @@ recreate() {
     list="$list $s"
   done
   # as in up: recreating call-state or a worker onto a newer image alone would leave the others on older code
-  case " $list " in *" callstate "* | *" console "* | *" memory "* | *" agent "*)
+  case " $list " in *" callstate "* | *" console "* | *" memory "* | *" agent "* | *" observer "*)
     app_image_ids
     if app_image_stale "$have" "$want"; then
       stale_image_refusal

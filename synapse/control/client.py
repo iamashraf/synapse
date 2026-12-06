@@ -25,6 +25,9 @@ class CallStateControl:
         self._http = httpx.AsyncClient(base_url=base_url, timeout=TIMEOUT_S, transport=transport)
         self._token = token
         self.refused = 0  # posts that did not land, since start: a counter the logs carry
+        # call-state refused a write with 403: this service has no identity it accepts (no mTLS client certificate). The
+        # engine then calls no model, since nothing it judged could be recorded; a restart with the certificate clears it.
+        self.forbidden = False
 
     async def _send(self, method: str, path: str, **kw) -> httpx.Response:
         """One retry after 0.3 s on a connection error or a 5xx; the second failure raises or returns the 5xx."""
@@ -48,6 +51,10 @@ class CallStateControl:
             r = await self._send(method, f"/calls/{call_id}/{path}", json=body, headers={"X-Control-Token": self._token})
             if not r.is_success:  # loud: an intervention that did not land must never look like one that did
                 self.refused += 1
+                if r.status_code == 403 and not self.forbidden:
+                    self.forbidden = True
+                    log.error("call-state refused this service's writes (403): no observer identity (mTLS off?). "
+                              "No model calls until a restart with the observer certificate")
                 log.error("control post refused: route=%s status=%s call=%s refused_total=%d", what, r.status_code, call_id, self.refused)
                 return None
             return r

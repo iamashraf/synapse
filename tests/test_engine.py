@@ -395,3 +395,16 @@ def test_a_review_that_cannot_run_says_why(mem, prompts, review, status):
     eng, posts, _, _ = build(mem, RoutedSDK(ReviewOut=REVIEW), prompts=prompts, review=review)
     assert asyncio.run(eng.review("c1")) == status
     assert f"review:{status}" in kinds(posts)
+
+
+def test_once_call_state_refuses_its_writes_no_model_is_called(mem):
+    """Without the observer certificate (mTLS off) call-state answers 403: nothing judged could land, so nothing is spent."""
+    sdk = RoutedSDK(GuardOut=guard("none"), SentimentOut=sentiment("calm"))
+    cs = CallStateControl("http://callstate.test", TOKEN, transport=httpx.MockTransport(lambda r: httpx.Response(403)))
+    provider, _ = mem
+    eng = Engine(ObserverModel(sdk, PROMPTS), cs, Sink(), provider.get_tracer("t"), PROMPTS)
+    asyncio.run(eng.handle(job()))
+    first = len(sdk.calls)
+    assert cs.forbidden and first in (1, 2)  # the first 403 can land before the other observer starts
+    assert asyncio.run(eng.handle(job(turn=2))) == {"guard": "error", "sentiment": "error"} and len(sdk.calls) == first
+    assert asyncio.run(eng.review("c1")) == "error"

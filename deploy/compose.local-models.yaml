@@ -53,6 +53,9 @@ services:
     environment:
       <<: *local-env
     volumes:
+      # same target as the base file's read-only login mount, so this replaces it: an empty folder, no login
+      - type: tmpfs
+        target: /home/app/.config/anthropic
       - ./providers.local.toml:/app/deploy/providers.local.toml:ro
       - ../results/providers:/app/results/providers:ro
     depends_on:

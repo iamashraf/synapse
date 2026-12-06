@@ -399,7 +399,8 @@ def mounts_claude(name: str) -> bool:
 
 
 def test_only_the_worker_mounts_the_claude_login_and_the_assistant_mounts_only_its_own_key_file():
-    assert [s for s in services() if mounts_claude(s)] == ["agent"]
+    assert [s for s in services() if mounts_claude(s)] == ["agent", "observer"]
+    assert "${HOME}/.config/anthropic:/home/app/.config/anthropic:ro" in svc("observer")["volumes"]  # read-only there
     vols = svc(A)["volumes"]
     key = [v for v in vols if v.endswith(":/run/studio/anthropic_key:ro")]
     assert key and key[0].startswith("${STUDIO_ANTHROPIC_KEY_FILE:-/dev/null}")  # unset mounts /dev/null: no key

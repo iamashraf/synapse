@@ -188,3 +188,29 @@ def test_the_gate_drops_every_turn_of_a_faulted_call_even_a_cancel(text):
 def test_new_lines_are_fixed_lines():
     assert {lines.FAULT_HANDOFF, lines.FAULT_RETRY, lines.FAULT_GAVE_UP} <= set(lines.fixed_lines())
     assert "Goodbye" not in lines.FAULT_GAVE_UP
+
+
+def test_a_faulted_calls_failed_transfer_in_the_worker_is_tried_again_not_ended(monkeypatch):
+    """The worker's mode hook: a faulted call back with the assistant (a queue timeout, a lost connection, a hand-back) gets
+    the retry line and one more attempt; the job is not ended."""
+    from session_harness import fake_job_ctx, run_shutdown
+    from synapse.workers import agent
+    from synapse.workers.human import FaultHandoff
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    ctx = fake_job_ctx(monkeypatch)
+    box, built = [], agent.build_session
+    monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
+
+    async def go():
+        await agent.entrypoint(ctx)
+        deps = box[0]
+        deps.fault = FaultHandoff()
+        deps.fault.tries = 1
+        deps.pump.on_mode("waiting")
+        deps.pump.on_mode("active")
+        await asyncio.sleep(0.05)  # the retries run on the instant clock
+        reason = ctx.shutdown_reason
+        await run_shutdown(ctx)
+        return reason, deps
+    reason, deps = asyncio.run(go())
+    assert reason is None and lines.FAULT_RETRY in ctx.said and deps.fault.tries == FAULT_TRIES and deps.end_reason == ""

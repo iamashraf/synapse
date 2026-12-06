@@ -113,6 +113,15 @@ def test_a_proxy_closing_mid_handshake_is_an_outcome_not_raised():
     assert (out.status, out.reason, out.attempts) == ("unavailable", "tool_failed", 1)
 
 
+def test_a_raising_gate_is_an_outage_not_a_refusal_and_never_attempts():
+    class Down(World):
+        async def gate(self):
+            raise OSError("call-state down")
+    w = Down(b"never")
+    out = go(spec(), w)
+    assert (out.status, out.reason, out.attempts, w.timeouts) == ("unavailable", "tool_gate_unavailable", 0, [])
+
+
 def test_ok_carries_the_typed_result():
     from tests.test_tool_spec import weather
     from synapse.tools.spec import shape

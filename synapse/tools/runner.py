@@ -1,6 +1,6 @@
 """The wrapper every connector call goes through: one gate, then attempts inside one deadline, a retry only for a read on a
-transient fault, and a typed outcome. An attempt or parse fault never raises, so the caller always has an outcome to audit;
-a gate fault does raise (no attempt is made) and the caller audits it. Reasons: tool_unavailable is a transient fault (connect
+transient fault, and a typed outcome. Nothing raises, so the caller always has an outcome to audit; a raising gate is
+tool_gate_unavailable. Reasons: tool_unavailable is a transient fault (connect
 error, timeout, 502/503/504, spent deadline: what the breaker counts); tool_failed is anything else that failed (4xx, egress
 refused, too large, an unexpected error)."""
 import asyncio
@@ -15,6 +15,7 @@ from .spec import BadShape, ToolOutcome, ToolSpec
 log = logging.getLogger(__name__)
 BACKOFF = 0.2  # seconds before the first retry, doubled for the next
 JITTER = 0.1
+OUTAGES = frozenset({"tool_breaker_open", "tool_gate_unavailable"})  # gate answers that are an outage, not a refusal
 
 
 class Retryable(Exception):
@@ -32,8 +33,13 @@ class Fatal(Exception):
 async def run(spec: ToolSpec, *, gate: Callable[[], Awaitable[str | None]], attempt: Callable[[float], Awaitable[bytes]],
               parse: Callable[[bytes], BaseModel | str], sleep=asyncio.sleep, rand=random.random) -> ToolOutcome:
     """gate() returns None to allow, else a refusal code; it runs once per logical call, so a retry never spends the cap again."""
-    if (reason := await gate()) is not None:
-        return ToolOutcome(status="unavailable" if reason == "tool_breaker_open" else "refused", reason=reason, attempts=0)
+    try:
+        reason = await gate()
+    except Exception:  # call-state unreachable or broken: an outage, not a refusal
+        log.warning("tool %s: gate unavailable", spec.name)
+        reason = "tool_gate_unavailable"
+    if reason is not None:
+        return ToolOutcome(status="unavailable" if reason in OUTAGES else "refused", reason=reason, attempts=0)
     tries = spec.retries + 1 if spec.side_effect == "read" else 1  # a write never runs twice
     slot, n = spec.timeout_s / tries, 0
     try:

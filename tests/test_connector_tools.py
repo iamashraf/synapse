@@ -417,7 +417,7 @@ def test_gate_error_fails_closed(tmp_path, monkeypatch):  # mutant: an exception
             raise OSError("down")
     for client in (Down(), None):
         assert run(connector_tools.from_env(client=client).call("lookup_crm", "c1", {"cid": "C1001"})) == "That tool is not available."
-    assert w.hits == [] and audit_rows(tmp_path)[-1]["reason"] == "tool_denied"
+    assert w.hits == [] and [r["reason"] for r in audit_rows(tmp_path)] == ["tool_gate_unavailable"] * 2  # an outage, not a denial
 
 
 @pytest.mark.parametrize("reply", [b"HTTP/1.1", b"HTTP/1.1 200 " + b"x" * 70000])

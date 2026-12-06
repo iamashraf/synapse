@@ -9,9 +9,10 @@ from synapse.workers.common import safe_tool_result
 
 log = logging.getLogger(__name__)
 
-def bank_down(context: RunContext[CallDeps]):
+def bank_down(context: RunContext[CallDeps], error: BaseException | None = None):
     """Call-state is unreachable: code says the fixed line and the model says nothing more (as KNOWLEDGE_DOWN)."""
-    log.warning("call %s: bank_down code=bank_unreachable", getattr(context.userdata, "call_id", "?"))  # fixed code, never the error text
+    log.warning("call %s: bank_down code=bank_unreachable error=%s", getattr(context.userdata, "call_id", "?"),
+                type(error).__name__ if error else "-")  # fixed code and the class, never the error text
     context.session.say(context.userdata.lines.BANK_DOWN)
     raise StopResponse()
 
@@ -26,8 +27,8 @@ class AccountTools:
         try:
             async with self.checking(context):
                 r = await context.userdata.client.get_balance()
-        except Exception:
-            bank_down(context)
+        except Exception as e:
+            bank_down(context, e)
         return self._refusal(r) if "refused" in r else f"The balance is {r['balance']} pounds."
 
     @function_tool
@@ -37,8 +38,8 @@ class AccountTools:
         try:
             async with self.checking(context):
                 r = await context.userdata.client.list_transactions()
-        except Exception:
-            bank_down(context)
+        except Exception as e:
+            bank_down(context, e)
         if "refused" in r:
             return self._refusal(r)
         return safe_tool_result("\n".join(f"{t['txn']}: {t['posted']}, {t['amount']}, {t['description']}" for t in r["transactions"]))

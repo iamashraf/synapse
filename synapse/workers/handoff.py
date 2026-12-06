@@ -128,13 +128,13 @@ class RollingSummary:
         """True when the stored summary and the last `tail` spoken lines cover the whole call, after one request if they
         do not (the one in flight is waited for first). False after a forget or a failed request."""
         if self._task is not None and not self._task.done():
-            await asyncio.gather(self._task, return_exceptions=True)
+            await asyncio.gather(self._task, return_exceptions=True)  # noqa: BLE001 _write logs every failure; only restart()'s cancel arrives
         spoken = self._spoken()
         if len(spoken) - self.covered <= tail:
             return True
         if self._forgotten():
             return False
-        await asyncio.gather(self._request(spoken), return_exceptions=True)
+        await asyncio.gather(self._request(spoken), return_exceptions=True)  # noqa: BLE001 _write logs every failure; only restart()'s cancel arrives
         return len(spoken) - self.covered <= tail
 
     def current(self, tail: int) -> bool:

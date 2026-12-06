@@ -5,6 +5,7 @@ import logging
 
 from livekit.agents import Agent, AgentTask, StopResponse
 
+from synapse.errlog import task_failed
 from synapse.flow import classifier
 from synapse.flow.catalogue import DEFAULT as CATALOGUE
 from synapse.workers import lines, pace
@@ -60,6 +61,7 @@ class StepRealiser:
         t = asyncio.create_task(coro)
         self.background.add(t)
         t.add_done_callback(self.background.discard)
+        t.add_done_callback(task_failed("flow step task"))
 
     async def entered(self, step: str, after=None) -> None:
         """Tell call-state this step's entry effects are done (once its line has played, when it has one)."""
@@ -78,6 +80,8 @@ class StepRealiser:
             log.warning("could not post flow started: %s", type(e).__name__)
 
     async def enter(self, view: PositionView, session, *, first: bool = False) -> None:
+        if getattr(self.engine, "_stopped", False):  # halted (a fault handoff) after a LangGraph run was queued: nothing is realised
+            return
         self._ask = None
         if view.step in pace.DIGIT_STEPS and session is not None and session.userdata.digit_pace is not None:
             session.userdata.digit_pace.arm()  # the caller is about to read digits
@@ -145,17 +149,26 @@ class StepRealiser:
         if (await session.say(text)).interrupted and repeat:
             await session.say(text)
 
+    def _left(self, view: PositionView) -> bool:
+        """The engine moved on from `view` (call-state moved it while a line played): that step acts no more."""
+        return (self.engine.view.step, self.engine.view.seq) != (view.step, view.seq)
+
     async def _say(self, view: PositionView, session) -> None:
         if not view.effects_done:  # a redispatch to a line already said does not say it again
             await self._speak(session, view.line, repeat=view.required)
+            if self._left(view):
+                return
             await self.entered(view.step)
         await self._deliver("ok", view)
 
     async def _collect(self, view: PositionView, session) -> None:
         if not view.effects_done:
             await self._speak(session, view.prompt_line)
+            if self._left(view):
+                return
             await self.entered(view.step)
-        self._ask = {"view": view, "session": session, "asks": 1}
+        if not self._left(view):
+            self._ask = {"view": view, "session": session, "asks": 1}
 
     @property
     def listening(self) -> bool:
@@ -164,34 +177,38 @@ class StepRealiser:
     async def heard(self, text: str) -> bool:
         """The caller's next turn, while a collect waits: a code classifier picks a label of the step's closed set (or
         `unclear`), and only that label is posted. False when no collect is open."""
-        ask, self._ask = self._ask, None
+        ask = self._ask
         if ask is None:
             return False
-        if ask.get("ended"):  # the closing line is playing: later turns are taken and dropped
-            self._ask = ask
+        if ask.get("ended") or ask.get("busy"):  # the closing line is playing, or an answer is posted: later turns are taken and dropped
             return True
         view = ask["view"]
         label = classifier.classify(text, dict(view.options))
         if label == "unclear" and ask["asks"] < view.tries:
-            ask["asks"] += 1
-            self._ask = ask  # open again before the line is said: the next turn may come as soon as it ends
+            ask["asks"] += 1  # still open while the line is said: the next turn may come as soon as it ends
             await self._speak(ask["session"], view.prompt_line)
             return True
-        if not await self._deliver(label if label == "unclear" else f"choice_{label}", view):
-            if (self.engine.view.step, self.engine.view.seq) != (view.step, view.seq):
-                return True  # call-state took the answer; only realising the next step failed (logged)
-            self._ask = ask  # the step keeps the caller's turns: a collect answer never reaches the model
-            if ask.get("failed"):  # twice: call-state cannot take the answer; the call goes to a person as a second flow hold does
-                ask["ended"] = True
-                start_fault_handoff(ask["session"].userdata, ask["session"])
-                return True
-            ask["failed"] = True
-            await ask["session"].say(lines.MODEL_TROUBLE)  # "...or say that again": the repeat comes back here
+        ask["busy"] = True  # held while the answer is posted: a turn meanwhile is the step's, never the model's
+        try:
+            ok = await self._deliver(label if label == "unclear" else f"choice_{label}", view)
+        finally:
+            ask["busy"] = False
+        if ok or self._left(view):
+            if self._ask is ask:  # the next step may already have opened its own
+                self._ask = None
+            return True  # on a failure: call-state took the answer; only realising the next step failed (logged)
+        # the step keeps the caller's turns: a collect answer never reaches the model
+        if ask.get("failed"):  # twice: call-state cannot take the answer; the call goes to a person as a second flow hold does
+            ask["ended"] = True
+            start_fault_handoff(ask["session"].userdata, ask["session"])
+            return True
+        ask["failed"] = True
+        await ask["session"].say(lines.MODEL_TROUBLE)  # "...or say that again": the repeat comes back here
         return True
 
     async def _deliver(self, event: str, view: PositionView) -> bool:
         try:
-            await self.engine.deliver(event)
+            await self.engine.deliver(event, at=view)
             return True
         except Exception as e:  # the type only: a refused event leaves the call-state position as it is
             log.warning("call %s: step %s event %s not delivered: %s", self.client.call_id, view.step, event, type(e).__name__)

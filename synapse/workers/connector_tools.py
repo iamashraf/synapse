@@ -16,6 +16,7 @@ import os
 import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
 
@@ -50,6 +51,14 @@ BAD_PARAMS = "Those details were not valid for this tool."
 _AUDIT_OUTCOME = {"ok": "success", "refused": "refused", "unavailable": "error", "unknown": "error"}
 _DECISION = {"success": "ok", "refused": "deny", "error": "error"}
 _CHAINS: dict[tuple[str, int], Chain] = {}  # one open Chain per (root, process); a forked child must not reuse the parent's
+_POOLS: dict[int, ThreadPoolExecutor] = {}  # per process, for the same reason
+
+
+def audit_pool() -> ThreadPoolExecutor:
+    """The process's one audit writer thread: rows keep their order, and the event loop never waits on a write's fsyncs."""
+    if (pool := _POOLS.get(os.getpid())) is None:
+        pool = _POOLS[os.getpid()] = ThreadPoolExecutor(1, thread_name_prefix="audit")
+    return pool
 
 
 class ChainAudit:
@@ -103,6 +112,11 @@ class ConnectorRuntime:
             log.error("tool audit unavailable: %s", type(e).__name__)
             raise Refused("tool_failed") from None
 
+    async def _audited(self, outcome, reason, call_id, tool):
+        """_audit on the audit thread; its Refused still reaches the caller (fail closed). Shielded: a barge-in that cancels
+        the call never cancels its queued row."""
+        await asyncio.shield(asyncio.get_running_loop().run_in_executor(audit_pool(), self._audit, outcome, reason, call_id, tool))
+
     def visible(self, name: str, call_id: str) -> Connector | None:
         """The connector behind `name` if this call may use the tool now. Any doubt (unreadable state) hides it, audited."""
         try:
@@ -139,8 +153,8 @@ class ConnectorRuntime:
         when it has a context (a live session); without one (a direct call) it returns that line as text."""
         t0, span = time.perf_counter(), {"synapse.tool.outcome": "error"}  # codes only: never args or result
         try:
-            if (conn := self.visible(name, call_id)) is None:
-                self._audit("refused", "tool_inactive", call_id, name)
+            if (conn := await asyncio.to_thread(self.visible, name, call_id)) is None:  # a file read, maybe an audit row: off the loop
+                await self._audited("refused", "tool_inactive", call_id, name)
                 span.update({"synapse.tool.outcome": "refused", "synapse.tool.reason": "tool_inactive"})
                 return "That tool is not available."
             return await self._run(name, call_id, conn, args, context, span)
@@ -154,7 +168,7 @@ class ConnectorRuntime:
     async def _run(self, name: str, call_id: str, conn: Connector, args, context: RunContext | None, span: dict) -> str:
         spec = connector_spec(name, conn)
         if (params := check_params(spec, conn, args)) is None:  # nothing is coerced: "40.7" for a number is refused here
-            self._audit("refused", "tool_bad_params", call_id, name)
+            await self._audited("refused", "tool_bad_params", call_id, name)
             span.update({"synapse.tool.outcome": "refused", "synapse.tool.reason": "tool_bad_params"})
             return BAD_PARAMS
         path = conn.path.format(**{k: quote(v, safe="") for k, v in params.items()})
@@ -187,7 +201,7 @@ class ConnectorRuntime:
             if granted or asking:  # only a transient fault counts against the breaker (a 404 means the host answered)
                 self._report(name, req, "cancelled" if cancelled or not granted else
                              "unavailable" if out is None or out.reason == "tool_unavailable" else "ok")
-        self._audit(_AUDIT_OUTCOME[out.status], out.reason, call_id, name)
+        await self._audited(_AUDIT_OUTCOME[out.status], out.reason, call_id, name)
         span.update({"synapse.tool.outcome": out.status, "synapse.tool.reason": out.reason, "synapse.tool.attempts": out.attempts})
         if out.status == "ok":
             if isinstance(out.data, str):
@@ -289,7 +303,7 @@ def registered(name: str | None, env=os.environ) -> bool:
     """Whether `name` is a tool in the console's export, in any state (admin data, never model text). Any doubt: False."""
     try:
         return any(t["name"] == name for t in json.loads(Path(env["TOOLS_EXPORT"]).read_text())["tools"])
-    except Exception:  # unset, unreadable or malformed
+    except (KeyError, OSError, ValueError, TypeError):  # unset, unreadable or malformed
         return False
 
 
@@ -328,8 +342,8 @@ def _disabled(call_id: str, e: Exception) -> None:
     log.error("connector tools disabled: %s", type(e).__name__)
     try:
         audit_sink(os.environ).write("worker", "tools.call", "tool:*", "refused", call_id=call_id, reason="tool_config_invalid")
-    except Exception:
-        pass  # the log line above is what is left
+    except Exception as e:  # the log line above is what is left
+        log.error("connector tools: the refusal audit row was not written: %s", type(e).__name__)
 
 
 def runtime(call_id: str, client) -> ConnectorRuntime | None:

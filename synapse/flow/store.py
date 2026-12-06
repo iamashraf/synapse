@@ -3,6 +3,7 @@
 A version file is immutable once added. A state change is written to registry.json first and to the audit log second;
 if the audit write fails the registry is put back, so no change exists without its row. Every action names an actor
 and a channel (`shell` until the studio exists)."""
+import contextlib
 import hashlib
 import json
 import os
@@ -375,7 +376,8 @@ def add_candidate(flow: str, text: str, *, fmt: Literal["yaml", "json"], actor: 
     except BaseException:
         path.unlink(missing_ok=True)
         if made_dir:
-            path.parent.rmdir()
+            with contextlib.suppress(OSError):  # a folder another writer filled stays; the real error is what is raised
+                path.parent.rmdir()
         raise
     return Change(flow, version, None, "candidate", (path, _registry_path(root)),
                   f"flows: {flow} {version} added as candidate")

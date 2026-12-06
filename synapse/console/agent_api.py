@@ -4,6 +4,7 @@ The staff token proves the gateway; X-Staff-User is the session's user name, nev
 Presence, accept, decline, say, end (hand back), end call, restore (mine), leaving, wrap-up and transfer are audited (an attempt row before call-state is asked, so an audit outage
 blocks the change, then the outcome). Accept's LiveKit token goes to the caller untouched and is never logged.
 """
+import asyncio
 import hashlib
 import json
 import logging
@@ -20,7 +21,7 @@ from synapse.ids import HEX32 as CALL_ID
 from synapse.interventions import COACH_NOTES, HandBack, Page, Presence, RoutingMode
 
 from . import masking
-from .auth import Subject, audit, require
+from .auth import Subject, audit_off, require
 from .calls_api import SEEN_MAX, CallsConfig, Name, Stamp, _cause, _down as _calls_down
 from .callstate_client import OWN_REFUSALS, REFUSALS, CallStateDown, Refused
 from .errors import ApiError
@@ -190,21 +191,21 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def proxy(request: Request, who: Subject, method: str, path: str, body: dict | None = None,
                     audited: str | None = None, role: str | None = None, call_id: str | None = None, action: str = ACTION) -> dict:
         if audited:
-            audit(request.app.state.ctx, who.user.id, audited, request.url.path, "attempt", "ok", call_id=call_id, role=who.user.role)
+            await audit_off(request.app.state.ctx, who.user.id, audited, request.url.path, "attempt", "ok", call_id=call_id, role=who.user.role)
         if client is None:
-            raise _down(request, who, call_id, "missing", audited or action)
+            raise await asyncio.to_thread(_down, request, who, call_id, "missing", audited or action)
         try:
             out = await client.desk(method, path, who.user.name, body, who.user.role if role is None else role, who.user.staff_id)
         except Refused as e:
             log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))  # call-state's ref, for its log
             if audited:
-                _outcome(request, who, audited, "refused", "denied", call_id)
+                await asyncio.to_thread(_outcome, request, who, audited, "refused", "denied", call_id)
             raise ApiError(e.status, e.code, e.message) from None
         except CallStateDown as e:
             log.warning(json.dumps({"event": "desk_upstream_failed", "error_type": type(e).__name__}))
-            raise _down(request, who, call_id, _cause(e), audited or action) from None
+            raise await asyncio.to_thread(_down, request, who, call_id, _cause(e), audited or action) from None
         if audited:
-            _outcome(request, who, audited, "success", "ok", call_id)
+            await asyncio.to_thread(_outcome, request, who, audited, "success", "ok", call_id)
         return out
 
     def eid_of(eid: str) -> str:
@@ -240,7 +241,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
                                  **({"transferred_from": masking.mask_text(str(v))} if (v := o.get("transferred_from")) else {})}
                                 for o in out["offers"]]}
         except (KeyError, TypeError, AttributeError):
-            raise _down(request, who, None, "down", ACTION) from None
+            raise await asyncio.to_thread(_down, request, who, None, "down", ACTION) from None
 
     @r.get("/escalations/mine")
     async def mine(request: Request, who: Subject = Depends(require(ACTION))):
@@ -284,7 +285,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
         try:
             return Targets.model_validate(out)
         except ValidationError:
-            raise _down(request, who, None, "down", "desk.transfer") from None
+            raise await asyncio.to_thread(_down, request, who, None, "down", "desk.transfer") from None
 
     transfers = RateLimit(time.time, limit=5)  # per session: below call-state's 10 and the app's 30, so the desk sees this message
 
@@ -292,26 +293,26 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def transfer(eid: str, body: TransferIn, request: Request, who: Subject = Depends(require("desk.transfer"))):
         ctx, res = request.app.state.ctx, f"esc:{eid_of(eid)}"  # the audit rows name the escalation, never the queue
         if client is None:
-            raise _down(request, who, None, "missing", TRANSFER, res)
+            raise await asyncio.to_thread(_down, request, who, None, "missing", TRANSFER, res)
         if not transfers.allow(who.sid):
-            audit(ctx, who.user.id, TRANSFER, res, "denied", "rate_limit", role=who.user.role)
+            await audit_off(ctx, who.user.id, TRANSFER, res, "denied", "rate_limit", role=who.user.role)
             raise ApiError(429, "transfer_rate_limited", "Too many transfers. Try again in a minute.", headers={"Retry-After": "60"})
-        audit(ctx, who.user.id, TRANSFER, res, "attempt", "ok", role=who.user.role)
+        await audit_off(ctx, who.user.id, TRANSFER, res, "attempt", "ok", role=who.user.role)
         try:
             raw = await client.desk("POST", f"/staff/escalations/{eid}/transfer", who.user.name, body.model_dump(), who.user.role, who.user.staff_id)
             out = TransferOut.model_validate(raw)
         except Refused as e:
             log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))
-            _outcome(request, who, TRANSFER, "refused", "denied", resource=res)
+            await asyncio.to_thread(_outcome, request, who, TRANSFER, "refused", "denied", resource=res)
             raise ApiError(e.status, e.code, e.message if e.code in OWN_REFUSALS else NOT_NOW,
                            headers={"Retry-After": "60"} if e.status == 429 else None) from None
         except (CallStateDown, ValidationError) as e:
             log.warning(json.dumps({"event": "desk_upstream_failed", "error_type": type(e).__name__}))
             if isinstance(e, ValidationError) or str(e) in SENT:  # call-state may have moved the call
-                _outcome(request, who, TRANSFER, "failure", "outcome unknown", resource=res)
+                await asyncio.to_thread(_outcome, request, who, TRANSFER, "failure", "outcome unknown", resource=res)
                 raise ApiError(503, "outcome_unknown", UNKNOWN) from None
-            raise _down(request, who, None, _cause(e), TRANSFER, res) from None
-        _outcome(request, who, TRANSFER, "success", "transferred", resource=res)
+            raise await asyncio.to_thread(_down, request, who, None, _cause(e), TRANSFER, res) from None
+        await asyncio.to_thread(_outcome, request, who, TRANSFER, "success", "transferred", resource=res)
         return out
 
     @r.post("/wrapup")
@@ -362,16 +363,16 @@ def build_router(calls: CallsConfig) -> APIRouter:
         nothing the browser sends names a person. The first view in a console session writes one audit row."""
         ctx, action = request.app.state.ctx, "agent.calls_read"
         if not calls_reads.allow(who.sid):
-            audit(ctx, who.user.id, action, request.url.path, "denied", "rate_limit")
+            await audit_off(ctx, who.user.id, action, request.url.path, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many requests. Try again in a minute.", headers={"Retry-After": "60"})
         out = await proxy(request, who, "GET", f"/staff/escalations/handled?offset={offset}", action=action)
         try:
             page = HandledPage.model_validate(out).model_dump()
         except ValidationError:
-            raise _down(request, who, None, "down", action) from None
+            raise await asyncio.to_thread(_down, request, who, None, "down", action) from None
         key = hashlib.sha256(who.sid.encode()).hexdigest()  # the session's hash, never in the row
         if key not in calls_seen:
-            audit(ctx, who.user.id, action, request.url.path, "success", "ok")  # a failed write is a 503: nothing is returned
+            await audit_off(ctx, who.user.id, action, request.url.path, "success", "ok")  # a failed write is a 503: nothing is returned
             calls_seen[key] = None
             if len(calls_seen) > SEEN_MAX:
                 calls_seen.popitem(last=False)

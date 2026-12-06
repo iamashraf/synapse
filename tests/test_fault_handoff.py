@@ -292,6 +292,82 @@ def test_a_hand_back_after_a_fault_clears_it_and_keeps_the_try_count(monkeypatch
     assert deps.fault is None and deps.fault_tries == 2 and lines.FAULT_RETRY not in ctx.said
 
 
+def test_a_hand_back_after_a_fault_resumes_the_flow_engine(monkeypatch):
+    from session_harness import fake_job_ctx, run_shutdown
+    from synapse.workers import agent
+    from synapse.workers.human import FaultHandoff
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    ctx = fake_job_ctx(monkeypatch)
+    box, built = [], agent.build_session
+    monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
+    resumed = []
+
+    class Engine:
+        async def resume(self):
+            resumed.append(1)
+
+        async def aclose(self):
+            pass
+
+    async def go():
+        await agent.entrypoint(ctx)
+        deps = box[0]
+        deps.fault, deps.engine = FaultHandoff(), Engine()
+        deps.pump.on_mode("passive")  # a person took the call
+        deps.pump.on_mode("active")  # and handed it back
+        await asyncio.sleep(0.01)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert resumed == [1]
+
+
+def test_a_retry_left_from_a_fault_a_person_handed_back_never_acts_for_a_later_fault(monkeypatch):
+    """A hand-back clears deps.fault while a retry waits: that retry is the old fault's, never the new one's."""
+    gate = asyncio.Event()
+
+    async def parked(_):
+        await gate.wait()
+    monkeypatch.setattr(human, "sleep", parked)
+
+    async def go():
+        deps, session, said = make(httpx.ConnectError("down"), QUEUED, QUEUED)
+        start_fault_handoff(deps, session)
+        old = deps.fault
+        await asyncio.wait([old.retry])  # unreachable: a retry is set to wait for its pause
+        stale = old.retry
+        deps.fault = None  # a person took the call and handed it back (agent.py on_mode)
+        start_fault_handoff(deps, session)  # a later fault
+        await settle(deps)
+        gate.set()
+        await asyncio.wait([stale])
+        return deps, stale
+    deps, stale = asyncio.run(go())
+    assert len(deps.client.calls) == 2 and stale.exception() is None
+
+
+def test_an_attempt_in_flight_when_a_person_hands_back_says_nothing_after(monkeypatch):
+    gate = asyncio.Event()
+
+    class Slow(Client):
+        async def escalate(self, trigger, reason, attachment=None):
+            self.calls.append((trigger, reason))
+            await gate.wait()
+            raise httpx.ConnectError("down")
+
+    async def go():
+        deps, session, said = make(QUEUED)
+        deps.client = Slow(QUEUED)
+        start_fault_handoff(deps, session)
+        attempt = deps.fault.retry
+        await asyncio.sleep(0)
+        deps.fault = None  # handed back while the escalate was in flight
+        gate.set()
+        await asyncio.wait([attempt])
+        return said, attempt
+    said, attempt = asyncio.run(go())
+    assert attempt.exception() is None and said == [lines.FAULT_HANDOFF]
+
+
 def test_a_verification_step_drops_every_turn_after_a_fault():
     from synapse.workers.verify import _Step
     ran = []

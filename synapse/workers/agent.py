@@ -14,6 +14,7 @@ from livekit import rtc
 from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, CloseReason, JobContext, SessionConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
+from synapse.errlog import task_failed
 from synapse import otel, specialists
 from synapse.guard import cue_state, names_cue, unquote_caller
 from synapse.callstate.limits import env_setting
@@ -38,8 +39,8 @@ from synapse.workers.flow_engine import ENGINES, make_engine
 from synapse.workers.flow_steps import Holding, StepRealiser
 from synapse.workers.front_door import FrontDoor
 from synapse.livekit_grants import AGENT_PREFIX
-from synapse.workers.human import (StaffOnCall, end_call_no_colleague, fault_again, person_may_come, relay_staff_media,
-                                   release_faults, staff_audio_identity, start_fault_handoff)
+from synapse.workers.human import (StaffOnCall, end_call_no_colleague, escalate_without_session, fault_again, person_may_come,
+                                   relay_staff_media, release_faults, staff_audio_identity, start_fault_handoff)
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.live_transcript import CallerInterim, PartialPoster, install as install_live
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable
@@ -333,7 +334,7 @@ async def entrypoint(ctx: JobContext):
     async def flush_answer() -> None:
         try:
             agent = session.current_agent
-        except Exception:  # no session was started: no answer to post
+        except (AttributeError, RuntimeError):  # no session (None), or one never started ("VoiceAgent isn't running"): no answer to post
             return
         if isinstance(agent, KnowledgeAgent):
             await agent.flush_answer()
@@ -428,6 +429,7 @@ async def entrypoint(ctx: JobContext):
         retry = asyncio.create_task(retry_first_report(client, lambda: start_fault_handoff(deps, session)))  # before the pump: held
         background.add(retry)
         retry.add_done_callback(background.discard)
+        retry.add_done_callback(task_failed("first report retry"))
 
     @ctx.room.on("participant_connected")
     def joined(p):  # the same identity joining again (a new sid) is reported: call-state drops the old verification
@@ -665,8 +667,17 @@ async def entrypoint(ctx: JobContext):
         switch = lambda *_: switch_to_voice(session, deps, ctx.room.metadata)  # noqa: E731  the SDK emits (old, new): read the room's own value
         ctx.room.on("room_metadata_changed", switch)
         switch()  # a voice leg set the metadata before this listener existed: no event comes for it
-    await session.start(agent=Holding() if down else first, room=ctx.room,
-                        room_options=room_options(call_id, channel), **SESSION_START)
+    try:
+        await session.start(agent=Holding() if down else first, room=ctx.room,
+                            room_options=room_options(call_id, channel), **SESSION_START)
+    except Exception as e:  # never an end for a fault (owner rule): a person takes the call; nobody can come: no_colleague
+        log.error("call %s: the session did not start: %s", call_id, type(e).__name__, exc_info=e)
+        if humans and await escalate_without_session(deps):
+            relieved = True  # queued for a person: this job leaves without reporting the call closed
+        else:
+            deps.end_reason = "no_colleague"
+        ctx.shutdown("session did not start")
+        return
     live_sink = install_live(session, partials)  # paced, masked partials; the room gets no text (room_options)
     staff = None
     if humans:  # speaks call-state's directives and follows its mode; a new worker starts in the mode call-state reports
@@ -682,6 +693,11 @@ async def entrypoint(ctx: JobContext):
                 deps.fault = None  # the assistant takes it again; deps.fault_tries is kept, so a new fault has no fresh budget
                 if lost and channel == "chat":  # a chat is never redispatched: with no assistant left, a person again
                     start_fault_handoff(deps, session, said=True)
+                elif deps.engine is not None:  # the flow goes on from call-state's position (halted by the fault handoff)
+                    r = asyncio.create_task(deps.engine.resume())
+                    background.add(r)
+                    r.add_done_callback(background.discard)
+                    r.add_done_callback(task_failed("flow resume"))
             elif deps.fault is not None and was == "waiting" and deps.mode == "active":  # the wait failed (polls down): again
                 fault_again(deps, session)
             relieve()  # last: after a hand-back clears the fault or a new attempt starts
@@ -728,7 +744,9 @@ async def entrypoint(ctx: JobContext):
             await bounded("answer record", ANSWER_BUDGET, flush_answer)
             ctx.shutdown("call ended")
         deps.chat_gate = chat_verify_gate(channel, client, post, session.stt)
-        background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate, on_ended=call_over).run()))
+        reader = asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate, on_ended=call_over).run())
+        reader.add_done_callback(task_failed("chat reader"))
+        background.add(reader)
     watch_away(session, deps, staff)
     release_faults(deps, session)  # after the pump, as `down` below
     relieve()  # a session lost while the job started: it leaves now unless a person may come

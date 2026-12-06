@@ -46,9 +46,13 @@ class Throttle:
             c.execute("INSERT OR REPLACE INTO lockout VALUES(?,?,?,?,?)",
                       (user, dev, fails, start, now + LOCK if fails >= LIMIT else 0))
 
-    def clear(self, user: str, dev: str) -> None:
+    def clear(self, user: str, dev: str) -> bool:
+        """After a right password. False, and nothing cleared, when a lock was set meanwhile (a parallel wrong guess)."""
         with tx(self.path) as c:
+            if c.execute("SELECT 1 FROM lockout WHERE user=? AND dev=? AND until > ?", (user, dev, self.clock())).fetchone():
+                return False
             c.execute("DELETE FROM lockout WHERE user=? AND dev=?", (user, dev))
+            return True
 
     def unlock(self, user_id: int) -> None:
         """Clear every bucket of one user (the `users unlock` command)."""

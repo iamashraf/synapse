@@ -12,7 +12,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, model_validator
 
-from .auth import Subject, audit, require
+from .auth import Subject, audit_off, require
 from .calls_api import _trace
 from .callstate_client import CallStateDown, NotConfigured, Refused
 from .customers_api import customer_resource
@@ -66,23 +66,23 @@ def build_router(calls) -> APIRouter:
         if client is None:
             raise unavailable(NotConfigured("missing"))
         if not limiter.allow(who.sid):
-            audit(ctx, who.user.id, "erasure.run", res, "denied", "rate_limit")
+            await audit_off(ctx, who.user.id, "erasure.run", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many erasures. Try again in a minute.", headers={"Retry-After": "60"})
         try:
             with _trace(request):
                 res = await customer_resource(client, body.customer_id)  # the ref before the erase: the rows name what was erased
         except CallStateDown as e:
-            audit(ctx, who.user.id, "erasure.run", res, "failure", "call_state_unavailable")
+            await audit_off(ctx, who.user.id, "erasure.run", res, "failure", "call_state_unavailable")
             raise unavailable(e) from None
-        audit(ctx, who.user.id, "erasure.run", res, "attempt", "ok")
+        await audit_off(ctx, who.user.id, "erasure.run", res, "attempt", "ok")
         try:
             with _trace(request):
                 raw = await client.forget_customer(body.customer_id)
             out = ErasureOut.model_validate({"done": raw["done"], "remaining": raw.get("remaining", []), "customer": tail})
         except (CallStateDown, Refused, ValidationError, KeyError, TypeError) as e:
-            audit(ctx, who.user.id, "erasure.run", res, "failure", "call_state_unavailable")
+            await audit_off(ctx, who.user.id, "erasure.run", res, "failure", "call_state_unavailable")
             raise unavailable(e) from None
-        audit(ctx, who.user.id, "erasure.run", res, "success" if out.done else "failure",
+        await audit_off(ctx, who.user.id, "erasure.run", res, "success" if out.done else "failure",
               "forgotten" if out.done else f"partial_{out.remaining[0]}" if out.remaining else "refused")
         return out
 

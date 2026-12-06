@@ -38,9 +38,10 @@ async def fetch_record(client, attempts: int = 3, delay: float = 1.0) -> dict:
     for i in range(attempts):
         try:
             return await client.get_record()
-        except Exception:
+        except Exception as e:
             if i == attempts - 1:
                 raise
+            log.warning("call %s: record read try %d failed: %s", getattr(client, "call_id", "?"), i + 1, type(e).__name__)
             await asyncio.sleep(delay)
 
 

@@ -183,7 +183,8 @@ def test_log_line_has_no_query_text(client, caplog):
         post(client, "v", "how much is a SWIFT payment", "verified")
         post(client, "x", "secret question words", "verified")
     lines = [r.getMessage() for r in caplog.records if r.name == "synapse.knowledge"]
-    assert len(lines) == 2 and "call_id=v" in lines[0] and "fees-x#0" in lines[0]
+    assert len(lines) == 3 and "call_id=v" in lines[0] and "fees-x#0" in lines[0]
+    assert lines[1] == "call_id=x call-state check failed: ConnectionError"  # the class only, then the status line
     assert not any("SWIFT" in line or "secret" in line or "£15" in line for line in lines)
 
 

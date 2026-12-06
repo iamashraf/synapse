@@ -111,6 +111,30 @@ def test_order_replacement_card_refuses_an_unknown_handle_and_a_no(agent, monkey
     assert client.did == [("ask", "card-9"), ("ask", "card-1")] and said == [lines.action_not_confirmed()]
 
 
+def test_the_same_card_ordered_twice_in_one_turn_is_asked_once_even_after_a_no(agent, monkeypatch):
+    client = Client()
+    c, said = ctx(client)
+    yes(monkeypatch, ActionOutcome(False, None, True))  # the caller says no
+
+    async def both():
+        f = lost_card.LostCard.order_replacement_card._func
+        return await asyncio.gather(f(agent, c, "card-1"), f(agent, c, "card-1"), return_exceptions=True)
+    assert all(isinstance(r, StopResponse) for r in asyncio.run(both()))
+    assert client.did == [("ask", "card-1")] and said == [lines.action_not_confirmed()]
+
+
+def test_an_unanswered_order_drops_the_turns_other_orders_and_says_so_once(agent, monkeypatch):
+    client = Client()
+    c, said = ctx(client)
+    yes(monkeypatch, ActionOutcome(False, None, False))  # no answer: silence, or the read-back cut off
+
+    async def three():
+        f = lost_card.LostCard.order_replacement_card._func
+        return await asyncio.gather(f(agent, c, "card-1"), f(agent, c, "card-2"), f(agent, c, "card-3"), return_exceptions=True)
+    asyncio.run(three())
+    assert client.did == [("ask", "card-1")] and said == [lines.action_not_confirmed(), lines.ORDER_OTHER_DROPPED] and lines.ORDER_OTHER_DROPPED in lines.fixed_lines()
+
+
 def test_order_end_to_end_through_call_state(tmp_path):
     """The real confirmation task and the real call-state: asked, the yes recorded, then the order runs, once."""
     import shutil

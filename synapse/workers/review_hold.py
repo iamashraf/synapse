@@ -9,6 +9,7 @@ import logging
 
 from livekit.agents import AgentTask, StopResponse
 
+from synapse.errlog import task_failed
 from synapse.workers import lines
 from synapse.workers.common import guard_kind, guard_rules, guard_turn
 from synapse.workers.waiting import is_cancel
@@ -34,6 +35,7 @@ class ReviewHold(AgentTask[dict]):
     async def on_enter(self) -> None:
         self.session.say(lines.review_hold(), allow_interruptions=False)
         self._watch = asyncio.create_task(self._wait())
+        self._watch.add_done_callback(task_failed("review hold"))
 
     async def _wait(self) -> None:
         loop = asyncio.get_running_loop()

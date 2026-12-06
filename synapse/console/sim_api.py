@@ -5,6 +5,7 @@ The second client here reaches the public listener as a browser does (trusts the
 console's own origin, which call-state must list in CALL_ALLOWED_ORIGINS. The keypad token is held by the staff browser and
 forwarded per request; it and the JWT are never logged. Upstream text never travels on (status map and _scrub, as the customer gateway).
 """
+import asyncio
 import hashlib
 import json
 import logging
@@ -18,7 +19,7 @@ from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from .auth import Subject, audit, require
+from .auth import Subject, audit_off, require, signed_in
 from .errors import ApiError
 from .throttle import RateLimit
 from synapse.ids import HEX32 as CALL_ID
@@ -156,7 +157,7 @@ def build_router(sim: SimConfig) -> APIRouter:
         ctx = request.app.state.ctx
         mine = count(who.user.id)
         if len(mine) + pending.get(who.user.id, 0) >= sim.max_live or not creates.allow(str(who.user.id)):
-            audit(ctx, who.user.id, "sim.create", request.url.path, "denied", "rate_limit")
+            await audit_off(ctx, who.user.id, "sim.create", request.url.path, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many simulator calls. Try again in a minute.", headers={"Retry-After": "60"})
         pending[who.user.id] = pending.get(who.user.id, 0) + 1  # the slot is held across the await
         try:
@@ -169,7 +170,7 @@ def build_router(sim: SimConfig) -> APIRouter:
         if not isinstance(d.get("call_id"), str) or not CALL_ID.fullmatch(d["call_id"]) or not isinstance(d.get("keypad_token"), str):
             raise _down()
         try:
-            audit(ctx, who.user.id, "sim.create", f"line:{body.line}:{body.channel}", "allowed", "ok", call_id=d["call_id"])
+            await audit_off(ctx, who.user.id, "sim.create", f"line:{body.line}:{body.channel}", "allowed", "ok", call_id=d["call_id"])
         except ApiError:  # no row, no call: close the one just opened
             await send("POST", f"/calls/{d['call_id']}/end", ids(d["call_id"], d["keypad_token"]) if TOKEN.fullmatch(d["keypad_token"]) else {"Origin": sim.origin})
             raise
@@ -221,7 +222,7 @@ def build_router(sim: SimConfig) -> APIRouter:
         out = leg(data_of(resp))
         if "token" not in out:
             raise _down()
-        audit(request.app.state.ctx, who.user.id, "sim.create", "voice-leg", "allowed", "ok", call_id=call_id)
+        await audit_off(request.app.state.ctx, who.user.id, "sim.create", "voice-leg", "allowed", "ok", call_id=call_id)
         return out
 
     @r.get("/calls/{call_id}/stream", response_class=StreamingResponse,
@@ -231,31 +232,36 @@ def build_router(sim: SimConfig) -> APIRouter:
         h = ids(call_id, x_keypad_token, who.user.id)
         if streams.get(who.sid, 0) >= sim.max_streams:
             raise ApiError(429, "rate_limited", "Too many streams are open.", headers={"Retry-After": "5"})
-        last = request.headers.get("last-event-id", "")
-        if last.isdigit() and len(last) <= 19:
-            h["Last-Event-ID"] = last
-        try:
-            up = await upstream().send(upstream().build_request("GET", f"/calls/{call_id}/chat/stream", headers=h), stream=True)
-        except httpx.HTTPError:
-            raise _down() from None
-        if up.status_code != 200:
-            await up.aclose()
-            raise _refused(up)
-        streams[who.sid] = streams.get(who.sid, 0) + 1
-        open_ = [True]
+        streams[who.sid] = streams.get(who.sid, 0) + 1  # reserved before the await, so concurrent opens cannot overshoot
+        open_, up = [True], None
 
-        async def release():  # once, from the body or from the response ending
+        async def release():  # once: from the body, from the response ending, or from a failed open
             if open_[0]:
                 open_[0] = False
                 streams[who.sid] -= 1
                 if not streams[who.sid]:
                     del streams[who.sid]
-                await up.aclose()
+                if up is not None:
+                    await up.aclose()
+
+        last = request.headers.get("last-event-id", "")
+        if last.isdigit() and len(last) <= 19:
+            h["Last-Event-ID"] = last
+        try:
+            up = await upstream().send(upstream().build_request("GET", f"/calls/{call_id}/chat/stream", headers=h), stream=True)
+        except BaseException as e:  # a cancelled open gives its slot back too
+            await release()
+            if isinstance(e, httpx.HTTPError):
+                raise _down() from None
+            raise
+        if up.status_code != 200:
+            await release()
+            raise _refused(up)
 
         async def gen():
             try:
                 async for chunk in up.aiter_raw():
-                    if not (ctx.sessions.peek(who.sid) and ctx.users.get(who.user.id)):  # shortcut: checked per chunk, so a silent stream outlives sign-out until its next frame
+                    if not await asyncio.to_thread(signed_in, ctx, who):  # shortcut: checked per chunk, so a silent stream outlives sign-out until its next frame
                         break
                     yield chunk
             finally:

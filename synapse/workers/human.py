@@ -6,6 +6,7 @@ from typing import Literal
 from livekit import rtc
 from livekit.agents import RunContext, StopResponse, function_tool
 
+from synapse.errlog import task_failed
 from synapse.livekit_grants import AGENT_PREFIX
 
 from .closing import end, note_end, person_has_call
@@ -71,7 +72,8 @@ async def queued_now(deps) -> dict | None:
     try:
         after = deps.pump.after if getattr(deps, "pump", None) is not None else 0
         answer = await deps.client.directives(after, 0)
-    except Exception:
+    except Exception as e:
+        log.warning("call %s: queue state unreadable after a failed escalate: %s", getattr(deps, "call_id", "?"), type(e).__name__)
         return None
     return answer if answer.get("mode") == "waiting" else None
 
@@ -228,6 +230,18 @@ def start_fault_handoff(deps, session, *, said: bool = False) -> None:
     _hand_over(deps, session, fault, said)
 
 
+async def escalate_without_session(deps) -> bool:
+    """The session never started, so nothing can be said: the fault handoff's escalation alone. True when the caller is
+    queued for a person."""
+    deps.fault_tries = getattr(deps, "fault_tries", 0) + 1
+    try:
+        answer = await deps.client.escalate("ai_flag", "cannot_help", None)
+    except Exception as e:  # the type only
+        log.warning("call %s: fault handoff without a session failed: %s %s", deps.call_id, type(e).__name__, status_of(e))
+        answer = await queued_now(deps)  # a timeout may have come after call-state queued the caller
+    return answer is not None and answer.get("mode") == "waiting"
+
+
 def release_faults(deps, session) -> None:
     """The job is up (agent.py, after the pump): a fault from its start is handed over now, to a person if staff exist."""
     deps.fault_hold = False
@@ -239,6 +253,7 @@ def release_faults(deps, session) -> None:
 def _hand_over(deps, session, fault, said: bool) -> None:
     if getattr(deps, "staff", None) is not None:  # before the line: a say that fails still queues the caller
         fault.retry = asyncio.create_task(_fault_attempt(deps, session))  # held: the loop keeps only a weak reference
+        fault.retry.add_done_callback(task_failed("fault handoff attempt"))
     if not said:
         _say(session, fault_line(deps), allow_interruptions=False)
 
@@ -257,21 +272,25 @@ async def _fault_attempt(deps, session) -> None:
         code = status_of(e)
         log.warning("call %s: fault handoff attempt %d failed: %s %s", deps.call_id, deps.fault_tries, type(e).__name__, code)
         answer = await queued_now(deps)  # a timeout may have come after call-state queued the caller
+        if deps.fault is not fault:  # a person handed the call back meanwhile: this fault is over
+            return
         if answer is None:
             fault.retry = None
             if 400 <= code < 500:  # call-state refused: another try gets the same answer
                 _spend(deps)
             fault_again(deps, session)  # unreachable (a transport error or a 5xx): tried again, a bounded number of times
             return
+    if deps.fault is not fault:
+        return
     fault.retry = None
     if speak_answer(deps, session, answer, only=True) or ("eid" in answer and answer["eid"] is None):  # never "I'll keep helping"
         _spend(deps)  # nobody free, outside hours or the cap: never retried, never asked around
         fault_again(deps, session)
 
 
-async def _fault_later(deps, session, pause: float) -> None:
+async def _fault_later(deps, session, pause: float, fault) -> None:
     await sleep(pause)
-    if not deps.ended.is_set() and deps.fault is not None:
+    if not deps.ended.is_set() and deps.fault is fault:  # not after a hand-back, nor for a later fault
         await _fault_attempt(deps, session)
 
 
@@ -291,7 +310,8 @@ def fault_again(deps, session) -> bool:
                 gave_up()
         return True
     _say(session, deps.lines.FAULT_RETRY)
-    fault.retry = asyncio.create_task(_fault_later(deps, session, FAULT_PAUSE * 2 ** max(tries - 1, 0)))
+    fault.retry = asyncio.create_task(_fault_later(deps, session, FAULT_PAUSE * 2 ** max(tries - 1, 0), fault))
+    fault.retry.add_done_callback(task_failed("fault handoff retry"))
     return True
 
 

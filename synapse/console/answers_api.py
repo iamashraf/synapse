@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from synapse.ids import HEX32 as ANSWER_ID
 from synapse.tracing import inject_headers
 from . import masking
-from .auth import Subject, audit, require
+from .auth import Subject, audit_off, require
 from .authz import permissions
 from .calls_api import Id, Name, Stamp, TraceId, _trace
 from .errors import ApiError
@@ -166,7 +166,7 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
         out = parse(Detail, resp)
         if out["answer_id"] != answer_id:   # the service answered for another record: never show it
             raise ApiError(503, *DOWN)
-        audit(request.app.state.ctx, who.user.id, "answer.read", f"answer:{answer_id}", "success", "ok")   # a failed write is a 503 and nothing is returned
+        await audit_off(request.app.state.ctx, who.user.id, "answer.read", f"answer:{answer_id}", "success", "ok")   # a failed write is a 503 and nothing is returned
         return out
 
     async def write(request: Request, path: str, body: dict) -> httpx.Response:
@@ -203,20 +203,20 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
             raise ApiError(503, "not_configured", "Reviews are not configured on this server.")
         ctx, res = request.app.state.ctx, f"answer:{answer_id}"
         if not limiter.allow(who.sid):
-            audit(ctx, who.user.id, "answer.review", res, "denied", "rate_limit")
+            await audit_off(ctx, who.user.id, "answer.review", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many reviews. Try again in a minute.", headers={"Retry-After": "60"})
-        audit(ctx, who.user.id, "answer.review", res, "attempt", "ok")
+        await audit_off(ctx, who.user.id, "answer.review", res, "attempt", "ok")
         try:
             resp = await write(request, f"/answers/{answer_id}/review",
                                {"verdict": body.verdict, "reviewer": approver_name(who.user), "note": body.note})
             out = saved(resp, answer_id) if resp.status_code == 200 else None
         except ApiError as e:
-            audit(ctx, who.user.id, "answer.review", res, "failure", "outcome unknown" if e.code == "outcome_unknown" else "write failed")
+            await audit_off(ctx, who.user.id, "answer.review", res, "failure", "outcome unknown" if e.code == "outcome_unknown" else "write failed")
             raise
         if out is None:
-            audit(ctx, who.user.id, "answer.review", res, "failure", "not found")
+            await audit_off(ctx, who.user.id, "answer.review", res, "failure", "not found")
             raise ApiError(404, "not_found", "Nothing was found here.")
-        audit(ctx, who.user.id, "answer.review", res, "success", "reviewed")
+        await audit_off(ctx, who.user.id, "answer.review", res, "success", "reviewed")
         return out
 
     return r

@@ -21,6 +21,20 @@ _ROLE = {"caller": "caller", "agent": "assistant", "person": "person"}
 MAX_STREAMS = 4  # open streams per call
 
 
+class _Released(StreamingResponse):
+    """A stream that frees its slot when the response ends, even when the client left before its generator started."""
+
+    def __init__(self, release, *a, **kw):
+        super().__init__(*a, **kw)
+        self.release = release
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.release()
+
+
 def _frame(event: str, data: dict, id_: int | None = None) -> str:
     return f"event: {event}\n" + (f"id: {id_}\n" if id_ is not None else "") + f"data: {json.dumps(data)}\n\n"
 
@@ -154,15 +168,24 @@ def router(ctx: Ctx) -> APIRouter:
                 del ctx.chat_raw[k]
         return Response(status_code=204)
 
-    async def counted(call_id: str, after: int):
+    def slot(call_id: str):
+        """One stream's release: run by its generator's end or its response's end, whichever comes first, once."""
+        held = [True]
+
+        def release():
+            if held and held.pop():
+                if open_streams[call_id] <= 1:
+                    del open_streams[call_id]
+                else:
+                    open_streams[call_id] -= 1
+        return release
+
+    async def counted(call_id: str, after: int, release):
         try:
             async for f in stream(ctx, call_id, after):
                 yield f
         finally:
-            if open_streams[call_id] <= 1:
-                del open_streams[call_id]
-            else:
-                open_streams[call_id] -= 1
+            release()
 
     @r.get("/calls/{call_id}/chat/stream")
     async def chat_stream(call_id: str, last_event_id: str = Header(""), _gate=ctx.caller_gate("call.chat_stream")):
@@ -172,7 +195,8 @@ def router(ctx: Ctx) -> APIRouter:
         if open_streams.get(call_id, 0) >= MAX_STREAMS:
             raise HTTPException(429, "too many open streams")
         open_streams[call_id] = open_streams.get(call_id, 0) + 1
-        return StreamingResponse(counted(call_id, after), media_type="text/event-stream",
-                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+        release = slot(call_id)
+        return _Released(release, counted(call_id, after, release), media_type="text/event-stream",
+                         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     return r

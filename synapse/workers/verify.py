@@ -418,7 +418,7 @@ def _not_joined(e: Exception) -> bool:
     r = getattr(e, "response", None)
     try:
         return r is not None and r.status_code == 409 and r.json().get("detail") == "caller not joined"
-    except Exception:
+    except (ValueError, AttributeError):  # not JSON, not an object
         return False
 
 

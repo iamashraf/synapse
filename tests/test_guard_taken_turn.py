@@ -57,7 +57,7 @@ async def test_holding_injection_flags_and_benign_does_not(monkeypatch):
 async def test_not_taken_flags_once_through_guard_turn(monkeypatch):
     from synapse.workers import base
 
-    async def gate(deps, text, notice=None):
+    async def gate(deps, text, notice=None, dead_end=None):
         raise StopResponse()
 
     async def tell(self, ctx):

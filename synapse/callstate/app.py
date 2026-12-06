@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import binascii
+import contextvars
 import copy
 import hashlib
 import hmac
@@ -266,9 +267,10 @@ def dispatch_with_retry(dispatcher, agent_name, room, metadata, *, attempts=3, s
     for i in range(attempts):
         try:
             return dispatcher.dispatch(agent_name, room, metadata() if callable(metadata) else metadata)
-        except Exception:
+        except Exception as e:
             if i == attempts - 1:
                 raise
+            log.warning("%s: dispatch try %d failed: %s", room, i + 1, type(e).__name__)
             sleep(sleeps[i])
 
 
@@ -292,7 +294,8 @@ def _immediate(db: sqlite3.Connection):
     try:
         yield
     except BaseException:
-        db.execute("ROLLBACK")
+        if db.in_transaction:  # SQLite may have rolled back already: a second ROLLBACK would raise and hide the real error
+            db.execute("ROLLBACK")
         raise
     db.execute("COMMIT")
 
@@ -607,7 +610,7 @@ def tool_ref(tool: str) -> str:
     try:
         if any(t["name"] == tool for t in json.loads(Path(os.environ["TOOLS_EXPORT"]).read_text())["tools"]):
             return f"tool:{tool}"
-    except Exception:  # unset env or unreadable export: nothing is registered
+    except (OSError, ValueError, KeyError, TypeError):  # unset env or unreadable export: nothing is registered
         pass
     return "tool:*"
 
@@ -624,7 +627,7 @@ def owner_need(tool: str) -> str:
             return ""
         row = next(t for t in d["tools"] if t["name"] == tool)
         return load_connectors(file)[row["connector"]].min_tier
-    except Exception:  # unset env, unreadable export or file, unknown tool or connector
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):  # unset env, unreadable export or file, unknown tool or connector
         return ""
 
 
@@ -636,7 +639,7 @@ def tool_connector(tool: str) -> str | None:
         if not -5 <= time.time() - float(d["exported_at"]) <= EXPORT_MAX_AGE:
             return None
         return next(t["connector"] for t in d["tools"] if t["name"] == tool)
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):  # unset, unreadable, unknown: no breaker key
         return None
 
 
@@ -712,7 +715,8 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
             with lock:
                 try:
                     got = store.purge_chat_text(now(), days, ids)
-                except Exception:
+                except Exception as e:  # counted and audited by the caller; the class is logged here
+                    log.warning("chat purge: batch failed: %s", type(e).__name__)
                     return None
                 malformed += got.pop("malformed")
                 for k, v in got.items():  # the DB step committed: count it whatever the cache step does
@@ -722,18 +726,21 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
                     if c := calls.get(cid):
                         try:
                             blank_cached(store, cid, c)
-                        except Exception:
+                        except Exception as e:
+                            log.warning("chat purge: cached call %s not blanked: %s", cid, type(e).__name__)
                             bad += 1
                 return bad
         with lock:
             try:
                 n["chat_inbound"] += store.purge_old_inbound(now(), days)  # first: every old row, orphans included
                 store.purge_old_tries(now(), days)  # same window, one sweep: no call row retention exists to follow
-            except Exception:
+            except Exception as e:
+                log.warning("chat purge: old rows not swept: %s", type(e).__name__)
                 failed += 1
             try:
                 ids = store.call_ids()
-            except Exception:  # the sweep above may have committed: still audit it
+            except Exception as e:  # the sweep above may have committed: still audit it
+                log.warning("chat purge: call list unreadable: %s", type(e).__name__)
                 ids, failed = [], failed + 1
         for i in range(0, len(ids), PURGE_BATCH):  # the lock is free between batches
             batch = ids[i:i + PURGE_BATCH]
@@ -751,8 +758,8 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
     while True:
         try:
             await asyncio.to_thread(run)
-        except Exception:
-            logging.getLogger(__name__).exception("chat purge failed")  # try again tomorrow
+        except Exception as e:  # try again tomorrow; the class only, a database message can quote a row
+            log.error("chat purge failed: %s", type(e).__name__)
         await asyncio.sleep(86400)
 
 
@@ -790,6 +797,24 @@ def new_events(before: dict, work: dict) -> list[tuple[str, dict]]:
 
 def token_ok(presented: str, stored_hash: str) -> bool:
     return hmac.compare_digest(hashlib.sha256(presented.encode()).hexdigest(), stored_hash)
+
+
+# call id -> the worker credential this request passed the token check with; mutate checks it again under the lock
+WORKER_AUTH: contextvars.ContextVar[dict | None] = contextvars.ContextVar("worker_auth", default=None)
+
+
+class WorkerAuthBox:
+    """ASGI: one WORKER_AUTH box per request, made on the loop so the threadpool copies of the context share it."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        token = WORKER_AUTH.set({})
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            WORKER_AUTH.reset(token)
 
 
 ENROL_SAMPLES = 3  # clips averaged into one template
@@ -998,6 +1023,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                   ("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/escalate"): ESCALATE_MAX_BODY,
                                   ("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/chat/voice"): CHAT_VOICE_MAX_BODY},
                        on_refused=lambda m, size, h: refuse_oversize(m["call_id"], size, h.get(b"authorization", b"").decode("latin-1")))
+    app.add_middleware(WorkerAuthBox)  # outside every route and the body cap
     scores = score_sink or langfuse_score_sink()  # the observer's signals, forwarded as Langfuse scores with this service's key
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid))
@@ -1103,11 +1129,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["admitted_by"] = admitted_by
         if suppressed:  # refusals folded into this row since the last one for the same client and reason
             row["suppressed"] = suppressed
-        if moved and action != "flow":  # the step this action moved the call to rides on the action's own row
-            row["step"] = moved.pop()
-        if deferred is not None:
-            deferred.append(row)
-            return
+        with lock:  # deferred and moved belong to the thread in mutate: an outside row waits, never joins its batch
+            if moved and action != "flow":  # the step this action moved the call to rides on the action's own row
+                row["step"] = moved.pop()
+            if deferred is not None:
+                deferred.append(row)
+                return
         write_rows([row])
 
     def write_rows(rows):
@@ -1124,7 +1151,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         """A chain row for a change no request made (a lapse). Held with the legacy rows until the write it describes commits."""
         row = AuditEvent(kind="system", action=action, decision="ok", rule_id="P-SYS", reason=reason,
                          subject=SubjectRef(listener="internal"), call_id=call["id"], customer=call["customer_id"])
-        deferred.append(row) if deferred is not None else write_rows([row])
+        with lock:  # as in audit: only the thread in mutate may add to its batch
+            deferred.append(row) if deferred is not None else write_rows([row])
 
     def fold_chat(call, reason, count):
         """One row for `count` chat refusals past the audited ones: the reason and the count, never the text."""
@@ -1132,7 +1160,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         row = AuditEvent(kind="system", action="call.chat_send", decision="error", rule_id="P-SYS", reason=reason,
                          subject=SubjectRef(listener="internal"), call_id=call["id"], customer=call["customer_id"],
                          suppressed=count)
-        deferred.append(row) if deferred is not None else write_rows([row])
+        with lock:  # as in audit: only the thread in mutate may add to its batch
+            deferred.append(row) if deferred is not None else write_rows([row])
 
     def fold_left(n):  # refusals folded since the last fold row, for a reason refused n times in all
         return (n - CHAT_AUDITED) % CHAT_FOLD if n > CHAT_AUDITED else 0
@@ -1154,8 +1183,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             store_row(outcome, reason)
 
     def flush_loads():
-        while loads:
-            store_row("loaded", loads.pop(0))
+        while True:
+            try:  # no check-then-pop: another request may take the last row in between
+                head = loads.pop(0)
+            except IndexError:
+                return
+            store_row("loaded", head)
 
     flows = Flows(Path(flows_root or os.environ.get("FLOWS_ROOT") or FLOWS_ROOT), Path(prompts_root or PROMPTS_ROOT),
                   flow_store_audit)
@@ -1510,11 +1543,28 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call = get_call(call_id)
         if not worker_token_ok(call, authorization):
             raise HTTPException(403, "bad token")
+        passed_as_worker(call_id, authorization)
         return call
+
+    def passed_as_worker(call_id, authorization):
+        """Remember the credential this request passed the worker token check with: every mutate of the call checks it again."""
+        if (box := WORKER_AUTH.get()) is not None:
+            box[call_id] = authorization
 
     def worker_token_ok(call, authorization):
         scheme, _, tok = (authorization or "").partition(" ")
         return scheme == "Bearer" and 1 <= len(tok) <= 256 and token_ok(tok, call["worker_hash"])
+
+    def still_worker(call, authorization):
+        """In mutate, under the lock: a redispatch since this request's token check fenced its worker out."""
+        if not worker_token_ok(call, authorization):
+            raise HTTPException(403, "bad token")
+
+    def worker_fence():
+        """Under the lock, before an escalation move: every call this request passed the worker check for still has its worker."""
+        for cid, auth in list((WORKER_AUTH.get() or {}).items()):
+            if (c := calls.get(cid)) is not None:
+                still_worker(c, auth)
 
     def subject_of(request, audience, call_id=None):
         # audience: "caller" when the keypad token matched, "capability" when the worker token matched, None otherwise.
@@ -1552,6 +1602,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call = get_call(call_id)
         # audience: "capability" when the worker token matched, None otherwise (Task E swaps in per-audience credentials)
         subject = subject_of(request, "capability" if worker_token_ok(call, authorization) else None, call_id)
+        if subject.audience is not None:
+            passed_as_worker(call_id, authorization)
         if subject.audience is None:
             deny(decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(), call_id=call_id,
                                 customer=call["customer_id"]), authed=False)
@@ -1642,7 +1694,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         counts, an expired handoff lapses). Any other error rolls everything back; a database error answers 503."""
         nonlocal deferred
         with lock:
-            before = get_call(call_id)  # a call purged since the route's token check is a 404, never a KeyError
+            before = get_call(call_id)  # 404 for a call dropped since the route looked it up
+            if (auth := (WORKER_AUTH.get() or {}).get(call_id)) is not None:
+                still_worker(before, auth)  # before any change: a fenced worker's request changes nothing
             work, deferred, refusal = copy.deepcopy(before), [], None
             moved.clear()
             try:
@@ -1665,6 +1719,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 raise HTTPException(503, "state unavailable") from None
             finally:
                 rows, deferred = deferred, None
+                moved.clear()  # a step no row took must not ride on the next outside row
             calls[call_id] = work
             write_rows(rows)
             if refusal:
@@ -1846,7 +1901,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         calls[cid] = call
         try:
             dispatch_call(cid, False)
-        except Exception:
+        except Exception as e:
             with lock:
                 calls.pop(cid, None)
                 try:
@@ -1855,7 +1910,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 except sqlite3.Error:
                     pass  # the row stays and the reaper ends it after token_ttl
             service.starts.dispatch_failed()  # the row is gone, so only this counts the start that got no agent
-            raise HTTPException(502, "dispatch failed")
+            raise HTTPException(502, "dispatch failed") from e
         set_call(cid)
         # worker_token stays server-side; workers get it only in dispatch metadata
         if call["channel"] == "chat":  # no room token (it carries mic rights): POST /calls/{id}/voice-leg is the only source
@@ -2492,9 +2547,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                   **({"ended_reason": call["ended_reason"]} if call.get("ended_reason") else {})}
             return out
 
+    escalating: set[str] = set()  # calls whose guard escalation is between its claim and its mark (memory only, under the lock)
+
     def guard_escalate(call_id, agent, label) -> bool:
-        """A locked call asks for a person, once per call (the worker's guard flag and an observer lock). False when the
-        engine failed, so the next flag retries; the lock is never undone and the call never ends here. Blocking."""
+        """A locked call asks for a person, once per call (the worker's guard flag and an observer lock). The caller has
+        claimed `call_id` in `escalating` under the call's lock. False when the engine failed, so the next flag retries; the
+        lock is never undone and the call never ends here. Blocking."""
         eng = getattr(app.state, "escalation", None)
         try:
             m = eng.trigger(call_id, agent, "ai_flag", "guard_flag", kind=escalation_kind(call_id),  # a repeat on an open escalation adds none (engine R18)
@@ -2513,14 +2571,17 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         except Exception as e:
             log.error("guard escalation failed: %s", type(e).__name__)
             return False
+        finally:
+            escalating.discard(call_id)  # the mark is set, or the engine failed and the next flag retries
         return True
 
     def observer_asks_person(call_id) -> None:
         """An observer lock asks for a person as the worker's guard flag does (the route refuses a lock with no engine)."""
         agent = None
         with mutate(call_id) as call:
-            if call["state"] != "ended" and not call.get("guard_escalated"):
+            if call["state"] != "ended" and not call.get("guard_escalated") and call_id not in escalating:
                 agent = call["record"].active
+                escalating.add(call_id)  # claimed under the lock, as the guard flag claims it
         if agent is not None:
             guard_escalate(call_id, agent, "observer")
 
@@ -2534,7 +2595,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             rules = sorted({r for r in raw.get("rules", []) if isinstance(r, str) and r in GUARD_RULE_IDS}) if isinstance(raw, dict) and isinstance(raw.get("rules"), list) else []
             refused = raw.get("refused") if isinstance(raw, dict) and raw.get("refused") in WORKER_REFUSALS else None  # closed list; anything else is dropped
             turn = raw.get("turn") if isinstance(raw, dict) and type(raw.get("turn")) is int and 0 <= raw["turn"] < 100_000 else None
-        except Exception:
+        except Exception as e:  # broad on purpose: whatever the body did, the lock below still happens
+            log.warning("call %s: guard flag body unreadable: %s", call_id, type(e).__name__)
             kind, rules, refused, turn = "other", [], None, None
         def verdict(v: str) -> None:  # the guard's decision as a span: the first rule that tripped, or the flag's class
             emit_span("guard.verdict", {"synapse.guard.verdict": v, "synapse.guard.check": rules[0] if rules else kind}, call_id)
@@ -2556,12 +2618,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     audit(call, "guard_flag", "allowed", "guard lock engaged", rules=rules, policy=policy_sha256())
                     verdict("lock")
                 if kind == "injection" and "prompt_injection" in guard_profile.escalate_on and eng is not None \
-                        and not call.get("guard_escalated"):
+                        and not call.get("guard_escalated") and call_id not in escalating:
                     agent = call["record"].active
+                    escalating.add(call_id)  # claimed under the lock: a racing flag leaves the escalation to this one
             if agent is not None:  # after the lock is committed: an engine failure never undoes it
-                if not guard_escalate(call_id, agent, kind):
+                if not guard_escalate(call_id, agent, kind):  # it releases the claim either way
                     return True
                 verdict("escalate")
+
         retry = await run_in_threadpool(work)  # the store and the engine block: not on the event loop
         if retry:  # the lock holds but the escalation did not queue: 202 tells the worker not to treat this kind as done
             return Response(status_code=202)
@@ -2817,7 +2881,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             try:
                 flow_expire(call)  # an overdue step moves on first, as on the other routes
                 info = flowstate.step_info(call.get("flow"))
-            except Exception:  # a damaged position: no step can be shown to list the tool
+            except Exception as e:  # a damaged position: no step can be shown to list the tool
+                log.warning("call %s: flow position unreadable: %s", call["id"], type(e).__name__)
                 info = None
             if body.tool not in (info or {}).get("tools", ()):
                 audit(call, action, "refused", "not in step")
@@ -3358,11 +3423,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with mutate(call_id) as c:
                 flow_expire(c)
         with lock:
-            return copy.deepcopy(get_call(call_id))
+            return copy.deepcopy(get_call(call_id))  # 404, not KeyError, for a call dropped since the lookup
 
     def fresh_all():
         reap()  # the idle and lapse ends, on a read too: on a quiet stack nothing else would run them
-        live = [fresh(cid) for cid in list(calls)]
+        live = []
+        for cid in list(calls):
+            try:
+                live.append(fresh(cid))
+            except HTTPException:  # dropped since the snapshot (a failed dispatch, a bank reset): not listed
+                pass
         with lock:  # the shared connection: a threadpool reader must not interleave with another
             ended = store.load_ended(200)
         return live + [c for c in ended if c["id"] not in calls]
@@ -3442,7 +3512,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     if os.environ.get("ESCALATION_HUMANS") == "1":  # human agents: off unless set
         esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows, decider=decider,
                                                                     lk_key=lk_key, lk_secret=lk_secret, dispatcher=dispatcher,
-                                                                    taken=taken_from_ai,
+                                                                    taken=taken_from_ai, fence=worker_fence,
                                                                     end_call=lambda cid: finish(get_call(cid), "end", "staff_end"))
         app.router.routes.extend(esc_router.routes)
         if demo_seed:  # the demo's second queue, so a transfer has somewhere to go; no agent maps to it
@@ -3519,12 +3589,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return True
 
     def end_call(call_id, detail):
-        if (call := calls.get(call_id)) and call["state"] != "ended":
+        with lock:  # the check and the end in one hold: a hang-up that wins is not counted as a start that failed
+            if not ((call := calls.get(call_id)) and call["state"] != "ended"):
+                return
             # the watcher's end: the caller left (the worker reports the same end as caller_left), or no agent came (expired)
             finish(call, "end", "caller_left" if detail == "caller left" else "expired", detail)
-            if detail == "no agent":
-                service.starts.no_agent(call_id)
-            call_ended(call_id)
+        if detail == "no agent":
+            service.starts.no_agent(call_id)
+        call_ended(call_id)  # after the lock is released: the engine takes it itself and runs its media hooks outside it
 
     def watcher_error(call_id, error_type):
         if call := calls.get(call_id):

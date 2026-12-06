@@ -967,6 +967,57 @@ def test_the_step_guard_passes_a_registry_tool_only_on_an_agent_step_that_lists_
     assert inner.tools == [[], [], ["lookup_crm"]]  # unlisted: none; a confirm step: call-state runs it, no tools
 
 
+def test_a_tool_audit_write_never_blocks_the_event_loop_and_a_failed_one_still_refuses(tmp_path):
+    export = tmp_path / "tools-export.json"
+    export.write_text(json.dumps({"exported_at": time.time(), "tools": []}))  # readable, the tool not in it: tool_inactive
+    """A chain write fsyncs twice: it runs on the audit thread while the call's other coroutines go on."""
+    released, seen = threading.Event(), []
+
+    class Slow:
+        def write(self, *a, **kw):
+            seen.append(released.wait(2))  # False: the loop was blocked, so nothing could set it
+
+    async def both():
+        async def other():
+            released.set()
+        await asyncio.gather(rt.call("lookup_crm", "c1", {}), other())
+    rt = connector_tools.ConnectorRuntime(str(export), {}, ("127.0.0.1", 0), Slow())
+    run(both())
+    assert seen == [True]
+
+    class Rows:
+        def __init__(self):
+            self.rows = []
+
+        def write(self, *a, **kw):
+            self.rows.append(kw["reason"])
+
+    async def barge_in():  # the tool call is cancelled while its row waits for the audit thread: the row is still written
+        busy = threading.Event()
+        pool, loop = connector_tools.audit_pool(), asyncio.get_running_loop()
+        pool.submit(busy.wait, 2)
+        queued, real = asyncio.Event(), rt._audited
+
+        async def spy(*a):  # set, then the row is handed to the audit thread before the call first waits
+            queued.set()
+            await real(*a)
+        rt._audited = spy
+        call = asyncio.create_task(rt.call("lookup_crm", "c1", {}))
+        await queued.wait()
+        call.cancel()
+        await asyncio.wait([call])
+        busy.set()
+        await loop.run_in_executor(pool, lambda: None)
+    rt = connector_tools.ConnectorRuntime(str(export), {}, ("127.0.0.1", 0), Rows())
+    run(barge_in())
+    assert rt.audit.rows == ["tool_inactive"]
+
+    class Broken:
+        def write(self, *a, **kw):
+            raise OSError("disk full")
+    assert run(connector_tools.ConnectorRuntime(str(export), {}, ("127.0.0.1", 0), Broken()).call("lookup_crm", "c1", {})) == lines.TOOL_UNAVAILABLE  # refused, never unaudited
+
+
 def test_an_off_step_registered_tool_is_named_in_logs_and_spans_and_a_made_up_one_is_not(tmp_path, monkeypatch):
     from synapse.workers.flow_engine import _tool_label
     export = tmp_path / "tools-export.json"

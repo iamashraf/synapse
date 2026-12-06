@@ -239,7 +239,43 @@ def test_usage_file_is_bounded_and_holds_no_text(tmp_path, monkeypatch):
     for i in range(50):
         log_usage_summary(u, f"c{i}", None, logging.getLogger("t"), service="agent")
     assert f.stat().st_size <= 2000 + 2000 and (tmp_path / "usage.jsonl.1").exists()
-    assert len(list(tmp_path.iterdir())) == 2
+    assert {p.name for p in tmp_path.iterdir()} == {"usage.jsonl", "usage.jsonl.1", "usage.jsonl.lock"}
     d = json.loads(f.read_text().splitlines()[-1])
     assert set(d) == {"event", "call_id", "service", "at", "agents", "total", "framework", "cost_usd", "budget_usd", "exceeded", "counters"}
     assert all(isinstance(v, (int, float, type(None), bool)) for a in d["agents"].values() for v in a.values())
+
+
+def test_two_writers_rotating_at_once_lose_no_line(tmp_path, monkeypatch):
+    import fcntl
+    import os
+    import threading
+    f = tmp_path / "usage.jsonl"
+    f.write_text("".join(f"old{i}".ljust(99) + "\n" for i in range(20)))
+    monkeypatch.setenv("USAGE_SUMMARY_FILE", str(f))
+    monkeypatch.setattr(usage_mod, "USAGE_FILE_MAX_BYTES", 1000)  # under the old file, over one summary line
+    arrived = threading.Event()
+    getsize, flock = os.path.getsize, fcntl.flock
+
+    def size(p):  # writer one holds between its size check and its rotate until writer two is at the same point
+        n = getsize(p)
+        if threading.current_thread().name == "one":
+            assert arrived.wait(5)
+        elif threading.current_thread().name == "two":
+            arrived.set()
+        return n
+
+    def lock(fd, op):
+        if threading.current_thread().name == "two" and op & fcntl.LOCK_EX:
+            arrived.set()  # two waits for the lock: it reaches no size check while one holds it
+        return flock(fd, op)
+    monkeypatch.setattr(os.path, "getsize", size)
+    monkeypatch.setattr(fcntl, "flock", lock)
+    u = UsageLedger()
+    one = threading.Thread(target=log_usage_summary, args=(u, "A", None, logging.getLogger("t")), kwargs={"service": "x"}, name="one")
+    two = threading.Thread(target=log_usage_summary, args=(u, "B", None, logging.getLogger("t")), kwargs={"service": "x"}, name="two")
+    one.start()
+    two.start()
+    one.join(10), two.join(10)
+    lines = [ln for p in (f, tmp_path / "usage.jsonl.1") if p.exists() for ln in p.read_text().splitlines()]
+    assert {f"old{i}" for i in range(20)} <= {ln.strip() for ln in lines}
+    assert sorted(json.loads(ln)["call_id"] for ln in lines if ln.startswith("{")) == ["A", "B"]

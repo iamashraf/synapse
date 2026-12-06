@@ -8,6 +8,7 @@ from synapse.studio.api.errors import ApiError
 from synapse.studio.store import Store
 
 TTL = 24 * 3600.0
+PENDING_TTL = 300.0  # a claim this old belongs to a request that never finished (its process died): a retry takes it over
 
 
 @dataclass(frozen=True)
@@ -27,14 +28,23 @@ class Idempotency:
         except ValueError:
             raise ApiError(422, "bad_request") from None
 
-    def lookup(self, scope: str, key: str, body: bytes) -> Stored | None:
-        """The first result for this key and body; 422 when the key was used with another body."""
-        row = self.store.idem_get(scope, key, since=self.clock() - TTL)
+    def claim(self, scope: str, key: str, body: bytes) -> Stored | None:
+        """None: this request owns the key and must `record` or `drop` it. Else the first result for this key and body;
+        422 when the key was used with another body, 409 while the first request with it is still running."""
+        sha = hashlib.sha256(body).hexdigest()
+        row = self.store.idem_claim(scope, key, sha, self.clock(), since=self.clock() - TTL,
+                                     pending_since=self.clock() - PENDING_TTL)
         if row is None:
             return None
-        if row[0] != hashlib.sha256(body).hexdigest():
+        if row[0] != sha:
             raise ApiError(422, "bad_request")
+        if row[1] == 0:
+            raise ApiError(409, "state_conflict")
         return Stored(row[1], json.loads(row[2]))
 
-    def record(self, scope: str, key: str, body: bytes, status: int, response: dict) -> None:
-        self.store.idem_put(scope, key, hashlib.sha256(body).hexdigest(), status, json.dumps(response), self.clock())
+    def record(self, scope: str, key: str, status: int, response: dict) -> None:
+        self.store.idem_finish(scope, key, status, json.dumps(response))
+
+    def drop(self, scope: str, key: str) -> None:
+        """The claimed request failed: the key is free again, so a retry runs."""
+        self.store.idem_drop(scope, key)

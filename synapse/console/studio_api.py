@@ -8,6 +8,7 @@ Responses are masked with the one masker; opaque ids pass untouched.
 /api/studio/<tail> (build_lifecycle_router) mirrors the studio's lifecycle routes the same way, plus POST /api/studio/stepup:
 a password re-check that pays for one exact request (stepup.py). Only that request carries the step-up time in
 X-Synapse-Staff, which the studio policy needs for live changes and approvals. The chat and draft routes never carry one."""
+import asyncio
 import json
 import logging
 import re
@@ -26,7 +27,7 @@ from synapse.flow.graphview import body_of, from_graph_view, graph_view
 from synapse.flow.loader import FlowFormatError, load_text
 from synapse.prompts.registry import PROMPTS_ROOT
 from . import stepup as grants
-from .auth import BAD_LOGIN, DEVICE_COOKIE, Subject, _guarded, _read_login, audit, require
+from .auth import BAD_LOGIN, DEVICE_COOKIE, Subject, _guarded, _read_login, audit, audit_off, require
 from .errors import ApiError
 from .flows_api import catalogue as flow_palette, publish_check
 from .throttle import RateLimit
@@ -73,7 +74,7 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
 
     async def proxy(request: Request, who: Subject, method: str, path: str, audited: str, raw: bytes | None = None, plain: bool = False) -> Response:
         ctx = request.app.state.ctx
-        audit(ctx, who.user.id, audited, request.url.path, "attempt", "ok")
+        await audit_off(ctx, who.user.id, audited, request.url.path, "attempt", "ok")
         if client is None:
             raise ApiError(503, "not_configured", "The builder assistant is not configured on this server.")
         headers = {"X-Synapse-Staff": f"{who.user.name};{staff_roles(who)};", "Content-Type": "application/json"}
@@ -83,7 +84,7 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
             raise ApiError(503, "dependency_down", "The builder assistant is not available right now.") from None
         outcome = "ok" if res.status_code < 400 else "denied" if res.status_code in (401, 403) else "error"
         try:
-            ctx.audit.write(who.user.id, audited, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
+            await asyncio.to_thread(ctx.audit.write, who.user.id, audited, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
         except Exception as e:  # best effort: the studio has already acted
             log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
         if res.status_code >= 400:
@@ -294,7 +295,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
         the browser's own method, path, If-Match and body as digested above (the body is `raw`, as forwarded)."""
         ctx = request.app.state.ctx
         if not quiet:
-            audit(ctx, who.user.id, verb, request.url.path, "attempt", "ok")
+            await audit_off(ctx, who.user.id, verb, request.url.path, "attempt", "ok")
         if client is None:
             raise ApiError(503, "not_configured", "The studio is not configured on this server.")
         headers = {}
@@ -317,7 +318,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
         outcome = "ok" if res.status_code < 400 else "denied" if res.status_code in (401, 403) else "error"
         try:
             if not quiet:
-                ctx.audit.write(who.user.id, verb, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
+                await asyncio.to_thread(ctx.audit.write, who.user.id, verb, request.url.path, outcome, reason=str(res.status_code), role=",".join(who.user.all_roles))
         except Exception as e:  # best effort: the studio has already acted
             log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
         if res.status_code >= 400:

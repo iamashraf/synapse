@@ -1,10 +1,11 @@
 """Server-side sessions. The cookie holds a random id; only its SHA-256 is stored."""
 import hashlib
 import secrets
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-from .store import tx
+from .store import connect, tx
 
 IDLE = 15 * 60
 ABSOLUTE = 8 * 3600
@@ -28,9 +29,13 @@ class Sessions:
     def _purge(self, c, now: float) -> None:
         c.execute("DELETE FROM sessions WHERE last_seen < ? OR created_at < ?", (now - IDLE, now - ABSOLUTE))
 
-    def create(self, user_id: int, replace: str | None = None) -> tuple[str, str]:
+    def create(self, user_id: int, replace: str | None = None, pwhash: str | None = None) -> tuple[str, str] | None:
+        """A new session; with `pwhash`, only while the user is enabled and that is still their password (None otherwise)."""
         sid, csrf, now = secrets.token_urlsafe(32), secrets.token_urlsafe(32), self.clock()
         with tx(self.path) as c:
+            if pwhash is not None and not c.execute("SELECT 1 FROM users WHERE id=? AND pwhash=? AND disabled=0",
+                                                    (user_id, pwhash)).fetchone():
+                return None
             self._purge(c, now)
             if replace:
                 c.execute("DELETE FROM sessions WHERE id_hash=?", (_h(replace),))
@@ -54,7 +59,7 @@ class Sessions:
     def peek(self, sid: str) -> bool:
         """Is the session still valid? Unlike lookup it does not refresh last_seen, so an open stream cannot keep it alive."""
         now = self.clock()
-        with tx(self.path) as c:
+        with closing(connect(self.path)) as c:  # a plain read: no write lock, so it never queues behind writers
             row = c.execute("SELECT 1 FROM sessions WHERE id_hash=? AND last_seen>=? AND created_at>=?",
                             (_h(sid), now - IDLE, now - ABSOLUTE)).fetchone()
         return row is not None

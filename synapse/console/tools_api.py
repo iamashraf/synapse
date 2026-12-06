@@ -253,7 +253,8 @@ async def breaker_states(client) -> dict[str, str] | None:
         return None
     try:
         got = (await client.breakers()).get("breakers")
-    except Exception:  # CallStateDown, NotConfigured or a bad shape: the list still loads
+    except Exception as e:  # CallStateDown, NotConfigured or a bad shape: the list still loads
+        log.warning("breaker states unavailable: %s", type(e).__name__)
         return None
     return got if isinstance(got, dict) else None
 

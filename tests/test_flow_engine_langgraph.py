@@ -122,6 +122,18 @@ def test_a_call_state_move_the_graph_refuses_is_a_mismatch(clock):
     asyncio.run(go())
 
 
+def test_a_hand_back_realises_call_states_step_again_through_a_resync(clock):
+    """The position the graph already holds is realised again after a hand-back (a halted run may have skipped it)."""
+    async def go():
+        e, c, r, _ = lg()
+        await e.start()
+        e.halt()
+        await e.resume()
+        assert r.entered[-1] == ("front", False) and not e._stopped and await at(e) == ("front__wait",)
+        await e.aclose()
+    asyncio.run(go())
+
+
 # --- repeat, replay, resync
 
 def test_event_repeat_is_noop_through_the_graph(clock):

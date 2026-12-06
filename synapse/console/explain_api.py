@@ -315,7 +315,7 @@ def build_router(calls: CallsConfig, watcher: Watcher, tools: ToolsConfig = Tool
     async def call_explain(call_id: str, request: Request, who: Subject = Depends(require("calls.watch"))):
         """Per agent turn of one call: prompt pin, flow steps, decisions with reasons and guard rules, the worker's tool
         outcomes and faults, grounding, timings, and the flow engine that ran the call."""
-        watcher.trail_read(request, who, call_id)
+        await watcher.trail_read(request, who, call_id)
         return await watcher.read(call_id, request, who, fetch, assemble)
 
     return r

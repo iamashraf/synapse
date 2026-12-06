@@ -110,15 +110,15 @@ class EventHub:
     # ---- ring ----------------------------------------------------------------------------------------------------
     def publish(self, kind: str, data: dict) -> int:
         data = masking.mask_value(data)
-        with self.lock:
+        with self.lock:  # scheduled under the lock: delivery keeps id order, or a subscriber's dedup drops the earlier id
             ev = Event(self.next_id, kind, data)
             self.next_id += 1
             self.ring.append(ev)
-        loop = self.loop
-        if loop is not None and loop.is_running():
-            loop.call_soon_threadsafe(self._deliver, ev)
-        else:
-            self._deliver(ev)
+            loop = self.loop
+            if loop is not None and loop.is_running():
+                loop.call_soon_threadsafe(self._deliver, ev)
+            else:
+                self._deliver(ev)
         # ids only, never content
         log.info(json.dumps({"event": "hub_emit", "kind": kind, "call_id": data.get("id") if kind in CALL_KINDS else None,
                              "event_id": ev.id}))
@@ -128,15 +128,15 @@ class EventHub:
         """A partial or who is speaking: masked, given an id from the same counter, delivered only to the live views of
         its call. Never kept in the ring, so it can never push a final out of a replay and never reaches /api/events."""
         data = masking.mask_value(data)
-        with self.lock:
+        with self.lock:  # scheduled under the lock, as in publish
             ev = Event(self.next_id, kind, data)
             self.next_id += 1
-        loop = self.loop
-        deliver = lambda: [s.put(ev.id, ev.kind, ev.data) for s in list(self.subs) if s.call_id == data.get("id")]  # noqa: E731
-        if loop is not None and loop.is_running():
-            loop.call_soon_threadsafe(deliver)
-        else:
-            deliver()
+            loop = self.loop
+            deliver = lambda: [s.put(ev.id, ev.kind, ev.data) for s in list(self.subs) if s.call_id == data.get("id")]  # noqa: E731
+            if loop is not None and loop.is_running():
+                loop.call_soon_threadsafe(deliver)
+            else:
+                deliver()
         return ev.id
 
     def _deliver(self, ev: Event) -> None:
@@ -276,8 +276,8 @@ class EventHub:
                 call = None
                 try:
                     call = await self.client.get_call(id)
-                except Exception:
-                    pass  # the ring is never blocked: the fields known now, the rest null
+                except Exception as e:  # the ring is never blocked: the fields known now, the rest null
+                    log.warning(json.dumps({"event": "call_fetch_failed", "error_type": type(e).__name__}))
                 call = call or {}
                 payload = self.m.CallBase.model_validate({
                     "state": "live", "started_at": at, "trace_id": item.get("trace_id"), **d,
@@ -305,7 +305,11 @@ class EventHub:
 
     async def _run(self) -> None:
         while True:
-            await self.poll_once()
+            try:
+                await self.poll_once()
+            except Exception as e:  # a bad item or alert check must not end the feed for good: the next poll runs
+                self.backoff = min(self.backoff_cap, max(1.0, self.backoff * 2))
+                log.error(json.dumps({"event": "poll_crashed", "error_type": type(e).__name__, "retry_in": self.backoff}))
             await asyncio.sleep(max(0.0 if self.long_poll else self.poll_interval, self.backoff))  # a long poll waits upstream
 
     def start(self) -> None:
@@ -315,7 +319,7 @@ class EventHub:
     async def stop(self) -> None:
         if self.task:
             self.task.cancel()
-            await asyncio.gather(self.task, return_exceptions=True)
+            await asyncio.gather(self.task, return_exceptions=True)  # noqa: BLE001 _run logs every failure: only this cancel arrives
             self.task = None
         close = getattr(self.client, "aclose", None)
         if close:

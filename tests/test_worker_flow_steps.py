@@ -267,6 +267,59 @@ def test_collect_with_call_state_fully_down_is_never_silent_and_goes_to_a_person
     run(go)
 
 
+def test_a_turn_while_the_answer_is_posted_is_the_steps_and_dropped():
+    """The collect's answer is in flight: the caller's next turn is taken by the step (never the model) and dropped."""
+    async def go():
+        r = Rig(fixture())
+        await r.start()
+        gate, post = asyncio.Event(), r.client.flow_event
+
+        async def parked(*a):
+            await gate.wait()
+            return await post(*a)
+        r.client.flow_event = parked
+        answer = asyncio.create_task(r.engine.realiser.heard("freeze my card"))
+        await r.settle()
+        assert r.engine.realiser.listening and await r.engine.realiser.heard("something else") is True
+        gate.set()
+        assert await answer is True
+        await r.settle()
+        assert r.client.events() == ["ok", "choice_freeze"] and r.engine.view.step == "done"
+    run(go)
+
+
+@pytest.mark.parametrize("start", ["greet", "pick"])
+def test_a_say_or_collect_whose_step_was_left_while_its_line_played_acts_no_more(start):
+    """Call-state moved the position while the line played: the old step posts no ok and opens no ask on the new one."""
+    async def go():
+        r = Rig(fixture(start=start))
+        gate, say = asyncio.Event(), r.session.say
+
+        async def parked(text, **kw):
+            await gate.wait()
+            return await say(text, **kw)
+        r.session.say = parked
+        await r.start()
+        r.client.step, r.client.seq = "act", 1  # call-state's own move, to a step the worker only observes
+        await r.engine.observed(await r.client.get_flow())
+        gate.set()
+        await r.settle()
+        assert r.client.events() == [] and (("entered", start) not in r.client.calls) and not r.engine.realiser.listening
+    run(go)
+
+
+def test_a_turn_taken_before_a_fault_handoff_is_not_heard_after_it():
+    async def go():
+        r = Rig(fixture())
+        await r.start()
+        asks = r.session.said.count(LINES["KEYPAD_ENTRY"])
+        assert r.engine.turn_completed("hmm what") is True  # unclear: heard, it would ask again
+        r.engine.halt()
+        await r.settle()
+        assert r.session.said.count(LINES["KEYPAD_ENTRY"]) == asks
+    run(go)
+
+
 def test_collect_ignores_a_turn_when_no_ask_is_open():
     async def go():
         r = Rig(fixture())

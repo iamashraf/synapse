@@ -81,6 +81,8 @@ def test_a_column_another_opener_added_first_is_not_a_crash(tmp_path):
     cs._migrate(c, PEPPER, 1000.0)
 
     class StaleSchema:  # reads the column list as it was before another opener added the columns
+        in_transaction = property(lambda self: c.in_transaction)
+
         def execute(self, sql, *a):
             return iter(()) if sql.startswith("PRAGMA table_info") else c.execute(sql, *a)
     cs._migrate(StaleSchema(), PEPPER, 1000.0)

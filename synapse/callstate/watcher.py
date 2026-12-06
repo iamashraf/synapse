@@ -82,8 +82,7 @@ class AgentWatcher:
         self._seen: dict[str, _Seen] = {}
 
     async def tick(self) -> None:
-        with self.state.lock:
-            live = [c for c in list(self.state.calls.values()) if c["state"] != "ended"]
+        live = await asyncio.to_thread(self._live)  # the app lock can be held for a whole request: never wait for it on the loop
         self._seen = {c["id"]: self._seen.get(c["id"]) or _Seen(c) for c in live}
         if self.starts:
             self.starts.keep(self._seen)
@@ -94,6 +93,10 @@ class AgentWatcher:
                 await self._check(call, s, parts)
             except Exception as e:  # this call waits for the next tick; the calls after it still run
                 await self._report(call["id"], s, type(e).__name__)
+
+    def _live(self) -> list[dict]:
+        with self.state.lock:
+            return [c for c in list(self.state.calls.values()) if c["state"] != "ended"]
 
     async def _report(self, call_id: str, s: _Seen, error_type: str) -> None:
         log.warning("call %s: watcher error: %s", call_id, error_type)  # the type only: never the text

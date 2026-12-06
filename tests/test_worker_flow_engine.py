@@ -605,3 +605,176 @@ def test_the_engines_model_path_makes_no_call_to_call_state(clock):
         assert c.calls == before  # nothing was read or posted: the guard reads the cached position only
         await e.aclose()
     asyncio.run(go())
+
+
+def gated(c):
+    """flow_event parks until the returned event is set: two posts are in flight at once."""
+    gate, post = asyncio.Event(), c.flow_event
+
+    async def parked(event, from_step, seq, **kw):
+        await gate.wait()
+        return await post(event, from_step, seq)
+    c.flow_event = parked
+    return gate
+
+
+def test_a_response_at_a_position_already_taken_is_not_realised_again(clock):
+    """The timer's timeout and a second post of it (an away close, a turn's answer) both come back at the same end step:
+    call-state answers the repeat with the position the first made. LAPSE once, one end."""
+    async def go():
+        e, c = engine(events=[d("bye", seq=1), d("bye", seq=1)])
+        await e.start()
+        gate = gated(c)
+        both = asyncio.gather(e.deliver("timeout"), e.deliver("timeout"))
+        await tick()
+        gate.set()
+        await both
+        await tick()
+        assert e.session.said == [lines.LAPSE] and e.session.shut == [{"drain": True}]
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_response_that_lands_after_a_fault_handoff_is_adopted_never_realised(clock):
+    """Errors go to a person: an end step answered after halt() neither speaks, notes an end nor shuts the session."""
+    async def go():
+        e, c = engine(events=[d("bye", seq=1)])
+        await e.start()
+        gate = gated(c)
+        t = asyncio.create_task(e.deliver("timeout"))
+        await tick()
+        e.halt()
+        gate.set()
+        await t
+        await tick()
+        assert e.session.said == [] and e.session.shut == [] and e.session.userdata.end_reason == ""
+        assert e.view.step == "bye" and e._timer is None
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_transition_limit_answer_after_a_fault_handoff_says_no_trouble_line(clock):
+    async def go():
+        e, c = engine(events=[{"refused": "too_many_transitions", "status": 409}])
+        await e.start()
+        gate = gated(c)
+        t = asyncio.create_task(e.deliver("timeout"))
+        await tick()
+        e.halt()
+        gate.set()
+        await t
+        assert e.session.said == [] and e.holds == 0
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_an_event_waiting_on_a_reply_report_is_not_posted_after_a_fault_handoff(clock):
+    async def go():
+        e, c = engine(events=[d("bye", seq=1)])
+        await e.start()
+        e._outstanding = asyncio.Event()  # a reply started and is not yet reported
+        t = asyncio.create_task(e.deliver("timeout"))
+        await tick()
+        e.halt()
+        e._outstanding.set()
+        await t
+        assert [x for x in c.calls if x[0] == "event"] == [] and e.session.said == [] and e.session.shut == []
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_second_hold_cancelled_while_its_report_waits_still_hands_the_call_to_a_person(clock):
+    """The hold runs on the timer's task; a move re-arms the timer (cancelling that task) while hold_limit is reported."""
+    async def go():
+        e, c = engine()
+        await e.start()
+        e.session.userdata.engine = e
+        gate = asyncio.Event()
+
+        async def flow_hold(reason):
+            await gate.wait()
+        c.flow_hold = flow_hold
+        e.holds = 1
+        e._timer = t = asyncio.create_task(e.hold("graph_mismatch"))
+        await tick()
+        e._arm(e.view)
+        await asyncio.wait([t])
+        assert t.cancelled() and e.session.userdata.fault is not None and e._stopped
+        gate.set()
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_hand_back_resumes_the_flow_from_call_states_position(clock):
+    """A person handed the faulted call back: call-state's position now (the person may have moved it) is realised, the
+    timer re-armed to its deadline and the step guard reads it; events are posted again."""
+    async def go():
+        e, c = engine(events=[d("bye", seq=4)])
+        await e.start()
+        e.session.userdata.engine = e
+        await tick()
+        e.halt()
+        c.flow = d("lost_card", seq=3, deadline_in=90.0)
+        await e.resume()
+        await tick()
+        assert not e._stopped and (e.view.step, e.view.seq) == ("lost_card", 3) and clock.delays[-1] == 90.0
+        assert isinstance(e.session.agent, LostCard)
+        await e.deliver("timeout")
+        assert ("event", "timeout", "lost_card", 3) in c.calls
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_after_a_hand_back_a_flow_that_faults_again_goes_straight_to_a_person(clock):
+    """The hold count is kept across a hand-back: a flow that faulted by hold_limit hands the call over again at its next
+    hold, with no second trouble line. The call is never ended for it."""
+    async def go():
+        e, c = engine()
+        await e.start()
+        deps = e.session.userdata
+        deps.engine = e
+        await e.hold("graph_mismatch")
+        await e.hold("graph_mismatch")
+        await asyncio.wait([deps.fault.retry])
+        deps.fault = None  # a person took the call and handed it back
+        await e.resume()
+        n = len(e.session.said)
+        await e.hold("graph_mismatch")
+        assert lines.MODEL_TROUBLE not in e.session.said[n:] and lines.FAULT_HANDOFF in e.session.said[n:]
+        assert deps.fault is not None and e._stopped and e.session.shut == []
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_resume_never_wakes_a_stale_or_closed_engine_and_a_failed_read_goes_to_a_person(clock):
+    async def go():
+        e, c = engine(events=[{"refused": "forbidden", "status": 403}])
+        await e.start()
+        await e.deliver("timeout")  # 403: a redispatch took the call
+        reads = len(c.calls)
+        await e.resume()
+        assert e._stopped and len(c.calls) == reads
+        await e.aclose()
+        e2, c2 = engine()
+        await e2.start()
+        e2.session.userdata.engine = e2
+        e2.halt()
+
+        async def down():
+            raise httpx.ConnectError("down")
+        c2.get_flow = down
+        await e2.resume()
+        assert e2._stopped and e2.session.userdata.fault is not None and e2.session.said == [lines.FAULT_HANDOFF]
+        await e2.aclose()
+    asyncio.run(go())
+
+
+def test_a_halted_engines_realiser_realises_nothing(tmp_path):
+    """A LangGraph run queued before halt() reaches the realiser after it: an end step is not realised."""
+    h = harness(tmp_path, start=lambda **k: FrontDoor(step=DOC.steps["front"], **k))
+    calls = []
+    h.session.shutdown = lambda **kw: calls.append(kw)
+    r = realiser()
+    r.engine._stopped = True
+    h.runner.run(r.enter(pv("bye"), h.session))
+    assert calls == []

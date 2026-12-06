@@ -82,7 +82,7 @@ def walk_segment(path: Path, keys: KeyRing, last: Last | None,
             if not reasons.registered(obj["reason"]):
                 raise ValueError
             parsed.append(obj)
-        except Exception:
+        except (ValueError, KeyError, TypeError):  # not JSON, not a row, an unregistered reason: reported as malformed below
             parsed.append(None)
     macs = {o["mac"] for o in parsed if o}
     n = 0
@@ -123,9 +123,10 @@ def read_head(log_dir: Path) -> dict | None:
         return None
     try:
         h = json.loads(p.read_text())
-        assert isinstance(h["seq"], int) and isinstance(h["mac"], str)
+        if not (isinstance(h["seq"], int) and isinstance(h["mac"], str)):
+            raise ValueError("chain.head")
         return h
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError):
         return {"seq": -1, "mac": ""}  # unreadable: reported as malformed by the caller
 
 

@@ -56,6 +56,7 @@ class DirectEngine:
         self._queue: asyncio.Queue[Callable[[], Awaitable]] | None = None
         self._worker: asyncio.Task | None = None
         self._stopped = False
+        self._halted = False  # stopped by a fault handoff (halt), the one stop a hand-back undoes (resume)
         self._idle = 0
         self._reports: set[asyncio.Task] = set()
 
@@ -112,7 +113,7 @@ class DirectEngine:
     # --- the position
 
     async def deliver(self, event: str, detail: Mapping[str, str] | None = None, *, speak: bool = True, said: bool = False,
-                      away: bool = False) -> PositionView:
+                      away: bool = False, at: PositionView | None = None) -> PositionView:
         """A worker event: written ahead to call-state, then realised. 409: the position moved or the event was not
         due, so it is read again and nothing is said. 403: this worker is stale (a redispatch took the call). `away`: the
         caller stayed silent after STILL_THERE, so call-state takes a timeout into an end step before its deadline."""
@@ -123,6 +124,10 @@ class DirectEngine:
             self._report("event_refused")
             return self.view
         await self._after_report()
+        if self._stopped:  # a fault handed the call to a person while the report was awaited
+            return self.view
+        if at is not None and (at.step, at.seq) != (self.view.step, self.view.seq):
+            return self.view  # `at`, the step whose event this is, was left meanwhile: never posted from the new one
         before = self.view
         try:
             r = await self.client.flow_event(event, before.step, before.seq, **({"away": True} if away else {}))
@@ -145,10 +150,10 @@ class DirectEngine:
         if "refused" in r:
             raise FlowRefused("refused")
         new = self._view(r)
-        if new.seq < self.view.seq:
-            return self.view  # an observed position newer than this response was taken while it was in flight
+        if new.seq <= self.view.seq:
+            return self.view  # this position (a repeat's answer) or a newer one was taken while the post was in flight
         self._trace("deliver", event, new)
-        if speak and (line := LINES.get(dict(before.lines).get(event, ""))):
+        if speak and not self._stopped and (line := LINES.get(dict(before.lines).get(event, ""))):
             self.session.say(line)
             said = True
         await self._take(new, event, said)
@@ -181,6 +186,9 @@ class DirectEngine:
         await self._take(new, _last_move(view.get("path") if isinstance(view, Mapping) else None))
 
     async def _take(self, new: PositionView, event: str | None = None, said: bool = False) -> None:
+        if self._stopped:  # an answer that landed after halt(): adopted, never realised (a person has the call)
+            self.view = new
+            return
         self.view, self._idle = new, 0
         self._arm(new)
         if new.type == "end" and event in LAPSE_EVENTS:
@@ -208,12 +216,32 @@ class DirectEngine:
     def halt(self) -> None:
         """A fault handed the call to a person (human.start_fault_handoff): the assistant acts on the flow no more. Call-state
         keeps the position; no event, turn or timer is sent from here on."""
-        self._stopped = True
+        self._stopped = self._halted = True
         self._cancel_timer()
+
+    async def resume(self) -> None:
+        """A person handed the faulted call back (agent.py): the flow goes on from call-state's position as read now (the
+        person may have moved it), with the timer and the step guard on it. Only after halt(): a stale or closing engine
+        stays stopped. The hold count is kept, so a flow that faults again goes to a person at once. A failed read is a
+        fault: the call goes to a person again."""
+        if not self._halted:
+            return
+        self._halted = self._stopped = False
+        try:
+            d = await self.client.get_flow()
+            if "refused" in d:
+                raise FlowRefused("refused")
+        except Exception as e:  # the type only
+            log.warning("call %s: flow not resumed after a hand-back: %s", self.client.call_id, type(e).__name__)
+            start_fault_handoff(self.session.userdata, self.session)
+            return
+        new = self._view(d)
+        self._trace("resume", "resume", new)
+        await self._take(new)
 
     async def _stop(self) -> None:
         log.warning("call %s: flow engine stopped: this worker is stale", self.client.call_id)
-        self._stopped = True
+        self._stopped, self._halted = True, False
         self._cancel_timer()
 
     async def confirm_over(self, event: str) -> None:
@@ -258,6 +286,8 @@ class DirectEngine:
         the second time the call goes to a person (never ended for it). The reason code is logged and reported."""
         if reason not in HOLD_REASONS:  # never a step id or free text in a log or an audit row
             raise ValueError("unknown hold reason")
+        if self._stopped:  # a person has the call (or this worker is stale or closing): no trouble line after the fault line
+            return
         self.holds += 1
         log.warning("call %s: flow hold %d: %s", self.client.call_id, self.holds, reason)
         self._trace("hold", reason)
@@ -266,8 +296,11 @@ class DirectEngine:
             self.session.say(lines.MODEL_TROUBLE)
         else:
             log.warning("call %s: hold_limit, the call goes to a person", self.client.call_id)
-            await asyncio.wait([self._report("hold_limit")], timeout=HOLD_POST_WAIT)  # before the handoff halts the engine
-            start_fault_handoff(self.session.userdata, self.session)
+            try:
+                await asyncio.wait([self._report("hold_limit")], timeout=HOLD_POST_WAIT)  # before the handoff halts the engine
+            finally:  # also when cancelled (a move re-armed the timer task this runs on): the call still goes to a person
+                if not self._stopped:  # unless the call is closing, or this worker is stale
+                    start_fault_handoff(self.session.userdata, self.session)
 
     def _report(self, reason: str) -> asyncio.Task:
         """Tell call-state (fire and forget, bounded): a failure or a False answer never disturbs the call."""
@@ -342,7 +375,7 @@ class DirectEngine:
             await self.observed(r)  # a `max_turns` move is a new position; otherwise the turn count
             if (new.step, new.seq) == (old.step, old.seq) and not self._stopped:
                 self._arm(new)  # a turn restarts the step's deadline in call-state: the timer follows it
-        if heard is not None:  # after the count, and as its own task: the answer may wait for a line to be said
+        if heard is not None and not self._stopped:  # after the count, and as its own task: the answer may wait for a line to be said
             self.realiser.spawn(self.realiser.heard(heard))
 
     def spoken(self, item) -> None:
@@ -362,7 +395,7 @@ class DirectEngine:
             reported.set()
 
     async def aclose(self) -> None:
-        self._stopped = True
+        self._stopped, self._halted = True, False
         self._cancel_timer()
         for t in (self._worker, *self.realiser.background, *self._reports):
             if t is not None:

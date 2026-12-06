@@ -268,10 +268,10 @@ _KEYPAD_NOTE = {"id not verified": "Keypad misses: ID not verified", "account lo
 
 
 def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_key: str, lk_secret: str, dispatcher=None,
-           taken=None, end_call=None) -> tuple[APIRouter, EscalationEngine]:
+           taken=None, end_call=None, fence=None) -> tuple[APIRouter, EscalationEngine]:
     media = _Media(lk_key, lk_secret)
     eng = EscalationEngine(EscalationStore(store.conn), events=_Sink(store, ctx.wall), hooks=media, clock=lambda: ctx.wall(),
-                           lock=lock)
+                           lock=lock, fence=fence)
     auth = staff_auth(ctx)
     def revoke(room, identity):
         dispatcher.remove_participant(room, identity)  # start refuses when there is none, so this is always there
@@ -312,7 +312,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             try:  # the chain refuses a digit run or a token-shaped run, and a refused row is lost: such a name stays unnamed
                 scan(AuditEvent(kind="outcome", action="staff.monitor_start", decision="ok", rule_id="P4D", reason="monitor started",
                                 subject=SubjectRef(user=rec.who[0], role=rec.who[1])))
-            except Exception:
+            except Exception as e:
+                log.info("staff name left off an audit row: %s", type(e).__name__)
                 return subject
             return replace(subject, user=rec.who[0], role=rec.who[1])
         return subject
@@ -327,14 +328,16 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         if call_id is None and eid and ESC_ID.fullmatch(eid):  # accept, transfer and hand-back name the escalation, never the call: join them
             try:
                 call_id = eng.store.get(eid).call_id
-            except Exception:
+            except Exception as e:
+                log.warning("escalation %s: call not joined for the audit row: %s", eid, type(e).__name__)
                 call_id = None
         try:
             ev = AuditEvent(kind="outcome", action=action, decision="ok" if outcome == "ok" else "error",
                             rule_id=d.rule_id if d else "P-ERR", reason=reason, subject=SubjectRef(identity=s and s.identity),
                             call_id=call_id, resource=resource(eid))
-        except Exception:
-            return  # an audit row that fails its own checks is dropped, never written unchecked
+        except Exception as e:  # an audit row that fails its own checks is dropped, never written unchecked
+            log.error("staff audit row dropped (%s): %s", action, type(e).__name__)
+            return
         write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": ev.call_id,
                      "customer_id": None, "action": ev.action, "outcome": outcome, "reason": ev.reason,
                      "resource": ev.resource, **staff_of(request)}])
@@ -378,8 +381,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                 if rec.call_id is None and rec.eid and ESC_ID.fullmatch(rec.eid):
                     try:
                         rec.call_id = eng.store.get(rec.eid).call_id
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        log.warning("escalation %s: call not joined for the chain row: %s", rec.eid, type(e).__name__)
                 decider.outcome(request, named(state["subject"], rec), rec.action, ok=ok, reason=reason, call_id=rec.call_id,
                                 resource_ref=resource(rec.eid))
         try:
@@ -604,13 +607,14 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                 return {"state": None}  # the person leaves after their hand-back or end: nothing is open, nothing moves
             if e is None or e.owner != user:
                 raise EscalationRefused("conflict")
+            # owner=user: the engine checks the owner again in the move's own transaction, so a take-over since is refused
             if event == "track_published":
                 if e.state != "live":
-                    eng.track_seen(call_id)
+                    eng.track_seen(call_id, owner=user)
                 else:  # idempotent: a repeat after live is no transition; a staff reconnect inside the grace cancels the pending handback
-                    eng.media_ok(call_id)
+                    eng.media_ok(call_id, owner=user)
             else:
-                eng.media_lost(call_id, ctx.wall())
+                eng.media_lost(call_id, ctx.wall(), owner=user)
             return {"state": eng.store.get(e.eid).state}
         return refusing(f)
 

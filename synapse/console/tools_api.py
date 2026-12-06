@@ -7,6 +7,7 @@ against pending policy text and writes nothing but an audit row. Built-in catalo
 """
 import json
 import logging
+import math
 import re
 import sqlite3
 import time
@@ -73,11 +74,19 @@ def _text(v, path: str) -> str:
 
 
 def _number(v) -> bool:
-    return v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))
+    return v is None or (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v))
+
+
+def _model_name(kind: str, name: str) -> str:
+    """Param and result names become pydantic fields: a name BaseModel owns (model_config, json) would be dropped or shadowed."""
+    if not NAME.fullmatch(name) or name.startswith("model_") or hasattr(BaseModel, name):
+        raise ValueError(f"{kind} {name!r} is a lowercase name not used by pydantic")
+    return name
 
 
 def _param(name: str, v) -> Param | None:
     """None for the old form (a regex string). A typed param must carry its pattern; an unknown key stops start-up, so a typo never drops a bound."""
+    _model_name("param", name)
     if isinstance(v, str):
         return None
     if not isinstance(v, dict) or not isinstance(v.get("pattern"), str) or set(v) - {"pattern", "type", "description", "minimum", "maximum", "decimals"}:
@@ -89,14 +98,17 @@ def _param(name: str, v) -> Param | None:
     except re.error as e:
         raise ValueError(f"param {name}: bad pattern") from e
     if p.type not in _TYPES or not (_number(p.minimum) and _number(p.maximum)) or (p.type == "string" and (p.minimum, p.maximum) != (None, None)):
-        raise ValueError(f"param {name}: type is string, number or integer; bounds are numbers, on number or integer only")
+        raise ValueError(f"param {name}: type is string, number or integer; bounds are finite numbers, on number or integer only")
+    if None not in (p.minimum, p.maximum) and p.minimum > p.maximum:
+        raise ValueError(f"param {name}: minimum is above maximum")
     if type(p.decimals) is not int or not 0 <= p.decimals <= 10:
         raise ValueError(f"param {name}: decimals is 0 to 10")
     return p
 
 
 def _result(name: str, v) -> ResultField:
-    if not NAME.fullmatch(name) or not isinstance(v, dict) or set(v) != {"path", "type"} or not isinstance(v["path"], str) \
+    _model_name("result", name)
+    if not isinstance(v, dict) or set(v) != {"path", "type"} or not isinstance(v["path"], str) \
             or not _PATH.fullmatch(v["path"]) or v["type"] not in _TYPES:
         raise ValueError(f"result {name} is a name with {{path: dotted keys, type: string, number or integer}}")
     return ResultField(v["path"], v["type"])

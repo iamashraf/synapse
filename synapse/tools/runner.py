@@ -53,8 +53,8 @@ async def run(spec: ToolSpec, *, gate: Callable[[], Awaitable[str | None]], atte
         pass
     except BadShape:
         return ToolOutcome(status="unavailable", reason="tool_bad_shape", attempts=n)
-    except Fatal:
-        pass
+    except Fatal as e:
+        log.warning("tool %s: fatal %s", spec.name, e.reason)  # the reason code only: never args or the body
     except Exception:
         log.exception("tool %s: unexpected error", spec.name)  # fails closed as unavailable, never retried
     return ToolOutcome(status="unavailable", reason="tool_unavailable", attempts=n)

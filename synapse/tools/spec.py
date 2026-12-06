@@ -80,7 +80,7 @@ def format_number(v: float, decimals: int) -> str:
     return "0" if s == "-0" else s
 
 
-CONTROL: frozenset[str] =frozenset({"transfer", "request_human", "end_call"})
+CONTROL: frozenset[str] = frozenset({"transfer", "request_human", "end_call"})
 _CONTROL_TITLES = {"transfer": "Transfer to another agent", "request_human": "Hand the call to a person", "end_call": "End the call"}
 # No call action marks these state-changing, but each one changes the call: verify_caller sets the tier, forget_me deletes data.
 _WRITES = frozenset({"verify_caller", "forget_me"})
@@ -116,6 +116,15 @@ def _field(p: Param):
     return Annotated[_PY[p.type], Field(ge=p.minimum, le=p.maximum, allow_inf_nan=False, **kw)]
 
 
+def _max_calls() -> int:
+    """Call-state enforces the real cap (and refuses a bad setting at start); here a bad value falls back to its default."""
+    try:
+        n = int(os.environ.get("CONNECTOR_MAX_CALLS", "5"))
+    except ValueError:
+        return 5
+    return n if n >= 1 else 5
+
+
 def connector_spec(tool: str, conn: "Connector") -> ToolSpec:
     """The typed spec of a console tool on an owner connector. An old-form param is a string with its regex; no result is text."""
     typed = dict(conn.typed)
@@ -126,7 +135,7 @@ def connector_spec(tool: str, conn: "Connector") -> ToolSpec:
         for k, f in conn.result}) if conn.result else None
     return ToolSpec(name=tool, kind="connector", title=tool, description=conn.description, input=model, output=output, side_effect="read",
                     min_tier=conn.min_tier, data_class=conn.data_class, timeout_s=conn.timeout, retries=conn.retries,
-                    breaker=f"connector:{conn.id}", max_calls=int(os.environ.get("CONNECTOR_MAX_CALLS", "5")))
+                    breaker=f"connector:{conn.id}", max_calls=_max_calls())
 
 
 def check_params(spec: ToolSpec, conn: "Connector", args) -> dict[str, str] | None:

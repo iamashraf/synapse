@@ -51,6 +51,13 @@ def test_weather_entry_loads_typed(tmp_path):
     {"result": {"temperature_c": {"type": "number"}}},
     {"result": {"Bad-Name": {"path": "current.temperature_2m", "type": "number"}}},
     {"result": {"temperature_c": {"path": "current..x", "type": "number"}}},
+    {"params": {**WEATHER["params"], "lat": {"pattern": "[0-9]+", "type": "number", "minimum": 5, "maximum": 1}}},
+    {"params": {**WEATHER["params"], "lat": {"pattern": "[0-9]+", "type": "number", "minimum": float("nan")}}},
+    {"params": {**WEATHER["params"], "lat": {"pattern": "[0-9]+", "type": "number", "maximum": float("inf")}}},
+    {"params": {**WEATHER["params"], "lat": {"pattern": "[0-9]+", "type": "number", "minimum": float("-inf")}}},
+    {"result": {"model_config": {"path": "current.temperature_2m", "type": "number"}}},
+    {"result": {"json": {"path": "current.temperature_2m", "type": "number"}}},
+    {"result": {"_x": {"path": "current.temperature_2m", "type": "number"}}},
 ])
 def test_bad_typed_entry_stops_start_up(tmp_path, change):
     with pytest.raises((ValueError, KeyError, TypeError)):
@@ -72,3 +79,11 @@ def test_retries_default_by_form(tmp_path):
     assert load(tmp_path, typed)["weather"].retries == 1
     assert load(tmp_path, OLD)["crm"].retries == 0
     assert load(tmp_path, {**OLD, "retries": 2})["crm"].retries == 2
+
+
+@pytest.mark.parametrize("name", ["model_config", "model_dump", "json", "copy", "_x", "Lat", "x-y"])
+@pytest.mark.parametrize("typed", [True, False])
+def test_param_names_are_plain_names_a_model_can_hold(tmp_path, name, typed):  # model_config would be dropped and fill the URL with config text
+    v = {"pattern": "[0-9]+", "type": "integer"} if typed else "[0-9]+"
+    with pytest.raises(ValueError):
+        load(tmp_path, {**OLD, "path": f"/c/{{{name}}}", "params": {name: v}})

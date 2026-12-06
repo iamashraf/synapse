@@ -50,9 +50,11 @@ def test_back_off_doubles():
     assert go(spec(retries=2), w).attempts == 3 and w.slept == [0.25, 0.45]
 
 
-def test_fatal_is_not_retried():
+def test_fatal_is_not_retried(caplog):
     w = World(Fatal("http_404"), b"never")
-    out = go(spec(), w)
+    with caplog.at_level("WARNING", logger="synapse.tools.runner"):
+        out = go(spec(), w)
+    assert "http_404" in caplog.text and "weather_now" in caplog.text
     assert (out.status, out.reason, out.attempts, len(w.timeouts)) == ("unavailable", "tool_unavailable", 1, 1)
 
 

@@ -113,6 +113,9 @@ def test_connector_spec_fields(monkeypatch):
     assert s.description.startswith("Current temperature") and set(s.output.model_fields) == {"temperature_c", "wind_kmh"}
     monkeypatch.setenv("CONNECTOR_MAX_CALLS", "2")
     assert weather()[0].max_calls == 2
+    for bad in ("x", "0", "-1", ""):  # a bad setting never crashes the spec: call-state enforces the real cap
+        monkeypatch.setenv("CONNECTOR_MAX_CALLS", bad)
+        assert weather()[0].max_calls == 5
 
 
 def test_check_params_formats_then_matches():

@@ -188,10 +188,18 @@ TOOL_RESULT_KEYS = ("lk.pii.function_tool.output", "gen_ai.tool.call.result")
 _HISTORY_KEYS = ("gen_ai.input.messages", "lk.pii.chat_ctx")
 _RESULT_PARTS = {"tool_call_response": "response", "function_call_output": "output"}  # gen_ai.input.messages, lk.pii.chat_ctx
 _public: frozenset[str] | None = None
+# the connector tools this process last offered whose owner-declared data_class is public (workers.connector_tools sets it
+# at each offer); a tool never offered here is unknown, so withheld
+_public_connectors: frozenset[str] = frozenset()
+
+
+def set_public_connector_tools(names) -> None:
+    global _public_connectors
+    _public_connectors = frozenset(names)  # replaced whole: the export thread reads either the old set or the new one
 
 
 def _public_tools() -> frozenset[str]:
-    """The built-in tools whose spec says public. Connector tools are not built in: their results are withheld (unknown).
+    """The built-in tools whose spec says public, and the public connector tools offered in this process.
     Imported on first use: call-state imports this module early, and the specs pull in the studio catalogue."""
     global _public
     if _public is None:
@@ -201,7 +209,7 @@ def _public_tools() -> frozenset[str]:
         except Exception as e:  # the specs cannot be read: every result is withheld
             log.error("tool specs unavailable for trace export: %s", type(e).__name__)
             _public = frozenset()
-    return _public
+    return _public | _public_connectors
 
 
 def _history_without_results(text: str) -> str:

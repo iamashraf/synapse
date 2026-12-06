@@ -29,7 +29,7 @@ from synapse.console.tools_api import Connector, load_connectors
 from synapse.guard import mask_display
 from synapse.tools.runner import Fatal, Retryable, run as run_tool
 from synapse.tools.spec import check_params, connector_spec, shape, text_result
-from synapse.tracing import emit_span
+from synapse.tracing import emit_span, set_public_connector_tools
 from synapse.workers import lines
 from synapse.workers.common import safe_tool_result
 
@@ -260,7 +260,9 @@ class ConnectorRuntime:
         return run
 
     def tools(self, call_id: str) -> list:
-        out = []
+        """The offer; it also tells the trace exporter which offered tools are public (owner file), so only their results leave."""
+        out, public = [], []
+        set_public_connector_tools(())  # until this offer is complete, no connector result is public
         try:
             names = self.names()
         except ExportError:  # unreadable or old export: nothing is offered
@@ -277,6 +279,9 @@ class ConnectorRuntime:
                 continue
             schema = {"name": n, "description": c.description or f"Registered connector tool {n}.", "parameters": params}
             out.append(function_tool(self._runner(n, call_id), raw_schema=schema))
+            if c.data_class == "public":
+                public.append(n)
+        set_public_connector_tools(public)
         return out
 
 

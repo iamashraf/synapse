@@ -1,5 +1,5 @@
-"""Owner decision 2026-12-06: a tool's result leaves for Langfuse only when its ToolSpec says data_class public. A
-customer-data tool, an unknown tool and a result with no tool name are withheld, wherever the result rides: the tool
+"""Owner decision 2026-12-06: a tool's result leaves for Langfuse only when its ToolSpec (or, for a connector tool, the owner's
+connector file) says data_class public. A customer-data tool, an unknown tool and a result with no tool name are withheld, wherever the result rides: the tool
 span (lk.pii.function_tool.output, gen_ai.tool.call.result) and the next model request's history (gen_ai.input.messages,
 lk.pii.chat_ctx)."""
 import json
@@ -86,3 +86,21 @@ def test_a_real_turn_exports_no_cards_result(tmp_path, provider):  # noqa: F811
     text = exported_text(provider.inner.get_finished_spans())
     assert "my cards please" in text and "You have one debit card." in text  # content still exported
     assert "card-1: debit plus" not in text and WITHHELD in text
+
+
+def test_a_connector_tool_result_is_kept_only_while_its_connector_is_declared_public(tmp_path, monkeypatch):
+    # the owner's data_class is the classification: a tool's connector never changes (the console has no re-point and no
+    # delete), and the worker, the one process that runs the tool, tells the exporter from the owner's file at each offer
+    from synapse.workers import connector_tools
+    from test_connector_tools import move, setup
+    assert tool_span("lookup_crm")[OUT] == WITHHELD  # nothing offered yet: unknown
+    (tmp_path / "pub").mkdir()
+    (tmp_path / "cust").mkdir()
+    w, env = setup(tmp_path / "pub", monkeypatch, percent=100, data_class="public", min_tier="unverified")
+    move(env, "approve", "canary", "activate")
+    assert [t.id for t in connector_tools.offered(connector_tools.runtime("c1", None), "c1")] == ["lookup_crm"]
+    assert tool_span("lookup_crm")[OUT] == "cards: debit, active"
+    w, env = setup(tmp_path / "cust", monkeypatch, percent=100)  # the same name on a customer-data connector
+    move(env, "approve", "canary", "activate")
+    connector_tools.offered(connector_tools.runtime("c1", None), "c1")
+    assert tool_span("lookup_crm")[OUT] == WITHHELD

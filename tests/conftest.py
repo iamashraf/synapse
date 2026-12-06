@@ -192,6 +192,13 @@ def audit_strict(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_public_connectors_left(monkeypatch):
+    """A connector offer tells the trace exporter which tools are public (process-wide): each test starts from none."""
+    from synapse import tracing
+    monkeypatch.setattr(tracing, "_public_connectors", frozenset())
+
+
+@pytest.fixture(autouse=True)
 def cheap_scrypt(request, monkeypatch):
     """Staff passwords, PINs and dates of birth hash with scrypt at a test cost (n = 2**10): at the production cost each
     hash takes about 40 ms, a third of the console and call-state suites. Salt, format and comparison are unchanged; a

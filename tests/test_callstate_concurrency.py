@@ -121,6 +121,51 @@ def test_a_worker_fenced_by_a_redispatch_while_its_request_waits_changes_nothing
     assert app.state.calls[cid] == before and len(rows(tmp_path)) == n
 
 
+GATED = [("POST", "caller_joined", {"sid": "PA_new"}), ("POST", "reset_verification", None), ("POST", "chat/expect", {"kind": "id"}),
+         ("POST", "closed", {"reason": "closed"}), ("POST", "forget", None), ("POST", "dob", {"dob": "1990-01-01"}),
+         ("POST", "flow/hold", "hold"), ("POST", "guard_flag", {"kind": "other"}), ("POST", "transcript", {"who": "caller", "text": "hi", "seq": 0}),
+         ("POST", "speaking", {"who": "caller", "on": True}), ("PUT", "summary", {"text": "s"}), ("PUT", "recall", {"items": ["x"]}),
+         ("POST", "chat/inbound/ack", {"upto": 0}), ("GET", "state", None)]
+
+
+@pytest.mark.parametrize("method,path,body", GATED, ids=[p for _, p, _ in GATED])
+def test_a_worker_gate_route_fenced_by_a_redispatch_while_it_waits_changes_nothing(tmp_path, monkeypatch, method, path, body):
+    import copy
+
+    from synapse.callstate import flowstate
+
+    if body == "hold":
+        body = {"reason": sorted(flowstate.HOLD_REASONS)[0]}
+    monkeypatch.setenv("SYNAPSE_CHAT_VERIFY", "1")  # chat/expect exists only then, with a code sender
+    monkeypatch.setenv("OTP_SENDER", "demo_phone")
+    app = make_app(tmp_path)
+    call = mk(app)
+    cid, park, decider = call["call_id"], Park(), app.state.decider
+    real = decider.subject
+
+    def subject(*a, **kw):  # the worker gate's token check is done; the route has not run
+        out = real(*a, **kw)
+        park()
+        return out
+    monkeypatch.setattr(decider, "subject", subject)
+    out = {}
+
+    def stale():
+        park.thread = "any"
+        out["r"] = client(app).request(method, f"/calls/{cid}/{path}", **({"json": body} if body is not None else {}),
+                                       headers={"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": "PA_first"})
+    th = threading.Thread(target=stale, daemon=True)
+    th.start()
+    assert park.parked.wait(T)
+    assert app.state.watcher.redispatch(cid, True) is True
+    before, n = copy.deepcopy(app.state.calls[cid]), len(rows(tmp_path))
+    park.go.set()
+    th.join(T)
+    assert (out["r"].status_code, out["r"].json()["detail"]) == (403, "bad token")
+    assert app.state.calls[cid] == before
+    assert not [r for r in rows(tmp_path)[n:] if r.get("outcome") == "allowed"]
+
+
 def test_the_old_owners_media_event_never_clears_a_take_over_owners_lost_media(tmp_path, monkeypatch):
     from test_escalation_media_relay import connecting, post, worker
     from test_staff_escalation import World

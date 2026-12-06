@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import binascii
+import contextvars
 import copy
 import hashlib
 import hmac
@@ -784,6 +785,24 @@ def token_ok(presented: str, stored_hash: str) -> bool:
     return hmac.compare_digest(hashlib.sha256(presented.encode()).hexdigest(), stored_hash)
 
 
+# call id -> the worker credential this request passed the token check with; mutate checks it again under the lock
+WORKER_AUTH: contextvars.ContextVar[dict | None] = contextvars.ContextVar("worker_auth", default=None)
+
+
+class WorkerAuthBox:
+    """ASGI: one WORKER_AUTH box per request, made on the loop so the threadpool copies of the context share it."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        token = WORKER_AUTH.set({})
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            WORKER_AUTH.reset(token)
+
+
 ENROL_SAMPLES = 3  # clips averaged into one template
 FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}", "POST /calls/{call_id}/chat/expect", "POST /calls/{call_id}/chat/voice",
              "POST /calls/{call_id}/caller/chat/verify/start", "POST /calls/{call_id}/caller/chat/verify/code", "GET /calls/{call_id}/caller/demo-phone"}  # rows whose route exists only behind an env flag
@@ -989,6 +1008,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                   ("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/escalate"): ESCALATE_MAX_BODY,
                                   ("POST", r"/calls/(?P<call_id>[0-9a-f]{32})/chat/voice"): CHAT_VOICE_MAX_BODY},
                        on_refused=lambda m, size, h: refuse_oversize(m["call_id"], size, h.get(b"authorization", b"").decode("latin-1")))
+    app.add_middleware(WorkerAuthBox)  # outside every route and the body cap
     scores = score_sink or langfuse_score_sink()  # the observer's signals, forwarded as Langfuse scores with this service's key
     if provider := tracer_provider or make_provider("callstate"):
         trace_requests(app, "callstate", provider, stored_trace=lambda cid: stored_trace(cid))
@@ -1506,14 +1526,20 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call = get_call(call_id)
         if not worker_token_ok(call, authorization):
             raise HTTPException(403, "bad token")
+        passed_as_worker(call_id, authorization)
         return call
+
+    def passed_as_worker(call_id, authorization):
+        """Remember the credential this request passed the worker token check with: every mutate of the call checks it again."""
+        if (box := WORKER_AUTH.get()) is not None:
+            box[call_id] = authorization
 
     def worker_token_ok(call, authorization):
         scheme, _, tok = (authorization or "").partition(" ")
         return scheme == "Bearer" and 1 <= len(tok) <= 256 and token_ok(tok, call["worker_hash"])
 
     def still_worker(call, authorization):
-        """First in a worker route's mutate body: a redispatch since the gate's token check fenced this worker out."""
+        """In mutate, under the lock: a redispatch since this request's token check fenced its worker out."""
         if not worker_token_ok(call, authorization):
             raise HTTPException(403, "bad token")
 
@@ -1553,6 +1579,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call = get_call(call_id)
         # audience: "capability" when the worker token matched, None otherwise (Task E swaps in per-audience credentials)
         subject = subject_of(request, "capability" if worker_token_ok(call, authorization) else None, call_id)
+        if subject.audience is not None:
+            passed_as_worker(call_id, authorization)
         if subject.audience is None:
             deny(decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(), call_id=call_id,
                                 customer=call["customer_id"]), authed=False)
@@ -1644,6 +1672,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         nonlocal deferred
         with lock:
             before = get_call(call_id)  # 404 for a call dropped since the route looked it up
+            if (auth := (WORKER_AUTH.get() or {}).get(call_id)) is not None:
+                still_worker(before, auth)  # before any change: a fenced worker's request changes nothing
             work, deferred, refusal = copy.deepcopy(before), [], None
             moved.clear()
             try:
@@ -2596,7 +2626,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         ref = f"agent:{body.to}" if body.to in specialist_names() | {FRONT_DOOR} else None
         with recorded(request, subject, "call.handoff", call_id, customer, ref) as armed, escalate_after(call_id) as fire, \
                 mutate(call_id) as call:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
-            still_worker(call, authorization)
             check_caller(call, x_caller_sid, chat_ok=True)
             flow_expire(call)
             expire_handoff(call)
@@ -2634,7 +2663,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
         ref = f"agent:{body.agent}" if body.agent in specialist_names() | {FRONT_DOOR} else None
         with recorded(request, subject, "call.joined", call_id, customer, ref) as armed, mutate(call_id) as call:
-            still_worker(call, authorization)
             check_caller(call, x_caller_sid, chat_ok=True)
             flow_expire(call)
             expire_handoff(call)
@@ -2668,7 +2696,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # the call's own handle names the card in a row; a made-up one or another call's is "unknown card", never the typed text
         ref = None if name in CARDLESS else (body.card if body.card in calls[call_id]["handles"] else "unknown card")
         with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
-            still_worker(call, authorization)
             check_caller(call, caller_sid, chat_ok=True)
             flow_expire(call)
             # the handle map is per call, so another call's handle, a made-up one and the bank's own id all miss
@@ -2795,7 +2822,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         customer = calls[call_id]["customer_id"]
         ref = tool_ref(body.tool)
         with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
-            still_worker(call, authorization)
             check_caller(call, x_caller_sid, chat_ok=True)
             identity_gate(request, subject, action, call_id, call)
             d = decider.decide(request, subject, action, Resource("call", call_id, attrs={"need": owner_need(body.tool)}),

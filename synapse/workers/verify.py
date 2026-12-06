@@ -24,7 +24,7 @@ from synapse.knowledge.answers import asks_for_human
 from synapse.voiceprint.features import to_16k_mono, trim_silence
 from synapse.workers import lines
 from synapse.workers.confirm import ANSWER_MAX_DELAY
-from synapse.workers.secret import divert_secret, parse_spoken_dob
+from synapse.workers.secret import PLACEHOLDER, divert_secret, parse_spoken_dob
 
 if TYPE_CHECKING:
     from synapse.workers.base import CallDeps
@@ -187,9 +187,12 @@ class _Step(AgentTask[StepResult]):
         raise StopResponse()
 
 
-class CallerVoiceTask(_Step):
-    def __init__(self, deps: "CallDeps"):
-        super().__init__(deps, {**_NO_REPLY, "endpointing": {"max_delay": ANSWER_MAX_DELAY}}, "Verify the caller's voice")
+class _VoiceStep(_Step):
+    """A step that also captures the caller's audio while _tap is on; every way out stops the tap and clears the capture."""
+    placeholder = PLACEHOLDER  # what the transcript shows in place of the diverted words
+
+    def __init__(self, deps: "CallDeps", turn_handling: dict, what: str):
+        super().__init__(deps, turn_handling, what)
         self._cap, self._tap, self._sid = VoiceCapture(), False, None
 
     def _cleanup(self) -> None:
@@ -205,7 +208,14 @@ class CallerVoiceTask(_Step):
                     yield frame
             finally:
                 self._cleanup()
-        return divert_secret(Agent.default.stt_node(self, tapped(), model_settings), self._take, lines.ID_PLACEHOLDER)
+        return divert_secret(Agent.default.stt_node(self, tapped(), model_settings), self._take, self.placeholder)
+
+
+class CallerVoiceTask(_VoiceStep):
+    placeholder = lines.ID_PLACEHOLDER
+
+    def __init__(self, deps: "CallDeps"):
+        super().__init__(deps, {**_NO_REPLY, "endpointing": {"max_delay": ANSWER_MAX_DELAY}}, "Verify the caller's voice")
 
     async def on_enter(self) -> None:
         if self._deps.embedder is None:  # no model: say so and fail, never listen
@@ -256,29 +266,14 @@ class CallerVoiceTask(_Step):
             await self._end("failed", lines.VOICE_FAILED)
 
 
-class EnrolCaptureTask(_Step):
+class EnrolCaptureTask(_VoiceStep):
     """After a spoken yes: ENROL_CLIPS turns of at least ENROL_MIN_SECONDS each, embedded in memory. Everything the
     caller says here is cut out of the stream (nothing reaches the model or the transcript). `clips` holds the vectors
     for the caller of this task; the audio is zeroed after each embedding."""
 
     def __init__(self, deps: "CallDeps"):
         super().__init__(deps, _NO_REPLY, "Capture the caller's voice")
-        self._cap, self._tap, self._sid, self.clips = VoiceCapture(), False, None, []
-
-    def _cleanup(self) -> None:
-        self._tap = False
-        self._cap.clear()
-
-    def stt_node(self, audio, model_settings):
-        async def tapped():
-            try:
-                async for frame in audio:
-                    if self._tap:
-                        self._cap.feed(frame)
-                    yield frame
-            finally:
-                self._cleanup()
-        return divert_secret(Agent.default.stt_node(self, tapped(), model_settings), self._take)
+        self.clips = []
 
     async def on_enter(self) -> None:
         if self._deps.embedder is None:

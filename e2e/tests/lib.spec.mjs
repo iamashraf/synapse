@@ -59,8 +59,8 @@ test('lsof keeps the lines of a status-1 exit and treats empty output as none', 
 
 test('saysDebitFrozen accepts only a statement that the debit card is or was already frozen', () => {
   for (const yes of [
-    '1. **Debit card (CARD-1001-A)**: already frozen.', // run B
-    'Since the debit card is already frozen, I assume you want the credit card frozen.', // run B
+    '1. **Debit card (CARD-1001-A)**: already frozen.',
+    'Since the debit card is already frozen, I assume you want the credit card frozen.',
     'Your debit card is frozen.', 'Your debit card was already frozen on an earlier call.', 'The debit card has been frozen.',
     'Your debit card is still frozen, and your credit card is active.',
   ]) expect(saysDebitFrozen(yes), yes).toBe(true);
@@ -450,7 +450,6 @@ test('callLimits reads the callstate environment, falls back to app.py, and name
 });
 
 // null when `text` is in a test title or step name of the spec and the spec skips nothing, else why not.
-// shortcut: any .skip( or .fixme( in the spec counts, not only one on the named test; upgrade if a spec ever needs a deliberate skip.
 function anchorProblem(spec, text) {
   const titles = [...spec.matchAll(/\btest(?:\.step)?\(\s*(['"`])((?:(?!\1)[^\\]|\\.)*)\1/g)].map((m) => m[2]);
   if (!titles.some((t) => t.includes(text))) return 'not in a test title or test.step name';
@@ -556,7 +555,7 @@ test('clearSuiteMemory deletes one customer\'s rows, keeps the others searchable
 });
 
 test('realAudioShortfalls passes the fake tone as measured and fails silence: the silent source alone, and nothing at all', () => {
-  expect(realAudioShortfalls({ packetsPerS: 49.5, bytesPerS: 9333, energy: 2.3 })).toEqual([]); // the failing run of the active-speaker check
+  expect(realAudioShortfalls({ packetsPerS: 49.5, bytesPerS: 9333, energy: 2.3 })).toEqual([]);
   expect(realAudioShortfalls({ packetsPerS: 50, bytesPerS: 9333, energy: 2.519 })).toEqual([]);
   expect(realAudioShortfalls({ packetsPerS: 4.8, bytesPerS: 100, energy: 0 })).toHaveLength(3); // the silent source alone
   expect(realAudioShortfalls({ packetsPerS: 0, bytesPerS: 0, energy: 0 })).toHaveLength(3); // the negative control

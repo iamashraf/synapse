@@ -1,6 +1,6 @@
-// Demo one-console-four-roles (PL01): each role sees only its own pages, and any other page says "Not available".
+// Demo one-console-four-roles: each role sees only its own pages, and any other page says "Not available".
 // Narrated, five seats: demo-agent-1, demo-sup-1, a fresh flow designer, demo-admin-1, and demo-admin-sup (an admin who is also a supervisor: stacked roles).
-// CURRENT product: the console has agent, supervisor, flow designer and admin (plus the owner's superuser), and roles stack. The demo roster has NO
+// The console has agent, supervisor, flow designer and admin roles, and roles stack. The demo roster has NO
 // flow-designer login, so demo-admin-1 creates one (POST /api/users, roles ["flow_designer"], authz.CREATES), the spec activates it off camera, and disables it at the end.
 // What is asserted comes from synapse/console/web/src/api/nav-by-roles.json (e2e/demo/roles.mjs): the nav links per role, and the gate on a page outside the role.
 // Writes: one made-up flow designer (users never get deleted; disabled at the end). Otherwise sign-ins and page reads only (each sign-in is one audit row). Refuses without DEMO_CONFIRM=1. Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174.
@@ -34,7 +34,7 @@ test(`${ID} each role sees only its own work`, async ({ kase }) => {
   const api = FIXTURES ? null : await request.newContext();
   let csrf = '', fd = null;
   const password = strongPassword(), name = freshName('one-console');
-  if (!FIXTURES) { // a flow designer has no roster login: demo-admin-1 makes one, off camera
+  if (!FIXTURES) {
     csrf = await signIn({ request: api }, 'admin');
     fd = await createUser({ request: api }, csrf, name, ['flow_designer']);
     const bare = await request.newContext();
@@ -42,7 +42,7 @@ test(`${ID} each role sees only its own work`, async ({ kase }) => {
     await bare.dispose();
   }
   try {
-    for (const s of SEATS.filter((x) => !(FIXTURES && x.login === null))) { // the fixture role switcher has no flow designer
+    for (const s of SEATS.filter((x) => !(FIXTURES && x.login === null))) {
       const { context, page } = await kase.open(s.seat, { initScript: FIXTURES ? '' : COVER });
       page.setDefaultTimeout(30000);
       const n = last = narrator(kase, lines, { page, seat: s.seat, dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 });
@@ -62,7 +62,6 @@ test(`${ID} each role sees only its own work`, async ({ kase }) => {
       const hrefs = await nav.locator('a').evaluateAll((as) => as.map((a) => new URL(a.href).pathname));
       for (const p of navPaths(s.role)) expect(hrefs, `${s.role} sees ${p}`).toContain(p);
       if (s.gate) expect(hrefs, `${s.role} does not see ${s.gate}`).not.toContain(s.gate);
-      // the line names pages below the fold of a long nav: scroll it while the words play, as a user would
       const said = await n.say(s.lines.nav, { wait: false });
       await pointAt(page, nav, { pad: 4 });
       await pause(page, 2200);
@@ -76,7 +75,7 @@ test(`${ID} each role sees only its own work`, async ({ kase }) => {
         await useRole(page, s.fix);
         const gated = page.getByRole('status').filter({ hasText: 'Not available' });
         await expect(gated, `${s.gate} is not available to ${s.role}`).toBeVisible({ timeout: 15000 });
-        await page.evaluate(() => document.getElementById('demo-card')?.remove()); // the init script covers every new document
+        await page.evaluate(() => document.getElementById('demo-card')?.remove());
         await demoTag(page);
         await n.point(s.lines.gate, gated, { hold: 2500 });
         await kase.shot(page, `${s.seat}-gate`);
@@ -90,8 +89,8 @@ test(`${ID} each role sees only its own work`, async ({ kase }) => {
       await clearPointer(page, { remove: true });
     }
   } finally {
-    last?.write(); // one shared cue log for every seat
-    if (fd) await disableUser({ request: api }, csrf, fd.id).catch(() => {}); // no login left behind
+    last?.write();
+    if (fd) await disableUser({ request: api }, csrf, fd.id).catch(() => {});
     await api?.dispose();
   }
 });

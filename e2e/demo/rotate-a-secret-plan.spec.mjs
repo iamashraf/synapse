@@ -1,9 +1,6 @@
-// Demo rotate-a-secret-plan (PL12): `synapse rotate --list`, then the PLAN for one class (staff-token). Without --yes nothing changes; a file count proves it.
-// Narrated, one seat: `operator` (terminal.mjs). Storyboard and owner steps: demos/rotate-a-secret-plan/README.md.
+// Demo rotate-a-secret-plan: `synapse rotate --list`, then the PLAN for one class (staff-token). Without --yes nothing changes; a file count proves it.
 // Plan only: `rotate staff-token` is run WITHOUT --yes, so it writes no value and recreates no service (synapse/setup/rotate.py `_plan`). --yes is never run, on camera or off.
 // Refuses without DEMO_CONFIRM=1. Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (no command runs).
-// UNVERIFIED live: the plan screen was read from rotate.py, not run (the authoring session was not allowed to run it).
-// Clips: scripts/demo_narration.sh rotate-a-secret-plan. Mux: node scripts/demo_narrated_mux.mjs $D $D/operator.webm $D/rotate-a-secret-plan-demo.mp4
 import { test, expect, CONSOLE, FIXTURES } from './lib.mjs';
 import { fixtureRunOk } from './narrate.mjs';
 import { filmOperator } from './terminal.mjs';

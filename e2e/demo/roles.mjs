@@ -1,4 +1,4 @@
-// Pure (no playwright, no network) pieces of the demo harness: role table, roster parsing, D11 expectations from nav-by-roles.json.
+// Pure (no playwright, no network) pieces of the demo harness: role table, roster parsing, expectations from nav-by-roles.json.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -22,7 +22,7 @@ export function parseRoster(text) {
   return out;
 }
 
-// What D11 expects for `role` on `path`, derived from the nav table: 'nav' (listed for the role), 'gated' (listed for
+// What is expected for `role` on `path`, derived from the nav table: 'nav' (listed for the role), 'gated' (listed for
 // some other role only, so the role must see the not-available gate), or null (in no role's nav: no expectation).
 export function expectation(role, path, nav = navByRoles()) {
   if (nav[role].nav.some((n) => n.path === path)) return 'nav';

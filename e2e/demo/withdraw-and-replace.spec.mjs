@@ -1,14 +1,12 @@
-// Demo withdraw-and-replace (KB03): a new edition replaces an approved document in one step, and a withdrawn document is gone for good.
+// Demo withdraw-and-replace: a new edition replaces an approved document in one step, and a withdrawn document is gone for good.
 // Four seats, one video each, in this order: admin (edition two uploaded and approved as a replacement; edition one reads Withdrawn and "Replaced by"),
 // customer (asks: the answer names the new branch), closer (the admin again: Withdraw edition two), customer2 (the same question: the refusal).
-// Storyboard: demos/withdraw-and-replace/README.md. CURRENT product: approving with "Replaces" withdraws the old one in the same step.
+// Approving with "Replaces" withdraws the old one in the same step.
 // PERMANENT: both documents end Withdrawn and a withdrawn name is never reused, so each take picks the next free pair safe-deposit-<word>-first / -second.
 // Edition one is uploaded and approved OFF CAMERA through the console API before the first marker (it is the starting state of the story).
 // Refuses before any write when an approved document about safe deposit boxes exists (an earlier take's would answer the question) or a draft of this series is left.
 // `finally` deletes this take's drafts and never withdraws anything. Live writes: two uploads, three approvals and withdrawals (permanent), two chat answers.
 // Live only: the customer page has no fixture. Refuses without DEMO_CONFIRM=1. Rehearse without DEMO_PERMANENT=1: it stops after edition two is a draft (and deletes both).
-// Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_PERMANENT=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md npx playwright test -c demo/playwright.config.mjs --headed demo/withdraw-and-replace.spec.mjs
-// Mux: seats admin, customer, closer, customer2 (README). UNVERIFIED until a live take.
 import { test, expect, signIn, pickOption, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
@@ -21,7 +19,6 @@ const WORDS = ['amber', 'birch', 'cedar', 'delta', 'ember', 'fern', 'garnet', 'h
 const QUESTION = 'Which branch has safe deposit boxes?';
 const PERMANENT = process.env.DEMO_PERMANENT === '1';
 const cap = (w) => w[0].toUpperCase() + w.slice(1);
-// no digits in the body: the preview hides numbers, and the chat shows a number as withheld
 const body = (title, branch) => `# ${title}
 
 ## Where
@@ -49,7 +46,6 @@ test(`${ID} withdraw and replace: a new edition retires the old one, a withdrawn
     data: { filename: `${name}.md`, content_b64: Buffer.from(text).toString('base64'), audience: 'public', tags: [] } });
   const status = async (id) => (await kb.docs()).find((d) => d.id === id)?.status;
   const dialogFor = (p, title) => p.getByRole('dialog', { name: title });
-  // the typed name, then the confirm button; the pointer is released before the click (the dialog closes on it)
   const typeAndConfirm = async (n, p, dialog, name, confirmName, lineId) => {
     const box = dialog.getByLabel(/^Type .+ to confirm$/), yes = dialog.getByRole('button', { name: confirmName, exact: true });
     await n.show(lineId, box, async () => { await box.click(); await typeSlow(p, name); await clearPointer(p); await yes.click(); }, { actAt: 1500, hold: 800 });
@@ -68,7 +64,6 @@ test(`${ID} withdraw and replace: a new edition retires the old one, a withdrawn
     const T1 = `Safe deposit boxes, ${cap(word)}, first edition`, T2 = `Safe deposit boxes, ${cap(word)}, second edition`;
     console.log(`this take's documents: ${one}, ${two}`);
 
-    // off camera: edition one, uploaded and approved (the story starts with it live)
     const upOne = await up(one, body(T1, 'Harbour'));
     expect(upOne.status(), `edition one uploaded: ${(await upOne.text()).slice(0, 200)}`).toBe(200);
     logWrite(kase.dir, `upload ${one}.md, audience Everyone (off camera)`);
@@ -112,7 +107,7 @@ test(`${ID} withdraw and replace: a new edition retires the old one, a withdrawn
       const approve = a.getByRole('button', { name: 'Approve', exact: true });
       await na.show('approve', approve, () => approve.click(), { actAt: 1500, hold: 800 });
       const dialog = dialogFor(a, 'Approve this document?');
-      if (!keepGoing()) { // rehearsal: nothing is approved, so there is no old edition to replace
+      if (!keepGoing()) {
         await na.show('type-name', dialog.getByLabel(/^Type .+ to confirm$/), async () => {}, { actAt: 500, hold: 500 });
         await clearPointer(a); await a.keyboard.press('Escape');
         console.log('rehearsal: stopped before the approve (DEMO_PERMANENT=1 for the real take)');
@@ -194,7 +189,7 @@ test(`${ID} withdraw and replace: a new edition retires the old one, a withdrawn
       await card(c.page, { title: 'Withdraw and replace', subtitle: 'A new edition retires the old one. A withdrawn document stays withdrawn.', tag: 'Demo data' }, { n: c.n, say: ['limits', 'next'], keep: true });
     });
   } finally {
-    try { // a rehearsal or a stopped take leaves no draft behind; an approved or withdrawn document is never touched here (README, State)
+    try { // a rehearsal or a stopped take leaves no draft behind; an approved or withdrawn document is never touched here
       if (kb) for (const id of [one, two].filter(Boolean)) { if (await status(id).catch(() => null) === 'draft') { logWrite(kase.dir, `delete draft ${id}`); await kb.remove(id).catch(() => {}); } }
     } finally { writeCueLog(kase.dir, log); }
   }

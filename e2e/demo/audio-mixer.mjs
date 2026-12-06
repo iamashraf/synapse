@@ -2,7 +2,6 @@
 // In the page it (1) replaces getUserMedia with a WebAudio source, so `say()` plays a WAV as this context's microphone (the launch flag
 // CALLER_WAV is not used), (2) mixes that voice and every remote audio track into one stream recorded with MediaRecorder (Opus) from page load,
 // (3) shows a 600 ms black overlay when the recorder starts (the sync marker for scripts/demo_mux.sh), (4) measures the remote level for turn-taking.
-// Unverified against the :8901 page and livekit-client until a live dry run: that WebAudio hears the remote track and livekit accepts the mic.
 import { readFileSync, writeFileSync } from 'node:fs';
 
 export const MIXER_INIT = `(() => {

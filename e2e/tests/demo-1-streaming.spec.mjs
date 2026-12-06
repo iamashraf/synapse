@@ -1,5 +1,5 @@
-// Demo 1 streaming guard: the transcript reaches the wall line by line, not in one go at the end (the owner's first run saw it
-// appear all at once). Needs the stack with the `console` service. It places one live call with three spoken lines and pauses
+// Demo 1 streaming guard: the transcript reaches the wall line by line, not in one go at the end.
+// Needs the stack with the `console` service. It places one live call with three spoken lines and pauses
 // and checks two things: the console's event stream delivers the caller's `call.transcript` events spread across the call, and
 // the call-detail page, open the whole time, shows each line soon after its event arrives and before the next line is spoken.
 // Run alone: `npx playwright test --project=demo1 tests/demo-1-streaming.spec.mjs`. Not part of `live`.
@@ -58,20 +58,20 @@ test('demo 1 streaming: the transcript reaches the open detail page line by line
     const id = caller.call.call_id;
     const row = page.locator(`[data-testid="wall-row"][data-call-id="${id}"]`).or(page.getByRole('row').filter({ hasText: id }));
     await expect(row, 'the wall row for the call').toBeVisible({ timeout: 30000 });
-    await row.dblclick(); // the detail page stays open for the whole call
+    await row.dblclick();
     await expect(page).toHaveURL(new RegExp(`/wall/${id}$`), { timeout: 30000 });
 
     const turns = page.locator('[data-testid="call-detail-turn"][data-who="caller"]');
     const callerEvents = () => rx.filter((e) => e.id === id && e.who === 'caller');
     const lineTimes = []; // { rx, shown } per line
-    await waitQuiet(caller.page, 0); // the greeting is over before the first line
+    await waitQuiet(caller.page, 0);
     for (const [k, wav] of wavs.entries()) {
       const { start } = await say(caller.page, wav);
       await expect.poll(() => callerEvents().length, { timeout: 60000, intervals: [250], message: `the stream delivered caller line ${k + 1}` }).toBeGreaterThan(k);
       const t = callerEvents()[k].at;
       await expect.poll(() => turns.count(), { timeout: 30000, intervals: [100], message: `the open detail page showed caller line ${k + 1}` }).toBeGreaterThan(k);
       lineTimes.push({ rx: t, shown: Date.now() });
-      await waitQuiet(caller.page, start); // the agent's reply, then quiet
+      await waitQuiet(caller.page, start);
       await page.waitForTimeout(PAUSE_MS);
     }
 

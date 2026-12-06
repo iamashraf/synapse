@@ -1,11 +1,9 @@
-// Demo two-flow-engines (EV06): the same five scripted calls on the `direct` and the `langgraph` flow engine, and the parity report that compares them.
-// Narrated, one seat: `operator`, a terminal drawn as a plain page (e2e/demo/term.mjs). Storyboard: demos/two-flow-engines/README.md.
+// Demo two-flow-engines: the same five scripted calls on the `direct` and the `langgraph` flow engine, and the parity report that compares them.
 // The two PAID passes are OWNER STEPS before this spec (README): `node e2e/parity-live.mjs --engine direct --live`, then recreate `agent` with
 // FLOW_ENGINE=langgraph, then `--engine langgraph --live` (about 2 USD for both, live Claude requests; the second pass touches the stack, so it is not the spec's to do).
 // This spec only reads results/parity/{direct,langgraph}.json and runs free commands: the offline parity tests and `parity-live.mjs --report`.
 // It refuses unless both files exist, are live runs (not a dry run's fake driver) and are labelled with their engine.
-// WRITES results/parity/report-<time>.md in DEMO_REPO (untracked). Run (headed, from e2e/): DEMO_REPO=... npx playwright test -c demo/playwright.config.mjs --headed demo/two-flow-engines.spec.mjs
-// Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174. Clips: scripts/demo_narration.sh two-flow-engines. UNVERIFIED until a live take.
+// WRITES results/parity/report-<time>.md in DEMO_REPO (untracked).
 import { existsSync, readFileSync } from 'node:fs';
 import { terminalDemo, expect, PY, REPO, tail, keep } from './term.mjs';
 

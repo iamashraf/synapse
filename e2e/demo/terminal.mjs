@@ -1,6 +1,6 @@
-// Shared by the operator demos (PL07 to PL14): a terminal drawn as a plain page, one real command and its real output per screen
-// (the prompt-promotion-gate pattern, owner-accepted 2026-11-27; not a live terminal). Every command runs OFF CAMERA first in DEMO_REPO,
-// is checked, and the narrated screens then show what it printed. Nothing is typed on camera. Docs: demos/narration-kit.md
+// Shared by the operator demos: a terminal drawn as a plain page, one real command and its real output per screen.
+// Every command runs OFF CAMERA first in DEMO_REPO, is checked, and the narrated screens then show what it printed.
+// Nothing is typed on camera. Docs: demos/narration-kit.md
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -11,9 +11,8 @@ import { pause } from './ui.mjs';
 
 // The checkout the commands run in: it needs .venv, .pki and .secrets (a worktree has none), so a worktree run sets DEMO_REPO to the main checkout.
 export const REPO = process.env.DEMO_REPO ?? resolve(import.meta.dirname, '../..');
-export const PY = '.venv/bin/python'; // shown as written; the command runs with cwd REPO
+export const PY = '.venv/bin/python';
 
-// output for the screen: no colour codes, long hex ids cut, the repo and home folders shortened
 // eslint-disable-next-line no-control-regex
 export const tidy = (text) => text.replace(/\x1b\[[0-9;]*m/g, '').replace(/[0-9a-f]{12,}/g, (m) => '••••••••' + m.slice(-4)).replaceAll(REPO, '.').replaceAll(process.env.HOME ?? '\0', '~').trimEnd();
 // one command through bash in REPO: stdout (stderr too when asked) and the exit code
@@ -50,7 +49,7 @@ export async function filmOperator(kase, id, { open, close, screens }) {
   try {
     await t.setContent('<!doctype html><title>Terminal</title><body style="margin:0"></body>');
     await t.bringToFront();
-    await pause(t, 2000); // after long commands the first frames are not full size, so the sync marker reads grey
+    await pause(t, 2000);
     await n.marker();
     await card(t, { title: open.title, subtitle: open.subtitle, tag: 'Demo data' }, { n, say: open.say });
     for (const [i, s] of screens.entries()) {

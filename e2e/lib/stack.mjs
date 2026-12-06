@@ -1,6 +1,6 @@
 // Reads the running stack from outside the services: the audit log, the memory database, logs and host listeners.
 // Never reads .env or any token, except intruderToken (a fixed script reads the key id line and the secret file) and testResetToken (its one file);
-// scripts/stack.sh passes the env file and the secret files (.secrets/, decision 0110) to compose itself.
+// scripts/stack.sh passes the env file and the secret files to compose itself.
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -32,7 +32,7 @@ export function clearSuiteMemory(customerId, db = `${STACK}/memory/memory.db`) {
   if (!/^C\d{4}$/.test(customerId)) throw new Error(`not a customer id: ${customerId}`);
   const sql = (q) => execFileSync('sqlite3', ['-cmd', '.timeout 5000', db, q], { encoding: 'utf8', timeout: 30000 }).trim();
   const count = (where) => Number(sql(`SELECT count(*) FROM mem WHERE ${where}`));
-  const other = `customer_id <> '${customerId}'`, mine = `customer_id = '${customerId}'`; // the id matched the pattern above
+  const other = `customer_id <> '${customerId}'`, mine = `customer_id = '${customerId}'`;
   try {
     const before = { mine: count(mine), other: count(other) };
     sql(`DELETE FROM mem WHERE ${mine}`);
@@ -51,7 +51,7 @@ export const stackLogs = () => run(`${ROOT}/scripts/stack.sh`, ['logs']);
 export const stackLogFiles = () =>
   Object.fromEntries(readdirSync(STACK).filter((f) => f.endsWith('.log')).map((f) => [f, readFileSync(`${STACK}/${f}`, 'utf8')]));
 
-// Seconds since the epoch when the call-state container last started. The bank is durable now: a restart keeps it.
+// Seconds since the epoch when the call-state container last started.
 export const callstateStarted = () => Number(run('podman', ['inspect', '--format', '{{.State.StartedAt.Unix}}', 'synapse-callstate-1']).trim());
 
 // Seconds since the epoch from which the bank's state is known to be seed data: the later of the container's start (a fresh

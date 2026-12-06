@@ -1,18 +1,8 @@
 // Demo approved-documents-only: a draft is invisible to the assistant, approval makes it answerable, and a supervisor reviews the answer.
-// Five seats, one video each, in this order: admin (upload a draft for Everyone, "is waiting for approval", "The agent cannot find this draft."),
-// customer (asks in chat before approval: the reply does not name the draft), approver (the admin again: Approve, type the name,
-// "Approved. The knowledge agent can now find it."), customer2 (the same question in a new chat: it is answered),
-// supervisor (Answers page: the earlier answer "Refused" when it is, the newer "Grounded", "Citation: Pass", the passage "Cited", review Correct).
-// Built from the recorded j5 spec (documents, answers and review selectors) and j1's chat pattern. Storyboard: demos/approved-documents-only/README.md.
-// PERMANENT: the approved document stays approved (withdraw is permanent and a withdrawn name is never reused), and the review stays.
-// Each take therefore picks the next free name braille-statements-<word> with a title that names the word ("..., Cedar guide").
+// The approved document stays approved and the review stays: each take picks the next free name braille-statements-<word>.
 // Refuses before any write when a document about braille is already approved (an earlier take's): it would answer the question before approval.
-// Every refusal comes before the approve. `finally` deletes this take's draft if it was never approved, and never withdraws anything.
 // Live writes: one upload, one approve (permanent), two chats (model calls), one answer review (permanent).
-// Rehearse without DEMO_APPROVE=1 first: one upload (deleted again), two chats, no approve, no review. The take sets DEMO_APPROVE=1.
 // Live only: the customer page has no fixture. Refuses without DEMO_CONFIRM=1.
-// Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md npx playwright test -c demo/playwright.config.mjs --headed demo/approved-documents-only.spec.mjs
-// Mux: see the README (seats admin, customer, approver, customer2, supervisor).
 import { test, expect, signIn, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
@@ -23,15 +13,11 @@ import { replyState } from './kb-lib.mjs';
 
 const ID = 'approved-documents-only';
 const PREFIX = 'braille-statements-';
-// one word per take, never a digit: titles pass the display masker and the loader's heading rule (an identifier in a heading must be in the file name)
 const WORDS = ['amber', 'birch', 'cedar', 'delta', 'ember', 'fern', 'garnet', 'hazel', 'iris', 'juniper', 'kestrel', 'linden', 'maple',
   'nutmeg', 'olive', 'pine', 'quartz', 'rowan', 'sage', 'thyme', 'umber', 'violet', 'willow', 'yarrow', 'zinnia'];
 const QUESTION = 'Can I get my bank statements in braille?';
-const ANSWER = /braille|statement/i; // a reply about the question; the greeting has neither word
-// the approve is the write that lasts: only DEMO_APPROVE=1 clicks it. Without it (the rehearsal) the dialog is cancelled after the typed name,
-// finally deletes the draft, customer2 asks again (still unapproved) and the supervisor seat shows the Answers page, so the five-seat mux order is still tested
-const APPROVE_FOR_GOOD = process.env.DEMO_APPROVE === '1'; // j5's recorded question: it found j5's document of the same topic
-// no digits in the body: the preview hides numbers
+const ANSWER = /braille|statement/i;
+const APPROVE_FOR_GOOD = process.env.DEMO_APPROVE === '1';
 const body = (title) => `# ${title}
 
 ## Who can ask
@@ -43,7 +29,6 @@ Any customer can ask for statements and letters in braille, in large print or as
 Ask in chat, on the phone or at a service centre. The first statement in the new format arrives within ten working days. Later statements and letters come in the same format until you ask us to change it.
 `;
 
-// call ids, trace ids and the document hash are cut to dots plus their last 4 characters as they enter the DOM (j5's pattern)
 const BLUR_IDS = `const mask = (t) => t.replace(/[0-9a-f]{12,}/g, (m) => '••••••••' + m.slice(-4));
 const run = () => {
   if (!document.body) return;
@@ -59,34 +44,33 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
   if (process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this approves a document for good, reviews an answer for good and spends model calls. Set DEMO_CONFIRM=1.');
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
-  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band
+  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 };
 
   const adm = await kase.open('admin', { initScript: BLUR_IDS });
   const sup = await kase.open('supervisor', { initScript: BLUR_IDS });
   const a = adm.page, s = sup.page;
-  const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); }; // the Demo data tag stays for the whole video
+  const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); };
   const say = (page, seat) => narrator(kase, lines, { page, seat, ...opts });
 
   let hdr = null, DOC = '', approved = false;
-  const open = new Set(); // end() of each chat still open, for finally
+  const open = new Set();
   const api = (path, init = {}) => adm.context.request.fetch(`${CONSOLE}/api${path}`, { headers: hdr, ...init });
   const docs = async () => (await (await api('/documents')).json()).documents;
   const docRow = (p, name) => p.getByRole('table', { name: 'Knowledge documents' }).getByRole('row').filter({ has: p.getByRole('cell', { name, exact: true }) });
-  const banner = (p, text) => p.locator('[aria-live="polite"]').filter({ has: text }); // the whole banner, not only its bold title (j5 rehearsal 4)
+  const banner = (p, text) => p.locator('[aria-live="polite"]').filter({ has: text });
 
-  // one customer seat: a fresh browser on the customer page, one chat with QUESTION. Returns the call id and what the reply showed
   const customerChat = async (label, ids) => {
     const { page: c } = await kase.open(label);
     c.setDefaultTimeout(30000);
     const n = say(c, label);
     await c.goto(CALLER);
     await mark(c);
-    const tab = c.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
+    const tab = c.getByRole('tab', { name: 'Chat with us' });
     if (await tab.isVisible()) await tab.click();
     const chat = c.getByRole('region', { name: 'Chat with us' });
     await expect(chat).toBeVisible({ timeout: 30000 });
     const bots = c.locator('.msg.bot .b'), typing = c.locator('.typing');
-    const settle = async () => { // typing dots gone and no new agent message for 1 s
+    const settle = async () => {
       let seen = -1;
       for (;;) {
         await expect(typing).toHaveCount(0, { timeout: 120000 });
@@ -109,8 +93,8 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
     const live = await liveIds(sup.context, CONSOLE);
     const had = await bots.count();
     const msg = c.locator('#msg');
-    await n.show(ids.ask, msg, async () => { await msg.click(); await typeSlow(c, QUESTION); }, { actAt: 1500, hold: 0 }); // typing outlasts the line: no hold (j5 rehearsal 3)
-    await c.keyboard.press('Enter'); // after the line: the question stays lit while it is named
+    await n.show(ids.ask, msg, async () => { await msg.click(); await typeSlow(c, QUESTION); }, { actAt: 1500, hold: 0 });
+    await c.keyboard.press('Enter');
     open.add(end);
     const call = await newLiveCall(sup.context, CONSOLE, live);
     const state = () => replyState(bots, typing, had, ANSWER);
@@ -124,7 +108,6 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
   };
 
   try {
-    // off camera, before any marker and any write: read the live state and refuse a take that cannot show the story
     const csrf = await signIn(adm.context, 'admin');
     hdr = { 'x-csrf-token': csrf, origin: new URL(CONSOLE).origin };
     await signIn(sup.context, 'supervisor');
@@ -166,14 +149,13 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
       await na.show('upload', send, () => send.click(), { actAt: 1200, hold: 1200 });
       const waiting = a.getByText(`${DOC} is waiting for approval.`, { exact: false });
       await expect(waiting).toBeVisible({ timeout: 30000 });
-      // the stored draft is this take's: its title, status and audience, read back before anything else happens
       const mine = (await docs()).find((d) => d.id === DOC);
       if (!mine || mine.status !== 'draft' || mine.title !== TITLE || mine.audience !== 'public') {
         throw new Error(`the stored draft does not match this take (${JSON.stringify(mine && { status: mine.status, title: mine.title, audience: mine.audience })}); finally deletes the draft`);
       }
       await kase.shot(a, '01-draft');
       await na.point('waiting', waiting, { hold: 2000 });
-      const row = docRow(a, DOC); // a cell or pill is lit, never the row: the Documents table is wider than 1280 (j5)
+      const row = docRow(a, DOC);
       await expect(row.getByText('Draft', { exact: true }), 'the new row is a draft').toBeVisible({ timeout: 30000 });
       await na.show('open-draft', row.getByText('Draft', { exact: true }), async () => { await clearPointer(a); await row.getByRole('cell', { name: DOC, exact: true }).click(); }, { actAt: 900, hold: 1200 });
       await expect(a.getByRole('heading', { name: DOC })).toBeVisible({ timeout: 30000 });
@@ -185,7 +167,7 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
     let before = null;
     await test.step('2 a customer asks before approval', async () => {
       before = await customerChat('customer', { chapter: { num: 2, title: 'Ask before approval', subtitle: 'The customer\'s screen. Not signed in.' }, ask: 'ask', wait: 45000 });
-      const { c, n, seen, reply } = before; // that no answer cites the draft is checked on the answer records (step 5)
+      const { c, n, seen, reply } = before;
       await expect(reply, 'the chat replied (any reply but the greeting)').not.toContainText('How can I help today?');
       await kase.shot(c, '02-before');
       await n.point(seen === 'none' ? 'before-none' : 'before-plain', reply, { hold: 2000 });
@@ -194,10 +176,10 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
     });
 
     await test.step('3 approve it', async () => {
-      const ap = await kase.open('approver', { initScript: BLUR_IDS }); // the admin again: one video per part, so the mux plays the seats in order
+      const ap = await kase.open('approver', { initScript: BLUR_IDS });
       const p = ap.page;
       p.setDefaultTimeout(30000);
-      await signIn(ap.context, 'admin'); // a second session for the same user: sessions are per browser context (j5's editor seat)
+      await signIn(ap.context, 'admin');
       await p.goto(`${CONSOLE}/knowledge/documents/${DOC}`);
       await expect(p.getByRole('heading', { name: DOC })).toBeVisible({ timeout: 30000 });
       await mark(p);
@@ -211,7 +193,7 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
       await expect(dialog.getByText(/becomes searchable now for Everyone/)).toBeVisible();
       const box = dialog.getByLabel(/^Type .+ to confirm$/);
       const yes = dialog.getByRole('button', { name: 'Approve', exact: true });
-      if (!APPROVE_FOR_GOOD) { // rehearsal: the name is typed, the dialog is cancelled, nothing is approved
+      if (!APPROVE_FOR_GOOD) {
         await n.show('type-name', box, async () => { await box.click(); await typeSlow(p, DOC); }, { actAt: 1500, hold: 800 });
         await expect(yes).toBeEnabled();
         await clearPointer(p);
@@ -221,7 +203,7 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
         return;
       }
       logWrite(kase.dir, `approve ${DOC} (permanent: stays approved)`);
-      await n.show('type-name', box, async () => { await box.click(); await typeSlow(p, DOC); await clearPointer(p); await yes.click(); approved = true; }, { actAt: 1500, hold: 800 }); // released before the click: the dialog closes on it
+      await n.show('type-name', box, async () => { await box.click(); await typeSlow(p, DOC); await clearPointer(p); await yes.click(); approved = true; }, { actAt: 1500, hold: 800 });
       const done = p.getByText('Approved. The knowledge agent can now find it.');
       await expect(done, 'the approve answers at once (about 0.1 s live)').toBeVisible({ timeout: 5000 });
       expect((await docs()).find((d) => d.id === DOC)?.status, 'the document is approved').toBe('approved');
@@ -231,14 +213,14 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
 
     let after = null;
     await test.step('4 the same question after approval', async () => {
-      if (!APPROVE_FOR_GOOD) { // rehearsal: the same question again, still unapproved; only the lines true either way are said
+      if (!APPROVE_FOR_GOOD) {
         const r = await customerChat('customer2', { chapter: { num: 4, title: 'Ask again', subtitle: 'The customer\'s screen, a new chat' }, ask: 'ask-2', wait: 45000 });
         console.log(`rehearsal: the second chat's reply showed: ${r.seen}`);
         await r.n.show('end-chat', r.endBtn, () => r.end(), { actAt: 900, hold: 1500 });
         return;
       }
       after = await customerChat('customer2', { chapter: { num: 4, title: 'Ask again', subtitle: 'The customer\'s screen, a new chat' }, ask: 'ask-2', wait: 120000 });
-      const { c, n, seen, reply } = after; // that it cites the approved document is checked on the answer record (step 5)
+      const { c, n, seen, reply } = after;
       expect(seen, 'an answer (a refusal or no answer fails the take; it is not retried on camera)').toBe('answered');
       await kase.shot(c, '04-after');
       await n.point('reply-2', reply, { hold: 2500 });
@@ -246,7 +228,7 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
     });
 
     await test.step('5 the supervisor reviews', async () => {
-      if (!APPROVE_FOR_GOOD) { // rehearsal: the seat's marker, card and end card only (no answer cites a draft, so there is nothing to review)
+      if (!APPROVE_FOR_GOOD) {
         await s.goto(`${CONSOLE}/knowledge/answers`);
         await mark(s);
         await s.bringToFront();
@@ -257,7 +239,6 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
         await card(s, { title: 'Approved documents only', subtitle: 'Rehearsal: nothing was approved or reviewed.', tag: 'Demo data' }, { ms: 2000, keep: true });
         return;
       }
-      // off camera, before this seat's marker: the answer records of both chats (written about 1 s after each chat ends), the API proof
       const recs = async (call) => (await getJson(sup.context, CONSOLE, `/api/answers?call_id=${call}`)).answers;
       const citesDoc = (x) => x.cited.some((pid) => pid.startsWith(`${DOC}#`));
       let good = null;
@@ -276,14 +257,14 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
       const asked = () => answers.getByRole('row').filter({ hasText: QUESTION });
       const row = asked().nth(at(good));
       await expect(row).toBeVisible({ timeout: 30000 });
-      await zoom(s, '.an .pill { zoom: 1.25 }'); // the Checks and Cited pills are 12 px
+      await zoom(s, '.an .pill { zoom: 1.25 }');
       await mark(s);
       await s.bringToFront();
       const n = say(s, 'supervisor');
       await n.marker();
       await chapterCard(s, n, { num: 5, title: 'Check and review the answer', subtitle: 'The supervisor\'s screen. A different seat.' }, { ms: 2400 });
       await n.point('sv-list', s.getByRole('heading', { name: 'Answers', level: 1 }), { hold: 1500 });
-      if (at(refused) >= 0) { // only when the first chat's answer is on the list as Refused: otherwise the line is not said
+      if (at(refused) >= 0) {
         const old = asked().nth(at(refused)).getByRole('cell').nth(2);
         await expect(old, 'the answer before approval is refused').toContainText('Refused');
         await n.point('sv-before', old, { hold: 1500 });
@@ -291,10 +272,10 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
       const outcome = row.getByRole('cell').nth(2);
       await expect(outcome, 'the answer after approval is grounded').toContainText('Grounded');
       await n.point('sv-grounded', outcome, { hold: 1500 });
-      await n.show('sv-open', row.getByRole('cell').nth(1), async () => { await clearPointer(s); await row.getByRole('cell').nth(1).click(); }, { actAt: 900, hold: 1200 }); // released first: the page changes on the click
+      await n.show('sv-open', row.getByRole('cell').nth(1), async () => { await clearPointer(s); await row.getByRole('cell').nth(1).click(); }, { actAt: 900, hold: 1200 });
       await expect(s.getByRole('heading', { name: 'Checks' })).toBeVisible({ timeout: 30000 });
-      await kase.shot(s, '05-checks'); // before the assertion: a failed take still shows which checks failed
-      const citation = s.locator('#main').getByText('Citation: Pass', { exact: true }); // #main: the caption band may read the same words
+      await kase.shot(s, '05-checks');
+      const citation = s.locator('#main').getByText('Citation: Pass', { exact: true });
       await expect(citation, 'the citation check passed').toBeVisible();
       await n.point('sv-citation', citation, { hold: 2000 });
       const cited = s.getByRole('table', { name: 'Passages shown' }).getByRole('row').filter({ hasText: TITLE }).filter({ has: s.getByText('Cited', { exact: true }) }).first();
@@ -317,12 +298,12 @@ test(`${ID} approved documents only: a draft is not used, approve it, the answer
       await kase.shot(s, '06-reviewed');
       await n.point('sv-saved', latest, { hold: 2000 });
       const tail = { title: 'Approved documents only', subtitle: 'A draft stays out of answers until a person approves it. Every answer can be checked.', tag: 'Demo data' };
-      await card(s, tail, { n, say: 'close', keep: true }); // the video ends on it
+      await card(s, tail, { n, say: 'close', keep: true });
       await pause(s, 800);
     });
   } finally {
-    for (const end of open) await end().catch(() => {}); // leave no open chat behind
-    try { // a take stopped before the approve leaves no draft behind; an approved document is never withdrawn here (README, State)
+    for (const end of open) await end().catch(() => {});
+    try {
       if (hdr && DOC && !approved) {
         const d = (await docs().catch(() => [])).find((x) => x.id === DOC);
         if (d?.status === 'draft') { logWrite(kase.dir, `delete draft ${DOC}`); await api(`/documents/${DOC}`, { method: 'DELETE' }).catch(() => {}); }

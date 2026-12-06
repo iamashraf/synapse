@@ -22,15 +22,13 @@ import { COVER, RELABEL, MASK_IDS, BIG_PILL, squash, together, fact, voiceCall }
 const ID = 'lost-card-by-voice';
 const REPO = new URL('../..', import.meta.url).pathname;
 const CALLERS = process.env.DEMO_CALLERS ?? `${REPO}/.secrets/demo/seed-callers.env`;
-const PERSONA = process.env.DEMO_PERSONA ?? 'Ana Demo'; // C2001, the only enrolled caller
+const PERSONA = process.env.DEMO_PERSONA ?? 'Ana Demo';
 const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/wav-voice`;
 const NEED = ['lost', 'freeze', 'yes', 'yes-freeze', 'id'];
 const LINE = /^Lost or stolen card/;
-// lines.readback(): with SYNAPSE_VOICE_AS_STRONG=1 a voice match passes "card.last4" (callstate/app.py, specialists MIN_TIER), so the last four
-// ARE spoken as words ("debit card ending eight eight two three"). The console masks them on screen (guard.mask_display); mute them in the audio.
 const READBACK = /I'll freeze your [\s\S]*Shall I go ahead\?/i;
 const DIGIT_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
-const ANSWER_WAIT_S = 20; // confirm.py WAIT_SECONDS: the caller must answer this soon after the read-back ends
+const ANSWER_WAIT_S = 20;
 
 test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped, the yes after it freezes the card`, async ({ kase }) => {
   test.setTimeout(15 * 60 * 1000);
@@ -42,13 +40,12 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
   const lines = loadLines(ID);
   const dur = loadDurations(`${kase.dir}/narration`);
   const tail = 1.5;
-  // after the read-back: 1.2 s to see it end, 1.5 s of checks, two lines, then "Yes, freeze it." (about 1.5 s) and the 1.0 s answer endpointing
   const between = ['early-heard', 'real-yes'].reduce((t, id) => t + dur[id] + tail, 1.2 + 1.5 + 2.5);
   if (between > ANSWER_WAIT_S - 3) throw new Error(`the lines after the read-back need ${between.toFixed(1)} s; the caller must answer within ${ANSWER_WAIT_S} s: shorten them`);
   const log = { marker: 0, cues: [] };
   const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 };
 
-  const api = await request.newContext(); // the console API as supervisor: call ids, transcripts and actions, never shown or logged
+  const api = await request.newContext();
   const apiCtx = { request: api };
   await signIn(apiCtx, 'supervisor');
   expect(await liveIds(apiCtx, CONSOLE), 'no live call on the stack').toEqual([]);
@@ -68,7 +65,7 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
     await page.goto(CALLER);
     await page.evaluate(BIG_PILL);
     await mark(page);
-    const tab = page.getByRole('tab', { name: 'Call us' }); // tabs exist only on narrow viewports; at 1280 both panels show
+    const tab = page.getByRole('tab', { name: 'Call us' });
     if (await tab.isVisible()) await tab.click();
     await expect(callPanel).toBeVisible({ timeout: 30000 });
     await page.bringToFront();
@@ -102,7 +99,7 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
       await call.say('ask-id');
       await call.say('say-id');
       const m1 = (await call.transcript()).length;
-      const { end } = await mixSay(page, wav('id'), 'id'); // tagged "id": muted in the published audio (--mute-tag id)
+      const { end } = await mixSay(page, wav('id'), 'id');
       await nc.clearCaption();
       await call.listen(end, 'id');
       await call.said(/confirmed it is you/i, m1, 'the voice matched the enrolled voiceprint (VOICE_OK_AS_STRONG)');
@@ -117,8 +114,6 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
 
     await test.step('2 read back first', async () => {
       await chapterCard(page, nc, { num: ++ch, title: 'Read back first', subtitle: 'The customer\'s screen. Listen to the call.' }, { ms: 2400 });
-      // the front door hands over to the lost-card team; its agent either reads the freeze back at once or asks first: then "Please freeze my debit card."
-      // confirmStep: true once the call is on the confirm step; false as soon as the assistant has finished a turn and stayed quiet 3 s without it
       const confirmStep = async (since, ms) => {
         const until = Date.now() + ms;
         while (Date.now() < until) {
@@ -134,21 +129,18 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
         expect(await confirmStep(f.end, 60000), 'the freeze is asked for (the call is on the confirm step)').toBe(true);
       }
       expect((await call.actions()).map((a) => a.action), 'nothing confirmed yet').not.toContain('confirm_freeze');
-      // call-state says when the read-back plays: "playing" from its own first audio, "heard" once it played to the end (workers/confirm.py
-      // sets it from the read-back's speech handle). Not the audio level: a model line can play first and the read-back's audio comes seconds later.
       const readback = async () => (await call.record()).readback;
       await expect.poll(readback, { message: 'the read-back started playing', timeout: 30000, intervals: [250] }).toBe('playing');
       const rose = Date.now();
       const b64 = readFileSync(wav('yes')).toString('base64');
-      const [start, end] = await page.evaluate((b) => window.__mix.say(b, 'early-yes'), b64); // "Yes." over its first words
+      const [start, end] = await page.evaluate((b) => window.__mix.say(b, 'early-yes'), b64);
       console.log(`early yes ${start - rose} to ${end - rose} ms after the read-back was seen playing`);
       expect(await readback(), 'the early yes ended while the read-back was still playing (otherwise it proves nothing)').toBe('playing');
       await expect.poll(readback, { message: 'the read-back played to the end', timeout: 30000, intervals: [250] }).toBe('heard');
       const rbEnd = Date.now();
-      await pause(page, 1500); // the answer window's 1.0 s endpointing plus margin: an accepted yes would have acted by now
+      await pause(page, 1500);
       const tr = await call.transcript();
       expect(tr.some((x) => x.who === 'agent' && READBACK.test(x.text)), 'the full read-back is in the transcript').toBe(true);
-      // a dropped turn records no caller item at all (confirm.py raises StopResponse before recording), so no caller yes anywhere yet
       expect(tr.filter((x) => x.who === 'caller' && /\byes\b/i.test(x.text)), 'the yes spoken over the question is not taken as an answer').toEqual([]);
       expect((await call.actions()).map((a) => a.action), 'no confirmation from the early yes').not.toContain('confirm_freeze');
       await nc.say('early-heard');
@@ -170,7 +162,7 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
       const endBtn = callPanel.getByRole('button', { name: 'End call', exact: true });
       await nc.show('end-call', endBtn, async () => { await endBtn.click(); await clearPointer(page); }, { actAt: 1200, hold: 1200 });
       await expect.soft(callPanel.getByText('Call ended').first(), 'the call ended').toBeVisible({ timeout: 30000 });
-      await card(page, { title: 'Next: the supervisor\'s view', tag: 'Demo data' }, { ms: 1500, keep: true }); // a still end: the seat ends here
+      await card(page, { title: 'Next: the supervisor\'s view', tag: 'Demo data' }, { ms: 1500, keep: true });
       saved = await saveCallAudio(page, kase.dir, 'call-audio-customer');
       expect.soft(saved, 'the customer audio was recorded').toBeGreaterThan(10000);
     });
@@ -180,15 +172,15 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
       s = sup.page;
       s.setDefaultTimeout(30000);
       await signIn(sup.context, 'supervisor');
-      await s.goto(`${CONSOLE}/wall/${call.id}`); // an ended call: opened by its address (as it-remembers-you)
+      await s.goto(`${CONSOLE}/wall/${call.id}`);
       const turns = s.getByTestId('call-detail-turn');
-      await expect.soft(turns.first(), 'the transcript is shown').toBeVisible({ timeout: 30000 }); // soft in this seat too: the card is already frozen
+      await expect.soft(turns.first(), 'the transcript is shown').toBeVisible({ timeout: 30000 });
       await mark(s);
       await s.bringToFront();
       const ns = narrator(kase, lines, { page: s, seat: 'supervisor', ...opts });
       await ns.marker();
       await chapterCard(s, ns, { num: ++ch, title: 'On the record', subtitle: 'The supervisor\'s screen' }, { ms: 2400 });
-      const shown = (loc) => loc.waitFor({ timeout: 30000 }).then(() => true, () => false); // a beat whose target is missing is skipped, the take goes on
+      const shown = (loc) => loc.waitFor({ timeout: 30000 }).then(() => true, () => false);
       const ver = fact(s, 'Verification');
       await expect.soft(ver.dd, 'the call page shows the voice tier').toContainText('Verified by voice', { timeout: 30000 });
       if (await shown(ver.dd)) await ns.point('sup-verified', together(ver.dt, ver.dd), { hold: 2000, pad: 2 });
@@ -196,7 +188,7 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
       const words = squash([...persona.last4].map((d) => DIGIT_WORDS[Number(d)]).join(' '));
       for (const [what, v] of [['customer id', squash(persona.id)], ['last 4 digits', squash(persona.last4)], ['last 4 as words', words]]) expect.soft(flat, `the ${what} is not in the transcript`).not.toContain(v);
       const rb = turns.filter({ hasText: READBACK }).last();
-      const yesTurn = turns.filter({ hasText: /\byes\b[\s\S]*freeze/i }).last(); // speech-to-text of "Yes, freeze it.": the likeliest locator to miss
+      const yesTurn = turns.filter({ hasText: /\byes\b[\s\S]*freeze/i }).last();
       if (await shown(rb) && await shown(yesTurn)) {
         await rb.evaluate((el) => el.scrollIntoView({ block: 'center' }));
         await ns.point('sup-transcript', together(rb, yesTurn), { hold: 2500 });
@@ -217,9 +209,9 @@ test(`${ID} lost card by voice: voiceprint, a yes over the read-back is dropped,
   } finally {
     writeCueLog(kase.dir, log);
     try {
-      if (!saved) await saveCallAudio(page, kase.dir, 'call-audio-customer').catch(() => {}); // a failed take keeps its audio
+      if (!saved) await saveCallAudio(page, kase.dir, 'call-audio-customer').catch(() => {});
       await page.evaluate(() => { const c = document.getElementById('demo-card'); if (c) c.style.pointerEvents = 'none'; }).catch(() => {});
-      await callPanel.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 3000 }).catch(() => {}); // no live call is left behind
+      await callPanel.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 3000 }).catch(() => {});
     } finally {
       await api.dispose();
     }

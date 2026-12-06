@@ -1,6 +1,5 @@
 // Demo point-a-line-and-roll-back: narrated, one seat (demo-admin-sup: admin for Lines; the plain admin lacks calls.read and sees "Not available").
 // A test-only line `bd04_line` runs the throwaway flow `bd04_point`. The admin moves it from v1 to v2 in the Change dialog, then rolls it back to v1.
-// Storyboard: demos/point-a-line-and-roll-back/README.md. Written against the current console (features/lines), not run live.
 // Never touches a public line: the line is test-only and has no phone number. SEEDS, before the marker (API, flows/ backed up first, logged in writes.json):
 // `bd04_point` v1 and v2, both published (v1 is then retired and still bindable); the line `bd04_line`, made once with the flow CLI when it is missing:
 //   python -m synapse.flow bind bd04_line bd04_point@v001 --test-only --label "Test line for point-a-line"   (run in the live stack's checkout)
@@ -19,7 +18,7 @@ const D = 'Throwaway flow for the demo Point a line and roll back. Bound only to
 const V1 = throwaway(FLOW, D);
 const V2 = throwaway(FLOW, D, { nodes: [{ id: 'human', type: 'escalate', queue: 'general' }], edges: [edge('help', 'timeout', 'human'), edge('help', 'max_turns', 'bye')] });
 const v = (version) => `v${Number(version.slice(1))}`;
-const DWELL = { dwell: 900 }; // an open list stays 0.9 s so it can be read
+const DWELL = { dwell: 900 };
 
 test(`${ID} move a line to a new version, then roll it back`, async ({ kase }) => {
   test.skip(FIXTURES, 'live only: the fixture console has no bd04_line');
@@ -33,7 +32,7 @@ test(`${ID} move a line to a new version, then roll it back`, async ({ kase }) =
     let line = await getLine(a, LINE);
     if (!line) {
       W.guard();
-      const repo = dirname(FLOWS_DIR); // the live stack's checkout: the CLI writes its flows/entrypoints.json
+      const repo = dirname(FLOWS_DIR);
       const r = spawnSync(`${repo}/.venv/bin/python`, ['-m', 'synapse.flow', 'bind', LINE, `${FLOW}@${one}`, '--test-only', '--label', LABEL], { cwd: repo, encoding: 'utf8' });
       W.add({ what: 'flow CLI bind (new test-only line)', line: LINE, to: `${FLOW}@${one}`, status: r.status });
       expect(r.status, `flow CLI bind: ${r.stderr}`).toBe(0);
@@ -42,7 +41,7 @@ test(`${ID} move a line to a new version, then roll it back`, async ({ kase }) =
     expect(line, `line ${LINE}`).toBeTruthy();
     expect(line.test_only ?? line.testOnly, 'a test-only line: no public number is changed').toBe(true);
     orig = { flow: FLOW, version: one };
-    await restoreLine(a, W, LINE, orig); // start on v1 whatever an earlier take left
+    await restoreLine(a, W, LINE, orig);
     await reload(page, '/lines');
     const row = page.getByRole('row').filter({ hasText: LABEL }).first();
     await expect(page.getByRole('table', { name: 'Phone numbers list' })).toBeVisible({ timeout: 30000 });
@@ -84,6 +83,6 @@ test(`${ID} move a line to a new version, then roll it back`, async ({ kase }) =
     await expect(row).toContainText(`${FLOW} ${v(one)}`);
   } finally {
     n.write();
-    if (orig) await restoreLine(a, W, LINE, orig); // safety net: never leave the line on v2
+    if (orig) await restoreLine(a, W, LINE, orig);
   }
 });

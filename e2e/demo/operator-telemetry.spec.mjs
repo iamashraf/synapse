@@ -1,10 +1,9 @@
-// Demo operator-telemetry (PL18): spans in Jaeger and metrics for Prometheus, with the allow-list keeping every identifying key out. Narrated, one seat: `operator`,
-// a terminal drawn as a plain page (j8's pattern, e2e/demo/terminal-pb.mjs). Storyboard: demos/operator-telemetry/README.md. Nothing is typed on camera.
+// Demo operator-telemetry: spans in Jaeger and metrics for Prometheus, with the allow-list keeping every identifying key out. Narrated, one seat: `operator`,
+// a terminal drawn as a plain page. Nothing is typed on camera.
 // OWNER-GATED: telemetry runs only after the owner sets approved = true on the otel-collector and jaeger entries in deploy/manifest.toml and starts it (`scripts/stack.sh otel`, docs/runbooks/observability.md).
 // This spec only READS: the manifest check, Jaeger's API (127.0.0.1:16687) and the collector's scrape endpoint (127.0.0.1:8889). It starts nothing. No model credit.
 // Refuses without DEMO_CONFIRM=1, when the manifest check fails, when Jaeger has no span, or when an attribute key names a customer, call, room, participant, prompt or transcript. Dry run: DEMO_FIXTURES=1.
 // Clips: scripts/demo_narration.sh operator-telemetry
-// UNVERIFIED until a live take: see the README.
 import { test } from './lib.mjs';
 import { sh, need, needEnv, play, tidy, PY } from './terminal-pb.mjs';
 

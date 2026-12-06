@@ -1,16 +1,7 @@
-// Demo canary-then-live-tool: narrated, one seat (demo-admin-sup). A connector tool moves draft -> approved -> canary -> active on the Tools page. In the canary
-// the allow-list names one call: that caller's lookup works, an unlisted caller is not offered the tool (no tools.call row), and after Activate the same unlisted
-// caller's lookup works. The evidence is the tool's own audit trail. Storyboard: demos/canary-then-live-tool/README.md. Written against the current console
-// (features/tools: ToolsScreen, ToolDetail) and workers/connector_tools.py, not run live.
-// The two callers are anonymous chats in their own windows (not muxed, not narrated): opened and greeted BEFORE the marker so their call ids are known, and asked
-// on cue. Their model replies cost credit (about 4 turns). No customer is used or verified: the connector's min_tier is unverified.
+// Demo canary-then-live-tool: narrated, one seat (demo-admin-sup). A connector tool moves draft -> approved -> canary -> active on the Tools page; the evidence is the tool's own audit trail.
 // SEEDS (API, off camera): the tool, as a draft on the registered connector demo_crm, named bd_lookup_<letter> (the first free letter a, b, ...; a retake needs a new tool).
-// Then a new published version of the main line's flow whose start (front) step lists the tool, with the main line bound to it: a connector tool is offered and
-// allowed only on a flow step that lists it. flows/ is backed up first (DEMO_FLOWS_DIR); the line is bound back to its old version at the end.
-// A KILLED run skips that: main stays bound to the version that lists the tool, so every main call is offered it. The take's writes.json names the old
-// version ("bound to it (was vNNN)"); bind it back on the console Lines page, or POST /api/lines/main/bind {flow, version, expected}.
+// A killed run leaves main bound to the version that lists the tool: bind it back on the Lines page (the take's writes.json names the old version).
 // LEAVES an ACTIVE tool for good (there is no move back and no delete): record this demo last in a cycle. Refuses without DEMO_CONFIRM=1, and while any call is live.
-// Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_FLOWS_DIR=/abs/path/to/live/flows npx playwright test -c demo/playwright.config.mjs --headed demo/canary-then-live-tool.spec.mjs
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { test, expect, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
 import { clearPointer } from './ui.mjs';
@@ -18,8 +9,8 @@ import { guardConfirm, openAs } from './bd-lib.mjs';
 import { api, getFlow, getLine, newest, restoreLine, writes } from './flows-lib.mjs';
 
 const ID = 'canary-then-live-tool';
-const CONNECTOR = 'demo_crm'; // deploy/demo-connectors.json: GET /branch/{code}, min_tier unverified
-const LINE = 'main'; // the customer page's default line: both chats land on it
+const CONNECTOR = 'demo_crm';
+const LINE = 'main';
 const ASK = (name) => `Please use the ${name} tool to look up branch code ABC and tell me what it says.`;
 
 test(`${ID} a connector tool goes canary, then active, and each call is on the record`, async ({ kase }) => {
@@ -34,13 +25,12 @@ test(`${ID} a connector tool goes canary, then active, and each call is on the r
   const chats = [];
   const a = api(context, csrf);
   mkdirSync(`${kase.dir}/flow-seed`, { recursive: true });
-  const W = writes(`${kase.dir}/flow-seed`); // its own writes.json and flows-backup, apart from this spec's write log
+  const W = writes(`${kase.dir}/flow-seed`);
   let line0 = null;
   try {
-    // off camera: nothing may be live, the tool is made, two chats are greeted and their call ids read
     expect((await get('/calls?state=live')).items, 'no call is live: the take must find its own two chats').toHaveLength(0);
     const taken = new Set((await get('/tools')).items.map((t) => t.name));
-    const k = [...'abcdefghijklmnopqrstuvwxyz'].find((x) => !taken.has(`bd_lookup_${x}`)); // tool names take no digits
+    const k = [...'abcdefghijklmnopqrstuvwxyz'].find((x) => !taken.has(`bd_lookup_${x}`));
     if (!k) throw new Error('every bd_lookup_<letter> name is taken');
     const NAME = `bd_lookup_${k}`, TITLE = `Branch lookup demo ${k}`;
     const made = await context.request.post(`${CONSOLE}/api/tools`, { headers, data: { name: NAME, title: TITLE, connector: CONNECTOR } });
@@ -48,7 +38,6 @@ test(`${ID} a connector tool goes canary, then active, and each call is on the r
     expect(made.status(), 'create the tool').toBe(201);
     logWrite(`create tool ${NAME} on ${CONNECTOR} (draft)`);
 
-    // the line's flow, again with the start step listing the tool: published and bound, so both chats are on a step that lists it
     line0 = await getLine(a, LINE);
     expect(line0, `line ${LINE} is bound`).toBeTruthy();
     const cur = (await a.get(`/api/flows/${line0.flow}/versions/${line0.version}`)).json.graph;
@@ -69,7 +58,7 @@ test(`${ID} a connector tool goes canary, then active, and each call is on the r
     logWrite(`${line0.flow} ${draft.json.version}: step ${front.id} lists ${NAME}; published; line ${LINE} bound to it (was ${line0.version})`);
 
     const bots = (p) => p.locator('.msg.bot .b'), typing = (p) => p.locator('.typing');
-    const reply = async (p, before) => { // a new agent message, typing dots gone
+    const reply = async (p, before) => {
       await expect.poll(async () => (await bots(p).count()) > before && (await typing(p).count()) === 0, { timeout: 180000, intervals: [500] }).toBe(true);
     };
     const say = async (p, text) => { const before = await bots(p).count(); await p.locator('#msg').fill(text); await p.keyboard.press('Enter'); await reply(p, before); };
@@ -95,7 +84,7 @@ test(`${ID} a connector tool goes canary, then active, and each call is on the r
     const row = page.getByRole('row').filter({ hasText: TITLE });
     await expect(row).toBeVisible({ timeout: 30000 });
     await n.marker();
-    const move = async (verb, label) => { // the row's button, then the dialog's confirm: the two have the same name
+    const move = async (verb, label) => {
       await row.getByRole('button', { name: `${label} ${TITLE}` }).click();
       await page.getByRole('dialog').getByRole('button', { name: `${label} ${TITLE}` }).click();
       await expect(page.getByText(`${TITLE} is now ${verb}.`)).toBeVisible({ timeout: 20000 });
@@ -125,7 +114,6 @@ test(`${ID} a connector tool goes canary, then active, and each call is on the r
     const [callA, callB] = chats;
     const sawRows = (text) => auditRows().filter({ hasText: text });
     const table = () => details.getByRole('table', { name: `Audit trail for ${TITLE}` });
-    // the details panel may keep the trail it fetched when it opened: close and open it again until the row is there (at most 6 tries)
     const refresh = async (text, count = 1) => {
       for (let i = 0; i < 6; i += 1) { await reopen(); if ((await sawRows(text).count()) >= count) return; await page.waitForTimeout(3000); }
       await expect(sawRows(text).nth(count - 1), `an audit row with ${text}`).toBeVisible();
@@ -135,7 +123,6 @@ test(`${ID} a connector tool goes canary, then active, and each call is on the r
     await n.point('row-a', sawRows('tool_ok').first(), { hold: 1500 });
 
     await n.show('ask-b', table(), async () => { await say(callB, ASK(NAME)); }, { actAt: 600, hold: 300 });
-    // the canary tool is not offered to a call that is not listed, so there is no tools.call row for it (not a refusal row)
     expect((await trail(NAME)).filter((r) => r.action === 'tools.call'), 'no tools.call row for call B').toHaveLength(1);
     await reopen();
     await expect(sawRows('tools.call'), 'still one tools.call row: the listed call').toHaveCount(1);
@@ -153,6 +140,6 @@ test(`${ID} a connector tool goes canary, then active, and each call is on the r
       await p.getByRole('button', { name: 'End chat', exact: true }).first().click({ timeout: 3000 }).catch(() => {});
       await p.getByRole('alert').filter({ hasText: 'End this chat?' }).getByRole('button', { name: 'End chat' }).click({ timeout: 3000 }).catch(() => {});
     }
-    if (line0) await restoreLine(a, W, LINE, line0); // after the chats end: the line goes back, and no later call is offered the tool
+    if (line0) await restoreLine(a, W, LINE, line0);
   }
 });

@@ -1,9 +1,7 @@
-// Demo verify-the-log-offline (PL07): a signed audit log is checked on another machine with only the log and its key; one changed word breaks it.
-// Narrated, one seat: `operator`, a terminal drawn as a plain page (terminal.mjs). Storyboard and owner steps: demos/verify-the-log-offline/README.md.
+// Demo verify-the-log-offline: a signed audit log is checked on another machine with only the log and its key; one changed word breaks it.
 // OFF CAMERA first: pl_scratch.py writes a made-up signed log (8 rows, the services' own writer) under $DEMO_OUT/<id>/scratch, copied as machine-b and machine-c.
 // Reads and writes only that scratch folder. Touches no container, no stack file and no live log.
 // Refuses without DEMO_CONFIRM=1. Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (no command runs).
-// Clips: scripts/demo_narration.sh verify-the-log-offline. Mux: node scripts/demo_narrated_mux.mjs $D $D/operator.webm $D/verify-the-log-offline-demo.mp4
 import { resolve } from 'node:path';
 import { test, expect, CONSOLE, FIXTURES } from './lib.mjs';
 import { fixtureRunOk } from './narrate.mjs';

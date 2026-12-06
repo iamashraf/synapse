@@ -74,7 +74,7 @@ test('engine delta: langgraph 80 ms slower fails the +50 ms limit, 20 ms passes;
   assert.equal(faster.status, 'pass'); assert.ok(faster.medianMs < 0);
 });
 
-// ---- r2: the spend guard fails closed (c0 MUSTs 1-3 and the --live SHOULD) ----
+// The spend guard fails closed.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';

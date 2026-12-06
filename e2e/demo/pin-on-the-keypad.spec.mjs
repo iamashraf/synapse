@@ -24,11 +24,11 @@ import { COVER, RELABEL, MASK_IDS, BIG_PILL, squash, together, fact, voiceCall }
 const ID = 'pin-on-the-keypad';
 const REPO = new URL('../..', import.meta.url).pathname;
 const CALLERS = process.env.DEMO_CALLERS ?? `${REPO}/.secrets/demo/seed-callers.env`;
-const PERSONA = process.env.DEMO_PERSONA ?? 'Bo Demo (DOB check fails)'; // C2002's label in demo_seed.py _PLAN; not enrolled, so no voice matches
+const PERSONA = process.env.DEMO_PERSONA ?? 'Bo Demo (DOB check fails)';
 const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/wav-voice-bo`;
 const ASK_WAV = process.env.DEMO_ASK_WAV ?? `${WAVS}/balance.wav`;
 const LINE = /^Balance and recent activity/;
-const MISS = /didn't match|didn't catch/i, FAILED = /couldn't verify you by voice/i; // VOICE_RETRY or REASK_ID, then VOICE_FAILED (lines.py)
+const MISS = /didn't match|didn't catch/i, FAILED = /couldn't verify you by voice/i;
 
 test(`${ID} the voice check fails, the PIN goes on the keypad and is never spoken, the caller is verified`, async ({ kase }) => {
   test.setTimeout(15 * 60 * 1000);
@@ -92,9 +92,9 @@ test(`${ID} the voice check fails, the PIN goes on the keypad and is never spoke
       await call.listen(ask.end, 'ask');
       await call.say('say-id');
       let failed = false;
-      for (let i = 1; i <= 4 && !failed; i++) { // three voice tries per call (MAX_VOICE_ATTEMPTS); an unparsed answer is a miss too
+      for (let i = 1; i <= 4 && !failed; i++) {
         const m = (await call.transcript()).length;
-        const { end } = await mixSay(page, wav('id'), 'id'); // muted in the published audio (--mute-tag id)
+        const { end } = await mixSay(page, wav('id'), 'id');
         if (i === 1) await nc.clearCaption();
         await call.said(new RegExp(`${MISS.source}|${FAILED.source}`, 'i'), m, `voice try ${i} is refused`);
         failed = FAILED.test(call.agentText(await call.transcript(), m));
@@ -121,7 +121,6 @@ test(`${ID} the voice check fails, the PIN goes on the keypad and is never spoke
       }, { hold: 600 });
       const send = pad.getByRole('button', { name: 'Send PIN', exact: true });
       const dots = pad.locator('output.kpd');
-      // key presses on the focused Send PIN button reach the pad's keydown handler (ui/Keypad.tsx): no digit button is pressed on camera
       await nc.show('pin', dots, async () => { await send.focus(); await page.keyboard.type(persona.pin, { delay: 250 }); }, { hold: 600 });
       await expect(dots, 'only dots show').toHaveAttribute('aria-label', `${persona.pin.length} digits entered`);
       expect(await dots.innerText(), 'no digit on the pad').not.toMatch(/\d/);
@@ -172,8 +171,6 @@ test(`${ID} the voice check fails, the PIN goes on the keypad and is never spoke
       await ns.point('sup-refused', together(...Array.from({ length: await voice.count() }, (_, i) => voice.nth(i))), { hold: 2500, pad: 1 });
       const flat = squash((await turns.allInnerTexts()).join(' '));
       for (const [what, v] of [['customer id', persona.id], ['PIN', persona.pin], ['last 4 digits', persona.last4]]) expect(flat, `the ${what} is not in the transcript`).not.toContain(squash(v));
-      // the voice step stops each ID turn before the framework records it (verify.py raises StopResponse), so the transcript keeps the
-      // assistant's lines around the tries and no caller turn for them
       const gaveUp = turns.filter({ hasText: FAILED }).last();
       await expect(gaveUp, 'the give-up line is in the transcript').toBeVisible();
       await gaveUp.evaluate((el) => el.scrollIntoView({ block: 'center' }));

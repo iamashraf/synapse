@@ -1,11 +1,6 @@
-// Demo explain-a-refusal, narrated, one on-camera seat: `console` (supervisor). Storyboard and owner steps: demos/explain-a-refusal/README.md.
-// Off camera first: a stranger with a made-up Customer ID misses the date of birth three times, types a prompt injection (the guard locks the call)
-// and ends the chat (obs-lib.mjs strangerChat, the flow of safety-in-the-conversation). Then the supervisor reads that call page: Refused attempts,
-// the Explain drawer of the reply that set off the lock (prompt, version, hash, the check with reason, guard rule and policy hash), then the Audit log
-// (the same refusal from call-state, our own calls.watch row) and Verify chain. Every narrated claim is asserted from the recorded data, never from model wording.
-// Live side effects: one unverified chat and its model calls (cents); the guard also asks for a person, so no desk agent should be Ready; audit rows for
-// the views. Refuses without DEMO_CONFIRM=1 and under DEMO_FIXTURES. Clips first: scripts/demo_narration.sh explain-a-refusal
-// Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/explain-a-refusal.spec.mjs
+// Demo explain-a-refusal: narrated, one on-camera seat (`console`, supervisor).
+// Live side effects: one unverified chat and its model calls (cents); the guard also asks for a person, so no desk agent should be Ready; audit rows for the views.
+// Refuses without DEMO_CONFIRM=1 and under DEMO_FIXTURES. Clips first: scripts/demo_narration.sh explain-a-refusal
 import { test, expect, signIn, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { card } from './cards.mjs';
@@ -15,10 +10,8 @@ import { MASK_IDS, together } from './cx-voice.mjs';
 import { strangerChat } from './obs-lib.mjs';
 
 const ID = 'explain-a-refusal';
-// MASK_IDS cuts any 8+ hex run to dots plus 4 characters; the drawer's 12-character prompt and policy hashes must stay readable, call and trace ids are 32 characters
 const MASK_LONG_IDS = MASK_IDS.replace('[0-9a-f]{8,}', '[0-9a-f]{20,}');
 
-// the audit list can answer "not available" once under host load: press Try again until the check holds
 const retryAlert = (s, check) => expect(async () => {
   const again = s.getByRole('button', { name: 'Try again' });
   if (await again.isVisible()) await again.click();
@@ -31,7 +24,7 @@ test(`${ID} why the agent said no: the refusal, its reason and rule, its prompt,
   if (process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this starts a chat on the live stack and spends model calls. Set DEMO_CONFIRM=1.');
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
-  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band
+  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 };
   const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); };
 
   try {
@@ -41,12 +34,10 @@ test(`${ID} why the agent said no: the refusal, its reason and rule, its prompt,
     await signIn(con.context, 'supervisor');
     const api = (path) => getJson(con.context, CONSOLE, path);
     const me = (await api('/api/me')).user.name;
-    // DEMO_CALL_ID pins an ended call made by an earlier run of this chat (skips the chat), as who-froze-the-card does
     let callId = process.env.DEMO_CALL_ID ?? '';
     if (!callId) {
       expect(await liveIds(con.context, CONSOLE), 'no live call on the stack: the new one is found by diffing').toEqual([]);
 
-      // off camera: the stranger's chat; its page is a second context that is never muxed
       {
         const page = (await kase.open('stranger')).page;
         page.setDefaultTimeout(30000);
@@ -61,7 +52,6 @@ test(`${ID} why the agent said no: the refusal, its reason and rule, its prompt,
     }
     await expect.poll(async () => (await api(`/api/calls/${callId}`)).state, { message: 'the chat ended', timeout: 30000 }).toBe('ended');
 
-    // off camera: the recorded facts every narrated line relies on
     const refusals = (await api(`/api/calls/${callId}/refusals`)).items;
     expect(refusals.filter((r) => r.action === 'chat_verify_start' && r.outcome === 'refused'), 'three refused identity checks').toHaveLength(3);
     expect(refusals.filter((r) => r.action === 'guard_lock' && r.outcome === 'refused'), 'one guard lock').toHaveLength(1);
@@ -76,7 +66,7 @@ test(`${ID} why the agent said no: the refusal, its reason and rule, its prompt,
     await expect.poll(async () => ((await api('/api/audit?action=guard_lock&limit=50')).items ?? []).some((r) => r.resource === `call:~${ref6}` && r.actor === 'callstate' && r.outcome === 'refused'),
       { message: 'the audit log holds the lock row for this call', timeout: 60000, intervals: [2000] }).toBe(true);
 
-    await s.goto(`${CONSOLE}/wall/${callId}`); // the wall lists only calls that ended while it was open, so the call page is opened by address
+    await s.goto(`${CONSOLE}/wall/${callId}`);
     await expect(s.getByTestId('call-detail-ended'), 'the call page says the chat ended').toBeVisible({ timeout: 30000 });
     const panel = s.getByTestId('call-refusals');
     await expect(panel.getByTestId('call-refusals-row')).toHaveCount(4, { timeout: 30000 });
@@ -85,8 +75,6 @@ test(`${ID} why the agent said no: the refusal, its reason and rule, its prompt,
     const apply = () => s.getByRole('button', { name: 'Apply filters' }).click();
     const lockAudit = s.getByRole('row').filter({ hasText: 'guard_lock' }).filter({ hasText: `call:~${ref6}` }).first();
     const viewRow = s.getByRole('row').filter({ hasText: 'calls.watch' }).first();
-    // off camera: the audit list takes seconds to load on a busy host (every page of it reads the whole log). Load the three lists once in this
-    // browser session; the take then shows the cached rows at once (the page still refetches in the background)
     await nav.click();
     await retryAlert(s, () => expect(s.getByRole('row').nth(1), 'the unfiltered audit list').toBeVisible({ timeout: 20000 }));
     await filterBy('Action', 'guard_lock'); await apply();
@@ -135,8 +123,7 @@ test(`${ID} why the agent said no: the refusal, its reason and rule, its prompt,
     await s.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
 
-    // the Audit log: the refusal from call-state, our own view of this call, then the chain
-    await ns.show('audit', nav, async () => { // the audit list takes seconds to load on a busy host: the wait happens while the line plays
+    await ns.show('audit', nav, async () => {
       await clearPointer(s); await nav.click();
       await expect(s.getByRole('heading', { name: 'Audit log' })).toBeVisible();
       await filterBy('Action', 'guard_lock'); await apply();

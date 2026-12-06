@@ -1,5 +1,5 @@
-// Demo overview (PL04): the admin Overview, one card per area, the seven-day cost included, and a card that opens its page.
-// Narrated, one seat, read only: demo-admin-sup (an admin who is also a supervisor). CURRENT product: the cost card needs cost.read and the quality card reviews.read,
+// Demo overview: the admin Overview, one card per area, the seven-day cost included, and a card that opens its page.
+// Narrated, one seat, read only: demo-admin-sup (an admin who is also a supervisor). the cost card needs cost.read and the quality card reviews.read,
 // both supervisor permissions (nav-by-roles.json), so a plain admin (demo-admin-1) would see neither card. Cards that a role may not read say so on their own.
 // Changes nothing: page reads and one navigation. Refuses without DEMO_CONFIRM=1. Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174.
 // Clips: scripts/demo_narration.sh overview. Mux: node scripts/demo_narrated_mux.mjs $D $D/admin.webm $D/overview-demo.mp4
@@ -24,7 +24,7 @@ test(`${ID} one card per area, the seven-day cost included`, async ({ kase }) =>
     await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible({ timeout: 30000 });
     await demoTag(page);
     await n.marker();
-    const cardOf = (title) => page.getByRole('region', { name: title, exact: true }); // a Panel is a section named by its h2
+    const cardOf = (title) => page.getByRole('region', { name: title, exact: true });
 
     await test.step('open', async () => {
       await card(page, { title: 'The overview', subtitle: 'Synapse Bank, its customers and its staff are fictional.', tag: 'Demo data' }, { n, say: ['cold-1', 'title'] });

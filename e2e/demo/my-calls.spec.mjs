@@ -65,7 +65,7 @@ test(`${ID} my calls: an agent's own handled calls, read only`, async ({ kase })
       await expect(table.getByRole('link'), 'no link in the table').toHaveCount(0);
       await expect(table.getByRole('button'), 'no button in the table').toHaveCount(0);
       const url = page.url();
-      await rows.first().click(); // a row opens nothing
+      await rows.first().click();
       await pause(page, 500);
       expect(page.url(), 'a row click goes nowhere').toBe(url);
       await n.point('readonly', table, { hold: 1500 });
@@ -73,6 +73,6 @@ test(`${ID} my calls: an agent's own handled calls, read only`, async ({ kase })
       await pause(page, 800);
     });
   } finally {
-    n.write(); // $DEMO_OUT/my-calls/cues.json
+    n.write();
   }
 });

@@ -1,11 +1,6 @@
-// Demo after-hours: narrated, two seats in turn, two chats. BLOCKED on an owner step: queue hours have no console route, no CLI and no
-// HTTP route (EscalationEngine.save_routing has no caller). The owner edits the `queues` rows in call-state's state DB first (README).
+// Demo after-hours: narrated, two seats in turn, two chats. Blocked until the owner edits the `queues` rows in call-state's state DB (no console route sets queue hours).
 // Needed state: General closed until DEMO_GENERAL_OPENS (HH:MM, UTC, today) and open after it; Specialists closed all day ({}).
-// Seat 1, the customer (default line): "Talk to a person" while General is closed: the fixed line outside_hours, no wait. Someone must be
-// signed in (demo-agent-1, Away), or call-state says "nobody" first (escalation/machine.py open_escalation: R1 before R2).
-// Off camera: the spec waits for DEMO_GENERAL_OPENS, then a second customer asks for a person and the chat queues on General.
-// Seat 2, the desk (demo-agent-1): Ready, the offer, Accept, Transfer: Specialists shows "Closed now" and Transfer stays blocked,
-// Keep the call, Hand back to AI, the wrap-up. Live only: DEMO_CONFIRM=1 is always required. Storyboard: demos/after-hours/README.md.
+// Live only: DEMO_CONFIRM=1 is always required.
 import { test, expect, signIn, CALLER, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { narrator, loadLines, loadDurations, lineSeconds, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
@@ -14,9 +9,8 @@ import { closeDesk, callerAsksOnCamera, statusButton, setStatus, callerAsksForPe
 
 const ID = 'after-hours';
 const RING_S = Number(process.env.DEMO_RING_S ?? 20);
-const CLOSED_LINE = 'Our team isn\'t available at the moment, so I\'ll keep helping you myself.'; // ESCALATION["outside_hours"]
+const CLOSED_LINE = 'Our team isn\'t available at the moment, so I\'ll keep helping you myself.';
 
-// today's UTC time HH:MM as epoch ms; null if malformed
 function opensAt(hhmm, now = new Date()) {
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm ?? '');
   return m ? Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), Number(m[1]), Number(m[2])) : null;
@@ -38,10 +32,10 @@ test(`${ID} after hours: the closed line for the customer, and Closed now in the
   const log = { marker: 0, cues: [] };
   const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 };
 
-  const seat = await kase.open('agent'); // seat 2, open from the start: Away off camera keeps someone signed in
+  const seat = await kase.open('agent');
   const desk = seat.page;
-  const chat = (await kase.open('customer-2')).page; // offscreen: the chat the desk takes after General opens
-  const cust = await kase.open('customer'); // seat 1
+  const chat = (await kase.open('customer-2')).page;
+  const cust = await kase.open('customer');
   const c = cust.page;
   for (const pg of [desk, chat, c]) pg.setDefaultTimeout(30000);
   const nc = narrator(kase, lines, { page: c, seat: 'customer', ...opts });
@@ -80,9 +74,8 @@ test(`${ID} after hours: the closed line for the customer, and Closed now in the
       await nc.point('cust-closed', closed, { hold: 2000, pad: 4 });
       await nc.point('cust-no-wait', c.getByRole('region', { name: 'Chat with us' }), { hold: 1500 });
     });
-    await endCallerChat(c); // seat 1 is over; its video ends after its last line
+    await endCallerChat(c);
 
-    // off camera: wait for General to open, then a second customer asks and queues (demo-agent-1 is still Away)
     const left = opens + 10 * 1000 - Date.now();
     if (left > 0) await pause(desk, left);
     await callerAsksForPerson(chat, kase.dir, CALLER);
@@ -103,7 +96,7 @@ test(`${ID} after hours: the closed line for the customer, and Closed now in the
       await n.show('accept', yes, async () => { await clearPointer(desk); await yes.click(); }, { actAt: 1300, hold: 800 });
       await expect(desk.getByTestId('desk-active')).toBeVisible({ timeout: 30000 });
       const transfer = desk.getByTestId('desk-transfer');
-      await expect(transfer).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15000 }); // a chat is movable at once
+      await expect(transfer).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15000 });
       await n.show('transfer', transfer, async () => { await clearPointer(desk); await transfer.click(); }, { actAt: 1400, hold: 800 });
       const dialog = desk.getByRole('dialog', { name: 'Transfer to another queue' });
       await expect(dialog).toBeVisible();

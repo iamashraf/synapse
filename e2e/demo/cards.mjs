@@ -3,7 +3,7 @@
 // A chapter shows no card: chapterCard() only records it in cues.json (chapters: [{ title, start, seat? }]) through n.chapter(); the muxer prints the times.
 import { pause, caption } from './ui.mjs';
 
-export const CARD_MS = 2000; // a silent card
+export const CARD_MS = 2000;
 // light-theme values of synapse/console/web/src/styles/tokens.css
 export const LOOK = { bg: '#F2F4F1', surface: '#FFFFFF', text: '#151A19', muted: '#4B5552', accent: '#1F5BC4', accentBg: '#E4ECFA', border: '#D5DAD4', font: '"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' };
 
@@ -33,8 +33,6 @@ const erase = (page) => page.evaluate(() => document.getElementById('demo-card')
 // otherwise it shows alone for `ms`, with the caption cleared. { keep: true } leaves the card up (the last card of a video).
 export async function card(page, spec, { n, say, ms = CARD_MS, keep = false } = {}) {
   await draw(page, cardModel(spec));
-  // j1 take 1: the video showed a card only 6 s late, at the next caption change. Wait for two animation frames (at most 1 s), and 300 ms later make an
-  // invisible change (shadow alpha .16 -> .17) so the recorder gets a fresh frame of the card. Unverified against the cause of that stall.
   await page.evaluate(() => new Promise((r) => {
     setTimeout(() => { const b = globalThis.document?.getElementById('demo-card')?.firstChild; if (b?.style) b.style.boxShadow = '0 8px 24px rgba(21,26,25,.17)'; }, 300);
     setTimeout(r, 1000);
@@ -51,7 +49,7 @@ export async function chapterCard(page, n, spec, { say } = {}) {
   n.chapter(cardModel(spec).title);
   await erase(page);
   if (say) for (const id of [].concat(say)) await n.say(id);
-  else await n.clearCaption(); // the line before it is over: a silent chapter clears its caption, as a silent card did
+  else await n.clearCaption();
 }
 
 // Small chip, top-left; empty text removes it (no spec uses it now)

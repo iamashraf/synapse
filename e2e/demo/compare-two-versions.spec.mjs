@@ -1,9 +1,6 @@
-// Demo compare-two-versions: narrated, one seat (admin). The Changes view of the flow editor compares two versions: the newest against the one before,
-// then against the first. A throwaway flow `bd02_compare` with three versions is seeded by API before the marker; the take itself writes nothing.
-// Storyboard: demos/compare-two-versions/README.md. Written against the current console (features/flows/components/ChangeList.tsx), not run live.
+// Demo compare-two-versions: narrated, one seat (admin). The Changes view compares the newest version of a flow with the one before, then with the first.
 // SEEDS (API, flows/ backed up first, logged in writes.json): bd02_compare v001 to v003, only when its newest three versions are not already these.
 // Leaves: those versions as drafts (versions are never deleted). Refuses without DEMO_CONFIRM=1 and without DEMO_FLOWS_DIR (the live stack's flows/).
-// Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_FLOWS_DIR=<main>/flows npx playwright test -c demo/playwright.config.mjs --headed demo/compare-two-versions.spec.mjs
 import { test, expect, pickOption, FIXTURES } from './lib.mjs';
 import { api, writes } from './flows-lib.mjs';
 import { guardConfirm, openAs, reload, ensureLadder, throwaway, edge } from './bd-lib.mjs';
@@ -24,14 +21,14 @@ test(`${ID} compare the newest version with the one before and with the first`, 
   const W = writes(kase.dir);
   try {
     const a = api(context, csrf);
-    const ladder = await ensureLadder(a, W, [{ graph: V1 }, { graph: V2 }, { graph: V3 }]); // newest three versions, oldest first
+    const ladder = await ensureLadder(a, W, [{ graph: V1 }, { graph: V2 }, { graph: V3 }]);
     const first = ladder[0].version;
-    await reload(page, '/flows'); // the page was opened before the seed
+    await reload(page, '/flows');
     await expect(page.getByRole('button', { name: `Show versions of ${FLOW}` })).toBeVisible({ timeout: 30000 });
     await n.marker();
 
     const toggle = page.getByRole('button', { name: `Show versions of ${FLOW}` });
-    const link = page.getByRole('table', { name: `Versions of ${FLOW}` }).getByRole('link', { name: new RegExp(`^Open ${FLOW} v\\d+$`) }).first(); // newest first
+    const link = page.getByRole('table', { name: `Versions of ${FLOW}` }).getByRole('link', { name: new RegExp(`^Open ${FLOW} v\\d+$`) }).first();
     await n.show('title', toggle, async () => { await toggle.click(); await expect(link).toBeVisible(); }, { actAt: 2500 });
 
     const changesTab = page.getByRole('tablist', { name: 'View' }).getByRole('tab', { name: 'Changes' });

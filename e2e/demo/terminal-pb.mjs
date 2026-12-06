@@ -1,4 +1,4 @@
-// Shared by the operator terminal demos (PL15 to PL18, PL20, PL21): j8's pattern, a terminal drawn as a plain page. Each screen is one real command and its real output,
+// Shared by the operator terminal demos: a terminal drawn as a plain page. Each screen is one real command and its real output,
 // run OFF CAMERA first (sh), then shown. Nothing is typed on camera, and the screens carry no card or title: the narration runs from the first frame.
 // DEMO_REPO: the checkout whose stack and files the commands read (default: this checkout). From a worktree, point it at the main checkout (results/stack, .secrets live there).
 // DEMO_FIXTURES=1: dry run, no command runs, every screen says "(dry run: not run)".
@@ -12,7 +12,6 @@ export { FIXTURES };
 export const REPO = process.env.DEMO_REPO ?? resolve(import.meta.dirname, '../..');
 export const PY = process.env.DEMO_PY ?? `${REPO}/.venv/bin/python`;
 
-// no colour codes, long hex ids cut, the home folder as ~
 export const tidy = (text) => text.replace(/\x1b\[[0-9;]*m/g, '').replace(/[0-9a-f]{12,}/g, (m) => '••••••••' + m.slice(-4)).replaceAll(process.env.HOME ?? '\0', '~').trimEnd();
 
 // one command through bash in REPO: stdout (stderr too when asked) and the exit code. A dry run returns the placeholder and runs nothing
@@ -27,7 +26,6 @@ export const needEnv = (...names) => { for (const k of names) need(process.env[k
 // a screen must never show a value: the values come from a file at run time, never from the spec
 export const needNone = (out, values, what) => { for (const v of values) if (v.length >= 4 && new RegExp(`(^|[^A-Za-z0-9])${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Za-z0-9]|$)`).test(out)) throw new Error(`refused: ${what} would show a secret value; nothing was recorded`); };
 
-// one terminal screen: the command, its output, an optional note (j8)
 export const term = (page, { cmd, out = '', note = '', maxH = 330 }) => page.evaluate(([s, L]) => {
   document.getElementById('term')?.remove();
   const mk = (parent, css, text, id) => { const e = document.createElement('div'); e.style.cssText = css; if (text) e.textContent = text; if (id) e.id = id; parent.append(e); return e; };
@@ -53,7 +51,7 @@ export async function play(kase, id, beats) {
     await t.setContent('<!doctype html><title>Terminal</title><body style="margin:0"></body>');
     await t.bringToFront();
     await term(t, beats[0].shot);
-    await t.waitForTimeout(2000); // after long commands the new window's first frames are not full size, so the sync marker reads grey
+    await t.waitForTimeout(2000);
     await n.marker();
     for (const b of beats) {
       await term(t, b.shot);
@@ -61,6 +59,6 @@ export async function play(kase, id, beats) {
       if (b.snap) await kase.shot(t, b.snap);
     }
   } finally {
-    n.write(); // $DEMO_OUT/<id>/cues.json
+    n.write();
   }
 }

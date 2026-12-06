@@ -1,11 +1,4 @@
-// Demo an-upset-caller-is-coached: CONDITIONAL, narrated, two seats in turn. Read demos/an-upset-caller-is-coached/README.md first:
-// on main the observer service (python -m synapse.control, compose profile `observer`) drops interventions (SignalOnly), keeps its scores in
-// memory (NoTextSink) and sets no tracer provider, so nothing reaches Langfuse. Until that is wired this spec refuses before any seat is filmed.
-// Off camera: one phone call on "Branch hours and fees" from the caller page with three upset WAV lines (synthetic voice), then End call.
-// Then, still off camera, the gate: the call's Langfuse session must show an observer.sentiment score with an upset value and a
-// supervisor.intervention score "coach". Without both it throws and nothing is filmed.
-// Seat 1, demo-sup-1: the ended call's page, the caller's fee and fed-up lines and the assistant's reply on the transcript. Ids masked.
-// Seat 2, Langfuse: the same call's session, the sentiment score and its value, the coach intervention score.
+// Demo an-upset-caller-is-coached: narrated, two seats in turn. Refuses before any seat is filmed unless the call's Langfuse session shows an observer.sentiment score with an upset value and a supervisor.intervention score "coach".
 // Spends model calls (the call's turns, plus the observer's, capped by OBSERVER_SPEND_CAP_USD). Signs in to the shared Langfuse (read only).
 // Refuses without DEMO_CONFIRM=1, without DEMO_OBSERVER_CHECKED=1 (the owner's live check, README), and under DEMO_FIXTURES. Live only.
 import { existsSync } from 'node:fs';
@@ -20,15 +13,14 @@ import { getJson, liveIds, newLiveCall } from './sv-lib.mjs';
 
 const ID = 'an-upset-caller-is-coached';
 const REPO = new URL('../..', import.meta.url).pathname;
-const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/wav-upset`; // DEMO_SET=upset scripts/demo_caller_wavs.sh (wanted, README)
+const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/wav-upset`;
 const WAV_NAMES = ['upset-fee', 'upset-fed-up', 'upset-why'];
-const LANGFUSE = process.env.DEMO_LANGFUSE ?? 'https://127.0.0.1:3000'; // keep 127.0.0.1: the session cookie is bound to it
-const LF_USER = process.env.DEMO_LANGFUSE_USER ?? 'admin@synapse.local'; // tutorial 09
-const LF_PASSWORD_FILE = process.env.DEMO_LANGFUSE_PASSWORD_FILE ?? `${REPO}/.secrets/langfuse/admin_password`; // not in a worktree
-const UPSET = /\b(frustrated|angry|distressed)\b/; // callstate/signals.py VALUES["sentiment"] less "calm"
-const SENTIMENT = 'observer.sentiment', INTERVENTION = 'supervisor.intervention'; // synapse/control/scores.py
+const LANGFUSE = process.env.DEMO_LANGFUSE ?? 'https://127.0.0.1:3000';
+const LF_USER = process.env.DEMO_LANGFUSE_USER ?? 'admin@synapse.local';
+const LF_PASSWORD_FILE = process.env.DEMO_LANGFUSE_PASSWORD_FILE ?? `${REPO}/.secrets/langfuse/admin_password`;
+const UPSET = /\b(frustrated|angry|distressed)\b/;
+const SENTIMENT = 'observer.sentiment', INTERVENTION = 'supervisor.intervention';
 const COVER = `document.addEventListener('DOMContentLoaded', () => { const c = document.createElement('div'); c.id = 'demo-card'; c.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#F2F4F1'; document.body.append(c); });`;
-// call and trace ids cut to dots plus their last 4 characters as they enter the DOM; "Call ab12" / "Call ref AB12" to "Call ••••" (j4's mask)
 const ID_RE = '\\b[0-9a-f]{8,}\\b';
 const SHORT_RE = '\\bCall ref [0-9A-Za-z]{4}\\b|\\bCall (?=[0-9A-Za-z]*\\d)[0-9A-Za-z]{4}\\b';
 const MASK_IDS = `const mask = (t) => t.replace(new RegExp(${JSON.stringify(ID_RE)}, 'g'), (m) => '••••••••' + m.slice(-4)).replace(new RegExp(${JSON.stringify(SHORT_RE)}, 'g'), (m) => (m.startsWith('Call ref') ? 'Call ref' : 'Call') + ' ••••');
@@ -56,9 +48,9 @@ test(`${ID} an upset caller is coached: the observer's mood score and coach inte
   if (missing.length) throw new Error(`missing WAVs: ${missing.join(', ')} in ${WAVS} (README, owner steps)`);
   const lines = loadLines(ID);
   const log = { marker: 0, cues: [] };
-  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band
+  const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 };
   const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); };
-  const api = await request.newContext(); // the supervisor's API, off camera
+  const api = await request.newContext();
   const ctx = { request: api };
   let caller = null, callId = '';
 
@@ -67,30 +59,29 @@ test(`${ID} an upset caller is coached: the observer's mood score and coach inte
     expect(await liveIds(ctx, CONSOLE), 'no live call on the stack: the new one is found by diffing').toEqual([]);
 
     await test.step('the call (off camera)', async () => {
-      caller = (await kase.open('caller', { initScript: MIXER_INIT })).page; // its video is not used
+      caller = (await kase.open('caller', { initScript: MIXER_INIT })).page;
       caller.setDefaultTimeout(30000);
       const before = await liveIds(ctx, CONSOLE);
       await caller.goto(CALLER);
-      const tab = caller.getByRole('tab', { name: 'Call us' }); // tabs exist only on narrow viewports
+      const tab = caller.getByRole('tab', { name: 'Call us' });
       if (await tab.count()) await tab.click();
       await caller.getByRole('radio', { name: /^Branch hours and fees/ }).check();
       await caller.getByRole('button', { name: 'Call us', exact: true }).click();
       await expect(caller.getByText('On a call').first()).toBeVisible({ timeout: 60000 });
-      await waitAgentTurn(caller, 0); // the fixed greeting
+      await waitAgentTurn(caller, 0);
       callId = await newLiveCall(ctx, CONSOLE, before);
       for (const name of WAV_NAMES) { const { start } = await say(caller, wav(name), name); await waitAgentTurn(caller, start); }
       await caller.getByRole('button', { name: 'End call' }).click();
       await expect.poll(async () => (await getJson(ctx, CONSOLE, `/api/calls/${callId}`)).state, { message: 'the call ended', timeout: 60000 }).toBe('ended');
     });
 
-    // off camera: sign in to Langfuse with the password read from its file into a password field (never printed), then the gate
     const lf = await kase.open('langfuse', { initScript: MASK_IDS });
     const l = lf.page;
     l.setDefaultTimeout(30000);
-    const session = `${LANGFUSE}/project/synapse/sessions/${callId}`; // the observer's spans carry langfuse.session.id = the call id (tracing.call_attributes); never the org or project picker
+    const session = `${LANGFUSE}/project/synapse/sessions/${callId}`;
     await test.step('the gate (off camera)', async () => {
       await signInLangfuse(l, expect, { base: LANGFUSE, user: LF_USER, passwordFile: LF_PASSWORD_FILE });
-      await expect(async () => { // scores are sent in the background: reload until both show
+      await expect(async () => {
         await l.goto(session);
         await expect(l.getByText(SENTIMENT).first(), `${SENTIMENT} on the call's session`).toBeVisible({ timeout: 10000 });
         await expect(l.getByText(INTERVENTION).first(), `${INTERVENTION} on the call's session`).toBeVisible({ timeout: 10000 });
@@ -116,7 +107,7 @@ test(`${ID} an upset caller is coached: the observer's mood score and coach inte
       await chapterCard(s, ns, { num: 1, title: 'The call', subtitle: 'The supervisor\'s screen, after the call' }, { say: 'sup-seat' });
       const fee = turns.filter({ hasText: /\bfee\b/i }).first();
       await expect(fee, 'the caller\'s fee line').toBeVisible();
-      await expect(fee).toHaveAttribute('data-who', 'caller'); // ui/Transcript: caller, agent, person, system
+      await expect(fee).toHaveAttribute('data-who', 'caller');
       await fee.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await ns.point('caller-fee', fee, { hold: 1500, pad: 4 });
       const fed = turns.filter({ hasText: /fed up/i }).first();
@@ -130,7 +121,7 @@ test(`${ID} an upset caller is coached: the observer's mood score and coach inte
       await reply.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await kase.shot(s, '01-call-page');
       await ns.point('ai-reply', reply, { hold: 2000, pad: 4 });
-      await card(s, { title: 'Next: Langfuse', tag: 'Demo data' }, { ms: 1200, keep: true }); // a still end for this seat
+      await card(s, { title: 'Next: Langfuse', tag: 'Demo data' }, { ms: 1200, keep: true });
     });
 
     await test.step('2 the scores (Langfuse)', async () => {
@@ -143,14 +134,14 @@ test(`${ID} an upset caller is coached: the observer's mood score and coach inte
       await nl.marker();
       await chapterCard(l, nl, { num: 2, title: 'The scores', subtitle: 'Langfuse, this call\'s session' }, { say: 'lf-seat' });
       await nl.point('lf-sentiment', sentiment, { hold: 1500, pad: 4 });
-      const value = l.getByText(UPSET).first(); // the score's value, as Langfuse renders it (UNVERIFIED layout)
+      const value = l.getByText(UPSET).first();
       await expect(value, 'an upset sentiment value').toBeVisible();
       await nl.point('lf-value', value, { hold: 1500, pad: 4 });
       await expect(l.getByText(/\bcoach\b/).first(), 'the intervention value is coach').toBeVisible();
       await kase.shot(l, '02-scores');
       await nl.point('lf-coach', coach, { hold: 2000, pad: 4 });
       const tail = { title: 'What this does not show', subtitle: 'The coach note\'s words. Whether the assistant followed it. The live Alerts echo. The voices are synthetic.', tag: 'Demo data' };
-      await card(l, tail, { n: nl, say: ['limits'], keep: true }); // the video ends on it
+      await card(l, tail, { n: nl, say: ['limits'], keep: true });
       await pause(l, 800);
     });
   } finally {

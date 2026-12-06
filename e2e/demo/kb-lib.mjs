@@ -6,7 +6,6 @@ import { chapterCard } from './cards.mjs';
 export { makePdf, makeDocx } from './kb-files.mjs';
 import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
 
-// call ids, trace ids and the document hash are cut to dots plus their last 4 characters as they enter the DOM (j5's pattern)
 export const BLUR_IDS = `const mask = (t) => t.replace(/[0-9a-f]{12,}/g, (m) => '••••••••' + m.slice(-4));
 const run = () => {
   if (!document.body) return;
@@ -14,9 +13,8 @@ const run = () => {
   for (let n = w.nextNode(); n; n = w.nextNode()) { const m = mask(n.nodeValue); if (m !== n.nodeValue) n.nodeValue = m; }
 };
 new MutationObserver(run).observe(document, { childList: true, subtree: true, characterData: true });`;
-export const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); }; // the Demo data tag stays for the whole video
+export const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); };
 
-// ---- the admin's document API (cookies from signIn on this context; hdr from its csrf token) ----
 export function adminApi(context, csrf) {
   const hdr = { 'x-csrf-token': csrf, origin: new URL(CONSOLE).origin };
   const api = (path, init = {}) => context.request.fetch(`${CONSOLE}/api${path}`, { headers: hdr, ...init });
@@ -26,7 +24,6 @@ export const docRow = (p, name) => p.getByRole('table', { name: 'Knowledge docum
 
 // The customer page shows no citation, so a reply is judged by its words. lines.knowledge_refusal() starts the only "no answer" reply.
 export const REFUSAL = /Sorry, I don't have that in our bank.s information/;
-// the newest bot message after `before` that is the refusal ('none') or matches `expected` ('answered'); the greeting is neither
 export async function replyState(bots, typing, before, expected) {
   const texts = await bots.allInnerTexts();
   for (let index = texts.length - 1; index >= before; index--) {
@@ -36,20 +33,19 @@ export async function replyState(bots, typing, before, expected) {
   return { seen: 'wait', index: texts.length - 1 };
 }
 
-// ---- one customer seat: a fresh browser on the customer page, anonymous (no sign-in), one chat at a time on a line ----
 export async function customerSeat(kase, lines, log, label) {
   const { page } = await kase.open(label);
   page.setDefaultTimeout(30000);
   const n = narrator(kase, lines, { page, seat: label, dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 });
   await page.goto(CALLER);
   await mark(page);
-  const tab = page.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
+  const tab = page.getByRole('tab', { name: 'Chat with us' });
   if (await tab.isVisible()) await tab.click();
   const chat = page.getByRole('region', { name: 'Chat with us' });
   await expect(chat).toBeVisible({ timeout: 30000 });
   const bots = page.locator('.msg.bot .b'), typing = page.locator('.typing');
   let open = false;
-  const settle = async () => { // typing dots gone and no new agent message for 1 s
+  const settle = async () => {
     let seen = -1;
     for (;;) {
       await expect(typing).toHaveCount(0, { timeout: 120000 });
@@ -61,7 +57,7 @@ export async function customerSeat(kase, lines, log, label) {
   };
   const seat = {
     page, n, chat, bots,
-    async pickLine(id, name) { // the line radio sets the line the next chat starts on
+    async pickLine(id, name) {
       const radio = page.getByRole('radio', { name: new RegExp(`^${name}`) });
       await expect(radio, `the line "${name}" is offered`).toBeVisible({ timeout: 30000 });
       await n.show(id, radio.locator('xpath=ancestor::label[1]'), () => radio.check(), { actAt: 1800, hold: 1000, pad: 4 });

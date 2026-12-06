@@ -1,9 +1,8 @@
-// Demo one-machine-stack (PL17): every service plus Langfuse in one compose stack, with the overlays and profiles that stay off by default. Narrated, one seat: `operator`,
-// a terminal drawn as a plain page (j8's pattern, e2e/demo/terminal-pb.mjs). Storyboard: demos/one-machine-stack/README.md. Nothing is typed on camera.
+// Demo one-machine-stack: every service plus Langfuse in one compose stack, with the overlays and profiles that stay off by default. Narrated, one seat: `operator`,
+// a terminal drawn as a plain page. Nothing is typed on camera.
 // Read only: `scripts/stack.sh status`, and reads of deploy/compose*.yaml. No container is started, stopped, removed or recreated, and no model credit is spent.
 // Refuses without DEMO_CONFIRM=1, and when status exits non-zero (a take must show every service healthy). Dry run: DEMO_FIXTURES=1 (no command runs).
 // Clips: scripts/demo_narration.sh one-machine-stack
-// UNVERIFIED until a live take: see the README.
 import { test } from './lib.mjs';
 import { sh, need, needEnv, play, tidy } from './terminal-pb.mjs';
 

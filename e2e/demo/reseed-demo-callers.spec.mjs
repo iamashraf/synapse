@@ -1,11 +1,8 @@
-// Demo reseed-demo-callers (PL16): scripts/demo_reseed.sh resets demo callers C2001 to C2003 and prints counts, never credentials. Narrated, one seat: `operator`, a terminal drawn as a plain page
-// (j8's pattern, e2e/demo/terminal-pb.mjs). Storyboard: demos/reseed-demo-callers/README.md. Nothing is typed on camera.
+// Demo reseed-demo-callers: scripts/demo_reseed.sh resets demo callers C2001 to C2003 and prints counts, never credentials. Narrated, one seat: `operator`.
 // WRITES the live bank: resets C2001 to C2003 (cards, card orders), rewrites .secrets/demo/seed-callers.env (new credentials for those three), and, when a voiceprint store exists,
-// re-enrols C2001 and recreates call-state (STACK_DEMO=1 scripts/stack.sh recreate callstate). C2004 to C2006 are kept. Record it AFTER the erase of C2001 to C2003 on /admin/privacy (README): erase first, then reseed.
+// re-enrols C2001 and recreates call-state (STACK_DEMO=1 scripts/stack.sh recreate callstate). C2004 to C2006 are kept. Run it after the erase of C2001 to C2003 on /admin/privacy.
 // Backups go to $DEMO_OUT/reseed-demo-callers/backup (outside the repo) and are deleted at the end: they hold the old seed file in clear.
 // Refuses without DEMO_CONFIRM=1 and DEMO_RESEED_CONFIRM=1, and when a screen would show a value from the seed file. Dry run: DEMO_FIXTURES=1 (no command runs, nothing is read).
-// Clips: scripts/demo_narration.sh reseed-demo-callers
-// UNVERIFIED until a live take: see the README.
 import { readFileSync, rmSync, statSync } from 'node:fs';
 import { test } from './lib.mjs';
 import { sh, need, needEnv, needNone, play, tidy, FIXTURES, REPO } from './terminal-pb.mjs';

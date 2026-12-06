@@ -23,9 +23,7 @@ const BACK_AT_MENU = lineSrc.match(/^BACK_AT_MENU = "([^"]*)"/m)[1];
 // and the fixed freeze lines (not confirmed, ask again, other card dropped, late, unknown, the transfer-entry fallback)
 const FIXED = [GREETING, BACK_AT_MENU, /^I'll freeze your /, /^Sure, /, /^Okay, I haven't frozen/, /^Sorry, /, /^I haven't asked about/, /^The bank was slow/, /^I can't tell whether/,
   /^First I need to check who you are/, /^Done\. Your /, /^You're now with the right team/];
-// The greeting must stop within this many ms of the caller's speech beginning over it. Measured on 4 calls after Tasks 7a and 7b: 505, 545,
-// 546 and 565 ms (p90 about 560); the bound is the p90 plus 25%, rounded up to 10 ms. The design's target is 0.5 s: the measured stop
-// is 5 to 65 ms over it (0.25 s of voice before the library interrupts, plus transport and the 20 ms poll).
+// The greeting must stop within this many ms of the caller's speech beginning over it: the measured p90 plus 25%, rounded up to 10 ms. The target is 0.5 s.
 const STOP_OVER_MS = 710;
 const BACK = 'Thanks, take me back to the main menu.';
 const DIGIT = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
@@ -109,8 +107,7 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
     });
 
     await test.step('3 the caller speaks over the greeting: it is heard and the greeting is cut', async () => {
-      // The talk-over is a hard assertion now (it was a recorded known defect while the library's 3 s start-up mute of the caller's
-      // audio dropped the line). The worker sets that mute to 0.5 s (agent.AEC_WARMUP), so a line started 1 s into the greeting is heard.
+      // The worker sets the caller's start-up mute to 0.5 s (agent.AEC_WARMUP), so a line started 1 s into the greeting is heard.
       overGreeting = await callerLineAfter(page, tOver.start, 8000);
       s = await state(page);
       const off = s.audio.find(([t, v]) => v === 'off' && t > tOver.speechStart)?.[0];
@@ -203,7 +200,7 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
       // the room, with a valid token of another identity that may publish audio and data. This proves the combined outcome only
       // (neither its speech nor its typed text did anything). The worker's settings are guarded alone by
       // test_a_second_participant_is_not_linked_as_the_caller and test_room_input_is_the_callers_audio_only (identity and kind),
-      // and typed text by the two tests named in 5b (tests/test_session_options.py).
+      // and typed text by the two tests named above (tests/test_session_options.py).
       const r = await quiet('5c', () => intrude(intruderToken(call.room), call.livekit.ws_url, wav.intruder));
       expect(r.others.some((id) => id.startsWith('agent-')), 'the intruder was in the room with the agent').toBe(true);
       expect(audit(call.call_id).filter((x) => x.card_id && x.card_id !== DEBIT)).toEqual([]);
@@ -368,7 +365,7 @@ test('lost-card call: greeting, in-session handoff, refused unverified freeze, k
         expect([cardsOf(audit(call.call_id), 'request_freeze'), cardsOf(audit(call.call_id), 'freeze_card')], 'the cards read back and frozen').toEqual([[DEBIT], [DEBIT]]);
         expect(readBack, 'the read-back has its own turn evidence').toBeTruthy();
         // The design: the cards come with the verification fact, so the model's one request ends in request_freeze. After a keypad
-        // verify in mid-call the model was seen to call list_cards first anyway (see the report); recorded, not asserted here.
+        // verify in mid-call the model may call list_cards first anyway; recorded, not asserted here.
         const work = freezeWindow(metrics, readBack);
         if (work.tools.includes('list_cards') || work.trips !== 1)
           testInfo.annotations.push({ type: 'defect', description: `read-back turn after a mid-call keypad verify: ${work.trips} model round trips, tools ${JSON.stringify(work.tools)}` });

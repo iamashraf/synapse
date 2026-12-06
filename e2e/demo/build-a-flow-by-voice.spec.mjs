@@ -1,8 +1,4 @@
-// Demo build-a-flow-by-voice (BD16): one admin seat. The admin speaks one request in the builder chat; local Whisper writes it down,
-// the assistant proposes a whole new flow, voice mode saves it into a draft, and Workflows' Test draft runs the code checks on it.
-// Filmed in the flow workspace (/builder/flows/<name>: canvas beside chat); the canvas redraws from the saved draft.
-// Nothing is published. One continuous narrated take, no cards. Storyboard and limits: demos/build-a-flow-by-voice/README.md.
-// The admin's voice is a Kokoro WAV played as the microphone (console-voice.mjs); it is recorded into call-audio-admin.webm for the mux.
+// Demo build-a-flow-by-voice: one admin seat speaks one request in the builder chat; local Whisper transcribes it, the assistant proposes a flow, voice mode saves the draft. Nothing is published.
 // Writes $DEMO_OUT/voice-builder-flow.json (the flow name the assistant chose) for edit-a-flow-by-voice and republish-a-flow-by-voice.
 // Leaves: one studio chat (about 40k model tokens), one proposal, one flow draft. Live only; refuses without DEMO_CONFIRM=1.
 import { test, expect, signIn, chatCloser, CONSOLE, FIXTURES } from './lib.mjs';
@@ -11,8 +7,8 @@ import { pause, demoTag, clearPointer } from './ui.mjs';
 import { MIXER_INIT, saveCallAudio, builderChat, workflow, wavsReady, saveFlow, FLOW_NAME } from './console-voice.mjs';
 
 const ID = 'build-a-flow-by-voice';
-const SEAT = 'demo-admin-sup'; // admin (studio.chat, studio.draft)
-const EXPECT = FLOW_NAME; // the request names the flow (BUILDER_FLOW_WORDS, the WAV's words); refused before any spend if it exists
+const SEAT = 'demo-admin-sup';
+const EXPECT = FLOW_NAME;
 
 test(`${ID} speak a new flow into a checked draft`, async ({ kase }) => {
   test.setTimeout(12 * 60 * 1000);
@@ -31,7 +27,7 @@ test(`${ID} speak a new flow into a checked draft`, async ({ kase }) => {
     const before = new Set(blocks.filter((x) => x.kind === 'flow').map((x) => x.name));
     if (before.has(EXPECT)) throw new Error(`refused: the studio already has a flow ${EXPECT} (an earlier take). Retake with a new name: BUILDER_FLOW_WORDS for the WAVs and DEMO_BUILDER_FLOW here (README, Retake). Nothing was spent.`);
     const b = builderChat(page);
-    await b.openWorkspace(EXPECT); // the workspace of a flow with no draft yet: an empty canvas, the chat beside it
+    await b.openWorkspace(EXPECT);
     await expect(page.getByText('No draft yet', { exact: true }), 'no draft of this name yet').toBeVisible();
     await demoTag(page);
 
@@ -43,24 +39,21 @@ test(`${ID} speak a new flow into a checked draft`, async ({ kase }) => {
     await n.point('listening', b.voice, { hold: 800, pad: 4 });
 
     const heard = await b.speak('bd16-create');
-    await expect(heard, 'Whisper heard the request').toContainText(/new flow/i); // never the flow name: Whisper and the model both vary it
+    await expect(heard, 'Whisper heard the request').toContainText(/new flow/i);
     await n.point('heard', heard, { hold: 800, pad: 4 });
     await n.point('working', b.job, { hold: 600, pad: 4 });
     await n.say('rules');
     await b.answered();
 
-    // the assistant's proposal: a new flow (no base revision), valid, then saved by voice mode
     const items = await b.proposalItems();
     const p = items.filter((x) => x.kind === 'flow').at(-1);
     expect(p, 'the assistant proposed a flow').toBeTruthy();
     expect(before.has(p.name), `the proposal is a new flow, not an edit of ${p.name}`).toBe(false);
-    // the workspace saves only the flow it was opened on; a different name means the model renamed it (product/model drift, not a spec fix)
     expect(p.name, `the model kept the flow name the workspace was opened on (${EXPECT})`).toBe(EXPECT);
     expect(p.base_rev, 'a new flow has no base revision').toBeNull();
     expect(p.issues, 'the proposal has no problems').toEqual([]);
     saveFlow(p.name);
     console.log(`flow: ${p.name}`);
-    // voice mode saves the proposal as it arrives (the workspace saves only this flow's); the canvas redraws from the new draft
     await b.savedProposal(p.name);
     await expect(page.getByText('No draft yet', { exact: true })).toBeHidden();
     const draft = await page.request.get(`${CONSOLE}/api/studio/drafts/flow/${p.name}`);
@@ -71,10 +64,9 @@ test(`${ID} speak a new flow into a checked draft`, async ({ kase }) => {
     await n.point('saved', card, { hold: 1500, pad: 4 });
     await n.point('whole', b.rev, { hold: 1800, pad: 6 });
 
-    // Workflows: Test draft runs the code checks and the flow walk (the assistant's own sandbox tool is not wired in this build)
     const w = workflow(page, p.name);
     const nav = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Workflows', exact: true });
-    await n.show('workflows', nav, async () => { await clearPointer(page); await w.viaNav(); }, { actAt: 1800, hold: 600 }); // router links: no reload, the mixer keeps recording
+    await n.show('workflows', nav, async () => { await clearPointer(page); await w.viaNav(); }, { actAt: 1800, hold: 600 });
     await expect(page.getByRole('heading', { level: 1 }), 'the flow page').toContainText(p.name);
     const testBtn = page.getByRole('button', { name: 'Test draft' });
     await n.show('test', testBtn, async () => { await clearPointer(page); await testBtn.click(); }, { actAt: 2000, hold: 600 });

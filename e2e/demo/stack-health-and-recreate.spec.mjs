@@ -1,16 +1,14 @@
-// Demo stack-health-and-recreate (PL14): health of every service, the precheck, then ONE service recreated alone (default knowledge).
-// Narrated, one seat: `operator` (terminal.mjs). Storyboard and owner steps: demos/stack-health-and-recreate/README.md.
+// Demo stack-health-and-recreate: health of every service, the precheck, then ONE service recreated alone (default knowledge).
 // Screens 1 to 3 are read only. Screen 4 runs `scripts/stack.sh recreate <service>`: `compose up -d --no-deps --force-recreate` on that one service, so it restarts for a few
 // seconds (standing OK for app services; never livekit or langfuse-web, which recreate refuses). No down, rm, prune or reset. Volumes stay.
 // Refuses without DEMO_CONFIRM=1 and DEMO_RECREATE_CONFIRM=1. DEMO_RECREATE_SERVICE overrides knowledge. Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174.
-// Clips: scripts/demo_narration.sh stack-health-and-recreate. Mux: node scripts/demo_narrated_mux.mjs $D $D/operator.webm $D/stack-health-and-recreate-demo.mp4
 import { test, expect, CONSOLE, FIXTURES } from './lib.mjs';
 import { fixtureRunOk } from './narrate.mjs';
 import { filmOperator } from './terminal.mjs';
 
 const ID = 'stack-health-and-recreate';
 const SVC = process.env.DEMO_RECREATE_SERVICE ?? 'knowledge';
-const OVERLAY = 'STACK_DEMO=1 STACK_MTLS=1 STUDIO_USE_ANT_LOGIN=1'; // the overlays the stack runs with (docs/runbooks/secrets-rollout.md)
+const OVERLAY = 'STACK_DEMO=1 STACK_MTLS=1 STUDIO_USE_ANT_LOGIN=1';
 
 test(`${ID} health of every service, one service recreated alone`, async ({ kase }) => {
   test.setTimeout(10 * 60 * 1000);

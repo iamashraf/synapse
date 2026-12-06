@@ -26,7 +26,7 @@ def audit(d: Path) -> None:
 
 
 def stores(d: Path) -> None:
-    clear, cid = "my pin is 482", "a" * 32  # a short PIN the older masker let through
+    clear, cid = "my pin is 482", "a" * 32
     state = sqlite3.connect(d / "state.db")
     state.execute(CALLS)
     state.execute(EVENTS)

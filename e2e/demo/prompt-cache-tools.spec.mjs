@@ -1,9 +1,8 @@
-// Demo prompt-cache-tools (PL20): scripts/cache_count_tokens.py counts each Claude call site's static prefix, and scripts/cache_replay.py --simulate replays a simulated cache over the current request shapes.
-// Narrated, one seat: `operator`, a terminal drawn as a plain page (j8's pattern, e2e/demo/terminal-pb.mjs). Storyboard: demos/prompt-cache-tools/README.md. Nothing is typed on camera.
+// Demo prompt-cache-tools: scripts/cache_count_tokens.py counts each Claude call site's static prefix, and scripts/cache_replay.py --simulate replays a simulated cache over the current request shapes.
+// Narrated, one seat: `operator`, a terminal drawn as a plain page. Storyboard: demos/prompt-cache-tools/README.md. Nothing is typed on camera.
 // SPENDS MODEL CREDIT AT ABOUT ZERO: about 15 requests to the free messages.count_tokens endpoint, through the repo's own `ant` login. It never calls messages.create. cache_replay makes no call at all.
 // Writes nothing. Refuses without DEMO_CONFIRM=1 and DEMO_CREDIT_CONFIRM=1 (book the spend, README). Dry run: DEMO_FIXTURES=1 (no command runs).
 // Clips: scripts/demo_narration.sh prompt-cache-tools
-// UNVERIFIED until a live take: see the README.
 import { test } from './lib.mjs';
 import { sh, need, needEnv, play, tidy, PY } from './terminal-pb.mjs';
 

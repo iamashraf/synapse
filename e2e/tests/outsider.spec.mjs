@@ -31,10 +31,7 @@ test('a token edited to name another call\'s room is refused; a leaked caller to
     });
 
     await test.step('a leaked caller token: a known limit, and what the system does to limit it', async () => {
-      // KNOWN LIMIT: a LiveKit token is the caller's identity. Whoever holds a leaked one joins as caller-<id>, LiveKit removes the earlier
-      // holder (DUPLICATE_IDENTITY) and the thief can speak to the agent as the caller and hear it. The thief does not get: data
-      // publishing (so no typed text), the keypad token (so no verify, no end), or the worker token. What stops a thief doing damage is
-      // the policy in call-state, which needs the keypad factors out of band, not the token. Recorded, not asserted as a success.
+      // A leaked LiveKit token joins as the caller; the keypad policy in call-state, not the token, limits damage. Recorded, not asserted.
       const claims = JSON.parse(Buffer.from(a.call.token.split('.')[1], 'base64url').toString()).video;
       const out = await tryJoin(a.call.token, a.call.livekit.ws_url, 4000);
       const s = await state(a.page), connected = await a.page.evaluate(() => document.getElementById('s-connected').classList.contains('on'));

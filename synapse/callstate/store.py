@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from synapse.callmemory import CallMemory
+from synapse.callstate import observer_routes
 from synapse.callstate.transcript import MAX_TEXT, mask
 
 MAX_INBOUND = 500  # chat_inbound rows per call
@@ -165,6 +166,7 @@ class Store:
         # an existing customer id a call typed and missed (or met locked): the separation of duties binds the call's person to it.
         # An unknown id is never stored; nothing but that guard reads it. It goes with its call, the customer's forget and retention
         self.conn.execute("CREATE TABLE IF NOT EXISTS call_tries(call_id TEXT, customer_id TEXT, PRIMARY KEY(call_id, customer_id))")
+        observer_routes.init(self.conn)
         self._waiters: dict[str, set] = {}  # call id -> {(loop, asyncio.Event)} of long-polls waiting for a message
         self._wlock = threading.Lock()
         self._ev_waiters: dict[str | None, set] = {}  # call id (None: any call) -> {(loop, asyncio.Event)} waiting for an event row
@@ -335,6 +337,7 @@ class Store:
         self.conn.execute("DELETE FROM call_events WHERE call_id=?", (call_id,))
         self.conn.execute("DELETE FROM chat_inbound WHERE call_id=?", (call_id,))
         self.conn.execute("DELETE FROM call_tries WHERE call_id=?", (call_id,))
+        observer_routes.delete_call(self.conn, call_id)
         self.conn.execute("DELETE FROM calls WHERE id=?", (call_id,))
 
     def call_ids(self) -> list[str]:

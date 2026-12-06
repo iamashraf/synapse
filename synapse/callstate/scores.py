@@ -19,7 +19,9 @@ from synapse.tracing import exporter_headers
 
 log = logging.getLogger("synapse.callstate.scores")
 
-NAMES = {"sentiment": "observer.sentiment", "quality": "observer.quality", "guard": "observer.guard_risk"}
+NAMES = {"sentiment": "observer.sentiment", "quality": "observer.quality", "guard": "observer.guard_risk",
+         "review": "observer.review.quality"}
+NUMERIC = frozenset({"review"})  # the post-call review's 1 to 5 score; the rest are enum values
 SCORES_PATH = "/api/public/scores"
 QUEUE_MAX = 500
 POLL_S = 0.5
@@ -31,7 +33,7 @@ class Score:
     call_id: str
     turn: int
     name: str  # a signal name (NAMES)
-    value: str  # its fixed enum value
+    value: str  # its fixed enum value; a NUMERIC score's number as text
     trace_id: str | None  # call-state's record of the call's trace; None: the score goes on the call's session
     comment: str = ""  # already masked
 
@@ -51,7 +53,8 @@ class DropSink:
 def langfuse_body(s: Score) -> dict:
     """One POST /api/public/scores body. The id is one per reading (call, turn, name), so a resend overwrites instead of doubling."""
     body: dict = {"id": hashlib.sha256(f"{s.call_id}:{s.turn}:{s.name}".encode()).hexdigest()[:32], "name": NAMES[s.name],
-                  "value": s.value, "dataType": "CATEGORICAL"}
+                  "value": float(s.value) if s.name in NUMERIC else s.value,
+                  "dataType": "NUMERIC" if s.name in NUMERIC else "CATEGORICAL"}
     if s.trace_id:
         body["traceId"] = s.trace_id
     else:

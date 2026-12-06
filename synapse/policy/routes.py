@@ -79,6 +79,9 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "POST /calls/{call_id}/signals": RouteSpec("staff.signal_write", _I, static=True),  # the observer identity only
     "POST /calls/{call_id}/interventions": RouteSpec("staff.intervention_write", _I, static=True),  # the observer identity only
     "POST /calls/{call_id}/turns/{turn}/verdict": RouteSpec("staff.verdict_write", _I, static=True),  # the observer identity only
+    "POST /calls/{call_id}/coverage": RouteSpec("staff.coverage_write", _I, static=True),  # the observer identity only
+    "GET /calls/{call_id}/review-input": RouteSpec("staff.review_input_read", _I, static=True),  # the observer identity only
+    "POST /calls/{call_id}/post-call-review": RouteSpec("staff.post_call_review_write", _I, static=True),  # the observer identity only
     "POST /staff/calls/{call_id}/coach": RouteSpec("staff.coach", _I, static=True),  # the console identity; X-Staff-Role supervisor
     "GET /calls/{call_id}/review": RouteSpec("call.review_read", _I),  # the call's worker: its hold reads the review
     "POST /calls/{call_id}/review/cancel": RouteSpec("call.review_cancel", _I),  # the call's worker: the caller's cancel phrase

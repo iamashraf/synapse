@@ -106,8 +106,10 @@ RULES: tuple[Rule, ...] = (
     Rule("P33", F({"staff.customer_forget"}), listeners=INTERNAL, identities=F({"retention", "console"})),  # full forget: retention, and the console (its superuser-only /admin/privacy page); no call binding
     Rule("P34", F({"staff.dob_unlock", "staff.pin_unlock"}), listeners=INTERNAL, identities=F({"retention", "console"})),  # lifts a date-of-birth or keypad lock; audited. console: the supervisor's lock page
     Rule("P35", F({"staff.simulator_phone"}), listeners=INTERNAL, identities=F({"console"})),  # demo only: the console's phone panel reads the pending code; the route exists only with SYNAPSE_SIMULATOR=1
-    # the observer service: the event feed and its signal write, nothing else (any other action falls to P29)
-    Rule("P36", F({"staff.events_read", "staff.signal_write", "staff.intervention_write", "staff.verdict_write"}), listeners=INTERNAL,
+    # the observer service: the event feed, its signal, intervention proposal, verdict and coverage writes, and the post-call
+    # review (an ended call's masked transcript and closed decision rows in, the review out); nothing else (any other action falls to P29)
+    Rule("P36", F({"staff.events_read", "staff.signal_write", "staff.intervention_write", "staff.verdict_write", "staff.coverage_write",
+                   "staff.review_input_read", "staff.post_call_review_write"}), listeners=INTERNAL,
          identities=F({"observer"})),
     # the supervisor's coach code and the desk's staff reviews; the role is the route's own check (X-Staff-Role, from the console)
     Rule("P39", F({"staff.coach", "staff.approvals_read", "staff.approval_claim", "staff.approval_decide", "staff.correction_read", "staff.field_fix"}), listeners=INTERNAL,

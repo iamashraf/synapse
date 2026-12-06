@@ -80,7 +80,7 @@ from synapse.escalation.model import Queue
 CALLER_ENDED_TOKEN_SECONDS_DEFAULT = "600"  # how long a caller's keypad token still works after the call ends; the caller page's download copy pins to it
 from .transcript import mask, sources as transcript_sources
 from .transcript_routes import Window
-from . import chat_routes, feed, flow_admin, hitl, intervention_routes, review_routes, review_rules, signals, staff, staff_escalation, staff_state, transcript_routes
+from . import chat_routes, feed, flow_admin, hitl, intervention_routes, observer_routes, review_routes, review_rules, signals, staff, staff_escalation, staff_state, transcript_routes
 from .staff_auth import staff_auth
 from .ctx import Ctx
 from .staff_auth import staff_auth
@@ -3380,7 +3380,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit, caller_gate=caller_gate,
               wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock, lock=lock,
               voice_status=voice_status if voice_enrol else None, call_actions=lambda cid: read_actions(audit_path, cid),
-              call_refusals=lambda cid: read_call_refusals(audit_path, cid), call_explain=lambda cid: read_call_explain(audit_path, cid), refusals=lambda n: read_refusals(audit_path, n),
+              call_refusals=lambda cid: read_call_refusals(audit_path, cid), call_explain=lambda cid: {**read_call_explain(audit_path, cid), "observers": observer_routes.read(store.conn, cid)}, refusals=lambda n: read_refusals(audit_path, n),
               prompt_usage=lambda cid=None: read_prompt_usage(audit_path, Path(prompts_root or PROMPTS_ROOT), lambda cid: (calls.get(cid) or store.get_ended(cid) or {}).get("ended_reason"), lambda c: bool(ctx.call_handlers(c)), cid),
               call_health=lambda: read_call_health(audit_path, fresh_all()),
               call_owner=lambda cid: e.store.owner_of_call(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,
@@ -3393,7 +3393,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx, app.state.chat_raw, app.state.service = ctx, chat_raw, service  # exposed for tests
     staff_check = staff_auth(ctx)  # the admin routes above look it up when called
-    for module in (transcript_routes, chat_routes, staff, staff_state, feed, signals):  # before the "/" mount, which would shadow them
+    for module in (transcript_routes, chat_routes, staff, staff_state, feed, signals, observer_routes):  # before the "/" mount, which would shadow them
         # not include_router: FastAPI's lazy _IncludedRouter has no `.path`, which the mTLS route policy reads on every route
         app.router.routes.extend(module.router(ctx).routes)
     app.router.routes.extend(flow_admin.router(ctx, flows, studio, store_row).routes)

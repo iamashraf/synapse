@@ -2847,8 +2847,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if not accepted:
                 audit(call, action, "refused", "not found")
                 raise HTTPException(403, "not found")
-            if change:
-                audit(call, "tool.breaker", "changed", f"breaker {change}")
+            if change == "opened":  # each reason a literal, so the registry scan sees what is written
+                audit(call, "tool.breaker", "changed", "breaker opened")
+            elif change == "closed":
+                audit(call, "tool.breaker", "changed", "breaker closed")
         return {"ok": True}
 
     @app.post("/calls/{call_id}/action/list_cards")

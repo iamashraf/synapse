@@ -33,13 +33,20 @@ function Section({ title, children }: { readonly title: string; readonly childre
 
 const NotRecorded = () => <p className="sm muted">{m.notRecorded}</p>;
 
+/** The badge: a guard row by its reason, never "Allowed"; a refusal, a hold and the guard in the warning tone. */
+function badge(d: Decision): { text: string; warn: boolean } | null {
+  if (d.action === 'guard_flag') return { text: (d.reason === null ? undefined : m.guard[d.reason]) ?? m.guardOther, warn: true };
+  if (d.outcome === null) return null;
+  return { text: m.outcomes[d.outcome] ?? plain(d.outcome), warn: d.outcome !== 'allowed' };
+}
+
 function DecisionItem({ d }: { readonly d: Decision }) {
-  const refused = d.outcome === 'refused';
+  const b = badge(d);
   return (
     <li data-testid="explain-decision" data-action={d.action}>
       <span className="mono xs muted">{d.at === null ? m.unknownTime : formatClock(d.at)}</span>
       <span>{m.actions[d.action] ?? plain(d.action)}</span>
-      {d.outcome !== null && <Pill tone={refused ? 'warning' : 'verified'}>{m.outcomes[d.outcome] ?? plain(d.outcome)}</Pill>}
+      {b !== null && <Pill tone={b.warn ? 'warning' : 'verified'}>{b.text}</Pill>}
       {d.step !== null && <span className="sm muted">{m.moved(plain(d.step), null)}</span>}
       {d.reason !== null && <span className="sm">{m.reason}: {plain(d.reason)}</span>}
       {d.rules.length > 0 && <span className="sm">{m.rules}: {d.rules.map(plain).join(', ')}</span>}

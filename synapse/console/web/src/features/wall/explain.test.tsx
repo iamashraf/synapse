@@ -63,7 +63,8 @@ describe('explain panel', () => {
     const decision = within(section('Checks and actions')).getByTestId('explain-decision');
     expect(decision.dataset['action']).toBe('guard_flag');
     expect(within(decision).getByText('Message flagged, call locked')).toBeTruthy();
-    expect(within(decision).getByText('Allowed')).toBeTruthy();
+    expect(within(decision).getByText('Locked')).toBeTruthy();
+    expect(within(decision).queryByText('Allowed')).toBeNull(); // the audit outcome is allowed: the badge never says so
     expect(within(decision).getByText('Reason: Guard lock engaged', { exact: false })).toBeTruthy();
     expect(within(decision).getByText('Guard rules: Prompt injection', { exact: false })).toBeTruthy();
     expect(within(section('Knowledge used')).getByText('Answered from the knowledge base, gate score 0.82')).toBeTruthy();
@@ -90,6 +91,27 @@ describe('explain panel', () => {
     }
     expect(within(dialog).getByText('Reason: Code wrong', { exact: false })).toBeTruthy();
     expect(within(dialog).getByText('Refused')).toBeTruthy();
+  });
+
+  it('names a guard row by what happened, a hold and a join, in plain words', async () => {
+    const d = (action: string, outcome: string, reason: string) => ({ at: '2026-12-01T10:00:15Z', action, outcome, reason, rules: [], step: null, policy_sha256: null });
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], decisions: [d('guard_flag', 'allowed', 'guard escalation not queued'), d('flow', 'hold', 'hold_limit'), d('joined', 'allowed', 'knowledge')] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    const item = (action: string) => {
+      const found = within(dialog).getAllByTestId('explain-decision').find((e) => e.dataset['action'] === action);
+      if (!found) throw new Error(`no ${action}`);
+      return found;
+    };
+    const [guard, hold, joined] = [item('guard_flag'), item('flow'), item('joined')];
+    expect(within(guard).getByText('Escalation not queued').className).toContain('tone-warning');
+    expect(within(hold).getByText('On hold').className).toContain('tone-warning');
+    expect(within(hold).getByText('Flow held the call')).toBeTruthy();
+    expect(within(joined).getByText('Specialist joined the call')).toBeTruthy();
+    expect(within(joined).getByText('Allowed')).toBeTruthy();
   });
 
   it('warns when call-state could not give the checks, and when cost is unavailable', async () => {

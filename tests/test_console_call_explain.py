@@ -148,3 +148,24 @@ def test_one_audit_row_per_session_and_call_shared_with_the_other_call_reads(tmp
 
 def test_route_table_lists_explain():
     assert ("GET", "/api/calls/{call_id}/explain", "calls.watch") in ROUTES
+
+
+def test_a_join_pins_the_new_agents_prompt_and_a_studio_join_carries_no_old_pin(tmp_path):
+    knowledge = {**PINNED, "acting_agent": "knowledge", "prompt_version": "v003", "prompt_sha256": "d" * 64}
+    joins = [{**DECISIONS[0], "outcome": "allowed", "action": "joined", "reason": "knowledge", **knowledge, "at": "2026-12-01T10:00:04Z"},
+             {"at": "2026-12-01T10:00:12Z", "action": "joined", "outcome": "allowed", "reason": "studio_agent"}]  # prompt_pin gave None
+    first, second = get(env_with(tmp_path, decisions=[DECISIONS[0] | {"at": "2026-12-01T10:00:01Z"}, *joins]))["turns"]
+    assert first["prompt"]["agent"] == "knowledge" and first["prompt"]["version"] == "v003"
+    assert second["prompt"] is None  # "Not recorded", never the knowledge pin carried forward
+
+
+def test_a_refused_join_keeps_the_pin(tmp_path):
+    refused = {"at": "2026-12-01T10:00:12Z", "action": "joined", "outcome": "refused", "reason": "tier too low"}
+    first, second = get(env_with(tmp_path, decisions=[DECISIONS[0], refused]))["turns"]
+    assert second["prompt"] == first["prompt"] and second["decisions"][0]["outcome"] == "refused"
+
+
+def test_a_hold_shows(tmp_path):  # call-state sends only hold and away flow rows (callstate/explain.py)
+    flow = [{"at": "2026-12-01T10:00:03Z", "action": "flow", "outcome": "hold", "reason": "hold_limit"}]
+    first = get(env_with(tmp_path, decisions=flow))["turns"][0]
+    assert [(d["action"], d["outcome"], d["reason"]) for d in first["decisions"]] == [("flow", "hold", "hold_limit")]

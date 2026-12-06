@@ -1368,6 +1368,7 @@
               "verify",
               "voice_verify",
               "handoff",
+              "joined",
               "guard_flag",
               "tool_refused",
               "request_freeze",
@@ -1376,7 +1377,8 @@
               "request_order_card",
               "confirm_order_card",
               "order_card",
-              "take_over"
+              "take_over",
+              "flow"
             ],
             "title": "Action",
             "type": "string"

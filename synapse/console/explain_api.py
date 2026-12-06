@@ -3,7 +3,7 @@
 One assembler joins sources the console already reads, joined on the call id; it copies no data model:
 - call-state's call detail: the agent's transcript turns (seq and time only, never the words), the flow path, the turn
   timings (S3), each answer's retrieval grounding and the memory counts;
-- call-state's decision rows (callstate/explain.py): checks, hand-offs, guard locks and card acts with their reason, the
+- call-state's decision rows (callstate/explain.py): checks, hand-offs, joins, holds, guard locks and card acts with their reason, the
   guard rules that fired and the prompt and flow pin the agent acted on;
 - the cost ledger (cost_api): the whole call by role. Cost per turn and memory facts per turn are not recorded anywhere
   the console can read, so they are not shown per turn.
@@ -26,9 +26,9 @@ from .errors import ApiError
 from .masking import Masked, safe
 
 # call-state's copy (callstate/explain.py) is pinned equal by a test
-EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "guard_flag",
+EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "joined", "guard_flag",
                    "tool_refused", "request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card",
-                   "order_card", "take_over")
+                   "order_card", "take_over", "flow")
 Action = Literal[EXPLAIN_ACTIONS]
 LenientSha = safe(r"[0-9a-f]{64}", lenient=True)
 FlowPin = safe(r"[A-Za-z0-9_.-]{1,64}@[A-Za-z0-9_.-]{1,32}", lenient=True)
@@ -110,7 +110,8 @@ def assemble(call_id: str, src: dict) -> dict:
         if seq is None and not group and not steps[i]:
             continue  # nothing after the last answer
         for r in group:
-            pin = _pin(r) or pin  # the agent keeps its prompt until a pinned row says otherwise
+            # the agent keeps its prompt until a pinned row says otherwise; a join names the new agent's own pin, or none (a studio agent)
+            pin = _pin(r) if (r["action"], r.get("outcome")) == ("joined", "allowed") else _pin(r) or pin
         turns.append({"seq": seq, "at": answers[i]["at"] if seq is not None else None, "prompt": pin, "steps": steps[i],
                       "decisions": group, "grounding": grounding.get(seq) if seq is not None else None,
                       "timing": timings.get(seq) if seq is not None else None})

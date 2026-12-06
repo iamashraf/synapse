@@ -199,13 +199,13 @@ def build_router(calls: CallsConfig) -> APIRouter:
         except Refused as e:
             log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))  # call-state's ref, for its log
             if audited:
-                _outcome(request, who, audited, "refused", "denied", call_id)
+                await asyncio.to_thread(_outcome, request, who, audited, "refused", "denied", call_id)
             raise ApiError(e.status, e.code, e.message) from None
         except CallStateDown as e:
             log.warning(json.dumps({"event": "desk_upstream_failed", "error_type": type(e).__name__}))
             raise await asyncio.to_thread(_down, request, who, call_id, _cause(e), audited or action) from None
         if audited:
-            _outcome(request, who, audited, "success", "ok", call_id)
+            await asyncio.to_thread(_outcome, request, who, audited, "success", "ok", call_id)
         return out
 
     def eid_of(eid: str) -> str:
@@ -303,16 +303,16 @@ def build_router(calls: CallsConfig) -> APIRouter:
             out = TransferOut.model_validate(raw)
         except Refused as e:
             log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))
-            _outcome(request, who, TRANSFER, "refused", "denied", resource=res)
+            await asyncio.to_thread(_outcome, request, who, TRANSFER, "refused", "denied", resource=res)
             raise ApiError(e.status, e.code, e.message if e.code in OWN_REFUSALS else NOT_NOW,
                            headers={"Retry-After": "60"} if e.status == 429 else None) from None
         except (CallStateDown, ValidationError) as e:
             log.warning(json.dumps({"event": "desk_upstream_failed", "error_type": type(e).__name__}))
             if isinstance(e, ValidationError) or str(e) in SENT:  # call-state may have moved the call
-                _outcome(request, who, TRANSFER, "failure", "outcome unknown", resource=res)
+                await asyncio.to_thread(_outcome, request, who, TRANSFER, "failure", "outcome unknown", resource=res)
                 raise ApiError(503, "outcome_unknown", UNKNOWN) from None
             raise await asyncio.to_thread(_down, request, who, None, _cause(e), TRANSFER, res) from None
-        _outcome(request, who, TRANSFER, "success", "transferred", resource=res)
+        await asyncio.to_thread(_outcome, request, who, TRANSFER, "success", "transferred", resource=res)
         return out
 
     @r.post("/wrapup")

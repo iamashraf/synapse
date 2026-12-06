@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from . import masking
-from .auth import Subject, audit, audit_off, require
+from .auth import Subject, audit_off, require
 from .authz import authorize
 from .calls_api import Stamp
 from .errors import ApiError
@@ -215,10 +215,10 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
             await audit_off(ctx, who.user.id, "document.approve", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many document actions. Try again in a minute.", headers={"Retry-After": "60"})
 
-        def result(outcome: str, reason: str, sha: str = "") -> None:
-            audit(ctx, who.user.id, "document.approve", f"{res}:{sha}" if sha else res, outcome, "approved" if outcome == "success" else reason)
+        async def result(outcome: str, reason: str, sha: str = "") -> None:
+            await audit_off(ctx, who.user.id, "document.approve", f"{res}:{sha}" if sha else res, outcome, "approved" if outcome == "success" else reason)
             if old is not None:
-                audit(ctx, who.user.id, "document.withdraw", old_res, outcome, "superseded" if outcome == "success" else reason)
+                await audit_off(ctx, who.user.id, "document.withdraw", old_res, outcome, "superseded" if outcome == "success" else reason)
 
         await audit_off(ctx, who.user.id, "document.approve", res, "attempt", "ok")
         if old is not None:
@@ -240,13 +240,13 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
                     log.warning(json.dumps({"event": "documents_upstream_failed", "error_type": "shape"}))
                     raise ApiError(503, "outcome_unknown", UNKNOWN)
         except ApiError as e:
-            result("failure", {EDITION_ROLLBACK_FAILED[0]: "rollback failed"}.get(e.code) or fail_reason(e))
+            await result("failure", {EDITION_ROLLBACK_FAILED[0]: "rollback failed"}.get(e.code) or fail_reason(e))
             raise
         if resp.status_code != 200:
             err, reason = refusal(resp)
-            result("failure", reason)
+            await result("failure", reason)
             raise err
-        result("success", "", out["sha256"][:16])
+        await result("success", "", out["sha256"][:16])
         return out
 
     @r.post("/documents/{doc_id}/withdraw")

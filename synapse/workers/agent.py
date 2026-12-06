@@ -38,8 +38,8 @@ from synapse.workers.flow_engine import ENGINES, make_engine
 from synapse.workers.flow_steps import Holding, StepRealiser
 from synapse.workers.front_door import FrontDoor
 from synapse.livekit_grants import AGENT_PREFIX
-from synapse.workers.human import (StaffOnCall, end_call_no_colleague, fault_again, relay_staff_media, staff_audio_identity,
-                                   start_fault_handoff)
+from synapse.workers.human import (StaffOnCall, end_call_no_colleague, fault_again, relay_staff_media, release_faults,
+                                   staff_audio_identity, start_fault_handoff)
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.live_transcript import CallerInterim, PartialPoster, install as install_live
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable
@@ -303,6 +303,7 @@ async def entrypoint(ctx: JobContext):
                     embedder=ctx.proc.userdata.get("embedder"))
     # the page opens the PIN pad on this attribute (a voice call has no event stream); the value is "pin" or "", never text
     deps.publish_expect = lambda kind: ctx.room.local_participant.set_attributes({"synapse.expect": kind})
+    deps.fault_hold = True  # until the pump runs: a fault meanwhile (a resume, the first report, an on_enter) is handed over then
     fenced = False
 
     def leave(service: str = "") -> None:  # a 403 "bad token" from either service: a newer worker owns the call, so say nothing and go
@@ -424,7 +425,7 @@ async def entrypoint(ctx: JobContext):
         return
     if not reported:
         # never an end (owner rule): the join is still not recorded after the retries, so a person takes the call
-        retry = asyncio.create_task(retry_first_report(client, lambda: session is not None and start_fault_handoff(deps, session)))
+        retry = asyncio.create_task(retry_first_report(client, lambda: start_fault_handoff(deps, session)))  # before the pump: held
         background.add(retry)
         retry.add_done_callback(background.discard)
 
@@ -723,6 +724,7 @@ async def entrypoint(ctx: JobContext):
         deps.chat_gate = chat_verify_gate(channel, client, post, session.stt)
         background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate, on_ended=call_over).run()))
     watch_away(session, deps, staff)
+    release_faults(deps, session)  # after the pump, as `down` below
     if down:  # after the pump: it follows the escalation's mode
         start_fault_handoff(deps, session)
 

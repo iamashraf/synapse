@@ -163,29 +163,33 @@ class StepRealiser:
     async def heard(self, text: str) -> bool:
         """The caller's next turn, while a collect waits: a code classifier picks a label of the step's closed set (or
         `unclear`), and only that label is posted. False when no collect is open."""
-        ask, self._ask = self._ask, None
+        ask = self._ask
         if ask is None:
             return False
-        if ask.get("ended"):  # the closing line is playing: later turns are taken and dropped
-            self._ask = ask
+        if ask.get("ended") or ask.get("busy"):  # the closing line is playing, or an answer is posted: later turns are taken and dropped
             return True
         view = ask["view"]
         label = classifier.classify(text, dict(view.options))
         if label == "unclear" and ask["asks"] < view.tries:
-            ask["asks"] += 1
-            self._ask = ask  # open again before the line is said: the next turn may come as soon as it ends
+            ask["asks"] += 1  # still open while the line is said: the next turn may come as soon as it ends
             await self._speak(ask["session"], view.prompt_line)
             return True
-        if not await self._deliver(label if label == "unclear" else f"choice_{label}", view):
-            if (self.engine.view.step, self.engine.view.seq) != (view.step, view.seq):
-                return True  # call-state took the answer; only realising the next step failed (logged)
-            self._ask = ask  # the step keeps the caller's turns: a collect answer never reaches the model
-            if ask.get("failed"):  # twice: call-state cannot take the answer; the call goes to a person as a second flow hold does
-                ask["ended"] = True
-                start_fault_handoff(ask["session"].userdata, ask["session"])
-                return True
-            ask["failed"] = True
-            await ask["session"].say(lines.MODEL_TROUBLE)  # "...or say that again": the repeat comes back here
+        ask["busy"] = True  # held while the answer is posted: a turn meanwhile is the step's, never the model's
+        try:
+            ok = await self._deliver(label if label == "unclear" else f"choice_{label}", view)
+        finally:
+            ask["busy"] = False
+        if ok or (self.engine.view.step, self.engine.view.seq) != (view.step, view.seq):
+            if self._ask is ask:  # the next step may already have opened its own
+                self._ask = None
+            return True  # on a failure: call-state took the answer; only realising the next step failed (logged)
+        # the step keeps the caller's turns: a collect answer never reaches the model
+        if ask.get("failed"):  # twice: call-state cannot take the answer; the call goes to a person as a second flow hold does
+            ask["ended"] = True
+            start_fault_handoff(ask["session"].userdata, ask["session"])
+            return True
+        ask["failed"] = True
+        await ask["session"].say(lines.MODEL_TROUBLE)  # "...or say that again": the repeat comes back here
         return True
 
     async def _deliver(self, event: str, view: PositionView) -> bool:

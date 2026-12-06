@@ -267,6 +267,27 @@ def test_collect_with_call_state_fully_down_is_never_silent_and_goes_to_a_person
     run(go)
 
 
+def test_a_turn_while_the_answer_is_posted_is_the_steps_and_dropped():
+    """The collect's answer is in flight: the caller's next turn is taken by the step (never the model) and dropped."""
+    async def go():
+        r = Rig(fixture())
+        await r.start()
+        gate, post = asyncio.Event(), r.client.flow_event
+
+        async def parked(*a):
+            await gate.wait()
+            return await post(*a)
+        r.client.flow_event = parked
+        answer = asyncio.create_task(r.engine.realiser.heard("freeze my card"))
+        await r.settle()
+        assert r.engine.realiser.listening and await r.engine.realiser.heard("something else") is True
+        gate.set()
+        assert await answer is True
+        await r.settle()
+        assert r.client.events() == ["ok", "choice_freeze"] and r.engine.view.step == "done"
+    run(go)
+
+
 def test_a_turn_taken_before_a_fault_handoff_is_not_heard_after_it():
     async def go():
         r = Rig(fixture())

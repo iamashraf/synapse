@@ -179,7 +179,7 @@ export const fixtureCatalogue: Catalogue = {
       type: 'agent',
       fields: [
         { name: 'agent', kind: 'choice', required: true, options: ['lost-card-agent', 'hours-agent', 'front_door', 'lost_card'] },
-        { name: 'goal', kind: 'text', required: false, max: 300 },
+        { name: 'goal', kind: 'string', required: false, max: 200 },
         { name: 'tools', kind: 'list', required: false, max: 12 },
         { name: 'entry_line', kind: 'string', required: false, max: 32 },
         { name: 'max_turns', kind: 'int', required: false, min: 1, max: 500 },

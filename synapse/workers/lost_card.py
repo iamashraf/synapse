@@ -304,7 +304,7 @@ class LostCard(AccountTools, SynapseAgent):
             if self._dropped:  # as request_freeze: the caller did not answer the earlier question, so this one is not asked
                 if not self._told:
                     self._told = True
-                    context.session.say(lines.action_other_dropped())
+                    context.session.say(context.userdata.lines.ORDER_OTHER_DROPPED)
                 raise StopResponse()
             return await self._order(context, card)
 

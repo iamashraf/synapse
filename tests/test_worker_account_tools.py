@@ -132,7 +132,7 @@ def test_an_unanswered_order_drops_the_turns_other_orders_and_says_so_once(agent
         f = lost_card.LostCard.order_replacement_card._func
         return await asyncio.gather(f(agent, c, "card-1"), f(agent, c, "card-2"), f(agent, c, "card-3"), return_exceptions=True)
     asyncio.run(three())
-    assert client.did == [("ask", "card-1")] and said == [lines.action_not_confirmed(), lines.action_other_dropped()]
+    assert client.did == [("ask", "card-1")] and said == [lines.action_not_confirmed(), lines.ORDER_OTHER_DROPPED] and lines.ORDER_OTHER_DROPPED in lines.fixed_lines()
 
 
 def test_order_end_to_end_through_call_state(tmp_path):

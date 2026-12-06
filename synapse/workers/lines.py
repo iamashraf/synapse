@@ -151,6 +151,11 @@ def verification_note(tier: str) -> str:
     return _UNVERIFIED_NOTE if tier == "unverified" else _VERIFIED_NOTE.format(tier=tier, how=_HOW[tier])
 
 
+def step_goal_note(goal: str) -> str:
+    """The flow step's goal, publisher-approved and checked at publish; a note, so the cached instructions stay the same."""
+    return f"Step goal: {goal}"
+
+
 def refusal_line(reason: str) -> str:
     """What the caller hears when call-state refuses a handoff; the reason is call-state's own text, never spoken."""
     return HOP_LIMIT if reason == "hop limit reached" else TRANSFER_NOT_POSSIBLE

@@ -304,7 +304,7 @@ def step_types() -> list[dict]:
     for cls in typing.get_args(typing.get_args(model.Step)[0]):
         kind = typing.get_args(cls.model_fields["type"].annotation)[0]
         out.append({"type": kind,
-                    "fields": [_field(n, i) for n, i in cls.model_fields.items() if n not in ("type", "on")],
+                    "fields": [_field(n, i) for n, i in cls.model_fields.items() if n not in ("type", "on", "set", "when")],
                     "events": {"fixed": sorted(flow_validate.EVENTS_BY_TYPE[kind]),
                                "prefixes": list(flow_validate.PREFIXES_BY_TYPE.get(kind, ()))}})
     return out

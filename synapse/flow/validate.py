@@ -2,13 +2,15 @@
 not just the first. Pure: the document is never changed."""
 import re
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from synapse import specialists
 from synapse.errlog import warn_limited
 from synapse.flow.catalogue import DEFAULT, RESERVED, Catalogue
-from synapse.flow.model import MAX_EVENTS, ActionStep, AgentStep, CollectStep, ConfirmStep, EndStep, FlowDoc, ReviewStep, Step
+from synapse.flow.model import (MAX_EVENTS, SYSTEM_KEYS, ActionStep, AgentStep, CallStep, CollectStep, ConfirmStep, EndStep, FlowDoc,
+                                ReviewStep, StateVar, Step, graph_only)
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
 from synapse.studio.blocks.common import check_text
 from synapse.studio.catalogue import FRONT_DOOR_NAMES, PLANNED
@@ -27,11 +29,13 @@ EVENTS_BY_TYPE: dict[str, frozenset[str]] = {
     "action": frozenset({"ok", "refused", "error"}),
     "end": frozenset(),
     "escalate": frozenset(),
+    "call": frozenset({"error"}),  # the handoff could not start; a started handoff ends this flow
 }
 # Events the type may also emit: `handoff_<agent>` and `confirm_<tool>` are what let `transfer` and a state-changing
 # tool exist in an agent step. `choice_<label>` is required, one per option.
 PREFIXES_BY_TYPE: dict[str, tuple[str, ...]] = {"collect": ("choice_",), "agent": ("handoff_", "confirm_")}
-TERMINAL = frozenset({"end", "escalate"})
+TERMINAL = frozenset({"end", "escalate", "call"})
+MAX_CALL_DEPTH = 3
 # A collect label may not be any fixed event name: `unclear` is the classifier's fallback, so an option with that label
 # could not be told from it.
 RESERVED_LABELS = frozenset().union(*EVENTS_BY_TYPE.values())
@@ -42,7 +46,7 @@ class Issue:
     code: str
     step: str | None
     message: str
-
+    path: str | None = None  # the field the issue is about, as dotted keys from the document root
 
 @dataclass(frozen=True)
 class Report:
@@ -67,7 +71,8 @@ def event_allowed(step: Step, event: str) -> bool:
 
 
 def _successors(doc: FlowDoc, step_id: str) -> set[str]:
-    return {t for t in doc.steps[step_id].on.values() if t in doc.steps}
+    step = doc.steps[step_id]
+    return {t for t in [*step.on.values(), *(r.to for rs in step.when.values() for r in rs)] if t in doc.steps}
 
 
 def _reach(roots: set[str], edges: dict[str, set[str]]) -> set[str]:
@@ -83,8 +88,10 @@ def _reach(roots: set[str], edges: dict[str, set[str]]) -> set[str]:
 def validate_structure(doc: FlowDoc) -> list[Issue]:
     issues: list[Issue] = []
 
-    def add(code: str, step: str | None, message: str) -> None:
-        issues.append(Issue(code, step, message))
+    def add(code: str, step: str | None, message: str, path: str | None = None) -> None:
+        issues.append(Issue(code, step, message, path))
+
+    _typed_state(doc, add)
 
     if doc.start not in doc.steps:
         add("start_missing", None, f"start step {doc.start} is not a step")
@@ -131,6 +138,125 @@ def validate_structure(doc: FlowDoc) -> list[Issue]:
     for sid in sorted(loose):
         if sid in _reach(loose_edges[sid], loose_edges):
             add("cycle_unbounded", sid, "on a cycle of confirm and action steps with no agent, collect or say")
+    return issues
+
+
+_TYPES = {"bool": bool, "int": int, "str": str, "enum": str}
+
+
+def _fits(var: StateVar, value: object) -> bool:
+    return type(value) is _TYPES[var.type] and (var.type != "enum" or value in var.values)  # type(): True is not an int
+
+
+def _kind(var: StateVar) -> str:
+    return f"one of {', '.join(var.values)}" if var.type == "enum" else f"a {var.type}"
+
+
+def _typed_state(doc: FlowDoc, add) -> None:
+    """Schema-2 rules: the state block, `set`, `when` and `call` carry. Every key used must be declared and typed."""
+    if graph_only(doc) and doc.schema_ != 2:
+        add("schema_2_required", None, "this flow uses state, set, when or a call step, so it needs schema: 2", "schema")
+    for name, var in doc.state.items():
+        at = f"state.{name}"
+        if name in SYSTEM_KEYS:
+            add("state_key_reserved", None, f"{name} is a system key; pick another name", at)
+        if var.type == "enum" and (len(var.values) < 2 or len(set(var.values)) != len(var.values)):
+            add("state_values_wrong", None, f"enum {name} needs at least two different values", f"{at}.values")
+        elif var.type != "enum" and var.values:
+            add("state_values_wrong", None, f"only an enum has values; {name} is a {var.type}", f"{at}.values")
+        elif not _fits(var, var.default):
+            add("state_default_wrong", None, f"the default of {name} must be {_kind(var)}", f"{at}.default")
+        if (var.reducer == "latch" and var.type != "bool") or (var.reducer == "add" and var.type != "int"):
+            need = "bool" if var.reducer == "latch" else "int"
+            add("state_reducer_wrong", None, f"reducer {var.reducer} works on a {need} only; {name} is a {var.type}", f"{at}.reducer")
+
+    def value(sid: str, name: str, got: object, at: str, key_at: str) -> None:
+        var = doc.state.get(name)
+        if var is None:
+            add("state_key_undeclared", sid, f"{name} is not declared in the state block", key_at)
+        elif not _fits(var, got):
+            add("state_value_wrong", sid, f"{name} must be {_kind(var)}", at)
+
+    for sid, step in doc.steps.items():
+        for event, writes in step.set.items():
+            if event not in step.on:
+                add("set_no_edge", sid, f"set names {event}, which is not an event of this step", f"steps.{sid}.set.{event}")
+            for name, got in writes.items():
+                at = f"steps.{sid}.set.{event}.{name}"
+                value(sid, name, got, at, at)
+        for event, routes in step.when.items():
+            if event not in step.on:
+                add("when_no_edge", sid, f"when names {event}, which is not an event of this step", f"steps.{sid}.when.{event}")
+            seen = set()
+            for n, r in enumerate(routes):
+                at = f"steps.{sid}.when.{event}.{n}"
+                if r.eq is None:
+                    var = doc.state.get(r.key)
+                    if var is None:
+                        add("state_key_undeclared", sid, f"{r.key} is not declared in the state block", f"{at}.key")
+                    elif var.type != "bool":
+                        add("when_not_bool", sid, f"{r.key} is a {var.type}; a route without eq needs a bool", f"{at}.key")
+                else:
+                    value(sid, r.key, r.eq, f"{at}.eq", f"{at}.key")
+                if r.to not in doc.steps:
+                    add("target_missing", sid, f"a when route on {event} goes to {r.to}, which is not a step", f"{at}.to")
+                cond = (r.key, type(r.eq), r.eq)
+                if cond in seen:
+                    add("when_duplicate", sid, f"two routes on {event} test the same condition", at)
+                seen.add(cond)
+        if isinstance(step, CallStep):
+            for n, name in enumerate(step.carry):
+                if name not in doc.state:
+                    add("state_key_undeclared", sid, f"carried key {name} is not declared in the state block",
+                        f"steps.{sid}.carry.{n}")
+
+
+def validate_calls(doc: FlowDoc, flows: Callable[[str], FlowDoc | None]) -> list[Issue]:
+    """Cross-flow rules for call steps. `flows` returns the document a flow id runs today (its active version), or None.
+    The target must exist, carried keys must be declared there with the same type, and the call chain from this document
+    must have no cycle and at most MAX_CALL_DEPTH calls."""
+    issues: list[Issue] = []
+
+    def calls(d: FlowDoc) -> list[tuple[str, CallStep]]:
+        return [(sid, s) for sid, s in d.steps.items() if isinstance(s, CallStep)]
+
+    for sid, step in calls(doc):
+        target = doc if step.flow == doc.flow else flows(step.flow)
+        if target is None:
+            issues.append(Issue("call_unknown_flow", sid, f"flow {step.flow} has no active version to call", f"steps.{sid}.flow"))
+            continue
+        for n, name in enumerate(step.carry):
+            mine, theirs = doc.state.get(name), target.state.get(name)
+            if mine is not None and (theirs is None or (theirs.type, theirs.values) != (mine.type, mine.values)):
+                issues.append(Issue("call_carry_wrong", sid, f"{step.flow} must declare {name} as {_kind(mine)} to receive it",
+                                    f"steps.{sid}.carry.{n}"))
+
+    reported: set[str] = set()
+
+    def walk(d: FlowDoc, chain: tuple[str, ...], sid0: str) -> None:
+        for _, step in calls(d):
+            nxt = doc if step.flow == doc.flow else flows(step.flow)
+            if nxt is None or sid0 in reported:
+                continue
+            path = (*chain, step.flow)
+            if step.flow in chain:
+                reported.add(sid0)
+                issues.append(Issue("call_cycle", sid0, f"calls go round in a circle: {', '.join(path)}", f"steps.{sid0}.flow"))
+            elif len(path) - 1 > MAX_CALL_DEPTH:
+                reported.add(sid0)
+                issues.append(Issue("call_too_deep", sid0, f"calls go {len(path) - 1} flows deep ({', '.join(path)}); "
+                                    f"at most {MAX_CALL_DEPTH} are allowed", f"steps.{sid0}.flow"))
+            else:
+                walk(nxt, path, sid0)
+
+    for sid, step in calls(doc):
+        nxt = doc if step.flow == doc.flow else flows(step.flow)
+        if nxt is not None:
+            if step.flow == doc.flow:
+                reported.add(sid)
+                issues.append(Issue("call_cycle", sid, f"calls go round in a circle: {doc.flow}, {doc.flow}", f"steps.{sid}.flow"))
+            else:
+                walk(nxt, (doc.flow, step.flow), sid)
     return issues
 
 
@@ -295,5 +421,8 @@ def _review_policy(doc, cat, sid, step, add, incoming) -> None:
             add("review_not_returning", sid, f"{event} must lead to an agent step that grants {step.action} or an end step")
 
 
-def validate(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Path = PROMPTS_ROOT) -> Report:
-    return Report(tuple(validate_structure(doc)) + tuple(validate_policy(doc, cat, prompts_root=prompts_root)))
+def validate(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Path = PROMPTS_ROOT,
+             flows: Callable[[str], FlowDoc | None] | None = None) -> Report:
+    """`flows` resolves a flow id to the document it runs today; without it, call steps are checked within this document only."""
+    calls = validate_calls(doc, flows) if flows is not None else []
+    return Report(tuple(validate_structure(doc)) + tuple(validate_policy(doc, cat, prompts_root=prompts_root)) + tuple(calls))

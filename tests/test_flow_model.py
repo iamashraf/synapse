@@ -236,10 +236,11 @@ def test_strict_types_refuse_coercion():
     refused(json.dumps(d), "schema", "json")
 
 
-def test_schema_version_must_be_1():
+def test_schema_version_must_be_1_or_2():
     d = example_data()
-    d["schema"] = 2
-    refused(json.dumps(d), "schema", "json")
+    for bad in (0, 3, "1"):
+        d["schema"] = bad
+        refused(json.dumps(d), "schema", "json")
 
 
 def test_not_a_mapping_and_syntax_errors():

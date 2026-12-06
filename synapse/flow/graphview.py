@@ -6,7 +6,7 @@ from synapse.flow.loader import FlowFormatError, load_text
 from synapse.flow.model import FlowDoc
 
 _HEADER = ("schema", "flow", "description", "start")
-_VIEW_KEYS = frozenset((*_HEADER, "nodes", "edges"))
+_VIEW_KEYS = frozenset((*_HEADER, "state", "nodes", "edges"))
 _EDGE_KEYS = frozenset(("from", "event", "to"))
 _EDGE_OPTIONAL = frozenset(("line",))
 
@@ -16,7 +16,8 @@ def graph_view(doc: FlowDoc) -> dict:
     nodes = [{"id": sid, **step.model_dump(mode="json", exclude={"on", "lines"})} for sid, step in doc.steps.items()]
     edges = [{"from": sid, "event": event, "to": target, **({"line": step.lines[event]} if event in step.lines else {})}
              for sid, step in doc.steps.items() for event, target in step.on.items()]
-    return {"schema": doc.schema_, "flow": doc.flow, "description": doc.description, "start": doc.start,
+    state = {"state": {k: v.model_dump(mode="json") for k, v in doc.state.items()}} if doc.state else {}  # schema 2 only
+    return {"schema": doc.schema_, "flow": doc.flow, "description": doc.description, "start": doc.start, **state,
             "nodes": nodes, "edges": edges}
 
 
@@ -28,7 +29,8 @@ def body_of(doc: FlowDoc) -> dict:
 
 def from_graph_view(view: dict) -> FlowDoc:
     if not isinstance(view, dict) or set(view) - _VIEW_KEYS or not set(_HEADER) <= set(view):
-        raise FlowFormatError("graph_view: the view must hold exactly schema, flow, description, start, nodes and edges")
+        raise FlowFormatError("graph_view: the view must hold exactly schema, flow, description, start, nodes and edges, "
+                              "and may hold state")
     nodes, edges = view.get("nodes", []), view.get("edges", [])
     if not isinstance(nodes, list) or not isinstance(edges, list):
         raise FlowFormatError("graph_view: nodes and edges must be lists")
@@ -55,7 +57,8 @@ def from_graph_view(view: dict) -> FlowDoc:
                 raise FlowFormatError("graph_view: an edge line must be a string")
             src.setdefault("lines", {})[edge["event"]] = edge["line"]
     try:
-        text = json.dumps({**{k: view[k] for k in _HEADER}, "steps": steps})
+        text = json.dumps({**{k: view[k] for k in _HEADER}, **({"state": view["state"]} if "state" in view else {}),
+                           "steps": steps})
     except (TypeError, ValueError):
         raise FlowFormatError("graph_view: the view is not plain JSON data") from None
     return load_text(text, fmt="json")

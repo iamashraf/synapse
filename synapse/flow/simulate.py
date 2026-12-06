@@ -1,7 +1,7 @@
 """Walks a flow through the real machine. `walk` covers every edge with one shortest witness path, so its cost is
 edges times steps and it needs no size cap. `all_paths` lists whole paths for small fixture flows only (tests)."""
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from synapse.flow import machine
 from synapse.flow.catalogue import Catalogue
@@ -20,15 +20,21 @@ class PathLimitExceeded(ValueError):
     pass
 
 
-def _witnesses(doc: FlowDoc) -> dict[str, list[str]]:
-    """The shortest event list from start to each reachable step (breadth-first)."""
-    paths: dict[str, list[str]] = {doc.start: []}
+def _edges(doc: FlowDoc, sid: str) -> list[tuple[str, str]]:
+    """(event, target) for every way out of a step: its `on` table, then each `when` route (schema 2)."""
+    step = doc.steps[sid]
+    return [*step.on.items(), *((event, r.to) for event, routes in step.when.items() for r in routes)]
+
+
+def _witnesses(doc: FlowDoc) -> dict[str, list[tuple[str, str]]]:
+    """The shortest (event, target) list from start to each reachable step (breadth-first)."""
+    paths: dict[str, list[tuple[str, str]]] = {doc.start: []}
     queue = deque([doc.start])
     while queue:
         sid = queue.popleft()
-        for event, target in doc.steps[sid].on.items():
+        for event, target in _edges(doc, sid):
             if target in doc.steps and target not in paths:
-                paths[target] = [*paths[sid], event]
+                paths[target] = [*paths[sid], (event, target)]
                 queue.append(target)
     return paths
 
@@ -38,23 +44,25 @@ def walk(doc: FlowDoc, cat: Catalogue) -> WalkResult:
     witnesses = _witnesses(doc) if doc.start in doc.steps else {}
     issues: list[Issue] = []
     checked_steps: set[str] = set()
-    checked_edges: set[tuple[str, str]] = set()
+    checked_edges: set[tuple[str, str, str]] = set()
     edges = covered = 0
-    for sid, step in doc.steps.items():
-        for event in step.on:
+    for sid in doc.steps:
+        for event, target in _edges(doc, sid):
             edges += 1
             if sid not in witnesses:
                 issues.append(Issue("edge_unreachable", sid, f"no path from start crosses {event}"))
                 continue
             clock, pos = 0.0, machine.start(doc, 0.0)
             try:
-                for ev in [*witnesses[sid], event]:
+                for ev, to in [*witnesses[sid], (event, target)]:
                     clock = pos.deadline_at if ev == "timeout" else clock + 1.0  # the fake clock jumps to a deadline
                     src_id = pos.step
                     pos = machine.apply(doc, pos, ev, clock)
+                    if pos.step != to:  # a `when` route: the machine checked the event, the route picks the step
+                        pos = replace(pos, step=to, deadline_at=machine._deadline(doc.steps[to], clock))
                     dest = doc.steps[pos.step]
-                    if (src_id, ev) not in checked_edges:
-                        checked_edges.add((src_id, ev))
+                    if (src_id, ev, to) not in checked_edges:
+                        checked_edges.add((src_id, ev, to))
                         confirmed = doc.steps[src_id].type == "confirm" and ev == "yes"
                         if isinstance(dest, ActionStep) and dest.action in changing and not confirmed:
                             issues.append(Issue("action_entered_unconfirmed", pos.step,
@@ -87,7 +95,7 @@ def all_paths(doc: FlowDoc, limit: int = 5000) -> list[tuple[str, ...]]:
             if len(found) > limit:
                 raise PathLimitExceeded(f"more than {limit} paths")
             return
-        for target in dict.fromkeys(step.on.values()):
+        for target in dict.fromkeys(t for _, t in _edges(doc, path[-1])):
             if target in doc.steps and path.count(target) < 2:
                 go((*path, target))
 

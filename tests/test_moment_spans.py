@@ -186,3 +186,24 @@ def test_tool_keys_are_shaped_and_unlisted_tool_keys_are_masked(spans):
     a = named(spans, "raw")[0].attributes
     assert all(v == tracing.WITHHELD or "4111" not in v and "4821" not in v for v in a.values())
     assert a["synapse.tool.args"] != "C1001" and a["synapse.tool.name"] == tracing.WITHHELD
+
+
+@pytest.mark.parametrize("outcome,reason", [("ok", "tool_ok"), ("success", "tool_ok"), ("refused", "tool_cap"), ("error", "tool_failed"),
+                                            ("unavailable", "tool_breaker_open"), ("unavailable", "tool_gate_unavailable"),
+                                            ("unknown", "outcome unknown")])
+def test_every_runner_outcome_keeps_its_kind_reason_and_attempts(spans, outcome, reason):
+    attrs = {"synapse.tool.name": "lookup_crm", "synapse.tool.outcome": outcome, "synapse.tool.kind": "connector",
+             "synapse.tool.reason": reason, "synapse.tool.attempts": 2, "synapse.tool.latency_s": 0.1}
+    emit_span("t", attrs)
+    assert dict(named(spans, "t")[0].attributes) == attrs
+
+
+def test_tool_reason_must_be_registered_and_kind_from_the_closed_set(spans):
+    emit_span("t", {"synapse.tool.reason": "4111 1111 1111 1111", "synapse.tool.kind": "crm lookup", "synapse.tool.attempts": -1})
+    assert not named(spans, "t")[0].attributes
+
+
+def test_tool_span_keys_pass_the_otel_export_filter():
+    from synapse.otel import _allowed
+    assert all(_allowed(k, v) for k, v in {"synapse.tool.kind": "connector", "synapse.tool.reason": "tool_unavailable",
+                                           "synapse.tool.attempts": 2, "synapse.tool.outcome": "unavailable"}.items())

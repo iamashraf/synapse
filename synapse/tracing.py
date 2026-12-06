@@ -129,7 +129,7 @@ SPAN_KEYS = frozenset({
     "synapse.esc.reason", "synapse.esc.route_reason", "synapse.handoff.from", "synapse.handoff.to",
     "synapse.filler.line", "synapse.filler.step", "synapse.filler.delay_s",
     "synapse.cost.turn_usd", "synapse.cost.call_usd", "synapse.tool.name", "synapse.tool.outcome", "synapse.tool.latency_s",
-    "synapse.prompt.id", "synapse.prompt.version", "synapse.prompt.sha", "synapse.flow",
+    "synapse.tool.kind", "synapse.tool.reason", "synapse.tool.attempts", "synapse.prompt.id", "synapse.prompt.version", "synapse.prompt.sha", "synapse.flow",
     "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.context.reason"})
 STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.", "synapse.cost.", "synapse.tool.", "synapse.prompt.", "synapse.context.")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")  # a state, event, mode or agent id: starts with a letter, so never a bare number
@@ -138,11 +138,12 @@ _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _N
           "synapse.esc.mode": _NAME, "synapse.esc.routing_mode": _NAME, "synapse.esc.reason": None, "synapse.context.reason": None,
           "synapse.esc.route_reason": None, "synapse.handoff.from": _NAME, "synapse.handoff.to": _NAME,
           "synapse.filler.line": re.compile(r"(?:first|step)\.\d{1,3}"), "synapse.tool.name": re.compile(r"[a-z][a-z0-9_]{0,39}"),
-          "synapse.tool.outcome": re.compile(r"success|refused|error"), "synapse.prompt.id": re.compile(r"[a-z][a-z_]{0,31}"),
+          "synapse.tool.outcome": re.compile(r"ok|success|refused|error|unavailable|unknown"),
+          "synapse.tool.kind": re.compile(r"lookup|bank_action|session|memory|knowledge|connector|control"), "synapse.tool.reason": None, "synapse.prompt.id": re.compile(r"[a-z][a-z_]{0,31}"),
           "synapse.prompt.version": re.compile(r"v[0-9]{3}"), "synapse.prompt.sha": re.compile(r"[0-9a-f]{64}"),
           "synapse.flow": re.compile(r"[A-Za-z0-9_.-]{1,64}@v[0-9]{3}")}  # flow id @ version
 _NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s", "synapse.cost.turn_usd",
-                      "synapse.cost.call_usd", "synapse.tool.latency_s",
+                      "synapse.cost.call_usd", "synapse.tool.latency_s", "synapse.tool.attempts",
                       "synapse.context.before_tokens", "synapse.context.dropped_lines"})
 _DIGITS = re.compile(r"(?=(?:\D*\d){4})[\d\W_]+")  # 4+ digits and only separators: a PIN or card number, whatever the key
 

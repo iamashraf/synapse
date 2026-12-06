@@ -199,10 +199,10 @@ def test_one_audit_row_and_one_span_per_logical_call_with_kind_reason_attempts(t
 
 @pytest.mark.slow
 @pytest.mark.parametrize("typed", [True, False])
-def test_a_slow_connector_call_gets_the_filler_line_on_both_paths(tmp_path, monkeypatch, typed):  # resilience B
+def test_a_slow_connector_call_gets_the_filler_line_with_or_without_a_declared_result(tmp_path, monkeypatch, typed):  # resilience B
     monkeypatch.setenv("SPEECH_FILLER_DELAY", "1.0")
     monkeypatch.delenv("SPEECH_FILLER_VARIANTS", raising=False)
-    w = setup(tmp_path / "a", monkeypatch, timeout=5, **({} if typed else {"params": {"cid": "C[0-9]{4}"}, "result": {}}))
+    w = setup(tmp_path / "a", monkeypatch, timeout=5, **({} if typed else {"params": {"cid": {"pattern": "C[0-9]{4}"}}, "result": {}}))
     w.delay = 1.6
     h = ask(tmp_path, say("x", "gold"), audio=0.3)
     assert h.assistant_texts().count(h.first_filler()) == 1 and "gold" in h.tool_outputs()[0]

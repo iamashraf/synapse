@@ -8,7 +8,7 @@ probe from a call that helped open it does not (it frees the slot for another ca
 whose report never comes frees its slot after another `open_for` seconds, so a lost report never keeps it open forever.
 
 A report counts only against a grant: each allowed gate grants its call one report for that key, so a buggy or repeating
-worker cannot open a breaker for everyone. Grants older than `grant_ttl` are dropped (old-form tools never report)."""
+worker cannot open a breaker for everyone. Grants older than `grant_ttl` are dropped (a report that never came)."""
 import threading
 import time
 from collections import deque

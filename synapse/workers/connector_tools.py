@@ -135,15 +135,15 @@ class ConnectorRuntime:
         return [n for n, (s, *_) in self._read().items() if s in ("canary", "active")]
 
     async def call(self, name: str, call_id: str, args: dict, context: RunContext | None = None) -> str:
-        """The model's text for one logical call. A typed tool that is unavailable says TOOL_UNAVAILABLE and stops the turn
+        """The model's text for one logical call. A tool that is unavailable says TOOL_UNAVAILABLE and stops the turn
         when it has a context (a live session); without one (a direct call) it returns that line as text."""
         t0, span = time.perf_counter(), {"synapse.tool.outcome": "error"}  # codes only: never args or result
         try:
-            conn = self.visible(name, call_id)
-            if conn is not None and conn.is_typed:
-                return await self._typed(name, call_id, conn, args, context, span)
-            text, span["synapse.tool.outcome"], span["synapse.tool.reason"] = await self._call(name, call_id, args, conn, context)
-            return text
+            if (conn := self.visible(name, call_id)) is None:
+                self._audit("refused", "tool_inactive", call_id, name)
+                span.update({"synapse.tool.outcome": "refused", "synapse.tool.reason": "tool_inactive"})
+                return "That tool is not available."
+            return await self._run(name, call_id, conn, args, context, span)
         except Refused as e:  # the audit sink failed: no unaudited result reaches the model, the caller gets the fixed line
             span.update({"synapse.tool.outcome": "error", "synapse.tool.reason": e.reason})
             return self._unavailable(name, call_id, e.reason, context)
@@ -151,7 +151,7 @@ class ConnectorRuntime:
             emit_span("tool.call", {"synapse.tool.name": name, "synapse.tool.kind": "connector", **span,
                                     "synapse.tool.latency_s": round(time.perf_counter() - t0, 3)}, call_id)
 
-    async def _typed(self, name: str, call_id: str, conn: Connector, args, context: RunContext | None, span: dict) -> str:
+    async def _run(self, name: str, call_id: str, conn: Connector, args, context: RunContext | None, span: dict) -> str:
         spec = connector_spec(name, conn)
         if (params := check_params(spec, conn, args)) is None:  # nothing is coerced: "40.7" for a number is refused here
             self._audit("refused", "tool_bad_params", call_id, name)
@@ -215,34 +215,6 @@ class ConnectorRuntime:
         self.reports.add(t)
         t.add_done_callback(self.reports.discard)
 
-    async def _call(self, name: str, call_id: str, args: dict, conn: Connector | None, context: RunContext | None = None) -> tuple[str, str, str]:
-        if conn is None:
-            self._audit("refused", "tool_inactive", call_id, name)
-            return "That tool is not available.", "refused", "tool_inactive"
-        want = dict(conn.params)
-        if set(args) != set(want) or not all(isinstance(v, str) and re.fullmatch(want[k], v) for k, v in args.items()):
-            self._audit("refused", "tool_bad_params", call_id, name)
-            return BAD_PARAMS, "refused", "tool_bad_params"
-        async with _filler(context):  # the gate and the fetch: a slow call gets the fixed filler line
-            try:  # call-state decides tier and cap; the tier floor is conn.min_tier, read from the owner's file at start-up, never from args; no client or no answer is a refusal (fail closed)
-                gate = await self.client.connector_call(name, conn.min_tier)
-            except Exception:  # an outage, not a policy refusal: audited as such
-                self._audit("error", "tool_gate_unavailable", call_id, name)
-                return "That tool is not available.", "error", "tool_gate_unavailable"
-            if "refused" in gate:
-                why = GATE_REASONS.get(gate["refused"], "tool_denied")
-                self._audit("refused", why, call_id, name)
-                return "That tool is not available.", "refused", why
-            path = conn.path.format(**{k: quote(v, safe="") for k, v in args.items()})
-            try:
-                body = await asyncio.wait_for(self._fetch(conn, path), conn.timeout)
-            except Exception as e:  # any fetch fault (a proxy closing mid-handshake raises IncompleteReadError) still gets its row
-                log.warning("tool %s: fetch failed %s", name, type(e).__name__)
-                self._audit("error", "tool_failed", call_id, name)
-                return "The lookup did not work.", "error", "tool_failed"
-        self._audit("success", "tool_ok", call_id, name)
-        return safe_tool_result(mask_display(body.decode("utf-8", "replace"))), "success", "tool_ok"
-
     async def _fetch(self, c: Connector, path: str) -> bytes:
         """The body of a 200. Retryable on a connect error, a dropped connection and 502/503/504 (from the proxy or the host);
         Fatal for any other status, egress refused, a reply too large or malformed."""
@@ -292,19 +264,13 @@ class ConnectorRuntime:
         for n in names:
             if (c := self.visible(n, call_id)) is None:
                 continue
-            if c.is_typed:  # raw_schema, never strict: check_params validates the arguments
-                try:
-                    params = connector_spec(n, c).input.model_json_schema()
-                except ValueError:  # pydantic's ValidationError too: a name the rule refuses hides this tool only, audited by name
-                    log.error("connector tool %s skipped: invalid entry", n)
-                    self._audit("refused", "tool_config_invalid", call_id, n)
-                    continue
-                schema = {"name": n, "description": c.description or f"Registered connector tool {n}.", "parameters": params}
-            else:
-                schema = {"name": n, "description": f"Registered connector tool {n}.",
-                          "parameters": {"type": "object", "additionalProperties": False, "required": [k for k, _ in c.params],
-                                         "properties": {k: {"type": "string"} for k, _ in c.params}}}
-
+            try:  # raw_schema, never strict: check_params validates the arguments
+                params = connector_spec(n, c).input.model_json_schema()
+            except ValueError:  # pydantic's ValidationError too: a name the rule refuses hides this tool only, audited by name
+                log.error("connector tool %s skipped: invalid entry", n)
+                self._audit("refused", "tool_config_invalid", call_id, n)
+                continue
+            schema = {"name": n, "description": c.description or f"Registered connector tool {n}.", "parameters": params}
             out.append(function_tool(self._runner(n, call_id), raw_schema=schema))
         return out
 

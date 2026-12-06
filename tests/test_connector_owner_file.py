@@ -1,4 +1,4 @@
-"""The owner's connector file: the old regex form loads unchanged; the typed form adds params, result, description and retries."""
+"""The owner's connector file: typed params (each with its pattern), result, description and retries. A bare regex param is refused."""
 import json
 
 import pytest
@@ -14,7 +14,7 @@ WEATHER = {"id": "weather", "host": "api.open-meteo.com", "port": 443, "data_cla
            "result": {"temperature_c": {"path": "current.temperature_2m", "type": "number"},
                       "wind_kmh": {"path": "current.wind_speed_10m", "type": "number"}},
            "timeout": 3.0, "retries": 1}
-OLD = {"id": "crm", "host": "crm.example.com", "port": 443, "path": "/customers/{cid}", "params": {"cid": "C[0-9]{4}"}, "timeout": 2}
+PLAIN = {"id": "crm", "host": "crm.example.com", "port": 443, "path": "/customers/{cid}", "params": {"cid": {"pattern": "C[0-9]{4}"}}, "timeout": 2}
 
 
 def load(tmp_path, *entries):
@@ -33,7 +33,7 @@ def test_format_number():
 
 def test_weather_entry_loads_typed(tmp_path):
     c = load(tmp_path, WEATHER)["weather"]
-    assert c.retries == 1 and c.is_typed and c.description.startswith("Current temperature")
+    assert c.retries == 1 and c.description.startswith("Current temperature")
     assert dict(c.typed)["lat"] == Param(pattern="-?[0-9]{1,2}(\\.[0-9]{1,4})?", type="number", description="latitude", minimum=-90, maximum=90)
     assert dict(c.params) == {"lat": "-?[0-9]{1,2}(\\.[0-9]{1,4})?", "lon": "-?[0-9]{1,3}(\\.[0-9]{1,4})?"}  # the path check is unchanged
     assert dict(c.result) == {"temperature_c": ResultField("current.temperature_2m", "number"), "wind_kmh": ResultField("current.wind_speed_10m", "number")}
@@ -64,26 +64,30 @@ def test_bad_typed_entry_stops_start_up(tmp_path, change):
         load(tmp_path, {**WEATHER, **change})
 
 
-def test_old_entry_loads_as_today(tmp_path):
-    assert load(tmp_path, OLD)["crm"] == Connector("crm", "crm.example.com", 443, "/customers/{cid}", (("cid", "C[0-9]{4}"),), timeout=2.0)
-    c = load(tmp_path, OLD)["crm"]
-    assert c.retries == 0 and not c.is_typed and c.typed == () and c.result == () and c.description == ""
+def test_a_minimal_entry_takes_the_defaults(tmp_path):
+    c = load(tmp_path, PLAIN)["crm"]
+    assert c == Connector("crm", "crm.example.com", 443, "/customers/{cid}", (("cid", "C[0-9]{4}"),), timeout=2.0,
+                          typed=(("cid", Param("C[0-9]{4}")),))
+    assert c.retries == 1 and c.result == () and c.description == "" and c.data_class == "customer_data"
+
+
+def test_a_bare_regex_param_stops_start_up(tmp_path):  # one form only: every param says its type, so every tool runs on one path
+    with pytest.raises(ValueError):
+        load(tmp_path, {**PLAIN, "params": {"cid": "C[0-9]{4}"}})
 
 
 def test_unknown_keys_are_ignored(tmp_path):  # the entry stays open to new optional fields (auth is not built)
-    assert load(tmp_path, {**OLD, "auth": {"kind": "bearer"}})["crm"] == load(tmp_path, OLD)["crm"]
+    assert load(tmp_path, {**PLAIN, "auth": {"kind": "bearer"}})["crm"] == load(tmp_path, PLAIN)["crm"]
 
 
-def test_retries_default_by_form(tmp_path):
+def test_retries_default_to_one(tmp_path):
     typed = {k: v for k, v in WEATHER.items() if k != "retries"}
     assert load(tmp_path, typed)["weather"].retries == 1
-    assert load(tmp_path, OLD)["crm"].retries == 0
-    assert load(tmp_path, {**OLD, "retries": 2})["crm"].retries == 2
+    assert load(tmp_path, PLAIN)["crm"].retries == 1
+    assert load(tmp_path, {**PLAIN, "retries": 0})["crm"].retries == 0 and load(tmp_path, {**PLAIN, "retries": 2})["crm"].retries == 2
 
 
 @pytest.mark.parametrize("name", ["model_config", "model_dump", "json", "copy", "_x", "Lat", "x-y"])
-@pytest.mark.parametrize("typed", [True, False])
-def test_param_names_are_plain_names_a_model_can_hold(tmp_path, name, typed):  # model_config would be dropped and fill the URL with config text
-    v = {"pattern": "[0-9]+", "type": "integer"} if typed else "[0-9]+"
+def test_param_names_are_plain_names_a_model_can_hold(tmp_path, name):  # model_config would be dropped and fill the URL with config text
     with pytest.raises(ValueError):
-        load(tmp_path, {**OLD, "path": f"/c/{{{name}}}", "params": {name: v}})
+        load(tmp_path, {**PLAIN, "path": f"/c/{{{name}}}", "params": {name: {"pattern": "[0-9]+", "type": "integer"}}})

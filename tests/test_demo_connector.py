@@ -160,7 +160,7 @@ def test_the_shipped_connector_is_typed_so_retry_breaker_and_the_fixed_line_cove
     from synapse.tools.spec import connector_spec, shape
     c = load_connectors(ROOT / "deploy" / "demo-connectors.json")["demo_crm"]
     spec = connector_spec("branch_lookup", c)
-    assert c.is_typed and spec.retries == 1 and spec.breaker == "connector:demo_crm" and c.description
+    assert spec.retries == 1 and spec.breaker == "connector:demo_crm" and c.description
     assert shape(spec, dc.BODY).model_dump() == {"branch": "Demo Branch", "hours": "Mon-Fri 09:00-17:00", "phone": "0000 000 000"}
 
 
@@ -176,7 +176,7 @@ def test_overlay_services_are_internal_limited_hardened_and_publish_no_host_port
 def test_fx_and_atm_entries_load_typed_public_on_the_same_allowed_host():
     from synapse.tools.spec import connector_spec, shape
     cs = load_connectors(ROOT / "deploy" / "demo-connectors.json")
-    assert {(c.host, c.port) for c in cs.values()} == {(dc.HOST, dc.PORT)} and all(c.is_typed and c.data_class == "public" for c in cs.values())
+    assert {(c.host, c.port) for c in cs.values()} == {(dc.HOST, dc.PORT)} and all(c.result and c.data_class == "public" for c in cs.values())
     fx, atm = connector_spec("fx_rate", cs["fx_rate"]), connector_spec("atm_status", cs["atm_status"])
     assert shape(fx, json.dumps({"ccy": "EUR", "rate": 0.92, "demo": True}).encode()).model_dump() == {"rate": 0.92, "currency": "EUR"}
     assert shape(atm, json.dumps({"status": "down", "code": "DWN"}).encode()).model_dump() == {"status": "down"}

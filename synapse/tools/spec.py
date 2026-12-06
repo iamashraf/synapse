@@ -133,9 +133,8 @@ def _max_calls() -> int:
 
 
 def connector_spec(tool: str, conn: "Connector") -> ToolSpec:
-    """The typed spec of a console tool on an owner connector. An old-form param is a string with its regex; no result is text."""
-    typed = dict(conn.typed)
-    model = create_model(tool, __config__=ConfigDict(extra="forbid", **_STRICT), **{k: (_field(typed.get(k, Param(r))), ...) for k, r in conn.params})
+    """The typed spec of a console tool on an owner connector; no declared result is text."""
+    model = create_model(tool, __config__=ConfigDict(extra="forbid", **_STRICT), **{k: (_field(p), ...) for k, p in conn.typed})
     output = create_model(f"{tool}_result", __config__=_STRICT, **{  # extra keys are dropped: only declared fields reach the model
         k: (Annotated[_PY[f.type], Field(validation_alias=AliasPath(*(int(x) if x.isdigit() else x for x in f.path.split("."))),
                                           **_RESULT_BOUNDS.get(f.type, {}))], ...)

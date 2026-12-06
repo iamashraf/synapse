@@ -81,6 +81,8 @@ dependencies = [
     "propcache==0.5.4",
     "protobuf==6.33.6",  # Mem0 needs <7: one pinned line for the app image; a livekit or OTel release needing 7 waits
     "psutil==7.2.2",
+    "psycopg==3.3.9",  # call-state's Postgres store (STORE_BACKEND=postgres)
+    "psycopg-binary==3.3.9",  # psycopg's C build: a wheel, no libpq on the host or image
     "pycparser==3.12",
     "pydantic==2.14.3",
     "pydantic-core==2.50.4",

@@ -1508,6 +1508,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         scheme, _, tok = (authorization or "").partition(" ")
         return scheme == "Bearer" and 1 <= len(tok) <= 256 and token_ok(tok, call["worker_hash"])
 
+    def still_worker(call, authorization):
+        """First in a worker route's mutate body: a redispatch since the gate's token check fenced this worker out."""
+        if not worker_token_ok(call, authorization):
+            raise HTTPException(403, "bad token")
+
     def subject_of(request, audience, call_id=None):
         # audience: "caller" when the keypad token matched, "capability" when the worker token matched, None otherwise.
         # Task E swaps in per-audience credentials; until then these two checks are the authentication.
@@ -2579,6 +2584,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         ref = f"agent:{body.to}" if body.to in specialist_names() | {FRONT_DOOR} else None
         with recorded(request, subject, "call.handoff", call_id, customer, ref) as armed, escalate_after(call_id) as fire, \
                 mutate(call_id) as call:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
+            still_worker(call, authorization)
             check_caller(call, x_caller_sid, chat_ok=True)
             flow_expire(call)
             expire_handoff(call)
@@ -2616,6 +2622,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
         ref = f"agent:{body.agent}" if body.agent in specialist_names() | {FRONT_DOOR} else None
         with recorded(request, subject, "call.joined", call_id, customer, ref) as armed, mutate(call_id) as call:
+            still_worker(call, authorization)
             check_caller(call, x_caller_sid, chat_ok=True)
             flow_expire(call)
             expire_handoff(call)
@@ -2649,6 +2656,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # the call's own handle names the card in a row; a made-up one or another call's is "unknown card", never the typed text
         ref = None if name in CARDLESS else (body.card if body.card in calls[call_id]["handles"] else "unknown card")
         with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
+            still_worker(call, authorization)
             check_caller(call, caller_sid, chat_ok=True)
             flow_expire(call)
             # the handle map is per call, so another call's handle, a made-up one and the bank's own id all miss
@@ -2775,6 +2783,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         customer = calls[call_id]["customer_id"]
         ref = tool_ref(body.tool)
         with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
+            still_worker(call, authorization)
             check_caller(call, x_caller_sid, chat_ok=True)
             identity_gate(request, subject, action, call_id, call)
             d = decider.decide(request, subject, action, Resource("call", call_id, attrs={"need": owner_need(body.tool)}),

@@ -14,13 +14,13 @@ T = 5  # seconds: the longest any wait here may take before the test fails inste
 
 
 class Park:
-    """Blocks the armed thread once at the hook: `parked` is set when it arrives, it goes on at `go`."""
+    """Blocks the armed thread ("any": the first to arrive) once at the hook: `parked` is set when it arrives, it goes on at `go`."""
 
     def __init__(self):
         self.parked, self.go, self.thread = threading.Event(), threading.Event(), None
 
     def __call__(self):
-        if self.thread is threading.current_thread():
+        if self.thread is threading.current_thread() or self.thread == "any":
             self.thread = None
             self.parked.set()
             assert self.go.wait(T)
@@ -87,6 +87,38 @@ def test_a_chat_stream_whose_client_left_before_the_first_byte_frees_its_slot(tm
                 await r({"type": "http", "method": "GET", "path": "/", "headers": [], "asgi": {"spec_version": "2.4"}},
                         asgi_receive, gone)
     asyncio.run(body())
+
+
+@pytest.mark.parametrize("path,body", [("handoff", {"to": "cards"}), ("joined", {"agent": "front_door"}),
+                                       ("action/list_cards", {}), ("action/connector_call", {"tool": "fx_rates"})])
+def test_a_worker_fenced_by_a_redispatch_while_its_request_waits_changes_nothing(tmp_path, monkeypatch, path, body):
+    import copy
+
+    app = make_app(tmp_path)
+    call = mk(app)
+    cid, park, decider = call["call_id"], Park(), app.state.decider
+    real = decider.subject
+
+    def subject(*a, **kw):  # the last step of the token gate, outside the lock
+        out = real(*a, **kw)
+        park()
+        return out
+    monkeypatch.setattr(decider, "subject", subject)
+    out = {}
+
+    def stale():  # the route runs on a threadpool thread: the first request to reach the gate parks
+        park.thread = "any"
+        out["r"] = client(app).post(f"/calls/{cid}/{path}", json=body,
+                                    headers={"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": "PA_first"})
+    th = threading.Thread(target=stale, daemon=True)
+    th.start()
+    assert park.parked.wait(T)
+    assert app.state.watcher.redispatch(cid, True) is True  # a new worker: the old token's hash is gone
+    before, n = copy.deepcopy(app.state.calls[cid]), len(rows(tmp_path))
+    park.go.set()
+    th.join(T)
+    assert (out["r"].status_code, out["r"].json()["detail"]) == (403, "bad token")
+    assert app.state.calls[cid] == before and len(rows(tmp_path)) == n
 
 
 def loop_stays_free(work):

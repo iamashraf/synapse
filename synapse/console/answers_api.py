@@ -27,6 +27,7 @@ from .errors import ApiError
 from .masking import Masked, safe
 from .names import approver_name
 from .throttle import RateLimit
+from .upstream import Upstream
 
 log = logging.getLogger("synapse.console")
 LIST_CAP = 100   # the knowledge service's cap; a larger limit here is a 422 before any upstream call
@@ -126,27 +127,12 @@ def build_router(cfg: AnswersConfig) -> APIRouter:
     r = APIRouter(prefix="/api")
     limiter = RateLimit(time.time, limit=10)   # reviews: 10 a minute per session (under the app-wide 30, so this one answers)
 
-    async def fetch(request: Request, path: str, params: dict | None = None) -> httpx.Response:
-        """The upstream answer, or one fixed 503 for anything that is not a plain 200 or 404 (no upstream text travels on)."""
-        if cfg.client is None:
-            raise ApiError(503, "not_configured", "Answers are not configured on this server.")
-        try:
-            with _trace(request):
-                resp = await cfg.client.get(path, params=params, headers=inject_headers({}))
-        except httpx.HTTPError as e:
-            log.warning(json.dumps({"event": "answer_upstream_failed", "error_type": type(e).__name__}))
-            raise ApiError(503, *DOWN) from None
-        if resp.status_code not in (200, 404) or len(resp.content) > MAX_BODY:
-            log.warning(json.dumps({"event": "answer_upstream_failed", "status": resp.status_code}))
-            raise ApiError(503, *DOWN)
-        return resp
+    up = Upstream("answer_upstream_failed", "Answers are not configured on this server.", DOWN, MAX_BODY)
+    parse = up.parse
 
-    def parse(model, resp: httpx.Response):
-        try:
-            return model.model_validate(resp.json()).model_dump()
-        except (ValueError, ValidationError):
-            log.warning(json.dumps({"event": "answer_upstream_failed", "error_type": "shape"}))
-            raise ApiError(503, *DOWN) from None
+    async def fetch(request: Request, path: str, params: dict | None = None) -> httpx.Response:
+        """The upstream answer, or one fixed 503 for anything that is not a plain 200 or 404."""
+        return await up.call(cfg.client, request, "GET", path, params=params)
 
     @r.get("/answers")
     async def list_answers(request: Request, call_id: Annotated[str | None, Query(pattern=CALL_ID)] = None, unreviewed: bool = False,

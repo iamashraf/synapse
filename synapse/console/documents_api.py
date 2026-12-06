@@ -21,15 +21,15 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
-from synapse.tracing import inject_headers
 from . import masking
 from .auth import Subject, audit, require
 from .authz import authorize
-from .calls_api import Stamp, _trace
+from .calls_api import Stamp
 from .errors import ApiError
 from .masking import DocMasked, safe
 from .names import APPROVER, approver_name
 from .throttle import RateLimit
+from .upstream import Upstream
 
 log = logging.getLogger("synapse.console")
 DOC_ID = re.compile(r"[a-z][a-z0-9-]{0,40}")
@@ -127,30 +127,11 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
     limiter = RateLimit(time.time, limit=10)   # every document write together: 10 a minute per session (under the app-wide 30)
     withdraws = RateLimit(time.time, limit=3)  # an irreversible act: also 3 withdrawals a minute per session
 
-    async def call(request: Request, method: str, path: str, ok=(200, 404, 422), **kw) -> httpx.Response:
-        if cfg.client is None:
-            raise ApiError(503, "not_configured", "Documents are not configured on this server.")
-        try:
-            with _trace(request):
-                resp = await cfg.client.request(method, path, headers=inject_headers({}), **kw)
-        except httpx.HTTPError as e:
-            log.warning(json.dumps({"event": "documents_upstream_failed", "error_type": type(e).__name__}))
-            if method != "GET" and isinstance(e, httpx.TimeoutException):   # the service may have finished after we gave up
-                raise ApiError(503, "outcome_unknown", UNKNOWN) from None
-            raise ApiError(503, *DOWN) from None
-        if resp.status_code not in ok or len(resp.content) > MAX_RESPONSE:
-            log.warning(json.dumps({"event": "documents_upstream_failed", "status": resp.status_code}))
-            if method != "GET" and resp.status_code == 200:   # the service said done: the write probably happened
-                raise ApiError(503, "outcome_unknown", UNKNOWN)
-            raise ApiError(503, *DOWN)
-        return resp
+    up = Upstream("documents_upstream_failed", "Documents are not configured on this server.", DOWN, MAX_RESPONSE, UNKNOWN)
+    parse = up.parse
 
-    def parse(model, resp: httpx.Response):
-        try:
-            return model.model_validate(resp.json()).model_dump()
-        except (ValueError, ValidationError):
-            log.warning(json.dumps({"event": "documents_upstream_failed", "error_type": "shape"}))
-            raise ApiError(503, *DOWN) from None
+    async def call(request: Request, method: str, path: str, ok=(200, 404, 422), **kw) -> httpx.Response:
+        return await up.call(cfg.client, request, method, path, ok, **kw)
 
     def done(model, resp: httpx.Response):
         """A write's 200 body; one that is malformed means the write probably happened, so it is outcome_unknown, never 'nothing changed'."""

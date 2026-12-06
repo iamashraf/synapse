@@ -89,6 +89,9 @@ def test_the_built_session_is_local_and_its_model_call_settings_are_explicit(mon
     assert no_llm_prewarm, "the plugin's warm-up ran, and this fixture took it"
     assert s.conn_options.llm_conn_options == LLM_CONN == agent.APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=5.0)
     assert s.llm._client.max_retries == 0  # the vendor client does not retry on top of the framework
+    # speech: one retry with a 3 s connect, so a dead or unreachable Whisper or Kokoro reaches the fixed line in about 6 s
+    assert s.conn_options.stt_conn_options == s.conn_options.tts_conn_options == agent.SPEECH_CONN
+    assert agent.SPEECH_CONN == agent.APIConnectOptions(max_retry=1, retry_interval=1.0, timeout=3.0)
     assert s._interruption_detection == "vad" and s.options.interruption["min_duration"] == 0.25
     assert s.options.endpointing["max_delay"] == 2.5
     assert s.options.turn_handling["preemptive_generation"]["enabled"] is False  # an early reply would send raw digits to the model

@@ -163,6 +163,9 @@ class StepRealiser:
         ask, self._ask = self._ask, None
         if ask is None:
             return False
+        if ask.get("ended"):  # the closing line is playing: later turns are taken and dropped
+            self._ask = ask
+            return True
         view = ask["view"]
         label = classifier.classify(text, dict(view.options))
         if label == "unclear" and ask["asks"] < view.tries:
@@ -170,11 +173,22 @@ class StepRealiser:
             self._ask = ask  # open again before the line is said: the next turn may come as soon as it ends
             await self._speak(ask["session"], view.prompt_line)
             return True
-        await self._deliver(label if label == "unclear" else f"choice_{label}", view)
+        if not await self._deliver(label if label == "unclear" else f"choice_{label}", view):
+            if (self.engine.view.step, self.engine.view.seq) != (view.step, view.seq):
+                return True  # call-state took the answer; only realising the next step failed (logged)
+            self._ask = ask  # the step keeps the caller's turns: a collect answer never reaches the model
+            if ask.get("failed"):  # twice: call-state cannot take the answer; the call ends as a second flow hold does
+                ask["ended"] = True
+                end(ask["session"], "agent_fault", lines.MODEL_CLOSING)
+                return True
+            ask["failed"] = True
+            await ask["session"].say(lines.MODEL_TROUBLE)  # "...or say that again": the repeat comes back here
         return True
 
-    async def _deliver(self, event: str, view: PositionView) -> None:
+    async def _deliver(self, event: str, view: PositionView) -> bool:
         try:
             await self.engine.deliver(event)
+            return True
         except Exception as e:  # the type only: a refused event leaves the call-state position as it is
             log.warning("call %s: step %s event %s not delivered: %s", self.client.call_id, view.step, event, type(e).__name__)
+            return False

@@ -362,6 +362,8 @@ def saved_transcript(h) -> str:
     box = []
 
     class Memory:
+        call_id = "c1"
+
         async def save(self, kind, text):
             box.append(text)
             raise RuntimeError  # stop here: the summary needs Claude

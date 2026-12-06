@@ -890,8 +890,9 @@ async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedge
     transcript = mask_display("\n".join([prefix, *lines] if prefix else lines))
     try:
         await memory.save("transcript", transcript)
-    except Exception:
-        return  # caller never verified, or the memory service is down
+    except Exception as e:  # caller never verified (403), or the memory service is down; the type only, never content
+        log.warning("transcript not saved for call %s: %s", memory.call_id, type(e).__name__)
+        return
     try:
         text = await summarise(session, transcript, memory.call_id, ledger)
         if text is None:

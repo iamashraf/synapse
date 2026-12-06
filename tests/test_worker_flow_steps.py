@@ -9,6 +9,7 @@ import pytest
 from synapse.flow import loader
 from synapse.flow.graphview import graph_view
 from synapse.flow.validate import validate
+from synapse.workers import lines
 from synapse.workers.flow_direct import DirectEngine
 from synapse.workers.flow_steps import LINES, StepRealiser
 
@@ -62,7 +63,7 @@ class Speech:
 class FakeSession:
     """Speaks instantly; `cuts` says, per say call, whether the caller cut that speech off. A model call raises."""
     def __init__(self, cuts=()):
-        self.said, self.cuts = [], list(cuts)
+        self.said, self.cuts, self.shut = [], list(cuts), False
         self.llm = self.generate_reply = self._model
         self.userdata = SimpleNamespace(call_id="c1", mode="active", staff=None, end_reason="", end_hint="")  # closing.end reads it
 
@@ -74,7 +75,7 @@ class FakeSession:
         return Speech(self.cuts.pop(0) if self.cuts else False)
 
     def shutdown(self, **kw):
-        pass
+        self.shut = True
 
 
 class FakeClient:
@@ -209,6 +210,51 @@ def test_collect_label_event_is_in_the_closed_set(text):
         await r.start()
         await r.hear(text)
         assert r.client.events()[1:] and set(r.client.events()[1:]) <= CLOSED
+    run(go)
+
+
+def test_collect_whose_event_post_fails_says_trouble_and_listens_once_more():
+    async def go():
+        r = Rig(fixture())
+        await r.start()
+        fails = [0]
+
+        async def down(*a, **kw):
+            fails[0] += 1
+            raise OSError("call-state down")
+        r.client.flow_event = down
+        await r.hear("yes please block my card")
+        assert r.session.said[-1] == lines.MODEL_TROUBLE and r.engine.realiser.listening and r.engine.view.step == "pick"
+        await r.hear("yes please block my card")  # said again, still down: the call ends, no repeat is asked for
+        assert fails[0] == 2 and r.session.said[-1] == lines.MODEL_CLOSING and r.session.said.count(lines.MODEL_TROUBLE) == 1
+        assert r.session.userdata.end_reason == "agent_fault" and r.session.shut
+        said = list(r.session.said)
+        await r.hear("yes please block my card")  # turn 3: still taken by the step (never the model), nothing posted or said
+        assert fails[0] == 2 and r.session.said == said and r.engine.realiser.listening
+        r2 = Rig(fixture())
+        await r2.start()
+        post2, r2.client.flow_event = r2.client.flow_event, down
+        await r2.hear("yes please block my card")
+        r2.client.flow_event = post2  # back: the repeat goes to the step, never to the model (its model raises)
+        await r2.hear("yes please block my card")
+        assert r2.client.events()[-1] == "choice_freeze" and r2.engine.view.step == "done"
+    run(go)
+
+
+def test_collect_with_call_state_fully_down_is_never_silent_and_ends():
+    async def go():
+        r = Rig(fixture())
+        await r.start()
+
+        async def down(*a, **kw):
+            raise OSError("call-state down")
+        r.client.flow_turn = r.client.flow_event = down  # the turn count fails before the answer reaches the step
+        assert r.engine.turn_completed("yes please block my card") is True
+        await r.settle()
+        assert r.session.said[-1] == lines.MODEL_TROUBLE and r.engine.realiser.listening
+        assert r.engine.turn_completed("yes please block my card") is True
+        await r.settle()
+        assert r.session.said[-1] == lines.MODEL_CLOSING and r.session.userdata.end_reason == "agent_fault"
     run(go)
 
 

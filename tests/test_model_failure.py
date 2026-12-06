@@ -153,6 +153,31 @@ def test_failures_in_a_row_hand_the_call_to_a_person_after_a_fixed_line_and_neve
     assert spoken(h)[-1] == lines.escalation_line("queued") and h.closed == [] and len(h.llm.requests) == requests
 
 
+def test_failures_while_the_job_starts_never_say_no_team_when_a_person_is_then_queued(tmp_path):
+    """The limit is reached while the job still starts (deps.fault_hold, no staff yet): the reply carries no fault line;
+    once staff and the pump exist (release_faults) the caller hears the line that matches: a person is being asked."""
+    from synapse.workers.human import StaffOnCall, release_faults
+    limit = 3
+    h = scripted(tmp_path, ["fail"] * limit)
+    asked = []
+
+    async def escalate(trigger, reason, attachment=None):
+        asked.append((trigger, reason))
+        return {"eid": "e1", "mode": "waiting", "directives": []}
+    h.deps.client.escalate = escalate
+    h.deps.fault_hold = True
+    for _ in range(limit):
+        h.run("hi")
+    assert h.deps.fault is not None and lines.FAULT_NO_TEAM not in spoken(h) and asked == []
+    h.deps.staff = StaffOnCall()  # the humans flag: agent.py sets staff, then releases
+
+    async def release():
+        release_faults(h.deps, h.session)
+        await asyncio.sleep(0.2)
+    h.runner.run(release())
+    assert lines.FAULT_HANDOFF in spoken(h) and lines.FAULT_NO_TEAM not in spoken(h) and asked == [("ai_flag", "cannot_help")]
+
+
 def test_the_call_stays_open_before_the_limit_with_one_fixed_line_per_failure(tmp_path):  # fault-tolerance Review Focus 4
     limit = 3
     h = scripted(tmp_path, ["fail"] * (limit - 1))

@@ -208,8 +208,8 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
     model = make_livekit_llm("voice", agent=specialists.FRONT_DOOR, pinned=pinned_by(deps))
     return AgentSession(
         vad=vad,
-        stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local", client=openai_client(os.environ["STT_URL"]),
-                       model=stt_model()),
+        stt=openai.STT(base_url=os.environ["STT_URL"], api_key="local", model=stt_model(),
+                       client=openai_client(os.environ["STT_URL"], server_name=os.environ.get("STT_SERVER_NAME") or None)),
         llm=model if getattr(deps, "engine", None) is None else deps.engine.llm(model),  # with a flow: only the step's tools
         tts=tts,
         turn_handling=turn_handling(),

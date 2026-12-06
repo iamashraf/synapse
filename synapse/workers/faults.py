@@ -80,19 +80,20 @@ def install_fault_handlers(session, frames: list[rtc.AudioFrame], *, clock=time.
             log.warning("call %s: fixed line %s failed: %s", call_id, name, type(e).__name__)
 
 
-def _get(var: str, path: Callable[[str], str]) -> Callable[[], None]:
+def _get(var: str, path: Callable[[str], str], name_var: str | None = None) -> Callable[[], None]:
     def probe() -> None:
         base = os.environ.get(var, "")
         if not base:
             raise RuntimeError(f"{var} is not set")
         url = path(base.rstrip("/"))
+        name = os.environ.get(name_var) if name_var else None  # the certificate's name when the URL names a relay
         with httpx.Client(transport=sync_transport(url), timeout=PROBE_TIMEOUT) as c:
-            c.get(url).raise_for_status()
+            c.get(url, extensions={"sni_hostname": name} if name else None).raise_for_status()
     return probe
 
 
 def default_probes() -> dict[str, Callable[[], None]]:
-    return {"stt": _get("STT_URL", lambda b: f"{b}/models"),
+    return {"stt": _get("STT_URL", lambda b: f"{b}/models", "STT_SERVER_NAME"),
             "tts": _get("TTS_URL", lambda b: f"{b.removesuffix('/v1')}/healthz")}
 
 

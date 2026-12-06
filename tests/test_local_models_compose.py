@@ -82,8 +82,22 @@ def test_stack_layers_the_overlay_last_and_only_for_local(tmp_path):
     assert files[0] == "/r/deploy/compose.yaml" and files[-1] == "/r/deploy/compose.local-models.yaml"
 
 
+def test_local_with_mtls_layers_the_tls_restore_after_the_profile(tmp_path):
+    """The profile file is last and sets a plain speech-to-text URL; under mTLS one more file restores https after it."""
+    files = compose_files(tmp_path, SYNAPSE_MODEL_PROFILE="local", STACK_MTLS="1", STACK_DEMO="1")
+    assert files[-2:] == ["/r/deploy/compose.local-models.yaml", "/r/deploy/compose.local-models-mtls.yaml"]
+    assert "/r/deploy/compose.local-models-mtls.yaml" not in compose_files(tmp_path, SYNAPSE_MODEL_PROFILE="local")
+    assert "/r/deploy/compose.local-models-mtls.yaml" not in compose_files(tmp_path, STACK_MTLS="1")
+
+
+def test_stack_runs_local_with_mtls():
+    e = {k: v for k, v in os.environ.items() if k not in ("STACK_MTLS", "STUDIO_USE_ANT_LOGIN", "STACK_CONSOLE_TLS")}
+    r = subprocess.run(["sh", str(STACK), "no-such-command"], env={**e, "SYNAPSE_MODEL_PROFILE": "local", "STACK_MTLS": "1"},
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 64 and "usage:" in r.stderr and "nothing started" not in r.stderr  # past the profile checks
+
+
 @pytest.mark.parametrize("env, msg", [({"SYNAPSE_MODEL_PROFILE": "Local"}, "must be unset, cloud or local"),
-                                      ({"SYNAPSE_MODEL_PROFILE": "local", "STACK_MTLS": "1"}, "does not run with STACK_MTLS=1"),
                                       ({"SYNAPSE_MODEL_PROFILE": "local", "STUDIO_USE_ANT_LOGIN": "1"}, "mounts no ant login")])
 def test_stack_refuses_a_bad_profile_or_a_pair_it_cannot_run(env, msg):
     e = {k: v for k, v in os.environ.items() if k not in ("STACK_MTLS", "STUDIO_USE_ANT_LOGIN")}
@@ -120,3 +134,32 @@ def test_merged_render_has_no_egress_and_no_login_on_any_model_service(tmp_path,
     assert next(v for v in svcs["agent"]["volumes"] if v["target"] == LOGIN)["type"] == "tmpfs"
     assert sorted(svcs["model-relay"]["networks"]) == ["egress", "offline"]
     assert "model-relay" in svcs["agent"]["depends_on"]
+
+
+def _env(svc: dict) -> dict:
+    e = svc.get("environment") or {}
+    return dict(x.split("=", 1) for x in e) if isinstance(e, list) else e
+
+
+@pytest.mark.skipif(COMPOSE_BIN is None, reason="docker-compose is not installed")
+def test_merged_local_mtls_render_keeps_every_tls_hop_and_the_offline_network(tmp_path):
+    """Base + mTLS + profile + its TLS restore, in stack.sh's order: speech-to-text goes through the relay over mTLS, checked
+    for the stt certificate's existing `egress` name; the observer keeps its client certificate and https call-state."""
+    files = [x for f in ["compose.yaml", "compose.mtls.yaml", "compose.local-models.yaml", "compose.local-models-mtls.yaml"]
+             for x in ("-f", str(DEPLOY / f))]
+    env = {**os.environ, "LIVEKIT_API_KEY": "x", "LANGFUSE_PUBLIC_KEY": "x", "SECRETS_DIR": str(tmp_path), "G": str(tmp_path),
+           "COMPOSE_PROFILES": ""}
+    r = subprocess.run([COMPOSE_BIN, "-p", "synapse-render-test", *files, "--profile", "observer", "config", "--no-interpolate",
+                        "--format", "json"], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr[-2000:]
+    svcs = json.loads(r.stdout)["services"]
+    agent, observer = _env(svcs["agent"]), _env(svcs["observer"])
+    assert agent["STT_URL"] == "https://model-relay:8711/v1" and agent["STT_SERVER_NAME"] == "egress"
+    assert agent["SYNAPSE_MODEL_PROFILE"] == "local" and agent["CALLSTATE_URL"] == "https://callstate:8803"
+    assert observer["CALLSTATE_URL"] == "https://callstate:8803" and observer["TLS_CLIENT_DIR"] == "/run/synapse/tls/client"
+    assert observer["SYNAPSE_MODEL_PROFILE"] == "local"
+    targets = {v["target"]: v for v in svcs["observer"]["volumes"]}
+    assert targets["/run/synapse/tls/client"]["source"].endswith("live/observer-client") and targets["/run/synapse/tls/client"]["read_only"]
+    assert targets[LOGIN]["type"] == "tmpfs"
+    for name in ("agent", "observer"):
+        assert list(svcs[name]["networks"]) == ["offline"], name

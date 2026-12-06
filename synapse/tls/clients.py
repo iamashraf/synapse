@@ -44,16 +44,21 @@ def livekit_session(url: str):
     return aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=verify_only_context()), timeout=aiohttp.ClientTimeout(total=10))
 
 
-def openai_client(url: str, agent: str | None = None):
+def openai_client(url: str, agent: str | None = None, server_name: str | None = None):
     """The speech plugins' client for an https service (mutual TLS, built per session so a new call has the new
-    certificate), or None for plain http. With `agent` and SYNAPSE_AGENT_IDENTITIES=on it presents that agent's certificate."""
+    certificate), or None for plain http. With `agent` and SYNAPSE_AGENT_IDENTITIES=on it presents that agent's certificate.
+    `server_name`: the name the server's certificate is checked for, when the URL names a TCP relay in front of it."""
     if not _check(url):
         return None
     import httpx2
     import openai
     tls = agent_tls(agent) if agent and identities_on() else ClientTls.from_env()
+
+    async def sni(request) -> None:  # httpcore checks the certificate against sni_hostname when it is set
+        request.extensions["sni_hostname"] = server_name
     return openai.AsyncClient(base_url=url, api_key="local", max_retries=0,
-                              http_client=httpx2.AsyncClient(verify=tls.context(), timeout=10.0))
+                              http_client=httpx2.AsyncClient(verify=tls.context(), timeout=10.0,
+                                                             event_hooks={"request": [sni]} if server_name else None))
 
 
 # Per-agent client identities. SYNAPSE_AGENT_IDENTITIES=off (default): every worker call presents TLS_CLIENT_DIR's `agent`

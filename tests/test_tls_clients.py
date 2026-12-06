@@ -457,3 +457,53 @@ def test_fixed_audio_http_is_refused_under_the_switch(with_client_dir, monkeypat
     with pytest.raises(ValueError) as e:
         fixed_audio.cached_tts(base_url=SECRET_URL, api_key="local")
     _refused(e)
+
+
+# hop 8 through a relay: the agent reaches Whisper by the relay's name, so the client checks the stt certificate for one of its
+# own names (STT_SERVER_NAME). `localhost` stands for the relay: the stt certificate does not name it.
+
+@pytest.fixture
+def stt(pki):
+    from synapse.tls.policies import STT
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.get("/v1/models")
+    def models():
+        return {"object": "list", "data": []}
+    with LiveServer(app, [Listener("stt", "127.0.0.1", 0, pki / "stt-server", True)], STT, complete=False) as s:  # as serve_stt
+        yield f"https://localhost:{s.ports['stt']}/v1"
+
+
+@pytest.mark.slow  # starts a live mTLS server
+def test_speech_client_checks_the_given_server_name_not_the_relays(with_client_dir, stt):
+    with pytest.raises(openai.APIConnectionError):
+        asyncio.run(clients.openai_client(stt).models.list())  # the relay's name is not on the certificate
+    with pytest.raises(openai.APIConnectionError):
+        asyncio.run(clients.openai_client(stt, server_name="callstate").models.list())  # a name the stt certificate does not have
+    assert asyncio.run(clients.openai_client(stt, server_name="egress").models.list()).data == []
+
+
+@pytest.mark.slow  # starts a live mTLS server
+def test_the_stt_health_probe_checks_the_same_server_name(with_client_dir, stt, monkeypatch):
+    from synapse.workers import faults
+    monkeypatch.setenv("STT_URL", stt)
+    monkeypatch.delenv("STT_SERVER_NAME", raising=False)
+    with pytest.raises(httpx.ConnectError):
+        faults.default_probes()["stt"]()
+    monkeypatch.setenv("STT_SERVER_NAME", "egress")
+    faults.default_probes()["stt"]()
+
+
+def test_build_session_passes_the_stt_server_name(with_client_dir, monkeypatch):
+    from synapse.workers import agent
+    seen = []
+    monkeypatch.setattr(agent, "openai_client", lambda url, **kw: seen.append((url, kw)))
+    monkeypatch.setenv("STT_URL", "https://model-relay:8711/v1")
+    monkeypatch.setenv("STT_SERVER_NAME", "egress")
+    monkeypatch.setenv("TTS_URL", "http://tts:8712/v1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+
+    async def build():
+        return agent.build_session(None, None)
+    asyncio.run(build())
+    assert ("https://model-relay:8711/v1", {"server_name": "egress"}) in seen

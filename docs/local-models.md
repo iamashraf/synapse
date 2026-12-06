@@ -93,7 +93,8 @@ The providers file keeps the host's address (`127.0.0.1:11434`). Inside the stac
 Known gaps:
 
 - Ollama has no auth. Any process on the Mac, or a container on a network with a route to the host, can still call its pull and delete routes directly. Only a host-side listener in front of Ollama closes that.
-- The relay hops are plain HTTP. `stack.sh` refuses `local` with `STACK_MTLS=1`, because the agent's speech-to-text checks Whisper's certificate for a name the relay does not have.
+- The Ollama hop is plain HTTP, also under `STACK_MTLS=1`: Ollama has no TLS. It carries the observers' masked lines and the agent's prompts over the `offline` network to the relay, then to the host.
+- Under `STACK_MTLS=1`, `stack.sh` also layers `compose.local-models-mtls.yaml`. The agent's speech-to-text then runs mTLS end to end through the relay's TCP forward. The relay's name is not on Whisper's certificate, so the agent checks the certificate for its `egress` name (`STT_SERVER_NAME`), as the console does.
 - Chat completions can load any installed model by name, including large ones. That costs memory, not data.
 
 ## What degrades
@@ -102,7 +103,7 @@ Known gaps:
 - Voice prompts are gated for Haiku only. The voice agents refuse to start until each prompt is regated on `ollama-t2`. `SYNAPSE_UNGATED_AGENTS` is not passed into the agent container today.
 - Cold loads take seconds. `qwen3:1.7b` took about 3 s for its first summary, close to the 3.5 s summary timeout. Warm the models before calls.
 - Each observer resolves its own `observer.<name>` binding (`guardrail`, `sentiment`, `quality`, `reviewer`), falling back to `roles.observer` (`ollama-t2`).
-- The observer service starts with the stack under `local` too, but `local` runs without mTLS, so the observer has no identity and call-state refuses its writes (403). After the first refusal it calls no model, and each call's Explain shows the observers as not running. Under `cloud` with `STACK_MTLS=1` it writes normally.
+- The observers write only under `STACK_MTLS=1`, in both profiles: their identity is their client certificate. Without mTLS, call-state refuses their writes (403). After the first refusal they call no model, and each call's Explain shows them as not running.
 - No spend cap under `local`: the models are free and the cap file is not read.
 - Observer escalation is off in the file: to `gpt-oss:20b` it would load 13 GB during a call and delay the guard verdict.
 

@@ -379,6 +379,27 @@ def test_a_cancelled_call_still_reports_its_grant_and_the_cancel_propagates(tmp_
     assert client.results == [("lookup_crm", "cancelled")]  # the grant is released; a barge-in is no outage, and closes no probe
 
 
+def test_a_call_cancelled_while_the_gate_is_asked_reports_cancelled(tmp_path, monkeypatch):
+    from test_connector_tools import _Open
+    w = setup(tmp_path, monkeypatch)
+
+    class Slow(_Open):  # call-state took the grant; its answer is still on the way when the caller barges in
+        async def connector_call(self, tool, need):
+            await asyncio.Event().wait()
+    client = Slow()
+    rt = connector_tools.from_env(client=client)
+
+    async def go():
+        t = asyncio.ensure_future(rt.call("lookup_crm", "c1", {"cid": "C1001"}))
+        await asyncio.sleep(0.2)
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t
+        await asyncio.gather(*rt.reports)
+    asyncio.run(go())
+    assert client.results == [("lookup_crm", "cancelled")] and w.hits == []  # a grant that may exist is released, never counted
+
+
 @pytest.mark.parametrize("body,reason", [("Gold tier.\n", "tool_ok"), ("gold\x1b[2J", "tool_bad_shape"), ("g" * 501, "tool_bad_shape")])
 def test_a_typed_tool_with_no_declared_result_gets_the_same_text_limits(tmp_path, monkeypatch, body, reason):
     setup(tmp_path, monkeypatch, ("200 OK", body), result={})

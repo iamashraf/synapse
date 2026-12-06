@@ -159,11 +159,13 @@ class ConnectorRuntime:
             return BAD_PARAMS
         path = conn.path.format(**{k: quote(v, safe="") for k, v in params.items()})
 
-        granted = False
+        granted = asking = False
 
         async def gate() -> str | None:  # once per logical call; a raise is an outage (the runner's tool_gate_unavailable)
-            nonlocal granted
+            nonlocal granted, asking
+            asking = True  # a cancel from here on may leave a grant in call-state that only this call can release
             g = await self.client.connector_call(name, conn.min_tier)
+            asking = False
             if "refused" in g:
                 return GATE_REASONS.get(g["refused"], "tool_denied")
             granted = True
@@ -181,7 +183,7 @@ class ConnectorRuntime:
             cancelled = True
             raise
         finally:  # one report per allowed gate; a cancel releases the grant (and a probe's slot) without a verdict
-            if granted:  # only a transient fault counts against the breaker (a 404 means the host answered)
+            if granted or (cancelled and asking):  # only a transient fault counts against the breaker (a 404 means the host answered)
                 self._report(name, "cancelled" if cancelled else
                              "unavailable" if out is None or out.reason == "tool_unavailable" else "ok")
         self._audit(_AUDIT_OUTCOME[out.status], out.reason, call_id, name)

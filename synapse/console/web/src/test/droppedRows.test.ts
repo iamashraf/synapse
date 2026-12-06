@@ -6,7 +6,7 @@ import { studioEndpoints } from '@/features/workflows/queries';
 
 /** Each list of independent rows: one unreadable row is dropped and counted, the rest are kept. */
 const cases: [string, Parser<{ readonly dropped: number }>, string, unknown, object][] = [
-  ['tools', toolsEndpoints.tools.parse, 'items', { name: 't', title: 'T', connector: null, state: 'draft', builtin: false }, {}],
+  ['tools', toolsEndpoints.tools.parse, 'items', { name: 't', title: 'T', connector: null, state: 'draft', builtin: false, kind: null, side_effect: null, breaker: null }, {}],
   ['connectors', toolsEndpoints.connectors.parse, 'items', { id: 'c', host: 'h', port: 443 }, {}],
   ['workflows', studioEndpoints.blocks.parse, 'items', { kind: 'flow', name: 'f', draft_rev: null, latest: null, test: null, live: null, gate: null }, { next: null }],
   ['flows', endpoints.flows.parse, 'items', { name: 'f', description: '', active: null, versions: [], can: [] }, { next: null }],

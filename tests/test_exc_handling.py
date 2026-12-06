@@ -80,3 +80,77 @@ def test_an_unreadable_history_is_withheld_and_logged(caplog):
     with caplog.at_level(logging.WARNING):
         assert tracing._history_without_results("{not json") == tracing.WITHHELD
     assert _warned(caplog) == ["trace history parse failed: JSONDecodeError"]
+
+
+# ---- console, tls: a background loop survives one bad round and says so
+
+
+def test_the_event_feed_keeps_polling_after_a_crashed_round(caplog, monkeypatch):
+    import asyncio
+    from synapse.console import events
+    hub = events.EventHub(object(), None, poll_interval=0.0, backoff_cap=0.0)
+    rounds = []
+
+    async def poll_once():
+        rounds.append(1)
+        if len(rounds) == 1:
+            raise KeyError("item")
+    monkeypatch.setattr(hub, "poll_once", poll_once)
+
+    async def run():
+        hub.start()
+        while len(rounds) < 3:
+            await asyncio.sleep(0)
+        await hub.stop()
+    with caplog.at_level(logging.ERROR):
+        asyncio.run(asyncio.wait_for(run(), 5))  # a feed that died on the first round never gets there
+    assert len(rounds) >= 3 and '"error_type": "KeyError"' in caplog.text
+
+
+def test_tls_reload_keeps_running_after_a_failed_round(caplog):
+    import asyncio
+    from types import SimpleNamespace
+    from synapse.tls import asgi
+    calls = []
+
+    def reload():
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("gone")
+        if len(calls) == 3:
+            raise asyncio.CancelledError
+    t = SimpleNamespace(listener=SimpleNamespace(name="api"), reload=reload)
+    with caplog.at_level(logging.WARNING), pytest.raises(asyncio.CancelledError):
+        asyncio.run(asgi.ServerTls.reload_forever(t, 0))
+    assert len(calls) == 3 and "tls reload failed for api: OSError" in caplog.text
+
+
+# ---- narrowed parsers: the expected bad input still falls back; a bug is not hidden
+
+
+def test_provider_error_facts_read_bad_bodies_and_no_request():
+    import httpx
+    from synapse.providers.factory import _error_facts
+    assert _error_facts(httpx.Response(500, content=b"not json")) == {}
+    assert _error_facts(httpx.Response(500, json=["a list"])) == {}
+    req = httpx.Request("POST", "http://x", json={"model": "claude-x-1"})
+    assert _error_facts(httpx.Response(500, json={"error": {"type": "overloaded_error"}}, request=req))["type"]
+
+
+def test_gepa_version_is_none_only_when_not_installed(monkeypatch):
+    import importlib.metadata as md
+    from synapse.loop.proposer import GepaProposer
+    p = object.__new__(GepaProposer)
+    monkeypatch.setattr(md, "version", lambda n: (_ for _ in ()).throw(md.PackageNotFoundError(n)))
+    assert p.version is None
+    monkeypatch.setattr(md, "version", lambda n: (_ for _ in ()).throw(RuntimeError("bug")))
+    with pytest.raises(RuntimeError):
+        p.version
+
+
+def test_the_guard_masks_strictly_and_logs_when_its_cue_state_fails(caplog, monkeypatch):
+    from synapse import guard
+    monkeypatch.setattr(guard.cue_state, "step", lambda *a: (_ for _ in ()).throw(RuntimeError("x")))
+    with caplog.at_level(logging.WARNING):
+        out = guard.mask_display("my pin is 1234", call_id="a" * 32)
+    assert "1234" not in out and _warned(caplog) == ["guard cue state failed: RuntimeError"]

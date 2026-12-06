@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from synapse import specialists
+from synapse.errlog import warn_limited
 from synapse.flow.catalogue import DEFAULT, RESERVED, Catalogue
 from synapse.flow.model import MAX_EVENTS, ActionStep, AgentStep, CollectStep, ConfirmStep, EndStep, FlowDoc, ReviewStep, Step
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
@@ -142,7 +143,8 @@ def _prompt_active(agent: str, root: Path, cache: dict[str, bool]) -> bool:
         try:
             load_active(agent, root)
             cache[agent] = True
-        except Exception:  # any registry fault (missing, no active version, hash mismatch) means not usable
+        except Exception as e:  # any registry fault (missing, no active version, hash mismatch) means not usable
+            warn_limited(f"prompt registry ({agent})", e)
             cache[agent] = False
     return cache[agent]
 

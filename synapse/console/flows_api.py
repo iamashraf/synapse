@@ -317,7 +317,8 @@ def _label(ident: str) -> str:
 def _prompt_version(agent: str, prompts_root: Path) -> str | None:
     try:
         return load_active(agent, prompts_root).version
-    except Exception:  # any registry fault means no usable active prompt
+    except Exception as e:  # any registry fault means no usable active prompt
+        log.warning("prompt registry: no active prompt for %s: %s", agent, type(e).__name__)
         return None
 
 

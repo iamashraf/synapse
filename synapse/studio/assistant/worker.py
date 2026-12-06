@@ -10,6 +10,7 @@ from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient
 from concurrent.futures import ThreadPoolExecutor
 
 from synapse.audit.chain import AuditUnavailable
+from synapse.errlog import warn_limited
 from synapse.policy.model import Subject
 from synapse.providers.capabilities import ASSISTANT_MODELS
 from synapse.providers.errors import ModelRejected, ModelUnavailable
@@ -185,8 +186,8 @@ def run_turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimit
         try:
             if not port.answered_since(job.session, job.message_id):  # an answer already stored is the closing message
                 port.add_message(job.session, "assistant", {"say": DOWN_MESSAGE, "code": "unavailable"})
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # the crash below is the error that matters; this one is logged by class
+            warn_limited("assistant down message", e)
         raise
 
 

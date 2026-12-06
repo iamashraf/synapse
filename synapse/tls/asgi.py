@@ -75,7 +75,10 @@ class ServerTls:
     async def reload_forever(self, interval: float) -> None:
         while True:
             await asyncio.sleep(interval)
-            self.reload()
+            try:
+                self.reload()
+            except Exception as e:  # an unreadable folder this round: the old context serves, the next round tries again
+                log.warning("tls reload failed for %s: %s", self.listener.name, type(e).__name__)
 
 
 def mtls_protocol(listener: Listener) -> type[H11Protocol]:
@@ -188,7 +191,10 @@ async def serve_async(app, listeners: list[Listener], policy: Mapping[str, froze
             for t in reloaders:
                 t.cancel()
             stopper.cancel()
-            await asyncio.gather(*tasks, *reloaders, stopper, return_exceptions=True)
+            done = await asyncio.gather(*tasks, *reloaders, stopper, return_exceptions=True)
+            for r in done[len(tasks):]:  # the servers' own errors are raised below
+                if isinstance(r, Exception):
+                    log.error("tls listener task failed: %s", type(r).__name__)
     for t in tasks:
         if t.exception():
             raise t.exception()

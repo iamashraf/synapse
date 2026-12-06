@@ -49,7 +49,7 @@ class HttpCallState:
         if r.status_code in (401, 403, 404, 409):  # 409: call-state dropped the verification (a new participant)
             try:
                 replaced = r.status_code == 403 and r.json().get("detail") == "bad token"
-            except Exception:  # not call-state's JSON body
+            except (ValueError, AttributeError):  # not call-state's JSON body (not JSON, not an object)
                 replaced = False
             raise TokenReplaced if replaced else PermissionError
         r.raise_for_status()

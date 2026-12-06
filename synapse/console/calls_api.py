@@ -568,7 +568,8 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
                 return False
             try:
                 r = await client.get_call(call_id)
-            except Exception:
+            except Exception as e:
+                log.warning("call %s: follow check: call-state did not answer: %s", call_id, type(e).__name__)
                 return None
             return r is not None and may_follow(user, r)
 

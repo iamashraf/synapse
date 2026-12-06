@@ -259,7 +259,7 @@ def _error_facts(response) -> dict:
     facts: dict = {}
     try:
         err = (json.loads(response.content).get("error") or {}).get("type")
-    except Exception:  # not JSON, not a dict: no type
+    except (ValueError, AttributeError):  # not JSON, not a dict: no type
         err = None
     if err is not None:
         facts["type"] = err if isinstance(err, str) and err in _ERROR_TYPES else "other"
@@ -267,7 +267,7 @@ def _error_facts(response) -> dict:
         facts["req_id"] = rid
     try:
         model = json.loads(response.request.content).get("model")
-    except Exception:  # no readable request body: no model
+    except (ValueError, AttributeError, RuntimeError):  # no request, a streamed body not read, not JSON, not a dict: no model
         model = None
     if isinstance(model, str) and _MODEL.fullmatch(model):
         facts["model"] = model

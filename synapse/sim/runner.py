@@ -17,6 +17,7 @@ import httpx
 
 from livekit.agents import AgentSession, SessionConnectOptions, StopResponse, llm
 from synapse.callstate.app import create_app
+from synapse.errlog import warn_limited
 from synapse.evals.client import ClaudeClient, ClaudeUnavailable, Usage
 from synapse.prompts.registry import PROMPTS_ROOT, compose, read_shared
 from synapse.sim.caller import SimCaller
@@ -186,8 +187,8 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
         if session is not None:
             try:
                 await session.aclose()
-            except Exception:  # closing must not hide the result or the real error
-                pass
+            except Exception as e:  # closing must not hide the result or the real error
+                warn_limited("sim session close", e)
         if csc is not None:
             await csc.aclose()
         await http.aclose()

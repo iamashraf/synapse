@@ -9,6 +9,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from synapse import specialists
+from synapse.errlog import warn_limited
 from synapse.providers.config import load_config
 from synapse.providers.registry import Providers
 
@@ -36,7 +37,8 @@ def sampling_offered() -> bool:
     the front door's voice entry and its fallbacks (one model serves every agent of a call). An unreadable providers file: no."""
     try:
         return Providers(load_config()).accepts_sampling("voice", specialists.FRONT_DOOR)
-    except Exception:   # the console still starts; the fields are simply not offered
+    except Exception as e:   # the console still starts; the fields are simply not offered
+        warn_limited("providers file for sampling", e)
         return False
 
 

@@ -14,6 +14,7 @@ import httpx
 from livekit import rtc
 from synapse.tls.clients import sync_transport
 from synapse.workers.fixed_audio import VOICE
+from synapse.workers.human import start_fault_handoff
 from synapse.workers.lines import STT_DOWN_TEXT, TTS_DOWN_TEXT
 
 log = logging.getLogger(__name__)
@@ -52,8 +53,9 @@ async def _play(frames: list[rtc.AudioFrame]) -> AsyncIterator[rtc.AudioFrame]:
 
 def install_fault_handlers(session, frames: list[rtc.AudioFrame], *, clock=time.monotonic) -> None:
     """On a non-recoverable speech output error play the recorded line (the voice is down, so it cannot be synthesised);
-    on a speech input error say the fixed line through the voice. Each at most once per REPEAT_SECONDS. Model errors are
-    handled in base.py. Nothing is logged but the line's name: never the error text."""
+    on a speech input error say the fixed line through the voice. Each at most once per REPEAT_SECONDS. Either then hands
+    the call to a person (human.start_fault_handoff, once per call). Model errors are handled in base.py. Nothing is
+    logged but the line's name: never the error text."""
     last: dict[str, float] = {}
     call_id = getattr(getattr(session, "userdata", None), "call_id", None)
 
@@ -74,6 +76,8 @@ def install_fault_handlers(session, frames: list[rtc.AudioFrame], *, clock=time.
             else:
                 session.say(STT_DOWN_TEXT)
             log.info(json.dumps({"event": "fixed_line", "name": name, "call_id": call_id}))
+            # never an end (owner rule): a person takes the call. The voice cannot say a new line when it is the one down
+            start_fault_handoff(session.userdata, session, said=name == "tts_down")
         except Exception as e:  # never let the handler break the call: the type only
             log.warning("call %s: fixed line %s failed: %s", call_id, name, type(e).__name__)
 

@@ -834,14 +834,17 @@ def guard_turn(message, call_id: str | None = None) -> bool:
     """Caller words (spoken or typed) reach the model, history, traces and transcript masked (mask_display: a PIN, card
     number, CVV, a 4+ digit run, every number on a line that names a secret), and as quoted data when the screen flags
     them. The screen reads the raw text; only masked text is stored. Code that needs the digits reads them before this
-    runs (the confirmation's yes/no, the collect classifier). Returns whether the screen flagged the turn."""
+    runs (the confirmation's yes/no, the collect classifier). Returns whether the screen flagged the turn. A clean turn
+    leaves a `guard.verdict` allow span; a flagged one's verdict (lock, escalate) is call-state's, which spans it."""
     text = message.text_content or ""
     masked = mask_display(text, call_id)
     flagged = screen(text).flagged
     if flagged:
         message.content = [quote_untrusted(masked, "caller_speech")]
-    elif masked != text:
-        message.content = [masked]
+    else:
+        emit_span("guard.verdict", {"synapse.guard.verdict": "allow", "synapse.guard.check": "screen"}, call_id or "")
+        if masked != text:
+            message.content = [masked]
     return flagged
 
 

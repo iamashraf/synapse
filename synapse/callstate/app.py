@@ -97,7 +97,7 @@ from synapse.flow.store import FLOWS_ROOT
 from synapse.prompts.registry import PROMPTS_ROOT, prompt_pin
 
 from synapse.specialists import FRONT_DOOR, voice_as_strong, admitted_by_flag, get, meets_tier, names as specialist_names, tier_ok
-from synapse.tracing import CALL_AUTHED, make_provider, set_call, set_outcome, trace_requests, use_moments
+from synapse.tracing import CALL_AUTHED, emit_span, make_provider, set_call, set_outcome, trace_requests, use_moments
 
 log = logging.getLogger("synapse.callstate")
 # closed list of refusals the worker may report: wire code -> (audit action, audit reason). verify_first is a hand-off the
@@ -2512,6 +2512,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             turn = raw.get("turn") if isinstance(raw, dict) and type(raw.get("turn")) is int and 0 <= raw["turn"] < 100_000 else None
         except Exception:
             kind, rules, refused, turn = "other", [], None, None
+        def verdict(v: str) -> None:  # the guard's decision as a span: the first rule that tripped, or the flag's class
+            emit_span("guard.verdict", {"synapse.guard.verdict": v, "synapse.guard.check": rules[0] if rules else kind}, call_id)
+
         def work():
             eng, agent = getattr(app.state, "escalation", None), None
             with mutate(call_id) as call:
@@ -2527,6 +2530,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if not call.get("guard_locked"):
                     call["guard_locked"] = True
                     audit(call, "guard_flag", "allowed", "guard lock engaged", rules=rules, policy=policy_sha256())
+                    verdict("lock")
                 if kind == "injection" and "prompt_injection" in guard_profile.escalate_on and eng is not None \
                         and not call.get("guard_escalated"):
                     agent = call["record"].active
@@ -2539,6 +2543,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     with mutate(call_id) as call:  # the once-per-call mark only after the engine took it: a failure is retried by the next flag
                         call["guard_escalated"] = True
                         audit(call, "guard_flag", "allowed", "guard escalation requested")
+                    verdict("escalate")
                     if m.mode == "waiting":
                         staff_escalation.enter_escalate_step(ctx, call_id)
                     else:  # R1 unstaffed, R2 outside hours or R18 repeat: the flow is not moved; leave a trace (class and engine row only)

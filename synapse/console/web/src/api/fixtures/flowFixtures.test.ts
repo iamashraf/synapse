@@ -48,6 +48,8 @@ describe('flow fixtures', () => {
       'long-names': ['candidate'],
       lost_card_line: ['active', 'candidate'],
       main_line: ['candidate'],
+      dispute_line: ['active'],
+      card_state: ['candidate'],
     });
     expect(items[0]?.active).toBe('v002');
   });

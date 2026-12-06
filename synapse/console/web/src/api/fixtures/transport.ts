@@ -9,6 +9,7 @@ import { assistantFixture } from './assistant';
 import { fixtureHeartbeat, fixtureSetPresence, fixtureAccept, fixtureEndCall, fixtureHandBack, fixtureMine, fixtureOffers, fixtureOwns, fixtureResolve, fixtureSpoke, fixtureSpoken, fixtureTakeOver, fixtureTransfer, fixtureTransferRefusal, fixtureTransferTargets, fixtureWrapped } from './desk';
 import { fixtureApprovalList, fixtureClaim, fixtureCoach, fixtureCorrect, fixtureCorrection, fixtureDecide } from './approvals';
 import { fixtureLatency, getFixtureUser } from './control';
+import { fixtureGraphOnly } from './stateFlows';
 import {
   callList, currentFlowList, fixtureCallDetails, fixtureCalls, fixtureSaveDraft, fixtureStaleMarker, wireCallDetail, wireCallList, fixtureCatalogue, fixtureBind, fixtureFlowVersion, fixtureLatest, fixturePublish, fixtureReject, currentLines,
   currentRetrieval, fixtureSaveRetrieval, RETRIEVAL_SAMPLING, RETRIEVAL_SCOPES, fixtureUsers, fixtureValidate,
@@ -224,6 +225,10 @@ const routes: readonly Route[] = [
     if (!found) return failure(404, 'not_found', 'There is no such flow version.');
     const reasons = refuseReasons(name, version, 'publish');
     if (reasons.length > 0) return failure(409, 'publish_refused', 'This version cannot be published.', { reasons });
+    // The gateway's refusal for a graph-only flow while the graph engine is off (synapse/console/flows_api.py, flow.gate.GRAPH_ENGINE_OFF).
+    if (fixtureGraphOnly(found.graph)) {
+      return failure(409, 'publish_refused', 'The gate refused this version: this flow uses typed state, set, when or a call step. Only the graph engine can run these, and it is off: FLOW_EXEC is not set to graph.', { reasons: ['graph_engine_off'] });
+    }
     const checks = empty ? [] : [{ name: 'validation', ok: true, detail: 'no issues' }, { name: 'prompts_active', ok: true, detail: 'lost-card-agent@p-2026-11-01' }, { name: 'walk', ok: true, detail: '6 of 6 edges covered' }];
     fixturePublish(name, version);
     return { status: 200, body: { state: 'active', gate: { ok: true, checks } } };

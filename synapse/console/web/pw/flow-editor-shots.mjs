@@ -46,9 +46,9 @@ const screens = {
   palette: { path: '/flows/lost_card_line?version=v005', prepare: async () => {}, before: async (page) => {
     await page.getByRole('button', { name: 'Add step' }).click();
     await page.getByRole('option', { name: 'Add step: End' }).waitFor();
-    // all seven palette rows are drawn inside the 720 px viewport with the flyout open
+    // all eight palette rows (Call included) are drawn inside the 720 px viewport with the flyout open
     const rows = await page.getByRole('option', { name: /^Add step: / }).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { name: e.getAttribute('aria-label'), ok: r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight }; }));
-    check(rows.length === 7 && rows.every((r) => r.ok), `palette: ${rows.length} rows, all inside 720 px: ${rows.filter((r) => !r.ok).map((r) => r.name).join(', ') || 'yes'}`);
+    check(rows.length === 8 && rows.every((r) => r.ok), `palette: ${rows.length} rows, all inside 720 px: ${rows.filter((r) => !r.ok).map((r) => r.name).join(', ') || 'yes'}`);
   }, mockup: 'palette', zoom: { min: 95 } },
   problems: {
     path: '/flows/lost_card_line?version=v005',
@@ -105,6 +105,21 @@ const screens = {
     mockup: 'conflict',
     widths: [1024, 1100, 1200, 1204, 1249, 1250, 1260, 1280], // the longest bar: unsaved, a warning, Save draft off, dock open
     zoom: { min: 95 },
+  },
+  // A graph-only flow at its longest bar: the graph-engine badge, State 3/16, unsaved, a warning (a duplicated step nothing reaches), the State section open.
+  state: {
+    path: '/flows/card_state?version=v001',
+    prepare: async (page) => {
+      await page.locator('.flows-canvas-node', { hasText: /^bye/ }).first().click();
+      await page.getByRole('button', { name: 'Duplicate' }).first().click();
+      await page.waitForTimeout(800);
+      await page.getByRole('button', { name: /^State/ }).click();
+      await page.getByRole('region', { name: 'Flow state' }).waitFor();
+    },
+    mockup: 'editor',
+    widths: [1024, 1100, 1200, 1204, 1249, 1250, 1260, 1280],
+    minimap: true, // six steps and the dock: the fit crops, so the overview map shows (the editor's own rule)
+    themes: ['light'], // the refit after the dark switch drops the map; the dark bar is the same widths
   },
   // Changes: the canvas marks v5 against v4 and the dock lists the changes. Versions and Publish impact have no canvas to check.
   diff: {

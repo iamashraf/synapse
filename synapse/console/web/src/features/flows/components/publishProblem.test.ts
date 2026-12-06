@@ -23,6 +23,15 @@ describe('publishProblem', () => {
     expect(found.title).toBe(title);
     expect(JSON.stringify(found)).not.toContain('raw server text');
   });
+  it('graph_engine_off: the gate\'s sentence word for word under our lead; without it, the reason by label', () => {
+    const gate = 'The gate refused this version: this flow uses typed state, set, when or a call step. Only the graph engine can run these, and it is off: FLOW_EXEC is not set to graph.';
+    const found = publishProblem(new ApiError('http', 'x', 409, 'publish_refused', 'e-1', { reasons: ['graph_engine_off'] }, gate));
+    expect(found.title).toBe(p.engineOff.title);
+    expect(found.gate).toBe(gate);
+    const bare = publishProblem(new ApiError('http', 'x', 409, 'publish_refused', 'e-1', { reasons: ['graph_engine_off'] }));
+    expect(bare.title).toBe(p.refused.title);
+    expect(bare.reasons).toEqual(['graph_engine_off']);
+  });
   it('a timeout', () => { expect(publishProblem(err(0, 'timeout', 'timeout')).title).toBe(p.network.title); });
   it('an unknown error is "something went wrong"', () => { expect(publishProblem('boom').title).toBe(p.other.title); });
 });

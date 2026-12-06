@@ -4,7 +4,8 @@ interface SegmentedProps<T extends string> {
   /** Names the group for screen readers. */
   readonly label: string;
   readonly value: T;
-  readonly options: readonly { readonly value: T; readonly label: string }[];
+  /** A disabled option stays focusable and names its reason through `describedBy` (the id of visible text). */
+  readonly options: readonly { readonly value: T; readonly label: string; readonly disabled?: boolean; readonly describedBy?: string }[];
   readonly onChange: (value: T) => void;
 }
 
@@ -17,8 +18,10 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
           key={option.value}
           type="button"
           aria-pressed={option.value === value}
+          {...(option.disabled === true ? { 'aria-disabled': true } : {})}
+          {...(option.describedBy === undefined ? {} : { 'aria-describedby': option.describedBy })}
           onClick={() => {
-            onChange(option.value);
+            if (option.disabled !== true) onChange(option.value);
           }}
         >
           {option.label}

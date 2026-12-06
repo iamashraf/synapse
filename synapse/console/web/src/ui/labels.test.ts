@@ -32,5 +32,7 @@ describe('labels', () => {
     expect(refusalLabel('version_rejected')).toBe('This version was rejected.');
     expect(refusalLabel('call_target_damaged')).toContain('flow this version calls is damaged');
     expect(refusalLabel('some_new_code')).not.toContain('some_new_code');
+    expect(refusalLabel('graph_engine_off')).not.toContain('graph_engine_off');
+    expect(refusalLabel('compile_failed')).toBe('The graph engine could not build this flow.');
   });
 });

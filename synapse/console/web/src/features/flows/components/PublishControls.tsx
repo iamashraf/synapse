@@ -14,6 +14,7 @@ const REASON_MAX = 200;
 function Problem({ problem, title }: { readonly problem: PublishProblem; readonly title?: string }) {
   return (
     <Banner tone="danger" title={title ?? problem.title}>
+      {problem.gate !== undefined && <><UntrustedText text={problem.gate} /> </>}
       {problem.body}
       {problem.reasons !== undefined && (
         <ul>

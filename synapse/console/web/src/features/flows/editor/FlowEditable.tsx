@@ -17,11 +17,14 @@ import { blockingCount, placeIssues } from './issues';
 import { loadLayout, saveLayout } from './layoutStore';
 import { discardUnsavedOptions, hasUnsavedOptions } from './OptionsField';
 import { Palette } from './Palette';
-import { Problems, graphOnly } from './Problems';
+import { graphOnly, MAX_STATE_KEYS, stateOf } from './flowState';
+import { locate } from './issueText';
+import { Problems } from './Problems';
 import { saveProblem, type SaveProblem } from './saveProblem';
 import { flowsSource, type EditorSource } from './source';
 import { StepList } from './StepList';
 import { StepSearch } from './StepSearch';
+import { StatePanel } from './StatePanel';
 import { Strip } from './Strip';
 import type { Selection } from './state';
 import { useFlowEditor } from './useFlowEditor';
@@ -189,6 +192,11 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
   const [tab, setTab] = useState<InspectorTab>('parameters');
   const [flyout, setFlyout] = useState(false);
   const [problemsOpen, setProblemsOpen] = useState(false);
+  /** The Flow state section of the dock, opened from the bar's State button (Alt+S). */
+  const [stateOpen, setStateOpen] = useState(false);
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  /** An issue path Go to field is on its way to: focused once the dock shows its control. */
+  const [goal, setGoal] = useState<string | null>(null);
   /** A canvas drag ended on `to`: the form on Connections takes it as the target, once. */
   const [pending, setPending] = useState<{ readonly from: string; readonly to: string } | null>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -205,7 +213,7 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
   // Once a finished check finds nothing, the list is done: a later problem must not open the dock unasked.
   if (problemsOpen && check.current && issues.length === 0 && !picture) setProblemsOpen(false);
   const warnings = issues.filter((i) => i.severity === 'warning').length;
-  const dockOpen = !inChanges && ((selection.kind !== null && !isDismissed) || problemsShown);
+  const dockOpen = !inChanges && ((selection.kind !== null && !isDismissed) || problemsShown || stateOpen);
   // Below this width a dock and the flyout together would cover the canvas: one at a time.
   const narrow = () => window.innerWidth < bpWide();
   const closeFlyout = () => { setFlyout(false); addButton.current?.focus(); };
@@ -217,6 +225,7 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
   const closeDock = () => {
     setDismissed(selection);
     setProblemsOpen(false);
+    setStateOpen(false);
     const node = selection.kind === 'node' && selection.id !== null ? stage.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(selection.id)}"] .flows-canvas-node`) : null;
     (node ?? stage.current?.querySelector<HTMLElement>('.flows-canvas') ?? main.current)?.focus();
   };
@@ -290,6 +299,41 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
     return () => { window.removeEventListener('keydown', onKey); };
   }, [locked, selection]);
 
+  useEffect(() => {
+    if (inChanges || inVersions) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      // event.code, not key: on macOS Alt+S types a letter.
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.code !== 'KeyS') return;
+      event.preventDefault();
+      if (narrow()) setFlyout(false);
+      setStateOpen((on) => !on);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('keydown', onKey); };
+  }, [inChanges, inVersions]);
+
+  /** Go to field: open what holds the control a server path names, then focus that control. */
+  const goTo = (path: string) => {
+    const target = locate(path);
+    if (target === null) return;
+    if (target.kind === 'state') { setStateOpen(true); setOpenKey(target.key); }
+    else { setTab(target.tab); select({ kind: 'node', id: target.step }); }
+    setGoal(path);
+  };
+  useEffect(() => {
+    if (goal === null) return undefined;
+    // After the dock renders the step's tab or the open key: the deepest wrapper that exists for the path.
+    const timer = window.setTimeout(() => {
+      const parts = goal.split('.');
+      let found: HTMLElement | null = null;
+      for (let n = parts.length; n > 1 && found === null; n -= 1) found = stage.current?.querySelector<HTMLElement>(`.flows-dock [data-path="${CSS.escape(parts.slice(0, n).join('.'))}"]`) ?? null;
+      const control = found?.matches('button, input, select, textarea') ? found : found?.querySelector<HTMLElement>('input, button, select, textarea, [tabindex]:not([tabindex="-1"])');
+      control?.focus();
+      setGoal(null);
+    }, 0);
+    return () => { window.clearTimeout(timer); };
+  }, [goal]);
+
   const { setStart } = editor;
   const makeStart = useCallback(() => { if (selection.kind === 'node' && selection.id !== null) setStart(selection.id); }, [selection, setStart]);
   const one = shell?.oneToolbar === true;
@@ -319,6 +363,19 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
     <>
       {!one && undoRedo}
       {search}
+      {graphOnly(state.graph) && <span className="flows-graph-only" title={messages.editor.flowState.graphOnlyWhy}><Pill tone="warning" icon="branch">{messages.editor.flowState.graphOnly}</Pill><span className="sr">{messages.editor.flowState.graphOnlyWhy}</span></span>}
+      <button
+        type="button"
+        className="btn st-toggle"
+        aria-pressed={stateOpen}
+        aria-controls="flows-state"
+        aria-keyshortcuts="Alt+S"
+        onClick={() => { if (narrow()) setFlyout(false); setStateOpen((on) => !on); }}
+      >
+        {messages.editor.flowState.button}
+        <span className="cnt" aria-hidden="true">{messages.editor.flowState.count(Object.keys(stateOf(state.graph)).length, MAX_STATE_KEYS)}</span>
+        <span className="sr">{messages.editor.flowState.countSr(Object.keys(stateOf(state.graph)).length, MAX_STATE_KEYS)}</span>
+      </button>
       {!readOnly && (<>
       {dirty && <Pill tone="warning">{t.dirty}</Pill>}
       <span className={!dirty ? 'sr' : 'hint'} aria-live="polite">{checkText}</span>
@@ -335,7 +392,8 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
   );
   const dockNode = dockOpen && (
     <Dock label={messages.editor.dock.label} onClose={closeDock}>
-      {problemsShown && <Problems issues={issues} graph={state.graph} picture={picture} onJump={(to) => { setTab('parameters'); select(to); }} />}
+      {problemsShown && <Problems issues={issues} graph={state.graph} picture={picture} onJump={(to) => { setTab('parameters'); select(to); }} onGoTo={goTo} />}
+      {stateOpen && <StatePanel graph={state.graph} edit={readOnly ? undefined : editor.editGraph} reason={readOnlyReason} openKey={openKey} onOpenKey={setOpenKey} issues={issues} />}
       {selection.kind !== null && !isDismissed && (
         <Inspector
           graph={state.graph}

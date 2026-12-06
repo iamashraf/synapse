@@ -65,13 +65,13 @@ export function initEditor(graph: FlowGraph, layout: FlowLayout, key: string): E
   return { graph, layout: layout ?? {}, selection: none, past: [], future: [], baseline: graph, baselineKey: key, drag: null, notice: null };
 }
 
-/** Deep, key-order-free equality for JSON data. */
+/** Deep, key-order-free equality for JSON data. A key holding undefined counts as absent, as it does on the wire. */
 export function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const left = Object.entries(a);
-  if (left.length !== Object.keys(b).length) return false;
+  const left = Object.entries(a).filter(([, v]) => v !== undefined);
+  if (left.length !== Object.values(b).filter((v) => v !== undefined).length) return false;
   const right: Readonly<Record<string, unknown>> = Object.fromEntries(Object.entries(b));
   return left.every(([key, value]) => key in right && same(value, right[key]));
 }

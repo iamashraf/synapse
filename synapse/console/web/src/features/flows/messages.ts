@@ -83,6 +83,7 @@ export const messages = {
     gateFailed: 'Some gate checks did not pass.',
     close: 'Close',
     problem: {
+      engineOff: { title: 'Not published.', body: 'An operator turns the graph engine on. Your version stays saved.' },
       refused: { title: 'Not published. The gate refused this version.', body: 'Nothing changed. Fix the reasons below, save a new draft and publish that.' },
       changed: { title: 'Not published. The version changed after you opened it.', body: 'Nothing changed. Reload the page to see the latest version.' },
       notFound: { title: 'Not published. This version no longer exists.', body: 'Nothing changed. Go back to the flows list.' },
@@ -373,6 +374,7 @@ export const messages = {
       none: 'No problems',
       warnings: (n: number) => `${String(n)} ${n === 1 ? 'warning' : 'warnings'}`,
       jump: (step: string) => `Go to ${step}`,
+      goToField: 'Go to field',
       severity: { error: 'Error', warning: 'Warning' },
       wholeFlow: 'Whole flow',
       picture: 'Graph picture (Mermaid)',

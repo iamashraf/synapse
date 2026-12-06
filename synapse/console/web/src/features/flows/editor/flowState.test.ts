@@ -125,6 +125,14 @@ describe('editor reducer with flow state', () => {
     expect(isDirty(removed)).toBe(false);
   });
 
+  it('a parsed plain flow (state left undefined by the parser) is clean again after a key comes and goes', () => {
+    const parsed = parseFlowGraph(JSON.parse(JSON.stringify(v1.graph)));
+    const base = initEditor(parsed, null, 'k');
+    const back = run(run(base, putKey(parsed, null, 'k1', { type: 'bool', default: false, reducer: 'last' })), parsed);
+    expect(isDirty(run(base, dropKey(putKey(parsed, null, 'k1', { type: 'bool', default: false, reducer: 'last' }), 'k1')))).toBe(false);
+    expect(JSON.stringify(back.graph)).toBe(JSON.stringify(parsed));
+  });
+
   it('a set added and removed on a step also gives back the exact plain document', () => {
     const base = initEditor(v1.graph, v1.layout, v1.sha256);
     const keyed = run(base, putKey(base.graph, null, 'done', { type: 'bool', default: false, reducer: 'last' }));

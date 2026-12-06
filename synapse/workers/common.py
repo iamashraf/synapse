@@ -1216,15 +1216,27 @@ def audit_turn(call_id: str, agent: str, failures: dict) -> None:
 
 def audit_rows(call_id: str, agent: str, rows: list[tuple[str, str, str]]) -> None:
     """(action, outcome, reason) rows on the worker's audit sink, closed codes only. Best effort: a missing or broken sink
-    is logged and the call goes on."""
-    from synapse.workers.connector_tools import audit_sink  # imported here: it imports this module
-    try:
+    is logged and the call goes on. With an event loop running, the rows are written on the audit thread (a chain write
+    fsyncs twice), in order, after this returns."""
+    from synapse.workers.connector_tools import audit_pool, audit_sink  # imported here: it imports this module
+
+    def write():
+        try:
+            for action, outcome, reason in rows:
+                sink.write("worker", action, f"agent:{agent}" if _AGENT.fullmatch(agent) else None, outcome,
+                           call_id=call_id, reason=reason)
+        except Exception as e:  # the type only
+            log.warning("turn audit unavailable: %s", type(e).__name__)
+    try:  # here, not on the audit thread: the process's chain is opened once, by the loop's thread alone
         sink = audit_sink(os.environ)
-        for action, outcome, reason in rows:
-            sink.write("worker", action, f"agent:{agent}" if _AGENT.fullmatch(agent) else None, outcome,
-                       call_id=call_id, reason=reason)
-    except Exception as e:  # the type only
+    except Exception as e:
         log.warning("turn audit unavailable: %s", type(e).__name__)
+        return
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:  # no loop (a script): written here
+        return write()
+    audit_pool().submit(write)  # the executor holds the work until it ran
 
 
 def load_prompts() -> None:

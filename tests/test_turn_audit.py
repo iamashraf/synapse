@@ -132,3 +132,24 @@ def test_a_pack_without_ids_records_nothing():  # a memory service from before t
     e = TurnEvidence()
     asyncio.run(memory_client(e, {"episodes": [], "facts": [{"ts": "x", "tier": "t", "text": "Lives in Leeds"}]}).recall_pack())
     assert e.take(ITEM)["memory_ids"] == []
+
+
+def test_a_worker_audit_write_never_blocks_the_event_loop(monkeypatch):
+    """A chain write fsyncs twice: it runs on the audit thread, in order, while the call's coroutines go on."""
+    import threading
+    from synapse.workers import connector_tools
+    released, seen = threading.Event(), []
+
+    class Slow:
+        def write(self, actor, action, resource, outcome, call_id=None, reason=None):
+            seen.append((reason, released.wait(2)))  # False: the loop was blocked, so nothing could set it
+    monkeypatch.setattr(connector_tools, "audit_sink", lambda env: Slow())
+
+    async def go():
+        async def other():
+            released.set()
+        audit_rows(CALL, "front_door", [("flow.graph", "error", "graph_mismatch"), ("flow.graph", "error", "graph_failed")])
+        await other()
+        await asyncio.get_running_loop().run_in_executor(connector_tools.audit_pool(), lambda: None)  # the rows before it are written
+    asyncio.run(go())
+    assert seen == [("graph_mismatch", True), ("graph_failed", True)]

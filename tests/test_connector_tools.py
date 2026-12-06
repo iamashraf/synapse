@@ -947,3 +947,26 @@ def test_the_step_guard_passes_a_registry_tool_only_on_an_agent_step_that_lists_
     graph["nodes"][0]["tools"].append("lookup_crm")
     asyncio.run(ask("agent"))
     assert inner.tools == [[], [], ["lookup_crm"]]  # unlisted: none; a confirm step: call-state runs it, no tools
+
+
+def test_a_tool_audit_write_never_blocks_the_event_loop_and_a_failed_one_still_refuses():
+    """A chain write fsyncs twice: it runs on the audit thread while the call's other coroutines go on."""
+    released, seen = threading.Event(), []
+
+    class Slow:
+        def write(self, *a, **kw):
+            seen.append(released.wait(2))  # False: the loop was blocked, so nothing could set it
+
+    async def both():
+        async def other():
+            released.set()
+        await asyncio.gather(rt._call("lookup_crm", "c1", {}, None), other())
+    rt = connector_tools.ConnectorRuntime(None, {}, ("127.0.0.1", 0), Slow())
+    run(both())
+    assert seen == [True]
+
+    class Broken:
+        def write(self, *a, **kw):
+            raise OSError("disk full")
+    with pytest.raises(connector_tools.Refused):  # never an unaudited call
+        run(connector_tools.ConnectorRuntime(None, {}, ("127.0.0.1", 0), Broken())._call("lookup_crm", "c1", {}, None))

@@ -16,6 +16,7 @@ import os
 import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
 
@@ -50,6 +51,14 @@ BAD_PARAMS = "Those details were not valid for this tool."
 _AUDIT_OUTCOME = {"ok": "success", "refused": "refused", "unavailable": "error", "unknown": "error"}
 _DECISION = {"success": "ok", "refused": "deny", "error": "error"}
 _CHAINS: dict[tuple[str, int], Chain] = {}  # one open Chain per (root, process); a forked child must not reuse the parent's
+_POOLS: dict[int, ThreadPoolExecutor] = {}  # per process, for the same reason
+
+
+def audit_pool() -> ThreadPoolExecutor:
+    """The process's one audit writer thread: rows keep their order, and the event loop never waits on a write's fsyncs."""
+    if (pool := _POOLS.get(os.getpid())) is None:
+        pool = _POOLS[os.getpid()] = ThreadPoolExecutor(1, thread_name_prefix="audit")
+    return pool
 
 
 class ChainAudit:
@@ -103,6 +112,10 @@ class ConnectorRuntime:
             log.error("tool audit unavailable: %s", type(e).__name__)
             raise Refused("tool_failed") from None
 
+    async def _audited(self, outcome, reason, call_id, tool):
+        """_audit on the audit thread; its Refused still reaches the caller (fail closed)."""
+        await asyncio.get_running_loop().run_in_executor(audit_pool(), self._audit, outcome, reason, call_id, tool)
+
     def visible(self, name: str, call_id: str) -> Connector | None:
         """The connector behind `name` if this call may use the tool now. Any doubt (unreadable state) hides it, audited."""
         try:
@@ -154,7 +167,7 @@ class ConnectorRuntime:
     async def _typed(self, name: str, call_id: str, conn: Connector, args, context: RunContext | None, span: dict) -> str:
         spec = connector_spec(name, conn)
         if (params := check_params(spec, conn, args)) is None:  # nothing is coerced: "40.7" for a number is refused here
-            self._audit("refused", "tool_bad_params", call_id, name)
+            await self._audited("refused", "tool_bad_params", call_id, name)
             span.update({"synapse.tool.outcome": "refused", "synapse.tool.reason": "tool_bad_params"})
             return BAD_PARAMS
         path = conn.path.format(**{k: quote(v, safe="") for k, v in params.items()})
@@ -186,7 +199,7 @@ class ConnectorRuntime:
             if granted or (cancelled and asking):  # only a transient fault counts against the breaker (a 404 means the host answered)
                 self._report(name, "cancelled" if cancelled else
                              "unavailable" if out is None or out.reason == "tool_unavailable" else "ok")
-        self._audit(_AUDIT_OUTCOME[out.status], out.reason, call_id, name)
+        await self._audited(_AUDIT_OUTCOME[out.status], out.reason, call_id, name)
         span.update({"synapse.tool.outcome": out.status, "synapse.tool.reason": out.reason, "synapse.tool.attempts": out.attempts})
         if out.status == "ok":
             if isinstance(out.data, str):
@@ -217,30 +230,30 @@ class ConnectorRuntime:
 
     async def _call(self, name: str, call_id: str, args: dict, conn: Connector | None, context: RunContext | None = None) -> tuple[str, str, str]:
         if conn is None:
-            self._audit("refused", "tool_inactive", call_id, name)
+            await self._audited("refused", "tool_inactive", call_id, name)
             return "That tool is not available.", "refused", "tool_inactive"
         want = dict(conn.params)
         if set(args) != set(want) or not all(isinstance(v, str) and re.fullmatch(want[k], v) for k, v in args.items()):
-            self._audit("refused", "tool_bad_params", call_id, name)
+            await self._audited("refused", "tool_bad_params", call_id, name)
             return BAD_PARAMS, "refused", "tool_bad_params"
         async with _filler(context):  # the gate and the fetch: a slow call gets the fixed filler line
             try:  # call-state decides tier and cap; the tier floor is conn.min_tier, read from the owner's file at start-up, never from args; no client or no answer is a refusal (fail closed)
                 gate = await self.client.connector_call(name, conn.min_tier)
             except Exception:  # an outage, not a policy refusal: audited as such
-                self._audit("error", "tool_gate_unavailable", call_id, name)
+                await self._audited("error", "tool_gate_unavailable", call_id, name)
                 return "That tool is not available.", "error", "tool_gate_unavailable"
             if "refused" in gate:
                 why = GATE_REASONS.get(gate["refused"], "tool_denied")
-                self._audit("refused", why, call_id, name)
+                await self._audited("refused", why, call_id, name)
                 return "That tool is not available.", "refused", why
             path = conn.path.format(**{k: quote(v, safe="") for k, v in args.items()})
             try:
                 body = await asyncio.wait_for(self._fetch(conn, path), conn.timeout)
             except Exception as e:  # any fetch fault (a proxy closing mid-handshake raises IncompleteReadError) still gets its row
                 log.warning("tool %s: fetch failed %s", name, type(e).__name__)
-                self._audit("error", "tool_failed", call_id, name)
+                await self._audited("error", "tool_failed", call_id, name)
                 return "The lookup did not work.", "error", "tool_failed"
-        self._audit("success", "tool_ok", call_id, name)
+        await self._audited("success", "tool_ok", call_id, name)
         return safe_tool_result(mask_display(body.decode("utf-8", "replace"))), "success", "tool_ok"
 
     async def _fetch(self, c: Connector, path: str) -> bytes:

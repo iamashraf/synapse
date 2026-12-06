@@ -4,7 +4,7 @@ person-gated release: promote a candidate, roll back to the previous live versio
 Reads: supervisor and admin (prompts.read). Feedback: supervisor and admin (prompts.feedback). Release: supervisor and admin (prompts.release).
 A release spends a fresh password grant for that exact request (stepup.py; If-Match is the version file's sha256, so the
 grant binds the bytes). The gate is never a client claim: promote re-runs the registry's own check on the stored gate report
-(states.promote_problem, then change_state re-checks from disk). A version whose class is R1 in prompt_risk.json (all R0 since the 2026-11-29 ruling: nobody needs a second person) also needs a second admin who did not request it (studio/approval.py, mode second_person).
+(states.promote_problem, then change_state re-checks from disk). A version whose class is R1 in prompt_risk.json also needs a second admin who did not request it (studio/approval.py, mode second_person).
 Rollback re-activates the previous live version with a fresh password and no second person.
 
 Delivery is not changed here: agents load prompts/ from the app image, so a release is "pending rollout" until the image is
@@ -43,16 +43,16 @@ log = logging.getLogger("synapse.console")
 CODES = ("wrong_answer", "missed_verification", "unclear_wording", "too_long", "tone", "policy_breach",
          "unneeded_handoff", "missed_handoff", "wrong_refusal", "good_example", "other")
 NOTE_MAX = REASON_MAX = 200
-DIFF_MAX = 2000  # lines; a longer diff is cut and says so
+DIFF_MAX = 2000
 USAGE_TIMEOUT = 3.0
-_WRITE = threading.Lock()  # one console writer of registry.json at a time. shortcut: a host CLI run at the same moment can still race (states._save)
+_WRITE = threading.Lock()  # one console writer of registry.json at a time
 ETAG = re.compile(r'"?([0-9a-f]{64})"?')
 
 
 class FeedbackBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     code: Literal[CODES]  # type: ignore[valid-type]
-    note: str = Field("", max_length=1000)  # masked and cut to NOTE_MAX
+    note: str = Field("", max_length=1000)
     improve: bool = False
     call_id: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
     score: int | None = Field(None, ge=1, le=5)
@@ -94,7 +94,7 @@ def safety_critical(agent: str, v: VersionEntry, first: bool = False) -> bool:
     change; an observer prompt (signal-only: a workflow designer reviews its feedback); a caller-facing guard or citation
     prompt (the optimizer's denylist minus the observers); the first release of a brand-new agent."""
     from synapse.control.observers import OBSERVERS
-    from synapse.evals.gepa import denied  # lazy: the optimizer module is only needed for its name rule
+    from synapse.evals.gepa import denied
     classes = ["frozen_change"] if v.frozen_change else []
     if agent in OBSERVERS:
         classes.append("observer")
@@ -132,7 +132,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         try:
             if agent is not None:
                 check_names(agent)
-            reg = load_registry(root, "")  # "": an agent name that cannot exist, so no active-hash check runs
+            reg = load_registry(root, "")
         except ValueError:
             if agent is not None:
                 raise ApiError(404, "not_found", "No such prompt agent.") from None
@@ -340,7 +340,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         return now
 
     def outcome(request: Request, who: Subject, verb: str, res: str, result: str, reason: str) -> None:
-        try:  # best effort: the registry has already changed, and the attempt row is written
+        try:
             request.app.state.ctx.audit.write(who.user.id, verb, res, result, reason=reason, role=who.user.role)
         except Exception as e:
             log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
@@ -357,7 +357,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         e = registry(agent).agents[agent]
         if v not in e.versions:
             raise ApiError(404, "not_found", "No such version.")
-        if problem := promote_problem(agent, v, root=root):  # before the password: a refused gate costs no step-up
+        if problem := promote_problem(agent, v, root=root):
             audit(ctx, who.user.id, "prompts.promote", res, "denied", "409", role=who.user.role)
             raise ApiError(409, "gate_refused", "The recorded gate does not allow this release.", {"problem": problem})
         now = spend(request, who, sha, raw, "prompts.promote", res)
@@ -371,7 +371,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
             if safety_critical(agent, ver, first_release(entry)):
                 rows = [x for x in approval_rows(agent, v) if (x[2], x[3]) == (sha, gsha)]
                 requests = [x for x in rows if x[1] == "request"]
-                if not requests or me in {x[4] for x in requests}:  # the first admin asks; asking twice adds nothing
+                if not requests or me in {x[4] for x in requests}:
                     if not requests:
                         with tx(db) as c:
                             c.execute("INSERT INTO prompt_approvals(agent, version, kind, version_sha, gate_sha, approver, at, stepup_at) "
@@ -422,7 +422,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         with _WRITE:
             try:
                 rollback(agent, f"console rollback by {me} ({who.user.role}): {reason}", to_state=body.outcome, root=root)
-            except ValueError as err:  # the target no longer matches its own gate (shared.md changed): a refusal, not a 500
+            except ValueError as err:
                 outcome(request, who, "prompts.rollback", res, "denied", "409")
                 raise ApiError(409, "rollback_refused", "The registry refused the rollback.", {"problem": str(err)}) from None
             except OSError:

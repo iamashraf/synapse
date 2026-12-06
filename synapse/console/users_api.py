@@ -1,4 +1,4 @@
-"""User management routes (contract v1.6a/b). The hierarchy lives in authz.py; every change writes an audit row first.
+"""User management routes. The hierarchy lives in authz.py; every change writes an audit row first.
 
 An invite code is shown once, in the create response, and nowhere else: not stored, logged or audited.
 """
@@ -177,7 +177,7 @@ def build_router() -> APIRouter:
         if not authz.can_create(who.user.all_roles, asked):
             raise _denied(ctx, who, "user")
         if authz.team_scoped(who.user.all_roles) and ctx.users.team_of(who.user.id) is None:
-            raise ApiError(409, "no_team", "You are not in a team yet, so you cannot add an agent.")  # it would be an orphan nobody sees
+            raise ApiError(409, "no_team", "You are not in a team yet, so you cannot add an agent.")
         if not NAME.fullmatch(body.name):
             raise ApiError(400, "invalid_name", "Use 3 to 32 characters: a-z, 0-9, dot, dash, underscore.")
         if ctx.users.find(body.name) is not None:
@@ -189,7 +189,7 @@ def build_router() -> APIRouter:
             raise ApiError(409, "name_taken", "That name is taken.") from None
         mine = ctx.users.team_of(who.user.id)
         if mine and t.role == "agent":
-            ctx.users.assign_team(t.id, mine[0])  # a supervisor's new agent joins their team
+            ctx.users.assign_team(t.id, mine[0])
         _done(ctx, who, "users.create", f"user:{t.staff_id}", "user_created")
         code, exp = ctx.users.invite(t.id, ctx.sessions.clock())
         _done(ctx, who, "invites.create", f"user:{t.staff_id}", "invite_created")
@@ -222,7 +222,7 @@ def build_router() -> APIRouter:
     @r.post("/{id}/enable", response_model=UserOne)
     def enable(id: str, request: Request, who: Subject = Depends(require("users.disable"))):
         ctx, t, res = change(request, who, id, "users.enable", None)
-        if posture() and t.id in {i for i, _, _ in ctx.users.demo_accounts()}:  # its password is in a file: only in the demo posture
+        if posture() and t.id in {i for i, _, _ in ctx.users.demo_accounts()}:
             audit(ctx, who.user.staff_id, "users.enable", res, "refused", "demo_posture")
             raise ApiError(409, "demo_posture", "A demo account can only be enabled in the demo posture.")
         ctx.users.enable(t.id)
@@ -278,8 +278,8 @@ def build_teams_router() -> APIRouter:
         if body.team_id is not None and (tid is None or tid not in {i for i, _ in ctx.users.teams()}):
             raise ApiError(404, "not_found", "Nothing was found here.")
         mine = ctx.users.team_of(who.user.id)
-        if authz.team_scoped(who.user.all_roles) and (mine is None or tid != mine[0]):  # null would orphan the agent
-            raise ApiError(404, "not_found", "Nothing was found here.")  # a supervisor places agents in their own team only
+        if authz.team_scoped(who.user.all_roles) and (mine is None or tid != mine[0]):
+            raise ApiError(404, "not_found", "Nothing was found here.")
         audit(ctx, who.user.staff_id, "teams.assign", res, "attempt", "ok")
         ctx.users.assign_team(t.id, tid)
         _done(ctx, who, "teams.assign", res, "team_assigned")

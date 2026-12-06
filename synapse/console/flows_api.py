@@ -1,7 +1,7 @@
 """Catalogue, flows and lines routes. The flow package does the work; this module is the HTTP skin around it.
 
 Every state change writes its console audit rows (closed reason codes, `flow@version`, no graph or layout content)
-and calls the store with actor `u<user id>` and channel `console`. The seams a later task fills in are injected:
+and calls the store with actor `u<user id>` and channel `console`. The seams are injected:
 `publish_event(kind, payload)` for the live stream, `adopt(flow, version)` so a bind is never answered 200 unless
 call-state took it. The default `adopt` refuses (a bind is never 200 without call-state); `publish_event` defaults to doing nothing.
 A publish needs no push to call-state: it re-checks the flow set's stamp at each call start and adopts a change itself.
@@ -70,7 +70,6 @@ class FlowsConfig:
     lock: threading.Lock = field(default_factory=threading.Lock)  # the store assumes one writer at a time
 
 
-# ---- wire models -------------------------------------------------------------------------------------------------
 
 class _Out(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -109,7 +108,7 @@ class ToolOut(_Out):
     state_changing: bool
     kind: Literal["lookup", "bank_action", "session", "memory", "knowledge", "connector", "control"]
     side_effect: Literal["read", "write"]
-    state: str  # built-ins are active; a connector tool carries the export's state
+    state: str
 
 
 class LineKindOut(_Out):
@@ -146,7 +145,7 @@ class FlowOut(_Out):
     description: str
     active: str | None
     versions: list[VersionOut]
-    bindings: list[BindingOut] | None = None  # the lines pinned to a version of this flow; left out when unreadable
+    bindings: list[BindingOut] | None = None
     can: list[str]
 
 
@@ -171,7 +170,7 @@ class IssueOut(_Out):
     step: str | None = None
     event: str | None = None
     message: str
-    path: str | None = None  # the field the issue is about, as dotted keys from the document root
+    path: str | None = None
 
 
 class CoverageOut(_Out):
@@ -183,7 +182,7 @@ class ValidateOut(_Out):
     ok: bool
     issues: list[IssueOut]
     coverage: CoverageOut
-    picture: str | None = None  # Mermaid text of the compiled LangGraph graph; empty when it cannot be built
+    picture: str | None = None
 
 
 class DraftOut(_Out):
@@ -262,15 +261,14 @@ class Pinned(_In):
     version: str = Field(max_length=16)
 
 
-E164 = r"^\+[1-9][0-9]{6,14}$"  # E.164-shaped; placeholder numbers only
+E164 = r"^\+[1-9][0-9]{6,14}$"
 
 
 class BindIn(Pinned):
     expected: Pinned
-    number: str | None = Field(None, max_length=16, pattern=E164)  # absent keeps the number, null removes it
+    number: str | None = Field(None, max_length=16, pattern=E164)
 
 
-# ---- catalogue ---------------------------------------------------------------------------------------------------
 
 def _peel(ann) -> tuple[Any, list]:
     """The plain type under `X | None` and Annotated[...], and the constraints found on the way."""
@@ -293,7 +291,7 @@ def _field(name: str, info) -> dict:
     kind = ("bool" if ann is bool else "int" if ann is int else "string" if ann is str else
             "list" if origin is list else "map" if origin is dict else None)
     if kind is None:
-        raise TypeError(f"catalogue: no kind for field {name}")  # a new field type needs a decision here
+        raise TypeError(f"catalogue: no kind for field {name}")
     out: dict[str, int] = {}
     for m in [*meta, *info.metadata]:
         for src, dst in (("ge", "min"), ("le", "max"), ("min_length", "min"), ("max_length", "max")):
@@ -321,7 +319,7 @@ def _label(ident: str) -> str:
 def _prompt_version(agent: str, prompts_root: Path) -> str | None:
     try:
         return load_active(agent, prompts_root).version
-    except Exception as e:  # any registry fault means no usable active prompt
+    except Exception as e:
         log.warning("prompt registry: no active prompt for %s: %s", agent, type(e).__name__)
         return None
 
@@ -346,7 +344,7 @@ def _builtin_entries(cat: Catalogue) -> list[dict]:
     specs = builtin_specs()
     out = []
     for t in cat.tools:
-        s = specs.get(t.name)  # None: a studio tool under its own name; its kind is not in the flow catalogue
+        s = specs.get(t.name)
         kind = s.kind if s else "bank_action" if t.state_changing else "lookup"
         side = s.side_effect if s else "write" if t.state_changing else "read"
         out.append({"name": t.name, "label": _label(t.name), "state_changing": t.state_changing, "kind": kind,
@@ -367,14 +365,13 @@ def _connector_entries(cat: Catalogue) -> list[dict]:
             if model.NAME_ID.fullmatch(n) and n not in flow_validate.NOT_CONNECTORS and cat.tool(n) is None]
 
 
-# ---- helpers -----------------------------------------------------------------------------------------------------
 
 def _actor(who: Subject) -> str:
     return f"u{who.user.id}"
 
 
 _CONSOLE_ACTOR = re.compile(r"u([0-9]{1,12})")
-_ID_LIKE = re.compile(r"u?[0-9]+|[a-z]+-[0-9]+")  # a name shaped like a user id or a staff id
+_ID_LIKE = re.compile(r"u?[0-9]+|[a-z]+-[0-9]+")
 
 
 def _namer(request: Request, who: Subject) -> Callable[[str | None, str | None], str | None]:
@@ -389,7 +386,6 @@ def _namer(request: Request, who: Subject) -> Callable[[str | None, str | None],
         if actor not in seen:
             u = ctx.users.get_any(int(m[1]))
             shown = u and sees(ctx, who.user, u)
-            # a name that reads like another actor's id keeps the stored id beside it
             seen[actor] = (f"{mask_display(u.name)} ({actor})" if _ID_LIKE.fullmatch(u.name) else mask_display(u.name)) if shown else actor
         return seen[actor]
     return name
@@ -406,7 +402,7 @@ def _store_errors():
     except store.FlowRegistryError as e:
         log.error(json.dumps({"event": "flow_store_unreadable", "error_type": type(e).__name__}))
         raise ApiError(503, "dependency_down", "The flow store cannot be read right now.") from None
-    except LockTimeout:  # one lock file: a publish, another writer or call-state may hold it, so no Retry-After
+    except LockTimeout:
         raise ApiError(409, "flows_busy", "The flows are being changed by someone else. Try again in a moment.") from None
 
 
@@ -459,13 +455,13 @@ def _issue(i: flow_validate.Issue) -> dict:
 
 
 def _check_doc(cfg: FlowsConfig, graph: dict) -> tuple[model.FlowDoc | None, list[dict], dict]:
-    with _store_errors():  # a call target is read while checking, so a damaged one maps like any store fault
+    with _store_errors():
         return publish_check(graph, DEFAULT, cfg.prompts_root, flows=store.active_docs(cfg.root))
 
 
 def _picture(doc: model.FlowDoc | None) -> str:
     """The Mermaid picture of the document's LangGraph graph; empty when there is no document or it cannot be built."""
-    from synapse.workers.flow_graph import compile_check  # langgraph is imported only when a flow is checked
+    from synapse.workers.flow_graph import compile_check
     return compile_check(doc).picture if doc is not None else ""
 
 
@@ -492,7 +488,7 @@ def check_graph(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT,
                        "message": str(e)[:300] if isinstance(e, FlowFormatError) else "The graph is nested too deeply."}], \
             {"edges": 0, "covered": 0}
     issues = [_issue(i) for i in flow_validate.validate(doc, cat, prompts_root=prompts_root, flows=flows).issues]
-    from synapse.workers.flow_graph import compile_check  # langgraph is imported only when a flow is checked
+    from synapse.workers.flow_graph import compile_check
     issues += [_issue(i) for i in compile_check(doc).errors]
     walk = simulate.walk(doc, cat)
     issues += [_issue(i) for i in walk.issues]
@@ -532,7 +528,7 @@ def _read_layout(cfg: FlowsConfig, flow: str, version: str, node_ids: set[str]) 
             return None
         return check_layout(json.loads(raw), node_ids)
     except (OSError, ValueError, RecursionError):
-        return None  # a missing or damaged layout is positions only: the canvas lays the graph out itself
+        return None
 
 
 def _latest(entry: store.FlowEntry | None) -> str | None:
@@ -566,7 +562,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
         reg, items, name_of = _registry(cfg), [], _namer(request, who)
         try:
             pinned = lines.list_lines(cfg.root)
-        except (store.FlowRegistryError, LockTimeout, OSError) as e:  # the flows still list; the page says it cannot name the numbers
+        except (store.FlowRegistryError, LockTimeout, OSError) as e:
             log.error(json.dumps({"event": "flow_lines_unreadable", "error_type": type(e).__name__}))
             pinned = None
         for name, entry in sorted(reg.flows.items()):
@@ -630,8 +626,8 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             audit(ctx, who.user.id, action, f"{name}@new", "attempt", "ok")
             try:
                 with _close_attempt(ctx, who, action, f"{name}@new"), _store_errors():
-                    text = json.dumps(doc.model_dump(mode="json"), indent=2)  # step order is kept: it is the canvas order
-                    digest = loader.sha256(doc)  # before the commit and the success row
+                    text = json.dumps(doc.model_dump(mode="json"), indent=2)
+                    digest = loader.sha256(doc)
                     change = store.add_candidate(name, text, fmt="json", actor=_actor(who), channel=CHANNEL,
                                                  root=cfg.root, prompts_root=cfg.prompts_root)
             except store.PublishRefused as e:
@@ -643,7 +639,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 try:
                     _layout_path(cfg, name, change.version).parent.mkdir(parents=True, exist_ok=True)
                     write_atomic(_layout_path(cfg, name, change.version), json.dumps(layout, sort_keys=True).encode())
-                except OSError as e:  # positions are cosmetic: the candidate stands without them
+                except OSError as e:
                     log.error(json.dumps({"event": "layout_not_written", "error_type": type(e).__name__}))
             audit(ctx, who.user.id, action, f"{name}@{change.version}", "success", "ok")
             return {"version": change.version, "state": "candidate", "sha256": digest, "picture": _picture(doc)}
@@ -676,7 +672,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                           {"name": "prompts_active", "ok": True,
                            "detail": ", ".join(f"{a['agent']}@{a['prompt_version']}" for a in agents) or "no agent steps"},
                           {"name": "walk", "ok": True, "detail": f"{walk.get('edges_covered')} of {walk.get('edges')} edges covered"}]
-            except Exception as e:  # committed and audited: answer without the gate detail rather than report failure
+            except Exception as e:
                 log.error(json.dumps({"event": "publish_gate_read_failed", "error_type": type(e).__name__}))
                 checks = []
             out = {"state": "active", "gate": {"ok": True, "checks": checks}}
@@ -703,7 +699,6 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             audit(ctx, who.user.id, action, res, "success", "ok")
         return {"state": "rejected"}
 
-    # ---- lines ---------------------------------------------------------------------------------------------------
 
     def line_item(row: dict, rows: list[dict], who: Subject, name_of) -> dict:
         at, by, channel = _stamp_row(rows, row["flow"], row["id"])
@@ -755,7 +750,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                     bind_to(current["flow"], current["version"])
                 except Exception as e:
                     log.error(json.dumps({"event": "bind_rollback_failed", "error_type": type(e).__name__}))
-                    audit(ctx, who.user.id, action, res, "error", "upstream_down")  # binding and call-state may disagree
+                    audit(ctx, who.user.id, action, res, "error", "upstream_down")
                     raise ApiError(503, "dependency_down", "The binding could not be put back.") from None
 
             try:
@@ -786,7 +781,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                     out = line_item(item, store.audit_rows(cfg.root), who, _namer(request, who)) if item else None
             except Exception as e:  # the bind is committed: never report failure for it
                 log.error(json.dumps({"event": "bind_response_read_failed", "error_type": type(e).__name__}))
-            if out is None:  # answer from what we hold (stamp unknown)
+            if out is None:
                 out = line_item({**current, "flow": body.flow, "version": body.version}, [], who, _namer(request, who))
                 out["by"] = _namer(request, who)(_actor(who), CHANNEL)
         _emit(cfg, "line.bound", {"line": line_id, "flow": body.flow, "version": body.version})

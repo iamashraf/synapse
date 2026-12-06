@@ -11,12 +11,12 @@ from pathlib import Path
 from .store import connect, next_staff_id, tx
 
 PASSWORD_MIN, PASSWORD_MAX = 12, 256
-ROLES = ("agent", "supervisor", "flow_designer", "admin", "superuser")  # lowest first; flow_designer above supervisor
+ROLES = ("agent", "supervisor", "flow_designer", "admin", "superuser")
 RANK = ROLES
 INVITE_TTL = 24 * 3600
-INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0 O 1 I L; 16 chars of 31 = 79 bits
-LOG_N, R, P = 15, 8, 1  # n = 2**15
-MAXMEM = 64 * 1024 * 1024  # OpenSSL's default 32 MiB refuses n=2**15, r=8
+INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+LOG_N, R, P = 15, 8, 1
+MAXMEM = 64 * 1024 * 1024
 SALT_BYTES = 16
 DISTINCT_MIN = 8
 
@@ -28,7 +28,7 @@ class User:
     role: str
     staff_id: str = ""
     must_change_password: bool = False
-    roles: tuple = ()  # all the roles, highest first; empty means just `role`
+    roles: tuple = ()
 
     @property
     def all_roles(self) -> tuple:
@@ -105,7 +105,7 @@ class Users:
 
     def __init__(self, path: Path):
         self.path = path
-        self.compares = 0  # test hook: how many scrypt comparisons verify() has made
+        self.compares = 0
         self._dummy = make_hash("not a real password")
 
     def raw(self, sql: str, args=()):
@@ -148,7 +148,7 @@ class Users:
 
     def add_user(self, name: str, password: str, role: str, must_change: bool = False, roles=None, demo: bool = False) -> User:
         check_password_rule(fold(name), password)
-        self.norm_roles(role, roles)  # refuse a bad role before the slow hash
+        self.norm_roles(role, roles)
         return self._insert(name, role, make_hash(password), must_change, roles, demo)
 
     def create_invited(self, name: str, role: str, roles=None, demo: bool = False) -> User:
@@ -190,7 +190,7 @@ class Users:
     def activate(self, name: str, code: str, password: str, now: float, before_commit=None) -> str:
         """'ok', 'weak' (the code was right, the password is not: nothing burnt) or 'invalid' (every other failure).
         `before_commit` runs inside the transaction once the password is set: if it raises, nothing is set."""
-        h = make_hash(password) if not password_reasons(name, password) else ""  # the slow hash before the write lock
+        h = make_hash(password) if not password_reasons(name, password) else ""
         with tx(self.path) as c:
             row = c.execute("SELECT id, name, pwhash, disabled FROM users WHERE name=?", (fold(name),)).fetchone()
             inv = c.execute("SELECT code_hash, expires_at FROM invites WHERE user_id=?", (row[0],)).fetchone() if row else None
@@ -225,7 +225,7 @@ class Users:
             return False
         uid = rows[0][0]
         check_password_rule(rows[0][1], password)
-        h = make_hash(password)  # the slow hash before the write lock; a name never changes, so the rule check holds
+        h = make_hash(password)
         with tx(self.path) as c:
             if not c.execute("UPDATE users SET pwhash=?, must_change_password=? WHERE id=? AND (? IS NULL OR pwhash=?)",
                              (h, int(must_change), uid, expect, expect)).rowcount:

@@ -36,9 +36,9 @@ from synapse.ids import HEX32 as CALL_ID
 
 log = logging.getLogger("synapse.console")
 Id = safe(r"[0-9a-f]{32}")
-Stamp = safe(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z", lenient=True)  # RFC 3339 UTC
+Stamp = safe(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z", lenient=True)
 Name = safe(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}", lenient=True, mask=True)
-Reason = safe(r"hangup|caller_left|goodbye|lapse|turn_limit|no_colleague|flow_end|agent_fault|observer_end|staff_end|closed|expired", lenient=True)  # call-state store.END_REASONS
+Reason = safe(r"hangup|caller_left|goodbye|lapse|turn_limit|no_colleague|flow_end|agent_fault|observer_end|staff_end|closed|expired", lenient=True)
 TraceId = safe(r"[0-9a-f]{32}", lenient=True)
 Sha = safe(r"[0-9a-f]{64}")
 Date = safe(r"\d{4}-\d\d-\d\d", lenient=True)
@@ -46,10 +46,9 @@ Chan = safe(r"(?=.{1,16}$)[a-z]+(\+[a-z]+)?", lenient=True)
 # 2**31-1, not 2**53-1: mask_value does not mask ints, and a 13-19 digit card number fits under 2**53 but not under this
 SEQ_MAX = 2 ** 31 - 1
 LIVE_FRAMES = ("call.transcript", "call.transcript_cut", "call.transcript_partial", "call.speaking", "call.ended")
-LIVE_RECHECK = 10.0  # seconds between an agent's access checks on a live view, besides one on every escalation event
-SEEN_MAX = 10_000  # (session, call) views remembered so a poll is not audited again; the oldest drops out and is audited on its next view
-Seq = Annotated[int, Field(strict=True, ge=0, le=SEQ_MAX)]  # strict: a bool or "3" is an error, not a coerced 1 or 3
-# detail items from older rows lack these; a missing or wrong-typed value is null, never an error that drops the line
+LIVE_RECHECK = 10.0
+SEEN_MAX = 10_000
+Seq = Annotated[int, Field(strict=True, ge=0, le=SEQ_MAX)]
 LenientSeq = Annotated[int | None, BeforeValidator(lambda v: v if type(v) is int and 0 <= v <= SEQ_MAX else None)]
 LenientBool = Annotated[bool | None, BeforeValidator(lambda v: v if type(v) is bool else None)]
 Can = safe(r"[a-z]+\.[a-z]+")
@@ -63,13 +62,13 @@ class CallsConfig:
     client: CallState | None
     poll_interval: float = 1.0
     ping_interval: float = 15.0
-    tick: float = 0.5  # how often a stream rechecks its session
+    tick: float = 0.5
     ring_size: int = 1000
     queue_size: int = 256
     max_streams: int = 3
     max_total: int = 50
     backoff_cap: float = 10.0
-    long_poll: float = 0.0  # seconds call-state holds a feed read for a new row; the gateway sets 10 (no 1 s poll then)
+    long_poll: float = 0.0
 
 
 class CallBase(BaseModel):
@@ -86,7 +85,7 @@ class CallBase(BaseModel):
     started_at: Stamp = None
     step_entered_at: Stamp = None
     trace_id: TraceId = None
-    readback: Readback = None  # a confirm step's read-back: "playing" once its audio started, "heard" once it ended
+    readback: Readback = None
 
 
 class CallItem(CallBase):
@@ -132,12 +131,12 @@ class MemoryCounts(BaseModel):
 
 class CallDetail(CallItem):
     trace_ref: safe(r"trace:[0-9a-f]{32}") | None = None
-    trace_url: safe(r"https?://[^\s?#]+") | None = None  # Langfuse deep link; only for calls.watch and only when CONSOLE_TRACE_URL is set
+    trace_url: safe(r"https?://[^\s?#]+") | None = None
     transcript: list[TranscriptItem]
     path: list[PathItem]
     graph_ref: GraphRef | None = None
     ended_reason: Reason = None
-    ended_at: Stamp = None  # null while live, and on an older ended row that has none
+    ended_at: Stamp = None
     memory: MemoryCounts | None = None  # counts of what memory gave the call (call-state's recalled_*), never content
 
 
@@ -158,7 +157,7 @@ class CallActions(BaseModel):
     truncated: bool
 
 
-REFUSAL_ACTIONS = ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "tool_refused", "guard_lock")  # call-state's own copy is pinned equal by a test
+REFUSAL_ACTIONS = ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "tool_refused", "guard_lock")
 RefusalName = Literal["chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "tool_refused", "guard_lock"]
 
 
@@ -187,18 +186,15 @@ class TurnTiming(BaseModel):
     stt_s: list[Seconds] = Field(max_length=8)
     llm_ttft_s: list[Seconds] = Field(max_length=8)
     tts_ttfb_s: list[Seconds] = Field(max_length=8)
-    # the turn's model input tokens: uncached, read from the provider's cache, written to it; None: not measured
     input_tokens: Tokens | None = None
     cache_read_tokens: Tokens | None = None
     cache_creation_tokens: Tokens | None = None
-    cost_usd: float | None = Field(None, ge=0, le=1000)  # the voice model's cost of the turn; None: unpriced or not measured
+    cost_usd: float | None = Field(None, ge=0, le=1000)
 
 
-# The worker's audit row when it compacts an agent's context: action turn.context, the kind in its reason (the chain
-# sink stores only success, refused or error as the outcome, so the outcome is not read).
 CONTEXT_ACTION = "turn.context"
-CONTEXT_KINDS = {"context_budget": "compacted", "summary_failed": "truncated"}  # reason -> kind; truncated: summary failed, oldest turns cut
-CONTEXT_MAX = 100  # markers kept per call, the newest
+CONTEXT_KINDS = {"context_budget": "compacted", "summary_failed": "truncated"}
+CONTEXT_MAX = 100
 
 
 class ContextEvent(BaseModel):
@@ -209,7 +205,7 @@ class ContextEvent(BaseModel):
 class CallTurns(BaseModel):
     call_id: Id
     items: list[TurnTiming]
-    context: list[ContextEvent] = Field(default_factory=list, max_length=CONTEXT_MAX)  # oldest first
+    context: list[ContextEvent] = Field(default_factory=list, max_length=CONTEXT_MAX)
 
 
 class CallList(BaseModel):
@@ -233,8 +229,8 @@ class TranscriptEvent(BaseModel):
     seq: Seq | None = None
     final: bool | None = None
     channel: Chan = None
-    seg: Seg = None  # the live segment this final ends: the page swaps that partial for it
-    truncated: LenientBool = None  # the caller cut the line off; its text is what was played
+    seg: Seg = None
+    truncated: LenientBool = None
     sources: Sources = None
 
 
@@ -390,8 +386,7 @@ def _turns(call_id: str, row: dict) -> dict:
 def _context_events(tools: ToolsConfig, call_id: str) -> list[dict]:
     """The call's context compactions from the worker's audit rows (files and verified chain), oldest first: time and
     kind only. Blocking: run off the event loop. An unreadable chain shows none, and says so in the log.
-    shortcut: every poll re-reads the 2 MB file tails and verifies the whole chain (as the health page does), so an old
-    call's markers can fall out of the tail; upgrade with an index by call id when the trail grows."""
+"""
     rows = list(tail_rows(tools.audit_files))
     try:
         if tools.audit_chain:
@@ -409,11 +404,9 @@ class Watcher:
 
     def __init__(self, calls: CallsConfig, hub: events.EventHub):
         self.client, self.hub = calls.client, hub
-        # shortcut: the seen views live in this process only and are lost on a restart (a restart audits each view again, the
-        # safe direction), move them to a shared store when the console runs more than one process
         self.seen: OrderedDict[tuple[str, str], None] = OrderedDict()
-        self.writing: dict[tuple[str, str, str], asyncio.Future] = {}  # first-view rows being written now
-        self.trail_reads = RateLimit(time.time, limit=20)  # per session, as calls_reads: see trail_read
+        self.writing: dict[tuple[str, str, str], asyncio.Future] = {}
+        self.trail_reads = RateLimit(time.time, limit=20)
 
     async def trail_read(self, request: Request, who: Subject, call_id: str) -> None:
         """The reads that verify the worker's whole audit chain (turns, explain): 20 a minute per session, so reopening a panel
@@ -450,13 +443,13 @@ class Watcher:
         if key in seen:
             seen.move_to_end(key)
             return
-        if (w := self.writing.get(key)) is None:  # a view asking while the first one's row is written waits on that row
+        if (w := self.writing.get(key)) is None:
             w = self.writing[key] = asyncio.ensure_future(self._first(request, who, call_id, action, reason, key))
         await asyncio.shield(w)
 
     async def _first(self, request, who, call_id, action, reason, key) -> None:
         try:
-            await audit_off(request.app.state.ctx, who.user.id, action, request.url.path, "success", reason, call_id=call_id)  # who viewed
+            await audit_off(request.app.state.ctx, who.user.id, action, request.url.path, "success", reason, call_id=call_id)
             self.seen[key] = None  # only after the write: a failed write leaves the next view to be audited
             if len(self.seen) > SEEN_MAX:
                 self.seen.popitem(last=False)
@@ -473,7 +466,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
     async def list_calls(request: Request, state: Literal["live", "ended", "all"] = "live",
                          who: Subject = Depends(require("calls.read"))):
         if not authorize(who.user, "calls.read", {}).allowed:
-            return {"items": [], "next": None}  # call-state carries no owner, so an agent owns nothing
+            return {"items": [], "next": None}
         if hub.cause or client is None:
             raise await asyncio.to_thread(_down, request, who, None, hub.cause or "missing")
         try:
@@ -496,13 +489,13 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
                 row = await client.get_call(call_id)
             if row is None:
                 raise ApiError(404, "not_found", "Nothing was found here.")
-            owner_id = who.user.id if row.get("owner") == who.user.name else None  # call-state names the owner by user name
+            owner_id = who.user.id if row.get("owner") == who.user.name else None
             if not authorize(who.user, "calls.read", {"owner_id": owner_id}).allowed:
                 raise ApiError(404, "not_found", "Nothing was found here.")  # not yours, or no owner: same answer as no such call
             out = CallDetail.model_validate({**row, "can": _can(who.user), "trace_ref": None,
                                              "transcript": [{**t, "flag": None} for t in row.get("transcript", [])]},
                                             context={"call_id": call_id})
-            out.trace_ref = f"trace:{out.trace_id}" if out.trace_id else None  # only from the validated id, never invented
+            out.trace_ref = f"trace:{out.trace_id}" if out.trace_id else None
             out.trace_url = trace_link(who.user, out.trace_id)
             out = out.model_dump()
         except (CallStateDown, ValidationError, TypeError, AttributeError) as e:
@@ -601,8 +594,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
                     sub.wake.clear()
                     drained = sub.drain()
                     mine = [ev for ev in drained if ev.kind == "reset" or ev.data.get("id") == call_id]
-                    # access is checked again before any frame of this batch, for every viewer: on an escalation of the call
-                    # and every LIVE_RECHECK seconds, so a lost offer or a lost role never lets another frame out
+                    # access is rechecked before every batch: on an escalation of the call and every LIVE_RECHECK seconds
                     if any(ev.kind == "escalation" for ev in mine) or time.monotonic() - checked >= LIVE_RECHECK:
                         checked = time.monotonic()
                         allowed = await still_allowed()
@@ -633,7 +625,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
                 hub.unsubscribe(sub)
                 lease.release()
 
-        def end() -> None:  # also when the body never starts: unsubscribe and release are idempotent
+        def end() -> None:
             hub.unsubscribe(sub)
             lease.release()
 
@@ -652,7 +644,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
             try:
                 sub, replay, reset = hub.subscribe(last, invalid)
                 if len(replay) <= calls.queue_size:
-                    sub.frames[:0] = replay  # ahead of any live frame delivered while this generator yields
+                    sub.frames[:0] = replay
                 yield "retry: 2000\n\n"
                 if reset:
                     yield _sse(events.Event(None, "reset", {}))

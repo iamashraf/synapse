@@ -41,7 +41,7 @@ def _checked(key: str, v: Any) -> Any:
 
 def mask_value(v: Any, key: str | None = None) -> Any:
     if key == "flag":
-        return None  # always null this milestone
+        return None
     if key in FORMATS:
         return _checked(key, v)
     if isinstance(v, str):
@@ -73,7 +73,7 @@ def mask_doc_capped(text: str) -> str:
 
 Masked = Annotated[str, AfterValidator(mask_capped)]
 DocMasked = Annotated[str, AfterValidator(mask_doc_capped)]
-Safe = Annotated[str, _Safe(None)]  # a bare marker: check_models refuses it (no pattern)
+Safe = Annotated[str, _Safe(None)]
 
 
 def safe(pattern: str, *, lenient: bool = False, mask: bool = False):
@@ -103,7 +103,7 @@ def _bare_str(ann) -> bool:
     if ann is str:
         return True
     if isinstance(ann, type) and issubclass(ann, BaseModel):
-        return False  # checked as a model of its own
+        return False
     return any(_bare_str(a) for a in typing.get_args(ann))
 
 

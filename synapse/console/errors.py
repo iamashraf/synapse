@@ -11,7 +11,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 log = logging.getLogger("synapse.console")
 
-# status -> (code, plain-words message) for errors raised without an ApiError
 DEFAULTS = {
     400: ("bad_request", "The request is not valid."),
     401: ("unauthorized", "Sign in to continue."),
@@ -80,5 +79,5 @@ def install(app: FastAPI, secure) -> None:
         # type name only: never the exception text, the query, headers or cookies
         response = error_response(500, "internal_error", "Something went wrong on our side.", event="unhandled_error",
                                   method=request.method, path=request.url.path, error_type=type(exc).__name__)
-        secure(request.url.path, response.headers)  # ServerErrorMiddleware sits outside our middleware
+        secure(request.url.path, response.headers)
         return response

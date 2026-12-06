@@ -28,7 +28,7 @@ LineId = safe(r"[A-Za-z0-9_-]{1,64}")
 class ShadowedLine(BaseModel):
     line: LineId
     reason: Literal["line_id", "number"]
-    reaches: LineId  # the flows/ line that gets the callers
+    reaches: LineId
 
 
 class ShadowedLines(BaseModel):
@@ -79,7 +79,7 @@ def make_adopter(client: CallState, hub, cfg: FlowsConfig):
         v = entry.versions.get(version) if entry else None
         if v is None:
             return AdoptResult(False, "unknown_version")
-        r = run(client.reload_flows())  # P1: re-read, verify, adopt now
+        r = run(client.reload_flows())
         if not isinstance(r, dict) or not isinstance(r.get("lines"), dict):
             raise CallStateDown("shape")
         ok = r.get("verified") is True and any(

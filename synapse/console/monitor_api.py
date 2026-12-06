@@ -139,7 +139,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def team(request: Request, who: Subject = Depends(require(ACTION))):
         return await fetch(request, who, lambda raw, ctx, me: TeamView.model_validate({
             "server_time": raw["server_time"], "members": scoped(ctx, me, raw["members"]), "queues": raw["queues"],
-            "metrics": raw.get("metrics") or {}}))  # an older call-state sends none: the tiles show no data
+            "metrics": raw.get("metrics") or {}}))
 
     @r.get("/queue/overview", response_model=QueueView)
     async def queue(request: Request, who: Subject = Depends(require(ACTION))):

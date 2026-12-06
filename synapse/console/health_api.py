@@ -1,7 +1,7 @@
 """Fleet health: GET /api/health/fleet?days=N (cost.read: supervisor). Per day, agent and prompt version: calls, cost, first
 audio p50/p95, and the share of calls with a refusal, a guard hit, a hand-off or a missed first-token deadline.
 
-Three own stores, no Langfuse (a trace store can be lost and is shared with other services): call-state's per call facts
+Three own stores: call-state's per call facts
 (callstate/health_calls.py: audit counts, turn timings, attribution to the call's last pinned agent and version), the usage
 file (cost_api: cost per call, budget breach = a call whose priced cost passes CALL_COST_BUDGET_USD) and the tools audit
 rows `turn.model first_token_deadline`. Numbers, closed names and call ids only. A source that is off or down leaves its
@@ -34,19 +34,19 @@ log = logging.getLogger("synapse.console")
 
 
 class HealthRow(BaseModel):
-    day: str  # UTC date of the call's start
+    day: str
     agent: str | None  # null: the call has no audit row that names its prompt
     version: str | None
     calls: int
-    turns: int  # agent turns that carry timings
+    turns: int
     cost_usd: float | None  # null: no call of the bucket has a usage line, or one is unpriced
-    cost_calls: int  # calls of the bucket with a usage line
-    budget_breaches: int  # calls whose priced cost passes budget_usd
-    first_audio_p50_s: float | None  # end of the caller's speech to the agent's first audio; nearest rank
+    cost_calls: int
+    budget_breaches: int
+    first_audio_p50_s: float | None
     first_audio_p95_s: float | None
-    refusal_rate: float  # share of calls with at least one refused row
-    guard_rate: float  # ... with an input guard flag
-    handoff_rate: float  # ... with an allowed hand-off
+    refusal_rate: float
+    guard_rate: float
+    handoff_rate: float
     deadline_rate: float | None  # ... with a missed first-token deadline; null when the audit rows are not readable
 
 
@@ -61,17 +61,17 @@ class WorstTurn(BaseModel):
 
 
 class Evidence(BaseModel):
-    calls: str  # ok | off | unavailable
-    cost: str  # ok | off | unavailable
-    deadlines: str  # ok | off | unreadable
+    calls: str
+    cost: str
+    deadlines: str
 
 
 class FleetHealth(BaseModel):
     days: int
     budget_usd: float
     evidence: Evidence
-    rows: list[HealthRow]  # newest day first, then agent, version
-    worst_turns: list[WorstTurn]  # slowest first audio in the window, each with the call to open
+    rows: list[HealthRow]
+    worst_turns: list[WorstTurn]
 
 
 def _pct(xs: list[float], p: float) -> float | None:

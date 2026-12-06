@@ -1,18 +1,13 @@
 """Explain one call: GET /api/calls/{id}/explain (calls.watch). Per agent turn, why the AI did what it did.
 
-One assembler joins sources the console already reads, joined on the call id; it copies no data model:
-- call-state's call detail: the agent's transcript turns (seq, time and, for a fixed line code said, its name; never the
-  words), the flow path, the turn timings and the voice model's cost of each turn, each answer's retrieval grounding and the
-  memory counts;
-- call-state's decision rows (callstate/explain.py): checks, hand-offs, joins, holds, guard locks and card acts with their reason, the
-  guard rules that fired and the prompt and flow pin the agent acted on;
-- the agent worker's audit trail (the tools audit files and the verified worker chain, as the turns panel reads them): tool
-  outcomes, turn faults, context compactions, LangGraph faults and which flow engine ran the call;
-- the cost ledger (cost_api): the whole call by role. Memory facts per turn are not recorded anywhere the console can
-  read, so they are not shown per turn;
-- the observers' coverage and the post-call review (callstate/observer_routes.py, inside the decision read): per line,
-  which observer judged it and which did not (failed, timed out, dropped, capped, no prompt, no model, off); a line no
-  observer reported on reads "not_reported", and an observer with no report at all reads "not_running".
+One assembler joins four sources on the call id and copies no data model:
+- call-state's call detail: transcript turns (seq, time, a fixed line code's name, never the words), flow path, turn
+  timings and cost, retrieval grounding, memory counts;
+- call-state's decision rows (callstate/explain.py): checks, hand-offs, joins, holds, guard locks, card acts, the
+  prompt and flow pin, and the observers' coverage and post-call review (callstate/observer_routes.py);
+- the agent worker's audit trail (tools audit files and the verified chain): tool outcomes, turn faults, context
+  compactions, LangGraph faults and the flow engine;
+- the cost ledger (cost_api): the whole call by role.
 
 A decision, a worker row, a step or a timing belongs to the first agent turn at or after its time (what led up to that
 answer); one after the last answer goes in a last group with seq null. Times are `...Z` strings (call-state's to the second,
@@ -39,7 +34,6 @@ from .tools_api import ToolsConfig, _chain_iter, tail_rows
 
 log = logging.getLogger(__name__)
 
-# call-state's copy (callstate/explain.py) is pinned equal by a test
 EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "joined", "guard_flag",
                    "tool_refused", "request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card",
                    "order_card", "take_over", "flow")
@@ -47,9 +41,8 @@ Action = Literal[EXPLAIN_ACTIONS]
 LenientSha = safe(r"[0-9a-f]{64}", lenient=True)
 FlowPin = safe(r"[A-Za-z0-9_.-]{1,64}@[A-Za-z0-9_.-]{1,32}", lenient=True)
 Rule = safe(r"[a-z][a-z0-9_]{0,63}")
-# the worker's audit rows shown beside call-state's decisions; flow.engine names the call's engine instead
 WORKER_ACTIONS = ("tools.call", "turn.model", "turn.output", "turn.context", "flow.graph")
-WORKER_MAX = 200  # rows per call, the oldest
+WORKER_MAX = 200
 ENGINES = {"engine_direct": "direct", "engine_langgraph": "langgraph"}
 
 
@@ -57,8 +50,8 @@ class WorkerEvent(BaseModel):
     at: Stamp = None
     action: Literal[WORKER_ACTIONS]
     outcome: Literal["success", "refused", "error"]
-    reason: Masked | None = None  # a closed code
-    tool: Name = None  # tools.call: the tool's name; null when the row named none
+    reason: Masked | None = None
+    tool: Name = None
 
 
 class Decision(BaseModel):
@@ -67,7 +60,7 @@ class Decision(BaseModel):
     outcome: Name = None
     reason: Masked | None = None
     rules: list[Rule] = Field(default_factory=list, max_length=32)
-    step: Name = None  # the step this act moved the call to
+    step: Name = None
     policy_sha256: LenientSha = None
 
 
@@ -92,12 +85,11 @@ class Grounding(BaseModel):
     status: Literal["answered", "refused_below_floor"]
     gate_score: float | None = Field(None, ge=0, le=1)
     sources: list[Source] = Field(max_length=6)
-    checks: Checks | None = None  # the knowledge worker's output checks; null on a line from before they were sent
+    checks: Checks | None = None
 
 
 LineObserver = Literal["guard", "sentiment", "quality"]
 LINE_OBSERVERS = ("guard", "sentiment", "quality")
-# callstate/observer_routes.py STATUSES, plus not_reported: the line was due a judgement and nothing came back
 CoverageStatus = Literal["ok", "error", "timeout", "dropped", "spend_cap", "cap_unreadable", "no_prompt", "no_model", "off",
                          "not_reported"]
 ObserverState = Literal["ok", "partial", "not_running", "off", "no_prompt", "no_model", "spend_cap", "cap_unreadable", "failing",
@@ -106,7 +98,7 @@ ObserverState = Literal["ok", "partial", "not_running", "off", "no_prompt", "no_
 
 class Observed(BaseModel):
     observer: LineObserver
-    seq: int  # the transcript line it judged (or was due to)
+    seq: int
     status: CoverageStatus
 
 
@@ -139,29 +131,28 @@ class PostCallReview(BaseModel):
 
 
 class ExplainTurn(BaseModel):
-    seq: int | None  # the agent line's seq; null: what came after the last answer
+    seq: int | None
     at: Stamp = None
-    prompt: PromptPin | None  # the newest pin at or before this turn's answer; null before the first pinned decision
+    prompt: PromptPin | None
     steps: list[PathItem]
     decisions: list[Decision]
     worker: list[WorkerEvent]
-    line: Name = None  # the fixed line code said as this reply (model_trouble), by its name; null: the model's own words
+    line: Name = None
     grounding: Grounding | None
     timing: TurnTiming | None
-    observed: list[Observed] = Field(default_factory=list)  # the observers per line of this turn: the caller lines and the answer
+    observed: list[Observed] = Field(default_factory=list)
 
 
 class CallExplain(BaseModel):
     call_id: Id
     turns: list[ExplainTurn]
     decisions: Literal["ok", "truncated", "unavailable"]
-    worker: Literal["ok", "truncated", "unavailable", "off"]  # off: this console reads no worker trail
-    engine: Literal["direct", "langgraph"] | None = None  # the flow engine that ran the call; null: no flow, or not recorded
-    memory: MemoryCounts | None = None  # for the whole call: memory facts used per turn are not recorded
-    cost: CostReport | None = None  # for the whole call by role; null when the ledger cannot be read
-    # per observer; null when call-state's decision read is unavailable (then nothing is known about the observers)
+    worker: Literal["ok", "truncated", "unavailable", "off"]
+    engine: Literal["direct", "langgraph"] | None = None
+    memory: MemoryCounts | None = None
+    cost: CostReport | None = None
     observers: list[ObserverSummary] | None = None
-    review: PostCallReview | None = None  # the post-call review; null: none was reported (see observers, reviewer)
+    review: PostCallReview | None = None
 
 
 masking.check_models([CallExplain])  # at import: a free-text field nobody marked stops the gateway from starting
@@ -202,7 +193,7 @@ def _summary(name: str, statuses: list[str], expected: int) -> dict:
     if expected == 0:
         state = "idle"
     elif not reported:
-        state = "not_running"  # the service was down, not deployed, or could not write (no observer certificate)
+        state = "not_running"
     elif all(s == "ok" for s in statuses):
         state = "ok"
     elif len(set(reported)) == 1 and reported[0] in ("off", "no_prompt", "no_model", "spend_cap", "cap_unreadable") \
@@ -235,8 +226,7 @@ def observer_view(call: dict, found: dict | None) -> tuple[list[dict] | None, di
 def worker_rows(tools: ToolsConfig, call_id: str) -> dict:
     """{"state", "items", "engine"}: the call's rows from the worker's audit files and verified chain, oldest first. Blocking:
     run off the event loop. A chain that fails its check or cannot be read shows none of its rows, and says so.
-    shortcut: re-reads the file tails and verifies the whole chain per read, as the turns panel does; upgrade with an index
-    by call id when the trail grows."""
+"""
     if not tools.audit_files and not tools.audit_chain:
         return {"state": "off", "items": [], "engine": None}
     rows, state = [(r.get("resource"), r) for r in tail_rows(tools.audit_files)], "ok"
@@ -266,7 +256,6 @@ def assemble(call_id: str, src: dict) -> dict:
     rows = [r for r in (found or {}).get("items") or [] if isinstance(r, dict) and r.get("action") in EXPLAIN_ACTIONS]
     by_turn, steps, done = _group(rows, ends), _group(call.get("path") or [], ends), _group(worker["items"], ends)
     observers, covered, review, due = observer_view(call, found)
-    # a line belongs to the first answer at or after it (its own answer for an agent line), else the last group
     seqs = [a["seq"] for a in answers]
     per_turn: list[list[dict]] = [[] for _ in range(len(answers) + 1)]
     for o, seq in due if covered is not None else []:
@@ -277,9 +266,8 @@ def assemble(call_id: str, src: dict) -> dict:
     for i, group in enumerate(by_turn):
         seq = answers[i]["seq"] if i < len(answers) else None
         if seq is None and not group and not steps[i] and not done[i] and not per_turn[i]:
-            continue  # nothing after the last answer
+            continue
         for r in group:
-            # the agent keeps its prompt until a pinned row says otherwise; a join names the new agent's own pin, or none (a studio agent)
             pin = _pin(r) if (r["action"], r.get("outcome")) == ("joined", "allowed") else _pin(r) or pin
         turns.append({"seq": seq, "at": answers[i]["at"] if seq is not None else None, "prompt": pin, "steps": steps[i],
                       "decisions": group, "worker": done[i], "line": lines.line_id(answers[i].get("text")) if seq is not None else None,
@@ -296,7 +284,7 @@ def _cost(call_id: str) -> dict | None:
     try:
         return cost_api.call_report(call_id)
     except ApiError:
-        return None  # the ledger is not configured or unreadable: the drawer shows the rest
+        return None
 
 
 def build_router(calls: CallsConfig, watcher: Watcher, tools: ToolsConfig = ToolsConfig()) -> APIRouter:

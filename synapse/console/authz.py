@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from .routes_table import HOME, NAV, NAV_GROUPS, ROLE_ACTIONS as ACTIONS, ROLE_PERMISSIONS
 from .users import RANK, User
 
-OWN_ONLY = {("agent", "calls.read")}  # allowed only on a resource the subject owns
+OWN_ONLY = {("agent", "calls.read")}
 
 
 @dataclass(frozen=True)
@@ -47,8 +47,8 @@ def authorize(subject: User | None, action: str, resource: dict | None = None) -
     return Decision(True, "role_allows")
 
 
-CREATES = {"superuser": ("admin",), "admin": ("supervisor", "flow_designer"), "supervisor": ("agent",)}  # flow_designer creates nobody
-CONTROLS = CREATES  # disable / enable (no role resets another user's password)
+CREATES = {"superuser": ("admin",), "admin": ("supervisor", "flow_designer"), "supervisor": ("agent",)}
+CONTROLS = CREATES
 
 
 def highest(roles) -> str:

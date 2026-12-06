@@ -28,16 +28,16 @@ from .errors import ApiError
 from .throttle import RateLimit
 
 log = logging.getLogger("synapse.console")
-EID = re.compile(r"[0-9a-f]{12}")  # call-state's escalation id: secrets.token_hex(6)
+EID = re.compile(r"[0-9a-f]{12}")
 ACTION = "desk.handle"
-QID = r"^[a-z0-9_-]{1,32}$"  # call-state's queue id shape
+QID = r"^[a-z0-9_-]{1,32}$"
 TRANSFER = "agent.transfer"
 UNKNOWN = "The transfer result is not known. Trying again is safe: it never moves the call twice."
-SENT = {"ReadTimeout", "ReadError", "RemoteProtocolError", "json", "shape"}  # CallStateDown causes after the request went out
-NOT_NOW = "This call cannot be transferred right now."  # the transfer routes' words for any other refusal: call-state's never travel on
+SENT = {"ReadTimeout", "ReadError", "RemoteProtocolError", "json", "shape"}
+NOT_NOW = "This call cannot be transferred right now."
 
 
-class HeartbeatOut(BaseModel):  # the web reads the presence from this reply; anything else upstream adds is dropped
+class HeartbeatOut(BaseModel):
     ok: bool
     presence: Literal["ready", "not_ready", "offline", "reserved", "on_call", "wrap_up"] | None
     reason: str | None
@@ -53,7 +53,7 @@ class Monitor(BaseModel):
     mode: Literal["listen", "whisper"]
 
 
-class Say(BaseModel):  # the same cap as call-state's; the text is shown to the chat customer as a person line (never spoken), so no control or invisible characters
+class Say(BaseModel):  # shown to the chat customer as a person line (never spoken): no control or invisible characters
     model_config = ConfigDict(extra="forbid")
     text: str = Field(max_length=1000)
 
@@ -77,7 +77,7 @@ class TransferOut(BaseModel):
     eid: str = Field(pattern=r"^[0-9a-f]{12}$")
     state: Literal["queued", "transferred"]
     qid: str = Field(pattern=QID)
-    name: str | None = Field(None, max_length=64)  # None when the queue was removed since
+    name: str | None = Field(None, max_length=64)
 
 
 class Target(BaseModel):
@@ -94,7 +94,7 @@ class Targets(BaseModel):
 class HandledItem(BaseModel):
     """One row of My calls, as call-state's /staff/escalations/handled sends it: no eid, customer, reason or summary text.
     A field call-state adds is dropped here, never passed on."""
-    call: masking.safe(r"[0-9a-f]{4}")  # the call id's last 4
+    call: masking.safe(r"[0-9a-f]{4}")
     channel: Literal["voice", "chat"]
     line: Name = None
     at: Stamp = None
@@ -104,7 +104,7 @@ class HandledItem(BaseModel):
     taken_over: StrictBool
     not_connected: StrictBool
     summary: StrictBool
-    transferred_to: masking.safe(r"[A-Za-z0-9][A-Za-z0-9 _.:&'-]{0,63}", lenient=True, mask=True) = None  # a queue name: staff text with spaces
+    transferred_to: masking.safe(r"[A-Za-z0-9][A-Za-z0-9 _.:&'-]{0,63}", lenient=True, mask=True) = None
 
 
 class HandledPage(BaseModel):
@@ -149,7 +149,7 @@ def desk_history(out):
 
 
 def _down(*a) -> ApiError:
-    e = _calls_down(*a)  # calls_api's wording is about live calls
+    e = _calls_down(*a)
     if e.code == "not_configured":
         e.message = "The agent desk is not configured on this server; check the staff token setting."
     elif e.code == "dependency_down":
@@ -157,19 +157,19 @@ def _down(*a) -> ApiError:
     return e
 
 
-RID = re.compile(r"[0-9a-f]{16}")  # call-state's review id: secrets.token_hex(8)
+RID = re.compile(r"[0-9a-f]{16}")
 
 
 class Claim(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    version: StrictInt = Field(ge=1)  # the version read: a claim on a changed review is refused
+    version: StrictInt = Field(ge=1)
 
 
 class Decide(BaseModel):
     model_config = ConfigDict(extra="forbid")
     outcome: Literal["approve", "reject", "edit"]
     version: StrictInt = Field(ge=1)
-    card: str | None = Field(None, pattern=r"^card-[0-9]{1,2}$")  # edit only: one of the caller's own card handles
+    card: str | None = Field(None, pattern=r"^card-[0-9]{1,2}$")
 
 
 class Coach(BaseModel):
@@ -179,9 +179,9 @@ class Coach(BaseModel):
 
 class Correct(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    field: Literal["card"]  # the one captured field a person may correct today: the pending action's card
+    field: Literal["card"]
     value: str = Field(pattern=r"^card-[0-9]{1,2}$")
-    current: str = Field(pattern=r"^card-[0-9]{1,2}$")  # the card the person saw: a changed one is refused
+    current: str = Field(pattern=r"^card-[0-9]{1,2}$")
 
 
 def build_router(calls: CallsConfig) -> APIRouter:
@@ -197,7 +197,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
         try:
             out = await client.desk(method, path, who.user.name, body, who.user.role if role is None else role, who.user.staff_id)
         except Refused as e:
-            log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))  # call-state's ref, for its log
+            log.info(json.dumps({"event": "desk_refused", "code": e.code, "upstream_ref": e.ref}))
             if audited:
                 await asyncio.to_thread(_outcome, request, who, audited, "refused", "denied", call_id)
             raise ApiError(e.status, e.code, e.message) from None
@@ -217,18 +217,15 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def presence(body: Presence, request: Request, who: Subject = Depends(require(ACTION))):
         return await proxy(request, who, "PUT", "/staff/presence", body.model_dump(exclude_unset=True), "agent.presence")
 
-    # Beats and leavings have their own per-session limits, off the shared 30: every console tab beats every 15 s.
-    # 40 = 8 tabs x 4 beats a minute + 8 for the at-once beats of reloads and closes; 10 leavings = 8 tabs closing at once + 2
     tabs = "Too many console tabs are open for this sign-in. Close some and try again."
     beats, leavings = (RateLimit(time.time, limit=40), tabs), (RateLimit(time.time, limit=10), tabs)
 
     @r.post("/heartbeat", response_model=HeartbeatOut)
     async def heartbeat(request: Request, body: Page | None = None, who: Subject = Depends(require(ACTION, beats))):
-        return await proxy(request, who, "POST", "/staff/heartbeat", body.model_dump() if body else None)  # not audited, as in call-state: one row every few seconds
+        return await proxy(request, who, "POST", "/staff/heartbeat", body.model_dump() if body else None)
 
     @r.post("/leaving")
     async def leaving(request: Request, body: Page | None = None, who: Subject = Depends(require(ACTION, leavings))):
-        # the desk page's pagehide: once per close, so audited here (call-state does not audit it, like the heartbeat)
         await proxy(request, who, "POST", "/staff/leaving", body.model_dump() if body else None, audited="agent.leaving")
         return {"ok": True}
 
@@ -264,22 +261,19 @@ def build_router(calls: CallsConfig) -> APIRouter:
 
     @r.post("/escalations/{eid}/end")
     async def end(eid: str, request: Request, body: HandBack | None = None, who: Subject = Depends(require(ACTION))):
-        # hand the call back to the AI and move the agent to wrap-up; only the owner's live escalation (call-state's check).
-        # With a body: the closed summary the assistant reads next and the disposition, saved with the hand-back
         return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/hand_back", body.model_dump() if body else None,
                            audited="agent.end")
 
     @r.post("/escalations/{eid}/end-call")
     async def end_call(eid: str, request: Request, who: Subject = Depends(require(ACTION))):
-        # end the call for the caller; only the owner's live escalation (call-state's check). The agent moves to wrap-up
         return await proxy(request, who, "POST", f"/staff/escalations/{eid_of(eid)}/end_call", audited="agent.end_call")
 
     @r.get("/escalations/{eid}/transfer-targets", response_model=Targets)
     async def transfer_targets(eid: str, request: Request, who: Subject = Depends(require("desk.transfer"))):
         try:
-            out = await proxy(request, who, "GET", f"/staff/escalations/{eid_of(eid)}/transfer_targets", action="desk.transfer")  # a read: not audited
+            out = await proxy(request, who, "GET", f"/staff/escalations/{eid_of(eid)}/transfer_targets", action="desk.transfer")
         except ApiError as x:
-            if x.code in REFUSALS:  # a call-state refusal, not the console's own 404 or 503
+            if x.code in REFUSALS:
                 x.message = NOT_NOW
             raise
         try:
@@ -287,7 +281,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
         except ValidationError:
             raise await asyncio.to_thread(_down, request, who, None, "down", "desk.transfer") from None
 
-    transfers = RateLimit(time.time, limit=5)  # per session: below call-state's 10 and the app's 30, so the desk sees this message
+    transfers = RateLimit(time.time, limit=5)
 
     @r.post("/escalations/{eid}/transfer", response_model=TransferOut)
     async def transfer(eid: str, body: TransferIn, request: Request, who: Subject = Depends(require("desk.transfer"))):
@@ -308,7 +302,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
                            headers={"Retry-After": "60"} if e.status == 429 else None) from None
         except (CallStateDown, ValidationError) as e:
             log.warning(json.dumps({"event": "desk_upstream_failed", "error_type": type(e).__name__}))
-            if isinstance(e, ValidationError) or str(e) in SENT:  # call-state may have moved the call
+            if isinstance(e, ValidationError) or str(e) in SENT:
                 await asyncio.to_thread(_outcome, request, who, TRANSFER, "failure", "outcome unknown", resource=res)
                 raise ApiError(503, "outcome_unknown", UNKNOWN) from None
             raise await asyncio.to_thread(_down, request, who, None, _cause(e), TRANSFER, res) from None
@@ -328,7 +322,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
     def supervisor(who: Subject) -> str:
         return "supervisor" if "supervisor" in who.user.all_roles else ""  # fail closed: call-state refuses anything else
 
-    mon = APIRouter()  # full paths, beside the /api/agent ones
+    mon = APIRouter()
 
     @mon.post("/api/calls/{call_id}/monitor")
     async def monitor_start(call_id: str, body: Monitor, request: Request, who: Subject = Depends(require("calls.monitor"))):
@@ -337,8 +331,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
 
     @mon.post("/api/calls/{call_id}/take-over")
     async def take_over(call_id: str, request: Request, who: Subject = Depends(require("calls.take_over"))):
-        # the taker's name and team come from the console's own records, never the browser; the answer is accept's handoff
-        if not CALL_ID.fullmatch(call_id):  # call-state's answer for an unknown call: malformed and unknown look the same
+        if not CALL_ID.fullmatch(call_id):
             raise ApiError(409, "take_over_refused", "This call cannot be taken over.")
         team = request.app.state.ctx.users.team_of(who.user.id)
         body = {"display_name": who.user.name[:64], "team": team[1][:32] if team else None}
@@ -353,8 +346,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def monitor_stop(call_id: str, request: Request, who: Subject = Depends(require("calls.monitor"))):
         return await proxy(request, who, "DELETE", f"/staff/calls/{call_of(call_id)}/monitor", None, "monitor.stop", supervisor(who), call_id=call_of(call_id))
 
-    calls_reads = RateLimit(time.time, limit=20)  # per session: paging a few times a minute; a GET skips the shared write limit
-    # shortcut: first views live in this process only (a restart audits a view again, the safe direction), as calls_api's
+    calls_reads = RateLimit(time.time, limit=20)
     calls_seen: OrderedDict[str, None] = OrderedDict()
 
     @r.get("/calls", response_model=HandledPage)
@@ -372,7 +364,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
             raise await asyncio.to_thread(_down, request, who, None, "down", action) from None
         key = hashlib.sha256(who.sid.encode()).hexdigest()  # the session's hash, never in the row
         if key not in calls_seen:
-            await audit_off(ctx, who.user.id, action, request.url.path, "success", "ok")  # a failed write is a 503: nothing is returned
+            await audit_off(ctx, who.user.id, action, request.url.path, "success", "ok")
             calls_seen[key] = None
             if len(calls_seen) > SEEN_MAX:
                 calls_seen.popitem(last=False)
@@ -380,9 +372,9 @@ def build_router(calls: CallsConfig) -> APIRouter:
 
     @r.get("/aside")
     async def aside(request: Request, who: Subject = Depends(require(ACTION))):
-        return await proxy(request, who, "GET", "/staff/escalations/aside")  # polled while on a call: not audited, like the heartbeat
+        return await proxy(request, who, "GET", "/staff/escalations/aside")
 
-    routing = APIRouter(prefix="/api/routing")  # the routing mode setting for admins and supervisors, through the same proxy
+    routing = APIRouter(prefix="/api/routing")
 
     @routing.get("/mode")
     async def routing_read(request: Request, who: Subject = Depends(require("routing.mode"))):
@@ -392,8 +384,6 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def routing_save(body: RoutingMode, request: Request, who: Subject = Depends(require("routing.mode"))):
         return await proxy(request, who, "PUT", "/staff/routing/mode", body.model_dump(), "routing.mode")
 
-    # staff review of a pending action (HITL): the console authorises approvals.decide and vouches the role; call-state's rule
-    # narrows it per tool (its approvers), runs the claim's compare-and-set and the decision. Bodies are closed codes and handles.
     def approver(who: Subject) -> str:
         roles = who.user.all_roles
         return ",".join(r for r in ("agent", "supervisor") if r in roles)  # every approver role held (call-state matches any); "" fails closed
@@ -407,7 +397,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
 
     @appr.get("/api/approvals")
     async def approvals(request: Request, who: Subject = Depends(require("approvals.decide"))):
-        return await proxy(request, who, "GET", "/staff/approvals", None, None, approver(who))  # polled by the desk: not audited
+        return await proxy(request, who, "GET", "/staff/approvals", None, None, approver(who))
 
     @appr.post("/api/approvals/{rid}/claim")
     async def approval_claim(rid: str, body: Claim, request: Request, who: Subject = Depends(require("approvals.decide"))):
@@ -424,11 +414,9 @@ def build_router(calls: CallsConfig) -> APIRouter:
         return await proxy(request, who, "POST", f"/staff/calls/{call_of(call_id)}/coach", body.model_dump(), "call.coach",
                            supervisor(who), call_id=call_of(call_id))
 
-    # a person corrects a captured field of the assistant's pending action (HITL phase 4): call-state validates it as the AI's
-    # request is validated and the caller hears the new detail read back before anything runs
     @appr.get("/api/calls/{call_id}/correction")
     async def correction(call_id: str, request: Request, who: Subject = Depends(require("calls.correct"))):
-        return await proxy(request, who, "GET", f"/staff/calls/{call_of(call_id)}/correction", None, None, approver(who))  # polled: not audited
+        return await proxy(request, who, "GET", f"/staff/calls/{call_of(call_id)}/correction", None, None, approver(who))
 
     @appr.post("/api/calls/{call_id}/correct")
     async def correct(call_id: str, body: Correct, request: Request, who: Subject = Depends(require("calls.correct"))):
@@ -436,7 +424,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
                            approver(who), call_id=call_of(call_id))
 
     r.routes.extend(mon.routes)
-    r.routes.extend(routing.routes)  # full paths: they sit beside the /api/agent ones
+    r.routes.extend(routing.routes)
     r.routes.extend(appr.routes)
     return r
 

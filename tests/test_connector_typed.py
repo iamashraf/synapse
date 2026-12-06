@@ -1,0 +1,195 @@
+"""Typed connector tools: the runner behind the adapter (typed input, declared result fields, read-only retry, TOOL_UNAVAILABLE)."""
+import asyncio
+import json
+import threading
+import time
+
+import pytest
+from fake_llm import call, say
+from session_harness import harness, lost_card_harness
+
+from console_fixtures import PW, Env
+from synapse.console.audit import JsonlAudit
+from synapse.console.tools_api import ToolsConfig, load_connectors
+from synapse.egress.proxy import Policy, open_servers
+from synapse.workers import connector_tools, lines
+from test_connector_tools import OPEN, audit_rows, connector_flows, listed, move, run
+
+HOST = "crm.example.com"
+OK = json.dumps({"customer": {"tier": "gold", "name": "Bea card 4111 1111 1111 1111", "visits": 7}, "secret": "s3cr3t-token"})
+
+
+class World:
+    """A fake JSON host behind the real egress proxy. `replies` is a list of (status, body), one per request; the last repeats."""
+
+    def __init__(self, *replies):
+        self.replies, self.hits, self.loop, self.ready = list(replies) or [("200 OK", OK)], [], asyncio.new_event_loop(), threading.Event()
+        threading.Thread(target=self.loop.run_until_complete, args=(self.main(),), daemon=True).start()
+        self.ready.wait(5)
+
+    async def main(self):
+        async def host(r, w):
+            line = (await r.readline()).decode()
+            while (await r.readline()) not in (b"\r\n", b""):
+                pass
+            self.hits.append(line.split()[1])
+            status, body = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+            w.write(f"HTTP/1.0 {status}\r\nContent-Type: application/json\r\n\r\n{body}".encode())
+            await w.drain()
+            w.close()
+        self.srv = await asyncio.start_server(host, "127.0.0.1", 0)
+        self.port = self.srv.sockets[0].getsockname()[1]
+
+        async def local(h, p):
+            return "127.0.0.1"
+        self.proxy = (await open_servers(Policy(frozenset({(HOST, self.port)})), "127.0.0.1", 0, resolver=local))[0]
+        self.proxy_port = self.proxy.sockets[0].getsockname()[1]
+        self.ready.set()
+        await asyncio.Event().wait()
+
+
+def setup(tmp_path, monkeypatch, *replies, **conn):
+    """A typed, active lookup_crm tool on the fake host; returns the world."""
+    tmp_path.mkdir(exist_ok=True)
+    w = World(*replies)
+    f = tmp_path / "connectors.json"
+    entry = {"id": "crm", "host": HOST, "port": w.port, "scheme": "http", "path": "/customers/{cid}", "max_bytes": 2000, "timeout": 2,
+             "data_class": "public", "min_tier": "unverified", "description": "Look up a customer's tier.",
+             "params": {"cid": {"pattern": "C[0-9]{4}", "description": "The customer id."}},
+             "result": {"tier": {"path": "customer.tier", "type": "string"}, "name": {"path": "customer.name", "type": "string"},
+                        "visits": {"path": "customer.visits", "type": "integer"}}, **conn}
+    f.write_text(json.dumps({"connectors": [entry]}))
+    env = Env(tmp_path, tools=ToolsConfig(load_connectors(f), export=tmp_path / "tools-export.json"),
+              audit=JsonlAudit(tmp_path / "audit.jsonl", time.time))
+    for k, v in {"TOOLS_EXPORT": str(tmp_path / "tools-export.json"), "CONSOLE_CONNECTORS_FILE": str(f),
+                 "TOOLS_EGRESS_PROXY": f"127.0.0.1:{w.proxy_port}", "TOOLS_AUDIT_FILE": str(tmp_path / "tools-audit.jsonl"),
+                 "TOOLS_AUDIT_JSONL": "1", "TOOLS_CANARY_PERCENT": "100", "TOOLS_CANARY_CALLS": ""}.items():
+        monkeypatch.setenv(k, v)
+    env.app.state.ctx.users.add_user("bea", PW, "admin")
+    author = env.session("bea")
+    author.post("/api/tools", json={"name": "lookup_crm", "title": "CRM", "connector": "crm"}, headers=author.h)
+    move(env, "approve", "canary", "activate")
+    return w
+
+
+def ask(tmp_path, *responses, **kw):
+    h = lost_card_harness(tmp_path / "h", start=listed, flows_root=connector_flows(tmp_path / "h"),
+                          responses=[call("who", "lookup_crm", cid="C1001"), *responses], **kw)
+    h.run("who")
+    return h
+
+
+def test_raw_schema_tool_receives_run_context_and_the_model_gets_only_declared_masked_fields(tmp_path, monkeypatch):
+    w = setup(tmp_path / "a", monkeypatch)
+    h = ask(tmp_path, say("x", "You are gold."))
+    out = h.tool_outputs()[0]
+    assert "s3cr3t" not in out and "secret" not in out and "4111 1111 1111 1111" not in out  # Review Focus 4
+    assert '"tier":"gold"' in out and '"visits":7' in out and w.hits == ["/customers/C1001"]
+    assert audit_rows(tmp_path / "a")[-1]["reason"] == "tool_ok"
+
+
+def test_the_typed_schema_has_the_owner_description_and_the_input_json_schema(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    rt = connector_tools.from_env(client=OPEN)
+    (tool,) = rt.tools("c1")
+    schema = tool.info.raw_schema
+    assert schema["description"] == "Look up a customer's tier." and schema["parameters"]["properties"]["cid"]["pattern"] == "C[0-9]{4}"
+    assert schema["parameters"]["additionalProperties"] is False and schema["parameters"]["required"] == ["cid"]
+
+
+def test_a_503_then_200_is_ok_with_two_fetches_and_one_cap_spent(tmp_path, monkeypatch):
+    w = setup(tmp_path / "a", monkeypatch, ("503 Service Unavailable", ""), ("200 OK", OK))
+    h = ask(tmp_path, say("x", "gold"))
+    assert '"tier":"gold"' in h.tool_outputs()[0] and len(w.hits) == 2
+    assert h.app.state.calls[h.call_id]["connector_calls"] == 1
+
+
+def test_a_404_is_one_fetch_then_tool_unavailable_is_said_and_the_turn_stops(tmp_path, monkeypatch):
+    w = setup(tmp_path / "a", monkeypatch, ("404 Not Found", "{}"))
+    h = ask(tmp_path)
+    assert len(w.hits) == 1 and [s.text for s in h.says][-1] == lines.TOOL_UNAVAILABLE
+    assert h.assistant_texts()[-1] == lines.TOOL_UNAVAILABLE  # the model did not improvise after it
+    assert audit_rows(tmp_path / "a")[-1]["reason"] == "tool_failed"
+
+
+@pytest.mark.parametrize("body", ["not json", json.dumps({"customer": {"tier": 3, "name": "x", "visits": 1}}),
+                                  json.dumps({"customer": {"tier": "gold\x1b[2J", "name": "x", "visits": 1}}),
+                                  json.dumps({"customer": {"tier": "g" * 501, "name": "x", "visits": 1}})])
+def test_a_bad_shape_body_is_tool_unavailable_audited_bad_shape(tmp_path, monkeypatch, body):
+    setup(tmp_path / "a", monkeypatch, ("200 OK", body))
+    h = ask(tmp_path)
+    assert [s.text for s in h.says][-1] == lines.TOOL_UNAVAILABLE
+    assert audit_rows(tmp_path / "a")[-1]["reason"] == "tool_bad_shape"
+
+
+def test_a_wrong_type_in_args_is_bad_params_and_nothing_is_fetched(tmp_path, monkeypatch):
+    w = setup(tmp_path, monkeypatch)
+    rt = connector_tools.from_env(client=OPEN)
+    for bad in ({"cid": 1001}, {"cid": "C1001", "x": "y"}, {}, {"cid": "../x"}):
+        assert run(rt.call("lookup_crm", "c1", bad)) == "Those details were not valid for this tool."
+    assert w.hits == [] and {r["reason"] for r in audit_rows(tmp_path)} == {"tool_bad_params"}
+
+
+def test_the_chat_channel_says_the_chat_wording(tmp_path, monkeypatch):
+    setup(tmp_path / "a", monkeypatch, ("404 Not Found", "{}"))
+    h = harness(tmp_path / "h", verified=True, channel="chat", start=listed, active="lost_card",
+                flows_root=connector_flows(tmp_path / "h"), responses=[call("who", "lookup_crm", cid="C1001")])
+    h.run("who")
+    assert [s.text for s in h.says][-1] == lines.CHAT.TOOL_UNAVAILABLE
+
+
+@pytest.mark.parametrize("why,reason", [("call cap reached", "tool_cap"), ("tier too low", "tool_tier"), ("not in step", "tool_not_in_step"),
+                                        ("anything else", "tool_denied")])
+def test_a_gate_refusal_is_a_fixed_refusal_text_and_no_fetch(tmp_path, monkeypatch, why, reason):
+    w = setup(tmp_path, monkeypatch)
+
+    class Refuse:
+        async def connector_call(self, tool, need):
+            return {"refused": why}
+    out = run(connector_tools.from_env(client=Refuse()).call("lookup_crm", "c1", {"cid": "C1001"}))
+    assert out.startswith("Refused: ") and out.endswith(". Do not retry; explain to the caller.") and w.hits == []
+    assert audit_rows(tmp_path)[-1]["reason"] == reason
+
+
+def test_a_gate_outage_is_unavailable_not_a_denial(tmp_path, monkeypatch):  # resilience F
+    w = setup(tmp_path, monkeypatch)
+
+    class Down:
+        async def connector_call(self, tool, need):
+            raise OSError("down")
+    for client in (Down(), None):
+        assert run(connector_tools.from_env(client=client).call("lookup_crm", "c1", {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE
+    assert w.hits == [] and [r["reason"] for r in audit_rows(tmp_path)] == ["tool_gate_unavailable"] * 2
+    assert {r["outcome"] for r in audit_rows(tmp_path)} == {"error"}
+
+
+def test_a_proxy_closing_mid_handshake_is_audited_and_unavailable(tmp_path, monkeypatch):  # resilience A
+    w = setup(tmp_path, monkeypatch)
+
+    async def rude(r, wr):
+        await r.readuntil(b"\r\n\r\n")
+        wr.write(b"HTTP/1.1")  # a cut status line: readuntil raises IncompleteReadError
+        await wr.drain()
+        wr.close()
+    srv = asyncio.run_coroutine_threadsafe(asyncio.start_server(rude, "127.0.0.1", 0), w.loop).result(5)
+    monkeypatch.setenv("TOOLS_EGRESS_PROXY", f"127.0.0.1:{srv.sockets[0].getsockname()[1]}")
+    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE
+    assert [(r["outcome"], r["reason"]) for r in audit_rows(tmp_path)] == [("error", "tool_failed")]
+
+
+def test_one_audit_row_and_one_span_per_logical_call_with_kind_reason_attempts(tmp_path, monkeypatch):
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    x = InMemorySpanExporter()
+    p = TracerProvider()
+    p.add_span_processor(SimpleSpanProcessor(x))
+    monkeypatch.setattr(trace, "get_tracer", lambda *a, **k: p.get_tracer("t"))
+    setup(tmp_path, monkeypatch, ("503 Service Unavailable", ""), ("200 OK", OK))
+    run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"}))
+    (g,) = [dict(s.attributes) for s in x.get_finished_spans() if s.name == "tool.call"]
+    assert {k: g[k] for k in ("synapse.tool.name", "synapse.tool.kind", "synapse.tool.outcome", "synapse.tool.reason", "synapse.tool.attempts")} == {
+        "synapse.tool.name": "lookup_crm", "synapse.tool.kind": "connector", "synapse.tool.outcome": "ok", "synapse.tool.reason": "tool_ok",
+        "synapse.tool.attempts": 2}
+    assert len(audit_rows(tmp_path)) == 1 and "gold" not in repr(g)

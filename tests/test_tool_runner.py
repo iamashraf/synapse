@@ -61,7 +61,12 @@ def test_fatal_is_not_retried(caplog):
 def test_a_write_never_retries():  # model_construct: the validator would already zero retries on a write; this pins the runner's own check
     w = World(Retryable("503"), b"twice")
     out = go(ToolSpec.model_construct(**{**spec().model_dump(), "side_effect": "write", "retries": 1}), w)
-    assert (out.status, out.reason, out.attempts, len(w.timeouts)) == ("unavailable", "tool_unavailable", 1, 1)
+    assert (out.status, out.reason, out.attempts, len(w.timeouts)) == ("unknown", "outcome unknown", 1, 1)  # it may have run
+
+
+def test_a_write_refused_at_the_gate_is_not_unknown():
+    out = go(ToolSpec.model_construct(**{**spec().model_dump(), "side_effect": "write", "retries": 0}), World(b"x", refuse="tool_cap"))
+    assert (out.status, out.attempts) == ("refused", 0)
 
 
 def test_retries_spent_is_unavailable():

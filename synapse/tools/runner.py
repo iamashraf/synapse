@@ -1,8 +1,7 @@
 """The wrapper every connector call goes through: one gate, then attempts inside one deadline, a retry only for a read on a
-transient fault, and a typed outcome. Nothing raises, so the caller always has an outcome to audit; a raising gate is
-tool_gate_unavailable. Reasons: tool_unavailable is a transient fault (connect
-error, timeout, 502/503/504, spent deadline: what the breaker counts); tool_failed is anything else that failed (4xx, egress
-refused, too large, an unexpected error)."""
+transient fault, and a typed outcome. Nothing raises, so the caller always has an outcome to audit. Reasons: tool_unavailable is a
+transient fault (connect error, timeout, 502/503/504, spent deadline: what the breaker counts); tool_failed is anything else that
+failed (4xx, egress refused, too large, an unexpected error); a write that failed after an attempt started is unknown."""
 import asyncio
 import logging
 import random
@@ -69,4 +68,6 @@ async def run(spec: ToolSpec, *, gate: Callable[[], Awaitable[str | None]], atte
         reason = "tool_failed"
     else:
         reason = "tool_unavailable"  # every attempt hit a transient fault, or no budget was left
+    if spec.side_effect == "write" and n:  # it may have run: never reported as not done
+        return ToolOutcome(status="unknown", reason="outcome unknown", attempts=n)
     return ToolOutcome(status="unavailable", reason=reason, attempts=n)

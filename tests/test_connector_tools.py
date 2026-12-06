@@ -598,8 +598,9 @@ def test_call_emits_a_tool_span_with_name_outcome_latency_and_no_args_or_result(
     got = [dict(s.attributes) for s in x.get_finished_spans() if s.name == "tool.call"]
     assert [(g["synapse.tool.name"], g["synapse.tool.outcome"]) for g in got] == [
         ("lookup_crm", "success"), ("lookup_crm", "error"), ("lookup_crm", "refused")]
-    assert all(g["synapse.tool.latency_s"] >= 0 and not [k for k in g if k.startswith("synapse.tool.") and k not in
-                   ("synapse.tool.name", "synapse.tool.outcome", "synapse.tool.latency_s")] for g in got)
+    assert [g["synapse.tool.reason"] for g in got] == ["tool_ok", "tool_failed", "tool_bad_params"]
+    assert all(g["synapse.tool.latency_s"] >= 0 and g["synapse.tool.kind"] == "connector" and not [k for k in g if k.startswith("synapse.tool.") and k not in
+                   ("synapse.tool.name", "synapse.tool.outcome", "synapse.tool.latency_s", "synapse.tool.kind", "synapse.tool.reason")] for g in got)
     assert "C1001" not in repr(got) and "gold" not in repr(got)
 
 

@@ -34,13 +34,22 @@ async def idle(why: str) -> None:
         await asyncio.sleep(REPEAT_S)
 
 
-def build_model(role: str, agent: str | None, prompts: dict, spend: DaySpend) -> CappedModel | None:
-    """The role's bound model (observer.<agent> first), or None when it cannot be set up (no login, unknown or refused entry)."""
+def build_model(role: str, agent: str | None, prompts: dict, spend: DaySpend, registry=None) -> CappedModel | None:
+    """The role's bound model (observer.<agent> first), or None when it cannot be set up (no login, unknown or refused entry,
+    or an entry without what the role needs: an observer forces its tool, so an entry that cannot is refused here)."""
+    from synapse.providers.config import load_config
     from synapse.providers.factory import make_async_sdk
+    from synapse.providers.registry import Providers
     try:
-        sdk = make_async_sdk(role, agent=agent)
+        reg = registry or Providers(load_config())
+        r = reg.resolve(role, agent)
+        for name in (r.entry_name, *([r.escalate] if r.escalate else [])):
+            if why := reg._entry_problem(role, name, egress=None):  # the start-up check the worker and regate run (config text only)
+                log.error("observer model not set up: role=%s observer=%s %s; it reports no_model per line", role, agent, why)
+                return None
+        sdk = make_async_sdk(role, agent=agent, registry=reg)
         esc = getattr(sdk.resolved, "escalate", None)
-        return CappedModel(sdk, prompts, escalate_sdk=make_async_sdk(role, agent=agent, entry=esc) if esc else None, spend=spend)
+        return CappedModel(sdk, prompts, escalate_sdk=make_async_sdk(role, agent=agent, entry=esc, registry=reg) if esc else None, spend=spend)
     except Exception as e:
         log.error("observer model not set up: role=%s observer=%s %s; it reports no_model per line", role, agent, type(e).__name__)
         return None

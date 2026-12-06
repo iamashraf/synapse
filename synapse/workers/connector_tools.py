@@ -144,6 +144,9 @@ class ConnectorRuntime:
                 return await self._typed(name, call_id, conn, args, context, span)
             text, span["synapse.tool.outcome"], span["synapse.tool.reason"] = await self._call(name, call_id, args, conn, context)
             return text
+        except Refused as e:  # the audit sink failed: no unaudited result reaches the model, the caller gets the fixed line
+            span.update({"synapse.tool.outcome": "error", "synapse.tool.reason": e.reason})
+            return self._unavailable(name, call_id, e.reason, context)
         finally:
             emit_span("tool.call", {"synapse.tool.name": name, "synapse.tool.kind": "connector", **span,
                                     "synapse.tool.latency_s": round(time.perf_counter() - t0, 3)}, call_id)
@@ -190,9 +193,14 @@ class ConnectorRuntime:
             return safe_tool_result(masked.model_dump_json())
         if out.status == "refused":
             return f"Refused: {REFUSED.get(out.reason, REFUSED['tool_denied'])}. Do not retry; explain to the caller."
+        return self._unavailable(name, call_id, out.reason, context)
+
+    def _unavailable(self, name: str, call_id: str, reason: str, context: RunContext | None) -> str:
+        """TOOL_UNAVAILABLE: said with the offer of a person and the turn stopped in a live session; the line as text without one.
+        Writes no audit row (a failed sink lands here)."""
         if context is None:
             return lines.TOOL_UNAVAILABLE
-        log.warning("call %s: tool_unavailable tool=%s reason=%s", call_id, name, out.reason)  # codes only
+        log.warning("call %s: tool_unavailable tool=%s reason=%s", call_id, name, reason)  # codes only
         ln = context.userdata.lines
         # errors never end a call: where this agent can hand over (request_human), a person is offered; a "yes" uses that tool
         offer = any(t.id == "request_human" for t in getattr(context.session.current_agent, "tools", ()))

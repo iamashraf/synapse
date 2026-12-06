@@ -53,14 +53,14 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def shadowed(request: Request, who: Subject = Depends(require("lines.read"))):
         hub, client = request.app.state.hub, calls.client
         if hub.cause or client is None:
-            raise _down(request, who, None, hub.cause or "missing", "lines.read")
+            raise await asyncio.to_thread(_down, request, who, None, hub.cause or "missing", "lines.read")
         try:
             with _trace(request):
                 raw = await client.adopted()
             return ShadowedLines(items=[_shadowed(k, v) for k, v in sorted(raw["studio_shadowed"].items())])
         except (CallStateDown, ValidationError, TypeError, KeyError, AttributeError) as e:
             log.warning(json.dumps({"event": "shadowed_upstream_failed", "error_type": type(e).__name__}))
-            raise _down(request, who, None, _cause(e), "lines.read") from None
+            raise await asyncio.to_thread(_down, request, who, None, _cause(e), "lines.read") from None
 
     return r
 

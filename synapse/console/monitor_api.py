@@ -3,6 +3,7 @@
 Every field is format-checked or masked before it leaves (the models), and the team's members are the signed-in
 supervisor's own team only. Nothing here is audited on success (polled reads); a call-state outage is one audit row and a 503.
 """
+import asyncio
 import json
 import logging
 from typing import Literal
@@ -125,14 +126,14 @@ def build_router(calls: CallsConfig) -> APIRouter:
     async def fetch(request: Request, who: Subject, build) -> dict:
         hub = request.app.state.hub
         if hub.cause or client is None:
-            raise _down(request, who, None, hub.cause or "missing", ACTION)
+            raise await asyncio.to_thread(_down, request, who, None, hub.cause or "missing", ACTION)
         try:
             with _trace(request):
                 raw = await client.monitor()
             return build(raw, request.app.state.ctx, who.user).model_dump()
         except (CallStateDown, ValidationError, TypeError, KeyError, AttributeError) as e:
             log.warning(json.dumps({"event": "monitor_upstream_failed", "error_type": type(e).__name__}))
-            raise _down(request, who, None, _cause(e), ACTION) from None
+            raise await asyncio.to_thread(_down, request, who, None, _cause(e), ACTION) from None
 
     @r.get("/team/presence", response_model=TeamView)
     async def team(request: Request, who: Subject = Depends(require(ACTION))):

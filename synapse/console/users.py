@@ -190,6 +190,7 @@ class Users:
     def activate(self, name: str, code: str, password: str, now: float, before_commit=None) -> str:
         """'ok', 'weak' (the code was right, the password is not: nothing burnt) or 'invalid' (every other failure).
         `before_commit` runs inside the transaction once the password is set: if it raises, nothing is set."""
+        h = make_hash(password) if not password_reasons(name, password) else ""  # the slow hash before the write lock
         with tx(self.path) as c:
             row = c.execute("SELECT id, name, pwhash, disabled FROM users WHERE name=?", (fold(name),)).fetchone()
             inv = c.execute("SELECT code_hash, expires_at FROM invites WHERE user_id=?", (row[0],)).fetchone() if row else None
@@ -199,7 +200,7 @@ class Users:
                 return "invalid"
             if password_reasons(row[1], password):
                 return "weak"
-            c.execute("UPDATE users SET pwhash=?, must_change_password=0 WHERE id=?", (make_hash(password), row[0]))
+            c.execute("UPDATE users SET pwhash=?, must_change_password=0 WHERE id=?", (h, row[0]))
             c.execute("DELETE FROM invites WHERE user_id=?", (row[0],))
             if before_commit:
                 before_commit()
@@ -218,12 +219,14 @@ class Users:
     def set_password(self, ref, password: str, must_change: bool = False, expect: str | None = None) -> str | bool:
         """Change a password (by name or id) through the same rule and hash as add_user, and end that user's sessions.
         The new hash on success, False otherwise; with `expect`, only while the stored hash is still that one."""
+        rows = self.raw("SELECT id, name FROM users WHERE id=?" if isinstance(ref, int) else "SELECT id, name FROM users WHERE name=?",
+                        (ref if isinstance(ref, int) else fold(ref),))
+        if not rows:
+            return False
+        uid = rows[0][0]
+        check_password_rule(rows[0][1], password)
+        h = make_hash(password)  # the slow hash before the write lock; a name never changes, so the rule check holds
         with tx(self.path) as c:
-            uid = self._find(c, ref)
-            if uid is None:
-                return False
-            check_password_rule(c.execute("SELECT name FROM users WHERE id=?", (uid,)).fetchone()[0], password)
-            h = make_hash(password)
             if not c.execute("UPDATE users SET pwhash=?, must_change_password=? WHERE id=? AND (? IS NULL OR pwhash=?)",
                              (h, int(must_change), uid, expect, expect)).rowcount:
                 return False

@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, model_validator
 
 from .agent_api import SENT
-from .auth import Subject, audit, require
+from .auth import Subject, audit_off, require
 from .calls_api import _trace
 from .callstate_client import CallStateDown, NotConfigured, Refused
 from .errors import ApiError
@@ -103,13 +103,13 @@ def build_router(calls) -> APIRouter:
         if client is None:
             raise unavailable(NotConfigured("missing"))
         if not limiter.allow(who.sid):
-            audit(ctx, who.user.id, action, "customer:unresolved", "denied", "rate_limit")  # throttled: no lookup
+            await audit_off(ctx, who.user.id, action, "customer:unresolved", "denied", "rate_limit")  # throttled: no lookup
             raise ApiError(429, "rate_limited", f"Too many {words}. Try again in a minute.", headers={"Retry-After": "60"})
         try:
             with _trace(request):
                 res = await customer_resource(client, cid)
         except CallStateDown as e:
-            audit(ctx, who.user.id, action, "customer:unresolved", "failure", "call_state_unavailable")
+            await audit_off(ctx, who.user.id, action, "customer:unresolved", "failure", "call_state_unavailable")
             raise unavailable(e) from None
         return ctx, res, f"C**{cid[-2:]}"
 
@@ -121,34 +121,34 @@ def build_router(calls) -> APIRouter:
                 raw = await client.customer_locks(body.customer_id)
             out = LocksOut.model_validate({"customer": tail, "pin_locked": raw["pin_locked"], "dob_locked": raw["dob_locked"]})
         except (CallStateDown, ValidationError, KeyError, TypeError) as e:  # a read changed nothing: always "not available"
-            audit(ctx, who.user.id, "customer.locks_read", res, "failure", "call_state_unavailable")
+            await audit_off(ctx, who.user.id, "customer.locks_read", res, "failure", "call_state_unavailable")
             raise unavailable(e) from None
-        audit(ctx, who.user.id, "customer.locks_read", res, "success", "ok")
+        await audit_off(ctx, who.user.id, "customer.locks_read", res, "success", "ok")
         return out
 
     @r.post("/unlock", response_model=UnlockOut)
     async def unlock(body: UnlockIn, request: Request, who: Subject = Depends(require(ACTION))):
         ctx, res, tail = await gate(request, who, "customer.unlock", body.customer_id, unlock_limiter, "unlocks")
-        audit(ctx, who.user.id, "customer.unlock", res, "attempt", "ok")
+        await audit_off(ctx, who.user.id, "customer.unlock", res, "attempt", "ok")
         try:
             with _trace(request):
                 raw = await client.unlock(body.customer_id, body.kind, who.user.name)
             out = UnlockOut.model_validate({"customer": tail, "kind": body.kind, "unlocked": raw["unlocked"]})
         except Refused as e:  # call-state's own refusal body: it answered before lifting anything
             if e.code == "separation_of_duties":
-                audit(ctx, who.user.id, "customer.unlock", res, "refused", "own_call_unlock")
+                await audit_off(ctx, who.user.id, "customer.unlock", res, "refused", "own_call_unlock")
                 raise ApiError(403, "separation_of_duties", "You handled a call of this customer, so another supervisor must unlock it.") from None
-            audit(ctx, who.user.id, "customer.unlock", res, "failure", "call_state_unavailable")
+            await audit_off(ctx, who.user.id, "customer.unlock", res, "failure", "call_state_unavailable")
             raise unavailable(NotConfigured("rejected") if e.status in (401, 403) else e) from None
         except (CallStateDown, ValidationError, KeyError, TypeError) as e:
             # the request went out: call-state commits the unlock before its own audit row, so even a 5xx may follow a lifted lock
             if not isinstance(e, CallStateDown) or (e.status or 0) >= 500 or str(e) in SENT_UNLOCK:
                 log.warning(json.dumps({"event": "customer_unlock_outcome_unknown", "error_type": type(e).__name__}))
-                audit(ctx, who.user.id, "customer.unlock", res, "failure", "outcome unknown")
+                await audit_off(ctx, who.user.id, "customer.unlock", res, "failure", "outcome unknown")
                 raise ApiError(503, "outcome_unknown", "The unlock result is not known. Check the lock status before trying again.") from None
-            audit(ctx, who.user.id, "customer.unlock", res, "failure", "call_state_unavailable")
+            await audit_off(ctx, who.user.id, "customer.unlock", res, "failure", "call_state_unavailable")
             raise unavailable(e) from None
-        audit(ctx, who.user.id, "customer.unlock", res, "success" if out.unlocked else "failure", "unlocked" if out.unlocked else "was_not_locked")
+        await audit_off(ctx, who.user.id, "customer.unlock", res, "success" if out.unlocked else "failure", "unlocked" if out.unlocked else "was_not_locked")
         return out
 
     resolve_limiter = RateLimit(time.time, limit=10)
@@ -160,19 +160,19 @@ def build_router(calls) -> APIRouter:
         if client is None:
             raise unavailable(NotConfigured("missing"))
         if not resolve_limiter.allow(who.sid):
-            audit(ctx, who.user.id, "customer.resolve", res, "denied", "rate_limit")
+            await audit_off(ctx, who.user.id, "customer.resolve", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many lookups. Try again in a minute.", headers={"Retry-After": "60"})
         try:
             with _trace(request):
                 raw = await client.customer_ref({"ref": body.ref})
             out = None if raw is None else ResolveOut.model_validate({k: raw.get(k) for k in ResolveOut.model_fields})
         except (CallStateDown, ValidationError, TypeError, AttributeError) as e:
-            audit(ctx, who.user.id, "customer.resolve", res, "failure", "call_state_unavailable")
+            await audit_off(ctx, who.user.id, "customer.resolve", res, "failure", "call_state_unavailable")
             raise unavailable(e) from None
         if out is None or out.ref != body.ref:
-            audit(ctx, who.user.id, "customer.resolve", res, "failure", "not found")
+            await audit_off(ctx, who.user.id, "customer.resolve", res, "failure", "not found")
             raise ApiError(404, "not_found", "No customer has this reference.")
-        audit(ctx, who.user.id, "customer.resolve", res, "success", "ok")
+        await audit_off(ctx, who.user.id, "customer.resolve", res, "success", "ok")
         return out
 
     return r

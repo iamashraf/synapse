@@ -1,10 +1,11 @@
 """Server-side sessions. The cookie holds a random id; only its SHA-256 is stored."""
 import hashlib
 import secrets
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-from .store import tx
+from .store import connect, tx
 
 IDLE = 15 * 60
 ABSOLUTE = 8 * 3600
@@ -58,7 +59,7 @@ class Sessions:
     def peek(self, sid: str) -> bool:
         """Is the session still valid? Unlike lookup it does not refresh last_seen, so an open stream cannot keep it alive."""
         now = self.clock()
-        with tx(self.path) as c:
+        with closing(connect(self.path)) as c:  # a plain read: no write lock, so it never queues behind writers
             row = c.execute("SELECT 1 FROM sessions WHERE id_hash=? AND last_seen>=? AND created_at>=?",
                             (_h(sid), now - IDLE, now - ABSOLUTE)).fetchone()
         return row is not None

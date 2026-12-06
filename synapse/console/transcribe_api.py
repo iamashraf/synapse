@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import masking
-from .auth import Subject, audit, require
+from .auth import Subject, audit_off, require
 from .errors import ApiError
 from .throttle import RateLimit
 
@@ -99,13 +99,13 @@ def build_router(cfg: TranscribeConfig) -> APIRouter:
     @r.post(PATH)
     async def transcribe(body: AudioIn, request: Request, who: Subject = Depends(require("studio.chat"))):
         ctx = request.app.state.ctx
-        audit(ctx, who.user.id, ACTION, PATH, "attempt", "ok")
+        await audit_off(ctx, who.user.id, ACTION, PATH, "attempt", "ok")
         try:
             text = await _run(cfg, limiter, shared, busy, who, body.audio)
         except ApiError as e:
-            audit(ctx, who.user.id, ACTION, PATH, "denied" if e.status == 429 else "error", str(e.status))
+            await audit_off(ctx, who.user.id, ACTION, PATH, "denied" if e.status == 429 else "error", str(e.status))
             raise
-        audit(ctx, who.user.id, ACTION, PATH, "ok", "200")
+        await audit_off(ctx, who.user.id, ACTION, PATH, "ok", "200")
         return {"text": text}
 
     return r

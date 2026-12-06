@@ -1,6 +1,7 @@
 """Races between requests: each test forces one interleaving with an injected hook, never with sleeps."""
 import asyncio
 import re
+import sqlite3
 import threading
 
 import httpx
@@ -217,3 +218,74 @@ def test_a_lock_set_during_a_right_passwords_compare_is_not_cleared(tmp_path, mo
     b.join(5)
     assert got["b"].status_code == 429 and "syn_dev" not in got["b"].cookies
     assert ctx.throttle.retry_after(str(uid), ANON) > 0  # the lock A earned is still there
+
+
+# ---- D2: blocking work stays off the event loop ---------------------------------------------------------------------
+def off_loop(fn):
+    """Wrap a blocking call so it waits for an asyncio task to set an event. On a worker thread the loop runs the task
+    at once; on the loop itself the task cannot run, so the wait times out and `blocked` says so."""
+    released, blocked = threading.Event(), []
+
+    def wrapped(*a, **k):
+        if not released.wait(2):
+            blocked.append(fn.__name__)
+        return fn(*a, **k)
+    return wrapped, released, blocked
+
+
+def test_the_events_stream_checks_its_session_off_the_loop(tmp_path, monkeypatch):
+    env = calls_env(tmp_path)
+    ctx, hub = env.app.state.ctx, env.app.state.hub
+    peek, released, blocked = off_loop(ctx.sessions.peek)
+    monkeypatch.setattr(ctx.sessions, "peek", peek)
+
+    async def go():
+        resp = await route(env.app, "/api/events")(request=request(env.app, "/api/events"), who=subject(env, env.sup))
+        body = resp.body_iterator
+        await anext(body)
+        hub.publish("call.step", {"id": CALL})
+        asyncio.get_running_loop().call_soon(released.set)
+        frame = await anext(body)
+        await body.aclose()
+        await resp.background()
+        return frame
+    frame = asyncio.run(go())
+    assert blocked == [] and frame.startswith("id: 1")
+
+
+def test_a_first_call_view_writes_its_audit_row_off_the_loop(tmp_path, monkeypatch):
+    env = calls_env(tmp_path)
+    env.cs.start()
+    env.cs.actions[CALL] = {"items": [], "truncated": False}
+    write, released, blocked = off_loop(env.audit.write)
+    monkeypatch.setattr(env.audit, "write", write)
+    path = f"/api/calls/{CALL}/actions"
+
+    async def go():
+        asyncio.get_running_loop().call_soon(released.set)
+        return await route(env.app, "/api/calls/{call_id}/actions")(call_id=CALL, request=request(env.app, path), who=subject(env, env.sup))
+    assert asyncio.run(go())["call_id"] == CALL and blocked == []
+    assert env.audit.rows[-1]["action"] == "calls.watch"
+
+
+def test_scrypt_runs_outside_the_write_transaction(tmp_path, monkeypatch):
+    env = Env(tmp_path)
+    users = env.app.state.ctx.users
+    locked, real = [], users_mod.make_hash
+
+    def make_hash(pw, salt=None):  # the db must be free to write while the slow hash runs
+        c = sqlite3.connect(users.path, timeout=0, isolation_level=None)
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            c.execute("ROLLBACK")
+        except sqlite3.OperationalError:
+            locked.append(pw)
+        finally:
+            c.close()
+        return real(pw, salt)
+    monkeypatch.setattr(users_mod, "make_hash", make_hash)
+    assert users.set_password("sam", NEW)
+    u = users.create_invited("newbie", "agent")
+    code, _ = users.invite(u.id, env.clock())
+    assert users.activate("newbie", code, NEW, env.clock()) == "ok"
+    assert locked == []

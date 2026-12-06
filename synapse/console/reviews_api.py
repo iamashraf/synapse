@@ -5,6 +5,7 @@ this module's own models, so no raw transcript text and no unmasked comment leav
 transcript only; there is no observer verdict yet (verdict is always "ok", flags empty, quality_verdict null).
 A score is kept in the console store with the actor and time; `version` is optimistic concurrency (409 when stale).
 """
+import asyncio
 import json
 import logging
 import time
@@ -16,7 +17,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import masking, store
-from .auth import Subject, audit, require
+from .auth import Subject, audit_off, require
 from .authz import authorize
 from .callstate_client import CallStateDown
 from .calls_api import ACTIONS, CALL_ID, ActionName, ActionOutcome, CallDetail, CallsConfig, Id, Name, Stamp, _cause, _down, _trace
@@ -142,7 +143,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
     async def ended_call(request: Request, who: Subject, cid: str, action: str) -> dict:
         """The validated (masked) detail of an ended call; 404 when it is missing or still live."""
         if client is None:
-            raise _down(request, who, cid, "missing", action)
+            raise await asyncio.to_thread(_down, request, who, cid, "missing", action)
         try:
             with _trace(request):
                 row = await client.get_call(cid)
@@ -156,13 +157,13 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
             return d
         except (CallStateDown, ValidationError, TypeError, AttributeError) as e:
             log.warning(json.dumps({"event": "reviews_upstream_failed", "call_id": cid, "error_type": type(e).__name__}))
-            raise _down(request, who, cid, _cause(e), action) from None
+            raise await asyncio.to_thread(_down, request, who, cid, _cause(e), action) from None
 
     @r.get("/reviews")
     async def list_reviews(request: Request, state: Literal["unreviewed", "reviewed", "all"] = "unreviewed",
                            who: Subject = Depends(require("reviews.read"))):
         if client is None:
-            raise _down(request, who, None, "missing", "reviews.read")
+            raise await asyncio.to_thread(_down, request, who, None, "missing", "reviews.read")
         try:
             with _trace(request):
                 found = await client.list_calls("ended", 50)
@@ -181,7 +182,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
             return RowList.model_validate({"reviews": rows}).model_dump()
         except (CallStateDown, ValidationError, TypeError) as e:
             log.warning(json.dumps({"event": "reviews_upstream_failed", "error_type": type(e).__name__}))
-            raise _down(request, who, None, _cause(e), "reviews.read") from None
+            raise await asyncio.to_thread(_down, request, who, None, _cause(e), "reviews.read") from None
 
     @r.get("/reviews/{cid}")
     async def get_review(cid: str, request: Request, who: Subject = Depends(require("reviews.read"))):
@@ -214,12 +215,12 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
             raise ApiError(422, "invalid_request", "Score each of the five items once.")
         handled = (await ended_call(request, who, cid, "reviews.score"))["handled"]
         if handled is None:  # call-state did not say who handled it (an older one): fail closed as a down, not as a refusal
-            raise _down(request, who, cid, "down", "reviews.score")
+            raise await asyncio.to_thread(_down, request, who, cid, "down", "reviews.score")
         if handled:
-            audit(ctx, who.user.id, "reviews.score", res, "refused", "own_call_score", call_id=cid, role=",".join(who.user.all_roles))
+            await audit_off(ctx, who.user.id, "reviews.score", res, "refused", "own_call_score", call_id=cid, role=",".join(who.user.all_roles))
             raise ApiError(403, "own_call", "You handled this call, so someone else must score it.")
         card = [{"item": s.item, "score": s.score, "comment": mask_capped(s.comment.strip())} for s in sorted(body.scores, key=lambda s: ITEMS.index(s.item))]
-        audit(ctx, who.user.id, "reviews.score", res, "attempt", "ok", call_id=cid, role=",".join(who.user.all_roles))
+        await audit_off(ctx, who.user.id, "reviews.score", res, "attempt", "ok", call_id=cid, role=",".join(who.user.all_roles))
         now = clock()
         with store.tx(db) as c:
             row = c.execute("SELECT version FROM review_scores WHERE call_id=?", (cid,)).fetchone()
@@ -232,9 +233,9 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
                           "scored_at=excluded.scored_at, version=excluded.version",
                           (cid, json.dumps(card), who.user.name, now, body.expected_version + 1))
         if stale:
-            audit(ctx, who.user.id, "reviews.score", res, "refused", "stale_base", call_id=cid, role=",".join(who.user.all_roles))
+            await audit_off(ctx, who.user.id, "reviews.score", res, "refused", "stale_base", call_id=cid, role=",".join(who.user.all_roles))
             raise ApiError(409, "conflict", "Someone else scored this call first. Reload it.")
-        audit(ctx, who.user.id, "reviews.score", res, "success", "ok", call_id=cid, role=",".join(who.user.all_roles))
+        await audit_off(ctx, who.user.id, "reviews.score", res, "success", "ok", call_id=cid, role=",".join(who.user.all_roles))
         return Saved.model_validate(saved_of(cid)).model_dump()
 
     return r

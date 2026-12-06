@@ -25,7 +25,7 @@ from opentelemetry.propagate import extract
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
 from . import events, masking
-from .auth import Subject, audit, require
+from .auth import Subject, audit_off, require, signed_in
 from .authz import authorize
 from .callstate_client import CallState, CallStateDown, NotConfigured
 from .errors import ApiError
@@ -419,7 +419,7 @@ class Watcher:
         if not CALL_ID.fullmatch(call_id):
             raise ApiError(404, "not_found", "Nothing was found here.")
         if hub.cause or client is None:
-            raise _down(request, who, call_id, hub.cause or "missing", action="calls.watch")
+            raise await asyncio.to_thread(_down, request, who, call_id, hub.cause or "missing", action="calls.watch")
         try:
             with _trace(request):
                 row = await fetch(call_id)
@@ -428,11 +428,11 @@ class Watcher:
             out = shape(call_id, row)
         except (CallStateDown, ValidationError, TypeError, KeyError) as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
-            raise _down(request, who, call_id, _cause(e), action="calls.watch") from None
-        self.note(request, who, call_id)
+            raise await asyncio.to_thread(_down, request, who, call_id, _cause(e), action="calls.watch") from None
+        await self.note(request, who, call_id)
         return out
 
-    def note(self, request: Request, who: Subject, call_id: str, action: str = "calls.watch", reason: str = "ok") -> None:
+    async def note(self, request: Request, who: Subject, call_id: str, action: str = "calls.watch", reason: str = "ok") -> None:
         """One audit row for the first view of a call in a console session, per action; later views are not audited again.
         A failed write raises (a 503): the caller sends nothing."""
         seen = self.seen
@@ -440,7 +440,7 @@ class Watcher:
         if key in seen:
             seen.move_to_end(key)
             return
-        audit(request.app.state.ctx, who.user.id, action, request.url.path, "success", reason, call_id=call_id)  # who viewed
+        await audit_off(request.app.state.ctx, who.user.id, action, request.url.path, "success", reason, call_id=call_id)  # who viewed
         seen[key] = None  # only after the write: a failed write leaves the next view to be audited
         if len(seen) > SEEN_MAX:
             seen.popitem(last=False)
@@ -457,7 +457,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
         if not authorize(who.user, "calls.read", {}).allowed:
             return {"items": [], "next": None}  # call-state carries no owner, so an agent owns nothing
         if hub.cause or client is None:
-            raise _down(request, who, None, hub.cause or "missing")
+            raise await asyncio.to_thread(_down, request, who, None, hub.cause or "missing")
         try:
             with _trace(request):
                 rows = await client.list_calls(state, 50)
@@ -465,14 +465,14 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
             return CallList(items=[CallItem.model_validate({**row, "can": can}, context={"call_id": row.get("id")}) for row in rows]).model_dump()
         except (CallStateDown, ValidationError, TypeError) as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "error_type": type(e).__name__}))
-            raise _down(request, who, None, _cause(e)) from None
+            raise await asyncio.to_thread(_down, request, who, None, _cause(e)) from None
 
     @r.get("/calls/{call_id}", response_model=CallDetail)
     async def get_call(call_id: str, request: Request, who: Subject = Depends(require("calls.read"))):
         if not CALL_ID.fullmatch(call_id) or not authorize(who.user, "calls.read", {"owner_id": who.user.id}).allowed:
             raise ApiError(404, "not_found", "Nothing was found here.")  # own-only roles pass here; the real owner is checked below
         if hub.cause or client is None:
-            raise _down(request, who, call_id, hub.cause or "missing")
+            raise await asyncio.to_thread(_down, request, who, call_id, hub.cause or "missing")
         try:
             with _trace(request):
                 row = await client.get_call(call_id)
@@ -489,7 +489,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
             out = out.model_dump()
         except (CallStateDown, ValidationError, TypeError, AttributeError) as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
-            raise _down(request, who, call_id, _cause(e)) from None
+            raise await asyncio.to_thread(_down, request, who, call_id, _cause(e)) from None
         log.info(json.dumps({"event": "call_detail", "call_id": call_id}))
         return out
 
@@ -520,7 +520,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
                 return await client.get_call(call_id)
         except CallStateDown as e:
             log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
-            raise _down(request, who, call_id, _cause(e)) from None
+            raise await asyncio.to_thread(_down, request, who, call_id, _cause(e)) from None
 
     def snapshot(row: dict) -> dict:
         speaking = row.get("speaking") if isinstance(row.get("speaking"), dict) else {}
@@ -541,7 +541,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
         if not CALL_ID.fullmatch(call_id) or not (watch or authorize(who.user, "calls.read", {"owner_id": who.user.id}).allowed):
             raise ApiError(404, "not_found", "Nothing was found here.")
         if hub.cause or client is None:
-            raise _down(request, who, call_id, hub.cause or "missing")
+            raise await asyncio.to_thread(_down, request, who, call_id, hub.cause or "missing")
         lease = hub.lease(who.sid, live=True)
         sub, _, _ = hub.subscribe(None)  # before the read: nothing between the snapshot and the stream is missed
         sub.call_id = call_id
@@ -553,8 +553,8 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
                 first = snapshot(row)
             except (ValidationError, TypeError, AttributeError) as e:
                 log.warning(json.dumps({"event": "calls_upstream_failed", "call_id": call_id, "error_type": type(e).__name__}))
-                raise _down(request, who, call_id) from None
-            watcher.note(request, who, call_id, "calls.watch" if watch else "calls.read", "ok" if watch else "live_view")
+                raise await asyncio.to_thread(_down, request, who, call_id) from None
+            await watcher.note(request, who, call_id, "calls.watch" if watch else "calls.read", "ok" if watch else "live_view")
         except BaseException:
             hub.unsubscribe(sub)
             lease.release()
@@ -563,7 +563,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
         async def still_allowed() -> bool | None:
             """For every viewer: the user as stored now (roles can change) and the call as call-state has it now. True or
             False; None when call-state cannot say. Never allowed by default: the caller ends the stream."""
-            user = ctx.users.get(who.user.id)
+            user = await asyncio.to_thread(ctx.users.get, who.user.id)
             if user is None:
                 return False
             try:
@@ -577,7 +577,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
                 yield "retry: 2000\n\n"
                 yield _sse(events.Event(None, "snapshot", first))
                 pinged = checked = time.monotonic()
-                while ctx.sessions.peek(who.sid) and ctx.users.get(who.user.id):
+                while await asyncio.to_thread(signed_in, ctx, who):
                     sub.wake.clear()
                     drained = sub.drain()
                     mine = [ev for ev in drained if ev.kind == "reset" or ev.data.get("id") == call_id]
@@ -640,7 +640,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
                     yield _sse(events.Event(None, "reset", {}))
                     return
                 pinged = time.monotonic()
-                while ctx.sessions.peek(who.sid) and ctx.users.get(who.user.id):
+                while await asyncio.to_thread(signed_in, ctx, who):
                     sub.wake.clear()
                     for ev in sub.drain():
                         if events.visible(who.user, ev.kind, ev.data):

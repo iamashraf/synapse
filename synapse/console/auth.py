@@ -1,4 +1,5 @@
 """Login, logout, /api/me and the require() guard."""
+import asyncio
 import hashlib
 import hmac
 import json
@@ -76,6 +77,16 @@ def audit(ctx: Ctx, actor, action, resource, outcome, reason=None, call_id=None,
     except Exception as e:
         log.error(json.dumps({"event": "audit_unavailable", "error_type": type(e).__name__}))
         raise ApiError(503, "audit_unavailable", "The request cannot be recorded right now.") from None
+
+
+async def audit_off(ctx: Ctx, *a, **k) -> None:
+    """audit() for async code: the write fsyncs under a lock, so it runs on a worker thread, never on the event loop."""
+    await asyncio.to_thread(audit, ctx, *a, **k)
+
+
+def signed_in(ctx: Ctx, who: "Subject") -> bool:
+    """A stream's recheck: the session still valid and the user still enabled. Blocking sqlite: async code calls it via to_thread."""
+    return ctx.sessions.peek(who.sid) and ctx.users.get(who.user.id) is not None
 
 
 def origin_ok(ctx: Ctx, request: Request) -> bool:

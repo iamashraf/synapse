@@ -31,7 +31,7 @@ from synapse.prompts.states import change_state, promote_problem, rollback, stat
 from synapse.studio.approval import ApprovalRow, required_signers, satisfied
 
 from . import stepup
-from .auth import Subject, audit, require
+from .auth import Subject, audit, audit_off, require
 from .callstate_client import CallStateDown
 from .calls_api import CALL_ID, CallsConfig
 from .errors import ApiError
@@ -317,7 +317,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         except ValueError:
             raise ApiError(404, "not_found", "No such version.") from None
         if not writable(root):
-            audit(request.app.state.ctx, who.user.id, "prompts.release", f"prompt:{agent}/{v}", "denied", "503", role=who.user.role)
+            await audit_off(request.app.state.ctx, who.user.id, "prompts.release", f"prompt:{agent}/{v}", "denied", "503", role=who.user.role)
             raise ApiError(503, "registry_read_only", "The prompt registry is read-only on this server, so nothing can be released here.")
         m = ETAG.fullmatch(request.headers.get("if-match", "").strip())
         if m is None:

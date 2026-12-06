@@ -9,7 +9,7 @@ Changes an operator must know before upgrading or rolling back. Each entry says 
 | Owner connector file | A param given as a bare regex string stops start-up. Every param is `{"pattern": ...}`, and `retries` defaults to 1 | Rewrite any bare-regex param before the upgrade. The shipped `deploy/demo-connectors.json` is already in this form |
 | Breaker routes | `connector_call` and `connector_result` need `req` (32 hex). A `cancelled` report with no grant answers 200 and writes no row | Recreate call-state before the workers (the existing rule). An old worker on the new call-state gets the unavailable line for connector tools until it is recreated |
 | Console tools | A new tool name needs an underscore (`branch_hours`, not `weather`) | None for existing tools |
-| Console reads | `GET /api/calls/{id}/turns` and `/explain` answer 429 after 20 a minute per user | None |
+| Console reads | `GET /api/calls/{id}/turns` and `/explain` answer 429 after 20 a minute per console session | None |
 | Traces | A connector tool's result reaches Langfuse when its connector is `data_class: public` | None |
 | Faults | After a library error close the job stays in the room while a person may come. The watcher never ends a call as "no agent" while a person has it or is queued for it. A caller who keeps talking once nobody can come hears the line again, then the call ends as `no_colleague` | None |
 

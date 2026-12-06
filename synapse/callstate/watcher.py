@@ -65,14 +65,16 @@ class _Seen:
         self.agent_missing = self.caller_missing = None  # clock reading when the absence was first seen
         self.awaiting = False  # a redispatch was sent; give the new agent join_timeout to arrive
         self.failed = 0  # redispatches whose dispatch failed; they count toward the limit
+        self.held, self.base = False, 0  # held at the limit for a person; dispatches before the hold ended (not counted again)
         self.reported: set[str] = set()  # error types already audited for this call
 
 
 class AgentWatcher:
     def __init__(self, app_state, lister: RoomLister, redispatch: Callable[[str, bool], bool], end_call: Callable[[str, str], None],
                  *, on_error: Callable[[str, str], None] | None = None, clock=time.monotonic, interval=2.0, gone_grace=4.0, join_timeout=10.0, caller_gone_grace=15.0, limit=2,
-                 starts: AgentStarts | None = None):
+                 starts: AgentStarts | None = None, person: Callable[[str], bool] | None = None):
         self.state, self.lister, self.redispatch, self.end_call = app_state, lister, redispatch, end_call
+        self.person = person  # call id -> a person has the call or is coming to it (the escalation engine); None: never
         self.on_error = on_error
         self.clock, self.interval, self.gone_grace, self.join_timeout = clock, interval, gone_grace, join_timeout
         self.caller_gone_grace, self.limit = caller_gone_grace, limit
@@ -122,9 +124,16 @@ class AgentWatcher:
         s.agent_missing = now if s.agent_missing is None else s.agent_missing
         if now - s.agent_missing < (self.join_timeout if s.awaiting or not s.agent_seen else self.gone_grace):
             return
-        if call["dispatches"] - 1 + s.failed >= self.limit:
-            await asyncio.to_thread(self.end_call, call["id"], "no agent")
-            return
+        spent = call["dispatches"] - 1 + s.failed
+        if spent - s.base >= self.limit:
+            # no assistant can come: a call a person has, or is queued for, stays theirs (owner rule: errors go to a person)
+            if self.person is not None and await asyncio.to_thread(self.person, call["id"]):
+                s.held = True
+                return
+            if not s.held:
+                await asyncio.to_thread(self.end_call, call["id"], "no agent")
+                return
+            s.held, s.base = False, spent - self.limit + 1  # the person is done with it: one more assistant is tried first
         # the window restarts before the thread runs, so a second tick (or the next one) cannot dispatch again meanwhile
         s.agent_missing, s.awaiting = now, True
         try:

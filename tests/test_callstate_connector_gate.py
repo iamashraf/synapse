@@ -7,10 +7,11 @@ from test_connector_tools import active_crm, audit_rows, connector_flows
 from synapse.workers import connector_tools
 
 TOOL = "lookup_crm"
+REQ = "0" * 32  # one id for every gate here: grants with the same id are used up in order
 
 
 def gate(h):
-    return h.runner.run(h._real_client.connector_call(TOOL, "strong_verified"))
+    return h.runner.run(h._real_client.connector_call(TOOL, "strong_verified", REQ))
 
 
 def call(h):
@@ -55,9 +56,9 @@ def test_the_worker_audits_each_refusal_under_its_own_reason(tmp_path, monkeypat
     h = on_flow(tmp_path, monkeypatch)
     rt = connector_tools.from_env(client=h._real_client)
     call(h)["flow"]["pos"]["step"] = "freeze_confirm"
-    assert h.runner.run(rt.call(TOOL, h.call_id, {"cid": "C1001"})) == "That tool is not available."
+    assert h.runner.run(rt.call(TOOL, h.call_id, {"cid": "C1001"})) == f"Refused: {connector_tools.REFUSED['tool_not_in_step']}. Do not retry; explain to the caller."
     call(h)["flow"] = None
-    assert h.runner.run(rt.call(TOOL, h.call_id, {"cid": "C1001"})) == "That tool is not available."
+    assert h.runner.run(rt.call(TOOL, h.call_id, {"cid": "C1001"})) == f"Refused: {connector_tools.REFUSED['tool_no_flow']}. Do not retry; explain to the caller."
     assert [r["reason"] for r in audit_rows(tmp_path / "a")[-2:]] == ["tool_not_in_step", "tool_no_flow"] and not [r for r in audit_rows(tmp_path / "a") if r["reason"] == "tool_ok"]
 
 
@@ -96,7 +97,7 @@ def test_the_worker_maps_only_exact_refusals(tmp_path, monkeypatch):
     seen = {}
 
     class Gate:
-        async def connector_call(self, tool, need):
+        async def connector_call(self, tool, need, req):
             return {"refused": seen["why"]}
     rt = connector_tools.from_env(client=Gate())
     cases = {"call cap reached": "tool_cap", "tier too low": "tool_tier", "tier too low: needs strong_verified": "tool_tier",

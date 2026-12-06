@@ -7,8 +7,9 @@ seconds. Half open: then one call (the probe) may go; only the probe's report cl
 probe from a call that helped open it does not (it frees the slot for another call). A probe
 whose report never comes frees its slot after another `open_for` seconds, so a lost report never keeps it open forever.
 
-A report counts only against a grant: each allowed gate grants its call one report for that key, so a buggy or repeating
-worker cannot open a breaker for everyone. Grants older than `grant_ttl` are dropped (old-form tools never report)."""
+A report counts only against a grant: each allowed gate grants its call one report for that key, matched by the gate's
+request id, so a buggy or repeating worker cannot open a breaker for everyone and one call's tool calls never use up each
+other's grants. Grants older than `grant_ttl` are dropped (a report that never came)."""
 import threading
 import time
 from collections import deque
@@ -24,14 +25,14 @@ class _Key:
     fails: deque = field(default_factory=deque)  # (time, call id) of the failures in a row
     opened_at: float | None = None
     opened_by: frozenset = frozenset()  # the calls whose failures opened it
-    probe: tuple[str, float] | None = None  # (call id, when) of the call let through while half open
+    probe: tuple[str, float, str] | None = None  # (call id, when, request id) of the gate let through while half open
 
 
 class Breaker:
     def __init__(self, clock=time.monotonic, *, fails=5, window=60.0, open_for=30.0, grant_ttl=120.0):
         self.clock, self.fails, self.window, self.open_for, self.grant_ttl = clock, fails, window, open_for, grant_ttl
         self._keys: dict[str, _Key] = {}
-        self._grants: dict[tuple[str, str], deque] = {}  # (call id, key) -> times of the gates not yet reported
+        self._grants: dict[tuple[str, str], deque] = {}  # (call id, key) -> (time, request id) of the gates not yet reported
         self._log: deque = deque(maxlen=10_000)  # (time, ok) of every accepted report, for the failure-rate alert
         self._lock = threading.Lock()
 
@@ -49,7 +50,7 @@ class Breaker:
             now = self.clock()
             return {key: self._state(k, now) for key, k in self._keys.items()}
 
-    def allow(self, key: str, call_id: str) -> Literal["closed", "probe"] | None:
+    def allow(self, key: str, call_id: str, req: str = "") -> Literal["closed", "probe"] | None:
         """None: refused (open, or a probe is out). "probe": this call is the half-open probe. Each allow grants one report."""
         with self._lock:
             now = self.clock()
@@ -61,30 +62,33 @@ class Breaker:
             if s == "half_open":
                 if k.probe is not None and now - k.probe[1] < self.open_for:
                     return None
-                k.probe = (call_id, now)
-            self._grants.setdefault((call_id, key), deque()).append(now)
+                k.probe = (call_id, now, req)
+            self._grants.setdefault((call_id, key), deque()).append((now, req))
             return "closed" if s == "closed" else "probe"
 
-    def record(self, key: str, call_id: str, ok: bool, cancelled: bool = False) -> tuple[bool, Literal["opened", "closed"] | None]:
-        """(accepted, state change). A report with no grant is not accepted. While open or half open only the probe's counts.
-        cancelled (the caller cut the call off): the grant is used up and nothing is counted; a probe's slot is freed."""
+    def record(self, key: str, call_id: str, ok: bool, cancelled: bool = False, req: str = "") -> tuple[bool, Literal["opened", "closed"] | None]:
+        """(accepted, state change). A report with no grant for its request id is not accepted. While open or half open only
+        the probe's counts. cancelled (no verdict on the host: a barge-in, or a gate whose answer never came back): the grant is
+        used up and nothing is counted; a probe's slot is freed."""
         with self._lock:
             now = self.clock()
             self._prune(now)
             g = self._grants.get((call_id, key))
-            if not g:
+            mine = next((x for x in g or () if x[1] == req), None)
+            if mine is None:
                 return False, None
-            g.popleft()
+            g.remove(mine)
             if not g:
                 del self._grants[(call_id, key)]
-            if cancelled:  # no verdict on the host: a barge-in must not open a healthy connector's breaker
-                if (k := self._keys.get(key)) is not None and k.probe is not None and k.probe[0] == call_id:
+            k = self._keys.setdefault(key, _Key())
+            is_probe = k.probe is not None and k.probe[0] == call_id and k.probe[2] == req
+            if cancelled:  # a barge-in must not open a healthy connector's breaker
+                if is_probe:
                     k.probe = None
                 return True, None
             self._log.append((now, ok))
-            k = self._keys.setdefault(key, _Key())
             if k.opened_at is not None:
-                if k.probe is None or k.probe[0] != call_id:  # a late report from before it opened, or not the probe
+                if not is_probe:  # a late report from before it opened, or not the probe
                     return True, None
                 k.probe = None
                 if ok:
@@ -116,5 +120,5 @@ class Breaker:
             return len(got), got.count(False)
 
     def _prune(self, now: float) -> None:
-        for gk in [gk for gk, g in self._grants.items() if now - g[-1] > self.grant_ttl]:
+        for gk in [gk for gk, g in self._grants.items() if now - g[-1][0] > self.grant_ttl]:
             del self._grants[gk]

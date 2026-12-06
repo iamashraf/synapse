@@ -37,7 +37,7 @@ def test_flag_then_every_bank_action_is_refused_with_one_uniform_reason(tmp_path
     for name in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "get_balance"):
         r = action(a, call, name)
         assert r.status_code == 403 and r.json()["detail"] == "call locked", name
-    r = client(a).post(f"/calls/{call['call_id']}/action/connector_call", json={"tool": "x", "need": ""}, headers=worker(call))
+    r = client(a).post(f"/calls/{call['call_id']}/action/connector_call", json={"tool": "x", "need": "", "req": "0" * 32}, headers=worker(call))
     assert r.status_code == 403 and r.json()["detail"] == "call locked"
     assert a.state.bank.execute("SELECT status FROM cards WHERE card_id='CARD-1001-A'").fetchone()[0] == "active"
     rows = audit_rows(tmp_path)

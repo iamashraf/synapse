@@ -180,7 +180,7 @@ def test_create_refuses_reserved_and_non_flow_names(env):
     from synapse.flow.catalogue import RESERVED
     from synapse.workers import base
     assert RESERVED >= {base.STEP_REFUSED_TOOL}
-    for bad in ("transfer", "step_refused", "crm2", "a" * 33, "Lookup"):
+    for bad in ("transfer", "step_refused", "crm2", "a" * 33, "Lookup", "weather"):  # one plain word reads as prose in a goal
         r = mk(env.admin, name=bad)
         assert r.status_code == 422 and r.json()["error"]["code"] == "invalid_name", bad
     assert mk(env.admin).status_code == 201

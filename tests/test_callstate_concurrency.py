@@ -68,6 +68,27 @@ def test_an_audit_row_written_outside_the_lock_never_joins_another_threads_rolle
     assert [r["reason"] for r in rows(tmp_path) if r["action"] == "staff_note"] == ["outside row"]
 
 
+def test_a_chat_stream_whose_client_left_before_the_first_byte_frees_its_slot(tmp_path):
+    from synapse.callstate import chat_routes
+    from test_callstate_chat_stream import endpoint, new_call
+
+    app = make_app(tmp_path)
+    call = new_call(app)
+    open_ = endpoint(app)
+
+    async def gone(m):
+        if m["type"] == "http.response.start":
+            raise OSError("client gone")
+
+    async def body():
+        for _ in range(chat_routes.MAX_STREAMS + 1):  # each one is dropped before its generator ever starts
+            r = await open_(call["call_id"], "")
+            with pytest.raises(Exception):
+                await r({"type": "http", "method": "GET", "path": "/", "headers": [], "asgi": {"spec_version": "2.4"}},
+                        asgi_receive, gone)
+    asyncio.run(body())
+
+
 def loop_stays_free(work):
     """A thread holds a lock; `work(reached, lock)` is a coroutine whose code takes that lock once it sets `reached`.
     True when the loop ran another task while the lock was still held, i.e. the lock was waited for off the loop."""

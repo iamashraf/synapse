@@ -8,6 +8,7 @@ Every call first goes to call-state's connector_call gate (the caller's tier aga
 default strong_verified, and the per-call cap); a refusal never reaches the connector. The audit trail is the HMAC chain (TOOLS_AUDIT_DIR, one chain directory per worker process, keys in TOOLS_AUDIT_KEY_DIR);
 the JSONL file (not tamper-evident, demo only, TOOLS_AUDIT_JSONL=1) is the fallback; keep both on a persistent 0700 volume. Unset TOOLS_EXPORT or CONSOLE_CONNECTORS_FILE: nothing is offered (the default stack)."""
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -140,7 +141,7 @@ class ConnectorRuntime:
             conn = self.visible(name, call_id)
             if conn is not None and conn.is_typed:
                 return await self._typed(name, call_id, conn, args, context, span)
-            text, span["synapse.tool.outcome"], span["synapse.tool.reason"] = await self._call(name, call_id, args, conn)
+            text, span["synapse.tool.outcome"], span["synapse.tool.reason"] = await self._call(name, call_id, args, conn, context)
             return text
         finally:
             emit_span("tool.call", {"synapse.tool.name": name, "synapse.tool.kind": "connector", **span,
@@ -162,7 +163,8 @@ class ConnectorRuntime:
             return await self._fetch(conn, path)
 
         parse = (lambda b: shape(spec, b)) if spec.output else (lambda b: b.decode("utf-8", "replace"))
-        out = await run_tool(spec, gate=gate, attempt=attempt, parse=parse)
+        async with _filler(context):  # left before TOOL_UNAVAILABLE is said, so the two never overlap
+            out = await run_tool(spec, gate=gate, attempt=attempt, parse=parse)
         self._audit(_AUDIT_OUTCOME[out.status], out.reason, call_id, name)
         span.update({"synapse.tool.outcome": out.status, "synapse.tool.reason": out.reason, "synapse.tool.attempts": out.attempts})
         if out.status == "ok":
@@ -178,7 +180,7 @@ class ConnectorRuntime:
         context.session.say(context.userdata.lines.TOOL_UNAVAILABLE)
         raise StopResponse()
 
-    async def _call(self, name: str, call_id: str, args: dict, conn: Connector | None) -> tuple[str, str, str]:
+    async def _call(self, name: str, call_id: str, args: dict, conn: Connector | None, context: RunContext | None = None) -> tuple[str, str, str]:
         if conn is None:
             self._audit("refused", "tool_inactive", call_id, name)
             return "That tool is not available.", "refused", "tool_inactive"
@@ -186,22 +188,23 @@ class ConnectorRuntime:
         if set(args) != set(want) or not all(isinstance(v, str) and re.fullmatch(want[k], v) for k, v in args.items()):
             self._audit("refused", "tool_bad_params", call_id, name)
             return BAD_PARAMS, "refused", "tool_bad_params"
-        try:  # call-state decides tier and cap; the tier floor is conn.min_tier, read from the owner's file at start-up, never from args; no client or no answer is a refusal (fail closed)
-            gate = await self.client.connector_call(name, conn.min_tier)
-        except Exception:  # an outage, not a policy refusal: audited as such
-            self._audit("refused", "tool_gate_unavailable", call_id, name)
-            return "That tool is not available.", "refused", "tool_gate_unavailable"
-        if "refused" in gate:
-            why = GATE_REASONS.get(gate["refused"], "tool_denied")
-            self._audit("refused", why, call_id, name)
-            return "That tool is not available.", "refused", why
-        path = conn.path.format(**{k: quote(v, safe="") for k, v in args.items()})
-        try:
-            body = await asyncio.wait_for(self._fetch(conn, path), conn.timeout)
-        except Exception as e:  # any fetch fault (a proxy closing mid-handshake raises IncompleteReadError) still gets its row
-            log.warning("tool %s: fetch failed %s", name, type(e).__name__)
-            self._audit("error", "tool_failed", call_id, name)
-            return "The lookup did not work.", "error", "tool_failed"
+        async with _filler(context):  # the gate and the fetch: a slow call gets the fixed filler line
+            try:  # call-state decides tier and cap; the tier floor is conn.min_tier, read from the owner's file at start-up, never from args; no client or no answer is a refusal (fail closed)
+                gate = await self.client.connector_call(name, conn.min_tier)
+            except Exception:  # an outage, not a policy refusal: audited as such
+                self._audit("refused", "tool_gate_unavailable", call_id, name)
+                return "That tool is not available.", "refused", "tool_gate_unavailable"
+            if "refused" in gate:
+                why = GATE_REASONS.get(gate["refused"], "tool_denied")
+                self._audit("refused", why, call_id, name)
+                return "That tool is not available.", "refused", why
+            path = conn.path.format(**{k: quote(v, safe="") for k, v in args.items()})
+            try:
+                body = await asyncio.wait_for(self._fetch(conn, path), conn.timeout)
+            except Exception as e:  # any fetch fault (a proxy closing mid-handshake raises IncompleteReadError) still gets its row
+                log.warning("tool %s: fetch failed %s", name, type(e).__name__)
+                self._audit("error", "tool_failed", call_id, name)
+                return "The lookup did not work.", "error", "tool_failed"
         self._audit("success", "tool_ok", call_id, name)
         return safe_tool_result(mask_display(body.decode("utf-8", "replace"))), "success", "tool_ok"
 
@@ -264,6 +267,14 @@ class ConnectorRuntime:
 
             out.append(function_tool(self._runner(n, call_id), raw_schema=schema))
         return out
+
+
+def _filler(context: RunContext | None):
+    """The agents' slow-call filler (base.SynapseAgent.checking) for a live session; nothing for a direct call."""
+    if context is None:
+        return contextlib.nullcontext()
+    from synapse.workers.base import SynapseAgent  # lazy: base imports this module's callers
+    return SynapseAgent.checking(context)
 
 
 def _status(head: bytes) -> None:

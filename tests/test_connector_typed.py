@@ -24,6 +24,7 @@ class World:
 
     def __init__(self, *replies):
         self.replies, self.hits, self.loop, self.ready = list(replies) or [("200 OK", OK)], [], asyncio.new_event_loop(), threading.Event()
+        self.delay = 0
         threading.Thread(target=self.loop.run_until_complete, args=(self.main(),), daemon=True).start()
         self.ready.wait(5)
 
@@ -34,6 +35,7 @@ class World:
                 pass
             self.hits.append(line.split()[1])
             status, body = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+            await asyncio.sleep(self.delay)
             w.write(f"HTTP/1.0 {status}\r\nContent-Type: application/json\r\n\r\n{body}".encode())
             await w.drain()
             w.close()
@@ -193,3 +195,32 @@ def test_one_audit_row_and_one_span_per_logical_call_with_kind_reason_attempts(t
         "synapse.tool.name": "lookup_crm", "synapse.tool.kind": "connector", "synapse.tool.outcome": "ok", "synapse.tool.reason": "tool_ok",
         "synapse.tool.attempts": 2}
     assert len(audit_rows(tmp_path)) == 1 and "gold" not in repr(g)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("typed", [True, False])
+def test_a_slow_connector_call_gets_the_filler_line_on_both_paths(tmp_path, monkeypatch, typed):  # resilience B
+    monkeypatch.setenv("SPEECH_FILLER_DELAY", "1.0")
+    monkeypatch.delenv("SPEECH_FILLER_VARIANTS", raising=False)
+    w = setup(tmp_path / "a", monkeypatch, timeout=5, **({} if typed else {"params": {"cid": "C[0-9]{4}"}, "result": {}}))
+    w.delay = 1.6
+    h = ask(tmp_path, say("x", "gold"), audio=0.3)
+    assert h.assistant_texts().count(h.first_filler()) == 1 and "gold" in h.tool_outputs()[0]
+
+
+def test_a_fast_connector_call_speaks_no_filler(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPEECH_FILLER_DELAY", "1.0")
+    setup(tmp_path / "a", monkeypatch)
+    h = ask(tmp_path, say("x", "gold"), audio=0.3)
+    assert h.first_filler() not in h.assistant_texts()
+
+
+@pytest.mark.slow
+def test_the_filler_comes_before_tool_unavailable(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPEECH_FILLER_DELAY", "1.0")
+    monkeypatch.delenv("SPEECH_FILLER_VARIANTS", raising=False)
+    w = setup(tmp_path / "a", monkeypatch, ("404 Not Found", "{}"), timeout=5)
+    w.delay = 1.6
+    h = ask(tmp_path, audio=0.3)
+    heard = h.tts.requests
+    assert heard.index(h.first_filler()) < heard.index(lines.TOOL_UNAVAILABLE.split(". ")[0] + ".")

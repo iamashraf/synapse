@@ -2,8 +2,9 @@
 speaking, and holds its timer while one of the current agent's tools runs. The first away gets STILL_THERE, the second
 LAPSE and the end of the call; caller speech starts the count again. Right after the feedback question (closing.py)
 the first away gets the goodbye instead. Silence that is expected says nothing: a chat, a
-person on the call or one being waited for, keypad entry, and a confirmation or verification step (an AgentTask, whose
-parent's tool no longer holds the timer: agent_session.py:2124-2128)."""
+person on the call or one being waited for, keypad entry, a confirmation or verification step (an AgentTask, whose
+parent's tool no longer holds the timer: agent_session.py:2124-2128), and a call a fault handed to a person (human.py):
+the caller waits on us there, and is never hung up on."""
 import asyncio
 import logging
 
@@ -20,7 +21,7 @@ def watch_away(session, deps, staff=None) -> None:
 
     def quiet() -> bool:
         return (deps.channel == "chat" or deps.mode != "active" or bool(deps.expecting) or (staff is not None and staff.live)
-                or isinstance(session.current_agent, AgentTask))
+                or isinstance(session.current_agent, AgentTask) or getattr(deps, "fault", None) is not None)
 
     @session.on("user_state_changed")
     def _(ev):

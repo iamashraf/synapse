@@ -99,7 +99,7 @@ def test_no_prompt_on_a_chat(tmp_path):
     assert h.aways and lines.STILL_THERE not in said(h) and lines.LAPSE not in said(h) and not h.closed
 
 
-@pytest.mark.parametrize("state", ["passive", "waiting", "pin", "staff"])
+@pytest.mark.parametrize("state", ["passive", "waiting", "pin", "staff", "fault"])
 def test_no_prompt_while_a_person_has_the_call_or_the_caller_is_busy(tmp_path, state):
     staff = StaffOnCall()
     h = watched(harness(tmp_path), staff)
@@ -107,6 +107,8 @@ def test_no_prompt_while_a_person_has_the_call_or_the_caller_is_busy(tmp_path, s
         h.deps.expecting = "pin"  # typing the PIN on the keypad is silent
     elif state == "staff":
         staff.joined("agent-human-ann")
+    elif state == "fault":
+        h.deps.fault = object()  # a fault handed the call to a person and nobody came yet: never hung up on for silence
     else:
         h.deps.mode = state  # taken over, or waiting for the hand-off to a person
     idle(h)

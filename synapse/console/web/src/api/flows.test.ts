@@ -44,13 +44,13 @@ describe('catalogue', () => {
     const parsed = parseCatalogue({
       step_types: [{ type: 'say', fields: [{ name: 'text', kind: 'text', required: true, max: 400 }], events: { fixed: ['done'], prefixes: ['ok:'] } }],
       agents: [{ id: 'a', label: 'A', tools: ['t'], prompt_version: 'p1' }],
-      tools: [{ name: 't', label: 'T', state_changing: true }],
+      tools: [{ name: 't', label: 'T', state_changing: true, kind: 'connector', side_effect: 'read', state: 'canary' }],
       lines: [{ id: 'l', kind: 'fixed', label: 'L' }],
       limits: { max_nodes: 60 },
     });
     expect(parsed.stepTypes[0]?.fields[0]).toEqual({ name: 'text', kind: 'text', required: true, max: 400 });
     expect(parsed.agents[0]?.promptVersion).toBe('p1');
-    expect(parsed.tools[0]?.stateChanging).toBe(true);
+    expect(parsed.tools[0]).toMatchObject({ stateChanging: true, kind: 'connector', sideEffect: 'read', state: 'canary' });
     expect(parsed.limits).toEqual({ max_nodes: 60 });
   });
 });

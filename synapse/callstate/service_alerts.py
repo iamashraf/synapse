@@ -184,9 +184,10 @@ CHECKS: dict[str, Callable[[Facts, Settings], str | None]] = {  # alert kind -> 
 
 
 def tools_export_age() -> float | None:
-    """Seconds since the console wrote the tools export; None when TOOLS_EXPORT is unset, inf when it cannot be read."""
+    """Seconds since the console wrote the tools export; None when TOOLS_EXPORT or the owner's connector file is unset (no
+    connector tool to lose), inf when it cannot be read."""
     path = os.environ.get("TOOLS_EXPORT")
-    if not path:
+    if not path or not os.environ.get("CONSOLE_CONNECTORS_FILE"):
         return None
     try:
         with open(path) as fh:

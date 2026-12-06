@@ -173,8 +173,12 @@ def test_export_age_is_none_unset_inf_unreadable_and_the_age_when_fresh(tmp_path
     import time
     from synapse.callstate.service_alerts import tools_export_age
     monkeypatch.delenv("TOOLS_EXPORT", raising=False)
+    monkeypatch.setenv("CONSOLE_CONNECTORS_FILE", str(tmp_path / "connectors.json"))
     assert tools_export_age() is None
     monkeypatch.setenv("TOOLS_EXPORT", str(tmp_path / "missing.json"))
+    monkeypatch.setenv("CONSOLE_CONNECTORS_FILE", "")  # the demo stack's empty value: no connector tool to lose
+    assert tools_export_age() is None
+    monkeypatch.setenv("CONSOLE_CONNECTORS_FILE", str(tmp_path / "connectors.json"))
     assert tools_export_age() == float("inf")
     (tmp_path / "e.json").write_text(json.dumps({"exported_at": time.time() - 10, "tools": []}))
     monkeypatch.setenv("TOOLS_EXPORT", str(tmp_path / "e.json"))

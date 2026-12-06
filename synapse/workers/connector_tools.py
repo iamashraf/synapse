@@ -207,8 +207,8 @@ class ConnectorRuntime:
             try:  # call-state decides tier and cap; the tier floor is conn.min_tier, read from the owner's file at start-up, never from args; no client or no answer is a refusal (fail closed)
                 gate = await self.client.connector_call(name, conn.min_tier)
             except Exception:  # an outage, not a policy refusal: audited as such
-                self._audit("refused", "tool_gate_unavailable", call_id, name)
-                return "That tool is not available.", "refused", "tool_gate_unavailable"
+                self._audit("error", "tool_gate_unavailable", call_id, name)
+                return "That tool is not available.", "error", "tool_gate_unavailable"
             if "refused" in gate:
                 why = GATE_REASONS.get(gate["refused"], "tool_denied")
                 self._audit("refused", why, call_id, name)

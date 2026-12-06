@@ -228,12 +228,13 @@ def _endpoint(s: Services, route: Route, handlers: Mapping[str, Callable[[Call],
     changing = s.decider.actions[route.action].state_changing
 
     async def endpoint(request: Request) -> JSONResponse:
+        # every audit write runs off the loop: the chain fsyncs under a lock that threadpool handlers also hold
         if route.principal == "staff":
             subject = s.staff.subject(request)
             if subject is None:
-                _deny_no_staff(s, request, route)
-        else:
-            subject = s.decider.subject(request, audience=None, bound_call=None)  # strict: no peer identity is a 401
+                await run_in_threadpool(_deny_no_staff, s, request, route)
+        else:  # strict: no peer identity is a 401
+            subject = await run_in_threadpool(s.decider.subject, request, audience=None, bound_call=None)
         body, raw = None, b""
         if route.request is not None and request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
             raise ApiError(415, "unsupported_media_type")
@@ -249,7 +250,7 @@ def _endpoint(s: Services, route: Route, handlers: Mapping[str, Callable[[Call],
             reply = await run_in_threadpool(fn, call)
         except ApiError as e:
             if changing and call.decision is not None:
-                s.decider.outcome(request, subject, route.action, ok=False, reason="not permitted")
+                await run_in_threadpool(s.decider.outcome, request, subject, route.action, ok=False, reason="not permitted")
             raise e
         if not isinstance(reply, Reply):
             reply = Reply(reply)
@@ -257,7 +258,7 @@ def _endpoint(s: Services, route: Route, handlers: Mapping[str, Callable[[Call],
         if route.response is not None:
             out = route.response.model_validate(out).model_dump(mode="json")  # never more than the response model
         if changing and call.decision is not None:
-            s.decider.outcome(request, subject, route.action, ok=True, reason="allowed")
+            await run_in_threadpool(s.decider.outcome, request, subject, route.action, ok=True, reason="allowed")
         return JSONResponse(out, status_code=reply.status, headers=dict(reply.headers))
     return endpoint
 

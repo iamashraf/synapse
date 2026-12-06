@@ -1,8 +1,11 @@
 """Plan 36 Task 2: the API foundation, on test routes (the real routes arrive in Tasks 3 to 6)."""
+import asyncio
+import threading
 import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict
@@ -338,3 +341,37 @@ def test_audit_unavailable_gives_503_and_no_change(env):
     env.chain.fail = True
     e = shaped(env.post("/n", json={"title": "a"}), 503)
     assert e["code"] == "studio_unavailable" and effects == []
+
+
+@pytest.mark.parametrize("method,path,kw,blocks", [
+    ("post", "/n", {"json": {"title": "a"}}, lambda e: e.kind == "outcome"),
+    ("get", "/read", {"headers": {"x-test-staff": ""}}, lambda e: e.rule_id == "P29"),  # no staff subject
+    ("get", "/healthz", {"headers": {"x-peer": ""}}, lambda e: e.rule_id == "P29"),  # strict machine subject
+])
+def test_a_blocked_audit_write_never_stalls_the_event_loop(env, method, path, kw, blocks):
+    entered, release, waited = threading.Event(), threading.Event(), []
+    write = env.chain.write
+
+    def slow(event):
+        if blocks(event):
+            entered.set()
+            waited.append(release.wait(5))  # bound only: False means nothing released it, so the loop was stuck
+        write(event)
+    env.chain.write = slow
+
+    async def app(scope, receive, send):
+        scope["server"] = ("testserver", 80)  # ASGITransport gives no port; the gate needs the listener's
+        await Peer(env.app_obj)(scope, receive, send)
+
+    async def run():
+        h = {"x-peer": "staff-gateway", "x-test-staff": ADMIN}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver", headers=h) as c:
+            async def cheap():
+                assert await asyncio.to_thread(entered.wait, 5)
+                try:
+                    return (await asyncio.wait_for(c.get("/read"), 5)).status_code
+                finally:
+                    release.set()
+            return await asyncio.gather(getattr(c, method)(path, **kw), cheap())
+    _, cheap_status = asyncio.run(run())
+    assert cheap_status == 200 and waited == [True]

@@ -61,7 +61,7 @@ def check_text(text: str, path: str, *, allowed_tools: frozenset[str] = frozense
         found.append("too_long")
     if unicodedata.normalize("NFKC", text) != text:
         found.append("not_nfkc")
-    if any(unicodedata.category(ch) in ("Cc", "Cf") for ch in text):
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") for ch in text):  # Zl/Zp: U+2028, U+2029 line breaks
         found.append("control_char")
     if "<" in text or ">" in text:
         found.append("angle_bracket")

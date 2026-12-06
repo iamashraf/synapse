@@ -58,8 +58,11 @@ def trimmed(ctx: llm.ChatContext, note: llm.ChatMessage, turns: int = TAIL_TURNS
     spoken = sum(1 for i in out.items if i.type == "message" and i.role in ("user", "assistant"))
     if len(starts) > turns:
         out.truncate(max_items=len(out.items) - starts[-turns])  # public API: keeps the leading instructions
-    out.items[:] = [i for i in out.items if not (i.type == "message" and "tier" in i.extra)]  # the note says the tier now
-    out.items.insert(int(bool(out.items) and out.items[0].id == INSTRUCTIONS_ID), note)
+    goal = [i for i in ctx.items if i.type == "message" and i.extra.get("step_goal")][-1:]  # the current step's goal, kept
+    # the note says the tier now
+    out.items[:] = [i for i in out.items if not (i.type == "message" and ("tier" in i.extra or i.extra.get("step_goal")))]
+    at = int(bool(out.items) and out.items[0].id == INSTRUCTIONS_ID)
+    out.items[at:at] = [note, *goal]
     return out, spoken - sum(1 for i in out.items if i.type == "message" and i.role in ("user", "assistant"))
 
 

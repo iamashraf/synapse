@@ -238,6 +238,8 @@ def _goal_policy(cat, sid, step, add) -> None:
     granted = frozenset(step.tools) | ({"transfer"} if any(e.startswith("handoff_") and e != "handoff_human" for e in step.on) else set())
     for issue in check_text(step.goal, f"{sid}.goal", allowed_tools=granted, max_len=200):
         add("goal_invalid", sid, f"goal: {issue.message}")
+    if step.goal and not step.goal.strip():
+        add("goal_invalid", sid, "goal: text is only whitespace")
     tools = {t.name for t in cat.tools} | set(getattr(cat, "connectors", None) or ()) | RESERVED
     for word in sorted(set(re.findall(r"[a-z_]+", step.goal.lower())) & tools - granted):
         add("goal_names_tool", sid, f"goal names {word}, which this step does not grant")

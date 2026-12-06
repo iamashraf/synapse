@@ -344,7 +344,9 @@ class SynapseAgent(Agent):
         self._goal_note()
 
     def _goal_note(self) -> None:
-        """The step's goal, as one system note in the agent's context at step entry (not in the instructions)."""
+        """The step's goal, as one system note in the agent's context at step entry (not in the instructions). Any earlier
+        goal note (an earlier step, or another agent's copied context) is removed first: one goal, or none, is in effect."""
+        self._chat_ctx.items[:] = [i for i in self._chat_ctx.items if not (i.type == "message" and i.extra.get("step_goal"))]
         if self._step is not None and self._step.goal:
             self._chat_ctx.items.append(llm.ChatMessage(role="system", content=[lines.step_goal_note(self._step.goal)],
                                                         extra={"step_goal": True}))

@@ -1,4 +1,5 @@
 """Task 19: the agent sees its step goal as one system note at step entry, never in the instructions."""
+import asyncio
 from pathlib import Path
 
 from fake_llm import call, say
@@ -66,7 +67,7 @@ def test_the_same_agent_moving_to_another_step_gets_that_steps_goal(tmp_path):
     h.run("hi")
     agent = h.session.current_agent
     h.runner.run(agent.use_step(agent._step.model_copy(update={"goal": "Another goal."})))
-    assert goal_notes(h) == [lines.step_goal_note(FRONT_GOAL), lines.step_goal_note("Another goal.")]
+    assert goal_notes(h) == [lines.step_goal_note("Another goal.")]  # the earlier step's goal is no longer in effect
 
 
 def test_a_step_without_a_goal_adds_no_note(tmp_path):
@@ -81,3 +82,27 @@ def test_position_view_carries_the_goal():
     assert PositionView.from_view(VIEW, graph_view(doc)).goal == FRONT_GOAL
     assert PositionView.from_view(VIEW, GRAPH).goal == ""
     assert PositionView.from_view(VIEW).goal == ""
+
+
+def test_a_move_to_a_step_without_a_goal_leaves_no_goal_in_effect(tmp_path):
+    h = harness(tmp_path, engine=True, flows_root=goal_flows(tmp_path), responses=[say("hi", "Hello.")])
+    h.run("hi")
+    agent = h.session.current_agent
+    h.runner.run(agent.use_step(agent._step.model_copy(update={"goal": "Another goal."})))
+    h.runner.run(agent.use_step(agent._step.model_copy(update={"goal": ""})))
+    assert goal_notes(h) == []
+    h.runner.run(agent.use_step(agent._step.model_copy(update={"goal": "Third goal."})))
+    assert goal_notes(h) == [lines.step_goal_note("Third goal.")]
+
+
+def test_an_agent_built_from_another_agents_context_drops_its_goal(tmp_path):
+    from synapse.workers.lost_card import LostCard
+    h = harness(tmp_path, engine=True, flows_root=goal_flows(tmp_path, lost=""), verified=True, responses=[say("hi", "Hello.")])
+    h.run("hi")
+    step = h.engine.agent_step("lost_card")
+    assert step.goal == "" and goal_notes(h) == [lines.step_goal_note(FRONT_GOAL)]
+    async def swap():  # as flow_steps does when another agent serves the new step
+        h.session.update_agent(LostCard(step=step, chat_ctx=h.session.current_agent.chat_ctx.copy()))
+        await asyncio.sleep(0.1)
+    h.runner.run(swap())
+    assert isinstance(h.session.current_agent, LostCard) and goal_notes(h) == []

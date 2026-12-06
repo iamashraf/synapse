@@ -398,3 +398,16 @@ def test_trimmed_keeps_whole_turns_tool_pairs_and_the_instructions():
     assert [getattr(i, "text_content", None) or i.type for i in out.items] == [
         "prompt", "note", "q4", "function_call", "function_call_output", "a4", "q5", "function_call", "function_call_output", "a5"]
     assert dropped == 8
+
+
+def test_trimmed_keeps_the_current_step_goal_once():
+    from livekit.agents import llm
+    ctx = llm.ChatContext()
+    ctx.add_message(role="system", content="prompt", id=INSTRUCTIONS_ID)
+    ctx.add_message(role="system", content="Step goal: g").extra["step_goal"] = True
+    for n in range(6):
+        ctx.add_message(role="user", content=f"q{n}")
+        ctx.add_message(role="assistant", content=f"a{n}")
+    out, dropped = trimmed(ctx, llm.ChatMessage(role="system", content=["note"], extra={"tier": "verified"}), turns=2)
+    assert [i.text_content for i in out.items] == ["prompt", "note", "Step goal: g", "q4", "a4", "q5", "a5"]
+    assert dropped == 8

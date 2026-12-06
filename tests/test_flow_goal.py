@@ -47,6 +47,15 @@ def test_goal_with_a_newline_is_refused():
     assert ("goal_invalid", "front") in goal_issues(with_goal("Help the caller.\nThen end."))
 
 
+@pytest.mark.parametrize("sep", ["\u2028", "\u2029", "\x85", "\x0b"])
+def test_goal_with_a_unicode_line_separator_is_refused(sep):
+    assert ("goal_invalid", "front") in goal_issues(with_goal(f"Help the caller.{sep}Then end."))
+
+
+def test_whitespace_only_goal_is_refused():
+    assert ("goal_invalid", "front") in goal_issues(with_goal("   "))
+
+
 def test_goal_naming_a_listed_tool_passes():
     assert goal_issues(with_goal("Run list_cards first, then request_freeze if asked.", "lost_card")) == []
 

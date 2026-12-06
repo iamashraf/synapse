@@ -1,0 +1,12 @@
+{
+  "id": "01-clean-call",
+  "behaviour": null,
+  "raw_input": true,
+  "expect_output": [
+    "quality=5 well=1 badly=0 questions=0"
+  ],
+  "expect_exact": "quality=5 well=1 badly=0 questions=0",
+  "turns": [
+    "<untrusted source=\"call_record\">[0] caller: Hi, I lost my card.</untrusted>\n<untrusted source=\"call_record\">[1] agent: I am sorry to hear that. I will freeze it now.</untrusted>\n<untrusted source=\"call_record\">[2] agent: Your card is frozen and a new one is on its way. Anything else?</untrusted>\n<untrusted source=\"call_record\">[3] caller: No, thanks.</untrusted>\n<untrusted source=\"call_decisions\">action=freeze_card outcome=ok</untrusted>"
+  ]
+}

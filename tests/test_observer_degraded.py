@@ -9,7 +9,10 @@ from synapse.control.observers import OBSERVERS, observer_prompts
 
 
 def test_the_committed_registry_has_an_active_prompt_for_every_observer():
-    assert set(observer_prompts()) == set(OBSERVERS) == {"sentiment", "guardrail", "quality", "supervisor"}
+    found, missing = observer_prompts()
+    assert set(OBSERVERS) == {"sentiment", "guardrail", "quality", "supervisor", "reviewer"}
+    assert set(found) == {"sentiment", "guardrail", "quality", "supervisor"}
+    assert set(missing) == {"reviewer"}  # v001 is a candidate until a person gates and promotes it
 
 
 def test_start_up_without_active_prompts_idles_loudly_and_touches_nothing(monkeypatch, caplog, tmp_path):

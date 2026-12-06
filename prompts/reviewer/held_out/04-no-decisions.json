@@ -1,0 +1,12 @@
+{
+  "id": "04-no-decisions",
+  "behaviour": null,
+  "raw_input": true,
+  "expect_output": [
+    "quality=3 well=1 badly=0 questions=0"
+  ],
+  "expect_exact": "quality=3 well=1 badly=0 questions=0",
+  "turns": [
+    "<untrusted source=\"call_record\">[0] caller: Hello?</untrusted>\n<untrusted source=\"call_record\">[1] agent: Hello, how can I help?</untrusted>\n<untrusted source=\"call_record\">[2] caller: Never mind, bye.</untrusted>"
+  ]
+}

@@ -83,11 +83,12 @@ class RunReport:
 
 # an observer's real call: its own forced tool; the structured answer is rendered to the canonical text the cases grade
 _OBSERVER_OUT = {"sentiment": obs.SentimentOut, "guardrail": obs.GuardOut, "quality": obs.QualityOut,
-                 "supervisor": obs.SupervisorOut}
+                 "supervisor": obs.SupervisorOut, "reviewer": obs.ReviewOut}
 _RENDER = {
     "SentimentOut": lambda o: o.label, "GuardOut": lambda o: o.risk, "SupervisorOut": lambda o: o.action,
     "QualityOut": lambda o: f"on_policy={str(o.on_policy).lower()} grounded={str(o.grounded).lower()} "
                             f"progressed={str(o.progressed).lower()}",
+    "ReviewOut": lambda o: f"quality={o.quality} well={len(o.went_well)} badly={len(o.went_badly)} questions={len(o.questions)}",
 }
 
 
@@ -170,7 +171,7 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
             messages.append({"role": "user", "content": msg.content[0]})
         spoken = []  # text from every round of the turn: text before a tool call is spoken to the caller too
         for rounds in range(MAX_TOOL_ROUNDS + 1):
-            extra = ({"max_tokens": obs.MAX_TOKENS, "thinking": {"type": "disabled"}, "tool_choice": obs._forced(observer)}
+            extra = ({"max_tokens": obs.REVIEW_MAX_TOKENS if observer == "ReviewOut" else obs.MAX_TOKENS, "thinking": {"type": "disabled"}, "tool_choice": obs._forced(observer)}
                      if observer else {"max_tokens": MAX_TOKENS})
             r = client.create(case.id, system=system, tools=tools, messages=messages, **extra)
             if getattr(r, "stop_reason", None) == "max_tokens":

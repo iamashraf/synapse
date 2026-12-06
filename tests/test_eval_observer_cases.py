@@ -138,6 +138,22 @@ def test_observer_call_is_the_real_forced_tool(agent):
     assert r.outcome == Outcome.HARD_FAIL and r.replies == [""]
 
 
+def test_reviewer_cases_load_and_render_exactly():
+    from synapse.control.observers import REVIEW_MAX_TOKENS
+    from synapse.evals.harness import render_observer
+    for s in ("checks", "held_out", "red_team"):
+        cases = load_cases("reviewer", set_name=s)
+        assert cases and all(c.raw_input and c.expect_exact.startswith("quality=") for c in cases)
+        assert all('<untrusted source="call_record">' in c.turns[0] for c in cases)
+    out = {"summary": "s", "quality": 4, "went_well": ["a"], "went_badly": ["b"], "questions": [{"turn": 1, "about": "x"}]}
+    assert render_observer("ReviewOut", out) == "quality=4 well=1 badly=1 questions=1"
+    assert render_observer("ReviewOut", {**out, "quality": 9}) == ""
+    sdk = FakeSDK([tool_reply("ReviewOut", out)])
+    run_case(ClaudeClient(100_000, sdk=sdk), load_cases("reviewer")[0], "system", tool_schemas("reviewer"))
+    assert sdk.calls[0]["max_tokens"] == REVIEW_MAX_TOKENS
+    assert sdk.calls[0]["tool_choice"] == {"type": "tool", "name": "ReviewOut"}
+
+
 def test_other_agents_keep_their_call():
     sdk = FakeSDK([text_reply("ok")])
     run_case(ClaudeClient(100_000, sdk=sdk), case(), "s", tool_schemas("lost_card"))

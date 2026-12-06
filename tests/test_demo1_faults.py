@@ -31,7 +31,7 @@ def _assert_error(resp, status, code):
     assert err["code"] == code and {"code", "message", "ref"} <= err.keys()
 
 
-# ---- surface not built: strict xfails -------------------------------------------------------------------------
+# ---- call-state outages -------------------------------------------------------------------------
 
 def _events(tap, n):
     """The SSE events a Tap has read; the stream must exist (200) or the test fails here, on the missing route."""
@@ -47,7 +47,7 @@ def _events(tap, n):
 def test_calls_list_answers_503_dependency_down_when_callstate_is_down(tmp_path, monkeypatch):
     def boom(*a, **k):
         raise ConnectionError("call-state down")
-    w = _world(tmp_path, monkeypatch=monkeypatch, transport=boom)  # missing: the gateway never calls w.transport yet
+    w = _world(tmp_path, monkeypatch=monkeypatch, transport=boom)
     t0 = time.monotonic()
     r = w.session().get("/api/calls")
     assert time.monotonic() - t0 < 5
@@ -55,7 +55,7 @@ def test_calls_list_answers_503_dependency_down_when_callstate_is_down(tmp_path,
 
 
 def test_calls_list_answers_503_dependency_down_when_callstate_hangs(tmp_path, monkeypatch):
-    w = _world(tmp_path, monkeypatch=monkeypatch, transport=lambda *a, **k: time.sleep(60))  # missing: the gateway never calls w.transport yet
+    w = _world(tmp_path, monkeypatch=monkeypatch, transport=lambda *a, **k: time.sleep(60))
     r = w.session().get("/api/calls")
     _assert_error(r, 503, "dependency_down")
 

@@ -112,7 +112,7 @@ class DirectEngine:
     # --- the position
 
     async def deliver(self, event: str, detail: Mapping[str, str] | None = None, *, speak: bool = True, said: bool = False,
-                      away: bool = False) -> PositionView:
+                      away: bool = False, at: PositionView | None = None) -> PositionView:
         """A worker event: written ahead to call-state, then realised. 409: the position moved or the event was not
         due, so it is read again and nothing is said. 403: this worker is stale (a redispatch took the call). `away`: the
         caller stayed silent after STILL_THERE, so call-state takes a timeout into an end step before its deadline."""
@@ -125,6 +125,8 @@ class DirectEngine:
         await self._after_report()
         if self._stopped:  # a fault handed the call to a person while the report was awaited
             return self.view
+        if at is not None and (at.step, at.seq) != (self.view.step, self.view.seq):
+            return self.view  # `at`, the step whose event this is, was left meanwhile: never posted from the new one
         before = self.view
         try:
             r = await self.client.flow_event(event, before.step, before.seq, **({"away": True} if away else {}))

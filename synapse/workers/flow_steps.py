@@ -144,17 +144,26 @@ class StepRealiser:
         if (await session.say(text)).interrupted and repeat:
             await session.say(text)
 
+    def _left(self, view: PositionView) -> bool:
+        """The engine moved on from `view` (call-state moved it while a line played): that step acts no more."""
+        return (self.engine.view.step, self.engine.view.seq) != (view.step, view.seq)
+
     async def _say(self, view: PositionView, session) -> None:
         if not view.effects_done:  # a redispatch to a line already said does not say it again
             await self._speak(session, view.line, repeat=view.required)
+            if self._left(view):
+                return
             await self.entered(view.step)
         await self._deliver("ok", view)
 
     async def _collect(self, view: PositionView, session) -> None:
         if not view.effects_done:
             await self._speak(session, view.prompt_line)
+            if self._left(view):
+                return
             await self.entered(view.step)
-        self._ask = {"view": view, "session": session, "asks": 1}
+        if not self._left(view):
+            self._ask = {"view": view, "session": session, "asks": 1}
 
     @property
     def listening(self) -> bool:
@@ -179,7 +188,7 @@ class StepRealiser:
             ok = await self._deliver(label if label == "unclear" else f"choice_{label}", view)
         finally:
             ask["busy"] = False
-        if ok or (self.engine.view.step, self.engine.view.seq) != (view.step, view.seq):
+        if ok or self._left(view):
             if self._ask is ask:  # the next step may already have opened its own
                 self._ask = None
             return True  # on a failure: call-state took the answer; only realising the next step failed (logged)
@@ -194,7 +203,7 @@ class StepRealiser:
 
     async def _deliver(self, event: str, view: PositionView) -> bool:
         try:
-            await self.engine.deliver(event)
+            await self.engine.deliver(event, at=view)
             return True
         except Exception as e:  # the type only: a refused event leaves the call-state position as it is
             log.warning("call %s: step %s event %s not delivered: %s", self.client.call_id, view.step, event, type(e).__name__)

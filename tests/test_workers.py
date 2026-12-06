@@ -246,6 +246,21 @@ def test_summary_without_text_block_is_logged_and_transcript_kept(monkeypatch, c
     assert "secret words" not in caplog.text
 
 
+def test_a_failed_transcript_save_is_logged_by_type_only(caplog):
+    from synapse.workers.common import save_call_memory
+
+    class DownMemory:
+        call_id = "c1"
+
+        async def save(self, kind, text):
+            raise httpx.ConnectError(f"refused while sending {text}")
+    session = SimpleNamespace(history=SimpleNamespace(messages=lambda: [SimpleNamespace(role="user", text_content="secret words")]))
+    with caplog.at_level("WARNING"):
+        asyncio.run(save_call_memory(session, DownMemory()))  # returns before the summary: no model call
+    assert "transcript not saved for call c1: ConnectError" in caplog.text
+    assert "secret words" not in caplog.text and "refused" not in caplog.text
+
+
 def test_summary_timeout_is_logged_and_transcript_kept(monkeypatch, caplog):
     import anthropic
     import httpx

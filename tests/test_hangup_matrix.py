@@ -184,10 +184,11 @@ def test_an_assistant_end_ends_the_job_and_reports_why(monkeypatch, reason):
     assert ctx.shutdown_reason == "agent ended" and ctx.closed_reason == reason
 
 
-@pytest.mark.parametrize("why, reason", [(CloseReason.ERROR, "agent_fault")])
-def test_a_session_the_library_closed_on_errors_ends_the_call(monkeypatch, why, reason):
-    ctx = _close(monkeypatch, ev=SimpleNamespace(reason=why))
-    assert ctx.shutdown_reason == "agent ended" and ctx.closed_reason == reason
+def test_a_session_the_library_closed_on_errors_never_ends_the_call(monkeypatch):
+    """Owner rule: a failing service never ends the call. The job leaves without the closed report (relieve), so the
+    watcher sends a new assistant that resumes from the record, as when the assistant is lost while a person has it."""
+    ctx = _close(monkeypatch, ev=SimpleNamespace(reason=CloseReason.ERROR))
+    assert ctx.shutdown_reason == "assistant lost" and getattr(ctx, "closed_reason", None) is None
 
 
 def test_a_caller_who_left_is_reported_and_the_job_ends_with_the_room(monkeypatch):

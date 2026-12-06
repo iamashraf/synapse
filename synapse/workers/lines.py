@@ -38,7 +38,6 @@ TURN_LIMIT = "We've covered a lot on this call, so I'm going to end it here. Ple
 STILL_THERE = "Are you still there?"  # the first SPEECH_AWAY_TIMEOUT of silence (workers/away.py); the second gets LAPSE
 FEEDBACK_ASK = "Before you go, how was your call with us today?"  # the caller is done (workers/closing.py): asked once per call
 GOODBYE = "Thanks for calling Synapse Bank. Goodbye."  # after the feedback answer, a refusal or silence; then the call ends
-MODEL_UNAVAILABLE = "Sorry, we can't take your call right now. Please try again in a few minutes."
 # Waiting lines: short, said as a person would, never promising an outcome, no number words (they would be masked in the
 # transcript). FILLER is (first, follow-up); the follow-up is in no other pool, so a long wait never repeats a line.
 FILLER = ("Right, let me check that for you.", "Still looking, thanks for waiting.")
@@ -327,7 +326,7 @@ def fixed_lines() -> tuple[str, ...]:
             TRANSFER_DID_NOT_HAPPEN, FINISH_FIRST, FREEZE_NOT_CONFIRMED, FREEZE_FAILED, FREEZE_ASK_AGAIN,
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, STT_DOWN_TEXT, LAPSE, TURN_LIMIT, STILL_THERE, FEEDBACK_ASK, GOODBYE,
             FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK, VOICE_OK_AS_STRONG,
-            VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_VOICE_READBACK, FORGET_VOICE_OK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, BANK_DOWN, WAITING_NOTICE, ACK_LINE, MODEL_UNAVAILABLE,
+            VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_VOICE_READBACK, FORGET_VOICE_OK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, BANK_DOWN, WAITING_NOTICE, ACK_LINE,
             ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, FAULT_HANDOFF, FAULT_RETRY, FAULT_GAVE_UP, ENTRY_ASK, *(t for t in ESCALATION.values() if "{" not in t), *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))
 
 

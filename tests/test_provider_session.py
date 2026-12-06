@@ -55,7 +55,7 @@ def test_provider_500_raises_the_session_error_event_and_the_call_stays(tmp_path
     assert "SENTINEL-KEY" not in caplog.text and "SENTINEL-KEY" not in str(errors[0])
 
 
-def test_provider_down_at_call_start_speaks_model_unavailable_then_ends(monkeypatch, tmp_path):
+def test_provider_down_at_call_start_hands_the_call_to_a_person_and_never_ends_it(monkeypatch, tmp_path):
     ctx = fake_job_ctx(monkeypatch)
     down = Providers(openai_providers_down(), env={})  # nothing listens on that port, and no fallback is set
     monkeypatch.setattr(pw, "Providers", lambda cfg: down)
@@ -65,9 +65,8 @@ def test_provider_down_at_call_start_speaks_model_unavailable_then_ends(monkeypa
         await agent.entrypoint(ctx)
         await run_shutdown(ctx)
     asyncio.run(go())
-    assert ctx.said == [lines.MODEL_UNAVAILABLE] and ctx.shutdown_reason == "model unavailable"
-    assert ctx.closed_reason == "agent_fault"  # call-state ends the call on it and deletes the room the caller is left in
-    assert ctx.start_kwargs["agent"].__class__.__name__ == "Agent"  # not the front door: no greeting, no model call
+    assert ctx.said[0] == lines.FAULT_HANDOFF and ctx.shutdown_reason is None  # the job is not ended for the fault
+    assert ctx.start_kwargs["agent"].__class__.__name__ == "Holding"  # not the front door: no greeting, every turn dropped
 
 
 def openai_providers_down():

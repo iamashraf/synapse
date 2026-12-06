@@ -9,7 +9,7 @@ from fake_llm import call, say
 from session_harness import fake_job_ctx, lost_card_harness, run_shutdown
 
 from synapse.callstate.app import create_app
-from synapse.workers import agent
+from synapse.workers import agent, lines
 from synapse.workers.common import (WITHHELD, CallStateClient, format_memory, guard_turn, parse_metadata,
                                     report_caller_joined, safe_tool_result)
 from synapse.workers.front_door import FrontDoor
@@ -682,7 +682,7 @@ def test_the_memory_client_sends_the_call_state_clients_current_sid():
     assert seen == [("GET", None), ("GET", "PA_first"), ("POST", "PA_first"), ("GET", "PA_second")]
 
 
-def test_a_failing_first_report_is_retried_in_the_background_then_the_call_shuts_down(monkeypatch, caplog):
+def test_a_failing_first_report_is_retried_in_the_background_then_the_call_goes_to_a_person(monkeypatch, caplog):
     real_sleep = asyncio.sleep
     slept = []
 
@@ -700,9 +700,9 @@ def test_a_failing_first_report_is_retried_in_the_background_then_the_call_shuts
         await run_shutdown(ctx)
         return reason
     with caplog.at_level("ERROR"):
-        assert asyncio.run(go()) == "caller join not recorded"
-    assert slept.count(2.0) == 3
-    assert [r.getMessage() for r in caplog.records if "first_report_failed" in r.getMessage()] == ["call_id=c1 event=first_report_failed tries=5 action=shutdown"]
+        assert asyncio.run(go()) is None  # never an end (owner rule)
+    assert slept.count(2.0) == 3 and lines.FAULT_HANDOFF in ctx.said
+    assert [r.getMessage() for r in caplog.records if "first_report_failed" in r.getMessage()] == ["call_id=c1 event=first_report_failed tries=5 action=handoff"]
 
 
 def test_a_first_report_that_succeeds_on_a_retry_keeps_the_call(monkeypatch):

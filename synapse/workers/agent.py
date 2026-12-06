@@ -11,7 +11,7 @@ from typing import NamedTuple
 from urllib.parse import urlparse
 
 from livekit import rtc
-from livekit.agents import (Agent, AgentServer, AgentSession, APIConnectOptions, CloseReason, JobContext, SessionConnectOptions,
+from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, CloseReason, JobContext, SessionConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
 from synapse import otel, specialists
@@ -35,13 +35,14 @@ from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence,
 from synapse.workers.faults import (DependencyHealth, default_probes, install_fault_handlers, load_fixed_audio,
                                     tts_down_wav)
 from synapse.workers.flow_engine import ENGINES, make_engine
-from synapse.workers.flow_steps import StepRealiser
+from synapse.workers.flow_steps import Holding, StepRealiser
 from synapse.workers.front_door import FrontDoor
 from synapse.livekit_grants import AGENT_PREFIX
-from synapse.workers.human import StaffOnCall, end_call_no_colleague, relay_staff_media, staff_audio_identity
+from synapse.workers.human import (StaffOnCall, end_call_no_colleague, fault_again, relay_staff_media, staff_audio_identity,
+                                   start_fault_handoff)
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.live_transcript import CallerInterim, PartialPoster, install as install_live
-from synapse.workers.providers_wiring import check_providers, pinned_by, reachable, say_unavailable_and_end
+from synapse.workers.providers_wiring import check_providers, pinned_by, reachable
 from synapse.workers.compaction import Compactor
 from synapse.workers.handoff import RollingSummary
 from synapse.workers.resume import Checkpointer, ResumeFailed, fetch_record, full_transcript, owns_call, resumed_agent
@@ -422,7 +423,8 @@ async def entrypoint(ctx: JobContext):
         ctx.shutdown("not the call's agent")
         return
     if not reported:
-        retry = asyncio.create_task(retry_first_report(client, ctx.shutdown))
+        # never an end (owner rule): the join is still not recorded after the retries, so a person takes the call
+        retry = asyncio.create_task(retry_first_report(client, lambda: session is not None and start_fault_handoff(deps, session)))
         background.add(retry)
         retry.add_done_callback(background.discard)
 
@@ -526,8 +528,11 @@ async def entrypoint(ctx: JobContext):
         why = getattr(ev, "reason", None)
         if why == CloseReason.PARTICIPANT_DISCONNECTED:  # the caller left: LiveKit closes the room, the job ends with it
             deps.end_reason = deps.end_reason or "caller_left"
-        elif why == CloseReason.ERROR:  # the library gave up on a failing service, without a word
-            deps.end_reason = deps.end_reason or "agent_fault"
+        elif why == CloseReason.ERROR:  # the library gave up on a failing service, without a word: never an end (owner rule)
+            log.warning("call %s: the assistant's session failed; the call goes on for a new assistant or a person", call_id)
+            lost = True  # relieve() leaves without ending the call: the watcher sends a new assistant, which resumes
+            relieve()
+            return
         if END_REASONS.get(deps.end_reason) != "agent":
             return
         if person_has_call(deps):  # a person has the call (or is connecting to it): it stays theirs
@@ -641,20 +646,19 @@ async def entrypoint(ctx: JobContext):
             background.add(t)
             t.add_done_callback(background.discard)
 
-    down = not await reachable()  # the chosen model's server does not answer and no fallback is set: say so, end the call
+    down = not await reachable()  # the chosen model's server does not answer and no fallback is set: a person takes the call
+    if down and deps.engine is not None:  # the flow cannot run without the model; Holding drops every turn meanwhile
+        await deps.engine.aclose()
+        deps.engine = None
     if channel == "chat":  # the room IO is built with audio; it stays off until the room metadata says chat+voice
         session.input.set_audio_enabled(False)
         session.output.set_audio_enabled(False)
         switch = lambda *_: switch_to_voice(session, deps, ctx.room.metadata)  # noqa: E731  the SDK emits (old, new): read the room's own value
         ctx.room.on("room_metadata_changed", switch)
         switch()  # a voice leg set the metadata before this listener existed: no event comes for it
-    await session.start(agent=Agent(instructions="") if down else first, room=ctx.room,
+    await session.start(agent=Holding() if down else first, room=ctx.room,
                         room_options=room_options(call_id, channel), **SESSION_START)
     live_sink = install_live(session, partials)  # paced, masked partials; the room gets no text (room_options)
-    if down:
-        deps.end_reason = "agent_fault"  # the closed report says why; call-state then ends the call and its room
-        await say_unavailable_and_end(session, ctx)
-        return
     staff = None
     if humans:  # speaks call-state's directives and follows its mode; a new worker starts in the mode call-state reports
         def on_mode(mode: str) -> None:
@@ -666,6 +670,8 @@ async def entrypoint(ctx: JobContext):
                     session.interrupt(force=True)
                 except Exception as e:  # nothing was speaking, or the session is closing: the turn gate still drops its turns
                     log.warning("call %s: interrupt on take-over failed: %s", call_id, type(e).__name__)
+            elif deps.fault is not None and was != "active" and deps.mode == "active":  # a faulted call's transfer failed: again
+                fault_again(deps, session)
         staff = deps.staff = StaffOnCall()
         deps.pump = DirectivePump(client, fixed_line_say(session, staff), on_mode, dead_end=lambda: end_call_no_colleague(deps, session),
                                   person=lambda seq, text: person_turn(session, client, seq, text), catch_up=directive_after > 0)
@@ -710,6 +716,8 @@ async def entrypoint(ctx: JobContext):
         deps.chat_gate = chat_verify_gate(channel, client, post, session.stt)
         background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate, on_ended=call_over).run()))
     watch_away(session, deps, staff)
+    if down:  # after the pump: it follows the escalation's mode
+        start_fault_handoff(deps, session)
 
 
 async def person_turn(session, client, seq: int, text: str) -> bool:

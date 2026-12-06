@@ -1,13 +1,18 @@
 """The typed definition of every tool an agent can call. No worker import, so flow/, studio/, call-state and the
 console can all read it. The built-in specs derive from synapse.studio.catalogue; only the rows below are new data."""
+import os
+import re
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from pydantic import AliasPath, BaseModel, ConfigDict, Field, StringConstraints, ValidationError, create_model, field_validator, model_validator
 
 from synapse import specialists
 from synapse.flow.model import Name
 from synapse.studio.catalogue import FRONT_DOOR, IMPLS
+
+if TYPE_CHECKING:  # the console module pulls in fastapi: never imported here at run time
+    from synapse.console.tools_api import Connector
 
 Kind = Literal["lookup", "bank_action", "session", "memory", "knowledge", "connector", "control"]
 
@@ -93,3 +98,55 @@ def builtin_specs() -> dict[str, ToolSpec]:
     out |= {n: ToolSpec(name=n, kind="control", title=_CONTROL_TITLES[n], side_effect="write", min_tier="unverified",
                         data_class="customer_data", timeout_s=TIMEOUTS[n], max_calls=1) for n in CONTROL}
     return out
+
+
+class BadShape(Exception):
+    """The upstream body is not JSON, or a declared field is missing or has the wrong type."""
+
+
+_PY = {"string": str, "number": float, "integer": int}
+# strict: nothing is coerced ("40.7" is not a number, true is not an integer); python-re: the owner's regex dialect
+_STRICT = ConfigDict(strict=True, regex_engine="python-re")
+
+
+def _field(p: Param):
+    kw = {"description": p.description} if p.description else {}
+    if p.type == "string":
+        return Annotated[str, Field(pattern=p.pattern, **kw)]
+    return Annotated[_PY[p.type], Field(ge=p.minimum, le=p.maximum, allow_inf_nan=False, **kw)]
+
+
+def connector_spec(tool: str, conn: "Connector") -> ToolSpec:
+    """The typed spec of a console tool on an owner connector. An old-form param is a string with its regex; no result is text."""
+    typed = dict(conn.typed)
+    model = create_model(tool, __config__=ConfigDict(extra="forbid", **_STRICT), **{k: (_field(typed.get(k, Param(r))), ...) for k, r in conn.params})
+    output = create_model(f"{tool}_result", __config__=_STRICT, **{  # extra keys are dropped: only declared fields reach the model
+        k: (Annotated[_PY[f.type], Field(validation_alias=AliasPath(*(int(x) if x.isdigit() else x for x in f.path.split("."))),
+                                          **({"allow_inf_nan": False} if f.type == "number" else {}))], ...)
+        for k, f in conn.result}) if conn.result else None
+    return ToolSpec(name=tool, kind="connector", title=tool, description=conn.description, input=model, output=output, side_effect="read",
+                    min_tier=conn.min_tier, data_class=conn.data_class, timeout_s=conn.timeout, retries=conn.retries,
+                    breaker=f"connector:{conn.id}", max_calls=int(os.environ.get("CONNECTOR_MAX_CALLS", "5")))
+
+
+def check_params(spec: ToolSpec, conn: "Connector", args) -> dict[str, str] | None:
+    """URL-ready strings, or None for bad params: the input model first, then numbers formatted, then each owner regex in full."""
+    try:
+        m = spec.input.model_validate(args)
+    except ValidationError:
+        return None
+    typed, out = dict(conn.typed), {}
+    for k, regex in conn.params:
+        v = getattr(m, k)
+        out[k] = format_number(v, typed[k].decimals) if isinstance(v, float) else str(v)
+        if not re.fullmatch(regex, out[k]):
+            return None
+    return out
+
+
+def shape(spec: ToolSpec, body: bytes) -> BaseModel:
+    """The declared fields of a JSON body, each at its dotted path with its type, checked strictly. Anything else raises BadShape."""
+    try:
+        return spec.output.model_validate_json(body)
+    except ValidationError as e:
+        raise BadShape(str(e.error_count())) from None

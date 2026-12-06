@@ -162,7 +162,7 @@ class ProvidersConfig(_Strict):
                 raise ValueError(f"roles.{role} fallback repeats the primary or an entry")
             if b.escalate is not None:
                 if role == "voice" or role.startswith("voice."):
-                    raise ValueError(f"roles.{role} cannot escalate: a voice turn never switches model mid-turn (ADR 0071)")
+                    raise ValueError(f"roles.{role} cannot escalate: a voice turn never switches model mid-turn")
                 if b.escalate not in self.providers or b.escalate == (b.provider or self.default):
                     raise ValueError(f"roles.{role} escalate names no other entry in providers")
         if self.policy.profile == "local":

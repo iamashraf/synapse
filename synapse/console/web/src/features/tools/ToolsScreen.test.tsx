@@ -146,7 +146,7 @@ describe('tools page: lifecycle buttons', () => {
     expect(await screen.findByText(/Not moved. You cannot change tools/)).toBeTruthy();
   });
 
-  it('your own tool: the author may take the next step, no note and no block (ADR 0154)', async () => {
+  it('your own tool: the author may take the next step, no note and no block', async () => {
     await open();
     const row = await rowOf('Branch hours');
     expect(disabled(buttonOf(row, 'Approve', 'Branch hours'))).toBe(false);
@@ -272,7 +272,7 @@ describe('tools page: canary allow-list (real GET/PUT /api/tools/{name}/canary)'
     expect(await screen.findByText('Allow-list for Loyalty points saved.')).toBeTruthy();
   });
 
-  it('your own tool: the allow-list can be saved by its author (ADR 0154)', async () => {
+  it('your own tool: the allow-list can be saved by its author', async () => {
     await open();
     const d = await detailsOf('Branch hours');
     await within(d).findByLabelText('Share of calls (percent)');

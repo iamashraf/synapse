@@ -185,7 +185,7 @@ const isUiFile = (path: string) => path.startsWith('/src/ui/');
 /** The console files that may import livekit-client (the customer page has its own). */
 const LIVEKIT_FILES = ['/src/features/desk/transport/livekit.ts', '/src/features/monitor/transport.ts', '/src/features/simulator/livekit.ts'];
 
-describe('the dependency list (ADR 0084 widened it for @base-ui/react in ui/ only)', () => {
+describe('the dependency list (widened for @base-ui/react in ui/ only)', () => {
   it('imports only react, react-dom, TanStack Query, Base UI in ui/ and the app itself at run time', () => {
     const allowed = new Set(['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', '@tanstack/react-query']);
     const external = appSources

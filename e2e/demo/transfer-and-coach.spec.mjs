@@ -68,7 +68,7 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
   if (ring > RING_S - 2) throw new Error(`Ready to Accept needs ${ring.toFixed(1)} s and the ring is ${RING_S} s: shorten the lines`);
   if (ring2 > RING_S - 2) throw new Error(`the transfer to agent 2's Accept needs ${ring2.toFixed(1)} s and the ring is ${RING_S} s: shorten the lines`);
   if (Math.max(grace, grace2) > 15 - 2) throw new Error(`Accept to Join audio needs ${Math.max(grace, grace2).toFixed(1)} s, over the 15 s media grace`);
-  if (taker > 20 - 2) throw new Error(`the take-over to Join audio needs ${taker.toFixed(1)} s, over the 20 s grace of a voice take-over (ADR 0098 point 8)`);
+  if (taker > 20 - 2) throw new Error(`the take-over to Join audio needs ${taker.toFixed(1)} s, over the 20 s grace of a voice take-over`);
   const log = { marker: 0, cues: [] };
   const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }; // >= 1.0 s between lines; captions in the top band
   const chapter2 = { num: 2, title: 'Take the transfer', subtitle: 'A Specialists agent\'s screen' };
@@ -273,7 +273,7 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
       await expect(btn(s, 'Save wrap-up')).toBeVisible({ timeout: 30000 });
       await ns.show('wrapup', wrap, async () => { await pickOption(s, wrap, 'resolved'); await pause(s, 900); await clearPointer(s); await btn(s, 'Save wrap-up').click(); }, { actAt: 1500, hold: 800 });
       const offline = s.locator('main').getByText('You are offline');
-      await expect(offline, 'a taker ends Offline (ADR 0098 point 9)').toBeVisible({ timeout: 30000 });
+      await expect(offline, 'a taker ends Offline').toBeVisible({ timeout: 30000 });
       logWrite(kase.dir, 'the supervisor handed the call back to the AI and saved the wrap-up');
       await ns.point('offline', offline, { hold: 1500 });
       done = true;

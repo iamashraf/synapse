@@ -139,7 +139,7 @@ PASSED = [
     ("press 1 please", "a menu key"),
     ("effective 1 January 2026", "an effective date"),
     ("I tried my pin 3 times", "pin, but 1 digit"),
-    ("it's 482913", "a code with a word before it and no cue: passes, stored masked (ADR 0092 costs)"),
+    ("it's 482913", "a code with a word before it and no cue: passes, stored masked"),
 ]
 
 

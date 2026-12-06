@@ -46,7 +46,7 @@ describe('check-dist font licence', () => {
   });
 });
 
-describe('check-dist bundle budget (ADR 0084)', () => {
+describe('check-dist bundle budget', () => {
   it('counts the module entry and every modulepreloaded chunk, nothing else', () => {
     const html = '<script type="module" crossorigin src="/assets/index-Ab1.js"></script><link rel="modulepreload" crossorigin href="/assets/ui-x.js"><link rel="stylesheet" href="/assets/index.css">';
     expect(initialScripts(html)).toEqual(['assets/index-Ab1.js', 'assets/ui-x.js']);

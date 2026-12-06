@@ -161,7 +161,7 @@ CONTROLS = {
 }
 
 
-@pytest.mark.xfail(strict=True, reason="ADR 0042 known gap: digits with letters or words between them are not joined")
+@pytest.mark.xfail(strict=True, reason="known gap: digits with letters or words between them are not joined")
 @pytest.mark.parametrize("text", ["4a8b2c1", "room 4 and 8 and 2 and 1", "4 then 8 then 2 then 1"])
 def test_known_gap_words_between_digits(text):
     assert W in redact_keypad(text)

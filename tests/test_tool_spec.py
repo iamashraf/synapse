@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from synapse.studio.catalogue import FRONT_DOOR, IMPLS
-from synapse.tools.spec import CONTROL, TIMEOUTS, ToolSpec, builtin_specs
+from synapse.tools.spec import CONTROL, TIMEOUTS, BadShape, ToolSpec, builtin_specs, check_params, connector_spec, shape
 
 
 def spec(**kw):
@@ -70,3 +70,96 @@ def test_knowledge_timeout_matches_the_client():
 def test_import_pulls_no_worker_module():
     code = "import sys, synapse.tools.spec; assert not [m for m in sys.modules if m.startswith('synapse.workers')]"
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def weather():
+    import json
+    import tempfile
+    from pathlib import Path
+    from synapse.console.tools_api import load_connectors
+    from tests.test_connector_owner_file import WEATHER
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "c.json").write_text(json.dumps({"connectors": [WEATHER]}))
+        conn = load_connectors(Path(d) / "c.json")["weather"]
+    return connector_spec("weather_now", conn), conn
+
+
+def test_generated_schema_passes_strict_mode():
+    from livekit.agents import function_tool, llm
+    from synapse.workers.base import assert_strict_schemas
+    s, _ = weather()
+    schema = s.input.model_json_schema()
+
+    async def run(raw_arguments):
+        return ""
+    from synapse.console.tools_api import Connector
+    from synapse.tools.spec import Param
+    c = Connector("t", "h.example.com", 443, "/{q}", (("q", "[A-Z]{3}"),), typed=(("q", Param("[A-Z]{3}", description="code")),))
+    s2 = connector_spec("branch_code", c)
+    t = function_tool(run, raw_schema={"name": s.name, "description": s.description, "parameters": schema})
+    t2 = function_tool(run, raw_schema={"name": s2.name, "description": "Branch.", "parameters": s2.input.model_json_schema()})
+    assert_strict_schemas([t, t2])
+    sent, sent2 = (x["input_schema"] for x in llm.ToolContext([t, t2]).parse_function_tools("anthropic", strict=True))
+    assert sent["additionalProperties"] is False and sent["required"] == ["lat", "lon"]
+    lat = sent["properties"]["lat"]
+    assert (lat["type"], lat["minimum"], lat["maximum"], lat["description"]) == ("number", -90, 90, "latitude")  # nothing dropped on the way
+    assert sent2["properties"]["q"]["pattern"] == "[A-Z]{3}" and sent2["additionalProperties"] is False
+
+
+def test_connector_spec_fields(monkeypatch):
+    s, _ = weather()
+    assert (s.kind, s.side_effect, s.breaker, s.max_calls, s.timeout_s, s.retries, s.min_tier, s.data_class) == \
+        ("connector", "read", "connector:weather", 5, 3.0, 1, "unverified", "public")
+    assert s.description.startswith("Current temperature") and set(s.output.model_fields) == {"temperature_c", "wind_kmh"}
+    monkeypatch.setenv("CONNECTOR_MAX_CALLS", "2")
+    assert weather()[0].max_calls == 2
+    for bad in ("x", "0", "-1", ""):  # a bad setting never crashes the spec: call-state enforces the real cap
+        monkeypatch.setenv("CONNECTOR_MAX_CALLS", bad)
+        assert weather()[0].max_calls == 5
+
+
+def test_check_params_formats_then_matches():
+    s, c = weather()
+    assert check_params(s, c, {"lat": 40.712776, "lon": -74.006}) == {"lat": "40.7128", "lon": "-74.006"}
+    assert check_params(s, c, {"lat": 40, "lon": 0}) == {"lat": "40", "lon": "0"}
+
+
+@pytest.mark.parametrize("args", [
+    {"lat": "40.7", "lon": 1.0},  # nothing is coerced (Review Focus 3)
+    {"lat": 91, "lon": 1.0}, {"lat": 1.0, "lon": -180.5},
+    {"lat": 1.0, "lon": 1.0, "extra": 1}, {"lat": 1.0},
+    {"lat": True, "lon": 1.0}, {"lat": float("nan"), "lon": 1.0}, {"lat": float("inf"), "lon": 1.0},
+    ["lat", "lon"], None,
+])
+def test_check_params_refuses(args):
+    s, c = weather()
+    assert check_params(s, c, args) is None
+
+
+def test_owner_regex_runs_after_formatting():
+    from synapse.console.tools_api import Connector
+    from synapse.tools.spec import Param
+    c = Connector("t", "h.example.com", 443, "/{n}/{q}", (("n", "[0-9]{1,2}"), ("q", "[A-Z]{3}")), typed=(("n", Param("[0-9]{1,2}", "integer")),))
+    s = connector_spec("t_tool", c)
+    assert s.output is None and s.retries == 0
+    assert check_params(s, c, {"n": 12, "q": "ABC"}) == {"n": "12", "q": "ABC"}
+    assert check_params(s, c, {"n": 123, "q": "ABC"}) is None  # the owner's regex is the last word
+    assert check_params(s, c, {"n": 12.0, "q": "ABC"}) is None and check_params(s, c, {"n": 1, "q": "ABCD"}) is None
+    assert check_params(s, c, {"n": 1, "q": "xABC"}) is None
+
+
+def test_shape_keeps_only_declared_fields():
+    s, _ = weather()
+    out = shape(s, b'{"current": {"temperature_2m": 3.1, "wind_speed_10m": 9, "secret": "x"}, "other": 1}')
+    assert out.model_dump() == {"temperature_c": 3.1, "wind_kmh": 9}
+
+
+@pytest.mark.parametrize("body", [
+    b'{"current": {"temperature_2m": 3.1}}', b'{"current": {"temperature_2m": "3.1", "wind_speed_10m": 9}}',
+    b'{"current": {"temperature_2m": true, "wind_speed_10m": 9}}', b'{"current": {"temperature_2m": NaN, "wind_speed_10m": 9}}',
+    b'not json', b'\xff\xfe', b'[]', b'{"current": 3}',
+])
+def test_shape_refuses(body):
+    s, _ = weather()
+    with pytest.raises(BadShape):
+        shape(s, body)

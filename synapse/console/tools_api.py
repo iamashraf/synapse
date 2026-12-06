@@ -7,6 +7,7 @@ against pending policy text and writes nothing but an audit row. Built-in catalo
 """
 import json
 import logging
+import math
 import re
 import sqlite3
 import time
@@ -24,6 +25,8 @@ from synapse.flow.model import NAME_ID
 from synapse.guard import mask_display
 from synapse.specialists import TIERS
 from synapse.studio import catalogue
+from synapse.studio.blocks.common import check_text
+from synapse.tools.spec import Param, ResultField
 from . import store, tools_export
 from .auth import Subject, audit, require
 from .errors import ApiError
@@ -50,6 +53,65 @@ class Connector:
     timeout: float = 3.0
     data_class: str = "customer_data"  # "public" or "customer_data"; anything undeclared is customer data
     min_tier: str = "strong_verified"  # the caller tier this connector's tools need; undeclared is the strictest (fail closed)
+    description: str = ""  # one line the model sees; checked like Studio text
+    typed: tuple[tuple[str, Param], ...] = ()  # the params given in the typed form; `params` still holds every (name, pattern)
+    result: tuple[tuple[str, ResultField], ...] = ()  # declared result fields; empty keeps the text result
+    retries: int = 0  # reads only; a typed entry defaults to 1
+
+    @property
+    def is_typed(self) -> bool:
+        return bool(self.typed or self.result)
+
+
+_TYPES = ("string", "number", "integer")
+_PATH = re.compile(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*")
+
+
+def _text(v, path: str) -> str:
+    if not isinstance(v, str) or (v and check_text(v, path, max_len=300)):
+        raise ValueError(f"{path} is one line of plain text, at most 300 characters")
+    return v
+
+
+def _number(v) -> bool:
+    return v is None or (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v))
+
+
+def _model_name(kind: str, name: str) -> str:
+    """Param and result names become pydantic fields: a name BaseModel owns (model_config, json) would be dropped or shadowed."""
+    if not NAME.fullmatch(name) or name.startswith("model_") or hasattr(BaseModel, name):
+        raise ValueError(f"{kind} {name!r} is a lowercase name not used by pydantic")
+    return name
+
+
+def _param(name: str, v) -> Param | None:
+    """None for the old form (a regex string). A typed param must carry its pattern; an unknown key stops start-up, so a typo never drops a bound."""
+    _model_name("param", name)
+    if isinstance(v, str):
+        return None
+    if not isinstance(v, dict) or not isinstance(v.get("pattern"), str) or set(v) - {"pattern", "type", "description", "minimum", "maximum", "decimals"}:
+        raise ValueError(f"param {name} is a regex or {{pattern, type, description, minimum, maximum, decimals}} with a pattern")
+    p = Param(v["pattern"], v.get("type", "string"), _text(v.get("description", ""), f"params.{name}.description"),
+              v.get("minimum"), v.get("maximum"), v.get("decimals", 4))
+    try:
+        re.compile(p.pattern)
+    except re.error as e:
+        raise ValueError(f"param {name}: bad pattern") from e
+    if p.type not in _TYPES or not (_number(p.minimum) and _number(p.maximum)) or (p.type == "string" and (p.minimum, p.maximum) != (None, None)):
+        raise ValueError(f"param {name}: type is string, number or integer; bounds are finite numbers, on number or integer only")
+    if None not in (p.minimum, p.maximum) and p.minimum > p.maximum:
+        raise ValueError(f"param {name}: minimum is above maximum")
+    if type(p.decimals) is not int or not 0 <= p.decimals <= 10:
+        raise ValueError(f"param {name}: decimals is 0 to 10")
+    return p
+
+
+def _result(name: str, v) -> ResultField:
+    _model_name("result", name)
+    if not isinstance(v, dict) or set(v) != {"path", "type"} or not isinstance(v["path"], str) \
+            or not _PATH.fullmatch(v["path"]) or v["type"] not in _TYPES:
+        raise ValueError(f"result {name} is a name with {{path: dotted keys, type: string, number or integer}}")
+    return ResultField(v["path"], v["type"])
 
 
 def load_connectors(path: Path | str | None) -> dict[str, Connector]:
@@ -61,9 +123,16 @@ def load_connectors(path: Path | str | None) -> dict[str, Connector]:
         host, port = parse_connect(f"CONNECT {e['host']}:{e['port']} HTTP/1.1".encode())  # the egress proxy's own host rules
         if not NAME.fullmatch(e["id"]) or e["id"] in out:
             raise ValueError("connector ids are unique names")
-        c = Connector(e["id"], host, port, e.get("path", "/"), tuple(sorted(e.get("params", {}).items())),
+        raw = e.get("params", {})
+        typed = tuple(sorted((k, p) for k, v in raw.items() if (p := _param(k, v))))
+        result = tuple(sorted((k, _result(k, v)) for k, v in e.get("result", {}).items()))
+        retries = e.get("retries", 1 if typed or result else 0)
+        c = Connector(e["id"], host, port, e.get("path", "/"), tuple(sorted((k, v if isinstance(v, str) else v["pattern"]) for k, v in raw.items())),
                       e.get("scheme", "https"), int(e.get("max_bytes", 8192)), float(e.get("timeout", 3.0)),
-                      e.get("data_class", "customer_data"), e.get("min_tier", "strong_verified"))
+                      e.get("data_class", "customer_data"), e.get("min_tier", "strong_verified"),
+                      _text(e.get("description", ""), "description"), typed, result, retries)
+        if type(c.retries) is not int or not 0 <= c.retries <= 2 or not 0.5 <= c.timeout <= 30:
+            raise ValueError("retries is 0 to 2 and timeout 0.5 to 30 seconds")
         if c.data_class not in ("public", "customer_data") or c.min_tier not in TIERS or (c.data_class == "customer_data" and c.min_tier == "unverified"):
             raise ValueError("data_class is public or customer_data; min_tier a known tier, and customer data needs a verified one")
         if c.scheme not in ("http", "https") or not c.path.startswith("/") or set(re.findall(r"{(\w+)}", c.path)) != {k for k, _ in c.params}:

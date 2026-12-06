@@ -360,7 +360,7 @@ def test_proxy_refusal_is_not_ignored(tmp_path, monkeypatch):  # mutant: CONNECT
     out = run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"}))
     assert out == "The lookup did not work." and audit_rows(tmp_path)[-1]["outcome"] == "error"
 def test_slow_connector_times_out(tmp_path, monkeypatch):  # mutant: no wait_for
-    w, env = setup(tmp_path, monkeypatch, percent=100, timeout=0.3)
+    w, env = setup(tmp_path, monkeypatch, percent=100, timeout=0.5)
     move(env, "approve", "canary", "activate")
     w.delay = 3
     t = time.monotonic()

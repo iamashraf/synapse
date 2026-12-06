@@ -207,3 +207,14 @@ def test_a_report_records_and_audits_under_the_call_state_lock(h):
     h.app.state.breaker.record = record
     gate(h)
     assert post_result(h, "ok").status_code == 200 and seen == [True]
+
+
+def test_tool_connector_uses_the_same_export_age_rule_as_owner_need(tmp_path, monkeypatch):
+    import json
+    import time
+    from synapse.callstate.app import tool_connector
+    f = tmp_path / "export.json"
+    monkeypatch.setenv("TOOLS_EXPORT", str(f))
+    for age, want in ((0, "crm"), (121, None), (-60, None)):  # fresh; a dead console's; from the future
+        f.write_text(json.dumps({"exported_at": time.time() - age, "tools": [{"name": "lookup_crm", "connector": "crm"}]}))
+        assert tool_connector("lookup_crm") == want

@@ -628,9 +628,12 @@ def owner_need(tool: str) -> str:
 
 def tool_connector(tool: str) -> str | None:
     """The connector id behind a registered tool, from the tools-only export: the breaker key, never the worker's word. None
-    when unset, unreadable or unknown."""
+    when unset, unreadable, unknown, or stale by owner_need's rule (a dead console's export is not trusted)."""
     try:
-        return next(t["connector"] for t in json.loads(Path(os.environ["TOOLS_EXPORT"]).read_text())["tools"] if t["name"] == tool)
+        d = json.loads(Path(os.environ["TOOLS_EXPORT"]).read_text())
+        if not -5 <= time.time() - float(d["exported_at"]) <= EXPORT_MAX_AGE:
+            return None
+        return next(t["connector"] for t in d["tools"] if t["name"] == tool)
     except Exception:
         return None
 

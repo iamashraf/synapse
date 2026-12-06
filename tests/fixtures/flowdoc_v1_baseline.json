@@ -1,0 +1,4953 @@
+{
+ "flows": {
+  "account_line/v001": {
+   "body": {
+    "description": "DRAFT demo-2 account case. Front door verifies, lost_card agent (the only one implementing the balance and transactions tools) answers; read-only, no dispute.",
+    "flow": "account_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "account": {
+      "agent": "lost_card",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_balance",
+       "list_transactions"
+      ],
+      "type": "agent"
+     },
+     "bye": {
+      "type": "end"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_lost_card": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_lost_card": "account",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "DRAFT demo-2 account case. Front door verifies, lost_card agent (the only one implementing the balance and transactions tools) answers; read-only, no dispute.",
+    "edges": [
+     {
+      "event": "handoff_lost_card",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "account"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "account",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "timeout",
+      "from": "account",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "account",
+      "to": "bye"
+     }
+    ],
+    "flow": "account_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "id": "account",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "check_balance",
+       "list_transactions"
+      ],
+      "type": "agent"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "bb13e7aef13589724bf735009496465ceac0aa39db16c9f09eaf77977b3f2858",
+   "structure_digest": "b86f0aca958c9e3fa13a792e85b2bdc1782abc88ed2c8acd73255673d2742012"
+  },
+  "account_line/v002": {
+   "body": {
+    "description": "DRAFT demo-2 account case. Front door verifies, lost_card agent (the only one implementing the balance and transactions tools) answers; read-only, no dispute. Callers can ask for a person.",
+    "flow": "account_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "account": {
+      "agent": "lost_card",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "handoff_human": "human",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_balance",
+       "list_transactions"
+      ],
+      "type": "agent"
+     },
+     "bye": {
+      "type": "end"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_lost_card": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_human": "human",
+       "handoff_lost_card": "account",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller"
+      ],
+      "type": "agent"
+     },
+     "human": {
+      "queue": "general",
+      "type": "escalate"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "DRAFT demo-2 account case. Front door verifies, lost_card agent (the only one implementing the balance and transactions tools) answers; read-only, no dispute. Callers can ask for a person.",
+    "edges": [
+     {
+      "event": "handoff_human",
+      "from": "front",
+      "to": "human"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "account"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_human",
+      "from": "account",
+      "to": "human"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "account",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "timeout",
+      "from": "account",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "account",
+      "to": "bye"
+     }
+    ],
+    "flow": "account_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "id": "account",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "check_balance",
+       "list_transactions"
+      ],
+      "type": "agent"
+     },
+     {
+      "id": "human",
+      "line": null,
+      "queue": "general",
+      "type": "escalate"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "1c52c78842f122a04ee096906f445e0649167f0112a0016b9f2448a6bdf51930",
+   "structure_digest": "9399e69fea26114e84b2b133f824c0229ceed1cfac8d23e26172ec56aeab364d"
+  },
+  "chat_to_call_line/v001": {
+   "body": {
+    "description": "DRAFT demo-2 chat-to-call case. The channel switch is not a flow step (callstate voice-leg route sets room metadata); this is a minimal general_help flow.",
+    "flow": "chat_to_call_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_general_help": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_general_help": "help",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "type": "agent"
+     },
+     "help": {
+      "agent": "general_help",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "DRAFT demo-2 chat-to-call case. The channel switch is not a flow step (callstate voice-leg route sets room metadata); this is a minimal general_help flow.",
+    "edges": [
+     {
+      "event": "handoff_general_help",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "help"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "help",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "timeout",
+      "from": "help",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "help",
+      "to": "bye"
+     }
+    ],
+    "flow": "chat_to_call_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [],
+      "type": "agent"
+     },
+     {
+      "agent": "general_help",
+      "entry_line": null,
+      "id": "help",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "a3e52aff7b01b0b137221640101e3f7b7fb64e1f33ffb786614551f139e1df17",
+   "structure_digest": "c80f8793d21f65ad66e07e7639a4be25fabe7afb39bd382b3f037950cc652ee1"
+  },
+  "chat_to_call_line/v002": {
+   "body": {
+    "description": "Chat-to-call case. The channel switch is not a flow step (call-state voice-leg route sets room metadata); a minimal general_help flow. Callers can ask for a person.",
+    "flow": "chat_to_call_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_general_help": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_general_help": "help",
+       "handoff_human": "human",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "type": "agent"
+     },
+     "help": {
+      "agent": "general_help",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "handoff_human": "human",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     "human": {
+      "queue": "general",
+      "type": "escalate"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Chat-to-call case. The channel switch is not a flow step (call-state voice-leg route sets room metadata); a minimal general_help flow. Callers can ask for a person.",
+    "edges": [
+     {
+      "event": "handoff_human",
+      "from": "front",
+      "to": "human"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "help"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_human",
+      "from": "help",
+      "to": "human"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "help",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "timeout",
+      "from": "help",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "help",
+      "to": "bye"
+     }
+    ],
+    "flow": "chat_to_call_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [],
+      "type": "agent"
+     },
+     {
+      "agent": "general_help",
+      "entry_line": null,
+      "id": "help",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "id": "human",
+      "line": null,
+      "queue": "general",
+      "type": "escalate"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "da28d6ed9470036f773d470b4f72e6079f5aacf8ca77c2925d16204de7cb7e0b",
+   "structure_digest": "831fdfa928997023e3ef88989ce7b8d48d3e763ad73d1ab93cd933845ed0db84"
+  },
+  "dispute_line/v001": {
+   "body": {
+    "description": "Dispute a charge. No model tool opens disputes, so the front door hands the caller to a person (escalate step, live only with ESCALATION_HUMANS=1).",
+    "flow": "dispute_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "max_turns": 200,
+      "on": {
+       "handoff_human": "human",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification"
+      ],
+      "type": "agent"
+     },
+     "human": {
+      "queue": "general",
+      "type": "escalate"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Dispute a charge. No model tool opens disputes, so the front door hands the caller to a person (escalate step, live only with ESCALATION_HUMANS=1).",
+    "edges": [
+     {
+      "event": "handoff_human",
+      "from": "front",
+      "to": "human"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     }
+    ],
+    "flow": "dispute_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification"
+      ],
+      "type": "agent"
+     },
+     {
+      "id": "human",
+      "line": null,
+      "queue": "general",
+      "type": "escalate"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "dce8b2d51871c16dae0032f9ae5fcf9dce19c3a349737f320ddfa550e37606a4",
+   "structure_digest": "d537e4a07f36cfa54b60834180a97a88451fb198a0ad36850197eaf5d450a42b"
+  },
+  "general_line/v001": {
+   "body": {
+    "description": "Branch hours and fees. Front door, then general_help answering from the knowledge base. No bank tools, no verification.",
+    "flow": "general_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_general_help": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_general_help": "help",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "type": "agent"
+     },
+     "help": {
+      "agent": "general_help",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Branch hours and fees. Front door, then general_help answering from the knowledge base. No bank tools, no verification.",
+    "edges": [
+     {
+      "event": "handoff_general_help",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "help"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "help",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "timeout",
+      "from": "help",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "help",
+      "to": "bye"
+     }
+    ],
+    "flow": "general_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [],
+      "type": "agent"
+     },
+     {
+      "agent": "general_help",
+      "entry_line": null,
+      "id": "help",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "6eecfec73a5f9d6bcb840b21a7f453ee36c07090060250ad7da4a2ed105a17d8",
+   "structure_digest": "c80f8793d21f65ad66e07e7639a4be25fabe7afb39bd382b3f037950cc652ee1"
+  },
+  "general_line/v002": {
+   "body": {
+    "description": "Branch hours and fees. Front door, then general_help answering from the knowledge base. No bank tools, no verification. Callers can ask for a person.",
+    "flow": "general_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_general_help": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_general_help": "help",
+       "handoff_human": "human",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "type": "agent"
+     },
+     "help": {
+      "agent": "general_help",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "handoff_human": "human",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     "human": {
+      "queue": "general",
+      "type": "escalate"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Branch hours and fees. Front door, then general_help answering from the knowledge base. No bank tools, no verification. Callers can ask for a person.",
+    "edges": [
+     {
+      "event": "handoff_human",
+      "from": "front",
+      "to": "human"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "help"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_human",
+      "from": "help",
+      "to": "human"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "help",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "timeout",
+      "from": "help",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "help",
+      "to": "bye"
+     }
+    ],
+    "flow": "general_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [],
+      "type": "agent"
+     },
+     {
+      "agent": "general_help",
+      "entry_line": null,
+      "id": "help",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "id": "human",
+      "line": null,
+      "queue": "general",
+      "type": "escalate"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "5e27a9cdcc66e5afddd20f1b1e1f1f6a9a0de49032c647bfe73a5b01c2220f53",
+   "structure_digest": "831fdfa928997023e3ef88989ce7b8d48d3e763ad73d1ab93cd933845ed0db84"
+  },
+  "lost_card_line/v001": {
+   "body": {
+    "description": "Front door, then the lost-card team.",
+    "flow": "lost_card_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "freeze_confirm": {
+      "action": "request_freeze",
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "lost_card"
+      },
+      "type": "confirm"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "max_turns": 200,
+      "on": {
+       "handoff_lost_card": "lost_card",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification"
+      ],
+      "type": "agent"
+     },
+     "lost_card": {
+      "agent": "lost_card",
+      "max_turns": 200,
+      "on": {
+       "confirm_request_freeze": "freeze_confirm",
+       "handoff_front_door": "front",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Front door, then the lost-card team.",
+    "edges": [
+     {
+      "event": "handoff_lost_card",
+      "from": "front",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "lost_card",
+      "to": "front"
+     },
+     {
+      "event": "confirm_request_freeze",
+      "from": "lost_card",
+      "to": "freeze_confirm"
+     },
+     {
+      "event": "timeout",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "yes",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "no",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     }
+    ],
+    "flow": "lost_card_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "id": "lost_card",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory"
+      ],
+      "type": "agent"
+     },
+     {
+      "action": "request_freeze",
+      "id": "freeze_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "0835e72fc58338e9ca0720897ea2d5df1692cae4be39c78f21ad2c723a8df2b2",
+   "structure_digest": "e0345d7959cda9f4182456eeceaf4a7fe9b59c43146f019b0dc3866209723efb"
+  },
+  "lost_card_line/v002": {
+   "body": {
+    "description": "Front door, then the lost-card team. Freeze is an action step with its own lines. max_turns 500 is a new cap; there is none today.",
+    "flow": "lost_card_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "freeze": {
+      "action": "freeze_card",
+      "lines": {
+       "error": "FREEZE_UNKNOWN",
+       "ok": "FROZEN_LINE",
+       "refused": "FREEZE_FAILED"
+      },
+      "on": {
+       "error": "lost_card",
+       "ok": "lost_card",
+       "refused": "lost_card"
+      },
+      "timeout_s": 30,
+      "type": "action"
+     },
+     "freeze_confirm": {
+      "action": "request_freeze",
+      "lines": {
+       "failed": "FREEZE_FAILED",
+       "no": "FREEZE_NOT_CONFIRMED",
+       "timeout": "FREEZE_NOT_CONFIRMED",
+       "unclear": "FREEZE_NOT_CONFIRMED"
+      },
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "freeze"
+      },
+      "type": "confirm"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_lost_card": "TRANSFER_LINE"
+      },
+      "max_turns": 500,
+      "on": {
+       "handoff_lost_card": "lost_card",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification"
+      ],
+      "type": "agent"
+     },
+     "lost_card": {
+      "agent": "lost_card",
+      "lines": {
+       "confirm_request_freeze": "READBACK",
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 500,
+      "on": {
+       "confirm_request_freeze": "freeze_confirm",
+       "handoff_front_door": "front",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Front door, then the lost-card team. Freeze is an action step with its own lines. max_turns 500 is a new cap; there is none today.",
+    "edges": [
+     {
+      "event": "handoff_lost_card",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "lost_card",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "confirm_request_freeze",
+      "from": "lost_card",
+      "line": "READBACK",
+      "to": "freeze_confirm"
+     },
+     {
+      "event": "timeout",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "yes",
+      "from": "freeze_confirm",
+      "to": "freeze"
+     },
+     {
+      "event": "no",
+      "from": "freeze_confirm",
+      "line": "FREEZE_NOT_CONFIRMED",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "freeze_confirm",
+      "line": "FREEZE_NOT_CONFIRMED",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "freeze_confirm",
+      "line": "FREEZE_FAILED",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "freeze_confirm",
+      "line": "FREEZE_NOT_CONFIRMED",
+      "to": "lost_card"
+     },
+     {
+      "event": "ok",
+      "from": "freeze",
+      "line": "FROZEN_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "refused",
+      "from": "freeze",
+      "line": "FREEZE_FAILED",
+      "to": "lost_card"
+     },
+     {
+      "event": "error",
+      "from": "freeze",
+      "line": "FREEZE_UNKNOWN",
+      "to": "lost_card"
+     }
+    ],
+    "flow": "lost_card_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 500,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "id": "lost_card",
+      "max_turns": 500,
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory"
+      ],
+      "type": "agent"
+     },
+     {
+      "action": "request_freeze",
+      "id": "freeze_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "action": "freeze_card",
+      "id": "freeze",
+      "timeout_s": 30,
+      "type": "action"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "fb43b1f320792e133a03532a816a7b1ded85f83e8f19a7b10977d5ca920d3232",
+   "structure_digest": "01c3d039a04cf63b59824e17bb5dfdc74d194e44d77a603af28c1a0d77086978"
+  },
+  "lost_card_line/v003": {
+   "body": {
+    "description": "Front door, then the lost-card team. Freeze is an action step with its own lines. max_turns 500 is a new cap; there is none today. Callers can ask for a person.",
+    "flow": "lost_card_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "freeze": {
+      "action": "freeze_card",
+      "lines": {
+       "error": "FREEZE_UNKNOWN",
+       "ok": "FROZEN_LINE",
+       "refused": "FREEZE_FAILED"
+      },
+      "on": {
+       "error": "lost_card",
+       "ok": "lost_card",
+       "refused": "lost_card"
+      },
+      "timeout_s": 30,
+      "type": "action"
+     },
+     "freeze_confirm": {
+      "action": "request_freeze",
+      "lines": {
+       "failed": "FREEZE_FAILED",
+       "no": "FREEZE_NOT_CONFIRMED",
+       "timeout": "FREEZE_NOT_CONFIRMED",
+       "unclear": "FREEZE_NOT_CONFIRMED"
+      },
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "freeze"
+      },
+      "type": "confirm"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_lost_card": "TRANSFER_LINE"
+      },
+      "max_turns": 500,
+      "on": {
+       "handoff_human": "human",
+       "handoff_lost_card": "lost_card",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification"
+      ],
+      "type": "agent"
+     },
+     "human": {
+      "queue": "general",
+      "type": "escalate"
+     },
+     "lost_card": {
+      "agent": "lost_card",
+      "lines": {
+       "confirm_request_freeze": "READBACK",
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 500,
+      "on": {
+       "confirm_request_freeze": "freeze_confirm",
+       "handoff_front_door": "front",
+       "handoff_human": "human",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Front door, then the lost-card team. Freeze is an action step with its own lines. max_turns 500 is a new cap; there is none today. Callers can ask for a person.",
+    "edges": [
+     {
+      "event": "handoff_human",
+      "from": "front",
+      "to": "human"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_human",
+      "from": "lost_card",
+      "to": "human"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "lost_card",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "confirm_request_freeze",
+      "from": "lost_card",
+      "line": "READBACK",
+      "to": "freeze_confirm"
+     },
+     {
+      "event": "timeout",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "yes",
+      "from": "freeze_confirm",
+      "to": "freeze"
+     },
+     {
+      "event": "no",
+      "from": "freeze_confirm",
+      "line": "FREEZE_NOT_CONFIRMED",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "freeze_confirm",
+      "line": "FREEZE_NOT_CONFIRMED",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "freeze_confirm",
+      "line": "FREEZE_FAILED",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "freeze_confirm",
+      "line": "FREEZE_NOT_CONFIRMED",
+      "to": "lost_card"
+     },
+     {
+      "event": "ok",
+      "from": "freeze",
+      "line": "FROZEN_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "refused",
+      "from": "freeze",
+      "line": "FREEZE_FAILED",
+      "to": "lost_card"
+     },
+     {
+      "event": "error",
+      "from": "freeze",
+      "line": "FREEZE_UNKNOWN",
+      "to": "lost_card"
+     }
+    ],
+    "flow": "lost_card_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 500,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "id": "lost_card",
+      "max_turns": 500,
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory"
+      ],
+      "type": "agent"
+     },
+     {
+      "action": "request_freeze",
+      "id": "freeze_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "action": "freeze_card",
+      "id": "freeze",
+      "timeout_s": 30,
+      "type": "action"
+     },
+     {
+      "id": "human",
+      "line": null,
+      "queue": "general",
+      "type": "escalate"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "da3128100a09f0e01231b9fdbee419fc69d2b3381f8c9339b1300ac2fead61b8",
+   "structure_digest": "d47b36c134168b7d6a793912e117ebfd6a126dcf15f8b5ffa6121af494d9d01e"
+  },
+  "lost_card_line/v004": {
+   "body": {
+    "description": "Front door, then the lost-card team. Freeze is an action step with its own lines. max_turns 500 is a new cap; there is none today. Callers can ask for a person.",
+    "flow": "lost_card_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "freeze": {
+      "action": "freeze_card",
+      "lines": {
+       "error": "FREEZE_UNKNOWN",
+       "ok": "FROZEN_LINE",
+       "refused": "FREEZE_FAILED"
+      },
+      "on": {
+       "error": "lost_card",
+       "ok": "lost_card",
+       "refused": "lost_card"
+      },
+      "timeout_s": 30,
+      "type": "action"
+     },
+     "freeze_confirm": {
+      "action": "request_freeze",
+      "lines": {
+       "failed": "FREEZE_FAILED",
+       "no": "FREEZE_NOT_CONFIRMED",
+       "timeout": "FREEZE_NOT_CONFIRMED",
+       "unclear": "FREEZE_NOT_CONFIRMED"
+      },
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "freeze"
+      },
+      "type": "confirm"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_lost_card": "TRANSFER_LINE"
+      },
+      "max_turns": 500,
+      "on": {
+       "handoff_human": "human",
+       "handoff_lost_card": "lost_card",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller"
+      ],
+      "type": "agent"
+     },
+     "human": {
+      "queue": "general",
+      "type": "escalate"
+     },
+     "lost_card": {
+      "agent": "lost_card",
+      "lines": {
+       "confirm_request_freeze": "READBACK",
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 500,
+      "on": {
+       "confirm_request_freeze": "freeze_confirm",
+       "handoff_front_door": "front",
+       "handoff_human": "human",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Front door, then the lost-card team. Freeze is an action step with its own lines. max_turns 500 is a new cap; there is none today. Callers can ask for a person.",
+    "edges": [
+     {
+      "event": "handoff_human",
+      "from": "front",
+      "to": "human"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_human",
+      "from": "lost_card",
+      "to": "human"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "lost_card",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "confirm_request_freeze",
+      "from": "lost_card",
+      "line": "READBACK",
+      "to": "freeze_confirm"
+     },
+     {
+      "event": "timeout",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "yes",
+      "from": "freeze_confirm",
+      "to": "freeze"
+     },
+     {
+      "event": "no",
+      "from": "freeze_confirm",
+      "line": "FREEZE_NOT_CONFIRMED",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "freeze_confirm",
+      "line": "FREEZE_NOT_CONFIRMED",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "freeze_confirm",
+      "line": "FREEZE_FAILED",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "freeze_confirm",
+      "line": "FREEZE_NOT_CONFIRMED",
+      "to": "lost_card"
+     },
+     {
+      "event": "ok",
+      "from": "freeze",
+      "line": "FROZEN_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "refused",
+      "from": "freeze",
+      "line": "FREEZE_FAILED",
+      "to": "lost_card"
+     },
+     {
+      "event": "error",
+      "from": "freeze",
+      "line": "FREEZE_UNKNOWN",
+      "to": "lost_card"
+     }
+    ],
+    "flow": "lost_card_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 500,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "id": "lost_card",
+      "max_turns": 500,
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory"
+      ],
+      "type": "agent"
+     },
+     {
+      "action": "request_freeze",
+      "id": "freeze_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "action": "freeze_card",
+      "id": "freeze",
+      "timeout_s": 30,
+      "type": "action"
+     },
+     {
+      "id": "human",
+      "line": null,
+      "queue": "general",
+      "type": "escalate"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "ae5a76f38beb815e41f9b70d8e2c778fa6d1c0c974e4e68b866c246681437473",
+   "structure_digest": "d47b36c134168b7d6a793912e117ebfd6a126dcf15f8b5ffa6121af494d9d01e"
+  },
+  "lost_card_line/v005": {
+   "body": {
+    "description": "Front door, then the lost-card team. Freeze, then an optional replacement order, each with a read-back confirm. Callers can ask for a person.",
+    "flow": "lost_card_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "freeze": {
+      "action": "freeze_card",
+      "lines": {
+       "error": "FREEZE_UNKNOWN",
+       "ok": "FROZEN_LINE",
+       "refused": "FREEZE_FAILED"
+      },
+      "on": {
+       "error": "lost_card",
+       "ok": "lost_card",
+       "refused": "lost_card"
+      },
+      "timeout_s": 30,
+      "type": "action"
+     },
+     "freeze_confirm": {
+      "action": "request_freeze",
+      "lines": {
+       "failed": "FREEZE_FAILED",
+       "no": "FREEZE_NOT_CONFIRMED",
+       "timeout": "FREEZE_NOT_CONFIRMED",
+       "unclear": "FREEZE_NOT_CONFIRMED"
+      },
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "freeze"
+      },
+      "type": "confirm"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_lost_card": "TRANSFER_LINE"
+      },
+      "max_turns": 500,
+      "on": {
+       "handoff_human": "human",
+       "handoff_lost_card": "lost_card",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller"
+      ],
+      "type": "agent"
+     },
+     "human": {
+      "queue": "general",
+      "type": "escalate"
+     },
+     "lost_card": {
+      "agent": "lost_card",
+      "lines": {
+       "confirm_order_replacement_card": "READBACK",
+       "confirm_request_freeze": "READBACK",
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 500,
+      "on": {
+       "confirm_order_replacement_card": "order_confirm",
+       "confirm_request_freeze": "freeze_confirm",
+       "handoff_front_door": "front",
+       "handoff_human": "human",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "order_replacement_card",
+       "recall_memory"
+      ],
+      "type": "agent"
+     },
+     "order_confirm": {
+      "action": "order_replacement_card",
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "lost_card"
+      },
+      "type": "confirm"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Front door, then the lost-card team. Freeze, then an optional replacement order, each with a read-back confirm. Callers can ask for a person.",
+    "edges": [
+     {
+      "event": "handoff_human",
+      "from": "front",
+      "to": "human"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_human",
+      "from": "lost_card",
+      "to": "human"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "lost_card",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "confirm_request_freeze",
+      "from": "lost_card",
+      "line": "READBACK",
+      "to": "freeze_confirm"
+     },
+     {
+      "event": "confirm_order_replacement_card",
+      "from": "lost_card",
+      "line": "READBACK",
+      "to": "order_confirm"
+     },
+     {
+      "event": "timeout",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "yes",
+      "from": "freeze_confirm",
+      "to": "freeze"
+     },
+     {
+      "event": "no",
+      "from": "freeze_confirm",
+      "line": "FREEZE_NOT_CONFIRMED",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "freeze_confirm",
+      "line": "FREEZE_NOT_CONFIRMED",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "freeze_confirm",
+      "line": "FREEZE_FAILED",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "freeze_confirm",
+      "line": "FREEZE_NOT_CONFIRMED",
+      "to": "lost_card"
+     },
+     {
+      "event": "yes",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "no",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "ok",
+      "from": "freeze",
+      "line": "FROZEN_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "refused",
+      "from": "freeze",
+      "line": "FREEZE_FAILED",
+      "to": "lost_card"
+     },
+     {
+      "event": "error",
+      "from": "freeze",
+      "line": "FREEZE_UNKNOWN",
+      "to": "lost_card"
+     }
+    ],
+    "flow": "lost_card_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 500,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "id": "lost_card",
+      "max_turns": 500,
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "order_replacement_card",
+       "recall_memory"
+      ],
+      "type": "agent"
+     },
+     {
+      "action": "request_freeze",
+      "id": "freeze_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "action": "order_replacement_card",
+      "id": "order_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "action": "freeze_card",
+      "id": "freeze",
+      "timeout_s": 30,
+      "type": "action"
+     },
+     {
+      "id": "human",
+      "line": null,
+      "queue": "general",
+      "type": "escalate"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "7d0df380f7bab04e0c9d897cd3d053579dd0906ae6e477643ddd41fee4d8d4e9",
+   "structure_digest": "06121dccd1afd4ef07695a654b9c38d9a33855ed7f22a9c799f17cd5b7f861fc"
+  },
+  "main_line/v001": {
+   "body": {
+    "description": "Front door, then any specialist (lost card, products and loans, general help); each can hand back to the front door or across.",
+    "flow": "main_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "freeze_confirm": {
+      "action": "request_freeze",
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "lost_card"
+      },
+      "type": "confirm"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_general_help": "TRANSFER_LINE",
+       "handoff_lost_card": "TRANSFER_LINE",
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_general_help": "general_help",
+       "handoff_lost_card": "lost_card",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification"
+      ],
+      "type": "agent"
+     },
+     "general_help": {
+      "agent": "general_help",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU",
+       "handoff_lost_card": "TRANSFER_LINE",
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "handoff_lost_card": "lost_card",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     "lost_card": {
+      "agent": "lost_card",
+      "lines": {
+       "confirm_request_freeze": "READBACK",
+       "handoff_front_door": "BACK_AT_MENU",
+       "handoff_general_help": "TRANSFER_LINE",
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "confirm_request_freeze": "freeze_confirm",
+       "handoff_front_door": "front",
+       "handoff_general_help": "general_help",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory"
+      ],
+      "type": "agent"
+     },
+     "products_loans": {
+      "agent": "products_loans",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU",
+       "handoff_general_help": "TRANSFER_LINE",
+       "handoff_lost_card": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "handoff_general_help": "general_help",
+       "handoff_lost_card": "lost_card",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Front door, then any specialist (lost card, products and loans, general help); each can hand back to the front door or across.",
+    "edges": [
+     {
+      "event": "handoff_lost_card",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "general_help"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "lost_card",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "lost_card",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "lost_card",
+      "line": "TRANSFER_LINE",
+      "to": "general_help"
+     },
+     {
+      "event": "confirm_request_freeze",
+      "from": "lost_card",
+      "line": "READBACK",
+      "to": "freeze_confirm"
+     },
+     {
+      "event": "timeout",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "yes",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "no",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "products_loans",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "products_loans",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "products_loans",
+      "line": "TRANSFER_LINE",
+      "to": "general_help"
+     },
+     {
+      "event": "timeout",
+      "from": "products_loans",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "products_loans",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "general_help",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "general_help",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "general_help",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "timeout",
+      "from": "general_help",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "general_help",
+      "to": "bye"
+     }
+    ],
+    "flow": "main_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "id": "lost_card",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory"
+      ],
+      "type": "agent"
+     },
+     {
+      "action": "request_freeze",
+      "id": "freeze_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "agent": "products_loans",
+      "entry_line": null,
+      "id": "products_loans",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "general_help",
+      "entry_line": null,
+      "id": "general_help",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "20726b420bb2558065d754cc612740ef831b926d76edd3b149df42cd58b24b06",
+   "structure_digest": "a931f2c2386e8add5c5b1d891ad7d7d7ecd9480ceb8f98f443bfe7dbcc9b0654"
+  },
+  "main_line/v002": {
+   "body": {
+    "description": "Front door, then any specialist (lost card, products and loans, general help); each can hand back to the front door or across.",
+    "flow": "main_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "dispute_confirm": {
+      "action": "open_dispute",
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "lost_card"
+      },
+      "type": "confirm"
+     },
+     "freeze_confirm": {
+      "action": "request_freeze",
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "lost_card"
+      },
+      "type": "confirm"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_general_help": "TRANSFER_LINE",
+       "handoff_lost_card": "TRANSFER_LINE",
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_general_help": "general_help",
+       "handoff_lost_card": "lost_card",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification"
+      ],
+      "type": "agent"
+     },
+     "general_help": {
+      "agent": "general_help",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU",
+       "handoff_lost_card": "TRANSFER_LINE",
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "handoff_lost_card": "lost_card",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     "lost_card": {
+      "agent": "lost_card",
+      "lines": {
+       "confirm_request_freeze": "READBACK",
+       "handoff_front_door": "BACK_AT_MENU",
+       "handoff_general_help": "TRANSFER_LINE",
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "confirm_open_dispute": "dispute_confirm",
+       "confirm_order_replacement_card": "order_confirm",
+       "confirm_request_freeze": "freeze_confirm",
+       "handoff_front_door": "front",
+       "handoff_general_help": "general_help",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory",
+       "check_balance",
+       "list_transactions",
+       "open_dispute",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     },
+     "order_confirm": {
+      "action": "order_replacement_card",
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "lost_card"
+      },
+      "type": "confirm"
+     },
+     "products_loans": {
+      "agent": "products_loans",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU",
+       "handoff_general_help": "TRANSFER_LINE",
+       "handoff_lost_card": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "handoff_general_help": "general_help",
+       "handoff_lost_card": "lost_card",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Front door, then any specialist (lost card, products and loans, general help); each can hand back to the front door or across.",
+    "edges": [
+     {
+      "event": "handoff_lost_card",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "general_help"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "lost_card",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "lost_card",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "lost_card",
+      "line": "TRANSFER_LINE",
+      "to": "general_help"
+     },
+     {
+      "event": "confirm_request_freeze",
+      "from": "lost_card",
+      "line": "READBACK",
+      "to": "freeze_confirm"
+     },
+     {
+      "event": "confirm_open_dispute",
+      "from": "lost_card",
+      "to": "dispute_confirm"
+     },
+     {
+      "event": "confirm_order_replacement_card",
+      "from": "lost_card",
+      "to": "order_confirm"
+     },
+     {
+      "event": "timeout",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "yes",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "no",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "yes",
+      "from": "dispute_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "no",
+      "from": "dispute_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "dispute_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "dispute_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "dispute_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "yes",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "no",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "products_loans",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "products_loans",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "products_loans",
+      "line": "TRANSFER_LINE",
+      "to": "general_help"
+     },
+     {
+      "event": "timeout",
+      "from": "products_loans",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "products_loans",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "general_help",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "general_help",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "general_help",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "timeout",
+      "from": "general_help",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "general_help",
+      "to": "bye"
+     }
+    ],
+    "flow": "main_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "id": "lost_card",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory",
+       "check_balance",
+       "list_transactions",
+       "open_dispute",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     },
+     {
+      "action": "request_freeze",
+      "id": "freeze_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "action": "open_dispute",
+      "id": "dispute_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "action": "order_replacement_card",
+      "id": "order_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "agent": "products_loans",
+      "entry_line": null,
+      "id": "products_loans",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "general_help",
+      "entry_line": null,
+      "id": "general_help",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "44a3cd909ad5bfe2aff32f17262baf66d42a378a7aa82312b6d56c6d890c1c08",
+   "structure_digest": "910badd98114a2e7230484e1e239e8d58313ca4cffb530f17933ec44adf35b38"
+  },
+  "main_line/v003": {
+   "body": {
+    "description": "Front door, then any specialist (lost card, products and loans, general help); each can hand back to the front door or across.",
+    "flow": "main_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "freeze_confirm": {
+      "action": "request_freeze",
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "lost_card"
+      },
+      "type": "confirm"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_general_help": "TRANSFER_LINE",
+       "handoff_lost_card": "TRANSFER_LINE",
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_general_help": "general_help",
+       "handoff_lost_card": "lost_card",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification"
+      ],
+      "type": "agent"
+     },
+     "general_help": {
+      "agent": "general_help",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU",
+       "handoff_lost_card": "TRANSFER_LINE",
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "handoff_lost_card": "lost_card",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     "lost_card": {
+      "agent": "lost_card",
+      "lines": {
+       "confirm_request_freeze": "READBACK",
+       "handoff_front_door": "BACK_AT_MENU",
+       "handoff_general_help": "TRANSFER_LINE",
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "confirm_order_replacement_card": "order_confirm",
+       "confirm_request_freeze": "freeze_confirm",
+       "handoff_front_door": "front",
+       "handoff_general_help": "general_help",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory",
+       "check_balance",
+       "list_transactions",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     },
+     "order_confirm": {
+      "action": "order_replacement_card",
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "lost_card"
+      },
+      "type": "confirm"
+     },
+     "products_loans": {
+      "agent": "products_loans",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU",
+       "handoff_general_help": "TRANSFER_LINE",
+       "handoff_lost_card": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "handoff_general_help": "general_help",
+       "handoff_lost_card": "lost_card",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Front door, then any specialist (lost card, products and loans, general help); each can hand back to the front door or across.",
+    "edges": [
+     {
+      "event": "handoff_lost_card",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "general_help"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "lost_card",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "lost_card",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "lost_card",
+      "line": "TRANSFER_LINE",
+      "to": "general_help"
+     },
+     {
+      "event": "confirm_request_freeze",
+      "from": "lost_card",
+      "line": "READBACK",
+      "to": "freeze_confirm"
+     },
+     {
+      "event": "confirm_order_replacement_card",
+      "from": "lost_card",
+      "to": "order_confirm"
+     },
+     {
+      "event": "timeout",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "yes",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "no",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "yes",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "no",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "products_loans",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "products_loans",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "products_loans",
+      "line": "TRANSFER_LINE",
+      "to": "general_help"
+     },
+     {
+      "event": "timeout",
+      "from": "products_loans",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "products_loans",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "general_help",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "general_help",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "general_help",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "timeout",
+      "from": "general_help",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "general_help",
+      "to": "bye"
+     }
+    ],
+    "flow": "main_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "id": "lost_card",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory",
+       "check_balance",
+       "list_transactions",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     },
+     {
+      "action": "request_freeze",
+      "id": "freeze_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "action": "order_replacement_card",
+      "id": "order_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "agent": "products_loans",
+      "entry_line": null,
+      "id": "products_loans",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "general_help",
+      "entry_line": null,
+      "id": "general_help",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "be54cc845fd3ba7a8e36d72eaa16de95380d8fd18971b6d545b09ddd1c08fd07",
+   "structure_digest": "bc0e0e2b3b9fce551b554290779cf6448ec2589fdd75f8975aa36260a33bbbb3"
+  },
+  "main_line/v004": {
+   "body": {
+    "description": "Front door, then any specialist (lost card, products and loans, general help); each can hand back to the front door or across.",
+    "flow": "main_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "freeze_confirm": {
+      "action": "request_freeze",
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "lost_card"
+      },
+      "type": "confirm"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_general_help": "TRANSFER_LINE",
+       "handoff_lost_card": "TRANSFER_LINE",
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_general_help": "general_help",
+       "handoff_lost_card": "lost_card",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller",
+       "forget_me"
+      ],
+      "type": "agent"
+     },
+     "general_help": {
+      "agent": "general_help",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU",
+       "handoff_lost_card": "TRANSFER_LINE",
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "handoff_lost_card": "lost_card",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     "lost_card": {
+      "agent": "lost_card",
+      "lines": {
+       "confirm_request_freeze": "READBACK",
+       "handoff_front_door": "BACK_AT_MENU",
+       "handoff_general_help": "TRANSFER_LINE",
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "confirm_order_replacement_card": "order_confirm",
+       "confirm_request_freeze": "freeze_confirm",
+       "handoff_front_door": "front",
+       "handoff_general_help": "general_help",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory",
+       "check_balance",
+       "list_transactions",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     },
+     "order_confirm": {
+      "action": "order_replacement_card",
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "lost_card"
+      },
+      "type": "confirm"
+     },
+     "products_loans": {
+      "agent": "products_loans",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU",
+       "handoff_general_help": "TRANSFER_LINE",
+       "handoff_lost_card": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "handoff_general_help": "general_help",
+       "handoff_lost_card": "lost_card",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Front door, then any specialist (lost card, products and loans, general help); each can hand back to the front door or across.",
+    "edges": [
+     {
+      "event": "handoff_lost_card",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "general_help"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "lost_card",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "lost_card",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "lost_card",
+      "line": "TRANSFER_LINE",
+      "to": "general_help"
+     },
+     {
+      "event": "confirm_request_freeze",
+      "from": "lost_card",
+      "line": "READBACK",
+      "to": "freeze_confirm"
+     },
+     {
+      "event": "confirm_order_replacement_card",
+      "from": "lost_card",
+      "to": "order_confirm"
+     },
+     {
+      "event": "timeout",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "yes",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "no",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "yes",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "no",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "products_loans",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "products_loans",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "products_loans",
+      "line": "TRANSFER_LINE",
+      "to": "general_help"
+     },
+     {
+      "event": "timeout",
+      "from": "products_loans",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "products_loans",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "general_help",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "general_help",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "general_help",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "timeout",
+      "from": "general_help",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "general_help",
+      "to": "bye"
+     }
+    ],
+    "flow": "main_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller",
+       "forget_me"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "id": "lost_card",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory",
+       "check_balance",
+       "list_transactions",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     },
+     {
+      "action": "request_freeze",
+      "id": "freeze_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "action": "order_replacement_card",
+      "id": "order_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "agent": "products_loans",
+      "entry_line": null,
+      "id": "products_loans",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "general_help",
+      "entry_line": null,
+      "id": "general_help",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "394f96c5c0947fcc65d2bda029d562829718d6e083f47a4887fa4dea42db5729",
+   "structure_digest": "bc0e0e2b3b9fce551b554290779cf6448ec2589fdd75f8975aa36260a33bbbb3"
+  },
+  "main_line/v005": {
+   "body": {
+    "description": "Front door, then any specialist (lost card, products and loans, general help); each can hand back to the front door or across. Callers can ask for a person.",
+    "flow": "main_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "freeze_confirm": {
+      "action": "request_freeze",
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "lost_card"
+      },
+      "type": "confirm"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_general_help": "TRANSFER_LINE",
+       "handoff_lost_card": "TRANSFER_LINE",
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_general_help": "general_help",
+       "handoff_human": "human",
+       "handoff_lost_card": "lost_card",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller",
+       "forget_me"
+      ],
+      "type": "agent"
+     },
+     "general_help": {
+      "agent": "general_help",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU",
+       "handoff_lost_card": "TRANSFER_LINE",
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "handoff_human": "human",
+       "handoff_lost_card": "lost_card",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     "human": {
+      "queue": "general",
+      "type": "escalate"
+     },
+     "lost_card": {
+      "agent": "lost_card",
+      "lines": {
+       "confirm_request_freeze": "READBACK",
+       "handoff_front_door": "BACK_AT_MENU",
+       "handoff_general_help": "TRANSFER_LINE",
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "confirm_order_replacement_card": "order_confirm",
+       "confirm_request_freeze": "freeze_confirm",
+       "handoff_front_door": "front",
+       "handoff_general_help": "general_help",
+       "handoff_human": "human",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory",
+       "check_balance",
+       "list_transactions",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     },
+     "order_confirm": {
+      "action": "order_replacement_card",
+      "on": {
+       "failed": "lost_card",
+       "no": "lost_card",
+       "timeout": "lost_card",
+       "unclear": "lost_card",
+       "yes": "lost_card"
+      },
+      "type": "confirm"
+     },
+     "products_loans": {
+      "agent": "products_loans",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU",
+       "handoff_general_help": "TRANSFER_LINE",
+       "handoff_lost_card": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "handoff_general_help": "general_help",
+       "handoff_human": "human",
+       "handoff_lost_card": "lost_card",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Front door, then any specialist (lost card, products and loans, general help); each can hand back to the front door or across. Callers can ask for a person.",
+    "edges": [
+     {
+      "event": "handoff_human",
+      "from": "front",
+      "to": "human"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "general_help"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_human",
+      "from": "lost_card",
+      "to": "human"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "lost_card",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "lost_card",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "lost_card",
+      "line": "TRANSFER_LINE",
+      "to": "general_help"
+     },
+     {
+      "event": "confirm_request_freeze",
+      "from": "lost_card",
+      "line": "READBACK",
+      "to": "freeze_confirm"
+     },
+     {
+      "event": "confirm_order_replacement_card",
+      "from": "lost_card",
+      "to": "order_confirm"
+     },
+     {
+      "event": "timeout",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "lost_card",
+      "to": "bye"
+     },
+     {
+      "event": "yes",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "no",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "freeze_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "yes",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "no",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "unclear",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "failed",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "timeout",
+      "from": "order_confirm",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_human",
+      "from": "products_loans",
+      "to": "human"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "products_loans",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "products_loans",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_general_help",
+      "from": "products_loans",
+      "line": "TRANSFER_LINE",
+      "to": "general_help"
+     },
+     {
+      "event": "timeout",
+      "from": "products_loans",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "products_loans",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_human",
+      "from": "general_help",
+      "to": "human"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "general_help",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "general_help",
+      "line": "TRANSFER_LINE",
+      "to": "lost_card"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "general_help",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "timeout",
+      "from": "general_help",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "general_help",
+      "to": "bye"
+     }
+    ],
+    "flow": "main_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller",
+       "forget_me"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "id": "lost_card",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "request_freeze",
+       "recall_memory",
+       "check_balance",
+       "list_transactions",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     },
+     {
+      "action": "request_freeze",
+      "id": "freeze_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "action": "order_replacement_card",
+      "id": "order_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "agent": "products_loans",
+      "entry_line": null,
+      "id": "products_loans",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "general_help",
+      "entry_line": null,
+      "id": "general_help",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "id": "human",
+      "line": null,
+      "queue": "general",
+      "type": "escalate"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "164f448ce4c05cadcbd05e96747ae3deaefe1a97373e2f7c495927dd1c3e4dde",
+   "structure_digest": "f2fdefa4d5604ec660c9c9ea4448ffc9a45a651d2aeedee3d9616b1dd6c5b0fa"
+  },
+  "person_line/v001": {
+   "body": {
+    "description": "Caller asks for a person. A handoff_human edge reaches the escalate step, live only with ESCALATION_HUMANS=1. No bank tools, no verification.",
+    "flow": "person_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "max_turns": 500,
+      "on": {
+       "handoff_human": "human",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "type": "agent"
+     },
+     "human": {
+      "queue": "general",
+      "type": "escalate"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Caller asks for a person. A handoff_human edge reaches the escalate step, live only with ESCALATION_HUMANS=1. No bank tools, no verification.",
+    "edges": [
+     {
+      "event": "handoff_human",
+      "from": "front",
+      "to": "human"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     }
+    ],
+    "flow": "person_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 500,
+      "timeout_s": 1800,
+      "tools": [],
+      "type": "agent"
+     },
+     {
+      "id": "human",
+      "line": null,
+      "queue": "general",
+      "type": "escalate"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "576b5e8f35fc1664ca544e7e6b44d1b8571c84e73a5375d2903966dd565b4781",
+   "structure_digest": "d537e4a07f36cfa54b60834180a97a88451fb198a0ad36850197eaf5d450a42b"
+  },
+  "product_line/v001": {
+   "body": {
+    "description": "DRAFT demo-2 product case. No verification tool anywhere; products_loans answers from the knowledge base.",
+    "flow": "product_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "type": "agent"
+     },
+     "products_loans": {
+      "agent": "products_loans",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "DRAFT demo-2 product case. No verification tool anywhere; products_loans answers from the knowledge base.",
+    "edges": [
+     {
+      "event": "handoff_products_loans",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "products_loans",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "timeout",
+      "from": "products_loans",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "products_loans",
+      "to": "bye"
+     }
+    ],
+    "flow": "product_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [],
+      "type": "agent"
+     },
+     {
+      "agent": "products_loans",
+      "entry_line": null,
+      "id": "products_loans",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "b0917ec1c8989cdee35001a3d054d61854e8db4a55e651ef47399ab0efeb6c24",
+   "structure_digest": "8a40b62337b3b68d1e423249f66b7d85a58c90d20970ad82c03b6184d038800f"
+  },
+  "product_line/v002": {
+   "body": {
+    "description": "DRAFT demo-2 product case. No verification tool anywhere; products_loans answers from the knowledge base. Callers can ask for a person.",
+    "flow": "product_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_products_loans": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_human": "human",
+       "handoff_products_loans": "products_loans",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "type": "agent"
+     },
+     "human": {
+      "queue": "general",
+      "type": "escalate"
+     },
+     "products_loans": {
+      "agent": "products_loans",
+      "lines": {
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_front_door": "front",
+       "handoff_human": "human",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "DRAFT demo-2 product case. No verification tool anywhere; products_loans answers from the knowledge base. Callers can ask for a person.",
+    "edges": [
+     {
+      "event": "handoff_human",
+      "from": "front",
+      "to": "human"
+     },
+     {
+      "event": "handoff_products_loans",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "products_loans"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_human",
+      "from": "products_loans",
+      "to": "human"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "products_loans",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "timeout",
+      "from": "products_loans",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "products_loans",
+      "to": "bye"
+     }
+    ],
+    "flow": "product_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [],
+      "type": "agent"
+     },
+     {
+      "agent": "products_loans",
+      "entry_line": null,
+      "id": "products_loans",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "search_knowledge"
+      ],
+      "type": "agent"
+     },
+     {
+      "id": "human",
+      "line": null,
+      "queue": "general",
+      "type": "escalate"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "16325596964db70c3944b98f2c70386981eee9cc6e2ab027c733956fba2e3a3a",
+   "structure_digest": "9bb77da622435bcfb77611ecebe0216ed44aa234bd0d25b533a7991aed72eef4"
+  },
+  "replace_card_line/v001": {
+   "body": {
+    "description": "Replace a card. Front door verifies, lost_card orders the replacement; the order goes through a confirm step with a spoken read-back (strong_verified, ADR 0066). No freeze, no balance.",
+    "flow": "replace_card_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_lost_card": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_lost_card": "replace",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller"
+      ],
+      "type": "agent"
+     },
+     "order_confirm": {
+      "action": "order_replacement_card",
+      "on": {
+       "failed": "replace",
+       "no": "replace",
+       "timeout": "replace",
+       "unclear": "replace",
+       "yes": "replace"
+      },
+      "type": "confirm"
+     },
+     "replace": {
+      "agent": "lost_card",
+      "lines": {
+       "confirm_order_replacement_card": "READBACK",
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 200,
+      "on": {
+       "confirm_order_replacement_card": "order_confirm",
+       "handoff_front_door": "front",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Replace a card. Front door verifies, lost_card orders the replacement; the order goes through a confirm step with a spoken read-back (strong_verified, ADR 0066). No freeze, no balance.",
+    "edges": [
+     {
+      "event": "handoff_lost_card",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "replace"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "replace",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "confirm_order_replacement_card",
+      "from": "replace",
+      "line": "READBACK",
+      "to": "order_confirm"
+     },
+     {
+      "event": "timeout",
+      "from": "replace",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "replace",
+      "to": "bye"
+     },
+     {
+      "event": "yes",
+      "from": "order_confirm",
+      "to": "replace"
+     },
+     {
+      "event": "no",
+      "from": "order_confirm",
+      "to": "replace"
+     },
+     {
+      "event": "unclear",
+      "from": "order_confirm",
+      "to": "replace"
+     },
+     {
+      "event": "failed",
+      "from": "order_confirm",
+      "to": "replace"
+     },
+     {
+      "event": "timeout",
+      "from": "order_confirm",
+      "to": "replace"
+     }
+    ],
+    "flow": "replace_card_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "id": "replace",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     },
+     {
+      "action": "order_replacement_card",
+      "id": "order_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "4e789120c117f050f0100da348d29ca59cdcc908ca95e98640203787ed49e3e1",
+   "structure_digest": "e198dab21d8d13a8a7fc2e5e73f5418780b320aeee2bae5f081a6770baf84396"
+  },
+  "replace_card_line/v002": {
+   "body": {
+    "description": "Replace a card. Front door verifies, lost_card orders the replacement; the order goes through a confirm step with a spoken read-back. No freeze. Callers can ask for a person.",
+    "flow": "replace_card_line",
+    "schema": 1,
+    "start": "front",
+    "steps": {
+     "bye": {
+      "type": "end"
+     },
+     "front": {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "lines": {
+       "handoff_lost_card": "TRANSFER_LINE"
+      },
+      "max_turns": 200,
+      "on": {
+       "handoff_human": "human",
+       "handoff_lost_card": "replace",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller"
+      ],
+      "type": "agent"
+     },
+     "human": {
+      "queue": "general",
+      "type": "escalate"
+     },
+     "order_confirm": {
+      "action": "order_replacement_card",
+      "on": {
+       "failed": "replace",
+       "no": "replace",
+       "timeout": "replace",
+       "unclear": "replace",
+       "yes": "replace"
+      },
+      "type": "confirm"
+     },
+     "replace": {
+      "agent": "lost_card",
+      "lines": {
+       "confirm_order_replacement_card": "READBACK",
+       "handoff_front_door": "BACK_AT_MENU"
+      },
+      "max_turns": 200,
+      "on": {
+       "confirm_order_replacement_card": "order_confirm",
+       "handoff_front_door": "front",
+       "handoff_human": "human",
+       "max_turns": "bye",
+       "timeout": "bye"
+      },
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     }
+    }
+   },
+   "graph_view": {
+    "description": "Replace a card. Front door verifies, lost_card orders the replacement; the order goes through a confirm step with a spoken read-back. No freeze. Callers can ask for a person.",
+    "edges": [
+     {
+      "event": "handoff_human",
+      "from": "front",
+      "to": "human"
+     },
+     {
+      "event": "handoff_lost_card",
+      "from": "front",
+      "line": "TRANSFER_LINE",
+      "to": "replace"
+     },
+     {
+      "event": "timeout",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "front",
+      "to": "bye"
+     },
+     {
+      "event": "handoff_human",
+      "from": "replace",
+      "to": "human"
+     },
+     {
+      "event": "handoff_front_door",
+      "from": "replace",
+      "line": "BACK_AT_MENU",
+      "to": "front"
+     },
+     {
+      "event": "confirm_order_replacement_card",
+      "from": "replace",
+      "line": "READBACK",
+      "to": "order_confirm"
+     },
+     {
+      "event": "timeout",
+      "from": "replace",
+      "to": "bye"
+     },
+     {
+      "event": "max_turns",
+      "from": "replace",
+      "to": "bye"
+     },
+     {
+      "event": "yes",
+      "from": "order_confirm",
+      "to": "replace"
+     },
+     {
+      "event": "no",
+      "from": "order_confirm",
+      "to": "replace"
+     },
+     {
+      "event": "unclear",
+      "from": "order_confirm",
+      "to": "replace"
+     },
+     {
+      "event": "failed",
+      "from": "order_confirm",
+      "to": "replace"
+     },
+     {
+      "event": "timeout",
+      "from": "order_confirm",
+      "to": "replace"
+     }
+    ],
+    "flow": "replace_card_line",
+    "nodes": [
+     {
+      "agent": "front_door",
+      "entry_line": "GREETING",
+      "id": "front",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "check_verification",
+       "verify_caller"
+      ],
+      "type": "agent"
+     },
+     {
+      "agent": "lost_card",
+      "entry_line": null,
+      "id": "replace",
+      "max_turns": 200,
+      "timeout_s": 1800,
+      "tools": [
+       "list_cards",
+       "order_replacement_card"
+      ],
+      "type": "agent"
+     },
+     {
+      "action": "order_replacement_card",
+      "id": "order_confirm",
+      "timeout_s": 120,
+      "type": "confirm"
+     },
+     {
+      "id": "human",
+      "line": null,
+      "queue": "general",
+      "type": "escalate"
+     },
+     {
+      "id": "bye",
+      "line": null,
+      "type": "end"
+     }
+    ],
+    "schema": 1,
+    "start": "front"
+   },
+   "sha256": "a87c3197c4d1190bec772b42ca1cf5a02650214b4900be07e3026ecae1727b35",
+   "structure_digest": "92ae6192e27d2fd380d230ec9ed439398d19dcb3fc1a469a7a8708c17c1abecb"
+  }
+ },
+ "step_types": [
+  {
+   "events": {
+    "fixed": [
+     "ok",
+     "timeout"
+    ],
+    "prefixes": []
+   },
+   "fields": [
+    {
+     "kind": "map",
+     "max": 64,
+     "name": "lines",
+     "required": false
+    },
+    {
+     "kind": "string",
+     "max": 32,
+     "name": "line",
+     "required": true
+    },
+    {
+     "kind": "bool",
+     "name": "required",
+     "required": false
+    },
+    {
+     "kind": "int",
+     "max": 120,
+     "min": 5,
+     "name": "timeout_s",
+     "required": true
+    }
+   ],
+   "type": "say"
+  },
+  {
+   "events": {
+    "fixed": [
+     "timeout",
+     "unclear"
+    ],
+    "prefixes": [
+     "choice_"
+    ]
+   },
+   "fields": [
+    {
+     "kind": "map",
+     "max": 64,
+     "name": "lines",
+     "required": false
+    },
+    {
+     "kind": "enum",
+     "name": "slot",
+     "options": [
+      "choice",
+      "verification"
+     ],
+     "required": true
+    },
+    {
+     "kind": "map",
+     "max": 6,
+     "min": 2,
+     "name": "options",
+     "required": true
+    },
+    {
+     "kind": "string",
+     "max": 32,
+     "name": "prompt_line",
+     "required": true
+    },
+    {
+     "kind": "int",
+     "max": 5,
+     "min": 1,
+     "name": "tries",
+     "required": true
+    },
+    {
+     "kind": "int",
+     "max": 300,
+     "min": 5,
+     "name": "timeout_s",
+     "required": true
+    }
+   ],
+   "type": "collect"
+  },
+  {
+   "events": {
+    "fixed": [
+     "max_turns",
+     "timeout"
+    ],
+    "prefixes": [
+     "handoff_",
+     "confirm_"
+    ]
+   },
+   "fields": [
+    {
+     "kind": "map",
+     "max": 64,
+     "name": "lines",
+     "required": false
+    },
+    {
+     "kind": "string",
+     "max": 32,
+     "name": "agent",
+     "required": true
+    },
+    {
+     "kind": "list",
+     "max": 12,
+     "name": "tools",
+     "required": false
+    },
+    {
+     "kind": "string",
+     "max": 32,
+     "name": "entry_line",
+     "required": false
+    },
+    {
+     "kind": "int",
+     "max": 500,
+     "min": 1,
+     "name": "max_turns",
+     "required": true
+    },
+    {
+     "kind": "int",
+     "max": 1800,
+     "min": 5,
+     "name": "timeout_s",
+     "required": true
+    },
+    {
+     "kind": "string",
+     "max": 200,
+     "name": "goal",
+     "required": false
+    }
+   ],
+   "type": "agent"
+  },
+  {
+   "events": {
+    "fixed": [
+     "failed",
+     "no",
+     "timeout",
+     "unclear",
+     "yes"
+    ],
+    "prefixes": []
+   },
+   "fields": [
+    {
+     "kind": "map",
+     "max": 64,
+     "name": "lines",
+     "required": false
+    },
+    {
+     "kind": "string",
+     "max": 32,
+     "name": "action",
+     "required": true
+    },
+    {
+     "kind": "int",
+     "max": 300,
+     "min": 5,
+     "name": "timeout_s",
+     "required": false
+    }
+   ],
+   "type": "confirm"
+  },
+  {
+   "events": {
+    "fixed": [
+     "approved",
+     "edited",
+     "rejected",
+     "timeout"
+    ],
+    "prefixes": []
+   },
+   "fields": [
+    {
+     "kind": "map",
+     "max": 64,
+     "name": "lines",
+     "required": false
+    },
+    {
+     "kind": "string",
+     "max": 32,
+     "name": "action",
+     "required": true
+    },
+    {
+     "kind": "int",
+     "max": 300,
+     "min": 30,
+     "name": "timeout_s",
+     "required": false
+    }
+   ],
+   "type": "review"
+  },
+  {
+   "events": {
+    "fixed": [
+     "error",
+     "ok",
+     "refused"
+    ],
+    "prefixes": []
+   },
+   "fields": [
+    {
+     "kind": "map",
+     "max": 64,
+     "name": "lines",
+     "required": false
+    },
+    {
+     "kind": "string",
+     "max": 32,
+     "name": "action",
+     "required": true
+    },
+    {
+     "kind": "int",
+     "max": 60,
+     "min": 5,
+     "name": "timeout_s",
+     "required": true
+    }
+   ],
+   "type": "action"
+  },
+  {
+   "events": {
+    "fixed": [],
+    "prefixes": []
+   },
+   "fields": [
+    {
+     "kind": "map",
+     "max": 64,
+     "name": "lines",
+     "required": false
+    },
+    {
+     "kind": "string",
+     "max": 32,
+     "name": "line",
+     "required": false
+    }
+   ],
+   "type": "end"
+  },
+  {
+   "events": {
+    "fixed": [],
+    "prefixes": []
+   },
+   "fields": [
+    {
+     "kind": "map",
+     "max": 64,
+     "name": "lines",
+     "required": false
+    },
+    {
+     "kind": "string",
+     "max": 32,
+     "name": "queue",
+     "required": true
+    },
+    {
+     "kind": "string",
+     "max": 32,
+     "name": "line",
+     "required": false
+    }
+   ],
+   "type": "escalate"
+  }
+ ]
+}

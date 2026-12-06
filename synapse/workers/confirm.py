@@ -128,7 +128,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         # allowed that much before it (VAD_PREFIX_PADDING, which also configures the detector); audio during the
         # question itself was discarded by the framework. That discarded speech still sets the detector's turn start, which
         # nothing commits or clears, so a later turn can carry it: speech that started again after the question is an answer.
-        if self.done() or self._answered or self._heard_from is None \
+        if self.done() or self._answered or self._heard_from is None or _faulted(self.session) \
                 or (started is not None and started < self._heard_from - VAD_PREFIX_PADDING
                     and (self._spoke_at is None or self._spoke_at < self._heard_from)):
             guard_turn(new_message, self.session.userdata.call_id)  # not an answer, but the caller said it: masked, for the transcript only
@@ -173,12 +173,13 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         if verdict == "yes":
             try:
                 result = await self._confirm()
-                if "refused" not in result:
+                if "refused" not in result and not _faulted(self.session):  # re-checked just before the action runs
                     result = await self._act()
             except Exception as e:  # the type only: never the text
                 log.warning("confirmed action failed: %s", type(e).__name__)
                 result = {"refused": "bank unavailable"}
-            outcome = ActionOutcome(True, result, True)
+            # a fault handed the call to a person while the yes was checked: nothing ran and nothing more is said
+            outcome = ActionOutcome(False, None) if _faulted(self.session) else ActionOutcome(True, result, True)
         elif verdict == "no":
             outcome = ActionOutcome(False, None, True)
         elif not self._asked_again:  # neither a yes nor a no: ask once more, then listen again
@@ -188,3 +189,8 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
             raise StopResponse()
         self._finish(outcome)
         raise StopResponse()  # no model step: the answer was for code
+
+
+def _faulted(session) -> bool:
+    """A fault handed the call to a person (human.start_fault_handoff): the assistant acts on no answer from then on."""
+    return getattr(session.userdata, "fault", None) is not None

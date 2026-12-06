@@ -214,3 +214,15 @@ def test_a_faulted_calls_failed_transfer_in_the_worker_is_tried_again_not_ended(
         return reason, deps
     reason, deps = asyncio.run(go())
     assert reason is None and lines.FAULT_RETRY in ctx.said and deps.fault.tries == FAULT_TRIES and deps.end_reason == ""
+
+
+def test_a_verification_step_drops_every_turn_after_a_fault():
+    from synapse.workers.verify import _Step
+    ran = []
+
+    async def turn():
+        ran.append(1)
+    me = SimpleNamespace(done=lambda: False, _closing=False, _deps=SimpleNamespace(fault=object()))
+    with pytest.raises(StopResponse):
+        asyncio.run(_Step._guarded(me, turn, "down"))
+    assert ran == []

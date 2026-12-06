@@ -815,3 +815,25 @@ def test_when_playing_waits_for_its_own_speech():
     session.emit("agent_state_changed", speaking)
     session.emit("agent_state_changed", speaking)
     assert fired == [1]
+
+
+@pytest.mark.parametrize("when", ["before the yes", "while the yes is checked"])
+def test_a_yes_after_a_fault_handoff_freezes_nothing(tmp_path, when):
+    """A speech fault or a second flow hold hands the call to a person while the read-back waits: the confirmation drops
+    the caller's yes, or re-checks the fault just before it acts. Nothing is frozen."""
+    from synapse.workers.human import FaultHandoff
+    h = freezer(tmp_path)
+    h.run("freeze my debit card")
+    assert in_task(h)
+    if when == "before the yes":
+        h.deps.fault = FaultHandoff()
+    else:
+        task, confirm_ = h.session.current_agent, None
+        real = task._confirm
+
+        async def faulted():
+            h.deps.fault = FaultHandoff()
+            return await real()
+        task._confirm = faulted
+    h.run("yes")
+    assert h.card() == "active" and "freeze_card" not in h.allowed_actions()

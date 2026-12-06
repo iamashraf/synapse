@@ -139,14 +139,16 @@ def _in_place(fd: int, data: bytes, old: bytes) -> None:
         os.ftruncate(fd, 0)
         os.lseek(fd, 0, os.SEEK_SET)
         _write_all(fd, data)
-    except BaseException:
+    except BaseException as e:
         try:
             os.ftruncate(fd, 0)
             os.lseek(fd, 0, os.SEEK_SET)
             _write_all(fd, old)
         except OSError:
             pass
-        raise SeedFileError("the seed file could not be written") from None
+        if isinstance(e, Exception):
+            raise SeedFileError("the seed file could not be written") from None
+        raise  # Ctrl-C or a cancel stays what it is: rolled back, never reported as a write failure
 
 
 def _write(fd: int, path: Path, text: str) -> None:
@@ -174,12 +176,14 @@ def _write(fd: int, path: Path, text: str) -> None:
             return _in_place(fd, data, old)
     except SeedFileError:
         raise
-    except BaseException:
+    except BaseException as e:
         try:
             os.unlink(tmp)
         except OSError:
             pass
-        raise SeedFileError("the seed file could not be written") from None
+        if isinstance(e, Exception):
+            raise SeedFileError("the seed file could not be written") from None
+        raise  # Ctrl-C or a cancel stays what it is
     try:
         dfd = os.open(path.parent, os.O_RDONLY)
         try:

@@ -29,6 +29,7 @@ from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.trace import Link, SpanKind, Status, StatusCode
 
+from synapse.errlog import warn_limited
 from synapse.tracing import mask_text, tls_files
 
 # Span attributes that may leave, by exact key or prefix: methods, route templates, status codes, model names, counts,
@@ -115,8 +116,9 @@ class MaskLogs(LogRecordProcessor):
         try:
             r.body = mask_log(str(r.body))[:LOG_BODY_MAX] if r.body else None
             r.attributes = {k: v for k, v in (r.attributes or {}).items() if k in LOG_KEYS}
-        except Exception:  # never the raw line
+        except Exception as e:  # never the raw line
             r.body, r.attributes = "[withheld]", {}
+            warn_limited("otel log masking", e)  # rate-limited: its own line, masked again, cannot loop
 
     def shutdown(self) -> None:
         pass
@@ -298,8 +300,8 @@ class _Requests:
                     span.set_attributes(attrs)
                     if "error.type" in attrs:
                         span.set_status(Status(StatusCode.ERROR))
-            except Exception:
-                pass
+            except Exception as e:
+                warn_limited("otel server metric", e)
             if span:
                 span.end()
                 otel_context.detach(token)
@@ -327,8 +329,8 @@ def _patch_httpx() -> None:
             try:
                 t.client_duration.record(time.perf_counter() - started,
                                          _client_attrs(request, response.status_code if response else None, error))
-            except Exception:
-                pass
+            except Exception as e:
+                warn_limited("otel client metric", e)
 
     def send(self, request, **kw):
         started, response, error = time.perf_counter(), None, None
@@ -368,5 +370,5 @@ def genai(model: str, input_tokens: int, output_tokens: int, seconds: float | No
         t.token_usage.record(output_tokens, {**attrs, "gen_ai.token.type": "output"})
         if seconds is not None:
             t.operation_duration.record(seconds, attrs)
-    except Exception:
-        pass
+    except Exception as e:
+        warn_limited("otel genai metric", e)

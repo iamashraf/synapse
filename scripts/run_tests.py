@@ -139,11 +139,13 @@ def rerun_alone(ids: list[str], marks: str, out: Path, timeout: float) -> dict[s
                                  cwd=ROOT, env=env, stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
             try:
                 p.wait(timeout=timeout)
-            except BaseException:  # the timeout, or Ctrl-C: the test runs in its own session
+            except subprocess.TimeoutExpired:  # the test runs in its own session: its whole group goes
                 os.killpg(p.pid, signal.SIGKILL)
                 p.wait()
-                if not isinstance(sys.exception(), subprocess.TimeoutExpired):
-                    raise
+            except BaseException:  # Ctrl-C: the same clean-up, then stop
+                os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
+                raise
         result[tid] = read_results([log])[0].get(tid, "killed")
     return result
 

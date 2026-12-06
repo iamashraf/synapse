@@ -89,8 +89,8 @@ class _Acts:
         except Exception:
             try:
                 self.audit.write(ACTOR, action, self.res(name), "failure", reason="change_failed")  # a closed code: never the exception's text
-            except Exception:
-                pass  # the attempt row is on file; the caller reports the error
+            except Exception as e:  # the attempt row is on file; the caller reports the error it re-raises
+                print(f"the failure audit row was not written: {type(e).__name__}", file=sys.stderr)
             raise
         self.done.add(name)  # made, even if the success row below fails
         self.audit.write(ACTOR, action, self.res(name), "success", reason=reason)
@@ -189,8 +189,8 @@ def _seed(roster: Path, default: bool, rotate: bool, users: Users, audit) -> int
     except Exception as e:  # say which kind, never what was in it
         try:
             seedfile.write_text_0600(roster, _render(users, held()))
-        except Exception:
-            print(f"seed stopped: {type(e).__name__}; the roster could not be brought up to date: run seed --rotate", file=sys.stderr)
+        except Exception as rewrite:
+            print(f"seed stopped: {type(e).__name__}; the roster could not be brought up to date ({type(rewrite).__name__}): run seed --rotate", file=sys.stderr)
             return 3
         print(f"seed stopped: {type(e).__name__}; the roster holds the secrets in effect now; run the same command again to finish", file=sys.stderr)
         return 3

@@ -5,6 +5,7 @@ import logging
 
 from livekit.agents import Agent, AgentTask, StopResponse
 
+from synapse.errlog import task_failed
 from synapse.flow import classifier
 from synapse.flow.catalogue import DEFAULT as CATALOGUE
 from synapse.workers import lines, pace
@@ -60,6 +61,7 @@ class StepRealiser:
         t = asyncio.create_task(coro)
         self.background.add(t)
         t.add_done_callback(self.background.discard)
+        t.add_done_callback(task_failed("flow step task"))
 
     async def entered(self, step: str, after=None) -> None:
         """Tell call-state this step's entry effects are done (once its line has played, when it has one)."""

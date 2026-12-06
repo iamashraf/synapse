@@ -13,6 +13,7 @@ import httpx
 
 from livekit import rtc
 from synapse.tls.clients import sync_transport
+from synapse.errlog import warn_limited
 from synapse.workers.fixed_audio import VOICE
 from synapse.workers.human import start_fault_handoff
 from synapse.workers.lines import STT_DOWN_TEXT, TTS_DOWN_TEXT
@@ -112,8 +113,9 @@ class DependencyHealth:
             try:
                 probe()
                 self._misses[name] = 0
-            except Exception:
+            except Exception as e:
                 self._misses[name] = self._misses.get(name, 0) + 1
+                warn_limited(f"dependency probe {name}", e)
             if before != self.healthy:
                 log.warning("dependency health: %s", "recovered" if self.healthy else f"{name} is down")
 

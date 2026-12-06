@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
 
+from synapse.errlog import warn_limited
 from synapse.ids import HEX32 as _CALL_ID_RE
 from synapse.providers.secrets import secret_from_env
 from synapse.tls.clients import _check
@@ -56,7 +57,8 @@ class CallSpanProcessor(SpanProcessor):
     def on_start(self, span, parent_context=None) -> None:
         try:
             found = self._resolve()
-        except Exception:
+        except Exception as e:
+            warn_limited("trace call resolve", e)
             return
         if not found:
             return
@@ -67,8 +69,8 @@ class CallSpanProcessor(SpanProcessor):
         try:
             more = self._extra(found[1]) if self._extra else {}
             span.set_attributes({k: v for k, v in more.items() if k not in (span.attributes or {})})
-        except Exception:
-            pass  # a registry fault never costs the span
+        except Exception as e:  # a registry fault never costs the span
+            warn_limited("trace span extra ids", e)
 
 
 _WORD = r"(?:zero|one|two|three|four|five|six|seven|eight|nine)"
@@ -219,7 +221,8 @@ def _history_without_results(text: str) -> str:
         items = doc.get("items") if isinstance(doc, dict) else [p for m in doc if isinstance(m, dict) for p in m.get("parts") or []]
         names = {i.get("id") or i.get("call_id"): i.get("name") for i in items if i.get("type") in ("tool_call", "function_call")}
         results = [i for i in items if i.get("type") in _RESULT_PARTS]
-    except Exception:
+    except Exception as e:  # fail closed: any shape we cannot read is withheld whole
+        warn_limited("trace history parse", e)
         return WITHHELD
     if not results:
         return WITHHELD  # it names a result we could not find
@@ -333,7 +336,8 @@ def _mask_value(v, call_id: str = ""):
             text = str(v)
             masked = _cued(text) if _strict(call_id, text) else mask_text(text, bare=False)
             return masked if masked != text else v
-    except Exception:  # never export the raw value and never lose the batch: this one value is withheld
+    except Exception as e:  # never export the raw value and never lose the batch: this one value is withheld
+        warn_limited("trace value mask", e)
         return WITHHELD
     return v
 
@@ -468,8 +472,8 @@ def emit_span(name: str, attrs: Mapping, call_id: str = "") -> None:
             safe |= {k: v for k, v in call_attributes(call_id, "").items() if k != AGENT_KEY}
         with (_moments or trace.get_tracer("synapse.moments")).start_as_current_span(name, attributes=safe):
             pass
-    except Exception:
-        pass
+    except Exception as e:
+        warn_limited("trace moment span", e)
 
 
 def set_call(call_id: str) -> None:
@@ -504,7 +508,8 @@ class _TraceRequests:
             carrier = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"] if k == b"traceparent"}
             sc = trace.get_current_span(extract(carrier)).get_span_context()
             return [Link(sc)] if sc.is_valid else []
-        except Exception:
+        except Exception as e:
+            warn_limited("trace claimed link", e)
             return []
 
     def _stored_context(self, call_id: str) -> otel_context.Context | None:
@@ -516,7 +521,8 @@ class _TraceRequests:
             span = int(span_id, 16) if span_id and _SPAN_ID_RE.fullmatch(span_id) else int.from_bytes(os.urandom(8), "big")
             sc = trace.SpanContext(int(trace_id, 16), span or 1, is_remote=True, trace_flags=trace.TraceFlags(1))
             return trace.set_span_in_context(trace.NonRecordingSpan(sc))
-        except Exception:
+        except Exception as e:
+            warn_limited("trace stored context", e)
             return None
 
     async def __call__(self, scope, receive, send):
@@ -558,8 +564,8 @@ class _TraceRequests:
                         joined = scope.get(CALL_AUTHED) == _CALL_PATH.match(path).group(1)
                         link = [] if joined or not path.startswith("/staff/") else self._call_link(parent)
                         self._export_scratch(span, parent if joined else otel_context.Context(), started, link)
-                except Exception:
-                    pass
+                except Exception as e:
+                    warn_limited("trace call export", e)
 
     @staticmethod
     def _call_link(parent: otel_context.Context) -> list[Link]:

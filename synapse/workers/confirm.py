@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from livekit.agents import AgentTask, StopResponse
 
+from synapse.errlog import task_failed
 from synapse.workers.common import VAD_PREFIX_PADDING, guard_kind, guard_rules, guard_turn, record_dropped
 
 log = logging.getLogger(__name__)
@@ -94,6 +95,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
         if self._on_playing is not None:
             self._when_playing(speech, self._on_playing)
         self._watch = asyncio.create_task(self._listen_after(speech))
+        self._watch.add_done_callback(task_failed("confirmation listen"))
 
     def _when_playing(self, speech, then: Callable[[], None]) -> None:
         """then() once `speech` starts playing: the session turns to speaking while it is the current speech."""
@@ -186,6 +188,7 @@ class ConfirmedAction(AgentTask[ActionOutcome]):
             self._asked_again, self._answered, self._heard_from = True, False, None
             speech = self.session.say(self._ask_again, allow_interruptions=False)
             self._watch = asyncio.create_task(self._listen_after(speech))
+            self._watch.add_done_callback(task_failed("confirmation listen"))
             raise StopResponse()
         self._finish(outcome)
         raise StopResponse()  # no model step: the answer was for code

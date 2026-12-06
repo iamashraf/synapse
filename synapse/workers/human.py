@@ -6,6 +6,7 @@ from typing import Literal
 from livekit import rtc
 from livekit.agents import RunContext, StopResponse, function_tool
 
+from synapse.errlog import task_failed
 from synapse.livekit_grants import AGENT_PREFIX
 
 from .closing import end, note_end, person_has_call
@@ -71,7 +72,8 @@ async def queued_now(deps) -> dict | None:
     try:
         after = deps.pump.after if getattr(deps, "pump", None) is not None else 0
         answer = await deps.client.directives(after, 0)
-    except Exception:
+    except Exception as e:
+        log.warning("call %s: queue state unreadable after a failed escalate: %s", getattr(deps, "call_id", "?"), type(e).__name__)
         return None
     return answer if answer.get("mode") == "waiting" else None
 
@@ -239,6 +241,7 @@ def release_faults(deps, session) -> None:
 def _hand_over(deps, session, fault, said: bool) -> None:
     if getattr(deps, "staff", None) is not None:  # before the line: a say that fails still queues the caller
         fault.retry = asyncio.create_task(_fault_attempt(deps, session))  # held: the loop keeps only a weak reference
+        fault.retry.add_done_callback(task_failed("fault handoff attempt"))
     if not said:
         _say(session, fault_line(deps), allow_interruptions=False)
 
@@ -292,6 +295,7 @@ def fault_again(deps, session) -> bool:
         return True
     _say(session, deps.lines.FAULT_RETRY)
     fault.retry = asyncio.create_task(_fault_later(deps, session, FAULT_PAUSE * 2 ** max(tries - 1, 0)))
+    fault.retry.add_done_callback(task_failed("fault handoff retry"))
     return True
 
 

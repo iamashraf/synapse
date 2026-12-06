@@ -7,6 +7,7 @@ from functools import lru_cache
 from typing import Callable
 
 from synapse.flow import loader, machine
+from synapse.errlog import warn_limited
 from synapse.flow.machine import Position, Refused
 from synapse.flow.model import ActionStep, AgentStep, FlowDoc, Step
 from synapse.flow.validate import validate_structure
@@ -63,7 +64,8 @@ def verified(part: dict | None) -> bool:
         doc = doc_of(part)
         return (loader.sha256(doc) == part["sha256"] and not validate_structure(doc)
                 and position(part).step in doc.steps)
-    except Exception:  # damaged or hand-edited: not usable
+    except Exception as e:  # damaged or hand-edited: not usable
+        warn_limited("stored flow part check", e)
         return False
 
 

@@ -10,6 +10,7 @@ import logging
 
 from livekit.agents import AgentTask
 
+from synapse.errlog import task_failed
 from synapse.workers import lines
 from synapse.workers.closing import end, say_goodbye
 from synapse.workers.human import fault_pending
@@ -43,6 +44,7 @@ def watch_away(session, deps, staff=None) -> None:
             session.say(lines.STILL_THERE)
         else:
             closing = asyncio.create_task(_close(session, deps))  # held: the loop keeps only a weak reference
+            closing.add_done_callback(task_failed("away close"))
 
 
 async def _close(session, deps) -> None:

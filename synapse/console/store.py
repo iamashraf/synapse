@@ -60,7 +60,8 @@ def tx(path: Path):
             yield c
             c.execute("COMMIT")
         except BaseException:
-            c.execute("ROLLBACK")
+            if c.in_transaction:  # SQLite may have rolled back already: a second ROLLBACK would raise and hide the real error
+                c.execute("ROLLBACK")
             raise
 
 
@@ -101,7 +102,8 @@ def _widen_role_check(c) -> None:
             c.execute("DROP TABLE users_old")
         c.execute("COMMIT")
     except BaseException:
-        c.execute("ROLLBACK")
+        if c.in_transaction:  # SQLite may have rolled back already: a second ROLLBACK would raise and hide the real error
+            c.execute("ROLLBACK")
         raise
 
 

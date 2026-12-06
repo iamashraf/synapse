@@ -12,6 +12,7 @@ import logging
 
 from livekit.agents import llm
 
+from synapse.errlog import task_failed
 from synapse.callmemory import CallMemory
 from synapse.callstate.limits import env_setting
 from synapse.tracing import emit_span
@@ -130,6 +131,7 @@ class Compactor:
         self._task = asyncio.create_task(coro)
         self._background.add(self._task)
         self._task.add_done_callback(self._background.discard)
+        self._task.add_done_callback(task_failed("compaction"))
 
     async def _record(self) -> dict | None:
         try:

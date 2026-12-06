@@ -328,8 +328,8 @@ def _disabled(call_id: str, e: Exception) -> None:
     log.error("connector tools disabled: %s", type(e).__name__)
     try:
         audit_sink(os.environ).write("worker", "tools.call", "tool:*", "refused", call_id=call_id, reason="tool_config_invalid")
-    except Exception:
-        pass  # the log line above is what is left
+    except Exception as e:  # the log line above is what is left
+        log.error("connector tools: the refusal audit row was not written: %s", type(e).__name__)
 
 
 def runtime(call_id: str, client) -> ConnectorRuntime | None:

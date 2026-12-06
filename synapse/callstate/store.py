@@ -177,7 +177,8 @@ class Store:
             try:
                 yield
             except BaseException:
-                self.conn.execute("ROLLBACK")
+                if self.conn._conn.in_transaction:  # SQLite may have rolled back already (LockedConn's own flag is the lock owner)
+                    self.conn.execute("ROLLBACK")
                 raise
             self.conn.execute("COMMIT")
 

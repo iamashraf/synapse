@@ -80,9 +80,9 @@ class GepaProposer:
     @property
     def version(self) -> str | None:
         try:
-            from importlib.metadata import version
+            from importlib.metadata import PackageNotFoundError, version
             return version("gepa")
-        except Exception:  # not installed: propose() says so
+        except PackageNotFoundError:  # not installed: propose() says so
             return None
 
     def propose(self, seed_raw: str, tune: list[Scenario], evaluate: EvalFn, run_dir: Path) -> list[Proposal]:

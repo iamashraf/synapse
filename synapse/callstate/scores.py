@@ -82,7 +82,7 @@ class LangfuseScoreSink:
     async def _send(self, s: Score) -> bool:
         try:
             r = await self.http.post(SCORES_PATH, json=langfuse_body(s))
-        except httpx.HTTPError as e:
+        except Exception as e:  # any fault, a body that will not build too: one score lost, the drain loop goes on
             log.warning("score post failed: %s name=%s call=%s", type(e).__name__, s.name, s.call_id)
             return False
         if not r.is_success:

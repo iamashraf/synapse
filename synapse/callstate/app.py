@@ -265,9 +265,10 @@ def dispatch_with_retry(dispatcher, agent_name, room, metadata, *, attempts=3, s
     for i in range(attempts):
         try:
             return dispatcher.dispatch(agent_name, room, metadata() if callable(metadata) else metadata)
-        except Exception:
+        except Exception as e:
             if i == attempts - 1:
                 raise
+            log.warning("%s: dispatch try %d failed: %s", room, i + 1, type(e).__name__)
             sleep(sleeps[i])
 
 
@@ -291,7 +292,8 @@ def _immediate(db: sqlite3.Connection):
     try:
         yield
     except BaseException:
-        db.execute("ROLLBACK")
+        if db.in_transaction:  # SQLite may have rolled back already: a second ROLLBACK would raise and hide the real error
+            db.execute("ROLLBACK")
         raise
     db.execute("COMMIT")
 
@@ -606,7 +608,7 @@ def tool_ref(tool: str) -> str:
     try:
         if any(t["name"] == tool for t in json.loads(Path(os.environ["TOOLS_EXPORT"]).read_text())["tools"]):
             return f"tool:{tool}"
-    except Exception:  # unset env or unreadable export: nothing is registered
+    except (OSError, ValueError, KeyError, TypeError):  # unset env or unreadable export: nothing is registered
         pass
     return "tool:*"
 
@@ -623,7 +625,7 @@ def owner_need(tool: str) -> str:
             return ""
         row = next(t for t in d["tools"] if t["name"] == tool)
         return load_connectors(file)[row["connector"]].min_tier
-    except Exception:  # unset env, unreadable export or file, unknown tool or connector
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):  # unset env, unreadable export or file, unknown tool or connector
         return ""
 
 
@@ -635,7 +637,7 @@ def tool_connector(tool: str) -> str | None:
         if not -5 <= time.time() - float(d["exported_at"]) <= EXPORT_MAX_AGE:
             return None
         return next(t["connector"] for t in d["tools"] if t["name"] == tool)
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):  # unset, unreadable, unknown: no breaker key
         return None
 
 
@@ -711,7 +713,8 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
             with lock:
                 try:
                     got = store.purge_chat_text(now(), days, ids)
-                except Exception:
+                except Exception as e:  # counted and audited by the caller; the class is logged here
+                    log.warning("chat purge: batch failed: %s", type(e).__name__)
                     return None
                 malformed += got.pop("malformed")
                 for k, v in got.items():  # the DB step committed: count it whatever the cache step does
@@ -721,18 +724,21 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
                     if c := calls.get(cid):
                         try:
                             blank_cached(store, cid, c)
-                        except Exception:
+                        except Exception as e:
+                            log.warning("chat purge: cached call %s not blanked: %s", cid, type(e).__name__)
                             bad += 1
                 return bad
         with lock:
             try:
                 n["chat_inbound"] += store.purge_old_inbound(now(), days)  # first: every old row, orphans included
                 store.purge_old_tries(now(), days)  # same window, one sweep: no call row retention exists to follow
-            except Exception:
+            except Exception as e:
+                log.warning("chat purge: old rows not swept: %s", type(e).__name__)
                 failed += 1
             try:
                 ids = store.call_ids()
-            except Exception:  # the sweep above may have committed: still audit it
+            except Exception as e:  # the sweep above may have committed: still audit it
+                log.warning("chat purge: call list unreadable: %s", type(e).__name__)
                 ids, failed = [], failed + 1
         for i in range(0, len(ids), PURGE_BATCH):  # the lock is free between batches
             batch = ids[i:i + PURGE_BATCH]
@@ -750,8 +756,8 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
     while True:
         try:
             await asyncio.to_thread(run)
-        except Exception:
-            logging.getLogger(__name__).exception("chat purge failed")  # try again tomorrow
+        except Exception as e:  # try again tomorrow; the class only, a database message can quote a row
+            log.error("chat purge failed: %s", type(e).__name__)
         await asyncio.sleep(86400)
 
 
@@ -1842,7 +1848,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         calls[cid] = call
         try:
             dispatch_call(cid, False)
-        except Exception:
+        except Exception as e:
             with lock:
                 calls.pop(cid, None)
                 try:
@@ -1851,7 +1857,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 except sqlite3.Error:
                     pass  # the row stays and the reaper ends it after token_ttl
             service.starts.dispatch_failed()  # the row is gone, so only this counts the start that got no agent
-            raise HTTPException(502, "dispatch failed")
+            raise HTTPException(502, "dispatch failed") from e
         set_call(cid)
         # worker_token stays server-side; workers get it only in dispatch metadata
         if call["channel"] == "chat":  # no room token (it carries mic rights): POST /calls/{id}/voice-leg is the only source
@@ -2498,7 +2504,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             rules = sorted({r for r in raw.get("rules", []) if isinstance(r, str) and r in GUARD_RULE_IDS}) if isinstance(raw, dict) and isinstance(raw.get("rules"), list) else []
             refused = raw.get("refused") if isinstance(raw, dict) and raw.get("refused") in WORKER_REFUSALS else None  # closed list; anything else is dropped
             turn = raw.get("turn") if isinstance(raw, dict) and type(raw.get("turn")) is int and 0 <= raw["turn"] < 100_000 else None
-        except Exception:
+        except Exception as e:  # broad on purpose: whatever the body did, the lock below still happens
+            log.warning("call %s: guard flag body unreadable: %s", call_id, type(e).__name__)
             kind, rules, refused, turn = "other", [], None, None
         def verdict(v: str) -> None:  # the guard's decision as a span: the first rule that tripped, or the flag's class
             emit_span("guard.verdict", {"synapse.guard.verdict": v, "synapse.guard.check": rules[0] if rules else kind}, call_id)
@@ -2796,7 +2803,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             try:
                 flow_expire(call)  # an overdue step moves on first, as on the other routes
                 info = flowstate.step_info(call.get("flow"))
-            except Exception:  # a damaged position: no step can be shown to list the tool
+            except Exception as e:  # a damaged position: no step can be shown to list the tool
+                log.warning("call %s: flow position unreadable: %s", call["id"], type(e).__name__)
                 info = None
             if body.tool not in (info or {}).get("tools", ()):
                 audit(call, action, "refused", "not in step")

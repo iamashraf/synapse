@@ -13,7 +13,9 @@ from livekit.agents.llm import ChatMessage
 from console_fixtures import PW, Env
 from fake_llm import call, say
 from session_harness import harness, lost_card_harness
+from synapse.workers.lost_card import LostCard
 from synapse.workers.lines import CONTINUE
+from synapse.workers.base import STEP_REFUSED
 from synapse.audit.keys import keygen
 from synapse.console import audit as audit_module
 from synapse.console.audit import JsonlAudit
@@ -125,6 +127,31 @@ def run(coro):
     return asyncio.run(coro)
 
 
+def connector_flows(tmp_path):
+    """The harness flows with `main` on a new main_line version whose front and lost_card steps list lookup_crm."""
+    import shutil
+    from dataclasses import replace
+    from session_harness import main_line_flows
+    from synapse.flow import lines as flow_lines, store
+    from synapse.flow.catalogue import DEFAULT
+    root = shutil.copytree(main_line_flows(), tmp_path / "flows")
+    text = (root / "main_line" / "v001.yaml").read_text()
+    for tools in ("[check_verification]", "[list_cards, request_freeze, recall_memory]"):
+        assert text.count(f"tools: {tools}") == 1
+        text = text.replace(f"tools: {tools}", f"tools: {tools[:-1]}, lookup_crm]")
+    v = store.add_candidate("main_line", text, fmt="yaml", actor="tester", channel="shell", root=root, version="v099",
+                            cat=replace(DEFAULT, connectors=frozenset({"lookup_crm"}))).version
+    store.publish("main_line", v, actor="tester", channel="shell", approval=None, reason="test", root=root)
+    flow_lines.bind("main", "main_line", v, number=None, label="Main line", exposure="public", approval=None,
+                    actor="tester", channel="shell", root=root)
+    return root
+
+
+def listed(**k):
+    """The lost-card agent on a flow step that lists lookup_crm: a connector tool is offered only there."""
+    return LostCard(step=_lost_step("lookup_crm"), **k)
+
+
 def test_default_stack_offers_nothing(monkeypatch):
     monkeypatch.delenv("TOOLS_EXPORT", raising=False)
     assert connector_tools.for_call("c1", None) == []
@@ -183,12 +210,12 @@ def test_egress_allow_list_is_the_gate(tmp_path, monkeypatch):
 
 def test_end_to_end_admin_approves_canary_active_agent_calls_and_reply_is_grounded(tmp_path, monkeypatch):
     w, env = setup(tmp_path, monkeypatch, percent=100)
-    h0 = lost_card_harness(tmp_path / "a", responses=[say("hi", "ok")])
+    h0 = lost_card_harness(tmp_path / "a", start=listed, responses=[say("hi", "ok")])
     h0.run("hi")
     assert "lookup_crm" not in h0.llm.tools[-1]  # draft: the model is never offered it
     move(env, "approve", "canary", "activate")
     result = safe_tool_result(mask_display(BODY))
-    h = lost_card_harness(tmp_path / "b", responses=[call("who", "lookup_crm", cid="C1001"),
+    h = lost_card_harness(tmp_path / "b", start=listed, responses=[call("who", "lookup_crm", cid="C1001"),
                                                      say(result, "The customer is on the gold tier.")])
     h.run("who")
     assert "lookup_crm" in h.llm.tools[0] and h.tool_outputs() == [result]
@@ -204,7 +231,7 @@ def active_crm(tmp_path, monkeypatch, **conn):
 
 
 def ask(tmp_path, verified, n=1):
-    h = lost_card_harness(tmp_path, verified=verified, responses=[call("who", "lookup_crm", cid="C1001"), say("x", "done")] * n)
+    h = lost_card_harness(tmp_path, verified=verified, start=listed, responses=[call("who", "lookup_crm", cid="C1001"), say("x", "done")] * n)
     for _ in range(n):  # one tool call per turn
         h.run("who")
     return h
@@ -760,7 +787,7 @@ def test_a_canary_tool_allow_listed_mid_call_is_offered_next_turn_and_withdrawn_
     w, env = setup(tmp_path, monkeypatch)
     move(env, "approve", "canary")
     result = safe_tool_result(mask_display(BODY))
-    h = lost_card_harness(tmp_path / "h", responses=[say("one", "ok"), call("two", "lookup_crm", cid="C1001"), say(result, "gold"),
+    h = lost_card_harness(tmp_path / "h", start=listed, responses=[say("one", "ok"), call("two", "lookup_crm", cid="C1001"), say(result, "gold"),
                                                      say("three", "ok")])
     h.run("one")
     assert "lookup_crm" not in h.llm.tools[-1]  # the call opened before the tool was allowed for it
@@ -779,7 +806,7 @@ def test_a_canary_tool_allow_listed_mid_call_is_offered_next_turn_and_withdrawn_
 def test_an_unchanged_tool_set_keeps_the_same_tool_objects(tmp_path, monkeypatch):  # the tool list is in the cached prompt prefix
     w, env = setup(tmp_path, monkeypatch)
     move(env, "approve", "canary", "activate")
-    h = lost_card_harness(tmp_path / "h", responses=[say("one", "ok"), say("two", "ok")])
+    h = lost_card_harness(tmp_path / "h", start=listed, responses=[say("one", "ok"), say("two", "ok")])
     h.run("one")
     before = h.session.current_agent.tools
     h.run("two")
@@ -791,7 +818,7 @@ def test_an_unchanged_tool_set_keeps_the_same_tool_objects(tmp_path, monkeypatch
 def test_a_stale_export_mid_call_withdraws_the_tool_next_turn_and_the_turn_completes(tmp_path, monkeypatch):
     w, env = setup(tmp_path, monkeypatch)
     move(env, "approve", "canary", "activate")
-    h = lost_card_harness(tmp_path / "h", responses=[say("one", "ok"), say("two", "still here")])
+    h = lost_card_harness(tmp_path / "h", start=listed, responses=[say("one", "ok"), say("two", "still here")])
     h.run("one")
     assert "lookup_crm" in h.llm.tools[-1]
     d = json.loads(export_file(tmp_path).read_text())
@@ -806,51 +833,74 @@ def test_a_question_handed_back_is_answered_with_the_tools_refreshed_each_turn(t
     w, env = setup(tmp_path, monkeypatch)
     move(env, "approve", "canary")
     ask = "Do you have a note of how I like my letters sent?"
-    h = harness(tmp_path / "h", verified=True, channel="chat", responses=[
+    h = harness(tmp_path / "h", verified=True, channel="chat", engine=True, flows_root=connector_flows(tmp_path), responses=[
         call("one", "transfer", target="lost_card"), say(CONTINUE, "ok"), call(ask, "transfer", target="front_door"),
         say(CONTINUE, "You prefer large-print letters."), say("three", "fine")])
     h.app.state.calls[h.call_id]["record"].recall = ["Fact: Prefers large-print letters"]
     h.run("one")
-    assert "lookup_crm" not in h.llm.tools[-1]
+    assert "lookup_crm" not in h.fake.tools[-1]
     assert put_canary(env, calls=[h.call_id]).status_code == 200  # allowed mid-call
     h.run(ask)
     assert h.assistant_texts()[-1] == "You prefer large-print letters."  # answered by the front door, not the menu line
-    assert "lookup_crm" in h.llm.tools[-1]  # the new agent offers it on its first request
+    assert "lookup_crm" in h.fake.tools[-1]  # the new agent offers it on its first request
     assert put_canary(env).status_code == 200  # revoked
     h.run("three")
-    assert "lookup_crm" not in h.llm.tools[-1] and h.assistant_texts()[-1] == "fine"
+    assert "lookup_crm" not in h.fake.tools[-1] and h.assistant_texts()[-1] == "fine"
 
 
-def test_an_active_connector_tool_is_offered_on_a_flow_step_that_does_not_list_it(tmp_path, monkeypatch):
-    # a flow step lists the agent's own tools; a registry tool is gated by its state, not by the step's list
-    from pathlib import Path
+def _lost_step(*extra):
     from synapse.flow import loader
-    from synapse.workers.lost_card import LostCard
     lost = loader.load_file(Path(__file__).parent.parent / "flows" / "lost_card_line" / "v002.yaml")[0].steps["lost_card"]
-    active_crm(tmp_path / "a", monkeypatch)
-    h = lost_card_harness(tmp_path / "h", start=lambda **k: LostCard(step=lost, **k), responses=[call("who", "lookup_crm", cid="C1001"), say("x", "done")])
+    return lost.model_copy(update={"tools": [*lost.tools, *extra]})
+
+
+def test_an_active_connector_tool_is_not_offered_on_a_flow_step_that_does_not_list_it(tmp_path, monkeypatch):
+    # a tool is used only where it is configured: active in the registry is not enough
+    from synapse.workers.lost_card import LostCard
+    w = active_crm(tmp_path / "a", monkeypatch)
+    h = lost_card_harness(tmp_path / "h", start=lambda **k: LostCard(step=_lost_step(), **k), responses=[say("who", "done")])
     h.run("who")
-    assert "lookup_crm" in h.llm.tools[0] and "gold" in h.tool_outputs()[0]
+    assert "lookup_crm" not in h.llm.tools[0] and w.hits == []
 
 
-def test_a_canary_tool_allow_listed_mid_call_reaches_the_model_through_the_flow_engines_step_guard(tmp_path, monkeypatch):
-    # the demo's path: main_line's front step on the flow engine, whose session model filters each request to the step's tools
+def test_a_call_with_no_step_gets_no_connector_tools(tmp_path, monkeypatch):
+    # no flow, or a flow engine that did not start: no step lists the tool, so it is never offered
+    w = active_crm(tmp_path / "a", monkeypatch)
+    h = lost_card_harness(tmp_path / "h", responses=[say("who", "done")])
+    h.run("who")
+    assert "lookup_crm" not in h.llm.tools[0] and w.hits == []
+
+
+def test_a_connector_tool_a_flow_step_lists_is_offered_only_while_the_registry_allows_it(tmp_path, monkeypatch):
+    # the step's list and the registry are two gates: listed and active is offered and runs; listed but canary (not allow-listed) is not
+    from synapse.workers.lost_card import LostCard
+    w = active_crm(tmp_path / "a", monkeypatch)
+    h = lost_card_harness(tmp_path / "h", start=lambda **k: LostCard(step=_lost_step("lookup_crm"), **k),
+                          responses=[call("who", "lookup_crm", cid="C1001"), say("x", "done")])
+    h.run("who")
+    assert "lookup_crm" in h.llm.tools[0] and "gold" in h.tool_outputs()[0] and w.hits == ["/customers/C1001"]
+    (tmp_path / "b").mkdir()
+    w2, env = setup(tmp_path / "b", monkeypatch)
+    move(env, "approve", "canary")  # share 0, no allow-list
+    h2 = lost_card_harness(tmp_path / "h2", start=lambda **k: LostCard(step=_lost_step("lookup_crm"), **k), responses=[say("who", "done")])
+    h2.run("who")
+    assert "lookup_crm" not in h2.llm.tools[0] and w2.hits == []
+
+
+def test_an_allow_listed_canary_tool_does_not_reach_the_model_on_a_flow_step_that_does_not_list_it(tmp_path, monkeypatch):
+    # main_line's front step on the flow engine: the step guard filters each request to the step's tools, and renames a call
+    # for any other tool to step_refused, so the connector is never reached
     w, env = setup(tmp_path, monkeypatch)
     move(env, "approve", "canary")
-    result = safe_tool_result(mask_display(BODY))
     h = harness(tmp_path / "h", engine=True, verified=True,
-                responses=[say("one", "ok"), call("two", "lookup_crm", cid="C1001"), say(result, "gold"), say("three", "ok")])
+                responses=[say("one", "ok"), call("two", "lookup_crm", cid="C1001"), say(STEP_REFUSED, "no"), say("three", "ok")])
     h.run("one")
-    assert "lookup_crm" not in h.fake.tools[-1]
     assert put_canary(env, calls=[h.call_id]).status_code == 200
     h.run("two")
-    assert "lookup_crm" in h.fake.tools[-2] and h.tool_outputs() == [result] and w.hits == ["/customers/C1001"]
-    assert put_canary(env).status_code == 200  # revoked
-    h.run("three")
-    assert "lookup_crm" not in h.fake.tools[-1]
+    assert all("lookup_crm" not in t for t in h.fake.tools) and h.tool_outputs() == [STEP_REFUSED] and w.hits == []
 
 
-def test_the_step_guard_passes_a_registry_tool_on_an_agent_step_only(tmp_path, monkeypatch):
+def test_the_step_guard_passes_a_registry_tool_only_on_an_agent_step_that_lists_it(tmp_path, monkeypatch):
     from fake_llm import FakeLLM
     from livekit.agents import llm
     from synapse.workers.flow_engine import PositionView, StepGuardLLM
@@ -858,7 +908,7 @@ def test_the_step_guard_passes_a_registry_tool_on_an_agent_step_only(tmp_path, m
     tool = connector_tools.for_call("c1", None)[0]
     view = {"flow": "f", "version": "v1", "sha256": "ab" * 32, "step": "s", "deadline_in": None, "turns": 0, "seq": 0, "effects_done": False}
     graph = {"nodes": [{"id": "s", "agent": "front_door", "tools": ["check_verification"]}], "edges": []}
-    inner = FakeLLM([say("hi", "x"), say("hi", "x")])
+    inner = FakeLLM([say("hi", "x")] * 3)
     ctx = llm.ChatContext.empty()
     ctx.add_message(role="user", content="hi")
 
@@ -868,4 +918,6 @@ def test_the_step_guard_passes_a_registry_tool_on_an_agent_step_only(tmp_path, m
                 pass
     for kind in ("agent", "confirm"):
         asyncio.run(ask(kind))
-    assert inner.tools == [["lookup_crm"], []]  # call-state runs a confirm step: the model gets no tools there
+    graph["nodes"][0]["tools"].append("lookup_crm")
+    asyncio.run(ask("agent"))
+    assert inner.tools == [[], [], ["lookup_crm"]]  # unlisted: none; a confirm step: call-state runs it, no tools

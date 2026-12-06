@@ -318,8 +318,8 @@ class SynapseAgent(Agent):
 
     def _step_tools(self, step: AgentStep) -> list:
         keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") and e != "handoff_human" for e in step.on) else set()) | ({"request_human"} if self._humans else set()) | ({"end_call"} if self._closes else set())
-        # registry tools are gated by their state and the call's allow-list (connector_tools), not by the step's own tool list
-        return [t for t in self._all_tools if t.id in keep] + self._connector_tools + [step_refused]
+        # a registry tool needs both gates: the step lists it, and its state and the call's allow-list offer it (connector_tools)
+        return [t for t in self._all_tools if t.id in keep] + [t for t in self._connector_tools if t.id in step.tools] + [step_refused]
 
     async def _offer_connector_tools(self, call_id: str, turn_ctx: llm.ChatContext | None = None) -> None:
         """Offer the connector tools the registry allows this call now: one promoted or allow-listed after the call opened
@@ -330,7 +330,7 @@ class SynapseAgent(Agent):
         if [t.id for t in now] == [t.id for t in self._connector_tools]:
             return
         self._connector_tools = now
-        want = self._step_tools(self._step) if self._step is not None else self._all_tools + now
+        want = self._step_tools(self._step) if self._step is not None else self._all_tools  # no step lists it: no connector tool
         if [t.id for t in want] == [t.id for t in self.tools]:  # a step that lists none of them
             return
         await self.update_tools(want)  # also drops a removed tool's calls from the agent's context

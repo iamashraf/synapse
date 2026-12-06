@@ -25,6 +25,7 @@ REASONS = frozenset({"sign_in_failed", "live_view", "rate_limit", "locked", "sha
                      "tool_unavailable", "tool_breaker_open", "tool_bad_shape", "tool_gate_unavailable",
                      "output_filtered", "first_token_deadline", "model_failed",  # the worker's turn faults (workers/common.py)
                      "context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld",  # workers/compaction.py
+                     "engine_direct", "engine_langgraph", "graph_mismatch", "graph_failed",  # the worker's flow engine (workers/flow_*.py)
                      "transferred",  # a desk transfer
                      "forgotten", "partial_memory", "partial_voiceprint", "refused", "call_state_unavailable",
                      "unlocked", "was_not_locked",  # customer lock routes

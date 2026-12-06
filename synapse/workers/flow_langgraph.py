@@ -44,6 +44,8 @@ class _Drive:
 
 
 class LangGraphEngine(DirectEngine):
+    name = "langgraph"
+
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self._doc = self._lg = self._cfg = self._driver = None

@@ -1063,15 +1063,15 @@ def job_call(ctx) -> tuple[str, str] | None:
 
 def job_pins(proc, agent: str) -> dict[str, str]:
     """The prompt id, version and sha of the agent on the call (read once per agent: a call's process never sees a new version),
-    and the flow@version when a flow runs it."""
+    and the flow@version and its engine when a flow runs it."""
     cache = proc.userdata.setdefault("prompt_pins", {})
     if agent not in cache:
         from synapse.prompts import prompt_pin
         pin = prompt_pin(agent)  # None for a studio-pinned agent: no registry pin to carry
         cache[agent] = {"synapse.prompt.id": pin["prompt_id"], "synapse.prompt.version": pin["prompt_version"],
                         "synapse.prompt.sha": pin["prompt_sha256"]} if pin else {}
-    flow = proc.userdata.get("synapse_flow")
-    return cache[agent] | ({"synapse.flow": flow} if flow else {})
+    flow, engine = proc.userdata.get("synapse_flow"), proc.userdata.get("synapse_flow_engine")
+    return cache[agent] | ({"synapse.flow": flow} if flow else {}) | ({"synapse.flow.engine": engine} if engine else {})
 
 
 def setup_tracing(proc) -> None:

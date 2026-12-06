@@ -29,7 +29,7 @@ from synapse.workers.base import RECORD_WAIT, CallDeps, expect_input, resolve, s
 from synapse.workers.chat_inbound import ChatReader
 from synapse.workers.closing import person_has_call
 from synapse.workers.chat_verify import chat_verify_gate
-from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, flush_job, load_prompts,
+from synapse.workers.common import (CallStateClient, MemoryClient, TurnEvidence, adopt_call_trace, audit_rows, flush_job, load_prompts,
                                     channel_of, log_turn_metrics, once, parse_channel, parse_job_meta, prewarm, report_caller_joined,
                                     report_closed, retry_first_report, save_call_memory, turn_timings, vad_min_silence, watch_finals)
 from synapse.workers.faults import (DependencyHealth, default_probes, install_fault_handlers, load_fixed_audio,
@@ -445,8 +445,11 @@ async def entrypoint(ctx: JobContext):
             log.warning("call %s: flow engine did not start, continuing without it: %s", call_id, type(e).__name__)
             await deps.engine.aclose()
             deps.engine = None
+        else:  # only an engine that runs the call is named: on every later span and in the worker's audit trail
+            ctx.proc.userdata["synapse_flow_engine"] = deps.engine.name
+            audit_rows(call_id, "", [("flow.engine", "success", f"engine_{deps.engine.name}")])
 
-    humans = humans_enabled(os.environ)
+    humans =humans_enabled(os.environ)
     kw = {"humans": True} if humans else {}  # off: construct exactly as before
     first = FrontDoor(**kw)
     if deps.engine is not None:  # the flow's position names the first agent; a redispatch lands on its own step
@@ -651,6 +654,7 @@ async def entrypoint(ctx: JobContext):
     if down and deps.engine is not None:  # the flow cannot run without the model; Holding drops every turn meanwhile
         await deps.engine.aclose()
         deps.engine = None
+        ctx.proc.userdata.pop("synapse_flow_engine", None)
     if channel == "chat":  # the room IO is built with audio; it stays off until the room metadata says chat+voice
         session.input.set_audio_enabled(False)
         session.output.set_audio_enabled(False)

@@ -55,10 +55,12 @@ def test_a_scripted_call_exports_every_moment_span(exported, tmp_path):
     env.trigger()
     env.eng.tick()
     view = SimpleNamespace(agent="lost_card", flow="lost_card_line", version="v002", step="front")
-    flow_direct.DirectEngine._trace(SimpleNamespace(client=SimpleNamespace(call_id=CALL), view=view), "start", "start")
+    flow_direct.DirectEngine._trace(SimpleNamespace(client=SimpleNamespace(call_id=CALL), view=view, name="langgraph"), "start", "start")
 
     spans = exported.get_finished_spans()
     assert EXPECTED <= {s.name for s in spans}, EXPECTED - {s.name for s in spans}
+    (moved,) = [s for s in spans if s.name == "flow.transition"]
+    assert moved.attributes["synapse.flow.engine"] == "langgraph"
     for s in spans:
         if s.name == "turn.cost":
             continue  # the worker's CallSpanProcessor stamps the call on it (see the pin test)
@@ -79,7 +81,7 @@ def test_memory_extract_span_exports_with_the_call_id():
 
 def test_agent_spans_carry_the_prompt_pin_and_flow_version():
     mem = InMemorySpanExporter()
-    proc = SimpleNamespace(userdata={"synapse_flow": "lost_card_line@v002"})
+    proc = SimpleNamespace(userdata={"synapse_flow": "lost_card_line@v002", "synapse_flow_engine": "direct"})
     provider = TracerProvider()
     provider.add_span_processor(CallSpanProcessor(lambda: (CALL, "front_door"), lambda agent: job_pins(proc, agent)))
     provider.add_span_processor(SimpleSpanProcessor(MaskingExporter(mem)))
@@ -88,14 +90,16 @@ def test_agent_spans_carry_the_prompt_pin_and_flow_version():
     (a,) = [dict(s.attributes) for s in mem.get_finished_spans()]
     assert a["synapse.prompt.id"] == "front_door" and a["synapse.prompt.version"].startswith("v") and len(a["synapse.prompt.sha"]) == 64
     assert a["synapse.flow"] == "lost_card_line@v002" and a["langfuse.session.id"] == CALL
+    assert a["synapse.flow.engine"] == "direct"
 
 
 def test_a_bad_pin_value_is_withheld_not_exported():
     mem = InMemorySpanExporter()
     with provider_into(mem).get_tracer("t").start_as_current_span("x") as sp:
-        sp.set_attributes({"synapse.prompt.version": SECRET, "synapse.prompt.sha": "4111111111111111", "synapse.flow": SECRET})
+        sp.set_attributes({"synapse.prompt.version": SECRET, "synapse.prompt.sha": "4111111111111111", "synapse.flow": SECRET,
+                           "synapse.flow.engine": SECRET})
     a = mem.get_finished_spans()[0].attributes
-    assert all(a[k] == tracing.WITHHELD for k in ("synapse.prompt.version", "synapse.prompt.sha", "synapse.flow"))
+    assert all(a[k] == tracing.WITHHELD for k in ("synapse.prompt.version", "synapse.prompt.sha", "synapse.flow", "synapse.flow.engine"))
 
 
 def test_each_model_request_is_priced_once():

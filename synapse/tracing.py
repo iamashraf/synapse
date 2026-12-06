@@ -130,7 +130,7 @@ SPAN_KEYS = frozenset({
     "synapse.filler.line", "synapse.filler.step", "synapse.filler.delay_s",
     "synapse.cost.turn_usd", "synapse.cost.call_usd", "synapse.tool.name", "synapse.tool.outcome", "synapse.tool.latency_s",
     "synapse.tool.kind", "synapse.tool.reason", "synapse.tool.attempts", "synapse.prompt.id", "synapse.prompt.version", "synapse.prompt.sha", "synapse.flow",
-    "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.context.reason"})
+    "synapse.flow.engine", "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.context.reason"})
 STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.", "synapse.cost.", "synapse.tool.", "synapse.prompt.", "synapse.context.")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")  # a state, event, mode or agent id: starts with a letter, so never a bare number
 # value shape per SPAN_KEYS key (a regex), None = a registered audit reason, a key not here takes numbers only
@@ -141,7 +141,8 @@ _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _N
           "synapse.tool.outcome": re.compile(r"ok|success|refused|error|unavailable|unknown"),
           "synapse.tool.kind": re.compile(r"lookup|bank_action|session|memory|knowledge|connector|control"), "synapse.tool.reason": None, "synapse.prompt.id": re.compile(r"[a-z][a-z_]{0,31}"),
           "synapse.prompt.version": re.compile(r"v[0-9]{3}"), "synapse.prompt.sha": re.compile(r"[0-9a-f]{64}"),
-          "synapse.flow": re.compile(r"[A-Za-z0-9_.-]{1,64}@v[0-9]{3}")}  # flow id @ version
+          "synapse.flow": re.compile(r"[A-Za-z0-9_.-]{1,64}@v[0-9]{3}"),  # flow id @ version
+          "synapse.flow.engine": re.compile(r"direct|langgraph")}
 _NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s", "synapse.cost.turn_usd",
                       "synapse.cost.call_usd", "synapse.tool.latency_s", "synapse.tool.attempts",
                       "synapse.context.before_tokens", "synapse.context.dropped_lines"})

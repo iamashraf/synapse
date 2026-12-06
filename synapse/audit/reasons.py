@@ -26,6 +26,8 @@ _TEMPLATES = [
     # flow routes, hold, the machine's refusals, the flow store
     "graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit",
     "unknown_step", "event_not_in_step", "not_due", "too_many_transitions",
+    # the worker's flow engine (synapse/workers/flow_*.py): which engine runs the call, a graph run that failed
+    "engine_direct", "engine_langgraph", "graph_failed",
     "not a worker event", "stale position", "line unavailable", "stored flow failed verification", "lock busy", "reloaded", "no flow", "caller sid mismatch", "not the current step", "not in step",
     "invalid query", "staff access unavailable", "body_too_large", "caller away",
     # memory and knowledge details

@@ -42,6 +42,8 @@ def _last_move(path) -> str | None:
 
 
 class DirectEngine:
+    name = "direct"  # the engine label on the call's spans and its worker audit row
+
     def __init__(self, client, session=None, realiser: StepRealiser | None = None):
         self.client, self.session = client, session  # the session is bound after it is built (its model needs us)
         self._outstanding: asyncio.Event | None = None  # set when an assistant reply that started has been reported
@@ -371,7 +373,8 @@ class DirectEngine:
     def _trace(self, how: str, event: str, view: PositionView | None = None) -> None:
         v = view or self.view
         attrs = {**call_attributes(self.client.call_id, v.agent or ""), "synapse.flow": f"{v.flow}@{v.version}",
-                 "synapse.flow.step": v.step, "synapse.flow.event": event, "synapse.flow.via": how}
+                 "synapse.flow.step": v.step, "synapse.flow.event": event, "synapse.flow.via": how,
+                 "synapse.flow.engine": self.name}
         if job := get_job_context(required=False):
             job.proc.userdata["synapse_flow"] = attrs["synapse.flow"]  # every later span of the call carries it (job_pins)
         with tracer.start_as_current_span("flow.transition", attributes=attrs):

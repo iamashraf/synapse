@@ -88,25 +88,28 @@ def test_the_row_lands_on_the_verified_chain_under_its_own_rule(tmp_path, monkey
 
 
 CONTEXT_REASONS = ("context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld")
+# compaction.py's rows, then the flow engine's (agent.py names the engine, flow_langgraph.py reports a graph fault)
+WORKER_ROWS = [*(("turn.context", r) for r in CONTEXT_REASONS), ("flow.engine", "engine_direct"), ("flow.engine", "engine_langgraph"),
+               ("flow.graph", "graph_mismatch"), ("flow.graph", "graph_failed")]
 
 
-def test_every_context_reason_is_written_by_the_jsonl_sink(jsonl):
-    """compaction.py's rows: one per reason, through the real sink, codes only."""
-    audit_rows(CALL, "front_door", [("turn.context", "error", r) for r in CONTEXT_REASONS])
-    assert [(r["action"], r["reason"]) for r in rows(jsonl)] == [("turn.context", r) for r in CONTEXT_REASONS]
+def test_every_worker_reason_is_written_by_the_jsonl_sink(jsonl):
+    """One row per reason, through the real sink, codes only."""
+    audit_rows(CALL, "front_door", [(a, "error", r) for a, r in WORKER_ROWS])
+    assert [(r["action"], r["reason"]) for r in rows(jsonl)] == WORKER_ROWS
 
 
-def test_every_context_reason_lands_on_the_verified_chain(tmp_path, monkeypatch):
+def test_every_worker_reason_lands_on_the_verified_chain(tmp_path, monkeypatch):
     keygen(tmp_path / "keys")
     monkeypatch.delenv("TOOLS_AUDIT_JSONL", raising=False)
     monkeypatch.setenv("TOOLS_AUDIT_DIR", str(tmp_path / "chain"))
     monkeypatch.setenv("TOOLS_AUDIT_KEY_DIR", str(tmp_path / "keys"))
     monkeypatch.setenv("AUDIT_STRICT", "1")
-    audit_rows(CALL, "front_door", [("turn.context", "success", r) for r in CONTEXT_REASONS])
+    audit_rows(CALL, "front_door", [(a, "success", r) for a, r in WORKER_ROWS])
     (d,) = [d for d in chain_dirs(tmp_path / "chain") if segments(d)]
     assert verify_dir(d, KeyRing(tmp_path / "keys")).ok
-    got = [json.loads(x) for s in segments(d) for x in s.read_text().splitlines() if '"turn.context"' in x]
-    assert [(r["rule_id"], r["reason"]) for r in got] == [("P-TURN", r) for r in CONTEXT_REASONS]
+    got = [json.loads(x) for s in segments(d) for x in s.read_text().splitlines() if CALL in x]
+    assert [(r["action"], r["reason"]) for r in got] == WORKER_ROWS
 
 def memory_client(evidence, body: dict) -> MemoryClient:
     return MemoryClient(CALL, "t", agent="lost_card", evidence=evidence,

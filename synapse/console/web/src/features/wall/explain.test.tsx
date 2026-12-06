@@ -8,21 +8,25 @@ import { ExplainPanel } from './ExplainPanel';
 
 const ID = 'a'.repeat(32);
 const pin = { agent: 'lost_card', version: 'v007', sha256: 'ab'.repeat(32), flow: 'lost_card_line@3' };
-const timing = { seq: 3, at: '2026-12-01T10:00:20Z', end_of_turn_s: 0.6, first_audio_s: 1.2, stt_s: [0.3], llm_ttft_s: [0.8, 0.4], tts_ttfb_s: [] };
+const timing = { seq: 3, at: '2026-12-01T10:00:20Z', end_of_turn_s: 0.6, first_audio_s: 1.2, stt_s: [0.3], llm_ttft_s: [0.8, 0.4], tts_ttfb_s: [], cost_usd: 0.0021 };
 const body = (rest: object = {}) => ({
   call_id: ID,
   decisions: 'ok',
+  worker: 'ok',
+  engine: null,
   memory: { facts: 2, open_items: 1 },
   cost: { roles: [], total_usd: 0.004, unpriced: false },
   turns: [
-    { seq: 1, at: '2026-12-01T10:00:05Z', prompt: null, steps: [], grounding: null, timing: null,
+    { seq: 1, at: '2026-12-01T10:00:05Z', prompt: null, steps: [], grounding: null, timing: null, worker: [], line: null,
       decisions: [{ at: '2026-12-01T10:00:05Z', action: 'otp_verify', outcome: 'refused', reason: 'code wrong', rules: [], step: null, policy_sha256: null }] },
-    { seq: 3, at: '2026-12-01T10:00:20Z', prompt: pin, timing,
+    { seq: 3, at: '2026-12-01T10:00:20Z', prompt: pin, timing, line: 'model_trouble',
       steps: [{ step: 'lost_card', event: 'handoff', at: '2026-12-01T10:00:12Z' }],
       decisions: [{ at: '2026-12-01T10:00:15Z', action: 'guard_flag', outcome: 'allowed', reason: 'guard lock engaged', rules: ['prompt_injection'], step: null, policy_sha256: 'c'.repeat(64) }],
+      worker: [{ at: '2026-12-01T10:00:19.500000Z', action: 'turn.model', outcome: 'error', reason: 'first_token_deadline', tool: null },
+        { at: '2026-12-01T10:00:19.700000Z', action: 'tools.call', outcome: 'refused', reason: 'tool_cap', tool: 'card_status' }],
       grounding: { status: 'answered', gate_score: 0.82, sources: [{ document: 'Card help', heading_path: 'Lost or stolen', effective_date: '2026-01-01' }],
         checks: { citation: 'pass', figures: 'fail', advice: 'pass', currency: 'not_run' } } },
-    { seq: null, at: null, prompt: pin, steps: [], grounding: null, timing: null,
+    { seq: null, at: null, prompt: pin, steps: [], grounding: null, timing: null, worker: [], line: null,
       decisions: [{ at: '2026-12-01T10:00:30Z', action: 'freeze_card', outcome: 'allowed', reason: null, rules: [], step: null, policy_sha256: null }] },
   ],
   ...rest,
@@ -78,7 +82,16 @@ describe('explain panel', () => {
     expect(within(section('Timings')).getByText('Turn decision to first audio').nextSibling?.textContent).toBe('1.20 s');
     expect(within(section('Timings')).getByText('-')).toBeTruthy(); // nothing measured is a dash, never 0
     expect(within(section('For the whole call')).getByText('Memory gave 2 facts and 1 open item.')).toBeTruthy();
-    expect(within(dialog).getByTestId('explain-cost').textContent).toBe('LLM cost $0.00400 across all roles. Cost per reply is not recorded yet.');
+    expect(within(section('Timings')).getByText('Voice model cost').nextSibling?.textContent).toBe('$0.00210');
+    expect(within(section('The reply')).getByTestId('explain-line').textContent).toBe('A fixed line: Model trouble');
+    const [fault, tool] = within(section('Agent worker')).getAllByTestId('explain-worker');
+    if (!fault || !tool) throw new Error('two worker rows expected');
+    expect(within(fault).getByText('Model reply')).toBeTruthy();
+    expect(within(fault).getByText('Failed').className).toContain('tone-warning');
+    expect(within(fault).getByText('Reason: First token deadline', { exact: false })).toBeTruthy();
+    expect(within(tool).getByText('Tool card_status')).toBeTruthy();
+    expect(within(tool).getByText('Refused')).toBeTruthy();
+    expect(within(dialog).getByTestId('explain-cost').textContent).toBe('LLM cost $0.00400 across all roles.');
     fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
     expect(document.activeElement).toBe(why);
@@ -90,9 +103,10 @@ describe('explain panel', () => {
     await screen.findByRole('table', { name: 'Turns to explain' });
     fireEvent.click(within(row('1')).getByRole('button'));
     const dialog = await screen.findByRole('dialog');
-    for (const name of ['Prompt in use', 'Flow steps', 'Knowledge used', 'Timings']) {
+    for (const name of ['Prompt in use', 'Flow steps', 'Agent worker', 'Knowledge used', 'Timings']) {
       expect(within(within(dialog).getByRole('region', { name })).getByText('Not recorded for this reply')).toBeTruthy();
     }
+    expect(within(within(dialog).getByRole('region', { name: 'The reply' })).getByText('The model\'s own words')).toBeTruthy();
     expect(within(dialog).getByText('Reason: Code wrong', { exact: false })).toBeTruthy();
     expect(within(dialog).getByText('Refused')).toBeTruthy();
   });
@@ -127,6 +141,22 @@ describe('explain panel', () => {
     expect(within(dialog).getByTestId('explain-cost').textContent).toBe('LLM cost is not available right now.');
     expect(within(dialog).getByText('Memory gave nothing to this call.')).toBeTruthy();
     expect(within(within(dialog).getByRole('region', { name: 'Checks and actions' })).queryByTestId('explain-decision')).toBeNull();
+  });
+
+  it('names the flow engine and says when the agent worker trail is missing or not read', async () => {
+    answer(body({ engine: 'langgraph', worker: 'unavailable' }));
+    const first = renderWithProviders(<ExplainPanel callId={ID} />);
+    expect((await screen.findByTestId('explain-engine')).textContent).toBe('Flow engine: LangGraph');
+    expect(screen.getByText(/audit trail could not be read or failed its integrity check/)).toBeTruthy();
+    expect(within(row('3')).getByText('3 checks and actions, 1 refused')).toBeTruthy(); // the worker's rows count too
+    first.unmount();
+    answer(body({ worker: 'off' }));
+    renderWithProviders(<ExplainPanel callId={'d'.repeat(32)} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    expect(screen.queryByTestId('explain-engine')).toBeNull();
+    fireEvent.click(within(row('1')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(within(dialog).getByRole('region', { name: 'Agent worker' })).getByText(/does not read the agent worker/)).toBeTruthy();
   });
 
   it('has loading, empty, error and forbidden states', async () => {

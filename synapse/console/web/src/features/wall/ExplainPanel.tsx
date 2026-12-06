@@ -2,7 +2,7 @@ import { Fragment, useId, useState, type ReactNode } from 'react';
 import { isApiError } from '@/api';
 import { Banner, Button, Dialog, DialogBody, DialogFooter, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, formatClock, formatVersion, type Column } from '@/ui';
 import { explainMessages as m } from './explainMessages';
-import { useCallExplain, type CallExplain, type Decision, type ExplainTurn } from './explainQueries';
+import { useCallExplain, type CallExplain, type Decision, type ExplainTurn, type WorkerEvent } from './explainQueries';
 
 /** snake_case and kebab-case codes from the server, in plain words: front_door is "Front door". */
 const plain = (code: string): string => {
@@ -13,7 +13,7 @@ const usd = (v: number) => `$${v.toFixed(v < 0.01 && v > 0 ? 5 : 4)}`;
 const secs = (values: readonly number[]) => values.map((s) => s.toFixed(2)).join(' + ');
 const when = (t: ExplainTurn) => (t.at === null ? m.unknownTime : formatClock(t.at));
 const keyOf = (t: ExplainTurn) => (t.seq === null ? 'after' : String(t.seq));
-const refusedCount = (t: ExplainTurn) => t.decisions.filter((d) => d.outcome === 'refused').length;
+const refusedCount = (t: ExplainTurn) => t.decisions.filter((d) => d.outcome === 'refused').length + t.worker.filter((w) => w.outcome === 'refused').length;
 
 function promptText(t: ExplainTurn): string {
   const p = t.prompt;
@@ -56,11 +56,33 @@ function DecisionItem({ d }: { readonly d: Decision }) {
   );
 }
 
+function WorkerItem({ w }: { readonly w: WorkerEvent }) {
+  return (
+    <li data-testid="explain-worker" data-action={w.action}>
+      <span className="mono xs muted">{w.at === null ? m.unknownTime : formatClock(w.at)}</span>
+      <span>{m.workerActions[w.action] ?? plain(w.action)}</span>
+      <Pill tone={w.outcome === 'success' ? 'verified' : 'warning'}>{m.workerOutcomes[w.outcome]}</Pill>
+      {w.tool !== null && <span className="sm mono">{m.tool(w.tool)}</span>}
+      {w.reason !== null && <span className="sm">{m.reason}: {plain(w.reason)}</span>}
+    </li>
+  );
+}
+
 function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call: CallExplain }) {
   const { prompt, timing, grounding } = turn;
   const score = grounding?.gateScore == null ? null : grounding.gateScore.toFixed(2);
   return (
     <>
+      {turn.seq !== null && (
+        <Section title={m.sections.reply}>
+          {turn.line === undefined ? <p className="sm">{m.modelReply}</p> : (
+            <div className="col">
+              <span data-testid="explain-line">{m.fixedLine(plain(turn.line))}</span>
+              <span className="xs muted">{m.fixedLineHint}</span>
+            </div>
+          )}
+        </Section>
+      )}
       <Section title={m.sections.prompt}>
         {prompt === null ? <NotRecorded /> : (
           <div className="col">
@@ -81,6 +103,11 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
       <Section title={m.sections.decisions}>
         {call.decisions === 'unavailable' ? <p className="sm muted">{m.decisionsUnavailable}</p> : turn.decisions.length === 0 ? <NotRecorded /> : (
           <ul className="detail-list">{turn.decisions.map((d, i) => <DecisionItem key={i} d={d} />)}</ul>
+        )}
+      </Section>
+      <Section title={m.sections.worker}>
+        {call.worker === 'off' ? <p className="sm muted">{m.workerOff}</p> : turn.worker.length === 0 ? <NotRecorded /> : (
+          <ul className="detail-list">{turn.worker.map((w, i) => <WorkerItem key={i} w={w} />)}</ul>
         )}
       </Section>
       <Section title={m.sections.knowledge}>
@@ -109,6 +136,7 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
             {([[m.timings.endOfTurn, timing.endOfTurnS === null ? [] : [timing.endOfTurnS]], [m.timings.firstAudio, timing.firstAudioS === null ? [] : [timing.firstAudioS]], [m.timings.stt, timing.sttS], [m.timings.llm, timing.llmTtftS], [m.timings.tts, timing.ttsTtfbS]] as const).map(([label, values]) => (
               <Fragment key={label}><dt>{label}</dt><dd className="mono">{values.length === 0 ? '-' : m.timings.seconds(secs(values))}</dd></Fragment>
             ))}
+            <dt>{m.timings.cost}</dt><dd className="mono">{timing.costUsd === undefined ? '-' : usd(timing.costUsd)}</dd>
           </dl>
         )}
       </Section>
@@ -123,8 +151,9 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
 }
 
 /**
- * Why the AI did what it did, one reply at a time: the prompt in use, flow steps, checks and actions with their reasons and
- * guard rules, the knowledge that backed the reply and its timings. Memory and cost are for the whole call. Shown with calls.watch.
+ * Why the AI did what it did, one reply at a time: whether code said a fixed line, the prompt in use, flow steps, checks and
+ * actions with their reasons and guard rules, the agent worker's tool outcomes and faults, the knowledge that backed the reply,
+ * its timings and voice model cost. Memory, total cost and the flow engine are for the whole call. Shown with calls.watch.
  */
 export function ExplainPanel({ callId, live = false }: { readonly callId: string; readonly live?: boolean }) {
   const q = useCallExplain(callId, live);
@@ -135,7 +164,7 @@ export function ExplainPanel({ callId, live = false }: { readonly callId: string
   const columns: Column<ExplainTurn>[] = [
     { id: 'time', header: m.columns.time, cell: (t) => <span className="mono">{t.seq === null ? m.after : when(t)}</span> },
     { id: 'prompt', header: m.columns.prompt, cell: (t) => promptText(t) },
-    { id: 'happened', header: m.columns.happened, cell: (t) => m.summary(t.decisions.length, refusedCount(t)) },
+    { id: 'happened', header: m.columns.happened, cell: (t) => m.summary(t.decisions.length + t.worker.length, refusedCount(t)) },
     {
       id: 'open', header: m.columns.open, align: 'end',
       cell: (t) => (
@@ -150,6 +179,9 @@ export function ExplainPanel({ callId, live = false }: { readonly callId: string
           <>
             {q.data.decisions === 'unavailable' && <Banner tone="warning" title={m.decisionsUnavailableTitle}>{m.decisionsUnavailable}</Banner>}
             {q.data.decisions === 'truncated' && <p className="sm muted">{m.decisionsTruncated}</p>}
+            {q.data.worker === 'unavailable' && <p className="sm muted">{m.workerUnavailable}</p>}
+            {q.data.worker === 'truncated' && <p className="sm muted">{m.workerTruncated}</p>}
+            {q.data.engine !== undefined && <p className="sm muted" data-testid="explain-engine">{m.engine(m.engines[q.data.engine])}</p>}
             {q.data.turns.length === 0 ? (
               <p className="sm muted" data-testid="call-explain-empty">{m.empty}</p>
             ) : (

@@ -1,4 +1,4 @@
-"""Refused verification and hand-off attempts, and the guard's lock, from call-state's own audit file, cut down to time, act and
+"""Refused verification and hand-off attempts, tools the worker refused, and the guard's lock, from call-state's own audit file, cut down to time, act and
 outcome (plus the last 6 characters of the call id across calls). No customer ids, reasons, trace ids, agents, steps or caller text leave."""
 import json
 import re
@@ -6,7 +6,7 @@ from pathlib import Path
 
 from synapse.callstate.actions import _utc_z
 
-REFUSAL_ACTIONS = ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "guard_lock")
+REFUSAL_ACTIONS = ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "tool_refused", "guard_lock")
 GUARD_LOCK = ("guard_flag", "allowed", "guard lock engaged")  # the one row app.py's guard_flag writes when it locks a call: read as guard_lock
 TAIL_BYTES = 2_000_000
 _CALL_ID = re.compile(r"[0-9a-f]{32}")

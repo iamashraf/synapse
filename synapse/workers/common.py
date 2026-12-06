@@ -353,11 +353,12 @@ class CallStateClient:
         r.raise_for_status()
         return r.json()
 
-    async def refused_locked(self) -> None:
-        """Report the call-locked refusal this worker made on its own (no call-state action ran) so it gets an audit row; best effort."""
+    async def refused_locked(self, code: str = "call_locked") -> None:
+        """Report a refusal this worker made on its own (no call-state action ran) so it gets an audit row; best effort.
+        `code`: one of call-state's WORKER_REFUSALS (call_locked, step_refused, verify_first)."""
         self.refusals += 1
         try:
-            await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid(), json={"refused": "call_locked", "turn": self.refusals})
+            await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid(), json={"refused": code, "turn": self.refusals})
         except Exception:
             log.error("call_id=%s event=refusal_report_failed", self.call_id)
 

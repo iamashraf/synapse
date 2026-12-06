@@ -268,9 +268,12 @@ def test_step_guard_llm_forwards_chunks_unchanged():
     assert out == chunks
 
 
-def test_tool_call_outside_step_gets_refusal_result_never_silence(tmp_path):
+def test_tool_call_outside_step_gets_refusal_result_never_silence(tmp_path, monkeypatch):
     # the agent still holds list_cards (its step moved on under it) but the engine's position does not list it:
     # the model asks for it and gets the fixed refusal as the tool's result, and the cards tool never runs
+    import synapse.workers.flow_engine as fe
+    spans = []
+    monkeypatch.setattr(fe, "emit_span", lambda name, attrs, call_id="": spans.append((name, attrs)))
     inner = FakeLLM([call("hello", "list_cards")])
     h = lost_card_harness(tmp_path, llm=StepGuardLLM(inner, lambda: position()), start=lambda **k: LostCard(step=LOST, **k))
     h.run("hello")
@@ -278,6 +281,18 @@ def test_tool_call_outside_step_gets_refusal_result_never_silence(tmp_path):
     assert [i.name for i in items if i.type == "function_call"] == [STEP_REFUSED_TOOL]
     assert [i.output for i in items if i.type == "function_call_output"] == [STEP_REFUSED]
     assert "list_cards" not in inner.tools[0]  # the model was never offered it
+    # the refusal is recorded: one call-state row (Refused attempts), and a span naming the tool that was tried
+    assert [(r["outcome"], r["reason"]) for r in h.audit() if r.get("action") == "tool_refused"] == [("refused", "tool_not_in_step")]
+    assert spans == [("tool.refused", {"synapse.tool.name": "list_cards", "synapse.tool.outcome": "refused", "synapse.tool.reason": "tool_not_in_step"})]
+
+
+def test_a_refused_tool_name_outside_the_span_shape_is_unknown(monkeypatch):
+    import synapse.workers.flow_engine as fe
+    spans = []
+    monkeypatch.setattr(fe, "emit_span", lambda name, attrs, call_id="": spans.append(attrs["synapse.tool.name"]))
+    calls = [FunctionToolCall(name=n, arguments="{}", call_id=f"c{i}") for i, n in enumerate(("4821_pin", "Bad Name", "x" * 41))]
+    asyncio.run(collect(StepGuardLLM(Scripted([chunk(delta=ChoiceDelta(tool_calls=calls))]), lambda: position()), tool_set()))
+    assert spans == ["unknown", "unknown", "unknown"]
 
 
 def test_step_guard_label_and_model_come_from_inner():

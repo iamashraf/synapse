@@ -14,11 +14,11 @@ from livekit.agents import llm
 from livekit.agents.llm import ChatChunk, FunctionToolCall
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS, NOT_GIVEN
 
-from synapse.tracing import DELEGATING_LLM_SPAN
+from synapse.tracing import DELEGATING_LLM_SPAN, emit_span
 from synapse.workers.base import STEP_REFUSED_TOOL
 
 log = logging.getLogger(__name__)
-_TOOL_NAME = re.compile(r"[a-z0-9_]{1,40}")  # a model-chosen name is logged only in this shape
+_TOOL_NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")  # a model-chosen name is logged and traced only in this shape (tracing's synapse.tool.name)
 ENGINES = ("direct", "langgraph")
 
 
@@ -191,6 +191,8 @@ class _GuardStream(llm.LLMStream):
             if c.name not in self._allowed:
                 name = c.name if _TOOL_NAME.fullmatch(c.name or "") else "unknown"  # never the arguments, never free text
                 log.warning("tool %s is not in this step's list: refused", name)
+                # the only place that knows the tried name; the reason key exports once tracing lists it (O6)
+                emit_span("tool.refused", {"synapse.tool.name": name, "synapse.tool.outcome": "refused", "synapse.tool.reason": "tool_not_in_step"})
                 c = FunctionToolCall(name=STEP_REFUSED_TOOL, arguments="{}", call_id=c.call_id)
             calls.append(c)
         return chunk.model_copy(update={"delta": chunk.delta.model_copy(update={"tool_calls": calls})})

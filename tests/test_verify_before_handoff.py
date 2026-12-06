@@ -1,6 +1,7 @@
 """Verify first, then hand off. A caller asking for a team their tier does not reach yet is normal: the first transfer is
-answered "verify first" by the worker, call-state is not asked, and the supervisor's Refused attempts panel (read from
-call-state's audit file) stays empty. A model that transfers again without verifying is refused and recorded by call-state.
+answered "verify first" by the worker and call-state's handoff is not asked, but the worker reports the refusal, so the
+supervisor's Refused attempts panel (read from call-state's audit file) shows it (owner decision 2026-12-06). A model that
+transfers again without verifying is refused and recorded by call-state.
 Run with no flow engine, the direct engine and the LangGraph engine."""
 import shutil
 from pathlib import Path
@@ -41,7 +42,7 @@ def refused(h) -> list[dict]:
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_a_normal_call_routes_after_verifying_and_leaves_no_refused_attempt(tmp_path, monkeypatch, kind):
+def test_a_normal_call_routes_after_verifying_and_shows_the_verify_first_refusal(tmp_path, monkeypatch, kind):
     h = make(tmp_path, monkeypatch, kind, responses=[
         call("I lost my card", "transfer", target="lost_card"),
         say(lines.verify_first("lost_card"), "Please enter your details on the keypad."),
@@ -53,8 +54,8 @@ def test_a_normal_call_routes_after_verifying_and_leaves_no_refused_attempt(tmp_
     h.verify()  # the keypad
     h.run("done")
     assert type(h.session.current_agent).__name__ == "LostCard"
-    assert refused(h) == []
-    assert [(r["action"], r["outcome"]) for r in h.audit() if r.get("action") == "handoff"] == [("handoff", "allowed")]
+    assert [r["action"] for r in refused(h)] == ["handoff"]
+    assert [(r["outcome"], r["reason"]) for r in h.audit() if r.get("action") == "handoff"] == [("refused", "verify first"), ("allowed", "lost_card")]
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -67,18 +68,18 @@ def test_a_repeat_transfer_without_verifying_is_refused_and_recorded(tmp_path, m
     h.run("I lost my card")
     assert type(h.session.current_agent).__name__ == "FrontDoor"
     rows = [r for r in h.audit() if r.get("action") == "handoff"]
-    assert [(r["outcome"], r["reason"]) for r in rows] == [("refused", "tier too low: needs strong_verified")]
-    assert [r["action"] for r in refused(h)] == ["handoff"]
+    assert [(r["outcome"], r["reason"]) for r in rows] == [("refused", "verify first"), ("refused", "tier too low: needs strong_verified")]
+    assert [r["action"] for r in refused(h)] == ["handoff", "handoff"]
 
 
-def test_a_specialist_is_told_to_go_back_to_the_front_door_without_a_refused_attempt(tmp_path):
+def test_a_specialist_is_told_to_go_back_to_the_front_door_with_a_refused_attempt(tmp_path):
     from test_knowledge_agents import ISA, kharness
     h = kharness(tmp_path, knowledge={"my card is gone": ISA}, start=GeneralHelp, active="general_help", responses=[
         call("my card is gone", "transfer", target="lost_card"),
         say(lines.verify_via_front_door(), "Let me take you back to the main menu first.")])
     h.run("my card is gone")
     assert lines.verify_via_front_door() in h.tool_outputs()
-    assert refused(h) == []
+    assert [r["action"] for r in refused(h)] == ["handoff"]
 
 
 def test_a_team_the_tier_reaches_goes_straight_to_call_state(tmp_path):

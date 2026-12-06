@@ -98,7 +98,10 @@ from synapse.specialists import FRONT_DOOR, voice_as_strong, admitted_by_flag, a
 from synapse.tracing import CALL_AUTHED, make_provider, set_call, set_outcome, trace_requests, use_moments
 
 log = logging.getLogger("synapse.callstate")
-WORKER_REFUSALS = {"call_locked": "call locked"}  # closed list of refusals the worker may report: wire code -> audit reason
+# closed list of refusals the worker may report: wire code -> (audit action, audit reason). verify_first is a hand-off the
+# worker answered "verify first" without asking call-state: a hand-off row, not a policy denial
+WORKER_REFUSALS = {"call_locked": ("tool_refused", "call locked"), "step_refused": ("tool_refused", "tool_not_in_step"),
+                   "verify_first": ("handoff", "verify first")}
 MAX_FAILURES = 3
 PIN_LOCK_DECAY = 86400.0  # wall-clock seconds after the last wrong PIN that the keypad lock and its count end
 VERIFY_FAILED = "verification failed"  # the keypad route's 401 detail; the customer gateway tells it from a missing peer identity by this text
@@ -2493,7 +2496,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if call["state"] == "ended":
                     raise HTTPException(409, "call ended")
                 if refused:  # a refusal the worker made on its own (no call-state action ran): one row, the lock is untouched
-                    audit(call, "tool_refused", "refused", WORKER_REFUSALS[refused], **{} if turn is None else {"turn": turn})
+                    action, reason = WORKER_REFUSALS[refused]
+                    audit(call, action, "refused", reason, **{} if turn is None else {"turn": turn})
                     return
                 if not call.get("guard_locked"):
                     call["guard_locked"] = True

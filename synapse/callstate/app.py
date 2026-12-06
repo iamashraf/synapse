@@ -2768,6 +2768,17 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if ref == "tool:*":  # unregistered: refused without the name
                 audit(call, action, "refused", "unknown tool")
                 raise HTTPException(403, "unknown tool")
+            if call.get("flow") is None:  # no flow position, so no step lists the tool
+                audit(call, action, "refused", "no flow")
+                raise HTTPException(403, "no flow")
+            try:
+                flow_expire(call)  # an overdue step moves on first, as on the other routes
+                info = flowstate.step_info(call.get("flow"))
+            except Exception:  # a damaged position: no step can be shown to list the tool
+                info = None
+            if body.tool not in (info or {}).get("tools", ()):
+                audit(call, action, "refused", "not in step")
+                raise HTTPException(403, "not in step")
             if call.get("connector_calls", 0) >= connector_cap:
                 audit(call, action, "refused", "call cap reached")
                 raise HTTPException(403, "call cap reached")

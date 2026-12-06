@@ -5,15 +5,21 @@
 // The two callers are anonymous chats in their own windows (not muxed, not narrated): opened and greeted BEFORE the marker so their call ids are known, and asked
 // on cue. Their model replies cost credit (about 4 turns). No customer is used or verified: the connector's min_tier is unverified.
 // SEEDS (API, off camera): the tool, as a draft on the registered connector demo_crm, named bd_lookup_<letter> (the first free letter a, b, ...; a retake needs a new tool).
+// Then a new published version of the main line's flow whose start (front) step lists the tool, with the main line bound to it: a connector tool is offered and
+// allowed only on a flow step that lists it. flows/ is backed up first (DEMO_FLOWS_DIR); the line is bound back to its old version at the end.
+// A KILLED run skips that: main stays bound to the version that lists the tool, so every main call is offered it. The take's writes.json names the old
+// version ("bound to it (was vNNN)"); bind it back on the console Lines page, or POST /api/lines/main/bind {flow, version, expected}.
 // LEAVES an ACTIVE tool for good (there is no move back and no delete): record this demo last in a cycle. Refuses without DEMO_CONFIRM=1, and while any call is live.
-// Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/canary-then-live-tool.spec.mjs
-import { writeFileSync } from 'node:fs';
+// Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_FLOWS_DIR=/abs/path/to/live/flows npx playwright test -c demo/playwright.config.mjs --headed demo/canary-then-live-tool.spec.mjs
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { test, expect, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
 import { clearPointer } from './ui.mjs';
 import { guardConfirm, openAs } from './bd-lib.mjs';
+import { api, getFlow, getLine, newest, restoreLine, writes } from './flows-lib.mjs';
 
 const ID = 'canary-then-live-tool';
 const CONNECTOR = 'demo_crm'; // deploy/demo-connectors.json: GET /branch/{code}, min_tier unverified
+const LINE = 'main'; // the customer page's default line: both chats land on it
 const ASK = (name) => `Please use the ${name} tool to look up branch code ABC and tell me what it says.`;
 
 test(`${ID} a connector tool goes canary, then active, and each call is on the record`, async ({ kase }) => {
@@ -26,6 +32,10 @@ test(`${ID} a connector tool goes canary, then active, and each call is on the r
   const headers = { 'x-csrf-token': csrf, origin: new URL(CONSOLE).origin };
   const get = async (path) => (await context.request.get(`${CONSOLE}/api${path}`)).json();
   const chats = [];
+  const a = api(context, csrf);
+  mkdirSync(`${kase.dir}/flow-seed`, { recursive: true });
+  const W = writes(`${kase.dir}/flow-seed`); // its own writes.json and flows-backup, apart from this spec's write log
+  let line0 = null;
   try {
     // off camera: nothing may be live, the tool is made, two chats are greeted and their call ids read
     expect((await get('/calls?state=live')).items, 'no call is live: the take must find its own two chats').toHaveLength(0);
@@ -37,6 +47,26 @@ test(`${ID} a connector tool goes canary, then active, and each call is on the r
     if (made.status() === 403) throw new Error(`refused: ${CONNECTOR} is not registered. The owner installs deploy/demo-connectors.json first (README prerequisites).`);
     expect(made.status(), 'create the tool').toBe(201);
     logWrite(`create tool ${NAME} on ${CONNECTOR} (draft)`);
+
+    // the line's flow, again with the start step listing the tool: published and bound, so both chats are on a step that lists it
+    line0 = await getLine(a, LINE);
+    expect(line0, `line ${LINE} is bound`).toBeTruthy();
+    const cur = (await a.get(`/api/flows/${line0.flow}/versions/${line0.version}`)).json.graph;
+    const front = cur.nodes.find((s) => s.id === cur.start);
+    expect(front?.type, `${line0.flow} ${line0.version} starts on an agent step`).toBe('agent');
+    const graph = { ...cur, nodes: cur.nodes.map((s) => (s === front ? { ...s, tools: [...(s.tools ?? []), NAME] } : s)) };
+    const top = newest(await getFlow(a, line0.flow));
+    W.guard();
+    const draft = await a.post(`/api/flows/${line0.flow}/drafts`, { graph, base: { version: top.version, sha256: top.sha256 } });
+    W.add({ what: 'POST draft', flow: line0.flow, base: top.version, status: draft.status, version: draft.json?.version });
+    expect(draft.status, `draft of ${line0.flow}: ${JSON.stringify(draft.json)?.slice(0, 300)}`).toBe(201);
+    const pub = await a.post(`/api/flows/${line0.flow}/versions/${draft.json.version}/publish`, { sha256: draft.json.sha256 });
+    W.add({ what: 'POST publish', flow: line0.flow, version: draft.json.version, status: pub.status });
+    expect(pub.status, `publish ${line0.flow} ${draft.json.version}: ${JSON.stringify(pub.json)?.slice(0, 300)}`).toBe(200);
+    const bound = await a.post(`/api/lines/${LINE}/bind`, { flow: line0.flow, version: draft.json.version, expected: { flow: line0.flow, version: line0.version } });
+    W.add({ what: 'POST bind', line: LINE, to: draft.json.version, status: bound.status });
+    expect(bound.status, `bind ${LINE} to ${line0.flow} ${draft.json.version}`).toBe(200);
+    logWrite(`${line0.flow} ${draft.json.version}: step ${front.id} lists ${NAME}; published; line ${LINE} bound to it (was ${line0.version})`);
 
     const bots = (p) => p.locator('.msg.bot .b'), typing = (p) => p.locator('.typing');
     const reply = async (p, before) => { // a new agent message, typing dots gone
@@ -123,5 +153,6 @@ test(`${ID} a connector tool goes canary, then active, and each call is on the r
       await p.getByRole('button', { name: 'End chat', exact: true }).first().click({ timeout: 3000 }).catch(() => {});
       await p.getByRole('alert').filter({ hasText: 'End this chat?' }).getByRole('button', { name: 'End chat' }).click({ timeout: 3000 }).catch(() => {});
     }
+    if (line0) await restoreLine(a, W, LINE, line0); // after the chats end: the line goes back, and no later call is offered the tool
   }
 });

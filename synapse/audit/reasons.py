@@ -26,7 +26,7 @@ _TEMPLATES = [
     # flow routes, hold, the machine's refusals, the flow store
     "graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit",
     "unknown_step", "event_not_in_step", "not_due", "too_many_transitions",
-    "not a worker event", "stale position", "line unavailable", "stored flow failed verification", "lock busy", "reloaded", "no flow", "caller sid mismatch", "not the current step",
+    "not a worker event", "stale position", "line unavailable", "stored flow failed verification", "lock busy", "reloaded", "no flow", "caller sid mismatch", "not the current step", "not in step",
     "invalid query", "staff access unavailable", "body_too_large", "caller away",
     # memory and knowledge details
     "partial: memory", "partial: voiceprint", "unlocked", "was not locked", "locked until staff unlock", "pending code read", "nothing sent", "code not sent", "forgotten",
@@ -75,7 +75,7 @@ _TEMPLATES = [
     "refused", "off list", "misuse",
     # connector tool calls (synapse/workers/connector_tools.py)
     "tool_ok", "tool_inactive", "tool_state_unreadable", "tool_bad_params", "tool_failed", "tool_tier", "tool_cap", "tool_denied",
-    "tool_config_invalid",
+    "tool_config_invalid", "tool_not_in_step", "tool_no_flow",
     # a voice turn the caller did not hear as the model meant it (synapse/workers/common.py turn_faults)
     "output_filtered", "first_token_deadline", "model_failed",
     # a long call's context rebuilt or handed to a person (synapse/workers/compaction.py)

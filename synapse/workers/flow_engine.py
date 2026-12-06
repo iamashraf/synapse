@@ -125,8 +125,8 @@ def make_engine(name: str | None = None, **kw) -> FlowEngine:
 
 
 class StepGuardLLM(llm.LLM):
-    """The session's model: the inner model, offered only the current step's tools (and, on an agent step, the registry's
-    connector tools, which the registry gates). Every chunk is forwarded unchanged,
+    """The session's model: the inner model, offered only the current step's tools (a connector tool too only when the
+    step lists it; the registry gates it again). Every chunk is forwarded unchanged,
     except a tool call for a tool the step does not list: that call is renamed to the agent's `step_refused` tool, so
     the model gets a fixed refusal result and nothing is said as if the action happened. Never calls the service."""
 
@@ -151,9 +151,6 @@ class StepGuardLLM(llm.LLM):
         view = self._view()
         self._admit(view)
         allowed = view.tool_names if view is not None else frozenset()  # no position: no tools
-        if view is not None and view.type == "agent":  # registry tools are gated by their state and the call's allow-list (base._step_tools), not by the step's list
-            from synapse.workers.connector_tools import is_registry_tool  # lazy: it imports workers.common
-            allowed |= {t.id for t in tools or [] if is_registry_tool(t)}
         return _GuardStream(self, chat_ctx=chat_ctx, tools=[t for t in tools or [] if t.id in allowed],
                             conn_options=conn_options, allowed=allowed,
                             extra=(parallel_tool_calls, tool_choice, extra_kwargs))

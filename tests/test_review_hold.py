@@ -44,7 +44,7 @@ def decide(h, outcome, card=None):
         body = {"outcome": outcome, "version": c["version"], **({"card": card} if card else {})}
         r = await h.http.post(f"/staff/approvals/{a['id']}/decide", json=body, headers=staff_headers())
         assert r.status_code == 200, r.text
-        await asyncio.sleep(0.2)  # the hold's next read sees it and the task finishes
+        await asyncio.sleep(0.2)
     h.runner.run(go())
 
 
@@ -58,10 +58,10 @@ def test_the_caller_is_held_by_code_until_a_colleague_approves_then_hears_the_re
     assert h.card("card-1") == "active"
     n = len(h.llm.requests)
     decide(h, "approve")
-    assert readback("debit", "1111") in [s.text for s in h.says]  # a fresh read-back after the decision
+    assert readback("debit", "1111") in [s.text for s in h.says]
     h.run("Yes please")
     assert h.card("card-1") == "frozen"
-    assert len(h.llm.requests) == n  # no model step during the hold or the yes
+    assert len(h.llm.requests) == n
 
 
 def test_a_rejection_says_so_and_nothing_runs(held):

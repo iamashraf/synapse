@@ -1,4 +1,4 @@
-// Helpers shared by the desk demos 37 to 39 (area DK). Presence changes and the chat they start are logged to <case dir>/writes.json; no flow, tool or document is written.
+// Helpers shared by the desk demos. Presence changes and the chat they start are logged to <case dir>/writes.json; no flow, tool or document is written.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { expect, pickOption, pickOptionByLabel } from './lib.mjs';
 import { pause, THINK, clearPointer } from './ui.mjs';
@@ -31,10 +31,9 @@ export async function setStatus(desk, dir, name, reason) {
 export async function callerAsksForPerson(page, dir, url, { line } = {}) {
   await page.goto(url);
   await page.evaluate(() => { document.documentElement.style.zoom = '0.75'; });
-  const tab = page.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
+  const tab = page.getByRole('tab', { name: 'Chat with us' });
   if (await tab.count()) await tab.click();
   await expect(page.getByRole('region', { name: 'Chat with us' })).toBeVisible();
-  // on the Main line the request went to general help and never queued; { line: 'person' } picks the Talk to a person line first
   if (line === 'person') await page.getByRole('radio', { name: /^Talk to a person/ }).check();
   await page.getByRole('group', { name: 'Common topics' }).getByRole('button', { name: 'Talk to a person' }).click();
   await expect(page.locator('.msg.me .b').first()).toHaveText('I want to talk to a person.');
@@ -76,7 +75,7 @@ export async function endCallerChat(page) {
 // The caller presses "Talk to a person" on camera: the narrator's clip `id` points at the chip and the press lands under it.
 // The caller's first bubble is checked, and the chat start is logged as `what`.
 export async function callerAsksOnCamera(c, nc, dir, id, what) {
-  const tab = c.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
+  const tab = c.getByRole('tab', { name: 'Chat with us' });
   if (await tab.count()) await tab.click();
   const topic = c.getByRole('group', { name: 'Common topics' }).getByRole('button', { name: 'Talk to a person' });
   await nc.show(id, topic, async () => { await clearPointer(c); await topic.click(); }, { actAt: 2200 });

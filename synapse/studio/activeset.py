@@ -1,4 +1,4 @@
-"""ActiveSet: the immutable view of every active block, with the 4b catalogue and agent directory derived from it."""
+"""ActiveSet: the immutable view of every active block, with the catalogue and agent directory derived from it."""
 import hashlib
 from dataclasses import dataclass, field
 from typing import Iterable, Mapping
@@ -20,7 +20,7 @@ from synapse.studio.packs import PACKS_SHA256
 class Locked:
     name: str
     version: str
-    sha256: str  # one block at one exact version
+    sha256: str
 
 
 @dataclass(frozen=True)
@@ -33,7 +33,7 @@ class ActiveSet:
     catalogue_sha256: str
     floor_sha256: str
     packs_sha256: str
-    # Names that are not blocks yet (knowledge tags, queues): the set that validates an agent's references.
+    # Names that are not blocks (knowledge tags, queues): the set that validates an agent's references.
     tags: frozenset[str] = field(default=frozenset())
     queues: frozenset[str] = field(default=frozenset())
 
@@ -54,13 +54,13 @@ class ActiveSet:
         tools = []
         for name, (_, td) in self.tools.items():
             impl = catalogue.get(td.impl)
-            builtin = DEFAULT.tool(name) if td.impl == name else None  # the built-in agents that implement it
+            builtin = DEFAULT.tool(name) if td.impl == name else None
             granting = {n for n, (_, a) in self.agents.items() if name in a.grants}
             tools.append(Tool(name, frozenset(granting | (builtin.agents if builtin else set())), impl.call_actions))
-        tools += [Tool(i.id, frozenset({specialists.FRONT_DOOR}), i.call_actions) for i in catalogue.FRONT_DOOR]  # never a block
+        tools += [Tool(i.id, frozenset({specialists.FRONT_DOOR}), i.call_actions) for i in catalogue.FRONT_DOOR]
         runnable = frozenset().union(*(catalogue.get(td.impl).call_actions for _, td in self.tools.values()
-                                       if catalogue.get(td.impl).kind == "lookup")) & DEFAULT.runnable_actions  # 4b has vetted no more
-        # 4b's state-changing step actions (freeze_card): flow validate still demands a confirmed yes before the step,
+                                       if catalogue.get(td.impl).kind == "lookup")) & DEFAULT.runnable_actions
+        # State-changing step actions (freeze_card): flow validate still demands a confirmed yes before the step,
         # and call-state still applies the tier and confirmed_in_window rules when it runs
         present = frozenset().union(*(catalogue.get(td.impl).call_actions for _, td in self.tools.values()))
         runnable |= DEFAULT.runnable_actions & present

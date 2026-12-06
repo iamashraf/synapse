@@ -21,12 +21,12 @@ def record(h) -> dict:
     fns = [(i.name, i.arguments) for i in h._items() if i.type == "function_call"]
     outs = [i.output for i in h._items() if i.type == "function_output" or i.type == "function_call_output"]
     said, spoken = h.assistant_texts(), [(t["interrupted"], t["chars"]) for t in flow_now(h)["path"] if t["event"] == "spoken"]
-    if getattr(h, "cut_off", False):  # where the caller cuts in is timing: compare that each reply was cut, and that its chars are its own committed text
+    if getattr(h, "cut_off", False):
         spoken = [(i, c == len(said[k])) for k, (i, c) in enumerate(spoken)]
         said = [t[:0] for t in said]
     return {
         "said": said, "tool_calls": fns, "tool_outputs": outs,
-        "tools_offered": sorted({tuple(t) for t in h.fake.tools}),  # which tool sets the model was offered; a load-dependent preemptive request adds a repeat, not a new set
+        "tools_offered": sorted({tuple(t) for t in h.fake.tools}),
         "events": events(h), "step": flow_now(h)["step"], "engine_step": h.engine.view.step, "agent": type(h.session.current_agent).__name__,
         "spoken": spoken,
         "audit": [(r["action"], r["outcome"]) for r in h.audit() if "action" in r],
@@ -53,7 +53,7 @@ def hand_back(tmp_path):
     turn(h, "freeze my debit card")
     turn(h, "yes")
     turn(h, "take me back to the menu")
-    turn(h, "hello again")  # resume: the front door answers after the hand-back
+    turn(h, "hello again")
     return h
 
 
@@ -79,7 +79,7 @@ def cut_off(tmp_path):
     return h
 
 
-def bank_down(tmp_path):  # the yes reaches call-state, the bank action then fails: the error path
+def bank_down(tmp_path):
     h = freezer(tmp_path, "v002", fail_on="confirm_freeze")
     turn(h, "freeze my debit card")
     turn(h, "yes")
@@ -95,10 +95,10 @@ def run_on(tmp_path, monkeypatch):
     def run(name, kind):
         monkeypatch.setenv("FLOW_ENGINE", kind)
         (tmp_path / name / kind).mkdir(parents=True, exist_ok=True)
-        monkeypatch.setenv("STATE_DB", str(tmp_path / name / kind / "state.db"))  # a fresh bank per run, or the second run finds the card frozen
+        monkeypatch.setenv("STATE_DB", str(tmp_path / name / kind / "state.db"))
         h = SCENARIOS[name](tmp_path / name / kind)
         settle_posts(h)
-        h.runner.run(asyncio.sleep(0.3))  # four turns of background posts, longer than one turn's 0.1 s
+        h.runner.run(asyncio.sleep(0.3))
         rec = record(h)
         assert type(h.engine).__name__ == ("DirectEngine" if kind == "direct" else "LangGraphEngine")
         return rec
@@ -108,15 +108,15 @@ def run_on(tmp_path, monkeypatch):
 @pytest.mark.parametrize("name", SCENARIOS)
 def test_the_two_engines_leave_the_same_record(name, run_on):
     a, b = run_on(name, "direct"), run_on(name, "langgraph")
-    for key in a:  # one assert per field, so a failure names it
+    for key in a:
         assert a[key] == b[key], f"{name}: {key} differs: direct {a[key]} | langgraph {b[key]}"
 
 
-@pytest.mark.slow  # runs every parity scenario
+@pytest.mark.slow
 def test_the_scenarios_are_not_empty(run_on):
     """Guard against a vacuous pass: each scenario moved something."""
     r = {n: run_on(n, "direct") for n in SCENARIOS}
     assert r["handoff"]["agent"] == "LostCard" and ("transfer" in [n for n, _ in r["handoff"]["tool_calls"]])
     assert r["hand_back_resume"]["agent"] == "FrontDoor" and r["hand_back_resume"]["step"] == "front"
-    assert r["error_path"]["agent"] == "LostCard" and "ok" not in r["error_path"]["events"]  # the freeze failed, the call went on
+    assert r["error_path"]["agent"] == "LostCard" and "ok" not in r["error_path"]["events"]
     assert r["confirm_no"]["events"][-1] == "no" and r["cut_off_reply"]["spoken"][-1] == (True, True)

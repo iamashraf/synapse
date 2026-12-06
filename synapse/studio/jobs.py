@@ -89,7 +89,7 @@ class JobStore:
             if j.status != "running":
                 raise StoreError("state", "job is not running")
             if attempt is not None and attempt != j.attempt:
-                raise StoreError("state", "job was claimed again")  # a lapsed worker's report
+                raise StoreError("state", "job was claimed again")
             self._audit(FINAL[status], identity)
             self._s._db.execute("UPDATE studio_jobs SET status=?, updated_at=? WHERE id=?",
                                 (status, self._clock().isoformat(), jid))

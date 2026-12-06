@@ -1,4 +1,4 @@
-// Live checks of what Tasks 7a and 7b changed in a call, each its own call against the running stack: a caller who verified at the front
+// Live checks of a call, each its own call against the running stack: a caller who verified at the front
 // door is handed over and the specialist acts on the cards at once; a paused "yes ... actually no" freezes nothing and a plain yes
 // still does; a sentence with a 0.55 s pause inside it is one turn. Each call saves its turns and the worker's evidence lines to
 // results/e2e/last-call-<name>.json, which the run's evidence copy keeps and the reply-delay table is made from.
@@ -16,8 +16,7 @@ const NOT_CONFIRMED = fixed('FREEZE_NOT_CONFIRMED'), ASK_AGAIN = fixed('FREEZE_A
 const C = creds('C1001');
 // gaps asked for; the pause really inside each line (the gap plus the parts' tails and lead-ins, 120 to 170 ms) is measured and asserted below
 const PAUSE_MS = 430;
-// The silence between the end of the transfer line and the specialist's first audio. Measured over 6 runs (task-7c-report.md): 660 to
-// 1380 ms, against 2.9 to 3.2 s before the line was spoken by the new agent. Bound = the measured maximum + 25%.
+// The silence between the end of the transfer line and the specialist's first audio. Bound = the measured maximum + 25%.
 const GAP_BOUND_MS = Math.round(1380 * 1.25);
 const gate = (rows) => rows.filter((r) => ['request_freeze', 'confirm_freeze', 'freeze_card'].includes(r.action) && r.outcome === 'allowed');
 const turnMetrics = (callId) => parseTurnMetrics(serviceLogs('agent').split('\n').filter((l) => l.includes('turn_metrics') && l.includes(callId)));

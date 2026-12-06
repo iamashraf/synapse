@@ -8,20 +8,17 @@ export { expect };
 const REPO = resolve(import.meta.dirname, '../..');
 export const CONSOLE = process.env.DEMO_CONSOLE ?? 'http://127.0.0.1:8900';
 export const CALLER = process.env.DEMO_CALLER ?? 'http://help.localhost:8901';
-// Recordings and screenshots go outside git: DEMO_OUT, default results/demo-out in the repo (gitignored).
 export const ARTIFACTS = process.env.DEMO_OUT ?? `${REPO}/results/demo-out`;
 export { ROLES };
 // DEMO_FIXTURES=1: dry-run a spec offline against the fixture console (cd synapse/console/web; npm run dev:shots, which pins the fixture "now"; DEMO_CONSOLE=http://127.0.0.1:5174).
-// No roster and no login: signIn() does nothing and useRole() picks the role in the page. Docs: demos/narration-kit.md
 export const FIXTURES = process.env.DEMO_FIXTURES === '1';
 const FIXTURE_ROLE = { admin: 'admin', supervisor: 'supervisor', agent: 'agent', superuser: 'superuser', 'demo-admin-sup': 'admin+supervisor' };
-// A ui/ Select is a Base UI combobox: click the trigger, then the option in the portaled list (lookup on the page, not in the trigger). Mirrors synapse/console/web/pw/pick.mjs.
 // dwell: ms the open list stays on screen before the pick, so a viewer can read it (default 0: other demos keep their pacing)
 async function pickIn(page, trigger, option, { dwell = 0 } = {}) {
   await trigger.click();
   if (dwell) { await option.waitFor({ state: 'visible' }); await page.waitForTimeout(dwell); }
   await option.click();
-  await option.waitFor({ state: 'hidden' }); // a closed Select keeps its list mounted, hidden
+  await option.waitFor({ state: 'hidden' });
 }
 export const pickOption = (page, trigger, value, opts) => pickIn(page, trigger, page.locator(`[role="listbox"]:visible [role="option"][data-value="${value}"]`), opts);
 export const pickOptionByLabel = (page, trigger, label) => pickIn(page, trigger, page.getByRole('option', { name: label, exact: true }));
@@ -30,12 +27,9 @@ export const pickOptionByIndex = (page, trigger, index) => pickIn(page, trigger,
 export async function useRole(page, role) {
   if (FIXTURES) await pickOption(page, page.getByRole('combobox', { name: 'Fixture user' }), FIXTURE_ROLE[role] ?? role);
 }
-// secrets/ is gitignored and absent from a fresh worktree: point DEMO_ROSTER at the int-3 copy. Passwords are never printed or saved.
 const ROSTER = process.env.DEMO_ROSTER ?? `${REPO}/secrets/demo-roster.md`;
 const roster = () => parseRoster(readFileSync(ROSTER, 'utf8'));
 
-// Hooks the remote WebRTC audio (the agent's voice) and records it with MediaRecorder; window.__agentAudio = { chunks, mime }.
-// Chromium decodes remote audio only while something consumes it, which the caller page's livekit attach() does.
 export const AGENT_AUDIO_INIT = `(() => {
   const P = window.RTCPeerConnection; if (!P) return;
   window.__agentAudio = { chunks: [], mime: '', tracks: 0 };
@@ -59,10 +53,9 @@ export async function saveAgentAudio(page, dir, name = 'agent-audio.webm') {
   return buf.length;
 }
 
-// Console sign-in over the API (login returns 204, CSRF comes from GET /api/me) for the browser context, so the UI opens signed in.
 export async function signIn(context, role) {
   if (FIXTURES) return '';
-  const user = ROLES[role] ?? role, pw = roster()[user]; // role key, or a roster user name such as 'demo-admin-sup' (admin + supervisor, for Lines)
+  const user = ROLES[role] ?? role, pw = roster()[user];
   if (!pw) throw new Error(`no roster password for ${user} (set DEMO_ROSTER)`);
   const r = await context.request.post(`${CONSOLE}/api/login`, { data: { username: user, password: pw }, headers: { origin: new URL(CONSOLE).origin } });
   expect(r.status(), `sign in as ${role}`).toBe(204);
@@ -115,7 +108,7 @@ export const test = base.extend({
     await use({ id, dir, open, shot: (page, name) => page.screenshot({ path: `${dir}/${name}.png` }) });
     for (const { label, context, page } of opened) {
       const video = page.video();
-      await context.close(); // flushes the video
+      await context.close();
       await video.saveAs(`${dir}/${label}.webm`);
     }
     rmSync(tmp, { recursive: true, force: true });

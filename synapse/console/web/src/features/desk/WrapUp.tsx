@@ -21,7 +21,7 @@ interface WrapUpProps {
 export function WrapUp({ onSaved, onBack, transferred }: WrapUpProps) {
   const [value, setValue] = useState<Disposition>('resolved');
   const saveRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => { saveRef.current?.focus(); }, []); // the call view is gone: keep focus on the page, at the way forward
+  useEffect(() => { saveRef.current?.focus(); }, []);
   const save = useMutation({
     mutationFn: (disposition: Disposition) => request(endpoints.agentWrapup, { body: { disposition } }),
     onSuccess: (ack) => { onSaved(ack.state); },

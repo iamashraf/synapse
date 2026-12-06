@@ -118,7 +118,6 @@ const refused = (refusal: string, issues?: FIssue[]) => failure(409, 'conflict',
 /** The challenge of a request: stands in for the console's digest (who, method, path, If-Match, body). */
 const challengeOf = (r: TransportRequest) => {
   const text = `${r.method} ${r.url} ${r.headers['If-Match'] ?? ''} ${r.body ?? ''}`;
-  // eight FNV-1a passes with different seeds: 64 hex characters that change with every byte (shaOf keeps only a prefix)
   return Array.from({ length: 8 }, (_, seed) => {
     let h = (0x811c9dc5 ^ seed) >>> 0;
     for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;

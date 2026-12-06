@@ -1,4 +1,4 @@
-"""Owner SSO requirements: every /api route x every role combination, logout, and the nav fixture for the UI."""
+"""Every /api route x every role combination, logout, and the nav fixture for the UI."""
 import json
 
 import pytest
@@ -28,7 +28,7 @@ def allowed(roles, action):
 def mw(tmp_path_factory):
     w = W(tmp_path_factory.mktemp("matrix"))
     w.s = {}
-    w.app.state.ctx.limiter.limit = 100  # the clock is frozen, so the per-session 30-write cap would otherwise fill up as routes are added
+    w.app.state.ctx.limiter.limit = 100
     for combo in COMBOS:
         name = "m-" + "-".join(combo)
         w.users.add_user(name, PW, combo[0], roles=combo)
@@ -45,7 +45,7 @@ def test_every_registered_route_is_in_the_matrix(mw):
     for r in flat(mw.app.routes):
         if getattr(r, "path", "").startswith("/api/"):
             seen |= {(m, r.path) for m in r.methods - {"HEAD", "OPTIONS"}}
-    assert seen == {(m, p) for m, p, _ in ROUTES}  # a route added without a table row (or the reverse) fails here
+    assert seen == {(m, p) for m, p, _ in ROUTES}
 
 
 @pytest.mark.parametrize("combo", COMBOS, ids="+".join)
@@ -53,11 +53,11 @@ def test_every_registered_route_is_in_the_matrix(mw):
 def test_route_by_role_combination(mw, combo, m, p, a):
     c = mw.s[combo]
     if a == "session.logout":
-        return  # ends the session: covered by the logout test
-    path = fill(p, str(mw.t["admin" if combo == ("superuser",) else "agent"]))  # a target the actor controls (superuser reaches admins only)
+        return
+    path = fill(p, str(mw.t["admin" if combo == ("superuser",) else "agent"]))
     if allowed(combo, a):
         if p == "/api/events":
-            return  # an open stream never returns: the 403/401 sides below and the SSE tests cover it
+            return
         r = c.request(m, path, json={} if m == "POST" else None, headers=c.h)
         assert r.status_code not in (401, 403), (combo, m, p, r.status_code)
     else:
@@ -74,15 +74,15 @@ def test_nav_and_permissions_come_from_the_roles_only(mw):
         ids = [n["id"] for n in me["nav"]]
         has_calls = any(r in ("supervisor", "agent") for r in combo)
         assert ("calls.read" in me["permissions"]) == has_calls
-        assert ("calls" in ids) == ("supervisor" in combo)  # the wall: supervisors only
-        assert (["desk", "mycalls"] == [i for i in ids if i in ("desk", "mycalls")]) == has_calls  # a supervisor's own calls too
+        assert ("calls" in ids) == ("supervisor" in combo)
+        assert (["desk", "mycalls"] == [i for i in ids if i in ("desk", "mycalls")]) == has_calls
         assert ("overview" in ids) == any(r in ("admin", "superuser", "flow_designer") for r in combo)
         assert ids.count("users") == (1 if set(combo) - {"agent", "flow_designer"} else 0)
         order = ["My work", "Monitor", "Set up", "People"]
         groups = [n["group"] for n in me["nav"]]
         assert groups == sorted(groups, key=order.index)
         top = authz.highest(combo)
-        assert me["home"] == ("/wall" if "supervisor" in combo else {"superuser": "/overview", "admin": "/overview", "flow_designer": "/workflows", "agent": "/desk"}[top])  # calls.watch lands on the Floor
+        assert me["home"] == ("/wall" if "supervisor" in combo else {"superuser": "/overview", "admin": "/overview", "flow_designer": "/workflows", "agent": "/desk"}[top])
 
 
 @pytest.mark.parametrize("m,p,a", [r for r in ROUTES if r[2] not in PUBLIC | {"session.logout"}])
@@ -98,7 +98,6 @@ def test_logout_kills_the_session_for_every_route_class(tmp_path, m, p, a):
     assert r.status_code == 401, (m, p)
 
 
-# ---- the nav fixture -----------------------------------------------------------------------------------------
 def test_fixture_matches_the_server_and_is_not_stale(mw):
     assert cli.nav_fixture_check()
     fx = json.loads(cli.NAV_FIXTURE_PATH.read_text())

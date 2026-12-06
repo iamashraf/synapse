@@ -1,6 +1,5 @@
 /**
  * In-browser fixtures for the privacy page: wire-shaped JSON, counts and a masked tail only. Scenario control for tests and dev tools.
- * Nothing here reaches a normal build (queries.ts is the only caller, behind the VITE_FIXTURES check).
  */
 import { ApiError } from '@/api';
 import { fixtureLatency } from '@/api/fixtures/control';

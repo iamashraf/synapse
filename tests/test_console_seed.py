@@ -157,7 +157,7 @@ def test_rotate_changes_every_secret_ends_sessions_and_reissues_the_invites(env)
     assert sessions.lookup(sid) is None and u.raw("SELECT * FROM invites") != inv
     for n in ACTIVE:
         assert u.verify(n, second[n]["password"]) and not u.verify(n, first[n]["password"])
-    assert run(env, "--reset-passwords") == 0  # the old spelling is an alias
+    assert run(env, "--reset-passwords") == 0
 
 
 def test_rotate_makes_an_activated_invite_user_invited_again(env):
@@ -185,7 +185,7 @@ def test_nothing_secret_reaches_stdout_stderr_or_logs(env, capsys, caplog):
     for args in ((), (), ("--rotate",), ("--rotate",)):
         run(env, *args)
         seen |= set(secrets_of(env))
-    capsys.readouterr()  # drain, then capture a fresh pair of runs so the assertion sees all output
+    capsys.readouterr()
     caplog.clear()
     for args in ((), ("--rotate",), ("--forget",)):
         run(env, *args) if args != ("--rotate",) else (run(env, *args), seen.update(secrets_of(env)))
@@ -223,7 +223,7 @@ def test_set_password_enforces_every_rule(env, bad):
     u = users(env)
     u.add_user("demo-user", "Good-pass-12345", "agent")
     with pytest.raises(ValueError):
-        u.set_password("demo-user", bad)  # too short / too few distinct characters / contains the username
+        u.set_password("demo-user", bad)
     assert u.verify("demo-user", "Good-pass-12345") and u.set_password("demo-user", "Another-good-9876")
 
 
@@ -237,7 +237,7 @@ def test_the_old_8986f83_accounts_are_disabled_once_and_never_re_enabled(env):
     assert {n: u.status(u.find(n)) for n in ("demo-admin", "demo-supervisor")} == {"demo-admin": "disabled", "demo-supervisor": "disabled"}
     assert sessions.lookup(sid) is None
     r = roster(env)
-    for n in ("demo-agent-1", "demo-agent-2", "demo-agent-3"):  # the roster reuses these names: adopted, new password
+    for n in ("demo-agent-1", "demo-agent-2", "demo-agent-3"):
         assert u.status(u.find(n)) == "active" and u.verify(n, r[n]["password"]) and not u.verify(n, "Old-password-123")
     dis = [x for x in audit_rows(env) if x["action"] == "users.disable"]
     assert [(x["actor"], x["outcome"], x["reason"]) for x in dis] == [("seed", "attempt", "ok"), ("seed", "success", "user_disabled")] * 2
@@ -250,7 +250,7 @@ def test_the_old_8986f83_accounts_are_disabled_once_and_never_re_enabled(env):
 
 def test_second_run_with_no_roster_file_and_every_user_present_exits_0_and_changes_nothing(env, capsys):
     run(env)
-    (env / "roster.md").unlink()  # stack.sh deletes the container copy on exit
+    (env / "roster.md").unlink()
     before = (users(env).raw("SELECT name, pwhash FROM users"), users(env).raw("SELECT * FROM invites"), len(audit_rows(env)))
     capsys.readouterr()
     assert run(env) == 0
@@ -258,7 +258,7 @@ def test_second_run_with_no_roster_file_and_every_user_present_exits_0_and_chang
     assert not (env / "roster.md").exists() and "unchanged" in cap.out
     assert (users(env).raw("SELECT name, pwhash FROM users"), users(env).raw("SELECT * FROM invites"), len(audit_rows(env))) == before
     assert len(users(env).raw("SELECT name FROM users")) == len(before[0])
-    assert run(env, "--rotate") == 0 and set(roster(env)) == set(ACTIVE + INVITED)  # rotate still writes the roster
+    assert run(env, "--rotate") == 0 and set(roster(env)) == set(ACTIVE + INVITED)
 
 
 def test_a_plain_seed_after_forget_is_not_unchanged_and_enables_nothing(env, capsys):
@@ -372,11 +372,11 @@ def test_serve_refuses_outside_the_demo_posture_while_a_demo_account_is_enabled(
         assert e.value.code == 2 and "CONSOLE_INSECURE_LOOPBACK_COOKIES" in err and "17" in err and "demo-" not in err and not started
         monkeypatch.setenv("CONSOLE_INSECURE_LOOPBACK_COOKIES", "1")
         monkeypatch.delenv("SYNAPSE_REQUIRE_TLS", raising=False)
-    cli.run_serve()  # the demo posture itself is fine
+    cli.run_serve()
     assert started == [1]
     run(env, "--forget")
     monkeypatch.setenv("CONSOLE_INSECURE_LOOPBACK_COOKIES", "0")
-    cli.run_serve()  # every demo account disabled: nothing to refuse
+    cli.run_serve()
     assert started == [1, 1]
 
 
@@ -392,7 +392,7 @@ def test_an_old_data_dir_gains_the_demo_and_team_owner_columns_once(tmp_path):
     c.commit()
     c.close()
     init(d)
-    init(d)  # idempotent
+    init(d)
     cols = lambda t: [r[1] for r in sqlite3.connect(d / "console.sqlite3").execute(f"PRAGMA table_info({t})")]
     assert "demo" in cols("users") and "supervisor_user_id" in cols("teams")
     assert Users(d / "console.sqlite3").raw("SELECT demo FROM users")[0][0] == 0
@@ -416,7 +416,7 @@ def test_enable_of_a_demo_account_is_refused_outside_the_demo_posture(env, monke
     run(env, "--forget")
     u = users(env)
     owner_pw = usersmod.generate_password("owner")
-    owner = u.add_user("owner", owner_pw, "supervisor")  # a supervisor controls the agents of their team
+    owner = u.add_user("owner", owner_pw, "supervisor")
     plain = u.add_user("plain", usersmod.generate_password("plain"), "agent")
     u.disable(plain.id)
     tid = u.create_team("Seed team")
@@ -430,7 +430,7 @@ def test_enable_of_a_demo_account_is_refused_outside_the_demo_posture(env, monke
     r = c.post(f"/api/users/{demo}/enable", headers=h)
     assert r.status_code == 409 and r.json()["error"]["code"] == "demo_posture" and u.status(demo) == "disabled"
     assert (audit_rows(env)[-1]["outcome"], audit_rows(env)[-1]["reason"]) == ("refused", "demo_posture")
-    assert c.post(f"/api/users/{plain.id}/enable", headers=h).status_code == 200  # a non-demo account is not affected
+    assert c.post(f"/api/users/{plain.id}/enable", headers=h).status_code == 200
     monkeypatch.delenv("SYNAPSE_ENV")
     assert c.post(f"/api/users/{demo}/enable", headers=h).status_code == 200 and u.status(demo) == "active"
 
@@ -453,8 +453,8 @@ def test_a_failed_rotate_leaves_the_roster_holding_the_secrets_in_effect(env, mo
     assert "OperationalError" in err and "disk I/O" not in err and "run the same command again" in err
     after, u = roster(env), users(env)
     if fail_at == 1:
-        assert (env / "roster.md").read_text() == before  # nothing changed: the old roster is intact
-    for n in ACTIVE:  # every password in the roster is the one in effect
+        assert (env / "roster.md").read_text() == before
+    for n in ACTIVE:
         assert u.verify(n, after[n]["password"]), n
     assert after["demo-admin-1"]["password"] != first["demo-admin-1"]["password"] or fail_at == 1
     rows = audit_rows(env)
@@ -467,7 +467,7 @@ def test_a_failed_rotate_leaves_the_roster_holding_the_secrets_in_effect(env, mo
 
 def test_default_roster_dir_not_creatable_refuses_naming_the_path_and_out_and_leaves_no_accounts(env, capsys, monkeypatch):
     ro = env / "ro"
-    ro.mkdir(mode=0o500)  # the container's /app: the app user cannot create secrets/ there
+    ro.mkdir(mode=0o500)
     monkeypatch.chdir(ro)
     try:
         assert cli.main(["seed"]) == 2

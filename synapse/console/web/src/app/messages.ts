@@ -1,6 +1,4 @@
-/** Strings of the app shell and its route guard. */
 export const messages = {
-  /** The sentence for a page that exists but is not one of this person's views. */
   notYourView: "This page is not part of your role's views.",
   switchAccount: 'Switch account',
   signOut: 'Sign out',
@@ -14,6 +12,5 @@ export const messages = {
     agent: 'Take calls on your desk and see your own call history.',
     superuser: 'Manage administrators and people. Read the audit log.',
   },
-  /** Sections come first in this order; any other group follows in the order the server sent. */
   navSections: ['My work', 'Monitor', 'Set up', 'People'],
 } as const;

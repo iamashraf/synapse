@@ -35,7 +35,6 @@ describe('a log that changes height', () => {
     resized();
     expect(scrollTo).toHaveBeenCalled();
 
-    // a scroll event that arrives after the log shrank is not the reader scrolling up; moving up is
     const log = screen.getByRole('log');
     let top = 300;
     Object.defineProperties(log, { scrollHeight: { value: 500 }, clientHeight: { value: 100 }, scrollTop: { get: () => top } });

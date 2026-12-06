@@ -35,14 +35,14 @@ def test_weather_entry_loads_typed(tmp_path):
     c = load(tmp_path, WEATHER)["weather"]
     assert c.retries == 1 and c.description.startswith("Current temperature")
     assert dict(c.typed)["lat"] == Param(pattern="-?[0-9]{1,2}(\\.[0-9]{1,4})?", type="number", description="latitude", minimum=-90, maximum=90)
-    assert dict(c.params) == {"lat": "-?[0-9]{1,2}(\\.[0-9]{1,4})?", "lon": "-?[0-9]{1,3}(\\.[0-9]{1,4})?"}  # the path check is unchanged
+    assert dict(c.params) == {"lat": "-?[0-9]{1,2}(\\.[0-9]{1,4})?", "lon": "-?[0-9]{1,3}(\\.[0-9]{1,4})?"}
     assert dict(c.result) == {"temperature_c": ResultField("current.temperature_2m", "number"), "wind_kmh": ResultField("current.wind_speed_10m", "number")}
 
 
 @pytest.mark.parametrize("change", [
-    {"params": {**WEATHER["params"], "lat": {"type": "number"}}},  # a dict param needs its pattern
+    {"params": {**WEATHER["params"], "lat": {"type": "number"}}},
     {"params": {**WEATHER["params"], "lat": {"pattern": "[0-9]+", "type": "boolean"}}},
-    {"params": {**WEATHER["params"], "lat": {"pattern": "[0-9]+", "minimun": 0}}},  # a typo inside a param never drops a bound silently
+    {"params": {**WEATHER["params"], "lat": {"pattern": "[0-9]+", "minimun": 0}}},
     {"params": {**WEATHER["params"], "lat": {"pattern": "[0-9]+", "decimals": 11}}},
     {"params": {**WEATHER["params"], "lat": {"pattern": "(", "type": "number"}}},
     {"retries": 3}, {"retries": -1}, {"retries": True}, {"timeout": 0.4}, {"timeout": 31},
@@ -71,12 +71,12 @@ def test_a_minimal_entry_takes_the_defaults(tmp_path):
     assert c.retries == 1 and c.result == () and c.description == "" and c.data_class == "customer_data"
 
 
-def test_a_bare_regex_param_stops_start_up(tmp_path):  # one form only: every param says its type, so every tool runs on one path
+def test_a_bare_regex_param_stops_start_up(tmp_path):
     with pytest.raises(ValueError):
         load(tmp_path, {**PLAIN, "params": {"cid": "C[0-9]{4}"}})
 
 
-def test_unknown_keys_are_ignored(tmp_path):  # the entry stays open to new optional fields (auth is not built)
+def test_unknown_keys_are_ignored(tmp_path):
     assert load(tmp_path, {**PLAIN, "auth": {"kind": "bearer"}})["crm"] == load(tmp_path, PLAIN)["crm"]
 
 
@@ -88,6 +88,6 @@ def test_retries_default_to_one(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["model_config", "model_dump", "json", "copy", "_x", "Lat", "x-y"])
-def test_param_names_are_plain_names_a_model_can_hold(tmp_path, name):  # model_config would be dropped and fill the URL with config text
+def test_param_names_are_plain_names_a_model_can_hold(tmp_path, name):
     with pytest.raises(ValueError):
         load(tmp_path, {**PLAIN, "path": f"/c/{{{name}}}", "params": {name: {"pattern": "[0-9]+", "type": "integer"}}})

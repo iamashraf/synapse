@@ -10,11 +10,7 @@ type Frame = Record<string, unknown>;
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
-/**
- * Maps one gateway SSE frame to page events. `message` and `state` (state, channel, reason) exist on call-state today.
- * The extra `state` fields (verification, expect, queue_position, eta_minutes, on, attempts_left) are the
- * planned B9 shape: a frame without them still parses.
- */
+/** Maps one gateway SSE frame to page events. A `state` frame missing the optional fields (verification, expect, queue_position, eta_minutes, on, attempts_left) still parses. */
 export function mapFrame(name: string, raw: string): TransportEvent[] {
   let data: Frame;
   try {
@@ -59,7 +55,7 @@ export function mapFrame(name: string, raw: string): TransportEvent[] {
   if (state === 'secret_wrong') out.push({ type: 'secret_error', reason: 'wrong', ...(left === undefined ? {} : { attemptsLeft: left }) });
   else if (state === 'secret_dead') out.push({ type: 'secret_error', reason: 'dead' });
   else if (state === 'person_joined') out.push({ type: 'agent', state: 'joined', name: 'A colleague' }); // never a name from the frame
-  else if (state === 'person_left' || state === 'ai' || state === 'voice_leg') out.push({ type: 'agent', state: 'left' }); // 'ai', 'voice_leg': the assistant has the chat, no queue, no person
+  else if (state === 'person_left' || state === 'ai' || state === 'voice_leg') out.push({ type: 'agent', state: 'left' });
   else if (state === 'queued') {
     const position = num(data['queue_position']);
     const eta = num(data['eta_minutes']);

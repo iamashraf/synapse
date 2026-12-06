@@ -14,47 +14,45 @@ from synapse.workers.confirm import ConfirmedAction
 from synapse.workers.review_hold import ReviewHold
 from synapse.workers.flow_engine import confirm_over_without_engine
 
-# shortcut: plain HTTP on loopback; per-call worker token in dispatch metadata
 log = logging.getLogger(__name__)
-STATUS_WAIT = 3.0  # seconds to re-read a card's status after the freeze request timed out
+STATUS_WAIT = 3.0
 
 
 async def held_for_review(context, r: dict, card: str, kind: str, last4: str):
-    """A request call-state holds for a colleague's review: hold the caller until a person decides. -> the (card, kind, last4)
-    to read back (an edit names another of the caller's cards), or None when it will not run: the fixed line is said here.
-    Without a `review` in the answer nothing is held and the request goes on as before."""
+    """A request call-state holds for a colleague's review: hold the caller until a person decides. Returns the (card, kind,
+    last4) to read back (an edit names another of the caller's cards), or None when it will not run: the fixed line is said
+    here. Without a `review` in the answer nothing is held."""
     if "review" not in r:
         return card, kind, last4
     deps, engine = context.userdata, context.userdata.engine
     try:
         out = await ReviewHold(deps.client, r["review"]["id"], float(r["review"]["deadline_in"]))
-    except Exception as e:  # the hold task failed: nothing runs without call-state's approval, so say the safe line
+    except Exception as e:  # nothing runs without call-state's approval
         log.warning("call %s: review hold failed: %s", deps.call_id, type(e).__name__)
         out = {"state": "timeout"}
-    if engine is not None:  # a decision moved the position in call-state (review step -> confirm step): read it again
+    if engine is not None:
         try:
             d = await deps.client.get_flow()
             if "refused" not in d:
                 await engine.observed(d)
         except Exception as e:
             log.warning("call %s: flow not read after the review: %s", deps.call_id, type(e).__name__)
-    if getattr(deps, "fault", None) is not None:  # a fault handed the call to a person meanwhile: nothing runs, nothing is said
+    if getattr(deps, "fault", None) is not None:
         return None
     state = out.get("state")
     if state in ("approved", "edited") and out.get("card") and out.get("kind"):
         return out["card"], out["kind"], out.get("last4", last4)
-    if state == "superseded":  # a person took the call, or the call moved on: nothing runs, and the assistant says nothing over them
+    if state == "superseded":
         return None
     context.session.say({"rejected": lines.review_rejected(), "cancelled": lines.review_cancelled()}.get(state, lines.review_timeout()))
     return None
 
 
-MAX_CORRECTIONS = 3  # call-state's FIX_LIMIT: each correction is read back to the caller once more
+MAX_CORRECTIONS = 3  # call-state's FIX_LIMIT
 
 
 async def corrected(client, call_id: str):
-    """The card a person corrected the pending action to, as (card, kind, last4); None when it cannot be read (the confirmation
-    then ends with nothing done). Read through the call record's correction id and the review route the hold uses."""
+    """The card a person corrected the pending action to, as (card, kind, last4); None when it cannot be read."""
     try:
         rid = ((await client.get_record()).get("correction") or {}).get("id")
         out = await client.review(rid) if isinstance(rid, str) else None
@@ -72,8 +70,7 @@ def held_by_person(r) -> bool:
 
 
 async def _release_confirm(client, engine) -> None:
-    """A timed-out request may still have moved call-state to its confirm step: tell it the confirmation failed (only
-    while it shows that step; confirm_over* swallow their own errors)."""
+    """A timed-out request may still have moved call-state to its confirm step: tell it the confirmation failed."""
     if engine is not None:
         await engine.confirm_over("failed")
     else:
@@ -85,13 +82,12 @@ class LostCard(AccountTools, SynapseAgent):
 
     def __init__(self, **kw):
         super().__init__(**kw)
-        self._asked: set[str | tuple[str, str]] = set()  # cards a freeze (or ("order", card)) was requested for this turn: confirmed once
+        self._asked: set[str | tuple[str, str]] = set()  # cards a freeze (or ("order", card)) was requested for this turn
         self._dropped = self._told = False  # this turn's later requests were dropped (and the caller told)
         self._cards: str | None = None  # the cards text for the instructions; None until fetched for this verification
 
     async def _facts(self, tier: str) -> str:
-        """The caller's cards, once per verification (the fetch is an audited list_cards). A failed fetch leaves the
-        text empty and is not retried: the verification fact is still told and the model can call list_cards."""
+        """The caller's cards, once per verification. A failed fetch leaves the text empty and is not retried."""
         if tier == "unverified":
             self._cards = None
             return ""
@@ -100,12 +96,12 @@ class LostCard(AccountTools, SynapseAgent):
             try:
                 r = await asyncio.wait_for(self.session.userdata.client.list_cards(), STATUS_WAIT)
                 self._cards = "" if "refused" in r else lines.cards_note(r["cards"])
-            except Exception as e:  # the type only
+            except Exception as e:
                 log.warning("call %s: could not fetch the cards: %s", self.session.userdata.call_id, type(e).__name__)
         return self._cards
 
     async def _refresh_cards(self) -> None:
-        """After a freeze: the cards text again, so it shows the new status. Best effort: the freeze is done."""
+        """After a freeze: the cards text again, so it shows the new status. Best effort."""
         self._cards = None
         try:
             await self._tell_verification(llm.ChatContext.empty())
@@ -119,8 +115,8 @@ class LostCard(AccountTools, SynapseAgent):
     def _refusal(self, r):
         why = r["refused"]
         try:
-            hint = self.session.userdata.lines.KEYPAD_HINT  # the channel's wording: a chat has no keypad
-        except (RuntimeError, AttributeError):  # an agent that is not running (the eval fixtures and unit tests build the refusal text)
+            hint = self.session.userdata.lines.KEYPAD_HINT
+        except (RuntimeError, AttributeError):
             hint = lines.KEYPAD_HINT
         return f"Refused: {why}. " + (hint if "unverified" in why else "Do not retry; explain to the caller.")
 
@@ -145,15 +141,14 @@ class LostCard(AccountTools, SynapseAgent):
         Args:
             card: the card handle from list_cards, for example card-1
         """
-        if not self._claim_turn("action"):  # a transfer started this turn: nothing is asked or read back
+        if not self._claim_turn("action"):
             raise StopResponse()
-        if card in self._asked:  # the same card twice in one turn: one confirmation
+        if card in self._asked:
             raise StopResponse()
         self._asked.add(card)
-        # one confirmation at a time per call: a second request waits here, so call-state's single pending entry is
-        # never overwritten. `async with` frees the lock on every exit: an error, a timeout, an interruption, a handoff.
+        # one confirmation at a time per call: call-state has a single pending entry
         async with context.userdata.freeze_lock:
-            if self._dropped:  # the caller did not answer the earlier question: this one is not asked
+            if self._dropped:
                 if not self._told:
                     self._told = True
                     context.session.say(context.userdata.lines.FREEZE_OTHER_DROPPED)
@@ -162,7 +157,7 @@ class LostCard(AccountTools, SynapseAgent):
 
     async def _freeze(self, context, card: str) -> str | ToolResult:
         client, engine = context.userdata.client, context.userdata.engine
-        fl = {} if engine is None else {"flow": True}  # the answers then carry the new position
+        fl = {} if engine is None else {"flow": True}
 
         async def seen(call):
             r = await call
@@ -170,12 +165,12 @@ class LostCard(AccountTools, SynapseAgent):
                 await engine.observed(r["flow"])
             return r
         try:
-            async with self.checking(context):  # the service request only: the confirmation below speaks no filler
+            async with self.checking(context):
                 r = await seen(client.request_freeze(card, **fl))
         except Exception as e:
             await _release_confirm(client, engine)
             bank_down(context, e)
-        if r.get("refused") == "already frozen":  # said by code, as the other freeze lines are; the model says no more
+        if r.get("refused") == "already frozen":
             context.session.say(context.userdata.lines.FREEZE_ALREADY)
             raise StopResponse()
         if held_by_person(r):
@@ -183,20 +178,20 @@ class LostCard(AccountTools, SynapseAgent):
         if "refused" in r:
             return self._refusal(r)
         if (picked := await held_for_review(context, r, card, r["kind"], r["last4"])) is None:
-            raise StopResponse()  # rejected, timed out or cancelled: said by code, nothing was frozen
+            raise StopResponse()
         card, kind, last4 = picked
 
         async def freeze():
             try:
                 return await seen(client.freeze_card(card, **fl))
-            except Exception as e:  # a timeout or lost connection: the bank may have frozen it. Ask it, once.
+            except Exception as e:
                 log.warning("call %s: freeze request failed: %s", context.userdata.call_id, type(e).__name__)
                 return {"late": await self._status(client, card)}
-        over: str | None = "failed"  # what call-state is told if the confirmation ends without a freeze (None: a freeze ran)
+        over: str | None = "failed"  # what call-state is told if the confirmation ends without a freeze (None: it ran)
         try:
-            try:  # readback refuses a kind or last 4 that is not plain data: then nothing is read and nothing is frozen
+            try:
                 playing = None if engine is None else engine.entered_after(context.userdata.lines.readback(kind, last4))
-                for _ in range(MAX_CORRECTIONS + 1):  # a colleague corrected the card: the yes for the old one was refused, ask again
+                for _ in range(MAX_CORRECTIONS + 1):
                     outcome = await ConfirmedAction(context.userdata.lines.readback(kind, last4), lambda: seen(client.confirm_freeze(card, **fl)), freeze,
                                                     decide=lambda text: answer(text, kind, last4), ask_again=context.userdata.lines.FREEZE_ASK_AGAIN,
                                                     channel=context.userdata.channel, on_playing=playing)
@@ -204,39 +199,37 @@ class LostCard(AccountTools, SynapseAgent):
                         break
                     card, kind, last4 = fixed
                     context.session.say(lines.detail_corrected())
-            except Exception as e:  # no read-back, or the task failed or was cancelled: nothing was frozen
+            except Exception as e:
                 log.warning("call %s: freeze confirmation failed: %s", context.userdata.call_id, type(e).__name__)
                 context.session.say(context.userdata.lines.FREEZE_FAILED)
                 raise StopResponse()
-            if outcome.result is None:  # no yes: said no, was unclear twice, stayed silent, or the read-back was cut off
-                self._dropped = not outcome.decided  # no answer: the other cards waiting are not asked
+            if outcome.result is None:
+                self._dropped = not outcome.decided
                 over = "no" if outcome.decided else "unclear"
-                if getattr(context.userdata, "mode", "active") == "passive":  # a person took the call and the read-back was cut: they handle it
+                if getattr(context.userdata, "mode", "active") == "passive":
                     raise StopResponse()
                 context.session.say(context.userdata.lines.FREEZE_NOT_CONFIRMED)
                 raise StopResponse()
-            if "late" in outcome.result:  # the request timed out after a yes: say what the bank says is true
+            if "late" in outcome.result:
                 context.session.say({"frozen": context.userdata.lines.FREEZE_DONE_LATE, "active": context.userdata.lines.FREEZE_FAILED}
                                     .get(outcome.result["late"], context.userdata.lines.FREEZE_UNKNOWN))
                 if outcome.result["late"] == "frozen":
                     await self._refresh_cards()
-                else:  # not known to be frozen: do not keep telling the model the old status; the next turn fetches again
+                else:
                     self._cards = None
                 raise StopResponse()
-            if held_by_person(outcome.result):  # a person took the call during the read-back: nothing ran, they handle it
+            if held_by_person(outcome.result):
                 raise StopResponse()
-            if "refused" in outcome.result:  # the bank refused after a yes, or was down: said by code, the model says no more
+            if "refused" in outcome.result:
                 context.session.say(context.userdata.lines.FREEZE_FAILED)
                 raise StopResponse()
             over = None
-            # said by code, as the read-back was; the result is for the history, and asks for no model reply
             context.session.say(context.userdata.lines.frozen_line(kind, last4))
             await self._refresh_cards()
             return ToolResult(f"The {kind} card ending {last4} was frozen and the system has already told the caller. "
                               "Do not repeat it.", reply_required=False)
         finally:
-            # every way the confirmation can end, while the freeze lock is still held, so the next request finds the agent
-            # step. Only while call-state still shows the confirm step: after a yes it moved the position itself.
+            # while the freeze lock is held, so the next request finds the agent step
             if over is not None:
                 if engine is not None:
                     await engine.confirm_over(over)
@@ -255,8 +248,7 @@ class LostCard(AccountTools, SynapseAgent):
 
     @staticmethod
     async def _status(client, card: str) -> str | None:
-        """The card's status through the existing list_cards path (verified, audited, under call-state's lock); None
-        when it cannot be read in STATUS_WAIT seconds."""
+        """The card's status through list_cards; None when it cannot be read in STATUS_WAIT seconds."""
         try:
             r = await asyncio.wait_for(client.list_cards(), STATUS_WAIT)
             return next(c["status"] for c in r["cards"] if c["card"] == card)
@@ -278,9 +270,9 @@ class LostCard(AccountTools, SynapseAgent):
                 return self._refusal({"refused": "call locked"})
             async with self.checking(context):
                 entries = await context.userdata.memory.recall(query)
-            log.info("call %s: recall_memory returned %d entries", context.userdata.call_id, len(entries))  # a count only
+            log.info("call %s: recall_memory returned %d entries", context.userdata.call_id, len(entries))
             return format_memory(entries)
-        except httpx.HTTPStatusError as e:  # the service refuses an unverified caller with 403 "caller not verified"
+        except httpx.HTTPStatusError as e:
             if e.response.status_code == 403 and "not verified" in e.response.text:
                 return self._refusal({"refused": "caller unverified"})
             if e.response.status_code == 403 and "call locked" in e.response.text:
@@ -300,11 +292,11 @@ class LostCard(AccountTools, SynapseAgent):
         """
         if not self._claim_turn("action"):
             raise StopResponse()
-        if ("order", card) in self._asked:  # the same card twice in one turn: one confirmation (a freeze of it is another)
+        if ("order", card) in self._asked:
             raise StopResponse()
         self._asked.add(("order", card))
         async with context.userdata.freeze_lock:  # one confirmation at a time per call: call-state holds one pending record
-            if self._dropped:  # as request_freeze: the caller did not answer the earlier question, so this one is not asked
+            if self._dropped:
                 if not self._told:
                     self._told = True
                     context.session.say(context.userdata.lines.ORDER_OTHER_DROPPED)
@@ -327,7 +319,7 @@ class LostCard(AccountTools, SynapseAgent):
         except Exception as e:
             await _release_confirm(client, engine)
             bank_down(context, e)
-        if r.get("refused") == "already ordered":  # said by code, as FREEZE_ALREADY; the model says no more
+        if r.get("refused") == "already ordered":
             context.session.say(context.userdata.lines.ORDER_ALREADY)
             raise StopResponse()
         if held_by_person(r):
@@ -335,7 +327,7 @@ class LostCard(AccountTools, SynapseAgent):
         if "refused" in r:
             return self._refusal(r)
         if (picked := await held_for_review(context, r, card, r["kind"], r["last4"])) is None:
-            raise StopResponse()  # rejected, timed out or cancelled: said by code, nothing was ordered
+            raise StopResponse()
         card, kind, last4 = picked
         over: str | None = "failed"  # what call-state is told if the confirmation ends without an order (None: it ran)
         try:
@@ -345,10 +337,10 @@ class LostCard(AccountTools, SynapseAgent):
                 async def order():
                     try:
                         return await seen(client.order_card(card, **fl))
-                    except Exception as e:  # a timeout or lost connection: the bank may have ordered it. Ask it, once.
+                    except Exception as e:
                         log.warning("call %s: order request failed: %s", context.userdata.call_id, type(e).__name__)
                         return {"late": await self._ordered(client, card)}
-                for _ in range(MAX_CORRECTIONS + 1):  # a colleague corrected the card: the yes for the old one was refused, ask again
+                for _ in range(MAX_CORRECTIONS + 1):
                     outcome = await ConfirmedAction(lines.order_readback(kind, last4), lambda: seen(client.confirm_order_card(card, **fl)), order,
                                                     decide=lambda t: answer(t, kind, last4), ask_again=lines.action_ask_again(),
                                                     on_playing=playing)
@@ -356,21 +348,21 @@ class LostCard(AccountTools, SynapseAgent):
                         break
                     card, kind, last4 = fixed
                     context.session.say(lines.detail_corrected())
-            except Exception as e:  # no read-back, or the task failed or was cancelled: nothing was ordered
+            except Exception as e:
                 log.warning("call %s: order confirmation failed: %s", context.userdata.call_id, type(e).__name__)
                 context.session.say(lines.action_failed())
                 raise StopResponse()
             if outcome.result is None:
-                self._dropped = not outcome.decided  # no answer: the other cards waiting are not asked
+                self._dropped = not outcome.decided
                 over = "no" if outcome.decided else "unclear"
-                if getattr(context.userdata, "mode", "active") == "passive":  # a person took the call and the read-back was cut: they handle it
+                if getattr(context.userdata, "mode", "active") == "passive":
                     raise StopResponse()
                 context.session.say(lines.action_not_confirmed())
                 raise StopResponse()
-            if held_by_person(outcome.result):  # a person took the call during the read-back: nothing ran, they handle it
+            if held_by_person(outcome.result):
                 raise StopResponse()
             late = outcome.result.get("late", "ran")
-            if late is None:  # the request timed out after a yes and the bank could not be asked: say so, not "failed"
+            if late is None:
                 context.session.say(lines.order_unknown())
                 raise StopResponse()
             if "refused" in outcome.result or late is False:
@@ -381,7 +373,7 @@ class LostCard(AccountTools, SynapseAgent):
             return ToolResult(f"The replacement for the {kind} card ending {last4} was ordered and the system has already "
                               "told the caller. Do not repeat it.", reply_required=False)
         finally:
-            if over is not None:  # only while call-state still shows the confirm step: after a yes it moved the position itself
+            if over is not None:
                 if engine is not None:
                     await engine.confirm_over(over)
                 else:

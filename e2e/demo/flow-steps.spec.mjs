@@ -1,8 +1,5 @@
 // Demo flow-steps: narrated, one seat (admin). The step kinds of a flow in the editor: an AI step with the knowledge search, a confirm that guards a state
 // change, an action, and a hand to a person. The live check refuses a route that reaches the action without a confirmed yes (unsaved, undone); the publish
-// gate walks every route. Storyboard: demos/flow-steps/README.md. Written against the current console (features/flows), not run live.
-// Rescoped from the plan ("each step proven by a test call"): a test call to the confirm step would freeze a demo card and one to the escalate step needs a
-// person at a desk, so the proof is the live check and the gate's route walk (no model call, no customer). See the README.
 // SEEDS (API, flows/ backed up first, logged in writes.json): bd05_steps, a copy of the lost-card starter, as a candidate. The take PUBLISHES it from the
 // bar (the gate runs) and leaves it published and bound to no phone number. A retake seeds a new candidate on top.
 // Refuses without DEMO_CONFIRM=1 and DEMO_FLOWS_DIR (the live stack's flows/).
@@ -33,8 +30,7 @@ test(`${ID} knowledge, confirm and hand-to-a-person steps, the live check and th
     await expect(noProblems(page)).toBeVisible({ timeout: 15000 });
     const canvas = page.getByRole('group', { name: 'Flow canvas' });
     const step = (id) => canvas.getByRole('button', { name: new RegExp(`^${id}, `) });
-    // a beat whose action moves the layout (the dock opens, the toolbar shifts) drops the spotlight first and lights the result where it now is
-    const relight = async (change, target) => { await clearPointer(page); await change(); await pointAt(page, target, { pad: 3 }); }; // tight: dock rows and toolbar pills sit close together
+    const relight = async (change, target) => { await clearPointer(page); await change(); await pointAt(page, target, { pad: 3 }); };
     await n.marker();
 
     await n.point('title', canvas, { hold: 600 });
@@ -51,12 +47,11 @@ test(`${ID} knowledge, confirm and hand-to-a-person steps, the live check and th
 
     await n.show('action', step('freeze'), async () => {
       await selectStep(page, 'freeze_confirm'); await stepTab(page, 'Connections');
-      await expect(connection(page, 'yes', 'freeze')).toBeVisible(); // the only way in is a confirmed yes
+      await expect(connection(page, 'yes', 'freeze')).toBeVisible();
       await selectStep(page, 'freeze'); await stepTab(page, 'Parameters');
       await expect(field(page, 'Action')).toHaveValue('freeze_card');
     }, { actAt: 1800, hold: 1200 });
 
-    // the guard: help's timeout goes straight to the freeze (unsaved, undone below)
     await selectStep(page, 'help'); await stepTab(page, 'Connections');
     await n.show('guard', inspector(page), async () => {
       await inspector(page).getByRole('button', { name: 'Delete edge timeout to bye' }).click();
@@ -71,7 +66,7 @@ test(`${ID} knowledge, confirm and hand-to-a-person steps, the live check and th
     const refusal = inspector(page).getByText(/changes state and is reachable without a confirmed yes/);
     await expect(refusal).toBeVisible({ timeout: 15000 });
     await expect(saveButton(page)).toHaveAttribute('aria-disabled', 'true');
-    await n.point('blocked', inspector(page).locator('ul.flows-inspector-issues'), { hold: 1800, pad: 3 }); // both errors, not the first line only
+    await n.point('blocked', inspector(page).locator('ul.flows-inspector-issues'), { hold: 1800, pad: 3 });
 
     await n.show('undo', page.getByRole('button', { name: 'Undo, Ctrl+Z' }), () => relight(async () => {
       for (let i = 0; i < 2; i += 1) await page.getByRole('button', { name: 'Undo, Ctrl+Z' }).click();

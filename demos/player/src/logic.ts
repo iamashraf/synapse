@@ -50,7 +50,6 @@ export function targetKind(el: EventTarget | null): Target {
   if (!(el instanceof HTMLElement)) return 'other';
   if (el instanceof HTMLVideoElement) return 'video';
   if (el instanceof HTMLSelectElement) return 'select';
-  // The seek slider's own arrow step is 0.1 s, so the player takes its keys (5 s); the volume slider keeps its arrows.
   if (el instanceof HTMLInputElement && el.type === 'range') return el.getAttribute('aria-label') === 'Seek' ? 'other' : 'range';
   if (el instanceof HTMLInputElement) return el.type === 'checkbox' ? 'button' : 'text';
   if (el instanceof HTMLTextAreaElement || el.isContentEditable) return 'text';

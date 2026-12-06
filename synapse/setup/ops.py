@@ -29,7 +29,7 @@ def _run(ctx: Ctx, argv: list[str], what: str, **kw) -> RunResult:
         return ctx.run(argv, **kw)
     except subprocess.TimeoutExpired:
         return RunResult(1, f"{what} timed out\n")
-    except OSError as e:  # podman, sh or the venv python is missing
+    except OSError as e:
         return RunResult(1, f"{what} could not run: {e.strerror or type(e).__name__}\n")
 
 
@@ -52,7 +52,7 @@ def run_status(args, ctx: Ctx) -> int:
 
 def run_seed(args, ctx: Ctx) -> int:
     r = _run(ctx, stack_argv(ctx.paths, "seed", *(["--rotate"] if args.rotate else [])), "stack.sh seed", env={**os.environ, "STACK_DEMO": "1"})
-    _show(ctx, r)  # stack.sh already withholds the credentials
+    _show(ctx, r)
     return r.rc
 
 

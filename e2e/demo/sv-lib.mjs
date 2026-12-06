@@ -1,4 +1,4 @@
-// Helpers shared by the supervisor-area demo specs (26 to 34, 36). Area-owned: the shared kit is not touched. Pure parts are tested in e2e/tests/sv-lib.test.mjs.
+// Helpers shared by the supervisor-area demo specs. Pure parts are tested in e2e/tests/sv-lib.test.mjs.
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fixtureRunOk } from './narrate.mjs';
@@ -16,7 +16,6 @@ export function guard(opts) {
   if (!guardOk({ ...opts, confirm: process.env.DEMO_CONFIRM })) throw new Error('refused: this drives the live console' + (opts.caller ? ' and the live caller page' : '') + '. Set DEMO_CONFIRM=1.');
 }
 
-// ids that are in `after` but not in `before`
 export const newIds = (before, after) => after.filter((id) => !before.includes(id));
 
 // Before the first write: copy flows/ (the live stack writes it) to <dir>/flows-backup and start <dir>/writes.json. These demos never write flows; the copy is a safety net.
@@ -40,7 +39,7 @@ export async function putJson(context, consoleUrl, path, csrf, data) {
   if (!r.ok()) throw new Error(`PUT ${path} answered ${r.status()}`);
   return r.json();
 }
-const IGNORE_LIVE = (process.env.DEMO_IGNORE_LIVE ?? '').split(',').filter(Boolean); // ids of an orphan chat that nobody can end (a chat with no accepted line is never idled out)
+const IGNORE_LIVE = (process.env.DEMO_IGNORE_LIVE ?? '').split(',').filter(Boolean);
 export const liveIds = async (context, consoleUrl) => (await getJson(context, consoleUrl, '/api/calls?state=live')).items.map((c) => c.id).filter((id) => !IGNORE_LIVE.includes(id));
 
 // The first ended call that passes `filter` (a plain check on the list row, free) and then `accept(call)` (may read per call, so capped at `max` and an error counts as no). DEMO_CALL_ID overrides. Throws a plain message when none.
@@ -51,7 +50,6 @@ export async function pickEnded(context, consoleUrl, { filter = () => true, acce
   throw new Error(`no ${what} found: run demo 01 or 02 first, or set DEMO_CALL_ID`);
 }
 
-// Agent desk helpers (the Ready / Away / Offline toggle is a Segmented group of buttons with aria-pressed)
 export const presenceBtn = (page, name) => page.getByRole('button', { name, exact: true });
 export async function setReady(page) {
   await presenceBtn(page, 'Ready').click();
@@ -72,18 +70,17 @@ export async function setAway(page) {
   await page.getByRole('button', { name: 'Go away', exact: true }).click();
 }
 
-// Caller page chat (CALLER, the live :8901 page). Selectors as in demo 01. A voice-less chat: one or two model calls.
 import { CALLER } from './lib.mjs';
 import { typeSlow } from './ui.mjs';
 export async function openChat(page) {
   await page.goto(CALLER);
-  await page.evaluate(() => { document.documentElement.style.zoom = '0.75'; }); // CSSOM is allowed by the page's CSP
-  const tab = page.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
+  await page.evaluate(() => { document.documentElement.style.zoom = '0.75'; });
+  const tab = page.getByRole('tab', { name: 'Chat with us' });
   if (await tab.count()) await tab.click();
   await page.getByRole('region', { name: 'Chat with us' }).waitFor();
 }
 export async function chatSend(page, text) { await page.locator('#msg').click(); await typeSlow(page, text); await page.keyboard.press('Enter'); }
-export async function endChat(page) { // the header button, then the confirm in the alert
+export async function endChat(page) {
   await page.getByRole('button', { name: 'End chat', exact: true }).first().click();
   await page.getByRole('alert').filter({ hasText: 'End this chat?' }).getByRole('button', { name: 'End chat' }).click();
 }

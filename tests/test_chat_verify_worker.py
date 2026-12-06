@@ -104,7 +104,7 @@ class Rig:
             return rows
         call = self.app.state.calls[self.cid]
         kept = repr(call).replace(call["keypad_hash"], "<hash>").replace(call["worker_hash"], "<hash>")
-        kept = re.sub(r"\b1\d{9}(\.\d+)?\b", "<epoch>", kept)  # hashes of random tokens and clock readings can spell a year or the code
+        kept = re.sub(r"\b1\d{9}(\.\d+)?\b", "<epoch>", kept)
         return rows + kept + (self.tmp / "a.jsonl").read_text()
 
 
@@ -116,7 +116,7 @@ def rig_test(fn=None, *, lifetime=None, tick=None):
         caplog.set_level(logging.DEBUG)
         if lifetime:
             monkeypatch.setattr(chat_verify, "LIFETIME", lifetime)
-        if tick:  # before the rig starts: the gate reads TICK for its first wait as soon as it has asked
+        if tick:
             monkeypatch.setattr(chat_verify, "TICK", tick)
 
         async def go():
@@ -140,7 +140,7 @@ async def test_id_dob_and_code_verify_and_no_secret_leaves_the_gate(r, caplog):
     await r.asked(V.ASK_DOB)
     await r.type(DOB_TEXT)
     await r.asked(V.ASK_CODE)
-    assert r.tier() == "unverified"  # the date alone never gives strong_verified
+    assert r.tier() == "unverified"
     code = r.code()
     await r.type(code)
     assert await r.task == "verified: strong_verified" and r.tier() == "strong_verified"
@@ -149,8 +149,8 @@ async def test_id_dob_and_code_verify_and_no_secret_leaves_the_gate(r, caplog):
         assert secret not in r.everywhere(state=False) + caplog.text, secret
     for secret in (DOB.isoformat(), DOB_TEXT, str(DOB.year), code):
         assert secret not in r.everywhere() + caplog.text, secret
-    assert r.app.state.chat_raw == {} and "chat_expect" not in r.app.state.calls[r.cid]  # nothing kept, no ask left open
-    assert (await r.type("my pin is 4821")).status_code == 422  # the gate is over: a number is refused again
+    assert r.app.state.chat_raw == {} and "chat_expect" not in r.app.state.calls[r.cid]
+    assert (await r.type("my pin is 4821")).status_code == 422
 
 
 @rig_test
@@ -182,7 +182,7 @@ async def test_the_code_step_alone_never_verifies_and_the_gate_times_out(r, capl
     await r.type(DOB_TEXT)
     await r.asked(V.ASK_CODE)
     assert await r.task == NOT_VERIFIED and r.tier() == "unverified"
-    assert "chat_expect" not in r.app.state.calls[r.cid]  # the ask is closed on the way out
+    assert "chat_expect" not in r.app.state.calls[r.cid]
 
 
 @rig_test
@@ -203,7 +203,7 @@ async def test_three_unreadable_ids_is_refused_and_asks_again_between(r, caplog)
 @rig_test
 async def test_a_message_with_no_raw_after_a_restart_is_a_miss(r, caplog):
     await r.http.post(f"/calls/{r.cid}/messages", json={"text": "C1001"}, headers={"X-Keypad-Token": r.call["keypad_token"]})
-    r.app.state.chat_raw.clear()  # call-state restarted: the memory-only text is gone
+    r.app.state.chat_raw.clear()
     for ev in await r.client.chat_inbound(0, 1):
         await r.reader.handle(ev)
     await r.asked(V.ID_RETRY)
@@ -253,7 +253,7 @@ def test_a_diverted_typed_secret_makes_no_model_call_and_no_history_item(tmp_pat
     c = Chat(tmp_path, [say("hello there", "Hi, how can I help?")])
     c.start()
     try:
-        c.tasks[1].cancel()  # the plain reader: replace it with one that has the gate
+        c.tasks[1].cancel()
         posts = []
         gate = ChatVerifyGate(c.cs, lambda who, text: posts.append((who, text)) or True)
         c.reader = ChatReader(c.cs, c.h.session, lambda w, t: c.queue.put_nowait((w, t)) or True, gate=gate)
@@ -264,7 +264,7 @@ def test_a_diverted_typed_secret_makes_no_model_call_and_no_history_item(tmp_pat
             gate_task = asyncio.create_task(gate.run())
             while gate.step != "id":
                 await asyncio.sleep(0.01)
-            start_items = len(c.h.session.history.items)  # the agent's own opening lines
+            start_items = len(c.h.session.history.items)
             r = await c.h.http.post(f"/calls/{c.cid}/messages", json={"text": "C1001"}, headers={"X-Keypad-Token": c.call["keypad_token"]})
             assert r.status_code == 200
             for _ in range(200):
@@ -282,8 +282,8 @@ def test_a_diverted_typed_secret_makes_no_model_call_and_no_history_item(tmp_pat
             await asyncio.gather(reader_task, gate_task, return_exceptions=True)
             return n_before, items_before - start_items
         n_before, items_before = run(go())
-        assert n_before == 0 and items_before == 0  # the diverted turn: no model request, no history item
-        assert len(c.h.llm.requests) == 1  # the ordinary message after it
+        assert n_before == 0 and items_before == 0
+        assert len(c.h.llm.requests) == 1
         assert "C1001" not in repr([r.items for r in c.h.llm.requests]) + repr(c.h.session.history.items)
         assert ("caller", V.HELD["id"]) in posts
     finally:
@@ -306,12 +306,12 @@ async def test_a_typed_id_reaches_the_gate_even_when_the_row_wakes_the_poll_befo
 
     def slow(*a, **k):
         row = real(*a, **k)
-        time.sleep(0.3)  # the thread is descheduled right after the insert and its wake
+        time.sleep(0.3)
         return row
     store.add_inbound_chat = slow
     reader = asyncio.create_task(r.reader.run())
     try:
-        await asyncio.sleep(0.2)  # the poll is parked
+        await asyncio.sleep(0.2)
         await r.http.post(f"/calls/{r.cid}/messages", json={"text": "C1001"}, headers={"X-Keypad-Token": r.call["keypad_token"]})
         await r.asked(V.ASK_DOB)
     finally:
@@ -321,7 +321,7 @@ async def test_a_typed_id_reaches_the_gate_even_when_the_row_wakes_the_poll_befo
 
 @rig_test(tick=0.05)
 async def test_the_gate_ends_when_the_page_verifies_through_the_caller_routes(r, caplog):
-    """Symptom A: the page's own verify calls complete the verification; the gate was waiting for an ID message."""
+    """The page's own verify calls complete the verification; the gate does not wait for an ID message."""
     post = page_verify(r)
     assert await post("start", {"customer_id": "C1001", "dob": DOB.isoformat()}) == {"sent": True}
     assert await post("code", {"code": r.code()}) == {"verified": True}
@@ -330,7 +330,7 @@ async def test_the_gate_ends_when_the_page_verifies_through_the_caller_routes(r,
     assert "chat_expect" not in call and r.gate.step is None
 
 
-@rig_test(tick=60)  # the gate does not poll in this test: the call-state side alone must close the ask
+@rig_test(tick=60)
 async def test_a_page_verified_call_takes_the_next_message_as_plain_chat_not_as_an_id(r, caplog):
     """Right after the page's verify/code succeeds, before the gate has looked: the ask is already closed in call-state."""
     post = page_verify(r)
@@ -342,12 +342,12 @@ async def test_a_page_verified_call_takes_the_next_message_as_plain_chat_not_as_
 
 @rig_test(lifetime=2)
 async def test_a_code_that_could_not_be_sent_ends_with_the_down_line_and_asks_for_no_code(r, caplog):
-    r.app.state.bank.execute("UPDATE customers SET contact='+44 20 7946 0000' WHERE id='C1001'")  # not a demo phone: never sent
+    r.app.state.bank.execute("UPDATE customers SET contact='+44 20 7946 0000' WHERE id='C1001'")
     await r.type("C1001")
     await r.type(DOB_TEXT)
     assert await r.task == NOT_VERIFIED and ("agent", V.DOWN) in r.posts and ("agent", V.REFUSED) not in r.posts
     assert ("agent", V.ASK_CODE) not in r.posts and "chat_expect" not in r.app.state.calls[r.cid]
-    assert "keypad" not in V.DOWN  # a chat call shows no keypad once the ask is closed (customer ChatPanel: only for expect "pin")
+    assert "keypad" not in V.DOWN
 
 
 @rig_test
@@ -358,7 +358,7 @@ async def test_spoken_id_date_and_code_verify_and_no_secret_leaves_the_gate(r, c
     await r.speak(DOB_TEXT + ".")
     await r.asked(V.ASK_CODE)
     code = r.code()
-    await r.speak(" ".join(code) + ".")  # Whisper writes spoken digits apart, with a full stop
+    await r.speak(" ".join(code) + ".")
     assert await r.task == "verified: strong_verified" and r.tier() == "strong_verified"
     assert [p for p in r.posts if p[0] == "caller"] == [("caller", V.HELD[k]) for k in ("id", "dob", "code")]
     for secret in ("C1001", "1001", "one zero zero one"):

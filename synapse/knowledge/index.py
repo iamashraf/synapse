@@ -1,7 +1,4 @@
-"""In-memory passage index: SQLite FTS5 keyword search and brute-force cosine vectors, both behind an audience filter.
-
-RRF fusion idea from policy-rag (index.py), re-implemented; no code copied.
-"""
+"""In-memory passage index: SQLite FTS5 keyword search and brute-force cosine vectors, both behind an audience filter."""
 import re
 import sqlite3
 import threading

@@ -74,7 +74,6 @@ function HandBackForm({ pending, problem, onSubmit, onClose }: FormProps) {
   const [identity, setIdentity] = useState<'yes' | 'no' | null>(null);
   const lost = usePendingReplies().at(-1);
   const ids = { disposition: useId(), mood: useId(), identity: useId(), hint: useId() };
-  // A topic sits in one list only: ticking it in one list takes it out of the other.
   const toggle = (into: 'done' | 'todo') => (t: HandBackTopic, on: boolean) => {
     const [setIn, setOut] = into === 'done' ? [setDone, setTodo] : [setTodo, setDone];
     setIn((list) => (on ? [...list.filter((x) => x !== t), t] : list.filter((x) => x !== t)));

@@ -12,12 +12,12 @@ OK = {"top_k": 4, "temperature": 0.2, "top_p": None, "citation_required": True}
 
 
 @pytest.fixture
-def env(tmp_path):   # a model that accepts temperature and top_p (a local one)
+def env(tmp_path):
     return Env(tmp_path, retrieval=RetrievalConfig(tmp_path / "knowledge_settings.json", sampling=True))
 
 
 @pytest.fixture
-def claude(tmp_path):   # the default: the model that answers knowledge questions refuses temperature and top_p
+def claude(tmp_path):
     return Env(tmp_path, retrieval=RetrievalConfig(tmp_path / "knowledge_settings.json"))
 
 
@@ -52,7 +52,7 @@ def test_sampling_refused_for_a_model_that_rejects_it(claude, tmp_path, over):
 
 def test_without_sampling_the_rest_still_saves_and_clears_an_old_value(claude, tmp_path):
     p = tmp_path / "knowledge_settings.json"
-    p.write_text(json.dumps({"general_help": {"top_k": 3, "temperature": 0.3}}))   # an old file still loads
+    p.write_text(json.dumps({"general_help": {"top_k": 3, "temperature": 0.3}}))
     assert claude.admin.get(URL).json()["items"][0]["settings"]["temperature"] == 0.3
     assert put(claude.admin, temperature=None).status_code == 200
     assert load_settings(p)["general_help"].temperature is None
@@ -127,7 +127,7 @@ def test_bad_existing_file_refuses_to_overwrite(env, tmp_path):
 
 
 def test_citation_check_comes_before_the_store_read(tmp_path):
-    e = Env(tmp_path, retrieval=RetrievalConfig(None))   # unconfigured store: validation still answers first
+    e = Env(tmp_path, retrieval=RetrievalConfig(None))
     r = put(e.admin, "products_loans", citation_required=False)
     assert r.status_code == 422 and r.json()["error"]["code"] == "citation_mandatory"
     assert rows(e)[-1] == ("retrieval.update", "scope:products_loans", "refused", "citation_mandatory")
@@ -150,6 +150,6 @@ def test_every_reason_the_retrieval_route_audits_is_a_registered_code():
     from synapse.console.audit import REASONS
     calls = [n for n in ast.walk(ast.parse(inspect.getsource(retrieval_api)))
              if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "audit"]
-    emitted = {n.args[5].value for n in calls}   # audit(ctx, actor, action, resource, outcome, reason)
+    emitted = {n.args[5].value for n in calls}
     assert len(calls) == 4 and emitted >= {"ok", "citation_mandatory", "sampling_unsupported"}
     assert emitted <= REASONS

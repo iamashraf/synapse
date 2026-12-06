@@ -86,7 +86,7 @@ def test_raw_schema_tool_receives_run_context_and_the_model_gets_only_declared_m
     w = setup(tmp_path / "a", monkeypatch)
     h = ask(tmp_path, say("x", "You are gold."))
     out = h.tool_outputs()[0]
-    assert "s3cr3t" not in out and "secret" not in out and "4111 1111 1111 1111" not in out  # Review Focus 4
+    assert "s3cr3t" not in out and "secret" not in out and "4111 1111 1111 1111" not in out
     assert '"tier":"gold"' in out and '"visits":7' in out and w.hits == ["/customers/C1001"]
     assert audit_rows(tmp_path / "a")[-1]["reason"] == "tool_ok"
 
@@ -111,7 +111,7 @@ def test_a_404_is_one_fetch_then_tool_unavailable_is_said_and_the_turn_stops(tmp
     w = setup(tmp_path / "a", monkeypatch, ("404 Not Found", "{}"))
     h = ask(tmp_path)
     assert len(w.hits) == 1 and [s.text for s in h.says][-1] == lines.TOOL_UNAVAILABLE
-    assert h.assistant_texts()[-1] == lines.TOOL_UNAVAILABLE  # the model did not improvise after it
+    assert h.assistant_texts()[-1] == lines.TOOL_UNAVAILABLE
     assert audit_rows(tmp_path / "a")[-1]["reason"] == "tool_failed"
 
 
@@ -154,7 +154,7 @@ def test_a_gate_refusal_is_a_fixed_refusal_text_and_no_fetch(tmp_path, monkeypat
     assert audit_rows(tmp_path)[-1]["reason"] == reason
 
 
-def test_a_gate_outage_is_unavailable_not_a_denial(tmp_path, monkeypatch):  # resilience F
+def test_a_gate_outage_is_unavailable_not_a_denial(tmp_path, monkeypatch):
     w = setup(tmp_path, monkeypatch)
 
     class Down:
@@ -169,18 +169,18 @@ def test_a_gate_outage_is_unavailable_not_a_denial(tmp_path, monkeypatch):  # re
     assert {r["outcome"] for r in audit_rows(tmp_path)} == {"error"}
 
 
-def test_a_proxy_closing_mid_handshake_is_audited_and_unavailable(tmp_path, monkeypatch):  # resilience A
+def test_a_proxy_closing_mid_handshake_is_audited_and_unavailable(tmp_path, monkeypatch):
     w = setup(tmp_path, monkeypatch)
 
     async def rude(r, wr):
         await r.readuntil(b"\r\n\r\n")
-        wr.write(b"HTTP/1.1")  # a cut status line: readuntil raises IncompleteReadError
+        wr.write(b"HTTP/1.1")
         await wr.drain()
         wr.close()
     srv = asyncio.run_coroutine_threadsafe(asyncio.start_server(rude, "127.0.0.1", 0), w.loop).result(5)
     monkeypatch.setenv("TOOLS_EGRESS_PROXY", f"127.0.0.1:{srv.sockets[0].getsockname()[1]}")
     assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE
-    assert [(r["outcome"], r["reason"]) for r in audit_rows(tmp_path)] == [("error", "tool_unavailable")]  # a drop is an outage
+    assert [(r["outcome"], r["reason"]) for r in audit_rows(tmp_path)] == [("error", "tool_unavailable")]
 
 
 def test_one_audit_row_and_one_span_per_logical_call_with_kind_reason_attempts(tmp_path, monkeypatch):
@@ -203,7 +203,7 @@ def test_one_audit_row_and_one_span_per_logical_call_with_kind_reason_attempts(t
 
 @pytest.mark.slow
 @pytest.mark.parametrize("typed", [True, False])
-def test_a_slow_connector_call_gets_the_filler_line_with_or_without_a_declared_result(tmp_path, monkeypatch, typed):  # resilience B
+def test_a_slow_connector_call_gets_the_filler_line_with_or_without_a_declared_result(tmp_path, monkeypatch, typed):
     monkeypatch.setenv("SPEECH_FILLER_DELAY", "1.0")
     monkeypatch.delenv("SPEECH_FILLER_VARIANTS", raising=False)
     w = setup(tmp_path / "a", monkeypatch, timeout=5, **({} if typed else {"params": {"cid": {"pattern": "C[0-9]{4}"}}, "result": {}}))
@@ -230,7 +230,6 @@ def test_the_filler_comes_before_tool_unavailable(tmp_path, monkeypatch):
     assert heard.index(h.first_filler()) < heard.index(lines.TOOL_UNAVAILABLE.split(". ")[0] + ".")
 
 
-# --- Task 16: the worker reports outcomes to the breaker
 
 def call_and_report(rt, args=None, call_id="c1"):
     async def go():
@@ -258,7 +257,7 @@ class Gate:
     async def connector_call(self, tool, need, req):
         self.asked.append(req)
         if self.answer is None:
-            raise httpx.ReadTimeout("no answer")  # call-state may have granted (and given the probe slot) before the answer was lost
+            raise httpx.ReadTimeout("no answer")
         return self.answer
 
     async def connector_result(self, tool, outcome, req):
@@ -277,7 +276,7 @@ def test_a_gate_whose_answer_is_lost_releases_its_grant_by_request_id(tmp_path, 
     w = setup(tmp_path, monkeypatch)
     g = Gate(None)
     assert call_and_report(connector_tools.from_env(client=g)) == lines.TOOL_UNAVAILABLE
-    assert g.results == [("cancelled", g.asked[0])] and len(g.asked[0]) == 32 and w.hits == []  # released, never counted
+    assert g.results == [("cancelled", g.asked[0])] and len(g.asked[0]) == 32 and w.hits == []
 
 
 def test_each_logical_call_has_its_own_request_id(tmp_path, monkeypatch):
@@ -290,17 +289,17 @@ def test_each_logical_call_has_its_own_request_id(tmp_path, monkeypatch):
 
 
 def test_an_open_breaker_is_tool_breaker_open_and_tool_unavailable_with_no_fetch(tmp_path, monkeypatch):
-    w = setup(tmp_path / "a", monkeypatch, ("503 Service Unavailable", ""))  # the real default cap (5)
+    w = setup(tmp_path / "a", monkeypatch, ("503 Service Unavailable", ""))
     h = lost_card_harness(tmp_path / "h", start=listed, flows_root=connector_flows(tmp_path / "h"),
                           responses=[call(f"who{i}", "lookup_crm", cid="C1001") for i in range(5)])
     b = h.app.state.breaker
-    b.allow("connector:crm", "other")  # one failure from another call: one caller alone never opens it
+    b.allow("connector:crm", "other")
     b.record("connector:crm", "other", False)
-    for i in range(4):  # 2 fetches each (one retry), one report per logical call
+    for i in range(4):
         h.run(f"who{i}")
-        h.runner.run(asyncio.sleep(0.2))  # the background report lands
+        h.runner.run(asyncio.sleep(0.2))
     assert len(w.hits) == 8 and b.state("connector:crm") == "open"
-    h.run("who4")  # the fifth call: under the cap, refused by the breaker
+    h.run("who4")
     assert len(w.hits) == 8 and [s.text for s in h.says][-1].startswith(lines.TOOL_UNAVAILABLE)
     assert audit_rows(tmp_path / "a")[-1]["reason"] == "tool_breaker_open"
 
@@ -312,13 +311,12 @@ def test_a_failed_report_is_logged_and_swallowed(caplog):
     def boom(request):
         raise httpx.ConnectError("down")
     c = CallStateClient("c1", "tok", agent="lost_card", base_url="http://callstate", transport=httpx.MockTransport(boom))
-    c.guard_unsent = True  # never through _action: an unsent guard flag does not turn the report into a refusal row
+    c.guard_unsent = True
     with caplog.at_level("WARNING"):
         assert asyncio.run(c.connector_result("lookup_crm", "ok", "0" * 32)) is None
     assert "connector_result_failed" in caplog.text and "ConnectError" in caplog.text
 
 
-# --- a failed tool never strands the caller: a person is offered (owner rule: errors never end a call)
 
 def test_tool_unavailable_offers_a_person_where_the_agent_can_hand_over(tmp_path, monkeypatch):
     from synapse.workers.lost_card import LostCard
@@ -328,7 +326,7 @@ def test_tool_unavailable_offers_a_person_where_the_agent_can_hand_over(tmp_path
                           flows_root=connector_flows(tmp_path / "h"), responses=[call("who", "lookup_crm", cid="C1001")])
     h.run("who")
     assert [s.text for s in h.says][-1] == f"{lines.TOOL_UNAVAILABLE} {lines.HUMAN_OFFER}"
-    assert "request_human" in h.llm.tools[-1]  # a "yes" next turn goes through the existing request_human handoff
+    assert "request_human" in h.llm.tools[-1]
 
 
 def _audit_fails(monkeypatch, when=lambda reason: True):
@@ -346,7 +344,7 @@ def test_an_audit_that_fails_after_a_good_fetch_says_the_fixed_line_and_offers_a
     from synapse.workers.lost_card import LostCard
     from test_connector_tools import _lost_step
     w = setup(tmp_path / "a", monkeypatch)
-    _audit_fails(monkeypatch, lambda reason: reason == "tool_ok")  # the fetch worked; its row cannot be written
+    _audit_fails(monkeypatch, lambda reason: reason == "tool_ok")
     h = lost_card_harness(tmp_path / "h", start=lambda **k: LostCard(step=_lost_step("lookup_crm"), **{**k, "humans": True}),
                           flows_root=connector_flows(tmp_path / "h"), responses=[call("who", "lookup_crm", cid="C1001")])
     h.run("who")
@@ -367,10 +365,10 @@ def test_one_tool_with_a_bad_name_is_skipped_alone_and_audited_by_name(tmp_path,
     setup(tmp_path, monkeypatch)
     export = tmp_path / "tools-export.json"
     d = json.loads(export.read_text())
-    d["tools"].insert(0, {**d["tools"][0], "name": "bd11_lookup_1"})  # live exports carry digits; the name rule refuses them
+    d["tools"].insert(0, {**d["tools"][0], "name": "bd11_lookup_1"})
     export.write_text(json.dumps(d))
     rt = connector_tools.from_env(client=OPEN)
-    with pytest.raises(Exception):  # the rule stays as strict as it is
+    with pytest.raises(Exception):
         connector_spec("bd11_lookup_1", rt.connectors["crm"])
     assert [t.id for t in connector_tools.offered(rt, "c1")] == ["lookup_crm"]
     bad = [r for r in audit_rows(tmp_path) if r["reason"] == "tool_config_invalid"]
@@ -392,20 +390,20 @@ def test_a_cancelled_call_still_reports_its_grant_and_the_cancel_propagates(tmp_
 
     async def go():
         t = asyncio.ensure_future(rt.call("lookup_crm", "c1", {"cid": "C1001"}))
-        await asyncio.sleep(0.5)  # gated, fetch in flight
+        await asyncio.sleep(0.5)
         t.cancel()
         with pytest.raises(asyncio.CancelledError):
             await t
         await asyncio.gather(*rt.reports)
     asyncio.run(go())
-    assert client.results == [("lookup_crm", "cancelled")]  # the grant is released; a barge-in is no outage, and closes no probe
+    assert client.results == [("lookup_crm", "cancelled")]
 
 
 def test_a_call_cancelled_while_the_gate_is_asked_reports_cancelled(tmp_path, monkeypatch):
     from test_connector_tools import _Open
     w = setup(tmp_path, monkeypatch)
 
-    class Slow(_Open):  # call-state took the grant; its answer is still on the way when the caller barges in
+    class Slow(_Open):
         async def connector_call(self, tool, need, req):
             await asyncio.Event().wait()
     client = Slow()
@@ -419,7 +417,7 @@ def test_a_call_cancelled_while_the_gate_is_asked_reports_cancelled(tmp_path, mo
             await t
         await asyncio.gather(*rt.reports)
     asyncio.run(go())
-    assert client.results == [("lookup_crm", "cancelled")] and w.hits == []  # a grant that may exist is released, never counted
+    assert client.results == [("lookup_crm", "cancelled")] and w.hits == []
 
 
 @pytest.mark.parametrize("body,reason", [("Gold tier.\n", "tool_ok"), ("gold\x1b[2J", "tool_bad_shape"), ("g" * 501, "tool_bad_shape")])

@@ -13,7 +13,6 @@ import { messages } from './messages';
 import SetPasswordScreen from './SetPasswordScreen';
 import SettingsScreen from './SettingsScreen';
 
-// Obvious placeholders: nothing here resembles a real password.
 const GOOD = 'placeholder-new-5678';
 const SAME = 'aaaaaaaaaaaaaa';
 

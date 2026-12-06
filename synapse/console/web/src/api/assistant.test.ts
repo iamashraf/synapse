@@ -8,7 +8,6 @@ import { lostCardV4 } from './fixtures/lostCardLine';
 const label = (route: { method: string; path: string }) => `${route.method} ${route.path}`;
 const ids = { s: 's1', p: 'p1' };
 
-/** One valid call per assistant endpoint, in session order. Each answer is parsed by the endpoint's own parser. */
 const calls: readonly (readonly [string, () => Promise<unknown>])[] = [
   ['assistantSessionCreate', () => request(endpoints.assistantSessionCreate)],
   ['assistantTranscribe', () => request(endpoints.assistantTranscribe, { body: { audio: 'UklGRg==' } })],

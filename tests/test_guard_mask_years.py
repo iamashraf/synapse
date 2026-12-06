@@ -24,7 +24,7 @@ def test_a_plain_year_stays_readable(text):
     "born 1985", "date of birth 1985",
     "4929 3847 5566 2025", "4929384755662025", "call 07700 900123", "2025", "12/2025", "2025-01",
     "the 2101 edition", "the 1899 edition", "the 20250 edition",
-    "C2025", "card2025", "ref2025", "2025A", "x2025y", "2025th", "the_2025",  # glued to a word: an id, not a year
+    "C2025", "card2025", "ref2025", "2025A", "x2025y", "2025th", "the_2025",
     "ID 2025", "account ending 2025", "acct 2025", "ref: 2025", "number 2025", "last 4 are 2025", "ends 2025", "ext. 2025",
 ])
 def test_secrets_and_other_numbers_stay_withheld(text):
@@ -39,7 +39,7 @@ def test_the_default_masker_still_withholds_a_year():
 
 def test_a_live_cue_on_a_call_still_withholds_it(monkeypatch):
     from synapse.guard import cue_state
-    monkeypatch.setattr(cue_state, "step", lambda call_id, text: True)  # a PIN is being given on this call
+    monkeypatch.setattr(cue_state, "step", lambda call_id, text: True)
     assert "2025" not in mask_display("the 2025 edition", "c1", years=True)
 
 
@@ -57,7 +57,7 @@ def test_years_true_is_passed_only_for_document_titles_and_previews():
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent / "synapse"
     found = sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
-                   if p.relative_to(root) != Path("guard/__init__.py") and re.search(r"years\s*=\s*True", p.read_text(encoding="utf-8")))  # the definer
+                   if p.relative_to(root) != Path("guard/__init__.py") and re.search(r"years\s*=\s*True", p.read_text(encoding="utf-8")))
     assert found == ["console/masking.py", "knowledge/docstore.py"]
     users = sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
                    if p.relative_to(root) != Path("guard/__init__.py") and re.search(r"\bDocMasked\b|\bmask_doc_capped\b", p.read_text(encoding="utf-8")))

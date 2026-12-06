@@ -101,7 +101,7 @@ def test_known_role_names_are_valid():
 
 def test_fallback_cannot_repeat_the_primary_or_exceed_three(tmp_path):
     base = f'default="a"\n[providers.a]\n{COMPAT}[providers.b]\n{COMPAT}[providers.c]\n{COMPAT}[providers.d]\n{COMPAT}'
-    assert "fallback" in refused(tmp_path, base + '[roles.voice]\nfallback=["a"]\n')  # the default is the primary
+    assert "fallback" in refused(tmp_path, base + '[roles.voice]\nfallback=["a"]\n')
     assert "fallback" in refused(tmp_path, base + '[roles.voice]\nprovider="b"\nfallback=["b"]\n')
     assert "fallback" in refused(tmp_path, base + '[roles.voice]\nfallback=["b","c","d","a"]\n')
     assert load_config(write(tmp_path, base + '[roles.voice]\nfallback=["b","c","d"]\n')).roles["voice"].fallback == ["b", "c", "d"]

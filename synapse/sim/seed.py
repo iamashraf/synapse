@@ -1,6 +1,5 @@
 """The seeded customers' keypad details, read at run time from the call-state service's own seed.
 
-shortcut: a regex over app.py (the way e2e/tests/lost-card.spec.mjs does it); read the seed from a fixture if it moves.
 Nothing here is logged, and no error message holds a PIN or a card digit."""
 import re
 from functools import cache

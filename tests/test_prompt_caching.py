@@ -31,17 +31,17 @@ def test_the_shipped_providers_file_caches_only_roles_with_a_repeated_prefix(rol
     out = _sent(role, **kw)
     assert ("cache_control" in json.dumps(out["system"])) is on
     assert ("cache_control" in json.dumps(out["tools"])) is on
-    assert "cache_control" not in json.dumps(out["messages"])  # history and caller words are never marked
+    assert "cache_control" not in json.dumps(out["messages"])
 
 
-def test_the_summariser_request_has_no_marker_at_all():  # unique transcript, no system, no tools: nothing to cache
+def test_the_summariser_request_has_no_marker_at_all():
     out = _sent("summariser", messages=[{"role": "user", "content": "Summarise this"}])
     assert "cache_control" not in json.dumps(out)
 
 
 def test_the_cached_prefix_is_byte_identical_whatever_the_caller_values(tmp_path):
     prefixes = []
-    for verified in (True, False):  # a different tier and facts: only the part after the marker may differ
+    for verified in (True, False):
         h = harness(tmp_path / str(verified), start=FrontDoor, active="front_door", verified=verified, responses=[say("hello", "Hi.")])
         h.run("hello")
         text = system_text(h.llm.requests[-1])

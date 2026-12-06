@@ -1,20 +1,17 @@
-// Pacing and caption helpers for the demo specs (same as the ones inside 01-lost-card-chat.spec.mjs).
 import { LOOK } from './cards.mjs'; // a cycle (cards imports ui), safe: LOOK is read only when demoTag runs
 export const pause = (page, ms) => page.waitForTimeout(ms);
-export const THINK = 2500; // a viewer's beat after each agent reply
-// slow, deterministic typing: 55..95 ms per key, no randomness
+export const THINK = 2500;
 export async function typeSlow(page, text) {
-  await page.keyboard.type(text, { delay: 70 }); // one call: slowMo (250 ms) is added per call, so a call per key made 34 characters take 11 s of silence
+  await page.keyboard.type(text, { delay: 70 });
 }
 export async function caption(page, text, { bottom = 12, top } = {}) { // top: place the band at the top instead (for pages whose bottom holds content)
   await page.evaluate(([t, b, tp]) => {
     let el = document.getElementById('demo-caption');
-    if (!t) { el?.remove(); return; } // empty text clears the caption
+    if (!t) { el?.remove(); return; }
     if (!el) {
       el = document.createElement('div'); el.id = 'demo-caption';
       el.style.cssText = 'position:fixed;left:50%;right:auto;margin:0;border:0;overflow:visible;box-sizing:border-box;transform:translateX(-50%);z-index:2147483647;background:#111;color:#fff;font:600 22px system-ui;padding:8px 16px;border-radius:8px;max-width:90vw;opacity:.92';
       document.body.append(el);
-      // a modal dialog is in the top layer, over any z-index: the caption joins it and steps beside the dialog, so neither covers the other
       let over = null;
       const place = () => {
         const c = document.getElementById('demo-caption'), d = document.querySelector('dialog:modal');
@@ -33,9 +30,8 @@ export async function caption(page, text, { bottom = 12, top } = {}) { // top: p
     el.textContent = t;
   }, [text, bottom, top]);
 }
-// Spotlight + cursor. Everything is styled through element.style / CSSOM and SVG attributes (like the caption), so a strict CSP is fine.
-export const FADE_MS = 400; // spotlight slide/fade between targets
-export const SMALL = { w: 160, h: 40 }; // a target below this gets more padding (no zoom: scaling a wrapper breaks layout)
+export const FADE_MS = 400;
+export const SMALL = { w: 160, h: 40 };
 export const spotPad = (b) => (b.width < SMALL.w || b.height < SMALL.h ? 16 : 8);
 // Where the arrow tip lands: the bottom-right corner of the padded cut-out, so the arrow body hangs outside it, never over the text.
 // Near the right/bottom viewport edge it flips to the left/top corner. Pure, for node --test.
@@ -55,11 +51,8 @@ export function captionTop(cap, cut, vp, edge = 12) {
 // small "Demo data" tag in the bottom-left corner for the whole video. It sits in a 40 px strip it keeps free at the
 // bottom, so it never covers content: the console shell (.app, 100vh, its own scroll areas) is made that much shorter,
 // and a page that scrolls itself gets that much end padding.
-// Colours: the console's light tokens (LOOK, cards.mjs), not the page's CSS variables: the caller pages have their own
-// teal accent and a dark take would recolour it, and the tag must look the same in every video (j1 to j9).
 export const demoTag = (page, text = 'Demo data') => page.evaluate(([t, look]) => {
   if (document.getElementById('demo-tag')) return;
-  // a constructed sheet, not a <style> element: the console's CSP (style-src 'self') blocks injected <style>, not CSSOM
   const strip = new CSSStyleSheet(); strip.replaceSync('body{padding-bottom:40px}.app{height:calc(100vh - 40px)!important}');
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, strip];
   const el = document.createElement('div'); el.id = 'demo-tag'; el.textContent = t;
@@ -77,13 +70,13 @@ export async function pointAt(page, target, { glide = 700, pad: padOpt } = {}) {
   if (typeof top === 'number') await page.evaluate((t) => { const e = document.getElementById('demo-caption'); if (e) { e.style.top = `${t}px`; e.style.bottom = 'auto'; } }, top);
   await page.evaluate(([b, pad, tip, g, fade]) => {
     const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || (dark ? '#7FA8FF' : '#1F5BC4'); // console tokens
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || (dark ? '#7FA8FF' : '#1F5BC4');
     const mk = (id, css, svg) => {
       let el = document.getElementById(id);
       if (!el) {
         el = svg ? document.createElementNS('http://www.w3.org/2000/svg', 'svg') : document.createElement('div');
         el.id = id; el.style.cssText = `position:fixed;pointer-events:none;z-index:2147483646;opacity:0;${css}`; document.body.append(el);
-        void el.offsetWidth; // first use: start from here, no slide from 0,0
+        void el.offsetWidth;
       }
       return el;
     };
@@ -96,7 +89,6 @@ export async function pointAt(page, target, { glide = 700, pad: padOpt } = {}) {
       path.setAttribute('fill', '#111'); path.setAttribute('stroke', '#fff'); path.setAttribute('stroke-width', '1.6'); path.setAttribute('stroke-linejoin', 'round');
       cur.append(path);
     }
-    // a modal dialog is in the top layer, over any z-index: the spotlight joins it (and the caption is re-shown above its shade); the SVG cursor cannot
     if (document.querySelector('dialog:modal')) {
       if (!spot.matches(':popover-open')) {
         spot.popover = 'manual';
@@ -114,12 +106,11 @@ export async function pointAt(page, target, { glide = 700, pad: padOpt } = {}) {
     spot.style.opacity = cur.style.opacity = '1';
     spot.style.left = `${b.x - pad}px`; spot.style.top = `${b.y - pad}px`; spot.style.width = `${b.width + 2 * pad}px`; spot.style.height = `${b.height + 2 * pad}px`;
     cur.style.left = `${tip.x - (tip.flipX ? 22 : 0)}px`; cur.style.top = `${tip.y - (tip.flipY ? 30 : 0)}px`;
-    cur.style.transform = `scale(${tip.flipX ? -1 : 1},${tip.flipY ? -1 : 1})`; // tip stays on the target corner
+    cur.style.transform = `scale(${tip.flipX ? -1 : 1},${tip.flipY ? -1 : 1})`;
     window.__demoTip = tip;
   }, [b, pad, tip, glide, FADE_MS]);
   await page.waitForTimeout(Math.max(glide, FADE_MS));
 }
-// small click ripple at the cursor tip, for a beat that has an action
 export const clickRipple = (page) => page.evaluate(() => {
   const t = window.__demoTip; if (!t) return;
   const r = document.createElement('div');
@@ -136,7 +127,7 @@ export const clearPointer = (page, { remove = false } = {}) => page.evaluate(([r
 
 // Recording layout for the customer page: one big chat column that fills the frame and never scrolls the page, so the latest message, the
 // verification form and the composer are always on screen. Only the page's heading, footer and call panel are left out (the product's own
-// narrow layout shows the chat alone too). For chat-only demos: it hides #call, so never use it on a call. `topPx` stays clear for the caption band. A constructed sheet: the page's CSP blocks <style>.
+// narrow layout shows the chat alone too). For chat-only demos: it hides #call, so never use it on a call. `topPx` stays clear for the caption band.
 export const callerSheet = ({ zoom = 1.15, topPx = 56 } = {}) => `
   body{padding-bottom:0!important}
   .skip,.hd,.hero,.ft,.priv,.tabs,#call{display:none!important}

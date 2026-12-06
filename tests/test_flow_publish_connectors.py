@@ -36,7 +36,7 @@ def test_publish_refuses_an_unregistered_connector(tmp_path, exported):
 def test_publish_refused_when_export_unreadable(tmp_path, monkeypatch):
     monkeypatch.setenv("TOOLS_EXPORT", str(tmp_path / "missing.json"))
     root, prompts = roots(tmp_path)
-    for text in (EXAMPLE, listing("weather_now")):  # never a silent fall back to load mode
+    for text in (EXAMPLE, listing("weather_now")):
         with pytest.raises(PublishRefused) as e:
             add(root, prompts, text)
         assert e.value.reasons == ("tools_export_unreadable",)
@@ -54,7 +54,7 @@ def test_publish_without_an_export_registers_nothing(tmp_path, monkeypatch):
 def test_load_registry_accepts_unregistered_name(tmp_path, monkeypatch):
     monkeypatch.delenv("TOOLS_EXPORT", raising=False)
     root, prompts = roots(tmp_path)
-    add(root, prompts, listing("ghost_tool"), cat=DEFAULT)  # stored while ghost_tool was registered, say
+    add(root, prompts, listing("ghost_tool"), cat=DEFAULT)
     publish(root, prompts, "v001")
     assert store.load_registry(root, prompts_root=prompts).flows["lost_card_line"].versions["v001"].state == "active"
 

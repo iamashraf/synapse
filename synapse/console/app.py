@@ -1,7 +1,7 @@
 """The console gateway app: security headers, error shape, body cap, health and the static React build.
 
 The OpenAPI document is committed at synapse/console/web/src/api/openapi.json for the UI's typed client.
-Later tasks that add or change a route regenerate it: python -m synapse.console openapi
+Regenerate it after any route change: python -m synapse.console openapi
 (the test suite fails while the file is stale).
 """
 import asyncio
@@ -36,14 +36,11 @@ from .flows_api import FlowsConfig, _adopt_refused, build_router as build_flows_
 from . import adopt
 from .adopt import make_adopter
 
-MAX_BODY = 1024 * 1024  # the API carries JSON documents, nothing large
+MAX_BODY = 1024 * 1024
 
-# spec 6.4. connect-src carries exactly the LiveKit signalling URL the server hands the desk (callstate's LIVEKIT_WS_URL,
-# passed to this process under the same name): ws://call.localhost:9980 by default, wss on the mtls overlay. Anything that
-# is not a bare ws/wss origin falls back to the default, so a bad value can never widen the policy.
+# connect-src allows only the LiveKit ws/wss origin from LIVEKIT_WS_URL; anything else falls back to the default, so a bad value never widens the policy.
 DEFAULT_LIVEKIT_WS = "ws://call.localhost:9980"
 _LIVEKIT_WS = re.compile(r"wss?://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?")
-# the built page's meta, as vite writes it (quotes HTML-escaped as &#39;) or plain
 _META_LIVEKIT = re.compile(r"(connect-src\s+(?:'|&#39;)self(?:'|&#39;)\s+)" + re.escape(DEFAULT_LIVEKIT_WS))
 
 
@@ -199,7 +196,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
     errors.install(app, secure)
     hosts = allowed_hosts(port, insecure_loopback_cookies)
     public = public_hosts(public_origins)
-    app.add_middleware(_Limit, limit=max_body, overrides={("POST", "/api/documents"): max(max_body, documents_api.MAX_BODY),   # only the uploads may be larger
+    app.add_middleware(_Limit, limit=max_body, overrides={("POST", "/api/documents"): max(max_body, documents_api.MAX_BODY),
                                                      ("POST", transcribe_api.PATH): max(max_body, transcribe_api.MAX_BODY)})
     app.add_middleware(HostCheck, hosts=hosts + public)
     app.add_middleware(SecurityHeaders)  # added last, so outermost: it also covers the 413
@@ -220,10 +217,10 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(users_api.build_router())
         app.include_router(users_api.build_teams_router())
         bootstrap.run(app.state.ctx)
-        calls = calls or CallsConfig(client=None)  # no call-state: the calls routes answer 503
+        calls = calls or CallsConfig(client=None)
         hub = app.state.hub = make_hub(calls)
         if flows is not None:
-            sink = flows.publish_event  # the configured sink still gets every event; the hub gets it too
+            sink = flows.publish_event
             flows = dataclasses.replace(flows, publish_event=lambda kind, payload: (sink(kind, payload), hub.publish(kind, payload)))
             if flows.adopt is _adopt_refused and calls.client is not None:
                 flows.adopt = make_adopter(calls.client, hub, flows)
@@ -235,12 +232,12 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
             tools_router.publish()
             app.state.tools_publish = tools_router.publish
             app.state.tools_every = tools.export_every
-        watcher = Watcher(calls, hub)  # one: a call's first view is audited once, whichever of its routes asked
+        watcher = Watcher(calls, hub)
         app.include_router(build_calls_router(calls, hub, watcher, tools or tools_api.ToolsConfig()))
         app.include_router(explain_api.build_router(calls, watcher, tools or tools_api.ToolsConfig()))
         app.include_router(agent_api.build_router(calls))
         app.include_router(reviews_api.build_router(calls, db, clock))
-        app.include_router(prompts_api.build_router(flows.prompts_root if flows is not None else PROMPTS_ROOT, calls, db, clock))  # the clock the step-up grants are minted with
+        app.include_router(prompts_api.build_router(flows.prompts_root if flows is not None else PROMPTS_ROOT, calls, db, clock))
         app.include_router(answers_api.build_router(answers or answers_api.AnswersConfig()))
         app.include_router(documents_api.build_router(documents or documents_api.DocumentsConfig()))
         app.include_router(monitor_api.build_router(calls))
@@ -251,10 +248,10 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(customers_api.build_router(calls))
         app.include_router(audit_api.build_router(tools or tools_api.ToolsConfig(), calls))
         app.include_router(demo_api.build_router(calls))
-        app.include_router(sim_api.build_router(sim or sim_api.SimConfig(client=None)))  # no public call-state client: the sim routes answer 503
-        app.include_router(studio_api.build_router(studio))  # an httpx.AsyncClient to the studio, or None: 503
-        app.include_router(studio_api.build_lifecycle_router(studio, clock))  # the step-up stamp is wall time, as the studio reads it
-        app.include_router(transcribe_api.build_router(transcribe or transcribe_api.TranscribeConfig()))  # no Whisper client: 503
+        app.include_router(sim_api.build_router(sim or sim_api.SimConfig(client=None)))
+        app.include_router(studio_api.build_router(studio))
+        app.include_router(studio_api.build_lifecycle_router(studio, clock))
+        app.include_router(transcribe_api.build_router(transcribe or transcribe_api.TranscribeConfig()))
     for r in routers:
         app.include_router(r)
 

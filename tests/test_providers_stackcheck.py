@@ -142,7 +142,7 @@ def test_ungated_override_env_is_not_in_compose():
 
 
 BAD_ENV = re.compile(r"OPENAI|ANTHROPIC|OLLAMA|(?<!LIVEKIT)_API_KEY$|AUTH_TOKEN")
-SECRET_FILE_VAR = "STUDIO_ANTHROPIC_KEY_FILE"  # the one allowed name: it holds a path inside the container, never a key
+SECRET_FILE_VAR = "STUDIO_ANTHROPIC_KEY_FILE"
 
 
 def key_env_problems(services: dict) -> list[str]:
@@ -172,10 +172,10 @@ def test_key_env_check_rejects_mutants():
         return key_env_problems(c)
 
     assert svc({}) == []
-    assert svc({"OTHER_ANTHROPIC_KEY_FILE": "/run/x"})  # another *_FILE name is not exempt
+    assert svc({"OTHER_ANTHROPIC_KEY_FILE": "/run/x"})
     assert svc({"OPENAI_API_KEY_FILE": "/run/x"})
-    assert svc({SECRET_FILE_VAR: "/home/app/key"})  # not a /run/ secret path
-    assert svc({SECRET_FILE_VAR: "sk-ant-api03-abcdef"})  # a key literal
+    assert svc({SECRET_FILE_VAR: "/home/app/key"})
+    assert svc({SECRET_FILE_VAR: "sk-ant-api03-abcdef"})
     assert svc({"ANTHROPIC_API_KEY": "sk-ant-api03-abcdef"})
 
 
@@ -192,5 +192,5 @@ def test_check_cli_exit_codes_and_messages(tmp_path, capsys, monkeypatch):
 def test_stack_sh_runs_the_check_before_starting_containers():
     text = (ROOT / "scripts" / "stack.sh").read_text()
     check = text.index("-m synapse.providers check --stack")
-    assert check < text.index("compose up -d $up_flags --wait")  # the full start (--no-recreate when partly up); the earlier `--no-deps callstate` is the stale-image recreate of an already running stack
+    assert check < text.index("compose up -d $up_flags --wait")
     assert "EGRESS_ALLOW=" not in text

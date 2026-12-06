@@ -64,7 +64,7 @@ def test_compile_check_never_runs_a_node(monkeypatch):
 
 
 def test_compile_check_reports_a_graph_that_cannot_be_built():
-    d = doc(lambda x: x["steps"]["lost_card"]["when"]["timeout"][0].update(to="ghost"))  # the validator also refuses it
+    d = doc(lambda x: x["steps"]["lost_card"]["when"]["timeout"][0].update(to="ghost"))
     found = compile_check(d)
     assert [e.code for e in found.errors] == ["compile_failed"] and found.picture == ""
     assert "ghost" in found.errors[0].message
@@ -75,7 +75,6 @@ def test_structure_digest_of_a_v2_doc_tracks_its_routes():
     assert structure_digest(doc(lambda x: x["steps"]["lost_card"]["when"].pop("timeout"))) != base
 
 
-# ---- the built graph runs as the document says ---------------------------------------------------------------------
 
 def drive(d, events, effects=None):
     async def go():
@@ -101,10 +100,8 @@ def test_set_writes_and_when_routes_on_the_written_value():
 
 
 def test_reducers_apply_and_the_first_matching_route_wins():
-    # yes sets card_kind=credit; max_turns then takes the card_kind route, not the tries route listed after it
     out = drive(doc(), ["handoff_lost_card", "confirm_request_freeze", "yes", "max_turns"])
     assert out["step"] == "human" and out["v__card_kind"] == "credit"
-    # front sets tries=1 twice through the add reducer, so tries=2 matches the second route
     out = drive(doc(lambda x: x["steps"]["lost_card"]["when"].update(max_turns=[{"key": "tries", "eq": 2, "to": "human"}])),
                 ["handoff_lost_card", "handoff_front_door", "handoff_lost_card", "max_turns"])
     assert out["v__tries"] == 2 and out["step"] == "human"
@@ -126,7 +123,6 @@ def test_call_step_ends_on_handoff_and_routes_error():
     assert drive(doc(with_call()), ["handoff_lost_card", "timeout"], failing)["step"] == "human"
 
 
-# ---- write validation ----------------------------------------------------------------------------------------------
 
 def _one_node_graph(schema, node):
     g = StateGraph(schema)
@@ -141,7 +137,6 @@ def _one_node_graph(schema, node):
 def test_write_check_refuses_inside_a_running_graph(bad):
     d = doc()
     schema, start = state_schema(d), initial_state(d)
-    # LangGraph alone accepts the bad write or drops it silently
     loose = _one_node_graph(schema, lambda state: bad)
     assert "platinum" not in json.dumps(bad) or loose.invoke(start)["v__card_kind"] == "platinum"
     checked = _one_node_graph(schema, flow_graph.checked_writes(d, lambda state: bad))

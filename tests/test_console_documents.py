@@ -61,7 +61,6 @@ WD = "/api/documents/wire-fees/withdraw"
 WITHDRAWN = {**DETAIL, "status": "approved", "approved_by": "ad"} | {"status": "withdrawn", "withdrawn_by": "alice", "withdrawn_at": "2026-11-25T10:00:00Z"}
 
 
-# ---- grants -------------------------------------------------------------------------------------------------------
 
 def test_the_grants_are_admin_only():
     assert [r for r, p in ROLE_PERMISSIONS.items() if "document.approve" in p] == ["admin"]
@@ -84,7 +83,7 @@ def test_every_other_role_is_refused_before_knowledge_is_called(env, up):
     assert gone.post("/api/logout", headers=h).status_code == 204
     stale = TestClient(env.app, base_url=ORIGIN, headers={"Origin": ORIGIN}, raise_server_exceptions=False)
     stale.cookies.update(old)
-    assert stale.post(WD, json=APPROVE, headers=h).status_code == 401   # an ended session
+    assert stale.post(WD, json=APPROVE, headers=h).status_code == 401
     assert len(up.seen) == n and {r["outcome"] for r in rows(env)} == {"denied"}
 
 
@@ -104,13 +103,12 @@ def test_csrf_is_required_on_every_write(env, up):
     assert len(up.seen) == n
 
 
-# ---- reads --------------------------------------------------------------------------------------------------------
 
 def test_list_and_detail_exact(env, up):
     assert env.admin.get("/api/documents").json() == {"documents": [ITEM]}
     assert env.admin.get("/api/documents/wire-fees").json() == DETAIL
     assert not up.seen[-1].content and "authorization" not in up.seen[-1].headers and "cookie" not in up.seen[-1].headers
-    assert rows(env) == []   # reads write no row
+    assert rows(env) == []
 
 
 def test_unknown_keys_dropped_and_text_masked(env, up):
@@ -127,7 +125,7 @@ def test_a_year_in_a_title_or_preview_stays_readable_and_secrets_around_it_do_no
     d = env.admin.get("/api/documents/wire-fees").json()
     assert d["title"] == "Card fees (PIN [number withheld])"
     assert d["preview"].startswith("replace the 2025 edition.\n") and "1985" not in d["preview"] and "4111" not in d["preview"]
-    assert "2024" not in d["preview"] and "2023" not in d["preview"]  # a line with a card run keeps every number withheld (failing safe)
+    assert "2024" not in d["preview"] and "2023" not in d["preview"]
 
 
 def test_bad_ids_are_404_without_calling_upstream(env, up):
@@ -142,7 +140,6 @@ def test_answer_for_another_document_is_never_shown(env, up):
     assert env.admin.get("/api/documents/wire-fees").status_code == 503
 
 
-# ---- upload --------------------------------------------------------------------------------------------------------
 
 def test_upload_forwards_and_audits_hash_not_text(env, up):
     r = post(env.admin)
@@ -179,15 +176,14 @@ def test_upload_is_rate_limited(env, up):
 
 def test_big_upload_passes_the_body_cap_but_not_beyond(env):
     from synapse.console.documents_api import MAX_BODY
-    big = {**BODY, "content_b64": "A" * 1_500_000}   # over the console's general 1 MiB cap
+    big = {**BODY, "content_b64": "A" * 1_500_000}
     assert post(env.admin, body=big).status_code == 200
     huge = {**BODY, "content_b64": "A" * (MAX_BODY + 10)}
     assert post(env.admin, body=huge).status_code in (413, 422)
     other = post(env.admin, "/api/documents/wire-fees/approve", {**APPROVE, "confirm_id": "A" * 1_200_000})
-    assert other.status_code == 413   # no other route got the wider cap
+    assert other.status_code == 413
 
 
-# ---- approve / reject ---------------------------------------------------------------------------------------------
 
 def test_approve_needs_the_typed_name(env, up):
     n = len(up.seen)
@@ -201,7 +197,7 @@ def test_approve_sends_the_session_user_as_approver_and_audits(env, up):
     r = post(env.admin, "/api/documents/wire-fees/approve", APPROVE)
     assert r.status_code == 200 and r.json()["status"] == "approved"
     sent = json.loads(up.seen[-1].content)
-    assert sent == {"approved_by": "alice"}   # the session user's name, lowercased
+    assert sent == {"approved_by": "alice"}
     assert [(x["action"], x["outcome"]) for x in rows(env)] == [("document.approve", "attempt"), ("document.approve", "success")]
     assert rows(env)[-1]["reason"] == "approved"
 
@@ -223,7 +219,6 @@ def test_reject(env, up):
     assert [(x["action"], x["outcome"], x["reason"]) for x in rows(env)] == [("document.reject", "attempt", "ok"), ("document.reject", "success", "rejected")]
 
 
-# ---- failures -----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("fail", ["boom", "status", "shape", "big"])
 def test_upstream_failure_is_one_fixed_503(env, up, fail):
@@ -238,7 +233,7 @@ def test_upstream_failure_is_one_fixed_503(env, up, fail):
     assert env.admin.get("/api/documents").json()["error"]["code"] == "dependency_down"
     for r in (post(env.admin), post(env.admin, "/api/documents/wire-fees/approve", APPROVE),
               env.admin.delete("/api/documents/wire-fees", headers=env.admin.h)):
-        code = "outcome_unknown" if fail in ("shape", "big") else "dependency_down"   # a 200 says the write probably happened
+        code = "outcome_unknown" if fail in ("shape", "big") else "dependency_down"
         assert r.status_code == 503 and "secret" not in r.text and r.json()["error"]["code"] == code
 
 
@@ -271,7 +266,7 @@ def test_a_timeout_on_a_write_is_outcome_unknown_never_nothing_changed(env, up):
         assert r.status_code == 503 and r.json()["error"]["code"] == "outcome_unknown"
         assert "not known" in r.text and "Nothing was changed" not in r.text
     assert {x["reason"] for x in rows(env) if x["outcome"] == "failure"} == {"outcome unknown"}
-    assert env.admin.get("/api/documents").json()["error"]["code"] == "dependency_down"   # a read timeout is just down
+    assert env.admin.get("/api/documents").json()["error"]["code"] == "dependency_down"
 
 
 def test_reject_is_rate_limited(env, up):
@@ -279,15 +274,14 @@ def test_reject_is_rate_limited(env, up):
     assert codes[10:] == [429, 429]
 
 
-# ---- withdraw -----------------------------------------------------------------------------------------------------
 
-def test_list_accepts_withdrawn_rows(env, up):   # knowledge may send `withdrawn` before the console knows it: never a 503 list
+def test_list_accepts_withdrawn_rows(env, up):
     up.routes[("GET", "/documents")] = (200, {"documents": [ITEM, {**ITEM, "id": "old-fees", "status": "withdrawn"}]})
     up.routes[("GET", "/documents/wire-fees")] = (200, WITHDRAWN)
     r = env.admin.get("/api/documents")
     assert r.status_code == 200 and [d["status"] for d in r.json()["documents"]] == ["draft", "withdrawn"]
     assert env.admin.get("/api/documents/wire-fees").json() == WITHDRAWN
-    up.routes[("GET", "/documents/wire-fees")] = (200, {**WITHDRAWN, "withdrawn_by": None, "withdrawn_at": None})   # sidecar unreadable
+    up.routes[("GET", "/documents/wire-fees")] = (200, {**WITHDRAWN, "withdrawn_by": None, "withdrawn_at": None})
     r = env.admin.get("/api/documents/wire-fees")
     assert r.status_code == 200 and r.json()["withdrawn_by"] is None and r.json()["withdrawn_at"] is None
 
@@ -328,12 +322,12 @@ def test_withdraw_in_use_message_and_audit_reason(env, wup):
     assert r.status_code == 422 and r.json()["error"]["code"] == "document_refused"
     assert r.json()["error"]["message"] == "Another document points to this one as its replacement. Withdraw or change that document first."
     assert (rows(env)[-1]["outcome"], rows(env)[-1]["reason"]) == ("failure", "in use")
-    wup.routes[("POST", "/documents/wire-fees/withdraw")] = (404, {"detail": "not found"})   # a draft, a bank document and an unknown id
+    wup.routes[("POST", "/documents/wire-fees/withdraw")] = (404, {"detail": "not found"})
     assert post(env.admin, WD, APPROVE).status_code == 404 and rows(env)[-1]["reason"] == "not found"
 
 
 @pytest.mark.parametrize("body", [{**WITHDRAWN, "status": "approved"}, {**WITHDRAWN, "id": "other-doc"}, {"unexpected": "secret"}, [1]])
-def test_withdraw_wrong_status_from_upstream_503(env, wup, body):   # knowledge said 200: the withdraw probably happened
+def test_withdraw_wrong_status_from_upstream_503(env, wup, body):
     wup.routes[("POST", "/documents/wire-fees/withdraw")] = (200, body)
     r = post(env.admin, WD, APPROVE)
     assert r.status_code == 503 and r.json()["error"]["code"] == "outcome_unknown" and "secret" not in r.text
@@ -364,7 +358,7 @@ def test_withdraw_other_503_is_down_and_write_failed(env, wup, body):
 
 
 def test_withdraw_500_is_down(env, wup):
-    wup.routes[("POST", "/documents/wire-fees/withdraw")] = (500, {"detail": "rollback failed"})   # only a 503 says it
+    wup.routes[("POST", "/documents/wire-fees/withdraw")] = (500, {"detail": "rollback failed"})
     r = post(env.admin, WD, APPROVE)
     assert r.json()["error"]["code"] == "dependency_down" and rows(env)[-1]["reason"] == "write failed"
 
@@ -428,7 +422,7 @@ def test_withdraw_has_its_own_limit_of_3(env, wup):
     r = post(env.admin, WD, APPROVE)
     assert r.status_code == 429 and r.json()["error"]["message"] == "Too many withdrawals. Try again in a minute."
     assert len(wup.seen) == n and (rows(env)[-1]["action"], rows(env)[-1]["outcome"], rows(env)[-1]["reason"]) == ("document.withdraw", "denied", "rate_limit")
-    assert post(env.admin, "/api/documents/wire-fees/approve", APPROVE).status_code == 200   # the other document actions still answer
+    assert post(env.admin, "/api/documents/wire-fees/approve", APPROVE).status_code == 200
 
 
 def test_withdraw_refused_by_the_shared_limit_spends_none_of_the_3(wup, monkeypatch, tmp_path):
@@ -437,15 +431,15 @@ def test_withdraw_refused_by_the_shared_limit_spends_none_of_the_3(wup, monkeypa
     admin = Env(tmp_path, documents=DocumentsConfig(wup.client)).admin
     assert [post(admin, "/api/documents/wire-fees/approve", APPROVE).status_code for _ in range(10)] == [200] * 10
     now[0] += 40
-    assert [post(admin, WD, APPROVE).status_code for _ in range(5)] == [429] * 5   # the shared limit refuses these
-    now[0] += 21   # the approves have aged out, the refused withdrawals have not
-    assert [post(admin, WD, APPROVE).status_code for _ in range(3)] == [200] * 3   # all 3 withdrawals are still there
+    assert [post(admin, WD, APPROVE).status_code for _ in range(5)] == [429] * 5
+    now[0] += 21
+    assert [post(admin, WD, APPROVE).status_code for _ in range(3)] == [200] * 3
 
 
 def test_withdraw_limit_is_per_session(env, wup):
-    other = env.session("alice")   # the same user, a second session: only a per-session key passes
+    other = env.session("alice")
     assert [post(env.admin, WD, APPROVE).status_code for _ in range(4)] == [200] * 3 + [429]
-    assert [post(other, WD, APPROVE).status_code for _ in range(4)] == [200] * 3 + [429]   # a constant or per-user key would refuse the second session
+    assert [post(other, WD, APPROVE).status_code for _ in range(4)] == [200] * 3 + [429]
 
 
 def test_withdraw_needs_its_own_action_not_approve(env, wup, monkeypatch):

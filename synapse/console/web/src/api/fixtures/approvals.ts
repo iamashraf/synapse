@@ -6,7 +6,6 @@
 const LEASE_S = 30;
 const COACH_GAP_S = 20;
 
-/** A row as a test or the initial data writes it: times in seconds from now. */
 export interface FixtureApproval {
   readonly id: string;
   readonly call_id: string;
@@ -56,7 +55,6 @@ const toRow = (base: FixtureApproval): Row => ({
   version: base.version ?? 1,
 });
 
-/** The server's open reviews from now on. Tests set them; times are seconds from now. */
 export function setFixtureApprovals(next: readonly FixtureApproval[]): void {
   stored = next.map(toRow);
 }
@@ -127,14 +125,12 @@ export function fixtureCoach(callId: string, body: unknown): Outcome {
   return { status: 200, body: {} };
 }
 
-/** A captured card a person may correct (call-state fix_view): the current card and the caller's other eligible cards, handles only. */
 export interface FixtureCorrection {
   readonly action: 'order_replacement_card' | 'request_freeze';
   readonly current: { card: string; kind: string; status: string };
   readonly options: readonly { card: string; kind: string; status: string }[];
 }
 
-/** Call a210 (live, AI only) has a replacement card waiting on the caller's yes; every other call has nothing to correct. */
 export const fixtureCorrectionRows = {
   replacement: {
     action: 'order_replacement_card',
@@ -148,7 +144,6 @@ interface Fix { row: FixtureCorrection; made: number }
 let fixes: Map<string, Fix> | undefined;
 const fixesNow = () => (fixes ??= new Map([['a210', { row: fixtureCorrectionRows.replacement, made: 0 }]]));
 
-/** The server's correctable fields from now on, per call id. A call left out has nothing to correct. */
 export function setFixtureCorrections(next: Readonly<Record<string, FixtureCorrection>>): void {
   fixes = new Map(Object.entries(next).map(([id, row]) => [id, { row, made: 0 }]));
 }

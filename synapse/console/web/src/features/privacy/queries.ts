@@ -11,7 +11,6 @@ export const erasePost: Endpoint<'/api/admin/erasure', { readonly customer_id: s
 export const summaryGet: Endpoint<'/api/admin/erasure/summary', never, ReturnType<typeof summary>> =
   { key: 'erasureSummary', method: 'GET', path: '/api/admin/erasure/summary', parse: summary };
 
-// The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).privacyLayer(r));
 
 export const useSummary = () => useQuery(apiQuery(summaryGet));

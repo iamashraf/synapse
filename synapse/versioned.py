@@ -1,5 +1,5 @@
 """Helpers shared by the prompt registry and the flow registry: atomic writes, duplicate-key refusal, UTC stamps,
-and the transition record. Bodies were moved unchanged from synapse/prompts."""
+and the transition record."""
 import contextlib
 import os
 import re
@@ -10,8 +10,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-STATES = ("candidate", "active", "retired", "rejected")  # a version's lifecycle in every registry
-VERSION = re.compile(r"v[0-9]{3}")  # a version name; not \d: that also matches non-ASCII digits
+STATES = ("candidate", "active", "retired", "rejected")
+VERSION = re.compile(r"v[0-9]{3}")
 
 
 def utcnow() -> datetime:

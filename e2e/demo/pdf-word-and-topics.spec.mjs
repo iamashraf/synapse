@@ -1,13 +1,11 @@
-// Demo pdf-word-and-topics (KB02): an admin uploads a PDF, a Word file and a text file as drafts, each with the topics that decide which lines may find it;
+// Demo pdf-word-and-topics: an admin uploads a PDF, a Word file and a text file as drafts, each with the topics that decide which lines may find it;
 // a customer then asks the same question on two lines and gets an answer on one only. Two seats, one video each, in this order: admin, customer.
-// Storyboard: demos/pdf-word-and-topics/README.md. CURRENT product: uploads wait as drafts; topics are ticked at upload.
 // LEAVES NOTHING: every upload stays a draft (no approve, so nothing is searchable) and is deleted again (one on camera, the rest in `finally`).
 // The topic effect is shown with a document the stack already has: the Saturday-hours guide (topic Service, approved for Everyone) is answered on
 // "Branch hours and fees" and not found on "Loans and rates", which searches only lending, mortgages, savings and cards (the Documents page says so).
 // The files are built in the spec (e2e/demo/kb-files.mjs): a PDF, a .docx and a .txt, no binary in the repo.
 // Live only (the customer page has no fixture). Refuses without DEMO_CONFIRM=1: it writes three drafts and spends two chat answers.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md npx playwright test -c demo/playwright.config.mjs --headed demo/pdf-word-and-topics.spec.mjs
-// Mux: seats admin, customer (README). UNVERIFIED until a live take.
 import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
@@ -28,13 +26,12 @@ test(`${ID} PDF, Word and text uploads, and the topics that limit which lines fi
   const log = { marker: 0, cues: [] };
   const adm = await kase.open('admin', { initScript: BLUR_IDS });
   const a = adm.page;
-  const made = []; // ids this take uploaded, deleted in finally if still drafts
+  const made = [];
   let kb = null;
   try {
     const csrf = await signIn(adm.context, 'admin');
     kb = adminApi(adm.context, csrf);
     const all = await kb.docs();
-    // off camera, before any write: the seeded document the customer part needs, and no draft left from an earlier take
     const hours = all.find((d) => d.id === HOURS.id);
     if (!hours || hours.status !== 'approved' || hours.audience !== 'public') throw new Error(`refused before any write: ${HOURS.id} must be approved for Everyone (everyday-requests README, Prerequisites). Nothing was changed.`);
     if (hours.tags.some((t) => ['lending', 'mortgages', 'savings', 'cards'].includes(t))) throw new Error(`refused before any write: ${HOURS.id} carries a lending topic, so the Loans and rates line would find it. Nothing was changed.`);
@@ -112,14 +109,13 @@ test(`${ID} PDF, Word and text uploads, and the topics that limit which lines fi
       await na.show('reject', reject, () => reject.click(), { actAt: 800, hold: 1000 });
       const dialog = a.getByRole('dialog', { name: 'Reject and delete this draft?' });
       await dialog.getByLabel(/^Type .+ to confirm$/).click();
-      await typeSlow(a, w.id); // the dialog keeps Delete draft disabled until the name is typed
+      await typeSlow(a, w.id);
       await dialog.getByRole('button', { name: 'Delete draft' }).click();
       await expect(a.getByText('Rejected. The draft is deleted.'), 'the draft is deleted').toBeVisible({ timeout: 30000 });
       made.splice(made.indexOf(w.id), 1);
       await na.point('deleted', a.getByText('Rejected. The draft is deleted.'), { hold: 2000 });
     });
 
-    // the second seat: nothing above is approved, so this uses the seeded guide; the customer needs no sign-in
     await test.step('4 the same question on two lines', async () => {
       const c = await customerSeat(kase, lines, log, 'customer');
       await c.page.bringToFront();

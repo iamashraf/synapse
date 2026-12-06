@@ -48,13 +48,13 @@ export function ForgetVoice({ allowed, done, off, onForget }: { allowed: boolean
   const close = () => {
     setOpen(false);
     setFailed(false);
-    opener.current?.focus(); // focus returns to the button that opened the dialog
+    opener.current?.focus();
   };
   const confirm = async () => {
     setBusy(true);
     const ok = await onForget();
     setBusy(false);
-    if (ok) close(); // done is shown only after the server said yes
+    if (ok) close();
     else setFailed(true);
   };
   return (

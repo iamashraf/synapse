@@ -15,7 +15,6 @@ import { approve, CHECKLIST, listTakes, loadApproved, reject, takeMp4 } from './
 
 const git = (root: string, ...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 
-/** A tiny repo with one demo, x, and a fake video to stage. */
 function repo(): { root: string; video: string } {
   const root = mkdtempSync(join(tmpdir(), 'review-'));
   mkdirSync(join(root, 'demos/x'), { recursive: true });
@@ -31,7 +30,7 @@ function repo(): { root: string; video: string } {
   git(root, 'add', '.');
   git(root, 'commit', '-q', '-m', 'init');
   mkdirSync(join(root, 'results'));
-  const video = join(root, 'results/take.mp4'); // ignored, like a recorder's output
+  const video = join(root, 'results/take.mp4');
   writeFileSync(video, 'fake video bytes');
   return { root, video };
 }

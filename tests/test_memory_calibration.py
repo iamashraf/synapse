@@ -1,7 +1,6 @@
 """Calibration of the two memory thresholds with the real bge-small-en-v1.5, through the real Mem0 search path.
 NEAR_DUP: 40 labelled pairs scored passage against passage (Mem0Store.near). Merging a duplicate refreshes it and merging a
-contradiction writes the newer statement over the stale one, so both are safe; merging a distinct fact loses one. Measured
-on 2026-11-26: duplicates 0.864-0.993, contradictions 0.665-0.993 (a word swap scores 0.993), distinct 0.430-0.743, hard
+contradiction writes the newer statement over the stale one, so both are safe; merging a distinct fact loses one. Measured: duplicates 0.864-0.993, contradictions 0.665-0.993 (a word swap scores 0.993), distinct 0.430-0.743, hard
 distinct pairs (debit vs credit card, petrol station vs supermarket) up to 0.887. RECALL_MIN: query against passage; the
 relevant fact scored 0.816-0.826 for its question, unrelated facts 0.366-0.622."""
 import pytest
@@ -82,12 +81,10 @@ def near_score(tmp_path, bge, a, b) -> float:
 def test_thresholds_calibrated(tmp_path, bge):
     scored = [(near_score(tmp_path / str(i), bge, a, b), label) for i, (a, b, label) in enumerate(PAIRS)]
     merged = [label for score, label in scored if score >= NEAR_DUP]
-    assert len(PAIRS) == 40 and "distinct" not in merged  # a merge never loses a distinct fact
-    # the spec's "precision on dup" is 12/13 (0.92) here, signed off by the owner on 2026-11-27: the one contradiction that
-    # merges is a word swap, and the update writes the newer statement, which is what a contradiction should get
-    assert sum(label == "dup" for label in merged) >= 10 and merged.count("contradiction") <= 1  # 12 of 14 dups, 1 contradiction
+    assert len(PAIRS) == 40 and "distinct" not in merged
+    assert sum(label == "dup" for label in merged) >= 10 and merged.count("contradiction") <= 1
     hard = [near_score(tmp_path / f"h{i}", bge, a, b) for i, (a, b) in enumerate(HARD_DISTINCT)]
-    assert max(hard) < NEAR_DUP - 0.05  # margin under the threshold
+    assert max(hard) < NEAR_DUP - 0.05
 
 
 def test_identical_text_is_a_near_duplicate_on_the_passage_path(tmp_path, bge):

@@ -1,7 +1,4 @@
-"""The route tables: one RouteSpec per route, keyed like the mTLS identity tables in synapse/tls/policies.py ("<METHOD> <route path>", "MOUNT <path>").
-
-Parts 7 to 11 fill these as each route is wired; Part 13 completes them.
-"""
+"""The route tables: one RouteSpec per route, keyed like the mTLS identity tables in synapse/tls/policies.py ("<METHOD> <route path>", "MOUNT <path>")."""
 from dataclasses import dataclass
 
 

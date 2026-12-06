@@ -30,7 +30,7 @@ def judge_for(reg, extra=()):
 
 
 def setup(srv, reg, tmp_path, **entry):
-    judge = {"kind": "anthropic-login", "model": "claude-haiku-5-5", "base_url": None, "capabilities": {}}  # never the subject
+    judge = {"kind": "anthropic-login", "model": "claude-haiku-5-5", "base_url": None, "capabilities": {}}
     p = openai_providers(srv, tmp_path, roles={"eval.judge": {"provider": "judge"}}, extra={"judge": judge}, **entry)
     p.prompts_root = reg
     return p
@@ -60,7 +60,7 @@ def test_regate_records_a_model_gate_without_changing_the_active_version(reg, tm
 def test_after_regate_the_role_starts(reg, tmp_path):
     with FakeOpenAI(script(reg)) as srv:
         p = setup(srv, reg, tmp_path)
-        p.env = {}  # no override
+        p.env = {}
         assert not p.startup_check([], agents=["lost_card"]).ok("voice.lost_card")
         run(p, reg, tmp_path, judge_for(reg))
         assert p.startup_check([], agents=["lost_card"]).ok("voice.lost_card")
@@ -105,7 +105,6 @@ def test_regate_count_over_half_the_window_is_rejected(reg, tmp_path):
 
 
 def test_regate_never_runs_on_a_model_that_lacks_a_needed_capability(reg, tmp_path):
-    # a judge entry without forced_tool: a Claude Sonnet 5.5 entry (no forced tool choice)
     from synapse.providers.config import ProvidersConfig
     from synapse.providers.registry import Providers
     cfg = ProvidersConfig.model_validate({"default": "son", "providers": {
@@ -136,7 +135,7 @@ def test_registry_file_written_atomically_and_validates_after(reg, tmp_path):
         p = setup(srv, reg, tmp_path)
         run(p, reg, tmp_path, judge_for(reg))
     assert not list(reg.glob(".registry.json.*.tmp"))
-    load_registry(reg)  # validates the whole file and every active hash
+    load_registry(reg)
 
 
 def test_the_judge_calls_go_to_the_judge_and_the_subject_calls_to_the_subject(reg, tmp_path):
@@ -154,7 +153,7 @@ def test_cli_argument_errors(argv):
     assert e.value.code == 2
 
 
-def test_cli_refuses_an_unknown_provider_without_calling_anything(capsys):  # the committed config has one entry
+def test_cli_refuses_an_unknown_provider_without_calling_anything(capsys):
     assert rg.main(["lost_card", "--provider", "nope", "--held-out", "pass", "--red-team", "pass"]) == 2
     assert "nope" in capsys.readouterr().err
 
@@ -164,7 +163,7 @@ def test_regate_refuses_before_any_call_when_the_judge_would_be_the_subject(reg,
     from synapse.providers.registry import Providers
     one = {"kind": "openai-compatible", "model": "fake-model", "base_url": "http://127.0.0.1:9/v1",
            "capabilities": {"streaming": True, "tools": True, "forced_tool": True, "usage": "exact"}}
-    for entries, subject in (({"a": one}, "a"), ({"a": one, "b": dict(one)}, "b")):  # the same entry; two entries, one model and endpoint
+    for entries, subject in (({"a": one}, "a"), ({"a": one, "b": dict(one)}, "b")):
         cfg = ProvidersConfig.model_validate({"default": "a", "providers": entries, "roles": {"eval.judge": {"provider": "a"}}})
         with pytest.raises(rg.Refused, match=r"entry a.*entry %s.*eval\.judge" % subject):
             rg.build_client(Providers(cfg, env={}, root=tmp_path), subject, 1000)
@@ -179,7 +178,6 @@ def test_regate_costs_the_subject_and_the_judge_under_separate_roles(reg, tmp_pa
 
 
 def test_an_observer_is_graded_on_the_observer_role_not_split_to_the_judge():
-    # the observer's own call forces its tool; a SplitClient would route it to the judge's model
     c = rg.graded_client("quality", 1000)
     assert not isinstance(c, rg.SplitClient) and c.model == rg.make_sdk("observer").resolved.model
     assert isinstance(rg.graded_client("lost_card", 1000), rg.SplitClient)

@@ -56,11 +56,10 @@ def harness(tmp_path, args, stdin=None, existing=(), exec_fails=False):
     if stdin is None:
         r = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30, env=env, stdin=subprocess.DEVNULL)
     else:
-        # pty.fork gives the child a controlling terminal, which is what /dev/tty needs; stdout and stderr both land in the pty
         pid, master = pty.fork()
         if pid == 0:
             os.execvpe("sh", ["sh", "-c", script], env)
-        time.sleep(1)  # type the line once the child waits for it
+        time.sleep(1)
         os.write(master, stdin.encode())
         buf = b""
         while True:
@@ -90,7 +89,7 @@ def test_reset_removes_synapse_volumes_by_name_never_langfuse(tmp_path):
     assert sorted(removed) == sorted(ALL)
     assert not any("langfuse" in c for c in calls)
     assert not any("prune" in c or "--volumes" in c or " -v" in c for c in calls)
-    assert not (out / "callstate").exists()  # its data folders still go
+    assert not (out / "callstate").exists()
 
 
 def test_wipe_without_a_terminal_does_nothing(tmp_path):
@@ -120,11 +119,11 @@ def test_wipe_unreachable_langfuse_is_said(tmp_path):
 def test_down_refuses_volume_flags_before_any_work(tmp_path):
     b = tmp_path / "bin"; b.mkdir()
     (b / "podman").write_text(f'#!/bin/sh\necho "$*" >> "{tmp_path}/podman.log"\n'); (b / "podman").chmod(0o755)
-    (tmp_path / "scripts").mkdir()  # a copy, so the secrets the dispatch makes first land in tmp_path, not the repo
+    (tmp_path / "scripts").mkdir()
     stack = tmp_path / "scripts" / "stack.sh"
     stack.write_text(TEXT)
     (tmp_path / "scripts" / "audit_verify.py").symlink_to(ROOT / "scripts" / "audit_verify.py")
-    (tmp_path / ".venv").symlink_to(sys.prefix)  # the key helpers run .venv/bin/python
+    (tmp_path / ".venv").symlink_to(sys.prefix)
     env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "STACK_CONFIRM_DESTROY": "1"}
     for flag in ("-v", "--volumes", "-fv", "--volumes=x"):
         r = subprocess.run(["sh", str(stack), "down", flag], capture_output=True, text=True, timeout=30, env=env)

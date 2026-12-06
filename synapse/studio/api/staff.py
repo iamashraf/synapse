@@ -30,8 +30,7 @@ class GatewayStaff:
         self._clock, self._seen = clock, {}
 
     def role(self, user: str) -> str | None:
-        """The role the gateway last asserted for the user, within ROLE_TTL; None when unknown (the assistant tools refuse).
-        shortcut: in memory and last-seen, so a demotion shows only at the next request or TTL; upgrade to a directory lookup."""
+        """The role the gateway last asserted for the user, within ROLE_TTL; None when unknown (the assistant tools refuse)."""
         got = self._seen.get(user)
         return got[0] if got and self._clock() - got[1] <= ROLE_TTL else None
 
@@ -46,12 +45,12 @@ class GatewayStaff:
         except ValueError:
             return None
         roles = parts[1].split(",")
-        self._seen[parts[0]] = (roles[0], self._clock())  # shortcut: the assistant acts as the primary persona only
+        self._seen[parts[0]] = (roles[0], self._clock())
         return Subject(GATEWAY, "internal", user=parts[0], role=roles[0], roles=frozenset(roles), stepup_at=stepup)
 
 
 class TestStaff(GatewayStaff):
-    __test__ = False  # not a pytest class
+    __test__ = False
     header = TEST_HEADER
 
     def __init__(self) -> None:

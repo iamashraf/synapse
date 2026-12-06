@@ -1,7 +1,7 @@
 /**
  * Fixture mode for the Prompts screens: a small prompt registry that follows synapse/console/prompts_api.py (If-Match on
  * the version sha, a one-request step-up, a second admin for a safety-critical version, release rows) and answers in its
- * shapes. Fake by construction: invented runs and people.
+ * shapes.
  */
 import type { FixtureLayer, TransportRequest } from '@/api';
 import { getFixtureUser } from '@/api/fixtures/control';
@@ -29,7 +29,7 @@ const pass = { decision: 'promote', checks: 'pass', held_out: true, red_team: tr
   parent_checks: 'pass',
   cases: [{ id: '01-asks-for-verification', outcome: 'pass', tokens: 310 }, { id: '02-short', outcome: 'pass', tokens: 120 }],
   parent_cases: [{ id: '01-asks-for-verification', outcome: 'soft_fail', tokens: 330 }, { id: '02-short', outcome: 'pass', tokens: 125 }] };
-const oldGate = Object.fromEntries(Object.entries(pass).filter(([k]) => !k.startsWith('parent_'))); // recorded before the gate ran the parent
+const oldGate = Object.fromEntries(Object.entries(pass).filter(([k]) => !k.startsWith('parent_')));
 const BASE = ['You answer for the bank on the phone.', 'Keep each reply to two short sentences.', 'Never read out a full card number.'];
 const ver = (n: number, state: string, extra: Partial<FVersion> = {}): FVersion => ({
   version: `v${String(n).padStart(3, '0')}`, state, parent: n > 1 ? `v${String(n - 1).padStart(3, '0')}` : null, replaced: null,
@@ -185,7 +185,6 @@ function release(a: FAgent, v: FVersion, r: TransportRequest, body: Record<strin
 }
 
 function diffLines(a: string[], b: string[]) {
-  // shortcut: a line-set diff, not an LCS; enough for fixture texts that only add or drop lines.
   const out = a.map((text) => ({ op: b.includes(text) ? 'same' : 'del', text }));
   return [...out, ...b.filter((text) => !a.includes(text)).map((text) => ({ op: 'add', text }))];
 }
@@ -194,7 +193,6 @@ async function prompts(r: TransportRequest): Promise<Response | undefined> {
   const [path = '', search = ''] = r.url.split('?');
   const body = (r.body === undefined ? {} : JSON.parse(r.body)) as Record<string, unknown>;
   if (path === '/api/studio/stepup') {
-    // Only the challenges this layer minted: the Workflows layer answers its own.
     if (typeof body['challenge'] !== 'string' || !body['challenge'].startsWith('prompts-')) return undefined;
     promptsFixture.calls.push({ method: r.method, url: r.url, headers: r.headers, body });
     if (body['password'] === 'wrong') return failure(401, 'invalid_credentials');

@@ -25,7 +25,7 @@ CARD = "4111 1111 1111 1111"
 class Stack:
     def __init__(self, tmp_path, *, wrap=lambda a: a, seen=None):
         self.chain = Chain()
-        self.studio = service.build_service({"STUDIO_DB": str(tmp_path / "s.db")}, chain=self.chain, port=8804)  # the real staff seam
+        self.studio = service.build_service({"STUDIO_DB": str(tmp_path / "s.db")}, chain=self.chain, port=8804)
         self.seen = seen if seen is not None else []
 
         def spy(app):
@@ -34,7 +34,7 @@ class Stack:
                     self.seen.append(dict(scope["headers"]))
                 await app(scope, receive, send)
             return run
-        transport = httpx.ASGITransport(app=wrap(spy(Peer(self.studio))))  # Peer: the mTLS identity layer
+        transport = httpx.ASGITransport(app=wrap(spy(Peer(self.studio))))
         client = httpx.AsyncClient(base_url="http://studio:8804", transport=transport, headers={"x-peer": "staff-gateway"})
         self.audit = Rows()
         self.app = create_app(data_dir=tmp_path / "console", clock=Clock(), audit=self.audit, studio=client)
@@ -70,24 +70,24 @@ def stack(tmp_path):
 def test_admin_chat_to_a_stored_draft_through_the_real_gateway(stack):
     sid, r = stack.chat()
     assert r.status_code == 202, r.text
-    assert stack.worker(Scripted(PROPOSE, SAY)).run_once() is True  # the worker's tool call is judged by the role the gateway asserted
+    assert stack.worker(Scripted(PROPOSE, SAY)).run_once() is True
     msgs = stack.alice.get(f"{API}/sessions/{sid}/messages").json()["items"]
-    assert [m["role"] for m in msgs] == ["admin", "tool", "assistant"]  # the staged step is an ok row
+    assert [m["role"] for m in msgs] == ["admin", "tool", "assistant"]
     (prop,) = stack.alice.get(f"{API}/sessions/{sid}/proposals").json()["items"]
     assert (prop["kind"], prop["name"], prop["status"]) == ("guardrail", "strict_bank", "staged")
     acc = stack.alice.post(f"{API}/sessions/{sid}/proposals/{prop['id']}/accept", headers=stack.alice.h,
                            json={"change_ids": [c["id"] for c in prop["diff"]["changes"]], "if_match_rev": 0})
     assert acc.status_code == 200, acc.text
     assert acc.json()["name"] == "strict_bank"
-    assert [x["action"] for x in stack.audit.rows if x["action"].startswith("studio.chat")].count("studio.chat.message") == 2  # attempt + outcome
+    assert [x["action"] for x in stack.audit.rows if x["action"].startswith("studio.chat")].count("studio.chat.message") == 2
 
 
 @pytest.mark.parametrize("who", ["sam", "ann"])
-def test_non_admin_submit_is_refused_at_the_gateway(stack, who):  # mutant: non-admin submit accepted
+def test_non_admin_submit_is_refused_at_the_gateway(stack, who):
     c = getattr(stack, who)
     stack.seen.clear()
     assert c.post(f"{API}/sessions", headers=c.h).status_code == 403
-    assert stack.seen == []  # the studio was never asked
+    assert stack.seen == []
 
 
 def test_signed_out_is_401(stack):
@@ -95,7 +95,7 @@ def test_signed_out_is_401(stack):
     assert c.post(f"{API}/sessions").status_code == 401
 
 
-def test_role_comes_from_the_session_not_the_body_or_headers(stack):  # mutant: role taken from request body
+def test_role_comes_from_the_session_not_the_body_or_headers(stack):
     stack.port.heartbeat()
     sid = stack.alice.post(f"{API}/sessions", headers=stack.alice.h).json()["id"]
     stack.seen.clear()
@@ -103,7 +103,6 @@ def test_role_comes_from_the_session_not_the_body_or_headers(stack):  # mutant: 
     r = stack.alice.post(f"{API}/sessions/{sid}/messages", headers=h, json={"text": "hi", "role": "auditor", "user": "mallory"})
     assert r.status_code in (202, 400, 422)
     assert stack.seen[-1][b"x-synapse-staff"] == b"alice;admin;"
-    # the studio itself: only the gateway peer is believed, and a body field is no identity
     direct = TestClient(Peer(stack.studio), base_url="http://studio:8804", raise_server_exceptions=False)
     body = {"text": "x", "role": "admin"}
     as_agent = direct.post(f"{BASE}/assistant/sessions", headers={"x-peer": "staff-gateway", "x-synapse-staff": "ann;agent;"}, json=body)
@@ -112,7 +111,7 @@ def test_role_comes_from_the_session_not_the_body_or_headers(stack):  # mutant: 
     assert direct.post(f"{BASE}/assistant/sessions", headers={"x-peer": "staff-gateway", "x-test-staff": "alice;admin;"}).status_code == 401
 
 
-def test_the_stored_draft_comes_back_masked(stack):  # mutant: unmasked draft returned
+def test_the_stored_draft_comes_back_masked(stack):
     sid, r = stack.chat()
     leaky = {**GUARDRAIL, "title": f"Card {CARD} rule"}
     from synapse.studio.assistant.worker import ModelReply
@@ -120,13 +119,13 @@ def test_the_stored_draft_comes_back_masked(stack):  # mutant: unmasked draft re
     out = stack.alice.get(f"{API}/sessions/{sid}/proposals")
     assert out.status_code == 200
     assert CARD not in out.text and "4111" not in out.text
-    assert stack.alice.get(f"{API}/sessions/{sid}/proposals").json()["items"][0]["id"].startswith("p")  # ids pass untouched
+    assert stack.alice.get(f"{API}/sessions/{sid}/proposals").json()["items"][0]["id"].startswith("p")
 
 
 def test_a_secret_in_the_message_is_refused_and_a_studio_outage_is_503(tmp_path):
     s = Stack(tmp_path)
     assert s.chat(text=f"my card {CARD}")[1].status_code == 400
-    s.chain.fail = True  # the studio's own audit is down: it refuses, the gateway does not pretend
+    s.chain.fail = True
     assert s.alice.post(f"{API}/sessions", headers=s.alice.h).status_code in (502, 503)
 
 
@@ -169,7 +168,6 @@ def builder_page_bodies(stack) -> dict:
 
 
 def test_the_builder_page_calls_answer_as_the_committed_capture(stack):
-    # the web parsers read this capture (gatewayShapes.test.ts): the real gateway's bodies, not the fixtures' guess at them
     assert builder_page_bodies(stack) == json.loads(CAPTURE.read_text()), "regenerate the capture from builder_page_bodies"
 
 
@@ -192,11 +190,11 @@ def test_voice_mode_iterates_one_draft_turn_by_turn_through_the_gateway(stack):
     sid = stack.alice.post(f"{API}/sessions", headers=stack.alice.h).json()["id"]
     first = _turn(stack, sid, GUARDRAIL)
     assert _save(stack, sid, first).json()["rev"] == 1
-    second = _turn(stack, sid, {**GUARDRAIL, "max_reply_sentences": 3}, base_rev=1)  # the model read the saved draft
+    second = _turn(stack, sid, {**GUARDRAIL, "max_reply_sentences": 3}, base_rev=1)
     assert second["base_rev"] == 1
     r = _save(stack, sid, second)
     assert (r.status_code, r.json()["rev"]) == (200, 2), r.text
-    assert [x["action"] for x in stack.audit.rows].count("studio.chat.accept") == 4  # attempt + outcome per save, as a click
+    assert [x["action"] for x in stack.audit.rows].count("studio.chat.accept") == 4
 
 
 def test_a_turn_staged_before_the_last_save_goes_stale(stack):
@@ -205,7 +203,7 @@ def test_a_turn_staged_before_the_last_save_goes_stale(stack):
     sid = stack.alice.post(f"{API}/sessions", headers=stack.alice.h).json()["id"]
     assert _save(stack, sid, _turn(stack, sid, GUARDRAIL)).status_code == 200
     one = _turn(stack, sid, {**GUARDRAIL, "max_reply_sentences": 3}, base_rev=1)
-    two = _turn(stack, sid, {**GUARDRAIL, "max_reply_sentences": 4}, base_rev=1)  # staged before `one` was saved
+    two = _turn(stack, sid, {**GUARDRAIL, "max_reply_sentences": 4}, base_rev=1)
     assert _save(stack, sid, one).status_code == 200
     assert _save(stack, sid, two).status_code in (409, 412)
 
@@ -233,10 +231,10 @@ def test_submit_makes_a_candidate_and_never_activates(stack):
     _saved_draft(stack)
     r = stack.alice.post(f"{DRAFTS}/guardrail/strict_bank/submit", headers=stack.alice.h, json={"expected_rev": 1})
     assert r.status_code == 200, r.text
-    assert r.json()["state"] == "candidate"  # approval and activation stay with the gated lifecycle
+    assert r.json()["state"] == "candidate"
     d = stack.alice.get(f"{DRAFTS}/guardrail/strict_bank").json()
     assert d["validation"]["ok"] is True and d["active_version"] is None
-    assert [x["action"] for x in stack.audit.rows].count("studio.draft.submit") == 2  # attempt + outcome
+    assert [x["action"] for x in stack.audit.rows].count("studio.draft.submit") == 2
 
 
 def test_a_second_submit_and_a_submit_after_a_new_change_are_what_the_lifecycle_says(stack):
@@ -252,7 +250,7 @@ def test_a_second_submit_and_a_submit_after_a_new_change_are_what_the_lifecycle_
     after = stack.alice.post(url, headers=stack.alice.h, json={"expected_rev": 2})
     assert (first.status_code, first.json()["version"]) == (200, "v001")
     assert again.status_code == 409
-    assert (after.status_code, after.json()["version"]) == (200, "v002")  # v001 still waits for an approver beside it
+    assert (after.status_code, after.json()["version"]) == (200, "v002")
 
 
 def test_a_studio_audit_outage_on_submit_is_a_503(stack):
@@ -290,16 +288,16 @@ def test_a_bad_session_id_is_404_without_asking_the_studio(stack):
     assert stack.seen == []
 
 
-def test_closing_a_chat_frees_a_slot_owner_only_and_audited(stack):  # the studio holds three open chats per admin
+def test_closing_a_chat_frees_a_slot_owner_only_and_audited(stack):
     c = stack.alice
     sids = [c.post(f"{API}/sessions", headers=c.h).json()["id"] for _ in range(3)]
     assert c.post(f"{API}/sessions", headers=c.h).status_code == 429
     stack.app.state.ctx.users.add_user("bob", PW, "admin")
     bob = stack.login("bob")
-    assert bob.delete(f"{API}/sessions/{sids[0]}", headers=bob.h).status_code == 404  # another admin's chat looks missing
+    assert bob.delete(f"{API}/sessions/{sids[0]}", headers=bob.h).status_code == 404
     stack.seen.clear()
     assert stack.sam.delete(f"{API}/sessions/{sids[0]}", headers=stack.sam.h).status_code == 403
-    assert stack.seen == []  # a non-admin never reaches the studio
+    assert stack.seen == []
     assert c.delete(f"{API}/sessions/nope", headers=c.h).status_code == 404
     stack.audit.rows.clear()
     r = c.delete(f"{API}/sessions/{sids[0]}", headers=c.h)

@@ -6,12 +6,7 @@ import { PermissionPanel } from './components/PermissionPanel';
 import { RecentCallsPanel } from './components/RecentCallsPanel';
 import './StatesScreen.css';
 
-/**
- * The reference feature: `mockups/console/states.html` built from the real components, routed by
- * app/routes.ts, reading the Query cache through queries.ts, served by the fixture API.
- * Copy this folder's shape for a new feature: screen, components/, queries.ts, tests.
- * Every panel sits in its own PanelErrorBoundary, so one failing panel never takes the page down.
- */
+/** The reference feature. Every panel sits in its own PanelErrorBoundary, so one failing panel never takes the page down. */
 export default function StatesScreen() {
   return (
     <>

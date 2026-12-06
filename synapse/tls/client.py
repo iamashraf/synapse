@@ -27,7 +27,7 @@ class ClientTls:
         self._lock = threading.Lock()
         self._fingerprint = self.folder.fingerprint()
         self._refused: tuple | None = None
-        self._context = client_context(self.folder.path)  # a missing or unreadable folder stops startup with ValueError
+        self._context = client_context(self.folder.path)
         self._checked = time.monotonic()
 
     @classmethod

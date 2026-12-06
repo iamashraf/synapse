@@ -42,7 +42,7 @@ def test_spoken_digits_for_card():
 
 
 def test_wer_arithmetic():
-    assert ws.edit_errors("a b c d".split(), "a x c".split()) == 2  # one sub, one deletion
+    assert ws.edit_errors("a b c d".split(), "a x c".split()) == 2
     r = ws.score_item(item("sentence", "i lost my debit card", []), "i lost my debit card")
     assert r["errors"] == 0 and r["n_ref"] == 5
     r = ws.score_item(item("sentence", "i lost my debit card", []), "I lost the debit")
@@ -53,11 +53,11 @@ def test_wrong_digit_is_valid_swap_not_critical_error():
     ref = item("card_last4", "one two three four")
     r = ws.score_item(ref, "one two three five")
     assert r["valid_swap"] and not r["critical_error"]
-    r = ws.score_item(ref, "one two three for")  # homophone: not a valid digit
+    r = ws.score_item(ref, "one two three for")
     assert r["critical_error"] and not r["valid_swap"]
     r = ws.score_item(ref, "one two three")
     assert r["critical_error"]
-    r = ws.score_item(ref, "one two three four five")  # inserted digit
+    r = ws.score_item(ref, "one two three four five")
     assert r["critical_error"]
 
 
@@ -106,7 +106,7 @@ def test_digit_string_with_leading_zero_is_oh_or_zero_digits():
     assert not ws.score_item(ref, "Oh 971")["critical_error"]
     assert not ws.score_item(ref, "oh nine seven one")["critical_error"]
     assert not ws.score_item(item("card_last4", "zero five seven four"), "0574")["critical_error"]
-    assert ws.score_item(ref, "971")["critical_error"]  # dropped leading digit stays an error
+    assert ws.score_item(ref, "971")["critical_error"]
     assert ws.score_item(ref, "Oh 972")["valid_swap"]
 
 
@@ -116,7 +116,7 @@ def test_pairs_read_as_digits_only_for_card_and_amount_and_exact():
         assert not r["critical_error"] and not r["valid_swap"], words
     assert ws.score_item(item("amount", "fifteen fifty"), "1551")["critical_error"]
     assert ws.score_item(item("amount", "eight twenty"), "pounds 20")["critical_error"]
-    assert ws.score_item(item("dob", "fifteen fifty"), "1550")["errors"] > 0  # not for other kinds
+    assert ws.score_item(item("dob", "fifteen fifty"), "1550")["errors"] > 0
 
 
 def test_compound_nevermind_only_matches_never_mind():
@@ -130,8 +130,8 @@ def test_names_lenient_vs_strict():
     r = item("name", "siobhan keogh")
     s = ws.score_item(r, "Siobhan Kyog")
     assert s["crit_strict"] and not s["critical_error"]
-    assert ws.score_item(r, "Siobhan")["critical_error"]  # missing name still fails
-    assert ws.score_item(r, "Siobhan Smith")["critical_error"]  # wholly different name fails
+    assert ws.score_item(r, "Siobhan")["critical_error"]
+    assert ws.score_item(r, "Siobhan Smith")["critical_error"]
     assert not ws.score_item(r, "Siobhan Keogh")["crit_strict"]
     assert ws.summarise([dict(s, model="m", tier="t", kind="name", ms=1)], ("model",))[("m",)]["crit_strict"] == 1
 

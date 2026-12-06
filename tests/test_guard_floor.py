@@ -35,7 +35,7 @@ def test_effective_never_below_floor_exhaustive():
         p = Profile(screen, gate, ms, ts, ref, sent, es)
         eff = profile.effective(FLOOR, p)
         assert profile.at_least_as_strict(eff, FLOOR) and profile.at_least_as_strict(eff, p)
-        if profile.at_least_as_strict(FLOOR, p):  # the profile is no stricter anywhere: only the refusal is its own
+        if profile.at_least_as_strict(FLOOR, p):
             assert eff == replace(FLOOR, refusal=ref)
         n += 1
     assert n > 70000

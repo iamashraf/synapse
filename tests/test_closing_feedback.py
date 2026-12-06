@@ -46,14 +46,14 @@ def test_done_asks_once_for_feedback_and_keeps_the_call(tmp_path):
     assert said(h)[-1] == lines.FEEDBACK_ASK and lines.GOODBYE not in said(h) and not h.closed
 
 
-@pytest.mark.parametrize("answer", ["It was really helpful", "No thanks"])  # feedback, or a refusal: both close
+@pytest.mark.parametrize("answer", ["It was really helpful", "No thanks"])
 def test_the_answer_gets_the_goodbye_in_full_and_the_call_ends(tmp_path, answer):
     h = watched(harness(tmp_path, responses=[call(DONE, "end_call"), call(answer, "end_call")]))
     h.run(DONE)
     h.run(answer)
     settle(h)
     assert said(h)[-2:] == [lines.FEEDBACK_ASK, lines.GOODBYE] and said(h).count(lines.FEEDBACK_ASK) == 1
-    assert h.said(lines.GOODBYE).allow_interruptions is False  # the caller cannot cut the goodbye off
+    assert h.said(lines.GOODBYE).allow_interruptions is False
     assert h.closed and h.deps.closing == "done"
 
 
@@ -69,7 +69,7 @@ def test_not_while_the_caller_is_asked_to_confirm(tmp_path):
                                                        call(DONE, "end_call")]))
     h.run("freeze my debit card")
     assert isinstance(h.session.current_agent, AgentTask)
-    h.run(DONE)  # the confirmation takes the turn: the model is not asked
+    h.run(DONE)
     assert lines.FEEDBACK_ASK not in said(h) and lines.GOODBYE not in said(h) and not h.closed
 
 
@@ -86,9 +86,9 @@ def test_a_new_request_instead_carries_on_and_the_ask_is_not_repeated(tmp_path):
     h.run(DONE)
     h.run("Actually, what time do you open?")
     assert said(h)[-1] == lines.FEEDBACK_ASK and not h.closed and h.deps.closing == "answered"
-    idle(h)  # a later silence is the usual idle path again
+    idle(h)
     assert said(h)[-1] == lines.STILL_THERE and not h.closed
-    h.run("Great, bye")  # done again: asked once already, so straight to the goodbye
+    h.run("Great, bye")
     settle(h)
     assert said(h).count(lines.FEEDBACK_ASK) == 1 and said(h)[-1] == lines.GOODBYE and h.closed
 
@@ -102,7 +102,7 @@ def test_never_while_a_person_is_involved_the_keypad_is_open_or_on_a_chat(tmp_pa
         h.deps.staff = StaffOnCall()
         h.deps.staff.joined("agent-human-ann")
     elif state in ("waiting", "passive"):
-        h.deps.mode = state  # the turn gate holds the turn: the model is never asked
+        h.deps.mode = state
     h.run(DONE)
     assert lines.FEEDBACK_ASK not in said(h) and lines.GOODBYE not in said(h) and not h.closed and h.deps.closing == ""
     if state in ("chat", "pin", "staff"):
@@ -120,8 +120,6 @@ def test_a_flow_call_offers_the_tool_and_ends_the_same_way(tmp_path, monkeypatch
     assert said(h)[-2:] == [lines.FEEDBACK_ASK, lines.GOODBYE] and h.closed
 
 
-# --- a knowledge agent: code answers acks and searches the rest, so "thanks, bye" closes from code and the answer to the
-# feedback question skips the search and reaches the model with end_call
 
 def test_on_a_knowledge_agent_thanks_bye_asks_for_feedback_from_code(tmp_path, placement):
     h = watched(kharness(tmp_path))
@@ -151,8 +149,7 @@ FEEDBACK = ["It was quick and really helpful.", "it was helpful", "Yes very help
 
 @pytest.mark.parametrize("answer", FEEDBACK)
 def test_on_a_knowledge_agent_plain_feedback_says_goodbye_from_code_whatever_the_model_would_do(tmp_path, placement, answer):
-    """Live call 27edaa45: the model searched on "It was quick and really helpful.", said the opening hours again and the
-    call lapsed. Plain feedback never reaches the model now."""
+    """Plain feedback such as "It was quick and really helpful." never reaches the model, so no search and no repeated answer."""
     h = watched(kharness(tmp_path, start=GeneralHelp, active="general_help", knowledge={"opening hours": ISA},
                          responses=[call(answer, "search_knowledge", query="opening hours"), say(tool_out(ISA_P), "Nine to one [1].")]))
     h.run("thanks, bye")
@@ -187,27 +184,25 @@ def test_on_a_knowledge_agent_a_new_question_after_the_ask_is_searched_and_cited
     assert h.assistant_texts()[-1].startswith("The Cash ISA pays 3.10% AER.") and not h.closed and h.deps.closing == "answered"
 
 
-# live call 7363fcc9: "That is all thanks." found nothing in the documents and got the refusal, and so did the feedback answer.
-# Words the documents cannot answer now reach the model, which decides (end_call); the code phrase list is not grown.
 GOODBYES = ["That is all thanks.", "That is all, thank you", "No, that is everything, thank you. Goodbye.",
             "Okay, I'm all sorted now, cheers", "Nothing else, I'm done for today", "Brilliant, you've been very helpful, take care"]
 
 
 @pytest.mark.parametrize("words", GOODBYES)
 def test_on_a_knowledge_agent_a_goodbye_the_documents_cannot_answer_reaches_the_model(tmp_path, placement, words):
-    h = watched(kharness(tmp_path, responses=[call(words, "end_call")]))  # every search finds nothing (below the floor)
+    h = watched(kharness(tmp_path, responses=[call(words, "end_call")]))
     h.run(words)
     assert h.assistant_texts()[-1] == lines.FEEDBACK_ASK and lines.knowledge_refusal() not in " ".join(h.assistant_texts()) and not h.closed
-    assert len(h.llm.requests) == 1 and h.knowledge.calls  # searched first, then one model round
+    assert len(h.llm.requests) == 1 and h.knowledge.calls
     assert "No passages found for that query." in [i.text_content for i in h.llm.requests[0].items if i.type == "message"]
 
 
 def test_on_a_knowledge_agent_a_question_the_documents_cannot_answer_still_gets_the_refusal(tmp_path, placement):
     q = "who won the football last night"
-    h = watched(kharness(tmp_path, responses=[say(q, "Arsenal won two nil.")]))  # the model's uncited words are never spoken
+    h = watched(kharness(tmp_path, responses=[say(q, "Arsenal won two nil.")]))
     h.run(q)
     assert h.assistant_texts()[-1] == lines.knowledge_refusal() + " " + lines.HUMAN_OFFER and "Arsenal" not in " ".join(h.assistant_texts())
-    assert h.knowledge_log()[-1]["status"] == "refused_in_code" and h.deps.closing == ""  # still the not-in-corpus miss
+    assert h.knowledge_log()[-1]["status"] == "refused_in_code" and h.deps.closing == ""
 
 
 def test_on_a_knowledge_agent_thanks_and_a_new_question_is_answered_not_closed(tmp_path, placement):
@@ -219,7 +214,7 @@ def test_on_a_knowledge_agent_thanks_and_a_new_question_is_answered_not_closed(t
 
 def test_on_a_knowledge_agent_a_chat_keeps_the_refusal_in_code(tmp_path, placement):
     q = "That is all, thank you"
-    h = kharness(tmp_path, channel="chat")  # no end_call on a chat: the model is not asked
+    h = kharness(tmp_path, channel="chat")
     h.run(q)
     assert h.llm.requests == [] and h.knowledge_log()[-1]["status"] == "refused_in_code"
 
@@ -227,7 +222,7 @@ def test_on_a_knowledge_agent_a_chat_keeps_the_refusal_in_code(tmp_path, placeme
 @pytest.mark.parametrize("reply", ["Glad to hear it.", "Thanks for the feedback! Is there anything else?", ""])
 def test_on_a_knowledge_agent_the_feedback_answer_never_gets_the_refusal(tmp_path, placement, reply):
     answer = "The lady who helped me was lovely."
-    h = watched(kharness(tmp_path, responses=[say(answer, reply)]))  # the model answers in words, not with end_call
+    h = watched(kharness(tmp_path, responses=[say(answer, reply)]))
     h.run("thanks, bye")
     h.run(answer)
     settle(h)
@@ -235,7 +230,6 @@ def test_on_a_knowledge_agent_the_feedback_answer_never_gets_the_refusal(tmp_pat
     assert h.closed and h.deps.closing == "done"
 
 
-# a model that talks first and then calls a tool: its uncited words are dropped, and code's line must not follow the tool
 TALK = "You're welcome. Have a lovely day."
 
 
@@ -296,13 +290,12 @@ def test_after_the_goodbye_the_job_ends_and_the_closed_report_says_goodbye(monke
 
     async def go():
         await agent.entrypoint(ctx)
-        box[0].closing, box[0].end_reason = "done", "goodbye"  # closing.say_goodbye: the goodbye played and the session closed
+        box[0].closing, box[0].end_reason = "done", "goodbye"
         ctx.session.handlers["close"](None)
         await asyncio.sleep(0.01)
         assert ctx.shutdown_reason == "agent ended"
         await run_shutdown(ctx)
     asyncio.run(go())
-    # call-state ends the call on the report and deletes the room (test_hangup_matrix): the worker no longer deletes it
     assert ctx.closed_reason == "goodbye" and "room deleted" not in ctx.events
 
 
@@ -311,7 +304,7 @@ def test_a_caller_hang_up_is_unchanged(monkeypatch):
 
     async def go():
         await agent.entrypoint(ctx)
-        ctx.session.handlers["close"](None)  # the caller hung up
+        ctx.session.handlers["close"](None)
         await asyncio.sleep(0.01)
         await run_shutdown(ctx)
     asyncio.run(go())
@@ -319,7 +312,7 @@ def test_a_caller_hang_up_is_unchanged(monkeypatch):
 
 
 def test_the_goodbye_plays_to_the_end_before_the_session_closes(tmp_path):
-    h = watched(harness(tmp_path, audio=1.0, responses=[call(DONE, "end_call"), call("No thanks", "end_call")]))  # a second a sentence
+    h = watched(harness(tmp_path, audio=1.0, responses=[call(DONE, "end_call"), call("No thanks", "end_call")]))
     h.run(DONE)
     h.run("No thanks")
     idle(h, 5)

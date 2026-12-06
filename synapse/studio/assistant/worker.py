@@ -40,7 +40,7 @@ MAX_ATTEMPTS = 2  # a lapsed turn is claimed again once
 class Job:
     id: str
     session: str
-    message_id: int  # the admin message this turn answers
+    message_id: int
     attempt: int = 1
 
 
@@ -48,7 +48,7 @@ class Job:
 class ModelReply:
     tool: str  # a name from tools.TOOL_NAMES, or whatever the model invented
     args: dict
-    tokens: int  # input and output of this call
+    tokens: int
 
 
 @dataclass(frozen=True)
@@ -110,7 +110,7 @@ class LocalPort:
                 role, blocks = "assistant", [{"type": "text", "text": m["payload"]["say"]}]
             else:
                 continue
-            if out and out[-1]["role"] == role:  # the API alternates roles
+            if out and out[-1]["role"] == role:
                 out[-1]["content"] += blocks
             else:
                 out.append({"role": role, "content": blocks})
@@ -135,7 +135,7 @@ class LocalPort:
         role = current_role(self.roles, s.user)
         if role is None:
             self.audit_denied(sid, name, args)
-            return ToolResult(False, code="forbidden")  # the admin is no longer staff: no tool runs
+            return ToolResult(False, code="forbidden")
         return tools.call_tool(self._ctx(s, role), name, args)
 
     def _ctx(self, s, role):
@@ -147,7 +147,7 @@ class LocalPort:
         try:
             tools.audit_refused(self._ctx(self.assistant.session(sid), None), name, args)
         except AuditUnavailable:
-            pass  # the call is refused either way
+            pass
 
     def add_message(self, sid, role, payload):
         return self.assistant.add_message(sid, role, payload)
@@ -184,9 +184,9 @@ def run_turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimit
         return _turn(job, model=model, port=port, limits=limits, clock=clock, prompt=prompt)
     except BaseException:  # a crash still answers, so the session is not left with a turn pending for ever
         try:
-            if not port.answered_since(job.session, job.message_id):  # an answer already stored is the closing message
+            if not port.answered_since(job.session, job.message_id):
                 port.add_message(job.session, "assistant", {"say": DOWN_MESSAGE, "code": "unavailable"})
-        except Exception as e:  # the crash below is the error that matters; this one is logged by class
+        except Exception as e:
             warn_limited("assistant down message", e)
         raise
 
@@ -217,7 +217,6 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
         return stop("limit", CAP_MESSAGE, "limit")
     port.add_usage(sid, 0, 1)
     system, messages, schemas = system_preamble(prompt), port.history(sid), tools.wire_schemas()
-    # the catalogue is read for the model, as the admin, before its first call: a create no longer spends its calls on reads
     pre = port.call_tool(sid, "catalogue.read", {})
     if pre.ok and messages and messages[-1]["role"] == "user":
         use_id = f"toolu_{job.id}_0"
@@ -239,11 +238,11 @@ def _turn(job: Job, *, model: ForcedModel, port: Port, limits: AssistantLimits, 
         except NoKeyError:
             return stop("unavailable", NO_KEY_MESSAGE, "no_key")
         except (ModelUnavailable, ModelRejected, BudgetExceeded, TimeoutError):
-            return stop("unavailable", DOWN_MESSAGE, "unavailable")  # nothing is retried; staged work from earlier calls stands
+            return stop("unavailable", DOWN_MESSAGE, "unavailable")
         tokens += reply.tokens
         port.add_usage(sid, reply.tokens, 0)
         if clock() - start >= limits.wall_s:
-            return stop("limit", CAP_MESSAGE, "limit")  # out of time during the model call: its tool call is not made
+            return stop("limit", CAP_MESSAGE, "limit")
         res = port.call_tool(sid, reply.tool, reply.args)
         if reply.tool == "say" and res.code == "propose_first":  # a second open question: back to the model once, then code ends the turn
             if nudged:
@@ -284,7 +283,7 @@ class AssistantWorker:
 
 
 class ClaudeForced:
-    """The forced-tool call over 5a's ClaudeClient (the role `builder`). Tool names go out with `_` for `.`."""
+    """The forced-tool call over ClaudeClient (the role `builder`). Tool names go out with `_` for `.`."""
 
     def __init__(self, sdk: Any = None):
         from synapse.providers.factory import make_sdk  # lazy: building the SDK reads the provider config

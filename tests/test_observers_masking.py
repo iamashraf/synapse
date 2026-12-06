@@ -1,6 +1,4 @@
-"""No card number, PIN or CVV reaches the observer model, and none leaves the engine in a model's reason.
-
-Probe forms are c0's SF4 list (tracks/review/track-sim-observers.md) plus card-number and CVV forms."""
+"""No card number, PIN or CVV reaches the observer model, and none leaves the engine in a model's reason."""
 import ast
 import asyncio
 import json
@@ -26,7 +24,7 @@ PROBES = [
     ("my cvv is 123", "123"), ("the code on the back is 7 3 9", "739"), ("security code three four five", "345"),
 ]
 _WORDS = {"zero": "0", "oh": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
-          "seven": "7", "eight": "8", "nine": "9", "twenty": "2", "forty": "4"}  # tens only as used in PROBES
+          "seven": "7", "eight": "8", "nine": "9", "twenty": "2", "forty": "4"}
 
 
 def digits_in(text: str) -> str:
@@ -61,7 +59,7 @@ def test_no_card_or_pin_digits_reach_the_observer_model(part, text, secret):
     sdk = AsyncFakeSDK([tool_reply("X", {})])
     asyncio.run(PARTS[part](_model(sdk), text))
     sent = _sent(sdk)
-    assert "withheld" in sent or "*" in sent  # the part was sent, masked
+    assert "withheld" in sent or "*" in sent
     assert secret not in digits_in(sent), sent
 
 
@@ -90,7 +88,7 @@ def test_a_model_reason_is_mask_displayed_at_every_site(mem, reason):
     sites = {p[0]: json.dumps(p[1]) for p in posts}
     assert {"verdict:pass", "signal:guard", "signal:sentiment", "signal:quality"} <= set(sites)
     comments = [s.comment for s in sink.scores if s.comment]
-    assert len(comments) >= 5  # guard risk, sentiment, three quality scores
+    assert len(comments) >= 5
     for where in [*sites.values(), *comments]:
         d = digits_in(where)
         assert not re.search(r"\d{4}", d), where
@@ -115,7 +113,7 @@ def test_intervention_reasons_are_digit_free_code_literals():
     for r in reasons:
         parts = r.values if isinstance(r, ast.JoinedStr) else [r]
         for p in parts:
-            if isinstance(p, ast.FormattedValue):  # only a Literal-typed name may be interpolated
+            if isinstance(p, ast.FormattedValue):
                 assert isinstance(p.value, (ast.Name, ast.Attribute)), ast.dump(p)
             else:
                 assert isinstance(p, ast.Constant) and isinstance(p.value, str) and not re.search(r"\d", p.value), ast.dump(p)

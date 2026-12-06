@@ -49,7 +49,6 @@ function sourceStamp(): Plugin {
   };
 }
 
-// The build is a classic IIFE script (not a module) so demos/index.html runs from file://, where module scripts are blocked.
 export default defineConfig(({ command }) => ({
   plugins: [react(), demoMedia(), sourceStamp()],
   publicDir: false,
@@ -57,7 +56,7 @@ export default defineConfig(({ command }) => ({
   server: { host: '127.0.0.1', port: 5180, strictPort: false, fs: { allow: [repoRoot] } },
   build: {
     outDir: 'assets',
-    emptyOutDir: false, // assets/manifest.js is written by scripts/build-manifest.ts
+    emptyOutDir: false,
     assetsInlineLimit: 0,
     sourcemap: false,
     lib: { entry: 'src/main.tsx', formats: ['iife'], name: 'DemoPlayer', fileName: () => 'app.js', cssFileName: 'app' },

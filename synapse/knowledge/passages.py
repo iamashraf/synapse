@@ -1,7 +1,4 @@
-"""Split Markdown bank documents into heading-labelled passages.
-
-Chunking ideas from policy-rag (chunking.py), re-implemented; no code copied.
-"""
+"""Split Markdown bank documents into heading-labelled passages."""
 import re
 from collections.abc import Callable
 from dataclasses import dataclass

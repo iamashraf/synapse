@@ -67,7 +67,7 @@ class ServerTls:
             log.warning("tls reload refused for %s: %s", self.listener.name, e)
             return False
         self._current, self._fingerprint, self._refused = fresh, fingerprint, None
-        with contextlib.suppress(ssl.SSLError, OSError):  # a CA added by a rollover must also be trusted for client certificates
+        with contextlib.suppress(ssl.SSLError, OSError):
             self.context.load_verify_locations(cafile=str(self.listener.folder / "ca.crt"))
         log.info("tls reloaded for %s", self.listener.name)
         return True
@@ -77,7 +77,7 @@ class ServerTls:
             await asyncio.sleep(interval)
             try:
                 self.reload()
-            except Exception as e:  # an unreadable folder this round: the old context serves, the next round tries again
+            except Exception as e:
                 log.warning("tls reload failed for %s: %s", self.listener.name, type(e).__name__)
 
 
@@ -135,7 +135,7 @@ class PolicyMiddleware:
 
 
 def check_policy(app, policy: Mapping[str, frozenset[str]]) -> None:
-    """Refuse to start when a route has no policy entry (a later piece added one) or an entry has no route."""
+    """Refuse to start when a route has no policy entry or an entry has no route."""
     keys = set()
     for route in app.routes:
         if isinstance(route, Mount):
@@ -169,7 +169,7 @@ async def serve_async(app, listeners: list[Listener], policy: Mapping[str, froze
     if threading.current_thread() is threading.main_thread():
         for sig in (signal.SIGINT, signal.SIGTERM):
             asyncio.get_running_loop().add_signal_handler(sig, stop.set)
-    tls = [ServerTls(l) for l in listeners]  # a missing or unreadable folder stops startup here with ValueError
+    tls = [ServerTls(l) for l in listeners]
     guarded = PolicyMiddleware(app, policy)
     servers = [_Server(server_config(guarded, l.host, l.port, http=mtls_protocol(l), ssl_context_factory=lambda c, d, t=t: t.context,
                                      lifespan="off", server_header=False, timeout_graceful_shutdown=5)) for l, t in zip(listeners, tls)]
@@ -192,7 +192,7 @@ async def serve_async(app, listeners: list[Listener], policy: Mapping[str, froze
                 t.cancel()
             stopper.cancel()
             done = await asyncio.gather(*tasks, *reloaders, stopper, return_exceptions=True)
-            for r in done[len(tasks):]:  # the servers' own errors are raised below
+            for r in done[len(tasks):]:
                 if isinstance(r, Exception):
                     log.error("tls listener task failed: %s", type(r).__name__)
     for t in tasks:

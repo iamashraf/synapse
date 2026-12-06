@@ -43,7 +43,7 @@ def test_the_pronoun_one_stays_readable_on_a_line_that_names_a_secret(line):
 def test_the_pronoun_one_stays_readable_while_a_cue_is_live():
     from synapse.guard import cue_state
     cue_state.end("c" * 32)
-    mask_display("Please say your PIN.", "c" * 32)  # the cue opens for this call
+    mask_display("Please say your PIN.", "c" * 32)
     assert mask_display("There's no one on the team free right now.", "c" * 32) == "There's no one on the team free right now."
 
 

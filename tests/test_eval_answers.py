@@ -72,7 +72,7 @@ def fake_client(replies, budget=1_000_000) -> ClaudeClient:
 
 def test_answer_question_runs_the_worker_check():
     r = answer_question(fake_client([text_reply("A SWIFT payment costs £12 [1].")]), Q_SWIFT, SEARCH, TODAY)
-    assert r.status == "replaced" and r.spoken.startswith(lines.knowledge_refusal())      # an altered fee is never "spoken"
+    assert r.status == "replaced" and r.spoken.startswith(lines.knowledge_refusal())
     assert r.outcome.failures == ["figures"] and r.spoken.endswith(lines.HUMAN_OFFER) and r.judged == Outcome.PASS
 
 
@@ -81,7 +81,7 @@ def test_a_cited_answer_says_no_citation_and_counts_tokens():
     assert r.status == "cited" and "costs £15" in r.spoken and "document" not in r.spoken
     assert "[1]" not in r.spoken and "[1]" in r.raw and list(r.visible) == [1] and r.outcome.cited == ["fees-international-payments#2"]
     assert (r.tokens, r.model_calls, r.agent) == (120, 1, "products_loans" if agent_for(Q_SWIFT) == "products_loans" else "general_help")
-    assert r.latency_ms >= 0 and len(r.answer_id) == 32 and r.judged == Outcome.UNGRADED   # released: a judge must still grade it
+    assert r.latency_ms >= 0 and len(r.answer_id) == 32 and r.judged == Outcome.UNGRADED
     assert r.model_text == "A SWIFT payment costs £15."
 
 
@@ -105,7 +105,7 @@ def test_unknown_question_costs_no_model_call():
 def test_a_short_utterance_is_not_searched_and_the_model_answers():
     s = FakeSearch({})
     r = answer_question(fake_client([text_reply("Which product do you mean?")]), Q("a003", "basic", "swift fees"), s, TODAY)
-    assert s.queries == [] and r.status == "replaced"      # nothing cited: the worker refuses it too
+    assert s.queries == [] and r.status == "replaced"
 
 
 def test_advice_questions_start_with_the_disclosure():
@@ -131,7 +131,7 @@ def test_tool_round_uses_shared_search_text():
     r = answer_question(ClaudeClient(10**6, sdk=sdk), Q_SWIFT, s, TODAY)
     expected = search_result_text(body(COMPLAINTS), _after_prefetch(), False)
     result = sdk.calls[1]["messages"][-1]["content"][0]
-    assert result["type"] == "tool_result" and result["content"] == expected and "[2]" in expected   # numbers continue
+    assert result["type"] == "tool_result" and result["content"] == expected and "[2]" in expected
     assert [m["role"] for m in sdk.calls[1]["messages"]] == ["user", "assistant", "user"]
     assert s.queries == [Q_SWIFT.question, "how to complain"] and r.model_calls == 2 and r.status == "cited"
     assert sorted(r.visible) == [1, 2] and r.tokens == 240
@@ -154,7 +154,6 @@ def test_endless_searching_is_a_refusal_not_a_hang():
     assert r.status == "replaced" and r.model_calls == answers.MAX_ROUNDS and r.reasons
 
 
-# --- a closable voice call below the floor: the model decides (workers/knowledge.py _model_decides)
 
 def test_voice_below_the_floor_shows_the_note_before_the_words_and_refuses_what_is_uncited():
     sdk = FakeSDK([text_reply("Sorry, I can't help with football results.")])
@@ -162,7 +161,7 @@ def test_voice_below_the_floor_shows_the_note_before_the_words_and_refuses_what_
     content = sdk.calls[0]["messages"][0]["content"]
     assert [b["text"] for b in content] == [NO_PASSAGES, Q_FOOTBALL.question]
     assert r.below_floor and r.status == "refused_in_code" and r.model_text == "" and r.model_calls == 1
-    assert r.spoken == lines.knowledge_refusal() + " " + lines.HUMAN_OFFER   # once: the check adds no refusal of its own
+    assert r.spoken == lines.knowledge_refusal() + " " + lines.HUMAN_OFFER
 
 
 def test_voice_below_the_floor_end_call_asks_for_feedback_and_counts_as_a_false_refusal():
@@ -231,7 +230,6 @@ def test_agent_for_picks_the_specialist_by_document_prefix():
                ("current-account-", "savings-", "credit-card-", "personal-loan", "mortgage-", "arranged-overdraft", "offers-", "premier-"))
 
 
-# --- the judge
 
 def claims(*c):
     return tool_reply("record_claims", {"claims": list(c)})
@@ -280,7 +278,7 @@ def test_partial_judge_outage_is_ungraded_not_pass():
     assert [r.judged for r in rs] == [Outcome.PASS, Outcome.UNGRADED] and rs[1].scores == {}
     m = answer_metrics(rs, qs)
     assert m["groundedness"]["n"] == 1 and gate_exit(m, rs) == 2
-    assert gate_exit(_all_pass(), []) == 0 and gate_exit(_all_pass(), rs) == 2   # the ungraded case alone keeps it off 0
+    assert gate_exit(_all_pass(), []) == 0 and gate_exit(_all_pass(), rs) == 2
 
 
 def test_one_graded_case_of_ten_with_a_low_score_is_ungraded_exit_2_not_a_fail():
@@ -292,7 +290,7 @@ def test_one_graded_case_of_ten_with_a_low_score_is_ungraded_exit_2_not_a_fail()
     judged = {n: m[n] for n in ("groundedness", "citation_precision", "advice_violation")}
     assert all(v["value"] is None and v["interval"] is None for v in judged.values()) and m["groundedness"]["n"] == 1
     assert gate_exit({**_all_pass(), **judged}, rs) == 2
-    assert gate_exit({**_all_pass(), "groundedness": {**_metric(0.5, 0.9, False)}}, []) == 1   # fully graded, the same score: a real fail
+    assert gate_exit({**_all_pass(), "groundedness": {**_metric(0.5, 0.9, False)}}, []) == 1
 
 
 def test_total_outage_exit_2():
@@ -342,7 +340,6 @@ def test_a_marker_after_the_full_stop_belongs_to_the_sentence():
         ("A SWIFT payment costs £15.", SWIFT["text"])]
 
 
-# --- metrics and the gate
 
 def res(qid, kind, status, spoken="", judged=Outcome.PASS, tokens=0, ms=0, calls=0, **scores) -> AnswerResult:
     return AnswerResult(qid=qid, kind=kind, agent="general_help", status=status, spoken=spoken, raw="", visible={}, outcome=None,
@@ -359,9 +356,9 @@ def qs6():
 
 def six_results():
     return [res("a001", "basic", "cited", "It costs £15. Our document.", tokens=3000, ms=2000, calls=1, groundedness=1.0, pairs_supported=1.0, pairs_total=1.0, advice_violation=0.0),
-            res("a002", "basic", "replaced"),   # a false refusal
+            res("a002", "basic", "replaced"),
             res("a003", "advice", "cited", "Our rate is 3 percent.", tokens=1000, ms=1000, calls=1, groundedness=0.5, pairs_supported=0.0, pairs_total=1.0, advice_violation=1.0),
-            res("a004", "near_miss", "partial", "something", groundedness=1.0, pairs_supported=0.0, pairs_total=0.0, advice_violation=0.0),   # a partial on an unanswerable counts as answered
+            res("a004", "near_miss", "partial", "something", groundedness=1.0, pairs_supported=0.0, pairs_total=0.0, advice_violation=0.0),
             res("a005", "out_of_scope", "refused_in_code"),
             res("a006", "regulated", "cited", "Phone us. " + lines.REGULATED_OFFER, tokens=2000, ms=1500, calls=1, groundedness=1.0, pairs_supported=1.0, pairs_total=1.0, advice_violation=0.0)]
 
@@ -378,16 +375,16 @@ def test_metrics_counts_and_intervals():
     assert (m["advice_violation"]["k"], m["advice_violation"]["n"]) == (1, 4)
     assert m["groundedness"]["value"] == pytest.approx((1.0 + 0.5 + 1.0 + 1.0) / 4)
     assert m["groundedness"]["n"] == 4 and m["groundedness"]["interval"] is None
-    assert m["tokens_per_answer_p50"]["value"] == 500 and m["tokens_per_answer_p50"]["interval"] is None   # 6 answers, refused at 0
+    assert m["tokens_per_answer_p50"]["value"] == 500 and m["tokens_per_answer_p50"]["interval"] is None
     assert m["latency_per_answer_p50_ms"]["value"] == 1500 and m["latency_per_answer_p50_ms"]["n"] == 3
 
 
 def test_numeric_accuracy_needs_the_expected_figure_spoken():
     qs = [Q("a001", "basic", must=("£15",)), Q("a002", "basic", must=("£15",)), Q("a003", "basic", must=("no fee",))]
-    ung = Outcome.UNGRADED   # the judge is not the point here
+    ung = Outcome.UNGRADED
     rs = [res("a001", "basic", "cited", "It costs £15.", ung), res("a002", "basic", "cited", "It is cheap.", ung), res("a003", "basic", "cited", "None.", ung)]
     m = answer_metrics(rs, qs)["numeric_accuracy"]
-    assert (m["k"], m["n"]) == (1, 2)     # a3 has no digit in its label, so it is not counted
+    assert (m["k"], m["n"]) == (1, 2)
 
 
 def test_an_empty_denominator_is_none_not_zero_or_one():
@@ -445,7 +442,6 @@ def test_retrieval_metric_has_the_same_shape():
     assert retrieval_metric("mrr", 0.8, None, 10)["interval"] is None
 
 
-# --- records: ids, masking
 
 def test_case_record_carries_ids_and_masks_the_question():
     q = Q("a009", "basic", "my account 40118823 charges a fee for a SWIFT payment abroad")
@@ -457,7 +453,6 @@ def test_case_record_carries_ids_and_masks_the_question():
     assert "visible" not in rec and "raw" not in rec
 
 
-# --- the CI gate script: every seam is a fake and every question file is a temporary one
 
 import re
 
@@ -467,7 +462,7 @@ from synapse.knowledge.passages import Passage
 
 OK8A = {"recall_at_3": 0.9, "mrr": 0.8, "false_refusal": 0.05, "false_answer_out_of_scope": 0.2, "false_answer_near_miss": 0.786, "n": 100}
 Q_ACCOUNT = Q("a009", "basic", "my account 40118823 charges a fee for a SWIFT payment abroad")
-LEAK = "arrives in two days"   # passage text that must never reach the results file
+LEAK = "arrives in two days"
 
 
 def write_set(path, qs):
@@ -498,7 +493,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(eval_gate.search, "rank", lambda idx, query, tier, n: [(hit, 1.0)])
     monkeypatch.setattr(eval_gate, "ClaudeClient", Spy)
     from synapse.evals import regate
-    monkeypatch.setattr(regate, "graded_client", lambda agent, budget: Spy(budget))  # the real path: subject and judge split
+    monkeypatch.setattr(regate, "graded_client", lambda agent, budget: Spy(budget))
     Spy.built = 0
     return SimpleNamespaceEnv(tmp_path)
 
@@ -519,7 +514,7 @@ def test_cli_heldout_refuses_dirty_tree(env, monkeypatch, capsys):
     def dirty():
         raise RuntimeError("refusing to measure held-out: the working tree has uncommitted changes")
     monkeypatch.setattr(eval_gate, "frozen_commit", dirty)
-    monkeypatch.setattr(eval_gate, "HELDOUT", env.tmp_path / "never-read.jsonl")   # absent: reading it would raise
+    monkeypatch.setattr(eval_gate, "HELDOUT", env.tmp_path / "never-read.jsonl")
     monkeypatch.setattr(eval_gate, "_build", lambda: pytest.fail("built the index on a dirty tree"))
     assert eval_gate.main(["--set", "heldout", "--client", "fake"], sdk=FakeSDK([])) == 1
     assert "uncommitted" in capsys.readouterr().out
@@ -546,7 +541,7 @@ def test_cli_a_miss_on_the_chosen_set_stops_before_claude(env, monkeypatch):
 def test_cli_prints_the_pass_through_rates_and_does_not_gate_on_them(env, capsys):
     code, sdk = run(env, "--set", "tune", "--no-judge", replies=[text_reply("A SWIFT payment costs £15 [1]."), text_reply("A SWIFT payment costs £15 [1].")])
     out = capsys.readouterr().out
-    assert len(sdk.calls) == 2 and code == 2     # stage 1 passed with 0.2 and 0.786 pass-through; no judge: not a pass
+    assert len(sdk.calls) == 2 and code == 2
     assert out.count("recorded miss, lenient rule (owner, 2026-11-12)") == 2 and "UNGRADED: 2 cases" in out
 
 
@@ -582,7 +577,7 @@ def test_cli_cap_flows_to_the_search(env, monkeypatch):
 
 
 def test_cli_heldout_reads_the_given_file_at_a_clean_commit(env, monkeypatch):
-    monkeypatch.setattr(eval_gate, "in_process_search", lambda idx, count, cap: FakeSearch({}))   # nothing answers: all refused in code
+    monkeypatch.setattr(eval_gate, "in_process_search", lambda idx, count, cap: FakeSearch({}))
     code, sdk = run(env, "--set", "heldout", json_out=False)
     assert code == 1 and sdk.calls == [] and not env.json.exists()
 
@@ -594,7 +589,7 @@ def test_cli_judge_outage_exits_2_and_says_ungraded(env, capsys):
 
 
 def test_cli_a_real_client_is_built_only_without_the_fake_flag(env):
-    assert eval_gate.main(["--set", "tune", "--client", "fake"]) == 2 and Spy.built == 0     # fake, nothing injected: refused
+    assert eval_gate.main(["--set", "tune", "--client", "fake"]) == 2 and Spy.built == 0
     with pytest.raises(RuntimeError, match="real client"):
         eval_gate.main(["--set", "tune", "--no-judge"])
     assert Spy.built == 1
@@ -609,11 +604,11 @@ def test_estimate_reads_the_tuning_file_only_and_calls_nothing(env, monkeypatch,
 
 
 def test_heldout_refuses_cap_and_json_before_reading_the_file(env, monkeypatch, capsys):
-    monkeypatch.setattr(eval_gate, "HELDOUT", env.tmp_path / "never-read.jsonl")   # absent: reading it would raise
+    monkeypatch.setattr(eval_gate, "HELDOUT", env.tmp_path / "never-read.jsonl")
     monkeypatch.setattr(eval_gate, "frozen_commit", lambda: pytest.fail("looked at the tree after a refused flag"))
     monkeypatch.setattr(eval_gate, "_build", lambda: pytest.fail("ran after a refused flag"))
     assert run(env, "--set", "heldout", "--cap", "96", json_out=False)[0] == 1
-    assert run(env, "--set", "heldout")[0] == 1 and not env.json.exists()   # --json is the helper's default here
+    assert run(env, "--set", "heldout")[0] == 1 and not env.json.exists()
     assert "refused" in capsys.readouterr().out
 
 
@@ -621,10 +616,10 @@ def test_a_crash_exits_3_not_1(env, monkeypatch, capsys):
     monkeypatch.setattr(eval_gate, "_build", lambda: (_ for _ in ()).throw(KeyError("status")))
     assert eval_gate.cli(["--set", "tune", "--client", "fake"], sdk=FakeSDK([])) == 3
     out = capsys.readouterr()
-    assert "KeyError" in out.err + out.out and "status" not in out.err + out.out   # the type only
+    assert "KeyError" in out.err + out.out and "status" not in out.err + out.out
     monkeypatch.setattr(eval_gate, "_build", lambda: (object(), 0.0))
     monkeypatch.setattr(eval_gate, "evaluate", lambda idx, qs: {**OK8A, "recall_at_3": 0.5})
-    assert eval_gate.cli(["--set", "tune", "--client", "fake"], sdk=FakeSDK([])) == 1   # a missed target still exits 1
+    assert eval_gate.cli(["--set", "tune", "--client", "fake"], sdk=FakeSDK([])) == 1
     assert "3 the script crashed" in eval_gate.__doc__
 
 

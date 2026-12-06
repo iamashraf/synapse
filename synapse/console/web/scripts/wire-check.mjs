@@ -32,7 +32,6 @@ function checkError(status, data) {
   }
 }
 
-/** The checker for a file name, or undefined when the name is not one we know. */
 function checkerFor(name) {
   if (name === 'me.json') return (data) => parseMe(data);
   if (name === 'health.json') return (data) => parseHealth(data);

@@ -45,7 +45,7 @@ def _queue(imp):
     fmt = JsonFormatter()
     h.emit = lambda r: lines.append(fmt.format(r))
     root = logging.getLogger()
-    root.handlers.insert(0, h)  # first: a filtered handler ahead of us would mutate the shared record
+    root.handlers.insert(0, h)
     old = root.level
     root.setLevel(logging.INFO)
     lis = LogQueueListener(duplex_unix._Duplex.open(a), lambda r: None)

@@ -230,11 +230,7 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
   );
 }
 
-/**
- * Why the AI did what it did, one reply at a time: whether code said a fixed line, the prompt in use, flow steps, checks and
- * actions with their reasons and guard rules, the agent worker's tool outcomes and faults, the knowledge that backed the reply,
- * its timings and voice model cost. Memory, total cost and the flow engine are for the whole call. Shown with calls.watch.
- */
+/** Why the AI did what it did, one reply at a time, plus the memory, total cost and flow engine of the whole call. Shown with calls.watch. */
 export function ExplainPanel({ callId, live = false }: { readonly callId: string; readonly live?: boolean }) {
   const q = useCallExplain(callId, live);
   const [openKey, setOpenKey] = useState<string | null>(null);

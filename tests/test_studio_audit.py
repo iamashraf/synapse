@@ -63,7 +63,7 @@ def test_outcome_failure_after_the_block_does_not_undo_it():
     with StudioAudit(c).audited("studio.create", ref=None, sha=None, subject=SUBJECT) as o:
         ran.append(1)
         o.ok("created")
-    assert ran == [1] and len(c.events) == 1  # the attempt row stands
+    assert ran == [1] and len(c.events) == 1
 
 
 def test_audited_exception_writes_error_outcome_and_reraises():

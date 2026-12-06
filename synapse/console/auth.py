@@ -49,9 +49,9 @@ class Ctx:
     audit: AuditWriter
     second_factor: SecondFactor
     secure_cookie: bool
-    origins: frozenset = frozenset()  # exact Origin values a login may come from
+    origins: frozenset = frozenset()
     bootstrap_file: str | None = None
-    limiter: RateLimit = field(default_factory=lambda: RateLimit(time.time))  # state-changing requests, per session
+    limiter: RateLimit = field(default_factory=lambda: RateLimit(time.time))
     slots: threading.BoundedSemaphore = field(default_factory=lambda: threading.BoundedSemaphore(SCRYPT_SLOTS))
 
     @property
@@ -105,10 +105,10 @@ def require(action: str, own: tuple[RateLimit, str] | None = None):
         ctx = _ctx(request)
         sid = request.cookies.get(ctx.cookie_name, "")
         s = ctx.sessions.lookup(sid)
-        user = ctx.users.get(s.user_id) if s else None  # get() is None for a disabled user
+        user = ctx.users.get(s.user_id) if s else None
         if not s or not user:
             raise ApiError(401, "unauthenticated", "Sign in to continue.")
-        if user.must_change_password and action not in SIGNED_IN:  # the three signed-in routes stay open: me, logout, password
+        if user.must_change_password and action not in SIGNED_IN:
             raise ApiError(403, "password_change_required", "Change your password to continue.")
         if request.method not in SAFE_METHODS:
             if not origin_ok(ctx, request):
@@ -196,7 +196,7 @@ def _attempt(ctx: Ctx, body: LoginBody, device: str, replace: str | None):
         return _locked(ctx, uid, ctx.throttle.retry_after(who, dev))
     if ctx.second_factor.required(user):
         audit(ctx, user.id, "login", "session", "second_factor_required", "ok")
-        return JSONResponse({"second_factor": "totp"})  # the second step is not built; no session is issued
+        return JSONResponse({"second_factor": "totp"})
     made = ctx.sessions.create(user.id, replace=replace, pwhash=stored)
     if made is None:  # the password changed (or the user was disabled) after the compare: nothing is issued
         audit(ctx, user.id, "login", "session", "failure", "sign_in_failed")
@@ -234,7 +234,7 @@ def _guarded(ctx: Ctx, uid, key: str, dev: str):
 
 def _activate(ctx: Ctx, body: ActivateBody):
     uid = ctx.users.find(body.username)
-    who = "inv:" + (str(uid) if uid else "x" + hashlib.sha256(fold(body.username).encode()).hexdigest()[:16])  # its own bucket: bad codes never lock sign-in
+    who = "inv:" + (str(uid) if uid else "x" + hashlib.sha256(fold(body.username).encode()).hexdigest()[:16])
     busy = _guarded(ctx, uid, who, ANON)
     if busy is not None:
         audit(ctx, None, "invite.use", "invite", "denied", "locked")
@@ -253,7 +253,7 @@ def _activate(ctx: Ctx, body: ActivateBody):
         raise ApiError(400, "weak_password", "That password is not strong enough.",
                        {"reasons": password_reasons(body.username, body.new_password)})
     ctx.throttle.clear(who, ANON)
-    return Response(status_code=204)  # no session: the person signs in next
+    return Response(status_code=204)
 
 
 def _change_password(ctx: Ctx, who: Subject, body: PasswordBody, device: str):
@@ -280,7 +280,7 @@ def _change_password(ctx: Ctx, who: Subject, body: PasswordBody, device: str):
     ctx.throttle.clear(str(u.id), dev)
     if reasons:
         raise ApiError(400, "weak_password", "That password is not strong enough.", {"reasons": reasons})
-    made = ctx.sessions.create(u.id, pwhash=new_hash) if new_hash else None  # the rotated session, bound to the new password
+    made = ctx.sessions.create(u.id, pwhash=new_hash) if new_hash else None
     if made is None:
         audit(ctx, u.staff_id, "password.change", f"user:{u.staff_id}", "failure", "sign_in_failed")
         raise ApiError(401, "unauthenticated", "Sign in to continue.")
@@ -304,7 +304,7 @@ def build_router() -> APIRouter:
     async def login(request: Request):
         ctx = _ctx(request)
         declared = request.headers.get("content-length", "")
-        if declared.isdigit() and int(declared) > LOGIN_BODY_MAX:  # refuse before reading
+        if declared.isdigit() and int(declared) > LOGIN_BODY_MAX:
             raise ApiError(413, "body_too_large", "The request body is too large.")
         body = _read_login(ctx, request, await request.body())
         return await run_in_threadpool(_attempt, ctx, body, request.cookies.get(DEVICE_COOKIE, ""),
@@ -341,7 +341,7 @@ def build_router() -> APIRouter:
         if declared.isdigit() and int(declared) > LOGIN_BODY_MAX:
             raise ApiError(413, "body_too_large", "The request body is too large.")
         body = _read_login(ctx, request, await request.body(), ActivateBody)
-        if not ctx.limiter.allow("act:" + (request.client.host if request.client else "")):  # per source, whatever the name
+        if not ctx.limiter.allow("act:" + (request.client.host if request.client else "")):
             e = error_response(429, "rate_limited", "Too many attempts. Try again later.")
             e.headers["Retry-After"] = "60"
             return e

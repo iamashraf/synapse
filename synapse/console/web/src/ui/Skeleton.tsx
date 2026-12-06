@@ -13,7 +13,7 @@ interface SkeletonRowsProps {
   readonly label: string;
   readonly rows?: number;
   readonly columns?: readonly Width[];
-  /** Under this time nothing shows (design language 10.7). */
+  /** Under this time nothing shows. */
   readonly delayMs?: number;
 }
 

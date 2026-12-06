@@ -20,7 +20,6 @@ const stepUpEndpoint: Endpoint<'/api/studio/stepup', { readonly password: string
   key: 'studioStepUp', method: 'POST', path: '/api/studio/stepup', parse: object({ expiresInSeconds: field('expires_in_seconds', num) }),
 };
 
-/** The person closed the password dialog: the action stops, and no problem is shown. */
 export class StepUpCancelled extends Error {
   constructor() {
     super('step-up cancelled');

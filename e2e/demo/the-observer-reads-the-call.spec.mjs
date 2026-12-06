@@ -3,9 +3,7 @@
 // afterwards the alert is gone and the Quality review lists no signals. Nothing is claimed that is not on the supervisor's screen.
 // Needs the `observer` compose profile RUNNING with model access (README, "Before recording"). Off camera, before the marker, a probe chat checks it end to end:
 // no observer_frustrated alert for the probe, no take. Writes: three chats (call records, model calls, observer calls). No score is saved, no flow or setting changed.
-// No chapter cards, no title cards, no chip: one continuous page, the narrator's lines and spotlights only.
 // Refuses without DEMO_CONFIRM=1 and under DEMO_FIXTURES (live only).
-// Mux (single seat): node scripts/demo_narrated_mux.mjs $DEMO_OUT/<id> $DEMO_OUT/<id>/supervisor.webm $DEMO_OUT/<id>/<id>-demo.mp4
 import { test, expect, signIn, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
 import { pause, demoTag, clearPointer } from './ui.mjs';
@@ -15,9 +13,7 @@ import { getJson, liveIds, newLiveCall, openChat } from './sv-lib.mjs';
 const ID = 'the-observer-reads-the-call';
 const LINE = 'Branch hours and fees';
 const CALM = 'When is a branch open on Saturday?';
-// escalating on purpose: the alert needs the NEWEST sentiment to read frustrated, angry or distressed, so the last line is the strongest
 const UPSET = ['I have been charged a fee again, and nobody has explained why.', 'This is the third time I have called about it. I am really fed up.', 'This is unacceptable. I am angry and I want this fixed now.'];
-// call ids cut to dots plus their last 4 characters as they enter the DOM, "Call ab12" to "Call ••••", customer ids to C••NN (supervisor-shift's mask)
 const ID_RE = '\\b[0-9a-f]{8,}\\b';
 const SHORT_RE = '\\bCall ref [0-9A-Za-z]{4}\\b|\\bCall (?=[0-9A-Za-z]*\\d)[0-9A-Za-z]{4}\\b';
 const CID_RE = '\\bC(?!1234\\b)\\d{4}\\b';
@@ -34,7 +30,6 @@ const run = () => {
   }
 };
 new MutationObserver(run).observe(document, { childList: true, subtree: true, characterData: true });`;
-// the Quality list's order (QualityListScreen order()): flagged first, then the newest ended
 const reviewIndex = (reviews, cid) => [...reviews].sort((a, b) => Number(b.verdict === 'flagged') - Number(a.verdict === 'flagged') || Date.parse(b.ended_at) - Date.parse(a.ended_at)).findIndex((r) => r.call_id === cid);
 
 test(`${ID} the observer reads the call: a calm caller raises no alert, an upset caller raises one while live, nothing is kept afterwards`, async ({ kase }) => {
@@ -42,21 +37,19 @@ test(`${ID} the observer reads the call: a calm caller raises no alert, an upset
   if (FIXTURES) throw new Error('refused: live only. The alert comes from the observer service reading a real chat; there is no fixture path.');
   if (process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this starts three live chats and spends model calls (the observer\'s too). Set DEMO_CONFIRM=1.');
 
-  const sup = await kase.open('supervisor', { initScript: MASK_IDS }); // the one seat on camera
+  const sup = await kase.open('supervisor', { initScript: MASK_IDS });
   const { context } = sup, s = sup.page;
-  const cust = await kase.open('customer'); // off camera
+  const cust = await kase.open('customer');
   const c = cust.page;
   for (const p of [s, c]) p.setDefaultTimeout(30000);
-  const n = narrator(kase, loadLines(ID), { page: s, captionPos: { top: 12 }, tailMs: 1100, gap: 0 }); // >= 1.0 s between lines; captions in the top band
+  const n = narrator(kase, loadLines(ID), { page: s, captionPos: { top: 12 }, tailMs: 1100, gap: 0 });
   const api = (path) => getJson(context, CONSOLE, path);
   const nav = (name) => s.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true });
   const idsHidden = async (where) => {
     const text = await s.evaluate(() => document.body.innerText);
     expect(text.match(new RegExp(ID_RE)) ?? text.match(new RegExp(SHORT_RE)) ?? text.match(new RegExp(CID_RE)), `no call or customer id on screen (${where})`).toBeNull();
   };
-  // a nav or link click inside a beat: the spotlight is released first, or it would stay over the next page
   const go = (id, target, o = {}) => n.show(id, target, async () => { await clearPointer(s); await target.click(); }, { actAt: 1200, hold: 1200, ...o });
-  // polls `check` under a line; still false 6 s after the line, the caption is cleared (no caption over 10 s) and polling goes on
   const waitUnder = async (line, check, timeout, what) => {
     await n.say(line);
     if (await expect.poll(check, { timeout: 6000, intervals: [1000] }).toBe(true).then(() => true, () => false)) return;
@@ -64,7 +57,6 @@ test(`${ID} the observer reads the call: a calm caller raises no alert, an upset
     await expect.poll(check, { message: what, timeout, intervals: [1000] }).toBe(true);
   };
 
-  // the customer page, off camera: open a chat on the line, send a message (filled, not typed: the turn shows at once) and wait for the reply
   const bots = c.locator('.msg.bot .b'), typing = c.locator('.typing');
   const startChat = async () => {
     await openChat(c);
@@ -81,7 +73,7 @@ test(`${ID} the observer reads the call: a calm caller raises no alert, an upset
     return before;
   };
   const reply = async (before) => {
-    await expect.poll(() => bots.count(), { message: 'the assistant replies', timeout: 120000 }).toBeGreaterThan(before); // a reply may come as two bubbles (a hand-off line, then the answer)
+    await expect.poll(() => bots.count(), { message: 'the assistant replies', timeout: 120000 }).toBeGreaterThan(before);
     await expect(typing).toHaveCount(0, { timeout: 120000 });
     await pause(c, 800);
   };
@@ -96,7 +88,6 @@ test(`${ID} the observer reads the call: a calm caller raises no alert, an upset
     expect(await liveIds(context, CONSOLE), 'no live call on the stack').toEqual([]);
     expect((await api('/api/alerts')).alerts, 'no open alert').toEqual([]);
 
-    // the gate, off camera: the observer must be running with model access. One probe chat with the upset lines; no alert for it means no take
     await test.step('probe: the observer reaches an upset chat (off camera)', async () => {
       const before = await liveIds(context, CONSOLE);
       await startChat();
@@ -114,7 +105,7 @@ test(`${ID} the observer reads the call: a calm caller raises no alert, an upset
       logWrite(kase.dir, 'one probe chat with the upset lines, ended');
     });
 
-    await s.goto(`${CONSOLE}/alerts`); // the only full load of the seat before the beats
+    await s.goto(`${CONSOLE}/alerts`);
     await expect(s.getByRole('heading', { name: 'Alerts' })).toBeVisible();
     await s.evaluate(() => { document.body.style.paddingBottom = '64px'; });
     await demoTag(s);
@@ -138,8 +129,8 @@ test(`${ID} the observer reads the call: a calm caller raises no alert, an upset
     await test.step('the calm caller', async () => {
       const before = await liveIds(context, CONSOLE);
       chatting = true;
-      const asking = (async () => { await startChat(); await ask(CALM); })(); // off camera, under the line
-      asking.catch(() => {}); // awaited below
+      const asking = (async () => { await startChat(); await ask(CALM); })();
+      asking.catch(() => {});
       await n.say('calm-start');
       await asking;
       calmId = await newLiveCall(context, CONSOLE, before);
@@ -166,10 +157,10 @@ test(`${ID} the observer reads the call: a calm caller raises no alert, an upset
     });
 
     await test.step('the upset caller', async () => {
-      await endChat(); chatting = false; // off camera, before the next line
+      await endChat(); chatting = false;
       await expect.poll(async () => (await liveIds(context, CONSOLE)).includes(calmId), { message: 'the calm chat ended', timeout: 60000 }).toBe(false);
       const before = await liveIds(context, CONSOLE);
-      const first = (async () => { await startChat(); chatting = true; await ask(UPSET[0]); })(); // off camera, under the line
+      const first = (async () => { await startChat(); chatting = true; await ask(UPSET[0]); })();
       first.catch(() => {});
       await n.say('upset-start');
       await first;
@@ -180,7 +171,6 @@ test(`${ID} the observer reads the call: a calm caller raises no alert, an upset
       await idsHidden('wall 2');
       await go('upset-open', row);
       await expect(s).toHaveURL(new RegExp(`/wall/${upsetId}$`));
-      // the caller's line is sent off camera, its turn shows on the page, and the line names it with the turn lit while the reply comes
       const said = async (id, text, re) => {
         const sent = await send(text);
         const turn = turns.filter({ hasText: re }).first();
@@ -227,7 +217,7 @@ test(`${ID} the observer reads the call: a calm caller raises no alert, an upset
     });
 
     await test.step('afterwards', async () => {
-      await endChat(); chatting = false; // off camera
+      await endChat(); chatting = false;
       const ended = s.getByTestId('call-detail-ended');
       await expect(ended, 'the page says the chat ended').toContainText('Chat ended', { timeout: 60000 });
       await expect(ended).toContainText('This call is over.');
@@ -237,7 +227,6 @@ test(`${ID} the observer reads the call: a calm caller raises no alert, an upset
       await expect(emptyAlerts, 'the alert is gone once the call is over').toBeVisible();
       expect(await callAlerts(upsetId)).toEqual([]);
       await kase.shot(s, '05-alert-gone');
-      // the review list is fixed when its page loads: the call must be listed before it opens
       let listed = [];
       await expect.poll(async () => { listed = (await api('/api/reviews?state=unreviewed')).reviews; return reviewIndex(listed, upsetId) > -1; }, { message: 'the upset call is in the unreviewed list', timeout: 60000, intervals: [1000] }).toBe(true);
       await go('quality-open', nav('Quality'));

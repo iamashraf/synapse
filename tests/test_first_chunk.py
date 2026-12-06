@@ -39,7 +39,7 @@ def run(text, n=50, pieces=None):
 def test_defaults_on_at_60_zero_turns_it_off_and_validated(monkeypatch):
     assert fa.first_chunk_chars() == fa.FIRST_CHUNK_DEFAULT == 60
     monkeypatch.setenv("SPEECH_FIRST_CHUNK_CHARS", "")
-    assert fa.first_chunk_chars() == 60  # compose passes an unset variable as empty
+    assert fa.first_chunk_chars() == 60
     monkeypatch.setenv("SPEECH_FIRST_CHUNK_CHARS", "0")
     assert fa.first_chunk_chars() == 0
     monkeypatch.setenv("SPEECH_FIRST_CHUNK_CHARS", "50")
@@ -97,7 +97,7 @@ def test_a_fixed_sentence_is_never_cut():
     fixed = max(fa.sentences(), key=len)
     assert fixed in fa.fixed_keys().values()
     monkey = fa.first_chunk_chars  # noqa: F841
-    assert run(fixed, n=20) == [fixed]  # whole, so its cached audio is used
+    assert run(fixed, n=20) == [fixed]
     assert run(fixed, n=20, pieces=5) == [fixed]
 
 
@@ -105,7 +105,7 @@ def test_keys_of_fixed_lines_are_unchanged(monkeypatch):
     before = dict(fa.fixed_keys())
     fa.fixed_keys.cache_clear()
     monkeypatch.setenv("SPEECH_FIRST_CHUNK_CHARS", "30")
-    assert fa.fixed_keys() == before and fa.sentences() == tuple(dict.fromkeys(before.values()))  # each sentence once per voice
+    assert fa.fixed_keys() == before and fa.sentences() == tuple(dict.fromkeys(before.values()))
 
 
 def test_non_ascii_text_is_kept_whole_or_cut_losslessly():
@@ -126,7 +126,7 @@ REPLY = ("I'm sorry to hear your card is missing, and I can freeze it for you ri
          "while we sort out a replacement. Shall I go ahead?")
 MASKED = ("I can see the card ending [number withheld] and the card ****1234 on your account, so tell me which one "
           "you would like me to freeze for you today.")
-PER_CHAR = 0.036  # Kokoro seconds per character, measured on the host at load about 12 (2 threads, kokoro-onnx 0.4.7)
+PER_CHAR = 0.036
 
 
 def speak(text: str, first: str | None) -> tuple[float, list[str]]:
@@ -173,16 +173,16 @@ def speak(text: str, first: str | None) -> tuple[float, list[str]]:
 
 def test_the_default_first_chunk_brings_the_first_audio_forward_with_the_text_exact():
     whole, asked_whole = speak(REPLY, "0")
-    cut, asked_cut = speak(REPLY, None)  # the default
+    cut, asked_cut = speak(REPLY, None)
     assert len(asked_whole[0]) > 120 and len(asked_cut[0]) <= 60
     assert asked_cut[0].strip() == "I'm sorry to hear your card is missing,"
-    assert whole - cut > 2.5 and cut < 1.6  # 136 characters synthesised whole against a 39-character head
+    assert whole - cut > 2.5 and cut < 1.6
     assert " ".join(s.strip() for s in asked_cut[:2]) == REPLY.split(" Shall")[0]
 
 
 def test_a_masked_value_is_never_split_by_the_first_chunk():
     _, asked = speak(MASKED, None)
-    assert len(asked) >= 2 and " ".join(" ".join(asked).split()) == MASKED  # it was cut, losslessly
+    assert len(asked) >= 2 and " ".join(" ".join(asked).split()) == MASKED
     assert any("[number withheld]" in a for a in asked) and any("****1234" in a for a in asked)
 
 
@@ -191,7 +191,7 @@ def _digits_kept(text: str, asked: list[str]) -> None:
     assert " ".join(" ".join(asked).split()) == " ".join(text.split())
     for a, b in zip(asked, asked[1:]):
         if a.rstrip()[-1] in ".!?":
-            continue  # a sentence end, not a cut
+            continue
         assert not ({a.split()[-1].strip(",.").lower(), b.split()[0].strip(",.").lower()} & fa._NUMBER_WORDS), (a, b)
 
 
@@ -220,7 +220,7 @@ def test_an_amount_in_words_is_never_cut_at_any_length():
     lines.dispute_readback("forty two pounds", "Tesco Superstore", "the third of December"),
 ])
 def test_code_read_backs_keep_their_digits_and_amounts_whole(line):
-    for pieces in (None, 1, 5):  # session.say pushes the whole line; a model reply arrives in pieces
+    for pieces in (None, 1, 5):
         out = run(line, n=60, pieces=pieces)
         _digits_kept(line, out)
     _, asked = speak(line, None)

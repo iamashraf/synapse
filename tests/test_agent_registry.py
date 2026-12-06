@@ -119,7 +119,7 @@ def test_never_activated_agent_cannot_load(reg):
     for call in (lambda: load_active("billing", reg), lambda: system_prompt("billing", None, reg)):
         with pytest.raises(ValueError, match="^agent_prompt_inactive: billing"):
             call()
-    assert system_prompt("billing", "v001", reg).text  # a candidate can still be read for the gate
+    assert system_prompt("billing", "v001", reg).text
 
 
 def test_clean_errors_without_an_active_version(reg):
@@ -165,7 +165,7 @@ def test_happy_path_candidate_to_active(reg, monkeypatch):
     change_state("billing", "v001", "active", "first version", gate=report.model_dump(), root=reg)
     v = load_registry(reg).agents["billing"].versions["v001"]
     assert (v.state, v.replaced) == ("active", None)
-    text = load_active("billing", reg).text  # the version alone; system_prompt adds the shared rules in front
+    text = load_active("billing", reg).text
     composed = system_prompt("billing", None, reg).text
     assert composed.startswith("## How to speak") and composed.endswith(text)
     assert system_sha256(system_prompt("billing", "v001", reg)) == report.system_sha256
@@ -190,7 +190,7 @@ def test_promotion_refused_when_a_frozen_block_was_removed_after_add(reg):
     path.write_text(path.read_text().replace("Never ask the caller to say a PIN or card digits aloud.", "x"))
     with pytest.raises(ValueError):
         promote(reg, report)
-    path.write_text(compose_raw(BODY) + "<!-- frozen -->\nextra\n<!-- /frozen -->\n")  # an extra block is refused too
+    path.write_text(compose_raw(BODY) + "<!-- frozen -->\nextra\n<!-- /frozen -->\n")
     with pytest.raises(ValueError):
         promote(reg, report)
     assert load_registry(reg).agents["billing"].versions["v001"].state == "candidate"
@@ -247,7 +247,7 @@ def _gate_v002(reg):
                 held_out=True, red_team=True, root=reg)
 
 
-def test_a_candidate_with_a_parent_can_be_first_promoted_when_nothing_is_active(reg):  # owner-authorized exception
+def test_a_candidate_with_a_parent_can_be_first_promoted_when_nothing_is_active(reg):
     add_agent("billing", BODY, "r", root=reg)
     _with_v002(reg, "v001")
     report = _gate_v002(reg)

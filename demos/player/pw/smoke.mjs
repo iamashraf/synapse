@@ -46,7 +46,7 @@ async function playChecks(slug) {
   const demo = manifest.demos.find((d) => d.slug === slug);
   await page.goto(`${page0}#/demo/${slug}`);
   await page.waitForFunction(() => document.querySelector('video')?.readyState >= 1, null, { timeout: 15000 });
-  await page.keyboard.press('m'); // mute so autoplay rules never block play
+  await page.keyboard.press('m');
   await page.getByRole('button', { name: /^Play/ }).click();
   await page.waitForFunction(() => document.querySelector('video').currentTime > 1.5, null, { timeout: 15000 });
   check(true, `${slug}: video plays (currentTime advances)`);
@@ -79,7 +79,7 @@ await shot('player-light-guide');
 await playChecks(B);
 
 await page.emulateMedia({ colorScheme: 'dark' });
-await page.waitForTimeout(400); // let the 120 ms colour transitions finish before the shot
+await page.waitForTimeout(400);
 const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 check(bg === 'rgb(16, 19, 18)', `dark theme background (${bg})`);
 await shot('player-dark-captions', false);

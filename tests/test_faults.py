@@ -39,7 +39,7 @@ def event(kind=TTSError, recoverable=False):
 class StubSession:
     def __init__(self, fail=False):
         self.said, self.fail, self.handlers = [], fail, {}
-        self.userdata = SimpleNamespace(call_id="c1", fault=object())  # already handed over: these tests read the lines only
+        self.userdata = SimpleNamespace(call_id="c1", fault=object())
 
     def on(self, name):
         def reg(fn):
@@ -93,7 +93,7 @@ def test_each_line_repeats_no_more_than_every_20_seconds():
     c.now += 19
     s.emit(event(TTSError))
     s.emit(event(STTError))
-    assert len(s.said) == 2  # one of each, the repeats are held back
+    assert len(s.said) == 2
     c.now += 2
     s.emit(event(TTSError))
     s.emit(event(STTError))
@@ -153,7 +153,7 @@ def test_each_voice_has_its_own_recorded_line_and_the_female_one_keeps_its_name(
     assert faults.tts_down_wav("af_heart") == faults.TTS_DOWN_WAV
     paths = {faults.tts_down_wav(v) for v in fixed_audio.VOICES}
     assert len(paths) == len(fixed_audio.VOICES) and all(p.exists() for p in paths)
-    assert len({p.read_bytes() for p in paths}) == len(paths)  # a male call never hears the female recording
+    assert len({p.read_bytes() for p in paths}) == len(paths)
 
 
 def test_the_worker_checks_every_voices_recording_at_start(monkeypatch):
@@ -177,7 +177,7 @@ def test_the_entrypoint_installs_the_fault_handlers(monkeypatch):
     got = []
     monkeypatch.setattr(agent, "install_fault_handlers", lambda session, frames: got.append(frames))
     asyncio.run(agent.entrypoint(ctx))
-    assert got == [[]]  # the frames fake_job_ctx gives
+    assert got == [[]]
 
 
 def test_the_entrypoint_plays_the_recorded_line_in_the_calls_voice(monkeypatch):
@@ -193,7 +193,6 @@ def test_the_entrypoint_plays_the_recorded_line_in_the_calls_voice(monkeypatch):
     assert voices == [fixed_audio.call_voice("c1")]
 
 
-# --- dependency health
 
 def ok():
     pass
@@ -207,7 +206,7 @@ def test_probe_failure_reports_full_load():
     p = {"stt": fail_always, "tts": ok}
     h = DependencyHealth(p, failures=2)
     h.probe_once()
-    assert h.load() == 0.0 and h.healthy  # one failure is not enough
+    assert h.load() == 0.0 and h.healthy
     h.probe_once()
     assert h.load() == 1.0 and not h.healthy
     p["stt"] = ok
@@ -235,7 +234,7 @@ def test_default_probes_use_the_real_paths(monkeypatch):
     seen = []
     real = httpx.Client
 
-    def client(**kw):  # a plain-http url gets no transport; the request itself is answered here
+    def client(**kw):
         assert kw["transport"] is None
         return real(transport=httpx.MockTransport(lambda r: seen.append((str(r.url), kw["timeout"])) or httpx.Response(200)), timeout=kw["timeout"])
     monkeypatch.setattr(httpx, "Client", client)
@@ -246,7 +245,7 @@ def test_default_probes_use_the_real_paths(monkeypatch):
     assert seen == [("http://stt:8000/v1/models", 2.0), ("http://tts:8001/healthz", 2.0)]
 
 
-def test_agent_server_uses_dependency_load():  # replaces the 0007 expectation (zero load)
+def test_agent_server_uses_dependency_load():
     assert isinstance(agent.server, AgentServer)
     assert agent.server._load_threshold == 0.7 and agent.server._load_fnc == agent.dependency_health.load
 
@@ -257,15 +256,15 @@ def test_the_shipped_tts_down_recording_loads(voice):
     import wave
     import numpy as np
     path = faults.tts_down_wav(voice)
-    frames = load_fixed_audio(path)  # FileNotFoundError when absent: the container would crash-loop
-    assert len(frames) >= 100  # at least 2 s of 20 ms frames
+    frames = load_fixed_audio(path)
+    assert len(frames) >= 100
     with wave.open(str(path)) as w:
         pcm = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(float)
-    assert np.sqrt((pcm ** 2).mean()) > 500  # not silence
+    assert np.sqrt((pcm ** 2).mean()) > 500
 
 
 def test_a_speech_failure_hands_the_call_to_a_person_once_and_never_ends_it(tmp_path):
-    """Owner rule: speech input or output down never ends the call. STT: its line, then the handoff line through the voice;
+    """Speech input or output down never ends the call. STT: its line, then the handoff line through the voice;
     TTS: the recorded line only (the voice cannot say a new one). Either way the escalation is asked for once."""
     import asyncio
     from synapse.workers import lines

@@ -79,7 +79,7 @@ def test_one_audit_row_per_session_and_call(tmp_path):
     env = env_with(tmp_path)
     before = len(env.audit.rows)
     env.sup.get(f"/api/calls/{CALL}/turns")
-    env.sup.get(f"/api/calls/{CALL}/turns")  # the panel's poll
+    env.sup.get(f"/api/calls/{CALL}/turns")
     rows = env.audit.rows[before:]
     assert [(r["action"], r["outcome"], r["reason"], r["call_id"]) for r in rows] == [("calls.watch", "success", "ok", CALL)]
 
@@ -88,7 +88,6 @@ def test_route_table_lists_turns():
     assert ("GET", "/api/calls/{call_id}/turns", "calls.watch") in ROUTES
 
 
-# ---------- token counts and the context compaction marker
 
 TOKENS = {"input_tokens": 120, "cache_read_tokens": 2048, "cache_creation_tokens": 96}
 

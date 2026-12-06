@@ -32,12 +32,11 @@ export function MonitorPanel({ callId, ended, joins = defaultJoins }: { readonly
     rooms.current = { active: false };
     setMode(undefined); setTalking(false); setBusy(false);
     if (why) setNote(why);
-    if (had) request(endpoints.monitorStop, { params: { id: callId } }).catch(() => { setNote(m.stopFailed); }); // the server keeps the monitor and retries, and the lease ends it
+    if (had) request(endpoints.monitorStop, { params: { id: callId } }).catch(() => { setNote(m.stopFailed); });
   };
   const dead = useRef(false); // set on unmount: a join that resolves after it must not keep a room open
   const stopRef = useRef(stop);
   useEffect(() => { stopRef.current = stop; });
-  // Leaving the screen, or the call ending, closes both rooms and tells the server.
   useEffect(() => () => { dead.current = true; if (rooms.current.active) stopRef.current(); }, []);
   useEffect(() => { if (ended && rooms.current.active) stopRef.current(m.endedStatus); }, [ended]);
 

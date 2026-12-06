@@ -17,26 +17,22 @@ export function parseBlack(stderr) {
   return null;
 }
 
-// "A-B" seconds -> [A, B]
 export function parseRange(s) {
   const m = /^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/.exec(s);
   if (!m || +m[2] <= +m[1]) throw new Error(`bad mute range "${s}", want A-B seconds with B > A`);
   return [+m[1], +m[2]];
 }
 
-// ranges from the recorder's meta ({ t0, says: [{ tag, start, end }] }, epoch ms) for one tag, in seconds from t0
 export function rangesFromMeta(meta, tag) {
   return meta.says.filter((s) => s.tag === tag).map((s) => [(s.start - meta.t0) / 1000, (s.end - meta.t0) / 1000]);
 }
 
-// "H:D" seconds -> [H, D]
 export function parseHold(s) {
   const m = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(s);
   if (!m) throw new Error(`bad hold "${s}", want H:D seconds`);
   return [+m[1], +m[2]];
 }
 
-// pad each range, clamp at 0, sort, merge overlaps
 export function normalizeRanges(ranges, pad = 0.3) {
   const out = [];
   for (const [a, b] of [...ranges].map(([a, b]) => [Math.max(0, a - pad), b + pad]).sort((x, y) => x[0] - y[0])) {
@@ -50,7 +46,6 @@ export function normalizeRanges(ranges, pad = 0.3) {
 export const muteFilter = (ranges, offset = 0) =>
   ranges.map(([a, b]) => `volume=0:enable='between(t,${+(a + offset).toFixed(3)},${+(b + offset).toFixed(3)})'`).join(',');
 
-// video filter graph that holds the frame at each hold point [h, d] (marker clock; the video clock is h + offset) for d s: trim + tpad clone + concat
 export function holdFilter(holds, offset, fps) {
   if (!fps) throw new Error('--hold needs --fps (tpad clones frames at a fixed rate)');
   const at = holds.map(([h]) => +(h + offset).toFixed(3)), n = holds.length + 1, parts = [`[0:v]fps=${fps},split=${n}${at.map((_, i) => `[s${i}]`).join('')}[s${n - 1}]`];

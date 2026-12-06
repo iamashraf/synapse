@@ -80,10 +80,8 @@ def test_deny_kind_denies():
 
 def test_window_outside_hours_denies_and_inside_allows():
     w = pol(con("window", start="09:00", end="17:00"))
-    # January: London is UTC. 12:00 inside, 17:00 is the excluded end.
     assert p.narrow(base(), [w], facts()).allow
     assert not p.narrow(base(), [w], facts(wall=datetime(2026, 1, 15, 17, 0, tzinfo=timezone.utc))).allow
-    # July: London is UTC+1, so 16:30 UTC is 17:30 London, outside; 08:30 UTC is 09:30 London, inside.
     out = p.narrow(base(), [w], facts(wall=datetime(2026, 7, 15, 16, 30, tzinfo=timezone.utc)))
     assert (out.rule_id, out.reason) == ("PN04", "narrowed: outside hours")
     assert p.narrow(base(), [w], facts(wall=datetime(2026, 7, 15, 8, 30, tzinfo=timezone.utc))).allow
@@ -118,7 +116,7 @@ def test_unknown_action_refused():
 def test_staff_and_studio_actions_refused():
     assert "action_not_narrowable" in codes(pol(con("deny", "staff.manage")))
     assert "action_not_narrowable" in codes(pol(con("deny", "call.end")))
-    assert "action_unknown" in codes(pol(con("deny", "studio.publish")))  # not in the library at all: still refused
+    assert "action_unknown" in codes(pol(con("deny", "studio.publish")))
 
 
 def test_field_rules():
@@ -142,7 +140,7 @@ def test_no_kind_can_widen():
         b = base()
         out = p.narrow(b, [pol(con(kind, **extra))], facts(wall=datetime(2026, 1, 15, 12, tzinfo=timezone.utc)))
         assert out is b or (not out.allow)
-        assert not out.allow  # each of these constraints fails on these facts
+        assert not out.allow
 
 
 def test_narrowing_sha_stable_and_order_independent():

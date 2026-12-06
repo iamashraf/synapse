@@ -41,8 +41,8 @@ describe('call detail', () => {
     await open('a210');
     expect(screen.getByRole('link', { name: /Wall/ })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Call a210');
-    expect(screen.getAllByRole('heading').filter((h) => h.textContent.startsWith('Call a210'))).toHaveLength(1); // the facts panel does not repeat the page title
-    expect(screen.getAllByText('Use these to find this call in the trace viewer.')).toHaveLength(1); // one hint under the trace pair
+    expect(screen.getAllByRole('heading').filter((h) => h.textContent.startsWith('Call a210'))).toHaveLength(1);
+    expect(screen.getAllByText('Use these to find this call in the trace viewer.')).toHaveLength(1);
     expect(screen.getByText('card-lost@v002')).toBeTruthy();
     expect(screen.getAllByText('lost-card-agent').length).toBeGreaterThan(0);
     expect(screen.getByText('Verified')).toBeTruthy();
@@ -314,7 +314,7 @@ describe('call detail', () => {
 
   const callLength = () => within(screen.getByRole('region', { name: 'Details' })).getByText('Call length').nextElementSibling?.textContent;
   it('an ended call is as long as it ran: start to end, not start to the last step', async () => {
-    await open('g8c4'); // started 900 s ago, last step 700 s ago, ended 640 s ago
+    await open('g8c4');
     expect(callLength()).toBe('04:20');
   });
 
@@ -324,7 +324,7 @@ describe('call detail', () => {
   });
 
   it('a call that ends while open stops at its end time', async () => {
-    await open('a210'); // started 14:00:11, last step 14:01:31
+    await open('a210');
     source.emit('call.ended', { id: 'a210', at: '2026-11-13T14:03:00Z', reason: 'hangup' });
     await waitFor(() => { expect(callLength()).toBe('02:49'); });
   });
@@ -600,7 +600,7 @@ describe('call detail: the per-call live stream', () => {
   it('opens /api/calls/{id}/live for an open call and shows its snapshot in place of the fetched lines', async () => {
     await openLive('a210');
     expect(urls).toContain('/api/calls/a210/live');
-    expect(turns()).toHaveLength(4); // the fetched transcript until the snapshot
+    expect(turns()).toHaveLength(4);
     live.emit('snapshot', snapshot);
     expect(turns()).toHaveLength(1);
     expect(turns()[0]?.textContent).toContain('my card is gone');

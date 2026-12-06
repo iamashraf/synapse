@@ -60,7 +60,7 @@ def tx(path: Path):
             yield c
             c.execute("COMMIT")
         except BaseException:
-            if c.in_transaction:  # SQLite may have rolled back already: a second ROLLBACK would raise and hide the real error
+            if c.in_transaction:
                 c.execute("ROLLBACK")
             raise
 
@@ -102,7 +102,7 @@ def _widen_role_check(c) -> None:
             c.execute("DROP TABLE users_old")
         c.execute("COMMIT")
     except BaseException:
-        if c.in_transaction:  # SQLite may have rolled back already: a second ROLLBACK would raise and hide the real error
+        if c.in_transaction:
             c.execute("ROLLBACK")
         raise
 
@@ -121,7 +121,7 @@ def init(data_dir: Path) -> Path:
         c.executescript(SCHEMA)
         for table, col, ddl in (("users", "demo", "INTEGER NOT NULL DEFAULT 0"), ("teams", "supervisor_user_id", "INTEGER"),
                                 ("tools", "canary_share", "INTEGER NOT NULL DEFAULT 0"), ("tools", "canary_calls", "TEXT NOT NULL DEFAULT '[]'")):
-            if not any(r[1] == col for r in c.execute(f"PRAGMA table_info({table})")):  # an older data dir
+            if not any(r[1] == col for r in c.execute(f"PRAGMA table_info({table})")):
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
-        _widen_role_check(c)  # after the ALTERs, so every column the new table has is there to copy
+        _widen_role_check(c)
     return path

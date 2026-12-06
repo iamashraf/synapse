@@ -38,7 +38,7 @@ function PartialRow({ partial, paused }: { partial: LivePartial; paused: boolean
 export function Log({ state }: { state: State }) {
   const log = useRef<HTMLDivElement>(null);
   const away = useRef(false);
-  const top = useRef(0); // the last seen scroll position: only a move up means the reader left the end
+  const top = useRef(0);
   const seen = useRef(state.items.length);
   const [unseen, setUnseen] = useState(0);
   const [said, setSaid] = useState('');
@@ -57,7 +57,6 @@ export function Log({ state }: { state: State }) {
   useLayoutEffect(() => {
     if (!away.current) toBottom();
   }, [liveKey]);
-  // a form, phone or alert below the log takes its height: stay on the latest message
   useEffect(() => {
     if (!log.current || typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver(() => { if (!away.current) toBottom(); });
@@ -71,7 +70,6 @@ export function Log({ state }: { state: State }) {
         className={`log ${state.items.length === 0 && state.partials.length === 0 && !listening ? 'empty' : ''}`.trim()} role="log" aria-live="off" aria-label={t('chat_log')} tabIndex={0} ref={log}
         onScroll={(event) => {
           const el = event.currentTarget;
-          // a form or phone that shrank the log leaves the end far below without anyone scrolling
           if (el.scrollHeight - el.scrollTop - el.clientHeight <= 24) { away.current = false; setUnseen(0); } else if (el.scrollTop < top.current) away.current = true;
           top.current = el.scrollTop;
         }}

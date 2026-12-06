@@ -5,7 +5,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import wav_caller as w
 import spend_gate as sg
 
-OK = {"DEMO_LLM_OK": "1", "DEMO_SPEND_CAP_USD": "20"}  # the fixtures start at $5.20, above the $2 default
+OK = {"DEMO_LLM_OK": "1", "DEMO_SPEND_CAP_USD": "20"}
 HEAD = "Total after x: 1 harness calls, ~$5.20 est. of $20.\n"
 
 
@@ -85,12 +85,12 @@ class Gate(unittest.TestCase):
     def test_reserved_before_call_then_settled_and_cap(self):
         self.p.write_text(HEAD)
         with self.res() as i:
-            self.assertIn("reserved", self.p.read_text())  # booked before the call is placed
+            self.assertIn("reserved", self.p.read_text())
             i["settle"] = "call abc"
         self.assertIn("call abc", self.p.read_text())
         self.assertAlmostEqual(w.ledger_total(self.p.read_text()), 5.21)
         sg.CALLS_MADE = 0
-        self.refused(env={**OK, "DEMO_CALL_EST_USD": "15"})  # 5.21 + 15 > 20
+        self.refused(env={**OK, "DEMO_CALL_EST_USD": "15"})
 
     def test_crash_keeps_estimate_booked(self):
         self.p.write_text(HEAD)

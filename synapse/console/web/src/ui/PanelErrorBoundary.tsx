@@ -12,7 +12,7 @@ interface State {
 }
 
 /**
- * One boundary per panel (spec 6.2): a panel that throws shows its own ErrorState and the rest of
+ * One boundary per panel: a panel that throws shows its own ErrorState and the rest of
  * the screen keeps working. The error text is logged for developers, never shown to the user.
  */
 export class PanelErrorBoundary extends Component<Props, State> {

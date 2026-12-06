@@ -8,7 +8,7 @@ from . import rules
 from .model import Escalation, Presence
 from .rules import Candidate, Choice
 
-MIN_FINISHED = 20  # placeholder until demo calls produce outcomes
+MIN_FINISHED = 20
 IDLE_CAP_S = 3600.0
 HANDLE_REF_S = 300.0
 
@@ -25,7 +25,7 @@ def _handle_times(history: Sequence[Escalation], qid: str) -> dict[str, list[flo
     for h in history:
         # Handled work = the call went live with that owner and ended there: not returned, not dropped while connecting.
         if h.state == "closed" and h.qid == qid and h.owner and h.live_at is not None and h.ended_at is not None:
-            out.setdefault(h.owner, []).append(max(0.0, h.ended_at - h.live_at))  # clock skew
+            out.setdefault(h.owner, []).append(max(0.0, h.ended_at - h.live_at))
     return out
 
 
@@ -59,5 +59,5 @@ def choose(esc: Escalation, agents: Sequence[Presence], open_calls: Mapping[str,
     ranked, used = _rank(esc, agents, open_calls, history, now, weights)
     if not ranked:
         return Choice(None, "route no agent")
-    why = rules.choose(esc, agents, open_calls, now).reason.removeprefix("route ")  # skill outcome, as rules records it
+    why = rules.choose(esc, agents, open_calls, now).reason.removeprefix("route ")
     return Choice(ranked[0].agent_id, f"route {'scored' if used else 'history short'} {why}")

@@ -1,4 +1,4 @@
-"""The owner shell co-sign route: `scripts/studio.sh cosign` posts to it, only identity owner-cli passes (P55)."""
+"""The owner shell co-sign route: `scripts/studio.sh cosign` posts to it, only identity owner-cli passes."""
 from datetime import datetime, timezone
 
 import pytest
@@ -27,7 +27,7 @@ def env(tmp_path, monkeypatch):
 def approved_agent(env):
     v = env.candidate("agent", "a_one")
     env.gate(v)
-    env.s.approve(v.kind, v.name, v.version, subject=BOB)  # a second person: an author may not
+    env.s.approve(v.kind, v.name, v.version, subject=BOB)
     return v
 
 

@@ -39,7 +39,7 @@ class ErasureIn(BaseModel):
 class ErasureOut(BaseModel):
     done: bool
     remaining: list[Literal["memory", "voiceprint"]]
-    customer: str  # masked tail, e.g. "C**34"
+    customer: str
 
 
 class Summary(BaseModel):
@@ -51,7 +51,7 @@ class Summary(BaseModel):
 def build_router(calls) -> APIRouter:
     r = APIRouter(prefix="/api/admin/erasure")
     client = calls.client
-    limiter = RateLimit(time.time, limit=3)  # an irreversible act: 3 a minute per session, only requests that passed validation count
+    limiter = RateLimit(time.time, limit=3)
 
     def unavailable(e: Exception) -> ApiError:
         log.warning(json.dumps({"event": "erasure_upstream_failed", "error_type": type(e).__name__}))

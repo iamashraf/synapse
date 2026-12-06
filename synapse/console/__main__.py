@@ -32,14 +32,13 @@ NAV_FIXTURE_PATH = HERE / "web" / "src" / "api" / "nav-by-roles.json"
 NAV_COMBOS = (("superuser",), ("admin",), ("supervisor",), ("agent",), ("admin", "supervisor"), ("agent", "supervisor"), ("admin", "agent"),
               ("flow_designer",), ("flow_designer", "supervisor"))
 LOOPBACK = "127.0.0.1"
-# 0.0.0.0 exists only because a container's published port reaches the container's own address. The host side of
-# the publish stays 127.0.0.1:8900 (compose); the exact-Host and Origin checks still refuse any other name.
+# 0.0.0.0 only because a container's published port reaches the container's own address; the host publish stays 127.0.0.1:8900.
 LISTEN_HOSTS = (LOOPBACK, "0.0.0.0")
 
 
 def _render() -> str:
-    with tempfile.TemporaryDirectory() as d:  # the staff routes only mount with a data dir
-        logging.disable(logging.WARNING)  # the temporary app has no bootstrap file: its notice is not news
+    with tempfile.TemporaryDirectory() as d:
+        logging.disable(logging.WARNING)
         try:
             schema = create_app(data_dir=Path(d), flows=FlowsConfig(root=Path(d) / "flows")).openapi()
         finally:
@@ -103,7 +102,7 @@ def sim_config(env=os.environ):
         raise SystemExit("CONSOLE_SIM_ORIGIN is required with CONSOLE_SIM_URL")
     return sim_api.SimConfig(httpx.AsyncClient(base_url=url, verify=verify_only_context() if url.startswith("https") else True,
                                                timeout=httpx.Timeout(10.0, connect=2.0, read=None)), origin=origin,
-                             customers=frozenset(c.strip() for c in env.get("CONSOLE_SIM_CUSTOMERS", "").split(",") if c.strip()))  # read=None: the event stream is long-lived
+                             customers=frozenset(c.strip() for c in env.get("CONSOLE_SIM_CUSTOMERS", "").split(",") if c.strip()))
 
 
 def answers_config(env=os.environ) -> AnswersConfig:
@@ -118,7 +117,7 @@ def answers_config(env=os.environ) -> AnswersConfig:
     from synapse.tls.clients import async_transport
 
     def client(token_path: str, entry: str) -> httpx.AsyncClient:
-        token = read_secret_file(token_path, entry=entry).reveal()   # a bad file stops startup, naming the path
+        token = read_secret_file(token_path, entry=entry).reveal()
         return httpx.AsyncClient(base_url=url, transport=async_transport(url), headers={"Authorization": "Bearer " + token},
                                  timeout=httpx.Timeout(5.0, connect=2.0))
     return AnswersConfig(client(path, "knowledge-read-token"), writer=client(write_path, "knowledge-write-token") if write_path else None)
@@ -134,7 +133,7 @@ def documents_config(env=os.environ) -> DocumentsConfig:
     from synapse.tls.clients import async_transport
     token = read_secret_file(path, entry="knowledge-write-token").reveal()
     return DocumentsConfig(httpx.AsyncClient(base_url=url, transport=async_transport(url), headers={"Authorization": "Bearer " + token},
-                                             timeout=httpx.Timeout(45.0, connect=2.0)))   # a parse may take up to 30 s
+                                             timeout=httpx.Timeout(45.0, connect=2.0)))
 
 
 def transcribe_config(env=os.environ) -> TranscribeConfig:
@@ -165,7 +164,7 @@ def studio_client(env=os.environ):
     from synapse.tls.switch import require_tls
     folder, headers = env.get("STUDIO_CLIENT_TLS_DIR"), {}
     if folder and _check(url, env):
-        transport = AsyncRotatingTransport(ClientTls(Path(folder)))  # a missing folder stops startup with ValueError naming it
+        transport = AsyncRotatingTransport(ClientTls(Path(folder)))
     elif require_tls(env):
         raise ValueError("STUDIO_CLIENT_TLS_DIR is required when SYNAPSE_REQUIRE_TLS=1: the studio trusts the staff role only from staff-gateway")
     else:
@@ -210,7 +209,7 @@ def run_serve(host: str = LOOPBACK, port: int = 8900) -> None:
     app = create_app(web_dir=web_dir, data_dir=data_dir(), insecure_loopback_cookies=insecure, public_origins=public,
                      flows=FlowsConfig(), calls=calls_config(), sim=sim_config(), port=port, studio=studio_client(),
                      bootstrap_file=os.environ.get("CONSOLE_BOOTSTRAP_FILE") or None, retrieval=retrieval_config(), answers=answers_config(), documents=documents_config(), transcribe=transcribe_config(),
-                     tools=ToolsConfig(load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE") or None),  # owner-managed file
+                     tools=ToolsConfig(load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE") or None),
                                        Path(os.environ["TOOLS_EXPORT"]) if os.environ.get("TOOLS_EXPORT") else None,
                                        audit_chain=(Path(os.environ["TOOLS_AUDIT_DIR"]), Path(os.environ["TOOLS_AUDIT_KEY_DIR"])) if os.environ.get("TOOLS_AUDIT_DIR") and os.environ.get("TOOLS_AUDIT_KEY_DIR") else None,
                                        audit_files=(data_dir() / "audit.jsonl", Path(os.environ.get("TOOLS_AUDIT_FILE", "/var/lib/synapse/tools-audit/tools-audit.jsonl")))))
@@ -239,10 +238,10 @@ def reset_password(users: Users, name: str, out: Path) -> int:
         print(f"refused: {e}", file=sys.stderr)
         return 2
     try:
-        users.set_password(uid, pw, must_change=True)  # ends the user's sessions
+        users.set_password(uid, pw, must_change=True)
     except Exception as e:
         try:
-            seedfile.remove_section(out, "reset")  # the file must not claim a password that is not in effect
+            seedfile.remove_section(out, "reset")
         except (seedfile.SeedFileError, OSError):
             print(f"the one-time password in {out} is NOT in effect: delete it", file=sys.stderr)
         _failed(users, uid, "users.reset")
@@ -260,7 +259,7 @@ def reset_password(users: Users, name: str, out: Path) -> int:
 
 def _row(users: Users, uid: int | None, action: str, outcome: str, reason: str) -> None:
     from .audit import JsonlAudit
-    res = "user" if uid is None else f"user:{users.get_any(uid).staff_id}"  # a user not yet created has no id
+    res = "user" if uid is None else f"user:{users.get_any(uid).staff_id}"
     JsonlAudit(data_dir() / "audit.jsonl", time.time).write("cli", action, res, outcome, reason=reason)
 
 
@@ -278,7 +277,7 @@ def _failed(users: Users, uid: int | None, action: str) -> None:
     """The outcome row when the change itself raised: a closed reason code, never the exception's text."""
     try:
         _row(users, uid, action, "failure", "change_failed")
-    except Exception as e:  # the attempt row is on file; the caller's message and exit code carry the rest
+    except Exception as e:
         print(f"the failure audit row was not written either: {type(e).__name__}", file=sys.stderr)
 
 
@@ -332,7 +331,7 @@ def run_users(a) -> int:
         except LastSuperuser:
             try:
                 _row(users, uid, "users.disable", "refused", "last_superuser")
-            except Exception as e:  # the attempt row is already on file; the refusal below is what the owner needs
+            except Exception as e:
                 print(f"the refusal audit row was not written: {type(e).__name__}", file=sys.stderr)
             print("refused: the last active superuser cannot be disabled", file=sys.stderr)
             return 1

@@ -1,6 +1,5 @@
 /**
- * Bodies the REAL gateway returned (demo-1 preflight capture, 2026-11-13, demo content only).
- * The parsers must accept them; the first version of the flow parser failed on `graph.schema: 1`.
+ * Bodies the REAL gateway returned (demo content only). The parsers must accept them.
  */
 import { describe, expect, it } from 'vitest';
 import { parseAcceptResult, parseChatMessages, parseChatSession, parseMessageAck, parseProposals } from './assistantSchemas';

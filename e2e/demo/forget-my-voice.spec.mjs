@@ -17,11 +17,10 @@ import { BIG_PILL } from './cx-voice.mjs';
 const ID = 'forget-my-voice';
 const REPO = new URL('../..', import.meta.url).pathname;
 const CALLERS = process.env.DEMO_CALLERS ?? `${REPO}/.secrets/demo/seed-callers.env`;
-const PERSONA = process.env.DEMO_PERSONA ?? 'Ana Demo'; // C2001, the only enrolled caller
-const ASK = 'What is my balance? I can confirm who I am.'; // opens the private Customer ID field on the balance line (everyday-requests rehearsal 1)
+const PERSONA = process.env.DEMO_PERSONA ?? 'Ana Demo';
+const ASK = 'What is my balance? I can confirm who I am.';
 const DONE = 'Your voice has been deleted. Next time we will ask the usual questions instead.';
 
-// seed-callers.env rows are `key<TAB>name<TAB>value`; returns the persona's id and date of birth (never printed)
 function personaFrom(text, name) {
   const v = {};
   for (const line of text.split('\n')) {
@@ -51,7 +50,7 @@ test(`${ID} a strong-verified customer deletes their voiceprint and consent from
   const lineRadio = page.getByRole('radio', { name: /^Balance and recent activity/ });
   const field = (label) => expect(page.getByLabel(label, { exact: true }), `the ${label} field appears`).toBeVisible({ timeout: 120000 });
   const secret = async (text) => { await page.locator('#secret').click(); await page.locator('#secret').pressSequentially(text, { delay: 60 }); await page.keyboard.press('Enter'); };
-  const settle = async () => { // typing dots gone and no new agent message for 1 s
+  const settle = async () => {
     let seen = -1;
     for (;;) {
       await expect(typing).toHaveCount(0, { timeout: 120000 });
@@ -81,13 +80,13 @@ test(`${ID} a strong-verified customer deletes their voiceprint and consent from
 
     await test.step('1 prove who you are', async () => {
       await chapterCard(page, nc, { num: 1, title: 'Prove who you are', subtitle: 'The customer\'s screen' }, { ms: 2400 });
-      await nc.show('line', lineRadio.locator('xpath=ancestor::label[1]'), () => lineRadio.check(), { actAt: 1500, hold: 800, pad: 4 }); // the radio also sets the chat's line
+      await nc.show('line', lineRadio.locator('xpath=ancestor::label[1]'), () => lineRadio.check(), { actAt: 1500, hold: 800, pad: 4 });
       await nc.show('ask', composer, async () => { await page.locator('#msg').click(); await page.locator('#msg').pressSequentially(ASK, { delay: 50 }); }, { hold: 400 });
       await page.keyboard.press('Enter');
       await expect(chat.locator('.msg.me .b').first()).toHaveText(ASK);
       await field('Customer ID');
       await settle();
-      await nc.point('verify', secretForm, { hold: 800 }); // one line for the three checks; the entries below are not narrated one by one
+      await nc.point('verify', secretForm, { hold: 800 });
       await secret(persona.id);
       await field('Date of birth');
       await settle();
@@ -104,7 +103,7 @@ test(`${ID} a strong-verified customer deletes their voiceprint and consent from
       for (const v2 of [persona.id, persona.dob]) await expect(page.locator('.msg', { hasText: v2 }), 'no secret in the chat').toHaveCount(0);
       await status.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await nc.point('verified', status, { hold: 2000 });
-      await settle(); // the assistant may go on to the balance: not narrated
+      await settle();
     });
 
     await test.step('2 forget my voice', async () => {
@@ -142,6 +141,6 @@ test(`${ID} a strong-verified customer deletes their voiceprint and consent from
   } finally {
     writeCueLog(kase.dir, log);
     await page.evaluate(() => { const c = document.getElementById('demo-card'); if (c) c.style.pointerEvents = 'none'; }).catch(() => {});
-    await endCallerChat(page); // no live chat is left behind
+    await endCallerChat(page);
   }
 });

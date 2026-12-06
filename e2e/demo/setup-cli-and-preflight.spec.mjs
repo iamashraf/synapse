@@ -1,11 +1,8 @@
-// Demo setup-cli-and-preflight (PL11): `synapse doctor` and `status`, then scripts/preflight.py with its PASS / NOT YET / FAIL steps.
-// Narrated, one seat: `operator` (terminal.mjs). Storyboard and owner steps: demos/setup-cli-and-preflight/README.md.
+// Demo setup-cli-and-preflight: `synapse doctor` and `status`, then scripts/preflight.py with its PASS / NOT YET / FAIL steps.
 // Read only for the stack. doctor and status run in DEMO_REPO (they read its .secrets and .pki) and print names and results. preflight.py starts a console gateway and call-state on
 // loopback ports 18901 and 18902 in a temp folder (no stack, no podman, no model) and edits a temp COPY of flows/. Its last step FAILS when `git status flows/` of the repo it runs
 // in shows ANY local change (scripts/preflight_publish.py repo_flows_untouched), and the main checkout's flows/ changes whenever a demo publishes. So preflight runs in DEMO_PREFLIGHT_REPO:
 // a clean linked worktree with .venv linked (the spec refuses otherwise), using DEMO_REPO's console web build. No `init`, no `trust-ca`. Refuses without DEMO_CONFIRM=1.
-// Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 (no command runs).
-// Clips: scripts/demo_narration.sh setup-cli-and-preflight. Mux: node scripts/demo_narrated_mux.mjs $D $D/operator.webm $D/setup-cli-and-preflight-demo.mp4
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { test, expect, CONSOLE, FIXTURES } from './lib.mjs';

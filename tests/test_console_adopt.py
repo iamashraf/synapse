@@ -49,6 +49,6 @@ def test_not_adopted_is_409_and_put_back(tmp_path, change):
 
 def test_p1_p2_unavailable_is_503_dependency_down_never_ok(tmp_path):
     env = with_calls(tmp_path)
-    env.cs.down = True  # the routes 404 or the service is down: the same outcome
+    env.cs.down = True
     r = bind(env.admin)
     assert r.status_code == 503 and code(r) == "dependency_down" and pins(env) == {"main": (NAME, "v001")}

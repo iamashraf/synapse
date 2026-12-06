@@ -3,7 +3,7 @@ import { THRESHOLDS, compare, summarize, verdict } from './first-speech.mjs';
 import { okUsd } from './spend-store.mjs';
 
 export const APPROVED_CAP_USD = 20;
-export const ENGINE_LIMIT_MS = 50; // W5: langgraph median reply delay may exceed direct by this much at most
+export const ENGINE_LIMIT_MS = 50; // langgraph median reply delay may exceed direct by this much at most
 
 // Each batch names the stack env it must run under; the runner checks it and never changes the stack.
 export const BATCHES = {

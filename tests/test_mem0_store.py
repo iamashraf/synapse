@@ -17,7 +17,7 @@ from synapse.memory import mem0_store
 from synapse.memory.mem0_store import DIMS, BgeAdapter, Mem0Store, NoLLM, SeamError
 
 ROOT = Path(__file__).resolve().parents[1]
-CANARY = "zanzibarquokka"  # no digits: masking must not be what removes it
+CANARY = "zanzibarquokka"
 
 
 class WordEmbedder:
@@ -55,7 +55,7 @@ def test_pinned_versions_and_seams(store):
     from qdrant_client.local.local_collection import LocalCollection
     from qdrant_client.local.persistence import CollectionPersistence
     from qdrant_client.local.qdrant_local import QdrantLocal
-    assert QdrantLocal.LARGE_DATA_THRESHOLD == LocalCollection.LARGE_DATA_THRESHOLD == 20_000  # the health alert sits under it
+    assert QdrantLocal.LARGE_DATA_THRESHOLD == LocalCollection.LARGE_DATA_THRESHOLD == 20_000
     assert isinstance(store._local(), QdrantLocal)
     assert isinstance(store._local().collections["facts"].storage, CollectionPersistence)
     assert isinstance(store.m.db._lock, type(threading.Lock()))
@@ -64,7 +64,6 @@ def test_pinned_versions_and_seams(store):
                                "is_deleted", "actor_id", "role"]
     assert cols("messages") == ["id", "session_scope", "role", "content", "name", "created_at"]
     assert [p.name for p in store._files()] == ["history.db", "storage.sqlite"] and all(p.is_file() for p in store._files())
-    # scores are cosine only: spaCy (entity boost, lemmas) or fastembed (BM25) would rescale them and move every threshold
     assert importlib.util.find_spec("spacy") is None and importlib.util.find_spec("fastembed") is None
     assert store.m.vector_store._has_bm25_slot is True and store.m.vector_store._get_bm25_encoder() is None
 
@@ -81,7 +80,7 @@ def test_seam_embedder_is_ours(store):
     store.add("C1001", "Prefers email", "e", "strong_verified")
     store.search("C1001", "email", top_k=1, threshold=0.0)
     store.near("C1001", "Prefers email", 0.0)
-    assert emb.calls == [False, True, False]  # a fact is a passage; a search a query (bge's prefix); a near-dup check a passage
+    assert emb.calls == [False, True, False]
 
 
 def test_no_model_call(store, monkeypatch):
@@ -109,15 +108,15 @@ def test_scope_update_delete(store):
     assert store.get(a) == "Prefers email"
     assert [x["text"] for x in store.search("C1001", "email", top_k=10, threshold=0.0)] == ["Prefers email"]
     with pytest.raises(Exception):
-        store.m.search("x")  # Mem0 itself refuses an unscoped search
-    assert store.delete(a) is True and store.delete(a) is False  # idempotent
+        store.m.search("x")
+    assert store.delete(a) is True and store.delete(a) is False
     assert store.get(a) is None
 
 
 def test_no_dedup_with_infer_false(store):
     store.add("C1001", "Prefers email", "e", "strong_verified")
     store.add("C1001", "Prefers email", "f", "strong_verified")
-    assert len(store.search("C1001", "email", top_k=10, threshold=0.0)) == 2  # the memory service must dedup
+    assert len(store.search("C1001", "email", top_k=10, threshold=0.0)) == 2
 
 
 def test_search_scores_are_cosine(store):
@@ -125,7 +124,7 @@ def test_search_scores_are_cosine(store):
     store.add("C1001", "Lives in Leeds", "e", "strong_verified")
     hits = store.search("C1001", "prefers email", top_k=10, threshold=0.0)
     assert hits[0]["text"] == "Prefers email" and hits[0]["score"] == pytest.approx(1.0, abs=1e-4)
-    assert store.search("C1001", "prefers email", top_k=10, threshold=0.99) == hits[:1]  # the threshold gates the score
+    assert store.search("C1001", "prefers email", top_k=10, threshold=0.99) == hits[:1]
 
 
 def _churn(s):
@@ -133,7 +132,7 @@ def _churn(s):
     and delete_all (which also reaches a point no map row names)."""
     a = s.add("C1001", f"Has a dog called {CANARY}", "e", "strong_verified")
     s.update(a, "Has a dog", "f", "strong_verified")
-    b = s.add("C1001", f"{CANARY} " * 1000, "e", "strong_verified")  # about 15,000 bytes
+    b = s.add("C1001", f"{CANARY} " * 1000, "e", "strong_verified")
     s.delete(b)
     s.add("C1001", f"Dog {CANARY} again", "g", "strong_verified")
     s.delete_all("C1001")
@@ -156,7 +155,7 @@ def test_history_holds_no_text_after_each_op(store, tmp_path):
 def test_history_purge_is_load_bearing(store, monkeypatch):
     monkeypatch.setattr(Mem0Store, "_purge_history", lambda self: None)
     store.add("C1001", f"Has a dog called {CANARY}", "e", "strong_verified")
-    assert history_rows(store) == 1  # Mem0 writes the text to history: without our purge it stays
+    assert history_rows(store) == 1
 
 
 def test_messages_table_empty(store):
@@ -167,7 +166,7 @@ def test_messages_table_empty(store):
 def test_secure_delete_on_every_mem0_file(store):
     assert [c.execute("PRAGMA secure_delete").fetchone()[0] for c in store._connections()] == [1, 1]
     sqlite_files = sorted(p for p in store.root.rglob("*") if p.is_file() and p.read_bytes()[:16] == b"SQLite format 3\x00")
-    assert sqlite_files == sorted(store._files())  # no other database Mem0 or Qdrant keeps escapes the setting
+    assert sqlite_files == sorted(store._files())
 
 
 def test_canary_gone_without_vacuum(store):
@@ -180,7 +179,7 @@ def test_canary_gone_without_vacuum(store):
 def test_each_secure_delete_setting_is_load_bearing(store, off):
     store._connections()[off].execute("PRAGMA secure_delete=OFF")
     _churn(store)
-    assert scan(store.root, CANARY)  # one file keeps the bytes: the setting on that file is what clears it
+    assert scan(store.root, CANARY)
 
 
 def test_canary_gone_with_vacuum_only(store):
@@ -190,7 +189,7 @@ def test_canary_gone_with_vacuum_only(store):
     assert sorted(scan(store.root, CANARY)) == ["history.db", "qdrant/collection/facts/storage.sqlite"]
     store.vacuum()
     assert scan(store.root, CANARY) == []
-    assert [x["text"] for x in store.search("C1002", "Leeds", top_k=5, threshold=0.0)] == ["Lives in Leeds"]  # still open
+    assert [x["text"] for x in store.search("C1002", "Leeds", top_k=5, threshold=0.0)] == ["Lives in Leeds"]
 
 
 def test_ids_lists_every_point(store):
@@ -218,7 +217,7 @@ def test_telemetry_off_no_socket(tmp_path, monkeypatch):
     s.delete(fid)
     s.delete_all("C1001")
     s.close()
-    time.sleep(0.2)  # a background sender would have tried by now
+    time.sleep(0.2)
     assert seen == []
     assert mem0_store._telemetry.MEM0_TELEMETRY is False and os.environ["MEM0_TELEMETRY"] == "False"
 
@@ -251,7 +250,7 @@ def test_nothing_written_outside_data_dir(tmp_path):
     subprocess.run([sys.executable, "-c", code, str(data)], cwd=cwd, env=env, check=True, timeout=120)
     assert list(home.rglob("*")) == [] and list(cwd.rglob("*")) == []
     files = {str(p.relative_to(data)) for p in data.rglob("*") if p.is_file()}
-    assert "mem0/config.json" in files and "mem0/history.db" in files  # MEM0_DIR defaulted beside MEMORY_DB
+    assert "mem0/config.json" in files and "mem0/history.db" in files
     assert "mem0/qdrant/collection/facts/storage.sqlite" in files
 
 

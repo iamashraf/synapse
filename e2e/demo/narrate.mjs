@@ -7,11 +7,10 @@ import { caption, pointAt, clearPointer, clickRipple } from './ui.mjs';
 import { checkLock } from './narration-lock.mjs';
 
 const REPO = resolve(import.meta.dirname, '../..');
-export const MS_PER_CHAR = 65; // used when no clip length is known (offline dry run)
-export const TAIL_MS = 400; // a breath after each line
-export const GAP_MS = 700; // extra quiet after a show/point beat (with the tail: >= 1 s between lines)
+export const MS_PER_CHAR = 65;
+export const TAIL_MS = 400;
+export const GAP_MS = 700;
 
-// demos/<id>/narration.json: [{ id, text }, ...]; ids are file-safe and unique
 export function parseLines(text) {
   const lines = JSON.parse(text);
   if (!Array.isArray(lines) || !lines.length) throw new Error('narration.json must be a non-empty array of { id, text }');
@@ -43,13 +42,10 @@ export const fixtureRunOk = (fixtures, consoleUrl) => {
 };
 
 // DEMO_STOP_BEFORE_YES=1: a rehearsal of a one-way-effect demo stops before the irreversible yes, so no demo caller is consumed. Default off.
-// A spec calls: if (stopBeforeYes()) test.skip(true, 'stopped before the yes (DEMO_STOP_BEFORE_YES)');
 export const stopBeforeYes = (env = process.env) => env.DEMO_STOP_BEFORE_YES === '1';
 
-// seconds a line takes: the clip length if known, else a text-length estimate
 export const lineSeconds = (line, durations = {}) => durations[line.id] ?? (line.text.length * MS_PER_CHAR) / 1000;
 
-// how long to wait after a cue began so that the whole clip plus the tail has played
 export const remainingMs = (seconds, elapsedMs, tailMs = TAIL_MS) => Math.max(0, Math.round(seconds * 1000 + tailMs - elapsedMs));
 
 // the cue log: { marker: epoch ms of the sync marker, cues: [{ id, start: epoch ms }] }.
@@ -61,9 +57,7 @@ export function parseCueLog(text) {
   if (log.chapters && log.chapters.some((c) => typeof c.title !== 'string' || !Number.isFinite(c.start))) throw new Error('bad cue log: chapters must be [{ title, start }]');
   return log;
 }
-// seats in the order their markers were taken (the story order); [] for a one-seat log
 export const seatsOf = (log) => Object.keys(log.markers ?? {});
-// the sync marker of a seat (or the single marker when no seat is asked for)
 export function seatMarker(log, seat) {
   if (seat === undefined) return log.marker;
   if (!Number.isFinite(log.markers?.[seat])) throw new Error(`cue log has no marker for seat "${seat}"`);
@@ -79,7 +73,6 @@ export const writeCueLog = (dir, log, name = 'cues.json') => writeFileSync(`${di
 
 export const MARKER_MS = 600;
 export const FIRST_CUE_MS = 700; // the mux refuses a seat's first line earlier than this after its marker (scripts/demo_narrated_mux.mjs FIRST_CUE_S)
-// a later seat's first line must also clear the 0.5 s cross-fade into it plus 0.1 s (FADE_PAD_S): 600 + 500 + 100, and 100 ms of margin
 export const LATER_SEAT_MS = 1300;
 // Flashes the 600 ms black sync marker and returns its epoch ms. A page with the audio mixer already shows one at its recorder start: that time is
 // reused. Either way it returns only 700 ms after the marker began, so a first line said right after it never starts under the black (the mux
@@ -112,20 +105,19 @@ export function narrator(target, lines, opts = {}) {
   const byId = new Map(lines.map((l) => [l.id, l]));
   const durations = opts.durations ?? loadDurations(opts.wavDir ?? `${dir}/narration`);
   const live = process.env.DEMO_FIXTURES !== '1';
-  let pending = Promise.resolve(); // the previous line's wait: a new line starts only after it, so clips never overlap
+  let pending = Promise.resolve();
   const log = opts.log ?? { marker: 0, cues: [] }, seat = opts.seat;
   const markerOf = () => (seat ? log.markers?.[seat] : log.marker);
   return {
     log, seat,
     async marker() {
-      const later = seat && Object.keys(log.markers ?? {}).some((k) => k !== seat); // this seat fades in after another one in the joined video
+      const later = seat && Object.keys(log.markers ?? {}).some((k) => k !== seat);
       const t = await marker(page);
       if (seat) { (log.markers ??= {})[seat] = t; log.marker ||= t; } else log.marker = t;
       const left = t + LATER_SEAT_MS - Date.now();
       if (later && left > 0) await page.waitForTimeout(left);
       return t;
     },
-    // a chapter starts now (cards.mjs calls this); the muxer prints its time on the final video
     chapter(title) { (log.chapters ??= []).push({ title, start: Date.now(), ...(seat && { seat }) }); },
     async say(id, { wait = true } = {}) {
       const line = byId.get(id);
@@ -134,19 +126,17 @@ export function narrator(target, lines, opts = {}) {
       if (live && !(id in durations)) throw new Error(`no duration for "${id}" in durations.json (re-run scripts/demo_narration.sh)`);
       await pending;
       const start = Date.now();
-      // caption, end, shows: for the stale-caption and beat checks in scripts/check_demo_gaps.mjs
       log.cues.push({ id, start, end: start + Math.round(lineSeconds(line, durations) * 1000), ...(seat && { seat }), ...(line.caption && { caption: line.caption }), ...(line.shows && { shows: line.shows }) });
-      if (opts.captions !== false) await caption(page, line.caption ?? '', opts.captionPos); // no caption: clears the previous one
+      if (opts.captions !== false) await caption(page, line.caption ?? '', opts.captionPos);
       const p = pending = page.waitForTimeout(remainingMs(lineSeconds(line, durations), Date.now() - start, opts.tailMs));
       const done = () => p;
       if (!wait) return { id, start, done };
       await p;
       return { id, start };
     },
-    // a "still writing" line: said only if `ready` has not resolved within graceMs, so it never talks about a wait that is already over
     async whileWaiting(id, ready, { graceMs = 800 } = {}) {
       const arrived = Promise.resolve(ready).then(() => true);
-      arrived.catch(() => {}); // rethrown below; this only stops an early rejection counting as unhandled
+      arrived.catch(() => {});
       await pending;
       if (await Promise.race([arrived, page.waitForTimeout(graceMs).then(() => false)])) return ready;
       const s = await this.say(id, { wait: false });
@@ -154,13 +144,11 @@ export function narrator(target, lines, opts = {}) {
       await s.done();
       return value;
     },
-    // clears the caption now (the line it named is over) and logs it, so the stale-caption check counts the caption only while it was up
     async clearCaption() {
       (log.clears ??= []).push({ start: Date.now(), ...(seat && { seat }) });
       if (opts.captions !== false) await caption(page, '', opts.captionPos);
     },
     write: () => writeCueLog(dir, log),
-    // one beat: the line starts, the spotlight and cursor glide to the target, the action runs, the result is held, then the line ends
     // pad: px of the cut-out around the target (default 8, or 16 for a small one); actAt: the action waits until this many ms after the line began (say the name, then click); gap: quiet after the beat (default GAP_MS)
     async show(id, target, action, { hold = 1200, glide = 700, gap = opts.gap ?? GAP_MS, actAt = 0, pad } = {}) {
       const s = await this.say(id, { wait: false });
@@ -175,7 +163,6 @@ export function narrator(target, lines, opts = {}) {
       await clearPointer(page);
       await page.waitForTimeout(gap);
     },
-    // narration that only names something: highlight it while the words play
     point(id, target, opts) { return this.show(id, target, null, opts); },
   };
 }

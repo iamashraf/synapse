@@ -1,4 +1,3 @@
-/** Every visible string of the answers screens. No em dashes. */
 export const checkKeys = ['citation', 'figures', 'advice', 'currency'] as const;
 export type CheckKey = (typeof checkKeys)[number];
 

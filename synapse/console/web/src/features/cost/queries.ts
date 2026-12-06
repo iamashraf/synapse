@@ -25,7 +25,6 @@ const report = object({ roles: arrayOf(roleCost), totalUsd: field('total_usd', n
 const callCost = object({ callId: field('call_id', str), roles: arrayOf(roleCost), totalUsd: field('total_usd', nullable(num)), unpriced: bool });
 export type CostReport = ReturnType<typeof report>;
 
-/** Defined here because src/api/endpoints.ts is shared. */
 export const callCostEndpoint: Endpoint<'/api/calls/{id}/cost', never, ReturnType<typeof callCost>> = {
   key: 'callCost', method: 'GET', path: '/api/calls/{id}/cost', parse: callCost,
 };
@@ -38,5 +37,4 @@ const overview = (days: Period): Endpoint<'/api/cost', never, CostReport> => ({
 export const useCallCost = (id: string) => useQuery(apiQuery(callCostEndpoint, { params: { id } }));
 export const useCostOverview = (days: Period) => useQuery(apiQuery(overview(days)));
 
-// The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).costLayer(r));

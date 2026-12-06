@@ -29,7 +29,7 @@ def test_flagged_user_can_read_me_logout_and_change_only(tmp_path):
         assert r.status_code == 403 and err(r) == "password_change_required", url
     r = change(c)
     assert r.status_code == 204
-    assert c.get("/api/calls").status_code != 403  # usable after the change
+    assert c.get("/api/calls").status_code != 403
 
 
 def test_success_rotates_the_session_ends_others_and_kills_the_old_password(tmp_path):
@@ -44,7 +44,7 @@ def test_success_rotates_the_session_ends_others_and_kills_the_old_password(tmp_
     assert other.get("/api/me").status_code == 401
     old = w.client()
     old.cookies.set("__Host-session", before)
-    assert old.get("/api/me").status_code == 401  # the old session id is dead
+    assert old.get("/api/me").status_code == 401
     assert w.client().post("/api/login", json={"username": "fred", "password": PW}).status_code == 401
     assert w.client().post("/api/login", json={"username": "fred", "password": NEW}).status_code == 204
     assert any(x["reason"] == "password_changed" and x["actor"] == w.users.get(w.users.find("fred")).staff_id for x in w.audit.rows)
@@ -60,7 +60,7 @@ def test_wrong_current_is_the_login_failure_body_and_counts(tmp_path):
     for _ in range(4):
         change(c, cur="nope nope nope")
     r = change(c, cur=PW)
-    assert r.status_code == 429  # locked like login, even with the right password
+    assert r.status_code == 429
 
 
 @pytest.mark.parametrize("new,reasons", [("short", ["length", "too_few_distinct"]), ("fred plus other words", ["contains_username"]),
@@ -70,7 +70,7 @@ def test_weak_new_password(tmp_path, new, reasons):
     w, c = flagged(tmp_path)
     r = change(c, new=new)
     assert r.status_code == 400 and err(r) == "weak_password" and r.json()["error"]["details"]["reasons"] == reasons
-    assert c.get("/api/me").json()["must_change_password"] is True  # nothing changed
+    assert c.get("/api/me").json()["must_change_password"] is True
 
 
 @pytest.mark.parametrize("body", [{}, {"current": 1, "new": 2}, {"current": PW, "new": NEW, "x": 1}, [], None])

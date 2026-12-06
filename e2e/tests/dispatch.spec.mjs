@@ -1,5 +1,5 @@
 // Stack health, the dispatch burst after a worker restart, and the call-creation limit. No call here speaks.
-// A regression of the spike's dispatch bug (4 drops in 20 before the fix) shows about 2 drops in 10; a lower rate would not be caught.
+// A dispatch regression shows about 2 drops in 10; a lower rate would not be caught.
 import { test, expect } from '@playwright/test';
 import { rmSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';

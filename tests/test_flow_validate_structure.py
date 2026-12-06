@@ -108,7 +108,7 @@ def test_no_exit_dead_end_cycle():
         steps(d)["lost_card"]["on"].update(timeout="front", max_turns="front")
     got = validate_structure(mutate(f))
     assert {i.step for i in got if i.code == "no_exit"} == {"front", "lost_card", "freeze_confirm"}
-    assert "unreachable" in {i.code for i in got}  # bye is no longer reachable
+    assert "unreachable" in {i.code for i in got}
 
 
 def test_cycle_of_confirm_and_action_unbounded():
@@ -121,7 +121,7 @@ def test_cycle_of_confirm_and_action_unbounded():
 
 
 def test_cycle_through_agent_is_bounded():
-    assert "cycle_unbounded" not in codes(mutate())  # lost_card -> freeze_confirm -> lost_card goes through an agent
+    assert "cycle_unbounded" not in codes(mutate())
 
 
 def test_self_loop():

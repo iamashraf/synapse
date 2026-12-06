@@ -41,7 +41,7 @@ def up():
 @pytest.fixture
 def env(tmp_path, up):
     e = calls_env(tmp_path, answers=AnswersConfig(up.client))
-    candidate(e.prompts)   # lost_card v002 waits beside the active v001
+    candidate(e.prompts)
     e.cs.usage = USAGE
     e.app.state.ctx.users.add_user("root", PW, "superuser")
     e.root_client = e.session("root")
@@ -71,7 +71,7 @@ def test_agents_row_has_counts_attention_and_no_text(env):
     assert lc["evidence"] == {"calls": 12, "refused": 3, "handoffs": 2, "guard_flags": 1, "to_person": 1}
     assert lc["feedback"] == {"total": 1, "improve": 1}
     assert lc["attention"] == ["candidate_waiting", "improve_flagged"]
-    assert "read the table" not in json.dumps(rows)   # no feedback text, no caller text, no call ids
+    assert "read the table" not in json.dumps(rows)
     assert CALL not in json.dumps(rows)
     body = env.sup.get(AGENTS).json()
     assert body["evidence"] == "ok" and body["window"] == "recent"
@@ -79,7 +79,7 @@ def test_agents_row_has_counts_attention_and_no_text(env):
 
 def test_worst_first_and_an_agent_with_nothing_to_act_on_has_no_reasons(env):
     out = env.admin.get(AGENTS).json()["agents"]
-    assert out[0]["agent"] == "lost_card"   # the only one with a candidate
+    assert out[0]["agent"] == "lost_card"
     assert all(a["attention"] == [] for a in out[1:])
     assert [len(a["attention"]) for a in out] == sorted((len(a["attention"]) for a in out), reverse=True)
 
@@ -92,7 +92,7 @@ def test_admin_superuser_and_supervisor_all_read_it_and_it_writes_no_audit_row(e
 
 
 def test_usage_down_is_a_flag_not_an_error(env):
-    env.cs.usage = None   # call-state answers with a bad shape
+    env.cs.usage = None
     out = env.sup.get(AGENTS).json()
     assert out["evidence"] == "unavailable" and all(a["evidence"] is None for a in out["agents"])
 
@@ -117,7 +117,7 @@ def test_misses_closed_enums_a_bad_filter_and_dropped_keys(env, up):
     assert env.sup.get(MISSES + "?reason=nope").status_code == 422
     assert env.sup.get(MISSES + "?agent=Bad%20Name").status_code == 422
     up.body = {**SUMMARY, "secret": "x", "rows": [{**SUMMARY["rows"][0], "call_id": "c" * 32, "reason": "made_up"}]}
-    assert env.sup.get(MISSES).status_code == 503   # an upstream value outside the closed list is a fixed 503, never passed on
+    assert env.sup.get(MISSES).status_code == 503
     up.body = {**SUMMARY, "secret": "x", "rows": [{**SUMMARY["rows"][0], "call_id": "c" * 32, "question": "card 4929 1234 5678 9012"}]}
     r = env.sup.get(MISSES)
     assert "secret" not in r.json() and "call_id" not in r.json()["rows"][0] and "9012" not in r.text

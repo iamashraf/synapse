@@ -1,10 +1,7 @@
-// Demo speech-benchmarks (EV04): word error rate of the two local speech-to-text models on this machine, and how early the first words of a live
-// transcript arrive. Narrated, one seat: `operator`, a terminal drawn as a plain page (e2e/demo/term.mjs). Storyboard: demos/speech-benchmarks/README.md.
+// Demo speech-benchmarks: word error rate of the two local speech-to-text models on this machine, and how early the first words of a live transcript arrive.
 // Free: no model credit, no stack, no container. HEAVY: it loads Parakeet and Whisper on the Mac and starts one throwaway mlx_audio server on an
 // ephemeral 127.0.0.1 port (scripts/bench_stt_realtime.py, 180 s limit, offline). Do not run it while a voice take runs: the timings would be wrong.
 // Writes results/wer/ (git-ignored): clips, hyp-parakeet.json, hyp-whisper.json. Needs DEMO_REPO with .venv and .venv-stt, and models/ (README).
-// Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_REPO=... npx playwright test -c demo/playwright.config.mjs --headed demo/speech-benchmarks.spec.mjs
-// Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174. Clips: scripts/demo_narration.sh speech-benchmarks. UNVERIFIED until a live take.
 import { existsSync, readFileSync } from 'node:fs';
 import { terminalDemo, expect, PY, REPO, tail, keep } from './term.mjs';
 

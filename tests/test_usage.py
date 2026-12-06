@@ -86,7 +86,7 @@ def test_unknown_model_fails_budget_closed():
         u.cost_usd()
     s = log_usage_summary(u, "c1", None, logging.getLogger("t"), service="agent")
     assert s["cost_usd"] is None and s["exceeded"] is True
-    assert s["agents"]["a"]["cost_usd"] is None  # "unpriced", never 0
+    assert s["agents"]["a"]["cost_usd"] is None
 
 
 def test_unknown_model_in_one_agent_still_fails_total():
@@ -100,7 +100,7 @@ def test_unknown_model_in_one_agent_still_fails_total():
 
 def test_summary_flags_over_budget():
     u = UsageLedger()
-    u.record("a", input=1_000_000)  # $0.10
+    u.record("a", input=1_000_000)
     assert u.summary(budget_usd=0.05)["exceeded"] is True
     assert u.summary(budget_usd=0.5)["exceeded"] is False
     assert u.summary()["budget_usd"] == usage_mod.CALL_COST_BUDGET_USD
@@ -134,7 +134,6 @@ def test_bad_budget_env_rejected(monkeypatch, v):
     importlib.reload(usage_mod)
 
 
-# --- per-role cost: summariser, supervisor, observer and judge calls reach the ledger, never with text ---
 import asyncio  # noqa: E402
 import json as _json  # noqa: E402
 
@@ -159,7 +158,7 @@ def test_a_judge_call_is_costed_under_the_judge_role_at_the_judges_price():
     c = ClaudeClient(100_000, FakeSDK([tool_reply("t", {}, inp=2000, out=10)]))
     c.create("case", max_tokens=16, messages=[{"role": "user", "content": SECRET}])
     row = c.ledger.summary()["agents"]["eval.judge"]
-    assert row["input"] == 2000 and row["cost_usd"] is not None  # the fake has no resolved entry: the default model prices it
+    assert row["input"] == 2000 and row["cost_usd"] is not None
     assert SECRET not in _json.dumps(c.ledger.summary())
 
 
@@ -196,13 +195,12 @@ def test_the_summariser_call_is_costed_under_its_own_role_without_the_transcript
 def test_each_request_is_priced_by_the_model_the_metric_names_not_the_session_default():
     from livekit.agents.metrics.base import Metadata
     u = UsageLedger()
-    # the session reports haiku, but this request failed over to sonnet
     u.record_llm_metrics("v", metrics(prompt_tokens=1_000_000, prompt_cached_tokens=0, cache_creation_tokens=0,
                                       completion_tokens=0, metadata=Metadata(model_name="claude-sonnet-5-5")),
                          "claude-haiku-5-5")
     assert u.cost_usd("v") == pytest.approx(2.0)
     u.record_llm_metrics("w", metrics(prompt_tokens=1_000_000, prompt_cached_tokens=0, cache_creation_tokens=0,
-                                      completion_tokens=0), "claude-haiku-5-5")  # no metadata: the default
+                                      completion_tokens=0), "claude-haiku-5-5")
     assert u.cost_usd("w") == pytest.approx(0.10)
 
 
@@ -219,7 +217,7 @@ def test_summary_line_is_appended_to_the_usage_file_when_configured(tmp_path, mo
     u = UsageLedger()
     u.record("voice", input=10, output=2)
     monkeypatch.delenv("USAGE_SUMMARY_FILE", raising=False)
-    log_usage_summary(u, "c1", None, logging.getLogger("t"), service="control")  # unset: no file, no error
+    log_usage_summary(u, "c1", None, logging.getLogger("t"), service="control")
     assert not f.exists()
     monkeypatch.setenv("USAGE_SUMMARY_FILE", str(f))
     log_usage_summary(u, "c1", None, logging.getLogger("t"), service="control")
@@ -252,11 +250,11 @@ def test_two_writers_rotating_at_once_lose_no_line(tmp_path, monkeypatch):
     f = tmp_path / "usage.jsonl"
     f.write_text("".join(f"old{i}".ljust(99) + "\n" for i in range(20)))
     monkeypatch.setenv("USAGE_SUMMARY_FILE", str(f))
-    monkeypatch.setattr(usage_mod, "USAGE_FILE_MAX_BYTES", 1000)  # under the old file, over one summary line
+    monkeypatch.setattr(usage_mod, "USAGE_FILE_MAX_BYTES", 1000)
     arrived = threading.Event()
     getsize, flock = os.path.getsize, fcntl.flock
 
-    def size(p):  # writer one holds between its size check and its rotate until writer two is at the same point
+    def size(p):
         n = getsize(p)
         if threading.current_thread().name == "one":
             assert arrived.wait(5)
@@ -266,7 +264,7 @@ def test_two_writers_rotating_at_once_lose_no_line(tmp_path, monkeypatch):
 
     def lock(fd, op):
         if threading.current_thread().name == "two" and op & fcntl.LOCK_EX:
-            arrived.set()  # two waits for the lock: it reaches no size check while one holds it
+            arrived.set()
         return flock(fd, op)
     monkeypatch.setattr(os.path, "getsize", size)
     monkeypatch.setattr(fcntl, "flock", lock)

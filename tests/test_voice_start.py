@@ -9,7 +9,7 @@ def test_voice_auth_on_with_kaldi_missing_stops_the_worker_at_start(monkeypatch,
     model = tmp_path / "m.onnx"
     model.write_bytes(b"x")
     monkeypatch.setenv("VOICEPRINT_MODEL", str(model))
-    monkeypatch.setitem(sys.modules, "kaldi_native_fbank", None)  # an import of it fails
+    monkeypatch.setitem(sys.modules, "kaldi_native_fbank", None)
     for m in ("synapse.voiceprint.embedder", "synapse.voiceprint.features"):
         monkeypatch.delitem(sys.modules, m, raising=False)
     with pytest.raises(RuntimeError, match="kaldi_native_fbank"):

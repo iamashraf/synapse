@@ -11,7 +11,7 @@ from synapse.studio.assistant import tools
 from synapse.studio.assistant.__main__ import PROMPT_VERSION, _prompt
 
 DIR = PROMPTS_ROOT / "studio_assistant"
-RAW = (DIR / PROMPT_VERSION).read_text()  # the version the container serves
+RAW = (DIR / PROMPT_VERSION).read_text()
 WIRE = {tools.wire_name(n) for n in tools.OFFERED}
 
 
@@ -67,5 +67,5 @@ def test_prompt_passes_the_screen():
 
 def test_registry_loads_with_the_new_agent_seed_pending():
     agents = json.loads((PROMPTS_ROOT / "registry.json").read_text())["agents"]
-    assert DIR.is_dir() and "studio_assistant" not in agents  # the owner records the seed
+    assert DIR.is_dir() and "studio_assistant" not in agents
     assert "record-seed" in Path(states.__file__).read_text()

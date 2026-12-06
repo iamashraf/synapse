@@ -48,7 +48,7 @@ def _bad_calls_in(f: Path) -> list[str]:
 
 
 def test_no_model_id_literal_outside_providers_and_config():
-    # synapse/usage.py holds the built-in price table, which is keyed by model id (piece 5b)
+    # synapse/usage.py holds the built-in price table, which is keyed by model id
     pat = re.compile(r"""["'](claude-|gpt-)""")
     hits = [f"{p.relative_to(ROOT)}:{i}" for p in _sources("synapse") if p.name != "usage.py" for i, line in enumerate(p.read_text().splitlines(), 1)
             if pat.search(line)]

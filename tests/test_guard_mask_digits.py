@@ -11,7 +11,7 @@ from livekit.agents import llm
 from synapse.guard import cue_state
 from synapse.workers.common import guard_turn
 
-SECRETS = {  # what the caller says -> the digit strings that must not reach the model in any form
+SECRETS = {
     "4539 1488 0343 6467": ["4539", "1488", "0343", "6467"],
     "4539148803436467": ["4539148803436467", "6467"],
     "my pin is 4821": ["4821"],
@@ -65,11 +65,11 @@ def test_voice_turn_reaches_the_model_masked(tmp_path, which):
         seen = request_text(h)
         assert "[number withheld]" in last_user(h), said
         assert not any(d in seen for d in digits), (said, seen[-300:])
-    cue_state.d.clear()  # the cue window of the secrets above is not what this part is about
+    cue_state.d.clear()
     for said in READABLE:
         h.run(said)
         assert last_user(h) == said
-    assert not any(d in u for u in history_users(h) for ds in SECRETS.values() for d in ds)  # the transcript posts from these
+    assert not any(d in u for u in history_users(h) for ds in SECRETS.values() for d in ds)
 
 
 @pytest.mark.parametrize("route", ["store", "raw_reader"])
@@ -82,12 +82,12 @@ def test_typed_turn_reaches_the_model_masked(tmp_path, monkeypatch, which, route
     try:
         for k, said in enumerate([*SECRETS, *READABLE], 1):
             if said == READABLE[0]:
-                cue_state.d.clear()  # the secrets before it opened a cue window
+                cue_state.d.clear()
             n = len(chat.h.llm.requests)
-            if route == "store":  # production: call-state stores the masked text, the reader polls it
+            if route == "store":
                 (eid,) = chat.send(said)
                 chat.wait_acked(eid)
-            else:  # the worker alone: the reader is handed the raw text
+            else:
                 chat.h.runner.run(chat.reader.handle({"id": 1000 + k, "text": said, "ts": "t", "channel": "chat"}))
             assert len(chat.h.llm.requests) > n, said
             if said in READABLE:
@@ -112,7 +112,7 @@ def test_a_typed_turn_taken_by_code_is_posted_masked(tmp_path):
         chat.h.session.on("conversation_item_added", lambda ev: items.append(ev.item))
         n = len(chat.h.llm.requests)
         chat.h.runner.run(chat.reader.handle({"id": 999, "text": "my pin is 4821", "ts": "t", "channel": "chat"}))
-        assert len(chat.h.llm.requests) == n  # the model was not called
+        assert len(chat.h.llm.requests) == n
         assert [i.text_content for i in items if i.role == "user"] == ["my pin is [number withheld]"] and posted == []
     finally:
         chat.h.session.userdata.engine = None

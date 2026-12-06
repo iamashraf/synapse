@@ -1,7 +1,6 @@
 import { lazy } from 'react';
 import type { RouteDef } from './routes';
 
-/** Supervisor lane (U1). */
 export const supervisorRoutes = [
   { path: '/wall', title: 'Floor', permission: 'calls.watch', component: lazy(() => import('@/features/wall/WallScreen')) },
   { path: '/wall/:cid', title: 'Call detail', permission: 'calls.watch', component: lazy(() => import('./screens/CallDetailRoute')) },

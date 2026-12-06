@@ -1,7 +1,6 @@
 /**
  * Fixture mode for the insights reads: wire-shaped answers that follow synapse/console/prompts_api.py (insights_sync) and
  * answers_api.py (knowledge_misses), including the rule that question text goes only to a holder of answer.read.
- * Fake by construction: invented counts and questions.
  */
 import type { FixtureLayer, TransportRequest } from '@/api';
 import { getFixtureUser } from '@/api/fixtures/control';

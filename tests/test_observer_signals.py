@@ -40,7 +40,7 @@ def test_the_observer_signal_lands_in_the_feed_with_its_reason_masked_again(worl
     assert sig(obs, cid, reason="raised voice, my pin is 4821").status_code == 200
     [e] = [e for e in app.state.store.events_after(0)[0] if e["kind"] == "call.signal"]
     assert e["call_id"] == cid and e["data"]["name"] == "sentiment" and e["data"]["value"] == "angry" and e["data"]["turn"] == 1
-    assert e["data"]["reason"].startswith("raised voice") and "4821" not in e["data"]["reason"]  # call-state masks on write too
+    assert e["data"]["reason"].startswith("raised voice") and "4821" not in e["data"]["reason"]
 
 
 def test_every_turn_keeps_its_own_row_and_reason(world):
@@ -52,7 +52,7 @@ def test_every_turn_keeps_its_own_row_and_reason(world):
     assert [(d["name"], d["value"], d["turn"], d["reason"]) for d in rows] == [
         ("sentiment", "angry", 1, "shouting"), ("sentiment", "calm", 2, "thanked the agent"), ("quality", "weak", 2, "no next step")]
     latest = sorted((n, v) for c, n, v, _ in app.state.store.latest_signals() if c == cid)
-    assert latest == [("quality", "weak"), ("sentiment", "calm")]  # the alert still reads the newest per name
+    assert latest == [("quality", "weak"), ("sentiment", "calm")]
 
 
 def test_a_forgotten_call_takes_its_signal_history_with_it(world):
@@ -88,7 +88,7 @@ def test_unknown_call_and_ended_call(world):
 def test_the_observer_reads_events_with_the_staff_token_and_nothing_else_of_staff(world):
     _, cid, obs, _ = world
     assert obs.get("/staff/events?after=0", headers=H).status_code == 200
-    assert obs.get("/staff/events?after=0").status_code == 403  # the token is still the route's own check
+    assert obs.get("/staff/events?after=0").status_code == 403
     for path in ("/staff/calls", f"/staff/calls/{cid}", "/staff/monitor", f"/calls/{cid}/state"):
         assert obs.get(path, headers=H).status_code == 403, path
     assert obs.post("/calls").status_code == 403
@@ -109,7 +109,7 @@ def test_weak_quality_raises_an_alert_and_ok_clears_it(world):
     _, cid, obs, con = world
     sig(obs, cid, "quality", "weak")
     assert alerts(con) == [("observer_weak_quality", cid, "weak")]
-    sig(obs, cid, "sentiment", "calm", turn=2)  # another signal name does not clear it
+    sig(obs, cid, "sentiment", "calm", turn=2)
     assert alerts(con) == [("observer_weak_quality", cid, "weak")]
     sig(obs, cid, "quality", "ok", turn=3)
     assert alerts(con) == []

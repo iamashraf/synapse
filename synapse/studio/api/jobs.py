@@ -61,7 +61,7 @@ def submit(call):
     s = svc.store.session(b.session)
     page = svc.store.messages(b.session, after=b.message_id - 1, limit=1) if s else None
     if s is None or s.status != "open" or not page.items or page.items[0]["id"] != b.message_id or page.items[0]["role"] != "admin":
-        raise ApiError(404, "not_found")  # a turn answers one admin message of an open session
+        raise ApiError(404, "not_found")
     jid = _guard(lambda: svc.turns.enqueue(b.session, b.message_id, identity=call.subject.identity))
     return Reply({"id": jid}, 202)
 

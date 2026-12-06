@@ -1,5 +1,5 @@
 /**
- * Design language section 16: tokens are the only source of visual values.
+ * Tokens are the only source of visual values.
  * No file under src/ except styles/tokens.css may hold a raw colour, a px font size, a numeric font weight or a raw duration.
  */
 import { describe, expect, it } from 'vitest';
@@ -7,8 +7,6 @@ import { describe, expect, it } from 'vitest';
 const files = import.meta.glob<string>('/src/**/*.{ts,tsx,css}', { query: '?raw', import: 'default', eager: true });
 const tokens = files['/src/styles/tokens.css'] ?? '';
 
-// Every file under src/ is scanned, tests included. Only tokens.css (the one allowed home) and this
-// file (which holds literals to prove the scan works) are left out.
 const candidates = Object.entries(files).filter(
   ([path]) => path !== '/src/styles/tokens.css' && path !== '/src/styles/tokens.test.ts',
 );
@@ -79,7 +77,6 @@ describe('tokens only', () => {
   });
 });
 
-// ---------------------------------------------------------------- the theme file is complete
 
 function blocks(css: string): Map<string, string> {
   const found = new Map<string, string>();

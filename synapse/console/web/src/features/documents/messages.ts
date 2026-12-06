@@ -1,4 +1,3 @@
-/** Every visible string of the documents screens. No em dashes. */
 export const messages = {
   list: {
     title: 'Documents',

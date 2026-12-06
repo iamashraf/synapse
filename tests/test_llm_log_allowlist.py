@@ -82,7 +82,7 @@ def test_a_malformed_request_id_is_dropped(tmp_path, rid):
 
 
 @pytest.mark.parametrize("rid", ["req_x1234567\n", "req_x1234567\nFAKE LOG LINE", "req_x1234567\r\n"])
-def test_a_request_id_with_a_newline_is_dropped(rid):  # a real HTTP parser strips most of these; the check does not rely on it
+def test_a_request_id_with_a_newline_is_dropped(rid):
     import httpx2
 
     from synapse.providers.factory import _error_facts

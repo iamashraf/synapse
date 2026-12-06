@@ -80,7 +80,6 @@ export function CallPanel({ state, actions, lines, down }: { state: State; actio
   const label = lines.find((l) => l.key === state.line)?.label ?? t('call_h');
   const body = useRef<HTMLDivElement>(null);
   const first = useRef(true);
-  // After a state change, move focus to the new state if the user was in this panel (never steal it from the chat box).
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     const here = body.current;
@@ -199,7 +198,7 @@ export function CallPanel({ state, actions, lines, down }: { state: State; actio
         {whoPill}
       </header>
       <div className="pb" ref={body} tabIndex={-1}>
-        {state.error && state.error !== 'wrong_pin' && state.tab === 'call' ? <ErrorAlert code={state.error} title={t('err_call_h')} onDismiss={actions.dismissError} /> : null}{/* wrong_pin shows inside the PIN pad */}
+        {state.error && state.error !== 'wrong_pin' && state.tab === 'call' ? <ErrorAlert code={state.error} title={t('err_call_h')} onDismiss={actions.dismissError} /> : null}
         {content}
       </div>
     </section>

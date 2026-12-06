@@ -34,18 +34,15 @@ from .upstream import Upstream
 log = logging.getLogger("synapse.console")
 DOC_ID = re.compile(r"[a-z][a-z0-9-]{0,40}")
 NAME = re.compile(r"[a-z][a-z0-9-]{0,40}\.(pdf|docx|md|txt)")
-MAX_UPLOAD = 2_000_000   # the knowledge service's cap on the decoded file
+MAX_UPLOAD = 2_000_000
 MAX_BODY = MAX_UPLOAD * 4 // 3 + 4096
 MAX_RESPONSE = 512 * 1024
 UNKNOWN = "The result is not known: the service did not answer in time. Check the document list before trying again."
 DOWN = ("dependency_down", "Documents are not available right now. Nothing was changed.")
-# knowledge's 503 `rollback failed`: the withdraw happened but the index could not be rebuilt
 ROLLBACK_FAILED = ("withdrawn_needs_attention", "The document is withdrawn, but the service needs attention.")
 EDITION_ROLLBACK_FAILED = ("edition_needs_attention", "Needs attention: the new edition is approved but not live until the index rebuilds. The old one is withdrawn.")
-# the knowledge service's closed tag set (synapse/knowledge/passages.py DOMAIN_TAGS; a test keeps them equal)
 TAGS = ("accounts", "cards", "fees", "international", "lending", "mortgages", "offers", "payments", "savings", "service")
 Tag = Literal[TAGS]
-# what the knowledge service may refuse with -> (the person's message, the registered audit reason)
 REFUSALS = {
     "invalid name": ("The file name must be lowercase letters, digits and dashes, start with a letter, and end in .pdf, .docx, .md or .txt.", "invalid name"),
     "unsupported type": ("Only .pdf, .docx, .md and .txt files are accepted.", "unsupported type"),
@@ -64,7 +61,7 @@ REFUSALS = {
 
 @dataclass(frozen=True)
 class DocumentsConfig:
-    client: httpx.AsyncClient | None = None   # to the knowledge service, with the write bearer; None: not configured, the routes answer 503
+    client: httpx.AsyncClient | None = None
 
 
 class UploadIn(BaseModel):
@@ -82,7 +79,7 @@ class ConfirmIn(BaseModel):
 
 
 class ApproveIn(ConfirmIn):
-    supersedes: str | None = Field(None, pattern=f"^(?:{DOC_ID.pattern})$")   # the approved upload this draft replaces
+    supersedes: str | None = Field(None, pattern=f"^(?:{DOC_ID.pattern})$")
 
 
 class Item(BaseModel):
@@ -94,7 +91,7 @@ class Item(BaseModel):
     sha256: safe(r"[0-9a-f]{64}")
     status: Literal["draft", "approved", "withdrawn"]
     builtin: bool
-    tags: list[Tag] = Field([], max_length=len(TAGS))   # an older knowledge service sends none
+    tags: list[Tag] = Field([], max_length=len(TAGS))
 
 
 class Detail(Item):
@@ -103,7 +100,7 @@ class Detail(Item):
     preview: DocMasked
     withdrawn_by: safe(APPROVER.pattern) | None = None
     withdrawn_at: Stamp = None
-    superseded_by: safe(DOC_ID.pattern) | None = None   # a withdrawn document: the edition that replaced it
+    superseded_by: safe(DOC_ID.pattern) | None = None
 
 
 class Uploaded(Detail):
@@ -124,8 +121,8 @@ def fail_reason(e: ApiError) -> str:
 
 def build_router(cfg: DocumentsConfig) -> APIRouter:
     r = APIRouter(prefix="/api")
-    limiter = RateLimit(time.time, limit=10)   # every document write together: 10 a minute per session (under the app-wide 30)
-    withdraws = RateLimit(time.time, limit=3)  # an irreversible act: also 3 withdrawals a minute per session
+    limiter = RateLimit(time.time, limit=10)
+    withdraws = RateLimit(time.time, limit=3)
 
     up = Upstream("documents_upstream_failed", "Documents are not configured on this server.", DOWN, MAX_RESPONSE, UNKNOWN)
     parse = up.parse
@@ -205,10 +202,10 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
         if old == doc_id:
             raise ApiError(422, "invalid_request", "A document cannot replace itself.")
         ctx, res, old_res = request.app.state.ctx, f"document:{doc_id}", f"document:{old}"
-        if old is not None and not authorize(who.user, "document.withdraw", {"owner_id": who.user.id}).allowed:   # an edition withdraws the old one
+        if old is not None and not authorize(who.user, "document.withdraw", {"owner_id": who.user.id}).allowed:
             await audit_off(ctx, who.user.id, "document.withdraw", old_res, "denied", "denied")
             raise ApiError(403, "forbidden", "You are not allowed to do this.")
-        if old is not None and withdraws.full(who.sid):   # as withdraw: checked before either limit is spent
+        if old is not None and withdraws.full(who.sid):
             await audit_off(ctx, who.user.id, "document.withdraw", old_res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many withdrawals. Try again in a minute.", headers={"Retry-After": "60"})
         if not limiter.allow(who.sid):
@@ -236,7 +233,7 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
                 raise ApiError(503, *(EDITION_ROLLBACK_FAILED if rollback_failed else DOWN))
             if resp.status_code == 200:
                 out = done(Detail, resp)
-                if out["id"] != doc_id or out["status"] != "approved":   # as withdraw: never report another document's state as this one's
+                if out["id"] != doc_id or out["status"] != "approved":
                     log.warning(json.dumps({"event": "documents_upstream_failed", "error_type": "shape"}))
                     raise ApiError(503, "outcome_unknown", UNKNOWN)
         except ApiError as e:
@@ -255,7 +252,7 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
         if body.confirm is not True or body.confirm_id != doc_id:
             raise ApiError(422, "not_confirmed", "Type the document name to confirm.")
         ctx, res = request.app.state.ctx, f"document:{doc_id}"
-        if withdraws.full(who.sid):   # checked before either is spent: a refusal by one never uses a slot of the other
+        if withdraws.full(who.sid):
             await audit_off(ctx, who.user.id, "document.withdraw", res, "denied", "rate_limit")
             raise ApiError(429, "rate_limited", "Too many withdrawals. Try again in a minute.", headers={"Retry-After": "60"})
         if not limiter.allow(who.sid):
@@ -308,7 +305,7 @@ def build_router(cfg: DocumentsConfig) -> APIRouter:
             confirmed = resp.json() == {"rejected": True}
         except ValueError:
             confirmed = False
-        if not confirmed:   # the service said 200: the reject probably happened
+        if not confirmed:
             await audit_off(ctx, who.user.id, "document.reject", res, "failure", "outcome unknown")
             raise ApiError(503, "outcome_unknown", UNKNOWN)
         await audit_off(ctx, who.user.id, "document.reject", res, "success", "rejected")

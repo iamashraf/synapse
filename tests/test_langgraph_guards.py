@@ -21,7 +21,7 @@ FORBIDDEN = ("langchain", "langchain-anthropic", "langgraph-cli", "langgraph-api
 
 def test_langsmith_pytest_plugin_not_loaded(pytestconfig):
     loaded = [(name, getattr(plugin, "__name__", "")) for name, plugin in pytestconfig.pluginmanager.list_name_plugin()
-              if plugin is not None]  # `-p no:x` leaves the name registered with None: blocked, not loaded
+              if plugin is not None]
     assert [x for x in loaded if "langsmith" in x[0] or "langsmith" in x[1]] == []
 
 
@@ -64,7 +64,7 @@ def _run_to_end(doc, enter_log):
         while "__interrupt__" in out:
             step = enter_log[-1]
             on = doc.steps[step].on
-            event = "timeout" if "timeout" in on else next(iter(on))  # timeout ends the lost-card flow
+            event = "timeout" if "timeout" in on else next(iter(on))
             out = await graph.ainvoke(Command(resume=event), cfg)
         return out
 

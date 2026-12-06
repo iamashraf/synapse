@@ -1,4 +1,4 @@
-"""Owner rule: a fault never ends a call. The assistant hands the call to a person (the existing escalation, trigger
+"""A fault never ends a call. The assistant hands the call to a person (the existing escalation, trigger
 ai_flag and reason cannot_help), says a fixed line first and stops acting. Nobody free, call-state unreachable or a
 failed transfer: the caller is told, the request is tried again a bounded number of times, and the call stays open."""
 import asyncio
@@ -47,7 +47,7 @@ CAPPED = {"eid": None, "mode": "active", "directives": [{"seq": 1, "key": "escal
 def make(*answers, channel="voice", humans=True):
     said = []
     deps = SimpleNamespace(client=Client(*answers), call_id="c1", mode="active", pump=None, engine=Engine(), fault=None,
-                           fault_tries=0, staff=object() if humans else None,  # the StaffOnCall exists with the humans flag only
+                           fault_tries=0, staff=object() if humans else None,
                            end_reason="", end_hint="", ended=asyncio.Event(), lines=lines.for_channel(channel))
     session = SimpleNamespace(say=lambda text, **kw: said.append(text), current_agent=None)
     return deps, session, said
@@ -143,7 +143,7 @@ def test_the_budget_holds_across_a_redispatch():
     """The relieved job's deps go with it; the new assistant's own fault with nobody free makes one attempt, not three."""
     async def go():
         calls = 0
-        for _ in range(2):  # the first job, then the redispatched one: fresh deps each
+        for _ in range(2):
             deps, session, said = make(NOBODY)
             start_fault_handoff(deps, session)
             await settle(deps)
@@ -160,7 +160,7 @@ def test_without_the_humans_flag_no_colleague_is_promised_and_nothing_is_queued(
         return deps, said
     deps, said = asyncio.run(go())
     assert said == [lines.FAULT_NO_TEAM] and deps.client.calls == [] and "colleague" not in lines.FAULT_NO_TEAM
-    assert not human.fault_pending(deps)  # nothing pending: the silence time-out (away.py) may end the call
+    assert not human.fault_pending(deps)
 
 
 def test_the_escalation_starts_before_the_line_so_a_failed_say_still_queues():
@@ -170,7 +170,7 @@ def test_the_escalation_starts_before_the_line_so_a_failed_say_still_queues():
         def broken(text, **kw):
             raise RuntimeError("tts down")
         session.say = broken
-        start_fault_handoff(deps, session)  # a say that fails is logged and lost (a closed session): the handoff goes on
+        start_fault_handoff(deps, session)
         await settle(deps)
         return deps
     assert asyncio.run(go()).client.calls == [("ai_flag", "cannot_help")]
@@ -194,7 +194,7 @@ def test_a_5xx_is_retried_and_a_4xx_is_final():
         return deps, said
     deps, said = asyncio.run(go(_status(503)))
     assert len(deps.client.calls) == 2 and said[-1] == lines.escalation_line("queued")
-    deps, said = asyncio.run(go(_status(404)))  # no route (the humans flag off): no retry changes that
+    deps, said = asyncio.run(go(_status(404)))
     assert len(deps.client.calls) == 1 and said == [lines.FAULT_HANDOFF, lines.FAULT_GAVE_UP]
 
 
@@ -262,7 +262,7 @@ def test_a_faulted_calls_failed_transfer_in_the_worker_is_tried_again_not_ended(
         deps.fault_tries = 1
         deps.pump.on_mode("waiting")
         deps.pump.on_mode("active")
-        await asyncio.sleep(0.05)  # the retries run on the instant clock
+        await asyncio.sleep(0.05)
         reason = ctx.shutdown_reason
         await run_shutdown(ctx)
         return reason, deps
@@ -283,8 +283,8 @@ def test_a_hand_back_after_a_fault_clears_it_and_keeps_the_try_count(monkeypatch
         await agent.entrypoint(ctx)
         deps = box[0]
         deps.fault, deps.fault_tries = FaultHandoff(), 2
-        deps.pump.on_mode("passive")  # a person took the call
-        deps.pump.on_mode("active")  # and handed it back
+        deps.pump.on_mode("passive")
+        deps.pump.on_mode("active")
         await asyncio.sleep(0.01)
         await run_shutdown(ctx)
         return deps
@@ -313,8 +313,8 @@ def test_a_hand_back_after_a_fault_resumes_the_flow_engine(monkeypatch):
         await agent.entrypoint(ctx)
         deps = box[0]
         deps.fault, deps.engine = FaultHandoff(), Engine()
-        deps.pump.on_mode("passive")  # a person took the call
-        deps.pump.on_mode("active")  # and handed it back
+        deps.pump.on_mode("passive")
+        deps.pump.on_mode("active")
         await asyncio.sleep(0.01)
         await run_shutdown(ctx)
     asyncio.run(go())
@@ -333,10 +333,10 @@ def test_a_retry_left_from_a_fault_a_person_handed_back_never_acts_for_a_later_f
         deps, session, said = make(httpx.ConnectError("down"), QUEUED, QUEUED)
         start_fault_handoff(deps, session)
         old = deps.fault
-        await asyncio.wait([old.retry])  # unreachable: a retry is set to wait for its pause
+        await asyncio.wait([old.retry])
         stale = old.retry
-        deps.fault = None  # a person took the call and handed it back (agent.py on_mode)
-        start_fault_handoff(deps, session)  # a later fault
+        deps.fault = None
+        start_fault_handoff(deps, session)
         await settle(deps)
         gate.set()
         await asyncio.wait([stale])
@@ -360,7 +360,7 @@ def test_an_attempt_in_flight_when_a_person_hands_back_says_nothing_after(monkey
         start_fault_handoff(deps, session)
         attempt = deps.fault.retry
         await asyncio.sleep(0)
-        deps.fault = None  # handed back while the escalate was in flight
+        deps.fault = None
         gate.set()
         await asyncio.wait([attempt])
         return said, attempt
@@ -442,7 +442,7 @@ def test_a_first_report_that_never_lands_while_the_worker_starts_still_queues_th
     from synapse.workers import agent
     fail = []
 
-    def kept(client, on_fail, **kw):  # the retries run out at `when`: before the session exists, or inside its start
+    def kept(client, on_fail, **kw):
         fail.append(on_fail)
         return asyncio.sleep(0)
     monkeypatch.setattr(agent, "retry_first_report", kept)
@@ -457,7 +457,7 @@ def test_a_library_error_close_while_the_worker_starts_still_queues_the_caller_a
     from livekit.agents import CloseReason
     box = {}
 
-    def close():  # speech failed for good inside the start: staff and the pump do not exist yet
+    def close():
         box["ctx"].session.handlers["close"](SimpleNamespace(reason=CloseReason.ERROR))
     ctx, asked = _humans_entry(monkeypatch, at={"start": close})
     box["ctx"] = ctx
@@ -470,7 +470,7 @@ def test_a_library_error_close_while_the_worker_starts_still_queues_the_caller_a
         ctx.after_start = ctx.shutdown_reason
         await run_shutdown(ctx)
     asyncio.run(go())
-    assert asked == [("ai_flag", "cannot_help")] and ctx.after_start is None  # queued once staff exist; the job stays in the room
+    assert asked == [("ai_flag", "cannot_help")] and ctx.after_start is None
 
 
 @pytest.mark.parametrize("answer,after", [(NOBODY, [lines.FAULT_GAVE_UP, lines.GOODBYE]), (QUEUED, [])])

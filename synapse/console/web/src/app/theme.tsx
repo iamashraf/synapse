@@ -6,7 +6,7 @@ export type Density = 'comfortable' | 'compact';
 const THEMES: readonly ThemeChoice[] = ['system', 'light', 'dark'];
 
 /**
- * localStorage holds the theme and nothing else (spec 6.4). The key is per user, so two people on
+ * localStorage holds the theme and nothing else. The key is per user, so two people on
  * one machine keep their own choice. Storage can be missing or throw (private window), so every
  * access is guarded and the app works without it.
  */
@@ -37,10 +37,9 @@ function systemPrefersDark(): boolean {
 
 interface ThemeApi {
   readonly theme: ThemeChoice;
-  /** What is on screen now: the choice, or the system setting when the choice is "system". */
   readonly resolved: 'light' | 'dark';
   readonly setTheme: (theme: ThemeChoice) => void;
-  /** Density is kept for the session only, never stored in the browser (design language 5). */
+  /** Density is kept for the session only, never stored in the browser. */
   readonly density: Density;
   readonly setDensity: (density: Density) => void;
 }

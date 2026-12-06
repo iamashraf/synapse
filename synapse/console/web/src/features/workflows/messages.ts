@@ -3,7 +3,6 @@ import type { Reason } from './queries';
 
 const n = (count: number, one: string, many: string) => `${String(count)} ${count === 1 ? one : many}`;
 
-/** Every visible string of the Workflows screens. */
 export const messages = {
   title: 'Workflows',
   intro: 'Every studio object, from draft to live. Test a draft, publish a version, run the gate, then promote it to test and to live. Each step is recorded.',

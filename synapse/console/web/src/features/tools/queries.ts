@@ -29,7 +29,6 @@ const get = <P extends string, R>(key: string, path: P, parse: (v: unknown, p?: 
 const put = <P extends string, B, R>(key: string, path: P, parse: (v: unknown, p?: string) => R): Ep<P, B, R> => ({ key, method: 'PUT', path, parse });
 const post = <P extends string, B, R>(key: string, path: P, parse: (v: unknown, p?: string) => R): Ep<P, B, R> => ({ key, method: 'POST', path, parse });
 
-/** Defined here because src/api/endpoints.ts is shared with other pages. Keys are unique to this feature. */
 export const toolsEndpoints = {
   tools: get('tools', '/api/tools', object({ items: rowsOf(tool), dropped: field('items', droppedOf(tool)) })),
   connectors: get('connectors', '/api/connectors', object({ items: rowsOf(connector), dropped: field('items', droppedOf(connector)) })),
@@ -43,7 +42,6 @@ export const toolsEndpoints = {
   addConnector: post<'/api/connectors', { id: string; host: string; port: number }, ReturnType<typeof nothing>>('addConnector', '/api/connectors', nothing),
 } as const;
 
-// The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).toolsLayer(r));
 
 /** `scenario` only does anything in fixture mode. */

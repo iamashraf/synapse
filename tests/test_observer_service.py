@@ -95,7 +95,7 @@ def test_signal_keeps_the_masked_reason_and_nothing_else_is_written(tmp_path):
     asyncio.run(eng.handle(job()))
     [(name, value, reason)] = cs.signals
     assert (name, value) == ("sentiment", "angry") and reason
-    assert cs.other == []  # score-only: no intervention; guard off: no verdict
+    assert cs.other == []
     for secret in ("4821", "sk-ant-", "SECRET9SECRET"):
         assert secret not in reason and secret not in repr(sink.out)
 
@@ -167,7 +167,7 @@ def test_the_cap_survives_a_restart_and_resets_the_next_day(tmp_path):
     s = DaySpend(str(tmp_path / "spend.json"), 0.00002, today=lambda: day[0])
     asyncio.run(s.book("claude-haiku-5-5", SimpleNamespace(input_tokens=100, output_tokens=20, cache_read_tokens=0, cache_creation_tokens=0)))
     assert s.refusal() == "spend_cap"
-    again = DaySpend(str(tmp_path / "spend.json"), 0.00002, today=lambda: day[0])  # a restart
+    again = DaySpend(str(tmp_path / "spend.json"), 0.00002, today=lambda: day[0])
     assert again.refusal() == "spend_cap" and json.loads((tmp_path / "spend.json").read_text())["day"] == "2026-12-06"
     day[0] = "2026-12-07"
     assert again.refusal() is None
@@ -177,7 +177,7 @@ def test_an_unreadable_spend_file_stops_every_model_call(tmp_path):
     (tmp_path / "spend.json").write_text("{not json")
     eng, cs, _ = build(tmp_path, AsyncFakeSDK([sent()]))
     assert asyncio.run(eng.handle(job())) == {"sentiment": "cap_unreadable"}
-    assert DaySpend(None, 2.0).refusal() == "cap_unreadable"  # no file named: fail closed too
+    assert DaySpend(None, 2.0).refusal() == "cap_unreadable"
 
 
 def test_an_unpriced_model_reaches_the_cap(tmp_path):
@@ -260,7 +260,7 @@ def test_feed_client_sends_the_staff_token_header_the_feed_checks():
 
 def test_the_observer_starts_with_the_stack_and_keeps_its_spend_on_a_volume():
     svc = yaml.safe_load(open("deploy/compose.yaml"))["services"]["observer"]
-    assert "profiles" not in svc  # on by default (owner ruling 2026-12-06), in both model profiles
+    assert "profiles" not in svc
     env = svc["environment"]
     assert env["OBSERVER_SPEND_FILE"].startswith("/var/lib/observer/") and "OBSERVER_INTERVENTIONS" not in env
     assert any(v.startswith("observer-state:/var/lib/observer") for v in svc["volumes"])

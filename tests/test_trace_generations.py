@@ -1,4 +1,4 @@
-"""D1: one model request is one priced generation in the exported trace, however many wrappers sit above the model."""
+"""One model request is one priced generation in the exported trace, however many wrappers sit above the model."""
 import asyncio
 
 import pytest
@@ -49,7 +49,7 @@ def test_the_step_guard_wrapper_adds_no_second_generation(exported):
     _request(StepGuardLLM(FakeLLM([say("hello", "hi")], usage=(5, 2)), lambda: pv("lost_card")))
     gens = _generations(exported.get_finished_spans())
     assert [s.name for s in gens] == ["llm_request"]
-    assert gens[0].attributes["gen_ai.usage.input_tokens"] == 5  # priced once, with the usage
+    assert gens[0].attributes["gen_ai.usage.input_tokens"] == 5
 
 
 def test_the_wrapper_still_reports_usage_to_the_cost_ledger(exported):

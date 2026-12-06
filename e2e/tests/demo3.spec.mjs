@@ -1,8 +1,7 @@
 // Demo-3 specs. Run against a running stack:
 //   npx playwright test tests/demo3.spec.mjs --project=demo3
 // Reads the roster (secrets/demo-roster.md, never printed). Starts, resets and writes nothing, except the routing-mode PUT (gated behind
-// DEMO3_ALLOW_WRITES=1, skipped by default) that sets the mode it just read. NO model is called by any spec in this file, so no spend guard is needed. Live (needs the running console): all of
-// them.
+// DEMO3_ALLOW_WRITES=1, skipped by default) that sets the mode it just read. No spec here calls a model, so no spend guard.
 import { test, expect, chromium } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { ROOT } from '../lib/caller.mjs';

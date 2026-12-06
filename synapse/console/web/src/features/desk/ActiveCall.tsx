@@ -36,7 +36,6 @@ function Voice({ handoff, joinVoice, onJoined }: { readonly handoff: Extract<Acc
   const [state, setState] = useState<'idle' | 'joining' | 'joined'>('idle');
   const [muted, setMuted] = useState(false);
   const [problem, setProblem] = useState<{ title: string; body: string } | undefined>();
-  // Leaving the call screen (Hand back to AI, wrap-up, navigating away) leaves the room.
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -49,7 +48,7 @@ function Voice({ handoff, joinVoice, onJoined }: { readonly handoff: Extract<Acc
     // The LiveKit address comes from the server's accept answer, never from this page.
     joinVoice(handoff.wsUrl ?? '', handoff.token, () => { session.current = undefined; setState('idle'); setProblem(m.call.joinLost); }).then(
       (joined) => {
-        if (!mounted.current) { void joined.leave(); return; } // the agent left the screen while the browser was asking
+        if (!mounted.current) { void joined.leave(); return; }
         session.current = joined; setMuted(false); setState('joined');
       },
       (error: unknown) => {
@@ -161,7 +160,6 @@ export function ActiveCall({ callId, handoff, joinVoice, joinAside, onWrapUp, on
   const [handingBack, setHandingBack] = useState(false);
   const [transferring, setTransferring] = useState(false);
   const [audioOn, setAudioOn] = useState(false);
-  // A voice call goes live on the agent's own audio: until then (or while the server still says connecting) there is nothing to move.
   // A failed read of the call's record leaves the rest to the server, which refuses a call that cannot move.
   const connected = handoff.kind !== 'voice' || audioOn || handoff.state === 'live';
   const notLive = ended ? m.transfer.notLive : !connected ? m.transfer.joinFirst : detail.isPending ? m.transfer.connecting : undefined;

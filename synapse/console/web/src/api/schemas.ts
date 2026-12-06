@@ -1,10 +1,8 @@
-/** Validators for every modelled response. Add one when you add an endpoint. */
 import {
   arrayOf, bool, droppedOf, field, jsonValue, literal, nullable, num, object, optional, recordOf, rowsOf, ShapeError, str,
   type Infer, type JsonValue, type Parser,
 } from './validate';
 
-/** A transcript line's sequence number: a non-negative safe integer. */
 export const seqNum: Parser<number> = (value, path = '$') => {
   if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
   throw new ShapeError(path, 'non-negative integer');
@@ -24,29 +22,25 @@ export const ROLES = ['agent', 'supervisor', 'flow_designer', 'admin', 'superuse
 export const parseNavEntry = object({
   id: str,
   label: str,
-  /** Group heading in the side navigation: "Work", "Tools". */
   group: str,
   path: str,
   /** An icon name. The shell falls back to a default for an unknown one. */
   icon: str,
 });
 
-/** GET /api/me as the contract writes it (snake_case, the user nested). */
 const parseMeWire = object({
   user: object({ id: str, name: str, role: literal(...ROLES) }),
   permissions: arrayOf(str),
   nav: arrayOf(parseNavEntry),
-  /** Every role the person holds (v1.6); `user.role` is the highest. Absent from an older server. */
+  /** Every role the person holds; `user.role` is the highest. Absent from an older server. */
   roles: optional(arrayOf(literal(...ROLES))),
-  /** Where to land after sign-in (v1.6d), decided by the server. Absent from an older server. */
+  /** Where to land after sign-in, decided by the server. Absent from an older server. */
   home: optional(str),
-  /** Held in memory only (spec 6.4). */
+  /** Held in memory only. */
   csrf: str,
-  /** False when the server sends this user no event stream. */
   liveUpdates: field('live_updates', bool),
 });
 
-/** The UI's flat, camelCase session: the wire's `user` fields beside the rest. */
 export const parseMe = (value: unknown, path?: string) => {
   const { user, roles, home, ...rest } = parseMeWire(value, path);
   // A home that is not an app path ("/x") is ignored: the console computes one from the nav instead.
@@ -58,7 +52,6 @@ export const parsePresenceAck = object({
   presence: literal('ready', 'not_ready', 'on_call', 'offline'),
 });
 
-/** A trace id is 32 lower-case hex characters, or null when the call has no trace. */
 const parseTraceId: Parser<string> = (value, path = '$') => {
   const text = str(value, path);
   if (!/^[0-9a-f]{32}$/.test(text)) throw new ShapeError(path, '32 hex characters');
@@ -88,9 +81,7 @@ const callFields = {
   version: nullable(str),
   step: nullable(str),
   stepType: field('step_type', nullable(str)),
-  /** Null on a step that has no agent (a `say` step). The contract does not say; null is accepted. */
   agent: nullable(str),
-  /** "unverified" | "verified" | any other tier the server names. */
   tier: nullable(str),
   state: literal('live', 'ended'),
   startedAt: field('started_at', nullable(str)),
@@ -98,13 +89,12 @@ const callFields = {
   traceId: field('trace_id', nullable(parseTraceId)),
   endedReason,
   endedAt,
-  /** Per-resource permission list (spec 6.2). `can()` reads this. */
+  /** Per-resource permission list. `can()` reads this. */
   can: arrayOf(str),
 };
 
 export const parseCall = object(callFields);
 
-/** GET /api/calls?state=live. `next` follows flows and lines. */
 const parseCallListWire = object({ items: arrayOf((value) => value), next: nullable(str) });
 export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: string | null; dropped: number }> = (value, path = '$') => {
   const { items, next } = parseCallListWire(value, path);
@@ -115,10 +105,8 @@ export const parseCallList: Parser<{ items: Infer<typeof parseCall>[]; next: str
   return { items: good, next, dropped: items.length - good.length };
 };
 
-/** An AI line's cited documents (staff only). */
 export const citedSources = optional(nullable(arrayOf(object({ document: nullable(str), headingPath: field('heading_path', nullable(str)), effectiveDate: field('effective_date', optional(nullable(str))) }))));
 
-/** GET /api/calls/{id}: the item plus trace_ref, the masked transcript, the path taken and the graph it ran. */
 export const parseCallDetail = object({
   ...callFields,
   traceRef: field('trace_ref', nullable(str)),
@@ -126,7 +114,6 @@ export const parseCallDetail = object({
   transcript: arrayOf(object({ at: nullable(str), who: nullable(speaker), text: nullable(str), seq: lenientSeq, final: optional(bool), channel: optional(str), truncated: optional(bool), sources: citedSources, flag: optional(object({ kind: literal('injection'), reason: str })) })),
   path: arrayOf(object({ step: nullable(str), event: nullable(str), at: nullable(str) })),
   graphRef: field('graph_ref', nullable(object({ flow: nullable(str), version: nullable(str) }))),
-  /** Counts of what memory gave the call (no content); null or absent when it gave nothing. */
   memory: optional(nullable(object({ facts: seqNum, openItems: field('open_items', seqNum) }))),
 });
 
@@ -150,7 +137,6 @@ const parseCatalogueField = object({
   options: optional(arrayOf(str)),
 });
 
-/** synapse.tools.spec.Kind, in the order the canvas picker groups them. */
 export const TOOL_KINDS = ['lookup', 'bank_action', 'session', 'memory', 'knowledge', 'connector', 'control'] as const;
 
 export const parseCatalogue = object({
@@ -189,13 +175,12 @@ const parseFlowSummary = object({
   versions: arrayOf(
     object({ version: str, state: literal(...FLOW_STATES), sha256: str, createdAt: field('created_at', str), by: str }),
   ),
-  /** Phone numbers bound to this flow (v1.5). Absent from an older server. */
+  /** Phone numbers bound to this flow. Absent from an older server. */
   bindings: optional(arrayOf(object({ line: str, version: str, testOnly: field('test_only', bool) }))),
   can: arrayOf(str),
 });
 export const parseFlowList = object({ items: rowsOf(parseFlowSummary), dropped: field('items', droppedOf(parseFlowSummary)), next: nullable(str) });
 
-/** A step: `id` and `type` plus whatever fields the catalogue gives that type. */
 export type FlowNode = { readonly id: string; readonly type: string } & Readonly<Record<string, JsonValue>>;
 
 const parseFlowNode: Parser<FlowNode> = (value, path = '$') => {
@@ -237,7 +222,6 @@ export const parseIssue = object({
   step: optional(str),
   event: optional(str),
   message: str,
-  /** The field the issue is about, as dotted keys from the document root. */
   path: optional(str),
 });
 
@@ -252,7 +236,7 @@ export const parseValidation = object({
 export const parseDraftAck = object({ version: str, state: literal('candidate'), sha256: str, picture: optional(str) });
 
 export const parsePublishResult = object({
-  // A committed publish must never read as failed: state and gate may be absent (contract v1.6i), wrong types still fail.
+  // A committed publish must never read as failed: state and gate may be absent, wrong types still fail.
   state: optional(literal('active')),
   gate: optional(object({ ok: bool, checks: arrayOf(object({ name: str, ok: bool, detail: str })) })),
 });
@@ -269,7 +253,6 @@ export const parseLine = object({
   can: arrayOf(str),
 });
 
-/* Retrieval settings (synapse/console/retrieval_api.py). */
 export const parseRetrievalSettings = object({
   topK: field('top_k', num),
   temperature: nullable(num),
@@ -288,7 +271,6 @@ export const parseLineList = object({ items: rowsOf(parseLine), dropped: field('
 const parseShadowedLine = object({ line: str, reason: literal('line_id', 'number'), reaches: str });
 export const parseShadowedLines = object({ items: rowsOf(parseShadowedLine), dropped: field('items', droppedOf(parseShadowedLine)) });
 
-/* The agent desk (gateway /api/agent/*, synapse/console/agent_api.py). Wire names are snake_case. */
 const parseHandoffKind = literal('voice', 'chat');
 
 export const parseOffer = object({
@@ -342,7 +324,6 @@ export const parseRestore: Parser<{
     : { ...base, kind: 'chat' as const, history, historyDropped };
   return { open: { callId, wrapUp, transferred, transferredTo: transferredTo ?? null, handoff }, presence, reason };
 };
-/** GET .../transfer-targets: the other queues, each with whether it is open and has someone signed in. */
 export const parseTransferTargets = object({ queues: arrayOf(object({ qid: str, name: str, open: bool, staffed: bool })) });
 /** POST .../transfer: `queued` carries the NEW escalation's eid (never the desk's own call); `transferred` is a repeat after that row ended. */
 export const parseTransferOut = object({ eid: str, state: literal('queued', 'transferred'), qid: nullable(str), name: nullable(str) });
@@ -376,7 +357,6 @@ export const parseApproval = object({
   version: num,
 });
 
-/** One bad row is dropped, not the list: an unknown action or card kind never blanks the screen; `dropped` says how many. */
 export const parseApprovalList = object({ approvals: rowsOf(parseApproval), dropped: field('approvals', droppedOf(parseApproval)) });
 export const parseDecideAck = object({ id: str, state: literal('approved', 'rejected', 'edited') });
 

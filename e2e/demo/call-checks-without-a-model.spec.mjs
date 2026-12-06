@@ -1,10 +1,5 @@
-// Demo call-checks-without-a-model (EV03): two deterministic checks on a call transcript, with no model and no network. Narrated, one seat: `operator`,
-// a terminal drawn as a plain page (the prompt-promotion-gate pattern, e2e/demo/term.mjs). Storyboard: demos/call-checks-without-a-model/README.md.
-// Commands: `python -m synapse.evals.naturalness FILE` on three committed fixtures (tests/fixtures/naturalness) and the transfer-speech check on a
-// hand-written transcript. Free: no model, no stack, no container, nothing written. They run off camera first; the screens show what they printed.
-// Run (headed, from e2e/): npx playwright test -c demo/playwright.config.mjs --headed demo/call-checks-without-a-model.spec.mjs
-// Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174. Clips: scripts/demo_narration.sh call-checks-without-a-model
-// UNVERIFIED until a live take: see the README.
+// Demo call-checks-without-a-model: two deterministic checks on a call transcript, with no model and no network. Narrated, one seat: `operator`, a terminal drawn as a plain page.
+// Free: no model, no stack, no container, nothing written.
 import { terminalDemo, expect, PY, keep } from './term.mjs';
 
 const FIX = 'tests/fixtures/naturalness';

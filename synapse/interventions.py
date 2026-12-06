@@ -26,9 +26,7 @@ COACH_NOTES: dict[str, str] = {
     "check_in": "The caller sounds distressed. Be gentle, ask one short question about how you can help, and do not rush them.",
 }
 
-# The structured hand-back (HITL phase 3): a person who held the call hands it back with closed codes only. The assistant's
-# note is built here from those codes; no staff text ever reaches the model.
-HANDBACK_DISPOSITIONS = ("resolved", "callback_needed", "no_answer")  # the wrap-up's list without "transferred"
+HANDBACK_DISPOSITIONS = ("resolved", "callback_needed", "no_answer")
 HANDBACK_TOPICS: dict[str, str] = {
     "card_lost": "the lost or stolen card",
     "card_freeze": "freezing a card",
@@ -63,7 +61,7 @@ class Presence(BaseModel):
     skills: list[str] | None = Field(None, max_length=8)
 
 
-class Page(BaseModel):  # the desk page's id, minted per page load: optional, a page built before it sends no body
+class Page(BaseModel):
     model_config = ConfigDict(extra="forbid")
     page: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
 

@@ -55,7 +55,6 @@ export const FIXTURE_NOW = import.meta.env.MODE === 'test' ? Date.UTC(2026, 10, 
  * Every step is a real node id of that flow version in `fixtureFlows` below (a test checks it).
  * Transcripts are fake: nothing here looks like a real name, card or phone number.
  */
-/** long-text: a 60-character step id and a 40-character agent id, for the fit-to-text checks (flow `long-names`). */
 export const LONG_STEP = 'collect_the_callers_full_card_number_and_the_expiry_date_now';
 export const LONG_AGENT = 'lost-card-and-fraud-disputes-agent-prime';
 const ago = (seconds: number) => new Date(FIXTURE_NOW - seconds * 1000).toISOString();
@@ -94,7 +93,6 @@ const wallItem = (w: WallCall, index: number): CallSummary => ({
   can: ['calls.read', 'calls.watch'],
 });
 
-/** A 60-turn transcript, to test scrolling and long lists. */
 const longTranscript: readonly Turn[] = Array.from({ length: 60 }, (_, i) =>
   i % 2 === 0 ? turn(600 - i * 8, 'caller', `Question ${String(i / 2 + 1)} about my card.`) : turn(600 - i * 8, 'agent', `Answer ${String((i + 1) / 2)}.`),
 );
@@ -125,14 +123,12 @@ const wallCalls: readonly WallCall[] = [
     transcript: [turn(1190, 'caller', 'Thank you.')], path: [visit(1195, 'step_01', 'start'), visit(1100, 'step_40', 'failed')] },
   { id: 'i0e6', line: 'branch', flow: 'branch-hours', version: 'v001', step: 'step_40', stepType: 'end', agent: null, state: 'ended', endedReason: 'expired', startedAgo: 1500, enteredAgo: 1400, endedAgo: 1310,
     transcript: [turn(1490, 'caller', 'Hello?')], path: [visit(1495, 'step_01', 'start'), visit(1400, 'step_40', 'done')] },
-  // long-text: a 60-character step, a 40-character agent id, an 80-character unbroken word, a long agent turn
   { id: 'long-text-1', line: 'long-line', flow: 'long-names', version: 'v001', step: LONG_STEP, stepType: 'agent', agent: LONG_AGENT, startedAgo: 200, enteredAgo: 30, traced: 'both',
     transcript: [
       turn(190, 'caller', 'x'.repeat(80)),
       turn(150, 'agent', 'I understand that you have lost your card and I am sorry about that. I can block the card straight away so that nobody else can use it. Afterwards I will order a replacement and tell you how long it will take to arrive.'),
     ],
     path: [visit(195, LONG_STEP, 'start')] },
-  // long-text: German-length line label
   { id: 'long-text-2', line: 'de-line', flow: 'card-lost', version: 'v002', step: 'greet', stepType: 'say', agent: null, startedAgo: 80, enteredAgo: 80,
     transcript: [turn(70, 'agent', 'Guten Tag, Sie sind mit der Kartenhotline verbunden.')], path: [visit(75, 'greet', 'start')] },
 ];
@@ -148,7 +144,6 @@ export const fixtureCallDetails: readonly CallDetail[] = wallCalls.map((w, index
   graphRef: { flow: w.flow, version: w.version },
 }));
 
-/** The contract's snake_case wire shape of a call (the fixture transport and the fixture event source send it). */
 export const wireCall = ({ stepType, stepEnteredAt, startedAt, traceId, endedReason, endedAt, ...rest }: CallSummary) => ({
   ...rest, step_type: stepType, step_entered_at: stepEnteredAt, started_at: startedAt, trace_id: traceId, ended_reason: endedReason, ended_at: endedAt,
 });
@@ -252,7 +247,6 @@ export const fixtureCatalogue: Catalogue = {
 const node = (id: string, type: string, rest: Record<string, FlowNode[string]> = {}): FlowNode => ({ ...rest, id, type });
 const edge = (from: string, event: string, to: string, line?: string): FlowEdge => ({ from, event, to, ...(line === undefined ? {} : { line }) });
 
-/** The 8-step lost-card flow. `greeting` lets a later version differ. */
 function cardLostGraph(greeting: string): FlowGraph {
   return {
     schema: 1,
@@ -284,7 +278,6 @@ function cardLostGraph(greeting: string): FlowGraph {
   };
 }
 
-/** A deterministic 40-step chain, to test the canvas with a long flow. */
 export function longGraph(): FlowGraph {
   const id = (n: number) => `step_${String(n).padStart(2, '0')}`;
   const steps = Array.from({ length: 39 }, (_, i) => i + 1);
@@ -331,7 +324,6 @@ const T = (day: number, hour = 9) => `2026-11-${String(day).padStart(2, '0')}T${
 const REFUSE_SHA = 'refuse'.padEnd(64, '0');
 const fakeSha = (seed: string) => Array.from(seed + '-fixture').map((c) => c.charCodeAt(0).toString(16)).join('').padEnd(64, '0').slice(0, 64);
 
-// Left to right, one layer per 320: every edge points forward, branches spread by 110.
 const cardLostLayout: NonNullable<FlowLayout> = {
   greet: { x: 0, y: 0 }, ask_card: { x: 320, y: 0 }, assist: { x: 640, y: 0 }, confirm_block: { x: 960, y: 0 },
   block: { x: 1280, y: 0 }, blocked: { x: 1600, y: 0 }, handoff: { x: 1600, y: 110 }, finish: { x: 1920, y: 0 },
@@ -390,15 +382,11 @@ const fixtureFlows: Readonly<Record<string, { readonly description: string; read
 
 export const fixtureFlowNames = Object.keys(fixtureFlows);
 
-/** Drafts saved in this session (POST /api/flows/{name}/drafts), so the saved version can be opened. Reset by reloading or by tests. */
 let savedDrafts: Readonly<Record<string, readonly Stored[]>> = {};
-/** State changes made in this session by publish and reject, keyed `name@version`; a publish retires the old published version. */
 let stateChanges: Readonly<Record<string, FlowState>> = {};
-/** Line bindings made in this session, keyed by line id. */
 let rebound: Readonly<Record<string, Pick<Line, 'flow' | 'version' | 'boundAt' | 'by'> & { readonly number?: string | null }>> = {};
 export const resetFixtureDrafts = (): void => { savedDrafts = {}; stateChanges = {}; rebound = {}; retrievalSaved = {}; staleFired = new Set(); };
 
-/** Retrieval settings saved in this session, keyed by scope (wire shape). */
 const retrievalDefault: RetrievalBody = { top_k: 3, temperature: null, top_p: null, citation_required: true };
 let retrievalSaved: Readonly<Record<string, RetrievalBody>> = {};
 /** The fixture's model is Claude, which refuses temperature and top-p (synapse/providers/capabilities.py). */
@@ -411,7 +399,6 @@ export const fixtureSaveRetrieval = (scope: string, settings: RetrievalBody): vo
 const versionsOf = (name: string): readonly Stored[] =>
   [...(fixtureFlows[name]?.versions ?? []), ...(savedDrafts[name] ?? [])].map((v) => ({ ...v, state: stateChanges[`${name}@${v.version}`] ?? v.state }));
 
-/** Publishing makes the version active and the previously active one retired. */
 export function fixturePublish(name: string, version: string): void {
   const changes: Record<string, FlowState> = {};
   for (const v of versionsOf(name)) if (v.state === 'active') changes[`${name}@${v.version}`] = 'retired';
@@ -435,7 +422,6 @@ export function fixtureStaleMarker(name: string, graph: FlowGraph, base: { reado
   return true;
 }
 
-/** Saves a draft as the next version of a flow, new flows included. */
 export function fixtureSaveDraft(name: string, graph: FlowGraph, layout: FlowLayout): { readonly version: string; readonly sha256: string } {
   const last = versionsOf(name).at(-1)?.version;
   const version = `v${String(Number(last?.slice(1) ?? '0') + 1).padStart(3, '0')}`;
@@ -448,13 +434,11 @@ const baseLines: readonly Line[] = [
   { id: 'main', label: 'Main line', number: '+1 555 0100', flow: 'card-lost', version: 'v002', testOnly: false, boundAt: T(8, 10), by: 'Ari Admin', can: ['lines.read'] },
   { id: 'test-line', label: 'Test line', number: '+1 555 0101', flow: 'card-lost', version: 'v003', testOnly: true, boundAt: T(12, 11), by: 'Ari Admin', can: ['lines.read'] },
   { id: 'branch', label: 'Branch line', number: '+1 555 0102', flow: 'branch-hours', version: 'v001', testOnly: false, boundAt: T(11, 15), by: 'Ari Admin', can: ['lines.read'] },
-  // long-text
   { id: 'long-line', label: 'Lost and stolen card reporting, blocking and replacement ordering line for premium customers', number: '+1 555 0103', flow: 'long-names', version: 'v001', testOnly: true, boundAt: T(13, 8), by: 'Ari Admin', can: ['lines.read'] },
   { id: 'de-line', label: 'Kreditkartenverlustmeldungsannahmelinie', number: '+1 555 0104', flow: 'long-names', version: 'v001', testOnly: true, boundAt: T(13, 8), by: 'Ari Admin', can: ['lines.read'] },
   { id: 'lost-card', label: 'Lost card line', number: '+1 555 0142', flow: 'lost_card_line', version: 'v004', testOnly: true, boundAt: T(14, 9), by: 'Ari Admin', can: ['lines.read'] },
 ];
 
-/** The lines as bound now, including bindings made in this session. */
 export const currentLines = (): readonly Line[] => baseLines.map((l) => ({ ...l, ...rebound[l.id] }));
 
 const listOf = (names: readonly string[]): FlowList => ({
@@ -474,7 +458,6 @@ const listOf = (names: readonly string[]): FlowList => ({
 });
 
 export const fixtureFlowList: FlowList = listOf(fixtureFlowNames);
-/** The list including drafts saved in this session. */
 export const currentFlowList = (): FlowList => listOf([...fixtureFlowNames, ...Object.keys(savedDrafts).filter((n) => !(n in fixtureFlows))]);
 
 export function fixtureGraph(name: string, version?: string): FlowGraph {
@@ -490,7 +473,6 @@ export function fixtureFlowVersion(name: string, version: string): FlowVersion |
   return { name, version, state: found.state, sha256: found.sha256, graph: found.graph, layout: found.layout, can: ['flows.read'] };
 }
 
-/** Next version name for a draft, and the latest one a draft must be based on. */
 export function fixtureLatest(name: string): { readonly version: string; readonly sha256: string } | undefined {
   const last = versionsOf(name).at(-1);
   return last && { version: last.version, sha256: last.sha256 };

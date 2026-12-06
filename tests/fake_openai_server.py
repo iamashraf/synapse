@@ -95,13 +95,12 @@ class FakeOpenAI:
         self._stopping = False
         self.app = self._build()
 
-    # --- plumbing -------------------------------------------------------------------------------------------------
 
     def reset(self) -> None:
         self.requests.clear()
 
     def __enter__(self) -> "FakeOpenAI":
-        self.server = uvicorn.Server(server_config(self.app, "127.0.0.1", 0))  # ephemeral loopback port
+        self.server = uvicorn.Server(server_config(self.app, "127.0.0.1", 0))
         self.thread = threading.Thread(target=self.server.run, daemon=True)
         self.thread.start()
         deadline = time.monotonic() + 10
@@ -113,12 +112,11 @@ class FakeOpenAI:
         return self
 
     def __exit__(self, *exc) -> None:
-        self._stopping = True  # lets a Hang step return
+        self._stopping = True
         self.server.should_exit = True
         self.thread.join(timeout=10)
         assert not self.thread.is_alive()
 
-    # --- behaviour ------------------------------------------------------------------------------------------------
 
     def _default_step(self, body: dict):
         tools = body.get("tools") or []

@@ -64,7 +64,7 @@ describe('Select', () => {
     await user.keyboard('{ArrowDown}');
     await waitFor(() => { expect(highlighted()).toContain('Lunch'); });
     await user.keyboard('{ArrowDown}');
-    await waitFor(() => { expect(highlighted()).toContain('Meeting'); }); // a disabled option stays reachable (it is announced as dimmed) but cannot be picked
+    await waitFor(() => { expect(highlighted()).toContain('Meeting'); });
     await user.keyboard('{Enter}');
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole('listbox')).toBeTruthy();
@@ -126,8 +126,8 @@ describe('Select', () => {
     await user.keyboard('{Enter}');
     await user.keyboard('{ArrowDown}');
     await user.click(t);
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); }); // a Base UI list mounts after the open renders
-    expect(document.querySelector('[role="listbox"]')).toBeNull(); // never mounted, not even hidden
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(document.querySelector('[role="listbox"]')).toBeNull();
     expect(t.getAttribute('aria-expanded')).toBe('false');
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -165,6 +165,6 @@ describe('Select', () => {
     await user.click(trigger());
     await screen.findByRole('listbox');
     await act(async () => { await Promise.resolve(); });
-    expect(document.querySelectorAll('style:not([data-vite-dev-id])').length).toBe(0); // Vitest itself injects the imported CSS files
+    expect(document.querySelectorAll('style:not([data-vite-dev-id])').length).toBe(0);
   });
 });

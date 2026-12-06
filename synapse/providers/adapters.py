@@ -1,4 +1,4 @@
-"""The OpenAI-compatible adapter. Callers speak Anthropic's request and reply shape (ruling 2 of the 4c plan); this
+"""The OpenAI-compatible adapter. Callers speak Anthropic's request and reply shape; this
 module translates both ways. The translation functions are pure and need no network."""
 import json
 import time
@@ -45,8 +45,6 @@ class Message:
     usage: SdkUsage = field(default_factory=SdkUsage)
     stop_reason: str = "end_turn"
 
-
-# --- request ----------------------------------------------------------------------------------------------------
 
 def _text_of(content: Any) -> str:
     if isinstance(content, str):
@@ -134,8 +132,6 @@ def to_openai_request(kw: dict, entry: Resolved) -> dict:
         raise ValueError(f"unsupported option {', '.join(sorted(kw))}")
     return req
 
-
-# --- reply ------------------------------------------------------------------------------------------------------
 
 def _tool_block(tc) -> Block | None:
     fn = getattr(tc, "function", None)

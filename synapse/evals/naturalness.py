@@ -17,7 +17,6 @@ from pathlib import Path
 from synapse import specialists
 from synapse.workers import lines
 
-# ---- constants -------------------------------------------------------------------------------------------------
 SIMILARITY = 0.9  # check 1: difflib ratio above this counts as a repeat
 LOOKBACK = 4  # check 1: how many previous agent turns a turn may not repeat
 DUPLICATE_WINDOW = 2.0  # check 2: seconds

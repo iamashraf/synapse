@@ -26,7 +26,6 @@ def test_agent_grant_fields():
     assert not v.can_publish_data and not v.hidden and not v.can_update_own_metadata
 
 
-# mode -> room -> (hidden, can_publish)
 MATRIX = [
     ("listen", {"call-c1": (True, False)}),
     ("whisper", {"call-c1": (True, False), "call-c1-aside": (False, True)}),

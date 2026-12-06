@@ -33,7 +33,6 @@ def test_non_string_fields_raise_value_error(body):
         parse_request(body, VOICES)
 
 
-# mutual TLS: a real ThreadingHTTPServer subclass on loopback, with a stub in place of the Kokoro model
 
 import re
 import socket
@@ -94,7 +93,7 @@ def test_tts_refuses_handshake_without_valid_cert(tts, client):
 
 
 def test_tts_refuses_not_allowed_identity_before_body(tts):
-    r = call(tts, "memory-client")  # a valid certificate, but only `agent` may synthesise
+    r = call(tts, "memory-client")
     assert r.status_code == 403 and tts.stub.created == 0
 
 
@@ -130,7 +129,7 @@ def test_tts_swaps_context_on_renewal(tts):
 def test_tts_keeps_old_context_for_a_half_written_pair(tts):
     old = served_serial(tts)
     new = tts.ca.issue(IDENTITIES["tts"], "server", NOW)
-    (tts.live / "tts-server" / "tls.crt").write_bytes(new.cert_pem)  # the key is still the old one
+    (tts.live / "tts-server" / "tls.crt").write_bytes(new.cert_pem)
     time.sleep(0.8)
     assert served_serial(tts) == old and call(tts, "agent-client").status_code == 200
 
@@ -143,7 +142,6 @@ def test_tts_requires_tls_dir(monkeypatch, tmp_path):
         server.TlsServer(("127.0.0.1", 0), tmp_path / "absent", 30)
 
 
-# streamed PCM: one HTTP chunk per phoneme batch, behind TTS_STREAM
 
 import asyncio
 
@@ -211,7 +209,7 @@ def test_stream_sends_one_chunk_per_batch_equal_to_the_whole_pcm(streaming):
 def test_stream_first_chunk_arrives_before_the_second_batch_exists(streaming):
     streaming.stub.gate = threading.Event()
     s, f, _ = raw_post(streaming)
-    assert len(next_chunk(f)) == 4800  # readable while the fake is still holding batch two
+    assert len(next_chunk(f)) == 4800
     assert streaming.stub.yielded == 1
     streaming.stub.gate.set()
     assert len(next_chunk(f)) == 4800
@@ -235,7 +233,7 @@ def test_stream_failure_after_headers_ends_the_body_and_logs_only_the_type(strea
     streaming.stub.fail_at = 1
     s, f, head = raw_post(streaming)
     assert head[0].endswith("200 OK")
-    assert len(next_chunk(f)) == 4800 and next_chunk(f) == b""  # terminal chunk
+    assert len(next_chunk(f)) == 4800 and next_chunk(f) == b""
     assert "RuntimeError" in caplog.text and "secret" not in caplog.text
     s.close()
 
@@ -279,10 +277,10 @@ def test_tts_logs_the_wait_for_the_lock_apart_from_the_synthesis(tts, caplog):
     """A slow first audio is either queueing behind another request on the one lock or a slow synthesis: the line says which."""
     caplog.set_level("INFO", logger="tts")
     server.synth_lock.acquire()
-    threading.Timer(0.4, server.synth_lock.release).start()  # another request holds the lock for 0.4 s
+    threading.Timer(0.4, server.synth_lock.release).start()
     assert call(tts, "agent-client", body=b'{"input":"secret words"}').status_code == 200
     m = re.fullmatch(r"speech chars=12 wait=(\d+\.\d\d) synth=(\d+\.\d\d)", [r.getMessage() for r in caplog.records if r.name == "tts"][0])
-    assert float(m.group(1)) >= 0.35  # no bound on synth: the host may be loaded
+    assert float(m.group(1)) >= 0.35
 
 
 def test_tts_dockerfile_copies_every_synapse_module_the_server_imports():
@@ -333,7 +331,7 @@ def test_load_model_warms_the_model_before_it_is_published(monkeypatch):
             super().__init__()
 
         def create(self, text, voice, speed, lang):
-            seen.append(server.kokoro)  # nothing is published while the warm-up runs
+            seen.append(server.kokoro)
             return super().create(text, voice, speed, lang)
 
     fake_model_modules(monkeypatch, Warm)
@@ -354,7 +352,7 @@ def test_load_model_warm_up_failure_crashes_and_never_publishes(monkeypatch):
     monkeypatch.setattr(server, "kokoro", None)
     with pytest.raises(RuntimeError):
         server.load_model()
-    assert server.kokoro is None  # /healthz stays 503
+    assert server.kokoro is None
 
 
 def test_a_live_request_is_served_before_the_remaining_warm_up_requests(monkeypatch):
@@ -369,7 +367,7 @@ def test_a_live_request_is_served_before_the_remaining_warm_up_requests(monkeypa
 
     first = threading.Thread(target=run, args=("warm1", True, release))
     first.start()
-    assert started.wait(5)  # warm1 holds the lock
+    assert started.wait(5)
     waiting = [threading.Thread(target=run, args=(n, True)) for n in ("warm2", "warm3")]
     for t in waiting:
         t.start()
@@ -405,7 +403,7 @@ def test_every_copy_source_in_the_tts_dockerfile_is_allowed_by_its_containerigno
     root = Path(__file__).parent.parent
     lines = (root / "deploy/tts/Dockerfile.containerignore").read_text().splitlines()
     rules = [l for l in lines if l and not l.startswith("#")]
-    assert rules[0] == "*" and all(r.startswith("!") for r in rules[1:])  # deny all, then exact allows
+    assert rules[0] == "*" and all(r.startswith("!") for r in rules[1:])
     allowed = {r[1:] for r in rules[1:]}
     copies = [l.split()[1:-1] for l in (root / "deploy/tts/Dockerfile").read_text().splitlines() if l.startswith("COPY ") and "--from=" not in l]
     missing = [s for c in copies for s in c if s not in allowed]

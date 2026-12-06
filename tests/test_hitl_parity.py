@@ -1,4 +1,4 @@
-"""HITL phases 3 and 4 through the real lost-card worker on both flow engines: a correction from the desk is read back before
+"""HITL through the real lost-card worker on both flow engines: a correction from the desk is read back before
 the freeze runs, and a take-over refuses the assistant's action while a person holds the call; then the hand-back lets it act."""
 import asyncio
 import json
@@ -17,7 +17,7 @@ def desk(user="ann", role="agent"):
 
 
 def no_holds(h):
-    assert h.engine.holds == 0  # the graph and call-state agreed on every move
+    assert h.engine.holds == 0
     assert [json.loads(l) for l in h.audit_path.read_text().splitlines() if '"flow_hold"' in l or "graph_mismatch" in l] == []
 
 
@@ -35,7 +35,7 @@ def test_a_corrected_card_is_read_back_and_only_it_is_frozen(tmp_path, monkeypat
                               headers=desk())
         assert r.status_code == 200, r.text
     h.runner.run(correct())
-    h.run("Yes please")  # a yes to the old read-back: refused, the corrected card is read back instead
+    h.run("Yes please")
     said = [s.text for s in h.says]
     assert lines.detail_corrected() in said and lines.readback("credit", "2222") in said
     assert (h.card("card-1"), h.card("card-2")) == ("active", "active")
@@ -63,9 +63,9 @@ def test_a_take_over_stops_the_assistant_and_the_hand_back_lets_it_act_again(tmp
         assert r.status_code == 200, r.text
         return r.json()["eid"]
     eid = h.runner.run(take())
-    h.deps.mode = "passive"  # the directive pump's move (the harness runs none)
+    h.deps.mode = "passive"
     before = len(h.says)
-    h.run("Yes")  # the yes reaches the confirmation still waiting: call-state runs nothing, and the assistant says nothing
+    h.run("Yes")
     assert h.card("card-1") == "active" and len(h.says) == before
     assert h.app.state.calls[h.call_id]["flow"]["pos"]["step"] != "freeze_confirm"
 
@@ -81,5 +81,5 @@ def test_a_take_over_stops_the_assistant_and_the_hand_back_lets_it_act_again(tmp
     h.run("Yes")
     assert h.card("card-1") == "frozen"
     notes = [i for i in h.session.current_agent.chat_ctx.items if i.type == "message" and "handback" in i.extra]
-    assert len(notes) == 1 and "freezing a card" in notes[0].text_content  # in the agent's context: later turns keep it
+    assert len(notes) == 1 and "freezing a card" in notes[0].text_content
     no_holds(h)

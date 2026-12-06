@@ -11,7 +11,7 @@ from synapse.workers import lines
 from synapse.workers.away import watch_away
 from synapse.workers.human import StaffOnCall
 
-AWAY = 15.0  # the library's default, which SPEECH_AWAY_TIMEOUT keeps
+AWAY = 15.0
 
 
 def watched(h, staff=None):
@@ -86,9 +86,9 @@ def test_no_prompt_while_the_caller_is_asked_to_confirm(tmp_path):
     h.run("freeze my debit card").expect.contains_function_call(name="request_freeze")
     assert lines.readback("debit", "1111") in said(h)
     idle(h)
-    assert h.aways and all(isinstance(a, AgentTask) for a in h.aways)  # the library did raise it, inside the confirmation
+    assert h.aways and all(isinstance(a, AgentTask) for a in h.aways)
     assert lines.STILL_THERE not in said(h) and isinstance(h.session.current_agent, AgentTask)
-    h.run("Yes")  # the confirmation still takes its answer after the silence
+    h.run("Yes")
     assert h.card("card-1") == "frozen" and lines.FREEZE_ASK_AGAIN not in said(h)
 
 
@@ -104,26 +104,26 @@ def test_no_prompt_while_a_person_has_the_call_or_the_caller_is_busy(tmp_path, s
     staff = StaffOnCall()
     h = watched(harness(tmp_path), staff)
     if state == "pin":
-        h.deps.expecting = "pin"  # typing the PIN on the keypad is silent
+        h.deps.expecting = "pin"
     elif state == "staff":
         staff.joined("agent-human-ann")
-    elif state == "fault":  # a fault handoff's attempt to reach a person is waiting: never hung up on for silence
+    elif state == "fault":
         from synapse.workers.human import FaultHandoff
         h.deps.fault = FaultHandoff()
         h.deps.fault.retry = h.runner.run(_pending())
     else:
-        h.deps.mode = state  # taken over, or waiting for the hand-off to a person
+        h.deps.mode = state
     idle(h)
     idle(h)
     assert len(h.aways) >= 2 and lines.STILL_THERE not in said(h) and not h.closed
 
 
 async def _pending():
-    return asyncio.get_running_loop().create_future()  # never done: an attempt still waiting
+    return asyncio.get_running_loop().create_future()
 
 
 def test_after_a_fault_handoff_gave_up_the_silence_time_out_ends_the_call(tmp_path):
-    """Ruling: the silence time-out is not an error. Once no attempt is pending, a silent caller hears LAPSE and the call ends."""
+    """The silence time-out is not an error. Once no attempt is pending, a silent caller hears LAPSE and the call ends."""
     from synapse.workers.human import FaultHandoff
     h = watched(harness(tmp_path))
     h.deps.fault = FaultHandoff()

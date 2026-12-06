@@ -37,7 +37,6 @@ type Ep<P extends string, B, R> = Endpoint<P, B, R>;
 const get = <P extends string, R>(key: string, path: P, parse: Parser<R>): Ep<P, never, R> => ({ key, method: 'GET', path, parse });
 const post = <P extends string, B, R>(key: string, path: P, parse: Parser<R>): Ep<P, B, R> => ({ key, method: 'POST', path, parse });
 
-/** Defined here because src/api/endpoints.ts is shared. Keys are unique to this feature. */
 export const usersEndpoints = {
   users: get('users', '/api/users', userList),
   teams: get('teams', '/api/teams', teamList),
@@ -62,7 +61,6 @@ export const useTeams = (enabled: boolean) => useQuery({ ...apiQuery(usersEndpoi
 export const usersKey = () => apiQuery(usersEndpoints.users).queryKey;
 export const teamsKey = () => apiQuery(usersEndpoints.teams).queryKey;
 
-// The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') {
   setTransport(async (request) => {
     const [{ withUsersFixtures }, { fixtureTransport }] = await Promise.all([import('./fixtureApi'), import('@/api/fixtures/transport')]);

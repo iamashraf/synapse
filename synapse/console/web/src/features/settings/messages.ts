@@ -1,4 +1,3 @@
-/** Every string the Settings screen and the Set your password page show. */
 export const messages = {
   title: 'Settings',
   lead: 'Your own password and how the console looks.',

@@ -117,13 +117,13 @@ describe('kill switch', () => {
 
     expect(await screen.findByText('Kill switch is on.')).toBeTruthy();
     const puts = posts().filter((c) => c.url === '/api/studio/kill-switch');
-    expect(puts).toHaveLength(2); // the refused one and the one retry
+    expect(puts).toHaveLength(2);
     expect(puts.map((c) => c.body)).toEqual([{ on: true, reason_code: 'incident' }, { on: true, reason_code: 'incident' }]);
     const sent = posts().filter((c) => c.url === '/api/studio/stepup').map((c) => c.body as { password: string; challenge: string });
     expect(sent.map((x) => x.password)).toEqual(['wrong', 'fixture-pass']);
     expect(sent[0]?.challenge).toMatch(/^[0-9a-f]{64}$/);
-    expect(sent[1]?.challenge).toBe(sent[0]?.challenge); // the digest of the refused request, sent back as it came
-    expect(fixtureControl.grant).toBeNull(); // and the grant was used once
+    expect(sent[1]?.challenge).toBe(sent[0]?.challenge);
+    expect(fixtureControl.grant).toBeNull();
     await waitFor(() => { expect(within(kill).getByText('On')).toBeTruthy(); });
   });
 

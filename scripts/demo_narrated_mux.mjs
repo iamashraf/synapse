@@ -85,8 +85,7 @@ export function parseEbur128(stderr) {
 }
 // a gain, then a 4x oversampled limiter at the true-peak ceiling (alimiter alone is sample-peak)
 export const finalFilter = (gainDb, tp) => `volume=${gainDb}dB,aresample=${rate * 4},alimiter=limit=${(10 ** (tp / 20)).toFixed(4)}:level=disabled:attack=8:release=100,aresample=${rate}`;
-// The limiter's own output lands a little over its ceiling (the 4x resample back down) and the Opus encode adds up to ~1 dB more on dense audio
-// (a synthetic loud-noise check: ceiling -2 gave -1.7 dBTP after the limiter and -0.6 after the encode; the pilot take ended at -1.1). So the
+// The limiter's own output lands a little over its ceiling (the 4x resample back down) and the Opus encode adds up to ~1 dB more on dense audio. So the
 // file is measured after the encode: the encode runs at the lock's ceiling, and again with a lower one while the file is more than PEAK_SLACK_DB
 // above the lock's true peak (the promise: at or under lock TP + 0.5 = -1.5 dBTP). encode(tp) writes the file, measure() reads its true peak.
 export const PEAK_SLACK_DB = 0.5;
@@ -111,7 +110,7 @@ export function parseSpeech(stderr, total, minS = 0.15) {
 }
 
 // Choppy call audio: the agent's voice arriving as short bursts (<= 150 ms) between near-silent holes (>= 80 ms), which a CPU-starved agent
-// worker sends (measured 2026-12-02: 60 ms bursts, 200-300 ms holes, while its VAD ran 20 s behind). peaks: 10 ms frame peaks (s16) of the call
+// worker sends. peaks: 10 ms frame peaks (s16) of the call
 // track at the lock's level. Returns [[from, to, bursts]] seconds for each stretch of >= 3 bursts no more than 3 s apart; natural speech has none.
 export function choppy(peaks, { quiet = 100, loud = 3300, hole = 8, burst = 15, min = 3 } = {}) {
   const segs = []; // [isQuiet, start, length] runs of frames
@@ -339,7 +338,7 @@ export function run(argv, { exec = spawnSync } = {}) {
   seats.forEach((seat, i) => (i || wins[i].start > 0) && checkFirstCue(plans[i].clips, { seat, win: wins[i], fade })); // a later seat fades in; a cut seat starts mid-take
   const full = parts.map((p) => (o.dry ? 0 : probeSeconds(p, exec)));
   const vdurs = parts.map((p) => (o.dry ? 0 : probeSeconds(p, exec, 'stream=duration', ['-select_streams', 'v'])));
-  // a dry run has no part to probe: an open-ended window is 0 s long there, as before
+  // a dry run has no part to probe: an open-ended window is 0 s long there
   const durs = wins.map((w, i) => (o.dry ? (w.end ?? w.start) : Math.min(w.end ?? full[i], full[i])) - w.start);
   const starts = wins.map((w, i) => (w.start > 0 || (w.end !== undefined && (o.dry || w.end < full[i])) ? w.start : undefined));
   let gainDb = 0;

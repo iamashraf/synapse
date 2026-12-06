@@ -1,5 +1,5 @@
-"""The flow engine interface: what a worker needs from an engine that runs a declared call flow. No graph import here.
-`PositionView` is plain data from call-state's flow view; `StepGuardLLM` keeps the model to the step's tools."""
+"""The flow engine interface. `PositionView` is plain data from call-state's flow view; `StepGuardLLM` keeps the model
+to the step's tools."""
 from __future__ import annotations
 
 import dataclasses
@@ -22,13 +22,13 @@ log = logging.getLogger(__name__)
 
 @functools.cache
 def _known_tools() -> frozenset[str]:
-    from synapse.tools.spec import builtin_specs  # here, not at import: the specs pull in the studio catalogue
+    from synapse.tools.spec import builtin_specs
     return frozenset(builtin_specs())
 
 
 def _tool_label(name: str | None) -> str:
     """A model-chosen name leaves (log, span) only when it is a built-in or registered tool: a made-up one can carry digits ("pin_4821")."""
-    from synapse.workers.connector_tools import registered  # here, as _known_tools: the worker modules import this one
+    from synapse.workers.connector_tools import registered
     return name if name in _known_tools() or registered(name) else "unknown"
 
 
@@ -36,21 +36,20 @@ ENGINES =("direct", "langgraph")
 
 
 async def confirm_over_without_engine(client, event: str) -> None:
-    """The legacy path (no engine): a confirmation ended without a yes. Call-state still holds the confirm step, so the
-    outcome is posted through the client's own flow routes, only while it still shows that step; a 409 is ignored.
-    A call with no flow, or a client without flow routes, has nothing to tell."""
+    """No engine: a confirmation ended without a yes. The outcome is posted through the client's flow routes, only while
+    call-state still shows the confirm step; a 409 is ignored."""
     try:
         d = await client.get_flow()
         if d.get("type") == "confirm" and "refused" not in d:
             await client.flow_event(event, d["step"], d["seq"])
-    except Exception as e:  # the type only; the confirmation's own lines are said by the caller of this
+    except Exception as e:
         log.warning("call %s: confirmation outcome not posted: %s", getattr(client, "call_id", "?"), type(e).__name__)
 
 
 @dataclass(frozen=True)
 class PositionView:
-    """Where the call is, as call-state reports it (not synapse.flow.machine.Position). `seq` is the transitions so far.
-    The step body comes from the pinned flow's graph; without it the step has no tools."""
+    """Where the call is, as call-state reports it. `seq` is the transitions so far. The step body comes from the pinned
+    flow's graph; without it the step has no tools."""
     flow: str
     version: str
     sha256: str
@@ -70,15 +69,15 @@ class PositionView:
     prompt_line: str | None = None  # collect: the question's line id
     tries: int = 1  # collect: asks in total
     options: tuple[tuple[str, tuple[str, ...]], ...] = ()  # collect: label -> phrases
-    goal: str = ""  # agent: the step's goal, shown to the agent as a note at step entry
+    goal: str = ""
     path: tuple[tuple[str, str], ...] = field(default=(), compare=False)  # the moves so far, oldest first: (destination step, event)
 
     @classmethod
     def from_view(cls, d: Mapping, graph: Mapping | None = None) -> PositionView:
-        """`d` is call-state's flow view; `graph` its `flow/graph` answer's `graph` (the pinned flow, which never
-        changes in a call). The step body comes from the graph only; no graph, or a step it lacks: no body."""
+        """`d` is call-state's flow view; `graph` the `graph` of its `flow/graph` answer. The step body comes from the
+        graph only; no graph, or a step it lacks: no body."""
         deadline = d["deadline_in"]
-        if d.get("studio_agents"):  # the call's pinned studio agents: verified once, before any step resolves one
+        if d.get("studio_agents"):
             from synapse.workers import studio_agent
             studio_agent.register(d["studio_agents"])
         node = next((n for n in (graph or {}).get("nodes", ()) if n["id"] == d["step"]), None)
@@ -101,10 +100,9 @@ class PositionView:
 
     @property
     def tool_names(self) -> frozenset[str]:
-        """What the model may be offered at this step: its tools, plus `transfer` when it has a handoff edge, plus
-        `request_human` (the agent holds that tool only when a person edge or the humans flag gave it one), plus `end_call`
-        (held by every agent unless SYNAPSE_CLOSING_FEEDBACK=0: closing.py)."""
-        if self.type in ("action", "confirm", "review"):  # call-state runs these; the model only answers a caller who talks
+        """What the model may be offered at this step: its tools, plus `transfer` with a handoff edge, plus `request_human`
+        and `end_call` on an agent step."""
+        if self.type in ("action", "confirm", "review"):
             return frozenset()
         return frozenset(self.tools) | ({"transfer"} if self.handoffs else frozenset()) | ({"request_human", "end_call"} if self.agent else frozenset())
 
@@ -118,10 +116,10 @@ class FlowRefused(Exception):
 
 
 class FlowEngine(Protocol):
-    async def start(self) -> PositionView: ...  # read the position, realise its step
-    async def deliver(self, event: str, detail: Mapping[str, str] | None = None) -> PositionView: ...  # a worker event
-    async def observed(self, view: PositionView) -> None: ...  # call-state moved the position itself
-    def llm(self, inner: llm.LLM) -> llm.LLM: ...  # the model path; reads the cached position only
+    async def start(self) -> PositionView: ...
+    async def deliver(self, event: str, detail: Mapping[str, str] | None = None) -> PositionView: ...
+    async def observed(self, view: PositionView) -> None: ...
+    def llm(self, inner: llm.LLM) -> llm.LLM: ...  # reads the cached position only
     async def aclose(self) -> None: ...
 
 
@@ -131,17 +129,16 @@ def make_engine(name: str | None = None, **kw) -> FlowEngine:
     if name not in ENGINES:
         raise SystemExit(f"FLOW_ENGINE must be one of: {', '.join(ENGINES)}")
     if name == "langgraph":
-        from synapse.workers.flow_langgraph import LangGraphEngine  # the langgraph group is imported only when asked for
+        from synapse.workers.flow_langgraph import LangGraphEngine
         return LangGraphEngine(**kw)
     from synapse.workers.flow_direct import DirectEngine
     return DirectEngine(**kw)
 
 
 class StepGuardLLM(llm.LLM):
-    """The session's model: the inner model, offered only the current step's tools (a connector tool too only when the
-    step lists it; the registry gates it again). Every chunk is forwarded unchanged,
+    """The session's model: the inner model, offered only the current step's tools. Every chunk is forwarded unchanged,
     except a tool call for a tool the step does not list: that call is renamed to the agent's `step_refused` tool, so
-    the model gets a fixed refusal result and nothing is said as if the action happened. Never calls the service."""
+    the model gets a fixed refusal and nothing is said as if the action happened."""
 
     def __init__(self, inner: llm.LLM, view: Callable[[], PositionView | None]):
         super().__init__()
@@ -163,7 +160,7 @@ class StepGuardLLM(llm.LLM):
              tool_choice=NOT_GIVEN, extra_kwargs=NOT_GIVEN) -> llm.LLMStream:
         view = self._view()
         self._admit(view)
-        allowed = view.tool_names if view is not None else frozenset()  # no position: no tools
+        allowed = view.tool_names if view is not None else frozenset()
         return _GuardStream(self, chat_ctx=chat_ctx, tools=[t for t in tools or [] if t.id in allowed],
                             conn_options=conn_options, allowed=allowed,
                             extra=(parallel_tool_calls, tool_choice, extra_kwargs))
@@ -177,8 +174,6 @@ class StepGuardLLM(llm.LLM):
 
 
 class _GuardStream(llm.LLMStream):
-    # a delegating stream, as livekit's fallback adapter is: its own span name, no per-attempt span, no usage of its own
-    # (the inner stream's llm_request is the one generation); metrics_collected still fires for the cost ledger
     _llm_request_span_name: ClassVar[str] = DELEGATING_LLM_SPAN
     _llm_attempt_span_name: ClassVar[str | None] = None
     _genai_operation_name: ClassVar[str | None] = None
@@ -189,7 +184,6 @@ class _GuardStream(llm.LLMStream):
 
     async def _run(self) -> None:
         parallel, choice, kwargs = self._extra
-        # the inner model's own retries are off: this stream's retry covers the request once
         opts = dataclasses.replace(self._conn_options, max_retry=0)
         async with self._guard._inner.chat(chat_ctx=self._chat_ctx, tools=self._tools, conn_options=opts,
                                            parallel_tool_calls=parallel, tool_choice=choice, extra_kwargs=kwargs) as stream:
@@ -202,9 +196,8 @@ class _GuardStream(llm.LLMStream):
         calls = []
         for c in chunk.delta.tool_calls:
             if c.name not in self._allowed:
-                name = _tool_label(c.name)  # never the arguments, never free text
+                name = _tool_label(c.name)
                 log.warning("tool %s is not in this step's list: refused", name)
-                # the only place that knows the tried name; the worker's span processor stamps the call on it
                 emit_span("tool.refused", {"synapse.tool.name": name, "synapse.tool.outcome": "refused", "synapse.tool.reason": "tool_not_in_step"})
                 c = FunctionToolCall(name=STEP_REFUSED_TOOL, arguments="{}", call_id=c.call_id)
             calls.append(c)

@@ -1,4 +1,4 @@
-"""Offline GEPA-style prompt improvement (decision 0027): reflect on failed prompt checks, propose a rewrite, score it
+"""Offline GEPA-style prompt improvement: reflect on failed prompt checks, propose a rewrite, score it
 on the same checks, keep the Pareto front, and write the best as a PROPOSED version (state candidate) via add_candidate.
 
 It never activates, promotes or rejects: promotion stays with `python -m synapse.evals.promote` and a person. Frozen
@@ -19,7 +19,7 @@ from synapse.prompts.render import frozen_intact, render
 from synapse.prompts.states import MAX_RAW_BYTES, Change, add_candidate
 
 LIVE_SPEND_CAP_USD = 20.0  # the owner's live spend gate; a budget above it is refused
-DENY_AGENTS = frozenset({"guardrail"})  # shortcut: exact names plus the pattern below; a new guard agent must be added or named *guard*
+DENY_AGENTS = frozenset({"guardrail"})
 _DENY_PATTERN = re.compile(r"guard|citation")
 PROPOSE_MAX_TOKENS = 4096
 
@@ -99,7 +99,7 @@ def optimise(agent: str, proposer: Proposer, scorer: Scorer, spent_usd: Callable
         if not room():
             stopped = "budget"
             break
-        src_raw, src_scores = max(pool, key=lambda p: -_mean(p[1]))  # reflect on the best so far
+        src_raw, src_scores = max(pool, key=lambda p: -_mean(p[1]))
         failures = [c for c in src_scores if c.score < 1.0]
         if not failures:
             stopped = "no failures"
@@ -129,7 +129,7 @@ def optimise(agent: str, proposer: Proposer, scorer: Scorer, spent_usd: Callable
 def _frozen_ok(raw: str, parent_raw: str) -> bool:
     try:
         return frozen_intact(raw, parent_raw)
-    except ValueError:  # bad markers
+    except ValueError:
         return False
 
 

@@ -48,7 +48,6 @@ export function resetAssistantFixture(): void {
 
 const fail = (status: number, code: string, message: string): Outcome => ({ ok: false, error: { status, code, message } });
 const ok = (body: unknown, status = 200): Outcome => ({ ok: true, status, body });
-/** What the console answers when the studio cannot be reached (dependency_down), is not wired (not_configured) or refuses the role. */
 const blocked = (): Outcome | null =>
   mode === 'down' ? fail(503, 'dependency_down', 'The builder assistant is not available right now.')
   : mode === 'unconfigured' ? fail(503, 'not_configured', 'The builder assistant is not configured on this server.')
@@ -67,26 +66,20 @@ const lives = new Map<string, { version: string; graph: FlowGraph }>();
 /** The next accept of this proposal id answers 412, as a stale save does. */
 export const setFixtureAcceptFails = (id: string | null): void => { failAccept = id; };
 const stamp = { updated_by: 'alice', updated_at: '2026-11-29T10:00:00Z', validation: null, active_version: null, waiting_version: null };
-/** A step a saved proposal, or another writer, adds to a flow draft that has a graph. */
 const withStep = (graph: FlowGraph): FlowGraph => ({ ...graph, nodes: [...graph.nodes, { id: `step_${String(graph.nodes.length)}`, type: 'end' }] });
-/** A studio flow draft with a canvas graph, as the workspace opens it. */
 export function seedFixtureFlowDraft(name: string, graph: FlowGraph, rev: number): void {
   drafts.set(`flow/${name}`, { kind: 'flow', name, rev, body: {}, graph, ...stamp });
 }
-/** Another writer saves the draft: a new revision with one more step. */
 export function bumpFixtureFlowDraft(name: string): void {
   const d = drafts.get(`flow/${name}`);
   if (d?.graph !== undefined) drafts.set(`flow/${name}`, { ...d, rev: d.rev + 1, graph: withStep(d.graph) });
 }
-/** A flow with a live version and no draft: the workspace opens on that version. */
 export function seedFixtureFlowLive(name: string, version: string, graph: FlowGraph): void { lives.set(name, { version, graph }); }
-/** The draft is deleted under an open editor. */
 export function removeFixtureFlowDraft(name: string): void { drafts.delete(`flow/${name}`); }
-/** Another writer saves a revision that does not load as a flow (graph null). */
 export function breakFixtureFlowDraft(name: string): void {
   const d = drafts.get(`flow/${name}`);
   if (d === undefined) return;
-  const { graph: _unread, ...rest } = d; // no graph: the draft reads back as graph null
+  const { graph: _unread, ...rest } = d;
   drafts.set(`flow/${name}`, { ...rest, rev: d.rev + 1 });
 }
 export const fixtureFlowDraftRev = (name: string): number | undefined => drafts.get(`flow/${name}`)?.rev;
@@ -178,7 +171,6 @@ export const assistantFixture = {
     if (d === undefined) return fail(404, 'not_found', 'Nothing was found here.');
     return ok(kind === 'flow' ? { ...d, graph: d.graph ?? null } : d);
   },
-  /** PUT /api/studio/drafts/flow/{name}: a hand save, from the canvas graph, with If-Match: rev. */
   save(name: string, body: unknown, ifMatch: string | undefined, ifNoneMatch?: string): Outcome {
     const no = blocked();
     if (no !== null) return no;
@@ -195,18 +187,16 @@ export const assistantFixture = {
     drafts.set(`flow/${name}`, { ...d, rev: d.rev + 1, graph });
     return ok({ kind: 'flow', name, rev: d.rev + 1 });
   },
-  /** GET /api/studio/blocks: the flow drafts, and a block of another kind the picker must leave out. */
   blocks(after: string | null, limit: number): Outcome {
     const no = blocked();
     if (no !== null) return no;
     const flows = [...drafts.values()].filter((d) => d.kind === 'flow').map((d) => ({ kind: 'flow', name: d.name, draft_rev: d.rev, latest: null, live: null }));
     const live = [...lives].filter(([n]) => !drafts.has(`flow/${n}`)).map(([n, l]) => ({ kind: 'flow', name: n, draft_rev: null, latest: null, live: { version: l.version } }));
     const all = [{ kind: 'agent', name: 'triage', draft_rev: null, latest: null, live: null }, ...flows, ...live].sort((a, b) => a.name.localeCompare(b.name));
-    const rest = all.filter((b) => after === null || b.name > after); // the cursor is the last name served
+    const rest = all.filter((b) => after === null || b.name > after);
     const items = rest.slice(0, Math.min(limit, 100));
     return ok({ items, next: rest.length > items.length ? items[items.length - 1]?.name ?? null : null });
   },
-  /** GET /api/studio/blocks/flow/{name}/versions/{version}: the live version with its graph. */
   version(name: string, version: string): Outcome {
     const no = blocked();
     if (no !== null) return no;

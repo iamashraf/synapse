@@ -1,4 +1,4 @@
-"""Test helper: gives an ASGI app a transport peer and a listener port, as piece 15's TLS layer does in production."""
+"""Test helper: gives an ASGI app a transport peer and a listener port, as the TLS layer does in production."""
 
 
 class Peer:

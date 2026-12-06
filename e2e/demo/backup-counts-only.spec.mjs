@@ -1,10 +1,6 @@
-// Demo backup-counts-only (PL15): scripts/backup.sh takes a backup of every store and prints names and statuses, never content. Narrated, one seat: `operator`, a terminal drawn as a plain page
-// (j8's pattern, e2e/demo/terminal-pb.mjs). Storyboard: demos/backup-counts-only/README.md. Nothing is typed on camera.
-// Read only on the stack (the script mounts volumes :ro in throwaway containers, --network none). It writes one backup into $DEMO_OUT/backup-counts-only/backups, a scratch BACKUP_ROOT of its own,
-// so no real backup is pruned. No Langfuse dump (BACKUP_LANGFUSE stays unset: Langfuse is shared with sibling project). The scratch folder is deleted at the end: a backup holds personal data.
+// Demo backup-counts-only: scripts/backup.sh takes a backup of every store and prints names and statuses, never content. Narrated, one seat: `operator`, a terminal drawn as a plain page.
+// Writes one backup into a scratch BACKUP_ROOT under $DEMO_OUT, deleted at the end: a backup holds personal data. No Langfuse dump (it is shared with sibling project).
 // Refuses without DEMO_CONFIRM=1, and when any store is not ok. Dry run: DEMO_FIXTURES=1 (no command runs).
-// Clips: scripts/demo_narration.sh backup-counts-only   Mux: see the README.
-// UNVERIFIED until a live take: see the README.
 import { rmSync } from 'node:fs';
 import { test } from './lib.mjs';
 import { sh, need, needEnv, play, tidy, FIXTURES } from './terminal-pb.mjs';
@@ -19,7 +15,6 @@ test(`${ID} a backup of every store that prints counts, never data`, async ({ ka
   const env = { BACKUP_ROOT: BR };
   const shots = {};
   try {
-    // off camera, in order; the same commands as shown
     shots.run = sh('scripts/backup.sh', { env, timeout: 600000, show: 'scripts/backup.sh' });
     need(shots.run.code === 0, `the backup exited ${shots.run.code}; a take must show every store ok`);
     const lines = shots.run.out.trim().split('\n');
@@ -43,6 +38,6 @@ test(`${ID} a backup of every store that prints counts, never data`, async ({ ka
       { shot: { ...shots.private, note: 'Mode 700. No .secrets, .pki or .env.' }, say: [['private', 'out', 2500], ['limits', 'note', 1500], ['close', 'note', 1500]] },
     ]);
   } finally {
-    rmSync(BR, { recursive: true, force: true }); // erased people's text stays in a backup until it is deleted
+    rmSync(BR, { recursive: true, force: true });
   }
 });

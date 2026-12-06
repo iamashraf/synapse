@@ -83,7 +83,7 @@ describe('ActiveCall voice', () => {
     show(voice, 'a210', () => Promise.resolve({ leave: () => Promise.resolve(), setMuted: () => Promise.resolve() }));
     await userEvent.click(screen.getByRole('button', { name: 'Join audio' }));
     await screen.findByText('You are on the call.');
-    expect(new XMLSerializer().serializeToString(document.body)).not.toContain('fixture-token'); // text and attributes
+    expect(new XMLSerializer().serializeToString(document.body)).not.toContain('fixture-token');
   });
   it('has no reply box on a voice call', () => {
     show(voice, 'a210', () => Promise.reject(new VoiceError('failed')));
@@ -111,7 +111,7 @@ describe('ActiveCall end call', () => {
     showLive();
     const open = screen.getByTestId('desk-end-call');
     expect(open.textContent).toBe('End call');
-    expect(screen.getByRole('button', { name: 'Hand back to AI' }).classList.contains('danger')).toBe(false); // the call stays open: not destructive
+    expect(screen.getByRole('button', { name: 'Hand back to AI' }).classList.contains('danger')).toBe(false);
     expect(open.classList.contains('danger')).toBe(true);
     await user.click(open);
     const dialog = await screen.findByRole('dialog');

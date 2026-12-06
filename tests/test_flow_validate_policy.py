@@ -52,7 +52,7 @@ def test_inactive_prompt_refused(tmp_path):
     assert {("agent_prompt_inactive", "front"), ("agent_prompt_inactive", "lost_card")} <= set(got)
 
 
-def test_unknown_tool():  # publish mode with nothing registered; load mode (DEFAULT) accepts the name as a connector tool
+def test_unknown_tool():
     publish = replace(DEFAULT, connectors=frozenset())
     assert ("unknown_tool", "front") in issues(mutate(lambda d: steps(d)["front"]["tools"].append("wire_money")), publish)
 
@@ -66,11 +66,10 @@ def test_front_door_cannot_be_granted_request_freeze():
         steps(d)["front"]["tools"].append("request_freeze")
         steps(d)["front"]["on"]["confirm_request_freeze"] = "freeze_confirm"
     got = issues(mutate(f))
-    assert ("tool_not_in_policy", "front") in got  # the policy check holds even where tool_not_for_agent also fires
+    assert ("tool_not_in_policy", "front") in got
 
 
 def test_front_door_policy_check_alone(monkeypatch):
-    # the catalogue says the front door implements request_freeze; only the policy table still refuses it
     cat = Catalogue(tools=(replace(DEFAULT.tool("request_freeze"), agents=frozenset({"front_door", "lost_card"})),
                            *[t for t in DEFAULT.tools if t.name != "request_freeze"]),
                     line_ids=DEFAULT.line_ids, runnable_actions=DEFAULT.runnable_actions)
@@ -108,8 +107,8 @@ def test_confirm_returning_to_agent_without_the_tool_refused():
 
 
 def test_confirm_timeout_must_return_to_a_granting_agent_or_end():
-    assert issues(mutate(lambda d: steps(d)["freeze_confirm"]["on"].update(timeout="bye"))) == []  # an end step
-    got = issues(mutate(lambda d: steps(d)["freeze_confirm"]["on"].update(timeout="front")))  # grants no freeze tool
+    assert issues(mutate(lambda d: steps(d)["freeze_confirm"]["on"].update(timeout="bye"))) == []
+    got = issues(mutate(lambda d: steps(d)["freeze_confirm"]["on"].update(timeout="front")))
     assert got == [("confirm_not_returning", "freeze_confirm")]
 
 
@@ -123,7 +122,7 @@ def test_confirm_timeout_may_not_run_the_action(money):
 def test_yes_must_run_an_action_of_the_confirmed_tool(money):
     def f(d):
         pay_flow(d)
-        steps(d)["pay"]["action"] = "freeze_card"  # runnable, but not a call action of move_money
+        steps(d)["pay"]["action"] = "freeze_card"
     assert ("confirm_not_returning", "pay_confirm") in issues(mutate(f), money)
 
 
@@ -131,7 +130,7 @@ def test_a_second_action_step_after_one_yes_is_unconfirmed(money):
     def f(d):
         pay_flow(d)
         steps(d)["pay2"] = dict(steps(d)["pay"])
-        steps(d)["pay"]["on"]["ok"] = "pay2"  # one yes, two runs
+        steps(d)["pay"]["on"]["ok"] = "pay2"
     got = issues(mutate(f), money)
     assert ("action_unconfirmed", "pay2") in got and ("action_unconfirmed", "pay") not in got
 
@@ -203,7 +202,7 @@ def test_unknown_end_line():
     assert ("unknown_line", "bye") in issues(mutate(lambda d: steps(d)["bye"].update(line="NOPE")))
 
 
-def test_escalate_step_validates():  # live only with ESCALATION_HUMANS=1 at run time, not at validation
+def test_escalate_step_validates():
     def f(d):
         steps(d)["human"] = {"type": "escalate", "queue": "general"}
         steps(d)["front"]["on"]["timeout"] = "human"
@@ -242,7 +241,6 @@ def test_every_action_outside_state_changing_is_read_only():
 
 
 def test_state_changing_matches_what_call_state_may_run():
-    # every action the specialists may run is either state-changing or runnable read-only in the catalogue
     for name in specialists.names():
         for action in specialists.allowed_actions(name) & specialists.READ_ONLY:
             assert any(action in t.call_actions for t in DEFAULT.tools)

@@ -35,7 +35,7 @@ describe('Transcript: live lines', () => {
     expect(row.className).toContain('partial');
     expect(within(row).getByText('Speaking')).toBeTruthy();
     expect(row.querySelector('.transcript-caret')?.getAttribute('aria-hidden')).toBe('true');
-    expect(row.querySelector('b')?.tagName).toBe('B'); // the header name only: the text's <b> stays characters
+    expect(row.querySelector('b')?.tagName).toBe('B');
     expect(within(row).getByText('I can see <b>a payment</b>').closest('.untrusted')).toBeTruthy();
   });
 
@@ -73,7 +73,7 @@ describe('Transcript: live lines', () => {
     view.rerender(<Transcript turns={[...finals, { at: null, who: 'agent', text: 'I can help.' }]} />);
     expect(region.textContent).toBe('AI: I can help.');
     view.rerender(<Transcript turns={[...finals, { at: null, who: 'agent', text: 'I can help.' }, { at: null, who: 'caller', text: 'a' }, { at: null, who: 'caller', text: 'b' }]} />);
-    expect(region.textContent).toBe('AI: I can help.'); // a catch-up of several lines is not read out
+    expect(region.textContent).toBe('AI: I can help.');
   });
 
   it('a partial does not count as a new turn', () => {

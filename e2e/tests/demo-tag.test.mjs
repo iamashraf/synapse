@@ -45,7 +45,7 @@ test('the Demo data tag keeps the console light look on a page with its own acce
     const got = await page.locator('#demo-tag').evaluate((e) => { const s = getComputedStyle(e); return [s.backgroundColor, s.color, s.borderTopColor]; });
     const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ')})`;
     assert.deepEqual(got, [rgb(LOOK.accentBg), rgb(LOOK.accent), rgb(LOOK.border)]);
-    assert.deepEqual([LOOK.accentBg, LOOK.accent, LOOK.border], ['#E4ECFA', '#1F5BC4', '#D5DAD4']); // the look j1 to j6 were recorded with
+    assert.deepEqual([LOOK.accentBg, LOOK.accent, LOOK.border], ['#E4ECFA', '#1F5BC4', '#D5DAD4']);
   } finally {
     await browser.close();
   }

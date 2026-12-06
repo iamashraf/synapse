@@ -99,7 +99,7 @@ def test_new_identities_issue_and_clients_carry_spiffe(ca):
 
 
 def test_spec_identities_control_egress_optimiser_e2e_are_reserved():
-    c = IDENTITIES["control"]  # serves POST /calls/{id}/turns (spec HP9)
+    c = IDENTITIES["control"]
     assert (c.dns, c.server, c.client) == (("control",), True, True)
     for name in ("egress", "optimiser", "e2e"):
         s = IDENTITIES[name]
@@ -135,7 +135,7 @@ def test_unknown_identity_or_role_refused(ca):
         ca.issue(IdentitySpec("evil", dns=("api.anthropic.com",), server=True), "server", NOW)
     with pytest.raises(ValueError):
         ca.issue(IDENTITIES["agent"], "server", NOW)
-    with pytest.raises(ValueError):  # a known name with widened fields is not the known identity
+    with pytest.raises(ValueError):
         ca.issue(IdentitySpec("memory", dns=("memory", "api.anthropic.com"), server=True, client=True), "server", NOW)
 
 
@@ -148,7 +148,7 @@ def test_constraints_block_public_names(ca):
     rogue = issue_unchecked(ca, dns="api.anthropic.com")
     with pytest.raises(ssl.SSLCertVerificationError):
         verify_with_stdlib(rogue, ca.bundle_pem(NOW), host="api.anthropic.com")
-    ok = issue_unchecked(ca, dns="callstate")  # the same path with a permitted name verifies, so the refusal above is the constraint
+    ok = issue_unchecked(ca, dns="callstate")
     verify_with_stdlib(ok, ca.bundle_pem(NOW), host="callstate")
 
 
@@ -217,18 +217,18 @@ def test_rollover_is_two_phase(root):
     pki_main(["init"], now=NOW)
     pki_main(["renew"], now=NOW)
     old_ca = LocalCA.load(root / "ca")
-    old_leaf = old_ca.issue(IDENTITIES["callstate"], "server", NOW)  # still valid in real time
+    old_leaf = old_ca.issue(IDENTITIES["callstate"], "server", NOW)
     later = NOW + timedelta(days=61)
 
-    assert pki_main(["renew"], now=later) == 0  # phase 1: a second CA is trusted everywhere, nothing is issued by it yet
+    assert pki_main(["renew"], now=later) == 0
     assert (root / "ca" / "next.crt").exists()
     old_ski = ski(certs((root / "ca" / "ca.crt").read_bytes())[0])
     for f in FOLDERS:
         assert len(certs((root / "live" / f / "ca.crt").read_bytes())) == 2, f
         assert aki(leaf(root, f)) == old_ski, f
-    assert (root / "live" / "agent-client" / "trust.pem").read_bytes().count(b"BEGIN CERTIFICATE") > 2  # public roots plus both local CAs
+    assert (root / "live" / "agent-client" / "trust.pem").read_bytes().count(b"BEGIN CERTIFICATE") > 2
 
-    assert pki_main(["renew", "--switch-issuer"], now=later) == 0  # phase 2
+    assert pki_main(["renew", "--switch-issuer"], now=later) == 0
     new_ski = ski(certs((root / "ca" / "ca.crt").read_bytes())[0])
     assert new_ski != old_ski and (root / "ca" / "previous.crt").exists() and not (root / "ca" / "next.crt").exists()
     for f in FOLDERS:
@@ -265,7 +265,7 @@ def test_leaf_subject_empty_and_san_critical(ca):
 
 
 def test_status_and_check(root, capsys):
-    assert pki_main(["status"], now=NOW) == 1  # no CA yet
+    assert pki_main(["status"], now=NOW) == 1
     pki_main(["init"], now=NOW)
     pki_main(["renew"], now=NOW)
     capsys.readouterr()
@@ -275,7 +275,7 @@ def test_status_and_check(root, capsys):
     assert f"agent-client expires {(NOW + LEAF_LIFETIME).strftime('%Y-%m-%dT%H:%M:%SZ')} (24h left)" in lines
     assert pki_main(["check"], now=NOW) == 0
     assert pki_main(["check", "--min-hours", "25"], now=NOW) == 1
-    assert pki_main(["check"], now=NOW + timedelta(hours=24)) == 1  # expired
+    assert pki_main(["check"], now=NOW + timedelta(hours=24)) == 1
 
 
 def test_check_reports_missing_folder_and_pending_phase_two(root, capsys):
@@ -287,21 +287,21 @@ def test_check_reports_missing_folder_and_pending_phase_two(root, capsys):
     assert "ops-client" in capsys.readouterr().out
     pki_main(["renew"], now=NOW + timedelta(days=61))
     assert pki_main(["check"], now=NOW + timedelta(days=61)) == 0
-    assert pki_main(["check"], now=NOW + timedelta(days=84)) == 1  # old CA has under 7 days left and phase 2 is pending
+    assert pki_main(["check"], now=NOW + timedelta(days=84)) == 1
     assert "restart" in capsys.readouterr().out
 
 
 def test_watch_renews_by_wall_clock(root, capsys):
     pki_main(["init"], now=NOW)
     clock = [NOW]
-    steps = iter([60, 17 * 3600, 60, 60])  # the second sleep is a Mac asleep for 17 hours
+    steps = iter([60, 17 * 3600, 60, 60])
 
     def sleep(_: float) -> None:
         clock[0] += timedelta(seconds=next(steps))
 
     pki.watch(root, 3600, now_fn=lambda: clock[0], sleep_fn=sleep, iterations=4)
     out = capsys.readouterr().out.splitlines()
-    assert sum(l.startswith("renewed ") for l in out) == 2 * len(FOLDERS)  # at start, then once on waking
+    assert sum(l.startswith("renewed ") for l in out) == 2 * len(FOLDERS)
 
 
 def test_watch_runs_the_on_renew_program_only_after_a_pass_that_renewed(root, tmp_path):
@@ -316,7 +316,7 @@ def test_watch_runs_the_on_renew_program_only_after_a_pass_that_renewed(root, tm
         clock[0] += timedelta(seconds=next(steps))
 
     pki.watch(root, 3600, now_fn=lambda: clock[0], sleep_fn=sleep, iterations=4, on_renew=str(hook))
-    assert (tmp_path / "ran").read_text().count("x") == 2  # the first pass issues leaves, the wake after 17 h renews them; the idle passes run nothing
+    assert (tmp_path / "ran").read_text().count("x") == 2
 
 
 def test_watch_hook_does_not_run_on_a_pass_due_by_interval_that_renewed_nothing(root, tmp_path):
@@ -325,13 +325,13 @@ def test_watch_hook_does_not_run_on_a_pass_due_by_interval_that_renewed_nothing(
     hook.write_text(f'#!/bin/sh\necho x >> {tmp_path}/ran\n')
     hook.chmod(0o755)
     clock = [NOW]
-    steps = iter([60, 2 * 3600, 60])  # the third pass is due by the 1 h interval; the leaves are far from expiry, so nothing renews
+    steps = iter([60, 2 * 3600, 60])
 
     def sleep(_: float) -> None:
         clock[0] += timedelta(seconds=next(steps))
 
     pki.watch(root, 3600, now_fn=lambda: clock[0], sleep_fn=sleep, iterations=3, on_renew=str(hook))
-    assert (tmp_path / "ran").read_text().count("x") == 1  # only the first pass (it issued the leaves) runs the hook
+    assert (tmp_path / "ran").read_text().count("x") == 1
 
 
 def test_cli_never_prints_keys(root, capsys):
@@ -348,7 +348,6 @@ def test_pki_dir_never_reaches_git_or_images():
 
 
 def test_cryptography_is_used_only_by_the_certificate_engine_and_the_sealed_store():
-    # owner approval 2026-11-13: the image lock holds it for the call-state sealed voiceprint store only
     users = {str(p.relative_to(ROOT)) for p in (ROOT / "synapse").rglob("*.py")
              if re.search(r"(?m)^\s*(import|from) cryptography", p.read_text())}
     assert users == {"synapse/callstate/seal.py", "synapse/pki/local_ca.py", "synapse/pki/store.py"}
@@ -380,7 +379,6 @@ def test_leaf_lifetime_env_reaches_issued_leaf(tmp_path):
     assert out.stdout.strip() == "336", out.stderr
 
 
-# --- name constraints: the permitted list, the issuer's refusal, and real chain validation with openssl ---
 def _openssl_verify(tmp_path, ca, issued):
     (tmp_path / "ca.pem").write_bytes(ca.bundle_pem(NOW))
     (tmp_path / "leaf.pem").write_bytes(issued.cert_pem)
@@ -437,7 +435,7 @@ def test_new_ca_builds_a_fresh_root_and_refuses_an_existing_one(tmp_path, monkey
     assert pki_main(["new-ca"], now=NOW) == 0
     assert stat.S_IMODE(root.stat().st_mode) == 0o700 and stat.S_IMODE((root / "ca" / "ca.key").stat().st_mode) == 0o600
     assert sorted(p.name for p in (root / "live").iterdir()) == sorted(FOLDERS)
-    assert pki_main(["new-ca"], now=NOW) == 1  # never overwrites or mixes into an existing PKI
+    assert pki_main(["new-ca"], now=NOW) == 1
 
 
 def test_issuer_dns_match_has_a_dot_boundary(ca, monkeypatch):
@@ -452,7 +450,7 @@ def test_issuer_dns_match_has_a_dot_boundary(ca, monkeypatch):
 
 
 def test_issuer_checks_the_uri_host_against_the_ca(ca, monkeypatch):
-    ca.issue(IDENTITIES["agent"], "client", NOW)  # spiffe://synapse.internal/agent is inside
+    ca.issue(IDENTITIES["agent"], "client", NOW)
     monkeypatch.setattr("synapse.pki.local_ca.spiffe_id", lambda n: f"spiffe://evil.example/{n}")
     with pytest.raises(ValueError, match=r"URI host 'evil\.example'.*outside"):
         ca.issue(IDENTITIES["agent"], "client", NOW)
@@ -474,7 +472,7 @@ def test_issuer_refuses_a_ca_without_constraints(tmp_path):
 
 
 def _old_style_ca_dir(root):
-    """The CA main made before the URI constraint: DNS + IP subtrees only. Written as ca/ca.key and ca/ca.crt."""
+    """A CA with DNS + IP name subtrees only, no URI. Written as ca/ca.key and ca/ca.crt."""
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
     from synapse.pki.local_ca import _key_pem, _pem, permitted_subtrees

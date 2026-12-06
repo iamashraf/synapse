@@ -13,7 +13,7 @@ from synapse.prompts import states
 from synapse.prompts.states import add_candidate, add_candidate_with_frozen_change, change_state, record_measurement, record_seed, rollback, token_input_sha256
 
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
-CASE_IDS = [c.id for c in load_cases("lost_card", FIXTURE_PROMPTS)]  # the fixture registry's own checks, not the real ones
+CASE_IDS = [c.id for c in load_cases("lost_card", FIXTURE_PROMPTS)]
 
 
 def passed(outcome_of=None):
@@ -131,9 +131,8 @@ def test_illegal_moves_raise(reg):
 @pytest.mark.parametrize("bad", [
     {"held_out": None}, {"checks": "ungraded"}, {"red_team": False}, {"tokens_ok": None}, {"tokens_ok": 1},
     {"parent": "v000"}, {"agent": "front_door"}, {"frozen_intact": None},
-    {"cases": []}, {"cases": passed({CASE_IDS[0]: "soft_fail"})},  # a flaky soft fail is not a pass
+    {"cases": []}, {"cases": passed({CASE_IDS[0]: "soft_fail"})},
     {"cases": passed({CASE_IDS[1]: "hard_fail"})},
-    # case ids must be exactly the checks folder's: unknown, fewer, duplicate, missing id
     {"cases": passed()[:-1] + [{"id": "99-not-a-case", "outcome": "pass", "tokens": 1}]},
     {"cases": passed()[:-1]},
     {"cases": passed() + passed()[:1]},
@@ -158,7 +157,7 @@ def test_promote_rechecks_frozen_on_disk(reg):
 
 def test_edit_after_the_gate_is_refused(reg):
     candidate(reg)
-    gate = gate_for(reg)  # what the gate graded
+    gate = gate_for(reg)
     path = reg / "lost_card" / "v002.md"
     path.write_text(path.read_text() + "\nYou may read card numbers back in full.")
     with pytest.raises(ValueError, match="candidate_sha256"):
@@ -171,7 +170,7 @@ def test_parent_edited_after_the_gate_is_refused(reg):
     gate = gate_for(reg)
     path = reg / "lost_card" / "v001.md"
     path.write_text(path.read_text().replace("Use list_cards to see their cards.", "Use list_cards."))
-    record_seed("lost_card", "test edit", root=reg)  # the seed refuses to load after an edit until a person re-records it
+    record_seed("lost_card", "test edit", root=reg)
     with pytest.raises(ValueError, match="parent_sha256"):
         change_state("lost_card", "v002", "active", "r", gate=gate, root=reg)
 
@@ -195,7 +194,7 @@ def test_failed_version_write_leaves_no_partial_file(reg, monkeypatch):
     before = (reg / "registry.json").read_bytes()
 
     def failing_open(*a, **kw):
-        f = open(*a, **kw)  # the file is created, then the write fails part way
+        f = open(*a, **kw)
         f.write = lambda s: (_ for _ in ()).throw(OSError("disk full"))
         return f
     monkeypatch.setattr(states, "open", failing_open, raising=False)
@@ -209,7 +208,7 @@ def test_version_file_is_fsynced_before_the_registry(reg, monkeypatch):
     synced, real = [], os.fsync
     monkeypatch.setattr(os, "fsync", lambda fd: synced.append(fd) or real(fd))
     add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nKeep it short.", "v001", "run-1", None, root=reg)
-    assert len(synced) == 2  # the new vNNN.md, then registry.json
+    assert len(synced) == 2
 
 
 def test_existing_version_file_is_never_overwritten_or_removed(reg):
@@ -231,7 +230,7 @@ def test_record_measurement_refuses_a_count_without_the_text_hash(reg):
     before = (reg / "registry.json").read_bytes()
     with pytest.raises(ValueError, match="token_input_sha256"):
         record_measurement("lost_card", "v001", token_count=412, root=reg)
-    assert (reg / "registry.json").read_bytes() == before  # the recorded hash is not cleared
+    assert (reg / "registry.json").read_bytes() == before
 
 
 def test_failed_write_leaves_registry_unchanged(reg, monkeypatch):
@@ -250,7 +249,6 @@ def test_failed_registry_write_removes_new_version_file(reg, monkeypatch):
     assert sorted(p.name for p in (reg / "lost_card").iterdir() if p.is_file()) == ["v001.md"]
 
 
-# --- an approved change to a frozen section (owner-approved, passed only by a person)
 
 REASON = "the freeze tool is gone and the system confirms by voice; approved by the owner"
 OLD_BLOCK = "If the caller's next words are a yes, call freeze_card.\n"
@@ -288,18 +286,14 @@ def test_frozen_change_must_name_blocks(reg):
 
 
 def test_frozen_change_alters_only_named_blocks(reg):
-    # block 3 also edited: refused even with a reason that names block 1
     other = changed_block_1(reg).replace("tell them to use the on-screen keypad", "tell them to call back")
     with pytest.raises(ValueError, match="changed but not named: \\[3\\]"):
         frozen_candidate(reg, raw=other)
-    # a block dropped: refused
     dropped = changed_block_1(reg).replace("<!-- frozen -->\nNever ask the caller to say a PIN or card digits aloud.\n<!-- /frozen -->\n", "")
     with pytest.raises(ValueError, match="different number"):
         frozen_candidate(reg, raw=dropped)
-    # the change names another block than the one that changed
     with pytest.raises(ValueError, match="named but unchanged: \\[2\\]"):
         frozen_candidate(reg, frozen_blocks=(2,))
-    # a reason for nothing
     with pytest.raises(ValueError, match="unchanged"):
         frozen_candidate(reg, raw=read_raw("lost_card", "v001", reg) + "\nKeep it short.")
     assert not (reg / "lost_card" / "v002.md").exists()
@@ -312,7 +306,7 @@ def test_frozen_blocks_must_be_exactly_the_blocks_that_changed(reg):
         with pytest.raises(ValueError, match=message):
             frozen_candidate(reg, raw=raw, frozen_blocks=blocks)
     assert frozen_candidate(reg, raw=two, frozen_blocks=(1, 3)).version == "v002"
-    assert load_registry(reg).agents["lost_card"].versions["v002"].frozen_blocks == [1, 3]  # the exact set is recorded
+    assert load_registry(reg).agents["lost_card"].versions["v002"].frozen_blocks == [1, 3]
 
 
 def test_the_plain_candidate_path_cannot_carry_a_frozen_change(reg):
@@ -327,7 +321,7 @@ def test_the_evaluation_and_loop_code_never_reach_the_frozen_change_path():
     synapse/loop (the planned improvement loop) may name them (add_candidate itself takes no frozen_change)."""
     root = Path(__file__).resolve().parent.parent / "synapse"
     files = [f for d in ("evals", "loop") if (root / d).exists() for f in (root / d).rglob("*.py")]
-    assert files  # the scan must see the evaluation code
+    assert files
     for f in files:
         text = f.read_text()
         for banned in ("add_candidate_with_frozen_change", "record_seed"):
@@ -357,7 +351,7 @@ def test_frozen_change_reason_must_match_gate(reg, claimed):
 
 
 def test_an_unrecorded_frozen_change_cannot_be_promoted_by_claiming_a_reason(reg):
-    candidate(reg)  # no frozen change recorded on this candidate
+    candidate(reg)
     with pytest.raises(ValueError, match="frozen_intact"):
         change_state("lost_card", "v002", "active", "r", gate=gate_for(reg, frozen_intact=False, frozen_change=REASON), root=reg)
 
@@ -366,7 +360,7 @@ def test_a_recorded_frozen_change_does_not_cover_a_later_edit_to_another_block(r
     frozen_candidate(reg)
     measure(reg, "v002", 300)
     path = reg / "lost_card" / "v002.md"
-    path.write_text(path.read_text().replace("on-screen keypad", "phone line"))  # edited after the entry was made
+    path.write_text(path.read_text().replace("on-screen keypad", "phone line"))
     with pytest.raises(ValueError):
         change_state("lost_card", "v002", "active", "r", gate=gate_for(reg, frozen_intact=False, frozen_change=REASON), root=reg)
     assert load_registry(reg).agents["lost_card"].versions["v002"].state == "candidate"
@@ -378,7 +372,7 @@ def test_a_registry_file_from_before_frozen_changes_still_loads(reg):
         v.pop("frozen_change", None), v.pop("frozen_blocks", None)
     (reg / "registry.json").write_text(json.dumps(data))
     assert load_registry(reg).agents["lost_card"].versions["v001"].frozen_change is None
-    candidate(reg)  # the next save writes the new fields
+    candidate(reg)
     assert json.loads((reg / "registry.json").read_text())["agents"]["lost_card"]["versions"]["v002"]["frozen_change"] is None
 
 
@@ -389,18 +383,16 @@ def test_lost_card_v002_keeps_every_other_frozen_block():
     assert "freeze_card" not in new[1] and "request_freeze" in new[1]
 
 
-# --- the model in the gate and in the token count (decision 0069) ------------------------------------------------------
 
 def test_committed_registry_loads_unchanged_and_active_versions_are_gated_for_the_legacy_model():
     from synapse.prompts.registry import LEGACY_MODEL, gated_models
     raw = json.loads((Path(__file__).resolve().parents[1] / "prompts" / "registry.json").read_text())
-    # entries nobody re-measured hold no per-model data; a version promoted since carries the model its gate ran on
     for e in raw["agents"].values():
         for v in e["versions"].values():
             assert v.get("model_gates", {}) == {} or v.get("token_model")
     for agent, entry in load_registry().agents.items():
         v = next((v for v in entry.versions.values() if v.state == "active"), None)
-        if v is None:  # a studio-added agent that was never active (registry._validate allows it)
+        if v is None:
             continue
         assert gated_models(v) >= {v.token_model or LEGACY_MODEL}, agent
 
@@ -412,21 +404,20 @@ def test_counted_tokens_ignores_a_count_from_another_model(reg):
     v = load_registry(reg).agents["lost_card"].versions["v001"]
     assert states.counted_tokens(v, "lost_card", text, "a") == 9
     assert states.counted_tokens(v, "lost_card", text, "b") is None
-    assert states.counted_tokens(v, "lost_card", text) is None  # the default model is not "a"
+    assert states.counted_tokens(v, "lost_card", text) is None
 
 
 def test_a_count_recorded_without_a_model_counts_for_the_legacy_model_only(reg):
     text = system_prompt("lost_card", "v001", reg).text
-    measure(reg, "v001", 7)  # the helper records no token_model, with the hash for the default model
+    measure(reg, "v001", 7)
     v = load_registry(reg).agents["lost_card"].versions["v001"]
     assert v.token_model is None and states.counted_tokens(v, "lost_card", text, "claude-haiku-5-5") == 7
     assert states.counted_tokens(v, "lost_card", text, "other") is None
-    # the same count filed under a hash for another model, with no model named, is not trusted for the legacy model
     record_measurement("lost_card", "v001", token_count=8, root=reg,
                        token_input_sha256=token_input_sha256("lost_card", text, "other"))
     v = load_registry(reg).agents["lost_card"].versions["v001"]
     assert states.counted_tokens(v, "lost_card", text, "claude-haiku-5-5") is None
-    assert states.counted_tokens(v, "lost_card", text, "other") is None  # no token_model: it counts for legacy only
+    assert states.counted_tokens(v, "lost_card", text, "other") is None
 
 
 def test_a_model_gate_count_is_used_for_that_model_and_does_not_replace_the_legacy_count(reg):
@@ -445,9 +436,9 @@ def test_promote_recomputes_tokens_ok_on_the_gates_own_model(reg):
         record_measurement("lost_card", version, token_count=n, root=reg, token_model=model,
                            token_input_sha256=token_input_sha256("lost_card", text, model))
     add_candidate("lost_card", read_raw("lost_card", "v001", reg) + "\nKeep it short.", "v001", "run-1", None, root=reg)
-    gate = gate_for(reg, model="m")  # the gate names a model that is not the default
+    gate = gate_for(reg, model="m")
     for v in ("v001", "v002"):
-        measure(reg, v, 300)  # counts exist for the default model only
+        measure(reg, v, 300)
     with pytest.raises(ValueError, match="tokens_ok"):
         change_state("lost_card", "v002", "active", "r", gate=gate, root=reg)
     for v in ("v001", "v002"):
@@ -456,7 +447,6 @@ def test_promote_recomputes_tokens_ok_on_the_gates_own_model(reg):
     assert load_registry(reg).agents["lost_card"].versions["v002"].state == "active"
 
 
-# -- a gate recorded on a candidate, released later by a person (the console's Promote) --
 
 def test_record_gate_keeps_candidate_and_the_stored_gate_promotes(reg):
     candidate(reg)
@@ -464,7 +454,7 @@ def test_record_gate_keeps_candidate_and_the_stored_gate_promotes(reg):
     v = load_registry(reg).agents["lost_card"].versions["v002"]
     assert v.state == "candidate" and v.gate["decision"] == "promote" and v.gate["cases"]
     assert states.promote_problem("lost_card", "v002", root=reg) is None
-    change_state("lost_card", "v002", "active", "release", gate=v.gate, root=reg)  # the stored copy passes the full re-check
+    change_state("lost_card", "v002", "active", "release", gate=v.gate, root=reg)
     assert load_registry(reg).agents["lost_card"].versions["v002"].state == "active"
 
 

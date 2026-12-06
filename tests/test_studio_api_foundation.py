@@ -1,4 +1,4 @@
-"""Plan 36 Task 2: the API foundation, on test routes (the real routes arrive in Tasks 3 to 6)."""
+"""The studio API foundation, on test routes."""
 import asyncio
 import threading
 import time
@@ -73,7 +73,7 @@ def _approve(call: Call):
 
 
 @h("skip")
-def _skip(call: Call):  # never asks the policy
+def _skip(call: Call):
     return Reply({"ok": True})
 
 
@@ -125,7 +125,7 @@ TEST_ROUTES = (
 
 
 class Peer:
-    """Sets the mTLS peer identity from a test header, as piece 15's layer does."""
+    """Sets the mTLS peer identity from a test header."""
 
     def __init__(self, app):
         self.app = app
@@ -251,7 +251,7 @@ def test_if_match_missing_428_stale_412(env):
 def test_if_match_pattern_checked(env):
     for bad in ('"abc"', '"1 OR 1"', '"' + "9" * 30 + '"'):
         shaped(env.put("/rev", headers={"if-match": bad}), 422)
-    shaped(env.post("/approve", headers={"if-match": '"12"'}), 422)  # a sha is 64 hex
+    shaped(env.post("/approve", headers={"if-match": '"12"'}), 422)
 
 
 def test_page_limit_clamped_and_cursor_checked(env):
@@ -306,7 +306,7 @@ def test_staff_header_from_non_gateway_peer_ignored_401(env):
     e = shaped(env.get("/read", headers={"x-peer": "studio-runner"}), 401)
     assert e["code"] == "no_staff"
     denied = [x for x in env.chain.rows if x.decision == "deny" and x.action == "studio.read"]
-    assert denied and denied[-1].subject.identity == "studio-runner"  # audited as a denied decision
+    assert denied and denied[-1].subject.identity == "studio-runner"
 
 
 def test_test_staff_refuses_unless_enabled(monkeypatch):
@@ -345,8 +345,8 @@ def test_audit_unavailable_gives_503_and_no_change(env):
 
 @pytest.mark.parametrize("method,path,kw,blocks", [
     ("post", "/n", {"json": {"title": "a"}}, lambda e: e.kind == "outcome"),
-    ("get", "/read", {"headers": {"x-test-staff": ""}}, lambda e: e.rule_id == "P29"),  # no staff subject
-    ("get", "/healthz", {"headers": {"x-peer": ""}}, lambda e: e.rule_id == "P29"),  # strict machine subject
+    ("get", "/read", {"headers": {"x-test-staff": ""}}, lambda e: e.rule_id == "P29"),
+    ("get", "/healthz", {"headers": {"x-peer": ""}}, lambda e: e.rule_id == "P29"),
 ])
 def test_a_blocked_audit_write_never_stalls_the_event_loop(env, method, path, kw, blocks):
     entered, release, waited = threading.Event(), threading.Event(), []
@@ -355,12 +355,12 @@ def test_a_blocked_audit_write_never_stalls_the_event_loop(env, method, path, kw
     def slow(event):
         if blocks(event):
             entered.set()
-            waited.append(release.wait(5))  # bound only: False means nothing released it, so the loop was stuck
+            waited.append(release.wait(5))
         write(event)
     env.chain.write = slow
 
     async def app(scope, receive, send):
-        scope["server"] = ("testserver", 80)  # ASGITransport gives no port; the gate needs the listener's
+        scope["server"] = ("testserver", 80)
         await Peer(env.app_obj)(scope, receive, send)
 
     async def run():

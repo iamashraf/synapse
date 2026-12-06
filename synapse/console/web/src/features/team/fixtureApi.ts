@@ -50,7 +50,6 @@ export function teamWire(now = Date.now()) {
 const apiError = (status: number, code: string, ref?: string) =>
   new ApiError('http', `GET /api/team/presence failed with ${String(status)}`, status, code, ref);
 
-/** The wire JSON the gateway would send. */
 export async function fixtureWire(): Promise<unknown> {
   fixtureControl.calls += 1;
   const { scenario } = fixtureControl;

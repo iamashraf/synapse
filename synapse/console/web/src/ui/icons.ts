@@ -1,6 +1,6 @@
 /**
- * The icon set (design language section 8): 24 by 24 grid, 1.5 stroke, no fills.
- * Ported from the approved mockup sprite. To swap the set, replace this one file
+ * The icon set: 24 by 24 grid, 1.5 stroke, no fills.
+ * To swap the set, replace this one file
  * and keep the names. Components reference icons by IconName only.
  */
 export const iconPaths = {

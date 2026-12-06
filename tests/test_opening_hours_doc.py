@@ -1,4 +1,4 @@
-"""A caller asking about weekend hours must be able to hear that Sunday is closed (live calls of 2026-12-03)."""
+"""A caller asking about weekend hours must be able to hear that Sunday is closed."""
 from pathlib import Path
 
 import pytest
@@ -22,6 +22,6 @@ def test_every_passage_with_saturday_hours_says_sunday_too():
 def test_a_weekend_question_ranks_the_weekend_passage_first():
     embedder = BgeEmbedder(DEFAULT_DIR)
     index = Index.build(load_corpus(DOCS, embedder.count_tokens), embedder)
-    for query in ("What are your weekend hours and what is the current loan rate?",  # the caller's words
+    for query in ("What are your weekend hours and what is the current loan rate?",
                   "what are your weekend hours", "weekend opening hours"):
         assert "We are closed on Sundays" in search(index, query, "unverified").passages[0][0].text, query

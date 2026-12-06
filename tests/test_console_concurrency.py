@@ -37,7 +37,6 @@ def reset_after_compare(monkeypatch, env, name):
     return uid
 
 
-# ---- D1: a session or password write is bound to the credential that was verified ---------------------------------
 def test_an_admin_reset_between_verify_and_session_leaves_no_session(tmp_path, monkeypatch):
     env = Env(tmp_path)
     uid = reset_after_compare(monkeypatch, env, "sam")
@@ -53,7 +52,7 @@ def test_an_admin_reset_between_verify_and_set_password_is_not_overwritten(tmp_p
     uid = reset_after_compare(monkeypatch, env, "sam")
     r = env.sup.post("/api/me/password", json={"current": PW, "new": NEW}, headers=env.sup.h)
     assert r.status_code == 401
-    assert env.app.state.ctx.users.status(uid) == "invited"  # the reset holds: no password was set over it
+    assert env.app.state.ctx.users.status(uid) == "invited"
     assert env.sup.get("/api/me").status_code == 401
 
 
@@ -71,7 +70,6 @@ def test_an_admin_reset_between_set_password_and_the_rotated_session_leaves_no_s
     assert env.sup.get("/api/me").status_code == 401 and ctx.users.status(uid) == "invited"
 
 
-# ---- D4: events are scheduled onto the loop in id order --------------------------------------------------------------
 class ShimLoop:
     """Records scheduled callbacks. The first publisher waits inside call_soon_threadsafe for the second to schedule
     first; with scheduling under the hub lock the second cannot, so the wait ends by its timeout (the passing path)."""
@@ -101,7 +99,7 @@ def test_two_publishers_are_delivered_in_id_order(live):
     pub = (lambda: hub.publish_live("call.speaking", {"id": "c1"})) if live else (lambda: hub.publish("line.bound", {"id": "c1"}))
     a, b = threading.Thread(target=pub, name="A"), threading.Thread(target=pub, name="B")
     a.start()
-    assert loop.a_in.wait(5)  # A holds id 1 and is scheduling it
+    assert loop.a_in.wait(5)
     b.start()
     a.join(5), b.join(5)
     for cb, args in loop.queued:
@@ -109,7 +107,6 @@ def test_two_publishers_are_delivered_in_id_order(live):
     assert [f.id for f in sub.drain()] == [1, 2]
 
 
-# ---- streams called straight through their route function, so a test controls when the body runs --------------------
 def route(app, path):
     flat = [s for r in app.routes for s in (r.original_router.routes if hasattr(r, "original_router") else [r])]
     return next(r.endpoint for r in flat if getattr(r, "path", None) == path)
@@ -132,7 +129,7 @@ def test_a_live_view_whose_body_never_starts_still_unsubscribes(tmp_path):
     async def go():
         resp = await route(env.app, "/api/calls/{call_id}/live")(call_id=CALL, request=request(env.app, path), who=subject(env, env.sup))
         assert hub.subs
-        await resp.background()  # the response ended before its body ran
+        await resp.background()
     asyncio.run(go())
     assert not hub.subs and not hub.streams
 
@@ -149,7 +146,7 @@ def test_events_replay_goes_out_before_a_frame_delivered_during_the_first_yield(
         body = resp.body_iterator
         assert (await anext(body)).startswith("retry")
         hub.publish("call.step", {"id": CALL})
-        await asyncio.sleep(0)  # one loop turn: the scheduled delivery runs
+        await asyncio.sleep(0)
         out = [await anext(body) for _ in range(3)]
         await body.aclose()
         await resp.background()
@@ -157,14 +154,13 @@ def test_events_replay_goes_out_before_a_frame_delivered_during_the_first_yield(
     assert asyncio.run(go()) == [1, 2, 3]
 
 
-# ---- D5: the sim stream cap is reserved before the upstream open --------------------------------------------------
 KEYPAD = "kp-" + "s3cr3t" * 4
 
 
 def test_concurrent_sim_streams_past_the_cap_get_exactly_one_429(tmp_path):
     arrived, ev = [], {}
 
-    async def handler(req):  # call-state holds every stream open until the test lets go
+    async def handler(req):
         arrived.append(req)
         if len(arrived) == 3:
             ev["all_in"].set()
@@ -181,7 +177,6 @@ def test_concurrent_sim_streams_past_the_cap_get_exactly_one_429(tmp_path):
     async def go():
         ev.update(gate=asyncio.Event(), all_in=asyncio.Event())
         tasks = [asyncio.create_task(stream(call_id=CALL, request=request(env.app, path), who=who, x_keypad_token=KEYPAD)) for _ in range(3)]
-        # before the fix all three pass the cap and reach upstream; after it the third is refused without going there
         await asyncio.wait([asyncio.create_task(ev["all_in"].wait()), *tasks], return_when=asyncio.FIRST_COMPLETED)
         ev["gate"].set()
         return await asyncio.gather(*tasks, return_exceptions=True)
@@ -190,7 +185,6 @@ def test_concurrent_sim_streams_past_the_cap_get_exactly_one_429(tmp_path):
     assert len(refused) == 1 and refused[0].status == 429 and len(arrived) == 2
 
 
-# ---- D7: a lock set while a right password was being compared stands --------------------------------------------
 def test_a_lock_set_during_a_right_passwords_compare_is_not_cleared(tmp_path, monkeypatch):
     env = Env(tmp_path)
     ctx = env.app.state.ctx
@@ -200,7 +194,7 @@ def test_a_lock_set_during_a_right_passwords_compare_is_not_cleared(tmp_path, mo
     b_in, a_failed = threading.Event(), threading.Event()
     real_check, real_fail = ctx.users.check, ctx.throttle.fail
 
-    def check(name, password):  # the right password passed the lock check, then waits in its compare for A's failure
+    def check(name, password):
         out = real_check(name, password)
         if password == PW:
             b_in.set()
@@ -219,10 +213,9 @@ def test_a_lock_set_during_a_right_passwords_compare_is_not_cleared(tmp_path, mo
     assert fresh(env).post("/api/login", json={"username": "sam", "password": "wrong password!!"}).status_code == 401
     b.join(5)
     assert got["b"].status_code == 429 and "syn_dev" not in got["b"].cookies
-    assert ctx.throttle.retry_after(str(uid), ANON) > 0  # the lock A earned is still there
+    assert ctx.throttle.retry_after(str(uid), ANON) > 0
 
 
-# ---- D2: blocking work stays off the event loop ---------------------------------------------------------------------
 def off_loop(fn):
     """Wrap a blocking call so it waits for an asyncio task to set an event. On a worker thread the loop runs the task
     at once; on the loop itself the task cannot run, so the wait times out and `blocked` says so."""
@@ -274,7 +267,7 @@ def test_two_first_views_at_once_write_one_audit_row(tmp_path, monkeypatch):
     env = calls_env(tmp_path)
     entered, gate, real = threading.Event(), threading.Event(), env.audit.write
 
-    def held(*a, **k):  # the first view's row is still being written when the second view asks
+    def held(*a, **k):
         entered.set()
         gate.wait(5)
         return real(*a, **k)
@@ -287,7 +280,7 @@ def test_two_first_views_at_once_write_one_audit_row(tmp_path, monkeypatch):
         first = asyncio.ensure_future(watcher.note(request(env.app, path), who, CALL))
         await asyncio.to_thread(entered.wait, 5)
         second = asyncio.ensure_future(watcher.note(request(env.app, path), who, CALL))
-        for _ in range(5):  # the second view runs up to its own await: no I/O lies before it
+        for _ in range(5):
             await asyncio.sleep(0)
         gate.set()
         await asyncio.gather(first, second)
@@ -300,7 +293,7 @@ def test_scrypt_runs_outside_the_write_transaction(tmp_path, monkeypatch):
     users = env.app.state.ctx.users
     locked, real = [], users_mod.make_hash
 
-    def make_hash(pw, salt=None):  # the db must be free to write while the slow hash runs
+    def make_hash(pw, salt=None):
         c = sqlite3.connect(users.path, timeout=0, isolation_level=None)
         try:
             c.execute("BEGIN IMMEDIATE")

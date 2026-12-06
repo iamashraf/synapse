@@ -19,7 +19,7 @@ def users(ranked):
 def test_the_skilled_agent_comes_before_the_unskilled_one():
     e = with_skills(esc(queued_at=NOW - 10), ("cards",))
     r = rank(e, [agent("a", idle=1.0), agent("b", skills=("cards",), idle=900.0)], {}, NOW)
-    assert users(r) == ["b"]  # before the fallback only the skilled agent is eligible
+    assert users(r) == ["b"]
 
 
 def test_after_the_fallback_the_unskilled_are_eligible_but_ranked_after_the_skilled():
@@ -33,7 +33,7 @@ def test_fewer_open_calls_wins_then_longest_idle_then_name():
     e = esc()
     agents = [agent("a", idle=500.0), agent("b", idle=100.0), agent("c", idle=100.0)]
     assert users(rank(e, agents, {"a": 2, "b": 0, "c": 0}, NOW)) == ["b", "c", "a"]
-    assert users(rank(e, agents, {}, NOW)) == ["b", "c", "a"]  # oldest idle stamp first (100, 100, 500); equal stamps by name
+    assert users(rank(e, agents, {}, NOW)) == ["b", "c", "a"]
 
 
 def test_never_ranks_a_declined_agent_or_one_who_is_not_ready_or_not_signed_in():
@@ -77,7 +77,7 @@ def test_choose_gives_a_registered_audit_reason_for_every_outcome():
            choose(esc(), [], {}, NOW)]
     assert [(c.agent_id, c.reason) for c in got] == [("a", "route skill match"), ("a", "route skill fallback"),
                                                      ("a", "route no skill needed"), (None, "route no agent")]
-    assert all(check(c.reason) == c.reason for c in got)  # registered, not replaced by "unregistered"
+    assert all(check(c.reason) == c.reason for c in got)
 
 
 def test_skill_comes_before_open_calls():

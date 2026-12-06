@@ -68,12 +68,12 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
   const emit = (event: CallerEvent) => { listeners.forEach((l) => { l(event); }); };
   let callId: string | undefined;
   let token: string | undefined; // in memory only
-  let lastSeq = -1; // the worker numbers lines from 0
-  let lastState: string | undefined; // the stream re-sends the current state after replay on every reconnect
+  let lastSeq = -1;
+  let lastState: string | undefined;
   let customerName = '';
   let identities: Promise<Map<string, { customer_id: string; card_last4: string }>> | undefined;
   let joined = false;
-  let voice = false; // true once the call has a voice leg: the keypad route takes over from chat verify
+  let voice = false;
   let room: RoomHandle | undefined;
   let closed = false;
   const abort = new AbortController();
@@ -164,7 +164,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
     } catch (error) {
       throw new TransportError(error instanceof MicDeniedError ? 'mic' : 'service', callId);
     }
-    if (isClosed()) leaveRoom(); // hung up while the browser was asking
+    if (isClosed()) leaveRoom();
     voice = true;
   };
 
@@ -181,9 +181,9 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
       if (channel === 'chat') { void follow(callId); return { ref: callId }; }
       emit({ type: 'progress', step: 1 });
       try {
-        await enter(made.livekit?.ws_url, made.token); // a voice call has no chat stream: the room is the call
+        await enter(made.livekit?.ws_url, made.token);
       } catch (error) {
-        await call(callerEndpoints.end(callId)).catch(() => undefined); // nothing started: do not leave the call open
+        await call(callerEndpoints.end(callId)).catch(() => undefined);
         throw error;
       }
       return { ref: callId };
@@ -214,7 +214,7 @@ export function createRealCaller({ fetch: doFetch = (...a) => fetch(...a), backo
       if (!voice && input.dob !== undefined) {
         const res = await post(callerEndpoints.verifyStart(callId), { customer_id: who.customer_id, dob: input.dob });
         const body = res.status === 200 ? ((await res.json().catch(() => ({}))) as { sent?: unknown } | null) : null;
-        return body?.sent === true ? { ok: false, codeSent: true } : { ok: false };  // a wrong date and a code not sent read alike
+        return body?.sent === true ? { ok: false, codeSent: true } : { ok: false };
       }
       if (!voice && input.code !== undefined) {
         const res = await post(callerEndpoints.verifyCode(callId), { code: input.code });

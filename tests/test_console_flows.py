@@ -23,9 +23,8 @@ def codes(r):
     return r.json()["error"]["code"]
 
 
-# ---- the guard on every route --------------------------------------------------------------------------------------
 G = {"graph": {}, "base": None}
-ROUTES = [  # method, path, body, roles allowed (admin always)
+ROUTES = [
     ("GET", "/api/catalogue", None, ("sup",)),
     ("GET", "/api/flows", None, ("sup",)),
     ("GET", f"/api/flows/{NAME}/versions/v001", None, ("sup",)),
@@ -51,13 +50,12 @@ def test_no_session_401_wrong_role_403_csrf_on_writes(tmp_path, method, path, bo
         else:
             assert r.status_code == 403 and codes(r) == "forbidden"
     if method != "GET":
-        r = env.admin.request(method, path, json=body)  # no X-CSRF-Token
+        r = env.admin.request(method, path, json=body)
         assert r.status_code == 403 and codes(r) == "csrf_invalid"
         assert env.admin.request(method, path, json=body, headers={"X-CSRF-Token": "wrong"}).status_code == 403
     assert env.tree() == before
 
 
-# ---- reads ---------------------------------------------------------------------------------------------------------
 def test_flow_list_shape_and_can_per_role(tmp_path):
     env = Env(tmp_path, "two")
     r = env.admin.get("/api/flows")
@@ -91,7 +89,7 @@ def test_a_damaged_lines_registry_leaves_bindings_out_and_the_list_up(tmp_path, 
     (env.root / "entrypoints.json").write_text("{ not json")
     r = env.sup.get("/api/flows")
     assert r.status_code == 200 and r.json()["items"][0]["name"] == NAME
-    assert "bindings" not in r.json()["items"][0]  # unknown, not "none": the page says it cannot list them
+    assert "bindings" not in r.json()["items"][0]
     assert "flow_lines_unreadable" in caplog.text and "not json" not in caplog.text
 
 
@@ -126,7 +124,6 @@ def test_a_damaged_version_file_is_503_not_500(tmp_path):
     assert env.admin.get("/api/flows").status_code == 503
 
 
-# ---- validate ------------------------------------------------------------------------------------------------------
 def test_validate_ok_and_coverage_and_never_stores(tmp_path):
     env = Env(tmp_path)
     r = env.admin.post("/api/flows/validate", json={"graph": example_graph()}, headers=env.admin.h)
@@ -149,7 +146,6 @@ def test_validate_reports_issues_with_severity(tmp_path):
     assert env.tree() == {}
 
 
-# ---- drafts --------------------------------------------------------------------------------------------------------
 def test_first_draft_then_second_draft_on_the_latest(tmp_path):
     env = Env(tmp_path)
     r = draft(env.admin, example_graph(), None)
@@ -205,7 +201,6 @@ def test_two_sessions_the_second_save_loses(tmp_path):
     assert sorted(p.name for p in (env.root / NAME).glob("v*.json")) == ["v002.json"]
 
 
-# ---- layout --------------------------------------------------------------------------------------------------------
 def test_layout_is_stored_beside_the_version_and_returned(tmp_path):
     env = Env(tmp_path)
     assert draft(env.admin, example_graph(), None, layout=POS).status_code == 201
@@ -253,7 +248,6 @@ def test_a_damaged_layout_file_reads_as_null(tmp_path):
     assert env.admin.get(f"/api/flows/{NAME}/versions/v001").json()["layout"] is None
 
 
-# ---- publish and reject --------------------------------------------------------------------------------------------
 def url(v="v001", act="publish"):
     return f"/api/flows/{NAME}/versions/{v}/{act}"
 
@@ -273,18 +267,17 @@ def test_publish_gates_activates_audits_and_emits(tmp_path):
         ("flows.publish", "attempt", "ok", f"{NAME}@v001", env.admin.id), ("flows.publish", "success", "ok", f"{NAME}@v001", env.admin.id)]
     last = json.loads(store._audit_lines(env.root)[-1])
     assert (last["action"], last["actor"], last["channel"]) == ("publish", f"u{env.admin.id}", "console")
-    # the stored actor stays u<id>; the list shows the console user's name to a viewer who may see that user
     assert env.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "alice"
 
 
 def test_version_by_is_a_name_only_for_a_console_actor(tmp_path):
     env = Env(tmp_path)
     store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{env.admin.id}", channel="shell", root=env.root,
-                        prompts_root=env.prompts)  # a shell user who happens to be called u<n>
+                        prompts_root=env.prompts)
     assert env.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == f"u{env.admin.id}"
     draft(env.admin, example_graph(), base_of(env))
     assert env.admin.get("/api/flows").json()["items"][0]["versions"][1]["by"] == "alice"
-    gone = Env(tmp_path / "other")  # an id this console does not have falls back to the stored actor
+    gone = Env(tmp_path / "other")
     store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor="u999", channel="console", root=gone.root, prompts_root=gone.prompts)
     assert gone.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "u999"
 
@@ -305,7 +298,7 @@ def test_a_version_by_name_runs_through_the_masker(tmp_path):
     by = me.get("/api/flows").json()["items"][0]["versions"][0]["by"]
     assert by and "12345" not in by
 
-def test_version_by_names_only_users_the_viewer_may_see(tmp_path):  # mutant: every user named (no visibility filter)
+def test_version_by_names_only_users_the_viewer_may_see(tmp_path):
     env = Env(tmp_path)
     env.app.state.ctx.users.add_user("zed", PW, "superuser")
     zed = env.session("zed")
@@ -315,8 +308,8 @@ def test_version_by_names_only_users_the_viewer_may_see(tmp_path):  # mutant: ev
 
     def by(c):
         return [v["by"] for v in c.get("/api/flows").json()["items"][0]["versions"]]
-    assert by(env.admin) == ["alice", f"u{zed.id}"]  # an admin sees themself, not a superuser (as in Users)
-    assert by(env.sup) == [f"u{env.admin.id}", f"u{zed.id}"]  # a supervisor sees neither
+    assert by(env.admin) == ["alice", f"u{zed.id}"]
+    assert by(env.sup) == [f"u{env.admin.id}", f"u{zed.id}"]
     assert by(zed) == ["alice", "zed"]
 
 
@@ -333,11 +326,11 @@ def test_publish_sha_mismatch_is_409_and_changes_nothing(tmp_path):
 def test_publish_refusal_reasons_pass_through_by_name(tmp_path):
     env = Env(tmp_path, "one")
     sha = base_of(env)["sha256"]
-    r = env.admin.post(url(), json={"sha256": sha}, headers=env.admin.h)  # already active
+    r = env.admin.post(url(), json={"sha256": sha}, headers=env.admin.h)
     assert r.status_code == 409 and codes(r) == "publish_refused"
     assert r.json()["error"]["details"] == {"reasons": ["not_a_candidate"]}
     add(env.root, env.prompts, EXAMPLE_V2)
-    (env.root / NAME / "v002.yaml").write_text(EXAMPLE)  # edited after it was recorded
+    (env.root / NAME / "v002.yaml").write_text(EXAMPLE)
     sha2 = json.loads((env.root / "registry.json").read_text())["flows"][NAME]["versions"]["v002"]["sha256"]
     r = env.admin.post(url("v002"), json={"sha256": sha2}, headers=env.admin.h)
     assert r.status_code == 409 and r.json()["error"]["details"] == {"reasons": ["file_changed"]}
@@ -374,8 +367,8 @@ def test_reject_and_its_audit_has_no_reason_text(tmp_path):
     r = env.admin.post(url(act="reject"), json={"reason": "SECRET-WORDS not good enough"}, headers=env.admin.h)
     assert r.status_code == 200 and r.json() == {"state": "rejected"}
     assert env.admin.get(f"/api/flows/{NAME}/versions/v001").json()["state"] == "rejected"
-    assert "SECRET-WORDS" in store._audit_lines(env.root)[-1].decode()  # the flow trail keeps it
-    assert "SECRET-WORDS" not in json.dumps(env.audit.rows)  # the console audit has codes only
+    assert "SECRET-WORDS" in store._audit_lines(env.root)[-1].decode()
+    assert "SECRET-WORDS" not in json.dumps(env.audit.rows)
     assert env.events == []
     again = env.admin.post(url(act="reject"), json={"reason": "again"}, headers=env.admin.h)
     assert again.status_code == 409 and again.json()["error"]["details"] == {"reasons": ["not_a_candidate"]}
@@ -388,14 +381,13 @@ def test_reject_reason_is_bounded(tmp_path, reason):
     assert r.status_code in (400, 422) and env.admin.get(f"/api/flows/{NAME}/versions/v001").json()["state"] == "candidate"
 
 
-# ---- audit ---------------------------------------------------------------------------------------------------------
 def test_audit_rows_for_draft_denied_and_refused_hold_no_graph_content(tmp_path):
     env = Env(tmp_path)
     g = example_graph(description="DISTINCTIVE-TEXT")
     draft(env.admin, g, None, layout=POS)
-    draft(env.admin, g, None)  # stale
-    draft(env.sup, g, None)  # denied
-    draft(env.admin, {**g, "start": "nowhere"}, base_of(env))  # invalid
+    draft(env.admin, g, None)
+    draft(env.sup, g, None)
+    draft(env.admin, {**g, "start": "nowhere"}, base_of(env))
     rows = env.audit.rows
     flows = [(r["actor"], r["action"], r["outcome"], r["reason"]) for r in rows if r["action"] == "flows.draft"]
     assert (env.admin.id, "flows.draft", "success", "ok") in flows
@@ -421,7 +413,6 @@ def test_audit_down_means_503_and_nothing_stored(tmp_path):
     assert env.tree() == before and env.events == []
 
 
-# ---- hostile input -------------------------------------------------------------------------------------------------
 def hostile(env, raw, path="drafts"):
     url = f"/api/flows/{NAME}/drafts" if path == "drafts" else "/api/flows/validate"
     return env.admin.post(url, headers={**env.admin.h, "content-type": "application/json"}, content=raw)
@@ -464,7 +455,7 @@ def test_a_deep_graph_to_validate_is_a_400(tmp_path):
     deep = "[" * 200000 + "]" * 200000
     raw = '{"graph": {"schema": 1, "flow": "lost_card_line", "description": "", "start": "a", "nodes": %s, "edges": []}}' % deep
     r = hostile(env, raw, "validate")
-    assert r.status_code == 400 and codes(r) == "bad_request"  # the body parser refuses it before our code runs
+    assert r.status_code == 400 and codes(r) == "bad_request"
 
 
 def test_oversize_body_is_413(tmp_path):
@@ -473,16 +464,15 @@ def test_oversize_body_is_413(tmp_path):
     assert r.status_code == 413 and codes(r) == "body_too_large"
 
 
-# ---- rate limit ----------------------------------------------------------------------------------------------------
 def test_writes_are_limited_to_30_a_minute_per_session(tmp_path):
     env = Env(tmp_path)
     seen = [env.admin.post("/api/flows/validate", json={"graph": {}}, headers=env.admin.h).status_code for _ in range(31)]
     assert seen[:30] == [200] * 30 and seen[30] == 429
     r = env.admin.post("/api/flows/validate", json={"graph": {}}, headers=env.admin.h)
     assert codes(r) == "rate_limited" and r.headers["retry-after"] == "60"
-    assert env.admin.get("/api/flows").status_code == 200  # reads are not counted
+    assert env.admin.get("/api/flows").status_code == 200
     assert env.audit.rows[-1]["reason"] == "rate_limit" and env.audit.rows[-1]["actor"] == env.admin.id
-    other = env.session("alice")  # a new session has its own count
+    other = env.session("alice")
     assert other.post("/api/flows/validate", json={"graph": {}}, headers=other.h).status_code == 200
 
 
@@ -492,12 +482,11 @@ def test_rate_limit_memory_is_bounded():
     for i in range(1000):
         assert rl.allow(f"s{i}")
     assert len(rl._hits) <= 100
-    assert rl.allow("s999") and not rl.allow("s999")  # limit 2: the earlier hit plus this one
+    assert rl.allow("s999") and not rl.allow("s999")
     t[0] = 61
     assert rl.allow("s999")
 
 
-# ---- a busy flows lock is a 409, never a 500 -------------------------------------------------------------------------
 @pytest.mark.parametrize("route", ["draft", "publish", "reject"])
 def test_a_flows_lock_timeout_is_409_with_a_fixed_reason(tmp_path, monkeypatch, route):
     from synapse.flow.lock import LockTimeout
@@ -519,7 +508,6 @@ def test_a_flows_lock_timeout_is_409_with_a_fixed_reason(tmp_path, monkeypatch, 
     assert "secret" not in json.dumps(env.audit.rows)
 
 
-# ---- every "attempt" audit row ends in exactly one terminal row ------------------------------------------------------
 def _call(env, route):
     if route == "draft":
         return draft(env.admin, example_graph(), None)
@@ -572,7 +560,7 @@ def test_an_audit_failure_while_closing_fails_closed_with_503(tmp_path, monkeypa
 
 def test_a_refused_publish_still_writes_exactly_one_terminal_row(tmp_path):
     env = Env(tmp_path, "one")
-    r = env.admin.post(url(), json={"sha256": base_of(env)["sha256"]}, headers=env.admin.h)  # already active
+    r = env.admin.post(url(), json={"sha256": base_of(env)["sha256"]}, headers=env.admin.h)
     assert r.status_code == 409 and codes(r) == "publish_refused"
     assert [(x["outcome"], x["reason"]) for x in env.audit.rows[-2:]] == [("attempt", "ok"), ("refused", "publish_refused")]
 
@@ -587,7 +575,7 @@ def test_a_failure_serialising_the_draft_closes_the_attempt_with_exactly_one_row
     class Shim:
         @staticmethod
         def dumps(*a, **k):
-            if k.get("indent") == 2:  # the document serialisation
+            if k.get("indent") == 2:
                 raise RuntimeError("/secret/path detail")
             return json.dumps(*a, **k)
     env = Env(tmp_path)
@@ -618,7 +606,7 @@ def test_a_registry_fault_after_the_publish_commits_is_still_a_200_with_one_succ
     assert r.status_code == 200 and r.json()["state"] == "active" and "secret" not in r.text
     assert _terminals(env, "flows.publish") == [("attempt", "ok"), ("success", "ok")]
     assert [k for k, _ in env.events] == ["flow.published"]
-    state["done"] = False  # the fault is over: the version really is active
+    state["done"] = False
     assert env.admin.get(f"/api/flows/{NAME}/versions/v001").json()["state"] == "active"
 
 
@@ -660,5 +648,5 @@ def test_a_draft_hash_failure_closes_the_attempt_and_writes_no_success_row(tmp_p
     r = draft(env.admin, example_graph(), None)
     assert r.status_code == 500 and "secret" not in r.text
     assert _terminals(env, "flows.draft") == [("attempt", "ok"), ("error", "upstream_down")]
-    assert store._read_registry(env.root, missing_ok=True).flows == {}  # nothing was stored
+    assert store._read_registry(env.root, missing_ok=True).flows == {}
     assert "secret" not in json.dumps(env.audit.rows)

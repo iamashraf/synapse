@@ -79,8 +79,8 @@ def test_from_graph_view_refuses_malformed_views():
         with pytest.raises(FlowFormatError):
             from_graph_view(v)
 
-    broken(lambda v: v["nodes"].append(dict(v["nodes"][0])))  # duplicate node id
-    broken(lambda v: v["edges"].append(dict(v["edges"][0], to="bye")))  # second edge on one event
+    broken(lambda v: v["nodes"].append(dict(v["nodes"][0])))
+    broken(lambda v: v["edges"].append(dict(v["edges"][0], to="bye")))
     broken(lambda v: v["edges"].append({"from": "ghost", "event": "x", "to": "bye"}))
     broken(lambda v: v["nodes"][0].update(on={"timeout": "bye"}))
     broken(lambda v: v.pop("start"))
@@ -95,7 +95,7 @@ def test_body_of_round_trip_keeps_the_original_body():
     from flow_fixtures import example_data
     from synapse.flow.graphview import body_of
     data = example_data()
-    del data["steps"]["freeze_confirm"]["timeout_s"]  # a default the author left out
+    del data["steps"]["freeze_confirm"]["timeout_s"]
     data["steps"]["lost_card"]["on"].pop("timeout")
     doc = mutate(lambda d: d.update(data))
     assert body_of(from_graph_view(graph_view(doc))) == data

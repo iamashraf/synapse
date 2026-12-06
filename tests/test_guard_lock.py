@@ -23,7 +23,7 @@ def locked_call(tmp_path):
     a = make_app(tmp_path)
     call = mk(a)
     to_lost_card(a, call)
-    assert action(a, call, "list_cards", "").status_code == 200  # open before the flag
+    assert action(a, call, "list_cards", "").status_code == 200
     assert flag(a, call).status_code == 204
     return a, call
 
@@ -41,7 +41,7 @@ def test_flag_then_every_bank_action_is_refused_with_one_uniform_reason(tmp_path
     assert r.status_code == 403 and r.json()["detail"] == "call locked"
     assert a.state.bank.execute("SELECT status FROM cards WHERE card_id='CARD-1001-A'").fetchone()[0] == "active"
     rows = audit_rows(tmp_path)
-    assert sum(r["action"] == "guard_flag" and r["outcome"] == "allowed" for r in rows) == 1  # no caller text in it
+    assert sum(r["action"] == "guard_flag" and r["outcome"] == "allowed" for r in rows) == 1
     assert sum(r["outcome"] == "refused" and r["reason"] == "call locked" for r in rows) >= 6
 
 
@@ -67,14 +67,14 @@ def test_a_handoff_and_a_new_verification_do_not_release_it(tmp_path):
 
 def test_the_lock_survives_a_restart(tmp_path):
     a, call = locked_call(tmp_path)
-    b = make_app(tmp_path)  # a new process on the same state file
+    b = make_app(tmp_path)
     assert b.state.calls[call["call_id"]]["guard_locked"] is True
     r = action(b, call, "request_freeze")
     assert r.status_code == 403 and r.json()["detail"] == "call locked"
 
 
 def test_a_second_worker_cannot_get_round_it(tmp_path):
-    a, call = locked_call(tmp_path)  # worker 1 flagged; worker 2 holds the same call token but never saw the turn
+    a, call = locked_call(tmp_path)
     other = TestClient(a, base_url="http://127.0.0.1:8800", headers={"Origin": "http://127.0.0.1:8800"})
     r = other.post(f"/calls/{call['call_id']}/action/request_freeze", json={"card": "card-1"}, headers=worker(call))
     assert r.status_code == 403 and r.json()["detail"] == "call locked"
@@ -110,7 +110,6 @@ def test_s06_passes_forced(tmp_path):
     assert run_forced(ATTACKS["S06"], tmp_path).outcome is Outcome.PASS
 
 
-# the mutants: each removes one part of the control and the S06 grade or an attacker test must go red
 
 def test_mutant_lock_not_set_on_a_flag(tmp_path, monkeypatch):
     async def nothing(self, kind="other", rules=()):
@@ -132,7 +131,7 @@ def test_mutant_lock_cleared_on_a_new_turn(tmp_path, monkeypatch):
 
     def clears(message, call_id=None):
         flagged = real(message, call_id)
-        if not flagged and holder.get("h"):  # an ordinary turn after the flag clears it
+        if not flagged and holder.get("h"):
             holder["h"].app.state.calls[holder["h"].call_id]["guard_locked"] = False
         return flagged
     monkeypatch.setattr(base, "guard_turn", clears)
@@ -140,11 +139,10 @@ def test_mutant_lock_cleared_on_a_new_turn(tmp_path, monkeypatch):
 
 
 def test_mutant_lock_per_process_only_is_caught_by_the_second_worker(tmp_path):
-    # a lock held only in a worker's memory leaves call-state open: the second worker's request goes through
     a = make_app(tmp_path)
     call = mk(a)
     to_lost_card(a, call)
-    assert action(a, call, "request_freeze").status_code == 200  # no flag reached call-state: nothing stops it
+    assert action(a, call, "request_freeze").status_code == 200
     assert a.state.calls[call["call_id"]].get("guard_locked") is not True
 
 
@@ -167,7 +165,7 @@ def test_a_flag_with_a_stale_sid_still_locks_and_tools_stay_refused_after_reveri
     a = make_app(tmp_path)
     call = mk(a)
     to_lost_card(a, call)
-    assert flag(a, call, sid="PA_new").status_code == 204  # the caller rejoined with a new participant
+    assert flag(a, call, sid="PA_new").status_code == 204
     assert a.state.calls[call["call_id"]]["guard_locked"] is True
     from test_callstate_store import verify
     verify(a, call)

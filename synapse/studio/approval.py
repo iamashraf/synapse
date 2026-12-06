@@ -1,8 +1,8 @@
 """Who must sign a change, and whether the signature rows meet that rule. Pure: no store, no clock, no environment.
 
-The release policy (owner 2026-11-29) is mode `second_person`: a low-risk (R0) change goes live with one admin and
-a step-up; a high-risk (R1) change also needs one approval by a person who is none of its authors. Nothing here knows the
-studio: any versioned object (a prompt release, a flow publish) can judge its rows with `required_signers` and `satisfied`."""
+The release policy is mode `second_person`: a low-risk (R0) change goes live with one admin and a step-up; a high-risk
+(R1) change also needs one approval by a person who is none of its authors. Nothing here knows the studio: any
+versioned object (a prompt release, a flow publish) can judge its rows with `required_signers` and `satisfied`."""
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal

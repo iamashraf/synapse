@@ -12,7 +12,7 @@ FNS = TEXT[TEXT.index("compose() {"):TEXT.index("demo_banner()")] + TEXT[TEXT.in
 def run(tmp_path, call="studio", mtls="0"):
     root = tmp_path / "root"
     (root / ".venv" / "bin").mkdir(parents=True, exist_ok=True)
-    py = root / ".venv" / "bin" / "python"  # stands in for audit_verify keygen: makes the key folder
+    py = root / ".venv" / "bin" / "python"
     py.write_text('#!/bin/sh\nmkdir -p "$4"\n')
     py.chmod(0o755)
     b = tmp_path / "bin"
@@ -32,7 +32,7 @@ def test_token_created_0600_never_printed_and_kept(tmp_path):
     assert t not in r.stdout + r.stderr
     assert tok.parent.stat().st_mode & 0o777 == 0o700
     r2, _ = run(tmp_path)
-    assert tok.read_text().strip() == t  # rerun never rotates
+    assert tok.read_text().strip() == t
     assert t not in r2.stdout + r2.stderr
 
 
@@ -43,16 +43,16 @@ def test_gateway_token_made_0600_distinct_never_printed_and_kept(tmp_path):
     assert re.fullmatch(r"[0-9a-f]{48}", g) and (gw.stat().st_mode & 0o777) == 0o600
     assert g != tok.read_text().strip() and g not in r.stdout + r.stderr
     run(tmp_path)
-    assert gw.read_text().strip() == g  # rerun never rotates
+    assert gw.read_text().strip() == g
 
 
 def test_studio_is_additive_up_only(tmp_path):
     r, _ = run(tmp_path)
     log = (tmp_path / "podman.log").read_text()
     assert "--profile studio-assistant up -d --no-deps studio studio-assistant" in log
-    body = TEXT[TEXT.index("\nstudio() {"):TEXT.index("\n}", TEXT.index("\nstudio() {"))]  # the function only
+    body = TEXT[TEXT.index("\nstudio() {"):TEXT.index("\n}", TEXT.index("\nstudio() {"))]
     assert "down" not in body and "volume rm" not in body and " -v" not in body
-    assert "mtls_prepare" not in log  # STACK_MTLS=0: plain path
+    assert "mtls_prepare" not in log
 
 
 def test_mtls_prepares_certificates_first(tmp_path):
@@ -72,7 +72,7 @@ def test_knowledge_read_token_made_0600_never_printed_kept_and_not_in_the_studio
     assert re.fullmatch(r"[0-9a-f]{48}", t) and (f.stat().st_mode & 0o777) == 0o600 and f.parent.stat().st_mode & 0o777 == 0o700
     assert t not in r.stdout + r.stderr and not tok.parent.exists()
     run(tmp_path, call="ensure_knowledge_read_token")
-    assert f.read_text().strip() == t   # never rotated
+    assert f.read_text().strip() == t
 
 
 def test_every_stack_path_that_runs_compose_makes_the_knowledge_token():
@@ -91,7 +91,7 @@ def test_knowledge_write_token_made_0600_never_printed_kept_and_not_the_read_tok
     assert re.fullmatch(r"[0-9a-f]{48}", w) and w != rd and ((d / "write_token").stat().st_mode & 0o777) == 0o600
     assert w not in r.stdout + r.stderr
     run(tmp_path, call="ensure_knowledge_write_token")
-    assert (d / "write_token").read_text().strip() == w   # never rotated
+    assert (d / "write_token").read_text().strip() == w
 
 
 def test_every_stack_path_that_runs_compose_makes_the_knowledge_write_token():

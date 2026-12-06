@@ -48,7 +48,7 @@ def test_risk_new_agent_is_r1():
     assert risk_of("agent", None, AGENT) == "R1"
 
 
-def test_risk_new_flow_is_r0():  # owner 2026-11-29: flows are deterministic and tested, one admin
+def test_risk_new_flow_is_r0():
     assert risk_of("flow", None, FLOW) == "R0"
 
 
@@ -112,8 +112,8 @@ def test_the_table_decides_and_an_edit_applies_without_code_changes(tmp_path, mo
     t.write_text('{"flow.new": "R1", "flow.edit": "R0", "agent.new": "R0"}')
     assert risk_of("flow", None, FLOW) == "R1" and risk_of("agent", None, AGENT) == "R0"
     assert risk_of("flow", FLOW, mod(FLOW, start="s2")) == "R0"
-    assert risk_of("guardrail", GUARD, mod(GUARD, screen="standard")) == "R1"  # a missing key is R1
-    assert risk_of("guardrail", GUARD, mod(GUARD, title="n")) == "R0"  # no gated change is R0 whatever the table says
+    assert risk_of("guardrail", GUARD, mod(GUARD, screen="standard")) == "R1"
+    assert risk_of("guardrail", GUARD, mod(GUARD, title="n")) == "R0"
 
 
 @pytest.mark.parametrize("text", ["not json", "[]", '{"flow.new": "R2", "flow.edit": 0}', ""])
@@ -132,7 +132,7 @@ def test_shipped_table_is_single_person_for_every_change_type():
     assert set(shipped.values()) == {"R0"} and len(shipped) == 15
 
 
-def test_a_missing_key_still_fails_closed(tmp_path, monkeypatch):  # the interface stays so the table can be tightened later
+def test_a_missing_key_still_fails_closed(tmp_path, monkeypatch):
     t = tmp_path / "t.json"
     t.write_text('{"agent.new": "R0"}')
     monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", t)

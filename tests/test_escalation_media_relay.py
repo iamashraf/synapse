@@ -1,4 +1,4 @@
-"""The worker relays 'the staff audio track was published' to call-state (voice-live-relay-r): the route, its policy row and the worker's trigger."""
+"""The worker relays 'the staff audio track was published' to call-state: the route, its policy row and the worker's trigger."""
 import asyncio
 from types import SimpleNamespace
 
@@ -44,7 +44,7 @@ def state(w, eid):
 def test_owner_track_published_goes_live_and_is_idempotent(w):
     cid, eid = connecting(w)
     assert post(w, cid, worker(w, cid)).json() == {"state": "live"} and state(w, eid) == "live"
-    assert post(w, cid, worker(w, cid)).json() == {"state": "live"}  # a repeated event changes nothing
+    assert post(w, cid, worker(w, cid)).json() == {"state": "live"}
 
 
 def test_repeat_does_not_add_directives(w):
@@ -66,7 +66,7 @@ def test_worker_of_another_call_cannot_mark_this_one_live(w):
     cid, eid = connecting(w)
     other = w.c.post("/calls").json()["call_id"]
     assert post(w, cid, worker(w, other)).status_code == 403
-    assert post(w, other, worker(w, other)).status_code in (409,)  # its own call has no escalation
+    assert post(w, other, worker(w, other)).status_code in (409,)
     assert state(w, eid) == "connecting"
 
 
@@ -102,7 +102,6 @@ def test_tls_and_policy_row_allow_only_the_agent_identity():
     assert len(rows) == 1 and rows[0].identities == AGENTS and "bound_to_call" in rows[0].conditions
 
 
-# the worker side: which participants count, and what it posts
 def pub(kind):
     return SimpleNamespace(kind=kind)
 
@@ -146,7 +145,7 @@ def test_staff_reconnect_within_grace_cancels_the_handback(w):
     post(w, cid, worker(w, cid))
     post(w, cid, worker(w, cid), event="participant_left")
     assert w.app.state.escalation.store.get(eid).media_lost_since is not None
-    post(w, cid, worker(w, cid))  # the staff track is back
+    post(w, cid, worker(w, cid))
     assert w.app.state.escalation.store.get(eid).media_lost_since is None
     w.t += 60
     w.app.state.escalation.tick()
@@ -162,7 +161,7 @@ def test_repeat_writes_no_second_live_row(w):
 
 @pytest.mark.parametrize("end", ["hand_back", "end_call"])
 def test_the_owner_leaving_after_the_escalation_closed_is_a_quiet_no_op(w, end):
-    """Live calls 242782da and da7f55f2: the person handed back or ended the call, then left the room; the worker's relay of that
+    """The person handed back or ended the call, then left the room; the worker's relay of that
     leave was refused (409) and wrote an error row on every normal hand-back and end. Someone else's leave is still refused."""
     cid, eid = connecting(w)
     post(w, cid, worker(w, cid))
@@ -171,4 +170,4 @@ def test_the_owner_leaving_after_the_escalation_closed_is_a_quiet_no_op(w, end):
     r = post(w, cid, worker(w, cid), event="participant_left")
     assert r.status_code == 200 and r.json() == {"state": None}
     assert [x["reason"] for x in w.rows() if x["action"] == "escalation.media"][-1] == "ok"
-    assert post(w, cid, worker(w, cid)).status_code == 409  # a track after the end moves nothing either
+    assert post(w, cid, worker(w, cid)).status_code == 409

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, type ComponentProps } from 'react';
 import './Field.css';
 
-// shortcut: only the sign-in screen needs a combobox before any route loads; it fetches the chunk instead of preloading ~18 KB gz for everyone. Use Autocomplete everywhere else.
+// Only the sign-in screen needs a combobox before any route loads; everywhere else use Autocomplete.
 const Real = lazy(() => import('./Autocomplete').then((m) => ({ default: m.Autocomplete })));
 
 type Props = ComponentProps<typeof Real>;

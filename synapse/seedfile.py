@@ -22,8 +22,8 @@ class SeedFileError(Exception):
     pass
 
 
-LOCK_TIMEOUT = 5.0  # seconds a writer waits for the lock before giving up
-_INPLACE_ERRNOS = (errno.EBUSY, errno.EXDEV, errno.EPERM)  # replace refused: a single-file bind mount
+LOCK_TIMEOUT = 5.0
+_INPLACE_ERRNOS = (errno.EBUSY, errno.EXDEV, errno.EPERM)
 
 
 class _Replaced(Exception):
@@ -32,7 +32,7 @@ class _Replaced(Exception):
 
 def _check_fd(fd: int) -> None:
     st = os.fstat(fd)
-    if st.st_nlink == 0:  # not a hard link: our inode was replaced, so _open starts over on the path
+    if st.st_nlink == 0:
         raise _Replaced
     if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o600:
         raise SeedFileError("the seed file must be a regular file you own with mode 0600")
@@ -82,7 +82,7 @@ def _open(path: Path, create: bool) -> int:
             else:
                 raise SeedFileError("the seed file does not exist")
         except FileExistsError:
-            continue  # created by someone else since the lstat
+            continue
         except FileNotFoundError:
             if exists:
                 continue
@@ -98,7 +98,7 @@ def _open(path: Path, create: bool) -> int:
                 same = False
             if same:
                 return fd
-        except _Replaced:  # falls through to the close below and a new open of the path
+        except _Replaced:
             pass
         except BaseException:
             os.close(fd)
@@ -148,7 +148,7 @@ def _in_place(fd: int, data: bytes, old: bytes) -> None:
             pass
         if isinstance(e, Exception):
             raise SeedFileError("the seed file could not be written") from None
-        raise  # Ctrl-C or a cancel stays what it is: rolled back, never reported as a write failure
+        raise
 
 
 def _write(fd: int, path: Path, text: str) -> None:
@@ -183,7 +183,7 @@ def _write(fd: int, path: Path, text: str) -> None:
             pass
         if isinstance(e, Exception):
             raise SeedFileError("the seed file could not be written") from None
-        raise  # Ctrl-C or a cancel stays what it is
+        raise
     try:
         dfd = os.open(path.parent, os.O_RDONLY)
         try:
@@ -191,7 +191,7 @@ def _write(fd: int, path: Path, text: str) -> None:
         finally:
             os.close(dfd)
     except OSError:
-        pass  # the rename is done; a directory fsync that fails changes nothing we can undo
+        pass
 
 
 def _clean(v: str) -> str:
@@ -207,7 +207,7 @@ def _block(name: str, entries) -> str:
 
 
 def write_section(path: Path, name: str, entries: list[tuple[str, str, str]]) -> None:
-    block = _block(name, entries)  # validated before anything is opened or created
+    block = _block(name, entries)
     fd = _open(path, create=True)
     try:
         parts, done, out = _split(_read(fd)), False, []

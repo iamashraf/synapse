@@ -51,7 +51,7 @@ def test_the_first_view_in_a_session_is_audited_once(env):
     for _ in range(3):
         assert env.agent.get("/api/agent/calls").status_code == 200
     assert rows(env) == [("agent.calls_read", "success", "ok")]
-    env.session("ann").get("/api/agent/calls")  # a new session: its first view
+    env.session("ann").get("/api/agent/calls")
     assert len(rows(env)) == 2
 
 

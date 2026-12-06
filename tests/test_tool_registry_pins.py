@@ -15,7 +15,6 @@ def test_catalogue_sha_is_pinned():
     assert CATALOGUE_SHA == "a3e6ccbfdebd944ab4063f25e5472322dfee7236b597900cda77f1073b3e8bb3"
 
 
-# Every version in the committed flows/registry.json at 1d652988a.
 COMMITTED = {
     ("lost_card_line", "v001"): "0835e72fc58338e9ca0720897ea2d5df1692cae4be39c78f21ad2c723a8df2b2",
     ("lost_card_line", "v002"): "fb43b1f320792e133a03532a816a7b1ded85f83e8f19a7b10977d5ca920d3232",

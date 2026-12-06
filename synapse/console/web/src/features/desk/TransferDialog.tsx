@@ -9,7 +9,6 @@ const LIMIT_MS = 60_000;
 
 interface TransferDialogProps {
   readonly open: boolean;
-  /** The escalation this agent holds. */
   readonly eid: string;
   readonly onClose: () => void;
   /** The call has ended, as the desk knows it: a refused queue read then says so. */
@@ -45,7 +44,7 @@ export function TransferDialog({ open, eid, ended = false, onClose, onTransferre
     const timer = setTimeout(reset, LIMIT_MS);
     return () => { clearTimeout(timer); };
   }, [kind, reset]);
-  useEffect(() => { if (!open && kind === 'failed') reset(); }, [open, kind, reset]); // a refusal is cleared when the dialog closes, never while it is showing
+  useEffect(() => { if (!open && kind === 'failed') reset(); }, [open, kind, reset]);
 
   /** Where the call really is, after an answer that was lost: if it moved, the desk goes to wrap-up. */
   const reconcile = () => {
@@ -91,7 +90,6 @@ function TransferForm({ eid, ended, problem, lockedQid, pending, onSubmit, onClo
   const qid = lockedQid ?? picked;
   const chosen = queues.find((q) => q.qid === qid && q.open && q.staffed);
 
-  // The first control gets focus once the queues are there (the dialog itself opens on Keep the call while they load).
   const loaded = targets.isSuccess;
   useEffect(() => { if (loaded) first.current?.focus(); }, [loaded]);
 
@@ -102,7 +100,7 @@ function TransferForm({ eid, ended, problem, lockedQid, pending, onSubmit, onClo
   if (targets.isPending) {
     list = <SkeletonRows label={m.transfer.loading} rows={3} columns={[30, 20]} />;
   } else if (targets.isError) {
-    const early = isApiError(targets.error) && targets.error.status === 409; // the call is not (or no longer) live for this agent
+    const early = isApiError(targets.error) && targets.error.status === 409;
     const text = early ? (ended ? m.transfer.ended : m.transfer.notConnected) : m.transfer.loadFailed;
     list = <ErrorState title={text.title} onRetry={() => { void targets.refetch(); }}>{text.body}</ErrorState>;
   } else if (queues.length === 0) {

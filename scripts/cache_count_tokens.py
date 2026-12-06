@@ -16,7 +16,7 @@ from synapse.specialists import FRONT_DOOR, names
 from synapse.studio.assistant.__main__ import _prompt as studio_prompt
 from synapse.studio.assistant.quoting import system_preamble
 
-MIN_TOKENS = 512  # haiku-5-5 and sonnet-5-5, docs build-with-claude/prompt-caching, 2026-11-22
+MIN_TOKENS = 512
 
 
 def _judge_tool(name: str, model) -> dict:
@@ -28,7 +28,7 @@ def sites() -> list[tuple[str, str, str, list[dict], str]]:
     out = []
     for a in sorted(names() | {FRONT_DOOR}):
         out.append((f"voice/{a}", "voice", system_prompt(a).text, tool_schemas(a), "full tool set; a step sends a subset"))
-    for o in sorted(OBSERVERS):  # v001: the worktree registry has no active observer version
+    for o in sorted(OBSERVERS):
         out.append((f"observer/{o}", "observer", system_prompt(o, "v001").text, tool_schemas(o), "v001"))
     sa = system_preamble(studio_prompt())
     out.append(("builder/studio_assistant", "builder", sa, tool_schemas("studio_assistant"), "haiku default"))

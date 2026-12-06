@@ -1,4 +1,4 @@
-"""Supervisor take-over in call-state (CC-05): role gate, one refusal for any call it cannot take, rate limit,
+"""Supervisor take-over in call-state: role gate, one refusal for any call it cannot take, rate limit,
 the taker's presence, token and room, audit, and what the taker and the previous person can do afterwards."""
 import time
 
@@ -38,7 +38,7 @@ def test_a_supervisor_takes_a_live_voice_call_and_gets_the_accept_handoff(w):
     p = eng.store.presence("sue")
     assert (p.state, p.display_name, p.team) == ("on_call", "Sue", "Cards")
     assert (eng.store.get(eid).owner, eng.store.presence("ann").state) == ("sue", "wrap_up")
-    assert (f"call-{cid}", "agent-human-ann") in w.lk.removed  # the previous person leaves the room
+    assert (f"call-{cid}", "agent-human-ann") in w.lk.removed
 
 
 def test_a_failed_room_removal_still_hands_over(w):
@@ -60,7 +60,7 @@ def test_a_chat_take_over_carries_the_history_and_no_token(w):
     assert r.status_code == 200, r.text
     b = r.json()
     assert b["kind"] == "chat" and b["token"] is None and "history" in b and b["state"] == "live"
-    assert w.lk.removed == []  # a chat has no room to leave
+    assert w.lk.removed == []
 
 
 def test_every_call_it_cannot_take_gets_one_answer(w):
@@ -68,16 +68,16 @@ def test_every_call_it_cannot_take_gets_one_answer(w):
     junk = take(w, "not-an-id")
     gone = w.c.post("/calls").json()
     assert w.c.post(f"/calls/{gone['call_id']}/end", headers={"X-Keypad-Token": gone["keypad_token"]}).status_code == 200
-    ai_only = take(w, gone["call_id"])  # an ended call with no escalation (a live AI-only call can be taken: R21)
-    live = new_call(w, human=True)  # before the queued one: the router must not offer ann the queued call instead
+    ai_only = take(w, gone["call_id"])
+    live = new_call(w, human=True)
     queued = new_call(w)
-    w.app.state.escalation.trigger(queued, "front_door", "caller_request", "asked_for_person")  # ann is on a call: it waits
+    w.app.state.escalation.trigger(queued, "front_door", "caller_request", "asked_for_person")
     assert w.app.state.escalation.store.open_escalation_of(queued).state == "queued"
     not_live = take(w, queued)
     assert take(w, live, user="tom").status_code == 200
-    err(take(w, live, user="tom"), 409, "take_over_busy")  # tom owns it now: busy, its own line
-    same(take(w, live, user="tom"), take(w, "f" * 32, user="tom"), take(w, "x", user="tom"))  # busy says nothing about the call
-    owned = take(w, live, user="ann")  # ann is in wrap-up: busy too
+    err(take(w, live, user="tom"), 409, "take_over_busy")
+    same(take(w, live, user="tom"), take(w, "f" * 32, user="tom"), take(w, "x", user="tom"))
+    owned = take(w, live, user="ann")
     err(owned, 409, "take_over_busy")
     status, body = same(unknown, junk, ai_only, not_live)
     assert status == 409 and body["code"] == "take_over_refused"
@@ -97,14 +97,14 @@ def test_take_overs_are_rate_limited_per_supervisor(w, monkeypatch):
     for _ in range(5):
         err(take(w, "f" * 32), 409, "take_over_refused")
     err(take(w, "f" * 32), 429, "take_over_rate_limited")
-    err(take(w, "f" * 32, user="tom"), 409, "take_over_refused")  # per supervisor
+    err(take(w, "f" * 32, user="tom"), 409, "take_over_refused")
     now[0] += 61
     err(take(w, "f" * 32), 409, "take_over_refused")
 
 
 def test_a_bad_body_is_refused(w):
     for body in ({"display_name": "x" * 65}, {"team": "x" * 33}, {"extra": 1}):
-        assert take(w, "f" * 32, body=body).status_code == 422  # the staff routes' validation answer
+        assert take(w, "f" * 32, body=body).status_code == 422
 
 
 def test_one_audit_row_per_take_over_and_per_refusal(w):
@@ -132,8 +132,8 @@ def test_the_previous_persons_late_save_never_touches_the_taken_call(w):
     eng = w.app.state.escalation
     eid = eng.store.open_escalation_of(cid).eid
     assert take(w, cid).status_code == 200
-    eng.media_ok(cid)  # the room saw agent-human-sue join (the worker's relay)
-    for _ in range(14):  # ann's wrap-up runs out while she beats
+    eng.media_ok(cid)
+    for _ in range(14):
         w.t += 10
         w.c.post("/staff/heartbeat", headers=w.h())
         w.c.post("/staff/heartbeat", headers=w.h("sue"))
@@ -149,10 +149,10 @@ def test_the_taker_hands_back_to_the_ai_then_saves_the_wrap_up_and_goes_offline(
     eng = w.app.state.escalation
     eid = eng.store.open_escalation_of(cid).eid
     assert take(w, cid).status_code == 200
-    assert w.c.get("/staff/escalations/mine", headers=w.h("sue")).json()["open"]["eid"] == eid  # the desk restores the call
+    assert w.c.get("/staff/escalations/mine", headers=w.h("sue")).json()["open"]["eid"] == eid
     r = w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h("sue"))
     assert r.status_code == 200, r.text
-    assert eng.mode(cid) == "active" and w.app.state.ctx.fresh(cid)["state"] != "ended"  # the call stays open with the AI
+    assert eng.mode(cid) == "active" and w.app.state.ctx.fresh(cid)["state"] != "ended"
     assert eng.store.presence("sue").state == "wrap_up"
     r = w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h("sue"))
     assert r.json() == {"state": "offline", "disposition": "resolved"}
@@ -182,7 +182,7 @@ def test_an_in_time_save_after_a_take_over_writes_nothing_and_its_row_names_no_c
     assert w.c.post("/staff/wrapup", json={"disposition": "resolved"}, headers=w.h()).status_code == 200
     w.t += 1
     cid = new_call(w, human=True)
-    assert take(w, cid).status_code == 200  # ann goes to wrap-up, owning no row of this call
+    assert take(w, cid).status_code == 200
     r = w.c.post("/staff/wrapup", json={"disposition": "no_answer"}, headers=w.h())
     assert r.status_code == 200 and eng.store.last_of_call(first).outcome == "resolved"
     eid = eng.store.last_of_call(first).eid
@@ -199,7 +199,6 @@ def test_a_late_save_row_names_the_row_it_wrote(w):
     assert wrapup_rows(w) == [("ok", cid, f"esc:{eid}")]
 
 
-# --- the taker's own monitor (fix round 2, item 4)
 
 
 def monitoring(w, cid, mode="whisper", user="sue"):
@@ -220,7 +219,7 @@ def test_a_taker_who_was_whispering_leaves_both_rooms_as_a_monitor_and_frees_the
     assert take(w, cid).status_code == 200
     assert {(f"call-{cid}", ident), (f"call-{cid}-aside", ident)} <= set(w.lk.removed)
     from tests.test_staff_listen import mon
-    assert [mon(w, cid, "listen", user=u).status_code for u in ("bob", "cat")] == [200, 200]  # sue's slot is free: two others fit
+    assert [mon(w, cid, "listen", user=u).status_code for u in ("bob", "cat")] == [200, 200]
 
 
 def test_the_takers_late_stop_and_renew_are_answered_ok_and_bring_nothing_back(w):
@@ -228,13 +227,13 @@ def test_the_takers_late_stop_and_renew_are_answered_ok_and_bring_nothing_back(w
     monitoring(w, cid)
     assert take(w, cid).status_code == 200
     removed = len(w.lk.removed)
-    assert renew(w, cid).status_code == 200  # the page's lease tick after the move: no error shown
+    assert renew(w, cid).status_code == 200
     from tests.test_staff_listen import mon
-    assert mon(w, cid, None, method="delete").status_code == 200  # its own stop on leaving the page
-    assert len(w.lk.removed) == removed  # nothing more to remove: the stop found no monitor
+    assert mon(w, cid, None, method="delete").status_code == 200
+    assert len(w.lk.removed) == removed
     w.t += 1
     w.app.state.escalation.sweep_monitors()
-    assert [mon(w, cid, "listen", user=u).status_code for u in ("bob", "cat")] == [200, 200]  # the renew resurrected no slot
+    assert [mon(w, cid, "listen", user=u).status_code for u in ("bob", "cat")] == [200, 200]
 
 
 def test_a_failed_monitor_removal_still_hands_over_and_the_sweep_removes_it_later(w):
@@ -252,5 +251,5 @@ def test_a_refused_take_over_leaves_the_monitor_as_it_was(w):
     cid = new_call(w, human=True)
     ident = monitoring(w, cid, mode="listen")
     assert take(w, cid, role="agent").status_code == 403
-    assert take(w, "f" * 32).status_code == 409  # another call: this monitor is untouched
+    assert take(w, "f" * 32).status_code == 409
     assert renew(w, cid).status_code == 200 and all(i != ident for _, i in w.lk.removed)

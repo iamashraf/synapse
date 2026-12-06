@@ -5,7 +5,7 @@ from collections.abc import Callable
 from synapse.knowledge.index import STOPWORDS
 from synapse.knowledge.passages import _render, _units
 
-PASSAGE_TOKEN_CAP = 160   # starting value; measure it and set the final one
+PASSAGE_TOKEN_CAP = 160
 
 
 def _words(text: str) -> set[str]:

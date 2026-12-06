@@ -22,7 +22,7 @@ def test_query_helpers():
     assert len(search_query("word " * 100)) <= 300 and not search_query("x " * 200).endswith(" ")
     assert search_query("  a \n  b  ") == "a b"
     assert is_ack("Thanks, that's all.") and is_ack("ok") and not is_ack("thanks, what's the ISA rate")
-    assert not is_ack("") and not is_ack("ok thanks that is all you got it much")   # more than 5 words
+    assert not is_ack("") and not is_ack("ok thanks that is all you got it much")
 
 
 def test_farewell_is_an_ack_that_finishes_the_call():
@@ -45,13 +45,13 @@ def test_superseded_removed_unless_past():
 
 def test_numbering_continues_and_passages_live_one_reply():
     s = Sources()
-    p = s.number([psg("a#0"), psg("b#0")])                     # prefetch: numbered, not yet in a reply
+    p = s.number([psg("a#0"), psg("b#0")])
     s.new_reply({x["n"]: x for x in p.shown}); old = s.reply
-    t = s.add_to_reply([psg("c#0")])                           # tool search in the same reply
+    t = s.add_to_reply([psg("c#0")])
     assert [x["n"] for x in p.shown] == [1, 2] and [x["n"] for x in t.shown] == [3] and set(s.reply) == {1, 2, 3}
     s.new_reply()
-    assert s.reply == {} and set(old) == {1, 2, 3}             # new dict; the old reply's map is untouched
-    assert s.add_to_reply([psg("d#0")]).shown[0]["n"] == 4     # never reused
+    assert s.reply == {} and set(old) == {1, 2, 3}
+    assert s.add_to_reply([psg("d#0")]).shown[0]["n"] == 4
 
 
 def test_withheld_passage_takes_no_number():

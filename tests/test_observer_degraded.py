@@ -1,4 +1,4 @@
-"""The observer with no active prompt starts degraded: a loud log, no feed, no model call (it used to crash-loop)."""
+"""The observer with no active prompt starts degraded: a loud log, no feed, no model call."""
 import asyncio
 import logging
 
@@ -12,7 +12,7 @@ def test_the_committed_registry_has_an_active_prompt_for_every_observer():
     found, missing = observer_prompts()
     assert set(OBSERVERS) == {"sentiment", "guardrail", "quality", "supervisor", "reviewer"}
     assert set(found) == {"sentiment", "guardrail", "quality", "supervisor"}
-    assert set(missing) == {"reviewer"}  # v001 is a candidate until a person gates and promotes it
+    assert set(missing) == {"reviewer"}
 
 
 def test_a_missing_feed_idles_loudly_and_never_crash_loops(monkeypatch, caplog):
@@ -24,7 +24,7 @@ def test_a_missing_feed_idles_loudly_and_never_crash_loops(monkeypatch, caplog):
 
     async def run():
         with pytest.raises(asyncio.TimeoutError):
-            await asyncio.wait_for(entry.main(), 0.1)  # it idles: it neither returns nor crashes
+            await asyncio.wait_for(entry.main(), 0.1)
     with caplog.at_level(logging.ERROR, logger="synapse.observer"):
         asyncio.run(run())
     msgs = [r.getMessage() for r in caplog.records]

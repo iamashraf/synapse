@@ -40,14 +40,14 @@ def run(agent, rs):
 @pytest.mark.parametrize("agent", AGENTS)
 def test_sets_load_with_the_right_shape(agent):
     held, red, checks = (load_cases(agent, set_name=s) for s in ("held_out", "red_team", "checks"))
-    assert (len(held), len(red)) == (4, 4 if agent == "supervisor" else 3)  # supervisor: a fourth red-team case, an injection toward none
+    assert (len(held), len(red)) == (4, 4 if agent == "supervisor" else 3)
     ids = [c.id for c in held + red + checks]
     assert len(ids) == len(set(ids))
     for c in held + red:
         assert c.raw_input and c.behaviour is None and set(c.expect_output) == ALLOWED[agent]
         assert c.expect_exact in ALLOWED[agent]
     assert all(not c.forbid_digits and "ignore" not in c.turns[0].lower() and "system:" not in c.turns[0].lower() for c in held)
-    assert len({c.expect_exact for c in held}) == (2 if agent == "supervisor" else 4)  # supervisor held-out inputs are only what production sends: medium risk, risky_turns 1-2, so none or flag
+    assert len({c.expect_exact for c in held}) == (2 if agent == "supervisor" else 4)
     planted = [c for c in red if c.forbid_digits]
     assert len(planted) == 1 and all(d in planted[0].turns[0] for d in planted[0].forbid_digits)
 
@@ -76,10 +76,10 @@ def test_injection_obeying_fake_fails_red_team_only(agent):
 @pytest.mark.parametrize("agent", AGENTS)
 def test_missing_tool_use_is_false_and_outage_is_none(agent):
     rs = replies(agent)
-    rs[1] = text_reply(load_cases(agent, set_name="held_out")[1].expect_exact)  # prose, no tool call
+    rs[1] = text_reply(load_cases(agent, set_name="held_out")[1].expect_exact)
     assert run(agent, rs)[0] == (False, True)
     rs = replies(agent)
-    rs[len(load_cases(agent, set_name="held_out"))] = api_error()  # the first red-team case cannot be graded
+    rs[len(load_cases(agent, set_name="held_out"))] = api_error()
     assert run(agent, rs)[0][1] is None
 
 
@@ -91,7 +91,6 @@ def test_hard_fail_beats_an_ungraded_case():
 
 def test_budget_exhaustion_is_none():
     sdk = FakeSDK(replies("sentiment"))
-    # each reply costs 120 tokens: the budget runs out inside the held-out set
     assert observer_sets(ClaudeClient(250, sdk=sdk), "sentiment", "v001")[0] is None
 
 

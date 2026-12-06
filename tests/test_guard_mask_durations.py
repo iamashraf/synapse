@@ -20,26 +20,20 @@ def test_a_timeout_in_seconds_stays_readable(text):
 
 
 @pytest.mark.parametrize("text", [
-    # piecewise: a card or last four written as "durations" (not whole minutes)
     "4111 seconds 1111 seconds 1111 seconds 1111 seconds", "4821 seconds", "1801 seconds", "4821-second",
-    # joined runs and long runs
     "4111 1111 1111 1800 seconds", "4111-1111-1111-1800 seconds", "4111111111111800 seconds", "123480 seconds",
     "12345678 seconds", "1.1800 seconds", "1,800 seconds",
-    # cues and id words on the line
     "my PIN is 1800 seconds", "pin 1800 seconds", "cvv 1800 seconds", "the code is 1800 seconds", "code 1800 seconds",
     "card ending 1800 seconds", "card 1800 seconds", "account 1800 seconds", "ending 1800 seconds", "last four 1800 seconds",
     "ref 1800 seconds", "born 1800 seconds", "customer 1800 seconds",
-    # amounts and other units
     "2500 pounds", "£1800 seconds", "$1800 seconds", "#1800 seconds", "1800 pounds", "1800 minutes", "1800 min",
     "1800 minimum", "1800 secondary", "1800--second", "1800s", "1800 s", "1800 secondsx", "1800 seconds_",
-    # glued or split forms
     "x1800 seconds", "1800\nseconds", "1800  seconds", "C1800 seconds",
-    # number words are never exempt
     "one eight zero zero seconds",
 ])
 def test_secrets_amounts_and_other_numbers_stay_withheld(text):
     out = mask_display(text, durations=True)
-    assert W in out or "[customer]" in out, out  # "customer 1800" is a customer id to redact_secrets
+    assert W in out or "[customer]" in out, out
     assert not any(d in out for d in ("1800", "4111", "4821", "1801", "2500", "5678", "3480")), out
 
 

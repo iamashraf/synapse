@@ -9,7 +9,7 @@ from synapse.flow.__main__ import main as flow_cli
 from synapse.flow.catalogue import DEFAULT
 from synapse.flow.model import AgentStep
 
-FLOWS = head_flows()  # the committed data at HEAD, not the working copy
+FLOWS = head_flows()
 
 
 def run(h, coro):
@@ -45,13 +45,13 @@ def test_handoff_to_each_specialist_allowed_on_main_line(tmp_path):
     assert go(h, "products_loans") == {"allowed": True}
     assert go(h, "lost_card") == {"allowed": True}
     assert h.record()["hops"] == 2
-    assert "refused" in run(h, h._real_client.request_handoff("front_door"))  # the hop limit still holds
+    assert "refused" in run(h, h._real_client.request_handoff("front_door"))
     h2 = harness(tmp_path / "b", verified=True, flows_root=main_line_flows())
     for to in ("general_help", "front_door", "lost_card", "front_door", "products_loans"):
         assert go(h2, to) == {"allowed": True}, to
 
 
-def test_real_main_line_is_bound_to_main_line_v004():  # coordinator ruling on integration-3: one bind row, not on the live stack
+def test_real_main_line_is_bound_to_main_line_v004():
     got = lines.resolve_line(None, root=FLOWS)
     assert (got.flow, got.version) == ("main_line", "v004")
 
@@ -61,7 +61,6 @@ def test_undeclared_handoff_target_is_still_refused_on_a_pinned_call(tmp_path):
     before = h.record()["hops"]
     assert run(h, h._real_client.request_handoff("products_loans")) == {"refused": "not in this step"}
     assert h.app.state.calls[h.call_id]["pending_handoff"] is None and h.record()["hops"] == before
-    # main_line with a front step that declares only lost_card
     root = _pinned(tmp_path / "narrow", "main_line")
     text = (FLOWS / "main_line" / "v001.yaml").read_text()
     narrow = text.replace("handoff_lost_card: lost_card, handoff_products_loans: products_loans, handoff_general_help: general_help, timeout",

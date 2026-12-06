@@ -21,7 +21,6 @@ interface UploadBody { readonly filename: string; readonly content_b64: string; 
 interface ConfirmBody { readonly confirm: true; readonly confirm_id: string }
 interface ApproveBody extends ConfirmBody { readonly supersedes?: string }
 
-// Defined here because src/api/endpoints.ts is shared.
 const listGet: Endpoint<'/api/documents', never, ReturnType<typeof parseList>> = { key: 'documentsList', method: 'GET', path: '/api/documents', parse: parseList };
 const detailGet: Endpoint<'/api/documents/{doc_id}', never, DocDetail> = { key: 'documentDetail', method: 'GET', path: '/api/documents/{doc_id}', parse: parseDetail };
 const uploadPost: Endpoint<'/api/documents', UploadBody, ReturnType<typeof parseUploaded>> = { key: 'documentUpload', method: 'POST', path: '/api/documents', parse: parseUploaded };
@@ -29,13 +28,11 @@ const approvePost: Endpoint<'/api/documents/{doc_id}/approve', ApproveBody, DocD
 const withdrawPost: Endpoint<'/api/documents/{doc_id}/withdraw', ConfirmBody, DocDetail> = { key: 'documentWithdraw', method: 'POST', path: '/api/documents/{doc_id}/withdraw', parse: parseDetail };
 const rejectDelete: Endpoint<'/api/documents/{doc_id}', never, ReturnType<typeof parseRejected>> = { key: 'documentReject', method: 'DELETE', path: '/api/documents/{doc_id}', parse: parseRejected };
 
-// The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).documentsLayer(r));
 
 export const useDocumentList = () => useQuery({ queryKey: ['documents', 'list'], queryFn: ({ signal }) => request(listGet, { signal }) });
 export const useDocument = (id: string) => useQuery({ queryKey: ['documents', 'detail', id], queryFn: ({ signal }) => request(detailGet, { params: { doc_id: id }, signal }) });
 
-// Above the console's 45 s wait on the knowledge service (synapse/console/__main__.py), so the server's own answer comes first.
 const WRITE_TIMEOUT_MS = 50_000;
 
 /** A write that timed out or lost the network may have landed: only a refusal says nothing changed. */
@@ -47,7 +44,7 @@ async function settle<R>(write: Promise<R>, id: string, landed: (d: DocDetail) =
     return await write;
   } catch (error) {
     if (!outcomeUnknown(error)) throw error;
-    const now = await request(detailGet, { params: { doc_id: id } }).catch(() => undefined); // a failed re-read leaves the outcome unknown, so the first error stands
+    const now = await request(detailGet, { params: { doc_id: id } }).catch(() => undefined);
     if (now !== undefined && landed(now)) return now;
     throw error;
   }
@@ -63,14 +60,14 @@ export const useUpload = () => {
     const id = body.filename.replace(/\.[a-z]+$/, '');
     const before = client.getQueryData<DocList>(['documents', 'list']);
     // A draft under this name is this upload only if the name was not listed before: names are never reused.
-    const absent = before?.dropped === 0 && !before.documents.some((r) => r.id === id);  // an unreadable row may be that name
+    const absent = before?.dropped === 0 && !before.documents.some((r) => r.id === id);
     return settle(request(uploadPost, { body, timeoutMs: WRITE_TIMEOUT_MS }), id, (d) => absent && d.status === 'draft');
   });
 };
 /** `supersedes` makes the draft a new edition: that approved upload is withdrawn in the same step. */
 export const useApprove = () => useChanging(({ id, supersedes }: { id: string; supersedes?: string | undefined }) =>
   settle(request(approvePost, { params: { doc_id: id }, body: { confirm: true, confirm_id: id, ...(supersedes === undefined ? {} : { supersedes }) }, timeoutMs: WRITE_TIMEOUT_MS }),
-    id, (d) => d.status === 'approved'));   // the draft is found first until the rebuild is done, so approved means done
+    id, (d) => d.status === 'approved'));
 export const useReject = () => useChanging((id: string) => request(rejectDelete, { params: { doc_id: id } }));
 export const useWithdraw = () => useChanging((id: string) =>
   settle(request(withdrawPost, { params: { doc_id: id }, body: { confirm: true, confirm_id: id }, timeoutMs: WRITE_TIMEOUT_MS }), id, (d) => d.status === 'withdrawn'));

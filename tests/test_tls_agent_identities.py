@@ -15,7 +15,6 @@ from synapse.workers.common import CallStateClient, MemoryClient
 from synapse.workers.knowledge import KnowledgeClient
 from tests.tlsutil import NOW, LiveServer, make_pki
 
-# call-state's table in miniature: each route admits one identity, so the certificate in use decides the answer
 POLICY = {"GET /calls/{call_id}/state": frozenset({"agent-lost-card"}), "GET /calls/{call_id}/other": frozenset({"agent"})}
 
 
@@ -77,7 +76,7 @@ def test_off_uses_agent_exactly_as_before(pki, server):
     async def go():
         c.set_agent("front_door")
         return [(await c._http.get(f"/calls/x/{p}")).status_code for p in ("state", "other")]
-    assert _run(c, go) == [403, 200]  # always the `agent` certificate, whoever is active
+    assert _run(c, go) == [403, 200]
 
 
 def test_on_identity_follows_set_agent(on, server):
@@ -85,15 +84,15 @@ def test_on_identity_follows_set_agent(on, server):
     c = CallStateClient("c", "t", agent="front_door", base_url=url)
 
     async def go():
-        out = [(await c._http.get("/calls/x/state")).status_code]  # front door: refused on a lost-card-only route
+        out = [(await c._http.get("/calls/x/state")).status_code]
         c.set_agent("lost_card")
         out.append((await c._http.get("/calls/x/state")).status_code)
-        out.append((await c._http.get("/calls/x/other")).status_code)  # and `agent` is not a fallback
+        out.append((await c._http.get("/calls/x/other")).status_code)
         c.set_agent("front_door")
         out.append((await c._http.get("/calls/x/state")).status_code)
         return out
     assert _run(c, go) == [403, 200, 403, 403]
-    assert c._http.headers["X-Synapse-Agent"] == "front_door"  # the header still follows
+    assert c._http.headers["X-Synapse-Agent"] == "front_door"
 
 
 def test_on_memory_and_knowledge_swap_too(on):
@@ -112,7 +111,7 @@ def test_on_missing_cert_fails_closed_without_fallback(on, server):
 
     async def go():
         with pytest.raises(clients.AgentIdentityUnavailable) as e:
-            await c._http.get("/calls/x/other")  # `agent` would be allowed here: it must not be used
+            await c._http.get("/calls/x/other")
         return str(e.value)
     msg = _run(c, go)
     assert "agent-lost-card" in msg and str(base) not in msg and "/" not in msg
@@ -147,7 +146,7 @@ def test_on_recovers_when_the_cert_appears_and_unknown_agent_is_refused(on, serv
         CallStateClient("c", "t", agent="nobody", base_url="https://h:1")
 
 
-@pytest.mark.slow  # starts a live mTLS server and reloads it
+@pytest.mark.slow
 def test_on_reload_still_works(on, server):
     live, base = on
     url = f"https://127.0.0.1:{server.ports['internal']}"
@@ -197,4 +196,4 @@ def test_tts_client_follows_the_agent(on):
     assert t._client != "old" and t._client is not None
     (Path(on[1]) / "agent-general-help" / "tls.key").unlink()
     clients.retarget_tts(t, "https://tts:1/v1", "general_help")
-    assert t._client is None  # fails closed: no client, so no fall back to `agent`
+    assert t._client is None

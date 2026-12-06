@@ -1,4 +1,4 @@
-"""Lane 6 step 2: read-only resilience checks of four demo cells. Tests pin the CURRENT behaviour; a test marked
+"""Read-only resilience checks of four demo cells. Tests pin the CURRENT behaviour; a test marked
 xfail(strict=True) exposes a defect (it passes the day the defect is fixed, and strict then asks for the mark to go).
 A: double submit of a money step. B: call-state down mid-call. C: escalation with nobody or a failing route.
 D: memory recall failing inside lost_card / front_door."""
@@ -24,7 +24,7 @@ REFUSAL_WORDS = ("refused", "no pending", "not confirmed", "already")
 
 
 def committed_flows(tmp_path):
-    return shutil.copytree(store.FLOWS_ROOT, tmp_path / "flows")  # the committed binding grants the order tool
+    return shutil.copytree(store.FLOWS_ROOT, tmp_path / "flows")
 
 
 def counts(h):
@@ -33,7 +33,6 @@ def counts(h):
                                        "request_order_card", "confirm_order_card", "order_card", "open_dispute")}
 
 
-# ---------------------------------------------------------------- A: double submit
 
 def test_A_a_second_yes_after_the_freeze_runs_nothing(tmp_path):
     """Two yes's: the confirmation task is gone after the first, so the second is an ordinary turn for the model."""
@@ -84,7 +83,7 @@ def test_A_a_second_freeze_request_on_a_frozen_card_is_a_fixed_line_not_a_read_b
     h.run("yes")
     h.run("again")
     assert h.assistant_texts()[-1] == lines.FREEZE_ALREADY
-    assert counts(h)["request_freeze"] == 1  # the refusal is audited as refused, not allowed
+    assert counts(h)["request_freeze"] == 1
 
 
 def test_A_a_second_order_for_the_same_card_is_refused_and_nothing_is_written(tmp_path):
@@ -121,10 +120,9 @@ def test_A_open_dispute_is_refused_by_callstate_even_if_a_worker_calls_it(tmp_pa
     h.runner.run(c.list_transactions())
     r = h.runner.run(c.open_dispute("txn-1", "not me"))
     assert r["refused"] and counts(h)["open_dispute"] == 0
-    assert h.runner.run(c.open_dispute("txn-1", "not me"))["refused"] == r["refused"]  # a replay is refused the same way
+    assert h.runner.run(c.open_dispute("txn-1", "not me"))["refused"] == r["refused"]
 
 
-# ---------------------------------------------------------------- B: call-state down mid-call
 
 def test_B_a_failed_record_read_never_stops_the_turn_and_says_nothing_extra(tmp_path):
     """_tell_verification swallows the failure (log, type only): no spoken line, the model answers on its last-known tier."""
@@ -141,7 +139,7 @@ def test_B_the_caller_hears_a_fixed_line_when_the_bank_is_down(tmp_path, tool, a
     h.run("go")
     spoken = [s.text for s in h.says if s.text != lines.GREETING]
     assert spoken == [lines.BANK_DOWN] and lines.BANK_DOWN in lines.fixed_lines()
-    assert h.tool_outputs() == [""]  # StopResponse: the model gets no tool result to word
+    assert h.tool_outputs() == [""]
 
 
 def test_B_call_state_dying_during_the_read_back_ends_in_the_fixed_failed_line_and_no_exception(tmp_path):
@@ -181,7 +179,7 @@ def test_B_client_posts_that_feed_the_live_view_never_raise_when_call_state_is_d
         assert await c.speaking("caller", True) is False
         assert await c.transcript_cut("agent") is False
         for read in (c.get_record, c.get_state, c.list_cards):
-            with pytest.raises(httpx.ConnectError):  # reads and actions raise: each call site must catch (see B table)
+            with pytest.raises(httpx.ConnectError):
                 await read()
     asyncio.run(go())
 
@@ -217,7 +215,6 @@ def test_B_the_pump_keeps_polling_after_call_state_errors():
     asyncio.run(go())
 
 
-# ---------------------------------------------------------------- C: escalation with nobody / a failing route
 
 def human_ctx(client, mode="active"):
     said = []
@@ -233,7 +230,7 @@ def _timeout(r):
 
 @pytest.mark.parametrize("handler", [
     lambda r: httpx.Response(503, json={"detail": "boom"}),
-    lambda r: httpx.Response(404, json={"detail": "Not Found"}),  # flag off: the route is absent
+    lambda r: httpx.Response(404, json={"detail": "Not Found"}),
     _timeout,
 ], ids=["5xx", "route-absent", "timeout"])
 def test_C_a_failing_escalate_route_says_the_fixed_unavailable_line_and_the_call_goes_on(handler):
@@ -298,7 +295,6 @@ def test_C_a_timeout_when_the_server_did_not_queue_the_caller_still_says_unavail
     assert said == [UNAVAILABLE] and deps.mode == "active"
 
 
-# ---------------------------------------------------------------- E: waiting mode (a signed-in agent who is not Ready)
 
 def test_E_the_first_dropped_turn_in_waiting_mode_says_the_notice_once_and_the_model_is_not_asked(tmp_path):
     h = lost_card_harness(tmp_path, responses=[say("hello", "never said")])
@@ -325,8 +321,8 @@ def test_E_the_notice_is_not_said_in_active_or_passive_mode_or_for_a_cancel():
 
 
 def test_E_the_wait_is_bounded_by_the_seeded_queue_max_wait_of_180_seconds():
-    """The bound lives in call-state: the seeded queue's max_wait_s is the deadline set at queueing (R3). That the timeout line
-    follows and the mode returns to active is pinned by test_escalation_engine (181 s)."""
+    """The bound lives in call-state: the seeded queue's max_wait_s is the deadline set at queueing. That the timeout line
+    follows and the mode returns to active is pinned by test_escalation_engine."""
     import sqlite3
 
     from synapse.escalation import machine
@@ -339,7 +335,6 @@ def test_E_the_wait_is_bounded_by_the_seeded_queue_max_wait_of_180_seconds():
     assert machine.Deadline("max_wait", 1180.0) in mv.effects and machine.SetMode("waiting") in mv.effects
 
 
-# ---------------------------------------------------------------- D: recall failing
 
 class Mem:
     def __init__(self, exc=None, entries=None):
@@ -369,7 +364,7 @@ def recall(memory, guard_unsent=False):
     said = []
     deps = SimpleNamespace(memory=memory, call_id="c1", lines=lines, evidence=SimpleNamespace(tool=lambda *a: None),
                            client=SimpleNamespace(guard_unsent=guard_unsent))
-    ctx = SimpleNamespace(userdata=deps, session=SimpleNamespace(say=said.append, userdata=deps),  # checking() reads session.userdata
+    ctx = SimpleNamespace(userdata=deps, session=SimpleNamespace(say=said.append, userdata=deps),
                           with_filler=lambda *a, **k: contextlib.nullcontext())
     return asyncio.run(lost_card.LostCard.recall_memory._func(a, ctx, "last time")), said
 
@@ -408,7 +403,6 @@ def test_D_a_garbage_memory_answer_through_the_real_client_is_caught(body):
     assert out == "Earlier calls are not available right now." and mem.n == 1
 
 
-# passes by accident: len(None) in the tool's log line raises, and the broad except answers "not available"
 def test_D_a_null_entries_answer_is_not_reported_as_no_earlier_calls():
     mem = Counted(MemoryClient("c1", "t", agent="lost_card", base_url="http://m",
                                transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"entries": None}))))

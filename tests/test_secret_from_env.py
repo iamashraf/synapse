@@ -27,7 +27,7 @@ def no_value(*texts):
 def test_file_is_read_and_one_trailing_newline_stripped(tmp_path):
     assert secret_from_env("X", {"X_FILE": f(tmp_path)}).reveal() == SENTINEL
     assert secret_from_env("X", {"X_FILE": f(tmp_path, SENTINEL + "\n")}).reveal() == SENTINEL
-    assert secret_from_env("X", {"X_FILE": f(tmp_path, SENTINEL + "\n\n")}).reveal() == SENTINEL + "\n"  # one only
+    assert secret_from_env("X", {"X_FILE": f(tmp_path, SENTINEL + "\n\n")}).reveal() == SENTINEL + "\n"
 
 
 def test_bytes_are_exact(tmp_path):
@@ -65,10 +65,10 @@ def test_missing_fails_closed_unless_optional(tmp_path):
     with pytest.raises(ConfigError):
         secret_from_env("X", {})
     with pytest.raises(ConfigError):
-        secret_from_env("X", {"X": "", "X_FILE": ""})  # compose ${X:-} empties count as unset
+        secret_from_env("X", {"X": "", "X_FILE": ""})
     assert secret_from_env("X", {}, required=False) is None
     with pytest.raises(ConfigError):
-        secret_from_env("X", {"X_FILE": str(tmp_path / "absent")}, required=False)  # named but missing: never None
+        secret_from_env("X", {"X_FILE": str(tmp_path / "absent")}, required=False)
 
 
 @pytest.mark.parametrize("content", ["", "\n"])
@@ -87,7 +87,7 @@ def test_symlink_refused(tmp_path):
 def test_wide_host_mode_warns_and_strict_mode_refuses(tmp_path, caplog):
     p = f(tmp_path, mode=0o644)
     with caplog.at_level(logging.WARNING):
-        assert secret_from_env("X", {"X_FILE": p}).reveal() == SENTINEL  # container mounts may be 0444: read, but say so
+        assert secret_from_env("X", {"X_FILE": p}).reveal() == SENTINEL
     assert "mode 644" in caplog.text
     with pytest.raises(ConfigError) as e:
         secret_from_env("X", {"X_FILE": p}, strict_mode=True)
@@ -111,7 +111,7 @@ def test_plain_secret_names_and_startup_check():
     env = {"LIVEKIT_API_SECRET": SENTINEL, "LIVEKIT_API_KEY": "APIid", "STAFF_TOKEN_FILE": "/run/secrets/staff_token",
            "CALL_TOKEN_TTL": "600", "TEST_RESET_TOKEN": "", "LANGFUSE_PUBLIC_KEY": "pk"}
     assert plain_secret_names(env) == ["LIVEKIT_API_SECRET"]
-    check_secret_env(env)  # off without the flag
+    check_secret_env(env)
     with pytest.raises(ConfigError) as e:
         check_secret_env({**env, "SYNAPSE_REQUIRE_SECRET_FILES": "1"})
     assert "LIVEKIT_API_SECRET" in str(e.value)

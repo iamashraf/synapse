@@ -1,4 +1,4 @@
-"""The audit writer: one HMAC chain per service, in numbered segment files. See docs of the plan's "Audit row".
+"""The audit writer: one HMAC chain per service, in numbered segment files.
 
 One process writes a log directory. Threads inside it are serialised by one lock. Fail closed: any I/O failure raises
 AuditUnavailable and marks the chain degraded; the caller refuses the action the row was for."""
@@ -48,7 +48,7 @@ def _last_row(path: Path) -> Last | None:
         lines = [x for x in path.read_bytes().split(b"\n") if x]
         d = json.loads(lines[-1])
         return Last(d["seq"], d["mac"], d["kid"], d["action"], d.get("resource"))
-    except (OSError, ValueError, IndexError, KeyError, TypeError, RecursionError):  # damaged: the next segment's link check reports it
+    except (OSError, ValueError, IndexError, KeyError, TypeError, RecursionError):
         return None
 
 
@@ -62,14 +62,13 @@ class Chain:
         self._report: OpenReport | None = None
         self._fd: int | None = None
         self._lock_fd: int | None = None
-        self._new_file = False  # the segment was just created: its directory entry must be synced
+        self._new_file = False
         self._seg_no = 0
         self._size = 0
-        self._rows = 0  # rows in the current segment
+        self._rows = 0
         self._last: Last | None = None
         self.kid = keys.current_kid
 
-    # ---- open ----------------------------------------------------------------------------------------------
 
     def open(self) -> OpenReport:
         with self._lock:
@@ -105,14 +104,13 @@ class Chain:
             self._lock_fd = None
 
     def _open_locked(self) -> OpenReport:
-        # room for a chain.base anchor and a reseal journal: a chain starts at the first row of the oldest segment
         segs = segments(self.log_dir)
         if not segs:
             self._start_segment(1, None, _system("audit.start"))
             return OpenReport(False, None)
         newest = segs[-1]
         data = newest.read_bytes()
-        if data and not data.endswith(b"\n"):  # a write cut short by a crash: it was never acknowledged
+        if data and not data.endswith(b"\n"):
             os.truncate(newest, data.rfind(b"\n") + 1)
         before = _last_row(segs[-2]) if len(segs) > 1 else None
         last, n, error = walk_segment(newest, self.keys, before)
@@ -122,7 +120,7 @@ class Chain:
         if code is None:
             code = head_error(self.log_dir, last)
         no = int(newest.stem.split("-")[1])
-        if code:  # a broken chain is set aside, never repaired; the service keeps serving on a new epoch
+        if code:
             log.error("audit chain broken at start (%s): %s set aside", code, newest.name)
             os.replace(newest, newest.with_name(newest.name + ".broken"))
             self._start_segment(no + 1, None, _system("audit.chain_break", decision="error", reason="chain broken"))
@@ -130,7 +128,7 @@ class Chain:
         self._last = last
         self.kid = last.resource.removeprefix("key:") if last and last.action == "audit.key_change" else (
             last.kid if last else self.kid)
-        if n == 0:  # an empty segment left by a crash mid-rotation: it opens the next link
+        if n == 0:
             self._start_segment(no, before, _system("audit.segment_open") if before else _system("audit.start"))
         elif last.action == "audit.segment_close":
             self._start_segment(no + 1, last, _system("audit.segment_open"))
@@ -150,7 +148,6 @@ class Chain:
         self._new_file = True
         self._put(first)
 
-    # ---- writing -------------------------------------------------------------------------------------------
 
     def write(self, event: AuditEvent) -> AuditRow:
         """Append one row. Raises AuditRefused for a bad event and AuditUnavailable when the row cannot be made durable."""
@@ -196,14 +193,14 @@ class Chain:
              "ts": self.clock().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "service": self.service,
              "kid": self.kid, "prev": last.mac if last else ZERO}
         d["mac"] = mac_of(self.keys.key(self.kid), d)
-        row = AuditRow.model_validate(d)  # a ValueError here is a bad event, before any I/O
+        row = AuditRow.model_validate(d)
         line = json.dumps(d, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode() + b"\n"
         try:
             if os.write(self._fd, line) != len(line):
                 raise OSError("short write")
         except OSError:
             try:
-                os.ftruncate(self._fd, self._size)  # take back a partial line
+                os.ftruncate(self._fd, self._size)
             except OSError:
                 pass
             raise

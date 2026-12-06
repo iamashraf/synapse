@@ -39,7 +39,7 @@ def run(worker: AssistantWorker, stop: threading.Event, *, tick_s: float = TICK_
         wait = tick_s
         try:
             if worker.run_once():
-                continue  # more may be waiting
+                continue
         except Exception as e:  # noqa: BLE001
             log.warning("tick failed: %s", type(e).__name__)  # the class only: an exception text can carry request data
             wait = backoff_s
@@ -63,8 +63,6 @@ def main(env=os.environ, *, stop: threading.Event | None = None) -> int:
 
 
 def _prompt() -> str:
-    # shortcut: read PROMPT_VERSION directly; the registry has no studio_assistant row (its gate composes the spoken
-    # rules of shared.md, which this text assistant does not get), so v001 stays on disk as history. Register once the gate can grade it.
     return render((PROMPTS_ROOT / "studio_assistant" / PROMPT_VERSION).read_text())
 
 

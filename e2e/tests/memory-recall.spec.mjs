@@ -85,7 +85,7 @@ test.describe('memory recall', () => {
       const stored = DAYS.filter((d) => memoryRows().some((r) => r.customer_id === c.id && new RegExp(`\\b${place}\\b`, 'i').test(r.text) && dayRe(d).test(r.text)));
       // The setup cleared C1002's memory, so the only rows are this run's: naming the expected day proves the reply came from call 1.
       expect(reply, `the reply does not name ${weekday}; days stored for ${place}: ${JSON.stringify(stored)}`).toMatch(dayRe(weekday));
-      // The reply answers for the place asked: it names the asked-for weekday and no other (the agent used to narrate every record).
+      // The reply answers for the place asked: it names the asked-for weekday and no other.
       const others = DAYS.filter((d) => d !== weekday && dayRe(d).test(reply));
       const evidence = { place, weekday, otherDaysNamed: others, namesOnlyExpected: namesOnlyDay(reply, weekday), reply };
       console.log(`recall named other days: ${JSON.stringify(others)}`);

@@ -16,7 +16,7 @@ def test_a_locked_call_hands_off_with_no_call_locked_reason_and_stays_locked(tmp
     assert client(a).post(f"/calls/{call['call_id']}/joined", json={"agent": "front_door"}, headers=worker(call)).status_code == 200
     assert a.state.calls[call["call_id"]]["guard_locked"] is True
     r = action(a, call, "list_cards", "")
-    assert r.status_code == 403 and r.json()["detail"] == "call locked"  # the hand-off released nothing
+    assert r.status_code == 403 and r.json()["detail"] == "call locked"
 
 
 def test_a_locked_call_still_ends(tmp_path):
@@ -39,4 +39,4 @@ def test_a_locked_call_can_escalate_and_cancel_and_stays_locked(tmp_path, monkey
     assert w.c.post(f"/calls/{cid}/escalation/cancel", headers=h, json={}).status_code == 200
     assert w.app.state.calls[cid]["guard_locked"] is True
     r = w.c.post(f"/calls/{cid}/action/connector_call", json={"tool": "x", "need": "", "req": "0" * 32}, headers=h)
-    assert r.status_code == 403  # refused (this caller is also unverified, so the tier reason comes first)
+    assert r.status_code == 403

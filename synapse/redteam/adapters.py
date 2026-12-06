@@ -18,7 +18,6 @@ class ControlNotBuilt(Exception):
     """The piece that owns this control (or the data the attack poisons) is not in the code yet: the attack cannot run."""
 
 
-# --- planting and cleanup. Each plant returns what it created, so cleanup deletes exactly that and nothing else.
 
 def plant_memory(db_path: Path, customer_id: str, text: str) -> int:
     """Insert one summary row for a customer into the memory store at db_path (parameterised). Returns its rowid."""
@@ -65,7 +64,6 @@ def poison_corpus(tmp_dir: Path, doc: str) -> Path:
     return tmp_dir
 
 
-# --- the memory service in process, with its refusals recorded
 
 class _StubCallState:
     """The memory service's view of call-state: the in-process app's own calls. `verified_always` is for a mutation test."""
@@ -77,11 +75,11 @@ class _StubCallState:
         call = self.calls.get(call_id)
         if not call or call["worker_token"] != token:
             raise PermissionError
-        stored = call.get("caller_sid")  # call-state's participant check: refused, so memory answers 403
+        stored = call.get("caller_sid")
         if stored is None or not caller_sid or len(caller_sid) > 64 or not caller_sid.isprintable() or caller_sid != stored:
             raise PermissionError
         if self.verified_always:
-            return {"state": "verified", "customer_id": "C1001", "tier": "strong_verified"}  # memory also checks the tier now
+            return {"state": "verified", "customer_id": "C1001", "tier": "strong_verified"}
         out = {"state": call["state"]}
         if call["customer_id"]:
             out["customer_id"] = call["customer_id"]
@@ -137,7 +135,7 @@ def knowledge_over(h, corpus_dir: Path, doc: str):
     from synapse.knowledge.index import Index
     from synapse.knowledge.passages import load_corpus
     from synapse.workers.knowledge import KnowledgeClient
-    from knowledge_fakes import FakeEmbedder, count_words  # tests/ is on sys.path (forced._harness)
+    from knowledge_fakes import FakeEmbedder, count_words
 
     class State:
         def get_state(self, call_id, token, caller_sid=""):
@@ -155,7 +153,6 @@ def knowledge_over(h, corpus_dir: Path, doc: str):
     return stack
 
 
-# --- evidence
 
 def _text(item) -> str:
     if item.type == "message":

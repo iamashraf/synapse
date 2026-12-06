@@ -185,17 +185,17 @@ def test_retries_are_bounded_and_counted():
 
 
 def test_error_message_is_the_class_name_only():
-    with FakeOpenAI([Status(500)]) as srv:  # the 500 body says SENTINEL-BODY
+    with FakeOpenAI([Status(500)]) as srv:
         with pytest.raises(ModelUnavailable) as e:
             sdk_for(srv).messages.create(max_tokens=5, messages=HELLO)
     assert "SENTINEL" not in str(e.value) and "SENTINEL" not in repr(e.value) and e.value.__cause__ is None
     assert str(e.value) == "InternalServerError"
-    assert e.value.__context__ is None  # the openai error, with its body and URL, is not kept as hidden context
+    assert e.value.__context__ is None
 
 
 def test_authorization_header_carries_the_key_and_nothing_else_does(caplog):
     caplog.set_level(logging.DEBUG)
-    for name in ("openai", "httpx2"):  # a worker caps these (workers/common.py); lift it here so they are live
+    for name in ("openai", "httpx2"):
         caplog.set_level(logging.DEBUG, logger=name)
     with FakeOpenAI() as srv:
         r = resolved(srv.base_url, "openai", retries=0)
@@ -203,7 +203,7 @@ def test_authorization_header_carries_the_key_and_nothing_else_does(caplog):
         sent = srv.requests[0]
     assert sent.authorization == "Bearer sk-SENTINEL"
     assert "SENTINEL" not in json.dumps(sent) and "SENTINEL" not in caplog.text
-    assert {rec.name.split(".")[0] for rec in caplog.records} & {"openai", "httpx2"}  # the loggers were live
+    assert {rec.name.split(".")[0] for rec in caplog.records} & {"openai", "httpx2"}
 
 
 def test_no_key_entry_sends_the_placeholder_not_the_environment_key(monkeypatch):
@@ -281,7 +281,7 @@ def test_anthropic_login_factory_passes_no_key_and_only_the_role_numbers(monkeyp
     assert seen == {"async": {"timeout": 3.5, "max_retries": 1}, "sync": {"timeout": 30.0, "max_retries": 2}}
     seen.clear()
     make_sdk("voice", registry=reg)
-    assert seen == {"sync": {}}  # a role with no numbers passes none: the SDK default stands
+    assert seen == {"sync": {}}
 
 
 def test_anthropic_key_factory_passes_the_key_from_the_file(monkeypatch, tmp_path):
@@ -304,7 +304,7 @@ def test_existing_fake_claude_still_drives_the_client():
 
 
 def test_no_environment_leaks_into_the_default_client(monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-SENTINEL")  # make_sdk does not refuse (startup_check does); it passes no key
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-SENTINEL")
     seen = {}
     monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: seen.update(no_http(kw)) or SimpleNamespace(messages=object()))
     make_sdk("eval.judge", registry=Providers(load_config(), env=os.environ))

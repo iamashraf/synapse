@@ -1,11 +1,9 @@
-// Demo talk-like-a-person, narrated, two seats in turn. Storyboard and owner steps: demos/talk-like-a-person/README.md.
+// Demo talk-like-a-person, narrated, two seats in turn.
 // 1 customer (caller page, WAVs as the microphone, Main line, nobody verified): a sentence split by a 0.6 s pause, a barge-in over a long answer,
 //   two questions in one turn, a change of topic to a lost card. End call.
 // 2 supervisor: the ended call page: one caller turn for the paused sentence, "… interrupted" on the cut answer.
 // Changes nothing but a call record: no persona, no card, no lock (the caller is never verified). Refuses without DEMO_CONFIRM=1. Live only (no voice fixture).
-// Does NOT cover the plan's chapter 5 (verified: "freeze my card, and also a person"): it needs a PIN-verified persona and the freeze confirm (README, Not shown).
 // WAVs: DEMO_WAVS (default $DEMO_OUT/wav-turns, `DEMO_SET=turns scripts/demo_caller_wavs.sh`): pause-a, pause-b, long, cut, two, topic.
-// Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/talk-like-a-person.spec.mjs
 import { existsSync } from 'node:fs';
 import { request } from '@playwright/test';
 import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS } from './lib.mjs';
@@ -19,8 +17,8 @@ import { COVER, RELABEL, MASK_IDS, BIG_PILL, together, voiceCall } from './cx-vo
 const ID = 'talk-like-a-person';
 const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/wav-turns`;
 const NEED = ['pause-a', 'pause-b', 'long', 'cut', 'two', 'topic'];
-const PAUSE_MS = 600; // longer than the 0.5 s of the plan, shorter than the end-of-turn wait; unverified live
-const BARGE_AFTER_MS = 2500; // into the long answer
+const PAUSE_MS = 600;
+const BARGE_AFTER_MS = 2500;
 const HOURS = /hour|open|close|weekend|saturday|sunday/i, RATE = /rate|percent|%|apr|interest/i;
 
 test(`${ID} talk like a person: a pause, an interruption, two questions, a change of topic`, async ({ kase }) => {
@@ -101,9 +99,7 @@ test(`${ID} talk like a person: a pause, an interruption, two questions, a chang
       await chapterCard(page, nc, { num: ++ch, title: 'Talking over the answer', subtitle: 'The customer\'s screen. Listen to the call.' }, { ms: 2400 });
       await call.say('cut-say');
       const asked = await mixSay(page, wav('long'), 'long');
-      // wait for the answer to start, let it run, then play the interruption over it (one evaluate: slowMo delays every Playwright call)
       await page.waitForFunction((since) => window.__mix.lastLoud > since, asked.end, { timeout: 120000, polling: 100 });
-      // a filler line can come first, then a lookup: wait for BARGE_AFTER_MS of unbroken speech, not for time after the first sound
       await page.evaluate(() => { window.__talkFrom = 0; });
       await page.waitForFunction((ms) => {
         if (window.__mix.quietMs() >= 600) { window.__talkFrom = 0; return false; }

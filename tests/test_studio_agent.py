@@ -41,7 +41,7 @@ def test_valid_card_replacement_agent():
 @pytest.mark.parametrize("name", ["front_door", "lost_card", "verify_caller", "forget_me"])
 def test_name_reserved_front_door_builtin_and_clash(name):
     assert "name_reserved" in codes(mk(name=name))
-    assert "name_reserved" in codes(mk(name="list_cards"))  # a tool id is another block's name
+    assert "name_reserved" in codes(mk(name="list_cards"))
 
 
 @pytest.mark.parametrize("extra", [{"model": "x"}, {"system_sha256": "a"}, {"origin": "x"}])
@@ -63,7 +63,7 @@ def test_tool_note_for_ungranted_tool_refused():
 
 
 def test_role_naming_ungranted_tool_refused():
-    with pytest.raises(ValidationError):  # the schema refuses any registered tool name
+    with pytest.raises(ValidationError):
         mk(prompt={"role": "call recall_memory now"})
     a = mk()
     bad = a.model_copy(update={"prompt": ag.AgentPrompt.model_construct(role="call recall_memory now", style="", tool_notes={})})
@@ -92,7 +92,7 @@ def other(yes):
 def test_intent_overlap_with_other_agent_refused():
     o = other(["lost my card", "x one", "x two", "x three", "x four"])
     assert "intent_overlap" in codes(mk(), directory(agents={"other": o}))
-    assert "intent_overlap" not in codes(mk(), directory(agents={"card_replacement": mk()}))  # itself is not another
+    assert "intent_overlap" not in codes(mk(), directory(agents={"card_replacement": mk()}))
 
 
 def test_intent_equal_to_own_negative_refused():
@@ -114,7 +114,7 @@ def test_menu_charset_and_tool_name():
     assert "menu_charset" in codes(a.model_copy(update={"routing": r}))
     r2 = r.model_copy(update={"menu": "list_cards"})
     assert "menu_names_a_tool" in codes(a.model_copy(update={"routing": r2}))
-    r3 = r.model_copy(update={"menu": "request freeze"})  # the spoken form of a tool id counts too
+    r3 = r.model_copy(update={"menu": "request freeze"})
     assert "menu_names_a_tool" in codes(a.model_copy(update={"routing": r3}))
     r4 = r.model_copy(update={"menu": "lost or stolen cards"})
     assert not {"menu_names_a_tool", "menu_charset"} & codes(a.model_copy(update={"routing": r4}))

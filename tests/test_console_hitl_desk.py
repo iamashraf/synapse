@@ -1,4 +1,4 @@
-"""The console hop for HITL phases 3 and 4: the hand-back's optional closed summary, the correction read and write. Bodies are
+"""The console hop for HITL: the hand-back's optional closed summary, the correction read and write. Bodies are
 closed codes and handles; the role is the console's own; call-state's refusals pass with their code; one attempt and outcome row."""
 import json
 

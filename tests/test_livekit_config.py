@@ -11,7 +11,6 @@ CONFIG = Path(__file__).resolve().parent.parent / "deploy" / "livekit.yaml"
 
 
 def _host(server: str) -> str:
-    # "127.0.0.1:9982", "[::1]:9982", "stun:127.0.0.1:9982"
     server = server.removeprefix("stun:")
     if server.startswith("["):
         return server[1:server.index("]")]
@@ -27,7 +26,7 @@ def stun_problems(config: dict) -> list[str]:
         try:
             loopback = ipaddress.ip_address(_host(str(s))).is_loopback
         except ValueError:
-            loopback = False  # a hostname, even "localhost", is not accepted
+            loopback = False
         if not loopback:
             problems.append(f"not a loopback address: {s}")
     return problems

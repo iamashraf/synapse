@@ -34,7 +34,7 @@ def test_any_narrator_override_is_refused_before_podman(tmp_path, var):
 
 
 def test_without_overrides_it_goes_to_the_tts_service(tmp_path):
-    r = run(tmp_path)  # the shim fails the first tts call: the script stops there, no other engine is tried
+    r = run(tmp_path)
     assert r.returncode != 0
     assert (tmp_path / "podman-called").exists()
     assert "orpheus" not in (r.stdout + r.stderr).lower()

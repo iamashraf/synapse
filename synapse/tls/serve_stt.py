@@ -22,8 +22,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--port", type=int, default=8711)
     p.add_argument("--folder", type=Path, required=True)
     a = p.parse_args(argv)
-    from mlx_audio.server import app  # imported late: only .venv-stt has it
-    # complete=False: the table lists the routes Synapse uses, not every route mlx_audio defines
+    from mlx_audio.server import app
     serve(build_app(app), [Listener("stt", a.host, a.port, a.folder, True)], STT, complete=False)
 
 

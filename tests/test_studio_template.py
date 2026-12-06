@@ -127,7 +127,7 @@ def test_unknown_kind_refused():
 
 def test_extra_param_refused():
     assert "param_invalid" in codes(tdef("end_call", {"line": "GREETING", "url": "x"}))
-    assert "param_invalid" in codes(tdef("say_then", {"line": "GREETING"}))  # a required param missing
+    assert "param_invalid" in codes(tdef("say_then", {"line": "GREETING"}))
 
 
 def test_issue_messages_do_not_echo_values():

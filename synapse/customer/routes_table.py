@@ -2,17 +2,17 @@
 kind: json (JSON in, JSON out), text (a text attachment out). `upstream` is call-state's path for the session's own call."""
 PROXIED = (  # (method, customer path, upstream path, kind)
     ("POST", "/customer/chat/messages", "/calls/{id}/messages", "json"),
-    ("POST", "/customer/chat/verify/start", "/calls/{id}/caller/chat/verify/start", "json"),  # B1
-    ("POST", "/customer/chat/verify/code", "/calls/{id}/caller/chat/verify/code", "json"),   # B1
-    ("POST", "/customer/chat/voice", "/calls/{id}/chat/voice", "json"),                       # a spoken answer to the gate's ask
+    ("POST", "/customer/chat/verify/start", "/calls/{id}/caller/chat/verify/start", "json"),
+    ("POST", "/customer/chat/verify/code", "/calls/{id}/caller/chat/verify/code", "json"),
+    ("POST", "/customer/chat/voice", "/calls/{id}/chat/voice", "json"),
     ("POST", "/customer/keypad", "/calls/{id}/verify", "json"),
-    ("GET", "/customer/verification", "/calls/{id}/caller/verification", "json"),         # a voice call has no chat stream to carry the tier
-    ("POST", "/customer/chat/switch", "/calls/{id}/chat-leg", "json"),                    # B5
-    ("GET", "/customer/transcript", "/calls/{id}/transcript/export", "text"),             # B2 (also after End, on the kept token)
-    ("POST", "/customer/voice/forget", "/calls/{id}/voice/forget", "json"),               # B3
-    ("GET", "/customer/demo-phone", "/calls/{id}/caller/demo-phone", "json"),             # B4, also needs CUSTOMER_DEMO_PHONE=1 here
+    ("GET", "/customer/verification", "/calls/{id}/caller/verification", "json"),
+    ("POST", "/customer/chat/switch", "/calls/{id}/chat-leg", "json"),
+    ("GET", "/customer/transcript", "/calls/{id}/transcript/export", "text"),
+    ("POST", "/customer/voice/forget", "/calls/{id}/voice/forget", "json"),
+    ("GET", "/customer/demo-phone", "/calls/{id}/caller/demo-phone", "json"),
 )
-OWN = (  # handled in the gateway itself
+OWN = (
     ("POST", "/customer/session"), ("GET", "/customer/events"), ("POST", "/customer/call/token"),
     ("POST", "/customer/end"), ("POST", "/customer/feedback"), ("GET", "/customer/lines"),
 )

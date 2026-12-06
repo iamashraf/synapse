@@ -1,4 +1,4 @@
-"""Queue business hours. Zones: IANA names when tz data exists, else only UTC and UTC+hh:mm (Ruling 11)."""
+"""Queue business hours. Zones: IANA names when tz data exists, else only UTC and UTC+hh:mm."""
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone

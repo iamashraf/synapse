@@ -33,16 +33,12 @@ HEADER = 44
 MAX_WAV = HEADER + int(MAX_S * RATE * 2)
 MAX_B64 = (MAX_WAV + 2) // 3 * 4
 MAX_BODY = MAX_B64 + 1024
-MAX_TEXT = 2000  # the chat message limit
-STT_MODEL_DEFAULT = "mlx-community/whisper-large-v3-turbo-asr-fp16"  # the agent worker's default (synapse.workers.agent)
-FRAME, LOUD, MIN_VOICED = 480, 500, 10  # 30 ms frames; RMS 500 of 32768 is quiet speech; 10 loud frames = 0.3 s of speech
-# what Whisper writes for silence or noise (its subtitle training data); dropped when it is the whole transcript
+MAX_TEXT = 2000
+STT_MODEL_DEFAULT = "mlx-community/whisper-large-v3-turbo-asr-fp16"
+FRAME, LOUD, MIN_VOICED = 480, 500, 10
 FILLER = frozenset({"you", "thank you", "thanks", "thank you very much", "thanks for watching", "thank you for watching", "bye",
                     "okay", "ok", "so", "uh", "um", "hmm", "please subscribe", "subtitles by the amara org community"})
-GLOBAL_PER_MIN = 40  # across every admin: Whisper is shared with live calls
-# One Whisper call, end to end. Measured live under host load: Whisper took up to 23 s when its paged-out model came back, and
-# the TLS handshake through the 0.25-CPU stt-relay passed 2 s. The browser waits longer than this (VoiceControl), so it always
-# gets the console's answer instead of giving up first while Whisper still works.
+GLOBAL_PER_MIN = 40
 DEADLINE, CONNECT = 45.0, 10.0
 
 
@@ -60,7 +56,7 @@ def filler(text: str) -> bool:
     words = re.findall(r"[a-z0-9']+", re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", text.lower()))
     if not words or " ".join(words) in FILLER:
         return True
-    for n in range(1, 5):  # one to four words, four or more times, and nothing else
+    for n in range(1, 5):
         if len(words) >= 4 * n and len(words) % n == 0 and words == words[:n] * (len(words) // n):
             return True
     return False
@@ -68,9 +64,9 @@ def filler(text: str) -> bool:
 
 @dataclass(frozen=True)
 class TranscribeConfig:
-    client: httpx.AsyncClient | None = None  # base URL is Whisper's /v1; None: not configured, the route answers 503
+    client: httpx.AsyncClient | None = None
     model: str = STT_MODEL_DEFAULT
-    server_name: str | None = None  # TLS name to check when the URL names a relay (stt-relay forwards to Whisper, whose certificate says egress)
+    server_name: str | None = None
     deadline: float = DEADLINE
 
 
@@ -92,7 +88,7 @@ def seconds(wav: bytes) -> float:
 
 def build_router(cfg: TranscribeConfig) -> APIRouter:
     r = APIRouter()
-    limiter = RateLimit(time.time, limit=20)  # hands-free speech: one request per utterance, per admin session
+    limiter = RateLimit(time.time, limit=20)
     shared = RateLimit(time.time, limit=GLOBAL_PER_MIN)
     busy = asyncio.Lock()
 
@@ -123,10 +119,9 @@ async def _run(cfg: TranscribeConfig, limiter: RateLimit, shared: RateLimit, bus
         raise ApiError(400, "bad_request", "The recording could not be read.") from None
     if not MIN_S <= length <= MAX_S:
         raise ApiError(422, "invalid_request", "The recording must be 0.3 to 30 seconds long.")
-    if await asyncio.to_thread(voiced, wav) < MIN_VOICED:  # up to ~0.1 s of pure Python: off the event loop
+    if await asyncio.to_thread(voiced, wav) < MIN_VOICED:
         return ""
-    # Whisper is shared with live calls: at most one builder request is in it, and 40 a minute in all, so a caller's turn
-    # waits behind at most one builder transcription. Busy is a 429; the browser says so and keeps listening.
+    # Whisper is shared with live calls: at most one builder request is in it, so a caller's turn waits behind at most one builder transcription.
     if busy.locked() or not shared.allow("all"):
         raise ApiError(429, "rate_limited", "Voice input is busy. Say it again in a moment.")
     async with busy:
@@ -138,8 +133,6 @@ async def _whisper(cfg: TranscribeConfig, wav: bytes) -> str:
     start = time.monotonic()
     try:
         async with asyncio.timeout(cfg.deadline):
-            # Connection: close, a new connection each time: Whisper drops an idle one after 5 s and the relay passes that on
-            # late, so a reused one could be gone mid-request (RemoteProtocolError, seen live)
             res = await cfg.client.post("/audio/transcriptions", files={"file": ("audio.wav", wav, "audio/wav")},
                                         data={"model": cfg.model, "response_format": "json", "language": "en"},
                                         headers={"Connection": "close"},

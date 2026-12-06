@@ -23,7 +23,7 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
   const human = state.agent !== null && state.mode === 'chat';
   const queued = state.queue !== null && state.mode === 'chat';
   const ended = state.chatEnded;
-  const [lapsed, setLapsed] = useState(false); // the server stops serving the transcript DL_WINDOW_MIN after the end
+  const [lapsed, setLapsed] = useState(false);
   useEffect(() => {
     if (!ended) return undefined;
     const id = setTimeout(() => { setLapsed(true); }, DL_WINDOW_MIN * 60_000);

@@ -24,21 +24,17 @@ class ModelPrice:
     output: float
 
 
-# Source: Anthropic's published pricing table, checked by the controller (cached 2026-10-06). Base prices are for
-# prompts up to 100K tokens ($0.50 in / $2.50 out beyond); calls here stay far below that, so only the base tier is
-# priced. Cache read is 0.1x input; cache write is 1.25x input (the 5-minute cache). A model without a row is "unpriced", never free.
 PRICES: dict[str, ModelPrice] = {
     "claude-haiku-5-5": ModelPrice(input=0.10, cache_read=0.01, cache_write=0.125, output=0.50),
     "claude-sonnet-5-5": ModelPrice(input=2.0, cache_read=0.20, cache_write=2.50, output=10.0),
 }
 
 
-_CONFIGURED: dict[str, ModelPrice] = {}  # prices from the providers file (factory._register_price): "free" local models
+_CONFIGURED: dict[str, ModelPrice] = {}
 
 
 def register_price(model: str, price) -> None:
-    """A providers-file price for a model the table above does not list. The table wins; the first registration wins.
-    shortcut: one price per model id per process; two entries with one model id and different prices would need a key per entry."""
+    """A providers-file price for a model the PRICES table does not list. The table wins; the first registration wins."""
     if model not in PRICES:
         _CONFIGURED.setdefault(model, ModelPrice(price.input, price.cache_read, price.cache_write, price.output))
 
@@ -67,7 +63,7 @@ CALL_COST_BUDGET_USD: float = _budget()
 @dataclass
 class AgentUsage:
     requests: int = 0
-    input: int = 0  # uncached input
+    input: int = 0
     cache_read: int = 0
     cache_creation: int = 0
     output: int = 0
@@ -90,7 +86,7 @@ def _n(v: Any) -> int:
 @dataclass
 class UsageLedger:
     _agents: dict[str, AgentUsage] = field(default_factory=dict)
-    _models: dict[str, Counter] = field(default_factory=dict)  # agent -> model -> tokens by kind
+    _models: dict[str, Counter] = field(default_factory=dict)
     _last: dict[str, int] = field(default_factory=dict)
     counters: Counter = field(default_factory=Counter)
 
@@ -111,9 +107,8 @@ class UsageLedger:
         m.update(input=input, cache_read=cache_read, cache_creation=cache_creation, output=output)
 
     def record_llm_metrics(self, agent: str, m: LLMMetrics, model: str = MODEL) -> None:
-        # the plugin sums uncached, cache-read and cache-creation input into prompt_tokens
         fresh = max(0, _n(m.prompt_tokens) - _n(m.prompt_cached_tokens) - _n(m.cache_creation_tokens))
-        model = getattr(getattr(m, "metadata", None), "model_name", None) or model  # a failover request names its own model
+        model = getattr(getattr(m, "metadata", None), "model_name", None) or model
         self.record(agent, input=fresh, cache_read=m.prompt_cached_tokens, cache_creation=m.cache_creation_tokens,
                     output=m.completion_tokens, model=model, cancelled=bool(m.cancelled))
 
@@ -121,7 +116,6 @@ class UsageLedger:
         g = lambda k: getattr(usage, k, 0) or 0  # noqa: E731
         self.record(agent, input=g("input_tokens"), cache_read=g("cache_read_input_tokens"),
                     cache_creation=g("cache_creation_input_tokens"), output=g("output_tokens"), model=model)
-        # every SDK call passes here once (record_counts re-tallies, record_llm_metrics is livekit's, which emits its own)
         otel.genai(model, g("input_tokens") + g("cache_read_input_tokens") + g("cache_creation_input_tokens"),
                    g("output_tokens"), seconds)
 
@@ -199,7 +193,7 @@ def log_usage_summary(ledger: UsageLedger, call_id: str, framework: dict | None,
             with open(path + ".lock", "a") as lk:
                 fcntl.flock(lk, fcntl.LOCK_EX)
                 if os.path.exists(path) and os.path.getsize(path) > USAGE_FILE_MAX_BYTES:
-                    os.replace(path, path + ".1")  # bound: at most two generations (~2x the cap); the console reads the current one only
+                    os.replace(path, path + ".1")
                 with open(path, "a", encoding="utf-8") as f:
                     f.write(line + "\n")
         except OSError as e:
@@ -226,7 +220,7 @@ def cache_report(path: str) -> dict[str, dict]:
                 for role, u in d["agents"].items():
                     out.setdefault(role, Counter()).update({k: _n(u.get(k)) for k in ("requests", "input", "cache_read", "cache_creation")})
             except (ValueError, KeyError, TypeError, AttributeError):
-                continue  # a torn or foreign line
+                continue
     return {r: {**c, "hit_rate": hit_rate(c["input"], c["cache_read"], c["cache_creation"])} for r, c in out.items()}
 
 

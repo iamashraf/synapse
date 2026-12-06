@@ -59,7 +59,7 @@ class BundleError(Exception):
 
     def __init__(self, code: str):
         super().__init__(code)
-        self.code, self.manifest, self.kill_record = code, None, False  # kill_record: the KILL file said kill
+        self.code, self.manifest, self.kill_record = code, None, False
 
     @property
     def kill(self) -> bool:
@@ -74,7 +74,7 @@ class Watermark:
     seq: int = 0
     kill_seen: bool = False
     manifest_seq: int = 0
-    kill_last: bool | None = None  # the kill value of the KILL record last seen at `seq`
+    kill_last: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -88,9 +88,9 @@ class Manifest:
     packs_sha256: str
     kill_switch: bool
     disabled: tuple[str, ...]  # "kind/name/version"
-    files: Mapping[str, str]  # relative path -> sha256
+    files: Mapping[str, str]
     mac: str
-    # Ruling: the active versions ("kind/name/version") are named so the reader can tell them from a retired version
+    # The active versions ("kind/name/version") are named so the reader can tell them from a retired version
     # that an active flow still locks. Both lists are under the MAC.
     active: tuple[str, ...] = ()
 
@@ -116,12 +116,12 @@ class VerifiedBundle:
     flows: Mapping[tuple[str, str], FlowEntry]
     bindings: Mapping[str, dict]
     disabled: frozenset[str]
-    generation: int = 0  # of the CURRENT pointer this was read through
-    kill: bool = False  # the KILL record or the manifest says kill
+    generation: int = 0
+    kill: bool = False
     dropped: Mapping[str, str] = field(default_factory=dict)  # "<kind>/<name>/<version>" or "binding/<line>" -> why it cannot serve
 
 
-FlowCheck = Callable[[dict, ActiveSet], list]  # returns the issues; empty means valid
+FlowCheck = Callable[[dict, ActiveSet], list]
 
 
 def locks_check(locks: dict, aset: ActiveSet) -> list:
@@ -162,7 +162,7 @@ def read_kill(root: Path, keys: KeyRing, watermark: Watermark | None = None) -> 
     if rec is None or rec["seq"] < watermark.seq:
         return True if watermark.kill_seen else None
     if rec["seq"] == watermark.seq and watermark.kill_last not in (None, rec["kill"]):
-        return True if watermark.kill_seen else None  # the same seq with another value: tampered or replayed
+        return True if watermark.kill_seen else None
     watermark.seq, watermark.kill_seen, watermark.kill_last = rec["seq"], watermark.kill_seen or rec["kill"], rec["kill"]
     return rec["kill"]
 
@@ -204,8 +204,8 @@ def _snapshot(store: Store):
                     kind, _, name = key.partition(":")
                     ver = lock.get("version") if isinstance(lock, dict) else None
                     if kind == "tool" and ver == "v000":
-                        continue  # a built-in ToolDef: it comes from code
-                    locked = store.get_version(kind, name, ver) if ver and kind in _MODELS else None  # no flow or binding locks
+                        continue
+                    locked = store.get_version(kind, name, ver) if ver and kind in _MODELS else None
                     if locked is None or locked.sha256 != lock.get("sha256"):
                         continue  # a row from before the check: the reader drops that flow (lock_unresolved)
                     blocks[(kind, name, ver)] = locked
@@ -215,7 +215,7 @@ def _snapshot(store: Store):
                 bindings[v.name] = {"version": v.version, "sha256": v.sha256, "body": v.body}
                 try:
                     bound = store.get_version("flow", str(v.body.get("flow")), str(v.body.get("version")))
-                except StoreError:  # not a flow name: the reader refuses the binding (fail closed)
+                except StoreError:
                     bound = None
                 if bound is not None and bound.state in ("active", "retired"):  # a line may stay on a retired version
                     blocks.setdefault(("flow", bound.name, bound.version), bound)
@@ -276,7 +276,7 @@ def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime,
              check: tuple[FlowCheck, FlowCheck] | None = None) -> Manifest:
     seq, active, versions, disabled, kill, bindings = _snapshot(store)
     _write_kill(out_root, keys, kill, seq)  # first: a failed bundle build must not lose a kill
-    files: dict[str, bytes] = {"bindings.json": canonical_json(bindings)}  # line -> {version, sha256, body}
+    files: dict[str, bytes] = {"bindings.json": canonical_json(bindings)}
     for (kind, name, ver), v in versions.items():
         if kind == "flow":
             files[f"flows/{name}/{ver}.json"] = canonical_json(v.body)
@@ -293,7 +293,7 @@ def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime,
     out_root.mkdir(parents=True, exist_ok=True)
     final, tmp = out_root / f"bundle-{seq:06d}", out_root / f".tmp-bundle-{uuid.uuid4().hex}"
     if int(store.meta_get("published_seq") or 0) >= seq and _names_intact(out_root, final.name):
-        return _manifest(json.loads((final / "manifest.json").read_bytes()))  # already published: rewrite nothing
+        return _manifest(json.loads((final / "manifest.json").read_bytes()))
     if check is not None and (dropped := _build(_manifest(m), files, *check).dropped):
         log.warning("studio bundle seq %s drops: %s", seq, "; ".join(f"{k} {r}" for k, r in sorted(dropped.items())))
     aside = None
@@ -303,7 +303,7 @@ def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime,
         _write_file(tmp / "manifest.json", canonical_json(m))
         for d in {tmp, *(q.parent for q in tmp.rglob("*") if q.is_file())}:
             _fsync_dir(d)
-        if final.exists():  # an earlier attempt at the same seq crashed after the rename
+        if final.exists():
             if _names_intact(out_root, final.name):  # CURRENT names it: never remove what a reader may be using
                 shutil.rmtree(tmp)
             else:
@@ -347,11 +347,11 @@ def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, loc
     desired = int(store.meta_get("desired_seq") or 0)
     if desired == int(store.meta_get("published_seq") or 0) and _names_intact(out_root, f"bundle-{desired:06d}"):
         rec = _kill_record(out_root, keys)
-        if rec is None or rec["seq"] != desired:  # a record that is missing, stale or unverified is rewritten
+        if rec is None or rec["seq"] != desired:
             with _publisher_lock(out_root, lock_timeout):  # seq and value from one snapshot: a seq names one kill value
                 seq, kill = store.transaction(lambda: (int(store.meta_get("desired_seq") or 0), store.meta_get("kill_switch") == "1"))
                 _write_kill(out_root, keys, kill, seq)
-        return None  # an unreadable or old-format pointer counts as unpublished
+        return None
     return write_bundle(store, out_root, keys, now=now, lock_timeout=lock_timeout, check=check)
 
 
@@ -385,10 +385,10 @@ def read_bundle(root: Path, keys: KeyRing, *, expect: Expected, validate_flow_bo
         except BundleError as e:
             e.kill_record = killed
             raise
-        except FileNotFoundError as e:  # retention removed the bundle between the pointer read and the file reads
+        except FileNotFoundError as e:
             if attempt == _RETRIES - 1:
                 err = BundleError("current_missing")
-                err.manifest = getattr(e, "manifest", None)  # set once the MAC verified: kill is still readable
+                err.manifest = getattr(e, "manifest", None)
                 err.kill_record = killed
                 raise err from None
         except OSError:  # unreadable, not gone (a PermissionError): never escapes raw
@@ -412,7 +412,7 @@ def _read(root: Path, keys: KeyRing, expect: Expected, vfb: FlowCheck | None, vl
     d = root / name
     if not (d / "manifest.json").is_file():
         if (root / "CURRENT").read_text().strip() != text:
-            raise FileNotFoundError(name)  # the pointer moved while we read
+            raise FileNotFoundError(name)
         raise BundleError("current_missing")
     try:
         raw = json.loads((d / "manifest.json").read_bytes())
@@ -428,7 +428,7 @@ def _read(root: Path, keys: KeyRing, expect: Expected, vfb: FlowCheck | None, vl
             if m.seq < wm.manifest_seq:
                 raise BundleError("pointer_stale")
             if m.seq > wm.seq:
-                wm.kill_last = None  # a newer seq: nothing is known yet about its KILL record
+                wm.kill_last = None
             wm.manifest_seq, wm.seq, wm.kill_seen = m.seq, max(wm.seq, m.seq), wm.kill_seen or m.kill_switch
         if name != f"bundle-{m.seq:06d}":
             raise BundleError("pointer_inconsistent")
@@ -437,7 +437,7 @@ def _read(root: Path, keys: KeyRing, expect: Expected, vfb: FlowCheck | None, vl
         e.manifest = m
         raise
     except FileNotFoundError as e:
-        e.manifest = m  # retried by read_bundle, which keeps it
+        e.manifest = m
         raise
     except Exception as e:  # past the MAC any failure must still surface the kill switch
         err = BundleError("current_missing" if isinstance(e, OSError) else "body_invalid")
@@ -451,7 +451,7 @@ def _verify(d: Path, m: Manifest, expect: Expected, vfb: FlowCheck | None, vl: F
         raise BundleError("extra_file")
     data = {}
     for p, sha in m.files.items():
-        data[p] = (d / p).read_bytes()  # a missing listed file raises FileNotFoundError: retried, then current_missing
+        data[p] = (d / p).read_bytes()
         if hashlib.sha256(data[p]).hexdigest() != sha:
             raise BundleError("file_hash")
     if (m.catalogue_sha256, m.floor_sha256, m.packs_sha256) != (expect.catalogue_sha256, expect.floor_sha256, expect.packs_sha256):
@@ -470,7 +470,7 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
         raise BundleError("body_invalid") from None
     models: dict[tuple[str, str, str], object] = {}
     shas: dict[tuple[str, str, str], str] = {}
-    bad: dict[tuple[str, str, str], str] = {}  # a block that fails its own check -> why; dropped, never the bundle
+    bad: dict[tuple[str, str, str], str] = {}
     for p, body in bodies.items():
         if (mt := _BLOCK_PATH.fullmatch(p)):
             key = mt.groups()
@@ -482,7 +482,7 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
         elif p != "bindings.json" and not _FLOW_PATH.fullmatch(p) and not _LOCKS_PATH.fullmatch(p):
             raise BundleError("body_invalid")
     active = {tuple(r.split("/")) for r in m.active}
-    if not active <= set(shas) | {k for k in active if k[0] == "flow"}:  # a manifest that lists a block it does not carry
+    if not active <= set(shas) | {k for k in active if k[0] == "flow"}:
         raise BundleError("body_invalid")
     base = builtin_activeset()
     pick = {kind: {n: (Locked(n, v, shas[(k, n, v)]), models[(k, n, v)]) for (k, n, v) in sorted(active)
@@ -501,7 +501,7 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
     gone = {k[1] for k in bad if k[0] == "tool" and k in active}
     tools = {**{n: t for n, t in base.tools.items() if n not in gone}, **pick["tool"]}
     agents = pick["agent"]
-    # Ruling: tags and queues are not blocks yet and the manifest does not carry them, so the agents' own
+    # Tags and queues are not blocks and the manifest does not carry them, so the agents' own
     # references define the set at read time (tag_unknown and queue_unknown cannot fire here; the console checks them).
     d = Directory(tools={n: td for n, (_, td) in tools.items()}, guardrails=set(pick["guardrail"]), policies=set(pick["policy"]),
                   agents={n: a for n, (_, a) in agents.items()},
@@ -511,14 +511,14 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
     aset = ActiveSet(tools=tools, guardrails=pick["guardrail"], policies=pick["policy"], agents=pick["agent"],
                      templates=pick["template"], catalogue_sha256=m.catalogue_sha256, floor_sha256=m.floor_sha256,
                      packs_sha256=m.packs_sha256, tags=frozenset(d.tags), queues=frozenset(d.queues))
-    cat = aset.to_flow_catalogue()  # made of tools and agents, never templates
+    cat = aset.to_flow_catalogue()
     keep("template", lambda t: validate_template(t, cat))
     aset = replace(aset, templates=pick["template"])
     for key in bad:
-        shas.pop(key, None)  # a flow that locks a dropped block cannot resolve it: lock_unresolved
+        shas.pop(key, None)
     flows, dropped = {}, {"/".join(k): r for k, r in bad.items()}
     # every flow file is under the MAC: the active versions and the retired ones a binding still names.
-    # A flow that fails its own checks is dropped with its reason, so it takes only its own lines down (fpv2 F2).
+    # A flow that fails its own checks is dropped with its reason, so it takes only its own lines down.
     for (n, v) in sorted({mt.groups() for p in bodies if (mt := _FLOW_PATH.fullmatch(p))} | {(n, v) for (k, n, v) in active if k == "flow"}):
         if vfb is None or vl is None:
             raise BundleError("flow_unchecked")
@@ -564,7 +564,7 @@ def _bindings(raw, flows: Mapping[tuple[str, str], FlowEntry], dropped: dict[str
                 raise ValueError(line)
             body = lines.Line.model_validate({k: x for k, x in rec["body"].items() if k != "line"})
             lines._check(lines.Entrypoints(lines={line: body}))  # id, label, number
-        except (ValueError, TypeError, AttributeError):  # pydantic's ValidationError is a ValueError
+        except (ValueError, TypeError, AttributeError):
             dropped[f"binding/{line}"] = "body_invalid"
             continue
         if (body.flow, body.version) not in flows:

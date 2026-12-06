@@ -57,7 +57,7 @@ describe('audit page', () => {
     expect(screen.queryByRole('table', { name: 'Audit log' })).toBeNull();
   });
 
-  it('has loading, empty, error and forbidden states', async () => {  // mutant: error shown as empty
+  it('has loading, empty, error and forbidden states', async () => {
     ok([]);
     const a = open();
     expect(await screen.findByRole('status', { name: 'Loading the audit log' })).toBeTruthy();
@@ -73,7 +73,7 @@ describe('audit page', () => {
     expect(await screen.findByText(/needs a supervisor, an administrator or a superuser/)).toBeTruthy();
   });
 
-  it('filters on the server and goes back to the first page', async () => {  // mutant: filter applied only to the visible rows
+  it('filters on the server and goes back to the first page', async () => {
     ok([row(1)]);
     open();
     await screen.findByRole('table', { name: 'Audit log' });
@@ -91,20 +91,20 @@ describe('audit page', () => {
     expect(screen.getByRole('button', { name: /Previous page/ }).getAttribute('aria-disabled')).toBe('true');
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
     await waitFor(() => { expect(seen.some((u) => u.includes('offset=25'))).toBe(true); });
-    await userEvent.type(screen.getByLabelText('Actor'), 'worker');  // mutant: a new filter keeps the old offset
+    await userEvent.type(screen.getByLabelText('Actor'), 'worker');
     await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
     await waitFor(() => { expect(seen.some((u) => u.includes('actor=worker') && u.includes('offset=0'))).toBe(true); });
     expect(seen.some((u) => u.includes('actor=worker') && u.includes('offset=25'))).toBe(false);
   });
 
-  it('disables Next on the last page', async () => {  // mutant: Next never disabled
+  it('disables Next on the last page', async () => {
     serve(() => json({ items: [row(1)], total: 1, limit: 25, offset: 0, chain: 'ok', refusals: 'ok' }));
     open();
     await screen.findByText('Rows 1 to 1 of 1');
     expect(screen.getByRole('button', { name: /Next page/ }).getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('reports a verified chain, and a broken one, from the Verify chain button', async () => {  // mutant: broken shown as verified
+  it('reports a verified chain, and a broken one, from the Verify chain button', async () => {
     ok([row(1)]);
     open();
     await screen.findByRole('table', { name: 'Audit log' });

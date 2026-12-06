@@ -63,14 +63,14 @@ def test_attachment_limits():
     with pytest.raises(ValidationError):
         KnowledgeAttachment(**{**ATT, "passages": [{**PASSAGE, "text": "x" * 1201}]})
     with pytest.raises(ValidationError):
-        KnowledgeAttachment(**{**ATT, "answer_id": "a" * 32})   # no id rides in: a hex shape cannot keep a decimal card out
+        KnowledgeAttachment(**{**ATT, "answer_id": "a" * 32})
     with pytest.raises(ValidationError):
         KnowledgeAttachment(**{**ATT, "extra_field": 1})
 
 
 def test_attachment_size_cap_matches_callstates():
     big = {**PASSAGE, "text": "£" * 1200, "heading_path": "h" * 200, "document": "d" * 120}
-    with pytest.raises(ValidationError, match="too large"):   # six full passages of two-byte characters pass 12,288 bytes
+    with pytest.raises(ValidationError, match="too large"):
         KnowledgeAttachment(**{**ATT, "passages": [big] * 6})
     assert attachment_json_size(KnowledgeAttachment(**ATT)) <= 12_288
 
@@ -95,7 +95,7 @@ def test_importing_it_pulls_no_stack():
             "       or m in ('synapse.knowledge.index', 'synapse.knowledge.embed', 'synapse.knowledge.search', 'synapse.knowledge.app')]\n"
             "assert not bad, bad\n"
             "assert not (set(vars(k)) - {'escalation'} - {n for n in vars(k) if n.startswith('__')}), vars(k).keys()\n")
-    assert not (ROOT / "synapse/knowledge/__init__.py").read_text().strip()   # the package init stays empty
+    assert not (ROOT / "synapse/knowledge/__init__.py").read_text().strip()
     r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 

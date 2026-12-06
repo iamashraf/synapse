@@ -26,8 +26,7 @@ function updateCall(
 }
 
 /**
- * No event carries the verification tier, the handling agent or its step type, so the list row keeps the values from call.started
- * (the wall showed the start agent while the call page showed the one that took over). After a step or the end, read the
+ * No event carries the verification tier, the handling agent or its step type, so after a step or the end, read the
  * detail and copy them into the list row. The live list is not refetched: it no longer holds an ended call.
  */
 function refreshFromDetail(queryClient: QueryClient, id: string, endedAt?: string | null): void {
@@ -48,7 +47,7 @@ function stateOf(queryClient: QueryClient) {
 }
 
 /**
- * Live events write into the Query cache (spec 6.3), so screens read queries only.
+ * Live events write into the Query cache, so screens read queries only.
  * An event that carries its whole object updates the cache; one that does not invalidates.
  * New rows go on top; existing rows keep their place (the user may be reading one).
  */
@@ -92,7 +91,7 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
         // An interim line (final === false) neither takes nor consumes a pending cut: the cut belongs to the final line.
         const waiting = pendingCuts.get(event.id) ?? [];
         const pendingCut = seq !== undefined && final !== false && waiting.includes(seq);
-        const cut = pendingCut || (event.truncated === true && final !== false); // a new line carries its own cut (spec 4.1)
+        const cut = pendingCut || (event.truncated === true && final !== false); // a new line carries its own cut
         if (pendingCut) {
           const rest = waiting.filter((n) => n !== seq);
           if (rest.length > 0) pendingCuts.set(event.id, rest);
@@ -153,7 +152,6 @@ export function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void
       return;
     case 'reset':
       stateOf(queryClient).pendingCuts.clear();
-      // shortcut: REST items carry `truncated` but not `seq` yet, so after a refetch a persisted mark still shows, but a later live cut cannot match a REST line without seq; drop this when the server sends seq.
       void queryClient.invalidateQueries();
       return;
     case 'offer':

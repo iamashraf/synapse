@@ -14,16 +14,13 @@ export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 type Names<P extends string> = P extends `${string}{${infer N}}${infer Rest}` ? N | Names<Rest> : never;
 
-/** `PathParams<'/api/calls/{cid}'>` is `{ cid: string }`. */
 export type PathParams<P extends string> = Readonly<Record<Names<P>, string>>;
 
-/** One typed route: its method, path template, response parser and (as a phantom type) its body. */
 export interface Endpoint<P extends string, Body, Response> {
   readonly key: string;
   readonly method: Method;
   readonly path: P;
   readonly parse: Parser<Response>;
-  /** A fixed query string, such as `state=live`. */
   readonly search?: string;
   /** Type only. Never set at run time. */
   readonly bodyType?: Body;
@@ -39,10 +36,7 @@ function endpoint<P extends string, Response, Body = never>(
   return { key, method, path, parse, ...(search === undefined ? {} : { search }) };
 }
 
-/**
- * Modelled endpoints: the ones with a response parser. Add yours here, next to its parser in
- * schemas.ts, and make sure its method and path are in `routeCatalogue` (contract) or `foundationRoutes` below.
- */
+/** Endpoints with a response parser. Its method and path must be in `routeCatalogue` or `foundationRoutes`. */
 export const endpoints = {
   login: endpoint<'/api/login', ReturnType<typeof parseLoginResult>, LoginBody>('login', 'POST', '/api/login', parseLoginResult),
   logout: endpoint('logout', 'POST', '/api/logout', nothing),
@@ -78,7 +72,6 @@ export const endpoints = {
   assistantDraftSubmit: endpoint<'/api/studio/drafts/{kind}/{name}/submit', ReturnType<typeof parseSubmitResult>, { readonly expected_rev: number }>(
     'assistantDraftSubmit', 'POST', '/api/studio/drafts/{kind}/{name}/submit', parseSubmitResult,
   ),
-  // The combined builder and flow workspace (a studio flow draft as a graph, saved with If-Match: rev).
   studioDraftSave: endpoint<'/api/studio/drafts/flow/{name}', ReturnType<typeof parseDraftSaved>, { readonly graph: FlowGraph }>(
     'studioDraftSave', 'PUT', '/api/studio/drafts/flow/{name}', parseDraftSaved,
   ),
@@ -86,16 +79,13 @@ export const endpoints = {
   studioFlowCheck: endpoint<'/api/studio/flow-check', ReturnType<typeof parseValidation>, { readonly graph: FlowGraph }>(
     'studioFlowCheck', 'POST', '/api/studio/flow-check', parseValidation,
   ),
-  /** A flow's version as a graph, for the live version a flow without a draft opens on. */
   studioFlowVersion: endpoint('studioFlowVersion', 'GET', '/api/studio/blocks/flow/{name}/versions/{version}', parseFlowVersionGraph),
-  // One page of up to 100 blocks; the workspace follows the cursor (workspace/allBlocks.ts).
   studioBlocks: endpoint('studioBlocks', 'GET', '/api/studio/blocks', parseBlocks, 'limit=100'),
   assistantSessionCreate: endpoint('assistantSessionCreate', 'POST', '/api/studio/chat/sessions', parseChatSession),
   assistantSessionEnd: endpoint('assistantSessionEnd', 'DELETE', '/api/studio/chat/sessions/{s}', parseChatSession),
   assistantMessagePost: endpoint<'/api/studio/chat/sessions/{s}/messages', ReturnType<typeof parseMessageAck>, ChatMessageBody>(
     'assistantMessagePost', 'POST', '/api/studio/chat/sessions/{s}/messages', parseMessageAck,
   ),
-  // The first page only: the client has no per-call query string, so there is no cursor (see the report).
   assistantMessages: endpoint('assistantMessages', 'GET', '/api/studio/chat/sessions/{s}/messages', parseChatMessages, 'limit=100'),
   assistantProposals: endpoint('assistantProposals', 'GET', '/api/studio/chat/sessions/{s}/proposals', parseProposals),
   assistantAccept: endpoint<'/api/studio/chat/sessions/{s}/proposals/{p}/accept', ReturnType<typeof parseAcceptResult>, AcceptBody>(
@@ -153,10 +143,7 @@ export interface Route {
 
 const contractRoute = (method: Method, path: string): Route => ({ method, path });
 
-/**
- * Exactly the routes of the slice contract (slice-api-contract.md v1.2). A test pins this list.
- * A route here without an entry in `endpoints` has no response model yet.
- */
+/** Exactly the routes of the slice contract. A test pins this list. A route without an `endpoints` entry has no response model. */
 export const routeCatalogue: readonly Route[] = [
   contractRoute('POST', '/api/login'),
   contractRoute('POST', '/api/logout'),
@@ -176,10 +163,7 @@ export const routeCatalogue: readonly Route[] = [
   contractRoute('GET', '/api/events'),
 ];
 
-/**
- * Routes the foundation's reference feature (features/states) and the live cache use that the
- * contract does not have. Feature code outside those must not call them (endpoints.test.ts).
- */
+/** Routes the reference feature and the live cache use that the contract lacks. Feature code outside those must not call them (endpoints.test.ts). */
 export const foundationRoutes: readonly Route[] = [
   contractRoute('PUT', '/api/me/presence'),
   contractRoute('GET', '/api/health'),
@@ -208,11 +192,7 @@ export const monitorRoutes: readonly Route[] = [
   contractRoute('POST', '/api/calls/{id}/take-over'),
 ];
 
-/**
- * Staff review of a pending action, coaching the assistant and correcting a captured field (gateway agent_api.py, permissions
- * approvals.decide, calls.coach and calls.correct).
- * Only features/approvals and features/alerts may call them.
- */
+/** Staff review, coaching and card correction (gateway agent_api.py). Only features/approvals and features/alerts may call them. */
 export const hitlRoutes: readonly Route[] = [
   contractRoute('GET', '/api/approvals'),
   contractRoute('POST', '/api/approvals/{rid}/claim'),
@@ -228,10 +208,7 @@ export const retrievalRoutes: readonly Route[] = [
   contractRoute('PUT', '/api/retrieval/settings/{scope}'),
 ];
 
-/**
- * The builder assistant's admin routes (console gateway studio_api.py, action studio.chat). Not in the slice contract; only features/builder may call them.
- * Not served by the gateway: reject, status.
- */
+/** The builder assistant's admin routes (studio_api.py). Only features/builder may call them. Not served by the gateway: reject, status. */
 export const assistantRoutes: readonly Route[] = [
   contractRoute('POST', '/api/studio/chat/sessions'),
   contractRoute('DELETE', '/api/studio/chat/sessions/{s}'),

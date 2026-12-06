@@ -10,9 +10,9 @@ def _table(rows: dict[str, set[str]]) -> dict[str, frozenset[str]]:
     return {key: frozenset(who) for key, who in rows.items()}
 
 
-FLOW_ROUTES = (  # the worker's flow routes of call-state, for the agent only
+FLOW_ROUTES = (
     "GET /calls/{call_id}/flow",
-    "GET /calls/{call_id}/flow/graph",  # the console will read this one later; the agent only for now
+    "GET /calls/{call_id}/flow/graph",
     "POST /calls/{call_id}/flow/event",
     "POST /calls/{call_id}/flow/turn",
     "POST /calls/{call_id}/flow/entered",
@@ -75,9 +75,9 @@ CALLSTATE = _table({
     "GET /staff/customers/{customer_id}/voice": {"console", "e2e"},
     "GET /staff/voice/summary": {"console", "e2e"},
     "GET /staff/customers/{customer_id}/locks": {"console"},
-    "POST /staff/customers/ref": {"console"},  # the ref store: its audit rows and the audit page's resolve (audit.read)
+    "POST /staff/customers/ref": {"console"},
     "GET /staff/events": {"console", "observer"},
-    "POST /calls/{call_id}/signals": {"observer"},  # the observer service: fixed-enum signals, intervention proposals, verdicts, coverage, the post-call review
+    "POST /calls/{call_id}/signals": {"observer"},
     "POST /calls/{call_id}/interventions": {"observer"},
     "POST /calls/{call_id}/turns/{turn}/verdict": {"observer"},
     "POST /calls/{call_id}/coverage": {"observer"},
@@ -101,16 +101,16 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/forget": AGENTS,
     "POST /calls/{call_id}/chat/verify/start": AGENTS,
     "POST /calls/{call_id}/chat/verify/code": AGENTS,
-    "GET /staff/simulator/phone/{call_id}": {"console"},  # demo only: policy_for drops it while the route is absent
-    "POST /calls/{call_id}/caller/chat/verify/start": {"browser"},  # the caller page's chat verify; only with SYNAPSE_CHAT_VERIFY=1, policy_for drops it otherwise
+    "GET /staff/simulator/phone/{call_id}": {"console"},
+    "POST /calls/{call_id}/caller/chat/verify/start": {"browser"},
     "POST /calls/{call_id}/caller/chat/verify/code": {"browser"},
-    "POST /calls/{call_id}/chat/voice": {"browser"},  # a spoken answer to the chat gate's ask; only with SYNAPSE_CHAT_VERIFY=1, policy_for drops it otherwise
-    "GET /calls/{call_id}/caller/demo-phone": {"browser"},  # demo only (SYNAPSE_SIMULATOR=1); policy_for drops it while the route is absent
-    "POST /calls/{call_id}/chat/expect": AGENTS,  # only with SYNAPSE_CHAT_VERIFY=1; policy_for drops it otherwise
-    "POST /admin/customers/{customer_id}/forget": {"retention", "console"},  # console: the superuser-only erasure page (erasure.run)
-    "POST /admin/customers/{customer_id}/dob_unlock": {"retention", "console"},  # console: the supervisor's lock page (customers.unlock)
+    "POST /calls/{call_id}/chat/voice": {"browser"},
+    "GET /calls/{call_id}/caller/demo-phone": {"browser"},
+    "POST /calls/{call_id}/chat/expect": AGENTS,
+    "POST /admin/customers/{customer_id}/forget": {"retention", "console"},
+    "POST /admin/customers/{customer_id}/dob_unlock": {"retention", "console"},
     "POST /admin/customers/{customer_id}/pin_unlock": {"retention", "console"},
-    "POST /calls/{call_id}/escalate": AGENTS,  # the escalation routes exist only with ESCALATION_HUMANS=1; policy_for drops them otherwise
+    "POST /calls/{call_id}/escalate": AGENTS,
     "POST /calls/{call_id}/escalation/cancel": AGENTS,
     "POST /calls/{call_id}/escalation/media": AGENTS,
     "GET /calls/{call_id}/directives": AGENTS,
@@ -120,8 +120,8 @@ CALLSTATE = _table({
         "POST /staff/escalations/{eid}/accept", "POST /staff/escalations/{eid}/decline", "POST /staff/escalations/{eid}/say", "POST /staff/escalations/{eid}/hand_back", "POST /staff/escalations/{eid}/end_call",
         "GET /staff/routing/mode", "PUT /staff/routing/mode", "GET /staff/escalations/{eid}/transfer_targets", "POST /staff/escalations/{eid}/transfer")},
     "GET /healthz": {"*"},
-    "GET /demo/simulator": {"console"},  # demo seed only; policy_for drops it while the route is absent
-    "POST /test/reset_bank": {"e2e"},  # test posture only; policy_for drops it while the route is absent
+    "GET /demo/simulator": {"console"},
+    "POST /test/reset_bank": {"e2e"},
 })
 
 MEMORY = _table({
@@ -131,7 +131,7 @@ MEMORY = _table({
     "PUT /calls/{call_id}/checkpoint": AGENTS,
     "GET /calls/{call_id}/checkpoint": AGENTS,
     "GET /calls/{call_id}/recall": AGENTS,
-    "POST /jobs/claim": AGENTS,  # the post-call extractor in the agent worker's main process; the job token is checked too
+    "POST /jobs/claim": AGENTS,
     "POST /jobs/{call_id}/result": AGENTS,
     "DELETE /customers/{customer_id}/memory": {"callstate", "retention"},
     "GET /healthz": {"*"},
@@ -140,16 +140,16 @@ MEMORY = _table({
 KNOWLEDGE = _table({
     "POST /search": AGENTS,
     "POST /answers": AGENTS,
-    "GET /answers": {"console"},   # the console's read-only answers page; no other identity
-    "GET /answers/misses": {"console"},   # counts by reason and tag for the console's insights read
+    "GET /answers": {"console"},
+    "GET /answers/misses": {"console"},
     "GET /answers/{answer_id}": {"console"},
-    "POST /answers/{answer_id}/review": {"console"},   # a supervisor's verdict; the write bearer on top (KNOWLEDGE_WRITE_TOKEN_FILE)
-    "GET /documents": {"console"},   # the documents page: console only; a bearer on top (KNOWLEDGE_WRITE_TOKEN_FILE)
+    "POST /answers/{answer_id}/review": {"console"},
+    "GET /documents": {"console"},
     "GET /documents/{doc_id}": {"console"},
     "POST /documents": {"console"},
     "POST /documents/{doc_id}/approve": {"console"},
     "DELETE /documents/{doc_id}": {"console"},
-    "POST /documents/{doc_id}/withdraw": {"console"},   # an admin withdraws an approved upload; the write bearer on top
+    "POST /documents/{doc_id}/withdraw": {"console"},
     "GET /healthz": {"*"},
 })
 
@@ -160,6 +160,6 @@ TTS = _table({
 })
 
 STT = _table({
-    "POST /v1/audio/transcriptions": {"agent", "console"},  # console: builder voice input (synapse/console/transcribe_api.py), nothing else
+    "POST /v1/audio/transcriptions": {"agent", "console"},
     "GET /v1/models": {"agent", "ops"},
 })

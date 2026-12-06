@@ -153,11 +153,11 @@ def test_proposal_route_marks_come_from_code(env):
     sid = env.session()
     p = staged(env, sid, {"title": "x", "grants": ["request_freeze"]}, name="card_agent", kind="agent")
     got = env.call("GET", f"/sessions/{sid}/proposals/{p.id}").json()
-    assert (got["risk"], got["risk_raising"], got["class"], got["status"]) == ("R0", False, "R0", "staged")  # approval matrix removed: R0
+    assert (got["risk"], got["risk_raising"], got["class"], got["status"]) == ("R0", False, "R0", "staged")
     assert {c["path"][0] for c in got["diff"]["changes"]} == {"title", "grants"}
     assert env.call("GET", f"/sessions/{sid}/proposals/{p.id}", BOB).status_code == 404
     other = env.session()
-    assert env.call("GET", f"/sessions/{other}/proposals/{p.id}").status_code == 404  # right owner, wrong session
+    assert env.call("GET", f"/sessions/{other}/proposals/{p.id}").status_code == 404
 
 
 def test_accept_route_applies_selected_changes(env):
@@ -211,11 +211,11 @@ def test_tool_route_refuses_when_no_running_job_for_the_session(env):
                     json={"session": "nope", "args": {}}).status_code == 404
 
 
-ALLOWED_TO_ASSISTANT = {"studio.read", "studio.assistant_use", "studio.job_work", "health.read"}  # health is open to every identity
+ALLOWED_TO_ASSISTANT = {"studio.read", "studio.assistant_use", "studio.job_work", "health.read"}
 
 
 def test_assistant_identity_cannot_do_staff_actions():
-    """Done-when 2 as a sweep of the policy rows: studio-assistant is denied draft, submit, approve, activate and bind,
+    """Sweep of the policy rows: studio-assistant is denied draft, submit, approve, activate and bind,
     and every other action except read and assistant_use. Rights beyond the rows come from the session's admin."""
     from synapse.policy.model import Context, Resource, Subject
     s = Subject("studio-assistant", "internal", user="alice", role="admin")
@@ -238,7 +238,7 @@ def test_status_route_reports_down_when_no_heartbeat(env):
 
 def test_routes_in_policy_rows_and_registered():
     mine = [r for r in R.ROUTES if r.path.startswith(R.BASE + "/assistant")]
-    assert len(mine) == 13 and len({(r.method, r.path) for r in mine}) == 13  # the 12 of piece 41 and the worker's port
+    assert len(mine) == 13 and len({(r.method, r.path) for r in mine}) == 13
     for r in mine:
         assert r.action in policy_rows.ACTIONS and r.handler in R.HANDLERS
     assert {r.action for r in mine} == {"studio.assistant_use", "studio.submit", "studio.read", "studio.job_work"}
@@ -246,13 +246,12 @@ def test_routes_in_policy_rows_and_registered():
 
 
 def test_studio_without_assistant(env):
-    # no heartbeat: the assistant answers 503 and the rest of the studio is untouched
-    sid = env.session()  # a session can exist; a message cannot be taken
+    sid = env.session()
     r = env.call("POST", f"/sessions/{sid}/messages", json={"text": "hello"})
     assert r.status_code == 503 and r.json()["error"]["code"] == "assistant_unavailable"
     assert env.assistant.messages(sid).items == () and env.turns.jobs == []
     assert env.http.get("/healthz", headers={"x-peer": "staff-gateway"}).status_code == 200
-    env.store.create_draft("template", "t_one", {"title": "x"}, actor="alice")  # the editors' store is unaffected
+    env.store.create_draft("template", "t_one", {"title": "x"}, actor="alice")
     out = subprocess.run([sys.executable, "-c", "import sys, synapse.studio.routes as r; "
                           "sys.exit(any(m in sys.modules for m in ('anthropic', 'synapse.studio.assistant.worker')))"],
                          capture_output=True, cwd=str(__import__("pathlib").Path(__file__).parents[1]))
@@ -268,7 +267,7 @@ def test_retention_deletes_old_sessions(env):
     assert env.store._db.execute("SELECT count(*) FROM assistant_messages").fetchone()[0] == 0
 
 
-test_pasted_secret_blocks_message_and_stores_nothing = test_message_blocked_by_secret_scan_400_nothing_stored  # the plan's row name
+test_pasted_secret_blocks_message_and_stores_nothing = test_message_blocked_by_secret_scan_400_nothing_stored
 
 
 def test_tool_route_uses_the_admins_current_role(env):
@@ -277,7 +276,7 @@ def test_tool_route_uses_the_admins_current_role(env):
     env.assistant_roles["alice"] = "auditor"
     body = {"session": sid, "args": {"kind": "agent", "name": "a", "body": {"title": "x"}}}
     r = env.call("POST", "/tools/draft.propose", None, peer="studio-assistant", json=body)
-    assert r.status_code == 200 and r.json()["code"] == "forbidden"  # demoted: no write tool
+    assert r.status_code == 200 and r.json()["code"] == "forbidden"
     env.assistant_roles["alice"] = None
     assert env.call("POST", "/tools/catalogue.read", None, peer="studio-assistant", json={"session": sid, "args": {}}).status_code == 403
 
@@ -288,12 +287,12 @@ def test_one_pending_turn_per_session(env):
     assert env.call("POST", f"/sessions/{sid}/messages", json={"text": "first"}).status_code == 202
     again = env.call("POST", f"/sessions/{sid}/messages", json={"text": "second"})
     assert again.status_code == 409 and len(env.turns.jobs) == 1 and len(env.assistant.messages(sid).items) == 1
-    env.assistant.add_message(sid, "tool", {"tool": "catalogue.read", "ok": True})  # a tool round is not an answer
+    env.assistant.add_message(sid, "tool", {"tool": "catalogue.read", "ok": True})
     assert env.call("POST", f"/sessions/{sid}/messages", json={"text": "third"}).status_code == 409
-    env.assistant.add_message(sid, "assistant", {"say": "done"})  # the turn ended
+    env.assistant.add_message(sid, "assistant", {"say": "done"})
     assert env.call("POST", f"/sessions/{sid}/messages", json={"text": "fourth"}).status_code == 202
     other = env.session(BOB)
-    assert env.call("POST", f"/sessions/{other}/messages", BOB, json={"text": "x"}).status_code == 202  # per session
+    assert env.call("POST", f"/sessions/{other}/messages", BOB, json={"text": "x"}).status_code == 202
 
 
 def test_concurrent_posts_enqueue_exactly_one_turn(env):
@@ -303,7 +302,7 @@ def test_concurrent_posts_enqueue_exactly_one_turn(env):
     bar, codes = threading.Barrier(2), []
     real = env.assistant.has_pending_turn
 
-    def slow(s):  # both requests have looked at "nothing pending" before either stores its message
+    def slow(s):
         r = real(s)
         try:
             bar.wait(timeout=1)
@@ -340,7 +339,7 @@ def test_tool_route_denies_when_the_role_lookup_fails(env):
         raise OSError("directory down")
 
     for lookup in (down, lambda u: ""):
-        object.__setattr__(env.svc, "roles", lookup)  # the services object is frozen
+        object.__setattr__(env.svc, "roles", lookup)
         before = len([e for e in env.chain.rows if e.action == "studio.assistant_tool"])
         r = env.call("POST", "/tools/catalogue.read", None, peer="studio-assistant", json={"session": sid, "args": {}})
         assert r.status_code == 403
@@ -352,9 +351,9 @@ def test_end_closes_only_an_open_session_is_idempotent_and_audited(env):
     sid = env.session()
     env.chain.rows.clear()
     assert env.call("DELETE", f"/sessions/{sid}").json()["status"] == "closed"
-    assert [(e.action, e.decision) for e in env.chain.rows] == [("studio.assistant_use", "allow")]  # the policy decision row
-    assert env.call("DELETE", f"/sessions/{sid}").json()["status"] == "closed"  # a second close answers the same
-    for status in ("ended_misuse", "ended_caps", "expired"):  # a close never relabels why a session ended
+    assert [(e.action, e.decision) for e in env.chain.rows] == [("studio.assistant_use", "allow")]
+    assert env.call("DELETE", f"/sessions/{sid}").json()["status"] == "closed"
+    for status in ("ended_misuse", "ended_caps", "expired"):
         s = env.session()
         env.assistant.set_status(s, status)
         assert env.call("DELETE", f"/sessions/{s}").json()["status"] == status

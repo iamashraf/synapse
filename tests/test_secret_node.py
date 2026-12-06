@@ -18,7 +18,7 @@ from synapse.workers.secret import PLACEHOLDER, SecretHandlerError, divert_secre
 
 SPOKEN = "March the fourteenth, nineteen eighty eight"
 PATTERNS = dob_patterns(DEMO_DOBS["C1001"])
-LATE = 3.0  # preemptive generation is off: the model is called only once endpointing commits the turn
+LATE = 3.0
 
 
 def sync(fn):
@@ -60,7 +60,7 @@ async def test_divert_replaces_final_text_and_calls_handle_once():
         stt.SpeechData(language="en", text=SPOKEN, confidence=0.8, start_time=1.0, end_time=2.0,
                        words=[])])
     out = await run_divert([final], got.append)
-    assert got == [SPOKEN]  # positive control: the handler really got the speech
+    assert got == [SPOKEN]
     assert len(out) == 1 and out[0].request_id == "r1"
     assert len(out[0].alternatives) == 1
     data = out[0].alternatives[0]
@@ -97,9 +97,6 @@ class DobTask(AgentTask[None]):
     """What the verification step will be: speech goes to a handler, the model hears a placeholder."""
 
     def __init__(self, **kw):
-        # The spike's findings (decision 0064-stt-node-diversion): preemptive generation off, or the placeholder
-        # turn is sent to the model before the hook can stop it; turn detection "vad", because the text-based
-        # detector finds "[date of birth]" unfinished and waits the full max_delay (2.5 s).
         super().__init__(instructions="Take a date of birth. No model reply.", tools=[], llm=None,
                          turn_handling={"turn_detection": "vad", "preemptive_generation": {"enabled": False}}, **kw)
         self.taken: list[str] = []
@@ -127,7 +124,7 @@ class Host(Agent):
         self.task = task
 
     async def on_enter(self):
-        with contextlib.suppress(ToolError):  # the session closes with the task still open
+        with contextlib.suppress(ToolError):
             await self.task
 
 
@@ -146,11 +143,9 @@ async def test_bare_speech_reaches_the_model_without_diversion():
 @sync
 async def test_secret_never_in_session_channels():
     task = DobTask()
-    run = await run_voice_session(Host(task), [Speech(SPOKEN, 0.2, 0.8)], settle=1.5)  # the turn commits inside it
-    assert task.taken == [SPOKEN]  # positive control
-    assert leaked(run) == {}  # events, history, requests, spans, logs, transcription
-    # the placeholder turn was committed and stopped by the hook, within 1.5 s: no model call, and the session heard
-    # only the placeholder
+    run = await run_voice_session(Host(task), [Speech(SPOKEN, 0.2, 0.8)], settle=1.5)
+    assert task.taken == [SPOKEN]
+    assert leaked(run) == {}
     assert task.turns == 1 and PLACEHOLDER in run.blobs()["events"] and run.requests == []
 
 
@@ -167,7 +162,6 @@ def non_streaming_stt(text):
 
 @sync
 async def test_secret_never_leaks_through_the_non_streaming_stt_path():
-    # production's openai.STT is not streaming: the default stt_node wraps it in a StreamAdapter (voice/agent.py:525-533)
     engine = non_streaming_stt(SPOKEN)
     assert not engine.capabilities.streaming
     task = DobTask()

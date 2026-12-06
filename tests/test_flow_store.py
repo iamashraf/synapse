@@ -32,7 +32,7 @@ def test_add_candidate_writes_next_version(rp):
 
 def test_add_invalid_flow_refused_and_nothing_written(rp):
     root, prompts = rp
-    bad = EXAMPLE.replace("timeout: bye, max_turns: bye", "max_turns: bye")  # the front step lost its timeout edge
+    bad = EXAMPLE.replace("timeout: bye, max_turns: bye", "max_turns: bye")
     with pytest.raises(PublishRefused) as e:
         add(root, prompts, bad)
     assert e.value.reason == "invalid_flow"
@@ -54,7 +54,7 @@ def test_version_file_is_immutable(rp):
         add(root, prompts, EXAMPLE_V2, version="v001")
     assert e.value.reason == "version_immutable"
     assert (root / "lost_card_line" / "v001.yaml").read_text() == EXAMPLE
-    assert add(root, prompts, EXAMPLE, version="v001").to_state is None  # same content: a no-op
+    assert add(root, prompts, EXAMPLE, version="v001").to_state is None
     assert len(store._audit_lines(root)) == 1
 
 
@@ -81,7 +81,7 @@ def test_publish_moves_states(rp):
 def test_publish_needs_gate_ok(rp):
     root, prompts = rp
     add(root, prompts)
-    (prompts / "lost_card" / "v001.md").unlink()  # the lost_card prompt is no longer usable
+    (prompts / "lost_card" / "v001.md").unlink()
     with pytest.raises(PublishRefused) as e:
         publish(root, prompts, "v001")
     assert e.value.reasons[0] == "prompt_not_active"
@@ -102,7 +102,7 @@ def test_publish_refuses_when_walk_fails(rp, monkeypatch):
 def test_publish_refuses_a_flow_that_no_longer_validates(rp, monkeypatch):
     root, prompts = rp
     add(root, prompts)
-    monkeypatch.setattr(specialists, "READ_ONLY", specialists.READ_ONLY | {"request_freeze", "confirm_freeze", "freeze_card"})  # the policy moved on since the flow was added
+    monkeypatch.setattr(specialists, "READ_ONLY", specialists.READ_ONLY | {"request_freeze", "confirm_freeze", "freeze_card"})
     with pytest.raises(PublishRefused) as e:
         publish(root, prompts, "v001")
     assert "validation_failed" in e.value.reasons
@@ -228,7 +228,6 @@ def test_read_returns_the_document(rp):
     assert store.read("lost_card_line", "v001", root).start == "front"
 
 
-# ---- rollback, with a fake rebind (Task 5b supplies the real one) ---------------------------------------------
 
 def fake_lines(root, **pins):
     (root / "entrypoints.json").write_text(json.dumps({line: v for line, v in pins.items()}))
@@ -290,7 +289,7 @@ def test_rollback_refuses_a_rebind_without_audit_rows(rp):
     fake_lines(root, main="v002")
     reg_before, ep_before = (root / "registry.json").read_bytes(), (root / "entrypoints.json").read_bytes()
     with pytest.raises(PublishRefused) as e:
-        do_rollback(root, prompts, lambda *a, **k: ["main"])  # claims to move a line, writes no row
+        do_rollback(root, prompts, lambda *a, **k: ["main"])
     assert e.value.reason == "rebind_unaudited"
     assert (root / "registry.json").read_bytes() == reg_before
     assert (root / "entrypoints.json").read_bytes() == ep_before
@@ -315,7 +314,6 @@ def test_rollback_target_must_still_verify(rp):
     assert e.value.reason == "rollback_target_unverified" and states(root)["v002"] == "active"
 
 
-# ---- audit ----------------------------------------------------------------------------------------------------
 
 def test_audit_row_per_action_with_actor_and_channel(rp):
     root, prompts = rp
@@ -346,9 +344,9 @@ def test_audit_tamper_detected(rp):
     for i, edit in enumerate((lambda s: s.replace("publish", "reject", 1), lambda s: None)):
         mutated = list(lines)
         if edit(mutated[1]) is None:
-            del mutated[1]  # a deleted row
+            del mutated[1]
         else:
-            mutated[1] = edit(mutated[1])  # an edited row breaks the next row's prev
+            mutated[1] = edit(mutated[1])
         path.write_text("\n".join(mutated) + "\n")
         with pytest.raises(AuditChainError):
             store.verify_audit(root)
@@ -368,12 +366,12 @@ def test_writers_take_the_flows_lock(rp, monkeypatch):
     add(root, prompts)
     _short_lock_wait(monkeypatch)
     with open(root / ".lock", "a") as held:
-        fcntl.flock(held, fcntl.LOCK_EX)  # another writer holds it
+        fcntl.flock(held, fcntl.LOCK_EX)
         with pytest.raises(lock.LockTimeout):
             add(root, prompts, EXAMPLE_V2)
         with pytest.raises(lock.LockTimeout):
             store.reject("lost_card_line", "v001", "no", actor=ACTOR, channel=CHANNEL, now=clock, root=root)
-    assert add(root, prompts, EXAMPLE_V2).version == "v002"  # released: the writer goes through
+    assert add(root, prompts, EXAMPLE_V2).version == "v002"
     assert states(root) == {"v001": "candidate", "v002": "candidate"}
 
 

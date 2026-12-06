@@ -23,7 +23,7 @@ def test_plain_secret_refused_under_strict_and_missing_fails_closed(monkeypatch)
         agent.use_livekit_credentials({"LIVEKIT_API_KEY": "APIid"})
 
 
-@pytest.mark.slow  # imports the worker in a fresh interpreter
+@pytest.mark.slow
 def test_import_does_not_read_the_secret():
     import os
     import subprocess

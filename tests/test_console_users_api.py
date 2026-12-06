@@ -30,7 +30,7 @@ class W:
             self.id[r] = self.users.add_user("act" + r, PW, r).id
             self.t[r] = self.users.add_user("tgt" + r, PW, r).id
             self.c[r] = self.session("act" + r)
-        if teams:  # the supervisor and the target agent share one team, as the scope rule needs
+        if teams:
             tid = self.users.create_team("Team Alpha")
             self.users.assign_team(self.id["supervisor"], tid)
             self.users.assign_team(self.t["agent"], tid)
@@ -61,7 +61,6 @@ def err(r):
     return r.json()["error"]["code"]
 
 
-# ---- guards on every users route -----------------------------------------------------------------------------
 USER_ROUTES = [(m, p) for m, p, a in ROUTES if a.startswith("users.")]
 
 
@@ -70,11 +69,11 @@ def test_guards(w, m, p):
     p = p.replace("{id}", str(w.t["agent"]))
     anon = w.client()
     assert anon.request(m, p, json={}).status_code == 401
-    c = w.c["agent"]  # an agent holds no users.* action
+    c = w.c["agent"]
     assert c.request(m, p, json={}, headers=c.h).status_code == 403
     s = w.c["supervisor"]
     if m == "POST":
-        assert s.request(m, p, json={}).status_code == 403  # no CSRF token
+        assert s.request(m, p, json={}).status_code == 403
         assert err(s.request(m, p, json={}, headers={**s.h, "Origin": "https://evil.example"})) == "csrf_invalid"
 
 
@@ -90,7 +89,6 @@ def test_a_flagged_session_is_refused_everywhere_but_three_routes(w, m, p, a):
     assert r.status_code == 403 and err(r) == "password_change_required"
 
 
-# ---- create -------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("actor,role", list(itertools.product(R, R)))
 def test_create_matrix(w, actor, role):
     r = w.post(actor, "/api/users", {"name": "newbie", "role": role})
@@ -114,7 +112,7 @@ def test_create_with_several_roles_follows_the_creators_highest_role(w):
     assert r.status_code == 201 and r.json()["user"]["roles"] == ["admin", "supervisor"] and r.json()["user"]["role"] == "admin"
     assert w.post("admin", "/api/users", {"name": "two", "roles": ["supervisor", "agent"]}).status_code == 201
     assert w.post("admin", "/api/users", {"name": "three", "roles": ["admin", "supervisor"]}).status_code == 403
-    assert w.post("admin", "/api/users", {"name": "four", "roles": ["agent"]}).status_code == 403  # directly below only
+    assert w.post("admin", "/api/users", {"name": "four", "roles": ["agent"]}).status_code == 403
     assert w.post("superuser", "/api/users", {"name": "five", "roles": ["superuser", "admin"]}).status_code == 403
 
 
@@ -122,7 +120,7 @@ def test_an_admin_who_is_also_supervisor_creates_supervisors_and_agents_but_not_
     w.users.add_user("duo", PW, "admin", roles=("admin", "supervisor"))
     c = w.session("duo")
     assert c.post("/api/users", json={"name": "newsup", "role": "supervisor"}, headers=c.h).status_code == 201
-    assert c.post("/api/users", json={"name": "newagt", "role": "agent"}, headers=c.h).status_code == 201  # the supervisor half counts
+    assert c.post("/api/users", json={"name": "newagt", "role": "agent"}, headers=c.h).status_code == 201
     assert c.post("/api/users", json={"name": "newadm", "role": "admin"}, headers=c.h).status_code == 403
 
 
@@ -169,14 +167,13 @@ def test_create_response_shape_and_no_store(w):
     assert "pwhash" not in r.text and "new_password" not in r.text
 
 
-# ---- control matrix ------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("actor,target,action", list(itertools.product(R, R, ("disable", "enable"))))
 def test_control_matrix(w, actor, target, action):
     if action == "enable":
         w.users.disable(w.t[target]) if target != "superuser" else w.users.add_user("su2", PW, "superuser") and w.users.disable(w.t[target])
     r = w.post(actor, f"/api/users/{w.t[target]}/{action}")
-    if {"supervisor": "agent", "admin": "supervisor"}.get(actor, target) != target:  # not visible
-        assert r.status_code == 404 and err(r) == "not_found"  # not visible
+    if {"supervisor": "agent", "admin": "supervisor"}.get(actor, target) != target:
+        assert r.status_code == 404 and err(r) == "not_found"
     elif authz.controls(actor, target):
         assert r.status_code == 200, (actor, target, action, r.text)
     else:
@@ -213,7 +210,7 @@ def test_the_last_active_superuser_cannot_be_disabled_by_the_users_layer(w):
 def test_a_person_with_several_roles_is_controlled_by_the_highest(w):
     both = w.users.add_user("both", PW, "supervisor", roles=("supervisor", "agent")).id
     assert w.post("admin", f"/api/users/{both}/disable").status_code == 200
-    assert w.post("supervisor", f"/api/users/{both}/enable").status_code == 404  # highest is supervisor: not an agent
+    assert w.post("supervisor", f"/api/users/{both}/enable").status_code == 404
 
 
 def test_disable_ends_sessions_and_enable_restores(w):
@@ -223,14 +220,14 @@ def test_disable_ends_sessions_and_enable_restores(w):
     assert victim.get("/api/me").status_code == 401
     assert w.client().post("/api/login", json={"username": "tgtagent", "password": PW}).status_code == 401
     assert w.post("supervisor", f"/api/users/{w.t['agent']}/enable").json()["user"]["status"] == "active"
-    assert victim.get("/api/me").status_code == 401  # the session is gone for good, not just hidden while disabled
+    assert victim.get("/api/me").status_code == 401
     assert w.users.raw("SELECT COUNT(*) FROM sessions WHERE user_id=?", (w.t["agent"],))[0][0] == 0
     w.session("tgtagent")
 
 
 @pytest.mark.parametrize("actor", R)
 def test_no_role_can_reset_anyones_password(w, actor):
-    """Owner rule: only the user changes their own password. The route and users.reset are gone for every role."""
+    """Only the user changes their own password. The route and users.reset are gone for every role."""
     before = w.users.raw("SELECT id, pwhash FROM users ORDER BY id")
     victim = w.session("tgtagent")
     for who in list(R) + ["newbie"]:
@@ -238,11 +235,10 @@ def test_no_role_can_reset_anyones_password(w, actor):
         r = w.post(actor, f"/api/users/{uid}/reset-password")
         assert r.status_code == 404 and "invite" not in r.text, (actor, who)
     assert w.users.raw("SELECT id, pwhash FROM users ORDER BY id") == before
-    assert victim.get("/api/me").status_code == 200  # nobody's session was ended
+    assert victim.get("/api/me").status_code == 200
     assert "users.reset" not in permissions(actor)
 
 
-# ---- list ----------------------------------------------------------------------------------------------------
 def test_supervisor_sees_only_agents_admin_sees_only_supervisors(w):
     items = w.c["supervisor"].get("/api/users").json()["items"]
     assert {i["role"] for i in items} == {"agent"} and w.c["supervisor"].get("/api/users").json()["next"] is None
@@ -250,7 +246,7 @@ def test_supervisor_sees_only_agents_admin_sees_only_supervisors(w):
     items = w.c["admin"].get("/api/users").json()["items"]
     assert {i["role"] for i in items} == {"supervisor"} and {i["name"] for i in items} == {"actsupervisor", "tgtsupervisor"}
     assert all(i["can"] == ["disable"] for i in items)
-    assert {i["role"] for i in w.c["superuser"].get("/api/users").json()["items"]} == set(R)  # unchanged: the superuser sees everyone
+    assert {i["role"] for i in w.c["superuser"].get("/api/users").json()["items"]} == set(R)
 
 
 def test_admin_cannot_see_or_touch_an_agent_server_side(w):
@@ -260,7 +256,7 @@ def test_admin_cannot_see_or_touch_an_agent_server_side(w):
     assert w.post("admin", f"/api/users/{w.t['agent']}/roles", {"roles": ["agent"]}).status_code == 404
     assert w.post("admin", f"/api/users/{w.t['agent']}/team", {"team_id": None}).status_code == 404
     assert w.users.status(w.t["agent"]) == "active"
-    assert not [r for r in w.audit.rows if r["action"] in ("users.disable", "users.reset")]  # no attempt row, no oracle
+    assert not [r for r in w.audit.rows if r["action"] in ("users.disable", "users.reset")]
     same = w.post("admin", "/api/users/99999/disable").json()["error"]; same.pop("ref")
     got = w.post("admin", f"/api/users/{w.t['agent']}/disable").json()["error"]; got.pop("ref")
     assert got == same
@@ -270,8 +266,8 @@ def test_admin_who_is_also_agent_is_an_admin_and_a_supervisor_agent_is_a_supervi
     both = w.users.add_user("sa", PW, "supervisor", roles=("supervisor", "agent")).id
     adm = w.users.add_user("aa", PW, "admin", roles=("admin", "agent")).id
     assert str(both) in {i["id"] for i in w.c["admin"].get("/api/users").json()["items"]}
-    assert w.post("admin", f"/api/users/{adm}/disable").status_code == 404  # an admin, whatever else they hold
-    assert w.post("supervisor", f"/api/users/{both}/disable").status_code == 404  # a supervisor, not an agent
+    assert w.post("admin", f"/api/users/{adm}/disable").status_code == 404
+    assert w.post("supervisor", f"/api/users/{both}/disable").status_code == 404
 
 
 def test_role_escalation_is_refused(w):
@@ -283,19 +279,18 @@ def test_role_escalation_is_refused(w):
     assert w.post("supervisor", f"/api/users/{w.t['agent']}/roles", {"roles": ["agent", "supervisor"]}).status_code == 403
 
 
-# ---- roles ---------------------------------------------------------------------------------------------------
 def test_change_roles_rules(w):
     both = w.users.add_user("both", PW, "supervisor", roles=("supervisor", "agent")).id
     sess = w.session("both")
     assert sess.get("/api/me").status_code == 200
     r = w.post("admin", f"/api/users/{both}/roles", {"roles": ["supervisor"]})
     assert r.status_code == 200 and r.json()["roles"] == ["supervisor"] if "roles" in r.json() else r.json()["user"]["roles"] == ["supervisor"]
-    assert sess.get("/api/me").status_code == 401  # sessions ended
+    assert sess.get("/api/me").status_code == 401
     assert w.users.get(both).staff_id == "sup-0002"[:4] + w.users.get(both).staff_id[4:]
     r = w.post("admin", f"/api/users/{both}/roles", {"roles": ["supervisor", "agent"]})
-    assert r.status_code == 200  # agent is strictly below admin
-    assert w.post("admin", f"/api/users/{both}/roles", {"roles": ["admin", "supervisor"]}).status_code == 403  # promotion
-    assert w.post("admin", f"/api/users/{both}/roles", {"roles": ["agent"]}).status_code == 403  # highest would change
+    assert r.status_code == 200
+    assert w.post("admin", f"/api/users/{both}/roles", {"roles": ["admin", "supervisor"]}).status_code == 403
+    assert w.post("admin", f"/api/users/{both}/roles", {"roles": ["agent"]}).status_code == 403
     assert w.post("admin", f"/api/users/{both}/roles", {"roles": []}).status_code == 400
     assert w.post("admin", f"/api/users/{both}/roles", {"roles": ["root"]}).status_code == 400
     assert w.post("supervisor", f"/api/users/{both}/roles", {"roles": ["supervisor"]}).status_code == 404
@@ -308,7 +303,6 @@ def test_a_roles_change_may_add_roles_strictly_below_the_caller(w):
     assert w.users.get(sup).roles == ("supervisor", "agent")
 
 
-# ---- invites and activation ----------------------------------------------------------------------------------
 def invite(w, name="newbie", role="agent", actor="supervisor"):
     r = w.post(actor, "/api/users", {"name": name, "role": role})
     assert r.status_code == 201
@@ -322,8 +316,8 @@ def act(c, name="newbie", code="", pw=NEWPW, **kw):
 def test_activation_sets_the_password_without_a_session_and_the_code_is_single_use(w):
     code = invite(w)
     anon = w.client()
-    assert anon.post("/api/login", json={"username": "newbie", "password": NEWPW}).status_code == 401  # invited: cannot sign in
-    r = act(anon, code=code.lower())  # the code is normalised
+    assert anon.post("/api/login", json={"username": "newbie", "password": NEWPW}).status_code == 401
+    r = act(anon, code=code.lower())
     assert r.status_code == 204 and "set-cookie" not in r.headers and anon.get("/api/me").status_code == 401
     assert act(anon, code=code).status_code == 401
     assert anon.post("/api/login", json={"username": "newbie", "password": NEWPW}).status_code == 204
@@ -350,11 +344,11 @@ def test_every_failure_is_the_same_401(w):
 def test_expiry_and_replacement(w):
     old = invite(w)
     anon = w.client()
-    new, _ = w.users.invite(w.users.find("newbie"), w.clock())  # a fresh code, as the operator CLI would issue
-    assert act(anon, code=old).status_code == 401  # replaced
+    new, _ = w.users.invite(w.users.find("newbie"), w.clock())
+    assert act(anon, code=old).status_code == 401
     w.clock.t += 24 * 3600 + 1
-    assert act(anon, code=new).status_code == 401  # expired
-    w.c["supervisor"] = w.session("actsupervisor")  # the idle timeout ended the old session
+    assert act(anon, code=new).status_code == 401
+    w.c["supervisor"] = w.session("actsupervisor")
     new, _ = w.users.invite(w.users.find("newbie"), w.clock())
     w.clock.t += 24 * 3600 - 5
     assert act(anon, code=new).status_code == 204
@@ -410,7 +404,6 @@ def test_invite_is_stored_hashed(w):
     assert code not in row and code.replace("-", "") not in row and len(row) == 64
 
 
-# ---- staff ids and audit -----------------------------------------------------------------------------------
 def test_staff_ids_in_me_items_and_audit_and_never_reused(w):
     me = w.c["admin"].get("/api/me").json()["user"]
     assert me["staff_id"] == "adm-0001" and me["roles"] == ["admin"] and me["role"] == "admin"
@@ -449,26 +442,25 @@ def test_responses_pass_the_model_check():
     masking.check_models(users_api.MODELS)
 
 
-# ---- G7c: activation audit atomicity, own lockout bucket, per-source limit --------------------------------------
 def test_an_audit_failure_leaves_the_account_unactivated(w):
     code = invite(w)
     w.audit.fail = True
     assert act(w.client(), code=code).status_code == 503
     w.audit.fail = False
     assert w.users.status(w.users.find("newbie")) == "invited"
-    assert act(w.client(), code=code).status_code == 204  # the code is still alive
+    assert act(w.client(), code=code).status_code == 204
 
 
 def test_bad_activations_do_not_lock_the_user_out_of_login_and_are_still_limited(w):
     code = invite(w)
     anon = w.client()
     assert act(anon, code=code).status_code == 204
-    w.users.reset_to_invited(w.users.find("newbie"))  # active again so login works, via a fresh password
+    w.users.reset_to_invited(w.users.find("newbie"))
     w.users.set_password("newbie", NEWPW)
     for _ in range(5):
         assert act(anon, code="AAAA-BBBB-CCCC-DDDD").status_code == 401
-    assert act(anon, code="AAAA-BBBB-CCCC-DDDD").status_code == 429  # activation is limited
-    assert anon.post("/api/login", json={"username": "newbie", "password": NEWPW}).status_code == 204  # login is not
+    assert act(anon, code="AAAA-BBBB-CCCC-DDDD").status_code == 429
+    assert anon.post("/api/login", json={"username": "newbie", "password": NEWPW}).status_code == 204
 
 
 def test_activation_is_limited_per_source(w):

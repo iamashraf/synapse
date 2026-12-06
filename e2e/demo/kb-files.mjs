@@ -1,7 +1,6 @@
 // Office-file builders for the knowledge demos, so no binary is committed. Pure: `node --test e2e/tests/demo-kb-files.test.mjs`.
 import { crc32 } from 'node:zlib';
 
-// ---- office files, built here so no binary is committed. No digits in any text: the document preview hides numbers ----
 const esc = (s) => s.replace(/[\\()]/g, '\\$&');
 const wrap = (text, width = 78) => text.split(/(.{1,78})(?:\s|$)/).filter(Boolean);
 
@@ -36,7 +35,7 @@ function zip(files) {
   let off = 0;
   for (const [name, text] of Object.entries(files)) {
     const n = Buffer.from(name), d = Buffer.from(text), crc = crc32(d);
-    const h = Buffer.alloc(30); // local header: stored, DOS date 1980-01-01
+    const h = Buffer.alloc(30);
     h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0, 6); h.writeUInt16LE(0, 8); h.writeUInt16LE(0, 10); h.writeUInt16LE(0x21, 12);
     h.writeUInt32LE(crc, 14); h.writeUInt32LE(d.length, 18); h.writeUInt32LE(d.length, 22); h.writeUInt16LE(n.length, 26); h.writeUInt16LE(0, 28);
     const c = Buffer.alloc(46);

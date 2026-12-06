@@ -81,7 +81,6 @@ function Chat({ sid, name, dirty, onVoice, onPending, onDown, escapeScope }: Pro
   const undo = useSend(sid);
   const working = thread.data !== undefined && jobOf(thread.data.items) === 'working';
   const all = proposals.data?.items ?? [];
-  // pending ones wait for a click; saved ones are on the canvas, and their Undo stays behind one disclosure
   const pending = all.filter((p) => mine(p) && p.status === 'staged');
   const saved = all.filter((p) => mine(p) && p.status === 'accepted');
   const others = all.filter((p) => !mine(p) && p.status === 'staged').length;

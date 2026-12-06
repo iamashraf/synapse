@@ -11,7 +11,6 @@ export const sid = (id) => (FIXTURES ? ({ help: 'front', card: 'lost_card' }[id]
 // The live stack writes the flows/ of the main checkout, not of a worktree: DEMO_FLOWS_DIR must point at it. There is no default, because <worktree>/flows is a stale copy.
 export const FLOWS_DIR = process.env.DEMO_FLOWS_DIR;
 
-// api(context, csrf): get/post with the session of that browser context. The token stays in memory.
 export function api(context, csrf) {
   const headers = { 'x-csrf-token': csrf ?? '', origin: new URL(CONSOLE).origin };
   const read = async (r) => ({ status: r.status(), json: await r.json().catch(() => null) });
@@ -87,37 +86,31 @@ export async function ensureCandidate(a, W) {
 }
 
 // In-app clicks (no page.goto after the first load, so the recording stays in one page).
-export const nav = (page, name) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: new RegExp(`^${name}`) }).click(); // labels: Flows, Lines, Caller simulator, Live wall
+export const nav = (page, name) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
 export async function openLatest(page, name = DEMO_FLOW) {
   await page.getByRole('button', { name: `Show versions of ${name}` }).click();
   const history = page.getByRole('table', { name: `Versions of ${name}` });
   await expect(history).toBeVisible();
-  await history.getByRole('link', { name: new RegExp(`^Open ${name} v\\d+$`) }).first().click(); // newest first
+  await history.getByRole('link', { name: new RegExp(`^Open ${name} v\\d+$`) }).first().click();
   await expect(page.getByRole('button', { name: 'Add step' })).toBeVisible();
 }
-// Select a step by clicking its card on the canvas; the dock then shows its settings.
 export async function selectStep(page, id) {
   await page.getByRole('group', { name: 'Flow canvas' }).getByRole('button', { name: new RegExp(`^${id}, `) }).click();
   await expect(inspector(page).getByRole('paragraph').filter({ hasText: new RegExp(`^${id}$`) })).toBeVisible();
 }
-// The dock's two tabs: Parameters (the step's fields) and Connections (one row per outcome, Add connection, Comes from).
 export const stepTab = (page, name) => inspector(page).getByRole('tablist', { name: 'Step panel' }).getByRole('tab', { name, exact: true }).click();
-// One outcome row on the Connections tab, named "<event> to <target>".
 export const connection = (page, event, to) => inspector(page).getByRole('group', { name: `${event} to ${to}`, exact: true });
 export const inspector = (page) => page.getByRole('complementary', { name: 'Step settings' });
 // A step field by its friendly label. Not getByLabel: the label also holds the raw key (aria-hidden), e.g. "Opening line" + "entry_line".
 export const field = (page, name) => inspector(page).getByRole('combobox', { name, exact: true }).or(inspector(page).getByRole('textbox', { name, exact: true }));
-// The live check's pill in the editor bar (scoped: a caption may say the same words).
 export const noProblems = (page) => page.getByRole('toolbar', { name: 'Flow' }).getByText('No problems', { exact: true });
 export const saveButton = (page) => page.getByRole('button', { name: 'Save draft' });
-// Press Save draft (it stays aria-disabled until there is a change and no errors) and wait for the toast.
 export async function saveDraft(page) {
   await expect(saveButton(page)).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15000 });
   await saveButton(page).click();
   await expect(page.getByText('Draft saved.')).toBeVisible({ timeout: 20000 });
 }
 
-// The live lines, and a restore by API with `expected` and the token. Asserts against GET /api/lines.
 export const getLine = async (a, id) => (await a.get('/api/lines')).json.items.find((l) => l.id === id);
 export async function restoreLine(a, W, id, orig) {
   const now = await getLine(a, id);
@@ -128,11 +121,11 @@ export async function restoreLine(a, W, id, orig) {
   expect(`${back.flow}@${back.version}`, 'the line is back where it was').toBe(`${orig.flow}@${orig.version}`);
 }
 // Open a phone number's Change dialog and pick a flow and version. Returns the dialog and its confirm button (`confirm`: Switch to / Roll back to).
-export async function changeLine(page, label, flow, version, confirm, opts) { // opts: { dwell } for pickOption
+export async function changeLine(page, label, flow, version, confirm, opts) {
   await page.getByRole('button', { name: `Change the version that ${label} runs` }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  if ((await dialog.getByLabel('Flow').innerText()).trim() !== flow) await pickOption(page, dialog.getByLabel('Flow'), flow, opts); // the trigger shows the flow name (its option label)
+  if ((await dialog.getByLabel('Flow').innerText()).trim() !== flow) await pickOption(page, dialog.getByLabel('Flow'), flow, opts);
   await pickOption(page, dialog.getByLabel('Version'), version, opts);
   return { dialog, confirm: dialog.getByRole('button', { name: confirm }) };
 }

@@ -3,7 +3,6 @@ import { checkPassword, reasons } from './rules';
 
 /** Obviously fake. Valid once, like a real invite. Never a real code. */
 export const FIXTURE_INVITE = 'ABCD-2345-EFGH-JK67';
-/** This username answers 429 so the rate-limited state can be shown. */
 export const FIXTURE_RATE_LIMITED_USER = 'rate.limited';
 
 const used = new Set<string>();
@@ -15,7 +14,6 @@ const json = (status: number, code: string, details?: Record<string, unknown>) =
     headers: { 'Content-Type': 'application/json', ...(status === 429 && { 'Retry-After': '60' }) },
   });
 
-/** Answers POST /api/activate from fake rules and hands everything else to `base`. */
 export function withActivateFixtures(base: Transport): Transport {
   return async (request: TransportRequest) => {
     if (request.method !== 'POST' || request.url !== '/api/activate') return base(request);

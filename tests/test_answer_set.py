@@ -11,7 +11,7 @@ import os
 import re
 import subprocess
 import sys
-import tarfile   # imported before any guard: it binds the original open
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -23,8 +23,6 @@ from synapse.knowledge import search
 from test_knowledge_eval import bge, real_index  # noqa: F401  (fixtures)
 
 HELDOUT = EVAL_DIR / "answers_heldout.jsonl"
-# The plan's table holds 110 near-miss and 70 out-of-scope questions. Per split the refusal classes need at least 40 and 30,
-# and a hash split moves about 5 either way, so the totals were raised to 125 and 94 (459 in all).
 WANT = {"basic": 100, "constrained": 40, "conflicting": 30, "past_period": 20, "advice": 30, "regulated": 20,
         "near_miss": 125, "out_of_scope": 94}
 MIN_PER_SPLIT = {"near_miss": 40, "out_of_scope": 30}
@@ -93,7 +91,7 @@ def test_label_check_catches_a_wrong_label():
 
 
 @pytest.mark.needs_models
-@pytest.mark.slow  # loads the embedding model and embeds the answer set
+@pytest.mark.slow
 def test_labels_resolve_with_model_tokens(real_index):  # noqa: F811
     ps = real_index._passages
     for q in both():
@@ -124,7 +122,7 @@ def test_no_duplicate_questions_across_or_within_splits():
 
 
 def test_sets_do_not_overlap():
-    old = [q["question"] for q in load_questions()]                    # 8a questions.jsonl; compared in memory, never shown
+    old = [q["question"] for q in load_questions()]
     new = [q.question for q in both()]
     for i, a in enumerate(new):
         assert all(not shares_run(a, b, 6) for b in old + new[i + 1:]), a
@@ -152,13 +150,9 @@ def _this_module_may_read_the_heldout_file(request):
 
 
 # the gate and this test read it; load_set and the conftest guard name "answers_" to refuse it, and never open it
-# scripts/pin_heldout_digest.py is a deliberate reader: run only by the owner or the gate step, never from a test (see
-# test_the_pin_script_is_referenced_by_no_test_module_or_ci).
 ALLOWED_HELDOUT_READERS = {Path("scripts/eval_gate.py"), Path("tests/test_answer_set.py"), Path("synapse/evals/answer_set.py"),
                            Path("tests/conftest.py"), Path("scripts/pin_heldout_digest.py"),
-                           Path("knowledge/eval/heldout.pin")}  # data: the file name, size and sha256 only; nothing reads the held-out file from it
-# What names the held-out answer file once quotes, plus signs, braces, brackets and spaces are removed ("answers_" + "held" + "out",
-# f"answers_{'held'+'out'}", Path("answers_") / "heldout", a glob), or lists the eval directory by pattern.
+                           Path("knowledge/eval/heldout.pin")}
 def _b64_needles(name: str) -> list[str]:
     """The base64 text of `name` at each of the three byte alignments, without the edge characters that depend on its neighbours."""
     out = []
@@ -169,10 +163,6 @@ def _b64_needles(name: str) -> list[str]:
 
 
 NAME = "answers_" + "heldout"
-# Static forms: a quoted or pathed "answers_" that is not the tuning file (f-string, %, .format, += built-up names), a held-out
-# fragment next to "answers_", wildcards, a listing of knowledge/eval (glob, rglob, listdir, iterdir, scandir, walk, a shell
-# wildcard), the name reversed, or in base64. A static scan cannot be complete (hex, chr() joins, a path read from a config): the
-# runtime guard (conftest.py `heldout_read_guard` and `load_set`) is the backstop for those, and test_the_runtime_guard_* tests it.
 RAW_FORMS = [re.compile(r"""["'/]answers_(?!tune\b)"""), re.compile(r"answers_\W{0,4}held|\*held|held\*|answers_\*", re.I)]
 NORM_FORMS = [re.compile(r"knowledge/eval.{0,200}(?:glob|listdir|scandir|iterdir|walk)|knowledge/eval/\*|(?:glob|listdir|scandir|iterdir|walk).{0,200}knowledge/eval", re.I | re.S),
               re.compile(r"EVAL_DIR[\w.]*\.(?:r?glob|iterdir)|(?:glob|listdir|scandir|iterdir|walk)\W{0,3}EVAL_DIR"),
@@ -203,7 +193,6 @@ def heldout_readers(root: Path, files: list[str]) -> set[Path]:
 def test_only_the_gate_reads_heldout():
     root = Path(__file__).resolve().parent.parent
     tracked = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True, timeout=30).stdout.split()
-    # any tracked text file (git ls-files skips .venv and .claude/worktrees); exactly these two, not a subset
     assert heldout_readers(root, tracked) == ALLOWED_HELDOUT_READERS
 
 
@@ -243,11 +232,11 @@ def test_the_runtime_guard_refuses_any_other_reader_and_load_set_needs_the_flag(
         with pytest.raises(PermissionError, match="held-out"):
             read()
     (tmp_path / "t.jsonl").write_text("", encoding="utf-8")
-    assert load_set(tmp_path / "t.jsonl") == [] and TUNE.read_text(encoding="utf-8")   # the tuning file and other paths still open
+    assert load_set(tmp_path / "t.jsonl") == [] and TUNE.read_text(encoding="utf-8")
 
 
 def test_load_set_refuses_a_non_tuning_answers_file_without_the_flag():
-    other = EVAL_DIR / ("answers_" + "x.jsonl")   # absent: only load_set's own refusal can raise PermissionError (the conftest guard is off here)
+    other = EVAL_DIR / ("answers_" + "x.jsonl")
     with pytest.raises(PermissionError, match="held-out"):
         load_set(other)
     with pytest.raises(FileNotFoundError):
@@ -256,14 +245,12 @@ def test_load_set_refuses_a_non_tuning_answers_file_without_the_flag():
 
 @pytest.mark.needs_models
 def test_heldout_unanswerables_reach_the_defence(real_index):  # noqa: F811
-    # the frozen 8a gate lets these through, so the model and the 8b check must refuse them
     h = [q for q in load_set(HELDOUT, heldout=True) if q.kind in UNANSWERABLE]
     assert sum(search.search(real_index, q.question, "verified").status == "ok" for q in h) >= 45
 
 
-# --- the runtime guard cannot be walked around by case, a link or a lower-level open (stand-in file; the real one is never touched)
 
-_REAL_OS_OPEN = os.open   # before any test patches it
+_REAL_OS_OPEN = os.open
 
 
 @pytest.fixture
@@ -276,7 +263,7 @@ def standin(tmp_path, monkeypatch):
     (d / "answers_tune.jsonl").write_text("tune\n", encoding="utf-8")
     (tmp_path / "innocent.txt").symlink_to(d / ("answers_" + "heldout.jsonl"))
     (tmp_path / "tune_link.txt").symlink_to(d / "answers_tune.jsonl")
-    write_pin(d / ("answers_" + "heldout.jsonl"), d / "heldout.pin")   # the owner's deliberate step, here on the stand-in
+    write_pin(d / ("answers_" + "heldout.jsonl"), d / "heldout.pin")
     pin = load_pin(d / "heldout.pin")
     install_heldout_guard(monkeypatch, lambda f: is_protected(f, d, d / "answers_tune.jsonl", pin))
     return d
@@ -342,7 +329,7 @@ def test_load_set_refuses_an_upper_case_name_and_a_link(standin, tmp_path, monke
 def test_an_entry_that_cannot_be_stat_ed_fails_the_scan_closed(standin, tmp_path):
     from synapse.evals.answer_set import is_protected
     for name in ("answers_aaa", "answers_mmm", "answers_zzz"):
-        (standin / name).symlink_to(standin / "nowhere")   # dangling: stat on the entry fails
+        (standin / name).symlink_to(standin / "nowhere")
     tune = standin / "answers_tune.jsonl"
     assert is_protected(tmp_path / "innocent.txt", standin, tune)
     fd = _REAL_OS_OPEN(standin / ("answers_" + "heldout.jsonl"), os.O_RDONLY)
@@ -350,13 +337,13 @@ def test_an_entry_that_cannot_be_stat_ed_fails_the_scan_closed(standin, tmp_path
         assert is_protected(fd, standin, tune)
     finally:
         os.close(fd)
-    assert is_protected(tune, standin, tune)   # fails closed: while an answers_* entry cannot be checked, nothing in the scan is trusted
+    assert is_protected(tune, standin, tune)
 
 
 def test_a_copy_under_another_name_is_refused_by_content_and_a_same_size_other_file_is_not(standin, tmp_path):
     copy, other = tmp_path / "innocent_copy.txt", tmp_path / "other.txt"
-    copy.write_bytes(b"secret\n")    # the stand-in held-out file's bytes
-    other.write_bytes(b"secreu\n")   # same size, different bytes
+    copy.write_bytes(b"secret\n")
+    other.write_bytes(b"secreu\n")
     for how, opener in OPENERS.items():
         with pytest.raises(PermissionError, match="held-out"):
             opener(copy)
@@ -390,12 +377,12 @@ def test_a_command_naming_the_protected_file_is_refused(standin, tmp_path, argv)
     assert not (tmp_path / "taken.txt").exists()
     with pytest.raises(PermissionError, match="held-out"):
         os.posix_spawn(cmd[0], cmd, {})
-    subprocess.run(["cat", str(standin / "answers_tune.jsonl")], capture_output=True, check=True)   # the tuning file is fine
+    subprocess.run(["cat", str(standin / "answers_tune.jsonl")], capture_output=True, check=True)
 
 
 def test_tarfile_bound_open_is_guarded_directly(standin):
     with pytest.raises(PermissionError, match="held-out"):
-        tarfile.bltn_open(standin / ("answers_" + "heldout.jsonl"))   # the name tarfile.open reaches the original open by
+        tarfile.bltn_open(standin / ("answers_" + "heldout.jsonl"))
 
 
 def test_os_system_with_a_command_naming_the_protected_file_is_refused(standin, tmp_path):
@@ -403,7 +390,7 @@ def test_os_system_with_a_command_naming_the_protected_file_is_refused(standin, 
     with pytest.raises(PermissionError, match="held-out"):
         os.system(f"cp {p} {tmp_path / 'taken.txt'}")
     assert not (tmp_path / "taken.txt").exists()
-    assert os.system(f"cat {standin / 'answers_tune.jsonl'} > /dev/null") == 0   # the tuning file is fine
+    assert os.system(f"cat {standin / 'answers_tune.jsonl'} > /dev/null") == 0
 
 
 def _git_dir(tmp_path):
@@ -425,10 +412,10 @@ def test_a_missing_pin_fails_closed_once_it_is_committed_and_is_inert_before(tmp
     import synapse.evals.answer_set as mod
     pin = _git_dir(tmp_path)
     monkeypatch.setattr(mod, "_WARNED_NO_PIN", True)
-    assert mod.load_pin(pin) == {}   # no pin yet, none tracked, no commits: today's behaviour
+    assert mod.load_pin(pin) == {}
     pin.write_text('{"files": {}}')
     subprocess.run(["git", "add", "heldout.pin"], cwd=tmp_path, check=True)
-    assert mod.load_pin(pin) == {}   # tracked and present
+    assert mod.load_pin(pin) == {}
     pin.unlink()
     with pytest.raises(RuntimeError, match="missing"):
         mod.load_pin(pin)
@@ -451,7 +438,7 @@ def test_a_missing_pin_stays_untracked_inert_in_a_repo_with_commits(tmp_path, mo
 def test_git_rm_of_a_committed_pin_still_counts_as_tracked(tmp_path):
     import synapse.evals.answer_set as mod
     pin = _committed_pin(tmp_path)
-    subprocess.run(["git", "rm", "-q", "heldout.pin"], cwd=tmp_path, check=True)   # gone from index and disk, still in HEAD
+    subprocess.run(["git", "rm", "-q", "heldout.pin"], cwd=tmp_path, check=True)
     with pytest.raises(RuntimeError, match="missing"):
         mod.load_pin(pin)
 
@@ -460,11 +447,11 @@ def test_git_that_cannot_answer_fails_closed_when_a_repo_is_there(tmp_path, monk
     import synapse.evals.answer_set as mod
     pin = _committed_pin(tmp_path)
     pin.unlink()
-    with monkeypatch.context() as m:   # git binary missing
+    with monkeypatch.context() as m:
         m.setenv("PATH", str(tmp_path / "nobin"))
         with pytest.raises(OSError):
             mod.load_pin(pin)
-    with monkeypatch.context() as m:   # exit 128: stray GIT_DIR
+    with monkeypatch.context() as m:
         m.setenv("GIT_DIR", str(tmp_path / "nowhere"))
         with pytest.raises(RuntimeError, match="git"):
             mod.load_pin(pin)
@@ -496,8 +483,8 @@ def test_no_pin_makes_the_copy_check_inert_with_one_warning(tmp_path, caplog):
     with caplog.at_level(logging.WARNING):
         assert mod.load_pin(d / "heldout.pin") == {} and mod.load_pin(d / "heldout.pin") == {}
     assert len([r for r in caplog.records if "pin" in r.getMessage()]) == 1
-    assert not mod.is_protected(tmp_path / "copy.txt", d, d / "answers_tune.jsonl", None)   # inert, not fail-closed
-    assert mod.is_protected(d / ("answers_" + "heldout.jsonl"), d, d / "answers_tune.jsonl", None)   # name and identity still hold
+    assert not mod.is_protected(tmp_path / "copy.txt", d, d / "answers_tune.jsonl", None)
+    assert mod.is_protected(d / ("answers_" + "heldout.jsonl"), d, d / "answers_tune.jsonl", None)
 
 
 def test_the_guard_never_opens_or_hashes_the_protected_file_itself(tmp_path, monkeypatch):
@@ -515,7 +502,7 @@ def test_the_guard_never_opens_or_hashes_the_protected_file_itself(tmp_path, mon
     opened = []
     real = mod._raw.open
     monkeypatch.setattr(mod._raw, "open", lambda p, *a, **kw: (opened.append(os.fsdecode(p)), real(p, *a, **kw))[1])
-    held.chmod(0)   # unreadable: any attempt to read it would raise
+    held.chmod(0)
     try:
         install_heldout_guard(monkeypatch, lambda f: mod.is_protected(f, d, d / "answers_tune.jsonl", pin))
         with pytest.raises(PermissionError, match="held-out"):
@@ -528,7 +515,6 @@ def test_the_guard_never_opens_or_hashes_the_protected_file_itself(tmp_path, mon
     assert str(held) not in opened and str(tmp_path / "copy.txt") in opened
 
 
-# --- several pinned files, a stale pin, and the pin script (stand-in files only; the real path is never named here)
 
 def test_two_pinned_files_a_copy_of_each_is_caught_and_a_same_size_other_file_is_not(tmp_path):
     from synapse.evals.answer_set import is_protected, load_pin, write_pin
@@ -537,7 +523,7 @@ def test_two_pinned_files_a_copy_of_each_is_caught_and_a_same_size_other_file_is
     (d / "answers_tune.jsonl").write_text("tune\n")
     for name, body in (("answers_one.jsonl", b"first file\n"), ("answers_two.jsonl", b"second file!\n")):
         (d / name).write_bytes(body)
-        write_pin(d / name, d / "heldout.pin")   # adds an entry and keeps the other
+        write_pin(d / name, d / "heldout.pin")
     pin = load_pin(d / "heldout.pin")
     assert set(pin) == {"answers_one.jsonl", "answers_two.jsonl"}
     (tmp_path / "c1.txt").write_bytes(b"first file\n")
@@ -547,7 +533,7 @@ def test_two_pinned_files_a_copy_of_each_is_caught_and_a_same_size_other_file_is
     tune = d / "answers_tune.jsonl"
     assert is_protected(tmp_path / "c1.txt", d, tune, pin) and is_protected(tmp_path / "c2.txt", d, tune, pin)
     assert not is_protected(tmp_path / "other1.txt", d, tune, pin) and not is_protected(tmp_path / "other2.txt", d, tune, pin)
-    (d / "answers_one.jsonl").write_bytes(b"replaced!!!\n")   # re-pinning one file replaces only its entry
+    (d / "answers_one.jsonl").write_bytes(b"replaced!!!\n")
     write_pin(d / "answers_one.jsonl", d / "heldout.pin")
     again = load_pin(d / "heldout.pin")
     assert again["answers_two.jsonl"] == pin["answers_two.jsonl"] and again["answers_one.jsonl"] != pin["answers_one.jsonl"]
@@ -562,17 +548,17 @@ def test_a_stale_pin_raises_in_the_gate_and_warns_and_goes_inert_in_a_plain_run(
     held.write_bytes(b"first file\n")
     write_pin(held, d / "heldout.pin")
     pin = load_pin(d / "heldout.pin")
-    assert active_pin(pin, d, strict=True) == pin   # fresh: both modes keep it
-    held.write_bytes(b"first file, edited\n")        # size changed: the pin is stale
+    assert active_pin(pin, d, strict=True) == pin
+    held.write_bytes(b"first file, edited\n")
     with pytest.raises(RuntimeError, match="stale"):
         active_pin(pin, d, strict=True)
     with caplog.at_level(logging.WARNING):
         assert active_pin(pin, d) == {}
     assert any("stale" in r.getMessage() and "NOT detected" in r.getMessage() for r in caplog.records)
     (tmp_path / "copy.txt").write_bytes(b"first file\n")
-    assert not is_protected(tmp_path / "copy.txt", d, d / "answers_tune.jsonl", active_pin(pin, d))   # inert, as warned
+    assert not is_protected(tmp_path / "copy.txt", d, d / "answers_tune.jsonl", active_pin(pin, d))
     held.unlink()
-    with pytest.raises(RuntimeError, match="stale"):   # a pinned file that is gone is stale too
+    with pytest.raises(RuntimeError, match="stale"):
         active_pin(pin, d, strict=True)
 
 
@@ -584,13 +570,13 @@ def _run_script(*args, stdin=subprocess.DEVNULL):
 def test_the_pin_script_writes_only_name_size_and_digest_prints_nothing_from_the_file_and_needs_a_flag_without_a_tty(tmp_path):
     src, pin = tmp_path / "answers_stand.jsonl", tmp_path / "x.pin"
     src.write_bytes(b"secret rows\n")
-    refused = _run_script("--file", str(src), "--pin", str(pin))   # stdin is not a terminal
+    refused = _run_script("--file", str(src), "--pin", str(pin))
     assert refused.returncode != 0 and not pin.exists()
     ok = _run_script("--file", str(src), "--pin", str(pin), "--yes")
     digest = hashlib.sha256(b"secret rows\n").hexdigest()
     assert ok.returncode == 0 and digest not in ok.stdout + ok.stderr and "secret" not in ok.stdout + ok.stderr
     assert json.loads(pin.read_text()) == {"files": {"answers_stand.jsonl": {"size": 12, "sha256": digest}}}
-    assert not list(tmp_path.glob(".*.tmp"))   # the temporary file was renamed away
+    assert not list(tmp_path.glob(".*.tmp"))
 
 
 def test_the_pin_script_is_referenced_by_no_test_module_or_ci():
@@ -601,14 +587,13 @@ def test_the_pin_script_is_referenced_by_no_test_module_or_ci():
         path = root / rel
         if rel in ("scripts/pin_heldout_digest.py", "tests/test_answer_set.py") or not path.is_file():
             continue
-        # a mention in a message or docstring is fine; an import or a command line is not
         hits += [rel for line in path.read_text(encoding="utf-8", errors="ignore").splitlines()
                  if "pin_heldout_digest" in line and re.search(r"\bimport\b|runpy|subprocess|\bpython3?\b|\bsh\b|\bmake\b|\buv\b|\bpytest\b", line)]
-    assert hits == []   # nothing under tests/ or synapse/, no CI config, Makefile or doc runs or imports it
+    assert hits == []
 
 
 def test_load_pin_asks_the_tracked_function_it_is_given(tmp_path):
     import synapse.evals.answer_set as mod
-    assert not hasattr(mod, "subprocess")   # the git check lives in synapse.gitcheck, not in synapse/evals
+    assert not hasattr(mod, "subprocess")
     with pytest.raises(RuntimeError, match="missing"):
         mod.load_pin(tmp_path / "heldout.pin", tracked=lambda f: True)

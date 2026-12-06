@@ -1,8 +1,6 @@
 // Demo tool-ground-check: narrated, one seat (admin). The ground check on the Tools page reads a proposed tool against policy text: it fails with a
-// reason, then passes, and a pass is not an approval. Storyboard: demos/tool-ground-check/README.md. Written against the current console
-// (features/tools/ToolsScreen.tsx GroundPanel), not run live.
+// reason, then passes, and a pass is not an approval.
 // Live side effect: two audit rows (tools.ground_check). No tool and no flow is written. Refuses without DEMO_CONFIRM=1.
-// Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/tool-ground-check.spec.mjs
 import { writeFileSync } from 'node:fs';
 import { test, expect, CONSOLE, FIXTURES } from './lib.mjs';
 import { nav } from './flows-lib.mjs';
@@ -10,8 +8,8 @@ import { typeSlow, pointAt } from './ui.mjs';
 import { guardConfirm, openAs } from './bd-lib.mjs';
 
 const ID = 'tool-ground-check';
-const TOOL = 'demo_branch_lookup'; // a fixed throwaway name: the check does not need the tool to exist
-const OTHER = 'order_status'; // a rule about another tool, so the same proposal passes
+const TOOL = 'demo_branch_lookup';
+const OTHER = 'order_status';
 
 test(`${ID} ground check: fail with a reason, then pass, nothing activated`, async ({ kase }) => {
   guardConfirm('this drives the live console and writes two audit rows');
@@ -19,7 +17,7 @@ test(`${ID} ground check: fail with a reason, then pass, nothing activated`, asy
   const writes = [];
   try {
     await n.marker();
-    await nav(page, 'Tools'); // an in-app click keeps the page's state
+    await nav(page, 'Tools');
     await expect(page.getByRole('heading', { level: 1, name: 'Tools' })).toBeVisible();
     const states = async () => (FIXTURES ? '' : JSON.stringify((await (await context.request.get(`${CONSOLE}/api/tools`)).json()).items.map((t) => [t.name, t.state])));
     const before = await states();
@@ -36,7 +34,6 @@ test(`${ID} ground check: fail with a reason, then pass, nothing activated`, asy
 
     const run = panel.getByRole('button', { name: 'Run ground check' });
     const result = panel.getByRole('status', { name: 'Ground check result' });
-    // the result sits below the button, at the screen's edge: bring it to the middle and light it, not the button
     const showResult = async () => { await result.evaluate((el) => el.scrollIntoView({ behavior: 'smooth', block: 'center' })); await page.waitForTimeout(500); await pointAt(page, result); };
     await n.show('fail', run, async () => {
       writes.push({ at: Date.now(), what: 'ground check, deny rule (audit row only)' });
@@ -63,6 +60,6 @@ test(`${ID} ground check: fail with a reason, then pass, nothing activated`, asy
     await n.point('trail', trail, { hold: 1500 });
   } finally {
     n.write();
-    writeFileSync(`${kase.dir}/writes.json`, JSON.stringify(writes, null, 2)); // flows/ is not touched, so no backup is made
+    writeFileSync(`${kase.dir}/writes.json`, JSON.stringify(writes, null, 2));
   }
 });

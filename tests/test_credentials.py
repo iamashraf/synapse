@@ -39,7 +39,6 @@ def test_check_refuses_empty_oversize_and_wrong_tokens():
 
 
 def test_missing_malformed_and_wrong_tokens_are_all_plain_false():
-    # one outcome for every failure: the caller cannot tell which kind of bad credential it sent
     t, d = mint("memory")
     for bad in ("", "x" * 257, t[:-1], t + "x", t.upper(), " " + t, "\x00", "é" * 10, "\ud800"):
         assert check(d, bad) is False

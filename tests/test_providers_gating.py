@@ -1,4 +1,4 @@
-"""Step 9 of the start-up check: the active prompt of an agent must be gated for the model that will run it."""
+"""The start-up check: the active prompt of an agent must be gated for the model that will run it."""
 import logging
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,9 +31,9 @@ def active(agent):
 def test_default_config_every_active_prompt_is_gated():
     p = Providers(load_config(), env={})
     served = [a for a, e in load_registry().agents.items() if any(v.state == "active" for v in e.versions.values())]
-    for agent in served:  # candidate-only agents (the observers) have nothing active to gate
+    for agent in served:
         assert gate_status(agent, "claude", p).gated
-    voice = [a for a in served if role_names_valid(f"voice.{a}")]  # an active observer has an observer.<name> role, not a voice one
+    voice = [a for a in served if role_names_valid(f"voice.{a}")]
     assert p.startup_check(["voice"], agents=voice).failed() == {}
 
 
@@ -92,7 +92,7 @@ def test_fallback_entry_must_be_gated_for_the_agent():
     (why,) = report.reasons("voice.lost_card")
     assert why.startswith("fallback opus: lost_card: active prompt") and "NOT GATED FOR MODEL claude-opus-5-5" in why
     with pytest.raises(RoleUnavailable):
-        pw.check_providers(p)  # the front door has the same fallback: the worker does not start
+        pw.check_providers(p)
 
 
 def test_status_shows_not_gated_for_model(capsys):
@@ -112,13 +112,12 @@ def test_a_stale_registry_is_not_gated(tmp_path):
 def test_gated_models_rules():
     reg = load_registry()
     seed = reg.agents["front_door"].versions["v001"]
-    assert gated_models(seed) == {"claude-haiku-5-5"}  # a recorded seed: legacy only
+    assert gated_models(seed) == {"claude-haiku-5-5"}
     promoted = reg.agents["front_door"].versions[active("front_door")]
-    assert gated_models(promoted) == {"claude-haiku-5-5"}  # a gate written before reports named a model
+    assert gated_models(promoted) == {"claude-haiku-5-5"}
     assert gated_models(promoted.model_copy(update={"gate": {**promoted.gate, "model": "m1"},
                                                     "model_gates": {"m2": {"decision": "promote"},
                                                                     "m3": {"decision": "reject"}}})) == {"m1", "m2"}
-    # only an un-parented seed counts for the legacy model: a version with a reject gate and no seed counts for none
     plain = promoted.model_copy(update={"gate": {**promoted.gate, "decision": "reject"}, "seed": None, "model_gates": {}})
     assert gated_models(plain) == set()
-    assert gated_models(plain.model_copy(update={"seed": seed.seed, "parent": "v001"})) == set()  # a seed with a parent is no seed
+    assert gated_models(plain.model_copy(update={"seed": seed.seed, "parent": "v001"})) == set()

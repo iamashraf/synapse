@@ -38,7 +38,7 @@ def test_every_held_image_runs_only_behind_the_otel_profile():
     assert all(S[n]["profiles"] == ["otel"] for n in held_services)
     assert {n for n, d in S.items() if "otel" in (d.get("profiles") or [])} == held_services
     assert all("@sha256:" in S[n]["image"] for n in held_services)
-    assert all(e["approved"] is False for e in entries if e["ref"] in held_refs)  # the owner's flag: never set here
+    assert all(e["approved"] is False for e in entries if e["ref"] in held_refs)
 
 
 def test_only_the_scrape_endpoint_and_the_jaeger_ui_are_published_on_loopback():
@@ -50,7 +50,7 @@ def test_config_mounted_read_only_and_the_receivers_are_the_ones_compose_names()
     assert "./otel/collector.yaml:/etc/otelcol/config.yaml:ro" in S["otel-collector"]["volumes"]
     assert "./otel/jaeger.yaml:/etc/jaeger/config.yaml:ro" in S["jaeger"]["volumes"]
     cfg = yaml.safe_load((DEPLOY / "otel" / "collector.yaml").read_text())
-    assert cfg["receivers"]["otlp"]["protocols"] == {"http": {"endpoint": "0.0.0.0:4318"}}  # no gRPC listener
+    assert cfg["receivers"]["otlp"]["protocols"] == {"http": {"endpoint": "0.0.0.0:4318"}}
     assert cfg["exporters"]["otlp_grpc/jaeger"]["endpoint"] == "jaeger:4317"
     assert cfg["exporters"]["prometheus"]["endpoint"] == "0.0.0.0:8889"
     for p in cfg["service"]["pipelines"].values():

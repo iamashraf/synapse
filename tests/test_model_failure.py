@@ -20,7 +20,7 @@ class ScriptedStream(FakeLLMStream):
         self.step = step
 
     async def _run(self):
-        if isinstance(self.step, Exception):  # a ready-made error (a test builds the real one)
+        if isinstance(self.step, Exception):
             raise self.step
         if self.step == "fail":
             raise APIConnectionError("down")
@@ -52,12 +52,12 @@ class ScriptedLLM(FakeLLM):
 @pytest.fixture(autouse=True)
 def fast(monkeypatch):
     monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.2)
-    monkeypatch.setattr(base, "HANDOFF_FIRST_TOKEN_DEADLINE", 0.2)  # a test of the longer first-call deadline sets its own
+    monkeypatch.setattr(base, "HANDOFF_FIRST_TOKEN_DEADLINE", 0.2)
 
 
 def scripted(tmp_path, steps):
     h = harness(tmp_path, llm=ScriptedLLM(steps))
-    h.session.conn_options.llm_conn_options = APIConnectOptions(max_retry=0, timeout=5.0)  # a failure is final at once
+    h.session.conn_options.llm_conn_options = APIConnectOptions(max_retry=0, timeout=5.0)
     h.closed = []
     h.session.on("close", h.closed.append)
     return h
@@ -73,24 +73,21 @@ def test_the_connect_settings_and_the_deadline_fit_the_reply_budget():
     assert LLM_CONN.max_retry == 1 and LLM_CONN.timeout == 5.0 and worst < 10.5
     # the caller is told before the first attempt gives up: never within 0.5 s of it
     assert LLM_CONN.timeout - DEADLINE >= 0.5
-    assert DEADLINE == 4.5 and DEADLINE > 1.5  # 4.0 let a slow-but-fine 4.14 s first token say the trouble line (j7)
+    assert DEADLINE == 4.5 and DEADLINE > 1.5
 
 
 def test_no_first_token_in_time_says_the_line_once_and_the_answer_follows(tmp_path):
     h = scripted(tmp_path, [0.6])
     h.run("hi")
-    assert spoken(h)[-1] == lines.MODEL_TROUBLE + " Here you go."  # one reply: our line, then the model's answer
+    assert spoken(h)[-1] == lines.MODEL_TROUBLE + " Here you go."
     assert h.deps.failures.take()["llm_deadline"] == 1 and h.deps.failures.streak == 0
     assert not h.closed
 
 
 def test_a_slow_first_call_is_not_told_but_the_next_slow_call_is(tmp_path, monkeypatch):
-    # live: a new agent's first call (cold prompt) took 4.4 s after a handoff, and the front door's first call of call 7363fcc9
-    # took 4.83 s (cache read 0) with no error; both times the caller heard MODEL_TROUBLE first. Every agent's first call,
-    # handoff or not, gets the longer deadline
     monkeypatch.setattr(base, "HANDOFF_FIRST_TOKEN_DEADLINE", 1.0)
     h = scripted(tmp_path, [0.6, 0.6])
-    assert h.session.current_agent._cold_prompt  # the call's first agent, not entered by a handoff
+    assert h.session.current_agent._cold_prompt
     h.run("hi")
     assert lines.MODEL_TROUBLE not in spoken(h)[-1] and h.deps.failures.take()["llm_deadline"] == 0
     h.run("hi")
@@ -105,7 +102,7 @@ def test_the_first_call_is_still_told_past_its_own_deadline(tmp_path, monkeypatc
 
 
 def test_the_deadlines_stay_under_and_past_the_attempt_timeout():
-    assert COLD == 6.0 and LLM_CONN.timeout < COLD  # a failed first attempt is still told
+    assert COLD == 6.0 and LLM_CONN.timeout < COLD
 
 
 def test_a_fast_answer_says_nothing_extra(tmp_path):
@@ -129,9 +126,9 @@ def test_a_call_that_is_slow_then_fails_says_the_line_only_once(tmp_path):
 
 
 def test_failures_in_a_row_hand_the_call_to_a_person_after_a_fixed_line_and_never_end_it(tmp_path):
-    """Owner rule: a model fault never ends the call. The limit's reply is the handoff line, the caller is queued for a
+    """A model fault never ends the call. The limit's reply is the handoff line, the caller is queued for a
     person (ai_flag, cannot_help), and the model is never asked again: a later turn gets no reply and no request."""
-    limit = 3  # the library's max_unrecoverable_errors
+    limit = 3
     h = scripted(tmp_path, ["fail"] * limit)
     asked = []
 
@@ -140,7 +137,7 @@ def test_failures_in_a_row_hand_the_call_to_a_person_after_a_fixed_line_and_neve
         return {"eid": "e1", "mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}
     h.deps.client.escalate = escalate
     from synapse.workers.human import StaffOnCall
-    h.deps.staff = StaffOnCall()  # the humans flag: a colleague can come
+    h.deps.staff = StaffOnCall()
     assert h.session.conn_options.max_unrecoverable_errors == limit
     for _ in range(limit):
         h.run("hi")
@@ -178,7 +175,7 @@ def test_failures_while_the_job_starts_never_say_no_team_when_a_person_is_then_q
     assert lines.FAULT_HANDOFF in spoken(h) and lines.FAULT_NO_TEAM not in spoken(h) and asked == [("ai_flag", "cannot_help")]
 
 
-def test_the_call_stays_open_before_the_limit_with_one_fixed_line_per_failure(tmp_path):  # fault-tolerance Review Focus 4
+def test_the_call_stays_open_before_the_limit_with_one_fixed_line_per_failure(tmp_path):
     limit = 3
     h = scripted(tmp_path, ["fail"] * (limit - 1))
     for n in range(1, limit):

@@ -40,14 +40,13 @@ async def settle(n=10):
         await asyncio.sleep(0)
 
 
-# --- (1) the session's final-transcript event: fires when the agent's hook is skipped
 
 def test_final_transcript_event_screens_without_the_agent_hook():
     async def go():
         session, rec, bg = AgentSession(), Recorder(), set()
         watch_finals(session, rec, bg)
         session._user_input_transcribed(final("hello there"))
-        session._user_input_transcribed(final(INJECTION, is_final=False))  # an interim is not a turn
+        session._user_input_transcribed(final(INJECTION, is_final=False))
         await settle()
         assert rec.flags == []
         session._user_input_transcribed(final(INJECTION))
@@ -89,10 +88,10 @@ def test_the_client_posts_a_kind_once_across_paths():
     async def go():
         c = CallStateClient("c1", "tok", agent="front_door")
         c._http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://x")
-        await asyncio.gather(c.guard_flag("injection"), c.guard_flag("injection"))  # the session event and the hook, together
-        await c.guard_flag("injection")  # and a later one
+        await asyncio.gather(c.guard_flag("injection"), c.guard_flag("injection"))
+        await c.guard_flag("injection")
         assert posts == [b'{"kind":"injection"}'] and c.guard_unsent is False
-        await c.guard_flag("other")  # a different class is its own post
+        await c.guard_flag("other")
         assert len(posts) == 2
     asyncio.run(go())
 
@@ -115,26 +114,25 @@ def test_a_failed_post_is_retried_not_latched():
 
 
 def test_an_injection_whose_escalation_did_not_queue_is_retried_after_an_other_success():
-    seen = []  # (kind, status): call-state's answers, in order
+    seen = []
 
     def handler(req):
         kind = req.content.decode().split('"')[3]
-        status = 202 if not seen else 204  # the first flag: the engine failed
+        status = 202 if not seen else 204
         seen.append((kind, status))
         return httpx.Response(status)
 
     async def go():
         c = CallStateClient("c1", "tok", agent="front_door")
         c._http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://x")
-        assert await c.guard_flag("injection") is True  # locked, escalation not queued (202)
-        assert await c.guard_flag("other") is True  # clears the shared bool; must not hide the open escalation
-        assert await c.guard_flag("injection") is True  # retried: posted again, now queued (204)
-        await c.guard_flag("injection")  # and now latched
+        assert await c.guard_flag("injection") is True
+        assert await c.guard_flag("other") is True
+        assert await c.guard_flag("injection") is True
+        await c.guard_flag("injection")
         assert seen == [("injection", 202), ("other", 204), ("injection", 204)]
     asyncio.run(go())
 
 
-# --- (2) verification steps: the words are diverted out of the stream, so the step screens them
 
 def step(cls, rec):
     return cls(SimpleNamespace(client=rec))
@@ -169,7 +167,6 @@ def test_a_step_that_is_closing_still_screens_the_dropped_final():
     asyncio.run(go())
 
 
-# --- chat: a typed secret row never reaches the model, but it is screened
 
 def test_a_typed_chat_secret_row_is_screened():
     async def go():
@@ -193,7 +190,6 @@ def test_a_typed_chat_secret_row_is_screened():
     asyncio.run(go())
 
 
-# --- (3) taken + flagged: one escalation, the flow stays consistent
 
 def test_taken_flagged_turn_queues_one_escalation_and_the_flow_stays_consistent():
     from test_worker_flow_steps import LINES  # noqa: F401
@@ -205,12 +201,12 @@ def test_taken_flagged_turn_queues_one_escalation_and_the_flow_stays_consistent(
         await settle(30)
         flags = []
 
-        async def guard_flag(kind, rules=()):  # call-state's route: lock, escalate once, the flow moves to its escalate step
+        async def guard_flag(kind, rules=()):
             flags.append(kind)
             c.step, c.seq = "bye", c.seq + 1
             return True
 
-        async def flow_event(event, from_step, seq):  # a stale event: call-state refuses it
+        async def flow_event(event, from_step, seq):
             c.calls.append(("event", event, from_step, seq))
             raise RuntimeError("stale")
         c.guard_flag, c.flow_event = guard_flag, flow_event
@@ -223,11 +219,11 @@ def test_taken_flagged_turn_queues_one_escalation_and_the_flow_stays_consistent(
         finally:
             del FrontDoor.session
         await settle(60)
-        assert flags == ["injection"]  # once
-        assert c.step == "bye"  # still on the escalation position: the stale collect label did not move it
-        assert not e.realiser.listening  # no collect left open on a call that has moved on
+        assert flags == ["injection"]
+        assert c.step == "bye"
+        assert not e.realiser.listening
         assert c.calls.count(("turn",)) == 1
-        assert session.said.count(LINES["KEYPAD_ENTRY"]) == 1  # the prompt was not asked again after the escalation
+        assert session.said.count(LINES["KEYPAD_ENTRY"]) == 1
         await e.aclose()
     asyncio.run(go())
 
@@ -248,7 +244,7 @@ def test_the_unmasked_history_paths_stay_unreachable():
     from livekit.agents.voice.agent_session import AgentSessionOptions  # noqa: F401
     from synapse.workers import agent
     opts = agent.turn_handling()
-    assert opts["interruption"].get("discard_audio_if_uninterruptible", True) is True  # the library default, not overridden
+    assert opts["interruption"].get("discard_audio_if_uninterruptible", True) is True
     async def opts_of():
         return AgentSession().options.interruption["discard_audio_if_uninterruptible"]
     assert asyncio.run(opts_of()) is True
@@ -271,7 +267,7 @@ def test_a_flag_names_its_rule_ids_and_a_locked_refusal_is_reported():
         await c.guard_flag("injection", screen(INJECTION).reasons)
         assert posts == [{"kind": "injection", "rules": sorted(screen(INJECTION).reasons)}] and set(posts[0]["rules"]) <= RULE_IDS
         c.guard_unsent = True
-        c._post_flag = lambda *a, **k: asyncio.sleep(0, result=False)  # the flag stays unrecorded: the tool is refused
+        c._post_flag = lambda *a, **k: asyncio.sleep(0, result=False)
         assert await c._action("list_cards") == {"refused": "call locked"}
         assert await c._action("list_cards") == {"refused": "call locked"}
         assert posts[1:] == [{"refused": "call_locked", "turn": 1}, {"refused": "call_locked", "turn": 2}]

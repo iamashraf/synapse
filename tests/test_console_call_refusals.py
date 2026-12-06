@@ -52,7 +52,7 @@ def test_extra_upstream_fields_never_leave(tmp_path):
 def test_bad_id_404(tmp_path):
     env = env_with(tmp_path)
     assert env.sup.get("/api/calls/xyz/refusals").status_code == 404
-    assert env.sup.get(f"/api/calls/{'b' * 32}/refusals").status_code == 404  # unknown call
+    assert env.sup.get(f"/api/calls/{'b' * 32}/refusals").status_code == 404
     assert env.cs.requests[-1] == ("refusals", "b" * 32) and ("refusals", "xyz") not in env.cs.requests
 
 

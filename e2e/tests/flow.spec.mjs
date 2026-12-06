@@ -1,6 +1,6 @@
-// Piece 4b Task 12 specs for the declared call flow. [offline] tests read only repo files and run with no stack.
-// [live] tests need the running stack (and a stack window from synapse-be), so each is test.fixme until a live window runs it.
-// The main line is no longer the 4b-era v001: the bound version is read from flows/entrypoints.json, never hard-coded.
+// Specs for the declared call flow. [offline] tests read only repo files and run with no stack.
+// [live] tests need the running stack, so each is test.fixme until a live window runs it.
+// The bound version is read from flows/entrypoints.json, never hard-coded.
 import { test, expect } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { ROOT } from '../lib/caller.mjs';
@@ -31,7 +31,6 @@ test('[offline] every bound line points at a flow version file that exists', () 
     expect(existsSync(`${ROOT}/flows/${l.flow}/${l.version}.yaml`), `${name} -> ${l.flow}@${l.version}`).toBe(true);
 });
 
-// --- live: need the stack; marked, not run offline
 test('[live] unknown line gets 503', async () => { test.fixme(true, 'live: needs a stack window'); });
 test('[live] publish mid-call does not change the call', async () => { test.fixme(true, 'live: needs a stack window'); });
 test('[live] rollback rebinds and the next call gets the old version', async () => { test.fixme(true, 'live: needs a stack window'); });

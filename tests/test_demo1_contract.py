@@ -31,14 +31,13 @@ def live(gw, world):
     return r.json()["items"]
 
 
-# 1. admin, login, /api/me ----------------------------------------------------------------------------------------------
 
 def test_admin_logs_in_and_me_has_the_v13_shape(world):
     gw = world.session("alice")
     me = gw.get("/api/me").json()
-    must(me, {**ME, "user": {**ME["user"], "id": (int, str)}}, world.notes)  # the id is a string only from v1.4: see the v1.4 test
+    must(me, {**ME, "user": {**ME["user"], "id": (int, str)}}, world.notes)
     assert me["user"]["role"] == "admin"
-    assert not {"calls.read", "calls.watch"} & set(me["permissions"])  # admin is set-up only
+    assert not {"calls.read", "calls.watch"} & set(me["permissions"])
     assert {"flows.publish", "users.manage"} <= set(me["permissions"])
     assert me["live_updates"] is True and me["csrf"]
 
@@ -48,7 +47,6 @@ def test_admin_is_refused_the_calls_routes_and_a_supervisor_gets_them(world):
     assert world.session().get("/api/calls").status_code == 200
 
 
-# 2. a call on line main appears on the wall --------------------------------------------------------------------------
 
 def test_call_starts_on_main_with_its_flow_pinned(world):
     call = world.start_call()
@@ -63,10 +61,9 @@ def test_started_call_is_listed_live_with_every_field(world):
     items = live(gw, world)
     item = next(i for i in items if i["id"] == call["call_id"])
     assert (item["line"], item["flow"], item["version"], item["step"], item["state"]) == ("main", "lost_card_line", "v001", "front", "live")
-    assert item["step_type"] == "agent" and isinstance(item["tier"], str) and item["tier"]  # the contract lists "unverified"|"verified"|...: call-state also says strong_verified
+    assert item["step_type"] == "agent" and isinstance(item["tier"], str) and item["tier"]
 
 
-# 3. the flow position moves through the worker routes -----------------------------------------------------------------
 
 def test_worker_handoff_moves_the_position_in_call_state(world):
     call = world.start_call()
@@ -91,7 +88,6 @@ def test_detail_shows_step_path_graph_ref_and_no_end_reason(world):
     assert all(set(p) == {"step", "event", "at"} for p in after["path"])
 
 
-# 4. masking ----------------------------------------------------------------------------------------------------------
 
 def scan(world):
     hits = [(p.pattern, b[:200]) for b in world.bodies for p in PLANTED if p.search(b)]
@@ -120,9 +116,8 @@ def test_transcript_is_masked_and_no_planted_secret_appears_anywhere(world):
     scan(world)
 
 
-# 5. SSE --------------------------------------------------------------------------------------------------------------
 
-REPLAY = {"Last-Event-ID": "0"}  # a stream with no resume id only carries what happens after it opens
+REPLAY = {"Last-Event-ID": "0"}
 
 
 def run_call(world):
@@ -168,7 +163,6 @@ def test_sse_stale_resume_id_gets_reset(world):
     assert frames[0]["data"] in ({}, None)
 
 
-# 6. the call ends ----------------------------------------------------------------------------------------------------
 
 def test_ended_call_has_state_reason_and_leaves_the_live_list(world):
     gw = world.session()
@@ -176,27 +170,25 @@ def test_ended_call_has_state_reason_and_leaves_the_live_list(world):
     assert world.end(call).status_code == 200
     d = gw.get(f"/api/calls/{call['call_id']}").json()
     must(d, CALL_DETAIL, world.notes)
-    assert d["state"] == "ended" and d["ended_reason"] == "hangup"  # the test caller pressed hang up
+    assert d["state"] == "ended" and d["ended_reason"] == "hangup"
     assert call["call_id"] not in [i["id"] for i in live(gw, world)]
 
 
-# 7. who may call what ------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("path", ["/staff/calls", "/staff/calls/{id}", "/staff/events"])
 @pytest.mark.parametrize("peer", [None, "browser", "agent", "memory", "knowledge"])
 def test_callstate_staff_routes_refuse_everyone_but_console(world, peer, path):
     path = path.format(id=world.start_call()["call_id"])
     c = world.cs_as(peer)
-    c.headers["X-Staff-Token"] = world.staff_secret  # a valid token does not help the wrong identity
+    c.headers["X-Staff-Token"] = world.staff_secret
     assert c.get(path).status_code == 403
     assert world.console.get(path).status_code == 200
 
 
 def test_the_policy_table_gives_console_no_worker_or_browser_route():
     for key, who in CALLSTATE.items():
-        if key == "GET /demo/simulator":  # demo-flag-only: public simulator proxy, 404 unless demo posture
+        if key == "GET /demo/simulator":
             continue
-        # the console's /admin rights, each a named exception: erasure (superuser privacy page, P33) and the supervisor's two unlocks (P34)
         if key in {f"POST /admin/customers/{{customer_id}}/{a}" for a in ("forget", "dob_unlock", "pin_unlock")}:
             assert who == {"retention", "console"}, key
             continue
@@ -225,7 +217,6 @@ def test_no_session_is_401_with_the_error_body(world):
     must(r.json(), ERROR, world.notes)
 
 
-# 8. the checker itself -----------------------------------------------------------------------------------------------
 
 def test_checker_fails_missing_and_mistyped_and_only_notes_extra():
     notes = []
@@ -246,7 +237,6 @@ def check_item(p, notes):
     return check(p, CALL_ITEM, notes)
 
 
-# 9. the staff token (X-Staff-Token, STAFF_TOKEN_FILE) ---------------------------------------------------------------------
 
 from contract_world import DEFAULT_STAFF_SECRET, build_world  # noqa: E402
 
@@ -261,7 +251,7 @@ def staff_refused(rows):
 @pytest.mark.parametrize("path", STAFF_PATHS)
 @pytest.mark.parametrize("header", [None, "", "wrong-token", DEFAULT_STAFF_SECRET[:-1]])
 def test_staff_routes_refuse_a_missing_or_wrong_token_and_audit_it(world, path, header):
-    c = world.cs_as("console")  # the right peer, but no (or a wrong) staff token
+    c = world.cs_as("console")
     r = c.get(path, headers={} if header is None else {"X-Staff-Token": header})
     assert r.status_code == 403
     rows = staff_refused(world.audit_rows())
@@ -295,12 +285,11 @@ def test_the_staff_token_is_in_no_body_frame_log_or_audit_row(world, caplog):
     call = world.start_call()
     for path in ("/staff/calls", f"/staff/calls/{call['call_id']}", "/staff/events"):
         assert world.console.get(path).status_code == 200
-    assert world.cs_as("console").get("/staff/calls").status_code == 403  # also the refusal path
+    assert world.cs_as("console").get("/staff/calls").status_code == 403
     seen = "\n".join(world.bodies) + json.dumps(world.audit_rows()) + "\n".join(r.getMessage() for r in caplog.records)
     assert DEFAULT_STAFF_SECRET not in seen
 
 
-# 10. contract v1.4 ----------------------------------------------------------------------------------------------------
 
 def test_v14_every_id_on_the_wire_is_a_json_string(world):
     gw = world.session()
@@ -318,7 +307,6 @@ def test_v14_me_nav_calls_path_is_wall(world):
     assert next(n for n in nav if n["id"] == "calls")["path"] == "/wall"
 
 
-# agreed shape: dev_banner is true exactly in the plain-HTTP loopback posture (this world's), false in the HTTPS posture
 def test_v14_health_has_ok_and_dev_banner_without_a_session(world, tmp_path):
     r = world._client(world.gw, GW_ORIGIN).get("/api/health")
     assert r.status_code == 200

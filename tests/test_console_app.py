@@ -115,13 +115,13 @@ def test_error_shapes(web):
     error(c.get("/api/nope"), 404, "not_found")
     e = error(c.post("/api/t/body", json={"n": "x"}), 422, "invalid_request")
     assert e["details"]["fields"][0]["loc"] == ["body", "n"]
-    assert "x" not in json.dumps(e["details"]).replace("body", "")  # the input value is not echoed
+    assert "x" not in json.dumps(e["details"]).replace("body", "")
     e = error(c.get("/api/t/conflict"), 409, "publish_refused")
     assert e["details"] == {"reasons": ["x"]}
     for status, code in [(400, "bad_request"), (401, "unauthorized"), (403, "forbidden"), (429, "rate_limited"), (503, "unavailable")]:
         r = c.get(f"/api/t/status/{status}")
         assert r.status_code == status and r.json()["error"]["code"] == "thing"
-    error(c.post("/api/health"), 404, "not_found")  # the catch-all answers a wrong method on /api too
+    error(c.post("/api/health"), 404, "not_found")
     error(c.post("/api/t/body", content=b"x" * (1024 * 1024 + 1), headers={"content-type": "application/json"}), 413, "body_too_large")
     error(c.post("/api/t/body", content=b"{}", headers={"content-length": "9999999"}), 413, "body_too_large")
 
@@ -130,7 +130,7 @@ def test_ref_is_fresh_per_response_and_is_in_its_log_line(web, caplog):
     caplog.set_level(logging.INFO)
     c = client(web)
     a, b = c.get("/api/nope").json()["error"], c.get("/api/nope").json()["error"]
-    assert a["ref"] != b["ref"]  # random, never derived from the input
+    assert a["ref"] != b["ref"]
     logged = [json.loads(m) for m in caplog.messages if m.startswith("{")]
     assert {r["ref"] for r in logged} >= {a["ref"], b["ref"]}
     assert c.get("/api/nope?x=" + a["ref"]).json()["error"]["ref"] != a["ref"]
@@ -156,7 +156,7 @@ def test_docs_routes_are_absent(web, path):
     if path.startswith("/api"):
         error(r, 404, "not_found")
     else:
-        assert "swagger" not in r.text.lower() and "openapi" not in r.text.lower()  # the SPA fallback, not docs
+        assert "swagger" not in r.text.lower() and "openapi" not in r.text.lower()
 
 
 def test_spa_fallback_and_cache(web):
@@ -207,8 +207,8 @@ def test_host_must_match_exactly(web):
         r = c.get("/api/health", headers={"Host": host})
         assert r.status_code == 403 and r.json()["error"]["code"] == "host_not_allowed", host
         check_headers(r, True)
-    assert c.get("/api/health").status_code == 200  # console.localhost:8900
-    assert c.get("/", headers={"Host": "evil.example"}).status_code == 403  # static too
+    assert c.get("/api/health").status_code == 200
+    assert c.get("/", headers={"Host": "evil.example"}).status_code == 403
 
 
 def test_dev_posture_also_allows_the_loopback_hosts(web):
@@ -221,12 +221,12 @@ def test_dev_posture_also_allows_the_loopback_hosts(web):
 def test_public_origins_add_exactly_those_hosts(web):
     for dev in (False, True):
         c = client(web, insecure_loopback_cookies=dev, public_origins="https://console.localhost:8943")
-        assert c.get("/api/health", headers={"Host": "console.localhost:8943"}).status_code == 200  # on the plain listener too
+        assert c.get("/api/health", headers={"Host": "console.localhost:8943"}).status_code == 200
         for host in ("console.localhost", "console.localhost:8944", "127.0.0.1:8943", "localhost:8943", "console.localhost:8943.evil.example"):
             assert c.get("/api/health", headers={"Host": host}).status_code == 403, host
-    assert client(web).get("/api/health", headers={"Host": "console.localhost:8943"}).status_code == 403  # unset: as before
+    assert client(web).get("/api/health", headers={"Host": "console.localhost:8943"}).status_code == 403
     c = client(web, public_origins="https://console.localhost:443")
-    assert c.get("/api/health", headers={"Host": "console.localhost"}).status_code == 200  # a browser leaves :443 out
+    assert c.get("/api/health", headers={"Host": "console.localhost"}).status_code == 200
 
 
 @pytest.mark.parametrize("bad", [
@@ -304,13 +304,13 @@ def test_the_web_csp_literal_matches_the_gateway_default():
 def test_mtls_page_meta_policy_follows_the_header(web, monkeypatch):
     import synapse.console.app as app_mod
     real = (Path(__file__).parent / "fixtures" / "console_index_built.html").read_text()
-    assert "connect-src &#39;self&#39; ws://call.localhost:9980;" in real  # the real build's escaped form
+    assert "connect-src &#39;self&#39; ws://call.localhost:9980;" in real
     (web / "index.html").write_text(real)
     assert "ws://call.localhost:9980" in client(web).get("/desk").text
     monkeypatch.setattr(app_mod, "LIVEKIT_WS", "wss://call.localhost:9980")
     body = client(web).get("/desk").text
     assert "connect-src &#39;self&#39; wss://call.localhost:9980;" in body and "ws://call" not in body
-    (web / "index.html").write_text("<meta content=\"x; connect-src 'self' ws://call.localhost:9980; y\">")  # unescaped form too
+    (web / "index.html").write_text("<meta content=\"x; connect-src 'self' ws://call.localhost:9980; y\">")
     assert "connect-src 'self' wss://call.localhost:9980;" in client(web).get("/desk").text
 
 

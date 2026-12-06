@@ -89,7 +89,7 @@ def act(env, v, who=ALICE):
     return lambda: env.s.activate(v.kind, v.name, v.version, sha=v.sha256, subject=who)
 
 
-SECOND = Actor("dora", "admin", "browser", NOW - 10)  # an admin who authors nothing in these tests
+SECOND = Actor("dora", "admin", "browser", NOW - 10)
 
 
 def go_live(env, v, who=ALICE):
@@ -172,9 +172,9 @@ def test_self_approval_refused_and_audited_when_pool_nonempty(env):
 def test_author_never_approves_a_guardrail_tool_or_policy_even_at_r0(env, kind):
     v = env.candidate(kind, "g_one")
     env.gate(v)
-    refused("self_approval", lambda: env.s.approve(kind, "g_one", v.version, subject=ALICE))  # the optional record keeps its rule
+    refused("self_approval", lambda: env.s.approve(kind, "g_one", v.version, subject=ALICE))
     env.s.promote_test(kind, "g_one", v.version, sha=v.sha256, subject=ALICE)
-    assert go_live(env, v, ALICE).state == "active"  # but the author promotes with no approval at all
+    assert go_live(env, v, ALICE).state == "active"
 
 
 @pytest.mark.parametrize("kind,body", [("guardrail", {"screen": "strict"}), ("template", BODY), ("agent", {"grants": []})])
@@ -183,7 +183,7 @@ def test_after_a_retire_the_old_version_is_no_parent_and_the_author_never_approv
     old = env.live(kind, "x_one", body)
     env.s.retire(kind, "x_one", old.version, sha=old.sha256, reason_code="old", subject=ALICE)
     assert env.s._parent(old) is None
-    v = env.candidate(kind, "x_one", body)  # an identical body: R0 by diff, still no author approval
+    v = env.candidate(kind, "x_one", body)
     env.gate(v)
     if kind == "agent":
         env.store.record_impact_seen(kind, "x_one", v.version, "alice")
@@ -205,7 +205,7 @@ def test_an_r1_agent_needs_a_second_person_and_the_author_cannot_be_it(env):
     assert env.s.approval(v, "alice") == {"needed": True, "ok": False, "missing": ["second_approver"], "mine": True}
     env.s.approve(v.kind, v.name, v.version, subject=BOB)
     assert env.s.approval(v, "bob") == {"needed": True, "ok": True, "missing": [], "mine": False}
-    assert act(env, v, ALICE)().state == "active"  # the author may take it live once a second person approved
+    assert act(env, v, ALICE)().state == "active"
     assert [t.op for t in env.store.transitions("agent", "a_one")][-2:] == ["approve", "activate"]
 
 
@@ -218,15 +218,15 @@ def test_an_r0_change_goes_live_with_one_admin_and_no_approval(env):
 def test_an_approval_holds_after_the_approvers_step_up_window_but_not_for_another_sha_or_gate(env):
     v = env.ready(env.candidate("agent", "a_one"))
     env.s.approve(v.kind, v.name, v.version, subject=BOB)
-    env.s.clock = lambda: NOW + 3600  # an hour later: the approval was fresh when given
+    env.s.clock = lambda: NOW + 3600
     assert env.s.approval(v, "alice")["ok"]
-    env.gate(v, score=2)  # a new gate report: the approval was for the old one
+    env.gate(v, score=2)
     assert env.s.approval(v, "alice")["missing"] == ["second_approver", "hash_mismatch"]
 
 
 def test_an_approval_with_a_stale_step_up_does_not_count(env):
     v = env.ready(env.candidate("agent", "a_one"))
-    env.s.approve(v.kind, v.name, v.version, subject=replace(BOB, stepup_at=NOW - 400))  # the policy row refuses this first
+    env.s.approve(v.kind, v.name, v.version, subject=replace(BOB, stepup_at=NOW - 400))
     assert env.s.approval(v, "alice")["missing"] == ["fresh_stepup"]
 
 
@@ -258,7 +258,7 @@ def test_agent_needs_the_promoter_to_have_read_the_impact_list(env):
     v = env.candidate("agent", "a_one")
     env.gate(v)
     env.s.promote_test(v.kind, v.name, v.version, sha=v.sha256, subject=ALICE)
-    env.store.record_impact_seen(v.kind, v.name, v.version, "bob")  # someone else read it: not enough
+    env.store.record_impact_seen(v.kind, v.name, v.version, "bob")
     refused("shared_impact_unseen", act(env, v, ALICE))
     assert env.store.get_version(v.kind, v.name, v.version).state == "candidate"
     env.store.record_impact_seen(v.kind, v.name, v.version, "alice")
@@ -506,7 +506,7 @@ def test_rollback_candidate_is_a_new_candidate_from_the_old_body_and_goes_the_no
     _two_versions(env)
     v = env.s.rollback_candidate("template", "t_one", "v001", subject=ALICE)
     assert (v.version, v.state, v.body) == ("v003", "candidate", BODY)
-    assert env.store.active_version("template", "t_one").version == "v002"  # nothing is restored in place
+    assert env.store.active_version("template", "t_one").version == "v002"
     refused("gate_missing", act(env, v))
 
 
@@ -536,9 +536,9 @@ def test_a_version_with_no_recorded_editors_cannot_be_approved_or_activated(env)
 def test_a_pre_v4_draft_cannot_be_submitted_and_its_copy_keeps_the_original_author_out_of_approval(env):
     env.pool = {"bob", "carol"}
     d = env.store.create_draft("guardrail", "g_one", {"screen": "lax"}, actor="alice")
-    env.store._db.execute("UPDATE drafts SET editors='[]'")  # a draft from before v4
+    env.store._db.execute("UPDATE drafts SET editors='[]'")
     refused("authors_unknown", lambda: env.s.submit("guardrail", "g_one", expected_rev=d.rev, subject=BOB))
-    d = env.store.put_draft("guardrail", "g_one", {"screen": "strict"}, expected_rev=d.rev, actor="bob")  # Bob copies it
+    d = env.store.put_draft("guardrail", "g_one", {"screen": "strict"}, expected_rev=d.rev, actor="bob")
     assert d.editors == ("alice", "bob")
     v = env.s.submit("guardrail", "g_one", expected_rev=d.rev, subject=BOB)
     env.gate(v)
@@ -558,7 +558,7 @@ def test_rollback_candidate_from_a_pre_v4_version_carries_its_creator(env):
 def test_rollback_candidate_keeps_the_old_authors_so_they_cannot_approve_as_other(env):
     env.pool = {"bob", "carol"}
     env.live("guardrail", "g_one", {"screen": "strict"})
-    env.store._db.execute("UPDATE drafts SET editors='[]'")  # a draft that lost its editor history
+    env.store._db.execute("UPDATE drafts SET editors='[]'")
     v = env.s.rollback_candidate("guardrail", "g_one", "v001", subject=BOB)
     assert "alice" in v.editors
     env.gate(v)
@@ -577,7 +577,7 @@ def test_a_tier_raise_flags_the_dependent_template_and_flow_and_a_passed_gate_ne
     go_live(env, env.ready(env.candidate("tool", "t_one", {**TOOL, "title": "two"})), ALICE)
     flagged = lambda v: env.store.get_version(v.kind, v.name, v.version).regate  # noqa: E731
     assert [flagged(v) for v in (agent, tpl, flow, other)] == [True, True, True, False]
-    refused("state", lambda: env.gate(agent))  # re-gating the same body cannot clear it
+    refused("state", lambda: env.gate(agent))
     assert flagged(agent) is True
     env.issues["agent"] = []
     v2 = go_live(env, env.ready(env.candidate("agent", "a_one", {"grants": ["t_one"], "v": 2})), ALICE)
@@ -593,10 +593,10 @@ def test_a_tier_raise_flags_flows_locking_any_lower_tier_version_with_no_agent_f
     low = {**TOOL, "config": {"min_tier": "unverified", "max_calls": 1}}
     v1 = env.live("tool", "t_one", low)
     old = _flow_locking(env, "f_old", "t_one", v1)
-    v2 = env.live("tool", "t_one", {**low, "title": "two"})  # same tier: nothing is flagged
+    v2 = env.live("tool", "t_one", {**low, "title": "two"})
     cur = _flow_locking(env, "f_cur", "t_one", v2)
     assert not env.store.get_version("flow", "f_old", old.version).regate
-    env.live("agent", "a_one", {"grants": ["t_one"]})  # the one grantee has no issue at the new tier
+    env.live("agent", "a_one", {"grants": ["t_one"]})
     d = env.store.get_draft("tool", "t_one")
     env.store.put_draft("tool", "t_one", {**TOOL, "title": "three"}, expected_rev=d.rev, actor="alice")
     go_live(env, env.ready(env.candidate("tool", "t_one")), ALICE)
@@ -622,13 +622,13 @@ def test_a_tier_raise_flags_nothing_until_it_is_activated(env):
     env.issues["agent"] = [BlockIssue("entry_tier_below_grants", "entry_tier", "x")]
     flagged = lambda v: env.store.get_version(v.kind, v.name, v.version).regate  # noqa: E731
     d = env.store.get_draft("tool", "t_one") or env.store.create_draft("tool", "t_one", low, actor="alice")
-    d = env.store.put_draft("tool", "t_one", TOOL, expected_rev=d.rev, actor="alice")  # the raise, as a draft
-    v2 = env.s.submit("tool", "t_one", expected_rev=d.rev, subject=ALICE)  # a candidate
+    d = env.store.put_draft("tool", "t_one", TOOL, expected_rev=d.rev, actor="alice")
+    v2 = env.s.submit("tool", "t_one", expected_rev=d.rev, subject=ALICE)
     assert not (flagged(old) or flagged(agent))
-    env.s.run_gate("tool", "t_one", v2.version, subject=ALICE)  # the gate's supersede dry run
+    env.s.run_gate("tool", "t_one", v2.version, subject=ALICE)
     env.gate(v2)
     env.s.promote_test("tool", "t_one", v2.version, sha=v2.sha256, subject=ALICE)
-    assert not (flagged(old) or flagged(agent))  # gate and promotion to test flag nothing either
+    assert not (flagged(old) or flagged(agent))
     go_live(env, v2, ALICE)
     assert flagged(old) and flagged(agent)
 
@@ -658,7 +658,6 @@ def test_rollback_candidate_keeps_every_old_editor_out_of_the_other_seat(env):
     refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
 
 
-# -- 2026-11-28: gated promotion, no four-eyes (the same person may do every step)
 
 def gate_run(env, v, who=ALICE):
     return env.s.run_gate(v.kind, v.name, v.version, subject=who)
@@ -695,10 +694,10 @@ def test_run_gate_walks_a_flow_and_fails_one_that_does_not_load_or_leaves_an_edg
     from flow_fixtures import example_data
     ok = gate_run(env, env.candidate("flow", "f_one", example_data()))
     assert ok.status == "passed" and checks(ok) == {"validate": True, "walk": True, "locks": True}
-    bad = gate_run(env, env.candidate("flow", "f_two", BODY))  # does not load as a flow
+    bad = gate_run(env, env.candidate("flow", "f_two", BODY))
     assert bad.status == "failed" and checks(bad)["walk"] is False
     doc = example_data()
-    doc["steps"]["orphan"] = {**doc["steps"]["lost_card"], "on": {"timeout": "bye", "max_turns": "bye"}}  # no path reaches it
+    doc["steps"]["orphan"] = {**doc["steps"]["lost_card"], "on": {"timeout": "bye", "max_turns": "bye"}}
     g = gate_run(env, env.candidate("flow", "f_three", doc))
     assert g.status == "failed" and checks(g)["walk"] is False
 
@@ -723,7 +722,7 @@ def test_run_gate_supersede_dry_run_fails_in_use_and_flags_nothing(env):
     env.issues["agent"] = [BlockIssue("guardrail_unknown", "guardrail", "x")]
     g = gate_run(env, env.candidate("tool", "t_one", {**TOOL, "title": "two"}))
     assert g.status == "failed" and checks(g)["supersede"] is False
-    env.issues["agent"] = [BlockIssue("entry_tier_below_grants", "entry_tier", "x")]  # a regate case: passes, writes nothing
+    env.issues["agent"] = [BlockIssue("entry_tier_below_grants", "entry_tier", "x")]
     g = gate_run(env, env.candidate("tool", "t_one", {**TOOL, "title": "three"}))
     assert g.status == "passed" and checks(g)["supersede"] is True
     assert env.store.active_version("agent", "a_one").regate is False
@@ -736,7 +735,7 @@ def test_a_gate_goes_stale_when_the_active_set_hash_changes(env):
     gate_run(env, v)
     env.active = replace(env.active, packs_sha256="0" * 64)
     refused("gate_stale", lambda: env.s.promote_test(v.kind, v.name, v.version, sha=v.sha256, subject=ALICE))
-    assert gate_run(env, v).status == "passed"  # a new run against the new set
+    assert gate_run(env, v).status == "passed"
     env.s.promote_test(v.kind, v.name, v.version, sha=v.sha256, subject=ALICE)
 
 
@@ -764,7 +763,7 @@ def test_promote_test_refuses_a_version_that_is_not_a_candidate(env):
 def test_live_needs_the_current_test_pointer_and_the_sha(env):
     v1 = env.ready(env.candidate())
     env.store.put_draft("template", "t_one", {"title": "two"}, expected_rev=1, actor="alice")
-    v2 = env.ready(env.candidate())  # the test pointer moved on to v002
+    v2 = env.ready(env.candidate())
     refused("not_in_test", act(env, v1))
     assert env.chain.events[-1].reason == "not in test"
     refused("hash", lambda: env.s.activate(v2.kind, v2.name, v2.version, sha="0" * 64, subject=ALICE))
@@ -813,7 +812,7 @@ def test_a_refused_rollback_leaves_the_draft_as_it_was(env, keep_draft):
     d = env.store.get_draft("template", "t_one")
     if not keep_draft:
         env.store.delete_draft("template", "t_one", expected_rev=d.rev, actor="alice")
-    env.issues["template"] = [BlockIssue("bad", "title", "no")]  # the old body no longer validates
+    env.issues["template"] = [BlockIssue("bad", "title", "no")]
     refused("invalid", lambda: env.s.rollback_candidate("template", "t_one", "v001", subject=ALICE))
     assert env.store.get_draft("template", "t_one") == (d if keep_draft else None)
     assert len(env.store.list_versions("template", "t_one", after=None, limit=10).items) == 2
@@ -845,7 +844,6 @@ def test_audit_down_changes_nothing_for_gate_promote_and_rollback(env):
     assert env.store.active_version("template", "t_one") == live
 
 
-# -- owner rulings 2026-11-29: flows need one admin, a rollback needs a step-up only, reject by a second admin
 
 FLOW_BODY = {"title": "one", "start": "s1", "steps": []}
 
@@ -862,7 +860,7 @@ def test_a_flow_edit_and_a_flow_after_a_disable_need_one_admin_but_an_agent_afte
     act(env, first)()
     env.store.put_draft("flow", "f_one", FLOW_BODY | {"start": "s2"}, expected_rev=1, actor="alice")
     edit = env.ready(env.s.submit("flow", "f_one", expected_rev=2, locks={}, subject=ALICE))
-    assert act(env, edit)().state == "active"  # a step edit
+    assert act(env, edit)().state == "active"
     env.s.disable("flow", "f_one", edit.version, sha=edit.sha256, reason_code="incident", subject=ALICE)
     env.store.put_draft("flow", "f_one", FLOW_BODY | {"title": "two"}, expected_rev=2, actor="alice")
     after = env.ready(env.s.submit("flow", "f_one", expected_rev=3, locks={}, subject=ALICE))
@@ -877,7 +875,7 @@ def test_a_rollback_to_the_replaced_version_needs_no_second_person(env):
     env.live("guardrail", "g_one", {"screen": "strict"})
     env.store.put_draft("guardrail", "g_one", {"screen": "standard"}, expected_rev=1, actor="alice")
     loose = env.ready(env.candidate("guardrail", "g_one", {"screen": "standard"}))
-    assert refused("approval", act(env, loose)).missing == ("second_approver",)  # loosening needs a second person
+    assert refused("approval", act(env, loose)).missing == ("second_approver",)
     go_live(env, loose)
     back = env.ready(env.s.rollback_candidate("guardrail", "g_one", "v001", subject=ALICE))
     assert env.s.approval(back, "alice")["needed"] is False
@@ -915,7 +913,6 @@ def test_a_second_admin_rejects_a_candidate_with_a_masked_one_line_note(env):
     refused("state", act(env, v))
 
 
-# -- owner ruling 2026-11-29: the shipped table is single-person; automated gates protect a publish --
 
 def _shipped(monkeypatch):
     from synapse.studio import lifecycle
@@ -933,7 +930,7 @@ def test_with_the_shipped_table_one_designer_publishes_any_type_with_no_second_p
 def test_a_failed_gate_blocks_going_live_even_with_the_shipped_single_person_table(env, monkeypatch):
     _shipped(monkeypatch)
     v = env.candidate("agent", "a_one")
-    refused("gate_missing", act(env, v))  # no gate run yet
+    refused("gate_missing", act(env, v))
     env.gate(v, "failed")
     refused("gate_failed", act(env, v))
     assert env.store.get_version(v.kind, v.name, v.version).state == "candidate"

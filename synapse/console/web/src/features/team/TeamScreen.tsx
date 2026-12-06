@@ -13,10 +13,9 @@ import { teamTestIds } from './testIds';
 import './TeamScreen.css';
 
 const tone: Record<Presence, { tone: Tone; icon: IconName }> = presenceTone;
-// shortcut: Table's spine has only ai/human/locked, so Ready gets none and Wrap-up borrows locked; upgrade when ui adds accent/warning spines.
 const spine: Partial<Record<Presence, Spine>> = { on_call: 'human', wrap_up: 'locked' };
 
-// The shared 04:12 clock (design language 10.7); rounding the total first means 59.6 s reads 01:00, never 0:60.
+// The shared 04:12 clock; rounding the total first means 59.6 s reads 01:00, never 0:60.
 const clock = (seconds: number) => formatDuration(Math.round(seconds));
 const percent = (rate: number) => `${String(Math.round(rate * 100))}%`;
 

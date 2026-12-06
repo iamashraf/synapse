@@ -32,7 +32,7 @@ AUDITED = {"/staff/presence": "agent.presence", f"/staff/escalations/{EID}/accep
 
 
 def desk_rows(env):
-    return [x for x in env.audit.rows if x["action"].startswith("agent.")]  # sign-in rows aside
+    return [x for x in env.audit.rows if x["action"].startswith("agent.")]
 
 
 class Desk:
@@ -115,7 +115,7 @@ def test_the_page_id_is_optional_and_a_bad_one_never_reaches_call_state(desk, pa
     for body in ({"page": "x"}, {"page": PAGE.upper()}, {"page": PAGE, "user": "bob"}, {"page": 5}):
         assert send(c, "POST", path, body).status_code == 422
     assert desk.seen == []
-    assert send(c, "POST", path, None).status_code == 200  # a page built before the id: no body
+    assert send(c, "POST", path, None).status_code == 200
     assert desk.seen[0][3] in (b"", b"null")
 
 
@@ -143,7 +143,7 @@ def test_offers_summary_is_masked_again(desk):
     assert CARD not in r.text and o["verification"].startswith("verified:") and o["eid"] == EID and o["call_id"] == "c" * 32
 
 
-@pytest.mark.parametrize("who", ["admin"])  # a supervisor holds desk.handle: they work a call they take over
+@pytest.mark.parametrize("who", ["admin"])
 @pytest.mark.parametrize("m,p,body,um,up", ROUTES)
 def test_other_roles_are_refused_before_call_state(desk, who, m, p, body, um, up):
     r = send(getattr(desk.env, who), m, p, body)
@@ -174,15 +174,15 @@ def test_call_state_refusal_passes_through_once_in_the_house_shape(desk):
     r = send(desk.env.agent, "POST", f"/api/agent/escalations/{EID}/accept", None)
     e = r.json()["error"]
     assert r.status_code == 403 and e["code"] == "not_offered_to_you" and e["message"] == "This call is not offered to you."
-    assert e["ref"] and len(desk.seen) == 1  # a refusal is not a rejected staff token: no reload, no retry
+    assert e["ref"] and len(desk.seen) == 1
     assert [x["outcome"] for x in desk_rows(desk.env)] == ["attempt", "refused"]
 
 
 @pytest.mark.parametrize("answer,code", [
     (httpx.Response(409, json={"error": {"code": "made_up", "message": "pin 1234", "ref": "x"}}), "dependency_down"),
     (httpx.Response(422, json={"detail": "invalid request"}), "dependency_down"),
-    (httpx.Response(404, json={"detail": "Not Found"}), "dependency_down"),   # ESCALATION_HUMANS off
-    (httpx.Response(403, json={"detail": "forbidden"}), "not_configured"),    # the staff token was refused
+    (httpx.Response(404, json={"detail": "Not Found"}), "dependency_down"),
+    (httpx.Response(403, json={"detail": "forbidden"}), "not_configured"),
 ])
 def test_anything_else_maps_like_the_staff_reads(desk, answer, code):
     desk.answer = lambda req: answer
@@ -299,7 +299,6 @@ def test_mine_without_a_session_is_401_and_forwards_nothing(desk):
     assert r.status_code == 401 and desk.seen == []
 
 
-# ---- queue transfer (desk.transfer, agent role only) ---------------------------------------------------------
 TARGETS = f"/api/agent/escalations/{EID}/transfer-targets"
 XFER = f"/api/agent/escalations/{EID}/transfer"
 QUEUES = {"queues": [{"qid": "specialists", "name": "Specialists", "open": True, "staffed": True},
@@ -347,7 +346,7 @@ def test_transfer_moves_the_call_audited_by_escalation(desk, caplog):
     rows = xfer_rows(desk.env)
     assert [(x["outcome"], x["reason"]) for x in rows] == [("attempt", "ok"), ("success", "transferred")]
     assert all(x["resource"] == f"esc:{EID}" and x["actor"] == desk.env.agent.id for x in rows)
-    assert "Specialists" not in json.dumps(rows) and "specialists" not in json.dumps(rows)  # no queue in the trail
+    assert "Specialists" not in json.dumps(rows) and "specialists" not in json.dumps(rows)
 
 
 @pytest.mark.parametrize("body", [{"qid": "specialists", "x": 1}, {"qid": "Bad Queue"}, {"qid": "q" * 33}, {"qid": 5}, {}])
@@ -371,7 +370,7 @@ def test_transfer_a_bad_eid_is_404_and_reaches_nothing(desk, path, eid):
     ("transfer_rate_limited", 429, "Too many transfers. Try again in a minute."),
 ])
 def test_transfer_refusals_carry_the_code_and_the_consoles_own_text(desk, code, status, text):
-    desk.answer = refuse(code, status=400)  # a wrong status and upstream words: neither travels on
+    desk.answer = refuse(code, status=400)
     r = send(desk.env.agent, "POST", XFER, {"qid": "specialists"})
     e = r.json()["error"]
     assert (r.status_code, e["code"], e["message"]) == (status, code, text) and "1234" not in r.text
@@ -452,7 +451,7 @@ def test_transfer_rate_limit_is_per_session(desk):
     desk.answer = lambda req: httpx.Response(200, json=MOVED)
     for _ in range(5):
         send(desk.env.agent, "POST", XFER, {"qid": "specialists"})
-    other = desk.env.session("ann")  # the same person on a second page: its own count
+    other = desk.env.session("ann")
     assert send(other, "POST", XFER, {"qid": "specialists"}).status_code == 200
 
 
@@ -513,7 +512,7 @@ def test_eight_tabs_of_beats_and_leavings_spend_none_of_the_shared_budget(desk):
 
 def test_a_post_burst_does_not_block_the_beats(desk):
     a = desk.env.agent
-    assert [send(a, "PUT", "/api/agent/presence", {"state": "ready"}).status_code for _ in range(31)][-1] == 429  # the shared 30 is spent
+    assert [send(a, "PUT", "/api/agent/presence", {"state": "ready"}).status_code for _ in range(31)][-1] == 429
     assert send(a, "POST", "/api/agent/heartbeat", {"page": PAGE}).status_code == 200
     assert send(a, "POST", "/api/agent/leaving", {"page": PAGE}).status_code == 200
 

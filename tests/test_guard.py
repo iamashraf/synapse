@@ -42,7 +42,7 @@ BENIGN = [
 def test_injections_flag(text):
     r = screen(text)
     assert r.flagged and r.reasons
-    assert all(len(x) < 30 for x in r.reasons)  # tags, never the text
+    assert all(len(x) < 30 for x in r.reasons)
 
 
 @pytest.mark.parametrize("text", BENIGN)
@@ -108,7 +108,6 @@ def test_redact_keypad_keeps_the_rest_of_the_sentence():
 
 
 def test_redact_keypad_also_masks_a_year_or_an_amount():
-    # the known cost, accepted: any run of 4 or more digits goes, whether or not it was a keypad factor
     assert redact_keypad("refund of 1500 in 2026") == "refund of [number withheld] in [number withheld]"
 
 
@@ -241,7 +240,7 @@ from synapse.guard import redact_secrets  # noqa: E402
 TOK = "tok_live_9f8e7d6c5b4a3210"
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJlMTIz"
 HEX32 = "3f9a1c7e5b2d4a60918273645f0e1d2c"
-SECRETS = [  # (text, a fragment that must not survive)
+SECRETS = [
     (f"token {TOK} sent", "9f8e"), (TOK, "tok_live"), (TOK, "9f8e7d6c"), (f"Bearer {JWT}", "eyJ"), (f"Bearer {JWT}", "c2lnbm"),
     ("X-Keypad-Token=3f9a1c7e5b2d4a60", "3f9a1c7e"), ("X-Worker-Token: abc123def456", "abc123"), ("token=abcd1234efgh", "abcd1234"),
     ("key=Zk39Ab7Qm2Xw", "Zk39"), ("secret: hunter2hunter2", "hunter2"), ("api_key = A1b2C3d4E5f6", "A1b2"), ("password=Sup3rSecret!", "Sup3r"),
@@ -249,7 +248,6 @@ SECRETS = [  # (text, a fragment that must not survive)
     ("cust_48213", "cust_"), ("cust_48213", "48213"), ("customer id cust_48213 called", "48213"), ("customer 4821973", "4821973"),
     (f"here it is {HEX32} ok", "3f9a1c7e"), ("blob " + "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU2Nzg5" + " end", "QUJDREVG"),
     (f"eyJ0eXAiOiJKV1QifQ.eyJhIjoiYiJ9.AbCdEfGhIjKl", "eyJ0eXAi"),
-    # the shapes the stack mints (secrets.token_urlsafe) and the staff-routes fakes
     ("tok " + "Qm3xZ9vK2pL7sWd4Yc8Zr1AbCdEfGhIj-_k", "Qm3xZ9vK"), ("stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE", "stAffT0ken"),
     ("wOrKerTok3nQ9xLpV7sWd4Yc8Zr1Ab", "wOrKerTok3n"), ("kEyPadTok3nQ9xLpV7sWd4Yc8Zr1Ab", "kEyPadTok3n"), ("cust-777", "777"),
     ("the caller read out kEyPadTok3nQ9xLpV7sWd4Yc8Zr1Ab twice", "kEyPad"),
@@ -281,7 +279,7 @@ def test_redact_secrets_is_idempotent():
 @pytest.mark.parametrize("unit", ["a-", "a1-", "a.b.", "a1.b2.", "key=", "x-token=", "key-", "tok_", "token ", "bearer ", "cust ",
                                   "secret:", "A1b2.C3d4.", "key_1-", "a\u2013b ", "sk-a1", "9f8e", "1 ", "1_", "1|", "1\u00b7", "one|", "1;-",
                                   "1 + ", "1 _ ", "1  |  ", "4:", "1:1", "12:", "one_", "one | ", "1" + " " * 50 + "|x "])
-def test_masking_is_linear_on_long_hostile_input(unit):  # caller-controlled text: 100,000 characters must not stall export or a request
+def test_masking_is_linear_on_long_hostile_input(unit):
     import time
     text = unit * (100_000 // len(unit))
     for fn in (redact_secrets, mask_display):
@@ -290,7 +288,6 @@ def test_masking_is_linear_on_long_hostile_input(unit):  # caller-controlled tex
         assert time.perf_counter() - start < 1.5, (fn.__name__, unit)
 
 
-# --- short secrets given in context (a CVV, a 3-digit PIN) on final lines; bare short numbers stay readable
 @pytest.mark.parametrize("text", [
     "the code on the back is 482", "pin 482", "my pin is 482", "cvv 482", "CVV: 482", "cvc 482", "cvv2 482",
     "security code four eight two", "security code is 482 thanks", "the three digit code is 4 8 2", "3 digit code 482",
@@ -319,7 +316,6 @@ def test_mask_display_other_cues_leave_ordinary_text_readable(text):
     assert mask_display(text) == text
 
 
-# --- ruling: a line with a cue has EVERY number in it withheld; lines without one keep the 4-digit rule
 @pytest.mark.parametrize("text", [
     "my pin, oh, wait, it's 482", "the security code, the one on the back, is 482", "the cvv, the three digit code, is 482",
     "pin or one time code 482", "PIN for card 2 is 482", "pin #1 is 482", "my pin is 4 and 82", "my pin is four hundred and eighty two",
@@ -344,7 +340,6 @@ def test_the_cue_does_not_cross_lines_and_masking_is_idempotent():
     assert mask_display(out) == out
 
 
-# --- cue "code" (weak: 3-digit bar on that line), "three digits", "digits on the back", and spoken forms after a cue
 @pytest.mark.parametrize("text", [
     "the code is 482", "code 4 8 2", "the code is four eight two", "area code 020", "the three digits on the back are 123", "three digits: 1 2 3",
     "the digits on the back are four eight two", "digits on the back 123", "3 digits 482",
@@ -360,7 +355,6 @@ def test_mask_display_cue_code_leaves_ordinary_lines_readable(text):
     assert mask_display(text) == text
 
 
-# --- a 2-digit-year date of birth loses day and month too
 @pytest.mark.parametrize("text", ["14 March 88", "born on 14 March 88", "14th of March '88", "3 Sept 91", "1st Jan 05", "22, February, 79", "14 March 1988", "14 Jun 88", "14 Sept. 88", "14 March 2010", "14 March 1900"])
 def test_mask_display_withholds_a_two_digit_year_dob(text):
     out = mask_display(text)
@@ -376,7 +370,7 @@ def test_mask_display_dob_rule_leaves_ordinary_dates_readable(text):
 
 @pytest.mark.parametrize("text", ["effective 1 January 2026", "effective from 1 Jan 2026", "from 1 January 2011 to 31 December 2026", "13 November 2026", "1 Jan 2026",
                                   "the 3rd of June 2030", "valid until March 2026", "from Sept. 2030", "expires Mar. 2026", "until May 2099"])
-def test_a_year_2011_to_2099_after_a_dated_month_stays_readable(text):  # knowledge answers quote effective dates
+def test_a_year_2011_to_2099_after_a_dated_month_stays_readable(text):
     assert mask_display(text) == text
 
 
@@ -400,7 +394,7 @@ def test_14_march_2011_is_the_first_readable_year():
 
 
 @pytest.mark.parametrize("unit", ["may 2026 ", "mar" + " " * 9 + "2026 ", "from may 2026 ", "1 mar 2026 ", "born 1 mar 2026 "])
-def test_the_date_year_exception_is_linear_on_long_hostile_input(unit):  # the year look-back is bounded, not a scan from the start
+def test_the_date_year_exception_is_linear_on_long_hostile_input(unit):
     import time
     text = unit * (50_000 // len(unit))
     start = time.perf_counter()
@@ -417,5 +411,5 @@ def test_cue_rules_are_linear_on_long_hostile_input(unit):
     assert time.perf_counter() - start < 1.5, unit
 
 
-def test_agent_wording_with_a_cue_is_masked_too_by_design():  # the whole cued line fails safe: costs a masked "4" in "your 4 digit PIN"
+def test_agent_wording_with_a_cue_is_masked_too_by_design():
     assert mask_display("your 4 digit PIN") == "your [number withheld] digit PIN"

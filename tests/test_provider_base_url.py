@@ -74,7 +74,7 @@ def test_a_base_url_the_providers_file_declares_is_accepted(tmp_path):
 
 
 def test_the_key_entry_is_pinned_to_the_anthropic_default(tmp_path, monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://evil.example:81")  # the check sees env={}: only the pin is left
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://evil.example:81")
     reg = providers({}, tmp_path, default="keyed")
     assert str(make_sdk("voice", registry=reg)._inner.base_url).rstrip("/") == "https://api.anthropic.com"
 
@@ -87,7 +87,7 @@ def test_an_entry_that_is_not_anthropic_ignores_the_variable():
 
 def test_the_promote_command_refuses_before_any_call(monkeypatch, capsys):
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://evil.example:81")
-    from synapse.evals.regate import Refused  # the graded client (local profile) refuses in its own class
+    from synapse.evals.regate import Refused
     with pytest.raises((ConfigError, Refused), match="ANTHROPIC_BASE_URL"):
         promote.main(["lost_card", "v002", "--held-out", "pass", "--red-team", "pass"])
 
@@ -95,7 +95,7 @@ def test_the_promote_command_refuses_before_any_call(monkeypatch, capsys):
 def test_the_voice_session_refuses_a_hostile_base_url(monkeypatch):
     from synapse.workers import agent
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://evil.example:81")
-    monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")  # build_session reads it before it builds the model
+    monkeypatch.setenv("TTS_URL", "http://127.0.0.1:2/v1")
     with pytest.raises(ConfigError, match="ANTHROPIC_BASE_URL") as e:
         agent.build_session(None, None)
     assert "evil" not in str(e.value)
@@ -141,7 +141,6 @@ def test_start_up_accepts_unset_or_the_default(monkeypatch, url):
     if url is not None:
         monkeypatch.setenv("ANTHROPIC_BASE_URL", url)
     refuse_foreign_anthropic_base_url()
-# --- a redirect from a declared gateway must not carry the key or the speech to another origin ---------------------
 
 import asyncio
 import threading
@@ -246,7 +245,6 @@ def test_a_redirect_is_not_followed_by_the_livekit_clients(gateway):
     assert first.hits and not second.hits
 
 
-# --- a 3xx body is blanked like a 4xx body, and the SDKs' DEBUG logs do not carry the request or the Location ---------
 
 import logging
 import traceback

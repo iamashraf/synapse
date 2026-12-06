@@ -71,7 +71,7 @@ def test_request_carries_the_call_id_agent_token_tier_and_the_trace(mem):
     assert seen[1].headers["x-synapse-agent"] == "general_help"
 
 
-def test_caller_sid_is_sent_on_every_request_when_there_is_one():  # call-state refuses /state without the right sid
+def test_caller_sid_is_sent_on_every_request_when_there_is_one():
     seen, sid = [], {"v": ""}
 
     def handle(request):

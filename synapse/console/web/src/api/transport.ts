@@ -19,7 +19,6 @@ export interface TransportRequest {
   readonly keepalive?: boolean | undefined;
 }
 
-/** Anything that turns a request into a Response: `fetch` in production, the fixture adapter in fixture mode. */
 export type Transport = (request: TransportRequest) => Promise<Response>;
 
 export const fetchTransport: Transport = ({ method, url, headers, body, signal, keepalive }) =>

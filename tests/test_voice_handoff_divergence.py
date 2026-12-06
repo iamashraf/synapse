@@ -1,4 +1,4 @@
-"""Gap 2/8: the worker and call-state agree on which handoffs a step allows. No model, no network: the real call-state
+"""The worker and call-state agree on which handoffs a step allows. No model, no network: the real call-state
 in process (tests/session_harness.py)."""
 import shutil
 from types import SimpleNamespace
@@ -33,8 +33,8 @@ def engineless(tmp_path):
 
 def test_engineless_transfer_the_pinned_step_does_not_list_is_refused_by_the_worker_without_a_service_call(tmp_path):
     h, ctx, asked = engineless(tmp_path)
-    assert h.runner.run(h.session.current_agent.transfer(ctx, "lost_card")) == "No such agent at this step. The teams you can transfer to here: products_loans."  # call-state's handoffs for the step
-    assert asked == []  # no 403 round trip, no "not in this step" row for a request the worker can see is not offered
+    assert h.runner.run(h.session.current_agent.transfer(ctx, "lost_card")) == "No such agent at this step. The teams you can transfer to here: products_loans."
+    assert asked == []
 
 
 def test_engineless_transfer_the_pinned_step_lists_still_goes_through(tmp_path):

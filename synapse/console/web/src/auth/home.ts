@@ -2,7 +2,7 @@ import type { Me, Role } from '@/api';
 import { useMe } from './AuthProvider';
 
 const rank: readonly Role[] = ['superuser', 'admin', 'flow_designer', 'supervisor', 'agent'];
-// Server nav ids (routes_table.py NAV): the wall's id is `calls` (contract v1.4).
+// Server nav ids (routes_table.py NAV): the wall's id is `calls`.
 const homeId: Readonly<Record<Role, string>> = { superuser: 'overview', admin: 'overview', flow_designer: 'workflows', supervisor: 'calls', agent: 'desk' };
 const floorId = 'calls'; // anyone who can watch the floor (calls.watch) lands on it, whatever else they hold
 
@@ -17,6 +17,5 @@ export function homeFor(me: Pick<Me, 'role' | 'roles' | 'home' | 'nav'>): string
 
 export const useHome = (): string | null => homeFor(useMe());
 
-/** True when the path is the path of a nav entry or below one. */
 export const inNav = (me: Pick<Me, 'nav'>, path: string): boolean =>
   me.nav.some((entry) => path === entry.path || path.startsWith(`${entry.path}/`));

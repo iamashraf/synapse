@@ -1,9 +1,4 @@
 // Demo build-and-publish-a-flow: one seat (demo-admin-sup: admin for Flows, Lines and the simulator; supervisor for the Live wall and call page).
-// The admin adds a "Hand to a person" step to the throwaway flow publish_demo_line, the live check blocks Save while the step is unreached,
-// they connect it, save, read the SHA-256, publish from the bar through the gate, bind a public number for the test, chat in the Caller simulator
-// after its real-call warning, and read the chat's path on the call page. Cut from j7 (git show 85d2e387:e2e/demo/j7-build-and-publish-a-flow.spec.mjs).
-// Before the marker (API, flows/ backed up first): seed the starter as the newest version and, from the second take on, publish it, so the
-// publish dialog diffs against the starter. After the last line (API, under the end card): the number goes back; `finally` repeats it with a check.
 // Leaves: publish_demo_line with the edited version published and bound to no number; one call record; one sim.create audit row. Live only.
 import { test, expect, signIn, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
@@ -13,7 +8,7 @@ import { api, writes, ensureShape, getFlow, newest, getVersion, selectStep, step
 import { J7_ADDED as ADDED, sameShape } from './flows-graph.mjs';
 
 const ID = 'build-and-publish-a-flow';
-const FLOW = 'publish_demo_line'; // this demo's own flow; never j7_help_line or a demo_* flow
+const FLOW = 'publish_demo_line';
 const agent = (id, name, tools) => ({ id, type: 'agent', agent: name, tools, max_turns: 200, timeout_s: 1800 });
 const STARTER = {
   schema: 1, flow: FLOW, start: 'help',
@@ -22,8 +17,8 @@ const STARTER = {
   edges: [{ from: 'help', event: 'timeout', to: 'bye' }, { from: 'help', event: 'max_turns', to: 'bye' }],
 };
 const END = { ...STARTER, nodes: [...STARTER.nodes, { id: ADDED, type: 'escalate', queue: 'general' }], edges: [{ from: 'help', event: 'timeout', to: ADDED }, STARTER.edges[1]] };
-const LINE = process.env.DEMO_LINE ?? 'general'; // a public number; live `general` is "Branch hours and fees"
-const DWELL = { dwell: 900 }; // an open list stays 0.9 s so it can be read
+const LINE = process.env.DEMO_LINE ?? 'general';
+const DWELL = { dwell: 900 };
 const QUESTION = 'What are your branch opening hours?';
 
 test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its path`, async ({ kase }) => {
@@ -33,16 +28,15 @@ test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its pat
   const { context, page } = await kase.open('admin');
   const n = narrator(kase, loadLines(ID), { page, captionPos: { top: 12 }, tailMs: 1100, gap: 0 });
   const W = writes(kase.dir);
-  page.setDefaultTimeout(30000); // no action may hang past the run's alarm: that would skip `finally` and leave the number on the demo flow
+  page.setDefaultTimeout(30000);
   const navLink = (name) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: new RegExp(`^${name}`) });
   const litNav = async (name) => { const l = navLink(name); await l.evaluate((e) => e.scrollIntoView({ block: 'center' })); return l; };
   const bar = page.getByRole('toolbar', { name: 'Flow' });
   const canvasStep = (id, more = '') => page.getByRole('group', { name: 'Flow canvas' }).getByRole('button', { name: new RegExp(`^${id}, ${more}`) });
   let a, orig, chatOpen = false;
   try {
-    // off camera: seed the starter, make it the published version from the second take on, refuse a take that cannot be put back
     a = api(context, await signIn(context, 'demo-admin-sup'));
-    W.guard(); // fails now, before the marker, unless DEMO_FLOWS_DIR points at the live flows/
+    W.guard();
     const line = await getLine(a, LINE);
     expect(line, `line ${LINE}`).toBeTruthy();
     expect(line.test_only ?? line.testOnly, 'a public number (no test-only line is added or changed)').toBeFalsy();
@@ -59,7 +53,6 @@ test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its pat
     await page.goto(`${CONSOLE}/flows`);
     await expect(page.getByRole('button', { name: `Show versions of ${FLOW}` })).toBeVisible({ timeout: 30000 });
     await demoTag(page);
-    // the bar hides the short SHA-256 below 1360 px (Chrome.css) and the take is 1280 px wide: show it, as a wider screen does (a constructed sheet: the CSP may block <style>)
     await page.evaluate(() => { const sh = new CSSStyleSheet(); sh.replaceSync('.flows-editor-sha { display: inline !important; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; });
     await n.marker();
 
@@ -69,7 +62,7 @@ test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its pat
     await test.step('1 edit the flow', async () => {
       await chapterCard(page, n, { num: 1, title: 'Edit the flow', subtitle: 'The admin\'s screen' });
       const toggle = page.getByRole('button', { name: `Show versions of ${FLOW}` });
-      const link = page.getByRole('table', { name: `Versions of ${FLOW}` }).getByRole('link', { name: new RegExp(`^Open ${FLOW} v\\d+$`) }).first(); // newest first
+      const link = page.getByRole('table', { name: `Versions of ${FLOW}` }).getByRole('link', { name: new RegExp(`^Open ${FLOW} v\\d+$`) }).first();
       await n.show('flows-page', toggle, async () => { await toggle.click(); await clearPointer(page); await link.click(); }, { actAt: 2600 });
       await expect(page.getByRole('button', { name: 'Add step' })).toBeVisible({ timeout: 30000 });
       await expect(noProblems(page)).toBeVisible({ timeout: 15000 });
@@ -80,15 +73,15 @@ test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its pat
       const tidy = page.getByRole('group', { name: 'Canvas tools' }).getByRole('button', { name: /^Tidy/ });
       await n.show('pick-person', person, async () => {
         await clearPointer(page); await person.click();
-        await expect(inspector(page).getByRole('heading', { name: ADDED, level: 3 })).toBeVisible(); // the server's id rule: escalate_1
+        await expect(inspector(page).getByRole('heading', { name: ADDED, level: 3 })).toBeVisible();
         await page.waitForTimeout(800);
-        await tidy.click(); // an added step lands half off the canvas; Tidy lays out and fits
+        await tidy.click();
       }, { actAt: 1200, hold: 1500 });
       await expect(canvasStep(ADDED)).toBeInViewport({ ratio: 1 });
       const queue = field(page, 'Queue');
       await n.show('queue', queue, async () => {
-        await queue.click(); await typeSlow(page, 'general'); await queue.press('Tab'); await clearPointer(page); // the value commits on blur
-        await inspector(page).getByRole('list', { name: 'Issues' }).waitFor({ state: 'visible', timeout: 15000 }); // the server's check opens Issues and pushes the field down
+        await queue.click(); await typeSlow(page, 'general'); await queue.press('Tab'); await clearPointer(page);
+        await inspector(page).getByRole('list', { name: 'Issues' }).waitFor({ state: 'visible', timeout: 15000 });
         await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); await pointAt(page, queue, { glide: 250 });
       }, { actAt: 1500 });
     });
@@ -100,7 +93,7 @@ test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its pat
       await n.point('issue', issues, { hold: 2000 });
       await expect(saveButton(page)).toHaveAttribute('aria-disabled', 'true');
       await expect(saveButton(page)).toHaveAccessibleDescription(/^Fix \d+ errors? before saving\.$/);
-      await n.show('save-off', saveButton(page), () => saveButton(page).hover(), { actAt: 1500, hold: 2000 }); // hover shows the reason tooltip
+      await n.show('save-off', saveButton(page), () => saveButton(page).hover(), { actAt: 1500, hold: 2000 });
       await n.show('open-help', canvasStep('help'), async () => { await selectStep(page, 'help'); await stepTab(page, 'Connections'); }, { actAt: 1800 });
       const goesTo = connection(page, 'timeout', 'bye').getByRole('combobox', { name: 'Goes to', exact: true });
       await n.show('repoint', goesTo, () => pickOption(page, goesTo, ADDED, DWELL), { actAt: 2600 });
@@ -113,7 +106,7 @@ test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its pat
       await n.show('save', save, async () => {
         await save.click();
         await expect(page.getByText('Draft saved.')).toBeVisible({ timeout: 20000 });
-        await pointAt(page, bar.getByText('Draft', { exact: true }), { glide: 400 }); // the light follows to the Draft pill as it is named
+        await pointAt(page, bar.getByText('Draft', { exact: true }), { glide: 400 });
       }, { actAt: 1000, hold: 1500 });
     });
 
@@ -132,11 +125,11 @@ test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its pat
       await n.show('publish', publish, () => publish.click(), { actAt: 1200 });
       const dialog = page.getByRole('dialog', { name: /^Publish .+ v\d+\?$/ });
       await expect(dialog.getByText(new RegExp(`^1 step added \\(${ADDED}\\)\\.$`))).toBeVisible({ timeout: 15000 });
-      await expect(dialog.getByText(/^No caller gets v\d+ yet\./)).toBeVisible(); // bound to no number before the test
+      await expect(dialog.getByText(/^No caller gets v\d+ yet\./)).toBeVisible();
       const confirm = dialog.getByRole('button', { name: /^Publish v\d+$/ });
       W.guard();
       W.add({ what: 'UI publish clicked', flow: FLOW, version: edited.version });
-      await n.show('impact', dialog, async () => { await clearPointer(page); await confirm.click(); }, { actAt: 4800 }); // read first, then confirm
+      await n.show('impact', dialog, async () => { await clearPointer(page); await confirm.click(); }, { actAt: 4800 });
       const result = page.getByRole('dialog', { name: /^Published/ });
       await expect(result).toBeVisible({ timeout: 30000 });
       const checks = result.getByRole('list', { name: 'Gate checks' });
@@ -154,7 +147,7 @@ test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its pat
     let callId;
     await test.step('4 test it in a chat', async () => {
       await chapterCard(page, n, { num: 4, title: 'Test it in a chat' });
-      await navLink('Lines').hover(); // the editor route shows the nav as an icon rail: hovering a link shows its name
+      await navLink('Lines').hover();
       const railName = page.locator('.tip-pop').filter({ hasText: /^Lines$/ });
       await expect(railName).toBeVisible();
       await n.show('lines-page', railName, async () => { await clearPointer(page); await nav(page, 'Lines'); await expect(page.getByRole('table', { name: 'Phone numbers list' })).toBeVisible({ timeout: 30000 }); }, { actAt: 2000, pad: 12 });
@@ -178,21 +171,21 @@ test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its pat
       await n.show('warn', startChat, async () => {
         await startChat.click(); await expect(warning).toBeVisible();
         await expect(warning.getByText(/This is a real call on .+, not a rehearsal\. Every tool in its flow really runs/)).toBeVisible();
-        await pointAt(page, warning, { glide: 400 }); // the light follows to the warning as it is read
+        await pointAt(page, warning, { glide: 400 });
       }, { actAt: 800, hold: 2500 });
       const created = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/sim/calls');
       const place = warning.getByRole('button', { name: 'Place the test call' });
       const box = page.getByLabel('Your message to the bank');
       await n.show('ask', place, async () => {
         await clearPointer(page); await place.click(); chatOpen = true;
-        callId = (await (await created).json()).call_id; // POST /api/sim/calls answers { call_id, keypad_token, ... }
+        callId = (await (await created).json()).call_id;
         await expect(page.getByRole('heading', { name: /^You are chatting on/ })).toBeVisible({ timeout: 60000 });
         await pointAt(page, box, { glide: 400 });
         await box.click(); await typeSlow(page, QUESTION); await page.getByRole('button', { name: 'Send', exact: true }).click();
-      }, { actAt: 1200, hold: 0 }); // hold 0: the typing already ran past the line
+      }, { actAt: 1200, hold: 0 });
       expect(callId, 'the simulator returned a call id').toBeTruthy();
-      const replies = page.locator('.thread-log li.bub.you ~ li.bub.ai'); // an AI bubble after the caller's own message
-      await n.say('wait'); await n.clearCaption(); // always: the reply streams in for a few seconds even when it starts at once
+      const replies = page.locator('.thread-log li.bub.you ~ li.bub.ai');
+      await n.say('wait'); await n.clearCaption();
       await expect(replies.first()).toBeVisible({ timeout: 120000 });
       await expect(page.locator('.thread-typing .dots')).toHaveCount(0, { timeout: 60000 });
       await replies.first().evaluate((e) => e.scrollIntoView({ block: 'start' }));
@@ -200,19 +193,18 @@ test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its pat
     });
 
     await test.step('5 its path', async () => {
-      // the Live wall lists live calls only (a fresh load after End chat shows none), and leaving the simulator hangs the chat up: open the call page by its id (/wall/<id>)
       const end = page.getByRole('button', { name: 'End chat' });
       const path = page.getByRole('list', { name: 'Path taken' });
-      const flowFact = page.getByRole('region', { name: 'Details' }).getByRole('definition').filter({ hasText: `${FLOW}@${edited.version}` }); // its text starts with a hidden "Untrusted text:"
+      const flowFact = page.getByRole('region', { name: 'Details' }).getByRole('definition').filter({ hasText: `${FLOW}@${edited.version}` });
       await n.show('wall', end, async () => {
         await clearPointer(page); await end.click(); chatOpen = false;
-        await page.evaluate((u) => { history.pushState({}, '', u); dispatchEvent(new PopStateEvent('popstate')); }, `/wall/${callId}`); // a client-side route change: the caption and tag stay
+        await page.evaluate((u) => { history.pushState({}, '', u); dispatchEvent(new PopStateEvent('popstate')); }, `/wall/${callId}`);
         await expect(path).toBeVisible({ timeout: 30000 });
         await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-        await expect(flowFact).toBeVisible(); // the Flow fact: the chat ran the published version
-        await pointAt(page, flowFact, { glide: 400 }); // the light follows to the fact as it is named
+        await expect(flowFact).toBeVisible();
+        await pointAt(page, flowFact, { glide: 400 });
       }, { actAt: 900, hold: 1500 });
-      await expect(path.getByText('help', { exact: true }).first()).toBeVisible(); // one question: the chat stays in help
+      await expect(path.getByText('help', { exact: true }).first()).toBeVisible();
       await n.point('path', path, { hold: 2500 });
     });
 
@@ -221,12 +213,12 @@ test(`${ID} edit a flow, live check, publish with SHA-256, test chat and its pat
       title: 'What this does not show',
       subtitle: 'Compare versions, roll back and reject. Builder chat drafts. The number was put back off camera, after this card.',
       tag: 'Demo data',
-    }, { n, say: 'not-shown', keep: true }); // spoken: the mux ends the video with the last line, so a silent end card would be cut
-    await restoreLine(a, W, LINE, orig); // under the end card: no page change
+    }, { n, say: 'not-shown', keep: true });
+    await restoreLine(a, W, LINE, orig);
   } finally {
     try {
       n.write();
-      if (chatOpen) await page.getByRole('button', { name: 'End chat' }).click({ timeout: 2000 }).catch(() => {}); // a chat left open by a failed take
-    } finally { if (a && orig) await restoreLine(a, W, LINE, orig); } // safety net: never leave the number on the demo flow
+      if (chatOpen) await page.getByRole('button', { name: 'End chat' }).click({ timeout: 2000 }).catch(() => {});
+    } finally { if (a && orig) await restoreLine(a, W, LINE, orig); }
   }
 });

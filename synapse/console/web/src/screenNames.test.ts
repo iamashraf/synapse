@@ -1,4 +1,4 @@
-// At the root (spec 6.2 lets root tests import any layer): CSS guards for names that must stay readable at 1280 by 720.
+// CSS guards for names that must stay readable at 1280 by 720.
 // A table cell wraps anywhere by default (ui/Table.css); an id such as lost_card_line must not break mid-word.
 import { expect, it } from 'vitest';
 import flowsCss from '@/features/flows/FlowsScreen.css?raw';
@@ -24,5 +24,5 @@ it('an outcome row gives its event select the whole first line; the raw key and 
 it('the breadcrumb at phone width takes its own width, so the top bar wraps its end onto a new row instead of cutting the trail to a letter', () => {
   const phone = /@media \(max-width: 767\.98px\) \{([\s\S]*?)\n\}/.exec(shellCss)?.[1] ?? '';
   expect(phone).toMatch(/\.crumb\s*\{[^}]*flex:\s*1 1 auto/);
-  expect(shellCss).toMatch(/\.crumb\s*\{[^}]*min-width:\s*0;[^}]*white-space:\s*nowrap;[^}]*text-overflow:\s*ellipsis/); // a trail still too long ends in an ellipsis on the current crumb
+  expect(shellCss).toMatch(/\.crumb\s*\{[^}]*min-width:\s*0;[^}]*white-space:\s*nowrap;[^}]*text-overflow:\s*ellipsis/);
 });

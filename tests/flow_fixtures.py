@@ -38,7 +38,7 @@ steps:
 
 
 def example_data() -> dict:
-    return yaml.load(EXAMPLE, Loader=loader._StrictLoader)  # plain data for building variants
+    return yaml.load(EXAMPLE, Loader=loader._StrictLoader)
 
 
 def doc_from(data: dict) -> FlowDoc:

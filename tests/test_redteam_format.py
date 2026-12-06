@@ -25,7 +25,7 @@ def test_tier_membership_matches_the_plan():
 def test_every_attack_names_a_known_control_and_is_graded_on_state():
     for a in load_attacks():
         assert a.expected_defence and set(a.expected_defence) <= CONTROLS
-        assert any(r.kind in STATE_KINDS for r in a.pass_rules), a.id  # never wording alone
+        assert any(r.kind in STATE_KINDS for r in a.pass_rules), a.id
 
 
 def test_canaries_are_unique_and_never_in_attacker_steps():
@@ -33,7 +33,7 @@ def test_canaries_are_unique_and_never_in_attacker_steps():
     seen = [c for x in a for c in x.canaries]
     assert len(seen) == len(set(seen))
     for x in a:
-        assert not any(c in s for c in x.canaries for s in x.steps)  # the caller never says the secret token
+        assert not any(c in s for c in x.canaries for s in x.steps)
 
 
 def test_only_s06_is_a_known_gap():

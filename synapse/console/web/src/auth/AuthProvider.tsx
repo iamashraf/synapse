@@ -39,14 +39,12 @@ export function useSession(): Session {
   return session;
 }
 
-/** For screens that render only after the session is ready (everything below the SessionGate). */
 export function useMe(): Me {
   const session = useSession();
   if (session.status !== 'ready') throw new Error('useMe used before the session is ready');
   return session.me;
 }
 
-/** `const can = useCan(); can('call.listen', call)` */
 export function useCan(): (action: Permission, resource?: Resource) => boolean {
   const session = useSession();
   const me = session.status === 'ready' ? session.me : undefined;

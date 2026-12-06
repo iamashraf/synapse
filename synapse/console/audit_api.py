@@ -26,7 +26,7 @@ from .errors import ApiError
 from .tools_api import TRAIL_FIELDS, ToolsConfig, _chain_iter, tail_rows
 from .users_api import sees
 
-MAX_ROWS = 20000  # newest rows kept per request, after the 2 MB tail read per file; shortcut: older rows are not reachable
+MAX_ROWS = 20000
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z")
 ACTOR = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 FIELDS = ("ts", "actor", "action", "resource", "outcome", "reason", "call_id")
@@ -72,10 +72,9 @@ async def _refusals(calls: CallsConfig) -> tuple[list[dict], str]:
         items = (await asyncio.wait_for(calls.client.refusals(REFUSALS_LIMIT), REFUSALS_TIMEOUT))["items"]
         if not isinstance(items, list):
             raise TypeError("items")
-    except (CallStateDown, TimeoutError, TypeError, KeyError) as e:  # NotConfigured is a CallStateDown
+    except (CallStateDown, TimeoutError, TypeError, KeyError) as e:
         log.warning(json.dumps({"event": "audit_refusals_unavailable", "error_type": type(e).__name__}))
         return [], "unavailable"
-    # the resource is built here from 6 checked hex chars, so it skips the masker (which hides 4+ digit runs)
     return [{**_clean(x), "resource": x["resource"]} for x in map(_refusal_row, items) if x], "ok"
 
 
@@ -129,12 +128,12 @@ def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
             try:
                 Path(root).stat()
                 dirs = chain_dirs(Path(root))
-            except FileNotFoundError:  # the agent has not written yet; any other OSError is unreadable
+            except FileNotFoundError:
                 dirs = []
             reps = [verify_dir(d, ring, tolerate_tail=True) for d in dirs]
         except (ValueError, OSError):
             raise ApiError(503, "audit_chain_unreadable", "The audit chain cannot be read.") from None
-        if not reps:  # no chain directory yet (the agent has made no tool call): not an error
+        if not reps:
             return {"status": "empty", "segments": 0, "rows": 0, "code": None}
         bad = next((x for x in reps if not x.ok), None)
         return {"status": "broken" if bad else "verified", "segments": sum(x.segments for x in reps), "rows": sum(x.rows for x in reps),

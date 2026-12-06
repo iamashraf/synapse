@@ -49,9 +49,9 @@ def test_a_role_not_ok_other_than_front_door_is_recorded_not_fatal(tmp_path):
     r = reg({"c": {"kind": "anthropic-login", "model": "claude-haiku-5-5"},
              "o": {"kind": "openai-compatible", "model": "m", "base_url": "http://127.0.0.1:9/v1", "capabilities": CAPS}},
             roles={"voice.lost_card": {"provider": "o"}})
-    report = pw.check_roles(r)  # "o" has no probe record: voice.lost_card refused
+    report = pw.check_roles(r)
     assert not report.ok("voice.lost_card") and report.ok("voice.front_door")
-    assert pw.check_providers(r) is not None  # front door is fine: the worker starts
+    assert pw.check_providers(r) is not None
     assert pw.provider_ok(report, "lost_card") is False and pw.provider_ok(report, "front_door") is True
     assert pw.provider_ok(None, "lost_card") is True
 
@@ -93,7 +93,7 @@ def test_ping_default_is_off_for_the_login_and_on_for_the_others():
 def test_ping_gets_models_and_reports_up_and_down():
     with FakeOpenAI() as srv:
         up = asyncio.run(pw.reachable(reg({"o": {"kind": "openai-compatible", "model": "fake-model", "base_url": srv.base_url}})))
-    assert up is True and srv.requests == []  # /models is not a chat request
+    assert up is True and srv.requests == []
     down = asyncio.run(pw.reachable(reg({"o": {"kind": "openai-compatible", "model": "m", "base_url": "http://127.0.0.1:9/v1"}})))
     assert down is False
 

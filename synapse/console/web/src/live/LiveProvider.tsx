@@ -54,7 +54,7 @@ export function isLiveStale(status: LiveStatus): boolean {
   return status === 'reconnecting' || status === 'stopped';
 }
 
-/** 1, 2, 4, 8, 16 then 30 seconds, each with up to 20 percent jitter either way (spec 6.3). */
+/** 1, 2, 4, 8, 16 then 30 seconds, each with up to 20 percent jitter either way. */
 export function backoffMs(attempt: number, random: () => number = Math.random): number {
   const index = Math.min(Math.max(attempt, 1), BACKOFF_SECONDS.length) - 1;
   const base = (BACKOFF_SECONDS[index] ?? 30) * 1000;

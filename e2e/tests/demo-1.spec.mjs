@@ -36,7 +36,7 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
   try {
     await test.step('1 sign in on the console (plain HTTP on loopback; the page has no banner for it)', async () => {
       await page.goto(CONSOLE); // timeouts: Playwright's 30 s action default on each line below
-      // data-testid hooks (console-screens 48f1f97) first, the visible labels as the fallback for a console build without them
+      // data-testid hooks first, the visible labels as the fallback for a console build without them
       const field = (testId, label) => page.getByTestId(testId).or(page.getByLabel(label));
       await field('login-username', 'Username').fill(name);
       await field('login-password', 'Password').fill(password);
@@ -93,7 +93,7 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
       const detail = await api(`/api/calls/${id}`);
       expect(detail.path.every((p) => p.step && p.at), 'each path entry has a step and a time').toBe(true);
       await waitFor(() => events.some((e) => e.event === 'call.step' && e.data?.id === id)).toBe(true);
-      await row(id).click(); // a click opens the call on a console with the hooks; the older build needs a double click
+      await row(id).click();
       await page.waitForURL(new RegExp(`/wall/${id}$`), { timeout: 5000 }).catch(() => row(id).dblclick());
       await expect(page, 'the row opened the call detail').toHaveURL(new RegExp(`/wall/${id}$`), { timeout: 30000 });
       const lastStep = detail.path[detail.path.length - 1].step;
@@ -125,7 +125,7 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
 
     await test.step('6 nothing unmasked reached the browser', async () => {
       const tokens = Object.entries(caller.call).filter(([k, v]) => /token/i.test(k) && typeof v === 'string' && v.length >= 16).map(([, v]) => v);
-      const shown = await page.locator('body').innerText(); // what the browser displays, too
+      const shown = await page.locator('body').innerText();
       const all = [...bodies, sseText, shown].join('\n');
       expect(all.length, 'something was captured').toBeGreaterThan(200);
       expect(leaks(all, { pin: PIN, card: CARD, tokens })).toEqual([]);

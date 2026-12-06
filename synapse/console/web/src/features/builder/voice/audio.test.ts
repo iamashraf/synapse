@@ -3,7 +3,6 @@ import { Segmenter, base64, downsample, encodeWav, RATE } from './audio';
 
 const tone = (seconds: number, level = 0.2) => Float32Array.from({ length: Math.round(seconds * RATE) }, (_, i) => (i % 2 ? level : -level));
 const quiet = (seconds: number) => new Float32Array(Math.round(seconds * RATE));
-/** Feeds audio in 100 ms frames, as the recorder does, and returns what the segmenter cut. */
 const feed = (seg: Segmenter, ...parts: Float32Array[]) => {
   const out: Float32Array[] = [];
   for (const part of parts) {
@@ -24,7 +23,7 @@ describe('encodeWav', () => {
     expect(v.getUint32(4, true)).toBe(wav.length - 8);
     expect([v.getUint16(20, true), v.getUint16(22, true), v.getUint32(24, true), v.getUint16(34, true)]).toEqual([1, 1, 16000, 16]);
     expect(v.getUint32(40, true)).toBe(8);
-    expect([v.getInt16(44, true), v.getInt16(46, true), v.getInt16(48, true), v.getInt16(50, true)]).toEqual([0, 32767, -32768, 32767]); // clipped
+    expect([v.getInt16(44, true), v.getInt16(46, true), v.getInt16(48, true), v.getInt16(50, true)]).toEqual([0, 32767, -32768, 32767]);
   });
 
   it('base64 round-trips', () => {

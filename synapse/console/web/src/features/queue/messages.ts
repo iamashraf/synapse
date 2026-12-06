@@ -1,4 +1,3 @@
-/** Every visible string on the Queue screen. No em dashes. */
 export const messages = {
   title: 'Queue and agents',
   subtitle: 'Who is waiting, and who can take them.',

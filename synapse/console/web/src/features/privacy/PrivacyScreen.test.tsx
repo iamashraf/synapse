@@ -28,7 +28,7 @@ const ask = async (id = 'C4821') => {
 beforeEach(() => { setTransport(fixtureTransport); setFixtureUser('admin'); });
 
 describe('privacy page', () => {
-  it('warns, shows counts, and keeps Erase disabled until the id looks right', async () => {  // mutant: button always enabled
+  it('warns, shows counts, and keeps Erase disabled until the id looks right', async () => {
     serve(() => json({}));
     open();
     expect(await screen.findByText('This cannot be undone.')).toBeTruthy();
@@ -39,7 +39,7 @@ describe('privacy page', () => {
     expect(off(b)).toBe(true);
   });
 
-  it('needs the id typed again, sends both, shows the masked result and clears the id', async () => {  // mutant: no typed confirm; id echoed
+  it('needs the id typed again, sends both, shows the masked result and clears the id', async () => {
     serve(() => json({ done: true, remaining: [], customer: 'C**21' }));
     open();
     await ask();
@@ -55,7 +55,7 @@ describe('privacy page', () => {
     expect(screen.getByLabelText<HTMLInputElement>('Customer id').value).toBe('');
   });
 
-  it('shows what is left after a partial erase', async () => {  // mutant: partial shown as done
+  it('shows what is left after a partial erase', async () => {
     serve(() => json({ done: false, remaining: ['voiceprint'], customer: 'C**21' }));
     open();
     await ask();
@@ -65,7 +65,7 @@ describe('privacy page', () => {
     expect(screen.getByText(/still to do: voiceprint/)).toBeTruthy();
   });
 
-  it('keeps the dialog open with a clean error when the server fails', async () => {  // mutant: failure shown as success
+  it('keeps the dialog open with a clean error when the server fails', async () => {
     serve(() => json({ error: { code: 'dependency_down', message: 'The erasure service is not available right now. Nothing was confirmed.', ref: 'e-9' } }, 503));
     open();
     await ask();
@@ -76,7 +76,7 @@ describe('privacy page', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
-  it('keeps Erase for good off while the second entry differs, and sends nothing', async () => {  // mutant: typed id not compared
+  it('keeps Erase for good off while the second entry differs, and sends nothing', async () => {
     serve(() => json({ done: true, remaining: [], customer: 'C**21' }));
     open();
     await ask();
@@ -88,7 +88,7 @@ describe('privacy page', () => {
     expect(posts).toEqual([]);
   });
 
-  it('does not let the operator start while the counts are missing', async () => {  // mutant: preview step skipped
+  it('does not let the operator start while the counts are missing', async () => {
     serve(() => json({}), () => json({ error: { code: 'x', message: 'x' } }, 503));
     open();
     await waitFor(() => { expect(screen.getByText('The counts are not available')).toBeTruthy(); });
@@ -96,7 +96,7 @@ describe('privacy page', () => {
     expect(off(screen.getByRole('button', { name: 'Erase customer' }))).toBe(true);
   });
 
-  it('never renders server-sent text as markup', async () => {  // mutant: message rendered as markup
+  it('never renders server-sent text as markup', async () => {
     serve(() => json({ error: { code: 'dependency_down', message: '<img src=x onerror=alert(1)>', ref: 'e-1' } }, 503));
     open();
     await ask();

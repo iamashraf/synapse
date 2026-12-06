@@ -30,9 +30,6 @@ GUARD_TIMEOUT_S = float(os.environ.get("GUARD_TIMEOUT_S", "3.0"))
 OBSERVER_TIMEOUT_S = 5.0
 REVIEW_TIMEOUT_S = 30.0
 MAX_WATCHES = 256
-# an Observation's error class -> the coverage status call-state stores; anything else is "error"
-# No login: the anthropic SDK builds, then its first call raises TypeError ("could not resolve authentication method", checked
-# 2026-12-06 with an empty HOME); an expired or refused login is AuthenticationError. Both mean the model is not there.
 STATUS_OF = {"SpendCap": "spend_cap", "CapUnreadable": "cap_unreadable", "TimeoutError": "timeout", "NoPrompt": "no_prompt",
              "NoModel": "no_model", "TypeError": "no_model", "AuthenticationError": "no_model"}
 
@@ -51,7 +48,7 @@ class TurnJob:
     untrusted: list[str]
     summary: str
     final: bool
-    carrier: dict[str, str]  # the worker's W3C traceparent
+    carrier: dict[str, str]
 
 
 class Engine:
@@ -63,8 +60,8 @@ class Engine:
         self.model, self.cs, self.sink, self.tracer, self.prompts = model, cs, sink, tracer, prompts
         self.models = models or {}
         self._watches: OrderedDict[str, tuple[CallWatch, asyncio.Lock]] = OrderedDict()
-        self._ledgers: OrderedDict[str, UsageLedger] = OrderedDict()  # this service's model cost per call, by role
-        self._told: set[tuple[str, str]] = set()  # (call, kind) of a proposal not sent: one log line each
+        self._ledgers: OrderedDict[str, UsageLedger] = OrderedDict()
+        self._told: set[tuple[str, str]] = set()
 
     def _m(self, name: str) -> ObserverModel | None:
         return self.models[name] if name in self.models else self.model
@@ -86,7 +83,7 @@ class Engine:
         led = self._ledgers.setdefault(call_id, UsageLedger())
         while len(self._ledgers) > MAX_WATCHES:
             old, _ = self._ledgers.popitem(last=False)
-            log.warning("cost ledger evicted before the call ended: call=%s", old)  # its cost is not logged
+            log.warning("cost ledger evicted before the call ended: call=%s", old)
         return led
 
     async def handle(self, job: TurnJob) -> dict[str, str]:
@@ -98,7 +95,7 @@ class Engine:
 
     async def observe(self, name: str, job: TurnJob) -> str:
         """One observer on one line; its coverage status. Never raises."""
-        token = otel_context.attach(extract(job.carrier))  # the posts to call-state continue the worker's trace
+        token = otel_context.attach(extract(job.carrier))
         try:
             return await {"guard": self._guard, "sentiment": self._sentiment, "quality": self._quality}[name](job)
         except Exception as e:
@@ -135,7 +132,7 @@ class Engine:
     async def _run(self, job: TurnJob, name: str, prompt: str, call) -> tuple[Observation, str | None, str | None]:
         """No prompt or no model: the status says so and no model is called."""
         model = self._m(name)
-        if getattr(self.cs, "forbidden", False):  # nothing judged could be recorded: spend nothing
+        if getattr(self.cs, "forbidden", False):
             return Observation(prompt, error="NoIdentity"), None, None
         if prompt not in self.prompts:
             return Observation(prompt, error="NoPrompt"), None, None
@@ -180,7 +177,7 @@ class Engine:
             if any(i.kind == "lock" for i in decision):
                 watch.locked = True
         await self._propose(job, decision, seq)
-        await self.cs.post_verdict(job.call_id, job.turn, verdict, risk, reason)  # recorded; gates nothing
+        await self.cs.post_verdict(job.call_id, job.turn, verdict, risk, reason)
         self._score(job, sc.GUARD_RISK, risk, trace_id, obs_id, reason)
         self._score(job, sc.GUARD_VERDICT, verdict, trace_id, obs_id)
         return "ok"
@@ -225,7 +222,7 @@ class Engine:
                 return status
             inp = await self.cs.review_input(call_id)
             if inp is None or not inp.get("lines"):
-                status = "error" if inp is None else "empty"  # empty: the call had no line to review
+                status = "error" if inp is None else "empty"
                 await self.cs.post_review(call_id, {"status": status})
                 return status
             model = self._m("reviewer")
@@ -241,7 +238,7 @@ class Engine:
             try:
                 cost = led.cost_usd()
             except KeyError:
-                cost = 0.0  # unpriced: the spend cap already treats it as over; the row says model and tokens
+                cost = 0.0
             await self.cs.post_review(call_id, {
                 "status": "ok", "summary": mask_display(r.summary)[:1200], "quality": r.quality,
                 "went_well": [mask_display(t)[:400] for t in r.went_well], "went_badly": [mask_display(t)[:400] for t in r.went_badly],

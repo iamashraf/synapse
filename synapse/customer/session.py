@@ -3,9 +3,9 @@ import secrets
 from dataclasses import dataclass
 
 IDLE = 15 * 60
-ABSOLUTE = 1800  # the call cap (CALL_MAX_SECONDS)
+ABSOLUTE = 1800
 MAX_STREAMS = 2
-CREATE_PER_MIN = 6  # per peer
+CREATE_PER_MIN = 6
 
 
 @dataclass
@@ -60,6 +60,6 @@ class Sessions:
             self.creates[peer] = recent
             return False
         self.creates[peer] = recent + [now]
-        if len(self.creates) > 1000:  # bound the table
+        if len(self.creates) > 1000:
             self.creates = {p: v for p, v in self.creates.items() if v and now - v[-1] < 60}
         return True

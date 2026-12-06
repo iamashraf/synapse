@@ -16,7 +16,7 @@ QUEUE = {"id": "general", "name": "General", "waiting": 1, "oldest_wait_seconds"
 def env_with(tmp_path, **data):
     env = calls_env(tmp_path)
     u = env.app.state.ctx.users
-    u.add_user("bob", PW, "agent")  # signed in to call-state but on no team
+    u.add_user("bob", PW, "agent")
     tid = u.create_team("Cards", None)
     for name in ("sam", "ann"):
         u.assign_team(next(x.id for x, _s, _a in u.all() if x.name == name), tid)
@@ -26,12 +26,11 @@ def env_with(tmp_path, **data):
 
 def test_team_presence_lists_only_the_supervisors_team_and_both_metric_windows_are_null(tmp_path):
     other = {**MEMBER, "id": "bob", "name": "Bob"}
-    ghost = {**MEMBER, "id": "ghost", "name": "Ghost"}  # in call-state, not a console user
+    ghost = {**MEMBER, "id": "ghost", "name": "Ghost"}
     env = env_with(tmp_path, members=[MEMBER, other, ghost], queues=[QUEUE])
     env.app.state.ctx.users.assign_team(next(x.id for x, _s, _a in env.app.state.ctx.users.all() if x.name == "sam"), None)
-    assert env.sup.get("/api/team/presence").json()["members"] == []  # no team of their own: nobody, never everybody
+    assert env.sup.get("/api/team/presence").json()["members"] == []
     env.app.state.ctx.users.assign_team(next(x.id for x, _s, _a in env.app.state.ctx.users.all() if x.name == "sam"), 1)
-    # sam is back on the team; only ann (also on it) shows
     r = env.sup.get("/api/team/presence").json()
     assert [m["id"] for m in r["members"]] == ["ann"] and r["queues"] == [QUEUE]
     assert r["metrics"] == {"hour": None, "today": None} and r["server_time"] == "2026-11-14T09:30:00Z"
@@ -73,15 +72,14 @@ def test_call_state_down_is_a_503_with_one_audit_row_and_a_bad_shape_is_too(tmp_
     assert env.sup.get("/api/alerts").status_code == 503
 
 
-# ---- the live events ----------------------------------------------------------------------------------------------
 
 def hub_poll(env):
     asyncio.run(env.app.state.hub.poll_once())
 
 
 def seed(env):
-    env.cs.start()  # one call so the event log has a cursor
-    hub_poll(env)  # first poll only sets the cursor
+    env.cs.start()
+    hub_poll(env)
 
 
 def test_presence_and_queue_events_are_relayed_as_the_spa_names_them(tmp_path):
@@ -96,7 +94,7 @@ def test_presence_and_queue_events_are_relayed_as_the_spa_names_them(tmp_path):
     hub_poll(env)
     got = [(e.kind, e.data) for e in env.app.state.hub.ring if e.kind in ("presence", "queue.counts")]
     assert got == [("presence", {"userId": "ann", "presence": "ready"}), ("presence", {"userId": "ann", "presence": "on_call"}),
-                   ("queue.counts", {"queue": "general", "waiting": 3})]  # wrap_up has no live value
+                   ("queue.counts", {"queue": "general", "waiting": 3})]
 
 
 def test_only_calls_watch_holders_see_the_supervisor_kinds(tmp_path):
@@ -112,7 +110,7 @@ def test_alert_ids_are_diffed_into_raised_and_cleared_and_the_first_look_is_sile
 
     async def look(alerts):
         env.cs.monitor_data = {**env.cs.monitor_data, "alerts": [{**ALERT, "id": a} for a in alerts]}
-        hub.alert_at = float("-inf")  # the interval is its own test
+        hub.alert_at = float("-inf")
         await hub.check_alerts()
 
     async def run():
@@ -130,7 +128,7 @@ def test_no_alert_reads_without_a_stream_and_not_more_often_than_the_interval(tm
     env = env_with(tmp_path)
     hub = env.app.state.hub
     asyncio.run(hub.check_alerts())
-    assert ("monitor",) not in env.cs.requests  # nobody streaming
+    assert ("monitor",) not in env.cs.requests
     hub.subs.add(events.Subscriber(10))
     asyncio.run(hub.check_alerts())
     asyncio.run(hub.check_alerts())

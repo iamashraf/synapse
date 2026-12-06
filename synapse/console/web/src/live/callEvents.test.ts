@@ -138,7 +138,7 @@ describe('call events: cache', () => {
   it('call.ended keeps the row in the list and copies the reread verification tier into it', async () => {
     const detailBefore = fixtureCallDetails.find((d) => d.id === 'a210');
     if (!detailBefore) throw new Error('no fixture detail');
-    client = testQueryClient(); // no observer here: entries must outlive the await
+    client = testQueryClient();
     client.setDefaultOptions({ queries: { gcTime: Infinity, retry: false } });
     client.setQueryData(listKey(), callList(fixtureCalls));
     client.setQueryData(detailKey('a210'), detailBefore);
@@ -291,7 +291,6 @@ describe('call events: cache', () => {
       applyLiveEvent(client, cut(9));
       applyLiveEvent(client, line(9, 'fetched line', 'agent', '30'));
       expect(turns().filter((t) => t.text === 'fetched line')).toEqual([{ ...fetched, seq: 9, truncated: true }]);
-      // No second copy and no stale pending cut.
       applyLiveEvent(client, line(9, 'again', 'agent'));
       expect(turns().find((t) => t.text === 'again')?.truncated).toBeUndefined();
     });
@@ -338,7 +337,6 @@ describe('call events: cache', () => {
       expect(turns()[0]?.truncated).toBe(true);
       refetch({ text: 'marked live' });
       expect(turns()[0]?.truncated).toBeUndefined();
-      // ...and a later live cut cannot find a REST line that has no seq.
       applyLiveEvent(client, cut(70));
       expect(turns()[0]?.truncated).toBeUndefined();
     });

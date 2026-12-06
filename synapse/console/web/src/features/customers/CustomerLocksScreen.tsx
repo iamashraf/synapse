@@ -45,7 +45,7 @@ export default function CustomerLocksScreen() {
     unlock.mutate(undefined, {
       onSuccess: (r) => {
         setDone({ kind, tail: r.customer, lifted: r.unlocked });
-        if (r.unlocked) { setId(''); setChecked(undefined); } else setChecked({ ...checked, [kind]: false }); // a lifted lock ends the task: the id goes, the next step is a fresh Check
+        if (r.unlocked) { setId(''); setChecked(undefined); } else setChecked({ ...checked, [kind]: false });
         close();
       },
       onError: (e) => { if (isApiError(e) && e.code === 'outcome_unknown') { setUnknown(e); setChecked(undefined); close(); } },

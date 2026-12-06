@@ -12,7 +12,7 @@ from synapse.providers.registry import Providers, StartReport
 
 log = logging.getLogger(__name__)
 
-ROLES_IN_USE = ("voice", "summariser")  # what the worker calls today; the other roles belong to other services
+ROLES_IN_USE = ("voice", "summariser")
 PING_TIMEOUT = 2.0
 
 
@@ -24,7 +24,7 @@ def check_providers(registry: Providers | None = None) -> StartReport:
     """Run at worker start (the main process and each job process). Logs one line per role, names only. The front
     door's voice role not ok raises RoleUnavailable (the worker does not register); any other role is recorded and its
     callers get a fixed line when they need it. A broken providers file raises ConfigError naming the rule."""
-    install_log_filter()  # livekit's own retry warning must not log a provider's error body (caller speech)
+    install_log_filter()  # livekit's retry warning must not log a provider's error body (caller speech)
     reg = registry or Providers(load_config())
     report = check_roles(reg)
     own = [r for r in reg.cfg.roles if r.startswith("voice.")]
@@ -35,7 +35,7 @@ def check_providers(registry: Providers | None = None) -> StartReport:
         for why in report.reasons(role):
             log.warning("provider role %s not ok: %s", role, why)
         if role.split(".")[0] == "voice":
-            from synapse.workers import compaction  # lazy: compaction imports base, which imports this
+            from synapse.workers import compaction
             if not compaction.fits(window := r.capabilities.context_window):
                 raise ValueError(f"CONTEXT_HISTORY_BUDGET {compaction.CONTEXT_HISTORY_BUDGET} does not fit role {role}'s context_window "
                                  f"{window}: twice the budget plus the prompt must fit; lower the budget")
@@ -58,7 +58,7 @@ def require_ok(session, role: str) -> None:
 
 
 def pinned_by(deps):
-    """True while a freeze confirmation is in flight: no model switch then (the read-back and its answer stay on one)."""
+    """True while a freeze confirmation is in flight: no model switch then."""
     lock = getattr(deps, "freeze_lock", None)
     return lambda: bool(lock and lock.locked())
 

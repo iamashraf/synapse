@@ -35,7 +35,7 @@ def run(ctx) -> None:
 def _run(ctx) -> None:
     users = ctx.users
     if users.raw("SELECT 1 FROM users WHERE role='superuser' LIMIT 1"):
-        return  # a restart before the first login neither regenerates nor rewrites
+        return
     if users.find("superuser") is not None:
         return _log("bootstrap_conflict")
     if not ctx.bootstrap_file:
@@ -47,7 +47,7 @@ def _run(ctx) -> None:
         return _log("bootstrap_unavailable")
     try:
         u = users.add_user("superuser", pw, "superuser", must_change=True)
-    except ValueError:  # lost a race with another replica: take our password back out
+    except ValueError:
         seedfile.remove_section(ctx.bootstrap_file, SECTION)
         return _log("bootstrap_conflict")
     try:

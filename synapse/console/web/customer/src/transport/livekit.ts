@@ -47,7 +47,7 @@ export const joinRoom: JoinRoom = async (url, token, hooks) => {
     if (kind !== undefined) hooks.onExpect(kind);
   });
   room.on(RoomEvent.ParticipantDisconnected, (participant) => {
-    if (participant.kind === ParticipantKind.AGENT) hooks.onExpect(null); // its attributes vanish with it, with no change event
+    if (participant.kind === ParticipantKind.AGENT) hooks.onExpect(null);
   });
   room.on(RoomEvent.TrackSubscribed, (track) => {
     if (track.kind === Track.Kind.Audio) track.attach();
@@ -63,11 +63,11 @@ export const joinRoom: JoinRoom = async (url, token, hooks) => {
     return bail(error);
   }
   try {
-    await room.localParticipant.setMicrophoneEnabled(true); // the browser asks for the microphone here
+    await room.localParticipant.setMicrophoneEnabled(true);
   } catch {
     return bail(new MicDeniedError());
   }
-  room.remoteParticipants.forEach((p) => { // an agent that set it before this join (a rejoin): its attribute is not a change
+  room.remoteParticipants.forEach((p) => {
     const kind = expectFrom(p.kind, p.attributes);
     if (kind !== undefined) hooks.onExpect(kind);
   });

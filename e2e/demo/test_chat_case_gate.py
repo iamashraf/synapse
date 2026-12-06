@@ -21,7 +21,7 @@ class ChatGate(unittest.TestCase):
         self.posts, self.seen = [], []
         c.G.update(live=True, max_calls=3, init=False, ledger=self.p)
         c.os.environ["DEMO_LLM_OK"] = "1"
-        c.os.environ.pop("DEMO_CALL_EST_USD", None); c.os.environ["DEMO_SPEND_CAP_USD"] = "20"  # fixtures start above the $2 default
+        c.os.environ.pop("DEMO_CALL_EST_USD", None); c.os.environ["DEMO_SPEND_CAP_USD"] = "20"
         self._req = c.req
         def fake(base, method, path, body=None, hdr=None, timeout=30):
             self.posts.append(path); self.seen.append(self.p.read_text()); return 200, "{}", {}
@@ -33,12 +33,12 @@ class ChatGate(unittest.TestCase):
     def refused(self):
         n = len(self.posts)
         with self.assertRaises(SystemExit): c.post_llm("T", Chat, "hi")
-        self.assertEqual(len(self.posts), n)  # nothing new was posted
+        self.assertEqual(len(self.posts), n)
 
     def test_reserved_before_post_and_counted(self):
         self.p.write_text(HEAD)
         self.assertEqual(c.post_llm("T", Chat, "hi")[0], 200)
-        self.assertIn("chat_case[gate] T cid | reserved", self.seen[0])  # booked before the POST
+        self.assertIn("chat_case[gate] T cid | reserved", self.seen[0])
         self.assertIn("posted 200", self.p.read_text())
         self.assertAlmostEqual(sg.ledger_total(self.p.read_text()), 5.21)
 
@@ -63,7 +63,7 @@ class ChatGate(unittest.TestCase):
 
     def test_cap_and_max_calls(self):
         self.p.write_text(HEAD)
-        c.os.environ["DEMO_CALL_EST_USD"] = "15"; self.refused()  # 5.20 + 15 > 20
+        c.os.environ["DEMO_CALL_EST_USD"] = "15"; self.refused()
         c.os.environ.pop("DEMO_CALL_EST_USD")
         c.G["max_calls"] = 2
         c.post_llm("T", Chat, "a"); c.post_llm("T", Chat, "b"); self.refused()
@@ -75,7 +75,7 @@ class ChatGate(unittest.TestCase):
 
     def test_wav_call_class_needs_reservation(self):
         with self.assertRaisesRegex(RuntimeError, "needs a spend_gate reservation"): w.Call("main", {})
-        with self.assertRaises(TypeError): sg.Reserved(settle="x")  # cannot be hand-built
+        with self.assertRaises(TypeError): sg.Reserved(settle="x")
 
     def test_per_call_amounts_parsed_or_refused(self):
         row = "| d | wav_caller[gate] a | reserved x | ~$%s est. |\n"
@@ -99,11 +99,11 @@ class ChatGate(unittest.TestCase):
         import subprocess
         g = str(Path(__file__).parent / "spend_gate.py"); self.p.write_text(HEAD)
         run = lambda *a, ok="1": subprocess.run([sys.executable, g, "reserve", "--label", "d9", "--ledger", str(self.p), *a], env={"PATH": "/usr/bin", "DEMO_SPEND_CAP_USD": "20", **({"DEMO_LLM_OK": "1"} if ok else {})}, capture_output=True, text=True)
-        self.assertNotEqual(run("--est", "0.01").returncode, 0)  # no --live
-        self.assertNotEqual(run("--live", ok="").returncode, 0)  # no DEMO_LLM_OK
+        self.assertNotEqual(run("--est", "0.01").returncode, 0)
+        self.assertNotEqual(run("--live", ok="").returncode, 0)
         self.assertNotEqual(run("--live", "--est", "abc").returncode, 0)
-        self.assertNotEqual(run("--live", "--est", "21").returncode, 0)  # past cap
-        self.assertEqual(self.p.read_text(), HEAD)  # refusals book nothing
+        self.assertNotEqual(run("--live", "--est", "21").returncode, 0)
+        self.assertEqual(self.p.read_text(), HEAD)
         r = run("--live", "--est", "1e-5"); self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("d9[gate] d9 | booked by CLI", self.p.read_text()); self.assertIn("~$0.000010 est.", self.p.read_text())
 

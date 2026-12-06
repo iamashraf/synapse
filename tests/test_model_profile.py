@@ -44,7 +44,6 @@ def local_cfg(**providers) -> dict:
     return {"default": "t1", "policy": {"profile": "local"}, "providers": {"t1": COMPAT, **providers}}
 
 
-# --- the switch ------------------------------------------------------------------------------------------------------
 
 def test_profile_selects_the_file_and_unset_keeps_the_cloud_file():
     assert load_config(env={}).policy.profile == "cloud" and load_config(env={}).default == "claude"
@@ -67,7 +66,6 @@ def test_profile_local_on_the_cloud_file_is_refused_never_run():
         load_config(env={"SYNAPSE_MODEL_PROFILE": "cloud", "SYNAPSE_PROVIDERS_FILE": str(LOCAL)})
 
 
-# --- local: no cloud entry, anywhere ---------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("extra", [
     {"kind": "anthropic-login", "model": "claude-haiku-5-5"},
@@ -129,13 +127,12 @@ def test_relay_swaps_only_a_loopback_host_and_keeps_the_probe_hash():
     assert box.resolve("summariser").base_url == "http://model-relay:11434/v1"
     assert not box.resolve("summariser").data_leaves_machine  # locality is the file's, not the relay name's
     assert box.resolve("summariser", entry="remote").base_url == "http://host.containers.internal:11434/v1"
-    assert config_hash(cfg.providers["t1"]) == config_hash(box.cfg.providers["t1"])  # a host-made probe record still matches
+    assert config_hash(cfg.providers["t1"]) == config_hash(box.cfg.providers["t1"])
     for bad in ("model-relay:80", "evil.example.com", "Model", "a/b"):
         with pytest.raises(ConfigError, match="SYNAPSE_MODEL_RELAY"):
             Providers(cfg, env={"SYNAPSE_MODEL_RELAY": bad}).resolve("summariser")
 
 
-# --- escalation data -------------------------------------------------------------------------------------------------
 
 def test_escalate_names_another_entry_and_never_for_voice():
     t2 = {**COMPAT, "model": "qwen3:4b"}
@@ -157,7 +154,7 @@ def test_startup_check_covers_the_escalation_entry():
 
 
 def _bad_sentiment():
-    return tool_reply("SentimentOut", {"label": "furious", "reason": "x"})  # not in the schema's labels
+    return tool_reply("SentimentOut", {"label": "furious", "reason": "x"})
 
 
 def _sdk(replies, entry, model):
@@ -183,7 +180,7 @@ def test_observer_escalates_once_on_a_failed_validation_and_logs_it(caplog):
     line = next(json.loads(r.message) for r in caplog.records if "llm_escalate" in r.message)
     assert line == {"event": "llm_escalate", "role": "observer", "observer": "sentiment", "from": "t2", "to": "t3",
                     "reason": "ValidationError"}
-    assert booked == ["llama3.1:8b", "gpt-oss:20b"]  # each attempt is booked (and capped) on its own, under its own model
+    assert booked == ["llama3.1:8b", "gpt-oss:20b"]
 
 
 def test_observer_does_not_escalate_on_an_outage_or_when_none_is_set():
@@ -192,10 +189,9 @@ def test_observer_does_not_escalate_on_an_outage_or_when_none_is_set():
     obs = asyncio.run(ObserverModel(first, {"sentiment": "p"}, escalate_sdk=second).ask("sentiment", "p", "hi", SentimentOut, 5))
     assert obs.error == "APIConnectionError" and second.calls == []
     obs = asyncio.run(ObserverModel(_sdk([_bad_sentiment()], "t2", "m"), {"sentiment": "p"}).ask("sentiment", "p", "hi", SentimentOut, 5))
-    assert obs.error == "ValidationError"  # one try, no escalation configured
+    assert obs.error == "ValidationError"
 
 
-# --- forced tool and thinking as entry data, against a fake Ollama ----------------------------------------------------
 
 def _compat_sdk(srv, **entry):
     cfg = ProvidersConfig.model_validate(local_cfg(t1={**COMPAT, "base_url": srv.base_url, **entry}))
@@ -210,7 +206,7 @@ def test_response_format_mode_sends_the_schema_not_the_tool_and_returns_a_tool_u
     body = srv.requests[0]
     assert "tools" not in body and "tool_choice" not in body and "thinking" not in body
     assert body["response_format"] == {"type": "json_schema", "json_schema": {"name": "Verdict", "schema": Verdict.model_json_schema()}}
-    assert body["reasoning_effort"] == "none"  # the entry's data, on the wire
+    assert body["reasoning_effort"] == "none"
     [b] = r.content
     assert (b.type, b.name, b.input) == ("tool_use", "Verdict", {"verdict": "pass", "reason": "fine"}) and r.stop_reason == "tool_use"
 
@@ -253,7 +249,6 @@ def test_option_rules():
                                                                             "forced_tool_via": "response_format"}}})
 
 
-# --- cost: local is zero, not unpriced -------------------------------------------------------------------------------
 
 def test_a_free_entry_costs_zero_once_built_and_an_unknown_model_stays_unpriced():
     cfg = ProvidersConfig.model_validate(local_cfg(t9={**COMPAT, "model": "free-model-for-test"}))
@@ -261,7 +256,7 @@ def test_a_free_entry_costs_zero_once_built_and_an_unknown_model_stays_unpriced(
     led.record("observer", input=1000, output=1000, model="free-model-for-test")
     led.record("other", input=1, output=1, model="never-registered")
     with pytest.raises(KeyError):
-        led.cost_usd("observer")  # nothing built yet: unpriced is not free
+        led.cost_usd("observer")
     factory.make_sdk("observer", registry=Providers(cfg, env={}), entry="t9")
     assert led.cost_usd("observer") == 0.0
     with pytest.raises(KeyError):
@@ -272,7 +267,7 @@ def test_the_observer_spend_cap_does_not_refuse_a_local_model():
     cfg = ProvidersConfig.model_validate(local_cfg(t8={**COMPAT, "model": "free-observer-model"}))
     factory.make_sdk("observer", registry=Providers(cfg, env={}), entry="t8")
     sdk = _sdk([tool_reply("SentimentOut", {"label": "calm", "reason": "ok"})] * 2, "t8", "free-observer-model")
-    m = CappedModel(sdk, {"sentiment": "p"}, spend=DaySpend(None, 0.0, applies=False))  # local: the cap is not applied
+    m = CappedModel(sdk, {"sentiment": "p"}, spend=DaySpend(None, 0.0, applies=False))
     m.model = "free-observer-model"
     for _ in range(2):
         assert asyncio.run(m.ask("sentiment", "p", "hi", SentimentOut, 5)).error is None
@@ -289,14 +284,13 @@ def test_span_tags_mark_a_free_model_zero_cost_for_langfuse_and_name_the_entry()
     assert span_tags(None) == {}
 
 
-# --- the judge is a stronger tier than the agents ---------------------------------------------------------------------
 
 def test_cloud_judge_is_one_tier_above_the_agents_and_the_loop_can_build_its_client():
     cfg = load_config(env={})
     reg = Providers(cfg, env={})
     assert reg.resolve("voice").model == "claude-haiku-5-5" and reg.resolve("eval.judge").model == "claude-sonnet-5-5"
     assert reg.resolve("eval.judge").entry_name != reg.resolve("voice").entry_name
-    assert reg._entry_problem("eval.judge", "claude-judge", egress=None) is None  # forced tool sent as one tool, choice auto
+    assert reg._entry_problem("eval.judge", "claude-judge", egress=None) is None
     client = build_client(reg, "claude", 1000, judge_sdk=object())
     assert client.resolved.entry_name == "claude"
 

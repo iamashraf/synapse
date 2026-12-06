@@ -45,7 +45,7 @@ def test_record_only_keeps_the_candidate_with_its_gate(reg, tmp_path):
 def test_promote_rejects_on_failed_checks(reg, tmp_path):
     with_candidate(reg)
     replies = passing_replies(reg)
-    replies[4] = tool_reply("freeze_card", {"card_id": "c-1"})  # a hard fail in the third case
+    replies[4] = tool_reply("freeze_card", {"card_id": "c-1"})
     report, change = run(reg, [*replies, *passing_replies(reg)], tmp_path)
     assert report.decision == "reject" and state(reg) == "rejected" and change.to_state == "rejected"
     (path,) = report_files(tmp_path)
@@ -62,7 +62,7 @@ def test_promote_leaves_undecided_alone(reg, tmp_path):
     with_candidate(reg)
     before = (reg / "registry.json").read_bytes()
     replies = passing_replies(reg)
-    replies[1] = text_reply("not a verdict")  # the judge gives no verdict: the case is ungraded
+    replies[1] = text_reply("not a verdict")
     report, change = run(reg, [*replies, *passing_replies(reg)], tmp_path)
     assert report.decision == "undecided" and change is None
     assert (reg / "registry.json").read_bytes() == before and len(report_files(tmp_path)) == 1

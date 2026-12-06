@@ -8,7 +8,7 @@ State = Literal["queued", "offered", "connecting", "live", "returned", "unstaffe
 Priority = Literal["normal", "high"]
 Trigger = Literal["caller_request", "ai_flag", "supervisor_flag", "hop_limit", "account_locked",
                   "knowledge_refused", "regulated_topic", "low_confidence", "flow_step", "consult_take_call",
-                  "context_limit"]  # a long call the worker could not keep inside its context budget (compaction.py)
+                  "context_limit"]
 # a stored row and its event may also say "transfer"; the worker's Escalate body takes Trigger, so a worker cannot send it
 RowTrigger = Literal[Trigger, "transfer"]
 Reason = Literal["asked_for_person", "complaint", "cannot_help", "hop_limit", "account_locked", "guard_flag",
@@ -20,7 +20,7 @@ NotReady = Literal["break", "meal", "training", "meeting", "missed_offer", "conn
 Mode = Literal["active", "waiting", "passive"]
 LineKey = Literal["queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred", "escalation_limit", "taken_over"]
 
-# The wrap-up disposition: the one closed list, stored in the escalation outcome. Track 5e imports it.
+# The wrap-up disposition: the one closed list, stored in the escalation outcome.
 DISPOSITIONS = ("resolved", "callback_needed", "transferred", "no_answer")
 SKILLS = ("cards", "accounts", "disputes", "lending", "knowledge")
 LINE_KEYS = ("queued", "reassure", "nobody", "outside_hours", "timeout", "accepted", "back_to_ai", "transferred", "escalation_limit", "taken_over")
@@ -40,7 +40,7 @@ class MediaUnavailable(Exception):
 
 @dataclass(frozen=True)
 class Snapshot:
-    """Queue settings copied into an escalation at creation (Ruling 7)."""
+    """Queue settings copied into an escalation at creation."""
     ring_s: int
     max_wait_s: int
     sl_target_s: int

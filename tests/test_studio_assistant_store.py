@@ -33,7 +33,7 @@ def test_create_session_limit_three_open(env):
     with pytest.raises(StoreError) as e:
         a.create_session("alice", "admin")
     assert e.value.code == "limit"
-    a.create_session("bob", "admin")  # the limit is per user
+    a.create_session("bob", "admin")
 
 
 def test_messages_append_ordered_and_paged(env):
@@ -86,7 +86,7 @@ def test_retention_job_runs_at_startup_and_daily(tmp_path):
     a = AssistantStore(st, clock=clock)
     s = a.create_session("alice", "admin")
     clock.t += timedelta(days=31)
-    assert AssistantStore(st, clock=clock).get_session(s.id, user="alice") is None  # startup purge
+    assert AssistantStore(st, clock=clock).get_session(s.id, user="alice") is None
     s2 = a.create_session("alice", "admin")
     clock.t += timedelta(hours=1)
     assert a.purge_if_due(now=clock.t) == 0
@@ -116,10 +116,10 @@ def test_idle_session_expires_and_does_not_count_as_open(env):
     old = [a.create_session("alice", "admin") for _ in range(3)]
     clock.t += timedelta(hours=9)
     assert a.get_session(old[0].id, user="alice").status == "expired"
-    a.create_session("alice", "admin")  # the three idle ones no longer fill the limit
+    a.create_session("alice", "admin")
     live = a.create_session("bob", "admin")
     clock.t += timedelta(hours=7)
-    a.add_message(live.id, "admin", {"text": "still here"})  # activity refreshes the idle clock
+    a.add_message(live.id, "admin", {"text": "still here"})
     clock.t += timedelta(hours=7)
     assert a.get_session(live.id, user="bob").status == "open"
 
@@ -132,7 +132,7 @@ def test_pending_turn_clears_after_ten_minutes(env):
     assert a.has_pending_turn(sid)
     clock.t += timedelta(minutes=9)
     assert a.has_pending_turn(sid)
-    clock.t += timedelta(minutes=2)  # the worker died; the session is not stuck
+    clock.t += timedelta(minutes=2)
     assert not a.has_pending_turn(sid)
 
 
@@ -152,8 +152,8 @@ def test_idle_and_pending_limits_are_settings(tmp_path):
     sid = a.create_session("alice", "admin").id
     a.add_message(sid, "admin", {"text": "hi"})
     clock.t += timedelta(seconds=90)
-    assert not a.has_pending_turn(sid)  # one minute, not ten
+    assert not a.has_pending_turn(sid)
     assert a.get_session(sid, user="alice").status == "open"
     clock.t += timedelta(minutes=5)
-    assert a.get_session(sid, user="alice").status == "expired"  # five minutes, not eight hours
+    assert a.get_session(sid, user="alice").status == "expired"
     st.close()

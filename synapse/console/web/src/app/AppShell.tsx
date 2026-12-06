@@ -13,11 +13,8 @@ import './AppShell.css';
 // Loaded only in fixture mode. The env check is spelled out so a normal build drops the chunk.
 const FixtureTools = import.meta.env.VITE_FIXTURES === '1' ? lazy(() => import('./FixtureTools')) : null;
 
-/** Named regions of the shell. A screen or a later feature fills a slot without rewriting the shell. */
 interface ShellSlots {
-  /** Global call bar: call id, timer, mute, hold. Sits under the top bar on every route. */
   readonly callBar?: ReactNode;
-  /** Bell and anything else that lives at the right of the top bar. */
   readonly notifications?: ReactNode;
 }
 
@@ -84,9 +81,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
       />
     </>
   );
-  // the longest match: /desk/calls is My calls, not Desk below it
   const current = me.nav.filter((entry) => path === entry.path || path.startsWith(`${entry.path}/`)).sort((a, b) => b.path.length - a.path.length)[0];
-  // A screen below a nav entry names itself in the breadcrumb: Flows / Flow editor.
   // Below 1024 px the sidebar is a drawer; CSS decides when. At wide widths this state is never set.
   const [navOpen, setNavOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -186,7 +181,7 @@ export function AppShell({ callBar, notifications, children }: ShellSlots & { re
   );
 }
 
-/** The notifications slot: a bell. Offers and consults will fill it in (spec 4.1). */
+/** The notifications slot: a bell. Offers and consults will fill it in. */
 export function NotificationsBell() {
   return <IconButton icon="bell" label="Notifications" tipSide="left" />;
 }

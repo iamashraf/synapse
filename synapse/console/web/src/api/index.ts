@@ -1,4 +1,3 @@
-/** The public surface of api/. */
 export { request, addFixtureLayer, setCsrfToken, setTransport, setUnauthenticatedHandler, buildUrl, type FixtureLayer, type RequestOptions } from './client';
 export { apiQuery, createQueryClient } from './query';
 export { assistantRoutes, endpoints, foundationRoutes, hitlRoutes, monitorRoutes, retrievalRoutes, routeCatalogue, type Endpoint, type Method, type PathParams } from './endpoints';

@@ -69,7 +69,7 @@ class Env:
 
     def ask(self, text="build me a guardrail"):
         """A session and one admin message, through the staff routes; returns (session, message id)."""
-        self.port.heartbeat()  # the studio refuses a message while no worker beats
+        self.port.heartbeat()
         sid = self.staff("POST", "/assistant/sessions").json()["id"]
         r = self.staff("POST", f"/assistant/sessions/{sid}/messages", json={"text": text})
         assert r.status_code == 202, r.text
@@ -91,14 +91,13 @@ def env(tmp_path, monkeypatch):
     return Env(tmp_path, monkeypatch)
 
 
-# --- authentication ---------------------------------------------------------------------------------------------
 
 def test_health_needs_a_peer_identity(env):
     assert env.http.get("/healthz").status_code == 401
     assert env.http.get("/healthz", headers={"x-peer": "studio-assistant"}).json() == {"status": "ok"}
 
 
-def test_unauthenticated_submit_is_refused_and_creates_no_job(env):  # mutant: unauthenticated submit accepted
+def test_unauthenticated_submit_is_refused_and_creates_no_job(env):
     sid, mid = env.ask()
     before = env.n_jobs()
     body = {"session": sid, "message_id": mid + 1}
@@ -116,7 +115,7 @@ def test_bearer_token_is_the_plain_http_credential(env):
     assert c.get("/healthz", headers={"Authorization": "Basic tok-123456"}).status_code == 401
     assert c.get("/healthz", headers={"Authorization": "Bearer tok-123456"}).status_code == 200
     body = {"session": "s0", "message_id": 1}
-    assert c.post(BASE + "/jobs", json=body).status_code == 401  # a submit with no token
+    assert c.post(BASE + "/jobs", json=body).status_code == 401
     assert c.post(BASE + "/jobs", json=body, headers={"Authorization": "Bearer wrong"}).status_code == 401
 
 
@@ -133,7 +132,6 @@ def test_a_valid_token_does_not_replace_a_peer_set_outside_it(env):
     assert r.status_code == 403
 
 
-# --- the gateway bearer: the console's plain-http credential (staff-gateway), distinct from the worker's ---------------
 
 def _two_tokens(tmp_path):
     files = {}
@@ -153,7 +151,7 @@ def tokens(tmp_path):
 
 def _gateway_app(tmp_path, tokens):
     envs, vals = tokens
-    app = service.build_service({"STUDIO_DB": str(tmp_path / "g.db")}, chain=Chain(), port=80)  # production GatewayStaff
+    app = service.build_service({"STUDIO_DB": str(tmp_path / "g.db")}, chain=Chain(), port=80)
     return TestClient(service.with_token(app, envs), raise_server_exceptions=False), vals
 
 
@@ -168,14 +166,14 @@ def test_gateway_token_reaches_a_staff_route_as_staff_gateway(tmp_path, tokens):
     c, vals = _gateway_app(tmp_path, tokens)
     r = c.post(BASE + "/assistant/sessions", headers={**_bearer(vals["gateway"]), **STAFF})
     assert r.status_code in (200, 201), r.text
-    assert c.post(BASE + "/assistant/sessions", headers=STAFF).status_code == 401  # no token: no staff
+    assert c.post(BASE + "/assistant/sessions", headers=STAFF).status_code == 401
     assert c.post(BASE + "/assistant/sessions", headers={**_bearer("wrong"), **STAFF}).status_code == 401
     assert c.post(BASE + "/assistant/sessions", headers={"Authorization": f"Basic {vals['gateway']}", **STAFF}).status_code == 401
 
 
 def test_worker_token_is_still_refused_on_staff_routes_and_still_the_worker(tmp_path, tokens):
     c, vals = _gateway_app(tmp_path, tokens)
-    assert c.post(BASE + "/assistant/sessions", headers={**_bearer(vals["worker"]), **STAFF}).status_code == 401  # mutant: worker also staff-gateway
+    assert c.post(BASE + "/assistant/sessions", headers={**_bearer(vals["worker"]), **STAFF}).status_code == 401
     assert c.get("/healthz", headers=_bearer(vals["worker"])).status_code == 200
     assert c.post(BASE + "/jobs/claim", json={"kind": jobs.KIND}, headers=_bearer(vals["worker"])).status_code != 403
 
@@ -206,7 +204,7 @@ def test_the_gateway_token_does_not_override_an_mtls_peer(tmp_path, tokens):
     app = service.build_service({"STUDIO_DB": str(tmp_path / "p.db")}, chain=Chain(), port=80)
     c = TestClient(Peer(service.with_token(app, envs)), raise_server_exceptions=False)
     r = c.post(BASE + "/jobs/claim", json={"kind": jobs.KIND}, headers={"x-peer": "agent", **_bearer(vals["gateway"])})
-    assert r.status_code == 403  # Peer is outermost here, so the token layer sees an existing peer
+    assert r.status_code == 403
 
 
 def test_no_token_text_in_logs_or_errors(tmp_path, tokens, caplog):
@@ -226,7 +224,6 @@ def test_plain_http_without_a_token_file_does_not_start(env):
         service.with_token(env.app, {})
 
 
-# --- the queue: submit, run, store a draft, audit ---------------------------------------------------------------
 
 def test_a_job_runs_through_the_queue_to_a_stored_draft_with_an_audit_row_per_transition(env):
     sid, mid = env.ask()
@@ -235,7 +232,7 @@ def test_a_job_runs_through_the_queue_to_a_stored_draft_with_an_audit_row_per_tr
     assert env.worker(Scripted(PROPOSE, SAY)).run_once() is True
     done = env.machine("GET", f"/jobs/{job['id']}").json()
     assert done["status"] == "said" and done["attempt"] == 1
-    assert env.job_rows() == ["job queued", "job claimed", "job said"]  # one row per transition, in order
+    assert env.job_rows() == ["job queued", "job claimed", "job said"]
     props = env.staff("GET", f"/assistant/sessions/{sid}/proposals").json()["items"]
     assert len(props) == 1
     ids = [c["id"] for c in props[0]["diff"]["changes"]]
@@ -246,14 +243,14 @@ def test_a_job_runs_through_the_queue_to_a_stored_draft_with_an_audit_row_per_tr
 
 
 def _job_id(env, sid, mid):
-    return env.machine("POST", "/jobs", json={"session": sid, "message_id": mid}).json()["id"]  # the same job: submit is idempotent
+    return env.machine("POST", "/jobs", json={"session": sid, "message_id": mid}).json()["id"]
 
 
 def test_submit_twice_gives_the_same_job_and_one_row(env):
     sid, mid = env.ask()
     a, b = _job_id(env, sid, mid), _job_id(env, sid, mid)
     assert a == b and env.n_jobs() == 1 and env.job_rows() == ["job queued"]
-    assert env.machine("POST", "/jobs", json={"session": sid, "message_id": mid + 5}).status_code == 404  # not a message
+    assert env.machine("POST", "/jobs", json={"session": sid, "message_id": mid + 5}).status_code == 404
     assert env.machine("POST", "/jobs", json={"session": "nope", "message_id": 1}).status_code == 404
 
 
@@ -282,10 +279,10 @@ def test_an_idle_worker_heartbeats_and_claims_nothing(env):
 def test_the_worker_may_only_touch_the_session_it_holds_a_job_for(env):
     sid, mid = env.ask()
     P = lambda op, *a: env.machine("POST", f"/assistant/port/{op}", json={"args": list(a)}).status_code  # noqa: E731
-    assert P("session", sid) == 409  # queued, not claimed yet
+    assert P("session", sid) == 409
     env.queue.claim(jobs.KIND, identity="x")
     assert P("session", sid) == 200
-    assert P("add_message", sid, "admin", {"text": "x"}) == 422  # the worker writes no admin message
+    assert P("add_message", sid, "admin", {"text": "x"}) == 422
     assert P("add_message", sid, "assistant", {"say": "hi"}) == 200
     assert P("set_status", sid, "closed") == 422 and P("set_status", sid, "limit") == 200
     assert P("add_usage", sid, -50000, 0) == 422
@@ -300,18 +297,17 @@ def test_a_lapsed_claim_is_claimed_again_once_the_lease_has_run_out(tmp_path):
     q = jobs.JobStore(store, chain, clock=lambda: t[0])
     q.enqueue(s.id, 1)
     j = q.claim(jobs.KIND, identity="studio-assistant")
-    assert j.attempt == 1 and q.claim(jobs.KIND, identity="studio-assistant") is None  # held
+    assert j.attempt == 1 and q.claim(jobs.KIND, identity="studio-assistant") is None
     t[0] += jobs.LEASE + timedelta(seconds=1)
     again = q.claim(jobs.KIND, identity="studio-assistant")
     assert again.id == j.id and again.attempt == 2
     assert [m.reason for m in chain.rows] == ["job queued", "job claimed", "job reclaimed"]
     q.report(j.id, "done", identity="studio-assistant")
     with pytest.raises(Exception):
-        q.report(j.id, "done", identity="studio-assistant")  # a finished job is not reported twice
+        q.report(j.id, "done", identity="studio-assistant")
     store.close()
 
 
-# --- the worker's main loop ------------------------------------------------------------------------------------
 
 def test_main_exits_zero_on_stop_and_heartbeats(env, monkeypatch):
     import threading
@@ -326,11 +322,11 @@ def test_main_exits_zero_on_stop_and_heartbeats(env, monkeypatch):
 def test_main_starts_with_no_key_and_exits_zero(monkeypatch, tmp_path):
     import threading
     stop = threading.Event()
-    stop.set()  # stop at once: the loop body never runs, only start-up
+    stop.set()
     monkeypatch.delenv("STUDIO_ANTHROPIC_KEY_FILE", raising=False)
     assert assistant_main.main({"STUDIO_URL": "http://studio:8804"}, stop=stop) == 0
     with pytest.raises(ValueError):
-        assistant_main.main({}, stop=stop)  # no studio address
+        assistant_main.main({}, stop=stop)
 
 
 def test_a_failing_tick_backs_off_and_does_not_stop_the_worker():
@@ -348,7 +344,6 @@ def test_a_failing_tick_backs_off_and_does_not_stop_the_worker():
     assert len(seen) == 2
 
 
-# --- the key -------------------------------------------------------------------------------------------------------
 
 SECRET = "sk-ant-api03-SECRETVALUE-do-not-log"
 
@@ -378,20 +373,19 @@ def test_a_key_file_that_cannot_be_used_is_the_same_as_none(tmp_path, caplog, ba
     assert SECRET not in caplog.text
 
 
-def test_the_ambient_anthropic_env_key_is_ignored():  # mutant: fall back to ANTHROPIC_API_KEY
+def test_the_ambient_anthropic_env_key_is_ignored():
     assert isinstance(M.build_model({"ANTHROPIC_API_KEY": SECRET}), M.NoKey)
 
 
-def test_the_key_is_used_by_the_client_and_never_logged(tmp_path, caplog, capsys):  # mutant: key logged
+def test_the_key_is_used_by_the_client_and_never_logged(tmp_path, caplog, capsys):
     caplog.set_level(logging.DEBUG)
     m = M.build_model({M.KEY_ENV: key_file(tmp_path)})
     assert isinstance(m, M.ClaudeForced) and m.model in ("claude-haiku-5-5", "claude-sonnet-5-5")
-    assert m._sdk._inner._inner.api_key == SECRET  # capped sdk -> bound sdk -> the Anthropic client: the file's key is in use
+    assert m._sdk._inner._inner.api_key == SECRET
     out = capsys.readouterr()
     assert SECRET not in caplog.text and SECRET not in out.out + out.err
 
 
-# --- the spend cap ----------------------------------------------------------------------------------------------
 
 def capped(cap, *replies, model=HAIKU):
     sdk = FakeSDK(list(replies))
@@ -411,20 +405,19 @@ def test_the_cap_defaults_to_20_dollars_and_comes_from_the_env():
             M.spend_cap({M.CAP_ENV: bad})
 
 
-def test_model_calls_stop_once_the_ledger_cost_reaches_the_cap():  # mutant: cap not enforced
-    # haiku output is $0.50 per million tokens: 2000 output tokens cost $0.001
+def test_model_calls_stop_once_the_ledger_cost_reaches_the_cap():
     m, sdk, led = capped(0.001, *[tool_reply("say", {"text": "x"}, 0, 2000) for _ in range(3)])
     assert call(m).tool == "say"
     assert led.cost_usd() == pytest.approx(0.001)
     with pytest.raises(BudgetExceeded):
         call(m)
-    assert len(sdk.calls) == 1  # the second call never reached the model
+    assert len(sdk.calls) == 1
 
 
 def test_an_unpriced_model_is_refused_not_free(monkeypatch):
-    monkeypatch.delitem(usage_mod.PRICES, "claude-sonnet-5-5")  # a model with no price row
+    monkeypatch.delitem(usage_mod.PRICES, "claude-sonnet-5-5")
     m, sdk, led = capped(20.0, tool_reply("say", {"text": "x"}), tool_reply("say", {"text": "x"}), model="claude-sonnet-5-5")
-    call(m)  # the first call records usage under a model with no price row
+    call(m)
     with pytest.raises(ModelRejected):
         call(m)
     assert len(sdk.calls) == 1
@@ -437,7 +430,6 @@ def test_a_capped_turn_ends_as_unavailable_in_the_worker(env):
     assert env.job_rows()[-1] == "job unavailable" and len(sdk.calls) == 1
 
 
-# --- spend that survives a restart; job state -------------------------------------------------------------------
 
 class Spend:
     """What the studio keeps for the worker: total spend in micro-dollars."""
@@ -451,14 +443,14 @@ class Spend:
         self.micro += micro
 
 
-def test_spend_is_kept_across_a_restart_and_the_cap_holds():  # mutant: per-process ledger only
+def test_spend_is_kept_across_a_restart_and_the_cap_holds():
     kept = Spend()
     sdk = FakeSDK([tool_reply("say", {"text": "x"}, 0, 2000)] * 3)
     sdk.resolved = SimpleNamespace(model=HAIKU)
     m = M.ClaudeForced(M.SpendCapped(sdk, UsageLedger(), 0.001, kept))
     call(m)
-    assert kept.micro == 1000  # $0.001
-    again = M.ClaudeForced(M.SpendCapped(sdk, UsageLedger(), 0.001, kept))  # a restarted worker: fresh ledger
+    assert kept.micro == 1000
+    again = M.ClaudeForced(M.SpendCapped(sdk, UsageLedger(), 0.001, kept))
     with pytest.raises(BudgetExceeded):
         call(again)
     assert len(sdk.calls) == 1
@@ -502,12 +494,11 @@ def test_a_job_has_a_state_of_queued_running_done_or_failed(env):
     assert get()["state"] == "done"
 
 
-def test_build_model_keeps_spend_in_the_given_store(tmp_path):  # mutant: kept not passed on
+def test_build_model_keeps_spend_in_the_given_store(tmp_path):
     kept = Spend()
     assert M.build_model({M.KEY_ENV: key_file(tmp_path)}, kept=kept)._sdk._kept is kept
 
 
-# --- r2: store-side spend rules, cross-process atomicity, lifetime cap, attempt compare ----------------------------
 
 def _assistant(path, clock=None):
     from synapse.studio.assistant.store import AssistantStore
@@ -515,7 +506,7 @@ def _assistant(path, clock=None):
 
 
 @pytest.mark.parametrize("bad", [-1, True, 1.5, float("nan"), float("inf"), "1", 10**30, None])
-def test_the_store_refuses_a_negative_odd_or_absurd_add_spend(tmp_path, bad):  # mutant: store check removed
+def test_the_store_refuses_a_negative_odd_or_absurd_add_spend(tmp_path, bad):
     a = _assistant(tmp_path / "s.db")
     a.add_spend(10)
     with pytest.raises(ValueError):
@@ -523,13 +514,13 @@ def test_the_store_refuses_a_negative_odd_or_absurd_add_spend(tmp_path, bad):  #
     assert a.spend() == 10
 
 
-def test_the_route_ceiling_is_the_stores(env):  # mutant: route check lets an absurd amount through
+def test_the_route_ceiling_is_the_stores(env):
     from synapse.studio.assistant.store import MAX_SPEND_MICRO
     P = lambda *a: env.machine("POST", "/assistant/port/add_spend", json={"args": list(a)})  # noqa: E731
     assert P(MAX_SPEND_MICRO + 1).status_code == 422 and P(MAX_SPEND_MICRO).status_code == 200
 
 
-def test_add_spend_is_atomic_across_store_objects_on_one_file(tmp_path):  # mutant: read-then-write under a per-process lock
+def test_add_spend_is_atomic_across_store_objects_on_one_file(tmp_path):
     import threading
     path = tmp_path / "s.db"
     stores = [_assistant(path) for _ in range(4)]
@@ -547,13 +538,13 @@ def test_the_cap_is_lifetime_and_only_a_new_total_lifts_it(tmp_path):
     kept.add_spend(1000)
     sdk = FakeSDK([tool_reply("say", {"text": "x"}, 0, 2000)] * 2)
     sdk.resolved = SimpleNamespace(model=HAIKU)
-    for _ in range(2):  # a new day or a new worker changes nothing: the total is kept
+    for _ in range(2):
         with pytest.raises(BudgetExceeded):
             call(M.ClaudeForced(M.SpendCapped(sdk, UsageLedger(), 0.001, kept)))
     assert sdk.calls == []
 
 
-def test_a_report_from_a_lapsed_attempt_is_refused(tmp_path):  # mutant: attempt not compared
+def test_a_report_from_a_lapsed_attempt_is_refused(tmp_path):
     t = [datetime(2026, 11, 13, tzinfo=UTC)]
     chain, store = Chain(), Store(tmp_path / "s.db", clock=lambda: t[0])
     from synapse.studio.assistant.store import AssistantStore
@@ -570,7 +561,7 @@ def test_a_report_from_a_lapsed_attempt_is_refused(tmp_path):  # mutant: attempt
     store.close()
 
 
-def test_the_http_queue_reports_the_attempt_it_claimed():  # mutant: attempt not sent
+def test_the_http_queue_reports_the_attempt_it_claimed():
     sent = []
     class S:
         def post(self, path, body):

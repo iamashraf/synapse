@@ -9,5 +9,5 @@ from synapse.egress.proxy import Policy, serve
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    policy = Policy.from_env(os.environ)  # an empty allow-list stops startup
+    policy = Policy.from_env(os.environ)
     asyncio.run(serve(policy, port=int(os.environ.get("EGRESS_PORT", "3128"))))

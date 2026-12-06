@@ -53,7 +53,7 @@ def mismatch(identity: str | None, action: str, active: str, pending: str | None
              legacy_ok: bool = True) -> str | None:
     """None when the identity may sign this action now; else the identity it should have been ("" when none could be)."""
     if identity is None or identity not in AGENTS:
-        return None  # not an agent peer (console, memory, ...) or no certificate: unchanged
+        return None
     if identity == LEGACY:
         return None if legacy_ok else _identity(incoming if action == "call.joined" else active) or ""
     if action == "call.joined":

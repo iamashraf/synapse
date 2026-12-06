@@ -13,7 +13,7 @@ const server = Object.values(navByRoles) as { permissions: string[]; nav: { path
 const serverPermissions = new Set(server.flatMap((r) => r.permissions));
 const serverPaths = new Set(server.flatMap((r) => r.nav.map((n) => n.path)));
 
-// Permissions from spec 4.2 whose gateway routes are not built yet. Remove a name here when the server gains it.
+// Permissions whose gateway routes are not built yet. Remove a name here when the server gains it.
 const notServedYet: string[] = [];
 
 describe('web/gateway seams', () => {
@@ -65,7 +65,6 @@ describe('web/gateway seams', () => {
       .filter((r) => r.permission !== null)
       .filter((r) => !server.some((role) => role.permissions.includes(r.permission as string) && inNav(role as never, (r.navPath ?? r.path).replace(/:\w+/g, 'x'))))
       .map((r) => r.path);
-    // A route whose NAV row has not landed yet goes here; remove it when the row lands.
     const awaitingOwnerDecision: string[] = [];
     expect(stranded.filter((p) => !awaitingOwnerDecision.includes(p))).toEqual([]);
     expect(awaitingOwnerDecision.filter((p) => !stranded.includes(p))).toEqual([]);

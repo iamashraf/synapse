@@ -65,7 +65,7 @@ def test_nothing_is_created_when_the_file_cannot_be_used(tmp_path, caplog, how):
         real = bfile(tmp_path)
         f = tmp_path / "link"
         f.symlink_to(real)
-    app = app_for(tmp_path, f)  # the app still starts
+    app = app_for(tmp_path, f)
     assert app.state.ctx.users.raw("SELECT COUNT(*) FROM users")[0][0] == 0
     assert "bootstrap_unavailable" in caplog.text
     assert app.get if False else True
@@ -140,7 +140,6 @@ def test_bootstrap_audit_row_has_no_password(tmp_path):
     assert audit.rows[0]["reason"] == "bootstrap_created" and password_in(f) not in json.dumps(audit.rows)
 
 
-# ---- CLI ---------------------------------------------------------------------------------------------------
 @pytest.fixture
 def clienv(tmp_path, monkeypatch):
     monkeypatch.setenv("CONSOLE_DATA_DIR", str(tmp_path / "cd"))
@@ -155,7 +154,7 @@ def test_cli_reset_password_writes_a_reset_section_and_prints_only_the_path(clie
     out = clienv / "reset"
     out.write_text("")
     out.chmod(0o600)
-    sess = users.raw("SELECT 1")  # the db exists
+    sess = users.raw("SELECT 1")
     assert cli.main(["users", "reset-password", "bob", "--out", str(out)]) == 0
     printed = capsys.readouterr()
     pw = out.read_text().splitlines()[1].split("\t")[2]
@@ -173,7 +172,7 @@ def test_cli_reset_password_refuses_a_bad_file_and_unknown_user(clienv, capsys):
     bad.write_text("")
     bad.chmod(0o644)
     assert cli.main(["users", "reset-password", "bob", "--out", str(bad)]) != 0
-    assert users.verify("bob", "correct horse battery")  # untouched: the file is checked first
+    assert users.verify("bob", "correct horse battery")
     good = clienv / "good"
     assert cli.main(["users", "reset-password", "ghost", "--out", str(good)]) != 0
 
@@ -213,7 +212,7 @@ def test_two_bootstraps_started_together_exactly_one_wins_and_the_winners_file_s
     real = seedfile.write_section
 
     def slow(*a, **k):
-        time.sleep(0.3)  # widen the window between the check and the insert
+        time.sleep(0.3)
         return real(*a, **k)
     monkeypatch.setattr(seedfile, "write_section", slow)
     db = init(tmp_path / "c")
@@ -299,5 +298,5 @@ def test_cli_says_so_when_only_the_outcome_row_fails(clienv, monkeypatch, capsys
     _fail_audit(monkeypatch, "success")
     assert cli.main(argv) != 0
     assert "the change is made but the audit row failed" in capsys.readouterr().err
-    assert which == "unlock" or state() != before  # unlocking an unlocked user changes nothing visible
+    assert which == "unlock" or state() != before
     assert [(r["action"], r["outcome"]) for r in _audit_rows(clienv)] == [(f"users.{ {'add': 'create', 'reset-password': 'reset'}.get(which, which) }", "attempt")]

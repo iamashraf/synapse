@@ -2,17 +2,17 @@ import { bool, citedSources, lenientSeq, literal, nullable, num, object, optiona
 import type { CallSummary, Presence } from '@/api';
 
 /**
- * Typed live events (spec 5.4). The SSE `event:` name is `type` and the `data:` line is JSON.
+ * Typed live events. The SSE `event:` name is `type` and the `data:` line is JSON.
  * The id of each event is call-state's sequence number, kept by the provider for reconnects.
  */
 export type LiveEvent =
   | { readonly type: 'presence'; readonly userId: string; readonly presence: Presence }
   | { readonly type: 'queue.counts'; readonly queue: string; readonly waiting: number }
-  /** Contract v1.3 payloads. Parsers ignore unknown fields. `reason` is `hangup`, `closed` or `expired` (any other string is kept and shows as a plain "Ended"); `reason` and `at` are null when the gateway masked them. */
+  /** Parsers ignore unknown fields. `reason` is `hangup`, `closed` or `expired` (any other string is kept and shows as a plain "Ended"); `reason` and `at` are null when the gateway masked them. */
   | { readonly type: 'call.started'; readonly call: CallSummary }
   | { readonly type: 'call.step'; readonly id: string; readonly step: string | null; readonly event: string | null; readonly at: string | null }
   | { readonly type: 'call.transcript'; readonly id: string; readonly at: string | null; readonly who: 'caller' | 'agent' | 'system' | 'person' | 'other' | null; readonly text: string | null; readonly seq?: number | undefined; readonly final?: boolean | undefined; readonly channel?: string | undefined; readonly truncated?: boolean | undefined; readonly sources?: ReturnType<typeof citedSources>; readonly eventId?: string }
-  /** Contract v1.6j: the caller interrupted this speaker; the transcript line with this seq is cut off. */
+  /** The caller interrupted this speaker; the transcript line with this seq is cut off. */
   | { readonly type: 'call.transcript_cut'; readonly id: string; readonly at: string | null; readonly who: 'caller' | 'agent' | 'system' | 'person' | 'other'; readonly seq: number; readonly eventId?: string }
   | { readonly type: 'call.ended'; readonly id: string; readonly at: string | null; readonly reason: string | null }
   | { readonly type: 'flow.published'; readonly flow: string; readonly version: string; readonly sha256: string }

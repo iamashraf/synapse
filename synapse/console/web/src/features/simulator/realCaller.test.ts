@@ -107,7 +107,7 @@ describe('real caller: chat', () => {
     await t.create('chat', 'l', 'c');
     await settle();
     const gets = requests.filter((r) => r.url.endsWith('/stream'));
-    expect(gets.length).toBe(3); // the first stream, then two failed retries, then give up
+    expect(gets.length).toBe(3);
     expect(header(gets[1]?.init ?? {}, 'Last-Event-ID')).toBe('1');
     expect(events.at(-1)).toEqual({ type: 'ended', reason: 'lost' });
   });
@@ -154,7 +154,6 @@ describe('real caller: chat', () => {
       return sseResponse([st('ended')]);
     });
     await t.create('chat', 'l', 'c');
-    // Three streams in a row, each after the one before it ended: wait for the result, not for a fixed time.
     await vi.waitFor(() => { expect(events.map((e) => e.type)).toEqual(['personJoined', 'voiceLeg', 'ended']); });
   });
 

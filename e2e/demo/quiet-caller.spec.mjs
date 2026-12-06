@@ -17,10 +17,9 @@ import { COVER, RELABEL, voiceCall } from './cx-voice.mjs';
 
 const ID = 'quiet-caller';
 const LINE_ID = process.env.DEMO_QUIET_LINE ?? 'general';
-// the caller page's labels (synapse/customer/routes_table.py LINES): the console's line labels can differ
 const PAGE_LABEL = { main: 'Main line', lost_card: 'Lost or stolen card', product: 'Product questions', person: 'Talk to a person', chat_to_call: 'Chat, then call',
   balance: 'Balance and recent activity', dispute: 'Dispute a charge', replace_card: 'Replace a card', loans: 'Loans and rates', general: 'Branch hours and fees' };
-const MAX_S = Number(process.env.DEMO_QUIET_MAX_S ?? 40); // the plan's 0:45: the wait must stay short
+const MAX_S = Number(process.env.DEMO_QUIET_MAX_S ?? 40);
 const GREETING = /through to Synapse Bank/i, LAPSE = /haven't heard from you, so I'm going to end the call now\. Goodbye\./i;
 const WAIT_LINES = ['silent-1', 'silent-2'];
 
@@ -38,7 +37,6 @@ test(`${ID} a caller who says nothing hears a fixed goodbye, never silence`, asy
   const apiCtx = { request: api };
   await signIn(apiCtx, 'supervisor');
   expect(await liveIds(apiCtx, CONSOLE), 'no live call on the stack').toEqual([]);
-  // preflight: the line's start step must time out soon, into an end step that has no line of its own (else LAPSE is not said)
   const bound = (await getJson(apiCtx, CONSOLE, '/api/lines')).items.find((l) => l.id === LINE_ID);
   if (!bound) throw new Error(`no line ${LINE_ID} in /api/lines`);
   const g = (await getJson(apiCtx, CONSOLE, `/api/flows/${bound.flow}/versions/${bound.version}`)).graph;
@@ -50,7 +48,7 @@ test(`${ID} a caller who says nothing hears a fixed goodbye, never silence`, asy
     throw new Error(`refused: line ${LINE_ID} is bound to ${bound.flow} ${bound.version}, whose start step waits ${timeoutS} s (the demo needs <= ${MAX_S} s) `
       + 'and must time out into an end step with no line. Owner step: README "Owner steps".');
   }
-  const need = 6 + WAIT_LINES.reduce((t, id) => t + dur[id] + 1.5, 0); // the greeting (about 4 s) plus the wait lines, all before the goodbye
+  const need = 6 + WAIT_LINES.reduce((t, id) => t + dur[id] + 1.5, 0);
   if (need > timeoutS - 2) throw new Error(`the wait lines need ${need.toFixed(1)} s and the line times out after ${timeoutS} s: shorten them or raise the timeout`);
 
   const cust = await kase.open('customer', { initScript: MIXER_INIT + COVER + RELABEL });
@@ -88,7 +86,7 @@ test(`${ID} a caller who says nothing hears a fixed goodbye, never silence`, asy
       call.id = await newLiveCall(apiCtx, CONSOLE, before);
       await call.said(GREETING, 0, 'the greeting');
       await call.listen(0, 'greeting');
-      for (const id of WAIT_LINES) await nc.say(id); // the narrator is not in the microphone (narration-kit.md): the caller stays silent
+      for (const id of WAIT_LINES) await nc.say(id);
       await nc.clearCaption();
       await call.said(LAPSE, 0, 'the fixed goodbye after the silence (LAPSE)', (timeoutS + 30) * 1000);
       console.log(`goodbye ${((Date.now() - t0) / 1000).toFixed(1)} s after the call went live; start step timeout ${timeoutS} s`);

@@ -29,7 +29,6 @@ function Section() {
   let body = null;
   if (query.data) {
     const { items, dropped } = query.data;
-    // Only unreadable rows: the note alone, never "none".
     if (items.length > 0) body = <Table label={m.title} columns={columns} rows={items} getRowId={(row) => row.line} />;
     else if (dropped === 0) body = <EmptyState title={m.empty.title}>{m.empty.body}</EmptyState>;
   } else if (query.isError) {
@@ -39,7 +38,6 @@ function Section() {
       </ErrorState>
     );
   } else body = <SkeletonRows label={m.loading} />;
-  // The Panel is the named region; this group is what the anchor focuses, so it needs the name too.
   return (
     <div id="shadowed" role="group" aria-label={m.title} tabIndex={-1} ref={settled ? arrive : null}>
       <Panel title={m.title} headingLevel={2} body="flat">

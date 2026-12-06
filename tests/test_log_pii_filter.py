@@ -6,7 +6,7 @@ import sys
 from synapse.workers import common
 
 
-class _Dump(logging.Formatter):  # formats every extra, as livekit's JsonFormatter does
+class _Dump(logging.Formatter):
     def format(self, record):
         skip = set(logging.makeLogRecord({}).__dict__) | {"message", "asctime"}
         return repr({k: v for k, v in record.__dict__.items() if k not in skip})
@@ -17,7 +17,7 @@ def run(extra, name="livekit.agents"):
     h = logging.StreamHandler(buf)
     h.setFormatter(_Dump())
     lg = logging.getLogger(name)
-    lg.addHandler(h)  # added after the filter was installed, like the `start` command's handler
+    lg.addHandler(h)
     old = lg.propagate
     lg.propagate = False
     try:
@@ -53,7 +53,7 @@ def test_odd_values_never_raise():
 def test_install_is_idempotent_and_reinstalls(monkeypatch):
     lg = logging.getLogger("livekit.agents")
     lg.removeFilter(common._PII_FILTER)
-    assert "4821" in run({"lk.pii.user_input": "my pin is 4821"})  # control: without the install it leaks
+    assert "4821" in run({"lk.pii.user_input": "my pin is 4821"})
     common.install_pii_filter()
     common.install_pii_filter()
     assert lg.filters.count(common._PII_FILTER) == 1
@@ -61,6 +61,5 @@ def test_install_is_idempotent_and_reinstalls(monkeypatch):
 
 
 def test_worker_start_up_module_installs_it():
-    # a fresh interpreter: reloading common here would leave a second JobMeta class that breaks other tests' equality
     code = "import logging, synapse.workers.common as c; assert c._PII_FILTER in logging.getLogger('livekit.agents').filters"
     subprocess.run([sys.executable, "-c", code], check=True)

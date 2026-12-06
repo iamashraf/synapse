@@ -68,7 +68,7 @@ def test_a_service_started_through_serving_exports_all_three_signals(sink, monke
     logging.getLogger("synapse.e2e").warning("caller %s %s %s in %s pin %s said %s", *canaries)
     logging.getLogger("livekit.agents").warning("caller C1234 alice@example.com Alice Smith in call-%s said hello" % ("a" * 32))
     logging.getLogger("synapse.e2e").warning("lookup at /customers/x/memory?q=Alice Smith alice@example.com")
-    logging.getLogger("uvicorn.error").error("Exception in ASGI application")  # uvicorn's own logger, not under root
+    logging.getLogger("uvicorn.error").error("Exception in ASGI application")
     assert otel.flush(10)
     assert {"/v1/traces", "/v1/metrics", "/v1/logs"} <= set(got)
     assert _service_names(got["/v1/traces"][0]) == {"knowledge"}
@@ -94,7 +94,7 @@ def test_langfuse_keeps_its_own_url_and_service_name_next_to_the_otel_env(sink, 
         pass
     assert tracing.flush(provider, 10)
     assert _service_names(got["/api/public/otel/v1/traces"][0]) == {"synapse-worker"}
-    assert "/v1/traces" not in got  # nothing of the Langfuse provider goes to the collector by itself
+    assert "/v1/traces" not in got
     provider.shutdown()
 
 

@@ -63,9 +63,9 @@ describe('long-text fixtures', () => {
 
   it('css: no fixed height on boxes, detail values wrap, wall rows stay one line', () => {
     expect(detailCss).toMatch(/overflow-wrap:\s*anywhere/);
-    expect(wallCss).not.toMatch(/overflow-wrap/); // wall rows keep --row-h-compact: long values truncate instead
+    expect(wallCss).not.toMatch(/overflow-wrap/);
     expect(wallCss).toMatch(/\.wall-long\s*\{[^}]*max-width/);
-    expect(wallCss).toMatch(/\.wall \.tbl th, \.wall \.tbl td\s*\{[^}]*white-space:\s*nowrap/); // timers, pills and short names stay on one line
+    expect(wallCss).toMatch(/\.wall \.tbl th, \.wall \.tbl td\s*\{[^}]*white-space:\s*nowrap/);
     expect(/[^-]height:\s*[\d.]+px/.test(detailCss + wallCss)).toBe(false);
   });
 });

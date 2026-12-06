@@ -81,7 +81,6 @@ export type ObserverSummary = NonNullable<CallExplain['observers']>[number];
 export type Observed = NonNullable<ExplainTurn['observed']>[number];
 export type PostCallReview = NonNullable<CallExplain['review']>;
 
-/** Defined here because src/api/endpoints.ts is shared. */
 export const callExplainEndpoint: Endpoint<'/api/calls/{id}/explain', never, CallExplain> = {
   key: 'callExplain', method: 'GET', path: '/api/calls/{id}/explain', parse: callExplain,
 };

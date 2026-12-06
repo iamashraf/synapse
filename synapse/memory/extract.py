@@ -19,8 +19,8 @@ from synapse.tracing import AGENT_HEADER, call_attributes
 
 log = logging.getLogger(__name__)
 ROLE = "memory.extract"
-IDLE = 30.0  # seconds between claims when the queue is empty
-BACKOFF_MAX = 300.0  # the longest wait after the memory service or the model fails
+IDLE = 30.0
+BACKOFF_MAX = 300.0
 _OPS = TypeAdapter(list[FactOp])
 
 INSTRUCTIONS = (
@@ -33,7 +33,7 @@ INSTRUCTIONS = (
 
 
 def build_messages(transcript: str, facts: list[dict]) -> list[dict]:
-    current = "\n".join(f"{f['id']}: {mask_display(f['text'])}" for f in facts) or "none"  # ids unmasked: hex has digit runs
+    current = "\n".join(f"{f['id']}: {mask_display(f['text'])}" for f in facts) or "none"
     return [{"role": "user", "content": "\n".join([
         INSTRUCTIONS,
         "Current facts:", quote_untrusted(current, "memory"),
@@ -99,14 +99,13 @@ class JobHttp:
 
 def loop(http, model, stop: threading.Event, idle: float = IDLE, backoff_max: float = BACKOFF_MAX, tracer=None) -> None:
     """Claim and run jobs until `stop` is set: straight on while jobs come, `idle` seconds apart when the queue is empty,
-    and a doubling wait up to `backoff_max` while the memory service fails. Never raises.
-    shortcut: the thread dies with the process at the end of a drain; a job it held is claimed again when its lease lapses."""
+    and a doubling wait up to `backoff_max` while the memory service fails. Never raises."""
     wait = idle
     while not stop.is_set():
         try:
             got = run_once(http, model, tracer)
             wait = idle
-        except Exception as e:  # the type only: a refusal or an outage
+        except Exception as e:
             log.warning("memory extraction: %s", type(e).__name__)
             got, wait = False, min(max(wait, idle) * 2, backoff_max)
         if not got:

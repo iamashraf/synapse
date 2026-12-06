@@ -86,7 +86,7 @@ def have_kokoro():
 def kokoro_tier(items, models):
     if not have_kokoro():
         return []
-    from kokoro_onnx import Kokoro  # not exercised by unit tests
+    from kokoro_onnx import Kokoro
     k = Kokoro(str(models / "kokoro-v1.0.onnx"), str(models / "voices-v1.0.bin"))
     res = []
     for it in items:

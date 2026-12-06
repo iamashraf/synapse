@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from synapse.knowledge import search  # noqa: E402
-from scripts.eval_retrieval import DOCS, ROOT, TIER, _build  # noqa: E402
+from scripts.eval_retrieval import ROOT, TIER, _build  # noqa: E402
 
 
 def load(name):

@@ -21,15 +21,12 @@ describe('states reference feature', () => {
     renderApp('/states');
     await screen.findByRole('heading', { level: 1, name: 'Panel states' });
 
-    // Loading: a request that never finishes keeps its skeleton.
     expect(within(panel('Loading')).getByRole('status', { name: 'Loading recent calls' })).toBeTruthy();
-    // Empty, error and permission denied come from the server's answer, not from the screen.
     expect(await within(panel('Empty')).findByText('No calls in the last hour')).toBeTruthy();
     const error = await within(panel('Error')).findByRole('alert');
     expect(error.textContent).toContain('Could not load recent calls.');
     expect(within(panel('Error')).getByText('Error ref e-7f31c2')).toBeTruthy();
     expect(await within(panel('Permission denied')).findByText('Not available')).toBeTruthy();
-    // Disconnected is the look of the stale state.
     expect(within(panel('Disconnected')).getByText('Live updates paused.')).toBeTruthy();
   });
 

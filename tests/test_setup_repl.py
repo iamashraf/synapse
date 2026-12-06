@@ -45,8 +45,8 @@ def test_repl_unknown_command_does_not_exit(tmp_path):
     ctx, _ = make_ctx(tmp_path)
     shown = drive(ctx, "bogus\ndoctor --nope\n'unbalanced\n\ndoctor --brief\nexit\n")
     assert "unknown command: bogus" in shown
-    assert "rc 2" in shown  # the usage error did not end the session
-    assert "env.file" in ctx.out.getvalue()  # the last doctor still ran
+    assert "rc 2" in shown
+    assert "env.file" in ctx.out.getvalue()
 
 
 def test_repl_trust_ca_without_yes_prints_the_command_and_does_not_run_it(tmp_path):

@@ -1,7 +1,4 @@
-"""Copied from livekit/agents `tests/fake_vad.py` (Apache-2.0), 2026-11-13, for livekit-agents 1.8.11.
-Changes: imports `fake_stt` as a top-level module (tests/ is on the path here, not a package); END_OF_SPEECH carries one
-silent frame, because stt.StreamAdapter (the non-streaming speech-to-text path) merges the event's frames and fails on none.
-"""
+"""Copied from livekit/agents `tests/fake_vad.py` (Apache-2.0)."""
 from __future__ import annotations
 
 import asyncio
@@ -71,14 +68,14 @@ class FakeVADStream(VADStream):
             next_end_of_speech_time = fake_speech.end_time + self._vad._min_silence_duration
 
             if current_time() >= next_end_of_speech_time:
-                continue  # already over before this stream opened
+                continue
 
             if current_time() < next_start_of_speech_time:
                 await asyncio.sleep(next_start_of_speech_time - current_time())
 
             self._send_vad_event(VADEventType.START_OF_SPEECH, fake_speech, current_time())
 
-            inference_interval = self._vad._min_speech_duration  # scaled by speed factor
+            inference_interval = self._vad._min_speech_duration
             while current_time() < next_end_of_speech_time - inference_interval * 2:
                 await asyncio.sleep(inference_interval)
                 self._send_vad_event(VADEventType.INFERENCE_DONE, fake_speech, current_time())
@@ -87,7 +84,6 @@ class FakeVADStream(VADStream):
             self._send_vad_event(VADEventType.END_OF_SPEECH, fake_speech, current_time())
 
         async for _ in self._input_ch:
-            # wait for the input to be ended
             pass
 
     def _send_vad_event(

@@ -118,7 +118,6 @@ def test_record_accepts_bounds_and_known_tags():
     assert r.gate_score == 1.0 and r.tags == ["fees", "cards"] and rec(gate_score=0).gate_score == 0
 
 
-# --- POST /answers
 
 class FakeCallState:
     def get_state(self, call_id: str, token: str, caller_sid: str = "") -> dict:
@@ -155,7 +154,7 @@ def test_answers_body_limits(client):
     assert post(client, {**body, "spoken": "x" * 2001}).status_code == 422
     assert post(client, body, token="bad").status_code == 403
     assert client.post("/answers", json=body).status_code == 403
-    assert post(client, {**body, "call_id": "d" * 32}).status_code == 403   # the token belongs to another call
+    assert post(client, {**body, "call_id": "d" * 32}).status_code == 403
     assert client.log.list() == []
 
 
@@ -192,12 +191,11 @@ def test_purge_runs_at_start_and_after_a_day(tmp_path, monkeypatch):
     c = TestClient(create_app(index=index, callstate=FakeCallState(), answer_log=log))
     assert log.get("a" * 32) is None
     log.add(rec("b" * 32, created_at=(datetime.now(UTC) - timedelta(days=100)).isoformat()))
-    monkeypatch.setattr("synapse.knowledge.app.PURGE_EVERY", -1.0)   # a day has passed
+    monkeypatch.setattr("synapse.knowledge.app.PURGE_EVERY", -1.0)
     assert post(c, rec("c" * 32).model_dump(mode="json")).json() == {"stored": True}
     assert log.get("b" * 32) is None
 
 
-# --- reviewer CLI
 
 @pytest.fixture
 def cli(tmp_path, monkeypatch, capsys):
@@ -241,7 +239,6 @@ def test_cli_export(cli, tmp_path):
 def test_every_route_has_a_policy_row_for_the_worker(client):
     from synapse.tls.asgi import check_policy
     from synapse.tls.policies import KNOWLEDGE
-    # the framework's docs pages are switched off when the TLS listener serves the app (decision: docs/redoc/openapi are off)
     client.app.routes[:] = [r for r in client.app.routes if r.path not in ('/docs', '/docs/oauth2-redirect', '/openapi.json', '/redoc')]
     check_policy(client.app, KNOWLEDGE)
     assert KNOWLEDGE["POST /answers"] == AGENTS
@@ -256,8 +253,8 @@ def test_times_are_emitted_in_z_form_and_old_rows_are_normalised(tmp_path):
     new = log.get("b" * 32)
     assert new["created_at"].endswith("Z") and "+00:00" not in new["created_at"]
     assert at.endswith("Z") and new["review"]["reviewed_at"] == at
-    assert log.get("a" * 32)["created_at"] == "2026-11-01T10:00:00Z"   # a new write is Z too
-    with sqlite3.connect(tmp_path / "z.db") as db:   # a row an older release wrote
+    assert log.get("a" * 32)["created_at"] == "2026-11-01T10:00:00Z"
+    with sqlite3.connect(tmp_path / "z.db") as db:
         db.execute("UPDATE answers SET body = json_set(body, '$.created_at', '2026-11-01T10:00:00+00:00') WHERE answer_id = ?", ("a" * 32,))
         db.execute("INSERT INTO reviews (answer_id, verdict, reviewer, note, reviewed_at) VALUES (?, 'correct', 'old', '', '2026-11-02T10:00:00+00:00')", ("a" * 32,))
     old = log.get("a" * 32)
@@ -266,7 +263,7 @@ def test_times_are_emitted_in_z_form_and_old_rows_are_normalised(tmp_path):
 
 
 def test_purge_leaves_no_text_in_the_raw_files(tmp_path):
-    canary = "zanzibarquokka"  # no digits: masking must not be what removes it
+    canary = "zanzibarquokka"
     log = AnswerLog(tmp_path / "a.db")
     old = (datetime.now(UTC) - timedelta(days=91)).isoformat()
     log.add(rec("a" * 32, question=f"is my dog {canary} covered", spoken=f"{canary} is covered. " * 70, created_at=old))
@@ -274,6 +271,5 @@ def test_purge_leaves_no_text_in_the_raw_files(tmp_path):
     log.review("a" * 32, "correct", "reviewer.one", note=f"fine for {canary}")
     assert any(canary.encode() in p.read_bytes() for p in tmp_path.glob("a.db*"))
     assert log.purge(90) == 1
-    # every connection is closed, so the WAL was checkpointed and removed; a connection held open keeps old frames in -wal
     assert not any(canary.encode() in p.read_bytes() for p in tmp_path.glob("a.db*"))
     assert log.get("b" * 32) is not None

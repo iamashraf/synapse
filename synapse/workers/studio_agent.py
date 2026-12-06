@@ -1,11 +1,9 @@
 """Studio-defined agents in the worker.
 
-The worker builds a studio agent only from the record call-state pinned on the call (callstate/studiopin.py), delivered
-with the flow view. It never runs code from the bundle: the definition and tool bodies are re-parsed with the worker's
-own models, the catalogue, floor and pack hashes must equal the worker's, the composer must give the pinned prompt
-sha256, and every granted tool must be one of FACTORIES: a tool method of the vetted LostCard host, selected by catalogue
-impl id. Anything else refuses the agent; the flow then holds the call (agent_mismatch). Call-state still decides every
-action from the same pinned record, so an agent that offered an extra tool would be refused there too."""
+The worker builds a studio agent only from the record call-state pinned on the call, delivered with the flow view. It
+never runs code from the bundle: the definition and tool bodies are re-parsed with the worker's own models, the catalogue,
+floor and pack hashes must equal the worker's, the composer must give the pinned prompt sha256, and every granted tool
+must be one of FACTORIES: a tool method of the vetted LostCard host. Anything else refuses the agent."""
 import logging
 from typing import ClassVar
 
@@ -18,11 +16,11 @@ from synapse.studio.packs import PACKS_SHA256
 from synapse.workers.lost_card import LostCard
 
 log = logging.getLogger(__name__)
-# catalogue impl id -> the host's tool name. search_knowledge and check_verification live on other hosts: not offered.
+# catalogue impl id -> the host's tool name
 FACTORIES: dict[str, str] = {"list_cards": "list_cards", "request_freeze": "request_freeze", "recall_memory": "recall_memory",
                              "order_replacement_card": "order_replacement_card", "check_balance": "check_balance",
                              "list_transactions": "list_transactions"}
-ALWAYS = frozenset({"transfer", "request_human", "end_call"})  # the base agent's own tools; the step decides whether they are offered
+ALWAYS = frozenset({"transfer", "request_human", "end_call"})
 
 
 class StudioRefused(Exception):
@@ -34,13 +32,13 @@ class StudioRefused(Exception):
 
 
 class StudioAgent(LostCard):
-    label: ClassVar[str] = "studio"  # each built class sets its own: the studio agent's name
+    label: ClassVar[str] = "studio"
     studio_text: ClassVar[str] = ""
     studio_tools: ClassVar[frozenset[str]] = frozenset()
     studio_menu: ClassVar[str] = ""
 
     def __init__(self, **kw):
-        kw["instructions"] = self.studio_text  # the composed prompt, never the prompt registry
+        kw["instructions"] = self.studio_text
         super().__init__(**kw)
         keep = self.studio_tools | ALWAYS
         self._all_tools = [t for t in self._all_tools if getattr(t, "id", None) in keep]
@@ -48,10 +46,9 @@ class StudioAgent(LostCard):
         self._chat_ctx = self._chat_ctx.copy(tools=self._tools)
 
     async def _offer_connector_tools(self, call_id, turn_ctx=None) -> None:
-        """None: a connector needs a grant from both the step and the agent, and a studio agent has no connector grant yet."""
+        """None: a connector needs a grant from both the step and the agent, and a studio agent has none."""
 
     async def _facts(self, tier: str) -> str:
-        # the host reads the caller's cards for its prompt; a studio agent without the lookup grant reads nothing
         return await super()._facts(tier) if "list_cards" in self.studio_tools else ""
 
 
@@ -79,7 +76,7 @@ def build(name: str, rec: dict) -> type[StudioAgent]:
                                                     "studio_menu": a.routing.menu if a.routing else a.title})
 
 
-# One job per process (the worker's process executor): the registry holds only this call's pinned agents.
+# One job per process: the registry holds only this call's pinned agents.
 _built: dict[str, tuple[str, type[StudioAgent] | StudioRefused]] = {}
 
 
@@ -113,6 +110,6 @@ def known(name: str) -> bool:
 
 
 def menu(name: str) -> str:
-    """What the caller hears the team is for: the pinned routing menu, else the agent's title (both bounded admin text)."""
+    """What the caller hears the team is for: the pinned routing menu, else the agent's title."""
     cls = lookup(name)
     return cls.studio_menu if cls is not None else name

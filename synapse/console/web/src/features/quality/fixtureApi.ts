@@ -1,7 +1,5 @@
 /**
- * In-browser fixtures for quality review: wire-shaped snake_case JSON, already masked (spec 7.3).
- * Scenario control for tests and dev tools. Nothing here reaches a normal build (queries.ts is the only caller,
- * behind the VITE_FIXTURES check).
+ * In-browser fixtures for quality review: wire-shaped snake_case JSON, already masked.
  */
 import { ApiError } from '@/api';
 import { fixtureLatency } from '@/api/fixtures/control';
@@ -116,7 +114,7 @@ export function reviewWire(cid: string) {
   };
 }
 
-/** The server masks a comment before it keeps it (spec 7.3) and returns its own copy. */
+/** The server masks a comment before it keeps it and returns its own copy. */
 const maskComment = (text: string) => text.trim().replace(/\d{4,}/g, '[number hidden]').slice(0, 500);
 
 export function fixtureScore(cid: string, body: ScoreBody): Saved {

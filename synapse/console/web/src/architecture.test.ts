@@ -1,5 +1,5 @@
 /**
- * Rules that keep the console extensible (spec 6.2 and 6.4). They scan the source, so a feature
+ * Rules that keep the console extensible. They scan the source, so a feature
  * author who breaks one finds out from `npm test`, with the file named.
  */
 import { describe, expect, it } from 'vitest';
@@ -11,16 +11,13 @@ const sources = import.meta.glob<string>('/src/**/*.{ts,tsx,css}', { query: '?ra
 const isTest = (path: string) => /\.test\.tsx?$/.test(path);
 const appSources = Object.entries(sources).filter(([path]) => !isTest(path) && !path.includes('/src/test/'));
 
-// ---------------------------------------------------------------- layering
 
-/** `/src/features/desk/x.tsx` is layer `features/desk`. `/src/ui/x.tsx` is `ui`. */
 export function layerOf(path: string): string {
   const [first, second] = path.replace(/^\/?src\//, '').split('/');
   if (first === 'features' || first === 'admin') return `${first}/${second ?? ''}`;
   return first?.includes('.') ? 'root' : (first ?? 'root');
 }
 
-/** Turns an import specifier into a src-relative path, or undefined for a package. */
 export function resolveImport(fromPath: string, specifier: string): string | undefined {
   if (specifier.startsWith('@/')) return `src/${specifier.slice(2)}`;
   if (!specifier.startsWith('.')) return undefined;
@@ -42,7 +39,6 @@ function importsOf(source: string): string[] {
 
 const SHARED = ['ui', 'api', 'live', 'auth'];
 
-/** What each layer may import. Features and admin pages never import each other. */
 export function allowedLayers(layer: string): readonly string[] | 'any' {
   if (layer.startsWith('features/') || layer.startsWith('admin/')) return [...SHARED, layer];
   switch (layer) {
@@ -57,7 +53,7 @@ export function allowedLayers(layer: string): readonly string[] | 'any' {
     case 'styles':
       return ['styles'];
     default:
-      return 'any'; // app, root, test
+      return 'any';
   }
 }
 
@@ -118,7 +114,6 @@ describe('layering (spec 6.2)', () => {
   });
 });
 
-// ---------------------------------------------------------------- browser security (spec 6.4)
 
 function filesContaining(pattern: RegExp, files = appSources): string[] {
   return files.filter(([, source]) => pattern.test(source)).map(([path]) => path);
@@ -135,7 +130,7 @@ describe('security in the browser (spec 6.4)', () => {
   });
 
   it('keeps localStorage to the theme, recent usernames and per-user flow layouts and nothing else in storage', () => {
-    // The second file holds usernames only, never a password or token (owner decision 2026-11-14). The third holds step positions only (owner decision 2026-11-23).
+    // The second file holds usernames only, never a password or token. The third holds step positions only.
     expect(filesContaining(/localStorage/)).toEqual(['/src/app/theme.tsx', '/src/auth/recentUsernames.ts', '/src/features/flows/editor/layoutStore.ts']);
     expect(filesContaining(/sessionStorage|indexedDB|document\.cookie/)).toEqual([]);
   });
@@ -174,11 +169,9 @@ describe('security in the browser (spec 6.4)', () => {
   });
 });
 
-// ---------------------------------------------------------------- the dependency list
 
 const isXyflow = (specifier: string) => specifier === '@xyflow/react' || specifier.startsWith('@xyflow/react/');
 const isCanvasFile = (path: string) => path.startsWith('/src/features/flows/canvas/');
-/** Base UI: headless popups behind our own ui/ wrappers, styled only by tokens.css. */
 const isBaseUi = (specifier: string) => specifier.startsWith('@base-ui/react/');
 const isUiFile = (path: string) => path.startsWith('/src/ui/');
 

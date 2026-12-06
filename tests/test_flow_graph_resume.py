@@ -1,4 +1,4 @@
-"""Task 11a: agent_mismatch, and the resume cases not already covered by test_flow_engine_langgraph.py
+"""agent_mismatch, and the resume cases not already covered by test_flow_engine_langgraph.py
 (test_resume_after_start_at_a_recorded_step there covers the restart, effects-not-done and effects-done cases)."""
 import pytest
 
@@ -34,12 +34,11 @@ def test_agent_mismatch_holds_and_moves_nothing(tmp_path):
     r.engine = HoldEngine()
     enter(h, r, pv("front", effects_done=False, seq=3, path=[{"step": "front", "event": "timeout"}]))
     assert r.engine.holds == ["agent_mismatch"] and updated == [] and h.session.current_agent is live
-    assert len(h.says) == said  # no entry line, no entered post
+    assert len(h.says) == said
     enter(h, r, pv("front", effects_done=True, seq=4, path=[{"step": "front", "event": "handoff_front_door"}]))
-    assert r.engine.holds == ["agent_mismatch"] and len(updated) == 1  # a handoff is no mismatch: the agent is swapped
+    assert r.engine.holds == ["agent_mismatch"] and len(updated) == 1
 
 
-# --- resume and replay (the restart cases are test_resume_after_start_at_a_recorded_step in test_flow_engine_langgraph.py)
 
 def test_observed_after_handoff_moves_graph_to_new_step_without_desync(clock):
     async def go():
@@ -57,10 +56,9 @@ def test_confirm_wait_resumes_with_classified_outcome(clock):
         e, c, r, visited = lg(flow=d("freeze_confirm", seq=2, deadline_in=100.0, effects_done=True))
         await e.start()
         assert await at(e) == ("freeze_confirm__wait",) and visited == []
-        await e.observed(d("lost_card", seq=3, path=P(("lost_card", "unclear"))))  # the classified outcome
+        await e.observed(d("lost_card", seq=3, path=P(("lost_card", "unclear"))))
         assert e.holds == 0 and await at(e) == ("lost_card__wait",)
         await e.aclose()
-        # raw caller text is no event: the compiled router refuses it, and call-state's move on it is a mismatch
         assert graph_target(DOC, "freeze_confirm", "yes please freeze my card") is None
         e, c, r, visited = lg(flow=d("freeze_confirm", seq=2, deadline_in=100.0, effects_done=True))
         await e.start()
@@ -84,13 +82,12 @@ def test_say_already_spoken_is_not_repeated_after_resume(clock):
         await e.start()
         for _ in range(30):
             await asyncio.sleep(0)
-        assert session.said == [] and [x[1] for x in client.calls if x[0] == "event"] == ["ok"]  # on to the next step
+        assert session.said == [] and [x[1] for x in client.calls if x[0] == "event"] == ["ok"]
         assert e.view.step == "pick"
         await e.aclose()
     asyncio.run(go())
 
 
-# --- FlowState is checked where call-state's view enters the graph
 
 def spy_graph(monkeypatch):
     """Every aupdate_state and resume the compiled graph is given, recorded."""

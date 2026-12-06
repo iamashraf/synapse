@@ -75,7 +75,7 @@ def test_the_worker_routes_stay_the_workers_the_keypad_token_does_not_open_them(
     assert post(env, W_START, {"customer_id": "C1001", "dob": DOB}).status_code == 403
     assert post(env, W_CODE, {"code": "123456"}).status_code == 403
     assert env.id not in env.app.state.otp_outbox
-    assert post(env, W_START, {"customer_id": "C1001", "dob": DOB}, headers=env.worker_h).json() == {"sent": True}  # unchanged for the worker
+    assert post(env, W_START, {"customer_id": "C1001", "dob": DOB}, headers=env.worker_h).json() == {"sent": True}
 
 
 def test_the_workers_token_does_not_work_on_the_caller_route_even_with_a_sid(env):
@@ -86,7 +86,6 @@ def test_only_a_pure_chat_call_may_use_it(env):
     voice, h, w = chat_call(env, "voice")
     assert post(env, C_START, {"customer_id": "C1001", "dob": DOB}, headers=h, call_id=voice).status_code == 409
     assert voice not in env.app.state.otp_outbox
-    # a voice call whose participant has joined: the page has no sid to give, so it cannot verify, and nothing is dropped or sent
     env.c.post(f"/calls/{voice}/caller_joined", json={"sid": "PA_x"}, headers={**w, 'X-Caller-Sid': 'PA_x'})
     assert post(env, C_START, {"customer_id": "C1001", "dob": DOB}, headers=h, call_id=voice).status_code == 403
     assert voice not in env.app.state.otp_outbox
@@ -115,7 +114,7 @@ def test_each_route_has_a_per_call_rate_limit(env):
     seen = [post(env, C_CODE, {"code": "123456"}).status_code for _ in range(12)]
     assert seen[-1] == 429 and 429 not in seen[:10]
     other, h, _ = chat_call(env)
-    assert post(env, C_CODE, {"code": "123456"}, headers=h, call_id=other).status_code == 200  # another call has its own window
+    assert post(env, C_CODE, {"code": "123456"}, headers=h, call_id=other).status_code == 200
 
 
 def test_no_code_date_or_number_in_a_log_or_audit_line(env, caplog):
@@ -131,7 +130,7 @@ def test_no_code_date_or_number_in_a_log_or_audit_line(env, caplog):
 
 
 def test_demo_phone_gives_the_callers_own_code_and_only_two_characters_of_the_contact(env):
-    assert env.c.get(C_PHONE.format(env.id), headers=env.keypad_h).status_code == 404  # nothing sent yet
+    assert env.c.get(C_PHONE.format(env.id), headers=env.keypad_h).status_code == 404
     start(env)
     r = env.c.get(C_PHONE.format(env.id), headers=env.keypad_h)
     assert r.json() == {"code": env.app.state.otp_outbox[env.id], "contact_last2": "01"}

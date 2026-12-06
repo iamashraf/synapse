@@ -1,4 +1,4 @@
-"""masking-r5: cue state is parsed once and cannot drop a transcript line; every typed/spoken path passes the call id."""
+"""Cue state is parsed once and cannot drop a transcript line; every typed/spoken path passes the call id."""
 import time
 from types import SimpleNamespace
 
@@ -34,7 +34,7 @@ def test_env_is_read_once_at_construction(monkeypatch):
 
 
 def test_the_ttl_runs_on_the_injected_clock_and_defaults_to_monotonic(monkeypatch):
-    assert _CueState().clock is time.monotonic  # wall clock can jump back and keep a window open
+    assert _CueState().clock is time.monotonic
     t = [0.0]
     monkeypatch.setattr(cue_state, "clock", lambda: t[0])
     mask_display("say your pin", "c")
@@ -76,7 +76,7 @@ def test_confirm_passes_the_call_id_to_guard_turn(monkeypatch):
         import asyncio
         asyncio.run(task._handle_answer(msg))
     except Exception:
-        pass  # only the first guard_turn call matters here
+        pass
     assert seen and seen[0] == "c9"
 
 

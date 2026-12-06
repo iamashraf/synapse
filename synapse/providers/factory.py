@@ -25,7 +25,7 @@ class BoundSDK:
     def __init__(self, inner: Any, resolved: Resolved):
         self._inner, self.resolved = inner, resolved
         self.messages = self
-        # the Anthropic endpoint counts; every other kind is counted by a real one-token request (ruling 5)
+        # the Anthropic endpoint counts; every other kind is counted by a real one-token request
         self.count_method = "api" if resolved.kind.startswith("anthropic") else "probe"
 
     def create(self, **kw):
@@ -282,14 +282,14 @@ async def _blank_error_body(response) -> None:
     if response.status_code >= 300:
         await response.aread()
         response.extensions["synapse_facts"] = _error_facts(response)
-        response._content = b"{}"  # shortcut: httpx keeps the body here; revisit if httpx2 renames it (a test checks)
+        response._content = b"{}"  # httpx keeps the body here (a test checks the name)
 
 
 def _blank_error_body_sync(response) -> None:
     if response.status_code >= 300:
         response.read()
         response.extensions["synapse_facts"] = _error_facts(response)
-        response._content = b"{}"  # same shortcut as _blank_error_body
+        response._content = b"{}"
 
 
 def _scrubbed(e: Exception) -> Exception | None:

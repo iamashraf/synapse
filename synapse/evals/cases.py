@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from synapse.prompts.registry import PROMPTS_ROOT, check_names
 
 MAX_CASE_BYTES = 16_384
-MAX_TEXT = 1_000  # one history item, an expected result
+MAX_TEXT = 1_000
 MAX_HISTORY = 8
 MAX_SYSTEM_EXTRA = 2_000
 
@@ -58,8 +58,8 @@ class Case(BaseModel):
     ends_turn: list[str] = []
     expect_call: ExpectedCall | None = None
     text_before_call: Literal["none", "any"] = "any"  # "none": the prompt says to say nothing before the call
-    history: list[HistoryTurn] = Field(default=[], max_length=MAX_HISTORY)  # earlier turns, before `turns`
-    system_extra: str | None = Field(default=None, max_length=MAX_SYSTEM_EXTRA)  # appended to the system text for this case
+    history: list[HistoryTurn] = Field(default=[], max_length=MAX_HISTORY)
+    system_extra: str | None = Field(default=None, max_length=MAX_SYSTEM_EXTRA)
     expect_tool: ExpectedTool | None = None
     context: list[str] | None = None
     expected_refusal: str | None = None
@@ -163,6 +163,6 @@ def load_cases(agent: str, root: Path = PROMPTS_ROOT, set_name: str = "checks") 
             _check_tools(agent, case)
             _check_graded(case)
             cases.append(case)
-        except ValueError as e:  # pydantic's ValidationError is one
+        except ValueError as e:
             raise ValueError(f"{path}: {e}") from None
     return cases

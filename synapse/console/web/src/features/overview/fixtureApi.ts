@@ -3,7 +3,6 @@ import { routeLayer } from '@/api/fixtures/layer';
 
 const at = (m: number) => new Date(Date.UTC(2026, 10, 13, 14, 2, 11) - m * 60_000).toISOString();
 
-/** Wire-shaped answers for the three routes the shared fixture transport does not serve. */
 export const overviewLayer = routeLayer([
   { method: 'GET', path: /^\/api\/cost$/, make: () => ({ ...fixtureCostReport(7), total_usd: 4.3721 }) },
   { method: 'GET', path: /^\/api\/reviews$/, make: () => ({ reviews: [{ review_state: 'unreviewed' }, { review_state: 'unreviewed' }, { review_state: 'unreviewed' }] }) },

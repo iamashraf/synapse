@@ -1,4 +1,4 @@
-"""The silent observer stays on while a person holds the call (HITL spec section 10): after a take-over the caller's turns
+"""The silent observer stays on while a person holds the call: after a take-over the caller's turns
 still reach the transcript and the observer, its signals still land on the call, a person's turn is kept, and the call-end
 summary input holds both sides. Same proof on both flow engines."""
 import asyncio
@@ -45,7 +45,7 @@ def test_the_observer_and_the_record_stay_on_after_a_take_over(tmp_path, monkeyp
     monkeypatch.setattr(session_harness.FakeDispatcher, "remove_participant", lambda self, room, identity: None, raising=False)
     h = lost_card_harness(tmp_path, engine=True, responses=[])
 
-    @h.session.on("conversation_item_added")  # the worker's house listener, which queues each recorded line for call-state
+    @h.session.on("conversation_item_added")
     def _(ev):
         if ev.item.type == "message" and ev.item.role == "user":
             asyncio.get_running_loop().create_task(h.deps.client.transcript("caller", ev.item.text_content))
@@ -56,20 +56,20 @@ def test_the_observer_and_the_record_stay_on_after_a_take_over(tmp_path, monkeyp
         assert r.status_code == 200, r.text
     h.runner.run(take())
     h.deps.mode = "passive"
-    h.run(ANGRY)  # dropped by the gate, but kept for the record and the observer
+    h.run(ANGRY)
     h.runner.run(asyncio.sleep(0.2))
-    person_held(h.session, "I am Sue, I have your card")  # what the directive pump does for a typed person turn
+    person_held(h.session, "I am Sue, I have your card")
 
     async def watch():
         events = (await h.http.get("/staff/events?after=0", headers=H)).json()["items"]
         lines = [(e["data"]["who"], e["data"]["text"]) for e in events if e["kind"] == "call.transcript"]
-        assert ("caller", ANGRY) in lines  # the caller's turn after the take-over reaches the feed the observer reads
+        assert ("caller", ANGRY) in lines
         jobs = [j for e in events for j in jobs_from_events([e])]
         replies = [tool_reply("SentimentOut", {"label": "angry", "reason": "r"}),
                    tool_reply("QualityOut", {"on_policy": True, "grounded": True, "progressed": True, "reason": "r"})] * 4
         guarded = PolicyMiddleware(h.app, CALLSTATE)
 
-        async def as_observer(scope, receive, send):  # the observer's identity, as its certificate gives it
+        async def as_observer(scope, receive, send):
             if scope["type"] == "http":
                 scope["state"] = {"peer": "observer"}
             await guarded(scope, receive, send)
@@ -78,7 +78,6 @@ def test_the_observer_and_the_record_stay_on_after_a_take_over(tmp_path, monkeyp
         for j in jobs:
             await eng.handle(j)
         after = (await h.http.get("/staff/events?after=0", headers=H)).json()["items"]
-        # the signal lands on the call while a person owns it
         assert any(e["kind"] == "call.signal" and e["data"]["name"] == "sentiment" and e["data"]["value"] == "angry" for e in after)
     h.runner.run(watch())
 
@@ -93,6 +92,6 @@ def test_the_observer_and_the_record_stay_on_after_a_take_over(tmp_path, monkeyp
     async def summarise(*a, **kw):
         return "summary"
     monkeypatch.setattr(common, "summarise", summarise)
-    h.runner.run(common.save_call_memory(h.session, Memory()))  # the hang-up save: both sides, then a summary
+    h.runner.run(common.save_call_memory(h.session, Memory()))
     assert ANGRY in saved["transcript"] and "[person] I am Sue, I have your card" in saved["transcript"]
     assert saved["summary"] == "summary"

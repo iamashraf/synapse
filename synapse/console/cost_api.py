@@ -22,7 +22,7 @@ from .errors import ApiError
 
 Role = Literal["voice", "summariser", "observer", "supervisor", "eval.judge", "builder"]
 ROLES = Role.__args__
-MAX_BYTES = 16 * 1024 * 1024  # the newest this much of the file is read; older rows drop out (rotate the file before this matters)
+MAX_BYTES = 16 * 1024 * 1024
 COUNTS = ("requests", "input", "cache_read", "cache_creation", "output")
 
 
@@ -46,11 +46,11 @@ class CostReport(BaseModel):
 
 
 class DayCost(CostReport):
-    day: str  # UTC date, YYYY-MM-DD
+    day: str
 
 
 class FleetCost(CostReport):
-    by_day: list[DayCost]  # oldest first; a day with no usage line is absent
+    by_day: list[DayCost]
 
 
 class CallCost(CostReport):
@@ -62,7 +62,7 @@ def _num(v) -> int:
 
 
 def _read() -> dict[tuple[str, str, str], dict]:
-    """(call_id, role, service) -> the latest row. The file is read whole per request: fine for a demo, rotate or index it when it grows."""
+    """(call_id, role, service) -> the latest row."""
     path = os.environ.get("USAGE_SUMMARY_FILE")
     if not path:
         raise ApiError(503, "not_configured", "Cost data is not configured on this server.")
@@ -73,7 +73,7 @@ def _read() -> dict[tuple[str, str, str], dict]:
             raw = f.read(MAX_BYTES)
         lines = raw.decode("utf-8", "replace").splitlines()
         if size > MAX_BYTES:
-            lines = lines[1:]  # the first line is cut mid-way
+            lines = lines[1:]
     except FileNotFoundError:
         return {}
     except OSError:

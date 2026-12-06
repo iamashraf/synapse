@@ -11,7 +11,6 @@ import type { MicEvents } from './voice/mic';
 import { undoText } from './components/ProposalCard';
 import type { Proposal } from '@/api';
 
-/** The fake microphone: tests speak through `events`, and `stop` records the release. */
 const mic = vi.hoisted(() => ({ events: null as MicEvents | null, stop: vi.fn(), fail: null as string | null }));
 vi.mock('./voice/mic', async (real) => {
   const actual = await real<typeof MicModule>();
@@ -145,7 +144,7 @@ describe('builder voice input', () => {
     await speak('add a step to check the balance');
     const card = await screen.findByRole('article');
     expect(await within(card).findByText('Saved as draft')).toBeTruthy();
-    expect(within(card).getByText('steps.greet.prompt')).toBeTruthy(); // what changed this turn
+    expect(within(card).getByText('steps.greet.prompt')).toBeTruthy();
     expect(within(card).queryByRole('button', { name: 'Save as draft' })).toBeNull();
   });
 

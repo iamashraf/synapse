@@ -39,9 +39,9 @@ def test_recall_starts_once_at_the_recall_tier():
     async def go():
         deps = CallDeps("a", cs, mem)
         start_recall(deps, {"tier": "voice_verified"})
-        assert deps.recall_task is None  # a voice match alone opens no earlier calls
+        assert deps.recall_task is None
         start_recall(deps, {"tier": "strong_verified", "intent": "lost card", "summary": "Caller lost a card.\nIt was frozen."})
-        start_recall(deps, {"tier": "strong_verified"})  # the next turn: no second fetch
+        start_recall(deps, {"tier": "strong_verified"})
         assert await deps.recall_task is True
     asyncio.run(go())
     assert mem.qs == ["lost card It was frozen."] and cs.got == [["Fact: Prefers email"]]
@@ -89,9 +89,9 @@ def test_the_tier_change_loads_recall_through_the_real_route_and_the_next_turn_q
     monkeypatch.setattr(session_harness.FakeMemory, "recall_pack", pack)
     h = lost_card_harness(tmp_path, verified=False, responses=[say("one", "a"), say("two", "b"), say("three", "c")])
     h.run("one")
-    assert h.app.state.calls[h.call_id]["record"].recall == []  # unverified: no fetch
+    assert h.app.state.calls[h.call_id]["record"].recall == []
     h.verify()
-    h.run("two")  # the record now shows the recall tier: the fetch starts in the background
+    h.run("two")
     assert h.app.state.calls[h.call_id]["record"].recall == ["Fact: Prefers email"]
     h.run("three")
     sent = [i.text_content or "" for i in h.llm.requests[-1].items if i.type == "message"]

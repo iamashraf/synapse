@@ -10,7 +10,6 @@ export function fixtureDays(n: number, now = Date.UTC(2026, 10, 13)): string[] {
 
 const spend = [2.1, 2.4, 1.8, 3.2, 2.7, 5.6, 2.35];
 
-/** A wire-shaped GET /api/cost?days=N answer: roles and a per-day split (a day with no usage line is absent). */
 export function fixtureCostReport(days: number) {
   const n = Math.min(days, spend.length);
   const days_ = fixtureDays(n);

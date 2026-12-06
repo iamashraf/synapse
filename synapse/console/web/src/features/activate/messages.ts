@@ -1,4 +1,3 @@
-/** Every string the Activate screen shows. One sentence covers a wrong, unknown, used or expired invite. */
 export const messages = {
   title: 'Activate your account',
   lead: 'Your manager gave you a username and an invite code. Enter them and choose your password.',

@@ -62,7 +62,7 @@ def test_allow_records_the_deciding_rule():
     assert d.allow and d.rule_id == "T1" and len(d.policy_sha256) == 64
 
 
-def test_first_failing_condition_is_the_reason():  # ABAC: ownership
+def test_first_failing_condition_is_the_reason():
     d = run(SUBJ_AGENT, "bank.read", RES_OTHER_OWNER)
     assert (d.allow, d.rule_id, d.reason) == (False, "T1", "not the owner")
 
@@ -76,7 +76,7 @@ def test_wrong_identity_wrong_audience_wrong_listener():
                for s in (SUBJ_MEMORY, SUBJ_AGENT_WRONG_AUD, SUBJ_AGENT_PUBLIC))
 
 
-def test_role_and_team_attributes():  # RBAC + ABAC for staff
+def test_role_and_team_attributes():
     assert run(SUP_TEAM_A, "call.watch", call_of_team("A")).allow
     assert run(SUP_TEAM_A, "call.watch", call_of_team("B")).reason == "not your team"
     assert run(AGENT_STAFF, "call.watch", call_of_team("A")).reason == "role not allowed"
@@ -154,4 +154,4 @@ def test_star_identity_never_matches_browser():
     d = run(replace(SUBJ_AGENT, identity="browser", listener="internal"), "health.read")
     assert not d.allow
     assert run(SUBJ_AGENT, "health.read").allow
-    assert not run(replace(SUBJ_AGENT, identity=None), "health.read").allow  # no identity is not a named identity
+    assert not run(replace(SUBJ_AGENT, identity=None), "health.read").allow

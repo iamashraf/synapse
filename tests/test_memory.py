@@ -22,8 +22,8 @@ class FakeCallState:
             "e": ("tok-e", "ended", "C1001"),
             "v": ("tok-v", "verified", "C1001"),
         }
-        self.tiers = {"v": "voice_verified"}  # every other call is strong_verified
-        self.extra = {}  # keys call-state adds to every state answer
+        self.tiers = {"v": "voice_verified"}
+        self.extra = {}
 
     def get_state(self, call_id, token, caller_sid=""):
         tok, state, cust = self.calls.get(call_id, (None, None, None))
@@ -169,7 +169,7 @@ def test_healthz_answers_while_every_worker_thread_waits_on_the_app_lock(tmp_pat
         pool = anyio.to_thread.current_default_thread_limiter()
         pool.total_tokens = 1
         parked = object()
-        await pool.acquire_on_behalf_of(parked)  # the pool's one token, as held by a request parked on the lock behind a VACUUM
+        await pool.acquire_on_behalf_of(parked)
         try:
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://m") as c:
                 return await asyncio.wait_for(c.get("/healthz"), 5)
@@ -184,7 +184,6 @@ def stored_text(c, call="a"):
 
 
 def test_saved_summary_holds_no_keypad_factor(env):
-    # the leak found in the e2e run: a summary that names the card's last 4
     c, _ = env
     assert save(c, "a", "The caller froze their debit card ending 1111 after saying one one one one.", "summary").status_code == 200
     text = stored_text(c)
@@ -210,7 +209,6 @@ def test_each_write_path_stores_the_redacted_text(tmp_path, kind, text):
 @pytest.mark.parametrize("kind", ["transcript", "summary"])
 @pytest.mark.parametrize("text", ["caller typed 4;;8;;2;;1", "card ends 4 - ; 8,,2 . 1", "pin ٤;;٨;;٢;;١", "it is 4 ;\n; 8 2 1"])
 def test_each_write_path_withholds_a_split_run(tmp_path, kind, text):
-    # doubled and mixed separators, other-script digits, a run across lines
     import sqlite3
     c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
     assert save(c, "a", text, kind).status_code == 200
@@ -232,7 +230,7 @@ def test_recall_masks_rows_saved_before_the_write_filter(tmp_path):
     import sqlite3
     db = tmp_path / "m.db"
     c = TestClient(create_app(FakeCallState(), str(db), now=Clock()))
-    old = sqlite3.connect(db)  # an old-style row: unredacted, inserted directly
+    old = sqlite3.connect(db)
     old.execute("INSERT INTO mem(text,customer_id,kind,ts) VALUES(?,?,?,?)",
                 ("froze card ending 1111, pin 4, 8, 2, 1", "C1001", "summary", T0.isoformat(timespec="seconds")))
     old.commit()
@@ -245,15 +243,15 @@ def test_keyword_recall_is_newest_first_among_the_best_matches(env):
     c, clock = env
     save(c, "a", "aquarium on Monday")
     clock.t += timedelta(days=1)
-    save(c, "a", "aquarium aquarium aquarium on Tuesday")  # the best text match, not the newest
+    save(c, "a", "aquarium aquarium aquarium on Tuesday")
     clock.t += timedelta(days=1)
     save(c, "a", "aquarium on Wednesday")
     clock.t += timedelta(days=1)
-    save(c, "a", "market on Thursday")  # not a match
+    save(c, "a", "market on Thursday")
     got = recall(c, "a", "aquarium").json()["entries"]
     assert [e["text"].split()[-1] for e in got] == ["Wednesday", "Tuesday", "Monday"]
     assert [e["ts"][:10] for e in got] == ["2026-01-03", "2026-01-02", "2026-01-01"]
-    two = recall(c, "a", "aquarium", limit=2).json()["entries"]  # the limit picks by rank first, then orders by date
+    two = recall(c, "a", "aquarium", limit=2).json()["entries"]
     assert len(two) == 2 and two[0]["ts"] > two[1]["ts"] and "Tuesday" in {e["text"].split()[-1] for e in two}
 
 
@@ -263,8 +261,6 @@ def test_recall_ties_on_the_same_second_put_the_later_row_first(env):
     save(c, "a", "aquarium second")
     assert [e["text"] for e in recall(c, "a", "aquarium").json()["entries"]] == ["aquarium second", "aquarium first"]
 
-
-# --- checkpoints: the running transcript of an unclosed call
 
 def put_cp(c, call, text, **kw):
     return c.put(f"/calls/{call}/checkpoint", json={"text": text}, headers=auth(call), **kw)
@@ -284,17 +280,17 @@ def test_checkpoint_upsert_keeps_one_row_per_call(tmp_path):
 
 def test_checkpoint_needs_a_verified_caller(env):
     c, _ = env
-    assert put_cp(c, "u", "x").status_code == 403  # not verified
-    assert put_cp(c, "e", "x").status_code == 403  # ended
+    assert put_cp(c, "u", "x").status_code == 403
+    assert put_cp(c, "e", "x").status_code == 403
     assert get_cp(c, "e").status_code == 403
-    assert c.put("/calls/a/checkpoint", json={"text": "x"}).status_code == 403  # no token
+    assert c.put("/calls/a/checkpoint", json={"text": "x"}).status_code == 403
 
 
 def test_a_checkpoint_belongs_to_its_own_call(env):
     c, _ = env
     put_cp(c, "a", "mine")
-    assert get_cp(c, "b").status_code == 404  # another customer's call has none
-    assert c.get("/calls/a/checkpoint", headers=auth("b")).status_code == 403  # another call's token
+    assert get_cp(c, "b").status_code == 404
+    assert c.get("/calls/a/checkpoint", headers=auth("b")).status_code == 403
     assert c.put("/calls/a/checkpoint", json={"text": "x"}, headers=auth("b")).status_code == 403
     assert get_cp(c, "a").json() == {"text": "mine"}
 
@@ -309,7 +305,7 @@ def test_transcript_save_deletes_the_checkpoint(env):
     c, _ = env
     put_cp(c, "a", "running")
     save(c, "a", "summary first", "summary")
-    assert get_cp(c, "a").status_code == 200  # only the transcript replaces it
+    assert get_cp(c, "a").status_code == 200
     save(c, "a", "the whole call")
     assert get_cp(c, "a").status_code == 404
 
@@ -320,8 +316,8 @@ def test_recall_includes_checkpoint_of_an_unclosed_call(env):
     put_cp(c, "a", "the running call")
     entries = recall(c, "a", "paris").json()["entries"]
     assert [e["kind"] for e in entries] == ["transcript", "checkpoint"] and entries[1]["text"] == "the running call"
-    assert [e["kind"] for e in recall(c, "a", "paris", limit=1).json()["entries"]] == ["transcript"]  # within the limit
-    assert recall(c, "b", "paris").json()["entries"] == []  # another customer's checkpoint never shows
+    assert [e["kind"] for e in recall(c, "a", "paris", limit=1).json()["entries"]] == ["transcript"]
+    assert recall(c, "b", "paris").json()["entries"] == []
 
 
 def test_forget_and_retention_cover_checkpoints(env):
@@ -331,7 +327,7 @@ def test_forget_and_retention_cover_checkpoints(env):
     assert get_cp(c, "a").status_code == 404
     put_cp(c, "b", "old")
     clock.t = T0 + timedelta(days=91)
-    recall(c, "b")  # any request purges
+    recall(c, "b")
     assert get_cp(c, "b").status_code == 404
 
 
@@ -353,7 +349,7 @@ def test_text_size_limited(env, path, kind):
     def send(n):
         body = {"text": "x" * n, **({"kind": kind} if kind else {})}
         return (c.put if path == "checkpoint" else c.post)(f"/calls/a/{path}", json=body, headers=auth("a"))
-    assert send(50_000).status_code == 200  # fits the service's body cap
+    assert send(50_000).status_code == 200
     assert send(50_001).status_code == 422
 
 
@@ -370,7 +366,7 @@ def test_the_workers_sid_header_is_forwarded_unchanged_to_call_state(tmp_path):
     h = {"Authorization": "Bearer tok-a"}
     assert c.get("/calls/a/memory", headers={**h, "X-Caller-Sid": "PA_first"}).status_code == 200
     assert c.post("/calls/a/memory", json={"kind": "summary", "text": "s"}, headers={**h, "X-Caller-Sid": "PA_second"}).status_code == 200
-    assert c.get("/calls/a/memory", headers=h).status_code == 200  # a missing header is not refused here: call-state decides
+    assert c.get("/calls/a/memory", headers=h).status_code == 200
     assert seen == ["PA_first", "PA_second", None]
 
 
@@ -383,7 +379,7 @@ def test_call_state_refusing_the_sid_is_a_refusal_here(tmp_path):
 
 
 @pytest.mark.parametrize("method", ["save", "recall"])
-def test_a_reverify_answer_from_call_state_is_a_clean_refusal(tmp_path, method):  # not "bad token": that detail makes a worker leave
+def test_a_reverify_answer_from_call_state_is_a_clean_refusal(tmp_path, method):
     import httpx
 
     from synapse.memory.app import HttpCallState
@@ -393,8 +389,6 @@ def test_a_reverify_answer_from_call_state_is_a_clean_refusal(tmp_path, method):
     r = c.post("/calls/a/memory", json={"kind": "summary", "text": "s"}, headers=h) if method == "save" else c.get("/calls/a/memory", headers=h)
     assert (r.status_code, r.json()) == (403, {"detail": "call refused"})
 
-
-# forget me: delete by customer, for call-state and the staff identity only (the route policy enforces who)
 
 def audit_rows(tmp_path):
     return [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text().splitlines()]
@@ -410,7 +404,7 @@ def as_peer(app, peer):
     return asgi
 
 
-STAFF = "s" * 40  # the staff token tests use (staff_auth wants 32+ characters, mode 600)
+STAFF = "s" * 40
 
 
 @pytest.fixture
@@ -461,7 +455,7 @@ def test_memory_delete_is_unavailable_without_a_usable_staff_token(tmp_path, mon
 
 def test_memory_delete_also_drops_the_customer_s_checkpoints(tmp_path, staff):
     c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
-    assert c.put("/calls/a/checkpoint", json={"text": "running call, Paris"}, headers=auth("a")).status_code == 200  # the forgetting call's own
+    assert c.put("/calls/a/checkpoint", json={"text": "running call, Paris"}, headers=auth("a")).status_code == 200
     assert c.put("/calls/b/checkpoint", json={"text": "other customer"}, headers=auth("b")).status_code == 200
     assert [e["kind"] for e in recall(c, "a").json()["entries"]] == ["checkpoint"]
     assert c.delete("/customers/C1001/memory", headers=staff).json() == {"deleted": 1}
@@ -473,11 +467,11 @@ def test_a_checkpoint_put_after_the_customer_delete_is_refused_and_writes_no_row
     clock = Clock()
     c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=clock))
     assert c.delete("/customers/C1001/memory", headers=staff).json() == {"deleted": 0}
-    assert c.put("/calls/a/checkpoint", json={"text": "late write"}, headers=auth("a")).status_code == 409  # the forgetting call, in flight
+    assert c.put("/calls/a/checkpoint", json={"text": "late write"}, headers=auth("a")).status_code == 409
     assert c.put("/calls/b/checkpoint", json={"text": "another customer"}, headers=auth("b")).status_code == 200
     import sqlite3
     assert sqlite3.connect(tmp_path / "m.db").execute("SELECT COUNT(*) FROM checkpoints WHERE customer_id='C1001'").fetchone()[0] == 0
-    clock.t += timedelta(hours=2)  # the fence lapses: a later call of the same customer checkpoints again
+    clock.t += timedelta(hours=2)
     assert c.put("/calls/a/checkpoint", json={"text": "new call"}, headers=auth("a")).status_code == 200
 
 
@@ -510,14 +504,14 @@ def test_a_state_answer_with_no_tier_is_refused_recall(tmp_path):
 
 
 def test_memory_flag_on_does_not_open_recall_unless_call_state_says_its_flag_is_on(tmp_path, monkeypatch):
-    monkeypatch.setenv("SYNAPSE_VOICE_AS_STRONG", "1")  # memory's own switch is on
+    monkeypatch.setenv("SYNAPSE_VOICE_AS_STRONG", "1")
     cs = FakeCallState()
     c = TestClient(create_app(cs, str(tmp_path / "m.db"), now=Clock()))
-    assert recall(c, "v", "x").status_code == 403  # call-state (its flag off) says nothing: refuse, do not decide alone
+    assert recall(c, "v", "x").status_code == 403
     cs.extra = {"voice_as_strong": True}
-    assert recall(c, "v", "x").status_code == 200  # both agree: the demo switch works
+    assert recall(c, "v", "x").status_code == 200
     monkeypatch.delenv("SYNAPSE_VOICE_AS_STRONG")
-    assert recall(c, "v", "x").status_code == 403  # call-state on, memory off: refused too
+    assert recall(c, "v", "x").status_code == 403
 
 
 def _bad_token_cases():
@@ -552,7 +546,7 @@ def test_a_missing_or_malformed_bearer_is_a_call_refused_not_bad_token(env, head
     assert (r.status_code, r.json()) == (403, {"detail": "call refused"})
 
 
-CANARY = "zanzibarquokka"  # no digits: masking must not be what removes it
+CANARY = "zanzibarquokka"
 
 
 def _scan(root, needle=CANARY.encode()):
@@ -563,11 +557,11 @@ def _scan(root, needle=CANARY.encode()):
 def test_a_forget_leaves_no_text_in_the_raw_files(tmp_path, staff, route):
     data = tmp_path / "data"
     c = TestClient(create_app(FakeCallState(), str(data / "m.db"), now=Clock()))
-    save(c, "e", f"caller: my dog is called {CANARY}. " * 200)  # longer than a page: overflow pages too
+    save(c, "e", f"caller: my dog is called {CANARY}. " * 200)
     save(c, "e", f"The caller's dog {CANARY} was mentioned.", kind="summary")
     c.put("/calls/a/checkpoint", json={"text": f"caller: {CANARY} checkpoint"}, headers=auth("a"))
     save(c, "b", "another customer's call stays")
-    assert _scan(data)  # present before: a clean scan after means something
+    assert _scan(data)
     r = c.delete("/calls/a/memory", headers=auth("a")) if route == "call" else c.delete("/customers/C1001/memory", headers=staff)
     assert r.json() == {"deleted": 3}
     assert _scan(data) == [], "forgotten text left in the raw store files"
@@ -598,7 +592,7 @@ def test_the_first_start_clears_text_an_older_build_left(tmp_path, caplog):
     data = tmp_path / "data"
     data.mkdir()
     _old_store(data / "m.db")
-    assert _scan(data)  # the defect: zero rows, text still in the file
+    assert _scan(data)
     caplog.set_level("INFO", "synapse.memory")
     c = TestClient(create_app(FakeCallState(), str(data / "m.db"), now=Clock()))
     assert _scan(data) == [], "text an older build deleted is still in the raw store files"
@@ -606,7 +600,7 @@ def test_the_first_start_clears_text_an_older_build_left(tmp_path, caplog):
     logged = [r.getMessage() for r in caplog.records if r.name == "synapse.memory"]
     assert len(logged) == 1 and "cleared" in logged[0] and CANARY not in logged[0]
     caplog.clear()
-    create_app(FakeCallState(), str(data / "m.db"), now=Clock())  # a restart: the marker stops a second run
+    create_app(FakeCallState(), str(data / "m.db"), now=Clock())
     assert [r for r in caplog.records if r.name == "synapse.memory"] == []
 
 
@@ -615,18 +609,18 @@ def test_a_locked_store_starts_and_retries_the_clear_next_time(tmp_path, caplog,
     data = tmp_path / "data"
     data.mkdir()
     _old_store(data / "m.db")
-    with sqlite3.connect(data / "m.db") as db:  # the tables the upgrade adds take the write lock once, at the first start
+    with sqlite3.connect(data / "m.db") as db:
         for ddl in MEMORY_TABLES:
             db.execute(ddl)
     monkeypatch.setattr("synapse.memory.app.LOCK_WAIT", 0.1)
     other = sqlite3.connect(data / "m.db")
     other.execute("BEGIN")
-    other.execute("SELECT count(*) FROM checkpoints").fetchone()  # a reader in another process holds a shared lock
+    other.execute("SELECT count(*) FROM checkpoints").fetchone()
     caplog.set_level("INFO", "synapse.memory")
     c = TestClient(create_app(FakeCallState(), str(data / "m.db"), now=Clock()))
     other.rollback()
     other.close()
-    assert recall(c, "b", "stays").status_code == 200  # the service still serves
+    assert recall(c, "b", "stays").status_code == 200
     assert any("not done" in r.getMessage() for r in caplog.records)
     create_app(FakeCallState(), str(data / "m.db"), now=Clock())
     assert _scan(data) == []
@@ -637,14 +631,14 @@ def test_a_clear_past_its_deadline_rolls_back_and_the_service_starts(tmp_path, c
     data.mkdir()
     _old_store(data / "m.db")
     import sqlite3
-    with sqlite3.connect(data / "m.db") as db:  # enough rows that the statements reach the progress check
+    with sqlite3.connect(data / "m.db") as db:
         db.executemany("INSERT INTO mem(text,customer_id,kind,ts) VALUES(?,'C1002','summary','2026-01-01T00:00:00+00:00')",
                        [(f"summary number {i} of many",) for i in range(500)])
     monkeypatch.setattr("synapse.memory.app.CLEAR_DEADLINE", -1.0)
     caplog.set_level("INFO", "synapse.memory")
     c = TestClient(create_app(FakeCallState(), str(data / "m.db"), now=Clock()))
     assert any("SQLITE_INTERRUPT" in r.getMessage() for r in caplog.records)
-    with sqlite3.connect(data / "m.db") as db:  # the FTS5 option has its own commit: new forgets are clean already
+    with sqlite3.connect(data / "m.db") as db:
         assert db.execute("SELECT v FROM mem_config WHERE k='secure-delete'").fetchone() == (1,)
     assert recall(c, "b", "stays").json()["entries"][0]["text"] == "caller: another customer's call stays"
 

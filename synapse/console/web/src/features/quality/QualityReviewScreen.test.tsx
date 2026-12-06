@@ -75,7 +75,6 @@ describe('quality review', () => {
     expect((await screen.findByRole('button', { name: /Saving/ }))).toBeTruthy();
     expect((group('Tone').closest('fieldset'))?.disabled).toBe(true);
     await screen.findByText(/Scored by Sol Supervisor/);
-    // The server masked the comment; its copy wins over what was typed.
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on On policy' }).value).toBe('Card [number hidden] was read out');
     expect(group('Tone').closest('fieldset')?.disabled).toBe(false);
     expect(within(group('Verification respected')).getByRole('radio', { name: 'Partly' }).getAttribute('aria-checked')).toBe('true');

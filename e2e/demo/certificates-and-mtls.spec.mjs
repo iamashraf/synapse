@@ -1,10 +1,6 @@
-// Demo certificates-and-mtls (PL10): the local CA and every service certificate with their expiry, then a proof that a client with no certificate,
-// a certificate from another CA, a client that trusts another CA, and plain http are all refused.
-// Narrated, one seat: `operator` (terminal.mjs). Storyboard and owner steps: demos/certificates-and-mtls/README.md.
-// Screen 1 is read only (pki.py status prints names and dates, never key material). Screen 2 runs scripts/prove_mtls_compose.py: it starts ONLY the throwaway
-// compose project synapse-mtls-test (host ports 18803 and 18801, a scratch PKI in a temp folder) and tears down only that project; project `synapse` is never touched.
+// Demo certificates-and-mtls: the local CA and every service certificate with their expiry, then a proof that clients without a valid certificate, and plain http, are refused.
+// Screen 2 starts ONLY the throwaway compose project synapse-mtls-test and tears down only that project; project `synapse` is never touched.
 // Refuses without DEMO_CONFIRM=1 and DEMO_MTLS_PROOF_CONFIRM=1 (the proof starts containers). Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174.
-// Clips: scripts/demo_narration.sh certificates-and-mtls. Mux: node scripts/demo_narrated_mux.mjs $D $D/operator.webm $D/certificates-and-mtls-demo.mp4
 import { test, expect, CONSOLE, FIXTURES } from './lib.mjs';
 import { fixtureRunOk } from './narrate.mjs';
 import { PY, filmOperator } from './terminal.mjs';

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cspHeader, cspHeaderFor, cspMeta, cspMetaFor } from '../csp';
 
 // Deliberate pins: the gateway's hand-written policy (synapse/console/app.py) must match cspHeader.
-// Widening the policy fails here until the literals are updated on purpose, and the gateway track is told.
+// Widening the policy fails here until the literals are updated on purpose,.
 const HEADER =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' ws://call.localhost:9980; media-src 'self' blob:; worker-src 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
 const META = HEADER.replace(" frame-ancestors 'none';", '');

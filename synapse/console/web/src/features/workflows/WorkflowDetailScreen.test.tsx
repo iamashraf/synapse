@@ -45,7 +45,7 @@ describe('workflow detail: what it shows', () => {
   expect(screen.queryByRole('link', { name: 'Edit with assistant' })).toBeNull();
   cleanup();
   await open();
-  expect(screen.queryByRole('link', { name: 'Edit with assistant' })).toBeNull(); // a guardrail
+  expect(screen.queryByRole('link', { name: 'Edit with assistant' })).toBeNull();
 });
 
 it('shows the env pills, the draft, the versions newest first and the live note', async () => {
@@ -178,7 +178,7 @@ describe('workflow detail: each step sends the right request', () => {
     const user = userEvent.setup();
     await open();
     const o = fixtureControl.objects.find((x) => x.name === 'strict_bank');
-    if (o?.draft) o.draft.rev = 4; // someone saved meanwhile
+    if (o?.draft) o.draft.rev = 4;
     await user.click(screen.getByRole('button', { name: 'Publish' }));
     expect(await screen.findByText('Someone changed this.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
@@ -252,7 +252,7 @@ describe('workflow detail: each step sends the right request', () => {
     await open();
     setTransport(async (r) => {
       const answer = await workflowsLayer(r);
-      if (r.url.endsWith('/stepup') && answer?.ok) fixtureControl.grant = null; // the grant does not hold
+      if (r.url.endsWith('/stepup') && answer?.ok) fixtureControl.grant = null;
       return answer ?? fixtureTransport(r);
     });
     await choose(user, 'v2', 'Promote to live');

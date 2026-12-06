@@ -29,10 +29,9 @@ class Repl(cmd.Cmd):
     def __init__(self, ctx: Ctx, stdin=None, stdout=None):
         super().__init__(stdin=stdin, stdout=stdout or ctx.out)
         self.ctx = ctx
-        self.use_rawinput = stdin is None  # injected stdin: plain readline, prompt written to stdout
+        self.use_rawinput = stdin is None
 
     def _dispatch(self, argv: list[str]) -> None:
-        # argparse writes usage and --help to sys.stdout/stderr: point them at this session's streams
         with contextlib.redirect_stdout(self.stdout), contextlib.redirect_stderr(self.ctx.err):
             try:
                 rc = cli.main(argv, self.ctx)
@@ -67,19 +66,19 @@ class Repl(cmd.Cmd):
     do_quit = do_exit
 
     def do_EOF(self, arg: str) -> bool:
-        self.stdout.write("\n")  # ends the prompt line
+        self.stdout.write("\n")
         return True
 
     def cmdloop(self, intro=None) -> None:
         while True:
             try:
                 return super().cmdloop(intro)
-            except KeyboardInterrupt:  # cancels the line, not the session
+            except KeyboardInterrupt:
                 self.stdout.write("\n")
 
 
 def start(ctx: Ctx) -> int:
-    checks = run_checks(ctx)  # never fails the session
+    checks = run_checks(ctx)
     bad = [c for c in checks if c.status == "fail"]
     ctx.out.write(f"{len(checks)} checks, {len(bad)} failing\n")
     step = next_step(checks)

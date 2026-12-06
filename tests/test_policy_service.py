@@ -95,7 +95,7 @@ class Toy:
         @app.post("/lazy")
         def lazy():
             self.handled += 1
-            return {"ok": True}  # never asks the library
+            return {"ok": True}
 
         @app.get("/page")
         def page():
@@ -134,7 +134,7 @@ def test_route_key_finds_the_fully_matching_route_and_mounts(toy):
     app.mount("/sdk", FastAPI())
     scope = {"type": "http", "method": "POST", "path": "/things/7", "headers": [], "query_string": b""}
     assert route_key(app, scope) == "POST /things/{id}"
-    assert route_key(app, {**scope, "method": "GET"}) is None  # a path match with the wrong method is not FULL
+    assert route_key(app, {**scope, "method": "GET"}) is None
     assert route_key(app, {**scope, "path": "/sdk/x.js"}) == "MOUNT /sdk"
     assert route_key(app, {**scope, "path": "/zzz"}) is None
 
@@ -142,7 +142,7 @@ def test_route_key_finds_the_fully_matching_route_and_mounts(toy):
 def test_a_handler_that_never_decides_gets_a_500_not_a_200(toy):
     r = toy[2].post("/lazy")
     assert r.status_code == 500 and r.json() == {"detail": "no policy decision"}
-    assert toy[0].handled == 1  # the handler ran; only its answer was withheld
+    assert toy[0].handled == 1
 
 
 def test_a_handler_that_decides_allow_passes(toy):
@@ -157,11 +157,10 @@ def test_static_route_is_decided_by_the_guard_and_not_audited_on_allow(tmp_path)
     t, chain, client = build(tmp_path, port=PUBLIC_PORT, peer="browser")
     r = client.get("/page")
     assert r.status_code == 200 and r.json() == {"page": True}
-    assert rows(chain) == []  # page.read is audit_allow=False
+    assert rows(chain) == []
 
 
 def test_static_route_denied_on_the_wrong_listener_is_refused(tmp_path):
-    # no gate: the guard's own decision (rule PT2 is public only) must refuse a page request seen as internal
     t, chain, client = build(tmp_path, gate=False, peer="agent", port=INTERNAL_PORT)
     t.decider.decide_static = lambda scope, action: Decision(False, action, "P29", "wrong listener", "-")
     assert client.get("/page").status_code == 403
@@ -188,7 +187,7 @@ def test_listener_gate_refuses_when_port_and_peer_disagree(tmp_path, caplog):
 
 def test_listener_gate_unknown_port_is_404(tmp_path):
     assert build(tmp_path, port=9)[2].get("/healthz").status_code == 404
-    assert build(tmp_path, port=None)[2].get("/healthz").status_code == 404  # TestClient's own port 80
+    assert build(tmp_path, port=None)[2].get("/healthz").status_code == 404
 
 
 def test_listener_gate_closes_a_websocket_on_the_wrong_listener(tmp_path):
@@ -228,7 +227,6 @@ def _boom(*a, **k):
 
 @pytest.mark.parametrize("aud,status", [("capability", 200), ("memory", 403), ("knowledge", 403), ("caller", 403)])
 def test_lenient_decider_derives_identity_from_the_audience(tmp_path, aud, status):
-    # no peer, as under TestClient: identity comes from the verified audience; thing.write wants agent + capability
     t, _, client = build(tmp_path, peer=None, gate=False)
     assert client.post("/things/1", headers={"x-aud": aud}).status_code == status
 
@@ -245,7 +243,7 @@ def test_lenient_decider_with_no_audience_has_no_identity():
 def test_attempt_row_is_written_before_the_handler_body_runs(toy):
     t, chain, client = toy
     assert client.post("/things/1").status_code == 200
-    assert t.seen == ["attempt"]  # the only row when the body started
+    assert t.seen == ["attempt"]
     assert [r["kind"] for r in rows(chain)] == ["attempt", "outcome"]
 
 
@@ -266,7 +264,7 @@ def test_audit_unavailable_on_a_deny_leaves_the_deny_standing(toy, monkeypatch):
     t, chain, client = toy
     monkeypatch.setattr(chain, "write", _boom)
     r = client.get("/secret", headers={"x-aud": "memory"})
-    assert r.status_code == 403 and t.handled == 0  # not 503, not 200
+    assert r.status_code == 403 and t.handled == 0
 
 
 def test_outcome_failure_never_raises_and_marks_degraded(toy, monkeypatch, caplog):
@@ -389,7 +387,7 @@ def test_every_reason_the_library_and_the_guard_can_emit_is_a_registered_audit_r
     emitted |= {authorize(Subject(identity="agent", listener="public"), "thing.write", Resource("t"), ctx,
                           rules=TABLE + (Rule("D", frozenset({"thing.write"}), effect="deny"),), actions=ACT).reason}
     assert {"allowed", "denied by rule", "unknown action"} <= emitted and all(registered(r) for r in emitted)
-    assert registered("no policy decision")  # the guard's 500 detail
+    assert registered("no policy decision")
 
 
 def _parity_app():
@@ -418,7 +416,7 @@ def test_route_keys_are_the_same_set_and_the_same_per_request_as_piece_15s_polic
     from synapse.tls.asgi import _route_key, check_policy
     app = _parity_app()
     from synapse.policy.service import _app_keys
-    check_policy(app, {k: frozenset() for k in _app_keys(app)})  # no missing entry, no stale entry
+    check_policy(app, {k: frozenset() for k in _app_keys(app)})
     for scope in ({"type": "http", "method": "GET", "path": "/a/1"}, {"type": "http", "method": "POST", "path": "/a/1"},
                   {"type": "http", "method": "GET", "path": "/sub/x"}, {"type": "websocket", "path": "/ws"}):
         full = [r for r in app.routes if r.matches(scope)[0].name == "FULL"][0]
@@ -439,5 +437,5 @@ def test_an_outcome_row_with_no_earlier_decision_is_a_valid_p_err_row_on_the_rea
 def test_the_stand_ins_are_not_in_use():
     import synapse.audit.chain
     import synapse.policy.engine
-    assert synapse.audit.chain.__file__.endswith("synapse/audit/chain.py")  # a stand-in module has no __file__
+    assert synapse.audit.chain.__file__.endswith("synapse/audit/chain.py")
     assert synapse.policy.engine.__file__.endswith("synapse/policy/engine.py")

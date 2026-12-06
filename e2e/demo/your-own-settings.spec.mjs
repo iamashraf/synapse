@@ -1,10 +1,8 @@
-// Demo your-own-settings (PL03): a signed-in person's own Settings: theme, density, the password rules, and the lock after too many wrong current passwords.
+// Demo your-own-settings: a signed-in person's own Settings: theme, density, the password rules, and the lock after too many wrong current passwords.
 // Narrated, one seat: a fresh made-up supervisor (your-own-xxxxxx), created and activated off camera by demo-admin-1 through the console API, signed in off camera.
 // WHY FRESH: five wrong current passwords lock that user's sign-in bucket for 15 minutes (synapse/console/throttle.py), so a roster login must never be used.
 // Writes: one user (never deleted); the spec disables it at the end, off camera. The password is never shown or logged; only wrong, made-up text is typed on camera.
-// CURRENT product: Settings has the password panel and the Theme choice; Density is the Comfortable / Compact switch in the top bar (session only, never stored).
 // Refuses without DEMO_CONFIRM=1. No fixture dry run (it needs a real lock). Clips: scripts/demo_narration.sh your-own-settings.
-// Mux: node scripts/demo_narrated_mux.mjs $D $D/supervisor.webm $D/your-own-settings-demo.mp4
 import { request } from '@playwright/test';
 import { test, expect, signIn, CONSOLE } from './lib.mjs';
 import { narrator, loadLines } from './narrate.mjs';
@@ -14,7 +12,7 @@ import { freshName, strongPassword, createUser, activate, disableUser, loginAs }
 
 const ID = 'your-own-settings';
 const COVER = `document.addEventListener('DOMContentLoaded', () => { const c = document.createElement('div'); c.id = 'demo-card'; c.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#F2F4F1'; document.body.append(c); });`;
-const WRONG = 'not-my-password-1'; // made up, typed on camera into a password field
+const WRONG = 'not-my-password-1';
 
 test(`${ID} password rules, theme, density, and the lock after too many tries`, async ({ kase }) => {
   test.setTimeout(8 * 60 * 1000);
@@ -77,7 +75,7 @@ test(`${ID} password rules, theme, density, and the lock after too many tries`, 
       await expect(page.getByText('The current password is not correct. Check it and try again.')).toBeVisible();
       await kase.shot(page, '01-wrong');
       const say = n.say('again', { wait: false });
-      for (let i = 0; i < 5; i++) { // 5 failures lock the bucket; the sixth try is the locked one
+      for (let i = 0; i < 5; i++) {
         await save.click();
         await pause(page, 900);
       }

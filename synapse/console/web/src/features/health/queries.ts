@@ -33,12 +33,10 @@ export type WorstTurn = FleetHealth['worstTurns'][number];
 export const PERIODS = [1, 7, 30] as const;
 export type Period = (typeof PERIODS)[number];
 
-/** Defined here because src/api/endpoints.ts is shared. */
 const fleetEndpoint = (days: Period): Endpoint<'/api/health/fleet', never, FleetHealth> => ({
   key: `health-fleet-${String(days)}`, method: 'GET', path: '/api/health/fleet', parse: fleet, search: `days=${String(days)}`,
 });
 
-// The check is spelled out so a normal build drops the fixture import (scripts/check-dist.mjs).
 if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).healthLayer(r));
 
 export const useFleetHealth = (days: Period) => useQuery(apiQuery(fleetEndpoint(days)));

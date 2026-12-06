@@ -71,7 +71,7 @@ class FakeClient:
 
 def run(plan, cap, script=None, sleeps=None):
     clock, counter = Clock(), ttft.Counter(cap)
-    clock.t = 10.0  # request sent at t=10
+    clock.t = 10.0
     sleeps = [] if sleeps is None else sleeps
 
     async def sleep(s):
@@ -87,7 +87,6 @@ class Err(Exception):
         self.status_code = status
 
 
-# --- pure parts -----------------------------------------------------------------------------------------------------
 
 def test_percentile_is_nearest_rank():
     v = list(range(1, 11))
@@ -98,9 +97,9 @@ def test_plan_is_seeded_and_balanced():
     counts = {"baseline": 10, "think_off_low": 10, "effort_low": 10}
     a, b, c = ttft.make_plan(counts, 1), ttft.make_plan(counts, 1), ttft.make_plan(counts, 2)
     assert a == b and a != c and len(a) == 30
-    for r in range(10):  # every variant once per round
+    for r in range(10):
         assert sorted(n for rr, n in a if rr == r) == sorted(counts)
-    assert len({tuple(n for rr, n in a if rr == r) for r in range(10)}) > 1  # the order is shuffled per round
+    assert len({tuple(n for rr, n in a if rr == r) for r in range(10)}) > 1
 
 
 def test_uneven_counts_split_the_budget():
@@ -136,7 +135,6 @@ def test_default_set_fits_the_cap_with_spare():
     assert len(ttft.make_plan(ttft.parse_variants(None, 10))) == 60
 
 
-# --- cap and errors -------------------------------------------------------------------------------------------------
 
 def test_counter_never_exceeds_cap():
     c = ttft.Counter(3)
@@ -156,7 +154,7 @@ def test_run_stops_cleanly_at_the_cap():
 def test_transient_error_waits_60s_once_then_retries():
     plan = [(0, "baseline"), (1, "baseline")]
     samples, stop, counter, sleeps = run(plan, 80, script=[Err(503), TEXT])
-    assert sleeps == [60.0] and stop is None and counter.n == 3  # the retry counted as a request
+    assert sleeps == [60.0] and stop is None and counter.n == 3
     assert samples[0]["error"] == "Err [status 503]" and "error" not in samples[1]
 
 
@@ -176,7 +174,6 @@ def test_other_error_is_a_failed_sample_and_the_run_goes_on():
     assert samples[0]["error"] == "Err [status 400]" and "SECRET" not in json.dumps(samples)
 
 
-# --- timing and summary ---------------------------------------------------------------------------------------------
 
 def test_timings_come_from_the_scripted_stream():
     samples, _, _, _ = run([(0, "baseline")], 80, script=[TEXT])
@@ -204,7 +201,7 @@ def test_summary_math():
     m = ttft.summarise(rows)["v"]
     assert (m["n"], m["errors"], m["requests"]) == (4, 1, 5)
     assert m["cold_median"] == 2.0 and m["warm_median"] == pytest.approx(0.6)
-    assert m["p50"] == 0.6 and m["p95"] == 2.0  # nearest rank over [0.4, 0.6, 0.8, 2.0]
+    assert m["p50"] == 0.6 and m["p95"] == 2.0
     assert m["cache_read_total"] == 300 and m["cache_creation_total"] == 100 and m["mean_output_tokens"] == 10
     assert m["est_cost_per_call_usd"] == pytest.approx((4 * 1000 * 0.10 + 300 * 0.01 + 100 * 0.125 + 40 * 0.50) / 4 / 1e6)
     assert "v " in ttft.table({"v": m})
@@ -215,7 +212,6 @@ def test_dry_run_plan_text_shows_the_budget_split():
     assert "baseline" in t and "samples=4" in t and "planned requests 14 of cap 80" in t and "estimated cost" in t
 
 
-# --- the file -------------------------------------------------------------------------------------------------------
 
 def test_results_file_is_mode_600_dir_700_and_has_no_reply_text(tmp_path):
     samples = run([(0, "baseline")], 80)[0]
@@ -232,7 +228,6 @@ def test_results_file_is_never_overwritten(tmp_path):
         ttft.write_results(tmp_path, {}, now)
 
 
-# --- the real client path against a loopback fake -------------------------------------------------------------------
 
 def test_live_adapter_streams_to_loopback_with_settings_and_hook_counts(tmp_path):
     spec = importlib.util.spec_from_file_location("mft", ROOT / "scripts" / "measure_first_token.py")
@@ -245,7 +240,7 @@ def test_live_adapter_streams_to_loopback_with_settings_and_hook_counts(tmp_path
         counter = ttft.Counter(2)
         client = mft._Live("think_off_low_cache", counter, registry=registry)
         sample = asyncio.run(ttft.run_sample(client, v, "hello", "sys text", [{"name": "t", "description": "d", "input_schema": {"type": "object"}}]))
-        assert counter.n == 1 and len(fake.bodies) == 1  # the hook counted the one HTTP request
+        assert counter.n == 1 and len(fake.bodies) == 1
         b = fake.bodies[0]
         assert b["stream"] is True and b["max_tokens"] == 1024 and b["model"] == "claude-haiku-5-5"
         assert b["thinking"] == {"type": "disabled"} and b["output_config"] == {"effort": "low"}

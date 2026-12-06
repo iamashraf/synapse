@@ -198,7 +198,6 @@ function FeedbackForm({ agent, version }: { readonly agent: string; readonly ver
   const id = callId.trim().toLowerCase();
   const badId = id !== '' && !CALL_ID.test(id);
   const add = useMutation({
-    // The server is strict: an empty call id is left out, not sent as "".
     mutationFn: () => request(promptsEndpoints.feedback, { params: { agent, v: version }, body: { code, note: note.trim(), improve, ...(id === '' ? {} : { call_id: id }) } }),
     onSuccess: async () => {
       setNote(''); setImprove(false); setCallId(''); setTouched(false);

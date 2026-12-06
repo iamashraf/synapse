@@ -1,4 +1,4 @@
-"""Task 19: the agent sees its step goal as one system note at step entry, never in the instructions."""
+"""The agent sees its step goal as one system note at step entry, never in the instructions."""
 import asyncio
 from pathlib import Path
 
@@ -58,7 +58,7 @@ def test_moving_to_a_step_with_a_goal_adds_one_more_note(tmp_path):
     h.run("x")
     settle_posts(h)
     assert h.engine.view.step == "lost_card"
-    assert goal_notes(h) == [lines.step_goal_note(LOST_GOAL)]  # the handoff context carries no earlier system note
+    assert goal_notes(h) == [lines.step_goal_note(LOST_GOAL)]
     assert LOST_GOAL not in h.session.current_agent.instructions
 
 
@@ -67,7 +67,7 @@ def test_the_same_agent_moving_to_another_step_gets_that_steps_goal(tmp_path):
     h.run("hi")
     agent = h.session.current_agent
     h.runner.run(agent.use_step(agent._step.model_copy(update={"goal": "Another goal."})))
-    assert goal_notes(h) == [lines.step_goal_note("Another goal.")]  # the earlier step's goal is no longer in effect
+    assert goal_notes(h) == [lines.step_goal_note("Another goal.")]
 
 
 def test_a_step_without_a_goal_adds_no_note(tmp_path):
@@ -101,7 +101,7 @@ def test_an_agent_built_from_another_agents_context_drops_its_goal(tmp_path):
     h.run("hi")
     step = h.engine.agent_step("lost_card")
     assert step.goal == "" and goal_notes(h) == [lines.step_goal_note(FRONT_GOAL)]
-    async def swap():  # as flow_steps does when another agent serves the new step
+    async def swap():
         h.session.update_agent(LostCard(step=step, chat_ctx=h.session.current_agent.chat_ctx.copy()))
         await asyncio.sleep(0.1)
     h.runner.run(swap())

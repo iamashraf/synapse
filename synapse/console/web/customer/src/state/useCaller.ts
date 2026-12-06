@@ -69,7 +69,6 @@ export function useCaller(transport: CallerTransport): { state: State; actions: 
           try {
             await transport.start('call', s.line, toNumber);
           } catch (error) {
-            // The gateway cannot tell an unknown number from an outage, so both read as "line not available", never the down page.
             const code = error instanceof TransportError && (error.code === 'expired' || error.code === 'rate' || error.code === 'too_many_calls') ? error.code : 'bad_request';
             dispatch({ type: 'failed', code });
           }
@@ -115,7 +114,7 @@ export function useCaller(transport: CallerTransport): { state: State; actions: 
           return true;
         } catch (error) {
           if (error instanceof TransportError && error.code === 'expired') dispatch({ type: 'failed', code: 'expired' });
-          return false; // the dialog shows its own failure line
+          return false;
         }
       },
       async sendFeedback(rating, comment) {

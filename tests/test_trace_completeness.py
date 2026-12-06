@@ -32,7 +32,7 @@ def provider_into(mem):
 def exported(monkeypatch):
     mem = InMemorySpanExporter()
     provider = provider_into(mem)
-    use_moments(provider)  # the production hook; the global tracer is untouched
+    use_moments(provider)
     monkeypatch.setattr(flow_direct, "tracer", provider.get_tracer("livekit"))
     yield mem
     use_moments(None)
@@ -40,7 +40,7 @@ def exported(monkeypatch):
 
 def test_no_moment_span_without_use_moments():
     use_moments(None)
-    emit_span("handoff", {"synapse.handoff.to": "lost_card"}, CALL)  # no provider anywhere: a no-op, as it was in production
+    emit_span("handoff", {"synapse.handoff.to": "lost_card"}, CALL)
 
 
 def test_a_scripted_call_exports_every_moment_span(exported, tmp_path):
@@ -63,7 +63,7 @@ def test_a_scripted_call_exports_every_moment_span(exported, tmp_path):
     assert moved.attributes["synapse.flow.engine"] == "langgraph"
     for s in spans:
         if s.name == "turn.cost":
-            continue  # the worker's CallSpanProcessor stamps the call on it (see the pin test)
+            continue
         assert s.attributes.get("langfuse.session.id") == CALL, s.name
         assert set(s.attributes) <= ALLOWED, (s.name, set(s.attributes) - ALLOWED)
         assert "4821" not in repr(dict(s.attributes))

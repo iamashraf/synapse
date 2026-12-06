@@ -15,7 +15,7 @@ from test_provider_livekit import compat, ctx, drain, providers
 from synapse.providers.factory import make_async_sdk, make_livekit_llm
 from synapse.providers.logfilter import ErrorBodyFilter, install
 
-SENTINEL = "SENTINEL-BODY"  # what FakeOpenAI puts in every error body it sends
+SENTINEL = "SENTINEL-BODY"
 RETRIES = APIConnectOptions(max_retry=2, retry_interval=0.05, timeout=5.0)
 
 
@@ -32,7 +32,7 @@ def everything(exc: BaseException) -> str:
     out = []
     while exc is not None:
         out += [str(exc), repr(exc), getattr(exc, "body", None) and json.dumps(exc.body, default=str) or ""]
-        exc = exc.__cause__ or (None if exc.__suppress_context__ else exc.__context__)  # what a traceback prints
+        exc = exc.__cause__ or (None if exc.__suppress_context__ else exc.__context__)
     return "\n".join(out)
 
 
@@ -80,7 +80,7 @@ def test_the_body_is_in_no_log_no_exception_and_no_span(caplog, mem, livekit_tra
     from livekit.agents.telemetry import tracer as lk_tracer
     provider, exporter = mem
     lk_tracer.set_provider(provider)
-    caplog.set_level(logging.DEBUG)  # every logger, every level
+    caplog.set_level(logging.DEBUG)
     seen = []
 
     async def go(a, b):
@@ -91,7 +91,7 @@ def test_the_body_is_in_no_log_no_exception_and_no_span(caplog, mem, livekit_tra
                 await drain(model.chat(chat_ctx=ctx(), conn_options=RETRIES))
             except Exception as e:
                 seen.append(everything(e))
-        for status in (500, 400):  # our own adapter, a 5xx and a 4xx
+        for status in (500, 400):
             a.script[:] = [Status(status)]
             sdk = make_async_sdk("voice", registry=providers({"o": compat(a.base_url)}))
             try:
@@ -176,7 +176,7 @@ def test_anthropic_error_body_is_in_no_log_no_exception_and_no_span(kind, tmp_pa
         entry = {"kind": kind, "model": "claude-haiku-5-5"}
         if kind == "anthropic-key":
             entry |= {"secret_file": str(key), "base_url": srv.base_url}
-        else:  # the login reads its profile; only the host (and a credential the SDK needs to send) is pointed at the fake
+        else:
             redirect_anthropic(monkeypatch, srv.base_url)
         reg = providers({"a": entry})
 
@@ -281,9 +281,9 @@ def test_an_error_event_inside_a_200_stream_is_in_no_log_no_exception_and_no_spa
             await sdk.close()
         asyncio.run(go())
     assert hidden, "the stream raised, so the chain walk below looked at something"
-    for planted in PLANTED:  # not in __cause__, not in the hidden __context__, not in the printed traceback
+    for planted in PLANTED:
         assert planted not in "\n".join(hidden) and planted.replace(" ", "") not in "\n".join(hidden)
-    assert seen and "provider error: " in seen[0], seen  # the neutral anthropic create reads no stream: it may not raise at all
+    assert seen and "provider error: " in seen[0], seen
     text = "\n".join([*seen, caplog.text, spans_text(exporter), *(r.getMessage() for r in caplog.records)])
     for planted in PLANTED:
         assert planted not in text and planted.replace(" ", "") not in text
@@ -346,7 +346,7 @@ def test_the_call_start_ping_logs_the_exception_type_and_never_the_reply(caplog)
     with PlantedStatus(400) as srv:
         assert asyncio.run(pw.reachable(providers({"o": compat(srv.base_url)}))) is False
     (line,) = [r.getMessage() for r in caplog.records if "call-start check" in r.getMessage()]
-    assert line == "call-start check of entry o failed: ModelRejected"  # not "... failed: status 400", which is the exception's text
+    assert line == "call-start check of entry o failed: ModelRejected"
     assert not any(p in caplog.text for p in PLANTED)
 
 

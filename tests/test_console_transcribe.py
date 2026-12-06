@@ -17,7 +17,7 @@ URL = "/api/studio/chat/transcribe"
 
 
 def wav(seconds=1.0, rate=16000, channels=1, bits=16, fmt=1, loud=True):
-    data = (b"\x40\x1f" if loud else b"\x01\x00") * int(seconds * rate * channels)  # 8000 is speech level, 1 is room silence
+    data = (b"\x40\x1f" if loud else b"\x01\x00") * int(seconds * rate * channels)
     block = channels * bits // 8
     head = b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVE" + b"fmt " + struct.pack("<IHHIIHH", 16, fmt, channels, rate, rate * block, block, bits)
     return head + b"data" + struct.pack("<I", len(data)) + data
@@ -65,7 +65,7 @@ def test_admin_gets_the_local_whisper_text_and_nothing_is_sent_to_the_chat(world
     assert req.url.path == "/v1/audio/transcriptions"
     body = req.content
     assert b'name="model"\r\n\r\nwhisper-test' in body and b'name="response_format"\r\n\r\njson' in body
-    assert wav() in body  # the WAV goes as is, as the multipart file
+    assert wav() in body
     assert world.rows() == [("attempt", "ok"), ("ok", "200")]
 
 
@@ -114,12 +114,12 @@ def test_unconfigured_answers_503(tmp_path):
 
 @pytest.mark.parametrize("audio", [
     "not base64!!",
-    b64(b"RIFF" + b"\x00" * 60),                 # not a WAV
-    b64(wav(rate=48000)),                         # wrong rate
-    b64(wav(channels=2)),                         # stereo
-    b64(wav(bits=8)),                             # not 16 bit
-    b64(wav(fmt=3)),                              # float, not PCM
-    b64(wav()[:-10]),                             # data size does not match
+    b64(b"RIFF" + b"\x00" * 60),
+    b64(wav(rate=48000)),
+    b64(wav(channels=2)),
+    b64(wav(bits=8)),
+    b64(wav(fmt=3)),
+    b64(wav()[:-10]),
 ])
 def test_bad_audio_is_refused_before_whisper(world, audio):
     c = world.login()
@@ -211,7 +211,7 @@ def test_server_name_really_checks_the_stt_certificate_through_a_relay_name(tmp_
                 return type(e).__name__
 
     assert asyncio.run(run("egress")) == "add a step"
-    assert asyncio.run(run(None)) == "ApiError"  # localhost is not on the certificate: the handshake fails, a 503
+    assert asyncio.run(run(None)) == "ApiError"
 
 
 def test_config_from_env_is_off_until_the_url_is_set():
@@ -272,7 +272,7 @@ def test_one_transcription_at_a_time_across_the_console_so_live_calls_keep_whisp
         jar = lambda c: {**c.h, "Cookie": "; ".join(f"{k}={v}" for k, v in c.cookies.items())}
         first = asyncio.create_task(t.post(URL, headers=jar(a), json={"audio": b64(wav())}))
         await asyncio.sleep(0.05)
-        second = await asyncio.wait_for(t.post(URL, headers=jar(b), json={"audio": b64(wav())}), 5)  # no lock: both would wait
+        second = await asyncio.wait_for(t.post(URL, headers=jar(b), json={"audio": b64(wav())}), 5)
         gate.set()
         return (await first).status_code, second.status_code
     assert asyncio.run(run()) == (200, 429)
@@ -306,7 +306,7 @@ def test_past_the_deadline_is_a_503_and_frees_whisper_for_the_next_utterance(tmp
     c = w.login()
     r = c.post(URL, headers=c.h, json={"audio": b64(wav())})
     assert (r.status_code, r.json()["error"]["code"]) == (503, "dependency_down")
-    assert c.post(URL, headers=c.h, json={"audio": b64(wav())}).json() == {"text": "add a step"}  # not 429: the lock was released
+    assert c.post(URL, headers=c.h, json={"audio": b64(wav())}).json() == {"text": "add a step"}
 
 
 def test_each_transcription_opens_its_own_connection(world):
@@ -321,4 +321,4 @@ def test_the_whisper_client_waits_for_a_slow_handshake_and_a_cold_model():
     from synapse.console.transcribe_api import CONNECT, DEADLINE
     t = transcribe_config({"CONSOLE_STT_URL": "http://stt:8711/v1"}).client.timeout
     assert (t.connect, t.read) == (CONNECT, DEADLINE)
-    assert CONNECT >= 10 and DEADLINE >= 45  # live: a 2 s connect budget and a 20 s read both failed under host load
+    assert CONNECT >= 10 and DEADLINE >= 45

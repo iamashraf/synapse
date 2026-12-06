@@ -65,10 +65,10 @@ def test_default_voice_llm_kwargs_equal_todays_literal(monkeypatch):
     monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: seen["client"].append(no_http(kw)) or client)
     out = make_livekit_llm("voice", agent="front_door", registry=Providers(load_config(), env={}))
     assert out == "LLM"
-    assert seen["client"] == [{"max_retries": 0}]  # no key argument: the login profile is used
+    assert seen["client"] == [{"max_retries": 0}]
     assert seen["llm"] == [{"model": "claude-haiku-5-5", "max_tokens": 1024, "client": client,
                             "api_key": "unused-profile-auth"}]
-    assert type(client.messages).__name__ == "_RequestDefaults"  # the shipped providers file turns static caching on for voice
+    assert type(client.messages).__name__ == "_RequestDefaults"
 
 
 def test_caching_only_for_anthropic_kinds(monkeypatch):
@@ -76,7 +76,7 @@ def test_caching_only_for_anthropic_kinds(monkeypatch):
     monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: types.SimpleNamespace(messages=object()))
     reg = Providers(load_config(), env={})
     make_livekit_llm("voice", registry=reg, caching=True)
-    assert "caching" not in seen["llm"][0]  # the plugin's own ephemeral mode would mark messages; the proxy does the marking
+    assert "caching" not in seen["llm"][0]
     seen2 = []
     monkeypatch.setattr(lk_openai, "LLM", lambda **kw: seen2.append(kw) or "LLM")
     make_livekit_llm("voice", registry=providers({"o": compat("http://127.0.0.1:9/v1")}), caching=True)
@@ -160,8 +160,6 @@ def test_compat_entry_without_key_never_reads_openai_api_key_env(monkeypatch):
 
 
 def test_slow_stream_is_cut_by_the_connection_timeout_the_framework_passes():
-    # livekit-agents (inference/llm.py:686) sends timeout=conn_options.timeout on every request, over the client's own
-    # timeout: LLM_CONN.timeout (5 s) bounds a voice turn, and GuardedFallback.attempt_timeout bounds each fallback attempt
     async def go(srv):
         model = make_livekit_llm("voice", registry=providers({"o": compat(srv.base_url)}))
         with pytest.raises(APIError):
@@ -256,7 +254,7 @@ def test_summary_is_not_made_when_the_summariser_role_is_refused(monkeypatch):
     session = types.SimpleNamespace(userdata=types.SimpleNamespace(provider_report=report),
                                     history=types.SimpleNamespace(messages=lambda: [types.SimpleNamespace(role="user", text_content="hello")]))
     asyncio.run(save_call_memory(session, FakeMemory()))
-    assert saved == ["transcript"] and made == []  # the transcript still saves; no model request, no client
+    assert saved == ["transcript"] and made == []
 
 
 def test_anthropic_key_always_passes_a_base_url_so_the_environment_cannot_redirect_it(monkeypatch, tmp_path):
@@ -285,7 +283,7 @@ def sent_messages(monkeypatch, model, chat_ctx):
     fake = types.SimpleNamespace(messages=types.SimpleNamespace(create=create), _base_url=types.SimpleNamespace(netloc=b"x"))
     monkeypatch.setattr(anthropic, "AsyncAnthropic", lambda **kw: fake)
 
-    async def go():  # the plugin builds its objects on the running loop
+    async def go():
         out = make_livekit_llm("voice", registry=providers({"c": {"kind": "anthropic-login", "model": model}}))
         await drain(out.chat(chat_ctx=chat_ctx, conn_options=ONE_TRY))
     with pytest.raises(APIError):
@@ -296,13 +294,13 @@ def sent_messages(monkeypatch, model, chat_ctx):
 def after_a_say_line():
     c = llm.ChatContext.empty()
     c.add_message(role="user", content="hi")
-    c.add_message(role="assistant", content="One moment, transferring you.")  # session.say adds this and nothing follows
+    c.add_message(role="assistant", content="One moment, transferring you.")
     return c
 
 
 @pytest.mark.parametrize("model", ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-4-6", "claude-3-5-haiku-latest"])
 def test_every_claude_request_ends_on_a_user_turn_after_a_say_line(monkeypatch, model):
-    msgs = sent_messages(monkeypatch, model, after_a_say_line())  # the plugin alone adds the user turn for 4.6 only
+    msgs = sent_messages(monkeypatch, model, after_a_say_line())
     assert msgs[-1]["role"] == "user" and [m["role"] for m in msgs] == ["user", "assistant", "user"]
 
 

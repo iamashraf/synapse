@@ -26,20 +26,17 @@ ACTIVE = ([(f"demo-admin-{i}", ("admin",)) for i in (1, 2)] + [(f"demo-sup-{i}",
           + [(f"demo-agent-{i}", ("agent",)) for i in range(1, 9)]
           + [("demo-admin-sup", ("admin", "supervisor")), ("demo-agent-sup", ("agent", "supervisor"))])
 INVITED = [("demo-invite-sup", ("supervisor",)), ("demo-invite-agent", ("agent",))]
-TEAMS = ("Team Alpha", "Team Bravo", "Team Charlie")  # owned by demo-sup-1..3
+TEAMS = ("Team Alpha", "Team Bravo", "Team Charlie")
 TEAM_OF = {**{f"demo-sup-{i}": TEAMS[i - 1] for i in (1, 2, 3)}, **{f"demo-agent-{i}": TEAMS[(i - 1) // 3] for i in range(1, 9)},
            "demo-agent-sup": TEAMS[0]}
-OLD = ("demo-admin", "demo-supervisor")  # 8986f83 accounts: disabled, never re-enabled
-ADOPT = ("demo-agent-1", "demo-agent-2", "demo-agent-3")  # 8986f83 names that the roster reuses: unmarked ones are adopted
+OLD = ("demo-admin", "demo-supervisor")
+ADOPT = ("demo-agent-1", "demo-agent-2", "demo-agent-3")
 ACTOR = "seed"
 
 
 def posture() -> str | None:
     """The environment variable to blame when the demo posture is wrong, else None. The one check for seed, serve and enable.
 
-    shortcut: this reads the calling process's own environment, so `seed` run with demo variables against the data dir
-    of a server started without them is not caught here (serve refuses at its next start); upgrade by recording the
-    posture in the data dir when serve starts and checking that.
     """
     env = os.environ
     for var in ("SYNAPSE_DEMO_SEED", "CONSOLE_INSECURE_LOOPBACK_COOKIES"):
@@ -80,7 +77,7 @@ class _Acts:
 
     def res(self, name: str) -> str:
         uid = self.users.find(name)
-        return f"user:{self.users.get_any(uid).staff_id}" if uid else "user"  # a user not yet created has no staff id
+        return f"user:{self.users.get_any(uid).staff_id}" if uid else "user"
 
     def do(self, action: str, name: str, fn, reason: str):
         self.audit.write(ACTOR, action, self.res(name), "attempt", reason="ok")
@@ -89,10 +86,10 @@ class _Acts:
         except Exception:
             try:
                 self.audit.write(ACTOR, action, self.res(name), "failure", reason="change_failed")  # a closed code: never the exception's text
-            except Exception as e:  # the attempt row is on file; the caller reports the error it re-raises
+            except Exception as e:
                 print(f"the failure audit row was not written: {type(e).__name__}", file=sys.stderr)
             raise
-        self.done.add(name)  # made, even if the success row below fails
+        self.done.add(name)
         self.audit.write(ACTOR, action, self.res(name), "success", reason=reason)
         return out
 
@@ -142,15 +139,15 @@ def _seed(roster: Path, default: bool, rotate: bool, users: Users, audit) -> int
     if default:
         try:
             roster.parent.mkdir(mode=0o700, exist_ok=True)
-        except OSError as e:  # the container's working directory is not writable by the app user
+        except OSError as e:
             raise seedfile.SeedFileError(f"cannot create {roster.parent} ({type(e).__name__}); pass --out PATH to a writable file") from None
-    old = _parse(seedfile.read_text(roster)) if roster.exists() else None  # refuses a bad mode, owner or type before any user is touched
+    old = _parse(seedfile.read_text(roster)) if roster.exists() else None
     accounts = users.demo_accounts()
     marked = {n for _, n, _ in accounts}
     if old is None and not rotate and marked:
         enabled = {n for _, n, d in accounts if not d}
         whole = all(n in enabled and (n not in TEAM_OF or (users.team_of(users.find(n)) or (0, ""))[1] == TEAM_OF[n])
-                    for n, _ in ACTIVE + INVITED)  # a forgotten or half-seeded roster needs new credentials: not this path
+                    for n, _ in ACTIVE + INVITED)
         if whole:  # nothing to create or change: do not write credentials anywhere
             print("roster unchanged: every demo user exists, no credentials written (run seed --rotate for a new roster)")
             return 0
@@ -168,7 +165,7 @@ def _seed(roster: Path, default: bool, rotate: bool, users: Users, audit) -> int
         elif name in marked or adopt:
             state = "rotated" if name in marked else "adopted"
         else:
-            state = "existing"  # somebody else's account with a roster name: not touched, not marked
+            state = "existing"
         plan[name] = state
         if state == "existing":
             if name in marked and name in (old or {}):
@@ -177,14 +174,14 @@ def _seed(roster: Path, default: bool, rotate: bool, users: Users, audit) -> int
             secrets_by_name[name] = ("", new_invite_code()) if invited else (generate_password(name), "")
     acts, now = _Acts(users, audit), time.time()
 
-    def held() -> dict:  # what each account holds now: its new secret only once its change is made
+    def held() -> dict:
         return {n: secrets_by_name.get(n, ("", "")) if plan[n] == "existing" or n in acts.done
                 else (old or {}).get(n, ("", "")) if plan[n] == "rotated" else ("", "") for n in plan}
     seedfile.write_text_0600(roster, _render(users, held()))  # the file FIRST: a write that fails stops before any change
     try:
         _apply(acts, users, plan, secrets_by_name, marked, now)
         final = _render(users, secrets_by_name)
-        if final != seedfile.read_text(roster):  # new secrets, and staff ids and teams of accounts that did not exist at the first write
+        if final != seedfile.read_text(roster):
             seedfile.write_text_0600(roster, final)
     except Exception as e:  # say which kind, never what was in it
         try:
@@ -220,7 +217,7 @@ def _apply(acts: _Acts, users: Users, plan: dict, secrets_by_name: dict, marked:
                     users.reset_to_invited(uid)
                     users.invite(uid, now, code)
                 else:
-                    users.set_password(uid, pw)  # ends the account's sessions
+                    users.set_password(uid, pw)
                 users.mark_demo(uid)
                 users.enable(uid)
             acts.do("users.password_reset", name, redo, "password_reset")

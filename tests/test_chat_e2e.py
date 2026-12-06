@@ -30,7 +30,7 @@ class Chat:
         self.tasks, self.cs, self.reader = [], None, None
         self.listener = None
 
-    def start(self, new_process=True):  # new_process=False: only the reader is replaced (client and queue kept)
+    def start(self, new_process=True):
         async def go():
             if not new_process:
                 self.reader = ChatReader(self.cs, self.h.session, lambda w, t: self.queue.put_nowait((w, t)) or True,
@@ -39,12 +39,12 @@ class Chat:
                 return
             cs = CallStateClient(self.cid, self.app.state.calls[self.cid]["worker_token"], agent="lost_card", base_url=BASE,
                                  transport=httpx.ASGITransport(app=self.app))
-            if self.bind_sid:  # GAP workaround: record and transcript need a participant sid even on a chat call
+            if self.bind_sid:
                 cs.caller_sid = "PA_chat"
                 await cs.caller_joined("PA_chat")
             rec = await cs.get_record()
-            cs.seed_seq(rec)  # as entrypoint seeds the line numbering
-            consumed = int(rec.get("chat_consumed") or 0)  # as entrypoint seeds the reader
+            cs.seed_seq(rec)
+            consumed = int(rec.get("chat_consumed") or 0)
             queue = self.queue = asyncio.Queue(100)
 
             async def poster():
@@ -52,7 +52,7 @@ class Chat:
                     who, text = await queue.get()
                     await cs.transcript(who, text)
 
-            def on_item(e):  # as entrypoint's listener: every caller and agent message goes to the queue
+            def on_item(e):
                 if e.item.type == "message" and (text := e.item.text_content):
                     queue.put_nowait(("caller" if e.item.role == "user" else "agent", text))
             self.h.session.on("conversation_item_added", on_item)
@@ -84,7 +84,7 @@ class Chat:
         async def go():
             for _ in range(400):
                 if self.app.state.calls[self.cid]["chat_consumed"] >= upto:
-                    await asyncio.sleep(0.5)  # the poster drains its queue
+                    await asyncio.sleep(0.5)
                     return
                 await asyncio.sleep(0.05)
             raise AssertionError(f"not acked to {upto}")
@@ -111,35 +111,31 @@ def test_three_messages_transcript_replies_acks_restart_and_duplicate(chat):
     assert [(w, t) for w, _, t in rows] == [("caller", "hello there"), ("agent", "Hi, how can I help?"),
                                             ("caller", "what cards do I have"), ("agent", "You have a debit card."),
                                             ("caller", "thanks bye"), ("agent", "Goodbye.")]
-    assert [s for _, s, _ in rows] == [0, 1, 2, 3, 4, 5]  # the worker's own seq, one counter for both speakers
+    assert [s for _, s, _ in rows] == [0, 1, 2, 3, 4, 5]
     assert chat.app.state.calls[chat.cid]["chat_consumed"] == 3 and chat.reader.cursor == 3
 
-    chat.stop(new_process=False)  # a restart of the reader: cursor from the record's chat_consumed
+    chat.stop(new_process=False)
     fed = len(chat.h.llm.requests)
     chat.start(new_process=False)
     assert chat.reader.cursor == 3
     chat.h.runner.run(asyncio.sleep(1))
-    assert len(chat.h.llm.requests) == fed and len(chat.transcript()) == 6  # nothing re-fed, nothing re-recorded
+    assert len(chat.h.llm.requests) == fed and len(chat.transcript()) == 6
 
-    chat.send("one more")  # a new message after the restart is read from after the acked id
+    chat.send("one more")
     chat.wait_acked(4)
     assert chat.transcript()[6][::2] == ("caller", "one more")
 
-    # the same event id again (the poll answers it twice): ignored, not fed, not recorded, not acked past itself
     chat.h.runner.run(chat.reader.handle({"id": 4, "text": "one more", "ts": "t", "channel": "chat"}))
     assert len([r for r in chat.transcript() if r[2] == "one more"]) == 1
     assert chat.app.state.calls[chat.cid]["chat_consumed"] == 4
 
 
-# A 4-digit fragment is a leak unless it sits inside a random id or number: a hex-char neighbour on either side
-# (32-hex call ids, item_<12 hex> ids, digits of a longer number) or a preceding "." (fractional part of a float
-# timestamp). "_", "x", a following "." and non-hex letters do NOT exclude, so "item_4821", "4821.0", "x4821" are caught.
 def leaks_fragment(body, frag):
     return re.search(r"(?<![0-9a-f.])" + re.escape(frag) + r"(?![0-9a-f])", body) is not None
 
 
 def leaks(body, secret):
-    return leaks_fragment(body, secret) if len(secret) <= 4 else secret in body  # full secrets: plain substring
+    return leaks_fragment(body, secret) if len(secret) <= 4 else secret in body
 
 
 def assert_no_bare_fragments(body):
@@ -206,7 +202,7 @@ def test_transcript_seq_continues_after_a_worker_process_restart(chat):
 
 
 def test_after_the_switch_worker_requests_need_the_voice_callers_sid(tmp_path, monkeypatch):
-    """Pins today's behaviour (c0 SHOULD): once a chat call is chat+voice, call-state's check_caller applies, but nobody
+    """Once a chat call is chat+voice, call-state's check_caller applies, but nobody
     has been reported yet (the voice leg's joiner is reported when it joins). Until then the reader's transcript posts
     and the worker's record read are refused 409, so those lines are lost while the reader's cursor still acks."""
     from session_harness import FakeDispatcher
@@ -215,14 +211,14 @@ def test_after_the_switch_worker_requests_need_the_voice_callers_sid(tmp_path, m
     cs = CallStateClient(c.cid, c.app.state.calls[c.cid]["worker_token"], agent="lost_card", base_url=BASE,
                          transport=httpx.ASGITransport(app=c.app))
     run = c.h.runner.run
-    assert run(cs.transcript("caller", "typed before")) == 0  # a chat call needs no sid
+    assert run(cs.transcript("caller", "typed before")) == 0
     r = run(c.h.http.post(f"/calls/{c.cid}/voice-leg", headers={"X-Keypad-Token": c.call["keypad_token"]}))
     assert r.status_code == 200 and c.app.state.calls[c.cid]["channel"] == "chat+voice"
-    assert run(cs.transcript("caller", "typed in the gap", origin="chat")) is None  # 409 caller not joined: the line is lost
+    assert run(cs.transcript("caller", "typed in the gap", origin="chat")) is None
     with pytest.raises(httpx.HTTPStatusError) as e:
         run(cs.get_record())
     assert e.value.response.status_code == 409
-    cs.caller_sid = "PA_voice"  # what the worker's participant_connected report does
+    cs.caller_sid = "PA_voice"
     run(cs.caller_joined("PA_voice"))
     assert run(cs.transcript("caller", "spoken after the join", origin="voice")) is not None and run(cs.get_record())
     assert [l["text"] for l in c.app.state.calls[c.cid]["transcript"]] == ["typed before", "spoken after the join"]
@@ -244,7 +240,7 @@ def test_ending_the_chat_stops_the_real_reader_within_a_second(tmp_path):
     reader hands over to on_ended (the entrypoint's job end) instead of polling on."""
     c = Chat(tmp_path)
     c.start()
-    c.stop()  # the fixture's own reader: this test runs one with on_ended
+    c.stop()
     ended = asyncio.Event()
 
     async def on_ended():
@@ -254,13 +250,13 @@ def test_ending_the_chat_stops_the_real_reader_within_a_second(tmp_path):
         cs = CallStateClient(c.cid, c.app.state.calls[c.cid]["worker_token"], agent="lost_card", base_url=BASE,
                              transport=httpx.ASGITransport(app=c.app))
         task = asyncio.create_task(ChatReader(cs, c.h.session, lambda w, t: True, on_ended=on_ended).run())
-        await asyncio.sleep(0.5)  # parked in the long-poll
+        await asyncio.sleep(0.5)
         assert not ended.is_set()
         t = asyncio.get_running_loop().time()
         r = await c.h.http.post(f"/calls/{c.cid}/end", headers={"X-Keypad-Token": c.call["keypad_token"]})
         assert r.status_code == 200
         await asyncio.wait_for(ended.wait(), 3)
         assert asyncio.get_running_loop().time() - t < 1.0
-        await asyncio.wait_for(task, 1)  # the reader has returned
+        await asyncio.wait_for(task, 1)
         await cs.aclose()
     c.h.runner.run(go())

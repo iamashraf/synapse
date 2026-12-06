@@ -52,13 +52,12 @@ def openai_client(url: str, agent: str | None = None):
     import httpx2
     import openai
     tls = agent_tls(agent) if agent and identities_on() else ClientTls.from_env()
-    # max_retries=0: the framework retries (agent.SPEECH_CONN), as the plugin's own client does for plain http
     return openai.AsyncClient(base_url=url, api_key="local", max_retries=0,
                               http_client=httpx2.AsyncClient(verify=tls.context(), timeout=10.0))
 
 
 # Per-agent client identities. SYNAPSE_AGENT_IDENTITIES=off (default): every worker call presents TLS_CLIENT_DIR's `agent`
-# certificate, as before. on: each call presents the active agent's certificate from <SYNAPSE_AGENT_TLS_BASE>/<identity>, and a
+# certificate. on: each call presents the active agent's certificate from <SYNAPSE_AGENT_TLS_BASE>/<identity>, and a
 # missing or expired one is an error, never a fall back to `agent`.
 AGENT_TLS_BASE = "/run/synapse/tls/clients"
 
@@ -85,7 +84,7 @@ def agent_tls(label: str, env=os.environ) -> ClientTls:
     name = agent_identity(label)
     try:
         return ClientTls(Path(env.get("SYNAPSE_AGENT_TLS_BASE", AGENT_TLS_BASE)) / name)
-    except ValueError:  # the loader's message names a path: say only which identity
+    except ValueError:
         raise AgentIdentityUnavailable(f"client certificate of {name} is missing or not valid") from None
 
 
@@ -129,7 +128,7 @@ def select_agent(transport, label: str) -> None:
 def retarget_tts(tts, url: str, label: str) -> None:
     """Point the session's speech client at the active agent's certificate (a no-op when switched off or plain http). A
     certificate that cannot be used leaves no client at all, so synthesis fails like any speech outage."""
-    inner = getattr(tts, "_wrapped_tts", tts)  # StreamAdapter wraps the openai TTS
+    inner = getattr(tts, "_wrapped_tts", tts)
     if not identities_on() or not _check(url) or not hasattr(inner, "_client"):
         return
     try:

@@ -58,14 +58,13 @@ def validity(data: bytes) -> tuple[int, int]:
             text = data.decode("ascii")
             start = text.index("-----BEGIN CERTIFICATE-----")
             data = ssl.PEM_cert_to_DER_cert(text[start:text.index("-----END CERTIFICATE-----", start) + 25])
-        # DER from here on; a PEM body that decodes to nothing falls out as a truncated read below
         s, e, nxt = _expect(data, 0, len(data), 0x30, 0)
         if nxt != len(data):
             raise ValueError("trailing bytes")
-        s, e, _ = _expect(data, s, e, 0x30, 1)  # tbsCertificate
+        s, e, _ = _expect(data, s, e, 0x30, 1)
         if s < e and data[s] == 0xA0:
             s = _tlv(data, s, e, 2)[3]
-        for tag in (0x02, 0x30, 0x30):  # serial, signature, issuer
+        for tag in (0x02, 0x30, 0x30):
             s = _expect(data, s, e, tag, 2)[2]
         vs, ve, _ = _expect(data, s, e, 0x30, 2)
         not_before, p = _time(data, vs, ve, 3)

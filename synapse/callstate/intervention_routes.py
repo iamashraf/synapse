@@ -9,12 +9,12 @@ Effects: lock sets the call's guard lock (the one every action already obeys). E
 the room. Coach stores a code the worker adds, once, to the assistant's next turn. Flag and redirect are recorded and shown on
 the supervisor wall; neither moves the call. A coach note during an open review or a wait for a person is refused, never queued."""
 import logging
-from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path as PathParam, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from synapse.versioned import iso_z
 from synapse.callstate import hitl
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
@@ -69,7 +69,7 @@ def router(ctx: Ctx, *, end_call, remove_caller, waiting) -> APIRouter:
     auth = staff_auth(ctx)
 
     def at() -> str:
-        return datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return iso_z(ctx.wall())
 
     def event(call, kind: str, data: dict) -> None:
         ctx.store.add_events([{"call_id": call["id"], "trace_id": call.get("trace_id"), "at": at(), "kind": kind, "data": data,

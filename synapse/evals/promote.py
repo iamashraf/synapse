@@ -16,15 +16,20 @@ from synapse.prompts.states import Change, change_state, record_gate
 RESULTS = Path(__file__).resolve().parents[2] / "results" / "evals"
 
 
+def write_report(results_dir: Path, name: str, report: GateReport) -> None:
+    """results_dir/<name>-<UTC stamp>.json, mode 600; never overwrites an existing report."""
+    results_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    fd = os.open(results_dir / f"{name}-{stamp}.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(report.model_dump(), f, indent=2)
+
+
 def promote(client: ClaudeClient, agent: str, candidate: str, *, held_out: bool, red_team: bool,
             root: Path = PROMPTS_ROOT, results_dir: Path = RESULTS, record_only: bool = False) -> tuple[GateReport, Change | None]:
     """record_only: a promote decision is kept on the candidate for a person to release in the console (Prompts)."""
     report = gate(client, agent, candidate, held_out=held_out, red_team=red_team, root=root)
-    results_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    fd = os.open(results_dir / f"gate-{agent}-{candidate}-{stamp}.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(report.model_dump(), f, indent=2)
+    write_report(results_dir, f"gate-{agent}-{candidate}", report)
     if report.decision == "promote" and record_only:
         return report, record_gate(agent, candidate, report.model_dump(), root=root)
     if report.decision == "promote":

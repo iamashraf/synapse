@@ -1,4 +1,9 @@
-"""The fixed list of supervisor interventions: plain data, no livekit import. Coach notes are written here, never by a model."""
+"""The fixed list of supervisor interventions: plain data, no livekit import. Coach notes are written here, never by a model.
+The desk's request bodies are here too, so the console and call-state validate them with one definition."""
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+
 KINDS = ("coach", "redirect", "lock", "end", "flag")
 
 COACH_NOTES: dict[str, str] = {
@@ -24,6 +29,35 @@ HANDBACK_MOODS: dict[str, str] = {
     "upset": "The caller was upset: be brief and kind.",
     "confused": "The caller was confused: use short, plain steps.",
 }
+
+
+class HandBack(BaseModel):  # the closed hand-back summary: codes only, nothing typed reaches the assistant
+    model_config = ConfigDict(extra="forbid", strict=True)
+    disposition: Literal[HANDBACK_DISPOSITIONS]  # type: ignore[valid-type]
+    done: list[Literal[tuple(HANDBACK_TOPICS)]] = Field(default_factory=list, max_length=len(HANDBACK_TOPICS))  # type: ignore[valid-type]
+    todo: list[Literal[tuple(HANDBACK_TOPICS)]] = Field(default_factory=list, max_length=len(HANDBACK_TOPICS))  # type: ignore[valid-type]
+    mood: Literal[tuple(HANDBACK_MOODS)]  # type: ignore[valid-type]
+    identity_checked: StrictBool
+
+
+class Presence(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    state: str = Field(max_length=16)
+    reason: str | None = Field(None, max_length=16)
+    display_name: str | None = Field(None, max_length=64)
+    team: str | None = Field(None, max_length=32)
+    skills: list[str] | None = Field(None, max_length=8)
+
+
+class Page(BaseModel):  # the desk page's id, minted per page load: optional, a page built before it sends no body
+    model_config = ConfigDict(extra="forbid")
+    page: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
+
+
+class RoutingMode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: StrictInt = Field(ge=0, le=2)  # 0 today's pick, 1 rules, 2 scored
+    version: StrictInt = Field(ge=0)  # the version the caller read; a stale one is a 409
 
 
 def handback_note(summary: dict) -> str | None:

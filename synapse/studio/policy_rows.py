@@ -1,7 +1,7 @@
-"""The studio permission rows (plan 36 P50 to P62), added to the production table without touching it.
+"""The studio permission rows (P50 to P62), added to the production table without touching it.
 
 `RULES` and `ACTIONS` here are the production rows plus these. Pass them to `authorize(..., rules=RULES, actions=ACTIONS)`
-or use `decide`. P63 (`call.view_flow`, `flow.view_stats`) is written by piece 33 Task 9, which owns those actions."""
+or use `decide`."""
 
 from synapse.policy import rules as production
 from synapse.policy.engine import authorize, check_rules, policy_sha256 as _sha

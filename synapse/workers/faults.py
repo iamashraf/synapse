@@ -19,7 +19,7 @@ from synapse.workers.lines import STT_DOWN_TEXT, TTS_DOWN_TEXT
 
 log = logging.getLogger(__name__)
 
-TTS_DOWN_WAV = Path(__file__).parent / "audio" / "tts_down.wav"  # recorded with the stack's own voice (plan Task 6)
+TTS_DOWN_WAV = Path(__file__).parent / "audio" / "tts_down.wav"  # recorded with the stack's own voice (scripts/record_tts_down.py)
 
 
 def tts_down_wav(voice: str) -> Path:

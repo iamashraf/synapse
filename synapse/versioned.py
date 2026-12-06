@@ -2,12 +2,16 @@
 and the transition record. Bodies were moved unchanged from synapse/prompts."""
 import contextlib
 import os
+import re
 import tempfile
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
+
+STATES = ("candidate", "active", "retired", "rejected")  # a version's lifecycle in every registry
+VERSION = re.compile(r"v[0-9]{3}")  # a version name; not \d: that also matches non-ASCII digits
 
 
 def utcnow() -> datetime:
@@ -30,6 +34,11 @@ def write_atomic(path: Path, data: bytes) -> None:
 
 def stamp(now: Callable[[], datetime]) -> str:
     return now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def iso_z(t: float | None) -> str | None:
+    """An epoch time as stamp() writes it; None stays None."""
+    return None if t is None else stamp(lambda: datetime.fromtimestamp(t, UTC))
 
 
 def no_duplicate_keys(pairs: list) -> dict:

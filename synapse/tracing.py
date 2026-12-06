@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
 
+from synapse.ids import HEX32 as _CALL_ID_RE
 from synapse.providers.secrets import secret_from_env
 from synapse.tls.clients import _check
 from livekit.agents.telemetry.pii import is_pii_attribute
@@ -30,7 +31,6 @@ AGENT_KEY = "langfuse.observation.metadata.agent"
 AGENT_HEADER = "X-Synapse-Agent"
 _CALL_PATH = re.compile(r"/(?:staff/)?calls/([0-9a-f]{32})(?:/|$)")
 _TRACE_ID_RE, _SPAN_ID_RE = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{16}")
-_CALL_ID_RE = re.compile(r"[0-9a-f]{32}")  # what call-state's create_call generates (token_hex(16))
 CALL_AUTHED = "synapse.call_authed"  # scope key: the call id a valid credential bound to, set by the service once it matched
 
 # Transcript-bearing keys that is_pii_attribute() does not cover (checked against livekit trace_types.py):

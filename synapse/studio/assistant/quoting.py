@@ -75,5 +75,5 @@ def render_tool_result(tool: str, data: Any) -> str:
 
 
 def system_preamble(prompt: str) -> str:
-    """The registry prompt (Task 6) and the guard's rule about <untrusted> data."""
+    """The registry prompt and the guard's rule about <untrusted> data."""
     return f"{prompt}\n\n{PREAMBLE}"

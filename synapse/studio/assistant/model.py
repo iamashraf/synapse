@@ -11,7 +11,7 @@ from dataclasses import replace
 
 from synapse.evals.client import MODEL, BudgetExceeded
 from synapse.providers.capabilities import ASSISTANT_DEFAULT, ASSISTANT_MODELS
-from synapse.providers.errors import ModelRejected, ModelUnavailable
+from synapse.providers.errors import ModelRejected
 from synapse.studio.assistant.worker import ClaudeForced, ModelReply, NoKeyError
 from synapse.usage import UsageLedger
 

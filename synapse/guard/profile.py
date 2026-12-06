@@ -27,7 +27,7 @@ def at_least_as_strict(a: Profile, b: Profile) -> bool:
 
 
 class MaxSentencesCheck:
-    """Piece 7 sentence check: releases the first N sentences and drops the rest."""
+    """Sentence check: releases the first N sentences and drops the rest."""
 
     def __init__(self, n: int):
         self._left = n

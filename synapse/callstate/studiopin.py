@@ -1,4 +1,4 @@
-"""Studio agents pinned on a call (piece 35 Tasks 1, 2, 6, cut down).
+"""Studio agents pinned on a call.
 
 A studio flow locks each studio agent it names (`agent:<name>` plus its tools). When the bundle is loaded, every such
 agent is copied out of the verified bundle into a plain record: its definition, its tool bodies, the sha256 of the prompt
@@ -8,7 +8,6 @@ studio agent (AgentView); the worker rebuilds the prompt and must get the same s
 from collections.abc import Mapping
 
 from synapse import specialists
-from synapse.policy.agent_view import AgentView  # noqa: F401  (re-exported for call-state)
 from synapse.studio import catalogue
 from synapse.studio.activeset import ActiveSet
 from synapse.studio.compose import compose_studio

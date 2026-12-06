@@ -3,11 +3,12 @@
 An invite code is shown once, in the create response, and nowhere else: not stored, logged or audited.
 """
 import re
-from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict
+
+from synapse.versioned import iso_z
 
 from . import authz
 from .auth import Subject, _ctx, audit, require
@@ -99,10 +100,6 @@ class RolesBody(BaseModel):
     roles: list[str]
 
 
-def _ts(t: float) -> str:
-    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def _can(me: User, target: User, status: str) -> list[str]:
     if not authz.controls(me.all_roles, target.all_roles) or target.id == me.id:
         return []
@@ -117,8 +114,8 @@ def _item(ctx, me: User, target: User, status: str, created: float) -> dict:
     exp = ctx.users.invite_expiry(target.id) if status == "invited" else None
     return {"id": str(target.id), "staff_id": target.staff_id, "name": target.name, "role": target.role,
             "roles": list(target.all_roles), "status": status, "disabled": status == "disabled",
-            "must_change_password": target.must_change_password, "created_at": _ts(created),
-            "invite_expires_at": _ts(exp) if exp else None, "team": _team(ctx.users.team_of(target.id)), "can": _can(me, target, status)}
+            "must_change_password": target.must_change_password, "created_at": iso_z(created),
+            "invite_expires_at": iso_z(exp) if exp else None, "team": _team(ctx.users.team_of(target.id)), "can": _can(me, target, status)}
 
 
 def _one(ctx, me: User, uid: int) -> dict:
@@ -196,7 +193,7 @@ def build_router() -> APIRouter:
         _done(ctx, who, "users.create", f"user:{t.staff_id}", "user_created")
         code, exp = ctx.users.invite(t.id, ctx.sessions.clock())
         _done(ctx, who, "invites.create", f"user:{t.staff_id}", "invite_created")
-        return {"user": _one(ctx, who.user, t.id), "invite": {"code": code, "expires_at": _ts(exp)}}
+        return {"user": _one(ctx, who.user, t.id), "invite": {"code": code, "expires_at": iso_z(exp)}}
 
     def change(request, who, raw, action, need):
         """The shared front of disable / enable / roles: visible target, hierarchy, attempt row."""

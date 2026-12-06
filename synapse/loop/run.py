@@ -19,7 +19,7 @@ from synapse.evals.gepa import denied
 from synapse.evals.gate import gate, measure_tokens
 from synapse.evals.harness import Outcome
 from synapse.loop.proposer import Proposer
-from synapse.prompts.registry import PROMPTS_ROOT, load_registry, load_version, read_raw, system_prompt
+from synapse.prompts.registry import PROMPTS_ROOT, load_registry, read_raw, system_prompt
 from synapse.prompts.states import (Change, add_candidate, change_state, record_gate, record_lineage, record_measurement, rollback,
                                     token_input_sha256)
 from synapse.sim.grade import SCENARIO_TOKENS_EST, ScenarioResult, SetResult, grade, grade_set

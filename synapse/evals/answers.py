@@ -4,7 +4,7 @@
 tool rounds and KnowledgeCheck), with the model and the search injected, so every test runs on fakes. 5a's `converse`
 never runs the worker's `llm_node`, which is why this runner exists.
 
-Rules taken as ideas, not copied code: the metric list and the correct-refusal reading follow the plan (piece 8c, Task 4);
+Rules taken as ideas, not copied code: the metric list and the correct-refusal reading follow the plan;
 a judge outage is ungraded, never a pass or a fail (5a's four outcomes).
 """
 import asyncio
@@ -14,7 +14,7 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import date
 from types import SimpleNamespace
 
@@ -40,8 +40,8 @@ from synapse.workers.common import guard_turn
 from synapse.workers.output import MaskCheck, SentenceBuffer, checked_text
 
 MAX_ROUNDS = 3   # model calls in one reply: the first, then up to two after a search
-TOKEN_TARGET_P50 = 3000       # starting value; piece 8c Task 5 sets it from a measured run
-LATENCY_TARGET_P50_MS = 2500  # starting value; Task 5 sets it
+TOKEN_TARGET_P50 = 3000       # starting value; set it from a measured run
+LATENCY_TARGET_P50_MS = 2500  # starting value; set it from a measured run
 PRODUCT_PREFIXES = ("current-account-", "savings-", "credit-card-", "personal-loan", "mortgage-", "arranged-overdraft", "offers-", "premier-")
 REFUSED = {"refused_in_code", "replaced", "transferred"}   # a correct refusal when the question has no answer
 RELEASED = {"cited", "partial"}

@@ -13,10 +13,9 @@ from typing import Generic, TypeVar
 
 from synapse.studio.approval import ApprovalRow
 from synapse.studio.blocks.common import NAME, VERSION, canonical_json, version_sha
-from synapse.versioned import utcnow
+from synapse.versioned import STATES, utcnow
 
 KINDS = ("tool", "guardrail", "policy", "template", "agent", "flow", "binding")
-STATES = ("candidate", "active", "retired", "rejected")
 MAX_BODY_BYTES = 64 * 1024
 MAX_PAGE = 100
 _CURSOR = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -535,7 +534,7 @@ class Store:
                 "SELECT kind, name FROM drafts UNION SELECT kind, name FROM versions ORDER BY kind, name")]
 
     def record_impact_seen(self, kind: str, name: str, version: str, user: str) -> None:
-        """Set by piece 36's impact route when an approver has viewed which flows share this agent."""
+        """Set by the impact route when an approver has viewed which flows share this agent."""
         _check(kind, name, version)
         with self._lock:
             self._db.execute("INSERT OR IGNORE INTO impact_seen VALUES (?,?,?,?,?)", (kind, name, version, user, self._now()))

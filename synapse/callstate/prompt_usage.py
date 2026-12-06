@@ -9,25 +9,15 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
+from synapse.versioned import VERSION as _VERSION
+from synapse.ids import HEX32 as _CALL_ID
+from synapse.callstate.refusals import tail
 from synapse.callstate.store import END_REASONS
 from synapse.prompts.registry import prompt_pin
 
 TAIL_BYTES = 4_000_000  # shortcut: the newest 4 MB of AUDIT_LOG only; older calls drop out of the counts. Upgrade: a per-version index
 EXAMPLES = 5
-_CALL_ID = re.compile(r"[0-9a-f]{32}")
 _NAME = re.compile(r"[a-z][a-z_]{0,31}")
-_VERSION = re.compile(r"v[0-9]{3}")
-
-
-def _tail(path: Path) -> bytes:
-    try:
-        with Path(path).open("rb") as f:
-            start = max(0, f.seek(0, 2) - TAIL_BYTES)
-            f.seek(max(0, start - 1))
-            data = f.read()
-    except FileNotFoundError:
-        return b""
-    return data.partition(b"\n")[2] if start else data  # read one byte early, so only a cut line is dropped
 
 
 def running(prompts_root: Path) -> dict[str, str]:
@@ -47,7 +37,7 @@ def read_prompt_usage(path: Path, prompts_root: Path, ended_reason: Callable[[st
                       handled: Callable[[str], bool], call_id: str | None = None) -> dict:
     """call_id: only that call's rows (the call page's "Prompts used")."""
     per: dict[tuple[str, str], dict] = {}
-    for line in _tail(path).splitlines():
+    for line in tail(path, TAIL_BYTES).splitlines():
         try:
             row = json.loads(line)
         except ValueError:

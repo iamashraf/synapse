@@ -1,4 +1,4 @@
-"""Agent definition: bounded text plus grants. Nothing here is a prompt; the composer builds the prompt (Task 10)."""
+"""Agent definition: bounded text plus grants. Nothing here is a prompt; the composer builds the prompt."""
 import re
 from dataclasses import dataclass
 from typing import Annotated, Mapping, Set
@@ -11,7 +11,6 @@ from synapse.studio import catalogue
 from synapse.studio.blocks.common import BlockIssue, Strict, Text, Tier, check_text, tier_at_least
 from synapse.studio.blocks.tool import ToolDef, check_grants
 
-# Piece 4c's synapse.providers.roles.STUDIO_ROLES is not merged; replace this constant with it when it is.
 STUDIO_ROLES = frozenset({"voice.studio"})
 _MENU = re.compile(r"[a-z][a-z, ]{2,59}")
 _MENU_CHARS = re.compile(r"[a-z, ]*")
@@ -69,7 +68,7 @@ class AgentDef(Strict):
 
 @dataclass(frozen=True)
 class Directory:
-    """What validation needs from the world; built by ActiveSet (Task 11) or by tests."""
+    """What validation needs from the world; built by ActiveSet or by tests."""
     tools: Mapping[str, ToolDef]
     guardrails: Set[str]
     policies: Set[str]

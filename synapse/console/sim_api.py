@@ -21,9 +21,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from .auth import Subject, audit, require
 from .errors import ApiError
 from .throttle import RateLimit
+from synapse.ids import HEX32 as CALL_ID
 
 log = logging.getLogger("synapse.console")
-CALL_ID = re.compile(r"[0-9a-f]{32}")
 TOKEN = re.compile(r"[A-Za-z0-9_-]{16,128}")
 MAX_BODY = 16384
 SECRET_KEYS = frozenset({"keypad_token", "worker_token", "token"})

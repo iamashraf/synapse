@@ -1,6 +1,6 @@
 """Reviewer CLI, run inside the knowledge container: `python -m synapse.knowledge.review list|show|mark|export`.
 
-Prints JSON. An unknown answer id prints a message on stderr and exits 1. Piece 21 adds a staff endpoint on the same AnswerLog."""
+Prints JSON. An unknown answer id prints a message on stderr and exits 1. The staff endpoint POST /answers/{id}/review uses the same AnswerLog."""
 import argparse
 import json
 import os

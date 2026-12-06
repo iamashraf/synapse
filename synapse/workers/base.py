@@ -220,8 +220,8 @@ def timed_tool(fn):
             try:
                 deps = args[0].userdata if args and hasattr(args[0], "userdata") else self.session.userdata
                 deps.evidence.tool(fn.__name__, time.perf_counter() - started)
-            except Exception:
-                pass
+            except Exception as e:  # evidence never costs the tool call
+                log.debug("tool %s: evidence not recorded: %s", fn.__name__, type(e).__name__)
     return run
 
 
@@ -300,7 +300,7 @@ class SynapseAgent(Agent):
         resumed: a replacement agent for a call whose agent was lost; chat_ctx holds the note built from the record.
         step: the flow step this agent serves; its tools are the step's list (plus `transfer` for a handoff edge).
         humans: add the request_human tool (a caller can ask for a person); off by default."""
-        # instructions= lets a marked test (and piece 10) grade a candidate version without activating it
+        # instructions= lets a marked test grade a candidate version without activating it
         # id= is the label, so the handoff item names the agent the registry and call-state know
         humans = humans or (step is not None and "handoff_human" in step.on)  # a person edge needs the tool even with the flag off: its failure says "unavailable"
         self._base_instructions = (system_prompt(self.label).text if instructions is None else instructions) + studio_teams(step)
@@ -356,7 +356,7 @@ class SynapseAgent(Agent):
                                                         extra={"step_goal": True}))
 
     def make_checks(self) -> list[SentenceCheck]:
-        """The checks on each sentence the model says, in order; new instances for every reply. Piece 8b adds its citation gate here."""
+        """The checks on each sentence the model says, in order; new instances for every reply."""
         return [MaskCheck()]
 
     async def llm_node(self, chat_ctx, tools, model_settings):

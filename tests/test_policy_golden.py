@@ -73,9 +73,3 @@ def test_library_decisions_match_what_the_legacy_routes_answered(entry):
     status, reason = decide(entry)
     assert status == entry["status"]
     assert reason == entry.get("detail", entry.get("reason"))
-
-
-def test_calls_module_functions_equal_callstate_policy_reexports():
-    import synapse.callstate.policy as old
-    import synapse.policy.calls as new
-    assert all(getattr(old, n) is getattr(new, n) for n in ("handoff_refusal", "joined_refusal", "action_refusal", "pending_refusal"))

@@ -16,7 +16,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, field_validator
 
-from synapse.interventions import COACH_NOTES, HANDBACK_DISPOSITIONS, HANDBACK_MOODS, HANDBACK_TOPICS
+from synapse.ids import HEX32 as CALL_ID
+from synapse.interventions import COACH_NOTES, HandBack, Page, Presence, RoutingMode
 
 from . import masking
 from .auth import Subject, audit, require
@@ -28,7 +29,6 @@ from .throttle import RateLimit
 log = logging.getLogger("synapse.console")
 EID = re.compile(r"[0-9a-f]{12}")  # call-state's escalation id: secrets.token_hex(6)
 ACTION = "desk.handle"
-CALL_ID = re.compile(r"[0-9a-f]{32}")
 QID = r"^[a-z0-9_-]{1,32}$"  # call-state's queue id shape
 TRANSFER = "agent.transfer"
 UNKNOWN = "The transfer result is not known. Trying again is safe: it never moves the call twice."
@@ -36,24 +36,10 @@ SENT = {"ReadTimeout", "ReadError", "RemoteProtocolError", "json", "shape"}  # C
 NOT_NOW = "This call cannot be transferred right now."  # the transfer routes' words for any other refusal: call-state's never travel on
 
 
-class Presence(BaseModel):  # the same fields and limits as call-state's
-    model_config = ConfigDict(extra="forbid")
-    state: str = Field(max_length=16)
-    reason: str | None = Field(None, max_length=16)
-    display_name: str | None = Field(None, max_length=64)
-    team: str | None = Field(None, max_length=32)
-    skills: list[str] | None = Field(None, max_length=8)
-
-
 class HeartbeatOut(BaseModel):  # the web reads the presence from this reply; anything else upstream adds is dropped
     ok: bool
     presence: Literal["ready", "not_ready", "offline", "reserved", "on_call", "wrap_up"] | None
     reason: str | None
-
-
-class Page(BaseModel):  # the desk page's id (call-state's shape); optional: a page built before it sends no body
-    model_config = ConfigDict(extra="forbid")
-    page: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
 
 
 class Wrapup(BaseModel):
@@ -190,26 +176,11 @@ class Coach(BaseModel):
     code: Literal[tuple(COACH_NOTES)]  # type: ignore[valid-type]  the fixed list; no free text reaches the model
 
 
-class HandBack(BaseModel):  # call-state's closed hand-back summary: codes only, nothing typed reaches the assistant
-    model_config = ConfigDict(extra="forbid", strict=True)
-    disposition: Literal[HANDBACK_DISPOSITIONS]  # type: ignore[valid-type]
-    done: list[Literal[tuple(HANDBACK_TOPICS)]] = Field(default_factory=list, max_length=len(HANDBACK_TOPICS))  # type: ignore[valid-type]
-    todo: list[Literal[tuple(HANDBACK_TOPICS)]] = Field(default_factory=list, max_length=len(HANDBACK_TOPICS))  # type: ignore[valid-type]
-    mood: Literal[tuple(HANDBACK_MOODS)]  # type: ignore[valid-type]
-    identity_checked: StrictBool
-
-
 class Correct(BaseModel):
     model_config = ConfigDict(extra="forbid")
     field: Literal["card"]  # the one captured field a person may correct today: the pending action's card
     value: str = Field(pattern=r"^card-[0-9]{1,2}$")
     current: str = Field(pattern=r"^card-[0-9]{1,2}$")  # the card the person saw: a changed one is refused
-
-
-class RoutingMode(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    mode: StrictInt = Field(ge=0, le=2)  # 0 today's pick, 1 rules, 2 scored
-    version: StrictInt = Field(ge=0)  # the version read with the mode
 
 
 def build_router(calls: CallsConfig) -> APIRouter:

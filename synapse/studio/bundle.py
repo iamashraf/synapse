@@ -15,7 +15,7 @@ import shutil
 import time
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -133,12 +133,6 @@ def locks_check(locks: dict, aset: ActiveSet) -> list:
 
 def _mac(key: bytes, m: dict) -> str:
     return hmac.new(key, canonical_json({k: v for k, v in m.items() if k != "mac"}), hashlib.sha256).hexdigest()
-
-
-def _manifest_dict(m: Manifest) -> dict:
-    d = asdict(m)
-    d["disabled"], d["active"], d["files"] = list(m.disabled), list(m.active), dict(m.files)
-    return d
 
 
 def _kill_mac(key: bytes, rec: dict) -> str:

@@ -1,6 +1,6 @@
 """What a flow may name: tools, fixed-line ids and runnable actions. Plain data, no worker import.
 
-Task 6 checks the catalogue against the agent classes and the line texts, so it cannot drift from the code."""
+A test checks the catalogue against the agent classes and the line texts, so it cannot drift from the code."""
 from dataclasses import dataclass
 
 from synapse import specialists

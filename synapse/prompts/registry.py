@@ -5,17 +5,14 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
-
 from synapse.providers.legacy import LEGACY_MODEL  # noqa: F401  (re-exported)
 from synapse.prompts.render import frozen_sections, render
-from synapse.versioned import Transition, _Strict
+from synapse.versioned import STATES, Transition, _Strict
+from synapse.versioned import VERSION as _VERSION
 from synapse.versioned import no_duplicate_keys as _no_duplicate_keys
 
 PROMPTS_ROOT = Path(__file__).resolve().parents[2] / "prompts"
-STATES = ("candidate", "active", "retired", "rejected")
 _AGENT = re.compile(r"[a-z][a-z_]{0,31}")
-_VERSION = re.compile(r"v[0-9]{3}")  # not \d: that also matches non-ASCII digits
 
 
 @dataclass(frozen=True)

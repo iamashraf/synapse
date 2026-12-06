@@ -1,4 +1,4 @@
-"""Staff routes for a human agent (piece 22, T7): presence, offers, accept, decline, wrap-up. Mounted only when
+"""Staff routes for a human agent: presence, offers, accept, decline, wrap-up. Mounted only when
 ESCALATION_HUMANS=1. X-Staff-Token proves the gateway; X-Staff-User names the signed-in console user the gateway vouches for."""
 import asyncio
 import logging
@@ -9,14 +9,15 @@ import threading
 import time
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
-from typing import Literal
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field
 
+from synapse.versioned import iso_z
+from synapse.ids import HEX32 as CALL_ID
 from synapse.audit.row import AuditEvent, SubjectRef, scan
 from synapse.callstate import flowstate, hitl, staff_monitor
 from synapse.callstate.chat_routes import _ROLE
@@ -30,7 +31,7 @@ from synapse.escalation.model import DISPOSITIONS, OPEN_STATES, MediaUnavailable
 from synapse.escalation.store import EscalationStore, EscalationUnavailable
 from synapse.flow.machine import Refused as FlowRefused
 from synapse.guard import mask_display
-from synapse.interventions import HANDBACK_DISPOSITIONS, HANDBACK_MOODS, HANDBACK_TOPICS
+from synapse.interventions import HandBack, Page, Presence, RoutingMode
 from synapse.knowledge.escalation import KnowledgeAttachment
 from synapse.callstate.staff_listen import WATCH, Denied, Monitors
 from synapse.livekit_grants import AGENT_PREFIX, agent_aside_token, agent_token
@@ -97,22 +98,11 @@ class _Claimed(Exception):
     """Another supervisor took the call inside the claim lease (hitl.take): rolls the take-over's transaction back."""
 
 
-class HandBack(BaseModel):
-    """The structured hand-back: closed codes only (synapse/interventions.py); nothing typed reaches the assistant."""
-    model_config = ConfigDict(extra="forbid", strict=True)
-    disposition: Literal[HANDBACK_DISPOSITIONS]  # type: ignore[valid-type]
-    done: list[Literal[tuple(HANDBACK_TOPICS)]] = Field(default_factory=list, max_length=len(HANDBACK_TOPICS))  # type: ignore[valid-type]
-    todo: list[Literal[tuple(HANDBACK_TOPICS)]] = Field(default_factory=list, max_length=len(HANDBACK_TOPICS))  # type: ignore[valid-type]
-    mood: Literal[tuple(HANDBACK_MOODS)]  # type: ignore[valid-type]
-    identity_checked: bool
-
-
 class MonitorBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mode: str = Field(max_length=16)
 
 
-CALL_ID = re.compile(r"[0-9a-f]{32}")
 
 
 class Refused(HTTPException):
@@ -121,10 +111,6 @@ class Refused(HTTPException):
     def __init__(self, code: str, audit_reason: str | None = None):
         super().__init__(ERRORS[code][0], code)
         self.audit_reason = audit_reason or AUDIT_REASON.get(code, "invalid request")
-
-
-def _iso(t: float | None) -> str | None:
-    return None if t is None else datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def reason_of(e: BaseException) -> str:
@@ -183,21 +169,6 @@ class WorkerMedia(BaseModel):
     event: str = Field(pattern=r"^(?:track_published|participant_left)$")
 
 
-class Presence(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    state: str = Field(max_length=16)
-    reason: str | None = Field(None, max_length=16)
-    display_name: str | None = Field(None, max_length=64)
-    team: str | None = Field(None, max_length=32)
-    skills: list[str] | None = Field(None, max_length=8)
-
-
-class RoutingMode(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    mode: StrictInt = Field(ge=0, le=2)  # 0 today's pick, 1 rules, 2 scored
-    version: StrictInt = Field(ge=0)  # the version the caller read; a stale one is a 409
-
-
 _TIER_LABEL = {"unverified": "not verified", "voice_verified": "verified: voice", "strong_verified": "verified: keypad"}
 _WHY = {"asked_for_person": "The caller asked for a person.", "complaint": "The caller has a complaint.",
         "cannot_help": "The assistant could not help the caller."}
@@ -217,11 +188,6 @@ class Escalate(BaseModel):
     trigger: Trigger  # closed lists: no caller text reaches the store or the console through these
     reason: Reason
     attachment: KnowledgeAttachment | None = None  # typed and extra=forbid: no numeric leaf or free key reaches the store
-
-
-class Page(BaseModel):  # the desk page's id, minted per page load: optional, a page built before it sends no body
-    model_config = ConfigDict(extra="forbid")
-    page: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
 
 
 class Wrapup(BaseModel):
@@ -253,7 +219,7 @@ class _Sink:
         self.store, self.wall = store, wall
 
     def append(self, call_id, kind, payload):
-        at = datetime.fromtimestamp(self.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        at = iso_z(self.wall())
         self.store.add_events([{"call_id": call_id or "-", "trace_id": None, "at": at, "kind": kind, "data": payload}])
         return self.store.conn.execute("SELECT MAX(seq) FROM call_events").fetchone()[0]
 
@@ -551,7 +517,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             when = at if took else e.accepted_at or e.queued_at if yours or taken else e.queued_at  # a lapsed connect: the row's queue time
             nxt = eng.store.transfer_of(e.eid) if yours and e.outcome == "transferred" else None
             return {"call": e.call_id[-4:], "channel": "chat" if e.kind == "chat" else "voice", "line": line if isinstance(line, str) else None,
-                    "at": _iso(when),
+                    "at": iso_z(when),
                     "seconds": round(e.ended_at - start) if yours and e.ended_at and start and e.ended_at >= start else None,  # a lost call's length is not this person's
                     "state": "live" if yours and e.state in OPEN_STATES else "ended",  # a row someone else holds now is over for this person
                     "disposition": e.outcome if yours and e.outcome in DISPOSITIONS else None,  # the engine writes other text there too

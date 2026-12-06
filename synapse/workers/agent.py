@@ -137,7 +137,7 @@ def fixed_line_say(session, staff=None, wait: float = TRANSFER_WAIT):
 
 
 def turn_handling() -> TurnHandlingOptions:
-    """The conversation-quality starting values (plan, "Starting values"); Task 7 measures them. SPEECH_ENDPOINT* change
+    """The conversation-quality starting values (plan, "Starting values"); measure them before changing. SPEECH_ENDPOINT* change
     the delays and opt in to the library's dynamic mode; unset, the dict is exactly the fixed 0.3 / 2.5."""
     s = pace.settings()
     return TurnHandlingOptions(
@@ -624,7 +624,7 @@ async def entrypoint(ctx: JobContext):
                     cue_state.step(call_id, generated or text)  # the agent's "say your PIN" opens the window the caller's pieces are masked under (guard_turn steps the caller's lines)
                 except Exception as e:
                     log.warning("call %s: cue step failed: %s", call_id, type(e).__name__)
-        if item.type == "message":  # timings only, never the text; Task 7 reads these lines
+        if item.type == "message":  # timings only, never the text
             log_turn_metrics(item, call_id, ctx.proc.userdata.get("synapse_agent", specialists.FRONT_DOOR), failed, timed)
         if item.type == "message" and item.role == "assistant" and _running():  # off the reply path; finish() cancels it
             c = asyncio.create_task(checkpointer.maybe())

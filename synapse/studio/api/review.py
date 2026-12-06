@@ -1,4 +1,4 @@
-"""Review routes (plan 36 Task 5). Only the owner shell co-sign is here: `scripts/studio.sh cosign` posts to it as
+"""Review routes. Only the owner shell co-sign is here: `scripts/studio.sh cosign` posts to it as
 identity owner-cli. The signer is the configured owner (STUDIO_OWNER_OS_USER), never a name from the body."""
 from typing import Literal
 

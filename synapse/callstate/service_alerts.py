@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from synapse.versioned import iso_z
 from synapse.callstate.limits import env_setting
 
 
@@ -38,19 +39,7 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
-        return cls(agent_misses=env_setting("ALERT_AGENT_MISSES", "3", int, 1),
-                   agent_join_s=env_setting("ALERT_AGENT_JOIN_SECONDS", "30", float, 1),
-                   first_audio_s=env_setting("ALERT_FIRST_AUDIO_SECONDS", "8", float, 0.1),
-                   latency_turns=env_setting("ALERT_LATENCY_TURNS", "5", int, 1),
-                   latency_window_s=env_setting("ALERT_LATENCY_WINDOW_SECONDS", "600", float, 1),
-                   queue_waiting=env_setting("ALERT_QUEUE_WAITING", "5", int, 1),
-                   observer_quiet_s=env_setting("ALERT_OBSERVER_QUIET_SECONDS", "120", float, 1),
-                   clear_s=env_setting("ALERT_CLEAR_SECONDS", "60", float, 0),
-                   connector_reports=env_setting("ALERT_CONNECTOR_REPORTS", "10", int, 1),
-                   connector_fail_ratio=env_setting("ALERT_CONNECTOR_FAIL_RATIO", "0.5", float, 0.01),
-                   connector_window_s=env_setting("ALERT_CONNECTOR_WINDOW_SECONDS", "600", float, 1),
-                   export_age_s=env_setting("ALERT_TOOLS_EXPORT_SECONDS", "120", float, 1),
-                   knowledge_down=env_setting("ALERT_KNOWLEDGE_DOWN", "3", int, 1))
+        return cls(agent_misses=env_setting("ALERT_AGENT_MISSES", "3", int, 1))  # the rest keep their defaults
 
 
 class AgentStarts:
@@ -232,10 +221,6 @@ def facts(s: Settings, starts: AgentStarts, calls: list[dict], queued: Iterable[
                  studio_shadowed=bool(studio.get("shadowed")), knowledge_down=down, **tools)
 
 
-def _iso(t: float) -> str:
-    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 @dataclass
 class _Open:
     raised_at: float
@@ -266,7 +251,7 @@ class Tracker:
                         del self._open[kind]
             return [{"id": hashlib.sha256(f"service.{kind}.{o.raised_at}".encode()).hexdigest()[:32], "kind": kind,
                      "call_id": None, "caller_label": None, "line": None, "detail_code": o.detail,
-                     "raised_at": _iso(o.raised_at), "waited_seconds": None}
+                     "raised_at": iso_z(o.raised_at), "waited_seconds": None}
                     for kind, o in sorted(self._open.items(), key=lambda kv: kv[1].raised_at, reverse=True)]
 
 

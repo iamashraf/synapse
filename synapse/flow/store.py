@@ -23,13 +23,12 @@ from synapse.flow.lock import flow_lock, locked
 from synapse.flow.model import FLOW_ID
 from synapse.flow.validate import Issue, validate
 from synapse.prompts.registry import PROMPTS_ROOT
-from synapse.versioned import Transition, _Strict, no_duplicate_keys, stamp, utcnow, write_atomic
+from synapse.versioned import STATES, Transition, _Strict, no_duplicate_keys, stamp, utcnow, write_atomic
+from synapse.versioned import VERSION as _VERSION
 
 FLOWS_ROOT = Path(__file__).resolve().parents[2] / "flows"
-STATES = ("candidate", "active", "retired", "rejected")
 ENTRYPOINTS = "entrypoints.json"
 ZERO = "0" * 64
-_VERSION = re.compile(r"v[0-9]{3}")  # not \d: that also matches non-ASCII digits
 _ACTOR = re.compile(r"[A-Za-z0-9_.@-]{1,64}")
 _CHANNEL = re.compile(r"[a-z][a-z_]{0,15}")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")

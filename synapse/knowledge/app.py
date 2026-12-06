@@ -22,6 +22,7 @@ from opentelemetry import trace
 from opentelemetry.propagate import extract
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from synapse.ids import HEX32 as ANSWER_ID
 from synapse.bodylimit import BodyLimit
 from synapse.guard import mask_display
 from synapse.knowledge import search
@@ -44,7 +45,6 @@ PURGE_EVERY = 24 * 3600.0   # seconds between purges of answer records older tha
 MAX_TOKEN = 256
 MIN_READ_TOKEN = 32
 LIST_CAP = 100   # the most rows one GET /answers returns
-ANSWER_ID = re.compile(r"[0-9a-f]{32}")
 CALL_ID = r"^[A-Za-z0-9_-]{1,64}$"
 REVIEW_PATH = re.compile(r"/answers/[^/]+/review")
 VERIFIED_STATES = {"verified", "voice_verified", "strong_verified"}

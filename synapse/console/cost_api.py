@@ -8,19 +8,18 @@ A role with no price shows cost_usd null and priced false ("unpriced"), never 0.
 """
 import json
 import os
-import re
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
+from synapse.ids import HEX32 as CALL_ID
 from synapse.usage import hit_rate
 
 from .auth import Subject, require
 from .errors import ApiError
 
-CALL_ID = re.compile(r"[0-9a-f]{32}")
 Role = Literal["voice", "summariser", "observer", "supervisor", "eval.judge", "builder"]
 ROLES = Role.__args__
 MAX_BYTES = 16 * 1024 * 1024  # the newest this much of the file is read; older rows drop out (rotate the file before this matters)

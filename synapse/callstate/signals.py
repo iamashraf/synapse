@@ -2,11 +2,12 @@
 masked here as a transcript line is. Each post is its own row, so the call keeps its reading history; the alert reads the newest per name.
 
 The route policy (P36) names the observer identity alone, so the route itself holds no credential."""
-from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from synapse.versioned import iso_z
 
 from .ctx import Ctx
 from .scores import Score
@@ -38,7 +39,7 @@ def router(ctx: Ctx) -> APIRouter:
         call = ctx.fresh(call_id)  # 404 for an unknown call
         if call["state"] == "ended":
             raise HTTPException(409, "call ended")
-        at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        at = iso_z(ctx.wall())
         # final=False: every number run is withheld (a reason needs none), and the call's transcript cue window is not stepped
         reason = mask(body.reason, (call.get("keypad_token", ""), call.get("worker_token", "")), final=False)
         ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.signal",

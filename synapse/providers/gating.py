@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from synapse.prompts.registry import PROMPTS_ROOT, gated_models, load_registry
+from synapse.prompts.registry import gated_models, load_registry
 
 if TYPE_CHECKING:
     from synapse.providers.registry import Providers

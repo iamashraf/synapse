@@ -1,8 +1,8 @@
 """Enrolled voiceprint templates: embeddings only, never audio. No method returns a template or a score's inputs.
 
 On disk the store is one sealed file (AES-256-GCM, see seal.py) holding JSON of customer ID -> 256 floats. The key is
-read from a file (never an environment value). Both files must be mode 600. Enrolment (Task 5) uses
-`VoicePrints(templates).save(path, key)` and `read_key_file(path)`."""
+read from a file (never an environment value). Both files must be mode 600. Enrolment uses
+`VoicePrints.enrol` and `read_key_file(path)`."""
 import contextlib
 import fcntl
 import json

@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from flow_registry_fixtures import v002_flows
-from synapse.callstate import policy
+from synapse.policy import calls as policy
 from synapse.callstate.customer_refs import ref_of
 from synapse.callstate.app import FLOW_ROUTES, INTERNAL_ROUTES, create_app
 from synapse.flow.catalogue import DEFAULT

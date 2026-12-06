@@ -4,15 +4,12 @@ The prompt text does not change, so nothing is compared with a parent: the check
 token count is measured on it, and the registry keeps the verdict in model_gates. The active version stays active.
 The judge is the eval.judge role, never the subject: a model does not grade itself."""
 import argparse
-import json
-import os
 import sys
-from datetime import UTC, datetime
 from pathlib import Path
 
 from synapse.evals.client import ClaudeClient
 from synapse.evals.gate import GateReport, grade, measure_tokens
-from synapse.evals.promote import RESULTS
+from synapse.evals.promote import RESULTS, write_report
 from synapse.prompts.registry import (PROMPTS_ROOT, check_names, compose, load_registry, read_bytes, read_shared,
                                       sha256_hex, system_sha256)
 from synapse.prompts.states import Change, record_model_gate, token_input_sha256
@@ -106,11 +103,7 @@ def regate(client: ClaudeClient, agent: str, *, held_out: bool, red_team: bool, 
                         checks_report=checks_report, tokens_ok=tokens_ok, held_out=held_out, red_team=red_team,
                         decision=decision, reasons=reasons, cases=cases, candidate_sha256=sha, parent_sha256=sha,
                         system_sha256=system_sha256(composed))
-    results_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    fd = os.open(results_dir / f"regate-{agent}-{version}-{stamp}.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(report.model_dump(), f, indent=2)
+    write_report(results_dir, f"regate-{agent}-{version}", report)
     if decision == "undecided":
         return report, None
     stored = {**report.model_dump(), "entry": resolved.entry_name if resolved else None, "token_count": count,

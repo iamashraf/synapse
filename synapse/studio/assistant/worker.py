@@ -4,7 +4,6 @@ render_tool_result. The worker holds no key, no report credential and no route t
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from synapse.evals.client import MAX_TOKENS, BudgetExceeded, ClaudeClient
@@ -67,7 +66,7 @@ class ForcedModel(Protocol):
 
 
 class JobQueue(Protocol):
-    """Piece 37's job queue. Absent on this base; only these two calls are used."""
+    """The job queue (synapse/studio/jobs.py); only these two calls are used."""
 
     def claim(self, kind: str, *, identity: str) -> Job | None: ...
 
@@ -91,7 +90,7 @@ class Port(Protocol):
 
 class LocalPort:
     def __init__(self, studio, assistant: AssistantStore, chain, stager, *, roles: Callable[[str], str | None], **services: Any):
-        """`roles` gives a user's role now (the staff directory, piece 19); None when the user is no longer staff."""
+        """`roles` gives a user's role now (the staff directory); None when the user is no longer staff."""
         self.studio, self.assistant, self.chain, self.stager, self.services = studio, assistant, chain, stager, services
         self.roles = roles
 
@@ -305,7 +304,3 @@ class ClaudeForced:
         if block is None:
             raise ModelRejected("no tool call")
         return ModelReply(tools.from_wire(block.name), dict(block.input), client.used)
-
-
-def now_utc() -> datetime:
-    return datetime.now(UTC)

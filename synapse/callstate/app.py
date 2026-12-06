@@ -33,6 +33,7 @@ import numpy as np
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from synapse.versioned import iso_z
 from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.sqlsafe import ident
 from synapse.providers.secrets import secret_from_env
@@ -60,7 +61,7 @@ from synapse.policy.model import CallFacts, Resource
 from synapse.policy.conditions import CARDLESS
 from synapse.policy.routes import CALLSTATE_ROUTES, ESCALATION_ROUTES, RouteSpec
 from synapse.policy import agent_identity
-from synapse.policy.service import PEER_AGENT, Decider, DecisionGuard, _app_keys, check_alignment, check_routes
+from synapse.policy.service import PEER_AGENT, Decider, DecisionGuard, check_alignment, check_routes
 from synapse.tls import policies
 from synapse.tls.clients import _check, livekit_session
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
@@ -85,7 +86,7 @@ from .staff_auth import staff_auth
 from .voiceprints import (DEFAULT_THRESHOLD, REASON_CALL_ENDED, REASON_DOB_LOCKED, REASON_DOB_UNAVAILABLE, REASON_NO_MATCH,
                           REASON_OTP_DEAD, REASON_OTP_EXPIRED, REASON_OTP_WRONG, REASON_TIER_TOO_LOW, REASON_TOO_MANY_ATTEMPTS, VoicePrints)
 from .watcher import AgentWatcher, LiveKitRoomLister, RoomLister
-from .policy import action_refusal, flow_handoff_refusal, flow_refusal
+from synapse.policy.calls import flow_handoff_refusal, flow_refusal
 from synapse.flow.catalogue import DEFAULT as FLOW_CATALOGUE
 from synapse.guard import chat_secret, mask_display
 from synapse.flow.graphview import graph_view
@@ -95,7 +96,7 @@ from synapse.flow.model import EVENT_ID, STEP_ID, ActionStep
 from synapse.flow.store import FLOWS_ROOT
 from synapse.prompts.registry import PROMPTS_ROOT, prompt_pin
 
-from synapse.specialists import FRONT_DOOR, voice_as_strong, admitted_by_flag, action_tier, entry_tier, get, meets_tier, names as specialist_names, tier_ok
+from synapse.specialists import FRONT_DOOR, voice_as_strong, admitted_by_flag, get, meets_tier, names as specialist_names, tier_ok
 from synapse.tracing import CALL_AUTHED, make_provider, set_call, set_outcome, trace_requests, use_moments
 
 log = logging.getLogger("synapse.callstate")
@@ -127,8 +128,8 @@ TRANSCRIPT_MAX_BODY = 12288  # a transcript line is up to 2000 characters, 4 byt
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 REVIEWABLE = review_rules.reviewable(FLOW_CATALOGUE)  # tool -> (request, confirm, run): what a staff review can hold
 REVIEW_TOOL = {a: t for t, acts in REVIEWABLE.items() for a in acts}  # action -> its tool
-INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # piece 16 moves these off the public listener
-# the flow routes are internal in the same way: piece 16 moves these too (kept apart so the line above stays as it was)
+INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # internal: synapse/tls/policies.py names who may call them
+# the flow routes are internal in the same way
 FLOW_ROUTES = ("/calls/{call_id}/flow", "/calls/{call_id}/flow/graph", "/calls/{call_id}/flow/turn",
                "/calls/{call_id}/flow/event", "/calls/{call_id}/flow/entered", "/calls/{call_id}/flow/spoken", "/calls/{call_id}/flow/hold")
 
@@ -401,7 +402,7 @@ class Reverify(HTTPException):
 
 def http_memory_delete(base_url: str | None = None, transport: httpx.BaseTransport | None = None) -> Callable[[str], int]:
     """Delete one customer's saved memory through the memory service; returns the row count, raises on any failure.
-    Over mutual TLS when TLS_CLIENT_DIR names this service's client identity (piece 15), as the stack runs it."""
+    Over mutual TLS when TLS_CLIENT_DIR names this service's client identity, as the stack runs it."""
     base_url = base_url or os.environ.get("MEMORY_URL", "http://127.0.0.1:8801")
     headers = {"X-Staff-Token": token} if (token := read_token()) else {}  # none: memory answers 503, the forget stays partial
     cache = []  # the client, built on first use: startup never fails on the TLS client folder
@@ -670,10 +671,6 @@ def agent_view(call: dict, studio: "StudioSnapshot | None") -> AgentView | None:
     return AgentView(pinned, studio.disabled_agents(pinned) if studio is not None else frozenset(pinned))
 
 
-def rfc3339(wall: float) -> str:
-    return datetime.fromtimestamp(wall, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 PURGE_BATCH = 50  # calls per app-lock hold
 MAX_RETENTION_DAYS = 36500  # 100 years: effectively never, and far from datetime overflow
 
@@ -793,19 +790,16 @@ def token_ok(presented: str, stored_hash: str) -> bool:
     return hmac.compare_digest(hashlib.sha256(presented.encode()).hexdigest(), stored_hash)
 
 
-ENROL_SAMPLES = 3  # clips averaged into one template (piece 11 plan)
+ENROL_SAMPLES = 3  # clips averaged into one template
 FLAG_ROWS = {"POST /test/reset_bank", "GET /demo/simulator", "GET /staff/simulator/phone/{call_id}", "POST /calls/{call_id}/chat/expect", "POST /calls/{call_id}/chat/voice",
              "POST /calls/{call_id}/caller/chat/verify/start", "POST /calls/{call_id}/caller/chat/verify/code", "GET /calls/{call_id}/caller/demo-phone"}  # rows whose route exists only behind an env flag
-
-# shortcut: rows merged ahead of their route (the chat lineage); create_app drops one whose route is absent. Empty it once the route lands
-PENDING_ROWS: set[str] = set()
 
 
 def policy_for(app) -> dict:
     """The shared table, minus a MOUNT entry for a mount this app does not have (no SDK_DIST) and the test-posture route when absent."""
     mounts = {f"MOUNT {r.path or '/'}" for r in app.routes if type(r).__name__ == "Mount"}
     return {k: v for k, v in policies.CALLSTATE.items()
-            if (not k.startswith("MOUNT ") or k in mounts) and (k not in FLAG_ROWS | PENDING_ROWS or k in app.state.routes)
+            if (not k.startswith("MOUNT ") or k in mounts) and (k not in FLAG_ROWS or k in app.state.routes)
             and (k not in ESCALATION_ROUTES or k in app.state.routes)}
 
 
@@ -1655,7 +1649,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     settle_reviews(work)  # in the same transaction: a review never outlives the pending action it holds
                     if work != before:
                         wall = time.time()
-                        store.add_events([{"call_id": call_id, "trace_id": work.get("trace_id"), "at": rfc3339(wall),
+                        store.add_events([{"call_id": call_id, "trace_id": work.get("trace_id"), "at": iso_z(wall),
                                            "kind": k, "data": {"channel": work.get("channel", "voice"), **d}, **({"replaces": "seq"} if k == "call.transcript_update" else {})}
                                           for k, d in new_events(before, work)])
                         store.save_call(work)
@@ -1838,7 +1832,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "transcript": [], "trace_id": trace_id, "trace_span": trace_span, "ended_reason": None, "ended_at": None}  # the last two are memory only
         try:  # save first: a crash after the dispatch must not leave a worker for a call nobody stored
             with lock, store.tx():
-                store.add_events([{"call_id": cid, "trace_id": call["trace_id"], "at": rfc3339(call["created_at"]),
+                store.add_events([{"call_id": cid, "trace_id": call["trace_id"], "at": iso_z(call["created_at"]),
                                    "kind": "call.started", "data": {"channel": call["channel"], "line": flow["line"], "flow": flow["name"],
                                                                      "version": flow["version"]}}])
                 store.save_call(call)
@@ -3147,7 +3141,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call.get("feedback_done"):
                 raise HTTPException(409, "already sent")
             call["feedback_done"] = True
-            at = datetime.fromtimestamp(time.time(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            at = iso_z(time.time())
             store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.feedback",
                                "data": {"rating": body.rating, "comment": mask_display(mask_email(body.comment))}}])
             audit(call, "feedback", "allowed")
@@ -3534,7 +3528,5 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     web = Path(__file__).resolve().parent.parent / "web"
     if web.is_dir():
         app.mount("/", StaticFiles(directory=web, html=True))
-    for key in PENDING_ROWS - _app_keys(app):  # a pending row's route is not on this branch yet: no row for it here
-        routes.pop(key, None)
     check_registered(app)
     return app

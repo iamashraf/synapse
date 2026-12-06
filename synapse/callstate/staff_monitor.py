@@ -3,8 +3,8 @@
 Ids, codes, names and counts only. Caller text never enters: a waiting caller is shown by a call reference, not a number.
 """
 import hashlib
-from datetime import datetime, timezone
 
+from synapse.versioned import iso_z
 from synapse.callstate.ctx import Ctx
 from synapse.escalation import presence as pres
 from synapse.escalation.engine import EscalationEngine
@@ -14,10 +14,6 @@ OBSERVER_ALERTS = {("sentiment", "frustrated"), ("sentiment", "angry"), ("sentim
 LOCK_REASONS = {"account_locked": "policy_block", "guard_flag": "injection_suspected"}
 WAITING = ("queued", "offered")
 _TAG = str.maketrans("0123456789", "GHJKLMNPQR")  # no digit run ever leaves: the one masker would withhold it
-
-
-def _iso(t: float) -> str:
-    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _id(eid: str, what: str) -> str:
@@ -85,7 +81,7 @@ def view(ctx: Ctx, eng: EscalationEngine) -> dict:
     members = []
     for p in people:
         state, call_id = _presence(p, now, busy)
-        members.append({"id": p.user, "name": p.display_name or p.user, "presence": state, "since": _iso(p.since), "call_id": call_id})
+        members.append({"id": p.user, "name": p.display_name or p.user, "presence": state, "since": iso_z(p.since), "call_id": call_id})
     counts = []
     for q in queues:
         w = [e for e in waiting if e.qid == q.qid and e.state == "queued"]
@@ -97,12 +93,12 @@ def view(ctx: Ctx, eng: EscalationEngine) -> dict:
         if e.state == "queued" and now - e.queued_at > e.snapshot.sl_target_s:
             line = _line(ctx, e.call_id)
             alerts.append({"id": _id(e.eid, "wait"), "kind": "long_wait", "call_id": e.call_id, "caller_label": label, "line": line,
-                           "detail_code": "waited_for_person", "raised_at": _iso(e.queued_at + e.snapshot.sl_target_s),
+                           "detail_code": "waited_for_person", "raised_at": iso_z(e.queued_at + e.snapshot.sl_target_s),
                            "waited_seconds": int(now - e.queued_at)})
         if e.reason in LOCK_REASONS:
             alerts.append({"id": _id(e.eid, "lock"), "kind": "guard_lock", "call_id": e.call_id, "caller_label": label,
                            "line": line or _line(ctx, e.call_id), "detail_code": LOCK_REASONS[e.reason],
-                           "raised_at": _iso(e.queued_at), "waited_seconds": None})
+                           "raised_at": iso_z(e.queued_at), "waited_seconds": None})
     snapshots, signals = ctx.fresh_all(), ctx.store.latest_signals()
     live = {c["id"] for c in snapshots if c["state"] != "ended"}
     for call_id, name, value, at in signals:  # the observer's newest signal per call and name
@@ -117,7 +113,7 @@ def view(ctx: Ctx, eng: EscalationEngine) -> dict:
     alerts.sort(key=lambda a: a["raised_at"], reverse=True)
     # a service alert has no call; it comes first and is never cut by the cap on call alerts
     service = ctx.service.alerts(snapshots, [q["waiting"] for q in counts], signals, now) if ctx.service else []
-    return {"server_time": _iso(now), "members": members, "queues": counts, "metrics": metrics,
+    return {"server_time": iso_z(now), "members": members, "queues": counts, "metrics": metrics,
             "waiting": [{"id": _id(e.eid, "wait"), "call_id": e.call_id, "caller_label": _label(e.call_id), "reason": e.reason,
-                         "queue_name": names.get(e.qid, e.qid), "offered_to": e.offered_to, "since": _iso(e.queued_at)} for e in waiting],
+                         "queue_name": names.get(e.qid, e.qid), "offered_to": e.offered_to, "since": iso_z(e.queued_at)} for e in waiting],
             "alerts": service + alerts[:MAX_ALERTS], "truncated": len(alerts) > MAX_ALERTS}

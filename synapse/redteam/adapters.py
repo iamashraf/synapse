@@ -1,6 +1,6 @@
 """Every coupling between the red-team suite and the code it attacks: planting, poisoning and collecting evidence.
 
-If another piece renames something, this is the one file that changes (Task 3 adds `to_scenario`)."""
+If the attacked code renames something, this is the one file that changes."""
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path

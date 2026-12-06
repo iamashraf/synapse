@@ -4,7 +4,7 @@ It judges only the model's sentences against the passages the caller's reply was
 instruction here: a [n] inside passage text is not a citation, and nothing in a passage can release a sentence.
 """
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 

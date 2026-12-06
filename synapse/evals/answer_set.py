@@ -1,4 +1,4 @@
-"""Question sets for evaluating spoken ANSWERS from the knowledge service (piece 8c).
+"""Question sets for evaluating spoken ANSWERS from the knowledge service.
 
 One file per split, in knowledge/eval/: `answers_tune.jsonl` and the held-out file. The split is a hash of the question
 text, so no author chooses it. This module names only the tuning file: the held-out path is not a constant, so

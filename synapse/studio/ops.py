@@ -25,12 +25,12 @@ from synapse.studio.compose import compose_studio
 from synapse.studio.store import Draft, Gate, RevConflict, Store, StoreError, Version, _check
 
 Validators = Mapping[str, Callable[[dict, ActiveSet], list[BlockIssue]]]
-PoolProvider = Callable[[], frozenset[str]]  # active staff holding studio.approve (piece 19 supplies the real one)
+PoolProvider = Callable[[], frozenset[str]]  # active staff holding studio.approve (the staff directory supplies the real one)
 GATE_STATUSES = ("queued", "running", "failed", "passed")
 _CODE = re.compile(r"[a-z][a-z_]{0,39}")
 _NEVER_AUTHOR = ("guardrail", "tool", "policy")
 _SLOT = {"tool": "tools", "guardrail": "guardrails", "policy": "policies"}
-_RULE = "P-SYS"  # the API layer (piece 36) owns the per-route rule ids
+_RULE = "P-SYS"  # the API layer owns the per-route rule ids
 _REASON = {"hash": "stale hash", "gate_failed": "gate failed", "gate_stale": "stale hash", "revalidate": "validation failed",
            "invalid": "validation failed", "lock_stale": "stale hash", "self_approval": "self approval refused",
            "not_in_test": "not in test", "shared_impact_unseen": "impact not seen"}

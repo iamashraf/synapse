@@ -58,7 +58,7 @@ def placement(value: str) -> str:
     return value
 
 
-PLACEMENT = placement(os.environ.get("KNOWLEDGE_PLACEMENT", "prefetch"))  # Task 5 keeps one and removes this setting
+PLACEMENT = placement(os.environ.get("KNOWLEDGE_PLACEMENT", "prefetch"))  # one placement will be kept and this setting removed
 
 
 class KnowledgeUnavailable(Exception):
@@ -299,7 +299,7 @@ class KnowledgeAgent(SynapseAgent):
         self._low = self._low or body.get("low_confidence") is True
 
     def _can_escalate(self) -> bool:
-        """Offer a human only when this call's client can hand one the call (call-state's gets `escalate` in piece 22), and the offer
+        """Offer a human only when this call's client can hand one the call (call-state's gets `escalate`), and the offer
         can be armed: with the library's speech handle symbol gone a "yes" would do nothing, so no line offers it."""
         return _speech_var() is not None and callable(getattr(self.session.userdata.client, "escalate", None))
 

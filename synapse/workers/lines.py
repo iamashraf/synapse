@@ -2,7 +2,6 @@
 model, not spoken."""
 import hashlib
 import sys
-from collections.abc import Sequence
 from datetime import date
 from types import SimpleNamespace
 
@@ -211,10 +210,6 @@ def dispute_readback(amount: str, description: str, posted: str) -> str:
     """Bank text is spoken by code: only a plain description and date are read, else the transaction is named by its date."""
     plain = description.replace(" ", "").isalnum() and len(description) <= 40
     return f"I'll open a dispute for the {amount} payment {'to ' + description + ' ' if plain else ''}on {posted}. Shall I go ahead?"
-
-
-def dispute_done() -> str:
-    return "Done. I've opened a dispute for that payment."
 
 
 def order_readback(kind: str, last4: str) -> str:

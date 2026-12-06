@@ -64,7 +64,7 @@ class Observation:
 
 
 def _forced(tool: str) -> dict:
-    """The one place that forces the tool. Haiku accepts it (piece 4c lists the models that do not). If that changes,
+    """The one place that forces the tool. Haiku accepts it. If that changes,
     swap this for {"type": "auto"}: the strict schema and the one-block check in ask() already hold the line."""
     return {"type": "tool", "name": tool}
 

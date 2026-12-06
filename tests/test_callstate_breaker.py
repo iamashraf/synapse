@@ -1,4 +1,7 @@
 """The per-connector circuit breaker in call-state: what opens it, the half-open probe, grants, and the gate and report routes."""
+import asyncio
+import threading
+
 import pytest
 
 from synapse.callstate.breaker import Breaker
@@ -287,3 +290,75 @@ def test_tool_connector_uses_the_same_export_age_rule_as_owner_need(tmp_path, mo
     for age, want in ((0, "crm"), (121, None), (-60, None)):  # fresh; a dead console's; from the future
         f.write_text(json.dumps({"exported_at": time.time() - age, "tools": [{"name": "lookup_crm", "connector": "crm"}]}))
         assert tool_connector("lookup_crm") == want
+
+
+# --- concurrency and cancellation
+
+def test_exactly_one_probe_is_granted_under_parallel_callers():
+    c, b = fresh()
+    open_it(b, c)
+    c.t += 31
+    n = 32
+    start, got = threading.Barrier(n), []
+
+    def ask(i):
+        start.wait()  # every caller asks at once
+        got.append(b.allow(K, f"p{i}", f"{i:032x}"))
+    ts = [threading.Thread(target=ask, args=(i,)) for i in range(n)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert got.count("probe") == 1 and got.count(None) == n - 1
+
+
+def test_parallel_gates_never_pass_the_cap_and_their_cancels_leave_no_grant(h):
+    reqs = [f"{i:032x}" for i in range(12)]
+
+    async def burst():
+        return await asyncio.gather(*[h._real_client.connector_call("lookup_crm", "strong_verified", r) for r in reqs])
+    out = h.runner.run(burst())
+    assert sum("refused" not in o for o in out) == 5 and call(h)["connector_calls"] == 5
+    assert all(post_result(h, "cancelled", req=r).status_code == 200 for r in reqs)  # granted or not: released, unaudited
+    assert h.app.state.breaker._grants == {}
+
+
+@pytest.mark.parametrize("point", ["before_the_gate_lands", "after_the_gate_granted", "during_the_fetch"])
+def test_a_cancel_at_each_await_point_leaves_no_grant_and_frees_the_probe(h, point):
+    from synapse.workers import connector_tools
+    trip(h)  # open; this call has one gate left under the cap
+    b = h.app.state.breaker
+    b.clock = lambda t=b.clock(): t + 31  # half open: the next gate is the probe
+    rt = connector_tools.from_env(client=h._real_client)
+    real = h._real_client
+
+    async def go():
+        reached, never = asyncio.Event(), asyncio.Event()
+
+        class Client:  # the real call-state client, held at the chosen await point
+            async def connector_call(self, *a):
+                if point == "before_the_gate_lands":
+                    reached.set()
+                    await never.wait()
+                out = await real.connector_call(*a)
+                if point == "after_the_gate_granted":  # call-state granted; its answer is still on the way
+                    reached.set()
+                    await never.wait()
+                return out
+
+            async def connector_result(self, *a):
+                return await real.connector_result(*a)
+
+        async def fetch(*a):
+            reached.set()
+            await never.wait()
+        rt.client = Client()
+        if point == "during_the_fetch":
+            rt._fetch = fetch
+        t = asyncio.ensure_future(rt.call("lookup_crm", h.call_id, {"cid": "C1001"}))
+        await reached.wait()
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t
+        await asyncio.gather(*rt.reports)
+    h.runner.run(go())
+    assert not [k for k in b._grants if k[0] == h.call_id]
+    assert b.allow(K, "another", "f" * 32) == "probe"  # the slot is free for the next caller, and nothing was counted

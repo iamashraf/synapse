@@ -1,4 +1,4 @@
-# 8. Flow Studio (in progress)
+# 8. Flow Studio
 
 A flow is the script a line follows: its steps, its specialist agents and its tools. This section shows how to validate, publish, bind and roll back a flow. The browser steps are unverified.
 
@@ -26,8 +26,13 @@ python -m synapse.flow bind lost_card lost_card_line@v005 \
 - Flows and Lines pages (admin): create a draft, validate, publish, bind to a line.
 - Builder chat (admin): an assistant that helps write a flow. Start it with `STACK_DEMO=1 STACK_MTLS=1 scripts/stack.sh studio`.
 
-The earlier browser runs (D8a, D8b-ui) predate the role change, so they do not count.
+## Schema 2 and the graph engine
 
+A schema-2 flow document adds a typed `state` block, `set` and `when` on steps, and a `call` step. Only the graph engine can run these, so the validator calls such a document graph-only (`graph_only` in `synapse/flow/model.py`). The graph engine compiles the document to a typed LangGraph `StateGraph` (`compile_check` in `synapse/workers/flow_graph.py`).
+
+- Validate and draft in the console return the compile errors and a picture of the compiled graph. The check builds the graph and never runs a node.
+- Publish refuses a graph-only flow unless `FLOW_EXEC=graph` is set (`synapse/flow/gate.py`). The refusal reason is `graph_engine_off`.
+- A v1 document keeps its hash and runs on either engine.
 
 ## Studio versions reach callers
 
@@ -43,7 +48,7 @@ Not verified on a live stack.
 
 1. Rebuild the app image. Then recreate studio and call-state (you do this, nothing runs it for you). `scripts/stack.sh up` makes the bundle key. Then run `STACK_DEMO=1 scripts/stack.sh studio` (or `recreate studio callstate`).
 2. Run `scripts/stack.sh secrets-check`. It lists `studio/bundle-keys/k0001.key` with mode 600.
-3. In the console open Workflows, then the builder chat. Ask for a flow named `demo_line_flow`. The front door opens with the fixed line `BACK_AT_MENU` instead of `GREETING`, so the caller can tell it from the main line. It hands to the lost-card team. That team can list cards and freeze a card with a read-back confirm (built-in agents). You may name an active studio agent instead. Accept the draft.
+3. In Workflows, open the builder chat. Ask for a flow named `demo_line_flow`. The front door opens with the fixed line `BACK_AT_MENU` instead of `GREETING`, so the caller can tell it from the main line. It hands to the lost-card team (built-in agents), or to an active studio agent you name. Accept the draft.
 4. Open the flow `demo_line_flow`. Run Test, Publish, Run gate, Promote to test, then Promote to live (step-up password).
 5. In the builder chat ask for a binding (kind `binding`) named `demo_line`. Give it: line `demo_line`, label "Studio demo", flow `demo_line_flow`, version `v001`, exposure `public`. Leave the number out: the chat refuses any message with 8 or more digits in a row as a possible secret (`synapse/studio/assistant/intake.py`). Accept it. Then add number `+15550100777` to the draft with `PUT /api/studio/blocks/binding/demo_line/draft` and the draft's revision in `If-Match`. The console has no field for it. Then run Test, Publish, Run gate, Promote to test and Promote to live.
 6. Wait 5 seconds. In the customer simulator (`STACK_DEMO=1`) dial `+15550100777`. The caller hears the `BACK_AT_MENU` opening of the new flow. The call's `call.started` event names line `demo_line` and flow `demo_line_flow`.

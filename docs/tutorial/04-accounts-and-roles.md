@@ -1,6 +1,6 @@
 # 4. Accounts and roles
 
-The console has four roles. Each role creates the one below it, and nobody resets another user's password. This section covers the first login, the hierarchy and password recovery.
+The console has five roles: agent, supervisor, admin, flow designer and superuser. Each role creates the ones below it, and nobody resets another user's password.
 
 ## Where credentials live
 
@@ -10,7 +10,7 @@ Read credentials from these files. They never appear in docs, logs or chat.
 |---|---|
 | Staff demo accounts | `secrets/demo-roster.md` (mode 600, written by `scripts/stack.sh seed`) |
 | Demo caller accounts C2001 to C2006 | the demo accounts file written by `python -m synapse.callstate seed-callers` |
-| Langfuse admin password | `.secrets/langfuse/admin_password` (decision 0110) |
+| Langfuse admin password | `.secrets/langfuse/admin_password` |
 
 Write the caller file with `--out` (it is required); keep it under `.secrets/`, which git ignores (see `synapse/callstate/demo_seed.py`).
 
@@ -28,9 +28,10 @@ podman exec -it synapse-console-1 python -m synapse.console users add NAME --rol
 | Role | Creates | Can disable |
 |---|---|---|
 | superuser | admin | admin |
-| admin | supervisor | supervisor |
+| admin | supervisor, flow designer | supervisor, flow designer |
 | supervisor | agent | agent |
 | agent | nobody | nobody |
+| flow designer | nobody | nobody |
 
 - Create a user on the Users page. The creator receives a one-time invite code to hand over.
 - The new user activates with the code and sets their own password.

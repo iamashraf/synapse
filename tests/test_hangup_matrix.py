@@ -530,6 +530,18 @@ def test_a_resume_that_failed_says_the_fault_line_in_full_and_never_ends(tmp_pat
     assert not h.closed and h.deps.end_reason == "" and h.deps.fault is not None
 
 
+def test_a_caller_who_keeps_talking_to_a_faulted_call_nobody_can_take_is_told_again_then_the_call_ends(tmp_path):
+    # no humans flag: nobody can come. Silence already ends such a call (away.py); talking must not hold it to CALL_MAX_SECONDS
+    from synapse.workers.resume import ResumeFailed
+    h = watched(harness(tmp_path, start=ResumeFailed))
+    idle(h, 2)
+    h.run("hello?")
+    assert said(h).count(lines.FAULT_NO_TEAM) == 2 and not h.closed  # the honest line once more
+    h.run("is anyone there?")
+    assert said(h)[-1] == lines.GOODBYE and h.deps.end_reason == "no_colleague"  # the caller needed a person and none could come
+    assert h.llm.requests == []  # the model was never asked
+
+
 def test_a_compaction_with_nobody_free_goes_to_a_person_and_never_ends(tmp_path, monkeypatch):
     from livekit.agents import APIConnectOptions
     from synapse.workers import compaction

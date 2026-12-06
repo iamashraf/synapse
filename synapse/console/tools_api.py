@@ -54,13 +54,9 @@ class Connector:
     data_class: str = "customer_data"  # "public" or "customer_data"; anything undeclared is customer data
     min_tier: str = "strong_verified"  # the caller tier this connector's tools need; undeclared is the strictest (fail closed)
     description: str = ""  # one line the model sees; checked like Studio text
-    typed: tuple[tuple[str, Param], ...] = ()  # the params given in the typed form; `params` still holds every (name, pattern)
+    typed: tuple[tuple[str, Param], ...] = ()  # every param, typed; `params` holds the same (name, pattern) pairs for the path check
     result: tuple[tuple[str, ResultField], ...] = ()  # declared result fields; empty keeps the text result
-    retries: int = 0  # reads only; a typed entry defaults to 1
-
-    @property
-    def is_typed(self) -> bool:
-        return bool(self.typed or self.result)
+    retries: int = 1  # reads only
 
 
 _TYPES = ("string", "number", "integer")
@@ -84,11 +80,9 @@ def _model_name(kind: str, name: str) -> str:
     return name
 
 
-def _param(name: str, v) -> Param | None:
-    """None for the old form (a regex string). A typed param must carry its pattern; an unknown key stops start-up, so a typo never drops a bound."""
+def _param(name: str, v) -> Param:
+    """A param must carry its pattern; an unknown key stops start-up, so a typo never drops a bound."""
     _model_name("param", name)
-    if isinstance(v, str):
-        return None
     if not isinstance(v, dict) or not isinstance(v.get("pattern"), str) or set(v) - {"pattern", "type", "description", "minimum", "maximum", "decimals"}:
         raise ValueError(f"param {name} is a regex or {{pattern, type, description, minimum, maximum, decimals}} with a pattern")
     p = Param(v["pattern"], v.get("type", "string"), _text(v.get("description", ""), f"params.{name}.description"),
@@ -124,10 +118,10 @@ def load_connectors(path: Path | str | None) -> dict[str, Connector]:
         if not NAME.fullmatch(e["id"]) or e["id"] in out:
             raise ValueError("connector ids are unique names")
         raw = e.get("params", {})
-        typed = tuple(sorted((k, p) for k, v in raw.items() if (p := _param(k, v))))
+        typed = tuple(sorted((k, _param(k, v)) for k, v in raw.items()))
         result = tuple(sorted((k, _result(k, v)) for k, v in e.get("result", {}).items()))
-        retries = e.get("retries", 1 if typed or result else 0)
-        c = Connector(e["id"], host, port, e.get("path", "/"), tuple(sorted((k, v if isinstance(v, str) else v["pattern"]) for k, v in raw.items())),
+        retries = e.get("retries", 1)
+        c = Connector(e["id"], host, port, e.get("path", "/"), tuple((k, p.pattern) for k, p in typed),
                       e.get("scheme", "https"), int(e.get("max_bytes", 8192)), float(e.get("timeout", 3.0)),
                       e.get("data_class", "customer_data"), e.get("min_tier", "strong_verified"),
                       _text(e.get("description", ""), "description"), typed, result, retries)
@@ -259,7 +253,8 @@ async def breaker_states(client) -> dict[str, str] | None:
         return None
     try:
         got = (await client.breakers()).get("breakers")
-    except Exception:  # CallStateDown, NotConfigured or a bad shape: the list still loads
+    except Exception as e:  # CallStateDown, NotConfigured or a bad shape: the list still loads
+        log.warning("breaker states unavailable: %s", type(e).__name__)
         return None
     return got if isinstance(got, dict) else None
 
@@ -305,8 +300,10 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
     @r.post("/tools", status_code=201)
     def create_tool(body: ToolIn, request: Request, who: Subject = Depends(require("tools.draft"))):
         ctx, res = request.app.state.ctx, f"tool:{body.name}"
-        if not NAME_ID.fullmatch(body.name) or body.name in RESERVED or catalogue.get(body.name) or body.name in catalogue.FRONT_DOOR_NAMES:
-            raise ApiError(422, "invalid_name", "Use a new name of lower-case letters and underscores, at most 32 characters.")
+        # an underscore: a one-word name ("weather") would read as prose in a flow goal (flow.validate._goal_policy)
+        if not NAME_ID.fullmatch(body.name) or "_" not in body.name or body.name in RESERVED or catalogue.get(body.name) \
+                or body.name in catalogue.FRONT_DOOR_NAMES:
+            raise ApiError(422, "invalid_name", "Use a new name of lower-case words joined by underscores (like branch_hours), at most 32 characters.")
         if body.connector is not None and body.connector not in cfg.connectors:
             audit(ctx, who.user.id, "tools.create", res, "refused", "egress_refused")
             raise ApiError(403, "connector_not_registered", "Only connectors the owner registered can be attached.")

@@ -236,7 +236,8 @@ class Store:
                                      "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(n + 1),))
                 self._db.execute("COMMIT")
             except BaseException:
-                self._db.execute("ROLLBACK")
+                if self._db.in_transaction:  # SQLite may have rolled back already: a second ROLLBACK would raise and hide the real error
+                    self._db.execute("ROLLBACK")
                 raise
 
     def _write(self, fn):
@@ -250,7 +251,8 @@ class Store:
                 self._db.execute("COMMIT")
                 return out
             except BaseException:
-                self._db.execute("ROLLBACK")
+                if self._db.in_transaction:  # SQLite may have rolled back already: a second ROLLBACK would raise and hide the real error
+                    self._db.execute("ROLLBACK")
                 raise
             finally:
                 self._in_tx = False

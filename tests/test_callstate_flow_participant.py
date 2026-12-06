@@ -90,7 +90,7 @@ def test_voice_call_without_a_sid_is_still_refused(env, m, tail, body):
 
 
 CHAT_ROUTES = [("POST", "/joined", {"agent": "front_door"}), ("POST", "/action/list_cards", {"card": "card-1"}),
-               ("POST", "/action/connector_call", {"tool": "lookup_crm"})]
+               ("POST", "/action/connector_call", {"tool": "lookup_crm", "req": "0" * 32})]
 
 
 @pytest.mark.parametrize("m,tail,body", CHAT_ROUTES)

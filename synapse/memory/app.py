@@ -50,7 +50,7 @@ class HttpCallState:
         if r.status_code in (401, 403, 404, 409):  # 409: call-state dropped the verification (a new participant)
             try:
                 replaced = r.status_code == 403 and r.json().get("detail") == "bad token"
-            except Exception:  # not call-state's JSON body
+            except (ValueError, AttributeError):  # not call-state's JSON body (not JSON, not an object)
                 replaced = False
             raise TokenReplaced if replaced else PermissionError
         r.raise_for_status()
@@ -245,7 +245,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             # only a replaced token answers "bad token", which the worker takes as its cue to leave; every other refusal must not
             detail = "bad token" if isinstance(e, TokenReplaced) else "call refused"
             set_outcome("refused", detail)
-            raise HTTPException(403, detail)
+            raise HTTPException(403, detail) from e
         if st.get("state") not in ("verified", "ended" if allow_ended else "verified") or not st.get("customer_id"):
             set_outcome("refused", "caller not verified")
             raise HTTPException(403, "caller not verified")

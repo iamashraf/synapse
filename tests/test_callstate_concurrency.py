@@ -90,7 +90,7 @@ def test_a_chat_stream_whose_client_left_before_the_first_byte_frees_its_slot(tm
 
 
 @pytest.mark.parametrize("path,body", [("handoff", {"to": "cards"}), ("joined", {"agent": "front_door"}),
-                                       ("action/list_cards", {}), ("action/connector_call", {"tool": "fx_rates"})])
+                                       ("action/list_cards", {}), ("action/connector_call", {"tool": "fx_rates", "req": "0" * 32})])
 def test_a_worker_fenced_by_a_redispatch_while_its_request_waits_changes_nothing(tmp_path, monkeypatch, path, body):
     import copy
 

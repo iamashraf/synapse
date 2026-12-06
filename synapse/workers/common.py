@@ -18,6 +18,7 @@ from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import cue_state, mask_display, quote_untrusted, screen
+from synapse.errlog import warn_limited
 from synapse.evals.client import MODEL
 from synapse.tracing import emit_span
 from synapse.usage import UsageLedger
@@ -51,14 +52,12 @@ class MaskPiiExtras(logging.Filter):
     before any handler formats it. Never raises and never drops a record."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        try:
-            for k in [k for k in record.__dict__ if isinstance(k, str) and k.startswith("lk.pii.")]:
-                try:
-                    record.__dict__[k] = _mask_value(record.__dict__[k])
-                except Exception:
-                    record.__dict__[k] = "[withheld]"
-        except Exception:
-            pass
+        for k in [k for k in record.__dict__ if isinstance(k, str) and k.startswith("lk.pii.")]:
+            try:
+                record.__dict__[k] = _mask_value(record.__dict__[k])
+            except Exception as e:  # fail closed: the value is withheld, the line still goes out
+                record.__dict__[k] = "[withheld]"
+                warn_limited("log pii mask", e)
         return True
 
 
@@ -275,7 +274,7 @@ def _fence(owner):
             await response.aread()
             try:
                 bad = response.json().get("detail") == "bad token"
-            except Exception:  # not our service's JSON body
+            except (ValueError, AttributeError):  # not our service's JSON body
                 bad = False
             if bad:
                 owner.on_fenced(type(owner).__name__)
@@ -406,16 +405,18 @@ class CallStateClient:
             log.error("call_id=%s event=guard_flag_failed", self.call_id)
         return not self.guard_unsent
 
-    async def connector_call(self, tool: str, need: str):
-        """Ask call-state to allow one connector tool call (tier policy, per-call cap): {"ok": True} or {"refused": reason}."""
-        return await self._action("connector_call", tool=tool, need=need)
+    async def connector_call(self, tool: str, need: str, req: str):
+        """Ask call-state to allow one connector tool call (tier policy, per-call cap): {"ok": True} or {"refused": reason}.
+        `req`: this logical call's id (32 hex), which its report repeats."""
+        return await self._action("connector_call", tool=tool, need=need, req=req)
 
-    async def connector_result(self, tool: str, outcome: str) -> None:
+    async def connector_result(self, tool: str, outcome: str, req: str) -> None:
         """Report one allowed connector fetch to call-state's breaker: "ok", "unavailable" for a transient fault, or "cancelled" (never counted). A direct
         post with no caller sid, never through _action: an unsent guard flag or a new participant must not turn a report into a
         refusal. Short, and never raises: a lost report only undercounts."""
         try:
-            r = await self._http.post(f"/calls/{self.call_id}/action/connector_result", json={"tool": tool, "outcome": outcome}, timeout=2.0)
+            r = await self._http.post(f"/calls/{self.call_id}/action/connector_result", json={"tool": tool, "outcome": outcome, "req": req},
+                                      timeout=2.0)
             if r.status_code != 200:
                 log.warning("call_id=%s event=connector_result_refused status=%s", self.call_id, r.status_code)
         except Exception as e:
@@ -463,14 +464,15 @@ class CallStateClient:
             r = await self._http.post(f"/calls/{self.call_id}/transcript",
                                       json={"who": "person", "text": text[:2000], "seq": seq, "final": True, "channel": "chat", "directive": directive},
                                       headers=self._sid())
-        except Exception:
+        except Exception as e:  # never raises: the caller retries
+            warn_limited("call-state person line", e)
             return False
         if r.status_code == 204:
             return True
         try:
             body = r.json()
             sid = body.get("reverify") is True or body.get("code") == "caller_sid_required"  # machine fields only, never the words
-        except Exception:
+        except (ValueError, AttributeError):  # not JSON, not an object
             sid = False
         # what can clear on a retry: the participant check (a new sid, no sid), a busy or failing call-state
         if r.status_code in (408, 429) or r.status_code >= 500 or (r.status_code in (403, 409) and sid):
@@ -482,7 +484,8 @@ class CallStateClient:
         try:
             r = await self._http.patch(f"/calls/{self.call_id}/transcript/{seq}", json={"text": text[:2000], "final": final},
                                          headers=self._sid())
-        except Exception:
+        except Exception as e:
+            warn_limited("call-state transcript update", e)
             return False
         return r.status_code == 204
 
@@ -490,14 +493,16 @@ class CallStateClient:
         try:
             r = await self._http.post(f"/calls/{self.call_id}/partial", json={"who": who, "seg": seg, "rev": rev, "text": text[:2000], "held": held},
                                       headers=self._sid())
-        except Exception:
+        except Exception as e:
+            warn_limited("call-state partial", e)
             return 0
         return r.status_code
 
     async def speaking(self, who, on) -> bool:  # who started or stopped speaking; never raises, no retry
         try:
             r = await self._http.post(f"/calls/{self.call_id}/speaking", json={"who": who, "on": on}, headers=self._sid())
-        except Exception:
+        except Exception as e:
+            warn_limited("call-state speaking", e)
             return False
         return r.status_code == 204
 
@@ -506,14 +511,16 @@ class CallStateClient:
             return False
         try:
             r = await self._http.post(f"/calls/{self.call_id}/transcript/{seq}/cut", headers=self._sid())
-        except Exception:
+        except Exception as e:
+            warn_limited("call-state transcript cut", e)
             return False
         return r.status_code == 204
 
     async def flow_hold(self, reason) -> bool:  # tell call-state the flow engine put the call on hold; never raises
         try:
             r = await self._http.post(f"/calls/{self.call_id}/flow/hold", json={"reason": reason}, headers=self._sid())
-        except Exception:
+        except Exception as e:
+            warn_limited("call-state flow hold", e)
             return False
         return r.status_code == 204
 
@@ -1281,14 +1288,14 @@ def log_eot_predictions() -> None:
     def on_eot_prediction(self, ev):
         try:
             call_id = self._session.userdata.call_id
-        except Exception:  # no session or no userdata yet (the property raises)
+        except (ValueError, AttributeError):  # no session or no userdata yet (the property raises ValueError)
             call_id = None
         try:
             log.info(json.dumps({"event": "eot_prediction", "call_id": call_id, "probability": round(ev.probability, 3),
                                  "threshold": ev.threshold, "long_wait": ev.probability < ev.threshold,
                                  "delay_s": round(ev.delay, 3), "inference_s": round(ev.inference_duration, 3)}))
-        except Exception:  # a log line must never cost the turn
-            pass
+        except Exception as e:  # a log line must never cost the turn
+            warn_limited("eot log line", e)
         return original(self, ev)
 
     on_eot_prediction._synapse_logged = True

@@ -36,7 +36,7 @@ def flow_check(prompts_root: Path) -> bundle.FlowCheck:
     def run(doc: dict, aset: ActiveSet) -> list:
         try:
             d = loader.load_text(json.dumps(doc), fmt="json")
-        except Exception:
+        except (ValueError, TypeError):  # FlowFormatError, or a document json cannot write
             return ["flow_format"]
         return list(validate(d, aset.to_flow_catalogue(), prompts_root=prompts_root).issues)
     return run
@@ -182,7 +182,8 @@ class StudioSnapshot:
             if e.code == "current_missing" and self.index is None and not e.kill:
                 return  # nothing published yet: not a fault
             return self._refuse(e.code)
-        except Exception:  # anything past the reader (an index fault) is a refusal, never a raw error on the call path
+        except Exception as e:  # anything past the reader (an index fault) is a refusal, never a raw error on the call path
+            log.warning("studio bundle index fault: %s", type(e).__name__)
             return self._refuse("body_invalid")
         self._generation, self._last_refusal = vb.generation, None
         self.kill = vb.kill

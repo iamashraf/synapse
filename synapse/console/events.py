@@ -276,8 +276,8 @@ class EventHub:
                 call = None
                 try:
                     call = await self.client.get_call(id)
-                except Exception:
-                    pass  # the ring is never blocked: the fields known now, the rest null
+                except Exception as e:  # the ring is never blocked: the fields known now, the rest null
+                    log.warning(json.dumps({"event": "call_fetch_failed", "error_type": type(e).__name__}))
                 call = call or {}
                 payload = self.m.CallBase.model_validate({
                     "state": "live", "started_at": at, "trace_id": item.get("trace_id"), **d,
@@ -305,7 +305,11 @@ class EventHub:
 
     async def _run(self) -> None:
         while True:
-            await self.poll_once()
+            try:
+                await self.poll_once()
+            except Exception as e:  # a bad item or alert check must not end the feed for good: the next poll runs
+                self.backoff = min(self.backoff_cap, max(1.0, self.backoff * 2))
+                log.error(json.dumps({"event": "poll_crashed", "error_type": type(e).__name__, "retry_in": self.backoff}))
             await asyncio.sleep(max(0.0 if self.long_poll else self.poll_interval, self.backoff))  # a long poll waits upstream
 
     def start(self) -> None:
@@ -315,7 +319,7 @@ class EventHub:
     async def stop(self) -> None:
         if self.task:
             self.task.cancel()
-            await asyncio.gather(self.task, return_exceptions=True)
+            await asyncio.gather(self.task, return_exceptions=True)  # noqa: BLE001 _run logs every failure: only this cancel arrives
             self.task = None
         close = getattr(self.client, "aclose", None)
         if close:

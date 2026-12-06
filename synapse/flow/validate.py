@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from synapse import specialists
+from synapse.errlog import warn_limited
 from synapse.flow.catalogue import DEFAULT, RESERVED, Catalogue
 from synapse.flow.model import MAX_EVENTS, ActionStep, AgentStep, CollectStep, ConfirmStep, EndStep, FlowDoc, ReviewStep, Step
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
@@ -142,7 +143,8 @@ def _prompt_active(agent: str, root: Path, cache: dict[str, bool]) -> bool:
         try:
             load_active(agent, root)
             cache[agent] = True
-        except Exception:  # any registry fault (missing, no active version, hash mismatch) means not usable
+        except Exception as e:  # any registry fault (missing, no active version, hash mismatch) means not usable
+            warn_limited("prompt registry", e)  # a fixed site: a draft's agent name is not trusted text
             cache[agent] = False
     return cache[agent]
 
@@ -248,7 +250,10 @@ def _goal_policy(cat, sid, step, add) -> None:
     if step.goal and not step.goal.strip():
         add("goal_invalid", sid, "goal: text is only whitespace")
     tools = {t.name for t in cat.tools} | set(cat.connectors or ()) | RESERVED
-    for word in sorted(set(re.findall(r"[a-z_]+", step.goal.lower())) & tools - granted):
+    # an identifier (snake_case), or one of the fixed reserved words; any other plain word is prose, so a registered name
+    # like "help" never refuses ordinary text (new tool names need an underscore: console tools_api.create_tool)
+    named = {w for w in re.findall(r"[a-z_]+", step.goal.lower()) if "_" in w or w in RESERVED}
+    for word in sorted(named & tools - granted):
         add("goal_names_tool", sid, f"goal names {word}, which this step does not grant")
 
 

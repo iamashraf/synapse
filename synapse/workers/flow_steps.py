@@ -5,6 +5,7 @@ import logging
 
 from livekit.agents import Agent, AgentTask, StopResponse
 
+from synapse.errlog import task_failed
 from synapse.flow import classifier
 from synapse.flow.catalogue import DEFAULT as CATALOGUE
 from synapse.workers import lines, pace
@@ -41,6 +42,9 @@ class Holding(Agent):
             await self.session.userdata.client.guard_flag(guard_kind(raw), guard_rules(raw))
         guard_turn(new_message, self.session.userdata.call_id)
         record_dropped(self.session, new_message)  # for the transcript only: the framework drops a stopped turn
+        if getattr(self.session.userdata, "fault", None) is not None:  # a faulted call held here (a resume or the model down)
+            from synapse.workers.human import fault_turn  # lazy: human's imports reach the worker modules that import this one
+            fault_turn(self.session.userdata, self.session)
         raise StopResponse()
 
 
@@ -57,6 +61,7 @@ class StepRealiser:
         t = asyncio.create_task(coro)
         self.background.add(t)
         t.add_done_callback(self.background.discard)
+        t.add_done_callback(task_failed("flow step task"))
 
     async def entered(self, step: str, after=None) -> None:
         """Tell call-state this step's entry effects are done (once its line has played, when it has one)."""

@@ -106,7 +106,8 @@ class FrontDoor(SynapseAgent):
         deps = context.userdata
         try:
             tier = (await deps.client.get_record())["tier"]
-        except Exception:
+        except Exception as e:
+            log.warning("call %s: forget: tier unreadable, refused: %s", deps.call_id, type(e).__name__)
             tier = "unverified"  # cannot read the tier: refuse
         if not specialists.tier_ok(tier, "forget_me"):  # code decides, from call-state's tier, never the model
             context.session.say(lines.FORGET_REFUSED)
@@ -118,7 +119,8 @@ class FrontDoor(SynapseAgent):
             try:
                 outcome = await ConfirmedAction(lines.FORGET_VOICE_READBACK, nothing, deps.client.forget_voiceprint,
                                                 decide=lambda text: answer(text, "", ""), ask_again=lines.FORGET_ASK_AGAIN)
-            except Exception:
+            except Exception as e:
+                log.warning("call %s: forget voiceprint failed: %s", deps.call_id, type(e).__name__)
                 context.session.say(lines.FORGET_PARTIAL)
                 return ToolResult("partial", reply_required=False)
             result = outcome.result
@@ -132,7 +134,8 @@ class FrontDoor(SynapseAgent):
         try:  # a strict yes by code, as the freeze: the model never sees the answer
             outcome = await ConfirmedAction(lines.FORGET_READBACK, nothing, deps.client.forget_me,
                                             decide=lambda text: answer(text, "", ""), ask_again=lines.FORGET_ASK_AGAIN)
-        except Exception:
+        except Exception as e:
+            log.warning("call %s: forget failed: %s", deps.call_id, type(e).__name__)
             deps.forgotten = True  # data may be half gone: the hang-up must not write this call back; a retry still works
             context.session.say(lines.FORGET_PARTIAL)  # nothing was asked or the task failed: nothing is known to be deleted
             return ToolResult("partial", reply_required=False)

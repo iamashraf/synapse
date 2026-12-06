@@ -11,6 +11,7 @@ from langgraph.graph import START
 from langgraph.types import Command
 from pydantic import TypeAdapter, ValidationError
 
+from synapse.errlog import task_failed
 from synapse.flow.graphview import from_graph_view
 from synapse.flow.loader import FlowFormatError
 from synapse.flow.machine import Refused
@@ -68,6 +69,7 @@ class LangGraphEngine(DirectEngine):
         self._cfg = {"configurable": {"thread_id": self.client.call_id}}
         self._jobs = asyncio.Queue()
         self._driver = asyncio.create_task(self._drive_loop())
+        self._driver.add_done_callback(task_failed("graph driver"))
         await self._enter(view, first=True)
 
     async def _enter(self, view: PositionView, first: bool = False) -> None:
@@ -85,12 +87,15 @@ class LangGraphEngine(DirectEngine):
                 raise
             except Exception as e:  # the type only; the call goes on
                 log.warning("call %s: graph run failed: %s", self.client.call_id, type(e).__name__)
-                self._fault("failed", "graph_failed", **{"error.type": type(e).__name__})
                 self._gseq = None  # the thread may sit at a failed node: the next view resyncs
                 if first and not done.done():
                     done.set_exception(e)  # start() raises: the worker falls back to the legacy path
-                elif not first:
-                    await self.hold("graph_mismatch")  # audible: the trouble line, then the closing on a second; the closed code list has no "graph_error"
+                try:  # a fault in the fault path must not end the driver: every later step would wait on it for ever
+                    self._fault("failed", "graph_failed", **{"error.type": type(e).__name__})
+                    if not first:
+                        await self.hold("graph_mismatch")  # audible: the trouble line, then the closing on a second; the closed code list has no "graph_error"
+                except Exception as fault:
+                    log.error("call %s: graph fault handling failed: %s", self.client.call_id, type(fault).__name__)
             finally:
                 if not done.done():
                     done.set_result(None)

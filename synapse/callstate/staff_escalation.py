@@ -312,7 +312,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             try:  # the chain refuses a digit run or a token-shaped run, and a refused row is lost: such a name stays unnamed
                 scan(AuditEvent(kind="outcome", action="staff.monitor_start", decision="ok", rule_id="P4D", reason="monitor started",
                                 subject=SubjectRef(user=rec.who[0], role=rec.who[1])))
-            except Exception:
+            except Exception as e:
+                log.info("staff name left off an audit row: %s", type(e).__name__)
                 return subject
             return replace(subject, user=rec.who[0], role=rec.who[1])
         return subject
@@ -327,14 +328,16 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         if call_id is None and eid and ESC_ID.fullmatch(eid):  # accept, transfer and hand-back name the escalation, never the call: join them
             try:
                 call_id = eng.store.get(eid).call_id
-            except Exception:
+            except Exception as e:
+                log.warning("escalation %s: call not joined for the audit row: %s", eid, type(e).__name__)
                 call_id = None
         try:
             ev = AuditEvent(kind="outcome", action=action, decision="ok" if outcome == "ok" else "error",
                             rule_id=d.rule_id if d else "P-ERR", reason=reason, subject=SubjectRef(identity=s and s.identity),
                             call_id=call_id, resource=resource(eid))
-        except Exception:
-            return  # an audit row that fails its own checks is dropped, never written unchecked
+        except Exception as e:  # an audit row that fails its own checks is dropped, never written unchecked
+            log.error("staff audit row dropped (%s): %s", action, type(e).__name__)
+            return
         write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": ev.call_id,
                      "customer_id": None, "action": ev.action, "outcome": outcome, "reason": ev.reason,
                      "resource": ev.resource, **staff_of(request)}])
@@ -378,8 +381,8 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                 if rec.call_id is None and rec.eid and ESC_ID.fullmatch(rec.eid):
                     try:
                         rec.call_id = eng.store.get(rec.eid).call_id
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        log.warning("escalation %s: call not joined for the chain row: %s", rec.eid, type(e).__name__)
                 decider.outcome(request, named(state["subject"], rec), rec.action, ok=ok, reason=reason, call_id=rec.call_id,
                                 resource_ref=resource(rec.eid))
         try:

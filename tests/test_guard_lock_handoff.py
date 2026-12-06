@@ -38,5 +38,5 @@ def test_a_locked_call_can_escalate_and_cancel_and_stays_locked(tmp_path, monkey
     assert r.status_code == 200 and r.json()["mode"] == "waiting"
     assert w.c.post(f"/calls/{cid}/escalation/cancel", headers=h, json={}).status_code == 200
     assert w.app.state.calls[cid]["guard_locked"] is True
-    r = w.c.post(f"/calls/{cid}/action/connector_call", json={"tool": "x", "need": ""}, headers=h)
+    r = w.c.post(f"/calls/{cid}/action/connector_call", json={"tool": "x", "need": "", "req": "0" * 32}, headers=h)
     assert r.status_code == 403  # refused (this caller is also unverified, so the tier reason comes first)

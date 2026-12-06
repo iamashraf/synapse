@@ -186,4 +186,4 @@ def test_a_timed_out_request_tells_call_state_failed_and_says_bank_down(tmp_path
     assert bank.posted == ["failed"]
     assert [s.text for s in h.says if s.text != lines.GREETING] == [lines.BANK_DOWN]
     assert any("code=bank_unreachable" in r.getMessage() for r in caplog.records)
-    assert not any("TimeoutError" in r.getMessage() for r in caplog.records if "bank_down" in r.getMessage())
+    assert any("error=TimeoutError" in r.getMessage() for r in caplog.records if "bank_down" in r.getMessage())  # the class, never the text

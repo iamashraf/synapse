@@ -266,9 +266,10 @@ def dispatch_with_retry(dispatcher, agent_name, room, metadata, *, attempts=3, s
     for i in range(attempts):
         try:
             return dispatcher.dispatch(agent_name, room, metadata() if callable(metadata) else metadata)
-        except Exception:
+        except Exception as e:
             if i == attempts - 1:
                 raise
+            log.warning("%s: dispatch try %d failed: %s", room, i + 1, type(e).__name__)
             sleep(sleeps[i])
 
 
@@ -292,7 +293,8 @@ def _immediate(db: sqlite3.Connection):
     try:
         yield
     except BaseException:
-        db.execute("ROLLBACK")
+        if db.in_transaction:  # SQLite may have rolled back already: a second ROLLBACK would raise and hide the real error
+            db.execute("ROLLBACK")
         raise
     db.execute("COMMIT")
 
@@ -607,7 +609,7 @@ def tool_ref(tool: str) -> str:
     try:
         if any(t["name"] == tool for t in json.loads(Path(os.environ["TOOLS_EXPORT"]).read_text())["tools"]):
             return f"tool:{tool}"
-    except Exception:  # unset env or unreadable export: nothing is registered
+    except (OSError, ValueError, KeyError, TypeError):  # unset env or unreadable export: nothing is registered
         pass
     return "tool:*"
 
@@ -624,7 +626,7 @@ def owner_need(tool: str) -> str:
             return ""
         row = next(t for t in d["tools"] if t["name"] == tool)
         return load_connectors(file)[row["connector"]].min_tier
-    except Exception:  # unset env, unreadable export or file, unknown tool or connector
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):  # unset env, unreadable export or file, unknown tool or connector
         return ""
 
 
@@ -636,18 +638,25 @@ def tool_connector(tool: str) -> str | None:
         if not -5 <= time.time() - float(d["exported_at"]) <= EXPORT_MAX_AGE:
             return None
         return next(t["connector"] for t in d["tools"] if t["name"] == tool)
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):  # unset, unreadable, unknown: no breaker key
         return None
+
+
+REQ = r"^[0-9a-f]{32}$"  # the worker's id for one logical connector call: its gate's grant and its report are matched by it
 
 
 class ResultBody(BaseModel):
     tool: str = Field(max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
-    outcome: Literal["ok", "unavailable", "cancelled"]  # unavailable: a transient fault only (connect, timeout, 502/503/504, deadline); cancelled: a barge-in, never counted
+    # unavailable: a transient fault only (connect, timeout, 502/503/504, deadline); cancelled: no verdict on the host (a barge-in,
+    # or a gate whose answer never came back), never counted
+    outcome: Literal["ok", "unavailable", "cancelled"]
+    req: str = Field(pattern=REQ)
 
 
 class ConnectorBody(BaseModel):
     tool: str = Field(max_length=64, pattern=r"^[a-z][a-z0-9_]*$")  # the registered tool's name
     need: str = Field("", max_length=32)  # accepted for old workers, ignored: the tier comes from owner_need()
+    req: str = Field(pattern=REQ)
 
 
 def call_facts(call: dict, studio: "StudioSnapshot | None" = None) -> CallFacts:
@@ -705,7 +714,8 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
             with lock:
                 try:
                     got = store.purge_chat_text(now(), days, ids)
-                except Exception:
+                except Exception as e:  # counted and audited by the caller; the class is logged here
+                    log.warning("chat purge: batch failed: %s", type(e).__name__)
                     return None
                 malformed += got.pop("malformed")
                 for k, v in got.items():  # the DB step committed: count it whatever the cache step does
@@ -715,18 +725,21 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
                     if c := calls.get(cid):
                         try:
                             blank_cached(store, cid, c)
-                        except Exception:
+                        except Exception as e:
+                            log.warning("chat purge: cached call %s not blanked: %s", cid, type(e).__name__)
                             bad += 1
                 return bad
         with lock:
             try:
                 n["chat_inbound"] += store.purge_old_inbound(now(), days)  # first: every old row, orphans included
                 store.purge_old_tries(now(), days)  # same window, one sweep: no call row retention exists to follow
-            except Exception:
+            except Exception as e:
+                log.warning("chat purge: old rows not swept: %s", type(e).__name__)
                 failed += 1
             try:
                 ids = store.call_ids()
-            except Exception:  # the sweep above may have committed: still audit it
+            except Exception as e:  # the sweep above may have committed: still audit it
+                log.warning("chat purge: call list unreadable: %s", type(e).__name__)
                 ids, failed = [], failed + 1
         for i in range(0, len(ids), PURGE_BATCH):  # the lock is free between batches
             batch = ids[i:i + PURGE_BATCH]
@@ -744,8 +757,8 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
     while True:
         try:
             await asyncio.to_thread(run)
-        except Exception:
-            logging.getLogger(__name__).exception("chat purge failed")  # try again tomorrow
+        except Exception as e:  # try again tomorrow; the class only, a database message can quote a row
+            log.error("chat purge failed: %s", type(e).__name__)
         await asyncio.sleep(86400)
 
 
@@ -1616,7 +1629,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         `attrs` (call_id -> dict) gives the resource facts the action's conditions read, taken under the lock."""
         def gate(call_id: str, request: Request, authorization: str = Header("")):
             subject = worker_subject(request, call_id, authorization, action)
-            call = calls[call_id]
+            call = get_call(call_id)
             if lapse:
                 reap()
             customer = call["customer_id"]
@@ -1884,7 +1897,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         calls[cid] = call
         try:
             dispatch_call(cid, False)
-        except Exception:
+        except Exception as e:
             with lock:
                 calls.pop(cid, None)
                 try:
@@ -1893,7 +1906,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 except sqlite3.Error:
                     pass  # the row stays and the reaper ends it after token_ttl
             service.starts.dispatch_failed()  # the row is gone, so only this counts the start that got no agent
-            raise HTTPException(502, "dispatch failed")
+            raise HTTPException(502, "dispatch failed") from e
         set_call(cid)
         # worker_token stays server-side; workers get it only in dispatch metadata
         if call["channel"] == "chat":  # no room token (it carries mic rights): POST /calls/{id}/voice-leg is the only source
@@ -2542,7 +2555,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             rules = sorted({r for r in raw.get("rules", []) if isinstance(r, str) and r in GUARD_RULE_IDS}) if isinstance(raw, dict) and isinstance(raw.get("rules"), list) else []
             refused = raw.get("refused") if isinstance(raw, dict) and raw.get("refused") in WORKER_REFUSALS else None  # closed list; anything else is dropped
             turn = raw.get("turn") if isinstance(raw, dict) and type(raw.get("turn")) is int and 0 <= raw["turn"] < 100_000 else None
-        except Exception:
+        except Exception as e:  # broad on purpose: whatever the body did, the lock below still happens
+            log.warning("call %s: guard flag body unreadable: %s", call_id, type(e).__name__)
             kind, rules, refused, turn = "other", [], None, None
         def verdict(v: str) -> None:  # the guard's decision as a span: the first rule that tripped, or the flag's class
             emit_span("guard.verdict", {"synapse.guard.verdict": v, "synapse.guard.check": rules[0] if rules else kind}, call_id)
@@ -2627,7 +2641,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.post("/calls/{call_id}/handoff")
     def handoff(call_id: str, body: HandoffBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
         subject = worker_subject(request, call_id, authorization, "call.handoff")
-        customer = calls[call_id]["customer_id"]
+        customer = get_call(call_id)["customer_id"]
         # the slug of a known agent only: the body is model input and never goes into a row
         ref = f"agent:{body.to}" if body.to in specialist_names() | {FRONT_DOOR} else None
         with recorded(request, subject, "call.handoff", call_id, customer, ref) as armed, escalate_after(call_id) as fire, \
@@ -2665,7 +2679,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def joined(call_id: str, body: JoinedBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
                flow: bool = False):
         subject = worker_subject(request, call_id, authorization, "call.joined")
-        customer = calls[call_id]["customer_id"]
+        customer = get_call(call_id)["customer_id"]
         # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
         ref = f"agent:{body.agent}" if body.agent in specialist_names() | {FRONT_DOOR} else None
         with recorded(request, subject, "call.joined", call_id, customer, ref) as armed, mutate(call_id) as call:
@@ -2698,9 +2712,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             time.sleep(read_delay)  # a sync route on a worker thread: the delay holds no lock
         action = "bank." + name
         subject = worker_subject(request, call_id, authorization, action)
-        customer = calls[call_id]["customer_id"]
+        customer = get_call(call_id)["customer_id"]
         # the call's own handle names the card in a row; a made-up one or another call's is "unknown card", never the typed text
-        ref = None if name in CARDLESS else (body.card if body.card in calls[call_id]["handles"] else "unknown card")
+        ref = None if name in CARDLESS else (body.card if body.card in get_call(call_id)["handles"] else "unknown card")
         with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
             check_caller(call, caller_sid, chat_ok=True)
             flow_expire(call)
@@ -2825,7 +2839,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         """The gate for a registered connector tool, before the worker fetches: the tier policy, then the per-call cap."""
         action = "tool.connector_call"
         subject = worker_subject(request, call_id, authorization, action)
-        customer = calls[call_id]["customer_id"]
+        customer = get_call(call_id)["customer_id"]
         ref = tool_ref(body.tool)
         with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
             check_caller(call, x_caller_sid, chat_ok=True)
@@ -2846,7 +2860,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             try:
                 flow_expire(call)  # an overdue step moves on first, as on the other routes
                 info = flowstate.step_info(call.get("flow"))
-            except Exception:  # a damaged position: no step can be shown to list the tool
+            except Exception as e:  # a damaged position: no step can be shown to list the tool
+                log.warning("call %s: flow position unreadable: %s", call["id"], type(e).__name__)
                 info = None
             if body.tool not in (info or {}).get("tools", ()):
                 audit(call, action, "refused", "not in step")
@@ -2855,7 +2870,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, action, "refused", "call cap reached")
                 raise HTTPException(403, "call cap reached")
             key = f"connector:{c}" if (c := tool_connector(body.tool)) else None
-            slot = breaker.allow(key, call_id) if key else "closed"
+            slot = breaker.allow(key, call_id, body.req) if key else "closed"
             if slot is None:  # not counted: an open breaker's refusal is not a fetch outcome
                 audit(call, action, "refused", "breaker open")
                 raise HTTPException(403, "breaker open")
@@ -2868,11 +2883,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.post("/calls/{call_id}/action/connector_result")
     def connector_result(call_id: str, body: ResultBody, request: Request, authorization: str = Header("")):
         """The worker's report of one allowed connector call's fetch, for the breaker. No caller-sid or lock check: a report
-        changes no call state, and a lost report would hold a probe slot. One report per allowed gate (Breaker grants)."""
+        changes no call state, and a lost report would hold a probe slot. One report per allowed gate (Breaker grants). A
+        cancel with no grant releases nothing and is answered as done, unaudited: the worker sends one whenever a gate's answer
+        was lost, and most of those gates never reached call-state."""
         action = "tool.connector_result"
         subject = worker_subject(request, call_id, authorization, action)
         with lock:  # the identity check reads the active agent under the call's lock, as on the other routes
-            call = calls[call_id]
+            call = get_call(call_id)
             identity_gate(request, subject, action, call_id, call)
         d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call, studio)),
                            call_id=call_id, customer=call["customer_id"], resource_ref=tool_ref(body.tool))
@@ -2880,7 +2897,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise HTTPException(403, d.reason)
         c = tool_connector(body.tool)
         with lock:  # audit() reads the lock-guarded deferred and moved batches: record and audit inside one hold
-            accepted, change = breaker.record(f"connector:{c}", call_id, body.outcome == "ok", cancelled=body.outcome == "cancelled") if c else (False, None)
+            cancelled = body.outcome == "cancelled"
+            accepted, change = breaker.record(f"connector:{c}", call_id, body.outcome == "ok", cancelled, body.req) if c else (False, None)
+            if not accepted and cancelled:
+                return {"ok": True}
             if not accepted:
                 audit(call, action, "refused", "not found")
                 raise HTTPException(403, "not found")
@@ -2923,12 +2943,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         worker_call(call_id, authorization)
         with mutate(call_id) as c:
             check_caller(c, sid, read=read, chat_ok=True)
-        call = calls[call_id]
+        call = get_call(call_id)
         flush_loads()
         if call.get("flow") is not None and (flowstate.due_event(call["flow"], clock()) or escalated_back(call)):
             with mutate(call_id) as c:
                 flow_expire(c)
-        call = calls[call_id]
+        call = get_call(call_id)
         if call.get("flow") is None:
             raise HTTPException(404, "no flow")
         return call
@@ -3567,7 +3587,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with lock:
                 audit(call, "watcher", "refused", f"error {error_type}")
 
-    app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, on_error=watcher_error, clock=clock, starts=service.starts)
+    def person_on(call_id) -> bool:  # with ESCALATION_HUMANS only: an open escalation (queued, offered, connecting, live)
+        return (eng := getattr(app.state, "escalation", None)) is not None and eng.mode(call_id) != "active"
+
+    app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, on_error=watcher_error, clock=clock, starts=service.starts,
+                                     person=person_on)
 
 
     sdk = os.environ.get("SDK_DIST")

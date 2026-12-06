@@ -278,8 +278,8 @@ def _failed(users: Users, uid: int | None, action: str) -> None:
     """The outcome row when the change itself raised: a closed reason code, never the exception's text."""
     try:
         _row(users, uid, action, "failure", "change_failed")
-    except Exception:
-        pass  # the attempt row is on file; the caller's message and exit code carry the rest
+    except Exception as e:  # the attempt row is on file; the caller's message and exit code carry the rest
+        print(f"the failure audit row was not written either: {type(e).__name__}", file=sys.stderr)
 
 
 def _stopped(e: Exception) -> int:
@@ -332,8 +332,8 @@ def run_users(a) -> int:
         except LastSuperuser:
             try:
                 _row(users, uid, "users.disable", "refused", "last_superuser")
-            except Exception:
-                pass  # the attempt row is already on file; the refusal below is what the owner needs
+            except Exception as e:  # the attempt row is already on file; the refusal below is what the owner needs
+                print(f"the refusal audit row was not written: {type(e).__name__}", file=sys.stderr)
             print("refused: the last active superuser cannot be disabled", file=sys.stderr)
             return 1
         except Exception as e:

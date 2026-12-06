@@ -234,11 +234,14 @@ def person_held(session, text: str) -> None:
         log.warning("person turn not kept in the history: %s", type(e).__name__)
 
 
-async def gate(deps, text: str, notice: Callable[[], object] | None = None) -> None:
+async def gate(deps, text: str, notice: Callable[[], object] | None = None, dead_end: Callable[[], object] | None = None) -> None:
     """notice: says WAITING_NOTICE; called once per call, on the first turn the gate drops while waiting. The wait itself is
     bounded by the queue's max_wait_s in call-state (seeded 180 s), which then says the timeout line. A call handed to a
-    person after a fault (human.start_fault_handoff) drops every turn, a cancel too: the assistant cannot take it back."""
+    person after a fault (human.start_fault_handoff) drops every turn, a cancel too: the assistant cannot take it back.
+    dead_end: called for each such turn (human.fault_turn)."""
     if getattr(deps, "fault", None) is not None:
+        if dead_end is not None:
+            dead_end()
         raise StopResponse()
     if deps.mode == "waiting" and is_cancel(text):
         try:

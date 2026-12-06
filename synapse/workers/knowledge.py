@@ -19,6 +19,7 @@ from livekit.agents import RunContext, StopResponse, function_tool, llm
 from livekit.agents.telemetry import tracer
 from opentelemetry import trace
 
+from synapse.errlog import task_failed
 from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, NO_PASSAGES, OLD_SEARCH, SEARCH_LIMIT, Sources, asks_about_past,
                                        asks_for_advice, asks_for_human, is_ack, is_farewell, is_routing, search_query, search_result_text, select_current, worth_searching)
 from synapse.guard import mask_display
@@ -395,6 +396,8 @@ class KnowledgeAgent(SynapseAgent):
         is False inside llm_node: a line said there queues behind the reply it is waiting for and plays after the answer."""
         deps: CallDeps = self.session.userdata
         filler = asyncio.create_task(self._filler_after_delay()) if filler else None
+        if filler:
+            filler.add_done_callback(task_failed("knowledge filler"))
         try:
             if deps.knowledge is None:
                 return UNAVAILABLE

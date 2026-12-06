@@ -27,8 +27,9 @@ def _known_tools() -> frozenset[str]:
 
 
 def _tool_label(name: str | None) -> str:
-    """A model-chosen name leaves (log, span) only when it is a built-in tool: a made-up one can carry digits ("pin_4821")."""
-    return name if name in _known_tools() else "unknown"
+    """A model-chosen name leaves (log, span) only when it is a built-in or registered tool: a made-up one can carry digits ("pin_4821")."""
+    from synapse.workers.connector_tools import registered  # here, as _known_tools: the worker modules import this one
+    return name if name in _known_tools() or registered(name) else "unknown"
 
 
 ENGINES =("direct", "langgraph")

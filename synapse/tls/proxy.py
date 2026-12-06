@@ -125,7 +125,9 @@ async def run_proxy(listeners: list[ProxyListener], upstream: tuple[str, int], *
             s.close()
         for t in (*background, gone, stopper):
             t.cancel()
-        await asyncio.gather(*background, gone, stopper, return_exceptions=True)
+        for r in await asyncio.gather(*background, gone, stopper, return_exceptions=True):
+            if isinstance(r, Exception):  # a cancel is not one: only a task that failed on its own
+                log.error("proxy task failed: %s", type(r).__name__)
     if gone in done:
         log.error("upstream %s:%d unreachable; exiting so the container restarts", *upstream)
         raise SystemExit(EXIT_UPSTREAM_GONE)

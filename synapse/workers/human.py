@@ -6,9 +6,10 @@ from typing import Literal
 from livekit import rtc
 from livekit.agents import RunContext, StopResponse, function_tool
 
+from synapse.errlog import task_failed
 from synapse.livekit_grants import AGENT_PREFIX
 
-from .closing import note_end
+from .closing import end, note_end, person_has_call
 from .escalation_lines import DEAD_ENDS, NO_COLLEAGUE, UNAVAILABLE, escalation_line
 from .waiting import MODES, set_mode
 
@@ -71,7 +72,8 @@ async def queued_now(deps) -> dict | None:
     try:
         after = deps.pump.after if getattr(deps, "pump", None) is not None else 0
         answer = await deps.client.directives(after, 0)
-    except Exception:
+    except Exception as e:
+        log.warning("call %s: queue state unreadable after a failed escalate: %s", getattr(deps, "call_id", "?"), type(e).__name__)
         return None
     return answer if answer.get("mode") == "waiting" else None
 
@@ -134,7 +136,7 @@ def speak_answer(deps, session, answer, only=False) -> bool:
         if line and only and d["key"] in DEAD_ENDS:
             gone = True  # nobody can come: the goodbye replaces "I'll keep helping you myself"
         elif line:
-            session.say(line)
+            _say(session, line)
         if pump is not None:
             pump.consumed(d["seq"])
     if answer.get("mode") in MODES:
@@ -202,6 +204,7 @@ class FaultHandoff:
     def __init__(self):
         self.retry, self.told = None, False
         self.held = None  # while the job starts (deps.fault_hold): the `said` of a handoff that waits for release_faults
+        self.dropped = 0  # caller turns dropped once nobody can come (fault_turn)
 
 
 def fault_line(deps) -> str:
@@ -250,8 +253,9 @@ def release_faults(deps, session) -> None:
 def _hand_over(deps, session, fault, said: bool) -> None:
     if getattr(deps, "staff", None) is not None:  # before the line: a say that fails still queues the caller
         fault.retry = asyncio.create_task(_fault_attempt(deps, session))  # held: the loop keeps only a weak reference
+        fault.retry.add_done_callback(task_failed("fault handoff attempt"))
     if not said:
-        session.say(fault_line(deps), allow_interruptions=False)
+        _say(session, fault_line(deps), allow_interruptions=False)
 
 
 def _spend(deps) -> None:
@@ -301,11 +305,44 @@ def fault_again(deps, session) -> bool:
     if tries >= FAULT_TRIES:
         if not fault.told:
             fault.told = True
-            session.say(deps.lines.FAULT_GAVE_UP)
+            _say(session, deps.lines.FAULT_GAVE_UP)
+            if (gave_up := getattr(deps, "gave_up", None)) is not None:
+                gave_up()
         return True
-    session.say(deps.lines.FAULT_RETRY)
+    _say(session, deps.lines.FAULT_RETRY)
     fault.retry = asyncio.create_task(_fault_later(deps, session, FAULT_PAUSE * 2 ** max(tries - 1, 0), fault))
+    fault.retry.add_done_callback(task_failed("fault handoff retry"))
     return True
+
+
+def fault_turn(deps, session) -> None:
+    """A caller turn the turn gate dropped on a faulted call. While a person may still come (an attempt running or waiting,
+    one queued or on the call) nothing is said. Once nobody can (no humans flag, or the attempts spent), the first such turn
+    hears the honest line again and the next ends the call (no_colleague): silence ends it the same way (away.py), so a
+    caller who keeps talking is not held until the call's length cap."""
+    fault = deps.fault
+    if fault.held is not None or fault_pending(deps) or person_has_call(deps) or (getattr(deps, "staff", None) is not None and not fault.told):
+        return
+    fault.dropped += 1
+    if fault.dropped == 1:
+        session.say(fault_line(deps) if getattr(deps, "staff", None) is None else deps.lines.FAULT_GAVE_UP, allow_interruptions=False)
+    else:
+        end(session, "no_colleague", deps.lines.GOODBYE)
+
+
+def person_may_come(deps) -> bool:
+    """A fault handoff that can still reach a person: staff exist (the humans flag) and the attempts have not given up."""
+    fault = getattr(deps, "fault", None)
+    return fault is not None and getattr(deps, "staff", None) is not None and not fault.told
+
+
+def _say(session, text: str, **kw) -> None:
+    """A fault path's line. The session may be closed (the library gave up on a failing service): the line is lost, the
+    attempt to reach a person goes on."""
+    try:
+        session.say(text, **kw)
+    except Exception as e:  # the type only
+        log.warning("fault line not said: %s", type(e).__name__)
 
 
 def fault_pending(deps) -> bool:

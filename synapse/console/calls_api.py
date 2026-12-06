@@ -29,6 +29,7 @@ from .auth import Subject, audit_off, require, signed_in
 from .authz import authorize
 from .callstate_client import CallState, CallStateDown, NotConfigured
 from .errors import ApiError
+from .throttle import RateLimit
 from .tools_api import ToolsConfig, _chain_iter, tail_rows
 from .masking import Masked, safe
 from synapse.ids import HEX32 as CALL_ID
@@ -412,6 +413,14 @@ class Watcher:
         # safe direction), move them to a shared store when the console runs more than one process
         self.seen: OrderedDict[tuple[str, str], None] = OrderedDict()
         self.writing: dict[tuple[str, str, str], asyncio.Future] = {}  # first-view rows being written now
+        self.trail_reads = RateLimit(time.time, limit=20)  # per session, as calls_reads: see trail_read
+
+    async def trail_read(self, request: Request, who: Subject, call_id: str) -> None:
+        """The reads that verify the worker's whole audit chain (turns, explain): 20 a minute per session, so reopening a panel
+        in a loop cannot load the console without bound. The chain is still verified on every read that is allowed."""
+        if not self.trail_reads.allow(who.sid):
+            await audit_off(request.app.state.ctx, who.user.id, "calls.watch", request.url.path, "denied", "rate_limit", call_id=call_id)
+            raise ApiError(429, "rate_limited", "Too many requests. Try again in a minute.", headers={"Retry-After": "60"})
 
     async def read(self, call_id: str, request: Request, who: Subject, fetch, shape: Callable[[str, dict], dict]) -> dict:
         """`fetch(call_id)` from call-state, cut by `shape` to its response model. One audit row for the first view of a
@@ -515,6 +524,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
     async def call_turns(call_id: str, request: Request, who: Subject = Depends(require("calls.watch"))):
         """Per-turn timings of one call, oldest first: speech-to-text, model first token, speech first byte, first audio,
         input tokens; and when the worker compacted an agent's context (`context`)."""
+        await watcher.trail_read(request, who, call_id)
         out = await _watched(call_id, request, who, client and client.get_call, _turns)
         return {**out, "context": await asyncio.to_thread(_context_events, tools, call_id)}
 
@@ -577,7 +587,8 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
                 return False
             try:
                 r = await client.get_call(call_id)
-            except Exception:
+            except Exception as e:
+                log.warning("call %s: follow check: call-state did not answer: %s", call_id, type(e).__name__)
                 return None
             return r is not None and may_follow(user, r)
 

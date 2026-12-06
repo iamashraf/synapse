@@ -131,8 +131,8 @@ class LostCard(AccountTools, SynapseAgent):
         try:
             async with self.checking(context):
                 r = await context.userdata.client.list_cards()
-        except Exception:
-            bank_down(context)
+        except Exception as e:
+            bank_down(context, e)
         if "refused" in r:
             return self._refusal(r)
         return safe_tool_result("\n".join(f"{c['card']}: {c['kind']} card ending {c['last4']}, {c['status']}" for c in r["cards"]))
@@ -172,9 +172,9 @@ class LostCard(AccountTools, SynapseAgent):
         try:
             async with self.checking(context):  # the service request only: the confirmation below speaks no filler
                 r = await seen(client.request_freeze(card, **fl))
-        except Exception:
+        except Exception as e:
             await _release_confirm(client, engine)
-            bank_down(context)
+            bank_down(context, e)
         if r.get("refused") == "already frozen":  # said by code, as the other freeze lines are; the model says no more
             context.session.say(context.userdata.lines.FREEZE_ALREADY)
             raise StopResponse()
@@ -249,7 +249,8 @@ class LostCard(AccountTools, SynapseAgent):
         try:
             r = await asyncio.wait_for(client.list_cards(), STATUS_WAIT)
             return next(c["ordered"] for c in r["cards"] if c["card"] == card)
-        except Exception:
+        except Exception as e:
+            log.warning("card order status unreadable: %s", type(e).__name__)
             return None
 
     @staticmethod
@@ -259,7 +260,8 @@ class LostCard(AccountTools, SynapseAgent):
         try:
             r = await asyncio.wait_for(client.list_cards(), STATUS_WAIT)
             return next(c["status"] for c in r["cards"] if c["card"] == card)
-        except Exception:
+        except Exception as e:
+            log.warning("card status unreadable: %s", type(e).__name__)
             return None
 
     @function_tool
@@ -284,7 +286,8 @@ class LostCard(AccountTools, SynapseAgent):
             if e.response.status_code == 403 and "call locked" in e.response.text:
                 return self._refusal({"refused": "call locked"})
             return "Earlier calls are not available right now."
-        except Exception:
+        except Exception as e:
+            log.warning("call %s: recall failed: %s", context.userdata.call_id, type(e).__name__)
             return "Earlier calls are not available right now."
 
     @function_tool
@@ -321,9 +324,9 @@ class LostCard(AccountTools, SynapseAgent):
         try:
             async with self.checking(context):
                 r = await seen(client.request_order_card(card, **fl))
-        except Exception:
+        except Exception as e:
             await _release_confirm(client, engine)
-            bank_down(context)
+            bank_down(context, e)
         if r.get("refused") == "already ordered":  # said by code, as FREEZE_ALREADY; the model says no more
             context.session.say(context.userdata.lines.ORDER_ALREADY)
             raise StopResponse()

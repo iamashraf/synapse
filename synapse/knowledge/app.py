@@ -374,14 +374,16 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         except PermissionError:
             done(body.call_id, "forbidden", started)
             return JSONResponse({"detail": "forbidden"}, status_code=403)
-        except Exception:   # unreachable, slow or malformed: refuse, never assume a tier
+        except Exception as e:   # unreachable, slow or malformed: refuse, never assume a tier
+            log.warning("call_id=%s call-state check failed: %s", body.call_id, type(e).__name__)
             done(body.call_id, "callstate_unavailable", started)
             return JSONResponse({"detail": "call state unavailable"}, status_code=503)
         try:
             scope = x_synapse_agent if SCOPE.fullmatch(x_synapse_agent) else SHARED   # the agent label names the scope; any other value sees shared only
             cfg = current_settings().get(scope, RetrievalSettings())
             result = search.search(index, body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg.top_k)
-        except Exception:
+        except Exception as e:
+            log.warning("call_id=%s search failed: %s", body.call_id, type(e).__name__)
             done(body.call_id, "search_error", started)
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
         done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], ",".join(body.tags) if body.tags else body.tag, scope, cfg.top_k)
@@ -397,7 +399,8 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
             callstate.get_state(body.call_id, token, x_caller_sid)   # the worker's sid goes on unchanged: call-state's check_caller decides; an ended call still answers
         except PermissionError:
             return JSONResponse({"detail": "forbidden"}, status_code=403)
-        except Exception:
+        except Exception as e:
+            log.warning("call_id=%s answer: call-state check failed: %s", body.call_id, type(e).__name__)
             return JSONResponse({"detail": "call state unavailable"}, status_code=503)
         if body.trace_id is None:   # the worker sends traceparent: its trace is the record's
             ctx = trace.get_current_span(extract(request.headers)).get_span_context()
@@ -419,7 +422,8 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         """Newest first, at most `limit` (never above LIST_CAP). Read-only; the console identity only (the policy table)."""
         try:
             rows = answer_log.list(call_id=call_id, unreviewed=unreviewed, limit=limit, newest_first=True)
-        except Exception:
+        except Exception as e:
+            log.warning("answer log list failed: %s", type(e).__name__)
             return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
         return {"answers": [answer_view(a, False) for a in rows]}
 
@@ -429,7 +433,8 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         """Counts by reason and tag over the last MISS_DAYS days and the newest rows, questions masked. Read-only; the console identity only."""
         try:
             out = answer_log.misses(agent=agent, reason=reason)
-        except Exception:
+        except Exception as e:
+            log.warning("answer log misses failed: %s", type(e).__name__)
             return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
         return out | {"rows": [r | {"question": mask_display(r["question"])} for r in out["rows"]]}
 
@@ -437,7 +442,8 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
     def get_answer(answer_id: str):
         try:
             row = answer_log.get(answer_id) if ANSWER_ID.fullmatch(answer_id) else None
-        except Exception:
+        except Exception as e:
+            log.warning("answer log read failed: %s", type(e).__name__)
             return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
         if row is None:   # a malformed id and a missing one look the same
             return JSONResponse({"detail": "not found"}, status_code=404)
@@ -454,7 +460,8 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
             return JSONResponse({"detail": "not found"}, status_code=404)
         except ValueError:
             return JSONResponse({"detail": "invalid request"}, status_code=422)
-        except Exception:
+        except Exception as e:
+            log.warning("answer review failed: %s", type(e).__name__)
             return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
         log.info("answer review answer_id=%s verdict=%s", answer_id, body.verdict)
         return {"answer_id": answer_id, "review": {"verdict": body.verdict, "reviewed_at": reviewed_at}}

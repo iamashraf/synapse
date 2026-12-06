@@ -13,6 +13,7 @@ from collections import deque
 from livekit.agents.voice import io
 from livekit.agents.voice.transcription import TranscriptSynchronizer
 
+from synapse.errlog import task_failed
 from synapse.guard import cue_state, mask_partial
 
 log = logging.getLogger(__name__)
@@ -193,7 +194,8 @@ def install(session, poster: PartialPoster) -> MaskedSink | None:
         while session.output.audio is audio:  # someone else replaced the output: leave it
             try:
                 await session.wait_for_idle()  # waits out the current speech and the queue; re-targets on a handoff
-            except Exception:  # raised only when the session is closing
+            except Exception as e:  # raised only when the session is closing
+                log.info("live transcript: session closing: %s", type(e).__name__)
                 return
             if idle():
                 return swap()  # checked and done in one step: no speech can start in between
@@ -203,6 +205,7 @@ def install(session, poster: PartialPoster) -> MaskedSink | None:
         swap()
     else:
         sink.watch = asyncio.create_task(when_idle())
+        sink.watch.add_done_callback(task_failed("live transcript swap"))
     return sink
 
 

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 
 from synapse import specialists
+from synapse.errlog import task_failed, warn_limited
 from synapse.callmemory import CallMemory
 from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
@@ -31,7 +32,7 @@ from synapse.workers.closing import can_close, enabled as closing_enabled, is_fe
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query, record_dropped)
 from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
-from synapse.workers.human import fault_line, make_request_human_tool, start_fault_handoff
+from synapse.workers.human import fault_line, fault_turn, make_request_human_tool, start_fault_handoff
 from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
 from synapse.workers.providers_wiring import provider_ok
 from synapse.workers.waiting import gate
@@ -108,6 +109,7 @@ class CallDeps:
     fault: Any = None  # human.FaultHandoff once a fault handed the call to a person: the assistant acts no more on this call
     fault_tries: int = 0  # escalation attempts after faults on this call (human.py); a hand-back clears `fault`, not this
     fault_hold: bool = False  # the job is starting (agent.py): a fault's handoff waits for staff and the pump (human.release_faults)
+    gave_up: Any = None  # agent.py's relieve: called when a fault handoff gives up (human.fault_again)
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
     def __post_init__(self):
@@ -202,6 +204,7 @@ def watch_keypad(deps: CallDeps, agent: "SynapseAgent") -> None:
             session.generate_reply(instructions=lines.CONTINUE)
             return
     deps.pad_watch = asyncio.create_task(run())  # held here: the loop keeps only a weak reference to a task
+    deps.pad_watch.add_done_callback(task_failed("keypad watch"))
 
 
 def timed_tool(fn):
@@ -442,7 +445,7 @@ class SynapseAgent(Agent):
         finally:
             if not first.done():
                 first.cancel()
-                await asyncio.gather(first, return_exceptions=True)
+                await asyncio.gather(first, return_exceptions=True)  # noqa: BLE001 not done, so cancelled here: the cancel is its only outcome
             await it.aclose()
 
     def stt_node(self, audio, model_settings):
@@ -472,8 +475,8 @@ class SynapseAgent(Agent):
             if getattr(self.session.userdata, "closing", "") == "asked":  # the caller spoke after the feedback question (closing.py)
                 answering = True
                 self.session.userdata.closing = "answered"  # so a silence now is the usual idle path, not the goodbye
-        except Exception:  # no session (a hook run alone): nothing to time
-            pass
+        except Exception as e:  # no session (a hook run alone): nothing to time; any other fault must not cost the turn
+            warn_limited("turn hook", e)
         if taken:  # the answer was for a flow step, not for the model; the screen still reads it, so an injection locks the call
             raw = new_message.text_content or ""
             if screen(raw).flagged:
@@ -498,7 +501,8 @@ class SynapseAgent(Agent):
         if deps.digit_pace is not None:  # only a bool leaves here: masked digits, and not an injection
             deps.digit_pace.turn(not flagged and (new_message.text_content or "") != raw)
         try:
-            await gate(deps, new_message.text_content or "", lambda: self.session.say(deps.lines.WAITING_NOTICE))  # last: the turn is observed first
+            await gate(deps, new_message.text_content or "", lambda: self.session.say(deps.lines.WAITING_NOTICE),  # last: the turn is observed first
+                       lambda: fault_turn(deps, self.session))
         except StopResponse:  # a cancel phrase passes the gate and is recorded by the framework; a dropped turn is recorded here
             self._record_held(new_message)
             raise
@@ -726,7 +730,8 @@ class SynapseAgent(Agent):
         own step does not list."""
         try:
             pos = await deps.client.get_flow()
-        except Exception:  # unreadable: call-state decides on the handoff itself
+        except Exception as e:  # unreadable: call-state decides on the handoff itself
+            log.warning("call %s: flow position unreadable before a handoff: %s", getattr(deps, "call_id", "?"), type(e).__name__)
             return None
         handoffs = (pos.get("body") or {}).get("handoffs", (target,))
         return list(handoffs) if pos.get("type") == "agent" and target not in handoffs else None

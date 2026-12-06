@@ -53,7 +53,7 @@ async def test_hook_runs_guard_and_verification_before_the_gate(monkeypatch):
     async def tell(self, ctx):
         order.append("verify")
 
-    async def gate(deps, text, notice=None):
+    async def gate(deps, text, notice=None, dead_end=None):
         order.append("gate")
         raise StopResponse()
     monkeypatch.setattr(FrontDoor, "_tell_verification", tell)

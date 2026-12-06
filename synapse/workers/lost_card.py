@@ -85,7 +85,7 @@ class LostCard(AccountTools, SynapseAgent):
 
     def __init__(self, **kw):
         super().__init__(**kw)
-        self._asked: set[str] = set()  # cards a freeze was requested for this turn: the same card is confirmed once
+        self._asked: set[str | tuple[str, str]] = set()  # cards a freeze (or ("order", card)) was requested for this turn: confirmed once
         self._dropped = self._told = False  # this turn's later requests were dropped (and the caller told)
         self._cards: str | None = None  # the cards text for the instructions; None until fetched for this verification
 
@@ -297,7 +297,15 @@ class LostCard(AccountTools, SynapseAgent):
         """
         if not self._claim_turn("action"):
             raise StopResponse()
+        if ("order", card) in self._asked:  # the same card twice in one turn: one confirmation (a freeze of it is another)
+            raise StopResponse()
+        self._asked.add(("order", card))
         async with context.userdata.freeze_lock:  # one confirmation at a time per call: call-state holds one pending record
+            if self._dropped:  # as request_freeze: the caller did not answer the earlier question, so this one is not asked
+                if not self._told:
+                    self._told = True
+                    context.session.say(lines.action_other_dropped())
+                raise StopResponse()
             return await self._order(context, card)
 
     async def _order(self, context, card: str) -> str | ToolResult:
@@ -350,6 +358,7 @@ class LostCard(AccountTools, SynapseAgent):
                 context.session.say(lines.action_failed())
                 raise StopResponse()
             if outcome.result is None:
+                self._dropped = not outcome.decided  # no answer: the other cards waiting are not asked
                 over = "no" if outcome.decided else "unclear"
                 if getattr(context.userdata, "mode", "active") == "passive":  # a person took the call and the read-back was cut: they handle it
                     raise StopResponse()

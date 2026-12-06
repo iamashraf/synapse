@@ -188,6 +188,10 @@ def action_failed() -> str:
     return "Sorry, that didn't go through, so nothing has changed."
 
 
+def action_other_dropped() -> str:
+    return "I haven't asked about your other card. Tell me if you still want that."
+
+
 def action_ask_again() -> str:
     return "Sorry, I need a plain yes or no. Shall I go ahead?"
 

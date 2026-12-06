@@ -22,7 +22,7 @@ from synapse.knowledge.passages import Passage, load_corpus  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 QUESTIONS = ROOT / "knowledge" / "eval" / "questions.jsonl"
 DOCS = ROOT / "knowledge" / "docs"
-TIER = "verified"   # so questions on the two verified-only documents are answerable; the tier filter is tested elsewhere
+TIER = "verified"
 UNANSWERABLE = {"near_miss", "out_of_scope"}
 KINDS = ("basic", "constrained", "conflicting", "near_miss", "out_of_scope")
 THRESHOLDS = {"recall_at_3": 0.85, "mrr": 0.70, "false_refusal": 0.10, "false_answer_out_of_scope": 0.10, "false_answer_near_miss": 0.50}
@@ -134,7 +134,7 @@ def _best_threshold(scores: dict[str, float], qs: list[dict]) -> tuple[float, fl
 
 
 def tune_gate(scores_by_signal: dict[str, dict[str, float]], qs: list[dict], method: str) -> tuple[str, float]:
-    """Gate rule chosen by the owner on 2026-11-12, replacing the plan's equal-weight cost (see the decision record)."""
+    """The gate threshold with the lowest false-answer rate while false refusal stays at or under its ceiling."""
     _tuning_only(qs)
     best = {s: b for s, scores in scores_by_signal.items() if (b := _best_threshold(scores, qs)) is not None}
     if not best:

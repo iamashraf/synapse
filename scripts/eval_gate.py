@@ -32,9 +32,9 @@ from synapse.knowledge import search  # noqa: E402
 from synapse.knowledge.trim import PASSAGE_TOKEN_CAP  # noqa: E402
 
 HELDOUT = EVAL_DIR / "answers_heldout.jsonl"
-GATED_8A = ("recall_at_3", "mrr", "false_refusal")   # the spent 8a split, as a regression (ruling 1)
+GATED_8A = ("recall_at_3", "mrr", "false_refusal")
 PASS_THROUGH = ("false_answer_out_of_scope", "false_answer_near_miss")   # printed, never gated
-# requests and tokens per question, from the plan's run table (piece 8c, Global Constraints):
+# requests and tokens per question:
 # prompt development 750 requests and 1.6M tokens over 3 runs of about 210; the judged runs 1,000 requests and 1.6M over 200
 PER_QUESTION = {"answers only": (1.2, 2_540), "answers and judge": (5.0, 8_000)}
 BAR = {True: "<=", False: ">="}

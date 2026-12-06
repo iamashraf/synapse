@@ -147,7 +147,7 @@ def watch(root: Path, interval: float, *, now_fn: Callable[[], datetime], sleep_
             before = expiry(root / "live")
             renew(root, now)
             last = now
-            if on_renew and expiry(root / "live") != before:  # shortcut: runs the command as is, no retry; a failure shows in the watch log
+            if on_renew and expiry(root / "live") != before:
                 print(f"certificates renewed; running {on_renew}", flush=True)
                 subprocess.run([on_renew], check=False)
         sleep_fn(WATCH_WAKE_SECONDS)

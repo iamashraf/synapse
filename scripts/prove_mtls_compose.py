@@ -57,7 +57,6 @@ def main() -> int:
         ops = good / "live" / "ops-client"
         ca = ops / "ca.crt"
         url = "https://127.0.0.1:18803/healthz"
-        # (a) a valid client certificate reaches the service
         r = probe(url, "callstate", "--client-dir", str(ops), "--ca", str(ca))
         check("a. valid ops client cert reaches callstate /healthz", r.returncode == 0, r.stdout + r.stderr)
         r = probe("https://127.0.0.1:18801/healthz", "memory", "--client-dir", str(ops), "--ca", str(ca))
@@ -72,10 +71,8 @@ def main() -> int:
         check("b. client certificate from another CA is refused", r.returncode != 0, r.stdout + r.stderr)
         r = probe(url, "callstate", "--client-dir", str(ops), "--ca", str(evil / "live" / "ops-client" / "ca.crt"))
         check("b. client that trusts another CA refuses the server", r.returncode != 0, r.stdout + r.stderr)
-        # (c) plain http to the TLS port gets no 2xx
         c = run(PY, "-c", "import urllib.request,sys\ntry:\n r=urllib.request.urlopen('http://127.0.0.1:18803/healthz',timeout=5); print('status',r.status); sys.exit(0 if 200<=r.status<300 else 1)\nexcept Exception as e: print(type(e).__name__); sys.exit(1)")
         check("c. plain http to the TLS port is refused", c.returncode != 0, c.stdout + c.stderr)
-        # (d) the container health checks (TLS probes) pass
         ps = run("podman", "ps", "--filter", f"label=com.docker.compose.project={PROJECT}", "--format", "{{.Names}} {{.Status}}")
         lines = ps.stdout.strip().splitlines()
         check("d. container health checks report healthy", len(lines) == 2 and all("(healthy)" in x for x in lines), "; ".join(lines))

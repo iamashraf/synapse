@@ -1,6 +1,6 @@
 """One-off: run the stored caller-speech text through synapse.guard.mask_display again.
 
-Why: text stored before the masker hotfix (f294962) may hold a short PIN or CVV in clear. Idempotent: a second run
+Why: text stored by an older masker may hold a short PIN or CVV in clear. Idempotent: a second run
 changes nothing, so it can run again after the masker is narrowed.
 
   remask_stored.py --state-db P --memory-db P                       dry run: counts only, never values or ids
@@ -8,8 +8,8 @@ changes nothing, so it can run again after the masker is narrowed.
 
 Not covered (also printed after --apply): escalations.attachment (counted, not rewritten), facts keys, `who`, other
 event kinds (call.signal, call.speaking, call.step, call.moved: agent or flow values, not caller text).
-calls.flow and calls.pending JSON columns were inspected in the writers: flow holds line, name, version, graph and a
-step/event/time trace; pending holds card_id, action, confirmed_at. No caller-typed or spoken text, so not rewritten.
+calls.flow and calls.pending JSON columns hold no caller-typed or spoken text (flow: line, name, version, graph and a
+step/event/time trace; pending: card_id, action, confirmed_at), so they are not rewritten.
 Residual clear copies: call-state runs journal_mode=DELETE, so the old -journal file and VACUUM temp pages hold the
 plaintext and are unlinked, not erased. secure_delete zeroes freed pages in the main file only. Secure-erase the disk
 or rely on full-disk encryption; the backups are the intended (and only intended) clear copy.
@@ -102,7 +102,7 @@ def state_jobs(db, tally):
             out.append(("UPDATE call_events SET data=? WHERE seq=?", (new, seq)))
     try:
         inbound = rows(db, "SELECT id, text FROM chat_inbound")
-    except sqlite3.OperationalError:  # a db from before chat existed
+    except sqlite3.OperationalError:
         inbound = []
     for rid, text in inbound:
         new = fix(text, MAX_TEXT, tally, "chat_inbound.text")
@@ -119,7 +119,7 @@ def memory_jobs(db, tally):
             out.append(("UPDATE mem SET text=? WHERE rowid=?", (new, rowid)))
     try:
         cps = rows(db, "SELECT call_id, text FROM checkpoints")
-    except sqlite3.OperationalError:  # a db from before checkpoints existed
+    except sqlite3.OperationalError:
         cps = []
     for cid, text in cps:
         new = fix(text, None, tally, "checkpoints.text")

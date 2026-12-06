@@ -79,6 +79,14 @@ def test_a_slow_route_does_not_block_others():
     assert quick < 1
 
 
+def test_count503_fails_n_times_per_path_then_succeeds():
+    s = mock()
+    a = [ask(s, "GET", "/fault/count503/2/branch/ABC")[0] for _ in range(4)]
+    b = ask(s, "GET", "/fault/count503/2/branch/XYZ")[0]
+    s.shutdown()
+    assert a == [503, 503, 200, 200] and b == 503
+
+
 def test_mock_rejects_every_method_but_get():
     s = mock()
     got = {m: ask(s, m)[0] for m in ("POST", "PUT", "DELETE", "PATCH", "OPTIONS")}

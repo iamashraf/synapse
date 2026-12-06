@@ -5,6 +5,9 @@ from dataclasses import dataclass
 
 from synapse import specialists
 
+# Names a console tool may never take: the control tools and the name a refused step call is renamed to (workers.base).
+RESERVED: frozenset[str] = frozenset({"transfer", "request_human", "end_call", "step_refused"})
+
 
 @dataclass(frozen=True)
 class Tool:

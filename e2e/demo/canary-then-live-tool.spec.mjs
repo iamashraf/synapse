@@ -4,7 +4,7 @@
 // (features/tools: ToolsScreen, ToolDetail) and workers/connector_tools.py, not run live.
 // The two callers are anonymous chats in their own windows (not muxed, not narrated): opened and greeted BEFORE the marker so their call ids are known, and asked
 // on cue. Their model replies cost credit (about 4 turns). No customer is used or verified: the connector's min_tier is unverified.
-// SEEDS (API, off camera): the tool, as a draft on the registered connector demo_crm, named bd11_lookup_<n> (the first free n; a retake needs a new tool).
+// SEEDS (API, off camera): the tool, as a draft on the registered connector demo_crm, named bd_lookup_<letter> (the first free letter a, b, ...; a retake needs a new tool).
 // LEAVES an ACTIVE tool for good (there is no move back and no delete): record this demo last in a cycle. Refuses without DEMO_CONFIRM=1, and while any call is live.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 npx playwright test -c demo/playwright.config.mjs --headed demo/canary-then-live-tool.spec.mjs
 import { writeFileSync } from 'node:fs';
@@ -30,8 +30,9 @@ test(`${ID} a connector tool goes canary, then active, and each call is on the r
     // off camera: nothing may be live, the tool is made, two chats are greeted and their call ids read
     expect((await get('/calls?state=live')).items, 'no call is live: the take must find its own two chats').toHaveLength(0);
     const taken = new Set((await get('/tools')).items.map((t) => t.name));
-    let k = 1; while (taken.has(`bd11_lookup_${k}`)) k += 1;
-    const NAME = `bd11_lookup_${k}`, TITLE = `Branch lookup demo ${k}`;
+    const k = [...'abcdefghijklmnopqrstuvwxyz'].find((x) => !taken.has(`bd_lookup_${x}`)); // tool names take no digits
+    if (!k) throw new Error('every bd_lookup_<letter> name is taken');
+    const NAME = `bd_lookup_${k}`, TITLE = `Branch lookup demo ${k}`;
     const made = await context.request.post(`${CONSOLE}/api/tools`, { headers, data: { name: NAME, title: TITLE, connector: CONNECTOR } });
     if (made.status() === 403) throw new Error(`refused: ${CONNECTOR} is not registered. The owner installs deploy/demo-connectors.json first (README prerequisites).`);
     expect(made.status(), 'create the tool').toBe(201);

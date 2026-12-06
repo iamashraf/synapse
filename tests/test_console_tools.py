@@ -173,3 +173,13 @@ def test_the_tools_list_carries_exactly_these_fields_never_the_author(env):
     from pathlib import Path  # the response model is the guard: openapi.json (the web's schema source) says the same
     spec = json.loads((Path(__file__).parent.parent / "synapse/console/web/src/api/openapi.json").read_text())["components"]["schemas"]
     assert set(spec["ToolItem"]["properties"]) == keys
+
+
+def test_create_refuses_reserved_and_non_flow_names(env):
+    from synapse.flow.catalogue import RESERVED
+    from synapse.workers import base
+    assert RESERVED >= {base.STEP_REFUSED_TOOL}
+    for bad in ("transfer", "step_refused", "crm2", "a" * 33, "Lookup"):
+        r = mk(env.admin, name=bad)
+        assert r.status_code == 422 and r.json()["error"]["code"] == "invalid_name", bad
+    assert mk(env.admin).status_code == 201

@@ -68,13 +68,13 @@ from synapse.tls import policies
 from synapse.tls.clients import _check, livekit_session
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from . import customer_refs as refs
-from . import flowstate
+from . import flowstate, pgconn
 from .flowsnap import Flows
 from .studiosnap import StudioSnapshot
 from synapse.policy.agent_view import BUILTIN as BUILTIN_AGENTS, AgentView
 from .otp_sender import DEMO_CONTACTS, CodeSender, sender_from_env
 from .scores import ScoreSink, score_sink as langfuse_score_sink
-from .store import END_REASONS, WORKER_END_REASONS, Store
+from .store import DB_ERRORS, END_REASONS, WORKER_END_REASONS, Store
 from synapse.guard.email import mask_email
 from synapse.escalation.model import Queue
 
@@ -309,7 +309,7 @@ def _migrate(db: sqlite3.Connection, pepper: str | None, now: float | None = Non
 
 
 def _migrate_in_tx(db: sqlite3.Connection, pepper: str | None, now: float | None) -> None:
-    have = {r[1] for r in db.execute("PRAGMA table_info(customers)")}
+    have = set(pgconn.columns(db, "customers"))
     for col, decl in (("dob_salt", "BLOB"), ("dob_hash", "BLOB"), ("voice_failures", "INT DEFAULT 0"),
                       ("dob_failures", "INT DEFAULT 0"), ("voice_failure_at", "REAL"), ("dob_failure_at", "REAL"),
                       ("dob_locked_at", "REAL"), ("contact", "TEXT"), ("pin_failure_at", "REAL"),
@@ -327,6 +327,7 @@ def _migrate_in_tx(db: sqlite3.Connection, pepper: str | None, now: float | None
     db.execute("CREATE TABLE IF NOT EXISTS voice_consent(customer_id TEXT, call_id TEXT, granted_at REAL, revoked_at REAL)")  # wall-clock seconds; no audio or embedding
     db.execute("CREATE TABLE IF NOT EXISTS voice_optout(customer_id TEXT PRIMARY KEY, status TEXT, at REAL)")  # declined | erased; a tombstone, never a template, audio or feature, never consent
     db.execute("CREATE TABLE IF NOT EXISTS otp(call_id TEXT, customer_id TEXT, code_hash BLOB, expires_at REAL, attempts INT DEFAULT 0, used INT DEFAULT 0)")
+    pgconn.add_rowid(db, "otp")
     for cid, contact in DEMO_CONTACTS.items():
         db.execute("UPDATE customers SET contact=? WHERE id=? AND contact IS NULL", (contact, cid))
     refs.create_table(db)  # no backfill: refs are minted at creation; an old bank is wiped (scripts/demo_wipe.sh), not migrated
@@ -1714,7 +1715,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         store.save_call(work)
                         if work["state"] == "ended" and before["state"] != "ended":
                             store.drop_partials(call_id)  # a live line with no final yet is gone with the call
-            except sqlite3.Error:
+            except DB_ERRORS:
                 set_outcome("refused", "state unavailable")
                 raise HTTPException(503, "state unavailable") from None
             finally:
@@ -1896,7 +1897,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                    "kind": "call.started", "data": {"channel": call["channel"], "line": flow["line"], "flow": flow["name"],
                                                                      "version": flow["version"]}}])
                 store.save_call(call)
-        except sqlite3.Error:
+        except DB_ERRORS:
             raise HTTPException(503, "state unavailable") from None
         calls[cid] = call
         try:
@@ -1907,7 +1908,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 try:
                     with store.tx():
                         store.delete_call(cid)
-                except sqlite3.Error:
+                except DB_ERRORS:
                     pass  # the row stays and the reaper ends it after token_ttl
             service.starts.dispatch_failed()  # the row is gone, so only this counts the start that got no agent
             raise HTTPException(502, "dispatch failed") from e
@@ -1998,7 +1999,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def tried(call_id, cid):
         if cid:  # a known id only: an unknown one is probe text
-            bank.execute("INSERT OR IGNORE INTO call_tries VALUES(?,?)", (call_id, cid))
+            bank.execute("INSERT INTO call_tries VALUES(?,?) ON CONFLICT DO NOTHING", (call_id, cid))
 
     def pin_failures(count, last_at):
         """Wrong PINs that still count: all of them lapse PIN_LOCK_DECAY after the last one. A try while locked checks no PIN
@@ -2037,7 +2038,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return "opted_out" if bank.execute("SELECT 1 FROM voice_optout WHERE customer_id=?", (cid,)).fetchone() else "not_enrolled"
 
     def tombstone(cid, status) -> None:
-        bank.execute("INSERT OR REPLACE INTO voice_optout(customer_id, status, at) VALUES (?,?,?)", (cid, status, time.time()))
+        bank.execute("INSERT INTO voice_optout(customer_id, status, at) VALUES (?,?,?) "
+                     "ON CONFLICT(customer_id) DO UPDATE SET status=excluded.status, at=excluded.at", (cid, status, time.time()))
 
     @app.post("/calls/{call_id}/voice/verify")
     def voice_verify(call_id: str, body: VoiceBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.voice_verify")):
@@ -2786,7 +2788,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             def shown(last4):  # a keypad factor: below strong_verified (a voice match) the caller sees it masked
                 return last4 if tier_ok(rec.tier, "card.last4") else "****"
             if name == "get_balance":
-                (cents,) = bank.execute("SELECT COALESCE(SUM(balance_cents),0) FROM accounts WHERE customer_id=?", (cust,)).fetchone()
+                (cents,) = bank.execute("SELECT CAST(COALESCE(SUM(balance_cents),0) AS BIGINT) FROM accounts WHERE customer_id=?", (cust,)).fetchone()
                 result = {"balance": f"{cents / 100:,.2f}"}
             elif name == "list_transactions":
                 rows = bank.execute("SELECT txn_id,posted,amount_cents,description FROM transactions WHERE customer_id=? "
@@ -3531,7 +3533,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         for table in ("customers", "cards", "calls", "call_tries", "accounts", "transactions", "disputes", "card_orders"):
                             bank.execute(f"DELETE FROM {table}")
                         _insert_seed(bank)
-                except sqlite3.Error:
+                except DB_ERRORS:
                     set_outcome("refused", "state unavailable")
                     raise HTTPException(503, "state unavailable") from None
                 calls.clear()

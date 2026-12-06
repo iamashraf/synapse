@@ -111,7 +111,8 @@ def router(ctx: Ctx) -> APIRouter:
         now = ctx.wall()
         with ctx.lock:
             for i in body.items:
-                ctx.store.conn.execute("INSERT OR REPLACE INTO observer_coverage(call_id, observer, turn, status, at) VALUES(?,?,?,?,?)",
+                ctx.store.conn.execute("INSERT INTO observer_coverage(call_id, observer, turn, status, at) VALUES(?,?,?,?,?) "
+                                       "ON CONFLICT(call_id, observer, turn) DO UPDATE SET status=excluded.status, at=excluded.at",
                                        (call_id, i.observer, i.turn, i.status, now))
         return Response(status_code=204)
 
@@ -145,7 +146,8 @@ def router(ctx: Ctx) -> APIRouter:
         with ctx.lock:
             if ctx.store.conn.execute("SELECT 1 FROM observer_reviews WHERE call_id=? AND status='ok'", (call_id,)).fetchone():
                 return Response(status_code=204)  # one review per call: a done review is never replaced
-            ctx.store.conn.execute("INSERT OR REPLACE INTO observer_reviews(call_id, status, data, at) VALUES(?,?,?,?)",
+            ctx.store.conn.execute("INSERT INTO observer_reviews(call_id, status, data, at) VALUES(?,?,?,?) "
+                                   "ON CONFLICT(call_id) DO UPDATE SET status=excluded.status, data=excluded.data, at=excluded.at",
                                    (call_id, body.status, json.dumps(data), ctx.wall()))
         if body.status == "ok":
             ctx.scores.put(Score(call_id, 0, "review", str(body.quality), call.get("trace_id"), data["summary"]))

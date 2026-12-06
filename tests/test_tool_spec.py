@@ -139,9 +139,9 @@ def test_check_params_refuses(args):
 def test_owner_regex_runs_after_formatting():
     from synapse.console.tools_api import Connector
     from synapse.tools.spec import Param
-    c = Connector("t", "h.example.com", 443, "/{n}/{q}", (("n", "[0-9]{1,2}"), ("q", "[A-Z]{3}")), typed=(("n", Param("[0-9]{1,2}", "integer")),))
+    c = Connector("t", "h.example.com", 443, "/{n}/{q}", (("n", "[0-9]{1,2}"), ("q", "[A-Z]{3}")), typed=(("n", Param("[0-9]{1,2}", "integer")), ("q", Param("[A-Z]{3}"))))  # every param is typed now
     s = connector_spec("t_tool", c)
-    assert s.output is None and s.retries == 0
+    assert s.output is None and s.retries == 1  # Connector.retries defaults to 1: reads retry once
     assert check_params(s, c, {"n": 12, "q": "ABC"}) == {"n": "12", "q": "ABC"}
     assert check_params(s, c, {"n": 123, "q": "ABC"}) is None  # the owner's regex is the last word
     assert check_params(s, c, {"n": 12.0, "q": "ABC"}) is None and check_params(s, c, {"n": 1, "q": "ABCD"}) is None

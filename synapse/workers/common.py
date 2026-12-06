@@ -824,8 +824,8 @@ async def retry_first_report(client, on_fail, pause: float = 2.0, tries: int = 3
         try:
             await client.caller_joined(client.caller_sid)
             return
-        except Exception:
-            pass
+        except Exception as e:  # the type only
+            log.debug("call_id=%s event=first_report_retry error=%s", client.call_id, type(e).__name__)
     log.error("call_id=%s event=first_report_failed tries=%d action=handoff", client.call_id, tries + 2)
     on_fail()
 

@@ -349,8 +349,8 @@ async def offer_enrolment(deps: "CallDeps", session, *, tier: str | None = None)
         log.warning("enrolment failed: %s", type(e).__name__)
         try:
             session.say(lines.ENROL_FAILED)
-        except Exception:
-            pass
+        except Exception as e2:  # the type only
+            log.warning("enrolment failed line not spoken: %s", type(e2).__name__)
 
 
 class DateOfBirthTask(_Step):

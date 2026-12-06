@@ -220,8 +220,8 @@ def timed_tool(fn):
             try:
                 deps = args[0].userdata if args and hasattr(args[0], "userdata") else self.session.userdata
                 deps.evidence.tool(fn.__name__, time.perf_counter() - started)
-            except Exception:
-                pass
+            except Exception as e:  # evidence never costs the tool call
+                log.debug("tool %s: evidence not recorded: %s", fn.__name__, type(e).__name__)
     return run
 
 

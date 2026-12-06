@@ -291,8 +291,13 @@ class ConnectorRuntime:
             if (c := self.visible(n, call_id)) is None:
                 continue
             if c.is_typed:  # raw_schema, never strict: check_params validates the arguments
-                schema = {"name": n, "description": c.description or f"Registered connector tool {n}.",
-                          "parameters": connector_spec(n, c).input.model_json_schema()}
+                try:
+                    params = connector_spec(n, c).input.model_json_schema()
+                except ValueError:  # pydantic's ValidationError too: a name the rule refuses hides this tool only, audited by name
+                    log.error("connector tool %s skipped: invalid entry", n)
+                    self._audit("refused", "tool_config_invalid", call_id, n)
+                    continue
+                schema = {"name": n, "description": c.description or f"Registered connector tool {n}.", "parameters": params}
             else:
                 schema = {"name": n, "description": f"Registered connector tool {n}.",
                           "parameters": {"type": "object", "additionalProperties": False, "required": [k for k, _ in c.params],

@@ -340,6 +340,21 @@ def test_an_unreadable_export_whose_audit_fails_is_the_fixed_line_not_a_raw_erro
     assert run(rt.call("lookup_crm", "c1", {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE
 
 
+def test_one_tool_with_a_bad_name_is_skipped_alone_and_audited_by_name(tmp_path, monkeypatch):
+    from synapse.tools.spec import connector_spec
+    setup(tmp_path, monkeypatch)
+    export = tmp_path / "tools-export.json"
+    d = json.loads(export.read_text())
+    d["tools"].insert(0, {**d["tools"][0], "name": "bd11_lookup_1"})  # live exports carry digits; the name rule refuses them
+    export.write_text(json.dumps(d))
+    rt = connector_tools.from_env(client=OPEN)
+    with pytest.raises(Exception):  # the rule stays as strict as it is
+        connector_spec("bd11_lookup_1", rt.connectors["crm"])
+    assert [t.id for t in connector_tools.offered(rt, "c1")] == ["lookup_crm"]
+    bad = [r for r in audit_rows(tmp_path) if r["reason"] == "tool_config_invalid"]
+    assert [(r["outcome"], r["resource"]) for r in bad] == [("refused", "tool:bd11_lookup_1")]
+
+
 def test_without_a_way_to_a_person_the_line_promises_none(tmp_path, monkeypatch):
     setup(tmp_path / "a", monkeypatch, ("404 Not Found", "{}"))
     h = ask(tmp_path)

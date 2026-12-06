@@ -755,7 +755,7 @@ class SynapseAgent(Agent):
         if specialists.tier_ok(tier, "handoff", specialists.entry_tier(target)):
             return False
         self._verify_told.add(target)
-        await deps.client.refused_locked("verify_first")
+        deps.client.refused_soon("verify_first")  # in the background: the transfer turn never waits on the report
         log.info("call %s: transfer to %s needs verification first; told the model, call-state not asked", deps.call_id, target)
         return True
 

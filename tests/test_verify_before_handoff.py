@@ -78,8 +78,30 @@ def test_a_specialist_is_told_to_go_back_to_the_front_door_with_a_refused_attemp
         call("my card is gone", "transfer", target="lost_card"),
         say(lines.verify_via_front_door(), "Let me take you back to the main menu first.")])
     h.run("my card is gone")
+    import asyncio
+    h.runner.run(asyncio.sleep(0.05))  # the refusal report goes in the background: the turn never waits on it
     assert lines.verify_via_front_door() in h.tool_outputs()
     assert [r["action"] for r in refused(h)] == ["handoff"]
+
+
+def test_the_verify_first_report_never_holds_the_transfer_turn():
+    import asyncio
+    from types import SimpleNamespace
+    from synapse.workers.base import SynapseAgent
+    soon = []
+
+    class Client:
+        async def get_record(self):
+            return {"tier": "unverified"}
+
+        async def refused_locked(self, code="call_locked"):  # call-state slow to answer
+            await asyncio.Event().wait()
+
+        def refused_soon(self, code):
+            soon.append(code)
+    me, deps = SimpleNamespace(_verify_told=set()), SimpleNamespace(client=Client(), call_id="c1")
+    assert asyncio.run(asyncio.wait_for(SynapseAgent._verify_before(me, deps, "lost_card"), 1.0)) is True
+    assert soon == ["verify_first"]
 
 
 def test_a_team_the_tier_reaches_goes_straight_to_call_state(tmp_path):

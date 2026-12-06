@@ -450,7 +450,7 @@ async def entrypoint(ctx: JobContext):
             ctx.proc.userdata["synapse_flow_engine"] = deps.engine.name
             audit_rows(call_id, "", [("flow.engine", "success", f"engine_{deps.engine.name}")])
 
-    humans =humans_enabled(os.environ)
+    humans = humans_enabled(os.environ)
     kw = {"humans": True} if humans else {}  # off: construct exactly as before
     first = FrontDoor(**kw)
     if deps.engine is not None:  # the flow's position names the first agent; a redispatch lands on its own step

@@ -6,7 +6,8 @@ import pytest
 
 from synapse.studio import lifecycle
 from synapse.studio.lifecycle import ALLOWED, OPS, can, risk_of
-from synapse.studio.store import KINDS, STATES
+from synapse.studio.store import KINDS
+from synapse.versioned import STATES
 from registry_fixture import _tightened_risk_table  # noqa: F401 (autouse fixture)
 
 

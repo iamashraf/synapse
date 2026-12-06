@@ -68,6 +68,17 @@ def test_a_handoff_edge_grants_transfer_in_the_goal():
     assert ("goal_names_tool", "front") in goal_issues(mutate(f))
 
 
+def test_a_connector_tool_name_is_matched_as_an_identifier_never_as_a_plain_word():
+    from dataclasses import replace
+    from synapse.flow.catalogue import DEFAULT
+    cat = replace(DEFAULT, connectors=frozenset({"help", "branch_hours"}))  # "help": a row from before names needed an underscore
+
+    def issues(goal):
+        return [(i.code, i.step) for i in validate_policy(with_goal(goal), cat) if i.code.startswith("goal_")]
+    assert issues("Help the caller with their card.") == []  # a later registration never breaks an unchanged goal
+    assert issues("Never use branch_hours here.") == [("goal_names_tool", "front")]
+
+
 def test_goal_naming_an_ungranted_tool_is_refused_in_a_fresh_process():
     code = (
         "import sys\n"

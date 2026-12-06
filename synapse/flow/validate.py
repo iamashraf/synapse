@@ -248,7 +248,10 @@ def _goal_policy(cat, sid, step, add) -> None:
     if step.goal and not step.goal.strip():
         add("goal_invalid", sid, "goal: text is only whitespace")
     tools = {t.name for t in cat.tools} | set(cat.connectors or ()) | RESERVED
-    for word in sorted(set(re.findall(r"[a-z_]+", step.goal.lower())) & tools - granted):
+    # an identifier (snake_case), or one of the fixed reserved words; any other plain word is prose, so a registered name
+    # like "help" never refuses ordinary text (new tool names need an underscore: console tools_api.create_tool)
+    named = {w for w in re.findall(r"[a-z_]+", step.goal.lower()) if "_" in w or w in RESERVED}
+    for word in sorted(named & tools - granted):
         add("goal_names_tool", sid, f"goal names {word}, which this step does not grant")
 
 

@@ -1,8 +1,9 @@
 """Explain one call: GET /api/calls/{id}/explain (calls.watch). Per agent turn, why the AI did what it did.
 
 One assembler joins sources the console already reads, joined on the call id; it copies no data model:
-- call-state's call detail: the agent's transcript turns (seq and time only, never the words), the flow path, the turn
-  timings (S3), each answer's retrieval grounding and the memory counts;
+- call-state's call detail: the agent's transcript turns (seq, time and, for a fixed line code said, its name; never the
+  words), the flow path, the turn timings and the voice model's cost of each turn, each answer's retrieval grounding and the
+  memory counts;
 - call-state's decision rows (callstate/explain.py): checks, hand-offs, joins, holds, guard locks and card acts with their reason, the
   guard rules that fired and the prompt and flow pin the agent acted on;
 - the agent worker's audit trail (the tools audit files and the verified worker chain, as the turns panel reads them): tool
@@ -22,6 +23,8 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
+
+from synapse.workers import lines
 
 from . import cost_api, masking
 from .auth import Subject, require
@@ -96,6 +99,7 @@ class ExplainTurn(BaseModel):
     steps: list[PathItem]
     decisions: list[Decision]
     worker: list[WorkerEvent]
+    line: Name = None  # the fixed line code said as this reply (model_trouble), by its name; null: the model's own words
     grounding: Grounding | None
     timing: TurnTiming | None
 
@@ -172,7 +176,8 @@ def assemble(call_id: str, src: dict) -> dict:
             # the agent keeps its prompt until a pinned row says otherwise; a join names the new agent's own pin, or none (a studio agent)
             pin = _pin(r) if (r["action"], r.get("outcome")) == ("joined", "allowed") else _pin(r) or pin
         turns.append({"seq": seq, "at": answers[i]["at"] if seq is not None else None, "prompt": pin, "steps": steps[i],
-                      "decisions": group, "worker": done[i], "grounding":grounding.get(seq) if seq is not None else None,
+                      "decisions": group, "worker": done[i], "line": lines.line_id(answers[i].get("text")) if seq is not None else None,
+                      "grounding": grounding.get(seq) if seq is not None else None,
                       "timing": timings.get(seq) if seq is not None else None})
     state = "unavailable" if found is None else "truncated" if found.get("truncated") is True else "ok"
     return CallExplain.model_validate({"call_id": call_id, "turns": turns, "decisions": state, "worker": worker["state"],

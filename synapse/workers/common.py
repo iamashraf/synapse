@@ -132,6 +132,7 @@ class TurnEvidence:
         self.model_ttft: list[float] = []  # -1.0: the request produced no output
         self.model_cancelled = 0
         self.model_tokens = [0, 0, 0]  # uncached input, cache read, cache creation: what the turn's requests sent
+        self.cost: float | None = 0.0  # the voice model's cost of the turn's requests in USD; None: one was unpriced
         self.tts_ttfb: list[float] = []
         self.stt_seconds: list[float] = []
         self.tools: dict[str, list[float]] = {}
@@ -162,6 +163,9 @@ class TurnEvidence:
                     self.model_tokens[i] += n
                 if before is not None and (now := self._cost()) is not None:  # an unpriced model emits no cost: unpriced is not free
                     emit_span("turn.cost", {"synapse.cost.turn_usd": now - before, "synapse.cost.call_usd": now})
+                    self.cost = None if self.cost is None else self.cost + now - before
+                else:
+                    self.cost = None  # one unpriced request leaves the turn unpriced
             self._add(self.model_ttft, ev.ttft)
         elif kind == "tts_metrics":
             self._add(self.tts_ttfb, ev.ttfb)
@@ -212,12 +216,15 @@ class TurnEvidence:
             out["first_audio_s"] = round(started - self.turn_ended_at, 3)
         if self.end_of_turn is not None:
             out["end_of_turn_s"] = self.end_of_turn
+        if self.cost is not None and out["model_requests"]:
+            out["cost_usd"] = round(self.cost, 6)
         self.reset()
         return out
 
 
 TIMING_MAX_S = 86400.0  # call-state's bound on one timing; a value past it, or not finite, is left out
 TOKENS_MAX = 10_000_000  # call-state's bound on one turn's token count
+COST_MAX_USD = 1000.0  # call-state's bound on one turn's cost
 TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens")  # input is the uncached part (TurnEvidence)
 
 
@@ -228,7 +235,8 @@ def _seconds(v) -> bool:
 def turn_timings(evidence: dict) -> dict:
     """The transcript post's share of a turn's evidence (TurnEvidence.take): the speech-to-text, model first-token and
     speech first-byte split, the end-of-turn delay, the gap from the turn decision to the first audio, and the turn's
-    input tokens (uncached, read from the cache, written to it) when it made a model request. Numbers only. Total: any
+    input tokens (uncached, read from the cache, written to it) and the voice model's cost of it when it made a model
+    request. Numbers only. Total: any
     value call-state would refuse (a no-output -1.0, a negative, NaN, past the bound) is left out, so a timing can never
     cost the line its post."""
     def kept(key: str) -> list[float]:
@@ -239,6 +247,8 @@ def turn_timings(evidence: dict) -> dict:
             out[key] = gap
     if evidence.get("model_requests"):
         out.update({k: v for k in TOKEN_KEYS if type(v := evidence.get(k)) is int and 0 <= v <= TOKENS_MAX})
+        if isinstance(cost := evidence.get("cost_usd"), float) and math.isfinite(cost) and 0 <= cost <= COST_MAX_USD:
+            out["cost_usd"] = cost
     return out
 
 
@@ -426,12 +436,13 @@ class CallStateClient:
         body = {"who": who, "text": text[:2000], "seq": seq, "final": final, "channel": origin or self.origin,
                 **({"grounding": grounding} if grounding else {}), **({"timings": timings} if timings else {})}
         live = {**({"seg": seg} if seg else {}), **({"truncated": True} if truncated else {}), **({"cue": True} if cue else {})}
-        older = {**body, "grounding": {k: v for k, v in grounding.items() if k != "checks"}} if grounding and "checks" in grounding else body
+        older = {**body, **({"grounding": {k: v for k, v in grounding.items() if k != "checks"}} if grounding and "checks" in grounding else {}),
+                 **({"timings": {k: v for k, v in timings.items() if k != "cost_usd"}} if timings and "cost_usd" in timings else {})}
         try:  # with seg and truncated, the line, its cut and its partial's end are one write
             r = await self._http.post(f"/calls/{self.call_id}/transcript", json={**body, **live}, headers=self._sid())
-            if r.status_code == 422 and (live or older is not body):  # a call-state from before these fields (a rolling deploy): the line without them
+            if r.status_code == 422 and (live or older != body):  # a call-state from before these fields (a rolling deploy): the line without them
                 log.warning("call_id=%s event=transcript_fields_refused status=422", self.call_id)
-                if older is not body:  # the reply's check verdicts are lost for this line (an older call-state)
+                if older.get("grounding") != body.get("grounding"):  # the reply's check verdicts are lost for this line (an older call-state)
                     log.warning("call_id=%s event=transcript_checks_dropped", self.call_id)
                 r = await self._http.post(f"/calls/{self.call_id}/transcript", json=older, headers=self._sid())
                 if r.status_code == 204 and truncated:
@@ -1169,10 +1180,12 @@ class LlmFailures:
 
 def log_turn_metrics(item, call_id: str, agent: str, failures: dict | None = None, evidence: dict | None = None) -> None:
     """One JSON log line and one span per message: the timings the item carries, never its text. `failures` and
-    `evidence` (TurnEvidence.take) ride on assistant lines."""
+    `evidence` (TurnEvidence.take) ride on assistant lines, and so does the name of the fixed line it is (lines.line_id),
+    beside the faults that explain why code said it."""
     metrics = {k: v for k in TURN_METRIC_KEYS if isinstance(v := (item.metrics or {}).get(k), int | float)}
+    fixed = lines.line_id(getattr(item, "text_content", None)) if item.role == "assistant" else None
     line = {"event": "turn_metrics", "call_id": call_id, "agent": agent, "role": item.role, **metrics, **(failures or {}),
-            **(evidence or {})}
+            **(evidence or {}), **({"line": fixed} if fixed else {})}
     log.info(json.dumps(line))
     # a span attribute is a primitive or a list of them: the per-name timings go in as JSON
     tracer.start_span("turn_metrics", attributes={f"synapse.turn.{k}": json.dumps(v) if isinstance(v, dict) else v

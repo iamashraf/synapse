@@ -63,6 +63,7 @@ class Timings(BaseModel):
     input_tokens: Tokens | None = None
     cache_read_tokens: Tokens | None = None
     cache_creation_tokens: Tokens | None = None
+    cost_usd: Annotated[float, Field(ge=0, le=1000)] | None = None  # the voice model's cost of the turn (absent: unpriced)
 
 
 class LineBody(BaseModel):

@@ -190,6 +190,7 @@ class TurnTiming(BaseModel):
     input_tokens: Tokens | None = None
     cache_read_tokens: Tokens | None = None
     cache_creation_tokens: Tokens | None = None
+    cost_usd: float | None = Field(None, ge=0, le=1000)  # the voice model's cost of the turn; None: unpriced or not measured
 
 
 # The worker's audit row when it compacts an agent's context: action turn.context, the kind in its reason (the chain

@@ -22,7 +22,7 @@ DECISIONS = [
     {"at": "2026-12-01T10:00:31Z", "action": "not_a_decision", "outcome": "allowed"},
 ]
 TIMING = {"seq": 3, "at": "2026-12-01T10:00:20Z", "end_of_turn_s": 0.6, "first_audio_s": 1.2, "stt_s": [0.3], "llm_ttft_s": [0.8],
-          "tts_ttfb_s": [0.1], "input_tokens": 40, "cache_read_tokens": 1900, "cache_creation_tokens": None}
+          "tts_ttfb_s": [0.1], "input_tokens": 40, "cache_read_tokens": 1900, "cache_creation_tokens": None, "cost_usd": 0.0042}
 GROUNDING = {"seq": 3, "status": "answered", "gate_score": 0.82,
              "sources": [{"passage_id": "p-1", "document": "Card fees", "heading_path": "Cards > Lost", "effective_date": "2026-01-01"}]}
 
@@ -241,3 +241,13 @@ def test_chain_rows_count_and_too_many_rows_are_cut(tmp_path, monkeypatch):
 def test_no_worker_trail_is_off_and_no_engine(tmp_path):
     body = get(env_with(tmp_path))
     assert body["worker"] == "off" and body["engine"] is None and all(t["worker"] == [] for t in body["turns"])
+
+
+def test_a_fixed_line_is_named_beside_the_fault_that_made_code_say_it(tmp_path):
+    from synapse.workers import lines
+    env = env_with_worker(tmp_path, [wrow("turn.model", "error", "first_token_deadline", ts="2026-12-01T10:00:19Z", resource=None)])
+    env.cs.calls[CALL]["transcript"] = [*TRANSCRIPT[:3], {**TRANSCRIPT[3], "text": lines.MODEL_TROUBLE}]
+    first, second, _ = get(env)["turns"]
+    assert first["line"] is None  # the model's own words
+    assert second["line"] == "model_trouble" and [w["reason"] for w in second["worker"]] == ["first_token_deadline"]
+    assert second["timing"]["cost_usd"] == 0.0042  # the voice model's cost of that turn

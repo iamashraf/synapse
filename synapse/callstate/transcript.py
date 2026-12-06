@@ -101,9 +101,9 @@ TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens")
 
 
 def turns(lines: list[dict]) -> list[dict]:
-    """Each timed agent line's turn, oldest first: its seq, time, timings and token counts (None: not measured). Numbers
-    only, never the line's text."""
+    """Each timed agent line's turn, oldest first: its seq, time, timings, token counts and cost (None: not measured).
+    Numbers only, never the line's text."""
     return [{"seq": l["seq"], "at": l["at"], "end_of_turn_s": l["timings"].get("end_of_turn_s"),
-             "first_audio_s": l["timings"].get("first_audio_s"),
+             "first_audio_s": l["timings"].get("first_audio_s"), "cost_usd": l["timings"].get("cost_usd"),
              **{k: l["timings"].get(k, []) for k in TIMING_KEYS}, **{k: l["timings"].get(k) for k in TOKEN_KEYS}}
             for l in lines if l.get("timings")]

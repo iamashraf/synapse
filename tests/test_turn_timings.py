@@ -13,7 +13,8 @@ from test_callstate_staff_wiring import H, build, new, w
 
 TIMINGS = {"end_of_turn_s": 0.7, "first_audio_s": 1.25, "stt_s": [0.31], "llm_ttft_s": [0.8, 0.4], "tts_ttfb_s": [0.12]}
 TOKENS = {"input_tokens": 9, "cache_read_tokens": 4, "cache_creation_tokens": 0}
-NO_TOKENS = dict.fromkeys(TOKENS)
+COST = {"cost_usd": 0.004213}
+NO_TOKENS = dict.fromkeys([*TOKENS, *COST])
 
 
 # ---------- worker: the wire shape
@@ -27,7 +28,34 @@ def test_turn_timings_picks_the_split_from_the_evidence_and_drops_the_no_output_
 
 
 def test_a_turn_with_no_model_request_sends_no_token_counts():  # a zero would read as measured
-    assert set(turn_timings({"model_requests": 0, **TOKENS})) == {"stt_s", "llm_ttft_s", "tts_ttfb_s"}
+    assert set(turn_timings({"model_requests": 0, **TOKENS, **COST})) == {"stt_s", "llm_ttft_s", "tts_ttfb_s"}
+
+
+@pytest.mark.parametrize("bad", [-0.1, float("nan"), float("inf"), 1001.0, 3, True, "0.1"])
+def test_the_turns_cost_goes_with_its_tokens_and_a_bad_one_is_left_out(bad):
+    assert turn_timings({"model_requests": 1, **TOKENS, **COST}) == {"stt_s": [], "llm_ttft_s": [], "tts_ttfb_s": [], **TOKENS, **COST}
+    got = turn_timings({"model_requests": 1, **TOKENS, "cost_usd": bad})
+    assert "cost_usd" not in got
+    from synapse.callstate.transcript_routes import Timings
+    Timings.model_validate(got)
+
+
+def test_an_old_call_state_that_refuses_the_cost_gets_the_line_again_without_it():
+    seen = []
+
+    def old(request):
+        body = json.loads(request.content)
+        seen.append(body)
+        return httpx.Response(422 if "cost_usd" in body.get("timings", {}) else 204)
+
+    async def go():
+        c = CallStateClient("c1", "tok", agent="lost_card", base_url="http://x", transport=httpx.MockTransport(old))
+        try:
+            return await c.transcript("agent", "hello", timings={**TIMINGS, **COST})
+        finally:
+            await c.aclose()
+    assert asyncio.run(go()) is not None
+    assert len(seen) == 2 and seen[1]["timings"] == TIMINGS and seen[1]["text"] == "hello"
 
 
 @pytest.mark.parametrize("bad", [-1, 1.5, True, "9", 10**9])
@@ -126,9 +154,9 @@ def test_the_route_stores_timings_and_the_staff_detail_serves_them_apart_from_th
     app, c, _ = build(tmp_path, monkeypatch)
     call = new(c, app)
     assert _post(c, call, {"who": "caller", "text": "my card 4111 1111 1111 1111", "seq": 0}).status_code == 204
-    assert _post(c, call, {"who": "agent", "text": "Let me check.", "seq": 1, "timings": {**TIMINGS, **TOKENS}}).status_code == 204
+    assert _post(c, call, {"who": "agent", "text": "Let me check.", "seq": 1, "timings": {**TIMINGS, **TOKENS, **COST}}).status_code == 204
     d = c.get(f"/staff/calls/{call['call_id']}", headers=H).json()
-    assert [{k: v for k, v in t.items() if k != "at"} for t in d["turns"]] == [{"seq": 1, **TIMINGS, **TOKENS}]
+    assert [{k: v for k, v in t.items() if k != "at"} for t in d["turns"]] == [{"seq": 1, **TIMINGS, **TOKENS, **COST}]
     assert all("timings" not in l for l in d["transcript"])  # the transcript view stays words only
     assert "4111" not in json.dumps(d["turns"])
 

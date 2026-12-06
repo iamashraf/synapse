@@ -1723,6 +1723,17 @@
               }
             ]
           },
+          "line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
           "prompt": {
             "anyOf": [
               {
@@ -4375,6 +4386,19 @@
               }
             ],
             "title": "Cache Read Tokens"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
           },
           "end_of_turn_s": {
             "anyOf": [

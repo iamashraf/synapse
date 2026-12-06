@@ -210,3 +210,47 @@ def test_each_end_of_turn_prediction_is_logged_with_numbers_only(caplog):
     assert lines[0] == {"event": "eot_prediction", "call_id": "c1", "probability": 0.2, "threshold": 0.36, "long_wait": True,
                         "delay_s": 0.41, "inference_s": 0.012}
     assert len(lines) == 2 and lines[1]["call_id"] is None
+
+
+def _request(e, tokens=1_000_000):
+    e._metric(SimpleNamespace(type="llm_metrics", ttft=0.5, cancelled=False, prompt_tokens=tokens,
+                              prompt_cached_tokens=0, cache_creation_tokens=0, completion_tokens=tokens))
+
+
+def test_a_turn_carries_the_voice_models_cost_of_its_own_requests_only():
+    e = TurnEvidence()
+    e.attach(SimpleNamespace(llm=SimpleNamespace(model="claude-sonnet-5-5", on=lambda *a: None)))
+    _request(e)
+    _request(e)
+    assert e.take(SimpleNamespace(metrics={}))["cost_usd"] == pytest.approx(24.0)  # two requests: 12 each
+    _request(e, 500_000)
+    assert e.take(SimpleNamespace(metrics={}))["cost_usd"] == pytest.approx(6.0)  # the next turn starts at zero
+    assert "cost_usd" not in e.take(SimpleNamespace(metrics={}))  # no request: no cost, not a zero
+
+
+def test_an_unpriced_request_leaves_the_turn_unpriced_not_free():
+    e = TurnEvidence()
+    e.attach(SimpleNamespace(llm=SimpleNamespace(model="claude-sonnet-5-5", on=lambda *a: None)))
+    _request(e)
+    e.model = "a-model-with-no-price"
+    _request(e)
+    assert "cost_usd" not in e.take(SimpleNamespace(metrics={}))
+
+
+def test_a_fixed_line_is_named_on_the_metrics_line_and_a_generated_reply_is_not(caplog):
+    from synapse.workers import lines
+    with caplog.at_level(logging.INFO):
+        log_turn_metrics(SimpleNamespace(role="assistant", metrics={}, text_content=lines.TOOL_UNAVAILABLE), "c1", "lost_card",
+                         {"llm_deadline": 0}, {})
+        log_turn_metrics(SimpleNamespace(role="assistant", metrics={}, text_content="Your card is on its way."), "c1", "lost_card", None, {})
+        log_turn_metrics(SimpleNamespace(role="user", metrics={}, text_content=lines.TOOL_UNAVAILABLE), "c1", "lost_card", None, None)
+    assert [l.get("line") for l in lines_of(caplog)] == ["tool_unavailable", None, None]
+
+
+def test_every_fixed_line_has_a_name_in_both_wordings_and_fillers_and_the_model_have_none():
+    from synapse.workers import lines
+    named = {lines.line_id(t) for t in lines.fixed_lines() if t not in (*lines.FILLER, *lines.FILLER_FIRST)}
+    assert None not in named and all(re.fullmatch(r"[a-z_]{1,40}", n) for n in named)
+    assert lines.line_id(lines.MODEL_TROUBLE) == lines.line_id(lines.CHAT.MODEL_TROUBLE) == "model_trouble"
+    assert lines.line_id(lines.transfer_line("lost_card")) == "transfer"
+    assert lines.line_id(lines.FILLER[0]) is None and lines.line_id("Sure, I can help.") is None and lines.line_id(None) is None

@@ -30,7 +30,7 @@ def test_gating(tmp_path):
 
 def test_shape(tmp_path):
     r = env_with(tmp_path).sup.get(f"/api/calls/{CALL}/turns")
-    no_tokens = dict.fromkeys(("input_tokens", "cache_read_tokens", "cache_creation_tokens"))
+    no_tokens = dict.fromkeys(("input_tokens", "cache_read_tokens", "cache_creation_tokens", "cost_usd"))
     assert r.status_code == 200 and r.json() == {"call_id": CALL, "items": [{**t, **no_tokens} for t in TURNS], "context": []}
 
 
@@ -42,14 +42,14 @@ def test_an_older_call_state_without_turns_is_an_empty_list(tmp_path):
 def test_a_turn_stored_before_the_end_of_turn_delay_was_kept_serves_none(tmp_path):
     older = {k: v for k, v in TURNS[0].items() if k != "end_of_turn_s"}
     r = env_with(tmp_path, [older]).sup.get(f"/api/calls/{CALL}/turns")
-    no_tokens = dict.fromkeys(("input_tokens", "cache_read_tokens", "cache_creation_tokens"))
+    no_tokens = dict.fromkeys(("input_tokens", "cache_read_tokens", "cache_creation_tokens", "cost_usd"))
     assert r.status_code == 200 and r.json()["items"] == [{**older, "end_of_turn_s": None, **no_tokens}]
 
 
 def test_extra_upstream_fields_and_text_never_leave(tmp_path):
     env = env_with(tmp_path, [{**TURNS[0], "text": "my PIN is 4821", "customer_id": "C0001"}])
     r = env.sup.get(f"/api/calls/{CALL}/turns")
-    assert r.status_code == 200 and set(r.json()["items"][0]) == set(TURNS[0]) | {"input_tokens", "cache_read_tokens", "cache_creation_tokens"}
+    assert r.status_code == 200 and set(r.json()["items"][0]) == set(TURNS[0]) | {"input_tokens", "cache_read_tokens", "cache_creation_tokens", "cost_usd"}
     assert "4821" not in r.text and "C0001" not in r.text
 
 

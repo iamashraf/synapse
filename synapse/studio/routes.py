@@ -168,10 +168,14 @@ class Call:
             return fn()
         key = self.s.idem.check_key(key)
         scope = f"{self.subject.user}|{self.route.method} {self.route.path}|{sorted(self.path.items())}"
-        if (hit := self.s.idem.lookup(scope, key, self.raw)) is not None:
+        if (hit := self.s.idem.claim(scope, key, self.raw)) is not None:  # claimed before fn runs: a parallel duplicate never runs it twice
             return Reply(hit.body, hit.status, {"Idempotent-Replay": "true"})
-        reply = fn()
-        self.s.idem.record(scope, key, self.raw, reply.status, reply.body)
+        try:
+            reply = fn()
+        except BaseException:
+            self.s.idem.drop(scope, key)
+            raise
+        self.s.idem.record(scope, key, reply.status, reply.body)
         return reply
 
 

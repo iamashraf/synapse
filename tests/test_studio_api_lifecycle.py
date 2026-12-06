@@ -2,6 +2,7 @@ import json
 """The lifecycle routes over HTTP (plan 2026-11-28): create, test, publish, gate, promote to test and live, roll back,
 retire, disable, kill switch, history. No four-eyes: one admin may do every step; step-up, hashes and audit stay."""
 import re
+import threading
 from datetime import datetime, timezone
 
 import pytest
@@ -494,6 +495,40 @@ def test_publish_is_idempotent_with_a_key(env):
     b = env.call("POST", f"{B}/guardrail/g_one/publish", headers=k)
     assert a.json() == b.json() and b.headers.get("idempotent-replay") == "true"
     assert len(env.store.list_versions("guardrail", "g_one", after=None, limit=10).items) == 1
+
+
+def test_a_duplicate_sent_while_the_first_still_runs_publishes_nothing(env, monkeypatch):
+    env.draft()
+    k = {"idempotency-key": "3f1d2c4b-0000-4000-8000-000000000002", "if-match": '"1"'}
+    inside, release, real = threading.Event(), threading.Event(), env.s.submit
+
+    def held(*a, **kw):  # the first publish parks inside its submit until the duplicate has had its answer
+        inside.set()
+        release.wait(10)
+        return real(*a, **kw)
+    monkeypatch.setattr(env.s, "submit", held)
+    first = []
+    t = threading.Thread(target=lambda: first.append(env.call("POST", f"{B}/guardrail/g_one/publish", headers=k)))
+    t.start()
+    assert inside.wait(10)
+    dup = env.call("POST", f"{B}/guardrail/g_one/publish", headers=k)
+    release.set()
+    t.join(10)
+    shaped(dup, 409, "state_conflict")
+    assert first[0].status_code == 201
+    assert len(env.store.list_versions("guardrail", "g_one", after=None, limit=10).items) == 1
+    replay = env.call("POST", f"{B}/guardrail/g_one/publish", headers=k)  # once it finished, the same key replays it
+    assert replay.json() == first[0].json() and replay.headers.get("idempotent-replay") == "true"
+
+
+def test_a_publish_that_fails_frees_its_key(env, monkeypatch):
+    env.draft()
+    k = {"idempotency-key": "3f1d2c4b-0000-4000-8000-000000000003", "if-match": '"1"'}
+    real = env.s.submit
+    monkeypatch.setattr(env.s, "submit", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert env.call("POST", f"{B}/guardrail/g_one/publish", headers=k).status_code == 500
+    monkeypatch.setattr(env.s, "submit", real)
+    assert env.call("POST", f"{B}/guardrail/g_one/publish", headers=k).status_code == 201
 
 
 # -- the real header path: GatewayStaff behind peer staff-gateway

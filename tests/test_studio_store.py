@@ -321,9 +321,10 @@ def test_v3_migration_adds_idempotency_to_a_database_made_by_v2(tmp_path, monkey
     s = Store(p)
     assert s.meta_get("schema_version") == str(len(store_mod.MIGRATIONS)) and len(store_mod.MIGRATIONS) >= 3
     assert s.get_draft("agent", "alpha").body == BODY
-    s.idem_put("u|POST /x", "k", "b" * 64, 200, "{}", 100.0)
-    assert s.idem_get("u|POST /x", "k", since=50.0) == ("b" * 64, 200, "{}")
-    assert s.idem_get("u|POST /x", "k", since=150.0) is None  # expired entries are gone
+    assert s.idem_claim("u|POST /x", "k", "b" * 64, 100.0, since=50.0, pending_since=50.0) is None
+    s.idem_finish("u|POST /x", "k", 200, "{}")
+    assert s.idem_claim("u|POST /x", "k", "b" * 64, 100.0, since=50.0, pending_since=50.0) == ("b" * 64, 200, "{}")
+    assert s.idem_claim("u|POST /x", "k", "b" * 64, 200.0, since=150.0, pending_since=150.0) is None  # expired: claimed afresh
 
 
 def test_had_history_counts_a_disabled_version_and_a_retired_one(st):

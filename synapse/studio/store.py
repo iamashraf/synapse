@@ -397,18 +397,26 @@ class Store:
             return [tuple(r) for r in self._db.execute(
                 "SELECT kind, name, version FROM versions WHERE disabled=1 ORDER BY kind, name, version")]
 
-    def idem_get(self, scope: str, key: str, *, since: float) -> tuple[str, int, str] | None:
-        """(body_sha, status, response json) of a kept entry newer than `since`; an older one is deleted."""
+    def idem_claim(self, scope: str, key: str, body_sha: str, at: float, *, since: float, pending_since: float) -> tuple[str, int, str] | None:
+        """Claim a key for a request about to run: None when this caller now owns it, else the kept (body_sha, status,
+        response json); status 0 is a claim whose request has not finished. An entry older than `since`, and a claim
+        older than `pending_since` (its process died mid-request), are deleted first."""
         with self._lock:
-            self._db.execute("DELETE FROM idempotency WHERE at < ?", (since,))
+            self._db.execute("DELETE FROM idempotency WHERE at < ? OR (status=0 AND at < ?)", (since, pending_since))
+            if self._db.execute("INSERT OR IGNORE INTO idempotency VALUES (?, ?, ?, 0, '', ?)",
+                                (scope, key, body_sha, at)).rowcount:
+                return None
             r = self._db.execute("SELECT body_sha, status, response FROM idempotency WHERE scope=? AND key=?",
                                  (scope, key)).fetchone()
-        return (r[0], r[1], r[2]) if r else None
+        return (r[0], r[1], r[2])
 
-    def idem_put(self, scope: str, key: str, body_sha: str, status: int, response: str, at: float) -> None:
+    def idem_finish(self, scope: str, key: str, status: int, response: str) -> None:
         with self._lock:
-            self._db.execute("INSERT OR IGNORE INTO idempotency VALUES (?, ?, ?, ?, ?, ?)",
-                             (scope, key, body_sha, status, response, at))
+            self._db.execute("UPDATE idempotency SET status=?, response=? WHERE scope=? AND key=?", (status, response, scope, key))
+
+    def idem_drop(self, scope: str, key: str) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM idempotency WHERE scope=? AND key=? AND status=0", (scope, key))
 
     def meta_get(self, key: str) -> str | None:
         with self._lock:

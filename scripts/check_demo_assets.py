@@ -30,7 +30,6 @@ MP4_CAP: dict[str, int] = {
     "chat-becomes-a-call": 4_000_000,
     "supervisor-shift": 4_000_000,
     "transfer-and-coach": 4_000_000,
-    "two-people-per-tool": 2_500_000,
 }
 LOCK = ROOT / "demos" / "narration.lock.json"
 LU_TOL = 0.5

@@ -514,6 +514,8 @@ export function fixtureValidate(graph: FlowGraph): Validation {
   for (let grew = true; grew; ) {
     grew = false;
     for (const e of graph.edges) if (reached.has(e.from) && !reached.has(e.to)) { reached.add(e.to); grew = true; }
+    // A route (`when`) is an edge too, as the server's walk follows it.
+    for (const n of graph.nodes) for (const routes of Object.values((n['when'] ?? {}) as Readonly<Record<string, readonly { readonly to: string }[]>>)) for (const r of routes) if (reached.has(n.id) && !reached.has(r.to)) { reached.add(r.to); grew = true; }
   }
   for (const n of graph.nodes) {
     if (!reached.has(n.id)) issues.push({ code: 'unreachable_step', severity: 'warning', step: n.id, message: `Step ${n.id} is not reached from the start.` });

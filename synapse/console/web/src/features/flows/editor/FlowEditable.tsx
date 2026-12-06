@@ -363,7 +363,8 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
     <>
       {!one && undoRedo}
       {search}
-      {graphOnly(state.graph) && <span className="flows-graph-only" title={messages.editor.flowState.graphOnlyWhy}><Pill tone="warning" icon="branch">{messages.editor.flowState.graphOnly}</Pill><span className="sr">{messages.editor.flowState.graphOnlyWhy}</span></span>}
+      {/* With Unsaved also shown the bar has no room for the words: the badge keeps its icon, tooltip and spoken words. */}
+      {graphOnly(state.graph) && <span className="flows-graph-only" title={`${messages.editor.flowState.graphOnly}. ${messages.editor.flowState.graphOnlyWhy}`}><Pill tone="warning" icon="branch">{dirty && !readOnly ? <span className="sr">{messages.editor.flowState.graphOnly}</span> : messages.editor.flowState.graphOnly}</Pill><span className="sr">{messages.editor.flowState.graphOnlyWhy}</span></span>}
       <button
         type="button"
         className="btn st-toggle"
@@ -373,7 +374,8 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
         onClick={() => { if (narrow()) setFlyout(false); setStateOpen((on) => !on); }}
       >
         {messages.editor.flowState.button}
-        <span className="cnt" aria-hidden="true">{messages.editor.flowState.count(Object.keys(stateOf(state.graph)).length, MAX_STATE_KEYS)}</span>
+        {/* A plain flow shows the word only: its bar has no room to spare at 1280. */}
+        {Object.keys(stateOf(state.graph)).length > 0 && <span className="cnt" aria-hidden="true">{messages.editor.flowState.count(Object.keys(stateOf(state.graph)).length, MAX_STATE_KEYS)}</span>}
         <span className="sr">{messages.editor.flowState.countSr(Object.keys(stateOf(state.graph)).length, MAX_STATE_KEYS)}</span>
       </button>
       {!readOnly && (<>

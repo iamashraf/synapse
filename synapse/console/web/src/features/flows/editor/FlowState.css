@@ -1,5 +1,4 @@
 /* Flow state: the State section, set and routes on a connection, the call step, problem paths. Tokens only. */
-.st-toggle .cnt { margin-left: var(--s-1); }
 .st-toggle[aria-pressed="true"] { background: var(--bg-selected); border-color: var(--accent); }
 
 .st { display: flex; flex-direction: column; gap: var(--s-2); }
@@ -37,7 +36,7 @@
 .rt-n { font-size: var(--fs-xs); color: var(--text-3); min-width: var(--s-3); text-align: right; }
 .rt-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); font-size: var(--fs-sm); min-width: 0; }
 .rt-sentence .sel, .rt-sentence .in { width: auto; min-height: var(--target-min); padding: 0 var(--s-2); font-size: var(--fs-sm); }
-.rt-sentence .in { max-width: calc(var(--s-7) * 2); }
+.rt-sentence input.in { max-width: calc(var(--s-7) * 2); }
 .rt-sentence .seg button { min-height: calc(var(--target-min) - var(--bw-2)); padding: 0 var(--s-2); font-size: var(--fs-sm); }
 .rt-tools { display: flex; gap: 0; }
 .rt-tools .btn { min-height: var(--target-min); width: var(--target-min); padding: 0; }
@@ -58,3 +57,4 @@
 .gp-path { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); font-size: var(--fs-xs); color: var(--text-2); }
 .gp-path .ic { width: var(--icon-sm); height: var(--icon-sm); }
 .gp-path code { color: var(--text-3); }
+.rt-sentence > [data-path] { flex: none; max-width: 100%; }

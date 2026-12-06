@@ -8,11 +8,11 @@ from typing import Annotated, Literal, Mapping
 
 from pydantic import AfterValidator, BaseModel, ConfigDict
 
+from synapse.versioned import VERSION
 from synapse.guard import screen
 from synapse.specialists import TIERS
 
 NAME = re.compile(r"[a-z][a-z_]{0,31}")
-VERSION = re.compile(r"v[0-9]{3}")
 Tier = Literal["unverified", "voice_verified", "strong_verified"]
 
 _MARKERS = ("frozen", "untrusted", "transfer_to", "bearer ")

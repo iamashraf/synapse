@@ -2,12 +2,16 @@
 and the transition record. Bodies were moved unchanged from synapse/prompts."""
 import contextlib
 import os
+import re
 import tempfile
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
+
+STATES = ("candidate", "active", "retired", "rejected")  # a version's lifecycle in every registry
+VERSION = re.compile(r"v[0-9]{3}")  # a version name; not \d: that also matches non-ASCII digits
 
 
 def utcnow() -> datetime:

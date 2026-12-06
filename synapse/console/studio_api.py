@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
+from synapse.versioned import VERSION
 from synapse.flow.catalogue import Catalogue, Tool
 from synapse.guard import mask_display
 from synapse.flow.graphview import body_of, from_graph_view, graph_view
@@ -158,7 +159,6 @@ def build_router(client: httpx.AsyncClient | None) -> APIRouter:
 LC_BASE = "/internal/studio/v1"
 KINDS = ("tool", "guardrail", "policy", "template", "agent", "flow", "binding")  # = synapse.studio.store.KINDS (a test checks)
 NAME = re.compile(r"[a-z][a-z_]{0,31}")  # = synapse.studio.blocks.common.NAME (a test checks)
-VERSION = re.compile(r"v[0-9]{3}")
 DRAFT_CAP, BODY_CAP, STEPUP_CAP = 64 * 1024, 8 * 1024, 1024
 SHA = re.compile(r"[0-9a-f]{64}")
 ISO = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)?")

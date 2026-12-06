@@ -9,6 +9,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
+from synapse.versioned import VERSION as _VERSION
 from synapse.ids import HEX32 as _CALL_ID
 from synapse.callstate.refusals import tail
 from synapse.callstate.store import END_REASONS
@@ -17,7 +18,6 @@ from synapse.prompts.registry import prompt_pin
 TAIL_BYTES = 4_000_000  # shortcut: the newest 4 MB of AUDIT_LOG only; older calls drop out of the counts. Upgrade: a per-version index
 EXAMPLES = 5
 _NAME = re.compile(r"[a-z][a-z_]{0,31}")
-_VERSION = re.compile(r"v[0-9]{3}")
 
 
 def running(prompts_root: Path) -> dict[str, str]:

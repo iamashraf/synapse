@@ -26,7 +26,7 @@ from synapse.guard import mask_display
 from synapse.specialists import TIERS
 from synapse.studio import catalogue
 from synapse.studio.blocks.common import check_text
-from synapse.tools.spec import Param, ResultField, builtin_specs
+from synapse.tools.spec import Param, ResultField, builtin_specs, publish_problems
 from . import store, tools_export
 from .auth import Subject, audit, require
 from .errors import ApiError
@@ -117,10 +117,14 @@ def load_connectors(path: Path | str | None) -> dict[str, Connector]:
         host, port = parse_connect(f"CONNECT {e['host']}:{e['port']} HTTP/1.1".encode())
         if not NAME.fullmatch(e["id"]) or e["id"] in out:
             raise ValueError("connector ids are unique names")
+        if str(e.get("method", "GET")).upper() != "GET" or e.get("side_effect", "read") != "read":
+            raise ValueError("a connector is a read (GET): a write needs a confirmation and an idempotency key no connector has")
         raw = e.get("params", {})
         typed = tuple(sorted((k, _param(k, v)) for k, v in raw.items()))
         result = tuple(sorted((k, _result(k, v)) for k, v in e.get("result", {}).items()))
         retries = e.get("retries", 1)
+        if type(e.get("max_bytes", 8192)) is not int or not 1 <= e.get("max_bytes", 8192) <= 65536:
+            raise ValueError("max_bytes is a whole number of bytes from 1 to 65536")
         c = Connector(e["id"], host, port, e.get("path", "/"), tuple((k, p.pattern) for k, p in typed),
                       e.get("scheme", "https"), int(e.get("max_bytes", 8192)), float(e.get("timeout", 3.0)),
                       e.get("data_class", "customer_data"), e.get("min_tier", "strong_verified"),
@@ -269,6 +273,14 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
         except (OSError, sqlite3.Error):
             log.error("tools export not written")
 
+    def checklist(ctx, who, action: str, res: str, connector: str | None) -> None:
+        """The reliable-tools checklist, at create and at every step: a refusal names each gap and is audited."""
+        problems = ["connector: a tool is published only on a registered connector"] if connector not in cfg.connectors \
+            else publish_problems(cfg.connectors[connector])
+        if problems:
+            audit(ctx, who.user.id, action, res, "refused", "tool_config_invalid")
+            raise ApiError(422, "tool_checklist_failed", "This tool does not meet the tool checklist yet.", {"problems": problems})
+
     def tool_row(c, name):
         row = c.execute("SELECT name,title,connector,state,created_by FROM tools WHERE name=?", (name,)).fetchone()
         if row is None:
@@ -306,6 +318,8 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
         if body.connector is not None and body.connector not in cfg.connectors:
             audit(ctx, who.user.id, "tools.create", res, "refused", "egress_refused")
             raise ApiError(403, "connector_not_registered", "Only connectors the owner registered can be attached.")
+        if body.connector is not None:  # a draft may wait for its connector; approve and later steps need one
+            checklist(ctx, who, "tools.create", res, body.connector)
         audit(ctx, who.user.id, "tools.create", res, "attempt", "ok")
         with store.tx(db) as c:
             if c.execute("SELECT 1 FROM tools WHERE name=?", (body.name,)).fetchone():
@@ -329,6 +343,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
                     audit(ctx, who.user.id, action, res, "refused", "transition_refused")
                     raise ApiError(409, "illegal_transition", f"A {state} tool cannot move to {to}.") if state else \
                         ApiError(404, "not_found", "Nothing was found here.")
+                checklist(ctx, who, action, res, row[2])
                 c.execute("UPDATE tools SET state=? WHERE name=? AND state=?", (to, name, state))
             publish()
             audit(ctx, who.user.id, action, res, "success", "ok")

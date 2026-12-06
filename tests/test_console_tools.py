@@ -7,10 +7,14 @@ from console_fixtures import PW, Env
 from synapse.console.tools_api import ToolsConfig, load_connectors
 
 
+# a connector that passes the tool checklist (synapse.tools.spec.publish_problems), so tools on it can be published
+CRM = {"id": "crm", "host": "crm.example.com", "port": 443, "description": "A customer's CRM record summary, by the customer's id."}
+
+
 @pytest.fixture
 def env(tmp_path):
     f = tmp_path / "connectors.json"
-    f.write_text(json.dumps({"connectors": [{"id": "crm", "host": "crm.example.com", "port": 443}]}))
+    f.write_text(json.dumps({"connectors": [CRM]}))
     return Env(tmp_path, tools=ToolsConfig(load_connectors(f)))
 
 
@@ -112,7 +116,7 @@ def test_ui_contract_canary_body_and_audit_fields(tmp_path):
     spec = json.loads((Path(__file__).parent.parent / "synapse/console/web/src/api/openapi.json").read_text())["components"]["schemas"]["CanaryIn"]
     assert set(spec["properties"]) == {"share", "calls"} and spec["required"] == ["share"] and spec["additionalProperties"] is False
     f = tmp_path / "connectors.json"
-    f.write_text(json.dumps({"connectors": [{"id": "crm", "host": "crm.example.com", "port": 443}]}))
+    f.write_text(json.dumps({"connectors": [CRM]}))
     e = Env(tmp_path, tools=ToolsConfig(load_connectors(f), audit_files=(tmp_path / "audit.jsonl",)), audit=JsonlAudit(tmp_path / "audit.jsonl", time.time))
     mk(seat(e)) 
     body = {"share": 25, "calls": ["c-9", "c-10"]}
@@ -199,8 +203,8 @@ class Breakers:
 def with_callstate(tmp_path, client):
     from synapse.console.calls_api import CallsConfig
     f = tmp_path / "connectors.json"
-    f.write_text(json.dumps({"connectors": [{"id": "crm", "host": "crm.example.com", "port": 443},
-                                            {"id": "maps", "host": "maps.example.com", "port": 443}]}))
+    f.write_text(json.dumps({"connectors": [CRM, {"id": "maps", "host": "maps.example.com", "port": 443,
+                                                   "description": "A place's address and opening hours, by its name."}]}))
     env = Env(tmp_path, tools=ToolsConfig(load_connectors(f)), calls=CallsConfig(client=client))
     mk(env.admin)
     mk(env.admin, name="find_place", connector="maps")

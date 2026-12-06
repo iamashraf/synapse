@@ -30,7 +30,7 @@ from synapse.console.audit import JsonlAudit
 from synapse.console.tools_api import Connector, load_connectors
 from synapse.guard import mask_display
 from synapse.tools.runner import Fatal, Retryable, run as run_tool
-from synapse.tools.spec import check_params, connector_spec, shape, text_result
+from synapse.tools.spec import check_params, connector_spec, publish_problems, shape, text_result
 from synapse.tracing import emit_span, set_public_connector_tools
 from synapse.workers import lines
 from synapse.workers.common import safe_tool_result
@@ -131,7 +131,12 @@ class ConnectorRuntime:
             share = max(self.canary_percent, row[2])
             in_share = int(hashlib.sha256(f"{call_id}:{name}".encode()).hexdigest(), 16) % 100 < share
             state = "active" if call_id in self.canary_calls or call_id in row[3] or in_share else state
-        return self.connectors[row[1]] if state == "active" else None
+        if state != "active":
+            return None
+        if publish_problems(conn := self.connectors[row[1]]):  # the owner file changed after publish: the checklist still holds
+            self._audit("refused", "tool_config_invalid", call_id, name)
+            return None
+        return conn
 
     def _read(self) -> dict[str, tuple[str, str, int, list]]:
         """name -> (state, connector, canary share, canary call ids) from the export; a missing, malformed or old file raises ExportError (fail closed)."""
@@ -291,7 +296,7 @@ class ConnectorRuntime:
                 log.error("connector tool %s skipped: invalid entry", n)
                 self._audit("refused", "tool_config_invalid", call_id, n)
                 continue
-            schema = {"name": n, "description": c.description or f"Registered connector tool {n}.", "parameters": params}
+            schema = {"name": n, "description": c.description, "parameters": params}
             out.append(function_tool(self._runner(n, call_id), raw_schema=schema))
             if c.data_class == "public":
                 public.append(n)

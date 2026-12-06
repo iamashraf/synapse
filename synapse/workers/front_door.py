@@ -1,4 +1,5 @@
 """The front-door agent: routes the caller to a team. It has no bank tools."""
+import logging
 from typing import Literal
 
 from livekit.agents import RunContext, StopResponse, function_tool
@@ -14,6 +15,8 @@ from synapse.workers.confirm import ConfirmedAction
 from synapse.workers.escalation_lines import UNAVAILABLE
 from synapse.workers.human import ask_for_person
 from synapse.workers.verify import offer_enrolment, run_verification
+
+log = logging.getLogger(__name__)
 
 
 class FrontDoor(SynapseAgent):
@@ -51,7 +54,8 @@ class FrontDoor(SynapseAgent):
         try:
             async with self.checking(context):
                 tier = (await self.session.userdata.client.get_record())["tier"]
-        except Exception:
+        except Exception as e:
+            log.warning("call %s: check_verification: tier unreadable: %s", getattr(self.session.userdata, "call_id", "?"), type(e).__name__)
             self.session.say(self.session.userdata.lines.BANK_DOWN)
             raise StopResponse()
         if tier == "strong_verified":

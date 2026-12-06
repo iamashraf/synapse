@@ -111,10 +111,13 @@ RESULT_TEXT_MAX = 500
 _RESULT_BOUNDS = {"number": {"allow_inf_nan": False}, "string": {"max_length": RESULT_TEXT_MAX, "pattern": r"^[^\x00-\x1f\x7f]*$"}}
 
 
+STRING_MAX = 100  # a cap on every string param whatever its pattern says: the value lands in the owner's URL
+
+
 def _field(p: Param):
     kw = {"description": p.description} if p.description else {}
     if p.type == "string":
-        return Annotated[str, Field(pattern=p.pattern, **kw)]
+        return Annotated[str, Field(pattern=p.pattern, max_length=STRING_MAX, **kw)]
     return Annotated[_PY[p.type], Field(ge=p.minimum, le=p.maximum, allow_inf_nan=False, **kw)]
 
 
@@ -137,6 +140,27 @@ def connector_spec(tool: str, conn: "Connector") -> ToolSpec:
     return ToolSpec(name=tool, kind="connector", title=tool, description=conn.description, input=model, output=output, side_effect="read",
                     min_tier=conn.min_tier, data_class=conn.data_class, timeout_s=conn.timeout, retries=conn.retries,
                     breaker=f"connector:{conn.id}", max_calls=_max_calls())
+
+
+DESCRIPTION_MIN_WORDS = 5
+PARAM_DESCRIPTION_MIN_WORDS = 2
+_VAGUE = re.compile(r"\b(todo|tbd|fixme|lorem|placeholder|test tool|does stuff|misc)\b", re.I)
+
+
+def publish_problems(conn: "Connector") -> list[str]:
+    """Why a console tool on this connector may not be published: the model must be told what the tool does and what each
+    param is, and every number param needs both bounds (a string param is already held by its full-match pattern and STRING_MAX).
+    Empty when the connector may back a published tool."""
+    out = []
+    words = conn.description.split()
+    if len(words) < DESCRIPTION_MIN_WORDS or _VAGUE.search(conn.description):
+        out.append(f"description: say what the tool returns and from what, in at least {DESCRIPTION_MIN_WORDS} words")
+    for k, p in conn.typed:
+        if len(p.description.split()) < PARAM_DESCRIPTION_MIN_WORDS or _VAGUE.search(p.description):
+            out.append(f"params.{k}.description: say what the value is and its format, in at least {PARAM_DESCRIPTION_MIN_WORDS} words")
+        if p.type != "string" and None in (p.minimum, p.maximum):
+            out.append(f"params.{k}: a number needs a minimum and a maximum")
+    return out
 
 
 def check_params(spec: ToolSpec, conn: "Connector", args) -> dict[str, str] | None:

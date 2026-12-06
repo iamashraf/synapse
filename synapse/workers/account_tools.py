@@ -9,10 +9,13 @@ from synapse.workers.common import safe_tool_result
 log = logging.getLogger(__name__)
 
 def bank_down(context: RunContext[CallDeps], error: BaseException | None = None):
-    """Call-state is unreachable: the fixed line is said and the model adds nothing."""
+    """Call-state is unreachable: the fixed line is said, with the offer of a person where the agent can hand the call over,
+    and the model adds nothing."""
     log.warning("call %s: bank_down code=bank_unreachable error=%s", getattr(context.userdata, "call_id", "?"),
                 type(error).__name__ if error else "-")
-    context.session.say(context.userdata.lines.BANK_DOWN)
+    ln = context.userdata.lines
+    offer = any(getattr(t, "id", None) == "request_human" for t in getattr(getattr(context.session, "current_agent", None), "tools", ()))
+    context.session.say(f"{ln.BANK_DOWN} {ln.HUMAN_OFFER}" if offer else ln.BANK_DOWN)
     raise StopResponse()
 
 

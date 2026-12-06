@@ -206,7 +206,7 @@ def test_one_audit_row_and_one_span_per_logical_call_with_kind_reason_attempts(t
 def test_a_slow_connector_call_gets_the_filler_line_with_or_without_a_declared_result(tmp_path, monkeypatch, typed):
     monkeypatch.setenv("SPEECH_FILLER_DELAY", "1.0")
     monkeypatch.delenv("SPEECH_FILLER_VARIANTS", raising=False)
-    w = setup(tmp_path / "a", monkeypatch, timeout=5, **({} if typed else {"params": {"cid": {"pattern": "C[0-9]{4}"}}, "result": {}}))
+    w = setup(tmp_path / "a", monkeypatch, timeout=5, **({} if typed else {"params": {"cid": {"pattern": "C[0-9]{4}", "description": "The customer id."}}, "result": {}}))
     w.delay = 1.6
     h = ask(tmp_path, say("x", "gold"), audio=0.3)
     assert h.assistant_texts().count(h.first_filler()) == 1 and "gold" in h.tool_outputs()[0]
@@ -425,3 +425,28 @@ def test_a_typed_tool_with_no_declared_result_gets_the_same_text_limits(tmp_path
     setup(tmp_path, monkeypatch, ("200 OK", body), result={})
     out = run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"}))
     assert audit_rows(tmp_path)[-1]["reason"] == reason and ("Gold tier." in out) == (reason == "tool_ok")
+
+
+def _blank_description(tmp_path):
+    """The owner edits the file after the tool went live: the connector no longer passes the tool checklist."""
+    f = tmp_path / "connectors.json"
+    d = json.loads(f.read_text())
+    d["connectors"][0]["description"] = ""
+    f.write_text(json.dumps(d))
+
+
+def test_a_live_tool_whose_connector_fails_the_checklist_is_not_offered_and_is_audited(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    _blank_description(tmp_path)
+    rt = connector_tools.from_env(client=OPEN)
+    assert connector_tools.offered(rt, "c1") == []
+    bad = [r for r in audit_rows(tmp_path) if r["reason"] == "tool_config_invalid"]
+    assert [(r["outcome"], r["resource"]) for r in bad] == [("refused", "tool:lookup_crm")]
+
+
+def test_a_call_to_a_tool_whose_connector_fails_the_checklist_fetches_nothing(tmp_path, monkeypatch):
+    w = setup(tmp_path, monkeypatch)
+    _blank_description(tmp_path)
+    out = run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"}))
+    assert out == "That tool is not available." and w.hits == []
+    assert [r["reason"] for r in audit_rows(tmp_path)][-2:] == ["tool_config_invalid", "tool_inactive"]

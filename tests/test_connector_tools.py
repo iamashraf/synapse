@@ -73,7 +73,8 @@ def setup(tmp_path, monkeypatch, allow=True, percent=0, calls="", chain=False, *
     w = World(allow)
     f = tmp_path / "connectors.json"
     f.write_text(json.dumps({"connectors": [{"id": "crm", "host": HOST, "port": w.port, "scheme": "http", "path": "/customers/{cid}",
-                                             "params": {"cid": {"pattern": "C[0-9]{4}"}}, "max_bytes": 2000, "timeout": 2, **conn}]}))
+                                             "params": {"cid": {"pattern": "C[0-9]{4}", "description": "The customer id."}}, "max_bytes": 2000, "timeout": 2,
+                                             "description": "A customer's CRM record summary, by customer id.", **conn}]}))
     env = Env(tmp_path, tools=ToolsConfig(load_connectors(f), export=tmp_path / "tools-export.json",
                                           audit_files=(tmp_path / "audit.jsonl", tmp_path / "tools-audit.jsonl"),
                                           audit_chain=(tmp_path / "chain", tmp_path / "keys") if chain else None),
@@ -368,7 +369,7 @@ def test_canary_share_defaults_to_nobody(tmp_path, monkeypatch):  # mutant: TOOL
 
 
 def test_params_are_url_quoted_into_the_path(tmp_path, monkeypatch):  # mutant: format without quote()
-    w, env = setup(tmp_path, monkeypatch, percent=100, params={"cid": {"pattern": "[A-Za-z0-9/?#]+"}})  # an owner regex that lets path characters through
+    w, env = setup(tmp_path, monkeypatch, percent=100, params={"cid": {"pattern": "[A-Za-z0-9/?#]+", "description": "The customer id."}})  # an owner regex that lets path characters through
     move(env, "approve", "canary", "activate")
     run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "a/b?c#d"}))
     assert w.hits == ["/customers/a%2Fb%3Fc%23d"]

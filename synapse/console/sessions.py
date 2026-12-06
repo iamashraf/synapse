@@ -28,9 +28,13 @@ class Sessions:
     def _purge(self, c, now: float) -> None:
         c.execute("DELETE FROM sessions WHERE last_seen < ? OR created_at < ?", (now - IDLE, now - ABSOLUTE))
 
-    def create(self, user_id: int, replace: str | None = None) -> tuple[str, str]:
+    def create(self, user_id: int, replace: str | None = None, pwhash: str | None = None) -> tuple[str, str] | None:
+        """A new session; with `pwhash`, only while the user is enabled and that is still their password (None otherwise)."""
         sid, csrf, now = secrets.token_urlsafe(32), secrets.token_urlsafe(32), self.clock()
         with tx(self.path) as c:
+            if pwhash is not None and not c.execute("SELECT 1 FROM users WHERE id=? AND pwhash=? AND disabled=0",
+                                                    (user_id, pwhash)).fetchone():
+                return None
             self._purge(c, now)
             if replace:
                 c.execute("DELETE FROM sessions WHERE id_hash=?", (_h(replace),))

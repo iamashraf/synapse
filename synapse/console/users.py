@@ -215,16 +215,20 @@ class Users:
         rows = self.raw("SELECT disabled, pwhash FROM users WHERE id=?", (uid,))
         return None if not rows else "disabled" if rows[0][0] else "active" if rows[0][1] else "invited"
 
-    def set_password(self, ref, password: str, must_change: bool = False) -> bool:
-        """Change a password (by name or id) through the same rule and hash as add_user, and end that user's sessions."""
+    def set_password(self, ref, password: str, must_change: bool = False, expect: str | None = None) -> str | bool:
+        """Change a password (by name or id) through the same rule and hash as add_user, and end that user's sessions.
+        The new hash on success, False otherwise; with `expect`, only while the stored hash is still that one."""
         with tx(self.path) as c:
             uid = self._find(c, ref)
             if uid is None:
                 return False
             check_password_rule(c.execute("SELECT name FROM users WHERE id=?", (uid,)).fetchone()[0], password)
-            c.execute("UPDATE users SET pwhash=?, must_change_password=? WHERE id=?", (make_hash(password), int(must_change), uid))
+            h = make_hash(password)
+            if not c.execute("UPDATE users SET pwhash=?, must_change_password=? WHERE id=? AND (? IS NULL OR pwhash=?)",
+                             (h, int(must_change), uid, expect, expect)).rowcount:
+                return False
             c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
-            return True
+            return h
 
     def create_team(self, name: str, supervisor_id: int | None = None) -> int:
         name = " ".join(name.split())
@@ -256,6 +260,10 @@ class Users:
         return rows[0][0] if rows else None
 
     def verify(self, name: str, password: str) -> User | None:
+        return self.check(name, password)[0]
+
+    def check(self, name: str, password: str) -> tuple[User | None, str]:
+        """verify(), plus the stored hash it compared: a later write bound to that hash fails if the password changed since."""
         rows = self.raw(f"SELECT {self.COLS}, pwhash, disabled FROM users WHERE name=?", (fold(name),))
         if rows and rows[0][6]:
             user, stored, disabled = self._user(rows[0]), rows[0][6], rows[0][7]
@@ -263,7 +271,7 @@ class Users:
             user, stored, disabled = None, self._dummy, 1
         self.compares += 1
         ok = check_hash(stored, password[:PASSWORD_MAX]) and len(password) <= PASSWORD_MAX
-        return user if ok and not disabled else None
+        return (user if ok and not disabled else None), stored
 
     def get(self, uid: int) -> User | None:
         rows = self.raw(f"SELECT {self.COLS} FROM users WHERE id=? AND disabled=0", (uid,))

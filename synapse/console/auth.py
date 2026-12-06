@@ -170,7 +170,7 @@ def _attempt(ctx: Ctx, body: LoginBody, device: str, replace: str | None):
         e.headers["Retry-After"] = "5"
         return e
     try:
-        user = ctx.users.verify(body.username, body.password)
+        user, stored = ctx.users.check(body.username, body.password)
     finally:
         ctx.slots.release()
     if user is None:
@@ -181,7 +181,11 @@ def _attempt(ctx: Ctx, body: LoginBody, device: str, replace: str | None):
     if ctx.second_factor.required(user):
         audit(ctx, user.id, "login", "session", "second_factor_required", "ok")
         return JSONResponse({"second_factor": "totp"})  # the second step is not built; no session is issued
-    sid, _ = ctx.sessions.create(user.id, replace=replace)
+    made = ctx.sessions.create(user.id, replace=replace, pwhash=stored)
+    if made is None:  # the password changed (or the user was disabled) after the compare: nothing is issued
+        audit(ctx, user.id, "login", "session", "failure", "sign_in_failed")
+        raise ApiError(401, "invalid_credentials", BAD_LOGIN)
+    sid, _ = made
     try:
         audit(ctx, user.id, "login", "session", "success", "ok")
     except ApiError:
@@ -243,12 +247,14 @@ def _change_password(ctx: Ctx, who: Subject, body: PasswordBody, device: str):
     if busy is not None:
         audit(ctx, u.staff_id, "password.change", f"user:{u.staff_id}", "denied", "locked")
         return busy
+    new_hash = None
     try:
-        ok = ctx.users.verify(u.name, body.current)
+        ok, stored = ctx.users.check(u.name, body.current)
         reasons = password_reasons(u.name, body.new, body.current) if ok else []
         if ok and not reasons:
             audit(ctx, u.staff_id, "password.change", f"user:{u.staff_id}", "attempt", "ok")
-            ctx.users.set_password(u.id, body.new)  # ends every session of the user, this one included
+            # ends every session of the user, this one included; refused if an admin changed the password since the compare
+            new_hash = ctx.users.set_password(u.id, body.new, expect=stored)
     finally:
         ctx.slots.release()
     if not ok:
@@ -258,7 +264,11 @@ def _change_password(ctx: Ctx, who: Subject, body: PasswordBody, device: str):
     ctx.throttle.clear(str(u.id), dev)
     if reasons:
         raise ApiError(400, "weak_password", "That password is not strong enough.", {"reasons": reasons})
-    sid, _ = ctx.sessions.create(u.id)  # the rotated session
+    made = ctx.sessions.create(u.id, pwhash=new_hash) if new_hash else None  # the rotated session, bound to the new password
+    if made is None:
+        audit(ctx, u.staff_id, "password.change", f"user:{u.staff_id}", "failure", "sign_in_failed")
+        raise ApiError(401, "unauthenticated", "Sign in to continue.")
+    sid, _ = made
     try:
         audit(ctx, u.staff_id, "password.change", f"user:{u.staff_id}", "success", "password_changed")
     except ApiError:

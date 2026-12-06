@@ -27,11 +27,11 @@ from synapse.interventions import COACH_NOTES, handback_note
 from synapse.tracing import emit_span
 from synapse.workers import lines, memory_offer, pace
 from synapse.workers.backchannel import hold_backchannels
-from synapse.workers.closing import can_close, enabled as closing_enabled, end as close_call, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye
+from synapse.workers.closing import can_close, enabled as closing_enabled, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query, record_dropped)
 from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
-from synapse.workers.human import make_request_human_tool
+from synapse.workers.human import make_request_human_tool, start_fault_handoff
 from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
 from synapse.workers.providers_wiring import provider_ok
 from synapse.workers.waiting import gate
@@ -186,7 +186,8 @@ def watch_keypad(deps: CallDeps, agent: "SynapseAgent") -> None:
             except TimeoutError:
                 pass
             session = agent.session
-            if deps.expecting != "pin" or session.current_agent is not agent or deps.mode != "active" or person_has_call(deps):
+            if deps.expecting != "pin" or session.current_agent is not agent or deps.mode != "active" or person_has_call(deps) \
+                    or getattr(deps, "fault", None) is not None:
                 return
             if session.user_state == "speaking":  # the caller's own turn may be saying done: it settles the pad itself
                 continue
@@ -379,10 +380,13 @@ class SynapseAgent(Agent):
         caller hears MODEL_TROUBLE once and the model's answer follows if it arrives. The call fails before any token:
         the same line (unless already said) and the reply ends. This many failures in a row (the library's own limit,
         `max_unrecoverable_errors`, which it applies by closing the session without a word) and the caller hears
-        MODEL_CLOSING and the session ends after it. Any spoken line resets the library's own count, so this
-        streak is what applies the limit. A long call's request refused for its size (compaction.py) is compacted and
-        sent once more instead; refused again, the caller goes to a person, or hears MODEL_CLOSING when none can come."""
+        FAULT_HANDOFF and the call goes to a person (human.start_fault_handoff); it is never ended for it. Any spoken line
+        resets the library's own count, so this streak is what applies the limit. A long call's request refused for its size
+        (compaction.py) is compacted and sent once more instead; refused again, the caller goes to a person the same way.
+        After a fault handoff the model is never asked again: every reply is empty."""
         deps = self.session.userdata
+        if getattr(deps, "fault", None) is not None:
+            return
         failures: LlmFailures = deps.failures
         system = chat_ctx.get_by_id(INSTRUCTIONS_ID)
         log.info("call %s: model request, verification in the system text: %s", self.session.userdata.call_id,
@@ -418,13 +422,13 @@ class SynapseAgent(Agent):
                             yield chunk
                     elif not await compactor.give_up():
                         keep_reply(self.session)
-                        yield deps.lines.MODEL_CLOSING
-                        close_call(self.session, "agent_fault")
+                        yield deps.lines.FAULT_HANDOFF
+                        start_fault_handoff(deps, self.session, said=True)  # never an end: the call goes to a person
                     return
                 if failures.streak >= self.session.conn_options.max_unrecoverable_errors:
-                    keep_reply(self.session)  # the reply that carries the closing line plays in full
-                    yield deps.lines.MODEL_CLOSING
-                    close_call(self.session, "agent_fault")  # drains: the closing line is heard first
+                    keep_reply(self.session)  # the reply that carries the handoff line plays in full
+                    yield deps.lines.FAULT_HANDOFF
+                    start_fault_handoff(deps, self.session, said=True)  # never an end: the call goes to a person
                 elif not told:
                     yield deps.lines.MODEL_TROUBLE
                 return

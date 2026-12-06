@@ -28,7 +28,7 @@ from synapse.guard import mask_display
 from synapse.knowledge import search
 from synapse.knowledge.docstore import MAX_UPLOAD, DocRefused, DocStore
 from synapse.knowledge.answerlog import MISS_REASONS, AnswerLog, AnswerRecord
-from synapse.knowledge.index import INDEX_TYPES, Index
+from synapse.knowledge.index import Index
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED, load_corpus
 from synapse.knowledge.settings import RetrievalSettings, load_settings
 from synapse.providers.secrets import SecretFileError, read_secret_file
@@ -277,15 +277,12 @@ def _dirs() -> tuple[Path, Path, Path, Path]:
 def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index]]:
     docs, _, approved, _ = _dirs()   # never drafts, never withdrawn
     from synapse.knowledge import embed   # a missing model file stops startup
-    index_type = os.environ.get("KNOWLEDGE_INDEX_TYPE", "flat")   # flat (exact) unless the owner turns an approximate index on
-    if index_type not in INDEX_TYPES:
-        raise ValueError(f"KNOWLEDGE_INDEX_TYPE must be one of {INDEX_TYPES}")
     if search.needs_embedder():
         embedder = embed.BgeEmbedder(embed.model_dir())
         # a document change embeds only its own passages; the file sits beside the answer log, in the data volume
         cache = VectorCache(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")).parent / "passage-vectors.npz",
                             embed.model_id(embed.model_dir()), embedder.dim)
-        rebuild = lambda: Index.build(load_corpus(docs, embedder.count_tokens, extra=approved), embedder, index_type, cache=cache)
+        rebuild = lambda: Index.build(load_corpus(docs, embedder.count_tokens, extra=approved), embedder, cache=cache)
         return rebuild(), embedder.count_tokens, rebuild
     counter = embed.TokenCounter(embed.model_dir())
     rebuild = lambda: Index.build(load_corpus(docs, counter.count_tokens, extra=approved))

@@ -3,7 +3,7 @@
 The settings file IS the store: the same JSON the knowledge service loads from KNOWLEDGE_SETTINGS at start, so the console
 validates with the service's own RetrievalSettings and a value the console accepts can never stop the service starting.
 temperature and top_p are offered only when the model that speaks knowledge answers accepts them (RetrievalConfig.sampling).
-A saved change is picked up by the knowledge service on its next request, with no restart. The index type is one service-wide switch (KNOWLEDGE_INDEX_TYPE), not a scope setting.
+A saved change is picked up by the knowledge service on its next request, with no restart.
 """
 import json
 import os

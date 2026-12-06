@@ -1,7 +1,6 @@
-"""Scoped indexes, the faiss index behind a setting, and the per-agent retrieval settings."""
+"""Scoped indexes and the per-agent retrieval settings."""
 import os
 
-import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -10,7 +9,7 @@ from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_score
 from synapse.knowledge import search
 from synapse.knowledge.app import create_app
 from synapse.knowledge.check import KnowledgeCheck
-from synapse.knowledge.index import AnnParams, Index
+from synapse.knowledge.index import Index
 from synapse.knowledge.passages import Passage, load_corpus
 from synapse.knowledge.settings import RetrievalSettings, load_settings
 from synapse.workers.output import checked_text
@@ -44,12 +43,10 @@ def ids(hits):
     return {p.passage_id for p, _ in hits}
 
 
-@pytest.fixture(params=["flat", "hnsw", "ivf"])
-def scoped(tmp_path, request):
-    if request.param != "flat":
-        pytest.importorskip("faiss")
+@pytest.fixture
+def scoped(tmp_path):
     emb = CountingEmbedder()
-    return Index.build(corpus(tmp_path), emb, request.param), emb
+    return Index.build(corpus(tmp_path), emb), emb
 
 
 @pytest.mark.parametrize("method", ["keyword", "vector", "fused"])
@@ -99,92 +96,12 @@ def test_tagged_gate_keeps_the_scope(tmp_path, monkeypatch):
     assert search.search(index, "loans team representative rate", "unverified", "lending", scope="loans").status == "ok"
 
 
-def test_ann_cache_is_bounded_by_known_scopes(tmp_path, monkeypatch):
-    class FakeAnn:   # stands in for faiss: the bound is on the cache, not the search
-        def search(self, q, n):
-            return np.zeros((1, n), np.float32), np.arange(n)[None]
-    monkeypatch.setattr("synapse.knowledge.index._build_ann", lambda *a: FakeAnn())
-    index = Index.build(corpus(tmp_path), FakeEmbedder(), "hnsw")
-    for i in range(50):
-        index.vector("lost card", "unverified", scope=f"junk{i}")
-    assert len(index._ann_cache) == 1   # every unknown label shares the one (tier, shared) entry
-
-
 def test_bad_scope_is_refused_at_load(tmp_path):
     write(tmp_path, "x", "public", "# T\n## S\nText.")
     p = tmp_path / "x.md"
     p.write_text(p.read_text().replace("---\naudience", "---\nscope: Bad Scope!\naudience", 1))
     with pytest.raises(ValueError, match="scope"):
         load_corpus(tmp_path, count_words)
-
-
-# --- the approximate index
-
-def test_ann_matches_exact_on_the_fixture():
-    """Recall of the top-5 against exact search on 2000 unit vectors in 3 scopes: at least 0.95 for HNSW, 0.85 for IVF at nprobe 8 of 16 (random vectors are the worst case for IVF)."""
-    pytest.importorskip("faiss")
-    rng = np.random.default_rng(7)
-    vecs = rng.normal(size=(2000, 32)).astype(np.float32)
-    vecs /= np.linalg.norm(vecs, axis=1, keepdims=True)
-    passages = [Passage(f"d#{i}", "d", "D", "D", "public", f"t{i}", scope=("shared", "a", "b")[i % 3]) for i in range(2000)]
-
-    class Fixed:
-        def embed(self, texts, *, query=False):
-            return vecs[[int(t.rsplit("t", 1)[1]) for t in texts]] if not query else np.asarray(self.q)[None]
-
-    emb = Fixed()
-    indexes = {"flat": Index.build(passages, emb), "hnsw": Index.build(passages, emb, "hnsw"),
-               "ivf": Index.build(passages, emb, "ivf", AnnParams(nlist=16, nprobe=8))}
-    queries = rng.normal(size=(40, 32)).astype(np.float32)
-    for kind in ("hnsw", "ivf"):
-        hit = total = 0
-        for q in queries:
-            q /= np.linalg.norm(q)
-            exact = ids(indexes["flat"].vector("", "unverified", n=5, qvec=q, scope="a"))
-            got = ids(indexes[kind].vector("", "unverified", n=5, qvec=q, scope="a"))
-            hit, total = hit + len(exact & got), total + 5
-            assert all(passages[int(i.split("#")[1])].scope in ("shared", "a") for i in got)
-        assert hit / total >= {"hnsw": 0.95, "ivf": 0.85}[kind], (kind, hit / total)
-
-
-def test_ann_recall_on_the_shipped_corpus():
-    """Golden questions on the real documents (189 passages, hashed-word vectors), top 3 against exact: HNSW identical, IVF (8 clusters,
-    4 probed) at least 0.9. Stated recall; the eval gate re-measures with the real embedder."""
-    pytest.importorskip("faiss")
-    from test_knowledge_corpus import DOCS
-    from test_knowledge_corpus import load as questions
-    passages = load_corpus(DOCS, count_words)
-    exact = Index.build(passages, FakeEmbedder())
-    for kind, floor in (("hnsw", 1.0), ("ivf", 0.9)):
-        ann = Index.build(passages, FakeEmbedder(), kind)
-        hit = total = 0
-        for q in questions():
-            want = {p.passage_id for p, _ in exact.vector(q["question"], "verified", n=3)}
-            hit, total = hit + len(want & {p.passage_id for p, _ in ann.vector(q["question"], "verified", n=3)}), total + 3
-        assert hit / total >= floor, (kind, hit / total)
-
-
-def test_hnsw_build_is_deterministic_on_the_shipped_corpus():
-    """Two builds give the same graph (faiss's parallel batch add did not: 1 build in 3 missed a neighbour)."""
-    faiss = pytest.importorskip("faiss")
-    from test_knowledge_corpus import DOCS
-    from synapse.knowledge.index import _build_ann
-    vectors = Index.build(load_corpus(DOCS, count_words), FakeEmbedder())._matrix
-    graphs = [faiss.vector_to_array(_build_ann("hnsw", AnnParams(), vectors).hnsw.neighbors) for _ in range(5)]
-    assert all(np.array_equal(graphs[0], g) for g in graphs[1:])
-
-
-def test_default_index_is_exact_and_never_loads_faiss(tmp_path):
-    index = Index.build(corpus(tmp_path), FakeEmbedder())
-    index.vector("complaint", "unverified")
-    assert index._index_type == "flat" and index._ann_cache == {}
-
-
-def test_unknown_index_type_refused(tmp_path):
-    with pytest.raises(ValueError):
-        Index.build(corpus(tmp_path), FakeEmbedder(), "annoy")
-    with pytest.raises(ValidationError):
-        AnnParams(nprobe=0)
 
 
 # --- the settings

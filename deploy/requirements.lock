@@ -187,15 +187,6 @@ eval-type-backport==0.4.0 ; (platform_machine == 'arm64' and sys_platform == 'da
     # via
     #   livekit-agents
     #   synapse
-faiss-cpu==1.12.0 ; (platform_machine == 'arm64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'linux') \
-    --hash=sha256:220b5bb5439c64e417b35f9ade4c7dc3bf7df683d6123901ba84d6d764ecd486 \
-    --hash=sha256:2f87cbcd603f3ed464ebceb857971fdebc318de938566c9ae2b82beda8e953c0 \
-    --hash=sha256:693d0bf16f79e8d16a1baaeda459f3375f37da0354e97dc032806b48a2a54151 \
-    --hash=sha256:754eef89cdf2b35643df6b0923a5a098bdfecf63b5f4bd86c385042ee511b287 \
-    --hash=sha256:82eb5515ce72be9a43f4cf74447a0d090e014231981df91aff7251204b506fbf \
-    --hash=sha256:84a50d7a2f711f79cc8b65aa28956dba6435e47b71a38b2daea44c94c9b8e458 \
-    --hash=sha256:b80e5965f001822cc99ec65c715169af1b70bdae72eccd573520a2dec485b3ee
-    # via synapse
 fastapi==0.162.4 ; (platform_machine == 'arm64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'linux') \
     --hash=sha256:4abdb1ef367090678d8bc664631df432ae7a1bfe7709c37547d3606e667650e3 \
     --hash=sha256:f093bc306d3958278d30ffd14f3834ca3d9b144fbb898ab5c9b652cf6e75f869
@@ -460,7 +451,6 @@ numpy==2.5.4 ; (platform_machine == 'arm64' and sys_platform == 'darwin') or (pl
     --hash=sha256:a813ed7719bf45463c51779e6a98d0385fe905e48447526938a4b8337333d551 \
     --hash=sha256:ffa6ce09a1c6a08e9667dd9c97aa0b14184e8d18f2a14b78b2a2328c9147f076
     # via
-    #   faiss-cpu
     #   livekit
     #   livekit-agents
     #   livekit-plugins-silero
@@ -560,7 +550,6 @@ packaging==26.3 ; (platform_machine == 'arm64' and sys_platform == 'darwin') or 
     --hash=sha256:94edc256424af38762eb31306eed28beb9f0efc50a8837492c9d6fd6004aed79 \
     --hash=sha256:d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c
     # via
-    #   faiss-cpu
     #   huggingface-hub
     #   onnxruntime
     #   synapse

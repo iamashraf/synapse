@@ -797,13 +797,11 @@ def test_a_withdraw_that_succeeded_answers_even_if_the_file_cannot_be_read_back(
 
 # ---- withdraw: fix round 2 ----------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("kind", ["flat", "ivf", "hnsw"])
-def test_index_without_the_middle_document_keeps_each_passage_its_own_vector(tmp_path, kind):
-    from synapse.knowledge.index import AnnParams
+def test_index_without_the_middle_document_keeps_each_passage_its_own_vector(tmp_path):
     for doc_id, body in (("aa-doc", "# Aa\nZebra stripes cost nine pounds."), ("bb-doc", "# Bb\nGiraffe necks cost eight pounds."),
                          ("cc-doc", "# Cc\nPenguin flippers cost seven pounds.")):
         write(tmp_path, doc_id, "public", body)
-    full = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder(), kind, AnnParams(nlist=3, nprobe=3))
+    full = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
     cut = full.without("bb-doc")
     assert [p.doc_id for p in cut._passages] == ["aa-doc", "cc-doc"]
     rows = {p.passage_id: full._matrix[i] for i, p in enumerate(full._passages)}

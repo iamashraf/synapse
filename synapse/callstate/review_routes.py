@@ -18,12 +18,12 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
+from synapse.ids import HEX32 as CALL_ID
 from synapse.callstate import hitl
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 
 RID = re.compile(r"[0-9a-f]{16}")
-CALL_ID = re.compile(r"[0-9a-f]{32}")
 STAFF_ID = re.compile(r"[a-z0-9._-]{1,64}")  # the audit row's Name shape, as staff_escalation keeps it
 USER = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 ROLES = ("agent", "supervisor")

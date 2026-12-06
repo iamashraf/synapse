@@ -17,6 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
+from synapse.ids import HEX32 as CALL_ID
 from synapse.audit.row import AuditEvent, SubjectRef, scan
 from synapse.callstate import flowstate, hitl, staff_monitor
 from synapse.callstate.chat_routes import _ROLE
@@ -112,7 +113,6 @@ class MonitorBody(BaseModel):
     mode: str = Field(max_length=16)
 
 
-CALL_ID = re.compile(r"[0-9a-f]{32}")
 
 
 class Refused(HTTPException):

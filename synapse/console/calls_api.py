@@ -31,9 +31,9 @@ from .callstate_client import CallState, CallStateDown, NotConfigured
 from .errors import ApiError
 from .tools_api import ToolsConfig, _chain_iter, tail_rows
 from .masking import Masked, safe
+from synapse.ids import HEX32 as CALL_ID
 
 log = logging.getLogger("synapse.console")
-CALL_ID = re.compile(r"[0-9a-f]{32}")
 Id = safe(r"[0-9a-f]{32}")
 Stamp = safe(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z", lenient=True)  # RFC 3339 UTC
 Name = safe(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}", lenient=True, mask=True)

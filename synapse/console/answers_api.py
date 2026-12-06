@@ -9,7 +9,6 @@ goes upstream only (stored masked there): never echoed, logged or put in the aud
 """
 import json
 import logging
-import re
 import time
 from dataclasses import dataclass
 from typing import Annotated, Literal
@@ -18,6 +17,7 @@ import httpx
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
+from synapse.ids import HEX32 as ANSWER_ID
 from synapse.tracing import inject_headers
 from . import masking
 from .auth import Subject, audit, require
@@ -30,7 +30,6 @@ from .throttle import RateLimit
 
 log = logging.getLogger("synapse.console")
 LIST_CAP = 100   # the knowledge service's cap; a larger limit here is a 422 before any upstream call
-ANSWER_ID = re.compile(r"[0-9a-f]{32}")
 CALL_ID = r"^[A-Za-z0-9_-]{1,64}$"
 MAX_BODY = 512 * 1024
 PassageId = safe(r"[A-Za-z0-9_.:#-]{1,120}")

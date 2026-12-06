@@ -13,6 +13,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from synapse.ids import HEX32 as CALL_ID
 from synapse.audit.keys import KeyRing
 from synapse.audit.verify import chain_dirs, verify_dir
 from synapse.guard import mask_display
@@ -31,7 +32,6 @@ ACTOR = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 FIELDS = ("ts", "actor", "action", "resource", "outcome", "reason", "call_id")
 assert set(TRAIL_FIELDS) < set(FIELDS)
 HEX6 = re.compile(r"[0-9a-f]{6}")
-CALL_ID = re.compile(r"[0-9a-f]{32}")
 REFUSALS_LIMIT, REFUSALS_TIMEOUT = 500, 3.0
 log = logging.getLogger("synapse.console")
 

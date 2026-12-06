@@ -7,7 +7,6 @@ stream: the poller logs one line per failure and backs off (capped); streams jus
 import asyncio
 import json
 import logging
-import re
 import threading
 import time
 from collections import deque
@@ -19,9 +18,9 @@ from .authz import authorize
 from .callstate_client import CallState, NotConfigured
 from .errors import ApiError
 from . import masking
+from synapse.ids import HEX32 as CALL_ID
 
 log = logging.getLogger("synapse.console")
-CALL_ID = re.compile(r"[0-9a-f]{32}")
 WATCH_KINDS = ("presence", "queue.counts", "alert.raised", "alert.cleared")  # supervisor-only, ids and counts
 ALERT_EVERY = 5.0  # seconds between alert checks, and only while someone is streaming
 CALL_KINDS = ("call.started", "call.step", "call.transcript", "call.transcript_cut", "call.ended", "escalation")

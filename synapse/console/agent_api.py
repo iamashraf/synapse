@@ -16,6 +16,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, field_validator
 
+from synapse.ids import HEX32 as CALL_ID
 from synapse.interventions import COACH_NOTES, HANDBACK_DISPOSITIONS, HANDBACK_MOODS, HANDBACK_TOPICS
 
 from . import masking
@@ -28,7 +29,6 @@ from .throttle import RateLimit
 log = logging.getLogger("synapse.console")
 EID = re.compile(r"[0-9a-f]{12}")  # call-state's escalation id: secrets.token_hex(6)
 ACTION = "desk.handle"
-CALL_ID = re.compile(r"[0-9a-f]{32}")
 QID = r"^[a-z0-9_-]{1,32}$"  # call-state's queue id shape
 TRANSFER = "agent.transfer"
 UNKNOWN = "The transfer result is not known. Trying again is safe: it never moves the call twice."

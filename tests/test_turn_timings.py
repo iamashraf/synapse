@@ -182,3 +182,21 @@ def test_a_bad_timings_object_is_refused(tmp_path, monkeypatch, bad):
     assert _post(c, call, {"who": "agent", "text": "ok", "seq": 0, "timings": bad}).status_code == 422
     assert app.state.calls[call["call_id"]]["transcript"] == []
 
+
+
+def test_every_fixed_line_keeps_its_name_through_call_states_masked_staff_transcript():
+    """Explain names a reply from the staff transcript, which call-state masks as it stores and serves it (add_line, view):
+    each wording must still match its name. A fresh call id per line: a cue window one line opens must not mask the next."""
+    import uuid
+    from synapse.callstate.transcript import view
+    from synapse.workers import lines
+    said = [t for t in lines.fixed_lines() if t not in (*lines.FILLER, *lines.FILLER_FIRST)]
+    said += [getattr(lines.CHAT, k) for k, v in vars(lines).items() if k.isupper() and isinstance(v, str) and v in said
+             and isinstance(getattr(lines.CHAT, k, None), str)]
+    lost = []
+    for text in dict.fromkeys(said):
+        stored = []
+        add_line(stored, "agent", text, 0, "2026-12-01T10:00:00Z", call_id=uuid.uuid4().hex)
+        if lines.line_id(view(stored)[0]["text"]) != lines.line_id(text):
+            lost.append(lines.line_id(text))
+    assert lost == []

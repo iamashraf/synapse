@@ -289,6 +289,7 @@ class CallStateClient:
         self.guard_unsent = False  # a flagged turn whose report to call-state failed
         self.refusals = 0  # tools refused here because the call is locked: the count goes up as the report's turn
         self._posting: dict[str, asyncio.Future] = {}
+        self._reports: set[asyncio.Future] = set()  # refusal reports in flight: the loop keeps only a weak reference to a task
         self.flagged: set[str] = set()  # the kinds call-state has recorded for this call (guard_flag posts each once)
         self._rereport: asyncio.Future | None = None
         self._rereport_at = -REREPORT_EVERY
@@ -361,6 +362,13 @@ class CallStateClient:
             await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid(), json={"refused": code, "turn": self.refusals})
         except Exception:
             log.error("call_id=%s event=refusal_report_failed", self.call_id)
+
+    def refused_soon(self, code: str) -> None:
+        """refused_locked in the background, so the report never holds the turn. No ordering is lost: call-state stamps the
+        row itself and nothing waits on it."""
+        t = asyncio.ensure_future(self.refused_locked(code))
+        self._reports.add(t)
+        t.add_done_callback(self._reports.discard)
 
     async def guard_flag(self, kind: str = "other", rules: Sequence[str] = ()) -> bool:
         """Tell call-state a caller turn was flagged; the lock lives there. True when it is recorded. A failure leaves

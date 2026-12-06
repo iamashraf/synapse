@@ -530,3 +530,22 @@ def test_engine_start_failing_continues_on_the_legacy_path(monkeypatch, caplog):
     msgs = " ".join(r.getMessage() for r in caplog.records)
     assert "RuntimeError" in msgs and "c1" in msgs and "secret detail" not in msgs
 
+
+def test_a_step_refusal_report_never_holds_the_turn():
+    gate, sent = asyncio.Event(), []
+
+    async def slow_callstate(request):
+        await gate.wait()  # call-state is slow: the tool must answer first
+        sent.append(json.loads(request.content))
+        return httpx.Response(204)
+
+    async def go():
+        c = CallStateClient("c1", "tok-step-refused-0123456789", agent="lost_card", base_url="http://cs",
+                            transport=httpx.MockTransport(slow_callstate))
+        c.refused_soon("step_refused")  # returns at once
+        assert sent == []
+        gate.set()
+        await asyncio.sleep(0.05)
+        await c.aclose()
+    asyncio.run(go())
+    assert sent == [{"refused": "step_refused", "turn": 1}]

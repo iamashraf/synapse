@@ -224,7 +224,7 @@ def timed_tool(fn):
 
 @function_tool(name=STEP_REFUSED_TOOL, description="Not offered to the model: the answer to a tool call the step does not allow.")
 async def step_refused(context: RunContext["CallDeps"]) -> str:
-    await context.userdata.client.refused_locked("step_refused")  # a row for Refused attempts; best effort, never raises
+    context.userdata.client.refused_soon("step_refused")  # a row for Refused attempts, in the background; best effort
     return STEP_REFUSED
 
 

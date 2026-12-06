@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { isApiError } from '@/api';
-import { DroppedNote, EmptyState, ErrorState, ForbiddenState, Link, PageHeader, Panel, Pill, Segmented, Skeleton, SkeletonRows, StatTile, Table, formatDateTime, href, type Column } from '@/ui';
+import { DroppedNote, EmptyState, ErrorState, ForbiddenState, Link, PageHeader, Panel, Pill, Segmented, Skeleton, SkeletonRows, StatTile, Table, formatDateTime, formatUsd, href, type Column } from '@/ui';
 import { byVersion, summarise, type Summary, type VersionRow } from './aggregate';
 import { messages } from './messages';
 import { PERIODS, useFleetHealth, type FleetHealth, type Period, type WorstTurn } from './queries';
@@ -10,7 +10,6 @@ import './HealthScreen.css';
 const SCALE_S = 10;
 const n = new Intl.NumberFormat('en');
 /** Whole cents when the figure is whole cents, else four decimals so a small cost is not rounded away. */
-const usd = (v: number) => `$${v.toFixed(v >= 1 || Math.round(v * 100) / 100 === v ? 2 : 4)}`;
 const seconds = (v: number | null) => (v === null ? '-' : v.toFixed(1));
 const percent = (v: number | null) => (v === null ? '-' : String(Math.round(v * 100)));
 const options = PERIODS.map((d) => ({ value: String(d), label: messages.periodLabel(d) }));
@@ -26,13 +25,13 @@ function stats(d: FleetHealth, s: Summary): Record<'calls' | 'spend' | 'firstAud
   const calls: Stat = e.calls === 'ok'
     ? { value: n.format(s.calls), note: messages.stats.window(d.days) }
     : { value: '-', note: e.calls === 'off' ? messages.evidence.callsOff : messages.evidence.callsDown, nil: messages.stats.calls };
-  const budget = usd(budgetUsd);
+  const budget = formatUsd(budgetUsd);
   const spend: Stat = e.cost !== 'ok'
     ? { value: '-', note: e.cost === 'off' ? messages.evidence.costOff : messages.evidence.costDown, nil: messages.stats.spend }
     : s.spendUsd === null
       ? { value: '-', note: messages.stats.noCost, nil: messages.stats.spend }
       : {
-          value: usd(s.spendUsd),
+          value: formatUsd(s.spendUsd),
           note: s.breaches > 0
             ? <><Pill tone="warning">{messages.stats.overBudget(s.breaches, budget)}</Pill><Link to="/cost">{messages.stats.byDay}</Link></>
             : s.spendPartial ? messages.stats.partial : messages.stats.underBudget(budget),
@@ -69,7 +68,7 @@ const versionColumns: readonly Column<VersionRow>[] = [
     cell: (r) => (
       <span className="hl-cost">
         {r.breaches > 0 && <Pill tone="warning">{messages.versions.overBudget(r.breaches)}</Pill>}
-        {r.costUsd === null ? <span title={messages.versions.unpricedReason}>-</span> : usd(r.costUsd)}
+        {r.costUsd === null ? <span title={messages.versions.unpricedReason}>-</span> : formatUsd(r.costUsd)}
       </span>
     ),
   },

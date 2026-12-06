@@ -1,4 +1,4 @@
-import { Tooltip } from '@/ui';
+import { Tooltip, formatUsd } from '@/ui';
 import type { DayCost } from './queries';
 
 const STEPS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
@@ -7,7 +7,6 @@ const long = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric'
 const at = (day: string) => new Date(`${day}T00:00:00Z`);
 
 /** Money on the axis and in labels: whole cents, or four decimals under a cent so a small cost is not rounded to $0.00. */
-export const money = (v: number) => `$${v.toFixed(v >= 1 || Math.round(v * 100) / 100 === v ? 2 : 4)}`;
 
 /** The first step that keeps three to five ticks under the top of the tallest bar. */
 function axis(max: number): { readonly top: number; readonly ticks: readonly number[] } {
@@ -25,17 +24,17 @@ export function CostChart({ days, label }: { readonly days: readonly DayCost[]; 
   return (
     <div className="cost-chart" role="group" aria-label={label}>
       <div className="cost-yaxis" aria-hidden="true">
-        {ticks.map((t) => <span key={t} style={{ bottom: `${String((t / top) * 100)}%` }}>{money(t)}</span>)}
+        {ticks.map((t) => <span key={t} style={{ bottom: `${String((t / top) * 100)}%` }}>{formatUsd(t)}</span>)}
       </div>
       <div className="cost-plot">
         {ticks.slice(1).map((t) => <i key={t} className="cost-grid" style={{ bottom: `${String((t / top) * 100)}%` }} aria-hidden="true" />)}
         <ol className="cost-bars">
           {days.map((d, i) => {
-            const text = d.totalUsd === null ? `${long.format(at(d.day))}: unpriced` : `${long.format(at(d.day))}: ${money(d.totalUsd)}`;
+            const text = d.totalUsd === null ? `${long.format(at(d.day))}: unpriced` : `${long.format(at(d.day))}: ${formatUsd(d.totalUsd)}`;
             const labelled = d.totalUsd === null || i === tallest || i === days.length - 1;
             return (
               <li key={d.day} className="cost-col">
-                {labelled && <span className="cost-value" aria-hidden="true">{d.totalUsd === null ? 'unpriced' : money(d.totalUsd)}</span>}
+                {labelled && <span className="cost-value" aria-hidden="true">{d.totalUsd === null ? 'unpriced' : formatUsd(d.totalUsd)}</span>}
                 <Tooltip text={text} side="top">
                   <div className="cost-bar" tabIndex={0} role="img" aria-label={text} style={{ height: `${String(d.totalUsd === null ? 0 : (d.totalUsd / top) * 100)}%` }} />
                 </Tooltip>

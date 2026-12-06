@@ -46,3 +46,9 @@ const refusals: Readonly<Record<string, string>> = {
 
 /** Why the server refused a publish or a bind, in plain words. A reason this console does not know says so, never the raw code. */
 export const refusalLabel = (reason: string): string => refusals[reason] ?? 'The server refused it and gave a reason this console does not know yet.';
+
+/** The first 8 characters of a checksum, for a table cell; the full value goes in the tooltip. */
+export const shortSha = (sha: string): string => sha.slice(0, 8);
+
+/** Dollars: 2 places from $1 or for whole cents, else 4 so small model costs do not show as $0.00. */
+export const formatUsd = (v: number): string => `$${v.toFixed(v >= 1 || Math.round(v * 100) / 100 === v ? 2 : 4)}`;

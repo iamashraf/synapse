@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { flowStateLabel, isVerifiedTier, formatVersion, refusalLabel, stepTypeLabel, tierLabel } from './labels';
+import { flowStateLabel, isVerifiedTier, formatVersion, refusalLabel, shortSha, stepTypeLabel, tierLabel } from './labels';
 
 describe('labels', () => {
+  it('cuts a sha to 8 characters', () => {
+    expect(shortSha('0123456789abcdef')).toBe('01234567');
+  });
   it('names flow states', () => {
     expect(['candidate', 'active', 'retired', 'rejected'].map(flowStateLabel)).toEqual(['Draft', 'Published', 'Retired', 'Rejected']);
     expect(flowStateLabel('on_hold')).toBe('On hold');

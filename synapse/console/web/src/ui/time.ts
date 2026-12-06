@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 /** Dates and times in the viewer's own time zone. Tests pass `timeZone` to stay TZ-independent. */
 interface Options {
   readonly timeZone?: string | undefined;
@@ -35,3 +37,13 @@ export const timeMs = (at: string | null): number | null => {
   const ms = at === null ? NaN : Date.parse(at);
   return Number.isNaN(ms) ? null : ms;
 };
+
+/** Epoch ms, refreshed every `intervalMs`, for countdowns and ages. */
+export function useNow(intervalMs = 1000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => { setNow(Date.now()); }, intervalMs);
+    return () => { clearInterval(timer); };
+  }, [intervalMs]);
+  return now;
+}

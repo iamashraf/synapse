@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { isApiError, request } from '@/api';
 import { StepUpProvider, roleName, rolesFor, useCan, useMe } from '@/auth';
-import { EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, Tooltip, UntrustedText, formatVersion, href, useParams, type Column, type MenuItem } from '@/ui';
+import { EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, Tooltip, UntrustedText, formatVersion, href, shortSha, useParams, type Column, type MenuItem } from '@/ui';
 import { ActionDialog, type Action } from './ActionDialog';
 import { Badges, EnvPills, GateBadge, LiveNote } from './Badges';
 import { ChangesPanel, GatePanel, HistoryPanel, ImpactPanel } from './components/Panels';
 import { DraftCard } from './components/DraftCard';
-import { shortSha, when } from './format';
+import { when } from './format';
 import { messages } from './messages';
 import { ifMatch, notFound, studioEndpoints, useBlock, useGate, type Detail, type Version } from './queries';
 import './workflows.css';

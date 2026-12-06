@@ -81,9 +81,9 @@ def counting_compiles(monkeypatch):
     calls = []
     real = flow_graph.compile_flow
 
-    def compile_flow(d, effects=None):
+    def compile_flow(d, effects=None, **kw):
         calls.append(d.flow)
-        return real(d, effects)
+        return real(d, effects, **kw)
     monkeypatch.setattr(flow_graph, "compile_flow", compile_flow)
     return calls
 
@@ -129,7 +129,7 @@ def test_a_document_that_is_not_its_key_is_refused_and_not_cached():
 def test_a_compile_failure_is_refused_with_the_plain_error_for_every_waiter(monkeypatch):
     started, release = threading.Event(), threading.Event()
 
-    def broken(d, effects=None):
+    def broken(d, effects=None, **kw):
         started.set()
         release.wait(5)
         raise ValueError("node name clash")

@@ -182,9 +182,9 @@ def test_sync_effects_compile_sync_nodes_that_run_with_the_sync_api():
         seen.append(step_id)
         return None
     d = doc()
-    graph = compile_flow(d, effects).compile(checkpointer=InMemorySaver())
+    graph = compile_flow(d, effects, sync=True).compile(checkpointer=InMemorySaver())
     cfg = {"configurable": {"thread_id": "t"}}
     out = graph.invoke(initial_state(d), cfg)
     out = graph.invoke(Command(resume="handoff_lost_card"), cfg)
     assert out["step"] == "lost_card" and out["v__tries"] == 1 and seen == ["front", "lost_card"]
-    assert sorted(compile_flow(d, effects).nodes) == sorted(compile_flow(d).nodes)
+    assert sorted(compile_flow(d, effects, sync=True).nodes) == sorted(compile_flow(d).nodes)

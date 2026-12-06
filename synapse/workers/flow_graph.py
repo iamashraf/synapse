@@ -24,8 +24,8 @@ from synapse.flow.machine import Refused
 from synapse.flow.model import INT_CAP, SYSTEM_KEYS, CallStep, FlowDoc, Route, StateVar, Step, graph_only
 from synapse.flow.validate import Issue
 
-# Does the step's effect and returns the event of a non-waiting step that has an `on` table, else None. A sync EnterFn
-# compiles sync nodes (call-state runs the graph with the sync API inside its lock); an async one, async nodes.
+# Does the step's effect and returns the event of a non-waiting step that has an `on` table, else None. Async, or sync
+# with compile_flow(sync=True).
 EnterFn = Callable[[str, dict], Awaitable[str | None]] | Callable[[str, dict], str | None]
 
 
@@ -169,8 +169,9 @@ async def _no_effects(step_id: str, state: dict) -> str | None:
     return None
 
 
-def compile_flow(doc: FlowDoc, effects: EnterFn | None = None) -> StateGraph:
-    """`effects=None` compiles the same shape with stubs that do nothing, to check a flow compiles."""
+def compile_flow(doc: FlowDoc, effects: EnterFn | None = None, *, sync: bool = False) -> StateGraph:
+    """`effects=None` compiles the same shape with stubs that do nothing, to check a flow compiles. `sync=True` takes a
+    sync EnterFn and makes sync nodes, for the sync API (call-state runs the graph inside its lock); same shape."""
     enter = effects or _no_effects
     typed = graph_only(doc)  # a v1 document keeps exactly the untyped shape, so its structure digest is unchanged
     graph = StateGraph(state_schema(doc) if typed else FlowState)
@@ -183,12 +184,12 @@ def compile_flow(doc: FlowDoc, effects: EnterFn | None = None) -> StateGraph:
             event = None if waiting else event
             return {"step": sid, "event": event, "seq": state["seq"] + 1, **_delta(step, event)}
 
-        if inspect.iscoroutinefunction(enter):
-            async def enter_node(state: FlowState, sid: str = sid, entered: Callable = entered) -> dict:
-                return entered(state, await enter(sid, dict(state)))
-        else:
+        if sync:
             def enter_node(state: FlowState, sid: str = sid, entered: Callable = entered) -> dict:
                 return entered(state, enter(sid, dict(state)))
+        else:
+            async def enter_node(state: FlowState, sid: str = sid, entered: Callable = entered) -> dict:
+                return entered(state, await enter(sid, dict(state)))
 
         graph.add_node(f"{sid}__enter", guard(enter_node))
         source = f"{sid}__enter"

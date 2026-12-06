@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { Catalogue, FlowEdge } from '@/api';
 import { Button, Field, Input, Pill, Select, UntrustedText } from '@/ui';
 import type { CanvasIssue } from '../canvas';
@@ -26,10 +26,12 @@ interface Props {
   readonly focus: boolean;
   readonly onPatch: (patch: EdgePatch) => void;
   readonly onDelete: () => void;
+  /** Set and routes of this event (flow state), under the row's own controls. */
+  readonly extra?: ReactNode;
 }
 
 /** One outgoing edge as a compact row: the event, where it goes, what the caller hears, delete. The event is a catalogue event, or a prefix plus a suffix when the catalogue lists prefixes. */
-export function EdgeControls({ edge, events, taken, catalogue, steps, reason, issues, focus, onPatch, onDelete }: Props) {
+export function EdgeControls({ edge, events, taken, catalogue, steps, reason, issues, focus, onPatch, onDelete, extra }: Props) {
   const { fixed, prefixes } = events;
   const disabled = reason !== undefined;
   const reasonId = useId();
@@ -110,6 +112,7 @@ export function EdgeControls({ edge, events, taken, catalogue, steps, reason, is
           </>
         )}
       </Field>
+      {extra}
       {issues && issues.length > 0 && (
         <ul className="flows-conn-issues">
           {issues.map((i) => <li key={i.message}><Pill tone={i.severity === 'error' ? 'danger' : 'warning'}>{messages.editor.problems.severity[i.severity]}</Pill> <UntrustedText text={i.message} /></li>)}

@@ -1,9 +1,11 @@
 import { useId } from 'react';
 import type { Catalogue, FlowGraph, JsonValue } from '@/api';
 import { Icon, Pill, TabBar, tabId, SkeletonRows, UntrustedText, stepTypeLabel, useSlots } from '@/ui';
-import { edgeIds, kindOf, type CanvasIssue } from '../canvas';
+import { edgeIds, kindOf } from '../canvas';
 import { messages } from '../messages';
+import { CallFields } from './CallFields';
 import { Connections } from './Connections';
+import { issueSentence, type PathIssue } from './issueText';
 import { StepFields } from './StepFields';
 import { StepMenu } from './StepMenu';
 import type { EdgePatch, Selection } from './state';
@@ -29,7 +31,7 @@ interface Props {
   readonly selection: Selection;
   readonly select: (selection: Selection) => void;
   /** Validation issues by step or edge id. Without them no validity pill is shown. */
-  readonly issues?: Readonly<Record<string, readonly CanvasIssue[]>> | undefined;
+  readonly issues?: Readonly<Record<string, readonly PathIssue[]>> | undefined;
   readonly edit: InspectorEdit | undefined;
   /** Why the panel is read only. */
   readonly reason: string | undefined;
@@ -42,7 +44,7 @@ interface Props {
   readonly pendingTarget?: string | undefined;
 }
 
-function Validity({ issues }: { readonly issues: readonly CanvasIssue[] }) {
+function Validity({ issues }: { readonly issues: readonly PathIssue[] }) {
   if (issues.some((i) => i.severity === 'error')) return <Pill tone="danger">{m.error}</Pill>;
   return issues.length > 0 ? <Pill tone="warning">{m.warning}</Pill> : <Pill tone="verified">{m.valid}</Pill>;
 }
@@ -81,11 +83,16 @@ export function Inspector({ graph, catalogue, selection, select, issues, edit, r
           {mine && <Validity issues={mine} />}
           <StepMenu isStart={isStart} why={why} onStart={() => { edit?.setStart(n.id); }} onDelete={() => { select({ kind: 'node', id: n.id }); edit?.remove(); }} />
         </header>
-        {mine && mine.length > 0 && <ul className="flows-inspector-issues" aria-label={m.issues}>{mine.map((i) => <li key={i.message}>{m.issueLine(i.severity)} <UntrustedText text={i.message} /></li>)}</ul>}
+        {mine && mine.length > 0 && <ul className="flows-inspector-issues" aria-label={m.issues}>{mine.map((i) => <li key={i.message}>{m.issueLine(i.severity)} <UntrustedText text={issueSentence(i, graph)} /></li>)}</ul>}
         <TabBar panelId={panelId} label={m.panel} value={showing} onChange={pick} options={[{ value: 'parameters', label: m.tabs.parameters }, { value: 'connections', label: m.tabs.connections }, ...(named === undefined ? [] : [{ value: 'insights' as const, label: m.tabs.insights }])]} />
         <div role="tabpanel" id={panelId} aria-labelledby={tabId(panelId, showing)}>
           {showing === 'parameters'
-            ? (type ? <StepFields node={n} fields={type.fields} catalogue={cat} disabled={readOnly} reasonId={readOnly ? reasonId : undefined} onPatch={(patch) => { edit?.updateNode(n.id, patch); }} /> : <p className="hint">{m.unknownStep(n.type)}</p>)
+            ? (type ? (
+              <>
+                {n.type === 'call' && <CallFields node={n} graph={graph} disabled={readOnly} reasonId={readOnly ? reasonId : undefined} issues={mine ?? []} onPatch={(patch) => { edit?.updateNode(n.id, patch); }} />}
+                <StepFields node={n} fields={n.type === 'call' ? type.fields.filter((f) => f.name !== 'flow' && f.name !== 'carry') : type.fields} catalogue={cat} disabled={readOnly} reasonId={readOnly ? reasonId : undefined} onPatch={(patch) => { edit?.updateNode(n.id, patch); }} />
+              </>
+            ) : <p className="hint">{m.unknownStep(n.type)}</p>)
             : showing === 'insights' && named !== undefined
               ? agentInsights?.(named)
               : <Connections key={n.id} node={n} graph={graph} catalogue={cat} edit={edit} connect={connect} reason={why} issues={issues} focusEdge={focusEdge} pendingTarget={pendingTarget} />}

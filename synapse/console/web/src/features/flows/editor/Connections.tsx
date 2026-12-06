@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Catalogue, FlowGraph } from '@/api';
 import { Button, Field, Input, Select } from '@/ui';
-import { edgeIds, type CanvasIssue } from '../canvas';
+import { edgeIds } from '../canvas';
 import { eventLabel } from './labels';
 import { messages } from '../messages';
 import { EdgeControls } from './EdgeControls';
+import { routesOf, setsOf, stateOf } from './flowState';
+import { issueSentence, type PathIssue } from './issueText';
+import { SetWhen } from './SetWhen';
 import type { InspectorEdit } from './Inspector';
 import { MAX_EVENTS } from './state';
 
@@ -20,7 +23,7 @@ interface Props {
   /** Absent when read only: no Add connection. */
   readonly connect: ((from: string, to: string, event: string) => void) | undefined;
   readonly reason: string | undefined;
-  readonly issues: Readonly<Record<string, readonly CanvasIssue[]>> | undefined;
+  readonly issues: Readonly<Record<string, readonly PathIssue[]>> | undefined;
   /** An edge id whose row takes focus. */
   readonly focusEdge: string | undefined;
   /** The step a canvas drag ended on: opens the form with it as the target. */
@@ -42,6 +45,9 @@ export function Connections({ node, graph, catalogue, edit, connect, reason, iss
   // Bumped by a delete so the next row starts clean instead of inheriting the deleted row's draft. Rows are keyed by position, which survives event and target edits (focus stays).
   const [deleted, setDeleted] = useState(0);
   const [seen, setSeen] = useState(pendingTarget);
+  // Set and routes show once the flow has a key, or where the step already has some: a plain flow's rows stay as they were.
+  const typed = Object.keys(stateOf(graph)).length > 0;
+  const stepIssues = issues?.[node.id] ?? [];
   if (pendingTarget !== seen) {
     setSeen(pendingTarget);
     if (pendingTarget !== undefined) { setTarget(pendingTarget); setAdding(true); }
@@ -61,10 +67,13 @@ export function Connections({ node, graph, catalogue, edit, connect, reason, iss
           catalogue={catalogue}
           steps={steps}
           reason={reason}
-          issues={issues?.[id]}
+          issues={issues?.[id]?.map((i) => ({ ...i, message: issueSentence(i, graph) }))}
           focus={focusEdge === id}
           onPatch={(patch) => { edit?.updateEdge(id, patch); }}
           onDelete={() => { refocus.current = true; setDeleted((n) => n + 1); edit?.removeEdge(id, node.id); }}
+          extra={(typed || e.event in setsOf(node) || e.event in routesOf(node)) && (
+            <SetWhen node={node} event={e.event} target={e.to} graph={graph} disabled={edit === undefined || reason !== undefined} issues={stepIssues} onPatch={(patch) => { edit?.updateNode(node.id, patch); }} />
+          )}
         />
       ))}
       {connect && (adding

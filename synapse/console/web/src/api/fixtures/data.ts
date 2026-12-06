@@ -10,6 +10,7 @@ import type {
 import type { FixtureUserKey } from './control';
 import { lostCardV4, lostCardV5 } from './lostCardLine';
 import { mainLineV5 } from './realFlows';
+import { cardStateV1, disputeLineV1, fixtureGraphOnly, fixturePicture, fixtureStateIssues } from './stateFlows';
 import navByRoles from '../nav-by-roles.json';
 import type { RetrievalBody } from '../types';
 
@@ -206,6 +207,8 @@ export const fixtureCatalogue: Catalogue = {
       fields: [{ name: 'queue', kind: 'choice', required: true, options: ['cards', 'accounts'] }, { name: 'reason', kind: 'text', required: false, max: 200 }],
       events: { fixed: [], prefixes: [] },
     },
+    // As the gateway lists it (flows_api.step_types): the call step's fields, its one event.
+    { type: 'call', fields: [{ name: 'flow', kind: 'string', required: true, max: 32 }, { name: 'carry', kind: 'list', required: false, max: 16 }], events: { fixed: ['error'], prefixes: [] } },
   ],
   agents: [
     { id: 'lost-card-agent', label: 'Lost-card agent', tools: ['block_card', 'order_replacement', 'read_card_status'], promptVersion: 'p-2026-11-01' },
@@ -371,6 +374,14 @@ const fixtureFlows: Readonly<Record<string, { readonly description: string; read
     description: 'A flow with very long step and agent names.',
     versions: [stored('v001', 'candidate', fakeSha('long-names-v001'), T(13), longNamesGraph(), null)],
   },
+  dispute_line: {
+    description: disputeLineV1.description,
+    versions: [stored('v001', 'active', fakeSha('dispute_line-v001'), T(6), disputeLineV1, null)],
+  },
+  card_state: {
+    description: cardStateV1.description,
+    versions: [stored('v001', 'candidate', fakeSha('card_state-v001'), T(17), cardStateV1, null)],
+  },
   'dispute-intake': {
     description: 'First details of a card dispute.',
     versions: [
@@ -507,5 +518,8 @@ export function fixtureValidate(graph: FlowGraph): Validation {
   for (const n of graph.nodes) {
     if (!reached.has(n.id)) issues.push({ code: 'unreachable_step', severity: 'warning', step: n.id, message: `Step ${n.id} is not reached from the start.` });
   }
-  return { ok: !issues.some((i) => i.severity === 'error'), issues, coverage: { edges: graph.edges.length, covered } };
+  if (!fixtureGraphOnly(graph)) return { ok: !issues.some((i) => i.severity === 'error'), issues, coverage: { edges: graph.edges.length, covered } };
+  const active = new Set(fixtureFlowNames.filter((name) => versionsOf(name).some((v) => v.state === 'active')));
+  issues.push(...fixtureStateIssues(graph, active));
+  return { ok: !issues.some((i) => i.severity === 'error'), issues, coverage: { edges: graph.edges.length, covered }, picture: fixturePicture(graph) };
 }

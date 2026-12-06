@@ -383,12 +383,12 @@ describe('flow editing', () => {
 
   const flyout = () => screen.getByRole('complementary', { name: 'Add a step' });
 
-  it('opens the Add a step flyout with groups and seven items, over the canvas', async () => {
+  it('opens the Add a step flyout with groups and eight items, over the canvas', async () => {
     await open();
     await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
     const f = within(flyout());
-    await waitFor(() => { expect(f.getAllByRole('option', { name: /^Add step: / })).toHaveLength(7); });
-    expect(f.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Talk', 'Check and act', 'Finish']);
+    await waitFor(() => { expect(f.getAllByRole('option', { name: /^Add step: / })).toHaveLength(8); });
+    expect(f.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Talk', 'Check and act', 'Finish', 'Other']);
     expect(f.getByRole('option', { name: 'Add step: AI' }).textContent).toContain('An agent talks and uses tools');
     expect(f.getByText('Click a step or press Enter to add it.')).toBeTruthy();
     expect(document.activeElement).toBe(f.getByRole('combobox', { name: 'Search steps' }));
@@ -413,7 +413,7 @@ describe('flow editing', () => {
   it('closes the flyout when focus tabs out of it and when something else is clicked', async () => {
     await open();
     await userEvent.click(screen.getByRole('button', { name: 'Add step' }));
-    await waitFor(() => { expect(within(flyout()).getAllByRole('option', { name: /^Add step: / })).toHaveLength(7); });
+    await waitFor(() => { expect(within(flyout()).getAllByRole('option', { name: /^Add step: / })).toHaveLength(8); });
     within(flyout()).getByRole('combobox', { name: 'Search steps' }).focus(); // the options are aria-activedescendant targets, not tab stops: the search field is the last tab stop
     await userEvent.tab();
     expect(screen.queryByRole('complementary', { name: 'Add a step' })).toBeNull();

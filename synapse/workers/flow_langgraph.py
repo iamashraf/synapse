@@ -9,15 +9,17 @@ from dataclasses import dataclass, field, replace
 
 from langgraph.graph import START
 from langgraph.types import Command
+from pydantic import TypeAdapter, ValidationError
 
 from synapse.flow.graphview import from_graph_view
 from synapse.flow.loader import FlowFormatError
 from synapse.flow.machine import Refused
 from synapse.workers.flow_direct import DirectEngine
 from synapse.workers.flow_engine import FlowRefused, PositionView, StepGuardLLM
-from synapse.workers.flow_graph import build, is_waiting
+from synapse.workers.flow_graph import FlowState, build, is_waiting
 
 log = logging.getLogger(__name__)
+_STATE = TypeAdapter(FlowState)  # LangGraph does not check its state: call-state's view is checked where it enters
 
 
 class GraphLLM(StepGuardLLM):
@@ -94,7 +96,17 @@ class LangGraphEngine(DirectEngine):
         step = self._doc.steps[step_id]
         return not is_waiting(step) and bool(step.on)
 
+    def _check(self, view: PositionView) -> None:
+        """The view's state is the FlowState every graph state here is built from: typed, at a step of the pinned doc."""
+        try:
+            _STATE.validate_python({"step": view.step, "event": None, "seq": view.seq}, strict=True)
+        except ValidationError:
+            raise FlowRefused("bad_state") from None
+        if view.step not in self._doc.steps:
+            raise FlowRefused("bad_state")
+
     async def _run(self, view: PositionView, first: bool) -> None:
+        self._check(view)
         self._drive = job = _Drive(view, first)
         if self._gseq is None:
             await self._resync(job)
@@ -121,6 +133,8 @@ class LangGraphEngine(DirectEngine):
 
     async def _replay(self, job: _Drive) -> bool:
         """Drive the graph through the entries; True when its steps are the ones call-state's path names."""
+        if not all(isinstance(e, str) for _, e in job.entries):  # resumes and an action step's events alike
+            raise FlowRefused("bad_state")
         job.events = deque(e for _, e in job.entries)
         try:
             while job.events:

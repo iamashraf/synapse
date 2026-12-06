@@ -113,3 +113,69 @@ def test_studio_lines_that_do_not_serve_as_published_raise_a_service_alert():
 def test_settings_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("ALERT_AGENT_MISSES", "7")
     assert Settings.from_env().agent_misses == 7 and Settings.from_env().clear_s == S.clear_s
+
+
+# --- connector, tools export and knowledge checks (resilience E)
+
+def test_an_open_or_half_open_breaker_raises_an_alert():
+    check = CHECKS["connector_breaker"]
+    assert check(Facts(breakers_open=0), S) is None and check(Facts(breakers_open=1), S) == "connector_breaker_open"
+
+
+def test_connector_failure_rate_needs_enough_reports_and_the_ratio():
+    check = CHECKS["connector_failures"]
+    assert check(Facts(connector_reports=S.connector_reports - 1, connector_failed=S.connector_reports - 1), S) is None
+    assert check(Facts(connector_reports=10, connector_failed=4), Settings(connector_reports=10, connector_fail_ratio=0.5)) is None
+    assert check(Facts(connector_reports=10, connector_failed=5), Settings(connector_reports=10, connector_fail_ratio=0.5)) == "connector_failing"
+
+
+def test_a_stale_tools_export_raises_only_when_the_export_is_configured():
+    check = CHECKS["tools_export"]
+    assert check(Facts(export_age=None), S) is None  # TOOLS_EXPORT unset: the default stack has no connector tools
+    assert check(Facts(export_age=S.export_age_s), S) is None
+    assert check(Facts(export_age=float("inf")), S) == "tools_export_stale"  # unreadable
+
+
+def test_knowledge_down_lines_in_the_window_raise_a_knowledge_alert():
+    from synapse.workers.lines import CHAT, KNOWLEDGE_DOWN
+    line = lambda t, text: {"who": "agent", "at": at(t), "text": text}  # noqa: E731
+    calls = [{"state": "live", "transcript": [line(T0 - 5, KNOWLEDGE_DOWN), line(T0 - 6, CHAT.KNOWLEDGE_DOWN), line(T0 - 7, "hello"),
+                                              line(T0 - S.latency_window_s - 1, KNOWLEDGE_DOWN)]}]
+    f = facts(S, AgentStarts(Clock()), calls, [], [], T0)
+    assert f.knowledge_down == 2
+    assert CHECKS["knowledge"](f, Settings(knowledge_down=2)) == "knowledge_unavailable" and CHECKS["knowledge"](f, Settings(knowledge_down=3)) is None
+
+
+def test_service_alerts_reads_the_tools_sources():
+    sa = ServiceAlerts.create(Settings(connector_reports=2), Clock())
+    sa.breakers = lambda: {"connector:crm": "open", "connector:maps": "closed"}
+    sa.connector_reports = lambda window: (2, 2)
+    sa.export_age = lambda: 500.0
+    assert {a["kind"]: a["detail_code"] for a in sa.alerts([], [], [], T0)} == {
+        "connector_breaker": "connector_breaker_open", "connector_failures": "connector_failing", "tools_export": "tools_export_stale"}
+
+
+def test_the_breaker_keeps_a_window_of_accepted_reports():
+    from synapse.callstate.breaker import Breaker
+    c = Clock()
+    b = Breaker(c)
+    for ok in (True, False, False):
+        b.allow("connector:crm", "c1")
+        b.record("connector:crm", "c1", ok)
+    b.record("connector:crm", "rogue", False)  # no grant: not counted
+    assert b.recent(60) == (3, 2)
+    c.t += 61
+    assert b.recent(60) == (0, 0)
+
+
+def test_export_age_is_none_unset_inf_unreadable_and_the_age_when_fresh(tmp_path, monkeypatch):
+    import json
+    import time
+    from synapse.callstate.service_alerts import tools_export_age
+    monkeypatch.delenv("TOOLS_EXPORT", raising=False)
+    assert tools_export_age() is None
+    monkeypatch.setenv("TOOLS_EXPORT", str(tmp_path / "missing.json"))
+    assert tools_export_age() == float("inf")
+    (tmp_path / "e.json").write_text(json.dumps({"exported_at": time.time() - 10, "tools": []}))
+    monkeypatch.setenv("TOOLS_EXPORT", str(tmp_path / "e.json"))
+    assert 9 <= tools_export_age() <= 12

@@ -28,6 +28,7 @@ class Breaker:
         self.clock, self.fails, self.window, self.open_for, self.grant_ttl = clock, fails, window, open_for, grant_ttl
         self._keys: dict[str, _Key] = {}
         self._grants: dict[tuple[str, str], deque] = {}  # (call id, key) -> times of the gates not yet reported
+        self._log: deque = deque(maxlen=10_000)  # (time, ok) of every accepted report, for the failure-rate alert
         self._lock = threading.Lock()
 
     def _state(self, k: _Key, now: float) -> State:
@@ -71,6 +72,7 @@ class Breaker:
             g.popleft()
             if not g:
                 del self._grants[(call_id, key)]
+            self._log.append((now, ok))
             k = self._keys.setdefault(key, _Key())
             if k.opened_at is not None:
                 if k.probe is None or k.probe[0] != call_id:  # a late report from before it opened, or not the probe
@@ -93,6 +95,13 @@ class Breaker:
                 k.fails.clear()
                 return True, "opened"
             return True, None
+
+    def recent(self, window: float) -> tuple[int, int]:
+        """(reports, failed) accepted in the last `window` seconds, over every connector."""
+        with self._lock:
+            now = self.clock()
+            got = [ok for t, ok in self._log if now - t <= window]
+            return len(got), got.count(False)
 
     def _prune(self, now: float) -> None:
         for gk in [gk for gk, g in self._grants.items() if now - g[-1] > self.grant_ttl]:

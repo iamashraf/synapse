@@ -9,6 +9,8 @@ A Tracker turns the checks' answers into alerts: one alert per problem, held thr
 problem stays one alert, and resolved (gone from the list) once the problem has stayed away for clear_s.
 """
 import hashlib
+import json
+import os
 import threading
 import time
 from collections.abc import Callable, Iterable
@@ -28,6 +30,11 @@ class Settings:
     queue_waiting: int = 5  # callers queued for a person in one queue
     observer_quiet_s: float = 120.0  # caller lines this long after the observer's newest signal, once it has written any
     clear_s: float = 60.0  # a problem must stay away this long before its alert resolves
+    connector_reports: int = 10  # connector fetch reports the failure-rate check needs before it judges
+    connector_fail_ratio: float = 0.5  # the share of those that failed (a transient fault) that raises it
+    connector_window_s: float = 600.0
+    export_age_s: float = 120.0  # the worker's own limit (workers/connector_tools.EXPORT_MAX_AGE): older, and every tool is hidden
+    knowledge_down: int = 3  # KNOWLEDGE_DOWN lines said inside latency_window_s, over all calls
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -38,7 +45,12 @@ class Settings:
                    latency_window_s=env_setting("ALERT_LATENCY_WINDOW_SECONDS", "600", float, 1),
                    queue_waiting=env_setting("ALERT_QUEUE_WAITING", "5", int, 1),
                    observer_quiet_s=env_setting("ALERT_OBSERVER_QUIET_SECONDS", "120", float, 1),
-                   clear_s=env_setting("ALERT_CLEAR_SECONDS", "60", float, 0))
+                   clear_s=env_setting("ALERT_CLEAR_SECONDS", "60", float, 0),
+                   connector_reports=env_setting("ALERT_CONNECTOR_REPORTS", "10", int, 1),
+                   connector_fail_ratio=env_setting("ALERT_CONNECTOR_FAIL_RATIO", "0.5", float, 0.01),
+                   connector_window_s=env_setting("ALERT_CONNECTOR_WINDOW_SECONDS", "600", float, 1),
+                   export_age_s=env_setting("ALERT_TOOLS_EXPORT_SECONDS", "120", float, 1),
+                   knowledge_down=env_setting("ALERT_KNOWLEDGE_DOWN", "3", int, 1))
 
 
 class AgentStarts:
@@ -98,6 +110,11 @@ class Facts:
     studio_refused: bool = False  # call-state refuses the newest studio bundle: the last good one serves (studiosnap)
     studio_dropped: bool = False  # a studio block, flow or line failed its own check and does not serve
     studio_shadowed: bool = False  # flows/ keeps a line id or number a studio line also has
+    breakers_open: int = 0  # connector breakers open or half open
+    connector_reports: int = 0  # connector fetch reports in connector_window_s, and how many were a transient fault
+    connector_failed: int = 0
+    export_age: float | None = None  # seconds since the console's tools export; None: TOOLS_EXPORT unset; inf: unreadable
+    knowledge_down: int = 0  # KNOWLEDGE_DOWN lines said in latency_window_s
 
 
 def agent_unavailable(f: Facts, s: Settings) -> str | None:
@@ -132,6 +149,25 @@ def studio_shadowed(f: Facts, s: Settings) -> str | None:
     return "studio_lines_shadowed" if f.studio_shadowed else None
 
 
+def connector_breaker(f: Facts, s: Settings) -> str | None:
+    return "connector_breaker_open" if f.breakers_open else None
+
+
+def connector_failures(f: Facts, s: Settings) -> str | None:
+    if f.connector_reports < s.connector_reports:
+        return None
+    return "connector_failing" if f.connector_failed / f.connector_reports >= s.connector_fail_ratio else None
+
+
+def tools_export(f: Facts, s: Settings) -> str | None:
+    return "tools_export_stale" if f.export_age is not None and f.export_age > s.export_age_s else None
+
+
+def knowledge(f: Facts, s: Settings) -> str | None:
+    """Knowledge search fails in the worker, which says KNOWLEDGE_DOWN: its transcript lines are the signal call-state holds."""
+    return "knowledge_unavailable" if f.knowledge_down >= s.knowledge_down else None
+
+
 CHECKS: dict[str, Callable[[Facts, Settings], str | None]] = {  # alert kind -> check; a new check is one entry
     "agent_unavailable": agent_unavailable,
     "slow_answers": slow_answers,
@@ -140,7 +176,23 @@ CHECKS: dict[str, Callable[[Facts, Settings], str | None]] = {  # alert kind -> 
     "studio_bundle": studio_bundle,
     "studio_dropped": studio_dropped,
     "studio_shadowed": studio_shadowed,
+    "connector_breaker": connector_breaker,
+    "connector_failures": connector_failures,
+    "tools_export": tools_export,
+    "knowledge": knowledge,
 }
+
+
+def tools_export_age() -> float | None:
+    """Seconds since the console wrote the tools export; None when TOOLS_EXPORT is unset, inf when it cannot be read."""
+    path = os.environ.get("TOOLS_EXPORT")
+    if not path:
+        return None
+    try:
+        with open(path) as fh:
+            return max(0.0, time.time() - float(json.load(fh)["exported_at"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return float("inf")
 
 
 def _epoch(at: str) -> float | None:
@@ -151,12 +203,14 @@ def _epoch(at: str) -> float | None:
 
 
 def facts(s: Settings, starts: AgentStarts, calls: list[dict], queued: Iterable[int], signals: Iterable[tuple], now: float,
-          studio: dict | None = None) -> Facts:
+          studio: dict | None = None, **tools) -> Facts:
     """One snapshot from what the monitor read already: call snapshots (live and recently ended), the waiting count per
     queue, the observer's newest signals (call_id, name, value, at), the wall clock, and the studio bundle as call-state
     adopted it (StudioSnapshot.adopted: its audit rows and log name the lines)."""
+    from synapse.workers.lines import CHAT, KNOWLEDGE_DOWN  # lazy: the worker's line text, the only knowledge signal here
+    down_texts = {KNOWLEDGE_DOWN, CHAT.KNOWLEDGE_DOWN}
     studio = studio or {}
-    gaps, newest_caller = [], None
+    gaps, newest_caller, down = [], None, 0
     for c in calls:
         for line in c.get("transcript") or []:
             t = _epoch(line.get("at"))
@@ -165,6 +219,8 @@ def facts(s: Settings, starts: AgentStarts, calls: list[dict], queued: Iterable[
             gap = (line.get("timings") or {}).get("first_audio_s")
             if gap is not None and now - t <= s.latency_window_s:
                 gaps.append(gap)
+            if line.get("who") == "agent" and line.get("text") in down_texts and now - t <= s.latency_window_s:
+                down += 1
             if line.get("who") == "caller" and c.get("state") != "ended":
                 newest_caller = max(newest_caller or t, t)
     observed = [t for *_, at in signals if (t := _epoch(at)) is not None]
@@ -172,7 +228,7 @@ def facts(s: Settings, starts: AgentStarts, calls: list[dict], queued: Iterable[
     return Facts(agent_misses=starts.misses + starts.waiting(s.agent_join_s), agent_reason=starts.reason,
                  first_audio=tuple(gaps), queued=tuple(queued), observer_behind=behind,
                  studio_refused=bool(studio.get("refused")), studio_dropped=bool(studio.get("dropped")),
-                 studio_shadowed=bool(studio.get("shadowed")))
+                 studio_shadowed=bool(studio.get("shadowed")), knowledge_down=down, **tools)
 
 
 def _iso(t: float) -> str:
@@ -219,11 +275,17 @@ class ServiceAlerts:
     starts: AgentStarts
     tracker: Tracker
     studio: Callable[[], dict] = dict  # StudioSnapshot.adopted, set once call-state has its snapshot
+    breakers: Callable[[], dict] = dict  # Breaker.states: {key: state}
+    connector_reports: Callable[[float], tuple[int, int]] = lambda window: (0, 0)  # Breaker.recent: (reports, failed)
+    export_age: Callable[[], float | None] = lambda: None  # tools_export_age, set where TOOLS_EXPORT applies
 
     @classmethod
     def create(cls, settings: Settings, clock: Callable[[], float] = time.monotonic) -> "ServiceAlerts":
         return cls(settings, AgentStarts(clock), Tracker(settings.clear_s))
 
     def alerts(self, calls: list[dict], queued: Iterable[int], signals: Iterable[tuple], now: float) -> list[dict]:
-        f = facts(self.settings, self.starts, calls, queued, signals, now, self.studio())
+        n, failed = self.connector_reports(self.settings.connector_window_s)
+        f = facts(self.settings, self.starts, calls, queued, signals, now, self.studio(),
+                  breakers_open=sum(v != "closed" for v in self.breakers().values()), connector_reports=n, connector_failed=failed,
+                  export_age=self.export_age())
         return self.tracker.update({kind: check(f, self.settings) for kind, check in CHECKS.items()}, now)

@@ -46,7 +46,7 @@ from synapse.callstate.refusals import read_call_refusals, read_refusals
 from synapse.callstate.health_calls import read_call_health
 from synapse.callstate.prompt_usage import read_prompt_usage
 from synapse.callstate.staff_auth import read_token
-from synapse.callstate.service_alerts import ServiceAlerts, Settings as AlertSettings
+from synapse.callstate.service_alerts import ServiceAlerts, Settings as AlertSettings, tools_export_age
 from synapse.providers.config import ConfigError
 from synapse.providers.secrets import read_secret_file
 from synapse.callmemory import CallMemory
@@ -1042,6 +1042,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
     app.state.limiter = limiter  # exposed for tests
     breaker = app.state.breaker = Breaker()  # one per call-state process, memory only; exposed for tests and the console read
+    service.breakers, service.connector_reports, service.export_age = breaker.states, breaker.recent, tools_export_age
     # the limiter forgets a restart, so refill it from the stored calls, oldest first; each keeps its remaining life
     for c in calls.values():
         limiter.restore(c["id"], c["client"], clock() - max(0.0, time.time() - c["created_at"]), c["caller_joined"])

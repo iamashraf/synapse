@@ -1,7 +1,7 @@
 """Documents for the retrieval index: GET /api/documents, GET /api/documents/{id} (document.read), POST /api/documents,
 POST /api/documents/{id}/approve and DELETE /api/documents/{id} (document.approve), POST /api/documents/{id}/withdraw (document.withdraw).
-Admin only. An approve that names `supersedes` (a new edition, ADR 0112) also withdraws that document, so it needs document.withdraw
-and a withdraw slot too, and writes document.withdraw rows for it. An upload may carry tags from the closed set (ADR 0111).
+Admin only. An approve that names `supersedes` (a new edition) also withdraws that document, so it needs document.withdraw
+and a withdraw slot too, and writes document.withdraw rows for it. An upload may carry tags from the closed set.
 
 An upload waits as a draft in the knowledge service, which does not retrieve it. Approve makes it retrievable; reject deletes it.
 Withdraw takes an approved upload out of retrieval for good. Approve and withdraw need the document name typed again.

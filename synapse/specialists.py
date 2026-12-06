@@ -24,7 +24,7 @@ SPECIALISTS: tuple[Specialist, ...] = (
                frozenset({"list_cards", "request_freeze", "confirm_freeze", "freeze_card", "get_balance", "list_transactions",
                          "open_dispute", "request_order_card", "confirm_order_card", "order_card"}),
                # 7e ruling (spec C2): blocking a card is protective, so an enrolled voice match is enough for it; account data,
-               # a replacement order and a dispute stay strong_verified. ADR 0066 addendum lists the table.
+               # a replacement order and a dispute stay strong_verified.
                frozenset({"list_cards", "request_freeze", "confirm_freeze", "freeze_card"})),
     # a search is not a call-state action, and both agents share the one knowledge index
     Specialist("products_loans", "products and loans", "synapse.workers.knowledge:ProductsLoans", "unverified", frozenset()),

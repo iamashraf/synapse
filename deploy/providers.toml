@@ -22,7 +22,7 @@ retries = 0  # the caller owns the policy; a guard verdict must not wait on a ba
 timeout_s = 3.5
 retries = 1
 
-[roles."memory.extract"]  # the post-call fact extractor in the agent worker's main process (ADR 0100)
+[roles."memory.extract"]  # the post-call fact extractor in the agent worker's main process
 timeout_s = 20.0
 retries = 1
 

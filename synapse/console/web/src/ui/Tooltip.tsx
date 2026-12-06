@@ -16,7 +16,7 @@ interface TooltipProps {
 }
 
 /**
- * Shows on hover and on focus after a short delay, portaled and collision-aware (ADR 0084). Escape or a click hides it (WCAG 1.4.13).
+ * Shows on hover and on focus after a short delay, portaled and collision-aware. Escape or a click hides it (WCAG 1.4.13).
  * The description lives in an always-present span, so it is read without hovering; the visible popup is aria-hidden to avoid saying it twice.
  */
 export function Tooltip({ text, children, side = 'bottom', className }: TooltipProps) {

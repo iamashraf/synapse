@@ -716,7 +716,7 @@ def pin_env(tmp_path, **kw):
 
 
 def staff_as(env, peer):
-    user = {"X-Staff-User": "sam"} if peer == "console" else {}  # the console names its supervisor on an unlock (ADR 0081)
+    user = {"X-Staff-User": "sam"} if peer == "console" else {}  # the console names its supervisor on an unlock
     return TestClient(Peer(env.app, peer), base_url=ORIGIN, headers={"Origin": ORIGIN, **STAFF, **user})
 
 

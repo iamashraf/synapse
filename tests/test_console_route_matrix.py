@@ -75,7 +75,7 @@ def test_nav_and_permissions_come_from_the_roles_only(mw):
         has_calls = any(r in ("supervisor", "agent") for r in combo)
         assert ("calls.read" in me["permissions"]) == has_calls
         assert ("calls" in ids) == ("supervisor" in combo)  # the wall: supervisors only
-        assert (["desk", "mycalls"] == [i for i in ids if i in ("desk", "mycalls")]) == has_calls  # a supervisor's own calls too (ADR 0141)
+        assert (["desk", "mycalls"] == [i for i in ids if i in ("desk", "mycalls")]) == has_calls  # a supervisor's own calls too
         assert ("overview" in ids) == any(r in ("admin", "superuser", "flow_designer") for r in combo)
         assert ids.count("users") == (1 if set(combo) - {"agent", "flow_designer"} else 0)
         order = ["My work", "Monitor", "Set up", "People"]

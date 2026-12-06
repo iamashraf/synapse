@@ -12,7 +12,7 @@ interface RadioGroupProps<T extends string> {
   readonly className?: string;
 }
 
-/** A segmented-looking radio group (ADR 0084): one tab stop, arrows move and check, wrapping. */
+/** A segmented-looking radio group: one tab stop, arrows move and check, wrapping. */
 export function RadioGroup<T extends string>({ labelledBy, value, options, onChange, className }: RadioGroupProps<T>) {
   return (
     <Base className={className === undefined ? 'seg' : `seg ${className}`} aria-labelledby={labelledBy} value={value} onValueChange={(next) => { const hit = options.find((o) => o.value === next); if (hit) onChange(hit.value); }}>

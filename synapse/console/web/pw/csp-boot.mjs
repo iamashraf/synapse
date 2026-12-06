@@ -1,5 +1,5 @@
 /* global console, process, document, history, dispatchEvent, PopStateEvent, URL, localStorage, getComputedStyle, HTMLInputElement */
-// Boots a built bundle under the exact production CSP header and fails on any violation (ADR 0084).
+// Boots a built bundle under the exact production CSP header and fails on any violation.
 // The header is read from <dir>/csp-header.txt (scripts/write-csp.mjs writes exactly cspHeader there).
 //   node pw/csp-boot.mjs dist                 the production build: the sign-in page must render
 //   node pw/csp-boot.mjs dist-csp --fixtures  a VITE_FIXTURES=1 build (npm run test:csp): every role and route, every popup opened

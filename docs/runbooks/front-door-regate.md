@@ -57,7 +57,7 @@ All commands run from the repo root on a clean commit of this branch. Each step 
 
 ## When regate is needed
 
-`promote` gates v007 for the model it runs on, `claude-haiku-5-5`. The startup check (step 9, ADR 0069) asks only for the models of `voice.front_door` and its fallbacks. With the committed `deploy/providers.toml` that is `claude-haiku-5-5` alone, so steps 1 to 4 are enough. No judge entry needs to be added.
+`promote` gates v007 for the model it runs on, `claude-haiku-5-5`. The startup check (step 9) asks only for the models of `voice.front_door` and its fallbacks. With the committed `deploy/providers.toml` that is `claude-haiku-5-5` alone, so steps 1 to 4 are enough. No judge entry needs to be added.
 
 `regate` refuses only when the judge would grade itself: `eval.judge` resolves to the subject's entry, or to one with the same model and base URL. So:
 

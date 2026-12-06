@@ -1,4 +1,4 @@
-"""/api/calls/{id}/take-over (CC-05, ADR 0098): calls.take_over only, the vouched role, the taker's name and team sent by
+"""/api/calls/{id}/take-over (CC-05): calls.take_over only, the vouched role, the taker's name and team sent by
 the console (never the browser), one attempt and one outcome row, call-state's refusals passed with their own code."""
 import json
 
@@ -63,7 +63,7 @@ def test_other_roles_are_forbidden_and_call_state_is_never_asked(s, who):
 
 @pytest.mark.parametrize("cid", ["x", "C" * 32, "c" * 31])
 def test_a_bad_call_id_never_reaches_call_state_and_gets_the_unknown_call_answer(s, cid):
-    """ADR 0098: malformed and unknown ids get one answer, call-state's own 409 for an unknown call."""
+    """Malformed and unknown ids get one answer, call-state's own 409 for an unknown call."""
     from synapse.callstate.staff_escalation import ERRORS
     r = post(s.env.sup, cid=cid)
     assert (r.status_code, r.json()["error"]["code"], r.json()["error"]["message"]) == (*ERRORS["take_over_refused"][:1], "take_over_refused",

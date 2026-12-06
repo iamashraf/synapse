@@ -355,7 +355,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
         ctx, res = request.app.state.ctx, f"tool:{name}"
         audit(ctx, who.user.id, "tools.canary_set", res, "attempt", "ok")
         with store.tx(db) as c:
-            tool_row(c, name)  # 404 for an unknown tool; the author may set the share (ADR 0154), the canary stage is the control
+            tool_row(c, name)  # 404 for an unknown tool; the author may set the share, the canary stage is the control
             c.execute("UPDATE tools SET canary_share=?, canary_calls=? WHERE name=?", (body.share, json.dumps(body.calls), name))
         publish()
         audit(ctx, who.user.id, "tools.canary_set", res, "success", "ok")

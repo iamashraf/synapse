@@ -261,7 +261,7 @@ describe('frames', () => {
     expect(frame('state', { state: 'ai', verification: 'strong_verified' })).toEqual([{ type: 'verification', tier: 'strong_verified' }, { type: 'agent', state: 'left' }]);
     expect(frame('state', { state: 'ai', expect: 'none' })).toEqual([{ type: 'expect', kind: null }, { type: 'agent', state: 'left' }]);
     expect(frame('state', { state: 'queued', queue_position: 2, eta_minutes: 1 })).toEqual([{ type: 'queue', position: 2, etaMinutes: 1 }]);
-    expect(frame('state', { state: 'person_joined', agent: 'Sam' })).toEqual([{ type: 'agent', state: 'joined', name: 'A colleague' }]); // a name in the frame is never shown (ADR 0091)
+    expect(frame('state', { state: 'person_joined', agent: 'Sam' })).toEqual([{ type: 'agent', state: 'joined', name: 'A colleague' }]); // a name in the frame is never shown
     expect(frame('state', { state: 'ended', reason: 'hangup' })).toEqual([{ type: 'ended' }]);
     expect(frame('state', { state: 'ended', reason: 'staff_end' })).toEqual([{ type: 'ended', reason: 'staff_end' }]); // the one end the page words
     expect(frame('state', { state: 'ended', reason: 'anything else' })).toEqual([{ type: 'ended' }]);

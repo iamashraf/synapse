@@ -1,4 +1,4 @@
-"""Step d of ADR 0155: a flow names a studio agent; the studio locks it on publish, call-state pins its record on the call,
+"""Step d: a flow names a studio agent; the studio locks it on publish, call-state pins its record on the call,
 the policy allows only its grants, the worker rebuilds it only from the pinned record (approved tools only), and the
 kill switch or a disable stops it at the next request."""
 import copy

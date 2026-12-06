@@ -1,4 +1,4 @@
-"""Memory end to end with a fake model and a fake embedder (ADR 0100): call one ends, its transcript queues a job, the
+"""Memory end to end with a fake model and a fake embedder: call one ends, its transcript queues a job, the
 extractor proposes facts, the gate stores them in Mem0; call two reaches the recall tier, the worker loads the pack into
 call-state's record, and the recall note quotes it as data. A forget then leaves nothing of it anywhere."""
 import asyncio

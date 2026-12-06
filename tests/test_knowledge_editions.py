@@ -1,4 +1,4 @@
-"""A new edition of a document (K1, ADR 0112): approving a draft with `supersedes` withdraws the old upload in the same step.
+"""A new edition of a document (K1): approving a draft with `supersedes` withdraws the old upload in the same step.
 
 The old file moves unchanged into withdrawn/; its sidecar records who, when and the edition that replaced it.
 """

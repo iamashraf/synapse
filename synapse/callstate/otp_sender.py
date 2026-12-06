@@ -1,4 +1,4 @@
-"""One-time code delivery (ADR 0079). Call-state hands each new code to a CodeSender.
+"""One-time code delivery. Call-state hands each new code to a CodeSender.
 A sender never logs, audits or traces the code, and never puts it or the contact in an exception message.
 A production provider is a new class here and a new OTP_SENDER value in sender_from_env."""
 import re

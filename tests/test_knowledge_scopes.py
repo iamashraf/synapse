@@ -165,7 +165,7 @@ def test_ann_recall_on_the_shipped_corpus():
 
 
 def test_hnsw_build_is_deterministic_on_the_shipped_corpus():
-    """Two builds give the same graph (faiss's parallel batch add did not: 1 build in 3 missed a neighbour, ADR 0152)."""
+    """Two builds give the same graph (faiss's parallel batch add did not: 1 build in 3 missed a neighbour)."""
     faiss = pytest.importorskip("faiss")
     from test_knowledge_corpus import DOCS
     from synapse.knowledge.index import _build_ann

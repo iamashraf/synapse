@@ -1,5 +1,5 @@
 """Prompts screen: the registry's versions per agent with state, lineage, gate and evidence; staff feedback; and the
-person-gated release (ADR 0157): promote a candidate, roll back to the previous live version.
+person-gated release: promote a candidate, roll back to the previous live version.
 
 Reads: supervisor and admin (prompts.read). Feedback: supervisor and admin (prompts.feedback). Release: supervisor and admin (prompts.release).
 A release spends a fresh password grant for that exact request (stepup.py; If-Match is the version file's sha256, so the

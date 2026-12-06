@@ -103,8 +103,8 @@ def test_login_me_logout_cycle(env):
 
 
 NAV = {
-    "admin": ["agents", "audit", "builder", "documents", "flows", "lines", "overview", "policies", "privacy", "prompts", "settings", "simulator", "tools", "users", "workflows"],  # v1.6b: no calls view for an admin; audit and privacy: ADR 0157
-    "supervisor": ["alerts", "answers", "approvals", "audit", "calls", "cost", "customers", "desk", "flows", "health", "lines", "mycalls", "prompts", "quality", "queue", "settings", "team", "users", "workflows"],  # no simulator: a test call is a real call, only flow drafters place one. desk: a take-over (ADR 0098). mycalls: their own handled calls (ADR 0141). settings: Call routing (routing.mode)
+    "admin": ["agents", "audit", "builder", "documents", "flows", "lines", "overview", "policies", "privacy", "prompts", "settings", "simulator", "tools", "users", "workflows"],  # v1.6b: no calls view for an admin
+    "supervisor": ["alerts", "answers", "approvals", "audit", "calls", "cost", "customers", "desk", "flows", "health", "lines", "mycalls", "prompts", "quality", "queue", "settings", "team", "users", "workflows"],  # no simulator: a test call is a real call, only flow drafters place one. desk: a take-over. mycalls: their own handled calls. settings: Call routing (routing.mode)
     "agent": ["approvals", "desk", "mycalls"],
 }
 
@@ -475,7 +475,7 @@ def test_reason_is_a_closed_set():
                             "transferred", "unlocked", "was_not_locked",  # emitted by agent_api (transfer) and customers_api (unlock)
                             "withdrawn", "in use", "rollback failed", "reviewed", "superseded",  # emitted by documents_api (withdraw, edition) and answers_api (review)
                             "too large", "too many pages", "archive too large", "encrypted", "corrupt", "invalid document", "already exists", "not found",
-                            "own_call_unlock", "own_call_score",  # separation of duties refusals (ADR 0081, 0098)
+                            "own_call_unlock", "own_call_score",  # separation of duties refusals
                             "context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld",  # workers/compaction.py
                      "200", "201", "202", "400", "401", "403", "404", "409", "412", "413", "415", "422", "428", "429", "500", "502", "503"}
 

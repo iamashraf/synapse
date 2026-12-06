@@ -185,7 +185,7 @@ def test_every_callstate_route_is_in_the_policy_table(tmp_path):
                                     "POST /staff/calls/{call_id}/monitor", "DELETE /staff/calls/{call_id}/monitor",
                                     "POST /staff/calls/{call_id}/monitor/renew", "GET /staff/escalations/aside",
                                     "GET /staff/escalations/{eid}/transfer_targets", "POST /staff/escalations/{eid}/transfer",
-                                    "POST /staff/calls/{call_id}/take_over", "POST /staff/escalations/{eid}/end_call")}}  # take_over: ADR 0098
+                                    "POST /staff/calls/{call_id}/take_over", "POST /staff/escalations/{eid}/end_call")}}  # take_over
 
 
 def test_staff_escalation_routes_allow_exactly_the_identities_rule_p4d_names():

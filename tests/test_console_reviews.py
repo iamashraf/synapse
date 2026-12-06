@@ -209,7 +209,7 @@ def test_a_bad_state_filter_is_422(env):
     assert env.sup.get("/api/reviews?state=everything").status_code == 422
 
 
-# ---- separation of duties (ADR 0081): a call you handled is scored by someone else -------------------------------
+# ---- separation of duties: a call you handled is scored by someone else -------------------------------
 
 def test_a_supervisor_who_handled_the_call_cannot_score_it_and_sees_why(env):
     env.cs.calls[CALL]["handled_by"] = ["bob", "sam"]  # sam took it over once, then bob took it from sam

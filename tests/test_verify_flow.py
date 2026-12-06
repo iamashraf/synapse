@@ -471,7 +471,7 @@ async def test_hangup_then_reconnect_keeps_the_ended_call_as_it_was(tmp_path):
     await h.http.aclose()
 
 
-def test_the_hold_after_an_outcome_is_two_seconds_of_quiet_capped_at_four():  # ADR 0075; the three trailing tests go red with QUIET=0
+def test_the_hold_after_an_outcome_is_two_seconds_of_quiet_capped_at_four():  # the three trailing tests go red with QUIET=0
     from synapse.workers import verify
     assert (verify.QUIET, verify.HOLD) == (2.0, 4.0)
 

@@ -1,4 +1,4 @@
-"""The worker's side of recall (ADR 0100): one background fetch when the record first shows the recall tier, the pack
+"""The worker's side of recall: one background fetch when the record first shows the recall tier, the pack
 into call-state's record, and the front door's next turn quoting it as data."""
 import asyncio
 

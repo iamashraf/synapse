@@ -806,7 +806,7 @@ def test_a_take_over_by_someone_with_no_presence_row_puts_them_on_call_and_into_
     env.eng.hand_back(CALL)
     assert env.store.presence("sup").state == "wrap_up"
     env.eng.wrapup_saved("sup", "resolved")
-    assert env.store.presence("sup").state == "offline"  # a taker goes back offline, never into offers (ADR 0098)
+    assert env.store.presence("sup").state == "offline"  # a taker goes back offline, never into offers
 
 
 def test_facts_name_the_open_row(env):
@@ -1232,7 +1232,7 @@ def test_wrap_up_saved_with_no_disposition_keeps_the_transferred_outcome(env):
     assert env.store.presence("ann").state == "ready" and env.store.get(eid).outcome == "transferred"
 
 
-# a save after the wrap-up ran out (ADR 0090)
+# a save after the wrap-up ran out
 def expired(env, user="u1", call=CALL):
     """A live call handed back, then the wrap-up left to run out: the agent is ready again, the form still open."""
     eid = to_live(env, user, call)
@@ -1380,7 +1380,7 @@ def test_a_late_save_keeps_the_transferred_rule(env):
     assert env.store.get(eid).outcome == "transferred"
 
 
-# CC-05 the supervisor take-over route (ADR 0098)
+# CC-05 the supervisor take-over route
 def test_a_take_over_names_the_taker_and_their_team_and_refreshes_a_stale_row(env):
     to_live(env)
     env.sign_in("sup", "offline")

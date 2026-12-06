@@ -132,7 +132,7 @@ def transfer_line(target: str) -> str:
 def _menu(name: str) -> str:
     if name in specialists.names():
         return specialists.get(name).menu
-    from synapse.workers import studio_agent  # a pinned studio agent (ADR 0155); imported here: it imports this module
+    from synapse.workers import studio_agent  # a pinned studio agent; imported here: it imports this module
     return studio_agent.menu(name)
 
 

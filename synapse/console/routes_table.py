@@ -14,8 +14,8 @@ ROLE_PERMISSIONS = {
               "studio.read", "studio.build", "studio.promote", "studio.disable", "studio.stepup",
               "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
               "document.read", "document.approve", "document.withdraw", "sim.run", "prompts.read", "prompts.feedback", "prompts.release",
-              "audit.read", "erasure.run"),  # every superuser and flow designer power too (ADR 0157); calls come with the supervisor persona
-    # builds, tests and publishes flows and studio blocks; no users.*, no erasure, no audit, no calls (ADR 0157)
+              "audit.read", "erasure.run"),  # every superuser and flow designer power too; calls come with the supervisor persona
+    # builds, tests and publishes flows and studio blocks; no users.*, no erasure, no audit, no calls
     "flow_designer": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "tools.read", "tools.draft",
                       "tools.transition", "retrieval.read", "sim.run", "studio.chat", "studio.read", "studio.build",
                       "studio.promote", "studio.disable", "studio.stepup"),
@@ -189,8 +189,8 @@ ROUTES = (  # (method, path, action)
 # Contract v1.4 keeps the wall's id `calls` (path /wall). The desk entries are the agent's: calls.read is held by supervisors too, so they are role-gated.
 NAV_GROUPS = ("My work", "Monitor", "Set up", "People")
 NAV = (
-    ("desk", "Desk", "My work", "desk", "calls.read", "/desk", ("agent", "supervisor")),  # a supervisor works a call they take over here (ADR 0098)
-    ("mycalls", "My calls", "My work", "calls", "calls.read", "/desk/calls", ("agent", "supervisor")),  # each sees only their own (ADR 0141)
+    ("desk", "Desk", "My work", "desk", "calls.read", "/desk", ("agent", "supervisor")),  # a supervisor works a call they take over here
+    ("mycalls", "My calls", "My work", "calls", "calls.read", "/desk/calls", ("agent", "supervisor")),  # each sees only their own
     ("approvals", "Approvals", "My work", "flag", "approvals.decide", "/approvals", None),
     ("calls", "Live wall", "Monitor", "activity", "calls.watch", "/wall", None),
     ("overview", "Overview", "Set up", "overview", "flows.draft", "/overview", None),

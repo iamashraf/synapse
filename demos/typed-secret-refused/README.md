@@ -17,7 +17,7 @@ The spec asserts each narrated claim before its line: the hint text, the alert t
 
 ## What it does not show
 
-- That every secret is caught. The check is English only and pattern based (ADR 0092). Other refused shapes, such as "pin 123" or a lone 6-digit code, are not shown.
+- That every secret is caught. The check is English only and pattern based. Other refused shapes, such as "pin 123" or a lone 6-digit code, are not shown.
 - The refusal in the console. Call-state audits it as a refused `message` row, but no console screen lists that row. Refused attempts on the call page covers other acts and would read "No refused attempts on this call".
 - Ordinary numbers being masked ("order 12345" shown as "order [number withheld]").
 - The private field used during verification. This line has no verification, so no field can open.

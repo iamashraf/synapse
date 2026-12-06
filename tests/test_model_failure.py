@@ -71,7 +71,7 @@ def spoken(h):
 def test_the_connect_settings_and_the_deadline_fit_the_reply_budget():
     worst = (LLM_CONN.max_retry + 1) * LLM_CONN.timeout + LLM_CONN._interval_for_retry(0)
     assert LLM_CONN.max_retry == 1 and LLM_CONN.timeout == 5.0 and worst < 10.5
-    # the caller is told before the first attempt gives up (ADR 0046 item 6, ADR 0071): never within 0.5 s of it
+    # the caller is told before the first attempt gives up: never within 0.5 s of it
     assert LLM_CONN.timeout - DEADLINE >= 0.5
     assert DEADLINE == 4.5 and DEADLINE > 1.5  # 4.0 let a slow-but-fine 4.14 s first token say the trouble line (j7)
 

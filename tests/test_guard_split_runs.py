@@ -1,5 +1,5 @@
 """A short digit run (a PIN, a card's last four) split by doubled or mixed separators, unicode digits or invisible
-characters is withheld by every masking surface, with or without a cue. ADR 0042, amendment 2026-11-28."""
+characters is withheld by every masking surface, with or without a cue."""
 import json
 import random
 
@@ -107,7 +107,7 @@ def test_staff_document_years_path_withholds_a_split_run():
 @pytest.mark.parametrize("text", ["4;;8;;2;;1", "card ending 4;;8;;2;;1", "my pin is 4**8**2**1", "4111;;1111;;1111;;1111",
                                   "٤;;٨;;٢;;١"])
 def test_chat_refuses_a_split_secret(text):
-    # ADR 0092: chat_secret shares the guard's runs, so a split code, card or cued PIN is refused as the plain one is
+    # chat_secret shares the guard's runs, so a split code, card or cued PIN is refused as the plain one is
     from synapse.guard import chat_secret
     assert chat_secret(text)
 
@@ -118,7 +118,7 @@ def test_chat_does_not_refuse_ordinary_numbers(text):
     assert not chat_secret(text)
 
 
-# The cost of joining on any punctuation (ADR 0042 amendment): short amounts in a list now count together. Pinned.
+# The cost of joining on any punctuation: short amounts in a list now count together. Pinned.
 @pytest.mark.parametrize("text,expected", [("£120, £250", "£" + W), ("12%, 34%", W + "%"), ("(12) (34)", f"({W})"),
                                            ('"12", "34"', f'"{W}"'), ("items [12] and [34]", "items [12] and [34]")])
 def test_cost_short_numbers_in_a_list_are_withheld(text, expected):
@@ -134,9 +134,9 @@ def test_hostile_separators_stay_linear():
         assert time.perf_counter() - t < 2, text[:20]
 
 
-# Pinned as main had them before the fix: ADR 0042's 4-digit rule and its readable cases do not move.
+# Pinned as main had them before the fix: the 4-digit rule and its readable cases do not move.
 CONTROLS = {
-    "12.50": W,                     # an amount of 4 digits is withheld (failing safe, ADR 0042)
+    "12.50": W,                     # an amount of 4 digits is withheld (failing safe)
     "£12.50": "£" + W,
     "£3.50": "£3.50",
     "12:30": "12:30",

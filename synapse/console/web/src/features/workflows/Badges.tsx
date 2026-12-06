@@ -1,7 +1,7 @@
 import { Icon, Pill, formatVersion } from '@/ui';
 import { messages } from './messages';
 
-/** The plain note every Workflows screen carries: what "live" means for calls (ADR 0155). */
+/** The plain note every Workflows screen carries: what "live" means for calls. */
 export function LiveNote() {
   return <p className="wf-note sm" data-testid="wf-live-note"><Icon name="info" size="sm" /> {messages.liveNote}</p>;
 }

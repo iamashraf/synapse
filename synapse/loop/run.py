@@ -1,4 +1,4 @@
-"""The improvement loop: baseline, propose, register, gate. It stops at `candidate` (ADR 0027, amended 2026-11-29):
+"""The improvement loop: baseline, propose, register, gate. It stops at `candidate`:
 a gate-passing version is never made active here; a person runs `python -m synapse.evals.promote`. `watch` is a
 separate command that checks a version after a person promoted it.
 

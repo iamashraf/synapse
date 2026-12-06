@@ -1,6 +1,6 @@
 // Demo pdf-word-and-topics (KB02): an admin uploads a PDF, a Word file and a text file as drafts, each with the topics that decide which lines may find it;
 // a customer then asks the same question on two lines and gets an answer on one only. Two seats, one video each, in this order: admin, customer.
-// Storyboard: demos/pdf-word-and-topics/README.md. CURRENT product (ADR 0111 topics, ADR 0073 drafts): uploads wait as drafts; topics are ticked at upload.
+// Storyboard: demos/pdf-word-and-topics/README.md. CURRENT product: uploads wait as drafts; topics are ticked at upload.
 // LEAVES NOTHING: every upload stays a draft (no approve, so nothing is searchable) and is deleted again (one on camera, the rest in `finally`).
 // The topic effect is shown with a document the stack already has: the Saturday-hours guide (topic Service, approved for Everyone) is answered on
 // "Branch hours and fees" and not found on "Loans and rates", which searches only lending, mortgages, savings and cards (the Documents page says so).

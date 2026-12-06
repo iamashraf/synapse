@@ -216,7 +216,7 @@ _NEAR_CUE = re.compile(rf"(?i)(?<![a-z])(?:card|code)(?:[\s:#=,.\-]+(?:number|no
 
 
 def chat_secret(text: str) -> bool:
-    """True when a chat message plausibly carries a secret, so the chat refuses it (ADR 0092). Narrower than `redact_keypad`,
+    """True when a chat message plausibly carries a secret, so the chat refuses it. Narrower than `redact_keypad`,
     which still masks every 4+ digit run in what is stored and shown. Refused: a run of 12 or more digits (a card, Luhn not
     checked; after "+" a phone number up to 15), a message that is only a 4 to 8 digit code, a run of 3 or more anywhere in a
     message that names a secret (pin, cvv, otp, password, ...) or a birth (born, dob, ...), 4 or more right after "card" or

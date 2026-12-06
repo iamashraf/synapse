@@ -98,7 +98,7 @@ class CallDeps:
     pad_watch: Any = None  # the task watching for a keypad verification (watch_keypad); one per call
     publish_expect: Any = None  # async callable(str) agent.py sets with the room; None: nothing to publish
     ended: asyncio.Event = field(default_factory=asyncio.Event)  # set when the job shuts down or the room disconnects (agent.py): waits stop
-    recall_task: Any = None  # the call's one recall fetch (ADR 0100), started when the record first shows the recall tier
+    recall_task: Any = None  # the call's one recall fetch, started when the record first shows the recall tier
     offer_item: str | None = None  # the open item recall found for the repeat-caller offer (memory_offer.py); None: no offer
     offer_made: bool = False  # the offer was tried on this call: once only
     offer_open: str | None = None  # the item asked about, until the caller's next words answer it
@@ -236,7 +236,7 @@ def resolve(name: str) -> type["SynapseAgent"]:
     if name == specialists.FRONT_DOOR:
         from synapse.workers.front_door import FrontDoor
         return FrontDoor
-    if name not in specialists.names():  # a studio agent pinned on this call, verified from its record (ADR 0155)
+    if name not in specialists.names():  # a studio agent pinned on this call, verified from its record
         from synapse.workers import studio_agent
         if (found := studio_agent.lookup(name)) is None:
             raise KeyError(name)

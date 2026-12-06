@@ -1,5 +1,5 @@
 """A chat call's LiveKit room is created by call-state before the agent is dispatched, with an empty timeout as long as a
-chat may last, and deleted when the call ends (ADR 0151). A voice call's room is left to LiveKit's defaults."""
+chat may last, and deleted when the call ends. A voice call's room is left to LiveKit's defaults."""
 import asyncio
 import time
 from types import SimpleNamespace
@@ -94,7 +94,7 @@ def test_livekit_dispatcher_sends_the_timeout_and_treats_a_gone_room_as_deleted(
 
 
 def test_a_chat_plus_voice_call_room_is_deleted_at_the_end_too(tmp_path):
-    """A voice leg on an ended call would talk to a worker call-state now refuses: the room goes with the call (ADR 0151)."""
+    """A voice leg on an ended call would talk to a worker call-state now refuses: the room goes with the call."""
     d = RoomDispatcher()
     app = make_app(tmp_path, dispatcher=d)
     call = chat_call(app)

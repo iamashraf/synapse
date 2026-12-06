@@ -114,7 +114,7 @@ async def test_a_tier_earned_in_the_chat_stays_and_the_switch_never_raises_one(r
     await r.type(DOB_TEXT)
     await r.asked(V.ASK_CODE)
     await r.type(r.code())
-    assert await r.task == "verified: strong_verified"  # ID, date of birth and the one-time code: strong, as ADR 0079 sets
+    assert await r.task == "verified: strong_verified"  # ID, date of birth and the one-time code: strong
     switch_to_voice(Session(), r.deps, SWITCH)
     assert r.tier() == "strong_verified" and r.deps.chat_gate is None
     assert await verify_mod.run_verification(r.deps, "strong") == "verified: strong_verified"

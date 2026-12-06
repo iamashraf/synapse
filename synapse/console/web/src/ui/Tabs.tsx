@@ -17,7 +17,7 @@ interface TabsProps {
   readonly onChange?: (id: string) => void;
 }
 
-/** One Base UI tabs primitive behind both looks (ADR 0084): arrows move and select (wrapping), Home and End jump, only the selected tab is a tab stop. */
+/** One Base UI tabs primitive behind both looks: arrows move and select (wrapping), Home and End jump, only the selected tab is a tab stop. */
 
 /** Underlined tabs that own their panels. */
 export function Tabs({ label, tabs, defaultTab, onChange }: TabsProps) {

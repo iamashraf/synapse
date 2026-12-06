@@ -21,7 +21,7 @@ The spec asserts each narrated claim before its line: the radio checked, the wit
 - A freeze. This line has no freeze tool.
 - The card number or its last four. Both stay withheld.
 - Refused attempts. The freeze demo shows that panel.
-- How the yes is judged. Code decides it (`answer()` in `synapse/workers/common.py`, ADR 0005), but no screen shows that, so the narration does not say it.
+- How the yes is judged. Code decides it (`answer()` in `synapse/workers/common.py`), but no screen shows that, so the narration does not say it.
 
 ## Seats and logins
 

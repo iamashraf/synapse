@@ -1,4 +1,4 @@
-"""Studio agents pinned on a call (piece 35 Tasks 1, 2, 6, cut down; ADR 0155).
+"""Studio agents pinned on a call (piece 35 Tasks 1, 2, 6, cut down).
 
 A studio flow locks each studio agent it names (`agent:<name>` plus its tools). When the bundle is loaded, every such
 agent is copied out of the verified bundle into a plain record: its definition, its tool bodies, the sha256 of the prompt

@@ -1,4 +1,4 @@
-"""The real OTLP exporters, end to end on loopback (ADR 0130): serving.server_config and the worker's setup_tracing send
+"""The real OTLP exporters, end to end on loopback: serving.server_config and the worker's setup_tracing send
 spans, metrics and logs to OTEL_EXPORTER_OTLP_ENDPOINT, and the Langfuse provider keeps its own URL and service name."""
 import asyncio
 import logging

@@ -130,7 +130,7 @@ def state_of(c, name="lookup_crm"):
 
 @pytest.mark.parametrize("verb,before", [("approve", ()), ("canary", ("approve",)), ("activate", ("approve", "canary"))])
 def test_the_author_may_approve_canary_and_activate_their_own_tool(env, verb, before):
-    """ADR 0154: no four-eyes. The author takes each step; each writes its audit rows; the canary stage is the control."""
+    """No four-eyes. The author takes each step; each writes its audit rows; the canary stage is the control."""
     author = env.admin
     assert mk(author).status_code == 201
     for v in before:

@@ -2,7 +2,7 @@
 # FALLBACK for images with no NAME_FILE support (Langfuse web and worker): for each NAME_FILE=/run/secrets/<name> in the
 # environment, export NAME with the file's content (trailing newlines dropped), then exec the command. Both set, or a
 # missing or empty file, stops the start (names only, never a value). Run as `sh secret-env.sh CMD...` (no exec bit needed).
-# Residual, accepted (ADR 0110): the value then sits in this process's environment and its
+# Residual, accepted: the value then sits in this process's environment and its
 # children's (/proc/<pid>/environ, `podman exec ... env`), never in `podman inspect`. No `set -x` here, ever.
 set -eu
 root="${SECRET_ENV_ROOT:-/run/secrets}"  # tests point this at a temp folder

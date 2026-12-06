@@ -570,7 +570,7 @@ def test_a_malformed_traceparent_gives_no_link(traced):
 @pytest.mark.parametrize("stored", [False, True])  # True: call-state's stored-trace path, re-exported from a scratch span
 @pytest.mark.parametrize("path", ["boom", "fail", "ok"])
 def test_a_5xx_or_an_exception_marks_the_span_error_with_no_text(mem, path, stored):
-    """Issue 3, ADR 0130: a 5xx or an exception sets status ERROR; the status carries no description (it could quote the caller)."""
+    """Issue 3: a 5xx or an exception sets status ERROR; the status carries no description (it could quote the caller)."""
     from fastapi import FastAPI
     from fastapi.responses import Response
     from opentelemetry.trace import StatusCode

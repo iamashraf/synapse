@@ -16,7 +16,7 @@ TABLE = {
               "tools.read", "tools.draft", "tools.transition", "retrieval.read", "retrieval.write",
               "document.read", "document.approve", "document.withdraw", "sim.run",
               "studio.read", "studio.build", "studio.promote", "studio.disable", "studio.stepup",
-              "audit.read", "erasure.run", "prompts.read", "prompts.feedback", "prompts.release"},  # admin holds every superuser and flow designer power (ADR 0157); no calls.*
+              "audit.read", "erasure.run", "prompts.read", "prompts.feedback", "prompts.release"},  # admin holds every superuser and flow designer power; no calls.*
     "flow_designer": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "tools.read", "tools.draft",
                       "tools.transition", "retrieval.read", "sim.run", "studio.chat", "studio.read", "studio.build",
                       "studio.promote", "studio.disable", "studio.stepup"},  # builds, tests, publishes: no users.*, no erasure, no calls
@@ -98,7 +98,7 @@ def test_me_permissions_come_from_the_table():
 
 
 # Owner decision: the Monitor nav group is supervisor-only; admin builds, it does not monitor. Admin keeps the superuser's
-# audit.read (ADR 0157: admin holds every superuser power), so the audit log is its one Monitor entry.
+# audit.read (admin holds every superuser power), so the audit log is its one Monitor entry.
 def test_admin_has_only_the_audit_log_in_the_monitor_group_and_supervisor_has_cost_and_audit():
     from synapse.console.routes_table import NAV, ROUTES
     admin, sup = User(7, "a", "admin"), User(8, "s", "supervisor")

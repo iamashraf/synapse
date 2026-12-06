@@ -1,6 +1,6 @@
 # Memory runbook: retention sweep and erasure
 
-The memory service keeps episodes and facts about verified customers (ADR 0100). This page is for the operator: how to check the 90-day sweep (ADR 0102), how to run and prove an erasure (ADR 0076), and what to do when either fails.
+The memory service keeps episodes and facts about verified customers. This page is for the operator: how to check the 90-day sweep, how to run and prove an erasure, and what to do when either fails.
 
 ## Where the data is
 

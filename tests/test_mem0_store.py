@@ -1,4 +1,4 @@
-"""Contract tests for synapse/memory/mem0_store.py (ADR 0100): Mem0 2.2.1 and qdrant-client 1.20.0 as a store only, the
+"""Contract tests for synapse/memory/mem0_store.py: Mem0 2.2.1 and qdrant-client 1.20.0 as a store only, the
 three private seams, and the byte-level proof that erasure leaves no text. A seam that moves must turn one of these red."""
 import hashlib
 import importlib.util

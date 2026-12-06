@@ -35,7 +35,7 @@ def decide(s, action, **kw):
 YES = {
     "studio.read": {"admin", "studio_designer", "supervisor", "auditor", "operator", "engineer"},
     "studio.draft": {"admin", "studio_designer"}, "studio.submit": {"admin", "studio_designer"},
-    # ADR 0156 amendment / 0157: the flow designer publishes, rolls back and discards; no second person
+    # the flow designer publishes, rolls back and discards; no second person
     "studio.approve": {"admin"}, "studio.reject": {"admin", "supervisor", "studio_designer"},
     "studio.activate": {"admin", "studio_designer"},
     "studio.retire": {"admin"}, "studio.disable": {"admin", "supervisor"}, "studio.rollback": {"admin", "studio_designer"},

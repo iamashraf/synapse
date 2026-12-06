@@ -38,7 +38,7 @@ _MEDIA_LOST_S = 20
 _MAX_TRANSFERS = 3  # per call: a queue-to-queue ping-pong ends here and the person keeps the customer
 _LEFT_PAGES = 8  # the page ids remembered per user; more than that many closes in one mark is not a real desk
 # a late wrap-up save is refused this long after the wrap-up could have run out (end + two wrap-up times): a form open
-# longer is abandoned, and the mark keeps no time of its own (ADR 0090)
+# longer is abandoned, and the mark keeps no time of its own
 _LATE_SAVE_S = 30 * 60
 
 
@@ -286,7 +286,7 @@ class EscalationEngine:
     def trigger(self, call_id, agent_name, trigger, reason, *, attachment=None, kind: str = "voice",
                 admit: Callable[[], bool] | None = None) -> Opened:
         """`admit`, when given, is asked (and counts) for every trigger that would open a new row, whatever its name or
-        priority: nothing is exempt. False opens none and says the fixed `escalation_limit` line instead (ADR 0097)."""
+        priority: nothing is exempt. False opens none and says the fixed `escalation_limit` line instead."""
         if attachment is not None and len(json.dumps(attachment)) > _MAX_ATTACHMENT:
             raise EscalationRefused("attachment_too_large")
         if attachment is not None:  # shown to a person: every string masked before it is stored (ids included: withheld, never leaked)
@@ -329,7 +329,7 @@ class EscalationEngine:
         return self._do(f)
 
     def take_over(self, call_id, user, *, display_name=None, team=None, ai=None) -> Moved:
-        """`user` (a supervisor, often with no desk presence) becomes the person on a live call (R14, ADR 0098). A busy taker is
+        """`user` (a supervisor, often with no desk presence) becomes the person on a live call (R14). A busy taker is
         refused before the call is looked at. The token is minted before the transaction, as accept's is. The taker's row
         gets their name, team and a fresh beat; one with no row gets one. A voice taker has the media grace to join the room;
         a chat taker's beats keep the call. The row is marked, so the taker's wrap-up ends offline, never in offers.
@@ -363,7 +363,7 @@ class EscalationEngine:
             if e is None:
                 return self._take_from_ai(op, call_id, user, ai, now)
             att = e.attachment or {}
-            # who lost the row and when: My calls labels each person, not the row (ADR 0141); a second take-over adds to the list
+            # who lost the row and when: My calls labels each person, not the row; a second take-over adds to the list
             e = replace(e, attachment={**att, "taken_over": True, "taken_from": [*att.get("taken_from", []), e.owner], "taken_over_at": now},
                         media_lost_since=None if e.kind == "chat" else now)
             return self._move(op, e, machine.TakeOver(user))
@@ -495,7 +495,7 @@ class EscalationEngine:
             if err:
                 raise EscalationRefused(err)
             base = cur or Presence(user, "offline", None, now, now, None, (), None, user, None, False)
-            if base.state == "wrap_up":  # the header toggle with the form open: a late save still counts (ADR 0090)
+            if base.state == "wrap_up":  # the header toggle with the form open: a late save still counts
                 base = replace(base, wrapup_expired=(e := self._wrapped(base)) and e.eid)
             self._put_presence(op, replace(
                 base, state=state, reason=reason, since=base.since if (base.state, base.reason) == (state, reason) else now,
@@ -550,7 +550,7 @@ class EscalationEngine:
     def wrapup_saved(self, user, disposition: str | None = None) -> tuple[str, str | None]:
         """Saves the disposition and answers the user's presence state and the eid it wrote (None: nothing written). In wrap-up
         the user goes back to ready (a taker: offline). After the wrap-up ran out (the tick), a late save still records it on
-        that call's row, once, if the user has taken no call since and the bound has not passed; presence is left as it is (ADR 0090)."""
+        that call's row, once, if the user has taken no call since and the bound has not passed; presence is left as it is."""
         def check(e):
             if disposition is not None and (e is not None and e.outcome == "transferred") != (disposition == "transferred"):
                 raise EscalationRefused("invalid_disposition")  # only a real transfer says transferred
@@ -584,7 +584,7 @@ class EscalationEngine:
         self._do(f)
 
     def _after_wrap(self, op, p: Presence, e: Escalation | None) -> str:
-        """Where a wrap-up ends: ready, or offline for a take-over's taker, who never asked for offers (ADR 0098)."""
+        """Where a wrap-up ends: ready, or offline for a take-over's taker, who never asked for offers."""
         if e is not None and (e.attachment or {}).get("taken_over"):
             self._put_presence(op, replace(p, state="offline", reason=None, since=self.clock(), wrapup_until=None, wrapup_extended=False))
             return "offline"

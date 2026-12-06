@@ -35,7 +35,7 @@ def test_gating_per_role(tmp_path):  # mutants: audit.read granted to supervisor
     for path in ("/api/audit", "/api/audit/verify"):
         assert e.sup.get(path).status_code == 200
         assert client(e, "superuser").get(path).status_code == 200
-        assert e.admin.get(path).status_code == 200 and e.agent.get(path).status_code == 403  # admin: ADR 0157
+        assert e.admin.get(path).status_code == 200 and e.agent.get(path).status_code == 403
         anon = TestClient(e.app, base_url=ORIGIN, raise_server_exceptions=False)
         assert anon.get(path).status_code == 401
     held = {r for r, p in ROLE_PERMISSIONS.items() if "audit.read" in p}

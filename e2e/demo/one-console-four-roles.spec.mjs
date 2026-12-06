@@ -1,6 +1,6 @@
 // Demo one-console-four-roles (PL01): each role sees only its own pages, and any other page says "Not available".
 // Narrated, five seats: demo-agent-1, demo-sup-1, a fresh flow designer, demo-admin-1, and demo-admin-sup (an admin who is also a supervisor: stacked roles).
-// CURRENT product: the console has agent, supervisor, flow designer and admin (plus the owner's superuser), and roles stack (ADR 0157). The demo roster has NO
+// CURRENT product: the console has agent, supervisor, flow designer and admin (plus the owner's superuser), and roles stack. The demo roster has NO
 // flow-designer login, so demo-admin-1 creates one (POST /api/users, roles ["flow_designer"], authz.CREATES), the spec activates it off camera, and disables it at the end.
 // What is asserted comes from synapse/console/web/src/api/nav-by-roles.json (e2e/demo/roles.mjs): the nav links per role, and the gate on a page outside the role.
 // Writes: one made-up flow designer (users never get deleted; disabled at the end). Otherwise sign-ins and page reads only (each sign-in is one audit row). Refuses without DEMO_CONFIRM=1. Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174.

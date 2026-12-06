@@ -32,9 +32,9 @@ Asserted off camera, never narrated: the Specialists offer's Trigger "Transferre
 - Listen in (silent listening): the chapter goes straight to Whisper to agent.
 - The Live wall row: the supervisor's page opens at the call.
 - The voices of the agent and the caller: the first desk's microphone is silent and only the supervisor's page records audio. The only voice heard is the whisper.
-- The first agent's Save wrap-up after the transfer (it is saved off camera, ADR 0090).
+- The first agent's Save wrap-up after the transfer (it is saved off camera).
 - The Specialists desk's whisper banner: the seats play one after another, and that desk's seat ends before the supervisor's starts. The banner is asserted off camera.
-- The Specialists desk after the take-over: that page is not told (ADR 0098 point 7). The spec reloads it off camera.
+- The Specialists desk after the take-over: that page is not told. The spec reloads it off camera.
 
 ## Owner steps before each take
 
@@ -56,7 +56,7 @@ Synapse Bank, its customers and its staff are fictional. A "Demo data" tag is on
 | A transfer and a take-over | For good, on the call record and in the audit log | None |
 | Wrap-ups by `demo-agent-1` (transferred), `demo-agent-2` and `demo-sup-1` | For good | None |
 | Audit rows for the whisper and the take-over | For good | None |
-| Presence of the three logins | Until changed | The spec ends both agents Offline and asserts it; a taker ends Offline by design (ADR 0098 point 9) |
+| Presence of the three logins | Until changed | The spec ends both agents Offline and asserts it; a taker ends Offline by design |
 
 ## Reproduce
 

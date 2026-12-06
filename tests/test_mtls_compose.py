@@ -279,7 +279,7 @@ def check_demo_mtls(r):
     assert cu["CUSTOMER_CALLSTATE_URL"] == "https://callstate:8800"
     ca = cu["SSL_CERT_FILE"]
     assert any(_tgt(v) == ca and v.endswith(":ro") and "/live/" in v and v.split(":ro")[0].endswith("/ca.crt") for v in r["customer"]["volumes"]), "CA mount"
-    # exactly its own data, the CA certificate and the read-only peer token (ADR 0097): no key folder, no second certificate, nothing else
+    # exactly its own data, the CA certificate and the read-only peer token: no key folder, no second certificate, nothing else
     assert sorted(_tgt(v) for v in r["customer"]["volumes"]) == sorted(["/data/customer", ca, "/run/demo/customer_peer_token"]), "customer mounts"
     assert any(_tgt(v) == "/run/demo/customer_peer_token" and v.endswith(":ro") for v in r["customer"]["volumes"]), "peer token read-only"
     assert [v for v in r["customer"]["volumes"] if "/live/" in v and not v.endswith("/live/callstate-server/ca.crt:" + ca + ":ro")] == []

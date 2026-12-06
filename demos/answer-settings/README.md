@@ -6,7 +6,7 @@ An admin changes passages per answer for the General help specialist. A saved ch
 
 ## Current product
 
-Written against the current product (`/policies`, ADR 0029). The refusals shown are the console's own checks before it sends anything (`features/policies/problem.ts`); the server enforces the same bounds. The spec also runs on the fixture console, so it can be dry-run without the stack.
+Written against the current product (`/policies`). The refusals shown are the console's own checks before it sends anything (`features/policies/problem.ts`); the server enforces the same bounds. The spec also runs on the fixture console, so it can be dry-run without the stack.
 
 ## What it shows
 

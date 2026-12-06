@@ -1,4 +1,4 @@
-"""The protobuf 6.33.6 pin (ADR 0101): every generated *_pb2 module installed in the app environment imports on it.
+"""The protobuf 6.33.6 pin: every generated *_pb2 module installed in the app environment imports on it.
 Gencode newer than the runtime fails at import, so this sweep is the first check after any livekit, OTel or googleapis bump."""
 import importlib
 import sysconfig

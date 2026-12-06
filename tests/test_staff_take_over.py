@@ -1,4 +1,4 @@
-"""Supervisor take-over in call-state (CC-05, ADR 0098): role gate, one refusal for any call it cannot take, rate limit,
+"""Supervisor take-over in call-state (CC-05): role gate, one refusal for any call it cannot take, rate limit,
 the taker's presence, token and room, audit, and what the taker and the previous person can do afterwards."""
 import time
 

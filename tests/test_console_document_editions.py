@@ -1,4 +1,4 @@
-"""Console side of K1 (new edition, ADR 0112) and K2 (tags on upload, ADR 0111)."""
+"""Console side of K1 (new edition) and K2 (tags on upload)."""
 import json
 
 import pytest

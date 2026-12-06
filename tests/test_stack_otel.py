@@ -1,4 +1,4 @@
-"""stack.sh and the owner's otel image gate (ADR 0130): every compose call that could start otel-collector or jaeger runs
+"""stack.sh and the owner's otel image gate: every compose call that could start otel-collector or jaeger runs
 `verify_manifest.py approved --all` first, and a caller's COMPOSE_PROFILES never reaches compose. Fake podman, nothing runs."""
 import os
 import shutil

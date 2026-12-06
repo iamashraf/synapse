@@ -31,7 +31,7 @@ from .flows_api import catalogue as flow_palette, publish_check
 from .throttle import RateLimit
 
 log = logging.getLogger("synapse.console")
-STUDIO_ROLE = {"flow_designer": "studio_designer"}  # the studio policy's id for the flow designer persona (ADR 0157)
+STUDIO_ROLE = {"flow_designer": "studio_designer"}  # the studio policy's id for the flow designer persona
 
 
 def staff_roles(who: Subject) -> str:

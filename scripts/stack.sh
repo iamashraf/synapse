@@ -25,7 +25,7 @@ PIDFILE="$OUT/stt.pid"
 SERVICES="livekit tts callstate memory knowledge agent langfuse-postgres langfuse-clickhouse langfuse-redis langfuse-minio langfuse-web langfuse-worker"
 # Ids (not credentials) that stay in .env: the LiveKit key id (make_env), the Langfuse public key and MinIO user, generated when absent.
 LF_KEYS="LANGFUSE_PUBLIC_KEY LANGFUSE_MINIO_USER"
-# Credentials are files (ADR 0110): NAME=path under SECRETS_DIR, mode 600 in 700 folders, made by
+# Credentials are files: NAME=path under SECRETS_DIR, mode 600 in 700 folders, made by
 # ensure_secret_files (migrated from a .env line when one exists, else generated), never overwritten, never printed. Compose mounts each
 # at /run/secrets/<name> (deploy/compose.yaml `secrets:`); livekit/keys is derived from the key id and livekit/api_secret.
 SECRET_FILES="LIVEKIT_API_SECRET=livekit/api_secret LANGFUSE_SECRET_KEY=langfuse/secret_key LANGFUSE_NEXTAUTH_SECRET=langfuse/nextauth_secret LANGFUSE_SALT=langfuse/salt LANGFUSE_ENCRYPTION_KEY=langfuse/encryption_key LANGFUSE_POSTGRES_PASSWORD=langfuse/postgres_password LANGFUSE_CLICKHOUSE_PASSWORD=langfuse/clickhouse_password LANGFUSE_REDIS_AUTH=langfuse/redis_auth LANGFUSE_MINIO_PASSWORD=langfuse/minio_password LANGFUSE_ADMIN_PASSWORD=langfuse/admin_password LANGFUSE_VIEWER_PASSWORD=langfuse/viewer_password TEST_RESET_TOKEN=callstate/test_reset_token MEMORY_JOB_TOKEN=memory/job_token"
@@ -40,7 +40,7 @@ cd "$ROOT"
 
 # STACK_DEMO=1 layers deploy/compose.demo.yaml (SYNAPSE_DEMO_SEED=1 for console and callstate) on every compose call; default off
 # STACK_MTLS=1 layers deploy/compose.mtls.yaml (mutual TLS between services, certificates from scripts/pki.py); default off
-# The owner's image gate for the otel profile (ADR 0130): otel-collector and jaeger start only once both manifest entries say
+# The owner's image gate for the otel profile: otel-collector and jaeger start only once both manifest entries say
 # approved = true. compose() is the one way this script runs compose, so every path (up, recreate, otel) passes here.
 otel_gate() {
   "$ROOT/.venv/bin/python" "$ROOT/scripts/verify_manifest.py" approved --all || {
@@ -318,7 +318,7 @@ secrets_check() {
     m="$(stat -f %Lp "$d" 2>/dev/null || stat -c %a "$d")"
     [ "$m" = 700 ] || { printf '%-30s folder mode %s (use 700)\n' "${d#"$SECRETS_DIR"/}" "$m"; rc=1; }
   done
-  d="$SECRETS_DIR/studio/bundle-keys"  # the studio bundle MAC ring (ADR 0155): a 700 folder of 600 key files, ids and modes only
+  d="$SECRETS_DIR/studio/bundle-keys"  # the studio bundle MAC ring: a 700 folder of 600 key files, ids and modes only
   if [ -d "$d" ]; then
     m="$(stat -f %Lp "$d" 2>/dev/null || stat -c %a "$d")"
     [ "$m" = 700 ] || { printf '%-30s folder mode %s (use 700)\n' "studio/bundle-keys" "$m"; rc=1; }
@@ -329,7 +329,7 @@ secrets_check() {
       printf '%-30s mode %s\n' "studio/bundle-keys/${f##*/}" "$mode"
     done
   fi
-  f="$SECRETS_DIR/demo/customer_peer_token"  # a demo direct bind, not moved to /run/secrets yet (ADR 0110); absent outside the demo
+  f="$SECRETS_DIR/demo/customer_peer_token"  # a demo direct bind, not moved to /run/secrets yet; absent outside the demo
   if [ -f "$f" ]; then
     mode="$(stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f")"
     [ "$mode" = 600 ] || rc=1
@@ -394,7 +394,7 @@ ensure_staff_token() {
 
 # STACK_DEMO=1 only: the date-of-birth pepper call-state needs for chat verify (compose.demo.yaml mounts it read-only). One 64-hex-digit value, mode 600,
 # created once, never overwritten, never printed. Demo customers' hashes are derived from it at first start, so do not replace it on a stack that has run.
-# Also the customer peer token (ADR 0097): shared by call-state and the customer gateway, 48 hex digits, mode 600; replacing it needs both recreated.
+# Also the customer peer token: shared by call-state and the customer gateway, 48 hex digits, mode 600; replacing it needs both recreated.
 ensure_demo_pepper() {
   [ "${STACK_DEMO:-0}" = 1 ] || return 0
   f="$ROOT/.secrets/demo/dob_pepper"
@@ -658,7 +658,7 @@ reset() {
 }
 
 # Volumes are removed by explicit name only (compose project "synapse"), never by pattern or label. The Langfuse
-# instance is shared with other tenants (ADR 0048), so its five volumes are not in SYNAPSE_VOLUMES.
+# instance is shared with other tenants, so its five volumes are not in SYNAPSE_VOLUMES.
 # tests/test_stack_script.py keeps both lists equal to the volumes in deploy/compose*.yaml.
 SYNAPSE_VOLUMES="fixed_audio callstate_state knowledge-data callstate-audit studio-data studio-audit studio-published console_data tools-export tools-audit customer_data usage_summary retrieval_cfg"
 LANGFUSE_VOLUMES="langfuse_postgres_data langfuse_clickhouse_data langfuse_clickhouse_logs langfuse_minio_data langfuse_redis_data"
@@ -788,7 +788,7 @@ ensure_studio_secrets() {
   done
   "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$ROOT/.secrets/audit/studio" --if-absent >/dev/null \
     || { echo "could not create the studio audit key" >&2; exit 1; }
-  # the bundle MAC ring (ADR 0155): the studio signs, call-state verifies. Its own folder, never an audit key. Made on every
+  # the bundle MAC ring: the studio signs, call-state verifies. Its own folder, never an audit key. Made on every
   # up, studio profile or not, because call-state bind-mounts it.
   "$ROOT/.venv/bin/python" "$ROOT/scripts/audit_verify.py" keygen --key-dir "$ROOT/.secrets/studio/bundle-keys" --if-absent >/dev/null \
     || { echo "could not create the studio bundle key" >&2; exit 1; }
@@ -848,7 +848,7 @@ studio() {
   compose --profile studio-assistant up -d --no-deps studio studio-assistant
 }
 
-# The stack with the operators' telemetry on (ADR 0130): `up` with STACK_OTEL=1, after the owner's image gate. A later `up` or
+# The stack with the operators' telemetry on: `up` with STACK_OTEL=1, after the owner's image gate. A later `up` or
 # `recreate` without STACK_OTEL=1 recreates the services without the collector's address (telemetry off again).
 otel() {
   otel_gate

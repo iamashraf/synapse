@@ -1,6 +1,6 @@
 # Backup and restore
 
-How to run the nightly backup, and how to restore a store without bringing back an erased customer. The design is in `ADR 0120`.
+How to run the nightly backup, and how to restore a store without bringing back an erased customer.
 
 ## Run a backup
 

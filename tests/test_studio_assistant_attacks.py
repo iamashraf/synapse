@@ -29,7 +29,7 @@ from test_studio_assistant_staging import Chain
 
 @pytest.fixture(autouse=True)
 def _tightened_risk_table(tmp_path, monkeypatch):
-    """The shipped table is single-person (all R0, ADR 0156 amendment). These tests cover the tightened path: the table an
+    """The shipped table is single-person (all R0). These tests cover the tightened path: the table an
     operator gets by setting the caller-facing types back to R1."""
     from synapse.studio import lifecycle
     t = {k: "R1" for k in ("agent.new", "agent.edit", "agent.after_disable", "tool.edit", "tool.after_disable", "guardrail.edit",

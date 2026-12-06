@@ -782,7 +782,7 @@ def test_callstate_knows_the_memory_service():  # without it forget hits its own
 
 
 def test_memory_runs_mem0_offline_with_its_own_folder_and_a_1g_cap():
-    """ADR 0100: telemetry off and MEM0_DIR on the volume (both read at import), the embedder mounted read-only, no network."""
+    """Telemetry off and MEM0_DIR on the volume (both read at import), the embedder mounted read-only, no network."""
     m = svc("memory")
     assert m["mem_limit"] == "1g" and m["networks"] == ["offline"]
     assert env("memory")["MEM0_TELEMETRY"] == "False" and env("memory")["MEM0_DIR"] == "/data/mem0"

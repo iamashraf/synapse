@@ -45,7 +45,7 @@ class AnnParams(BaseModel):
 
 
 INDEX_TYPES = ("flat", "ivf", "hnsw")   # flat is the exact numpy search and the default
-SEQUENTIAL_HNSW_ROWS = 5_000   # HNSW builds up to this many rows are deterministic (about 1.3 s single-threaded at dim 384, ADR 0152)
+SEQUENTIAL_HNSW_ROWS = 5_000   # HNSW builds up to this many rows are deterministic (about 1.3 s single-threaded at dim 384)
 
 
 def passage_text(p: Passage) -> str:
@@ -188,7 +188,7 @@ def _build_ann(kind: str, p: AnnParams, vectors: np.ndarray):
             for i in range(len(vectors)):   # one row per add: faiss's batch add inserts in parallel threads, a different graph each run
                 ann.add(vectors[i:i + 1])
         else:
-            ann.add(vectors)   # shortcut: above the cap the graph (and rare misses) vary per build; sequential is 13x slower (ADR 0152)
+            ann.add(vectors)   # shortcut: above the cap the graph (and rare misses) vary per build; sequential is 13x slower
         return ann
     nlist = min(p.nlist, len(vectors))   # IVF cannot have more clusters than vectors
     ann = faiss.IndexIVFFlat(faiss.IndexFlatIP(dim), dim, nlist, faiss.METRIC_INNER_PRODUCT)

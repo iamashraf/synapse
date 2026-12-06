@@ -52,7 +52,7 @@ MAPPED = {400: (400, "bad_request"), 401: (410, "expired"), 403: (410, "expired"
           405: (503, "unavailable"), 409: (409, "conflict"), 413: (413, "too_long"), 422: (422, "refused"), 429: (429, "rate")}
 # the PIN pad alone: (status, call-state detail) -> answer. Call-state answers a wrong PIN, an unknown id and a locked account alike; they keep the session
 KEYPAD = {(401, "verification failed"): (422, "wrong_pin")}
-# starting a session: call-state's per-peer live-call cap (ADR 0097) has its own line; every other 429 stays "rate"
+# starting a session: call-state's per-peer live-call cap has its own line; every other 429 stays "rate"
 START = {(429, "too many live calls"): (429, "too_many_calls")}
 SECRET_KEYS = frozenset({"keypad_token", "worker_token"})
 
@@ -208,7 +208,7 @@ def create_app(*, upstream: httpx.AsyncClient, origin: str, web_dir: Path | None
     async def call_token(request: Request):
         _, s = session_of(request)
         # chat to call: the same call record, a voice leg. A call: a fresh token on every join, so a rejoin after the
-        # create token's life still works; nothing is cached here (ADR 0096)
+        # create token's life still works; nothing is cached here
         r = await up("POST", f"/calls/{s.call_id}/voice-leg" if s.channel == "chat" else f"/calls/{s.call_id}/token", s)
         if r.status_code == 404:  # call-state answers an unknown, ended or chat-only call alike: no voice token for this call
             if s.channel != "chat":  # the call is over (the agent ended it and the page's rejoin lands here): end it as /customer/end does, so the one feedback post works

@@ -1,5 +1,5 @@
 <!-- Langfuse's ClickHouse (deploy/compose.yaml): HTTPS 8443 and native TLS 9440 with a local-CA certificate; the plain ports are
-     removed. No client certificate (Langfuse's ClickHouse client takes no TLS option); ADR 0074.
+     removed. No client certificate (Langfuse's ClickHouse client takes no TLS option).
      clickhouse-client in the health check reads openSSL.client from this file. -->
 <clickhouse>
     <http_port remove="1"/>

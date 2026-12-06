@@ -1,4 +1,4 @@
-"""The observer's intervention and verdict routes and the supervisor's coach note (ADR 0022, HITL phase 1): who may post,
+"""The observer's intervention and verdict routes and the supervisor's coach note (HITL phase 1): who may post,
 what each kind does in call-state, the closed codes, and the coach limits that survive a restart."""
 import asyncio
 import logging

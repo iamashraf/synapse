@@ -1,4 +1,4 @@
-"""ADR 0097 at the routes: the gateway's peer header is believed only with the shared token, live calls are capped per peer,
+"""The gateway's peer header is believed only with the shared token, live calls are capped per peer,
 and new escalations per peer per hour, with fixed lines and no peer text anywhere it could be read back."""
 import logging
 import os
@@ -164,7 +164,7 @@ def test_the_hour_slides(w):
 
 @pytest.mark.parametrize("trigger", get_args(Trigger))  # the source's own list: a trigger added later is covered too
 def test_no_trigger_bypasses_the_cap_and_every_one_counts(w, trigger):
-    """Nothing is exempt (ADR 0097): the worker's /escalate takes any Trigger, so every name is one a caller can cause."""
+    """Nothing is exempt: the worker's /escalate takes any Trigger, so every name is one a caller can cause."""
     a, ha = peer_call(w)
     assert esc(w, a, ha, trigger).json()["mode"] == "waiting"  # it counts: one of the peer's two
     cancel(w, a, ha)
@@ -256,7 +256,7 @@ def test_a_capped_escalate_closes_its_chain_attempt_as_ok_and_both_rows_name_the
     assert PEER not in str(rows)
 
 
-# --- the global ceiling and the flooders (ADR 0097: nothing is exempt)
+# --- the global ceiling and the flooders (nothing is exempt)
 
 
 @pytest.fixture

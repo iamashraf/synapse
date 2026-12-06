@@ -66,7 +66,7 @@ def test_account_reads_are_read_only_and_writes_are_state_changing():
 
 
 def test_a_replacement_order_stays_strong_verified_even_with_the_voice_block_on(monkeypatch):
-    # ADR 0066: only the block step is voice_verified; the order the lost_card agent now offers after a freeze is not
+    # Only the block step is voice_verified; the order the lost_card agent now offers after a freeze is not
     monkeypatch.setenv("SYNAPSE_VOICE_ENROL", "1")
     from synapse.specialists import min_tier
     order = {"request_order_card", "confirm_order_card", "order_card"}

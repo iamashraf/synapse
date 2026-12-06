@@ -58,7 +58,7 @@ describe('first visit and the call', () => {
     await user.click(screen.getByRole('button', { name: 'Mute' }));
     expect(transport.mute).toHaveBeenCalledWith(true);
     expect(await screen.findByRole('button', { name: 'Unmute' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('button', { name: 'Keypad' })).toBeNull(); // nothing on the server reads menu keys (ADR 0095)
+    expect(screen.queryByRole('button', { name: 'Keypad' })).toBeNull(); // nothing on the server reads menu keys
     await user.click(screen.getByRole('button', { name: 'End call' }));
     expect(transport.hangup).toHaveBeenCalledOnce();
   });

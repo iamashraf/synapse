@@ -1,4 +1,4 @@
-"""Separation of duties (fix round 2, ADRs 0081 and 0098): a supervisor cannot unlock a customer whose call they handled, nor
+"""Separation of duties (fix round 2): a supervisor cannot unlock a customer whose call they handled, nor
 score a call they handled. "Handled" is any escalation row of the call the user ever owned, by accept or by take-over,
 so a taker taken over in turn still counts. Call-state holds the record; a lookup it cannot make refuses."""
 from tests.test_callstate import verify, worker
@@ -232,7 +232,7 @@ def test_a_forget_erases_the_tries_so_a_missed_try_binds_no_more(tmp_path, monke
     call = locked_out_call(w)
     forget_c1001(w)
     assert tried(w, call["call_id"]) == []
-    assert unlock(w, "sue").json() == {"unlocked": True}  # the tries went with the customer (ADR 0081)
+    assert unlock(w, "sue").json() == {"unlocked": True}  # the tries went with the customer
 
 
 def test_a_forget_leaves_the_verified_call_binding(tmp_path, monkeypatch):

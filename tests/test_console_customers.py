@@ -349,7 +349,7 @@ def test_no_id_in_any_log_record_through_the_real_client(tmp_path, caplog, reque
     assert CID not in caplog.text
 
 
-# ---- separation of duties (ADR 0081): call-state refuses a supervisor who handled the customer's call ---------------
+# ---- separation of duties: call-state refuses a supervisor who handled the customer's call ---------------
 def test_the_console_names_its_supervisor_to_call_state(tmp_path):
     seen = []
 
@@ -380,7 +380,7 @@ def test_resolve_is_for_audit_readers_and_audited_without_the_answer(tmp_path):
     e.cs.known_ids = {CID}
     ref = fake_ref(CID)
     assert resolve(e.agent, ref).status_code == 403
-    for c in (e.sup, e.admin, e.su):  # admin holds audit.read since ADR 0157
+    for c in (e.sup, e.admin, e.su):  # admin holds audit.read
         r = resolve(c, ref)
         assert r.status_code == 200 and r.json() == {"ref": ref, "customer_id": CID, "display_name": "Demo Person", "status": "active"}
     got = rows(e, "customer.resolve")

@@ -219,7 +219,7 @@ class LiveKitDispatcher:
 
     def create_room(self, room, empty_timeout):
         """Create (or update) a room with its own empty timeout. A chat's room has only the agent, which LiveKit does not
-        count as a participant, so the server default (300 s from creation) would close a live chat (ADR 0151)."""
+        count as a participant, so the server default (300 s from creation) would close a live chat."""
         self._run(lambda lk: lk.room.create_room(api.CreateRoomRequest(name=room, empty_timeout=empty_timeout)))
 
     def delete_room(self, room):
@@ -880,7 +880,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     max_seconds = env_setting("CALL_MAX_SECONDS", "1800", float, 0)
     max_clients = env_setting("CALL_LIMIT_MAX_CLIENTS", "10000", int, 1)
     per_client = env_setting("MAX_CALLS_PER_CLIENT", "3", int, 1)
-    per_peer = env_setting("MAX_CALLS_PER_PEER", "3", int, 1)  # live calls per customer-gateway peer (ADR 0097)
+    per_peer = env_setting("MAX_CALLS_PER_PEER", "3", int, 1)  # live calls per customer-gateway peer
     escalations_per_hour = env_setting("ESCALATIONS_PER_PEER_HOUR", "10", int, 1)  # new escalations per peer per hour; sized for a shared (NAT) address
     escalations_global = env_setting("ESCALATIONS_GLOBAL_HOUR", "120", int, 1)  # new escalations per hour across everyone: the ceiling
     token_ttl = env_setting("CALL_TOKEN_TTL", "600", float, 60, 3600)
@@ -924,7 +924,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                              max_per_peer=per_peer, escalations_per_hour=escalations_per_hour,
                                              escalations_global_hour=escalations_global)
     # the customer gateway names its real client in X-Synapse-Peer; only a request carrying this shared token is believed. It
-    # reaches call-state as `browser` (no client certificate, compose.demo-mtls.yaml), so mTLS cannot tell it apart (ADR 0097)
+    # reaches call-state as `browser` (no client certificate, compose.demo-mtls.yaml), so mTLS cannot tell it apart
     peer_want = None
     if peer_file := os.environ.get("CUSTOMER_PEER_TOKEN_FILE", ""):
         try:
@@ -2283,7 +2283,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def forget_customer(cid):
         """Memory first, then the voiceprint (the caller's way back in): a failure leaves everything after it in place.
         Every step is idempotent, so a retry repeats only what remains. Returns the answer and the audit reason."""
-        with lock:  # first, and kept on a partial: a summary in flight on a live call of this customer must not land after it (ADR 0083)
+        with lock:  # first, and kept on a partial: a summary in flight on a live call of this customer must not land after it
             for live in [c["id"] for c in calls.values() if c["customer_id"] == cid and c["state"] != "ended"]:
                 with mutate(live) as c:
                     c["record"].summary, c["record"].recall, c["summary_off"] = "", [], True  # stored: a restart keeps the fence
@@ -2304,7 +2304,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 return {"done": False, "remaining": ["voiceprint"]}, "partial: voiceprint"
             revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
             bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
-            bank.execute("DELETE FROM call_tries WHERE customer_id=?", (cid,))  # the ids a call typed and missed (ADR 0081)
+            bank.execute("DELETE FROM call_tries WHERE customer_id=?", (cid,))  # the ids a call typed and missed
             with store.tx():  # the mapping goes last: rows holding the old ref no longer lead here; the bank row gets a fresh ref
                 refs.erase(bank, cid)
         held = " and ".join(n for n, had in (("memory", deleted), ("voiceprint", had_voiceprint)) if had) or "nothing held"
@@ -2335,7 +2335,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return {"id": None, "customer_id": None}, "unknown"
 
     def not_own_customer(request, customer_id, user, action):
-        """Separation of duties (ADR 0081): the console names its supervisor, and one who ever owned an escalation of a call
+        """Separation of duties: the console names its supervisor, and one who ever owned an escalation of a call
         verified as this customer cannot lift its lock. The retention identity names nobody. A lookup that fails refuses."""
         peer = request.scope.get("state", {}).get("peer")
         if not user:
@@ -2487,7 +2487,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call["customer_id"]:  # kept after hang-up so the summary can still be saved
                 out["customer_id"] = call["customer_id"]
                 # the memory service's episode row, from the record's code-written fields; present before the end too,
-                # since the worker's hang-up save can reach memory before the call is marked ended (ADR 0100)
+                # since the worker's hang-up save can reach memory before the call is marked ended
                 rec = call["record"]
                 out["episode"] = {"intent": rec.intent, "done": rec.done, "pending": rec.pending, "hops": rec.hops,
                                   **({"ended_reason": call["ended_reason"]} if call.get("ended_reason") else {})}
@@ -2539,7 +2539,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if agent is not None:  # after the lock is committed: an engine failure never undoes it
                 try:
                     m = eng.trigger(call_id, agent, "ai_flag", "guard_flag", kind=escalation_kind(call_id),  # a repeat on an open escalation adds none (engine R18)
-                                    admit=lambda: limiter.admit_escalation(call_id, clock()) is None)  # counted like every trigger (ADR 0097)
+                                    admit=lambda: limiter.admit_escalation(call_id, clock()) is None)  # counted like every trigger
                     if m.eid is None:
                         capped_row(call_id)
                     with mutate(call_id) as call:  # the once-per-call mark only after the engine took it: a failure is retried by the next flag
@@ -3006,7 +3006,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if c["state"] == "ended":  # one end per call: the first reason stands and a later end changes nothing
                 return {"state": "ended"}
             c["state"], c["ended_reason"], c["ended_at"] = "ended", reason, time.time()
-            c["record"].summary, c["record"].recall = "", []  # nothing reads them after the end: the stored row never keeps them (ADR 0083)
+            c["record"].summary, c["record"].recall = "", []  # nothing reads them after the end: the stored row never keeps them
             c.pop("chat_expect", None)
             with raw_lock:
                 for k in [k for k in chat_raw if k[0] == call["id"]]:  # a secret never outlives its call
@@ -3053,7 +3053,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 for agent, trig, why, *attach in fire:
                     try:
                         m = eng.trigger(call_id, agent, trig, why, kind=escalation_kind(call_id), **({"attachment": attach[0]} if attach else {}),
-                                        admit=lambda: limiter.admit_escalation(call_id, clock()) is None)  # capped per peer like /escalate (ADR 0097)
+                                        admit=lambda: limiter.admit_escalation(call_id, clock()) is None)  # capped per peer like /escalate
                         if m.eid is None:
                             capped_row(call_id)
                     except Exception as e:
@@ -3200,7 +3200,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.post("/calls/{call_id}/token")
     def caller_token(call_id: str, _gate=caller_gate("call.token_refresh")):
         """A fresh room token for the caller of a live voice call: the identity and grants POST /calls gave. Nothing on the
-        call changes and the limiter is not touched, so a rejoin is never a second live call (ADR 0096)."""
+        call changes and the limiter is not touched, so a rejoin is never a second live call."""
         reap()  # a call whose unjoined token life has passed ends here, not after one more token
         with lock:
             call = calls.get(call_id)

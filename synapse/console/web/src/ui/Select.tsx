@@ -19,7 +19,7 @@ interface SelectProps {
   readonly 'aria-label'?: string;
   readonly 'aria-describedby'?: string | undefined;
   readonly 'aria-invalid'?: true | undefined;
-  /** Locked (read-only, ADR 0084): a focusable trigger that says why through aria-describedby. The list never mounts. */
+  /** Locked (read-only): a focusable trigger that says why through aria-describedby. The list never mounts. */
   readonly 'aria-disabled'?: true;
   /** Not focusable at all. Prefer a lock with a reason. */
   readonly disabled?: boolean;

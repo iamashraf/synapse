@@ -108,7 +108,7 @@ class Presence:
     wrapup_extended: bool
     left_at: float | None = None  # a desk page said it was closing; a beat from another page clears it
     left_pages: tuple[str, ...] = ()  # the ids of the pages that left (newest 8): their late beats do not count
-    wrapup_expired: str | None = None  # the eid whose wrap-up ran out unsaved: a late save may still record its disposition (ADR 0090)
+    wrapup_expired: str | None = None  # the eid whose wrap-up ran out unsaved: a late save may still record its disposition
 
 
 @dataclass(frozen=True)

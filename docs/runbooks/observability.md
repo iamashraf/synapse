@@ -1,6 +1,6 @@
 # Observability runbook: OpenTelemetry endpoints and masking
 
-With telemetry on, every Synapse service sends spans, metrics and logs to `otel-collector` (ADR 0130). It is off by default. This path is for operators and on-call tools. Langfuse keeps its own path and its own masking (ADR 0013).
+With telemetry on, every Synapse service sends spans, metrics and logs to `otel-collector`. It is off by default. This path is for operators and on-call tools. Langfuse keeps its own path and its own masking.
 
 ## Start it: the owner's approval first
 

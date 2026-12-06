@@ -260,7 +260,7 @@ def router(ctx: Ctx) -> APIRouter:
 
     @r.put("/calls/{call_id}/summary", status_code=204)
     def summary(call_id: str, body: SummaryBody, x_caller_sid: str = Header(""), _gate=ctx.gate("call.summary_write")):  # the gate checks the worker token
-        """The worker's summary of the call so far, for the next handoff note (ADR 0083). Model output: masked before it is
+        """The worker's summary of the call so far, for the next handoff note. Model output: masked before it is
         stored, refused when the guard flags it, and the answer never depends on the account. No audit row and no event."""
         if not summaries.admit(call_id, ctx.clock()):
             raise busy
@@ -283,7 +283,7 @@ def router(ctx: Ctx) -> APIRouter:
     @r.put("/calls/{call_id}/recall", status_code=204)
     def recall(call_id: str, body: RecallBody, x_caller_sid: str = Header(""), _gate=ctx.gate("call.recall_write")):
         """Memory of earlier calls, fetched once when the caller reached the recall tier, so every agent after a handoff or a
-        resume reads the same lines (ADR 0100). Stored data, never instructions: each line is masked and cut, a flagged line
+        resume reads the same lines. Stored data, never instructions: each line is masked and cut, a flagged line
         is dropped. The same clears and fence as the summary."""
         with ctx.mutate(call_id) as call:
             if call.get("channel") != "chat":

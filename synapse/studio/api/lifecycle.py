@@ -1,6 +1,6 @@
 """Lifecycle routes (plan 2026-11-28): create, test, publish, gate, promote to test and to live, roll back, retire, disable,
 kill switch, history, approve. One admin may do every step of a low-risk change; a high-risk one also needs a second
-admin's approval (ADR 0156). The controls are the gate, the test step, step-up on every live change, hash binding and the
+admin's approval. The controls are the gate, the test step, step-up on every live change, hash binding and the
 audit rows ops writes. Each handler asks the policy once, with the facts it
 read, before any change and before any 404: a caller who may not read gets 403, never a hint that a name exists.
 Reply is imported inside each handler because routes.py imports this module while it is still being defined."""

@@ -1,4 +1,4 @@
-"""Tags on upload (K2, ADR 0111): an upload may carry tags from the closed set, so a tagged search (Products and loans) finds it."""
+"""Tags on upload (K2): an upload may carry tags from the closed set, so a tagged search (Products and loans) finds it."""
 import pytest
 from test_knowledge_documents import GOOD, b64, build
 

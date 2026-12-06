@@ -1,4 +1,4 @@
-"""A studio version promoted to live reaches callers (ADR 0155): the studio publishes a signed bundle after every operation,
+"""A studio version promoted to live reaches callers: the studio publishes a signed bundle after every operation,
 call-state verifies it read-only with its own key ring, resolves studio lines before flows/, and pins the version per call.
 Driven through the real studio HTTP routes, the real reconcile and call-state's real POST /calls."""
 import json

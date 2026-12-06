@@ -30,7 +30,7 @@ ESCALATION_WINDOW = 3600.0  # the escalation cap counts per hour
 class InMemoryCallLimiter:
     """Per-client sliding-window rate limit and live-call cap, plus a global live-call cap. Single process only.
 
-    A call admitted with a peer key (the customer gateway's real client, keyed and hashed by call-state, ADR 0097) also counts
+    A call admitted with a peer key (the customer gateway's real client, keyed and hashed by call-state) also counts
     against that peer's live-call cap, and the peer's new escalations are capped per sliding hour. A call with no peer key
     counts its escalations on its own: its client may be the gateway, which everyone shares. Every new escalation also
     counts against one global ceiling per sliding hour, across all peers and calls, so callers with no peer key (or many

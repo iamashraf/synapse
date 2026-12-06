@@ -248,7 +248,7 @@ async def _fault_attempt(deps, session) -> None:
             return
     fault.retry = None
     if speak_answer(deps, session, answer, only=True) or ("eid" in answer and answer["eid"] is None):  # never "I'll keep helping"
-        _spend(deps)  # nobody free, outside hours or the cap (ADR 0097): never retried, never asked around
+        _spend(deps)  # nobody free, outside hours or the cap: never retried, never asked around
         fault_again(deps, session)
 
 

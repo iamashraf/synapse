@@ -108,7 +108,7 @@ def test_aside_is_the_desks_only(s):
     s.answer = lambda req: httpx.Response(200, json={"aside": None})
     assert s.env.agent.get("/api/agent/aside", headers=s.env.agent.h).json() == {"aside": None}
     assert s.seen[0][:2] == ("GET", "/staff/escalations/aside") and s.seen[0][2]["x-staff-role"] == "agent"  # the desk's own role, for call-state's audit rows; only "supervisor" unlocks a supervisor route
-    assert s.env.admin.get("/api/agent/aside", headers=s.env.admin.h).status_code == 403  # a supervisor holds desk.handle (ADR 0098)
+    assert s.env.admin.get("/api/agent/aside", headers=s.env.admin.h).status_code == 403  # a supervisor holds desk.handle
     assert len(s.seen) == 1
 
 

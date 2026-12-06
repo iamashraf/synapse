@@ -1,4 +1,4 @@
-"""Recall (ADR 0100) across front door -> lost_card -> front door, the demo it-remembers-you sequence. The recall section
+"""Recall across front door -> lost_card -> front door, the demo it-remembers-you sequence. The recall section
 has one source, the per-turn instructions: every request after the recall tier carries it exactly once, and no handoff
 note carries a stale copy."""
 import asyncio

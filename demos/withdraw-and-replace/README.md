@@ -6,7 +6,7 @@ An admin uploads the second edition of a guide and approves it as a replacement 
 
 ## Current product
 
-Written against the current product (ADR 0112 editions, ADR 0078 withdraw). The plan's 1:30 is too short for four seats; the estimate here is about 3 minutes. Edition one is uploaded and approved off camera through the console API as the story's starting state.
+Written against the current product. The plan's 1:30 is too short for four seats; the estimate here is about 3 minutes. Edition one is uploaded and approved off camera through the console API as the story's starting state.
 
 ## What it shows
 

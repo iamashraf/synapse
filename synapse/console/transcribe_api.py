@@ -1,7 +1,7 @@
 """POST /api/studio/chat/transcribe: builder-chat voice input. Admin only (studio.chat), CSRF, 20 a minute per session.
 
 The browser sends 16 kHz mono 16-bit PCM WAV (0.3 to 30 s) as base64 JSON. The console sends it to the local Whisper
-(ADR 0009: no cloud speech) and answers the masked text. The text only fills the admin's message box: sending it is the normal
+(no cloud speech) and answers the masked text. The text only fills the admin's message box: sending it is the normal
 message route with its own checks. Audio stays in memory for this request. 30 s of WAV stays under the 1 MB upload spool in
 mlx_audio, so Whisper does not spill it to a temp file either. Audit rows and logs never carry audio or text."""
 import array

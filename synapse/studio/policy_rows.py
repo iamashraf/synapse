@@ -29,7 +29,7 @@ STUDIO_RULES: tuple[Rule, ...] = (
     _staff("P54", {"studio.approve"}, {A}, "stepup_fresh"),
     _staff("P54R", {"studio.reject"}, {A, D, S}, "stepup_fresh", "reason_code_valid"),  # the designer or a supervisor discards a candidate (owner 2026-11-29)
     Rule("P55", F({"studio.cosign"}), listeners=INTERNAL, identities=F({"owner-cli"})),
-    _staff("P56", {"studio.activate"}, {A, D}, "stepup_fresh"),  # the flow designer publishes (ADR 0156 amendment, 0157)
+    _staff("P56", {"studio.activate"}, {A, D}, "stepup_fresh"),  # the flow designer publishes
     _staff("P57", {"studio.retire"}, {A}, "stepup_fresh", "reason_code_valid"),
     _staff("P57R", {"studio.rollback"}, {A, D}, "stepup_fresh"),  # and rolls back
     _staff("P58", {"studio.disable"}, {A, S}, "stepup_fresh", "reason_code_valid"),

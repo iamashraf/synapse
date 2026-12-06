@@ -1,6 +1,6 @@
 // Demo regate-on-another-model (EV02): the ACTIVE prompt is graded again on a different model before that model may serve its agent.
 // Narrated, one seat: `operator`, a terminal drawn as a plain page (e2e/demo/term.mjs). Storyboard: demos/regate-on-another-model/README.md.
-// Written against the CURRENT product (ADR 0069): `python -m synapse.evals.regate <agent> --provider <entry> --held-out pass|fail --red-team pass|fail`.
+// Written against the CURRENT product: `python -m synapse.evals.regate <agent> --provider <entry> --held-out pass|fail --red-team pass|fail`.
 // The plan's "credit, owner" is stale for the local profile: with SYNAPSE_MODEL_PROFILE=local the subject is ollama-t2 (llama3.1:8b) and the judge is
 // ollama-t3 (gpt-oss:20b), both on this Mac, so no Claude credit is spent. What it needs is Ollama running with both models pulled, and no live call
 // (the 13 GB judge model is batch only; deploy/providers.local.toml).

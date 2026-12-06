@@ -1,4 +1,4 @@
-"""The operators' OpenTelemetry path (ADR 0130): what may leave, and the request, client, log and GenAI signals."""
+"""The operators' OpenTelemetry path: what may leave, and the request, client, log and GenAI signals."""
 import asyncio
 import logging
 import os

@@ -64,9 +64,9 @@ LOCK_WAIT = 5.0  # seconds a statement waits for another connection's lock
 CLEAR_DEADLINE = 30.0  # seconds the one-time clear may take at startup; past it, the service starts and the next start retries
 log = logging.getLogger("synapse.memory")
 
-# episodic and semantic memory (ADR 0100)
+# episodic and semantic memory
 FACT_MAX, FACTS_PER_CUSTOMER, RECALL_FACTS, RECALL_EPISODES, RECALL_ITEMS, RECALL_ITEM_MAX = 200, 50, 10, 5, 12, 300
-FACT_TTL = timedelta(days=90)  # from the fact's last write: an update resets it (ADR 0102)
+FACT_TTL = timedelta(days=90)  # from the fact's last write: an update resets it
 MAX_TRIES = 3
 LEASE = timedelta(minutes=10)  # longer than one extraction (two model tries); a dead worker's job is claimed again after it
 # cosine scores of bge-small-en-v1.5, set by tests/test_memory_calibration.py (40 labelled pairs, 5 queries)
@@ -122,7 +122,7 @@ JOB_TOKEN_MIN = 32  # as the staff token (synapse/callstate/staff_auth.py)
 
 
 def read_job_token() -> str | None:
-    """MEMORY_JOB_TOKEN_FILE through the secrets reader (ADR 0110). Unset, unusable, or shorter than JOB_TOKEN_MIN: None, so
+    """MEMORY_JOB_TOKEN_FILE through the secrets reader. Unset, unusable, or shorter than JOB_TOKEN_MIN: None, so
     the job routes answer 503 and the extractor stays off; calls are unaffected. Logs the variable and why, never a value."""
     try:
         token = secret_from_env("MEMORY_JOB_TOKEN", required=False)
@@ -159,7 +159,7 @@ def _fts_query(q: str) -> str:
 
 
 def _clear_freed_text(db: sqlite3.Connection, ts: str) -> None:
-    """Once per database (ADR 0076): turn on the FTS5 secure-delete option, then clear what older builds' deletes left.
+    """Once per database: turn on the FTS5 secure-delete option, then clear what older builds' deletes left.
     They freed pages without zeroing them and kept FTS5 segments, so forgotten text was still in the file.
     `rebuild` rewrites the index from live rows; VACUUM rewrites the file. A lock, a full disk or the deadline rolls back
     and leaves the marker unset: the service starts and the next start retries. Logs counts only."""
@@ -305,7 +305,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
             log.warning("memory vacuum not done (%s): retried at the next erasure or sweep", getattr(e, "sqlite_errorname", "error"))
 
     def erase(cust, action: str) -> int:
-        """Every layer of one customer (ADR 0076), under the caller's lock. The tombstone and the job deletion commit first,
+        """Every layer of one customer, under the caller's lock. The tombstone and the job deletion commit first,
         so no late job can land while the rest runs. Then each mapped Mem0 point, then delete_all for any point the map
         lost (the store purges Mem0's history after each), then the rows here. The count is rows and facts, not jobs (a
         job points at a transcript counted already). Then the 1-hour fence and one audit row (`action`, the customer and the
@@ -327,7 +327,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
         return n
 
     def sweep() -> int:
-        """Facts past their 90 days (ADR 0102): at startup and every 24 hours (__main__). Ids from the map, never a scan of
+        """Facts past their 90 days: at startup and every 24 hours (__main__). Ids from the map, never a scan of
         Mem0; one audit row with the count, no ids. Recall and claim already skip an expired fact, so the sweep's lag
         only delays the bytes going. The tombstone is never touched."""
         with lock:
@@ -356,7 +356,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                 n = ro.execute("SELECT count(*) FROM fact_map").fetchone()[0]
         except sqlite3.OperationalError:
             n = None
-        return {"status": "ok", "facts": n}  # alert over 15,000: Qdrant local keeps every point in memory (ADR 0100)
+        return {"status": "ok", "facts": n}  # alert over 15,000: Qdrant local keeps every point in memory
 
     @app.post("/calls/{call_id}/memory")
     def save(call_id: str, body: SaveBody, authorization: str = Header(""), x_caller_sid: str = Header("")):
@@ -475,7 +475,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
 
     @app.post("/jobs/{call_id}/result")
     def job_result(call_id: str, body: ResultBody, authorization: str = Header("")):
-        """The extractor's operations, re-masked and screened here, then the owner, tier and duplicate rules (ADR 0100).
+        """The extractor's operations, re-masked and screened here, then the owner, tier and duplicate rules.
         A dropped op is counted, never explained: the reply says nothing about other customers' facts."""
         job_auth(authorization)
         applied = dropped = 0
@@ -510,7 +510,7 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
                 if same and same[0] != op.id:  # the customer already has this fact
                     if op.op == "update":  # the updated fact now says what another one does: one copy stays
                         drop_facts([op.id])
-                    if owned(same[0]):  # restated by a call that may change it: its 90 days start again (ADR 0102)
+                    if owned(same[0]):  # restated by a call that may change it: its 90 days start again
                         db.execute("UPDATE fact_map SET ts=?, expires_at=? WHERE mem0_id=?", (ts, expires, same[0]))
                         db.commit()
                     audit({"action": "memory.dup", "call_id": call_id})

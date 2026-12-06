@@ -66,7 +66,7 @@ Counts: VERIFIED LIVE 18, UNVERIFIED 20, NOT BUILT 2 (total 40).
 | 34 | Image hygiene (rmi by tag, no prune) | `podman images` | Only keep-set remains | VERIFIED LIVE (merge-deploy-round8) |
 | 35 | `stack.sh reset` and `down` guards | `stack.sh` | Langfuse volumes untouched | UNVERIFIED (tests only) |
 | 36 | Langfuse tenant teardown, retention, disk alerts | `stack.sh` | n/a | NOT BUILT |
-| 37 | Voiceprint auth | Voice call, `synapse/voiceprint` | Voice match gives `voice_verified` | UNVERIFIED (built: ADRs 0065, 0066, 0082) |
+| 37 | Voiceprint auth | Voice call, `synapse/voiceprint` | Voice match gives `voice_verified` | UNVERIFIED (built) |
 | 38 | Observer grader and GEPA loop | Observer: `python -m synapse.control`, compose profile `observer`. Loop: `python -m synapse.loop` | Signals written; a candidate prompt proposed | UNVERIFIED (built; neither is started by `stack.sh up`) |
 | 39 | LangGraph parity run | `scripts/parity_live.sh` | Same steps | UNVERIFIED |
-| 40 | MoQ transport | n/a | n/a | NOT BUILT (ADR 0011) |
+| 40 | MoQ transport | n/a | n/a | NOT BUILT |

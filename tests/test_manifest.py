@@ -263,7 +263,7 @@ def test_fetch_honours_a_per_entry_limit_end_to_end(tmp_path, monkeypatch):
 
 
 def test_only_the_two_held_images_may_stay_unapproved_and_only_without_all(tmp_path):
-    """ADR 0130: otel-collector and jaeger may wait for the owner without blocking `stack.sh up`; `--all` (stack.sh otel)
+    """otel-collector and jaeger may wait for the owner without blocking `stack.sh up`; `--all` (stack.sh otel)
     refuses them. Nothing else has a bypass: not a profile key, not another name, not a [[file]] with a held name."""
     m = tmp_path / "m.toml"
     held = '[[image]]\nname="otel-collector"\nref="x@sha256:1"\napproved=false\n[[image]]\nname="jaeger"\nref="y@sha256:2"\napproved=false\n'

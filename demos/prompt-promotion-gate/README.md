@@ -22,7 +22,7 @@ It reuses the old j8 pattern (owner-accepted 2026-11-27): a Playwright spec draw
 |---|---|---|---|
 | 1 The candidate | `diff prompts/front_door/v007.md prompts/front_door/v008.md` | Four added lines about how to sound (`> Sound calm. ...`) | EV4 |
 | 1 | `sed` of the frozen blocks of v008 | Two `<!-- frozen -->` blocks: the keypad rule, no bank tools | EV4 |
-| 1 | `add_candidate` with a frozen line edited, on a temp copy of `prompts/` | `ValueError: front_door: candidate changes the frozen sections of v007`; note "no model request" | EV4 (ADR 0044) |
+| 1 | `add_candidate` with a frozen line edited, on a temp copy of `prompts/` | `ValueError: front_door: candidate changes the frozen sections of v007`; note "no model request" | EV4 |
 | 2 Measured and tested | Runbook step 1, token count | The recorded count; note `Limit: v007 N x 1.10 = M tokens` | EV4 |
 | 2 | Runbook step 2, `pytest -v ... held_out` and `... red_team` | Each test name and `1 passed` or `1 failed` | EV4, EV1 |
 | 3 The gate decides | Runbook step 3, `python -m synapse.evals.promote front_door v008 --held-out X --red-team Y` | `decision:`, `reason:` lines, `commit subject:` or `no state change` | EV4, EV1 |

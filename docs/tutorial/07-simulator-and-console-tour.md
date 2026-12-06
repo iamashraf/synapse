@@ -38,11 +38,11 @@ The call detail has an Account actions panel. It lists the card acts that ran on
 
 ## Tools
 
-An admin moves a custom tool one step at a time: draft, approved, canary, active. The same admin may do every step (ADR 0154). The canary is the control, and every step writes an audit row. The superuser has no tools permission.
+An admin moves a custom tool one step at a time: draft, approved, canary, active. The same admin may do every step. The canary is the control, and every step writes an audit row. The superuser has no tools permission.
 
 ## Workflows
 
-Workflows (`/workflows`) lists everything the studio holds: tools, guardrails, policies, templates, specialists, flows and line bindings. A draft comes from a Builder chat Accept. Each object moves the same way, and one admin may do every step (ADR 0154):
+Workflows (`/workflows`) lists everything the studio holds: tools, guardrails, policies, templates, specialists, flows and line bindings. A draft comes from a Builder chat Accept. Each object moves the same way, and one admin may do every step:
 
 1. Test the draft. The validators run, and a flow is walked over every edge.
 2. Publish. This makes an immutable version.

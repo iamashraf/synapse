@@ -668,6 +668,28 @@ def test_an_event_waiting_on_a_reply_report_is_not_posted_after_a_fault_handoff(
     asyncio.run(go())
 
 
+def test_a_second_hold_cancelled_while_its_report_waits_still_hands_the_call_to_a_person(clock):
+    """The hold runs on the timer's task; a move re-arms the timer (cancelling that task) while hold_limit is reported."""
+    async def go():
+        e, c = engine()
+        await e.start()
+        e.session.userdata.engine = e
+        gate = asyncio.Event()
+
+        async def flow_hold(reason):
+            await gate.wait()
+        c.flow_hold = flow_hold
+        e.holds = 1
+        e._timer = t = asyncio.create_task(e.hold("graph_mismatch"))
+        await tick()
+        e._arm(e.view)
+        await asyncio.wait([t])
+        assert t.cancelled() and e.session.userdata.fault is not None and e._stopped
+        gate.set()
+        await e.aclose()
+    asyncio.run(go())
+
+
 def test_a_halted_engines_realiser_realises_nothing(tmp_path):
     """A LangGraph run queued before halt() reaches the realiser after it: an end step is not realised."""
     h = harness(tmp_path, start=lambda **k: FrontDoor(step=DOC.steps["front"], **k))

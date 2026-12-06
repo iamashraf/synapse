@@ -273,8 +273,11 @@ class DirectEngine:
             self.session.say(lines.MODEL_TROUBLE)
         else:
             log.warning("call %s: hold_limit, the call goes to a person", self.client.call_id)
-            await asyncio.wait([self._report("hold_limit")], timeout=HOLD_POST_WAIT)  # before the handoff halts the engine
-            start_fault_handoff(self.session.userdata, self.session)
+            try:
+                await asyncio.wait([self._report("hold_limit")], timeout=HOLD_POST_WAIT)  # before the handoff halts the engine
+            finally:  # also when cancelled (a move re-armed the timer task this runs on): the call still goes to a person
+                if not self._stopped:  # unless the call is closing, or this worker is stale
+                    start_fault_handoff(self.session.userdata, self.session)
 
     def _report(self, reason: str) -> asyncio.Task:
         """Tell call-state (fire and forget, bounded): a failure or a False answer never disturbs the call."""

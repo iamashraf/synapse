@@ -157,6 +157,22 @@ def test_the_old_owners_media_event_never_clears_a_take_over_owners_lost_media(t
     assert out["r"].status_code == 409  # the engine checked the owner again in its own transaction
 
 
+def test_a_call_dropped_while_the_staff_list_is_read_is_skipped_not_a_500(tmp_path, monkeypatch):
+    from synapse.callstate import flowstate
+
+    app = make_app(tmp_path)
+    gone, vanished, kept = mk(app)["call_id"], mk(app)["call_id"], mk(app)["call_id"]
+    real = flowstate.due_event
+
+    def due(part, now):  # while the first call is read, a failed dispatch drops it and the next one
+        with app.state.ctx.lock:
+            app.state.calls.pop(gone, None)
+            app.state.calls.pop(vanished, None)
+        return real(part, now)
+    monkeypatch.setattr(flowstate, "due_event", due)
+    assert [c["id"] for c in app.state.ctx.fresh_all()] == [kept]
+
+
 def loop_stays_free(work):
     """A thread holds a lock; `work(reached, lock)` is a coroutine whose code takes that lock once it sets `reached`.
     True when the loop ran another task while the lock was still held, i.e. the lock was waited for off the loop."""

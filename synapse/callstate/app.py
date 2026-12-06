@@ -1639,7 +1639,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         counts, an expired handoff lapses). Any other error rolls everything back; a database error answers 503."""
         nonlocal deferred
         with lock:
-            before = calls[call_id]
+            before = get_call(call_id)  # 404 for a call dropped since the route looked it up
             work, deferred, refusal = copy.deepcopy(before), [], None
             moved.clear()
             try:
@@ -3338,11 +3338,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with mutate(call_id) as c:
                 flow_expire(c)
         with lock:
-            return copy.deepcopy(calls[call_id])
+            return copy.deepcopy(get_call(call_id))  # 404, not KeyError, for a call dropped since the lookup
 
     def fresh_all():
         reap()  # the idle and lapse ends, on a read too: on a quiet stack nothing else would run them
-        live = [fresh(cid) for cid in list(calls)]
+        live = []
+        for cid in list(calls):
+            try:
+                live.append(fresh(cid))
+            except HTTPException:  # dropped since the snapshot (a failed dispatch, a bank reset): not listed
+                pass
         with lock:  # the shared connection: a threadpool reader must not interleave with another
             ended = store.load_ended(200)
         return live + [c for c in ended if c["id"] not in calls]

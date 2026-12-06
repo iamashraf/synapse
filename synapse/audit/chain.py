@@ -48,7 +48,7 @@ def _last_row(path: Path) -> Last | None:
         lines = [x for x in path.read_bytes().split(b"\n") if x]
         d = json.loads(lines[-1])
         return Last(d["seq"], d["mac"], d["kid"], d["action"], d.get("resource"))
-    except (OSError, ValueError, IndexError, KeyError, TypeError):  # damaged: the next segment's link check reports it
+    except (OSError, ValueError, IndexError, KeyError, TypeError, RecursionError):  # damaged: the next segment's link check reports it
         return None
 
 

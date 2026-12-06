@@ -316,6 +316,7 @@ async def entrypoint(ctx: JobContext):
     client.on_fenced = memory.on_fenced = leave
     failures = deps.failures
     lost = relieved = False  # the session closed while a person had the call; then this job left so a new assistant comes
+    told_lost = False  # a lost chat nobody can take: its caller was told and the call is ending (relieve)
     session = None  # set once the caller has joined
     live_sink = None  # set right after session.start: our own synchroniser's text end (live_transcript.install)
     save = None  # set once there is a session to save; a call nobody joined has nothing to save
@@ -520,9 +521,24 @@ async def entrypoint(ctx: JobContext):
         """The session closed while a person had the call, or one may still come (a fault handoff not given up). Once
         neither holds (a hand-back, a lost staff connection, nobody can come), this job leaves the room without ending the
         call: the watcher sees no agent and redispatches one that resumes from the record (no new-call greeting). Until
-        then the job stays: the watcher sends nobody and ends nothing, and the job relays the person's audio events."""
-        nonlocal relieved
-        if lost and not relieved and not deps.fault_hold and not person_has_call(deps) and not person_may_come(deps):
+        then the job stays: the watcher sends nobody and ends nothing, and the job relays the person's audio events.
+        A chat is the exception: its caller never joins the room, so the watcher would never send a new assistant. Its caller
+        reads the honest line (the closed session cannot say it) and the call ends as no_colleague."""
+        nonlocal relieved, told_lost
+        if lost and not relieved and not told_lost and not deps.fault_hold and not person_has_call(deps) and not person_may_come(deps):
+            if channel == "chat":
+                told_lost = True
+                log.warning("call %s: the assistant was lost on a chat and no person can come; ending it", call_id)
+                deps.end_reason = deps.end_reason or "no_colleague"
+                line = deps.lines.FAULT_GAVE_UP if getattr(deps, "staff", None) is not None else deps.lines.FAULT_NO_TEAM
+                try:
+                    transcript.put_nowait(QueuedLine("agent", line, "chat"))
+                except asyncio.QueueFull:
+                    log.warning("call %s: transcript line dropped, the queue is full", call_id)
+                t = asyncio.create_task(hang_up())  # the line reaches the record, then the closed report ends the call
+                background.add(t)
+                t.add_done_callback(background.discard)
+                return
             relieved = True
             log.warning("call %s: the assistant was lost while a person had the call; leaving for a new one", call_id)
             ctx.shutdown("assistant lost")

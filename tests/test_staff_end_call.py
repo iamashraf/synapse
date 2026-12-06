@@ -13,7 +13,7 @@ from livekit.agents import CloseReason
 from session_harness import fake_job_ctx, run_shutdown
 from synapse.callstate.app import create_app
 from synapse.callstate.store import END_REASONS, WORKER_END_REASONS
-from synapse.workers import agent
+from synapse.workers import agent, lines
 from test_callstate_staff_wiring import ORIGIN, Clock, H, peer_client
 from test_reviews import STAFF, act, at_replace
 
@@ -233,7 +233,7 @@ def _error_close(monkeypatch, answer, *, then=lambda deps: None, **kw):
 
     async def escalate(trigger, reason, attachment=None):
         asked.append((trigger, reason))
-        return answer
+        return answer.pop(0) if isinstance(answer, list) else answer  # a list: one answer per escalation, in order
 
     async def settle():
         for _ in range(20):
@@ -279,3 +279,43 @@ def test_a_chat_whose_session_failed_goes_to_a_person_again_at_the_hand_back(mon
     ctx, asked = _error_close(monkeypatch, QUEUED, then=took_then_handed_back,
                               metadata={"call_id": "c1", "worker_token": "t", "channel": "chat"})
     assert asked == [("ai_flag", "cannot_help")] * 2 and ctx.after_close is None and ctx.shutdown_reason is None
+
+
+# --- a chat whose session failed and that no person can take: nobody joins a chat's room, so the watcher never sends a new
+# assistant. Leaving would strand the caller until the idle reap: they get the honest line and the call ends (no_colleague)
+
+CHAT = {"call_id": "c1", "worker_token": "t", "channel": "chat"}
+
+
+def _ended_honestly(ctx, line):
+    assert ctx.lines[-1] == ("agent", line, "chat")  # the chat page shows it: the session that would say it is closed
+    assert ctx.closed_reason == "no_colleague"
+
+
+def test_a_chat_whose_session_failed_with_nobody_able_to_come_is_told_and_ended(monkeypatch):
+    ctx, asked = _error_close(monkeypatch, NOBODY, metadata=CHAT)
+    assert asked == [("ai_flag", "cannot_help")]
+    _ended_honestly(ctx, lines.CHAT.FAULT_GAVE_UP)
+
+
+def test_a_chat_whose_session_failed_is_told_and_ended_when_nobody_can_come_after_the_hand_back(monkeypatch):
+    def took_then_handed_back(deps):
+        deps.pump.on_mode("passive")
+        deps.pump.on_mode("active")  # a person again (QUEUED was the first answer); this time nobody can come
+    ctx, asked = _error_close(monkeypatch, [QUEUED, NOBODY], then=took_then_handed_back, metadata=CHAT)
+    assert asked == [("ai_flag", "cannot_help")] * 2 and ctx.after_close is None
+    _ended_honestly(ctx, lines.CHAT.FAULT_GAVE_UP)
+
+
+def test_a_chat_whose_session_failed_without_humans_is_told_and_ended(monkeypatch):
+    monkeypatch.delenv("ESCALATION_HUMANS", raising=False)
+    ctx = fake_job_ctx(monkeypatch, metadata=CHAT)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        ctx.session.handlers["close"](SimpleNamespace(reason=CloseReason.ERROR))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    _ended_honestly(ctx, lines.CHAT.FAULT_NO_TEAM)

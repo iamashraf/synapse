@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { isApiError, request } from '@/api';
 import { rememberUsername } from '@/auth';
-import { Banner, Button, Field, Icon, Input, useRouter } from '@/ui';
+import { Banner, Button, Field, Icon, Input, PasswordRules, useRouter } from '@/ui';
 import { formatInviteCode } from './inviteCode';
 import { messages } from './messages';
-import { PasswordRules } from './PasswordRules';
 import { activateEndpoint } from './queries';
-import { isReason, type Reason } from './rules';
+import { checkPassword, isReason, reasons, type Reason } from './rules';
 import { installActivateFixtures } from './fixtureApi';
 import './ActivateScreen.css';
 
@@ -169,7 +168,7 @@ export default function ActivateScreen() {
               {messages.show}
             </Button>
           </div>
-          <PasswordRules username={username} password={password} failed={failure?.kind === 'weak' ? failure.reasons : []} />
+          <PasswordRules className="act-rules" reasons={reasons} met={checkPassword(username, password)} failed={failure?.kind === 'weak' ? failure.reasons : []} messages={messages} />
           <div className="act-foot">
             <Button type="submit" variant="primary" loading={busy}>{messages.submit}</Button>
           </div>

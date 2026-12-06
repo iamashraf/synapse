@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, request, type Heartbeat } from '@/api';
 
@@ -129,14 +129,4 @@ export function useLeaving(on: boolean): void {
     window.addEventListener('pagehide', leave);
     return () => { window.removeEventListener('pagehide', leave); };
   }, [on]);
-}
-
-/** Epoch ms, refreshed every second, for the offer countdown. */
-export function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => { setNow(Date.now()); }, 1000);
-    return () => { clearInterval(timer); };
-  }, []);
-  return now;
 }

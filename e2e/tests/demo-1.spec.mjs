@@ -34,7 +34,7 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
   const abort = new AbortController();
   const events = [];
   try {
-    await test.step('1 sign in on the console (plain HTTP on loopback; the page has no banner for it, see DEMO-1-ASSUMPTIONS.md)', async () => {
+    await test.step('1 sign in on the console (plain HTTP on loopback; the page has no banner for it)', async () => {
       await page.goto(CONSOLE); // timeouts: Playwright's 30 s action default on each line below
       // data-testid hooks (console-screens 48f1f97) first, the visible labels as the fallback for a console build without them
       const field = (testId, label) => page.getByTestId(testId).or(page.getByLabel(label));

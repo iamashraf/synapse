@@ -4,14 +4,10 @@ import stat
 import subprocess
 from pathlib import Path
 
+from test_stack_console import fn_of
+
 STACK = Path(__file__).resolve().parents[1] / "scripts" / "stack.sh"
 KEY = "k" * 64 + "\n"
-
-
-def fn_of(name):
-    text = STACK.read_text()
-    start = text.index(f"{name}() {{")
-    return text[start:text.index("\n}\n", start) + 3]
 
 
 def run(root):

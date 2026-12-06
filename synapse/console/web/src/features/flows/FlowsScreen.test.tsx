@@ -81,20 +81,6 @@ describe('flows list', () => {
     expect(screen.queryByRole('table', { name: 'Versions of card-lost' })).toBeNull();
   });
 
-  it('has no New draft control for a supervisor, a disabled one with a reason for an admin', async () => {
-    setFixtureUser('supervisor');
-    const view = renderApp('/flows');
-    await cardLost();
-    expect(screen.queryByRole('button', { name: 'New draft' })).toBeNull();
-    view.unmount();
-
-    setFixtureUser('admin');
-    renderApp('/flows');
-    const draft = await screen.findByRole('button', { name: 'New draft' });
-    expect(draft.getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByText('Opens in the editor')).toBeTruthy();
-  });
-
   it('gives a role without flows.read the forbidden screen and loads no data', async () => {
     renderApp('/flows');
     expect(await screen.findByText('Not available')).toBeTruthy();

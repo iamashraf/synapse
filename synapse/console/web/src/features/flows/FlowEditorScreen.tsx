@@ -1,12 +1,12 @@
 import { useId, useState } from 'react';
 import { isApiError, type FlowVersionInfo } from '@/api';
 import { roleName, rolesFor, useCan, useMe } from '@/auth';
-import { Button, tabId, ConfirmDialog, EmptyState, ErrorState, ForbiddenNotice, Icon, Link, Pill, TabBar, Select, SkeletonRows, Tooltip, flowStateLabel, formatVersion, useParams, useRouter } from '@/ui';
+import { Button, tabId, ConfirmDialog, EmptyState, ErrorState, ForbiddenNotice, Icon, Link, Pill, TabBar, Select, SkeletonRows, Tooltip, flowStateLabel, formatVersion, shortSha, useParams, useRouter } from '@/ui';
 import { PublishControls } from './components/PublishControls';
 import { VersionsView } from './components/VersionsView';
 import type { EditorView } from './editor/EditorBar';
 import { FlowEditable } from './editor/FlowEditable';
-import { newestFirst, savedWhen, shortSha, stateTone } from './format';
+import { newestFirst, savedWhen, stateTone } from './format';
 import { messages } from './messages';
 import { useFlows } from './queries';
 import './FlowEditorScreen.css';

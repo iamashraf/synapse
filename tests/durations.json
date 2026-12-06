@@ -317,8 +317,6 @@
 "tests/test_policy_rules.py": 1.5,
 "tests/test_policy_service.py": 0.2,
 "tests/test_preflight.py": 10.1,
-"tests/test_preflight_demo2.py": 0.2,
-"tests/test_preflight_demo3.py": 14.4,
 "tests/test_products_loans_handoff.py": 0.5,
 "tests/test_promote.py": 0.6,
 "tests/test_prompt_caching.py": 0.9,

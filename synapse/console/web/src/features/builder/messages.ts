@@ -65,7 +65,6 @@ export const messages = {
   added: 'Added',
   was: 'Was',
   now: 'Now',
-  noValue: 'nothing',
   walk: (covered: number, all: number) => `Walk-through: ${String(covered)} of ${String(all)} paths covered.`,
   walkProblems: (n: number) => (n === 1 ? '1 problem found in the walk-through.' : `${String(n)} problems found in the walk-through.`),
   issuesTitle: 'Why this is not valid',

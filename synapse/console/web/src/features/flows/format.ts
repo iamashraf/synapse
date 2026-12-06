@@ -15,8 +15,6 @@ export function savedWhen(iso: string, now: number = Date.now()): string {
   return seconds < 86400 ? messages.editor.bar.ago(formatDurationWords(seconds)) : formatDate(at);
 }
 
-export const shortSha = (sha: string): string => sha.slice(0, 8);
-
 export const stateTone: Readonly<Record<FlowState, Tone>> = {
   active: 'verified',
   candidate: 'unverified',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatDateTime } from '@/ui';
-import { formatWhen, newestFirst, savedWhen, shortSha } from './format';
+import { formatWhen, newestFirst, savedWhen } from './format';
 
 describe('flows format', () => {
   it('writes times in the viewer\'s zone', () => {
@@ -14,9 +14,6 @@ describe('flows format', () => {
     expect(savedWhen('2026-11-08T09:08:00Z', now)).toBe('2 min ago');
     expect(savedWhen('2026-11-06T09:00:00Z', now)).toBe('6 Nov 2026');
     expect(savedWhen('soon', now)).toBe('soon');
-  });
-  it('cuts a sha to 8 characters', () => {
-    expect(shortSha('0123456789abcdef')).toBe('01234567');
   });
   it('sorts versions newest first, past v999 too', () => {
     const v = (version: string) => ({ version, state: 'retired' as const, sha256: '', createdAt: '', by: '' });

@@ -1,6 +1,6 @@
 import type { FlowSummary, FlowVersionInfo } from '@/api';
-import { Link, Panel, Pill, Table, Tooltip, UntrustedText, flowStateLabel, formatVersion, href, useToast, type Column } from '@/ui';
-import { formatWhen, newestFirst, shortSha, stateTone } from '../format';
+import { Link, Panel, Pill, Table, Tooltip, UntrustedText, flowStateLabel, formatVersion, href, shortSha, useToast, type Column } from '@/ui';
+import { formatWhen, newestFirst, stateTone } from '../format';
 import { messages } from '../messages';
 
 /** Newest first. The SHA copies on click; the full value is in the tooltip. */

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from fake_llm import FakeLLM, say
-from session_harness import Down, FakeMemory, fake_job_ctx, lost_card_harness, run_shutdown
+from session_harness import Down, FakeMemory, fake_job_ctx, lost_card_harness, run_entry, run_shutdown
 from test_callstate_store import action, to_lost_card
 from test_watcher import SID, Rig
 
@@ -114,16 +114,6 @@ def test_fetch_record_returns_the_first_success():
 
 
 # --- the entrypoint: fence, resume, failure
-
-def run_entry(monkeypatch, **kw):
-    ctx = fake_job_ctx(monkeypatch, **kw)
-
-    async def go():
-        await agent.entrypoint(ctx)
-        await asyncio.sleep(0.01)
-        await run_shutdown(ctx)
-    asyncio.run(go())
-    return ctx
 
 
 @pytest.mark.parametrize("status", [403, 404])

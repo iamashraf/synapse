@@ -2,23 +2,14 @@
 the freeze runs, and a take-over refuses the assistant's action while a person holds the call; then the hand-back lets it act."""
 import asyncio
 import json
-import os
 
 import pytest
 from fake_llm import call
 
 from synapse.workers import lines
 
-from test_callstate_staff_wiring import H, STAFF
-
-
-@pytest.fixture
-def staff_env(tmp_path, monkeypatch):
-    monkeypatch.delenv("REVIEW_RULES_FILE", raising=False)
-    f = tmp_path / "staff"
-    f.write_text(STAFF + "\n")
-    os.chmod(f, 0o600)
-    monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
+from test_callstate_staff_wiring import H
+from test_hitl_observer_stays import staff_env  # noqa: F401 (fixture)
 
 
 def desk(user="ann", role="agent"):

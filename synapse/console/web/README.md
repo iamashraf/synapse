@@ -70,7 +70,7 @@ Layers are checked by `src/architecture.test.ts`:
 
 **Add a component.** Create `ui/Name.tsx`, `ui/Name.css` and `ui/Name.test.tsx`. Use a discriminated union for variants. Export it from `ui/index.ts`. Do not import anything outside `ui/`.
 
-**Add a route.** Replace the `NotBuilt` component on your line in `app/routes.ts`: `component: lazy(() => import('@/features/desk/DeskScreen'))`. Set its `permission`. Read params with `useParams('/desk/call/:cid')`. Link with `<Link to={href('/desk/call/:cid', { cid })} />`.
+**Add a route.** Add a line in `app/routes.ts`: `component: lazy(() => import('@/features/desk/DeskScreen'))`. Set its `permission`. Read params with `useParams('/desk/call/:cid')`. Link with `<Link to={href('/desk/call/:cid', { cid })} />`.
 
 **Add an endpoint.**
 1. Add a parser to `api/schemas.ts` and its type to `api/types.ts`.

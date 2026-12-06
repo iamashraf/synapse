@@ -8,6 +8,8 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
 from synapse.prompts.registry import Registry, Transition, VersionEntry, seed_record, system_prompt
 from synapse.prompts.states import record_measurement, token_input_sha256
 
@@ -31,3 +33,16 @@ def build_fixture_registry(root: Path) -> Path:
         record_measurement(agent, "v001", token_count=count, root=root,
                            token_input_sha256=token_input_sha256(agent, system_prompt(agent, "v001", root).text))
     return root
+
+
+@pytest.fixture(autouse=True)
+def _tightened_risk_table(tmp_path, monkeypatch):
+    """The shipped table is single-person (all R0). These tests cover the tightened path: the table an
+    operator gets by setting the caller-facing types back to R1."""
+    from synapse.studio import lifecycle
+    t = {k: "R1" for k in ("agent.new", "agent.edit", "agent.after_disable", "tool.edit", "tool.after_disable", "guardrail.edit",
+                           "guardrail.after_disable", "policy.edit", "policy.after_disable", "binding.bind", "binding.rebind")}
+    t.update({k: "R0" for k in ("flow.new", "flow.edit", "flow.after_disable", "rollback")})
+    p = tmp_path / "tight_risk_table.json"
+    p.write_text(json.dumps(t))
+    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", p)

@@ -2,10 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { addFixtureLayer, apiQuery, arrayOf, bool, droppedOf, field, literal, nullable, num, object, optional, request, rowsOf, str, type Endpoint } from '@/api';
 import { recordOf } from '@/api/validate';
 
-/** Closed lists the server sends (prompts_api.insights_sync, knowledge/answerlog.py MISS_REASONS). An unknown word shows as sent. */
-export const ATTENTION = ['candidate_waiting', 'pending_rollout', 'improve_flagged', 'scored_no'] as const;
-export const MISS_REASONS = ['not_in_corpus', 'failed_check', 'partial', 'low_grounding', 'reviewed_incorrect'] as const;
-
 const agentRow = object({
   agent: str, running: nullable(str), pendingRollout: field('pending_rollout', nullable(bool)), candidates: num,
   feedback: object({ total: num, improve: num }), attention: arrayOf(str),
@@ -32,7 +28,6 @@ const promptDetail = object({ running: nullable(str), evidence: literal('ok', 'o
 export type PromptDetail = ReturnType<typeof promptDetail>;
 export type InsightAgent = ReturnType<typeof agentRow>;
 export type Misses = ReturnType<typeof misses>;
-export type MissRow = ReturnType<typeof missRow>;
 
 const agentsEndpoint: Endpoint<'/api/insights/agents', never, ReturnType<typeof agents>> = { key: 'insightsAgents', method: 'GET', path: '/api/insights/agents', parse: agents };
 const missesEndpoint = (agent: string | undefined): Endpoint<'/api/insights/knowledge-misses', never, Misses> =>

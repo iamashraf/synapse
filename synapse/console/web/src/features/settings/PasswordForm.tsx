@@ -1,11 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type SyntheticEvent } from 'react';
 import { apiQuery, endpoints, isApiError, request, setCsrfToken } from '@/api';
-import { Banner, Button, Field, Input, useToast } from '@/ui';
+import { Banner, Button, Field, Input, PasswordRules, useToast } from '@/ui';
 import { messages } from './messages';
-import { PasswordRules } from './PasswordRules';
 import { changePasswordEndpoint } from './queries';
-import { isReason, type Reason } from './rules';
+import { checkPassword, isReason, reasons, type Reason } from './rules';
 
 type Failure =
   | { readonly kind: 'weak'; readonly reasons: readonly Reason[] }
@@ -130,7 +129,7 @@ export function PasswordForm({ username, onChanged, onSignOut }: PasswordFormPro
           {messages.show}
         </Button>
       </div>
-      <PasswordRules username={username} password={password} current={current} failed={failure?.kind === 'weak' ? failure.reasons : []} />
+      <PasswordRules className="set-rules" reasons={reasons} met={checkPassword(username, password, current)} failed={failure?.kind === 'weak' ? failure.reasons : []} messages={messages} />
       <div className={must ? 'set-foot between' : 'set-foot'}>
         {must && <Button onClick={onSignOut}>{messages.signOut}</Button>}
         <Button type="submit" variant="primary" loading={busy}>{must ? messages.mustSubmit : messages.save}</Button>

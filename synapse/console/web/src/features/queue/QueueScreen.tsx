@@ -20,6 +20,7 @@ import {
   formatDurationWords,
   href,
   timeMs,
+  useNow,
   useRouter,
   type Column,
   presenceTone,
@@ -86,11 +87,7 @@ function Held<Row>({ rows, getId, className, children }: HeldProps<Row>) {
 export default function QueueScreen() {
   const query = useQueueOverview();
   const { navigate } = useRouter();
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => { setNow(Date.now()); }, 1000);
-    return () => { clearInterval(timer); };
-  }, []);
+  const now = useNow();
 
   const data = query.data;
   const received = query.dataUpdatedAt;

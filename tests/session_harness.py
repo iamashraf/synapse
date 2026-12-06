@@ -24,7 +24,7 @@ from livekit import rtc
 from livekit.agents import AgentSession, AgentTask, StopResponse, llm
 from synapse.callstate.app import create_app
 from synapse.flow import lines as flow_lines, store
-from synapse.workers import lines
+from synapse.workers import agent, lines
 from synapse.providers.factory import make_livekit_llm
 from synapse.workers.base import CallDeps
 from synapse.workers.common import CallStateClient, TurnEvidence
@@ -672,3 +672,14 @@ def openai_providers(srv, root, *, roles=None, extra=None, **entry):
     srv.script[:] = script
     srv.reset()
     return p
+
+
+def run_entry(monkeypatch, **kw):
+    ctx = fake_job_ctx(monkeypatch, **kw)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await asyncio.sleep(0.01)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    return ctx

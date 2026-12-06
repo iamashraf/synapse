@@ -2,11 +2,10 @@ import { useId, useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { request } from '@/api';
 import { useCan } from '@/auth';
-import { Banner, Button, EmptyState, ErrorState, Field, Input, Link, Panel, Pill, Select, SkeletonRows, Table, Tooltip, UntrustedText, formatDateTime, formatVersion, href, type Column, type Tone } from '@/ui';
+import { Banner, Button, EmptyState, ErrorState, Field, Input, Link, Panel, Pill, Select, SkeletonRows, Table, Tooltip, UntrustedText, formatDateTime, formatVersion, href, shortSha, type Column, type Tone } from '@/ui';
 import { messages } from './messages';
 import { CODES, NOTE_MAX, promptsEndpoints, useDiff, useRefresh, type Code, type Detail, type Evidence, type Gate, type Release, type Version } from './queries';
 
-export const shortSha = (sha: string) => sha.slice(0, 8);
 export const shortId = (id: string) => id.slice(0, 8);
 /** A version time as sent (ISO text) or as epoch seconds, in the viewer's zone. */
 export const when = (at: string | number) => {

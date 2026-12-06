@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Banner, Button, DroppedNote, EmptyState, ErrorState, ForbiddenState, PageHeader, Pill, SkeletonRows, Timer, UntrustedText,
-  Link, cx, formatClock, href, useRouter,
+  Link, cx, formatClock, href, useNow, useRouter,
 } from '@/ui';
 import { isApiError } from '@/api';
 import { useQueryClient } from '@tanstack/react-query';
@@ -72,12 +72,7 @@ export default function AlertsScreen() {
   const [announcement, setAnnouncement] = useState('');
   const [urgentAnnouncement, setUrgentAnnouncement] = useState('');
   const announced = useRef<Set<string> | undefined>(undefined);
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const id = setInterval(() => { setNow(Date.now()); }, 5000);
-    return () => { clearInterval(id); };
-  }, []);
+  const now = useNow(5000);
 
   const data = query.data;
   // The list is pinned at first load; later polls only change it when Show is pressed.

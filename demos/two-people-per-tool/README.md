@@ -1,6 +1,8 @@
 # Two people per tool
 
-One admin drafts a tool and cannot approve it, on the page or by calling the server. A second admin approves it. Every step and the refusal are in the tool's audit trail.
+One admin drafts a tool and a second admin approves it. Every step is in the tool's audit trail.
+
+> Out of date: the author check is removed. One admin may create and approve their own tool (docs/release-notes.md, "Console tools"), and `synapse/console/tools_api.py` no longer answers `separation_of_duties`. The chapters below and `e2e/demo/two-people-per-tool.spec.mjs` still expect the author's approve to be refused, so a take fails until the demo is rewritten or retired.
 
 > Status: not recorded. The spec and narration are written; earlier takes were deleted and the demo is re-recorded with a new narrator voice and audio encoding. Times are filled in after the first accepted take.
 

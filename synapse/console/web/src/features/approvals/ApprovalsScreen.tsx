@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError, request, type Approval, type DecideBody } from '@/api';
 import { useMe } from '@/auth';
 import {
-  Banner, Button, DroppedNote, EmptyState, ErrorState, ForbiddenState, Icon, PageHeader, Pill, SkeletonRows, UntrustedText, cx, formatDuration,
+  Banner, Button, DroppedNote, EmptyState, ErrorState, ForbiddenState, Icon, PageHeader, Pill, SkeletonRows, UntrustedText, cx, formatDuration, useNow,
 } from '@/ui';
 import { messages as m } from './messages';
 import { approvalsTestIds } from './testIds';
@@ -16,16 +16,6 @@ const URGENT_BELOW_S = 15;
 
 type Outcome = 'approve' | 'reject' | 'edit';
 interface Notice { readonly tone: 'verified' | 'warning'; readonly text: string }
-
-/** Epoch ms, refreshed every second, for the countdowns. */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => { setNow(Date.now()); }, 1000);
-    return () => { clearInterval(timer); };
-  }, []);
-  return now;
-}
 
 const cardText = (card: Approval['card']) => (card === null ? m.noCard : m.card(m.kinds[card.kind], card.status));
 

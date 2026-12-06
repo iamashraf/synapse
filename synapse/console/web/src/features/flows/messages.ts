@@ -4,8 +4,6 @@ export const messages = {
   intro: 'Each flow is a set of numbered versions. Open a version to see its steps.',
   listLabel: 'Call flows',
   tableLabel: 'Call flows list',
-  newDraft: 'New draft',
-  newDraftReason: 'Opens in the editor',
   columns: {
     name: 'Flow',
     description: 'Description',

@@ -134,7 +134,7 @@ def speak_answer(deps, session, answer, only=False) -> bool:
         if line and only and d["key"] in DEAD_ENDS:
             gone = True  # nobody can come: the goodbye replaces "I'll keep helping you myself"
         elif line:
-            session.say(line)
+            _say(session, line)
         if pump is not None:
             pump.consumed(d["seq"])
     if answer.get("mode") in MODES:
@@ -240,7 +240,7 @@ def _hand_over(deps, session, fault, said: bool) -> None:
     if getattr(deps, "staff", None) is not None:  # before the line: a say that fails still queues the caller
         fault.retry = asyncio.create_task(_fault_attempt(deps, session))  # held: the loop keeps only a weak reference
     if not said:
-        session.say(fault_line(deps), allow_interruptions=False)
+        _say(session, fault_line(deps), allow_interruptions=False)
 
 
 def _spend(deps) -> None:
@@ -286,9 +286,11 @@ def fault_again(deps, session) -> bool:
     if tries >= FAULT_TRIES:
         if not fault.told:
             fault.told = True
-            session.say(deps.lines.FAULT_GAVE_UP)
+            _say(session, deps.lines.FAULT_GAVE_UP)
+            if (gave_up := getattr(deps, "gave_up", None)) is not None:
+                gave_up()
         return True
-    session.say(deps.lines.FAULT_RETRY)
+    _say(session, deps.lines.FAULT_RETRY)
     fault.retry = asyncio.create_task(_fault_later(deps, session, FAULT_PAUSE * 2 ** max(tries - 1, 0)))
     return True
 
@@ -306,6 +308,21 @@ def fault_turn(deps, session) -> None:
         session.say(fault_line(deps) if getattr(deps, "staff", None) is None else deps.lines.FAULT_GAVE_UP, allow_interruptions=False)
     else:
         end(session, "no_colleague", deps.lines.GOODBYE)
+
+
+def person_may_come(deps) -> bool:
+    """A fault handoff that can still reach a person: staff exist (the humans flag) and the attempts have not given up."""
+    fault = getattr(deps, "fault", None)
+    return fault is not None and getattr(deps, "staff", None) is not None and not fault.told
+
+
+def _say(session, text: str, **kw) -> None:
+    """A fault path's line. The session may be closed (the library gave up on a failing service): the line is lost, the
+    attempt to reach a person goes on."""
+    try:
+        session.say(text, **kw)
+    except Exception as e:  # the type only
+        log.warning("fault line not said: %s", type(e).__name__)
 
 
 def fault_pending(deps) -> bool:

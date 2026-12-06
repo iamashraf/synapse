@@ -216,3 +216,56 @@ def test_an_assistant_lost_while_a_person_has_the_call_makes_way_at_the_hand_bac
 def test_an_assistant_lost_while_a_person_has_the_call_stays_while_they_have_it(monkeypatch):
     ctx = _lost(monkeypatch, then=lambda deps: deps.pump.on_mode("passive"))
     assert ctx.shutdown_reason is None  # the job stays in the room: it still relays the person's audio events
+
+
+# --- the library closed the session on a failing service: a person is reached first (owner rule: errors go to a person)
+
+QUEUED = {"eid": "e1", "mode": "waiting", "directives": []}
+NOBODY = {"eid": "e1", "mode": "active", "directives": [{"seq": 1, "key": "nobody"}]}
+
+
+def _error_close(monkeypatch, answer, *, then=lambda deps: None):
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    ctx = fake_job_ctx(monkeypatch)
+    box, built = [], agent.build_session
+    monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
+    asked = []
+
+    async def escalate(trigger, reason, attachment=None):
+        asked.append((trigger, reason))
+        return answer
+
+    async def settle():
+        for _ in range(20):
+            await asyncio.sleep(0)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        deps = box[0]
+        ctx.client.escalate = escalate
+        ctx.session.handlers["close"](SimpleNamespace(reason=CloseReason.ERROR))  # speech failed for good: no fault line said
+        await settle()
+        ctx.after_close = ctx.shutdown_reason
+        then(deps)
+        await settle()
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    return ctx, asked
+
+
+def test_an_error_close_queues_a_person_and_the_job_stays_while_they_come(monkeypatch):
+    ctx, asked = _error_close(monkeypatch, QUEUED)
+    assert asked == [("ai_flag", "cannot_help")] and ctx.after_close is None  # in the room: the watcher sends nobody, ends nothing
+
+
+def test_after_an_error_close_the_person_s_hand_back_makes_way_for_a_new_assistant(monkeypatch):
+    def took_then_handed_back(deps):
+        deps.pump.on_mode("passive")
+        deps.pump.on_mode("active")
+    ctx, _ = _error_close(monkeypatch, QUEUED, then=took_then_handed_back)
+    assert ctx.after_close is None and ctx.shutdown_reason == "assistant lost" and "closed" not in ctx.events
+
+
+def test_after_an_error_close_with_nobody_able_to_come_the_job_makes_way(monkeypatch):
+    ctx, asked = _error_close(monkeypatch, NOBODY)  # a new assistant may come; if none can, the watcher's existing end applies
+    assert asked == [("ai_flag", "cannot_help")] and ctx.shutdown_reason == "assistant lost"

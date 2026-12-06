@@ -170,8 +170,7 @@ def test_the_escalation_starts_before_the_line_so_a_failed_say_still_queues():
         def broken(text, **kw):
             raise RuntimeError("tts down")
         session.say = broken
-        with pytest.raises(RuntimeError):
-            start_fault_handoff(deps, session)
+        start_fault_handoff(deps, session)  # a say that fails is logged and lost (a closed session): the handoff goes on
         await settle(deps)
         return deps
     assert asyncio.run(go()).client.calls == [("ai_flag", "cannot_help")]

@@ -38,8 +38,8 @@ from synapse.workers.flow_engine import ENGINES, make_engine
 from synapse.workers.flow_steps import Holding, StepRealiser
 from synapse.workers.front_door import FrontDoor
 from synapse.livekit_grants import AGENT_PREFIX
-from synapse.workers.human import (StaffOnCall, end_call_no_colleague, fault_again, relay_staff_media, release_faults,
-                                   staff_audio_identity, start_fault_handoff)
+from synapse.workers.human import (StaffOnCall, end_call_no_colleague, fault_again, person_may_come, relay_staff_media,
+                                   release_faults, staff_audio_identity, start_fault_handoff)
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.live_transcript import CallerInterim, PartialPoster, install as install_live
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable
@@ -515,11 +515,12 @@ async def entrypoint(ctx: JobContext):
         ctx.shutdown("agent ended")
 
     def relieve() -> None:
-        """The session closed while a person had the call. Once the person no longer has it (a hand-back, a lost staff
-        connection), this job leaves the room without ending the call: the watcher sees no agent and redispatches one
-        that resumes from the record (no new-call greeting). Until then the job stays: it relays the person's audio events."""
+        """The session closed while a person had the call, or one may still come (a fault handoff not given up). Once
+        neither holds (a hand-back, a lost staff connection, nobody can come), this job leaves the room without ending the
+        call: the watcher sees no agent and redispatches one that resumes from the record (no new-call greeting). Until
+        then the job stays: the watcher sends nobody and ends nothing, and the job relays the person's audio events."""
         nonlocal relieved
-        if lost and not relieved and not person_has_call(deps):
+        if lost and not relieved and not person_has_call(deps) and not person_may_come(deps):
             relieved = True
             log.warning("call %s: the assistant was lost while a person had the call; leaving for a new one", call_id)
             ctx.shutdown("assistant lost")
@@ -536,6 +537,8 @@ async def entrypoint(ctx: JobContext):
             # without a word: never an end (owner rule). An end already under way (a goodbye, a flow end) still ends
             log.warning("call %s: the assistant's session failed; the call goes on for a new assistant or a person", call_id)
             lost = True  # relieve() leaves without ending the call: the watcher sends a new assistant, which resumes
+            if deps.staff is not None:  # a person first: a new assistant on the same failing service fails the same way
+                start_fault_handoff(deps, session, said=True)  # once per fault; the session can say nothing now
             relieve()
             return
         if END_REASONS.get(deps.end_reason) != "agent":
@@ -670,7 +673,6 @@ async def entrypoint(ctx: JobContext):
         def on_mode(mode: str) -> None:
             was = deps.mode
             set_mode(deps, mode)
-            relieve()
             if was == "active" and deps.mode == "passive":  # a person took the call from the assistant: it stops talking now
                 try:
                     session.interrupt(force=True)
@@ -680,7 +682,9 @@ async def entrypoint(ctx: JobContext):
                 deps.fault = None  # the assistant takes it again; deps.fault_tries is kept, so a new fault has no fresh budget
             elif deps.fault is not None and was == "waiting" and deps.mode == "active":  # the wait failed (polls down): again
                 fault_again(deps, session)
+            relieve()  # last: after a hand-back clears the fault or a new attempt starts
         staff = deps.staff = StaffOnCall()
+        deps.gave_up = relieve  # a lost job leaves once nobody can come (human.fault_again)
         deps.pump = DirectivePump(client, fixed_line_say(session, staff), on_mode, dead_end=lambda: end_call_no_colleague(deps, session),
                                   person=lambda seq, text: person_turn(session, client, seq, text), catch_up=directive_after > 0)
         deps.pump.consumed(directive_after)  # before the task runs: a person turn typed while no worker was up is still ahead of it

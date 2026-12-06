@@ -16,6 +16,8 @@ from typing import Literal
 from pydantic import ConfigDict, Field
 
 from synapse.flow import loader
+from synapse.flow.catalogue import Catalogue
+from synapse.flow.connectors import ConnectorExportError, publish_catalogue
 from synapse.flow.loader import FlowFormatError
 from synapse.flow.lock import flow_lock, locked
 from synapse.flow.model import FLOW_ID
@@ -325,9 +327,9 @@ def _commit(reg: FlowRegistry, root: Path, audit: Callable[[], None]) -> None:
 @locked
 def add_candidate(flow: str, text: str, *, fmt: Literal["yaml", "json"], actor: str, channel: str,
                   now: Clock = utcnow, root: Path = FLOWS_ROOT, prompts_root: Path = PROMPTS_ROOT,
-                  version: str | None = None) -> Change:
+                  version: str | None = None, cat: Catalogue | None = None) -> Change:
     """Validate `text` and store it as the next version (or `version`, which must be new). A version that exists is
-    immutable: the same content again is a no-op, different content is refused."""
+    immutable: the same content again is a no-op, different content is refused. `cat` defaults to publish mode."""
     check_names(flow)
     _who(actor, channel)
     try:
@@ -336,7 +338,11 @@ def add_candidate(flow: str, text: str, *, fmt: Literal["yaml", "json"], actor: 
         raise PublishRefused(("invalid_flow",), str(e)) from e
     if doc.flow != flow:
         raise PublishRefused(("flow_name_mismatch",), f"the document is for {doc.flow}, not {flow}")
-    report = validate(doc, prompts_root=prompts_root)
+    try:
+        cat = cat or publish_catalogue()
+    except ConnectorExportError as e:
+        raise PublishRefused(("tools_export_unreadable",), str(e)) from e
+    report = validate(doc, cat, prompts_root=prompts_root)
     if not report.ok:
         raise PublishRefused(("invalid_flow",), ", ".join(sorted({i.code for i in report.issues})), report.issues)
     digest = loader.sha256(doc)

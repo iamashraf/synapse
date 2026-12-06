@@ -424,7 +424,7 @@ def _issue(i: flow_validate.Issue) -> dict:
 
 
 def _check_doc(cfg: FlowsConfig, graph: dict) -> tuple[model.FlowDoc | None, list[dict], dict]:
-    return check_graph(graph, DEFAULT, cfg.prompts_root)
+    return publish_check(graph, DEFAULT, cfg.prompts_root)
 
 
 def publish_check(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT) -> tuple[model.FlowDoc | None, list[dict], dict]:

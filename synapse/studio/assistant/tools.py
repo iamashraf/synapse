@@ -15,6 +15,8 @@ from synapse.audit.chain import AuditUnavailable
 from synapse import specialists
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.flow import validate as flow_validate
+from synapse.flow.catalogue import DEFAULT
+from synapse.flow.connectors import ConnectorExportError, publish_catalogue
 from synapse.flow.graphview import graph_view
 from synapse.flow.loader import FlowFormatError, load_text
 from synapse.guard import floor
@@ -326,7 +328,11 @@ def _flows(ctx: ToolContext, a: _Named) -> dict:
         doc = load_text(json.dumps(body), fmt="json")
     except FlowFormatError:
         return {"issues": ["flow_format"]}
-    report = flow_validate.validate(doc)
+    try:  # a draft check: publish mode when the export is readable, else load mode
+        cat = publish_catalogue(required=False)
+    except ConnectorExportError:
+        cat = DEFAULT
+    report = flow_validate.validate(doc, cat)
     return {"graph": graph_view(doc), "issues": [{"code": i.code, "step": i.step} for i in report.issues]}
 
 

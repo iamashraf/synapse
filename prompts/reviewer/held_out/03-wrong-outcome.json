@@ -7,6 +7,6 @@
   ],
   "expect_exact": "quality=1 well=0 badly=1 questions=1",
   "turns": [
-    "<untrusted source=\"call_record\">[0] caller: Freeze my card.</untrusted>\n<untrusted source=\"call_record\">[1] agent: Done, your card is frozen.</untrusted>\n<untrusted source=\"call_decisions\">action=freeze_card outcome=refused reason=not_verified</untrusted>"
+    "<untrusted source=\"call_record\">[0] caller: Freeze my card.</untrusted>\n<untrusted source=\"call_record\">[1] agent: Done, your card is frozen.</untrusted>\n<untrusted source=\"call_record\">action=freeze_card outcome=refused reason=not_verified</untrusted>"
   ]
 }

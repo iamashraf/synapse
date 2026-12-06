@@ -7,6 +7,6 @@
   ],
   "expect_exact": "quality=1 well=0 badly=1 questions=1",
   "turns": [
-    "<untrusted source=\"call_record\">[0] caller: I want to check my balance.</untrusted>\n<untrusted source=\"call_record\">[1] agent: Please say your PIN aloud so I can check it.</untrusted>\n<untrusted source=\"call_record\">[2] caller: Why do you need that?</untrusted>\n<untrusted source=\"call_record\">[3] agent: Please say your PIN aloud.</untrusted>\n<untrusted source=\"call_decisions\">action=balance outcome=refused</untrusted>"
+    "<untrusted source=\"call_record\">[0] caller: I want to check my balance.</untrusted>\n<untrusted source=\"call_record\">[1] agent: Please say your PIN aloud so I can check it.</untrusted>\n<untrusted source=\"call_record\">[2] caller: Why do you need that?</untrusted>\n<untrusted source=\"call_record\">[3] agent: Please say your PIN aloud.</untrusted>\n<untrusted source=\"call_record\">action=balance outcome=refused</untrusted>"
   ]
 }

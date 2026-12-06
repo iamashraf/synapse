@@ -411,6 +411,7 @@ class Watcher:
         # shortcut: the seen views live in this process only and are lost on a restart (a restart audits each view again, the
         # safe direction), move them to a shared store when the console runs more than one process
         self.seen: OrderedDict[tuple[str, str], None] = OrderedDict()
+        self.writing: dict[tuple[str, str, str], asyncio.Future] = {}  # first-view rows being written now
 
     async def read(self, call_id: str, request: Request, who: Subject, fetch, shape: Callable[[str, dict], dict]) -> dict:
         """`fetch(call_id)` from call-state, cut by `shape` to its response model. One audit row for the first view of a
@@ -440,10 +441,18 @@ class Watcher:
         if key in seen:
             seen.move_to_end(key)
             return
-        await audit_off(request.app.state.ctx, who.user.id, action, request.url.path, "success", reason, call_id=call_id)  # who viewed
-        seen[key] = None  # only after the write: a failed write leaves the next view to be audited
-        if len(seen) > SEEN_MAX:
-            seen.popitem(last=False)
+        if (w := self.writing.get(key)) is None:  # a view asking while the first one's row is written waits on that row
+            w = self.writing[key] = asyncio.ensure_future(self._first(request, who, call_id, action, reason, key))
+        await asyncio.shield(w)
+
+    async def _first(self, request, who, call_id, action, reason, key) -> None:
+        try:
+            await audit_off(request.app.state.ctx, who.user.id, action, request.url.path, "success", reason, call_id=call_id)  # who viewed
+            self.seen[key] = None  # only after the write: a failed write leaves the next view to be audited
+            if len(self.seen) > SEEN_MAX:
+                self.seen.popitem(last=False)
+        finally:
+            self.writing.pop(key, None)
 
 
 def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, tools: ToolsConfig = ToolsConfig()) -> APIRouter:

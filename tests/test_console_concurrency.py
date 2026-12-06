@@ -3,6 +3,7 @@ import asyncio
 import re
 import sqlite3
 import threading
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -12,6 +13,7 @@ from starlette.requests import Request
 from console_fixtures import CALL, ORIGIN, PW, Env, calls_env
 from synapse.console import events, users as users_mod
 from synapse.console.auth import Subject
+from synapse.console.calls_api import Watcher
 from synapse.console.errors import ApiError
 from synapse.console.sim_api import SimConfig
 from synapse.console.throttle import ANON, LIMIT
@@ -266,6 +268,31 @@ def test_a_first_call_view_writes_its_audit_row_off_the_loop(tmp_path, monkeypat
         return await route(env.app, "/api/calls/{call_id}/actions")(call_id=CALL, request=request(env.app, path), who=subject(env, env.sup))
     assert asyncio.run(go())["call_id"] == CALL and blocked == []
     assert env.audit.rows[-1]["action"] == "calls.watch"
+
+
+def test_two_first_views_at_once_write_one_audit_row(tmp_path, monkeypatch):
+    env = calls_env(tmp_path)
+    entered, gate, real = threading.Event(), threading.Event(), env.audit.write
+
+    def held(*a, **k):  # the first view's row is still being written when the second view asks
+        entered.set()
+        gate.wait(5)
+        return real(*a, **k)
+    monkeypatch.setattr(env.audit, "write", held)
+    watcher, path = Watcher(SimpleNamespace(client=None), env.app.state.hub), f"/api/calls/{CALL}/actions"
+    before = len(env.audit.rows)
+
+    async def go():
+        who = subject(env, env.sup)
+        first = asyncio.ensure_future(watcher.note(request(env.app, path), who, CALL))
+        await asyncio.to_thread(entered.wait, 5)
+        second = asyncio.ensure_future(watcher.note(request(env.app, path), who, CALL))
+        for _ in range(5):  # the second view runs up to its own await: no I/O lies before it
+            await asyncio.sleep(0)
+        gate.set()
+        await asyncio.gather(first, second)
+    asyncio.run(go())
+    assert [r["action"] for r in env.audit.rows[before:]] == ["calls.watch"]
 
 
 def test_scrypt_runs_outside_the_write_transaction(tmp_path, monkeypatch):

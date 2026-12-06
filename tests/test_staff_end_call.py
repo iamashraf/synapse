@@ -307,6 +307,29 @@ def test_a_chat_whose_session_failed_is_told_and_ended_when_nobody_can_come_afte
     _ended_honestly(ctx, lines.CHAT.FAULT_GAVE_UP)
 
 
+def test_a_chat_the_assistant_ended_while_a_person_had_it_ends_with_its_reason_at_the_hand_back(monkeypatch):
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    ctx = fake_job_ctx(monkeypatch, metadata=CHAT)
+    box, built = [], agent.build_session
+    monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
+
+    async def go():
+        await agent.entrypoint(ctx)
+        deps = box[0]
+        deps.pump.on_mode("passive")  # a person has the chat
+        deps.end_reason = "lapse"
+        ctx.session.handlers["close"](SimpleNamespace(reason=CloseReason.ERROR))
+        await asyncio.sleep(0.01)
+        ctx.lost_before = ctx.shutdown_reason
+        deps.pump.on_mode("active")  # the hand-back: no fault, so no fault line
+        for _ in range(20):
+            await asyncio.sleep(0)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert ctx.lost_before is None and ctx.closed_reason == "lapse"
+    assert not any(text in (lines.CHAT.FAULT_GAVE_UP, lines.CHAT.FAULT_NO_TEAM) for _, text, _ in ctx.lines)
+
+
 def test_a_chat_whose_session_failed_without_humans_is_told_and_ended(monkeypatch):
     monkeypatch.delenv("ESCALATION_HUMANS", raising=False)
     ctx = fake_job_ctx(monkeypatch, metadata=CHAT)

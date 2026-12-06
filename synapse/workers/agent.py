@@ -529,12 +529,13 @@ async def entrypoint(ctx: JobContext):
             if channel == "chat":
                 told_lost = True
                 log.warning("call %s: the assistant was lost on a chat and no person can come; ending it", call_id)
-                deps.end_reason = deps.end_reason or "no_colleague"
-                line = deps.lines.FAULT_GAVE_UP if getattr(deps, "staff", None) is not None else deps.lines.FAULT_NO_TEAM
-                try:
-                    transcript.put_nowait(QueuedLine("agent", line, "chat"))
-                except asyncio.QueueFull:
-                    log.warning("call %s: transcript line dropped, the queue is full", call_id)
+                if not deps.end_reason:  # a fault; an assistant end (a lapse while a person had the chat) keeps its own reason, no fault line
+                    deps.end_reason = "no_colleague"
+                    line = deps.lines.FAULT_GAVE_UP if getattr(deps, "staff", None) is not None else deps.lines.FAULT_NO_TEAM
+                    try:
+                        transcript.put_nowait(QueuedLine("agent", line, "chat"))
+                    except asyncio.QueueFull:
+                        log.warning("call %s: transcript line dropped, the queue is full", call_id)
                 t = asyncio.create_task(hang_up())  # the line reaches the record, then the closed report ends the call
                 background.add(t)
                 t.add_done_callback(background.discard)

@@ -110,6 +110,7 @@ class CallDeps:
     fault_tries: int = 0  # escalation attempts after faults on this call (human.py); a hand-back clears `fault`, not this
     fault_hold: bool = False  # the job is starting (agent.py): a fault's handoff waits for staff and the pump (human.release_faults)
     gave_up: Any = None  # agent.py's relieve: called when a fault handoff gives up (human.fault_again)
+    lost_chat_line: Any = None  # agent.py, once a chat's session is lost: posts a fault-path line to the record (human._say)
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
     def __post_init__(self):

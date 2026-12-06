@@ -14,6 +14,7 @@ from session_harness import fake_job_ctx, run_shutdown
 from synapse.callstate.app import create_app
 from synapse.callstate.store import END_REASONS, WORKER_END_REASONS
 from synapse.workers import agent, lines
+from synapse.workers.escalation_lines import ESCALATION, escalation_line
 from test_callstate_staff_wiring import ORIGIN, Clock, H, peer_client
 from test_reviews import STAFF, act, at_replace
 
@@ -224,7 +225,7 @@ QUEUED = {"eid": "e1", "mode": "waiting", "directives": []}
 NOBODY = {"eid": "e1", "mode": "active", "directives": [{"seq": 1, "key": "nobody"}]}
 
 
-def _error_close(monkeypatch, answer, *, then=lambda deps: None, **kw):
+def _error_close(monkeypatch, answer, *, then=lambda deps: None, escalate_with=None, **kw):
     monkeypatch.setenv("ESCALATION_HUMANS", "1")
     ctx = fake_job_ctx(monkeypatch, **kw)
     box, built = [], agent.build_session
@@ -242,7 +243,7 @@ def _error_close(monkeypatch, answer, *, then=lambda deps: None, **kw):
     async def go():
         await agent.entrypoint(ctx)
         deps = box[0]
-        ctx.client.escalate = escalate
+        ctx.client.escalate = escalate_with or escalate
         ctx.session.handlers["close"](SimpleNamespace(reason=CloseReason.ERROR))  # speech failed for good: no fault line said
         await settle()
         ctx.after_close = ctx.shutdown_reason
@@ -302,8 +303,27 @@ def test_a_chat_whose_session_failed_sees_it_is_being_passed_to_a_person(monkeyp
     assert _agent_lines(ctx) == [lines.CHAT.FAULT_HANDOFF]  # posted: the closed session cannot say it
 
 
+def test_a_lost_chat_reads_the_escalation_s_lines_and_the_pump_s(monkeypatch):
+    queued = {"eid": "e1", "mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}
+
+    def directive(deps):  # a later directive the pump speaks (a colleague accepted)
+        asyncio.get_running_loop().create_task(deps.pump.say(escalation_line("accepted", "Ann")))
+    ctx, _ = _error_close(monkeypatch, queued, then=directive, metadata=CHAT)
+    assert _agent_lines(ctx) == [lines.CHAT.FAULT_HANDOFF, ESCALATION["queued"], escalation_line("accepted", "Ann")]
+
+
+def test_a_lost_chat_whose_escalation_failed_reads_the_retry_line(monkeypatch):
+    import httpx
+
+    async def down(*a, **kw):
+        raise httpx.HTTPStatusError("x", request=httpx.Request("POST", "http://x"), response=httpx.Response(503))
+    ctx, _ = _error_close(monkeypatch, None, metadata=CHAT, escalate_with=down)
+    assert _agent_lines(ctx) == [lines.CHAT.FAULT_HANDOFF, lines.CHAT.FAULT_RETRY]
+
+
 def test_a_voice_call_whose_session_failed_posts_no_line(monkeypatch):
-    ctx, _ = _error_close(monkeypatch, QUEUED)
+    queued = {"eid": "e1", "mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}
+    ctx, _ = _error_close(monkeypatch, queued)
     assert _agent_lines(ctx) == []
 
 

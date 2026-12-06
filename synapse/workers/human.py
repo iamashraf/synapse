@@ -136,7 +136,7 @@ def speak_answer(deps, session, answer, only=False) -> bool:
         if line and only and d["key"] in DEAD_ENDS:
             gone = True  # nobody can come: the goodbye replaces "I'll keep helping you myself"
         elif line:
-            _say(session, line)
+            _say(deps, session, line)
         if pump is not None:
             pump.consumed(d["seq"])
     if answer.get("mode") in MODES:
@@ -255,7 +255,7 @@ def _hand_over(deps, session, fault, said: bool) -> None:
         fault.retry = asyncio.create_task(_fault_attempt(deps, session))  # held: the loop keeps only a weak reference
         fault.retry.add_done_callback(task_failed("fault handoff attempt"))
     if not said:
-        _say(session, fault_line(deps), allow_interruptions=False)
+        _say(deps, session, fault_line(deps), allow_interruptions=False)
 
 
 def _spend(deps) -> None:
@@ -305,11 +305,11 @@ def fault_again(deps, session) -> bool:
     if tries >= FAULT_TRIES:
         if not fault.told:
             fault.told = True
-            _say(session, deps.lines.FAULT_GAVE_UP)
+            _say(deps, session, deps.lines.FAULT_GAVE_UP)
             if (gave_up := getattr(deps, "gave_up", None)) is not None:
                 gave_up()
         return True
-    _say(session, deps.lines.FAULT_RETRY)
+    _say(deps, session, deps.lines.FAULT_RETRY)
     fault.retry = asyncio.create_task(_fault_later(deps, session, FAULT_PAUSE * 2 ** max(tries - 1, 0), fault))
     fault.retry.add_done_callback(task_failed("fault handoff retry"))
     return True
@@ -336,9 +336,12 @@ def person_may_come(deps) -> bool:
     return fault is not None and getattr(deps, "staff", None) is not None and not fault.told
 
 
-def _say(session, text: str, **kw) -> None:
+def _say(deps, session, text: str, **kw) -> None:
     """A fault path's line. The session may be closed (the library gave up on a failing service): the line is lost, the
-    attempt to reach a person goes on."""
+    attempt to reach a person goes on. A lost chat's caller reads it instead (deps.lost_chat_line, agent.py)."""
+    if (post := getattr(deps, "lost_chat_line", None)) is not None:
+        post(text)
+        return
     try:
         session.say(text, **kw)
     except Exception as e:  # the type only

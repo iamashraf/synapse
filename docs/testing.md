@@ -1,6 +1,6 @@
 # Testing
 
-The Python suite has about 22,300 tests in 550 files. `scripts/run_tests.py` runs them in parallel shards, one per CPU core, in three tiers. Pick the smallest tier that covers your change.
+The Python suite has about 22,300 tests in 560 files. `scripts/run_tests.py` runs them in parallel shards, one per CPU core, in three tiers. Pick the smallest tier that covers your change.
 
 ## Tiers
 

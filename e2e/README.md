@@ -4,7 +4,7 @@ Playwright tests that place spoken calls against the running stack. A muted Chro
 
 ## Needs
 
-- The stack running in the test posture: `scripts/stack.sh up --test` from the repo root (plain `up` is the product posture, which has no bank-reset route, and the suite then stops with "start the stack with scripts/stack.sh up --test"). The bank-reset token is a file, `.secrets/callstate/test_reset_token`, made by `stack.sh up` or `ensure-secrets` (decision 0110); a plain `up` afterwards recreates call-state without the posture. `up` rebuilds `synapse-app` (cached) when its `synapse.src` label differs from `scripts/app_src_id.sh`, the hash of the files the Dockerfile copies, uncommitted edits included, and prints one line saying so. It builds only; it removes no image. The other two images still need `scripts/build_images.sh`.
+- The stack running in the test posture: `scripts/stack.sh up --test` from the repo root (plain `up` is the product posture, which has no bank-reset route, and the suite then stops with "start the stack with scripts/stack.sh up --test"). The bank-reset token is a file, `.secrets/callstate/test_reset_token`, made by `stack.sh up` or `ensure-secrets`; a plain `up` afterwards recreates call-state without the posture. `up` rebuilds `synapse-app` (cached) when its `synapse.src` label differs from `scripts/app_src_id.sh`, the hash of the files the Dockerfile copies, uncommitted edits included, and prints one line saying so. It builds only; it removes no image. The other two images still need `scripts/build_images.sh`.
 - Node and `sqlite3` on the Mac.
 - Playwright's Chromium build 1254 in `~/Library/Caches/ms-playwright`.
 
@@ -44,7 +44,7 @@ node first-speech.mjs --compare results/first-speech/<before>.json results/first
 - Writes `results/first-speech/<label>-<UTC time>.json` with every turn, the server-side p50 split (best effort) and the compose settings that matter.
 - Exit codes: 0 pass, 1 fail, 2 inconclusive or a setup error. `--compare` fails on more cut-ins, a slower content p50, or a slow-tool answerGap p50 more than 1.2 s later (one filler line).
 - `--slow-s N` adds a slow-tool turn (a prime turn that hands off to the card team, then "Which cards do I have?"). Start the stack with `TEST_READ_DELAY=N scripts/stack.sh up --test`: call-state then answers bank reads N s late (test posture only, refused otherwise). A filler is any agent audio that starts before the tool returns; the turn is gated on `answerGap` (first audio at or after it, filler excluded), reported as the time past N. `fillerFired` is reported, not gated.
-- Settings compared before and after are recorded: the `SPEECH_*` values (endpointing, digit pace, filler variants and delay) are in the JSON's `environment`. The digits turn is not here: no voice step asks for digits yet (see plans/2026-11-14-human-feel-turn-taking.md).
+- Settings compared before and after are recorded: the `SPEECH_*` values (endpointing, digit pace, filler variants and delay) are in the JSON's `environment`. The digits turn is not measured: no voice step asks for digits yet.
 
 ## State
 
@@ -55,7 +55,7 @@ node first-speech.mjs --compare results/first-speech/<before>.json results/first
 
 ## Retired spike checks
 
-The three spike runners (`spikes/smoke`, `spikes/dispatch`, `spikes/voice`) started their own servers and were removed in piece 3 Task 6 (see decision 0037). This table says where each of their checks went. The last four rows are checks the suite gained that no spike had. `tests/lib.spec.mjs` fails if a `moved` row names text that is not a test title or `test.step` name in its spec, or if that spec skips a test (`test.skip`, `test.fixme`, `.skip(`).
+The three spike runners (`spikes/smoke`, `spikes/dispatch`, `spikes/voice`) started their own servers and were removed. This table says where each of their checks went. The last four rows are checks the suite gained that no spike had. `tests/lib.spec.mjs` fails if a `moved` row names text that is not a test title or `test.step` name in its spec, or if that spec skips a test (`test.skip`, `test.fixme`, `.skip(`).
 
 | Spike check | Status | Now checked by |
 |---|---|---|
@@ -124,3 +124,15 @@ A **mismatch** is a different flow step sequence or tool-call sequence, a hold (
 
 - `lib/caller.mjs`: open a call, say a line, wait for the agent to finish, read the transcript and agent states.
 - `lib/stack.mjs`: the audit log, memory rows, logs and listeners, read from outside the services.
+
+## Scripted WAV caller
+
+`demo/wav_caller.py` joins a voice call with the Python LiveKit client, plays a WAV, records the agent's reply and ends the call after the first reply. It needs `uv`, makes a real model call and books one entry in the spend ledger (`demo/spend_gate.py`).
+
+```sh
+DEMO_LLM_OK=1 uv run --with livekit e2e/demo/wav_caller.py main OUTDIR e2e/demo/wav/caller-balance.wav --live
+```
+
+- Args: line key (`main`, `lost_card`, `balance`, `loans`, `general`), output dir, one or more 16 kHz mono WAVs. Output: `agent.wav` and `result.json`.
+- A good run has `greeted`, `agent_heard` and `end_status: 200` in `result.json`.
+- Read the transcript in the console, on the call detail page, as a supervisor.

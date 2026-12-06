@@ -1,6 +1,6 @@
 // Demo prompt-promotion-gate: a candidate prompt goes through the promotion gate. Narrated, one seat: `operator`, a terminal drawn as a plain page
 // (a real command and its real output per screen; not a live terminal). Storyboard: demos/prompt-promotion-gate/README.md.
-// The commands are docs/runbooks/front-door-regate.md steps 1 to 3 (pytest gets -v so the test names show), plus three free ones: the v007/v008 diff,
+// The commands are docs/prompt-releases.md "Gate a candidate" steps 1 to 3 (pytest gets -v so the test names show), plus three free ones: the v007/v008 diff,
 // the frozen blocks, and a frozen-line edit refused on a scratch copy of prompts/. They all run OFF CAMERA first, in DEMO_GATE_REPO; the
 // narrated screens then show what they printed. Nothing is typed on camera.
 // SPENDS MODEL CREDIT (claude entry, claude-haiku-5-5): one count_tokens request, two live session tests, the gate's six checks (budget 60,000 tokens).

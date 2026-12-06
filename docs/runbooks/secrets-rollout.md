@@ -1,6 +1,6 @@
 # Secrets rollout: from env values to files
 
-This runbook moves the live stack's credentials from environment values to files under `/run/secrets` (decision 0110). Each step recreates one service with the same values. Nothing rotates and no volume changes.
+This runbook moves the live stack's credentials from environment values to files under `/run/secrets`. Each step recreates one service with the same values. Nothing rotates and no volume changes.
 
 ## Rules for every step
 
@@ -23,13 +23,13 @@ This runbook moves the live stack's credentials from environment values to files
 
 ## Rollback for any step
 
-The old compose still works until step 13, because `.env` keeps its lines. Restore from the first parent of the commit that merged feat/secrets into main, not from a fixed commit: that parent carries every other change made before the merge (feat/memory's job token wiring, for one).
+The old compose still works until step 13, because `.env` keeps its lines. Restore the compose files from the commit before the secrets change landed (a point that still carries every other change):
 
 ```sh
-PRE="$(git rev-parse <merge-commit-of-feat/secrets>^1)"
-git restore --source "$PRE" --worktree -- deploy/compose.yaml deploy/compose.mtls.yaml   # the pre-0110 files, nothing staged
+PRE=<commit before the secrets change>
+git restore --source "$PRE" --worktree -- deploy/compose.yaml deploy/compose.mtls.yaml   # the old files, nothing staged
 env $O scripts/stack.sh recreate <service>
-git restore --source HEAD --worktree -- deploy/compose.yaml deploy/compose.mtls.yaml     # back to 0110; that service stays on the old wiring
+git restore --source HEAD --worktree -- deploy/compose.yaml deploy/compose.mtls.yaml     # back to the new wiring; the recreated service stays on the old one
 ```
 
 The new image reads a plain value with a warning, so an app service rolled back this way starts. The image's source id does not cover the compose files, so `recreate` does not call the image stale. Do not roll back past step 13.
@@ -64,14 +64,6 @@ podman exec synapse-langfuse-clickhouse-1 sh -c 'CLICKHOUSE_PASSWORD="$(cat /run
 ```
 - It does not shrink the `langfuse_clickhouse_logs` volume. That volume holds the server's text logs (`/var/log/clickhouse-server`), not the tables.
 
-### To agree with sibling project: ClickHouse text-log growth
-
-Not changed. The `langfuse_clickhouse_logs` volume was 2.1 GB on 2026-11-27. The pinned image writes `clickhouse-server.log` and `clickhouse-server.err.log` at `trace` level, rotated at 1000M with 10 kept, so the two can reach about 20 GB. A candidate fix is a `<logger><size>100M</size><count>3</count></logger>` element in the same config.d file (checked offline: the merged config shows 100M x 3), applied at the same recreate. It changes what is kept on a Langfuse volume, so it needs sibling project's agreement first.
-
-### For the next planned app rebuild: a stage label on the web stage
-
-Add `LABEL com.synapse.stage=web` under the `FROM ... AS web` line of `deploy/synapse.Dockerfile`, and add that file to `test_every_named_build_stage_carries_a_static_stage_label`. It is not in now: `scripts/app_src_id.sh` hashes that Dockerfile, so the edit makes the live synapse-app image read as stale, and `stack.sh recreate` of callstate, console, memory or agent then refuses until a rebuild and a down/up.
-
 The test-reset token is mounted only in the test posture (`deploy/compose.test.yaml`, layered by `stack.sh up --test`). A plain `recreate callstate` runs the product posture, as before.
 
 ### Gate before steps 7 and 12: the netns sidecar
@@ -104,14 +96,6 @@ scripts/stack.sh secrets-check && scripts/check_inspect_clean.sh
 ```
 
 Rollback for step 13: `cp .secrets/env.backup-<date> .env`.
-
-## Merging with feat/memory
-
-A dry merge (`git merge-tree`) of feat/secrets and feat/memory conflicts in four files: `deploy/compose.yaml`, `scripts/stack.sh`, `tests/test_mtls_compose.py` (the compose digest pin) and the decision-record index. Keep both sides in each. After the merge:
-
-- Swap feat/memory's `MEMORY_JOB_TOKEN` reads (`synapse/memory/app.py`, `synapse/memory/extract.py`) to `secret_from_env("MEMORY_JOB_TOKEN", required=False)`.
-- Move its compose source `../.secrets/memory/job_token` to `${SECRETS_DIR:-../.secrets}/memory/job_token`, and add `MEMORY_JOB_TOKEN=memory/job_token` to `SECRET_FILES` in `scripts/stack.sh` (`tests/test_compose_no_inline_secrets.py` then checks the pair).
-- Re-pin the compose digest in `tests/test_mtls_compose.py`.
 
 ## Rotate after the move
 

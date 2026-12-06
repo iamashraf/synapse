@@ -4,7 +4,7 @@ This section covers the security controls and how to find a call's trace. Contro
 
 ## Langfuse traces
 
-Open https://127.0.0.1:3000/ and sign in as `admin@synapse.local`. The password is in `.secrets/langfuse/admin_password` (decision 0110). `stack.sh up` also seeds a viewer login, `viewer@synapse.local`, whose password is `LANGFUSE_VIEWER_PASSWORD`.
+Open https://127.0.0.1:3000/ and sign in as `admin@synapse.local`. The password is in `.secrets/langfuse/admin_password`. `stack.sh up` also seeds a viewer login, `viewer@synapse.local`, whose password is `LANGFUSE_VIEWER_PASSWORD`.
 
 - Every login sees every masked trace. There is no per-role limit.
 - Read traces by API with `GET /api/public/v2/observations` and always give `fromStartTime` and `toStartTime`.
@@ -42,5 +42,3 @@ Log mode ran live with identities on and found no mismatches. The flip to `stric
 | Console field | Role | Source | Not a chain check |
 |---|---|---|---|
 | `at`, `action`, `outcome` of a call's card acts (`GET /api/calls/{id}/actions`) | `calls.watch` (supervisor) | Call-state's plain `AUDIT_LOG`, cut down by an allowlist | The panel reads a file with no hash. It does not verify the HMAC chain |
-
-Verified: row 28. Row 30 (the mTLS proof script) is unverified.

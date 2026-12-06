@@ -8,7 +8,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from synapse.callstate.prompt_usage import _CALL_ID, _NAME, _VERSION, _tail
+from synapse.callstate.prompt_usage import _CALL_ID, _NAME, _VERSION, TAIL_BYTES
+from synapse.callstate.refusals import tail
 from synapse.callstate.transcript import turns
 
 NONE = {"agent": None, "version": None, "refused": 0, "handoffs": 0, "guard_flags": 0}
@@ -17,7 +18,7 @@ NONE = {"agent": None, "version": None, "refused": 0, "handoffs": 0, "guard_flag
 def read_call_health(path: Path, calls: list[dict]) -> dict:
     """calls: the staff snapshots (Ctx.fresh_all). Newest first."""
     per: dict[str, dict] = {}
-    for line in _tail(path).splitlines():
+    for line in tail(path, TAIL_BYTES).splitlines():
         try:
             row = json.loads(line)
         except ValueError:

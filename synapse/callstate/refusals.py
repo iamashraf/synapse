@@ -43,18 +43,21 @@ def read_call_refusals(path: Path, call_id: str, limit: int = 100) -> dict:
     return {"items": items, "truncated": truncated}
 
 
-def read_refusals(path: Path, limit: int) -> dict:
+def tail(path: Path, size: int) -> bytes:
+    """The last `size` bytes of the file (b"" when it is absent), less the one line the cut went through."""
     try:
         with Path(path).open("rb") as f:
-            start = max(0, f.seek(0, 2) - TAIL_BYTES)
+            start = max(0, f.seek(0, 2) - size)
             f.seek(max(0, start - 1))
             data = f.read()
     except FileNotFoundError:
-        return {"items": []}
-    if start:  # data begins one byte early, so dropping through the first newline drops a cut line and only a cut line
-        data = data.partition(b"\n")[2]
+        return b""
+    return data.partition(b"\n")[2] if start else data  # read one byte early, so only a cut line is dropped
+
+
+def read_refusals(path: Path, limit: int) -> dict:
     items = []
-    for line in reversed(data.splitlines()):
+    for line in reversed(tail(path, TAIL_BYTES).splitlines()):
         try:
             row = json.loads(line)
         except ValueError:

@@ -18,7 +18,7 @@ export const messages = {
   } as Readonly<Record<string, string>>,
   safety: 'Safety-critical',
   pending: 'Pending rollout',
-  // DESIGN.md: no raw "candidate" or "active" for a version.
+  // No raw "candidate" or "active" for a version.
   states: { candidate: 'Awaiting release', active: 'Registry active', retired: 'Retired', rejected: 'Rejected' } as Readonly<Record<string, string>>,
   stateTone: { candidate: 'unverified', active: 'verified', retired: 'locked', rejected: 'danger' } as Readonly<Record<string, Tone>>,
   none: 'None',

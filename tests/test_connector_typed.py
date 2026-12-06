@@ -180,7 +180,7 @@ def test_a_proxy_closing_mid_handshake_is_audited_and_unavailable(tmp_path, monk
     srv = asyncio.run_coroutine_threadsafe(asyncio.start_server(rude, "127.0.0.1", 0), w.loop).result(5)
     monkeypatch.setenv("TOOLS_EGRESS_PROXY", f"127.0.0.1:{srv.sockets[0].getsockname()[1]}")
     assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE
-    assert [(r["outcome"], r["reason"]) for r in audit_rows(tmp_path)] == [("error", "tool_failed")]
+    assert [(r["outcome"], r["reason"]) for r in audit_rows(tmp_path)] == [("error", "tool_unavailable")]  # a drop is an outage
 
 
 def test_one_audit_row_and_one_span_per_logical_call_with_kind_reason_attempts(tmp_path, monkeypatch):

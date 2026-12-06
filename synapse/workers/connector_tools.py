@@ -235,7 +235,8 @@ class ConnectorRuntime:
         t.add_done_callback(self.reports.discard)
 
     async def _fetch(self, c: Connector, path: str) -> bytes:
-        """The body of a 200. Retryable on a connect error, a dropped connection and 502/503/504 (from the proxy or the host);
+        """The body of a 200. Retryable on a connect error, a dropped connection (a reset, or a close with no reply bytes) and
+        502/503/504 (from the proxy or the host);
         Fatal for any other status, egress refused, a reply too large or malformed."""
         try:
             r, w = await asyncio.open_connection(*self.proxy)
@@ -256,6 +257,8 @@ class ConnectorRuntime:
                 data += chunk
                 if len(data) > HEAD_MAX + c.max_bytes:
                     raise Fatal("too_large")
+            if not data:  # the host (or the proxy for it) closed without a byte: an outage, not an answer
+                raise Retryable("dropped")
             head, sep, body = data.partition(b"\r\n\r\n")
             if sep and not head.startswith((b"HTTP/1.0 200", b"HTTP/1.1 200")):
                 _status(head)
@@ -263,7 +266,7 @@ class ConnectorRuntime:
             if not sep or len(body) > c.max_bytes:
                 raise Fatal("bad_reply")
             return body
-        except ConnectionError:  # reset or aborted mid-request
+        except (ConnectionError, asyncio.IncompleteReadError):  # reset, aborted, or closed before the CONNECT reply ended
             raise Retryable("dropped") from None
         finally:
             w.close()

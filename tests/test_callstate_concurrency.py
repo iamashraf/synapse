@@ -173,6 +173,48 @@ def test_a_call_dropped_while_the_staff_list_is_read_is_skipped_not_a_500(tmp_pa
     assert [c["id"] for c in app.state.ctx.fresh_all()] == [kept]
 
 
+class ParkedReasons(frozenset):
+    """ENDED_REASONS whose first membership test parks: the first step of finish, before its own lock."""
+    park = None
+
+    def __contains__(self, x):
+        self.park()
+        return frozenset.__contains__(self, x)
+
+
+def ended_by_racing(monkeypatch, app, first, second):
+    """`first` (a thread) parks on its way into finish; `second` runs meanwhile; then first goes on."""
+    park = Park()
+    reasons = ParkedReasons(cs_app.ENDED_REASONS)
+    reasons.park = park
+    monkeypatch.setattr(cs_app, "ENDED_REASONS", reasons)
+    park.thread = "any"
+    t1 = threading.Thread(target=first, daemon=True)
+    t1.start()
+    assert park.parked.wait(T)
+    t2 = threading.Thread(target=second, daemon=True)
+    t2.start()
+    t2.join(1)  # unfixed, the second end lands while the first waits; fixed, it waits for the first's lock
+    park.go.set()
+    t1.join(T)
+    t2.join(T)
+
+
+def test_an_observer_end_that_loses_to_a_hang_up_leaves_no_end_intervention(tmp_path, monkeypatch):
+    from test_callstate_staff_wiring import peer_client
+
+    app = make_app(tmp_path)
+    call = mk(app)
+    cid = call["call_id"]
+    out = {}
+    ended_by_racing(monkeypatch, app,
+                    lambda: out.setdefault("obs", peer_client(app, "observer").post(f"/calls/{cid}/interventions", json={"kind": "end", "turn": 1})),
+                    lambda: out.setdefault("hang", client(app).post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})))
+    ivs = app.state.store.conn.execute("SELECT COUNT(*) FROM hitl_interventions WHERE call_id=? AND kind='end'", (cid,)).fetchone()[0]
+    reason = app.state.calls[cid]["ended_reason"]
+    assert (ivs, out["obs"].status_code) == ((1, 204) if reason == "observer_end" else (0, 409)), reason
+
+
 def loop_stays_free(work):
     """A thread holds a lock; `work(reached, lock)` is a coroutine whose code takes that lock once it sets `reached`.
     True when the loop ran another task while the lock was still held, i.e. the lock was waited for off the loop."""

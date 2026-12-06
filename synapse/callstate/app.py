@@ -3380,9 +3380,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         app.router.routes.extend(module.router(ctx).routes)
     app.router.routes.extend(flow_admin.router(ctx, flows, studio, store_row).routes)
 
-    def end_by_intervention(call_id, detail):
-        finish(get_call(call_id), "intervention", "observer_end", detail)
-        call_ended(call_id)
 
     def remove_caller(call):
         if call.get("room") and getattr(dispatcher, "remove_participant", None) is not None:
@@ -3396,7 +3393,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             e = eng.store.open_escalation_of(call_id)
         return e is not None  # queued, offered, connecting or live: the assistant is not the one answering
 
-    app.router.routes.extend(intervention_routes.router(ctx, end_call=end_by_intervention, remove_caller=remove_caller,
+    app.router.routes.extend(intervention_routes.router(ctx, end_call=lambda cid, detail: finish(get_call(cid), "intervention", "observer_end", detail),
+                                                        ended=call_ended, remove_caller=remove_caller,
                                                         waiting=person_waited_for).routes)
     app.router.routes.extend(review_routes.router(
         ctx, cards=review_cards, decided=decided, release=release,

@@ -62,8 +62,9 @@ class CoachBody(BaseModel):
         return self
 
 
-def router(ctx: Ctx, *, end_call, remove_caller, waiting) -> APIRouter:
-    """end_call(call_id, detail): ends the call (audited). remove_caller(call): best effort, raises on failure.
+def router(ctx: Ctx, *, end_call, ended, remove_caller, waiting) -> APIRouter:
+    """end_call(call_id, detail): ends the call (audited), under ctx.lock. ended(call_id): after the lock is released, the
+    end's follow-up (the escalation engine). remove_caller(call): best effort, raises on failure.
     waiting(call_id) -> bool: a person is being waited for (an escalation in the queue)."""
     r = APIRouter()
     auth = staff_auth(ctx)
@@ -98,11 +99,13 @@ def router(ctx: Ctx, *, end_call, remove_caller, waiting) -> APIRouter:
             coach(call_id, body.code, "observer", body.turn)
             return Response(status_code=204)
         if body.kind == "end":
-            with ctx.mutate(call_id) as call:
-                if call["state"] == "ended":
-                    raise HTTPException(409, "call ended")
-                hitl.add_intervention(ctx.store.conn, call_id, "end", None, "observer", body.turn, ctx.wall())
-            end_call(call_id, "observer end")
+            with ctx.lock:  # the check, the row and the end in one hold: a hang-up in between ends the call alone, with no row
+                with ctx.mutate(call_id) as call:
+                    if call["state"] == "ended":
+                        raise HTTPException(409, "call ended")
+                    hitl.add_intervention(ctx.store.conn, call_id, "end", None, "observer", body.turn, ctx.wall())
+                end_call(call_id, "observer end")
+            ended(call_id)
             try:  # the caller leaves the room, so the worker's session ends too; the call is already ended either way
                 remove_caller(ctx.fresh(call_id))
             except Exception as e:

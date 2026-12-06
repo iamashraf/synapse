@@ -12,6 +12,7 @@ export { ExternalLink } from './ExternalLink';
 export { Field, Input, type FieldControlProps } from './Field';
 export { Grid } from './Grid';
 export { Icon } from './Icon';
+export { PasswordRules } from './PasswordRules';
 export { IconButton } from './IconButton';
 export { IdText } from './IdText';
 export { navIcon, type IconName } from './icons';

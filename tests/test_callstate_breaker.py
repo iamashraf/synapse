@@ -175,3 +175,16 @@ def test_the_staff_read_lists_each_breaker_and_needs_the_staff_token(tmp_path, m
     read = lambda tok: h.runner.run(h.http.get("/staff/connectors/breakers", headers={"X-Staff-Token": tok}))  # noqa: E731
     assert read(staff).json() == {"breakers": {"connector:crm": "open"}}
     assert read("x" * 35).status_code in (401, 403)
+
+
+def test_a_report_records_and_audits_under_the_call_state_lock(h):
+    # audit() reads the lock-guarded deferred and moved: a report done outside the lock could put its row in another call's batch
+    lock, seen = h.app.state.lock, []
+    real = h.app.state.breaker.record
+
+    def record(*a):
+        seen.append(lock._is_owned())
+        return real(*a)
+    h.app.state.breaker.record = record
+    gate(h)
+    assert post_result(h, "ok").status_code == 200 and seen == [True]

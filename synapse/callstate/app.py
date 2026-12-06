@@ -2830,12 +2830,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if not d.allow:
             raise HTTPException(403, d.reason)
         c = tool_connector(body.tool)
-        accepted, change = breaker.record(f"connector:{c}", call_id, body.outcome == "ok") if c else (False, None)
-        if not accepted:
-            audit(call, action, "refused", "not found")
-            raise HTTPException(403, "not found")
-        if change:
-            audit(call, "tool.breaker", "changed", f"breaker {change}")
+        with lock:  # audit() reads the lock-guarded deferred and moved batches: record and audit inside one hold
+            accepted, change = breaker.record(f"connector:{c}", call_id, body.outcome == "ok") if c else (False, None)
+            if not accepted:
+                audit(call, action, "refused", "not found")
+                raise HTTPException(403, "not found")
+            if change:
+                audit(call, "tool.breaker", "changed", f"breaker {change}")
         return {"ok": True}
 
     @app.post("/calls/{call_id}/action/list_cards")

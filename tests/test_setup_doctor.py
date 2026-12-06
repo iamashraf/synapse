@@ -117,6 +117,15 @@ def test_leaves_warn_only_when_the_renewer_is_overdue(tree):
     assert "within 8h" in by_id(ctx)["pki.leaves"].detail
 
 
+def test_a_leaf_folder_the_spec_no_longer_names_is_not_judged(tree):
+    ctx, paths, _ = tree
+    live = paths.pki_dir / "live"
+    shutil.copytree(live / "langfuse-server", live / "gone-server")  # an identity dropped from the spec leaves its folder on disk
+    pki.renew(paths.pki_dir, NOW + timedelta(hours=20))  # the renewer renews the spec's folders only
+    ctx.now = lambda: NOW + timedelta(hours=23.5)
+    assert by_id(ctx)["pki.leaves"].status == "ok"
+
+
 def test_doctor_flags_a_missing_leaf_folder(tree):
     ctx, paths, _ = tree
     shutil.rmtree(paths.pki_dir / "live/langfuse-server")

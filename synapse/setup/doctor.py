@@ -141,9 +141,11 @@ def pki_phase2(ctx: Ctx) -> Check:
 
 
 def pki_leaves(ctx: Ctx) -> Check:
-    have = expiry(ctx.paths.pki_dir / "live")
+    found = expiry(ctx.paths.pki_dir / "live")
     now = ctx.now()
-    missing = [f for f, _, _ in folders() if f not in have]
+    wanted = [f for f, _, _ in folders()]
+    missing = [f for f in wanted if f not in found]
+    have = {f: found[f] for f in wanted if f in found}  # a folder the spec no longer names is never renewed, so it is not judged
     short = [f for f, t in have.items() if t - now < timedelta(hours=1)]
     soon = [f for f, t in have.items() if timedelta(hours=1) <= t - now < LEAF_RENEW_BEFORE]
     if missing or short:

@@ -221,6 +221,23 @@ def test_a_waiting_writer_does_not_lose_the_other_writers_section(tmp_path):
     assert sorted(read_section_names(p)) == ["console", "one", "three", "two"]
 
 
+def test_a_writer_whose_file_was_replaced_before_its_check_starts_over(tmp_path, monkeypatch):
+    # the interleaving the threaded test above hits only under load: writer "two" has opened the file, and before it
+    # checks it, another writer replaces it (rename over the path), so two's inode has no links left (st_nlink 0)
+    p = tmp_path / "seed.txt"
+    write_section(p, "console", A)
+    real, raced = seedfile._check_fd, []
+
+    def check(fd):
+        if not raced:
+            raced.append(1)
+            write_section(p, "one", [("one", "n", "fake-secret-1")])  # completes in full: two holds no lock yet
+        return real(fd)
+    monkeypatch.setattr(seedfile, "_check_fd", check)
+    write_section(p, "two", [("two", "n", "fake-secret-2")])
+    assert raced and sorted(read_section_names(p)) == ["console", "one", "two"]
+
+
 def test_refuses_a_hard_linked_file(tmp_path):
     p = tmp_path / "seed.txt"
     write_section(p, "console", A)

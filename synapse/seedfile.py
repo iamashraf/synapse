@@ -26,8 +26,14 @@ LOCK_TIMEOUT = 5.0  # seconds a writer waits for the lock before giving up
 _INPLACE_ERRNOS = (errno.EBUSY, errno.EXDEV, errno.EPERM)  # replace refused: a single-file bind mount
 
 
+class _Replaced(Exception):
+    """The opened file has no links left: another writer renamed its new file over the path since our open."""
+
+
 def _check_fd(fd: int) -> None:
     st = os.fstat(fd)
+    if st.st_nlink == 0:  # not a hard link: our inode was replaced, so _open starts over on the path
+        raise _Replaced
     if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o600:
         raise SeedFileError("the seed file must be a regular file you own with mode 0600")
     if st.st_nlink != 1:
@@ -92,6 +98,8 @@ def _open(path: Path, create: bool) -> int:
                 same = False
             if same:
                 return fd
+        except _Replaced:  # falls through to the close below and a new open of the path
+            pass
         except BaseException:
             os.close(fd)
             raise

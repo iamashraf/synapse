@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from fake_llm import call, say
-from session_harness import fake_job_ctx, lost_card_harness, run_shutdown
+from session_harness import fake_job_ctx, lost_card_harness, run_entry, run_shutdown
 
 from synapse.callstate.app import create_app
 from synapse.workers import agent, lines
@@ -337,17 +337,6 @@ def test_a_pending_handoff_answer_of_409_is_a_refusal_for_the_model(tmp_path):
 
 async def noop():
     pass
-
-
-def run_entry(monkeypatch, **kw):
-    ctx = fake_job_ctx(monkeypatch, **kw)
-
-    async def go():
-        await agent.entrypoint(ctx)
-        await asyncio.sleep(0.01)
-        await run_shutdown(ctx)
-    asyncio.run(go())
-    return ctx
 
 
 def test_the_worker_reports_the_call_closed_once_then_closes_its_clients(monkeypatch):

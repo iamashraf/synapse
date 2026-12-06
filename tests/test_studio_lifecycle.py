@@ -7,18 +7,7 @@ import pytest
 from synapse.studio import lifecycle
 from synapse.studio.lifecycle import ALLOWED, OPS, can, risk_of
 from synapse.studio.store import KINDS, STATES
-
-@pytest.fixture(autouse=True)
-def _tightened_risk_table(tmp_path, monkeypatch):
-    """The shipped table is single-person (all R0). These tests cover the tightened path: the table an
-    operator gets by setting the caller-facing types back to R1."""
-    from synapse.studio import lifecycle
-    t = {k: "R1" for k in ("agent.new", "agent.edit", "agent.after_disable", "tool.edit", "tool.after_disable", "guardrail.edit",
-                           "guardrail.after_disable", "policy.edit", "policy.after_disable", "binding.bind", "binding.rebind")}
-    t.update({k: "R0" for k in ("flow.new", "flow.edit", "flow.after_disable", "rollback")})
-    p = tmp_path / "tight_risk_table.json"
-    p.write_text(json.dumps(t))
-    monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", p)
+from registry_fixture import _tightened_risk_table  # noqa: F401 (autouse fixture)
 
 
 def test_allowed_pairs_exactly():

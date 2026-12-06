@@ -38,7 +38,7 @@ from synapse.workers.flow_engine import ENGINES, make_engine
 from synapse.workers.flow_steps import Holding, StepRealiser
 from synapse.workers.front_door import FrontDoor
 from synapse.livekit_grants import AGENT_PREFIX
-from synapse.workers.human import (StaffOnCall, end_call_no_colleague, fault_again, relay_staff_media, release_faults,
+from synapse.workers.human import (StaffOnCall, end_call_no_colleague, escalate_without_session, fault_again, relay_staff_media, release_faults,
                                    staff_audio_identity, start_fault_handoff)
 from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
 from synapse.workers.live_transcript import CallerInterim, PartialPoster, install as install_live
@@ -662,8 +662,17 @@ async def entrypoint(ctx: JobContext):
         switch = lambda *_: switch_to_voice(session, deps, ctx.room.metadata)  # noqa: E731  the SDK emits (old, new): read the room's own value
         ctx.room.on("room_metadata_changed", switch)
         switch()  # a voice leg set the metadata before this listener existed: no event comes for it
-    await session.start(agent=Holding() if down else first, room=ctx.room,
-                        room_options=room_options(call_id, channel), **SESSION_START)
+    try:
+        await session.start(agent=Holding() if down else first, room=ctx.room,
+                            room_options=room_options(call_id, channel), **SESSION_START)
+    except Exception as e:  # never an end for a fault (owner rule): a person takes the call; nobody can come: no_colleague
+        log.error("call %s: the session did not start: %s", call_id, type(e).__name__, exc_info=e)
+        if humans and await escalate_without_session(deps):
+            relieved = True  # queued for a person: this job leaves without reporting the call closed
+        else:
+            deps.end_reason = "no_colleague"
+        ctx.shutdown("session did not start")
+        return
     live_sink = install_live(session, partials)  # paced, masked partials; the room gets no text (room_options)
     staff = None
     if humans:  # speaks call-state's directives and follows its mode; a new worker starts in the mode call-state reports

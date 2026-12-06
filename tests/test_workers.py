@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from types import SimpleNamespace
 
 import httpx
@@ -384,15 +385,42 @@ def test_shutdown_awaits_the_one_save_started_at_close(monkeypatch):
     assert ctx.events[-3:] == ["aclose", "aclose", "flush_job"]
 
 
-def test_the_call_is_reported_closed_even_when_the_session_cannot_start(monkeypatch):
+@pytest.mark.parametrize("humans,answer,queued", [
+    (True, {"eid": "e1", "mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}, True),
+    (True, {"eid": "e1", "mode": "active", "directives": [{"seq": 1, "key": "nobody"}]}, False),
+    (True, RuntimeError("call-state down"), False),
+    (False, None, False)])
+def test_a_session_that_cannot_start_hands_the_call_to_a_person_or_ends_it_as_no_colleague(monkeypatch, caplog, humans, answer, queued):
+    """Errors go to a person: a queued call is never reported closed (the job leaves, the person comes). When no person
+    can come the slot is freed as the no_colleague end. The start's exception is logged, never hidden."""
+    if humans:
+        monkeypatch.setenv("ESCALATION_HUMANS", "1")
     ctx = fake_job_ctx(monkeypatch, start_raises=True)
+    asked, built = [], agent.build_session
+
+    async def escalate(trigger, reason, attachment=None):
+        asked.append((trigger, reason))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def build(vad, deps):
+        deps.client.escalate = escalate
+        deps.client.directives = lambda after, wait: asyncio.sleep(0, {"mode": "active"})  # queued_now: not queued
+        return built(vad, deps)
+    monkeypatch.setattr(agent, "build_session", build)
 
     async def go():
-        with pytest.raises(RuntimeError):
+        with caplog.at_level(logging.ERROR):
             await agent.entrypoint(ctx)
         await run_shutdown(ctx)
     asyncio.run(go())
-    assert ctx.client_calls.count("closed") == 1 and ctx.flushed
+    assert asked == ([("ai_flag", "cannot_help")] if humans else []) and ctx.flushed
+    assert any("RuntimeError" in r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR)
+    if queued:
+        assert "closed" not in ctx.client_calls
+    else:
+        assert ctx.client_calls.count("closed") == 1 and ctx.closed_reason == "no_colleague"
 
 
 def test_the_worker_tells_call_state_when_the_caller_joins(monkeypatch):

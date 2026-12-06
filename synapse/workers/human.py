@@ -227,6 +227,18 @@ def start_fault_handoff(deps, session, *, said: bool = False) -> None:
     _hand_over(deps, session, fault, said)
 
 
+async def escalate_without_session(deps) -> bool:
+    """The session never started, so nothing can be said: the fault handoff's escalation alone. True when the caller is
+    queued for a person."""
+    deps.fault_tries = getattr(deps, "fault_tries", 0) + 1
+    try:
+        answer = await deps.client.escalate("ai_flag", "cannot_help", None)
+    except Exception as e:  # the type only
+        log.warning("call %s: fault handoff without a session failed: %s %s", deps.call_id, type(e).__name__, status_of(e))
+        answer = await queued_now(deps)  # a timeout may have come after call-state queued the caller
+    return answer is not None and answer.get("mode") == "waiting"
+
+
 def release_faults(deps, session) -> None:
     """The job is up (agent.py, after the pump): a fault from its start is handed over now, to a person if staff exist."""
     deps.fault_hold = False

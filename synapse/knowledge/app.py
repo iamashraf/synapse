@@ -120,13 +120,13 @@ class UploadBody(BaseModel):
     filename: Annotated[str, StringConstraints(max_length=120)]
     content_b64: str   # the body cap bounds it; docstore checks the decoded size
     audience: Literal["public", "verified"]
-    tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] = Field([], max_length=len(DOMAIN_TAGS))   # a set from the closed list (ADR 0111)
+    tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] = Field([], max_length=len(DOMAIN_TAGS))   # a set from the closed list
 
 
 class ApproveBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     approved_by: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_.-]{1,40}$")]
-    supersedes: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]{0,40}$")] | None = None   # an approved upload this draft replaces (ADR 0112)
+    supersedes: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]{0,40}$")] | None = None   # an approved upload this draft replaces
 
 
 class WithdrawBody(BaseModel):
@@ -282,7 +282,7 @@ def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index]]:
         raise ValueError(f"KNOWLEDGE_INDEX_TYPE must be one of {INDEX_TYPES}")
     if search.needs_embedder():
         embedder = embed.BgeEmbedder(embed.model_dir())
-        # a document change embeds only its own passages (ADR 0150); the file sits beside the answer log, in the data volume
+        # a document change embeds only its own passages; the file sits beside the answer log, in the data volume
         cache = VectorCache(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")).parent / "passage-vectors.npz",
                             embed.model_id(embed.model_dir()), embedder.dim)
         rebuild = lambda: Index.build(load_corpus(docs, embedder.count_tokens, extra=approved), embedder, index_type, cache=cache)

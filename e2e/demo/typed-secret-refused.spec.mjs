@@ -1,5 +1,5 @@
 // Demo typed-secret-refused: narrated, two seats. On "Branch hours and fees" (no verification, so no private field can be open) the customer
-// types a made-up card number in the open chat box: call-state refuses it (422, ADR 0092, synapse/guard chat_secret), the page shows
+// types a made-up card number in the open chat box: call-state refuses it (422, synapse/guard chat_secret), the page shows
 // "Message not sent", no chat message appears and the text stays in the box. A normal question then goes through. The supervisor opens
 // the call page: the transcript holds the question and not the refused message. Storyboard: demos/typed-secret-refused/README.md.
 // No caller id, no bank change. Spends one or two model calls (the question's reply). Refuses without DEMO_CONFIRM=1.

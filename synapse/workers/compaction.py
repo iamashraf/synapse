@@ -1,4 +1,4 @@
-"""Keeps one agent's context inside a token budget on a long call (spec 2026-12-02-long-call-context, ADR 0024).
+"""Keeps one agent's context inside a token budget on a long call (spec 2026-12-02-long-call-context).
 
 Code, not the model, decides when and what to keep. History is the voice role's last request size minus the agent's
 first request after it entered (prompt, tools, caller section, recall). Past 85% of CONTEXT_HISTORY_BUDGET, and only
@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 
 # history tokens above the agent's first request; under 600 the kept turns alone would fill it
 CONTEXT_HISTORY_BUDGET = env_setting("CONTEXT_HISTORY_BUDGET", "4000", int, 600)
-TRIGGER = 0.85  # of the budget: compact before it is reached (ADR 0024)
+TRIGGER = 0.85  # of the budget: compact before it is reached
 HARD_STOP = 2.0  # history at this many budgets, or this many failed compactions in a row: compaction is not working
 FAILED_STOP = 2
 TAIL_TURNS = 4  # whole caller turns kept word for word (about 8 spoken lines)

@@ -26,7 +26,7 @@ ROLES: dict[str, Role] = {r.name: r for r in (
     _role("voice", "agent", True, ("streaming", "tools", "usage")),
     _role("summariser", "agent", True, ("usage",), 3.5, 1),
     _role("compactor", "agent", True, ("usage",), 6.0, 1),
-    _role("memory.extract", "agent", True, ("usage",), 20.0, 1),  # post-call facts, off every call path (ADR 0100)
+    _role("memory.extract", "agent", True, ("usage",), 20.0, 1),  # post-call facts, off every call path
     _role("observer", "control", True, ("forced_tool", "usage")),
     _role("supervisor", "control", True, ("forced_tool", "usage")),
     _role("eval.judge", "native", False, ("forced_tool", "usage"), 30.0, 2),

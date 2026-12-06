@@ -48,7 +48,7 @@ const fenceLifts = (customerId) => { // when the 1-hour fence of an erasure lift
   return until > Date.now() ? until : 0;
 };
 const jobQueued = (callId) => HEX.test(callId) && memRows(`SELECT count(*) AS n FROM jobs WHERE call_id='${callId}'`)[0].n > 0;
-const memAudit = (callId) => { // the memory audit rows of one call: actions, ids, counts; never text or customer ids (ADR 0100)
+const memAudit = (callId) => { // the memory audit rows of one call: actions, ids, counts; never text or customer ids
   const f = `${STACK}/memory/audit.jsonl`;
   if (!existsSync(f)) return [];
   return readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } }).filter((r) => r.call_id === callId);

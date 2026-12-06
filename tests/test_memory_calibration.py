@@ -1,4 +1,4 @@
-"""Calibration of the two memory thresholds (ADR 0100) with the real bge-small-en-v1.5, through the real Mem0 search path.
+"""Calibration of the two memory thresholds with the real bge-small-en-v1.5, through the real Mem0 search path.
 NEAR_DUP: 40 labelled pairs scored passage against passage (Mem0Store.near). Merging a duplicate refreshes it and merging a
 contradiction writes the newer statement over the stale one, so both are safe; merging a distinct fact loses one. Measured
 on 2026-11-26: duplicates 0.864-0.993, contradictions 0.665-0.993 (a word swap scores 0.993), distinct 0.430-0.743, hard

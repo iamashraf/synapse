@@ -1,4 +1,4 @@
-"""Episodic and semantic memory in the memory service (ADR 0100): the post-call job queue, the fact rules in front of
+"""Episodic and semantic memory in the memory service: the post-call job queue, the fact rules in front of
 Mem0 (mask, screen, cap, owner, tier, duplicates), the recall pack, and the map that ties Mem0 points to customers."""
 import json
 import sqlite3

@@ -143,7 +143,7 @@ def test_offers_summary_is_masked_again(desk):
     assert CARD not in r.text and o["verification"].startswith("verified:") and o["eid"] == EID and o["call_id"] == "c" * 32
 
 
-@pytest.mark.parametrize("who", ["admin"])  # a supervisor holds desk.handle: they work a call they take over (ADR 0098)
+@pytest.mark.parametrize("who", ["admin"])  # a supervisor holds desk.handle: they work a call they take over
 @pytest.mark.parametrize("m,p,body,um,up", ROUTES)
 def test_other_roles_are_refused_before_call_state(desk, who, m, p, body, um, up):
     r = send(getattr(desk.env, who), m, p, body)

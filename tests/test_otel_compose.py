@@ -1,4 +1,4 @@
-"""The collector and Jaeger in deploy/compose.yaml (ADR 0130): offline, small, pinned, and nothing waits for them."""
+"""The collector and Jaeger in deploy/compose.yaml: offline, small, pinned, and nothing waits for them."""
 import tomllib
 from pathlib import Path
 

@@ -1,7 +1,7 @@
 // Demo withdraw-and-replace (KB03): a new edition replaces an approved document in one step, and a withdrawn document is gone for good.
 // Four seats, one video each, in this order: admin (edition two uploaded and approved as a replacement; edition one reads Withdrawn and "Replaced by"),
 // customer (asks: the answer names the new branch), closer (the admin again: Withdraw edition two), customer2 (the same question: the refusal).
-// Storyboard: demos/withdraw-and-replace/README.md. CURRENT product (ADR 0112 editions, ADR 0078 withdraw): approving with "Replaces" withdraws the old one in the same step.
+// Storyboard: demos/withdraw-and-replace/README.md. CURRENT product: approving with "Replaces" withdraws the old one in the same step.
 // PERMANENT: both documents end Withdrawn and a withdrawn name is never reused, so each take picks the next free pair safe-deposit-<word>-first / -second.
 // Edition one is uploaded and approved OFF CAMERA through the console API before the first marker (it is the starting state of the story).
 // Refuses before any write when an approved document about safe deposit boxes exists (an earlier take's would answer the question) or a draft of this series is left.

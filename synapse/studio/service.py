@@ -215,7 +215,7 @@ def build_service(env=os.environ, *, chain=None, staff: StaffContext | None = No
     store = Store(Path(env.get("STUDIO_DB", "/data/studio.db")))
     assistant = AssistantStore(store)
     publisher = make_publisher(store, env)
-    # the active studio agents and tools, so a flow can name a studio agent (ADR 0155); built-ins only on a stored fault
+    # the active studio agents and tools, so a flow can name a studio agent; built-ins only on a stored fault
     studio = Studio(store, StudioAudit(chain), make_validators(store), lambda: frozenset(), lambda: bundle.store_activeset(store),
                     owner_os_user=env.get("STUDIO_OWNER_OS_USER") or None, on_change=publisher.run if publisher else None)
     staging = Staging(studio, assistant, chain, roles=roles)

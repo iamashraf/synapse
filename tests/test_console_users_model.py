@@ -83,7 +83,7 @@ def test_migration_from_an_old_schema_file(tmp_path):
     assert users.add_user("a3", PW, "agent").staff_id == "agent-0003"
 
 
-# the users table as it was before flow_designer: roles and demo columns, CHECK without flow_designer (ADR 0157)
+# the users table as it was before flow_designer: roles and demo columns, CHECK without flow_designer
 PRE_FD = """CREATE TABLE users(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
   role TEXT NOT NULL CHECK(role IN ('agent','supervisor','admin','superuser')),

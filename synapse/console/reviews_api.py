@@ -189,7 +189,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
             raise ApiError(404, "not_found", "Nothing was found here.")
         d = await ended_call(request, who, cid, "reviews.read")
         role = authorize(who.user, "reviews.score").allowed
-        can = role and d["handled"] is False  # separation of duties (ADR 0081): someone else scores a call you handled
+        can = role and d["handled"] is False  # separation of duties: someone else scores a call you handled
         acts = []
         if authorize(who.user, "calls.watch").allowed:  # the actions panel's gate; a failure leaves the review without them
             try:

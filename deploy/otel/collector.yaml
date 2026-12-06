@@ -1,4 +1,4 @@
-# The operators' collector (ADR 0130). Synapse services send OTLP over HTTP; spans go to Jaeger (in memory), metrics to a
+# The operators' collector. Synapse services send OTLP over HTTP; spans go to Jaeger (in memory), metrics to a
 # Prometheus scrape endpoint, logs to rotating JSON files. Langfuse is not on this path: services keep sending to it directly.
 # The services drop every attribute off their allow-list before export (synapse/otel.py); this file adds no attribute.
 receivers:
@@ -18,7 +18,7 @@ exporters:
   otlp_grpc/jaeger:
     endpoint: jaeger:4317
     tls:
-      insecure: true  # the offline network; Jaeger has no Synapse certificate (ADR 0130)
+      insecure: true  # the offline network; Jaeger has no Synapse certificate
     sending_queue: {enabled: true, queue_size: 1000}
     retry_on_failure: {enabled: true, max_elapsed_time: 60s}
   prometheus:

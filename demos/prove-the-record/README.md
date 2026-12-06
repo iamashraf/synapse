@@ -40,7 +40,7 @@ The spec asserts each narrated claim: "Not available" naming superuser, the warn
 
 ## Chain setup (off camera, before any marker)
 
-Verify chain needs a chain with rows, and chapter 3 needs a `tools.call` row with `tool_ok`. Both are checked before the erase, which cannot be undone. Only registered connector tools write it (ADR 0077). The spec reads `/api/audit/verify` as the staff seat first:
+Verify chain needs a chain with rows, and chapter 3 needs a `tools.call` row with `tool_ok`. Both are checked before the erase, which cannot be undone. Only registered connector tools write it. The spec reads `/api/audit/verify` as the staff seat first:
 
 | Reads | Then |
 |---|---|

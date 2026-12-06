@@ -1,4 +1,4 @@
-"""OpenTelemetry for operators (ADR 0130): spans, metrics and logs to the collector at OTEL_EXPORTER_OTLP_ENDPOINT.
+"""OpenTelemetry for operators: spans, metrics and logs to the collector at OTEL_EXPORTER_OTLP_ENDPOINT.
 
 A second path next to Langfuse (synapse/tracing.py), with a stricter bar: an attribute leaves only when its key is on an
 allow-list here, and every string it keeps is masked as Langfuse content is. Off when the endpoint is unset."""

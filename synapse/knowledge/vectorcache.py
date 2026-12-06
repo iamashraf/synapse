@@ -1,4 +1,4 @@
-"""Passage vectors kept between index builds, keyed by the SHA-256 of the embedded text (ADR 0150).
+"""Passage vectors kept between index builds, keyed by the SHA-256 of the embedded text.
 
 A document change then embeds only the passages whose text is new; the rest come from the cache. After each build (and after a
 withdraw's drop) the cache is replaced by exactly the live index's passages, so a withdrawn document's vectors leave with it.

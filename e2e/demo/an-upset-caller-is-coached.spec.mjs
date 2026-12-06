@@ -24,7 +24,7 @@ const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/wav-upset`; // DEMO_SET=upse
 const WAV_NAMES = ['upset-fee', 'upset-fed-up', 'upset-why'];
 const LANGFUSE = process.env.DEMO_LANGFUSE ?? 'https://127.0.0.1:3000'; // keep 127.0.0.1: the session cookie is bound to it
 const LF_USER = process.env.DEMO_LANGFUSE_USER ?? 'admin@synapse.local'; // tutorial 09
-const LF_PASSWORD_FILE = process.env.DEMO_LANGFUSE_PASSWORD_FILE ?? `${REPO}/.secrets/langfuse/admin_password`; // ADR 0110; not in a worktree
+const LF_PASSWORD_FILE = process.env.DEMO_LANGFUSE_PASSWORD_FILE ?? `${REPO}/.secrets/langfuse/admin_password`; // not in a worktree
 const UPSET = /\b(frustrated|angry|distressed)\b/; // callstate/signals.py VALUES["sentiment"] less "calm"
 const SENTIMENT = 'observer.sentiment', INTERVENTION = 'supervisor.intervention'; // synapse/control/scores.py
 const COVER = `document.addEventListener('DOMContentLoaded', () => { const c = document.createElement('div'); c.id = 'demo-card'; c.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#F2F4F1'; document.body.append(c); });`;

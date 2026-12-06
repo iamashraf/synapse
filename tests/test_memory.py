@@ -189,7 +189,7 @@ def test_each_write_path_stores_the_redacted_text(tmp_path, kind, text):
 @pytest.mark.parametrize("kind", ["transcript", "summary"])
 @pytest.mark.parametrize("text", ["caller typed 4;;8;;2;;1", "card ends 4 - ; 8,,2 . 1", "pin ٤;;٨;;٢;;١", "it is 4 ;\n; 8 2 1"])
 def test_each_write_path_withholds_a_split_run(tmp_path, kind, text):
-    # ADR 0042 amendment 2026-11-28: doubled and mixed separators, other-script digits, a run across lines
+    # doubled and mixed separators, other-script digits, a run across lines
     import sqlite3
     c = TestClient(create_app(FakeCallState(), str(tmp_path / "m.db"), now=Clock()))
     assert save(c, "a", text, kind).status_code == 200

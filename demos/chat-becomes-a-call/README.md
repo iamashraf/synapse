@@ -32,7 +32,7 @@ The spec asserts every narrated claim: the private field before Call instead, no
 
 ### "Call summary" in the plan
 
-The plan row names a call summary. The only summary a screen shows is the desk offer's Summary row (AG6, ADR 0083): the fixed sentence `person_note` writes when the worker attaches none. The assistant's running summary has no screen and is cleared at call end. The call record itself is shown on the call page in chapter 4.
+The plan row names a call summary. The only summary a screen shows is the desk offer's Summary row: the fixed sentence `person_note` writes when the worker attaches none. The assistant's running summary has no screen and is cleared at call end. The call record itself is shown on the call page in chapter 4.
 
 ## What it does not show
 

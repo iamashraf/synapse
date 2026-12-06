@@ -1,4 +1,4 @@
-// Demo two-people-per-tool (ADR 0140): two seats, author (demo-admin-1) then approver (demo-admin-2); the mux plays them in that order.
+// Demo two-people-per-tool: two seats, author (demo-admin-1) then approver (demo-admin-2); the mux plays them in that order.
 // Before the author's marker the spec drafts one tool by API as the author (the Tools page has no draft form), named uniquely per take, no connector.
 // Author: the row is Draft, Approve is off with "Someone else must approve a tool you created."; off camera (under a card) a direct
 // POST approve as the author gets 403 separation_of_duties; the tool's audit trail shows the refusal. Approver: Approve is on, the dialog, Approved,

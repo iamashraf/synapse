@@ -1,6 +1,6 @@
 """The call memory record: one typed record per call, held and written by the call-state service.
 
-It holds no secret and no keypad factor (PIN, card last 4): see ADR 0040."""
+It holds no secret and no keypad factor (PIN, card last 4)."""
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -8,8 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from synapse.specialists import FRONT_DOOR, TIERS
 
 MAX_ITEMS, MAX_KEY, MAX_VALUE = 20, 40, 200
-RECALL_ITEMS, RECALL_ITEM_MAX = 12, 300  # earlier calls and customer facts, one line each (ADR 0100)
-SUMMARY_MAX = 1200  # about the running summary's 300 output tokens; the service cuts to it after masking (ADR 0083)
+RECALL_ITEMS, RECALL_ITEM_MAX = 12, 300  # earlier calls and customer facts, one line each
+SUMMARY_MAX = 1200  # about the running summary's 300 output tokens; the service cuts to it after masking
 
 
 class CallMemory(BaseModel):
@@ -22,7 +22,7 @@ class CallMemory(BaseModel):
     tier: Literal[*TIERS] = "unverified"
     active: str = Field(FRONT_DOOR, max_length=40)
     hops: int = Field(0, ge=0)
-    summary: str = Field("", max_length=SUMMARY_MAX)  # the worker's summariser text, masked and cut by the service (ADR 0083)
+    summary: str = Field("", max_length=SUMMARY_MAX)  # the worker's summariser text, masked and cut by the service
     recall: list[str] = Field(default_factory=list, max_length=RECALL_ITEMS)  # memory of earlier calls: data, set once at the recall tier
 
     recalled_facts: int = Field(0, ge=0, le=RECALL_ITEMS)  # counts only, set with `recall` and kept after the call ends: what the call page shows

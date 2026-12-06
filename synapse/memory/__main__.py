@@ -20,7 +20,7 @@ def build_listeners(env=os.environ) -> list[Listener]:
     return [Listener("memory", env.get("MEMORY_HOST", "127.0.0.1"), int(env.get("MEMORY_PORT", "8801")), folder, True)]
 
 
-SWEEP_EVERY = 24 * 3600  # the fact retention sweep (ADR 0102); create_app runs it once at startup
+SWEEP_EVERY = 24 * 3600  # the fact retention sweep; create_app runs it once at startup
 
 
 def _sweep_daily(app) -> None:

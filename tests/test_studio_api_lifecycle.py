@@ -19,7 +19,7 @@ from test_studio_api_foundation import Chain, Peer
 
 @pytest.fixture(autouse=True)
 def _tightened_risk_table(tmp_path, monkeypatch):
-    """The shipped table is single-person (all R0, ADR 0156 amendment). These tests cover the tightened path: the table an
+    """The shipped table is single-person (all R0). These tests cover the tightened path: the table an
     operator gets by setting the caller-facing types back to R1."""
     from synapse.studio import lifecycle
     t = {k: "R1" for k in ("agent.new", "agent.edit", "agent.after_disable", "tool.edit", "tool.after_disable", "guardrail.edit",
@@ -85,7 +85,7 @@ class Env:
         return v
 
     def second_approval(self, v, kind="guardrail", name="g_one"):
-        """A high-risk version gets the approval of a second admin (bea), as the release rule needs (ADR 0156)."""
+        """A high-risk version gets the approval of a second admin (bea), as the release rule needs."""
         found = self.store.get_version(kind, name, v)
         if self.s.approval(found, "bea")["needed"]:
             r = self.call("POST", self.vpath(v, kind, name) + "/approve", user="bea", headers={"if-match": f'"{found.sha256}"'})
@@ -167,7 +167,7 @@ def test_the_designer_works_on_their_own_draft_only(env):
     assert env.gate("v001", user="eve", role="studio_designer").status_code == 403
     assert env.gate("v001", user="dee", role="studio_designer").status_code == 200
     assert env.promote("v001", "test", user="dee", role="studio_designer").status_code == 200
-    assert env.promote("v001", "live", user="dee", role="studio_designer").status_code == 200  # the designer publishes (ADR 0157)
+    assert env.promote("v001", "live", user="dee", role="studio_designer").status_code == 200  # the designer publishes
 
 
 def test_the_supervisor_may_disable_only(env):
@@ -528,7 +528,7 @@ def test_gateway_staff_header_with_a_step_up_time_promotes_live(tmp_path):
     e.store.close()
 
 
-# -- the release rule over HTTP (ADR 0156): a high-risk change needs a second admin's approval
+# -- the release rule over HTTP: a high-risk change needs a second admin's approval
 
 def test_a_loosened_guardrail_goes_live_only_after_a_second_admin_approves_it(env):
     env.live()  # v001 by ann
@@ -570,7 +570,7 @@ def test_a_designer_discards_a_candidate_with_a_step_up_a_code_and_a_masked_note
     assert shaped(reject(stepup=None), 403)["reason"] == "step-up required"
     shaped(reject(sha="0" * 64), 412, "stale_hash")
     assert shaped(reject(body={"reason_code": "free_text_x"}), 403)["reason"] == "reason code not allowed"
-    shaped(reject(role="agent"), 403)  # the designer may discard now (ADR 0157); an agent may not
+    shaped(reject(role="agent"), 403)  # the designer may discard now; an agent may not
     assert env.store.get_version("guardrail", "g_one", v).state == "candidate"
     r = reject()
     assert r.status_code == 200 and r.json()["state"] == "rejected"

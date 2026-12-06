@@ -1,4 +1,4 @@
-"""The call record's summary: the worker submits it, call-state masks, screens, caps and stores it (ADR 0083)."""
+"""The call record's summary: the worker submits it, call-state masks, screens, caps and stores it."""
 import json
 
 import pytest

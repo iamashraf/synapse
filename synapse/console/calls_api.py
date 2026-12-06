@@ -403,7 +403,7 @@ def _context_events(tools: ToolsConfig, call_id: str) -> list[dict]:
 
 class Watcher:
     """calls.watch reads of one call from call-state, shared by every router that serves one (this module, explain_api), so
-    a call's first view in a console session writes one audit row whichever panel asked first (ADR 0094)."""
+    a call's first view in a console session writes one audit row whichever panel asked first."""
 
     def __init__(self, calls: CallsConfig, hub: events.EventHub):
         self.client, self.hub = calls.client, hub

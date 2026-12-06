@@ -1,4 +1,4 @@
-/* One popup surface for every Base UI wrapper (ADR 0084): Select, Menu, Popover, Combobox, Tooltip. Tokens only. */
+/* One popup surface for every Base UI wrapper: Select, Menu, Popover, Combobox, Tooltip. Tokens only. */
 .pos { z-index: var(--z-pop); outline: 0; }
 .pop {
   box-sizing: border-box;

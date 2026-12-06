@@ -14,7 +14,7 @@ from synapse.studio.store import KINDS, RevConflict, Store
 
 @pytest.fixture(autouse=True)
 def _tightened_risk_table(tmp_path, monkeypatch):
-    """The shipped table is single-person (all R0, ADR 0156 amendment). These tests cover the tightened path: the table an
+    """The shipped table is single-person (all R0). These tests cover the tightened path: the table an
     operator gets by setting the caller-facing types back to R1."""
     from synapse.studio import lifecycle
     t = {k: "R1" for k in ("agent.new", "agent.edit", "agent.after_disable", "tool.edit", "tool.after_disable", "guardrail.edit",
@@ -855,7 +855,7 @@ def test_audit_down_changes_nothing_for_gate_promote_and_rollback(env):
     assert env.store.active_version("template", "t_one") == live
 
 
-# -- owner rulings 2026-11-29 (ADR 0156 amended): flows need one admin, a rollback needs a step-up only, reject by a second admin
+# -- owner rulings 2026-11-29: flows need one admin, a rollback needs a step-up only, reject by a second admin
 
 FLOW_BODY = {"title": "one", "start": "s1", "steps": []}
 
@@ -925,7 +925,7 @@ def test_a_second_admin_rejects_a_candidate_with_a_masked_one_line_note(env):
     refused("state", act(env, v))
 
 
-# -- owner ruling 2026-11-29 (ADR 0156 amendment): the shipped table is single-person; automated gates protect a publish --
+# -- owner ruling 2026-11-29: the shipped table is single-person; automated gates protect a publish --
 
 def _shipped(monkeypatch):
     from synapse.studio import lifecycle

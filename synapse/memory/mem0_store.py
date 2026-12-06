@@ -1,4 +1,4 @@
-"""Mem0 OSS behind the memory service's gate (ADR 0100). The only module that imports mem0.
+"""Mem0 OSS behind the memory service's gate. The only module that imports mem0.
 
 Mem0 is used as a store and a search, never as a decider: add(infer=False), update(id), delete(id), delete_all(user_id),
 search(filters={"user_id"}) and get(id). The memory service is offline and keyless, so Mem0 never gets a model.
@@ -41,7 +41,7 @@ LOCK = threading.Lock()  # process-wide: Qdrant local allows one client per fold
 
 
 class SeamError(RuntimeError):
-    """A pinned version or private name moved: re-verify the seams (ADR 0100) before running this store."""
+    """A pinned version or private name moved: re-verify the seams before running this store."""
 
 
 def check_seams() -> None:

@@ -1,4 +1,4 @@
-"""The per-peer caps (ADR 0097): live calls per peer key and new escalations per peer per hour, in the call limiter."""
+"""The per-peer caps: live calls per peer key and new escalations per peer per hour, in the call limiter."""
 from synapse.callstate.limits import ESCALATION_WINDOW, InMemoryCallLimiter, Refusal
 
 

@@ -1,7 +1,7 @@
 import { CSPProvider } from '@base-ui/react/csp-provider';
 import { createContext, useContext, type ReactNode, type RefObject } from 'react';
 
-/** Base UI must never write a <style> element: the console CSP is style-src 'self' (ADR 0084). Sits once at the app root. */
+/** Base UI must never write a <style> element: the console CSP is style-src 'self'. Sits once at the app root. */
 export function PrimitivesProvider({ children }: { readonly children: ReactNode }) {
   return <CSPProvider disableStyleElements>{children}</CSPProvider>;
 }

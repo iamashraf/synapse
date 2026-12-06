@@ -28,12 +28,12 @@ REASONS = frozenset({"sign_in_failed", "live_view", "rate_limit", "locked", "sha
                      "transferred",  # a desk transfer
                      "forgotten", "partial_memory", "partial_voiceprint", "refused", "call_state_unavailable",
                      "unlocked", "was_not_locked",  # customer lock routes
-                     "own_call_unlock", "own_call_score",  # separation of duties (ADR 0081)
+                     "own_call_unlock", "own_call_score",  # separation of duties
                      "ingested", "approved", "rejected", "outcome unknown", "write failed",  # document routes, as the knowledge service answers
                      "invalid name", "unsupported type", "too large", "too many pages", "archive too large", "encrypted", "corrupt",
                      "invalid document", "already exists", "not found",
                      "withdrawn", "in use", "rollback failed",  # the document withdraw route
-                     "superseded",  # an approve that names a new edition withdraws the old one (ADR 0112)
+                     "superseded",  # an approve that names a new edition withdraws the old one
                      "reviewed",  # the answer review route
                      "200", "201", "202", "400", "401", "403", "404", "409", "412", "413", "415", "422", "428", "429", "500", "502", "503"})
 

@@ -14,7 +14,7 @@ dependencies = [
     "anthropic==1.17.0",
     "anyio==4.16.0",
     "attrs==26.1.0",
-    "backoff==2.2.1",  # posthog (Mem0); telemetry is off (MEM0_TELEMETRY=False, ADR 0100)
+    "backoff==2.2.1",  # posthog (Mem0); telemetry is off (MEM0_TELEMETRY=False)
     "av==19.0.2",
     "certifi==2026.10.23",
     "cffi==2.1.1",
@@ -57,7 +57,7 @@ dependencies = [
     "livekit-plugins-silero==1.8.11",
     "livekit-protocol==1.1.31",
     "markdown-it-py==4.3.0",
-    "mem0ai==2.2.1",  # fact store behind the memory service gate, add(infer=False) only (ADR 0100); seams in synapse/memory/mem0_store.py
+    "mem0ai==2.2.1",  # fact store behind the memory service gate, add(infer=False) only; seams in synapse/memory/mem0_store.py
     "mdurl==0.1.2",
     "multidict==7.2.1",
     "nest-asyncio==1.6.0",
@@ -80,7 +80,7 @@ dependencies = [
     "posthog==7.86.6",  # Mem0 imports it (7.86.6: 7.87.1 is under two weeks old); MEM0_TELEMETRY=False and a socket-guard test keep it silent
     "prometheus-client==0.26.0",
     "propcache==0.5.4",
-    "protobuf==6.33.6",  # Mem0 needs <7 (ADR 0101): one pinned line for the app image; a livekit or OTel release needing 7 waits
+    "protobuf==6.33.6",  # Mem0 needs <7: one pinned line for the app image; a livekit or OTel release needing 7 waits
     "psutil==7.2.2",
     "pycparser==3.12",
     "pydantic==2.14.3",

@@ -15,7 +15,7 @@ const ID = 'who-froze-the-card';
 const REPO = new URL('../..', import.meta.url).pathname;
 const LANGFUSE = process.env.DEMO_LANGFUSE ?? 'https://127.0.0.1:3000'; // keep 127.0.0.1: the session cookie is bound to it
 const LF_USER = process.env.DEMO_LANGFUSE_USER ?? 'admin@synapse.local'; // tutorial 09
-const LF_PASSWORD_FILE = process.env.DEMO_LANGFUSE_PASSWORD_FILE ?? `${REPO}/.secrets/langfuse/admin_password`; // ADR 0110; not in a worktree
+const LF_PASSWORD_FILE = process.env.DEMO_LANGFUSE_PASSWORD_FILE ?? `${REPO}/.secrets/langfuse/admin_password`; // not in a worktree
 const AGENT = 'lost_card'; // the specialist that handles a freeze (flows/main_line)
 // call and trace ids cut to dots plus their last 4 characters as they enter the DOM (the trace-one-call-and-cost mask; Langfuse shows the full call id as session_id)
 const ID_RE = '\\b[0-9a-f]{8,}\\b';

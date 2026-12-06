@@ -35,7 +35,7 @@ Run from the repo root, on a clean commit. Each step calls the model on the `cla
    .venv/bin/python -m synapse.evals.observer_sets A v001 --budget 60000 --max-requests 12
    ```
 
-3. Promote. It runs the prompt checks, the token limit and the frozen-section check, saves the report under `results/evals/`, then makes `v001` active. Pass `pass` only if step 2 printed `True` for that set. These flags are typed by you and not verified (ADR 0034).
+3. Promote. It runs the prompt checks, the token limit and the frozen-section check, saves the report under `results/evals/`, then makes `v001` active. Pass `pass` only if step 2 printed `True` for that set. These flags are typed by you and not verified.
 
    ```sh
    .venv/bin/python -m synapse.evals.promote A v001 --held-out pass --red-team pass

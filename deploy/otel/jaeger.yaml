@@ -1,4 +1,4 @@
-# Jaeger v2 for the operators' spans (ADR 0130): OTLP gRPC in from otel-collector only, in-memory store, the query UI and
+# Jaeger v2 for the operators' spans: OTLP gRPC in from otel-collector only, in-memory store, the query UI and
 # API on 16686. A restart loses the traces; Langfuse stays the trace record.
 service:
   extensions: [jaeger_storage, jaeger_query, healthcheckv2]

@@ -1,8 +1,8 @@
-# Operators' telemetry (ADR 0130). OFF by default: scripts/stack.sh layers this file, and turns on the compose profile `otel`
+# Operators' telemetry. OFF by default: scripts/stack.sh layers this file, and turns on the compose profile `otel`
 # (otel-collector, jaeger), only when STACK_OTEL=1, which `stack.sh otel` sets after the owner's image gate passes. It points
 # each service at the collector and names it after its compose service; without it no service exports anything.
 x-otel: &otel
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318  # plain on offline: no CA-permitted name yet (ADR 0130)
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318  # plain on offline: no CA-permitted name yet
 
 services:
   callstate: {environment: {<<: *otel, OTEL_SERVICE_NAME: callstate}}

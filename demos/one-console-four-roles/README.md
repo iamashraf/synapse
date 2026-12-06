@@ -12,7 +12,7 @@ One console serves four kinds of staff. Each role sees only its own pages, and a
 | supervisor | `demo-sup-1` | Floor home, team, queue, alerts, quality. `/tools` says Not available |
 | designer | a fresh made-up flow designer | Workflows home, flows, lines, tools, simulator. `/users` says Not available |
 | admin | `demo-admin-1` | Overview home, flows, lines, policies, tools, users. `/wall` says Not available |
-| stacked | `demo-admin-sup` | Both sets of pages: roles stack (ADR 0157) |
+| stacked | `demo-admin-sup` | Both sets of pages: roles stack |
 
 ## Chapters
 
@@ -27,7 +27,7 @@ The spec asserts every narrated claim: the nav links of each role (from `synapse
 
 - The superuser (the owner only).
 - Server refusals on the API: the gate shown is the console page.
-- A seeded flow-designer login: the roster has none, so `demo-admin-1` makes one for the take (ADR 0157). Seeding `demo-flow-1` in `stack.sh seed` would drop that step.
+- A seeded flow-designer login: the roster has none, so `demo-admin-1` makes one for the take. Seeding `demo-flow-1` in `stack.sh seed` would drop that step.
 
 ## Owner steps before each take
 

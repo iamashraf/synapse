@@ -83,7 +83,7 @@ Call-state's `audit.jsonl` rows gain fields. Existing fields are unchanged, so o
 
 ## Studio bundle reaches callers (branch `feat/studio-wiring`)
 
-A live studio flow, binding or agent now reaches new calls within seconds (ADR 0155, amends 0154). Not verified on a live stack.
+A live studio flow, binding or agent now reaches new calls within seconds. Not verified on a live stack.
 
 ### Upgrade
 
@@ -106,7 +106,7 @@ Redeploy the previous call-state, studio and worker images together. Studio vers
 
 ## Studio lifecycle and Workflows (branch `feat/studio-complete`)
 
-Studio objects move by a gated promotion. A second person is not required (ADR 0154, supersedes 0140).
+Studio objects move by a gated promotion. A second person is not required.
 
 ### Upgrade
 
@@ -125,7 +125,7 @@ Redeploy the previous studio and console images together. The `studio_env` table
 
 ## Chat room life and chat job end (branch `fix/sources-answers`)
 
-A chat's job ends within seconds of the call ending, and its room lives as long as the chat (ADR 0151).
+A chat's job ends within seconds of the call ending, and its room lives as long as the chat.
 
 ### Upgrade
 
@@ -134,7 +134,7 @@ A chat's job ends within seconds of the call ending, and its room lives as long 
 | `GET /calls/{id}/chat/inbound` | Answers 409 for an ended call, and a parked poll returns at the end | Deploy call-state and the agent worker together. An old worker retries the 409 once a second until its room closes |
 | Chat rooms | Call-state creates each chat room with a 7200 s empty timeout before the dispatch. It deletes the room of a `chat` or `chat+voice` call at the end, which also ends a voice leg still connected. Voice rooms are unchanged | None. The LiveKit API key already allows room create and delete |
 | Ended chat's inbound poll | Returns the rows stored before the end first, then 409 | None |
-| Known issue | On a `chat+voice` call, a typed message after 10 minutes without one ends the call (chat idle). The room delete now cuts the voice leg at once | None. ADR 0151 records it and the fix (skip the idle lapse while a voice leg is joined) |
+| Known issue | On a `chat+voice` call, a typed message after 10 minutes without one ends the call (chat idle). The room delete now cuts the voice leg at once | None. The fix skips the idle lapse while a voice leg is joined |
 | Customer Sources | Each cited document is listed once. Chat answers no longer end with a "Sources:" line of headings | None |
 
 ### Rollback
@@ -143,7 +143,7 @@ Redeploy the previous call-state and worker images together. Nothing is stored d
 
 ## My calls (branch `feat/gaps-final`)
 
-`/desk/calls` is a real page: the signed-in agent's or supervisor's own handled calls (ADR 0141).
+`/desk/calls` is a real page: the signed-in agent's or supervisor's own handled calls.
 
 ### Upgrade
 
@@ -159,7 +159,7 @@ Redeploy the previous images together. Nothing is stored differently.
 
 ## Tools separation of duties (branch `feat/gaps-final`)
 
-A tool's author can no longer approve, canary or activate it (ADR 0140).
+A tool's author can no longer approve, canary or activate it.
 
 ### Upgrade
 
@@ -190,7 +190,7 @@ Redeploy the previous console image. Nothing is stored differently.
 
 ## OpenTelemetry for operators (branch `feat/otel`, issue #3)
 
-Every service sends allow-listed spans, metrics and logs to a new `otel-collector` (ADR 0130). Langfuse is unchanged. Runbook: `docs/runbooks/observability.md`.
+Every service sends allow-listed spans, metrics and logs to a new `otel-collector`. Langfuse is unchanged. Runbook: `docs/runbooks/observability.md`.
 
 ### Upgrade
 
@@ -233,7 +233,7 @@ The `esc_queued_at` and `esc_call_id` indexes can stay.
 
 ## Document topics and new editions (branch `feat/backlog-k`)
 
-An upload may carry topics from the closed tag set, so the products and loans agent can find it (ADR 0111). Approving a draft may name an approved upload it replaces: that one is withdrawn in the same step (ADR 0112).
+An upload may carry topics from the closed tag set, so the products and loans agent can find it. Approving a draft may name an approved upload it replaces: that one is withdrawn in the same step.
 
 ### Upgrade
 
@@ -249,7 +249,7 @@ Roll back the console first, then knowledge. Documents already tagged or replace
 
 ## Memory v1: episodes and facts, Mem0 behind our gate (branch `feat/memory`)
 
-After each call the memory service keeps an episode (intent, done, pending, outcome, summary) and the agent worker proposes facts about the verified customer. Mem0 stores and searches the facts; the memory service decides what lands (ADR 0100). Runbook: `docs/runbooks/memory.md`.
+After each call the memory service keeps an episode (intent, done, pending, outcome, summary) and the agent worker proposes facts about the verified customer. Mem0 stores and searches the facts; the memory service decides what lands. Runbook: `docs/runbooks/memory.md`.
 
 ### Upgrade
 
@@ -257,13 +257,13 @@ After each call the memory service keeps an episode (intent, done, pending, outc
 |---|---|---|
 | New tables in `memory.db` | `episodes`, `fact_map`, `jobs`, `erased` are created at first start. Existing rows are untouched. | None. |
 | New files beside `memory.db` | `mem0/` under the memory volume: Mem0's `history.db`, `config.json`, and Qdrant's `qdrant/` folder. Created on the first fact, not at start. | Back up and restore `mem0/` with `memory.db`, never one without the other (the startup reconcile deletes points no map row names). |
-| protobuf 6.33.6 | The app image moves from protobuf 7.36.2 to 6.33.6 for Mem0 (ADR 0101). The tts image is unchanged. | Rebuild the image. Before rollout: one live browser call with its Langfuse trace, and the mTLS stack healthy. |
+| protobuf 6.33.6 | The app image moves from protobuf 7.36.2 to 6.33.6 for Mem0. The tts image is unchanged. | Rebuild the image. Before rollout: one live browser call with its Langfuse trace, and the mTLS stack healthy. |
 | Memory container cap | `mem_limit` 512m to 1g: Mem0 and the embedder measured 454-457 MB on the host. | None. Check RSS under the cgroup after the first calls (runbook). |
 | Embedder mount | `../models/bge-small-en-v1.5` mounted read-only into `memory` (`MEMORY_MODEL_DIR`), as `knowledge` has it. Never fetched at run time (`HF_HUB_OFFLINE=1`). | `scripts/fetch_models.py` before the first start, if `models/` is missing. |
-| Job token secret | New file secret `memory_job_token` (`MEMORY_JOB_TOKEN_FILE`), read by `memory` and `agent`. Missing or under 32 characters: the job routes answer 503 and no facts are made; calls are unaffected. | `scripts/stack.sh ensure-secrets` (and `up`) creates it: `MEMORY_JOB_TOKEN=memory/job_token` in `SECRET_FILES`, under `SECRETS_DIR` (ADR 0110). Read through `secret_from_env`: a plain `MEMORY_JOB_TOKEN` is refused under `SYNAPSE_REQUIRE_SECRET_FILES=1` (the routes answer 503, nothing crashes). |
+| Job token secret | New file secret `memory_job_token` (`MEMORY_JOB_TOKEN_FILE`), read by `memory` and `agent`. Missing or under 32 characters: the job routes answer 503 and no facts are made; calls are unaffected. | `scripts/stack.sh ensure-secrets` (and `up`) creates it: `MEMORY_JOB_TOKEN=memory/job_token` in `SECRET_FILES`, under `SECRETS_DIR`. Read through `secret_from_env`: a plain `MEMORY_JOB_TOKEN` is refused under `SYNAPSE_REQUIRE_SECRET_FILES=1` (the routes answer 503, nothing crashes). |
 | New provider role | `memory.extract` in `deploy/providers.toml` (agent mode, 20 s, 1 retry): one model call per ended call, off every call path. | None. If the registry refuses the role at start, the extractor logs `memory extraction off: role memory.extract refused` and jobs stay queued; calls are unaffected (only the front door's voice role stops a worker). |
 | Telemetry | `MEM0_TELEMETRY=False` is set by compose and enforced in code: the service refuses to start if Mem0's flag is on. The network stays `offline`. | None. |
-| Retention sweep | At startup and every 24 hours: facts 90 days past their last write are deleted, one audit row `memory.retention {count}`. The erasure tombstone is never swept (ADR 0102). | None. |
+| Retention sweep | At startup and every 24 hours: facts 90 days past their last write are deleted, one audit row `memory.retention {count}`. The erasure tombstone is never swept. | None. |
 
 ### Rollback
 
@@ -271,13 +271,13 @@ The previous build ignores the four new tables and the `mem0/` folder. Facts mad
 
 ## Secure delete for forgotten text (branch `fix/memory-secure-delete`)
 
-A forget answered 200 and left zero rows, but the deleted text was still readable in `memory.db`: SQLite left it on freed pages and FTS5 in its index segments. Deletes now zero the text (ADR 0076).
+A forget answered 200 and left zero rows, but the deleted text was still readable in `memory.db`: SQLite left it on freed pages and FTS5 in its index segments. Deletes now zero the text.
 
 ### Upgrade
 
 | What | Effect | Action |
 |---|---|---|
-| Memory first start | One time: the FTS5 `secure-delete` option, FTS5 `rebuild`, then `VACUUM` of `memory.db` (`MEMORY_DB`). It runs before the routes serve, so the start is slower by about the time to copy the file. It needs free disk about the size of the file. It logs `memory store cleared: <pages> ...` (counts only) and writes `meta.freed_text_cleared`, so later starts skip it. | None. If the log says `memory store clear not done (...)` on every start, see the ADR 0076 limits for the manual step. |
+| Memory first start | One time: the FTS5 `secure-delete` option, FTS5 `rebuild`, then `VACUUM` of `memory.db` (`MEMORY_DB`). It runs before the routes serve, so the start is slower by about the time to copy the file. It needs free disk about the size of the file. It logs `memory store cleared: <pages> ...` (counts only) and writes `meta.freed_text_cleared`, so later starts skip it. | None. If the log says `memory store clear not done (...)` on every start, clear the store by hand. |
 | SQLite version | The FTS5 `secure-delete` option needs SQLite 3.42 or later. Checked on the host (3.53, 3.54). Not checked in the image (`python:3.14-slim-trixie`). | Before rollout: `podman run --rm <image> python -c 'import sqlite3; print(sqlite3.sqlite_version)'` must print 3.42 or later. |
 | Call-state database | `state.db` turns on `secure_delete` when it opens, not first at the daily chat purge. Deletes and blanking updates (a forget's summary blank, the escalation directive purge) now zero their text even before any purge has run. | None. Text freed before the upgrade can stay on free pages. To clear it: with call-state stopped, `sqlite3 <STATE_DB> VACUUM`. |
 | Knowledge answer log | `answers.db` deletes with `secure_delete`, so the 90-day purge zeroes the question and spoken text. | None. Text from purges before the upgrade: with the knowledge service stopped, `sqlite3 <KNOWLEDGE_DB> VACUUM`. |
@@ -313,4 +313,4 @@ sqlite3 <STATE_DB> 'ALTER TABLE presence DROP COLUMN left_page; ALTER TABLE pres
 
 ### Known follow-ups
 
-- Takeover: done (ADR 0098). The route sets the taker's name and team; the team view lists such rows to admins only.
+- Takeover: done. The route sets the taker's name and team; the team view lists such rows to admins only.

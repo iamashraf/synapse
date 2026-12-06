@@ -1,4 +1,4 @@
-"""POST /calls/{id}/token: a fresh room token for the caller of a live voice call (ADR 0096)."""
+"""POST /calls/{id}/token: a fresh room token for the caller of a live voice call."""
 import base64
 import json
 

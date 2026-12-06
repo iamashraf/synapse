@@ -264,7 +264,7 @@ def test_health_command_fails_when_a_probe_fails(monkeypatch):
 
 @pytest.mark.parametrize("voice", ["af_heart", "am_liam"])
 def test_the_shipped_tts_down_recording_loads(voice):
-    """ADR 0062: the worker refuses to start without it, so the repo must carry a real, audible recording per voice."""
+    """The worker refuses to start without it, so the repo must carry a real, audible recording per voice."""
     import wave
     import numpy as np
     path = faults.tts_down_wav(voice)

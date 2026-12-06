@@ -22,7 +22,7 @@ services:
       - tools-export:/var/lib/synapse/tools-export  # the console writes the export here
       - usage_summary:/data/usage:ro  # reader
       - tools-audit:/var/lib/synapse/tools-audit:ro  # the console only reads the chain
-      - ../.secrets/audit/tools:/run/tools-audit-keys:ro  # demo only: the console holds the signing key (read-only volume), see the ADR
+      - ../.secrets/audit/tools:/run/tools-audit-keys:ro  # demo only: the console holds the signing key (read-only volume)
   # Writes the default RAG parameters file once. open(..., "x") fails when the file exists, so a file (and any edit made in the console) is never overwritten.
   # Values equal the code defaults (synapse/knowledge/settings.py); the gate floor is a code constant and is not in this file.
   retrieval-seed:
@@ -65,13 +65,13 @@ services:
       CALL_ALLOWED_ORIGINS: "http://127.0.0.1:8800,http://localhost:8800,http://help.localhost:8901"  # the caller page's origin may create calls
       SYNAPSE_CHAT_VERIFY: "1"  # chat verification (B1): the caller page's /caller/chat/verify routes; demo layer only, the base stack leaves it off
       SYNAPSE_SIMULATOR: "1"  # the demo phone: the caller page's /caller/demo-phone route (and the console's staff one); demo layer only
-      OTP_SENDER: demo_phone  # the one-time code goes to the demo phone, demo callers' contacts only; chat verify without a sender refuses to start (ADR 0079)
+      OTP_SENDER: demo_phone  # the one-time code goes to the demo phone, demo callers' contacts only; chat verify without a sender refuses to start
       TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # same file as the agent: the owner tier is looked up here; stale (over 2 minutes) means the strong_verified floor
       CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the agent
       DOB_PEPPER_FILE: /run/demo/dob_pepper  # chat verify (date of birth) needs a pepper; unreadable file = call-state refuses to start (fail closed)
       VOICEPRINT_SEED: /run/demo/voiceprint/voiceprints.sealed  # demo voice enrolment (scripts/demo_voice_enrol.sh, C2001 only, synthetic voice); absent file = nobody enrolled
       VOICEPRINT_KEY_FILE: /run/demo/voiceprint-key/key  # its key, mode 600, in the read-only mount; a bad key or seal logs "voiceprint seed refused" and nobody is enrolled. SYNAPSE_VOICE_ENROL stays off
-      CUSTOMER_PEER_TOKEN_FILE: /run/demo/customer_peer_token  # only a POST /calls carrying it may name a peer (ADR 0097); unreadable = peer header ignored
+      CUSTOMER_PEER_TOKEN_FILE: /run/demo/customer_peer_token  # only a POST /calls carrying it may name a peer; unreadable = peer header ignored
       # every demo caller reaches the gateway from loopback (and Podman may rewrite the source too), so one peer is everyone: sized like MAX_CALLS_PER_CLIENT
       MAX_CALLS_PER_PEER: "12"
       ESCALATIONS_PER_PEER_HOUR: "60"
@@ -103,7 +103,7 @@ services:
       CONSOLE_CONNECTORS_FILE: ${TOOLS_CONNECTORS_FILE:-}  # same value as the console; empty offers no connector tool
       TOOLS_CANARY_PERCENT: "${TOOLS_CANARY_PERCENT:-0}"  # share of calls that see a canary tool; 0 (default) hides it, 100 shows it to every call
       TOOLS_AUDIT_DIR: /var/lib/synapse/tools-audit/chain  # the HMAC chain, one directory per worker process (the console verifies the same path)
-      TOOLS_AUDIT_KEY_DIR: /run/tools-audit-keys  # demo only; see ADR 0077
+      TOOLS_AUDIT_KEY_DIR: /run/tools-audit-keys  # demo only
       VOICEPRINT_MODEL: /app/models/wespeaker-resnet34-lm.onnx  # voice authentication is on where this file exists (CC-BY-4.0, see synapse/voiceprint/__init__.py); absent: keypad PIN only
     volumes:
       - ../results/stack/connectors:/run/connectors:ro
@@ -119,7 +119,7 @@ services:
   langfuse-clickhouse:
     mem_limit: 2560m  # 1 GB headroom; ClickHouse scales its own cap to the limit (compose.yaml: 1536m)
   # The caller page (gateway + page): http://help.localhost:8901/ (8900 is the console; both names resolve to 127.0.0.1).
-  # Holds one secret, the peer token it shares with call-state (ADR 0097), and no provider key or providers.toml: it only calls call-state's
+  # Holds one secret, the peer token it shares with call-state, and no provider key or providers.toml: it only calls call-state's
   # customer routes, whose limits are call-state's.
   customer:
     restart: unless-stopped

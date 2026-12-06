@@ -92,7 +92,7 @@ describe('route guard follows the nav', () => {
   });
 
   it('uses the not-your-views sentence when only the nav check fails', async () => {
-    // every fixture role's held pages are in its nav (a supervisor's desk too, ADR 0098): a /api/me without the Desk entry
+    // every fixture role's held pages are in its nav (a supervisor's desk too): a /api/me without the Desk entry
     setTransport(async (r) => {
       const res = await fixtureTransport(r);
       if (!r.url.endsWith('/api/me')) return res;

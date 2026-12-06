@@ -22,5 +22,5 @@ Files shipped in the console and customer builds that are not ours.
 
 The console and customer builds each write `THIRD_PARTY_LICENSES.txt` (vite plugin `thirdPartyLicences.ts`): every package the build bundles, plus its lockfile dependencies (some packages inline theirs), with version, licence name and the licence text from the package. `scripts/check-dist.mjs` and `scripts/check-dist-customer.mjs` fail a build without it.
 
-- Base UI (`@base-ui/react` 1.9.0, published 2026-10-09, MIT, ADR 0084) and its dependencies `@base-ui/utils` 0.5.0, `@floating-ui/core` 1.8.0, `@floating-ui/dom` 1.8.0, `@floating-ui/react-dom` 2.1.9, `@floating-ui/utils` 0.2.12 and `reselect` 5.3.0, all MIT.
+- Base UI (`@base-ui/react` 1.9.0, published 2026-10-09, MIT) and its dependencies `@base-ui/utils` 0.5.0, `@floating-ui/core` 1.8.0, `@floating-ui/dom` 1.8.0, `@floating-ui/react-dom` 2.1.9, `@floating-ui/utils` 0.2.12 and `reselect` 5.3.0, all MIT.
 

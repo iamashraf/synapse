@@ -2,7 +2,7 @@
 
 > Status: not recorded. The spec and `narration.json` are written; nothing has run against the live stack, and no clips are made.
 
-A supervisor cannot score a call they handled: the score panel is read only and says why. About 45 seconds, 9 lines, one seat. Plan id SP02, authored against the current product (the review page's `can_score_reason` is `own_call` when the signed-in person is among the call's handlers; ADR 0081).
+A supervisor cannot score a call they handled: the score panel is read only and says why. About 45 seconds, 9 lines, one seat. Plan id SP02, authored against the current product (the review page's `can_score_reason` is `own_call` when the signed-in person is among the call's handlers).
 
 ## Seats
 

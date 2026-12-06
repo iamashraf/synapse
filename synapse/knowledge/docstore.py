@@ -4,11 +4,11 @@ Approve moves one parsed file into the approved folder (the loader reads it as w
 service rebuilds its index. The file name is the document's id, so it must match NAME; nothing else from the client
 reaches the file system. Parsing runs in a child process under a timeout (docjob).
 
-Withdraw moves an approved file into the withdrawn folder, which the loader never reads, beside a who-and-when sidecar
-(ADR 0078). There is no way back: the name stays taken.
+Withdraw moves an approved file into the withdrawn folder, which the loader never reads, beside a who-and-when sidecar.
+There is no way back: the name stays taken.
 
 Approve with `supersedes` makes the draft a new edition: the old upload is withdrawn in the same step, under the same lock and
-rebuild, and its sidecar names the edition that replaced it (ADR 0112).
+rebuild, and its sidecar names the edition that replaced it.
 """
 import base64
 import binascii

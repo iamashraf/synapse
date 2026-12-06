@@ -6,7 +6,7 @@ A prompt is approved for the model it was tested on. Before another model may se
 
 ## Current product
 
-Written against the current product (ADR 0069, `docs/model-providers.md`). The plan lists this as needing credit and the owner. With the local profile (`SYNAPSE_MODEL_PROFILE=local`) the subject is `ollama-t2` and the judge `ollama-t3`, both on this Mac, so no Claude credit is spent. It needs Ollama running with the models pulled and no live call (the judge model is batch only). The front door runbook says no model needs a regate on the cloud file; the local profile is the case where one does.
+Written against the current product (`docs/model-providers.md`). The plan lists this as needing credit and the owner. With the local profile (`SYNAPSE_MODEL_PROFILE=local`) the subject is `ollama-t2` and the judge `ollama-t3`, both on this Mac, so no Claude credit is spent. It needs Ollama running with the models pulled and no live call (the judge model is batch only). The front door runbook says no model needs a regate on the cloud file; the local profile is the case where one does.
 
 ## What it shows
 

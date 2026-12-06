@@ -476,7 +476,7 @@ describe('desk accept, reply and wrap-up', () => {
   it('keeps the wrap-up form open when the header toggle leaves wrap-up, and saves it', async () => {
     const user = await acceptChat();
     serve((path) => (path === '/api/agent/wrapup' ? json(200, { state: 'offline', disposition: 'callback_needed' })
-      : path === '/api/agent/presence' ? json(200, { state: 'offline' }) : undefined)); // the server moves a wrap-up by hand (ADR 0090)
+      : path === '/api/agent/presence' ? json(200, { state: 'offline' }) : undefined)); // the server moves a wrap-up by hand
     await user.click(screen.getByRole('button', { name: 'Go to wrap-up' }));
     await user.click(screen.getByRole('button', { name: 'Offline' }));
     await waitFor(() => { expect(screen.getByRole('button', { name: 'Offline' }).getAttribute('aria-pressed')).toBe('true'); });

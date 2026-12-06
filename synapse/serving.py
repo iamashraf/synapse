@@ -21,7 +21,7 @@ class _NoQuery(logging.Filter):
 def server_config(app, host: str, port: int, **options) -> uvicorn.Config:
     # proxy_headers=False: nothing trusted sits in front of these services, and uvicorn would otherwise rewrite the
     # client address from X-Forwarded-For whenever the TCP peer is loopback, which a caller can use to dodge per-client limits
-    if os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):  # the operators' telemetry (ADR 0130); once per process
+    if os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):  # the operators' telemetry; once per process
         from synapse import otel  # lazy: synapse.tracing imports this module through synapse.tls
         otel.setup(os.environ.get("OTEL_SERVICE_NAME", ""))
         app = otel.instrument(app)

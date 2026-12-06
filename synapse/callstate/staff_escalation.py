@@ -68,7 +68,7 @@ ERRORS = {
     "take_over_busy": (409, "Finish your own call before you take over another."),
     "take_over_rate_limited": (429, "Too many take-over requests. Try again in a minute."),
     "take_over_claimed": (409, "Someone else has just taken this call."),
-    "separation_of_duties": (403, "You cannot unlock a customer whose call you handled."),  # ADR 0081
+    "separation_of_duties": (403, "You cannot unlock a customer whose call you handled."),
 }
 REFUSED = {"not_offered_to_user": "not_offered_to_you", "not_in_wrap_up": "not_in_wrap_up", "attachment_too_large": "bad_request",
            "invalid_disposition": "invalid_disposition", "bad_target": "bad_target", "target_unavailable": "target_unavailable",
@@ -793,7 +793,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         if body.disposition not in DISPOSITIONS:
             raise Refused("invalid_disposition")
         rec.ok = "escalation wrap-up saved"
-        state, eid = refusing(lambda: eng.wrapup_saved(user, body.disposition))  # ready, or the state a late save left alone (ADR 0090)
+        state, eid = refusing(lambda: eng.wrapup_saved(user, body.disposition))  # ready, or the state a late save left alone
         rec.eid, rec.call_id = eid, eid and eng.store.get(eid).call_id  # the row written, or none
         return {"state": state, "disposition": body.disposition}
 
@@ -819,7 +819,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
                                          kind="chat" if call.get("channel") == "chat" else "voice",
                                          admit=(lambda: ctx.escalation_gate(call_id)) if ctx.escalation_gate else None))
         rec.eid = m.eid
-        if m.eid is None:  # the per-peer cap: no row, the fixed line, the call stays with the AI (ADR 0097)
+        if m.eid is None:  # the per-peer cap: no row, the fixed line, the call stays with the AI
             rec.ok = request.scope.setdefault("state", {})["act_reason"] = "escalation limit"  # the chain row too, still ok
         if m.mode == "waiting":
             enter_escalate_step(ctx, call_id)

@@ -1317,7 +1317,7 @@ def recall_query(record: dict) -> str:
 
 async def load_recall(memory: "MemoryClient", callstate: "CallStateClient", q: str = "", on_pack=None) -> bool:
     """Once, when the caller reaches the recall tier: memory's pack into the call record, where every later agent reads it.
-    Never raises: a refusal, an outage or the time limit leaves the record without recall (ADR 0100)."""
+    Never raises: a refusal, an outage or the time limit leaves the record without recall."""
     try:
         async with asyncio.timeout(RECALL_WAIT):
             pack = await memory.recall_pack(q)

@@ -1,4 +1,4 @@
-"""Passage vector cache (ADR 0150): a document change embeds only that document's passages, a restart reuses the file,
+"""Passage vector cache: a document change embeds only that document's passages, a restart reuses the file,
 and the cache (memory and file) holds exactly the live index's passages, never any text."""
 import os
 import stat

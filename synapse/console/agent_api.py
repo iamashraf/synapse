@@ -366,7 +366,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
     @mon.post("/api/calls/{call_id}/take-over")
     async def take_over(call_id: str, request: Request, who: Subject = Depends(require("calls.take_over"))):
         # the taker's name and team come from the console's own records, never the browser; the answer is accept's handoff
-        if not CALL_ID.fullmatch(call_id):  # call-state's answer for an unknown call: malformed and unknown look the same (ADR 0098)
+        if not CALL_ID.fullmatch(call_id):  # call-state's answer for an unknown call: malformed and unknown look the same
             raise ApiError(409, "take_over_refused", "This call cannot be taken over.")
         team = request.app.state.ctx.users.team_of(who.user.id)
         body = {"display_name": who.user.name[:64], "team": team[1][:32] if team else None}
@@ -388,7 +388,7 @@ def build_router(calls: CallsConfig) -> APIRouter:
     @r.get("/calls", response_model=HandledPage)
     async def my_calls(request: Request, offset: int = Query(0, ge=0, le=10_000), who: Subject = Depends(require(ACTION))):
         """My calls: the session user's own handled calls, newest first. call-state keys them on the vouched user name only;
-        nothing the browser sends names a person. The first view in a console session writes one audit row (ADR 0094)."""
+        nothing the browser sends names a person. The first view in a console session writes one audit row."""
         ctx, action = request.app.state.ctx, "agent.calls_read"
         if not calls_reads.allow(who.sid):
             audit(ctx, who.user.id, action, request.url.path, "denied", "rate_limit")

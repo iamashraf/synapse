@@ -1,6 +1,6 @@
 """The post-call fact extractor: claims a job from the memory service, makes one model call over the masked transcript
 and the customer's current facts, and posts add, update and delete operations back. The memory service re-masks, screens,
-caps and checks ownership; this side only proposes. Runs in a daemon thread of the agent worker's main process (ADR 0100):
+caps and checks ownership; this side only proposes. Runs in a daemon thread of the agent worker's main process:
 never in a call's process, so no call waits on it."""
 import json
 import logging

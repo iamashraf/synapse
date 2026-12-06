@@ -6,7 +6,7 @@ The eval gate answers a sample of knowledge questions through the real search an
 
 ## Current product
 
-Written against the current product: `scripts/eval_gate.py` (exit 0 met, 1 missed, 2 ungraded, 3 crash) and `python -m synapse.evals.gepa` (ADR 0027). The plan's EV01 predates the answer gate; this demo covers both halves it names.
+Written against the current product: `scripts/eval_gate.py` (exit 0 met, 1 missed, 2 ungraded, 3 crash) and `python -m synapse.evals.gepa`. The plan's EV01 predates the answer gate; this demo covers both halves it names.
 
 ## What it shows
 

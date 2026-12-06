@@ -467,7 +467,7 @@ def test_rotate_of_a_console_secret_goes_through_the_sidecar_handling(tmp_path, 
 
 
 def test_recreate_and_precheck_of_an_otel_service_need_the_owners_gate(tmp_path):
-    """ADR 0130: otel-collector and jaeger never start (or pass a precheck) while their manifest entries are unapproved."""
+    """otel-collector and jaeger never start (or pass a precheck) while their manifest entries are unapproved."""
     root, env, log = make_root(tmp_path)
     shutil.copy(REPO / "scripts" / "verify_manifest.py", root / "scripts")
     m = tmp_path / "m.toml"

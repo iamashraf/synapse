@@ -64,7 +64,7 @@ test(`${ID} erase a customer, read the audit rows, verify the chain`, async ({ k
 
   // one real connector tool call before the marker, only when the chain is empty. Ported from j6; returns the chain's row count after it
   const chainSetup = async (v0) => {
-    author = await kase.open('author'); // its own window: not muxed. A tool's author cannot move it (ADR 0140)
+    author = await kase.open('author'); // its own window: not muxed. A tool's author cannot move it
     authorHdr = { 'x-csrf-token': await signIn(author.context, 'admin'), origin: new URL(CONSOLE).origin };
     const tools = (await (await api('GET', '/tools')).json()).items;
     let t = tools.find((x) => x.connector === CONNECTOR && ['canary', 'active'].includes(x.state)) ?? tools.find((x) => x.name === CHAIN_TOOL);

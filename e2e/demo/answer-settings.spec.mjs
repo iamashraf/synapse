@@ -1,6 +1,6 @@
 // Demo answer-settings (KB04): the admin changes how many passages a knowledge specialist reads, sees temperature and top-p are not offered (the
 // answering model, Claude, refuses them), is refused a bad value, sees citations locked for the financial specialist, and puts everything back. One seat: admin, on /policies. Storyboard: demos/answer-settings/README.md.
-// CURRENT product (ADR 0029): a saved change applies to the NEXT question with no restart, so a take must not run beside an answer take (README, State).
+// CURRENT product: a saved change applies to the NEXT question with no restart, so a take must not run beside an answer take (README, State).
 // Writes: two saves on General help (a new top-k, then the original back). `finally` restores the originals through the API if the take stopped half way.
 // The refusals are the console's own checks before anything is sent (features/policies/problem.ts); the server enforces the same bounds.
 // Dry run offline: DEMO_FIXTURES=1 DEMO_CONSOLE=http://127.0.0.1:5174 runs everything on the fixture console (no write reaches a stack).

@@ -13,7 +13,7 @@ ESCALATION: dict[str, str] = {
     "back_to_ai": "Hi, it's the assistant again. Let me pick up from here.",
     "transferred": SPOKEN["TRANSFERRED"],
     "taken_over": "I'm bringing in a colleague to help you. Please hold on a moment.",  # a supervisor took the call from the assistant (R21)
-    # the escalation caps (ADR 0097); its second sentence is WAITING_NOTICE's, the fixed way to reach a person later
+    # the escalation caps; its second sentence is WAITING_NOTICE's, the fixed way to reach a person later
     "escalation_limit": "I can't ask the team again just now, so I'll keep helping you myself. You can also start a chat or call back later.",
 }
 

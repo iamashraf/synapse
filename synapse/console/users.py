@@ -11,7 +11,7 @@ from pathlib import Path
 from .store import connect, next_staff_id, tx
 
 PASSWORD_MIN, PASSWORD_MAX = 12, 256
-ROLES = ("agent", "supervisor", "flow_designer", "admin", "superuser")  # lowest first; flow_designer above supervisor (ADR 0157)
+ROLES = ("agent", "supervisor", "flow_designer", "admin", "superuser")  # lowest first; flow_designer above supervisor
 RANK = ROLES
 INVITE_TTL = 24 * 3600
 INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0 O 1 I L; 16 chars of 31 = 79 bits

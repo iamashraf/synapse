@@ -1,4 +1,4 @@
-"""Erasure and retention across every memory layer (ADR 0076, 0100, 0102): the byte-scan canary over the whole data dir,
+"""Erasure and retention across every memory layer: the byte-scan canary over the whole data dir,
 which setting clears which file, the tombstone, and the 90-day fact sweep."""
 import json
 import sqlite3
@@ -55,7 +55,7 @@ class _NoSecureDelete(sqlite3.Connection):
 
 def _mutate(monkeypatch, data, what):
     """Switch one erasure layer off. memory.db has no VACUUM fallback; Mem0's two files do, so each of their settings is
-    proved with the VACUUM stubbed (ADR 0100: secure_delete is the layer, VACUUM the fallback)."""
+    proved with the VACUUM stubbed (secure_delete is the layer, VACUUM the fallback)."""
     if what == "memory.db secure_delete":
         real = sqlite3.connect
         monkeypatch.setattr(memory_app.sqlite3, "connect", lambda p, *a, **k: real(

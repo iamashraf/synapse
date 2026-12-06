@@ -1,4 +1,4 @@
-"""The worker's in-call summary: a background writer of call-state's record summary (ADR 0083)."""
+"""The worker's in-call summary: a background writer of call-state's record summary."""
 import asyncio
 import functools
 from types import SimpleNamespace

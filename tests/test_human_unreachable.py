@@ -132,7 +132,7 @@ def test_a_step_with_tools_keeps_the_old_line_and_the_call_goes_on(make):
     assert GOODBYE not in said and said and engine.delivered == []
 
 
-CAPPED = {"eid": None, "state": "refused", "mode": "active", "directives": [{"seq": 1, "key": "escalation_limit"}]}  # call-state's cap answer (ADR 0097)
+CAPPED = {"eid": None, "state": "refused", "mode": "active", "directives": [{"seq": 1, "key": "escalation_limit"}]}  # call-state's cap answer
 
 
 @pytest.mark.parametrize("step,line", [(WITH_TOOLS, escalation_line("escalation_limit")), (HUMAN_ONLY, GOODBYE)])

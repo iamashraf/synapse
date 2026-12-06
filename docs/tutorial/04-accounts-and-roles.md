@@ -44,6 +44,6 @@ The only recovery is the operator command, run on the machine. It writes a one-t
 podman exec synapse-console-1 python -m synapse.console users reset-password NAME --out /tmp/NAME.txt
 ```
 
-Read the file, then delete it. See ADR 0050.
+Read the file, then delete it.
 
 Verified: row 21 (reset route gone). Rows 20 and 22 are unverified.

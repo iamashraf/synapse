@@ -12,7 +12,7 @@ export interface PinEntry {
 const PIN_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clr', '0', 'send'];
 
 /** The secure PIN pad. Digits go to a ref and to the callback only. The state holds a count, so no digit is ever in state or the DOM.
- * There is no phone-menu pad: nothing on the server reads menu keys (ADR 0095). */
+ * There is no phone-menu pad: nothing on the server reads menu keys. */
 export function Keypad({ onPin, wrong = false }: { onPin: (entry: PinEntry) => void; wrong?: boolean }) {
   const digits = useRef('');
   const idRef = useRef<HTMLInputElement>(null);

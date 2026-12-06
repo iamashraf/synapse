@@ -69,7 +69,7 @@ Synapse Bank is fictional. A "Demo data" tag stays on screen. The admin's voice 
 
 ## Before recording
 
-- OWNER GO: promote to live writes the studio's signed bundle, which call-state reads (ADR 0155). No line is bound to the new flow, so no caller should reach it, but the live effect of a studio flow on call-state is not verified (the promote dialog says "Calls do not use studio versions yet"). Take it in an owner-chosen window.
+- OWNER GO: promote to live writes the studio's signed bundle, which call-state reads. No line is bound to the new flow, so no caller should reach it, but the live effect of a studio flow on call-state is not verified (the promote dialog says "Calls do not use studio versions yet"). Take it in an owner-chosen window.
 - UNVERIFIED: every Workflows selector live (they come from `WorkflowDetailScreen.test.tsx` on the fixture). Version labels are `v1`, rows `wf-version-v001`.
 - UNVERIFIED: whether Roll back to v1 asks for the password ("Going back to the version this one replaced needs your password again"). The spec types it when the dialog shows.
 - UNVERIFIED: whether the gate passes for a model-written flow, and whether going live needs an approval.

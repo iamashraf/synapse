@@ -273,7 +273,7 @@ def test_call_token_for_a_call_and_a_chat_to_call_switch(env):
 
 
 def test_each_call_token_is_minted_upstream_with_the_keypad_token_and_never_the_create_token(env):
-    """A rejoin after the create token's life (600 s) needs a new one: nothing is cached (ADR 0096)."""
+    """A rejoin after the create token's life (600 s) needs a new one: nothing is cached."""
     env.start("call")
     got = [env.c.post("/customer/call/token", json={}, headers=H).json()["token"] for _ in range(2)]
     assert got == ["FRESH-JWT-1", "FRESH-JWT-2"]
@@ -550,7 +550,7 @@ PEER_TOKEN = "t" * 40
 
 
 def test_with_the_peer_token_the_call_names_the_browsers_address_and_never_logs_it(tmp_path, caplog):
-    """ADR 0097. M: the peer header sent without the token (call-state ignores it), or the token in a log line."""
+    """M: the peer header sent without the token (call-state ignores it), or the token in a log line."""
     env = Env(tmp_path, peer_token=PEER_TOKEN)
     with caplog.at_level(logging.DEBUG):
         assert env.start().status_code == 200
@@ -567,7 +567,7 @@ def test_without_a_peer_token_no_peer_header_is_sent(env):
 
 @pytest.mark.parametrize("detail,code", [("too many live calls", "too_many_calls"), ("too many calls", "rate"), ("all lines are busy", "rate")])
 def test_the_per_peer_live_cap_has_its_own_code_and_every_other_429_stays_rate(env, detail, code):
-    """ADR 0097. M: the cap worded as "sending messages too fast", or every 429 turned into too_many_calls."""
+    """M: the cap worded as "sending messages too fast", or every 429 turned into too_many_calls."""
     env.status["/calls"], env.detail["/calls"] = 429, detail
     r = env.start()
     assert (r.status_code, r.json()) == (429, {"error": code}) and KEYPAD not in r.text

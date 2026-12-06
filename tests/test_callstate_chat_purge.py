@@ -422,7 +422,7 @@ def test_purge_removes_the_grounding_of_an_old_chat_line_and_keeps_a_new_one(tmp
 
 
 def test_the_daily_sweep_drops_call_tries_past_the_retention_window(tmp_path, monkeypatch):
-    """call_tries (ADR 0081) has no time of its own: a try goes once its call is older than CHAT_RETENTION_DAYS, or its call is gone."""
+    """call_tries has no time of its own: a try goes once its call is older than CHAT_RETENTION_DAYS, or its call is gone."""
     s = Store(str(tmp_path / "s.db"))
     for cid, age in (("old", 31), ("young", 29)):
         s.conn.execute("INSERT INTO calls(id, created_at) VALUES(?, ?)", (cid, (NOW - timedelta(days=age)).timestamp()))

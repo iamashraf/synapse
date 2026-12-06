@@ -36,7 +36,7 @@ export function fontLicenceProblems(files) {
 
 /**
  * Bundle budget for what the browser loads before the first screen: the entry script plus every chunk index.html
- * modulepreloads, gzip level 9 each, summed (ADR 0084). The entry alone hides shared chunks such as ui-*.js.
+ * modulepreloads, gzip level 9 each, summed. The entry alone hides shared chunks such as ui-*.js.
  * Baseline before Base UI: 107,488 B (main fb9c25fa; entry 77,331 B). With Base UI: 149,153 B (+41.7 KB: Tooltip and Popover;
  * the route-only wrappers stay out through package.json sideEffects, and sign-in loads its combobox lazily).
  * Raise the ceiling only in a reviewed change that says why.

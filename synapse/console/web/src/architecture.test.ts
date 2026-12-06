@@ -178,7 +178,7 @@ describe('security in the browser (spec 6.4)', () => {
 
 const isXyflow = (specifier: string) => specifier === '@xyflow/react' || specifier.startsWith('@xyflow/react/');
 const isCanvasFile = (path: string) => path.startsWith('/src/features/flows/canvas/');
-/** Base UI (ADR 0084): headless popups behind our own ui/ wrappers, styled only by tokens.css. */
+/** Base UI: headless popups behind our own ui/ wrappers, styled only by tokens.css. */
 const isBaseUi = (specifier: string) => specifier.startsWith('@base-ui/react/');
 const isUiFile = (path: string) => path.startsWith('/src/ui/');
 

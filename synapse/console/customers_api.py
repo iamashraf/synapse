@@ -5,7 +5,7 @@ and the unlock to `POST /admin/customers/{id}/pin_unlock` or `/dob_unlock`. The 
 An unlock needs `confirm: true` and the id typed a second time. Per session: 10 reads and 3 unlocks a minute.
 The customer id goes upstream and nowhere else: not echoed (only a two-digit tail), not logged, and the audit row names the
 customer by its opaque ref (customer:cus_..., or customer:unknown), looked up in call-state's ref store first.
-The unlock names the supervisor upstream; call-state refuses one who handled a call of this customer (ADR 0081).
+The unlock names the supervisor upstream; call-state refuses one who handled a call of this customer.
 
 POST /api/customers/resolve (audit.read): an audit row's ref back to the person, for the roles that read the audit log.
 Each resolve writes its own audit row (the ref, never the answer); 10 a minute per session.

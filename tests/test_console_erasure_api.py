@@ -48,7 +48,7 @@ def post(c, body=None, headers=True):
 def test_gating_per_role(tmp_path):  # mutants: erasure granted to admin/supervisor/agent; route left unguarded
     e = world(tmp_path)
     for path in ("/api/admin/erasure/summary",):
-        assert e.su.get(path).status_code == 200 and e.admin.get(path).status_code == 200  # admin holds every superuser power (ADR 0157)
+        assert e.su.get(path).status_code == 200 and e.admin.get(path).status_code == 200  # admin holds every superuser power
         assert all(c.get(path).status_code == 403 for c in (e.sup, e.agent))
         assert TestClient(e.app, base_url=ORIGIN, raise_server_exceptions=False).get(path).status_code == 401
     assert post(e.su).status_code == 200 and post(e.admin).status_code == 200
@@ -133,7 +133,7 @@ def test_summary_counts_only(tmp_path):  # mutant: upstream dict passed through
     assert e.su.get("/api/admin/erasure/summary").status_code == 503
 
 
-def test_nav_only_for_superuser_and_admin():  # mutant: nav roles widened; admin holds every superuser power (ADR 0157)
+def test_nav_only_for_superuser_and_admin():  # mutant: nav roles widened; admin holds every superuser power
     for role in ("agent", "supervisor", "flow_designer"):
         assert "/admin/privacy" not in [n["path"] for n in authz.nav(role)]
     assert all("/admin/privacy" in [n["path"] for n in authz.nav(r)] for r in ("superuser", "admin"))

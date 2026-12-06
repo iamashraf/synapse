@@ -4,7 +4,7 @@
 # is not in the mTLS file. This file restores the https values and adds the caller page's own origin and a CA to trust. Nothing else:
 # no new service, no published port, no policy change (the caller page reaches call-state as a browser does: the https listener on
 # 8800, no client certificate, the `browser` principal; internal 8803 stays mTLS-only). So mTLS cannot tell the gateway from a browser:
-# its peer header is believed only with the shared peer token (ADR 0097).
+# its peer header is believed only with the shared peer token.
 services:
   callstate:
     environment:

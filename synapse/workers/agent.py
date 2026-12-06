@@ -496,7 +496,7 @@ async def entrypoint(ctx: JobContext):
     interim = CallerInterim(partials, deps, call_id)
     evidence.attach(session)
     checkpointer = Checkpointer(client, memory, session, before)
-    summary = RollingSummary(session, client, evidence.ledger, background, prior=prior)  # the handoff note's summary (ADR 0083)
+    summary = RollingSummary(session, client, evidence.ledger, background, prior=prior)  # the handoff note's summary
     deps.compactor = Compactor(session, summary, evidence.ledger, background)  # keeps a long call's context in budget
 
     async def save_all():
@@ -787,7 +787,7 @@ def main() -> None:
     # line not yet on disk is synthesised live. Each call's process loads the finished ones (fixed_audio.py).
     fixed_audio.choose_directory()
     threading.Thread(target=fixed_audio.warm_retrying, args=(os.environ.get("TTS_URL", ""),), daemon=True, name="fixed-audio-warm").start()
-    # post-call facts (ADR 0100): one thread here, never in a call's process; off without the job token file or the role
+    # post-call facts: one thread here, never in a call's process; off without the job token file or the role
     from synapse.memory import extract
     provider = make_provider("synapse-worker-main")  # this process has no tracer of its own: memory.extract runs here
     extract.start(tracer=provider.get_tracer("synapse.memory") if provider else None)

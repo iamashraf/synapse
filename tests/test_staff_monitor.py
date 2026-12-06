@@ -82,7 +82,7 @@ def test_alerts_are_capped_at_50_newest_first(w):
     assert [a["kind"] for a in out["alerts"] if not a["call_id"]] == ["queue_backlog"] and out["alerts"][0]["kind"] == "queue_backlog"
 
 
-# ---- the team tiles' windows (CC-13, ADR 0093) ----------------------------------------------------------------------
+# ---- the team tiles' windows (CC-13) ----------------------------------------------------------------------
 from dataclasses import replace  # noqa: E402
 
 from synapse.escalation.store import EscalationStore  # noqa: E402

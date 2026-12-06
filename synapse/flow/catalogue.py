@@ -36,7 +36,7 @@ class Catalogue:
     line_ids: frozenset[str]  # fixed lines, ids only; the worker maps an id to its text
     runnable_actions: frozenset[str]  # actions call-state itself may run in an `action` step
     built: tuple[Built, ...] = ()  # lines built by code, only on edges (a step cannot speak one)
-    agents: frozenset[str] = frozenset()  # studio agents (ADR 0155): active definitions, prompt composed from the pinned body
+    agents: frozenset[str] = frozenset()  # studio agents: active definitions, prompt composed from the pinned body
     connectors: frozenset[str] | None = None  # registered connector tools (publish mode); None is load mode (flow.connectors)
 
     def built_line(self, line_id: str) -> Built | None:

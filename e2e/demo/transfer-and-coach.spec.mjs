@@ -84,7 +84,7 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
   const read = (path) => getJson(api.context, CONSOLE, path);
   let sup = null, s = null, ns = null, callId = null, saved = 0, done = false;
   const btn = (p, name) => p.getByRole('button', { name, exact: true });
-  // a desk: save a wrap-up if one is open (after a take-over the old owner's save may answer 409, ADR 0098 point 7), then Offline, proven
+  // a desk: save a wrap-up if one is open (after a take-over the old owner's save may answer 409), then Offline, proven
   const deskSettle = async (p) => {
     if (!p || p.isClosed()) return;
     if (!p.url().includes('/desk')) await p.goto(`${CONSOLE}/desk`); else await p.reload();
@@ -208,7 +208,7 @@ test(`${ID} transfer and coach: a desk moves a call to Specialists, the supervis
       await n2.point('spec-on-call', onCall2, { hold: 1200, pad: 4 });
       await clearPointer(d2, { remove: true }); // the page stays open on the call; the mux ends this seat after its last line
       // seat 1's context closes only now (a video finalises for seconds, so not inside agent 2's ring); the mux already ended that seat after its last line.
-      // Its wrap-up is saved by a fresh page in `finally` (a late save is kept: ADR 0090)
+      // Its wrap-up is saved by a fresh page in `finally` (a late save is kept)
       await one.context.close();
     });
 

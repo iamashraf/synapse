@@ -18,7 +18,7 @@ This Langfuse instance also serves another project, the sibling project tenant. 
 
 - `stack.sh down` and `reset` keep the five Langfuse volumes.
 - Only `reset --wipe-langfuse-instance` deletes them. It needs a terminal and the typed phrase shown on screen.
-- Read ADR 0048 before any reset.
+- Never reset the shared Langfuse instance: other tenants' traces live there.
 
 ## Mutual TLS and agent identities
 

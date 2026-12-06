@@ -99,7 +99,7 @@ def test_pin_or_card_refused_before_storage_and_relay(env, text):
     assert '"reason": "pin_or_card"' in audit
 
 
-# ADR 0092: only what is plausibly a secret is refused. Each line is one case; the right column says why.
+# Only what is plausibly a secret is refused. Each line is one case; the right column says why.
 REFUSED = [
     ("4111 1111 1111 1111 12/26 123", "card, expiry and cvv in one run"),
     ("4111-1111-1111-1111", "card with dashes"),
@@ -157,7 +157,7 @@ def test_an_ordinary_number_passes_and_is_stored_masked(env, text, why):
     r = say(c, call, text)
     assert r.status_code == 200, why
     [row] = stored(c, call)
-    assert row == redact_keypad(row, bare=False)  # the stored line is the masked line: ADR 0042 holds
+    assert row == redact_keypad(row, bare=False)  # the stored line is the masked line
     assert not any(d in row for d in ("12345", "2024", "1500", "2500", "30000", "900123"))
 
 

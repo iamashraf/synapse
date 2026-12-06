@@ -1,4 +1,4 @@
-"""Record synapse/workers/audio/tts_down*.wav (ADR 0062), one per call voice, with the stack's own Kokoro model, offline.
+"""Record synapse/workers/audio/tts_down*.wav, one per call voice, with the stack's own Kokoro model, offline.
 Usage: python scripts/record_tts_down.py <models-dir>   (needs kokoro_onnx and its espeak data; same call as deploy/tts/server.py)"""
 import sys
 import wave

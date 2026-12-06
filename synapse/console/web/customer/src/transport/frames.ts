@@ -58,7 +58,7 @@ export function mapFrame(name: string, raw: string): TransportEvent[] {
   const left = num(data['attempts_left']);
   if (state === 'secret_wrong') out.push({ type: 'secret_error', reason: 'wrong', ...(left === undefined ? {} : { attemptsLeft: left }) });
   else if (state === 'secret_dead') out.push({ type: 'secret_error', reason: 'dead' });
-  else if (state === 'person_joined') out.push({ type: 'agent', state: 'joined', name: 'A colleague' }); // never a name from the frame (ADR 0091)
+  else if (state === 'person_joined') out.push({ type: 'agent', state: 'joined', name: 'A colleague' }); // never a name from the frame
   else if (state === 'person_left' || state === 'ai' || state === 'voice_leg') out.push({ type: 'agent', state: 'left' }); // 'ai', 'voice_leg': the assistant has the chat, no queue, no person
   else if (state === 'queued') {
     const position = num(data['queue_position']);

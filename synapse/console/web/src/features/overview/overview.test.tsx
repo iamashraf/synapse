@@ -54,7 +54,7 @@ describe('overview gates each card by permission', () => {
 });
 
 describe('overview for a plain admin', () => {
-  // ADR 0157: admin holds the superuser's audit.read, so its one Monitor card is the audit
+  // admin holds the superuser's audit.read, so its one Monitor card is the audit
   it('shows no cost or quality card and makes no request for them, but shows the recent audit', async () => {
     setFixtureUser('admin');
     const seen: string[] = [];

@@ -413,7 +413,7 @@ def test_the_runbook_command_restores_in_a_fresh_process(tmp_path, live):
 
 
 def test_restore_erases_the_call_tries_of_a_forgotten_customer_up_to_the_forget(tmp_path, live):
-    """call_tries (ADR 0081) names customers a call typed and missed. A forget_customer erasure takes the customer's tries of
+    """call_tries names customers a call typed and missed. A forget_customer erasure takes the customer's tries of
     calls that started by then; a call after the forget, and another customer, keep theirs. A backup from before the table restores."""
     c, clock, mem, st = live
     plant(c)

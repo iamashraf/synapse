@@ -108,7 +108,7 @@ class ProviderEntry(_Strict):
 class RoleBinding(_Strict):
     provider: str | None = None
     fallback: list[str] = Field([], max_length=3)
-    escalate: str | None = None  # one retry on this entry after a failed validation; never for voice (ADR 0071)
+    escalate: str | None = None  # one retry on this entry after a failed validation; never for voice
     timeout_s: float | None = Field(None, gt=0)
     retries: int | None = Field(None, ge=0, le=3)
     thinking: Literal["default", "disabled"] = "default"  # Anthropic kinds only; "disabled" needs a model that accepts it

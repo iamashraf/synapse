@@ -346,8 +346,8 @@ class Studio:
         return self._version_run("studio.activate", kind, name, version, subject, go, "activated")
 
     def _checks(self, v: Version, actor: str) -> None:
-        """Everything an activation must pass, in this order; raises Refused. The release rule (mode second_person, ADR
-        0156): a high-risk version also needs an approval by a second person, never an author; a low-risk one needs none."""
+        """Everything an activation must pass, in this order; raises Refused. The release rule (mode second_person):
+        a high-risk version also needs an approval by a second person, never an author; a low-risk one needs none."""
         self._intact(v)
         g = self._gate(v)
         t = self.store.test_pointer(v.kind, v.name)

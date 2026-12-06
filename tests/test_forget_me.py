@@ -198,7 +198,7 @@ def test_admin_forget_accepts_the_console_peer_and_only_it_besides_retention(env
     assert audit(env_strong)[-1]["actor"] == "console"
     unlock = TestClient(as_peer(env_strong.app, CALLSTATE, "console"), base_url=ORIGIN, headers={"Origin": ORIGIN})
     for kind in ("dob", "pin"):  # the console's lock page may lift either lock too (nothing is locked here)
-        assert unlock.post(f"/admin/customers/C1001/{kind}_unlock", headers={**STAFF, "X-Staff-User": "sam"}).json() == {"unlocked": False}  # the console names its supervisor (ADR 0081)
+        assert unlock.post(f"/admin/customers/C1001/{kind}_unlock", headers={**STAFF, "X-Staff-User": "sam"}).json() == {"unlocked": False}  # the console names its supervisor
 
 
 @pytest.mark.parametrize("kind", ["dob", "pin"])
@@ -699,7 +699,7 @@ def test_a_store_lock_held_elsewhere_ends_the_erasure_partial_without_hanging(tm
 
 
 def test_forget_clears_the_call_summary_and_fences_later_writes(env_strong):
-    """A summary the worker was writing when the caller asked to be forgotten must not land after the forget (ADR 0083)."""
+    """A summary the worker was writing when the caller asked to be forgotten must not land after the forget."""
     e = env_strong
     put = lambda: e.c.put(f"/calls/{e.id}/summary", json={"text": "The caller asked to delete their data."}, headers=e.auth)  # noqa: E731
     assert put().status_code == 204 and record(e)["summary"]
@@ -783,7 +783,7 @@ def test_a_staff_read_during_another_route_s_write_never_errors(tmp_path, mem, s
 
 
 def test_a_forget_on_a_live_call_clears_the_recall_and_leaves_no_text_in_state_db(env_strong, tmp_path):
-    """ADR 0100: record.recall follows the summary's fence, and its bytes leave state.db with the forget."""
+    """record.recall follows the summary's fence, and its bytes leave state.db with the forget."""
     e = env_strong
     canary = "zanzibarquokka"
     put = lambda: e.c.put(f"/calls/{e.id}/recall", json={"items": [f"Fact: Has a dog called {canary}"]}, headers=e.auth)  # noqa: E731
@@ -804,7 +804,7 @@ def test_a_staff_forget_clears_the_recall_of_a_live_call(env_strong, tmp_path, m
 
 
 def test_a_forget_erases_the_customers_call_tries_from_every_file(tmp_path, mem):
-    """call_tries (ADR 0081) names a customer a call typed and missed: the forget takes those rows, another customer's stay.
+    """call_tries names a customer a call typed and missed: the forget takes those rows, another customer's stay.
     The customer row and the call's own customer_id remain by design, so the canary is the stored (call id, customer id) pair."""
     e = make_env(tmp_path, memory_delete=mem)
     for cid in ("C1001", "C1002"):

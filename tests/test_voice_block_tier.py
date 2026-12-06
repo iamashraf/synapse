@@ -1,5 +1,5 @@
 """7e ruling (spec C2/R1): with voice enrolment on, an enrolled voice match is enough for the lost-card BLOCK step only
-(entry to lost_card, list_cards, request/confirm/freeze). Everything else stays strong_verified. See ADR 0066 addendum."""
+(entry to lost_card, list_cards, request/confirm/freeze). Everything else stays strong_verified."""
 import pytest
 from test_voice_callstate import DOB, act, dob, handoff, keypad, make_env, record, second_call, state, unit, voice
 from test_voice_callstate import staff_file  # noqa: F401

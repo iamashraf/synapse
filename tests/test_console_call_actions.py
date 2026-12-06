@@ -73,7 +73,7 @@ def test_audit_failure_is_503_and_returns_nothing(tmp_path):
     assert r.status_code == 503 and "freeze_card" not in r.text
 
 
-# a live page polls: one calls.watch row per console session per call, not one per poll (ADR 0094)
+# a live page polls: one calls.watch row per console session per call, not one per poll
 def watches(env):
     return [r for r in env.audit.rows if r["action"] == "calls.watch"]
 

@@ -6,7 +6,7 @@ An admin uploads a PDF, a Word file and a text file as drafts, ticking the topic
 
 ## Current product
 
-Written against the current product (ADR 0073 drafts, ADR 0111 topics, `docparse.py`). Topics are ticked at upload and only limit the Products and loans line (lending, mortgages, savings, cards); General help finds every approved document. Showing a topic's effect on a new upload needs an approval, and an approval is permanent. So this demo leaves every upload as a draft, deletes them again, and shows the effect with a guide the stack already has (`guide-opening-hours-contact`, topic Service). That guide's topic is the proof, not the uploads'. The plan's seats "admin, customer" are kept.
+Written against the current product (`docparse.py`). Topics are ticked at upload and only limit the Products and loans line (lending, mortgages, savings, cards); General help finds every approved document. Showing a topic's effect on a new upload needs an approval, and an approval is permanent. So this demo leaves every upload as a draft, deletes them again, and shows the effect with a guide the stack already has (`guide-opening-hours-contact`, topic Service). That guide's topic is the proof, not the uploads'. The plan's seats "admin, customer" are kept.
 
 ## What it shows
 

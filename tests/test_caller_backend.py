@@ -258,7 +258,7 @@ def test_an_ended_call_without_an_end_time_does_not_keep_a_working_token(env):
 
 
 def test_a_voice_caller_rejoins_with_a_fresh_token_until_the_call_ends(env):
-    """CM: the gateway hands back the create token, or call-state mints for an ended call (ADR 0096)."""
+    """CM: the gateway hands back the create token, or call-state mints for an ended call."""
     import base64
     cid = env.start("call")
     sub = lambda t: json.loads(base64.urlsafe_b64decode(t.split(".")[1] + "=="))["sub"]

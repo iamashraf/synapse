@@ -517,7 +517,7 @@ def test_the_opener_does_not_follow_the_voice():
 def test_the_variants_are_fixed_lines_in_the_warm_set_without_a_promise():
     from synapse.workers import fixed_audio
     assert set(lines.FILLER_FIRST) <= set(lines.fixed_lines()) and set(lines.FILLER_FIRST) <= set(fixed_audio.sentences())
-    assert len(fixed_audio.sentences()) <= 128  # +5 the fault handoff lines (three new, RESUME_FAILED gone); +1 the filler rewrite (five lines, one shared); +2 FEEDBACK_ASK and GOODBYE; +1 STILL_THERE; +2 TURN_LIMIT; +2 the take-over line; was 70 before voice-auth added its lines (100), then +5 voice opt-in (caller-stack-1) and +9 escalation/waiting (escalation-waiting-r), +1 the escalation cap line (ADR 0097); caps warm-up size, and a fixed line is cached audio, so more of them means less live synthesis
+    assert len(fixed_audio.sentences()) <= 128  # +5 the fault handoff lines (three new, RESUME_FAILED gone); +1 the filler rewrite (five lines, one shared); +2 FEEDBACK_ASK and GOODBYE; +1 STILL_THERE; +2 TURN_LIMIT; +2 the take-over line; was 70 before voice-auth added its lines (100), then +5 voice opt-in (caller-stack-1) and +9 escalation/waiting (escalation-waiting-r), +1 the escalation cap line; caps warm-up size, and a fixed line is cached audio, so more of them means less live synthesis
     for text in lines.FILLER_FIRST:
         assert not any(w in text.lower() for w in _PROMISE)
 

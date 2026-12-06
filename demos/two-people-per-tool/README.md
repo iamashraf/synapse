@@ -1,6 +1,6 @@
 # Two people per tool
 
-One admin drafts a tool and cannot approve it, on the page or by calling the server. A second admin approves it. Every step and the refusal are in the tool's audit trail (ADR 0140).
+One admin drafts a tool and cannot approve it, on the page or by calling the server. A second admin approves it. Every step and the refusal are in the tool's audit trail.
 
 > Status: not recorded. The spec and narration are written; earlier takes were deleted and the demo is re-recorded with a new narrator voice and audio encoding. Times are filled in after the first accepted take.
 

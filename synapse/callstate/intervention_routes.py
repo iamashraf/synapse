@@ -1,4 +1,4 @@
-"""The observer's intervention and verdict writes (ADR 0022), and the supervisor's coach note. Closed codes only: a reason or a
+"""The observer's intervention and verdict writes, and the supervisor's coach note. Closed codes only: a reason or a
 signal list is accepted so the client's fields are not a 422, and never stored.
 
   POST /calls/{id}/interventions          observer identity (P36): coach, redirect, lock, end, flag
@@ -123,7 +123,7 @@ def router(ctx: Ctx, *, end_call, remove_caller, waiting) -> APIRouter:
 
     @r.post("/calls/{call_id}/turns/{turn}/verdict", status_code=204)
     def verdict(call_id: str, body: VerdictBody, turn: int = PathParam(ge=0)):
-        """Recorded for the trace and the wall only. ADR 0021's "no verdict refuses every action" is not enforced: the observer is
+        """Recorded for the trace and the wall only. "No verdict refuses every action" is not enforced: the observer is
         an optional profile, and a missing verdict must not change a call that never asked for one."""
         call = ctx.fresh(call_id)
         if call["state"] == "ended":

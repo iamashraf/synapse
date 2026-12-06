@@ -132,7 +132,8 @@ def test_an_observer_without_a_prompt_or_model_says_so_and_the_others_run(mem, p
     assert not spans(exporter, "observer.sentiment") and "signal:sentiment" not in kinds(posts)
 
 
-@pytest.mark.parametrize("reply,status", [(api_error(), "error"), (Delay(0.5, sentiment("calm")), "timeout")])
+@pytest.mark.parametrize("reply,status", [(api_error(), "error"), (Delay(0.5, sentiment("calm")), "timeout"),
+                                          (TypeError("Could not resolve authentication method"), "no_model")])  # no login on disk
 def test_a_failing_observer_reports_its_status(mem, monkeypatch, reply, status):
     monkeypatch.setattr(engine_mod, "OBSERVER_TIMEOUT_S", 0.05)
     eng, _, _, _ = build(mem, RoutedSDK(GuardOut=guard("none"), SentimentOut=reply))

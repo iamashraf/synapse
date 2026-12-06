@@ -2516,10 +2516,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return True
 
     def observer_asks_person(call_id) -> None:
-        """An observer lock asks for a person as the worker's guard flag does: the escalation engine must be on."""
-        if getattr(app.state, "escalation", None) is None:
-            log.warning("observer lock: no escalation engine, no person asked call=%s", call_id[:8])
-            return
+        """An observer lock asks for a person as the worker's guard flag does (the route refuses a lock with no engine)."""
         agent = None
         with mutate(call_id) as call:
             if call["state"] != "ended" and not call.get("guard_escalated"):
@@ -3407,7 +3404,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return e is not None  # queued, offered, connecting or live: the assistant is not the one answering
 
     app.router.routes.extend(intervention_routes.router(ctx, waiting=person_waited_for, allowed=observer_kinds,
-                                                        ask_person=lambda cid: observer_asks_person(cid)).routes)
+                                                        ask_person=lambda cid: observer_asks_person(cid),
+                                                        can_ask_person=lambda: getattr(app.state, "escalation", None) is not None).routes)
     app.router.routes.extend(review_routes.router(
         ctx, cards=review_cards, decided=decided, release=release,
         audit_as=lambda call, action, outcome, reason, actor: audit(call, action, outcome, reason, actor=actor),

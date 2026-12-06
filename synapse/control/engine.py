@@ -31,8 +31,10 @@ OBSERVER_TIMEOUT_S = 5.0
 REVIEW_TIMEOUT_S = 30.0
 MAX_WATCHES = 256
 # an Observation's error class -> the coverage status call-state stores; anything else is "error"
+# No login: the anthropic SDK builds, then its first call raises TypeError ("could not resolve authentication method", checked
+# 2026-12-06 with an empty HOME); an expired or refused login is AuthenticationError. Both mean the model is not there.
 STATUS_OF = {"SpendCap": "spend_cap", "CapUnreadable": "cap_unreadable", "TimeoutError": "timeout", "NoPrompt": "no_prompt",
-             "NoModel": "no_model"}
+             "NoModel": "no_model", "TypeError": "no_model", "AuthenticationError": "no_model"}
 
 
 def status_of(obs: Observation) -> str:

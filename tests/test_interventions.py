@@ -90,8 +90,10 @@ def test_only_the_observer_posts_interventions_and_verdicts(world, peer):
     assert not app.state.calls[cid].get("guard_locked")
 
 
-def test_lock_engages_the_guard_lock_that_every_action_obeys(world):
-    app, c, call, obs, _ = world
+def test_lock_engages_the_guard_lock_that_every_action_obeys(tmp_path, monkeypatch):
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")  # a lock needs someone to ask
+    app, c, _ = build(tmp_path, monkeypatch, dispatcher=Room())
+    call, obs = new(c, app), peer_client(app, "observer")
     cid = call["call_id"]
     go_lost_card(c, call)
     assert c.post(f"/calls/{cid}/action/list_cards", json={"card": ""}, headers=w(call)).status_code == 200
@@ -114,6 +116,14 @@ def test_an_observer_lock_also_asks_for_a_person(tmp_path, monkeypatch):
     assert app.state.calls[cid]["guard_locked"] and app.state.calls[cid]["guard_escalated"]
     assert ("guard_flag", "guard escalation requested") in [(r["action"], r["reason"]) for r in audit_rows(tmp_path)]
     assert app.state.calls[cid]["state"] != "ended"
+
+
+def test_without_an_escalation_engine_a_lock_is_refused_and_the_call_stays_unlocked(world, tmp_path):
+    app, c, call, obs, _ = world  # no ESCALATION_HUMANS: nobody could be asked
+    r = backed(c, call, obs, "lock")
+    assert r.status_code == 409 and r.json()["detail"] == "no person to ask"
+    assert not app.state.calls[call["call_id"]].get("guard_locked")
+    assert [(x["outcome"], x["reason"]) for x in audit_rows(tmp_path) if x["action"] == "intervention"] == [("refused", "no person to ask")]
 
 
 def test_end_is_never_accepted_and_cannot_be_listed(world, tmp_path, monkeypatch):

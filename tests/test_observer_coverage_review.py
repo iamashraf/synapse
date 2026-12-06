@@ -85,6 +85,14 @@ def test_a_review_is_masked_stored_once_scored_and_shown(world):
     assert langfuse_body(s)["dataType"] == "NUMERIC" and langfuse_body(s)["value"] == 4.0
 
 
+def test_a_long_summary_keeps_its_600_characters(world):
+    app, c, call, obs = world
+    end(c, call)
+    assert obs.post(f"/calls/{call['call_id']}/post-call-review", json={**GOOD, "summary": "word " * 200}).status_code == 204
+    review = peer_client(app, "console").get(f"/staff/calls/{call['call_id']}/explain", headers=H).json()["observers"]["review"]
+    assert len(review["summary"]) == 600 and len(review["went_well"][0]) <= 160
+
+
 def test_a_review_that_did_not_run_says_why_and_carries_no_text(world):
     app, c, call, obs = world
     cid = call["call_id"]

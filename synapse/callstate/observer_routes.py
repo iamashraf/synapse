@@ -26,7 +26,7 @@ LINE_OBSERVERS = ("guard", "sentiment", "quality")  # the per-line observers; th
 # local model). off: not switched on. A review is also "empty": the call had no line to review.
 STATUSES = ("ok", "error", "timeout", "dropped", "spend_cap", "cap_unreadable", "no_prompt", "no_model", "off")
 REVIEW_STATUSES = (*STATUSES[:3], *STATUSES[4:], "empty")
-TEXT_MAX, ITEMS_MAX = 160, 5
+TEXT_MAX, SUMMARY_MAX, ITEMS_MAX = 160, 600, 5
 
 COVERAGE = """CREATE TABLE IF NOT EXISTS observer_coverage(
     call_id TEXT NOT NULL, observer TEXT NOT NULL, turn INT NOT NULL, status TEXT NOT NULL, at REAL NOT NULL,
@@ -99,9 +99,9 @@ class ReviewBody(_Closed):
 def router(ctx: Ctx) -> APIRouter:
     r = APIRouter()
 
-    def clean(call: dict, text: str) -> str:
+    def clean(call: dict, text: str, cap: int = TEXT_MAX) -> str:
         """Masked as a signal reason is (every number run withheld), then capped."""
-        return mask(text, (call.get("keypad_token", ""), call.get("worker_token", "")), final=False)[:TEXT_MAX]
+        return mask(text, (call.get("keypad_token", ""), call.get("worker_token", "")), final=False)[:cap]
 
     @r.post("/calls/{call_id}/coverage", status_code=204)
     def coverage(call_id: str, body: CoverageBody):
@@ -137,7 +137,7 @@ def router(ctx: Ctx) -> APIRouter:
         call = ctx.fresh(call_id)
         if call["state"] != "ended":
             raise HTTPException(409, "call not ended")
-        data = {"summary": clean(call, body.summary) if body.summary else "", "quality": body.quality,
+        data = {"summary": clean(call, body.summary, SUMMARY_MAX) if body.summary else "", "quality": body.quality,
                 "went_well": [clean(call, t) for t in body.went_well], "went_badly": [clean(call, t) for t in body.went_badly],
                 "questions": [{"turn": q.turn, "about": clean(call, q.about)} for q in body.questions], "partial": body.partial,
                 "model": body.model, "input_tokens": body.input_tokens, "output_tokens": body.output_tokens,

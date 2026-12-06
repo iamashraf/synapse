@@ -67,10 +67,11 @@ class CoachBody(BaseModel):
         return self
 
 
-def router(ctx: Ctx, *, waiting, allowed: frozenset[str], ask_person) -> APIRouter:
+def router(ctx: Ctx, *, waiting, allowed: frozenset[str], ask_person, can_ask_person=lambda: True) -> APIRouter:
     """waiting(call_id) -> bool: a person is being waited for (an escalation in the queue). allowed: the kinds the observer may
     post (OBSERVER_INTERVENTIONS). ask_person(call_id): after a lock is committed, ask for a person once per call, as the
-    worker's guard flag does; it logs its own failures and never undoes the lock."""
+    worker's guard flag does; it logs its own failures and never undoes the lock. can_ask_person() -> bool: the escalation
+    engine is on; without it a lock is refused, so no caller is ever locked out with no person asked."""
     r = APIRouter()
     auth = staff_auth(ctx)
 
@@ -128,6 +129,9 @@ def router(ctx: Ctx, *, waiting, allowed: frozenset[str], ask_person) -> APIRout
             if refusal := evidence_refusal(call, body):
                 ctx.audit(call, "intervention", "refused", refusal, **why)
                 raise HTTPException(409, refusal)
+            if body.kind == "lock" and not can_ask_person():
+                ctx.audit(call, "intervention", "refused", "no person to ask", **why)
+                raise HTTPException(409, "no person to ask")
             if body.kind == "lock":
                 hitl.add_intervention(ctx.store.conn, call_id, "lock", None, "observer", body.turn, ctx.wall())
                 call["guard_locked"] = True

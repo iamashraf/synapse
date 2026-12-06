@@ -47,7 +47,7 @@ async function settle<R>(write: Promise<R>, id: string, landed: (d: DocDetail) =
     return await write;
   } catch (error) {
     if (!outcomeUnknown(error)) throw error;
-    const now = await request(detailGet, { params: { doc_id: id } }).catch(() => undefined);
+    const now = await request(detailGet, { params: { doc_id: id } }).catch(() => undefined); // a failed re-read leaves the outcome unknown, so the first error stands
     if (now !== undefined && landed(now)) return now;
     throw error;
   }

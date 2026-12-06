@@ -42,6 +42,7 @@ export function MonitorPanel({ callId, ended, joins = defaultJoins }: { readonly
   useEffect(() => { if (ended && rooms.current.active) stopRef.current(m.endedStatus); }, [ended]);
 
   const gone = () => dead.current; // a function, so each check after an await is read afresh
+  // Runs only after unmount, so there is no panel to show a failure on; the lease ends the monitor.
   const abandon = () => { request(endpoints.monitorStop, { params: { id: callId } }).catch(() => undefined); };
   // The lease: the server ends a monitor that is not renewed, so a closed tab or a removed role cannot keep listening.
   useEffect(() => {

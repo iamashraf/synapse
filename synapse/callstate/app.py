@@ -1146,8 +1146,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             store_row(outcome, reason)
 
     def flush_loads():
-        while loads:
-            store_row("loaded", loads.pop(0))
+        while True:
+            try:  # no check-then-pop: another request may take the last row in between
+                head = loads.pop(0)
+            except IndexError:
+                return
+            store_row("loaded", head)
 
     flows = Flows(Path(flows_root or os.environ.get("FLOWS_ROOT") or FLOWS_ROOT), Path(prompts_root or PROMPTS_ROOT),
                   flow_store_audit)

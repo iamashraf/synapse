@@ -254,6 +254,22 @@ def test_two_racing_injection_flags_escalate_once(tmp_path, monkeypatch):
     assert [r["reason"] for r in w.rows() if r["action"] == "guard_flag" and "escalation" in r["reason"]] == ["guard escalation requested"]
 
 
+def test_a_flows_load_row_flushed_by_another_request_first_is_not_a_500(tmp_path):
+    app = make_app(tmp_path)
+    audit_fn = app.state.flows._audit
+    cell = audit_fn.__closure__[audit_fn.__code__.co_freevars.index("loads")]  # the load rows not yet written
+
+    class Raced(list):
+        def __bool__(self):  # another request pops the last row between this one's check and its pop
+            if len(self):
+                self.pop(0)
+                return True
+            return False
+    cell.cell_contents = Raced(["head"])
+    r = client(app).post("/calls")
+    assert r.status_code == 200, r.text
+
+
 def loop_stays_free(work):
     """A thread holds a lock; `work(reached, lock)` is a coroutine whose code takes that lock once it sets `reached`.
     True when the loop ran another task while the lock was still held, i.e. the lock was waited for off the loop."""

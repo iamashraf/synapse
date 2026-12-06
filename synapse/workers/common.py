@@ -538,9 +538,6 @@ class CallStateClient:
     async def voice_enrol(self, consent: bool, embeddings: list[list[float]]) -> dict:  # {"enrolled": bool} or {"refused": reason}
         return await self._voice_call("POST", "voice/enrol", json={"consent": consent, "embeddings": embeddings})
 
-    async def memory_offer(self, event: str, item: str) -> dict:  # one audit row: made, accepted, declined or ignored; item is a closed code
-        return await self._voice_call("POST", "memory_offer", json={"event": event, "item": item})
-
     async def forget_voiceprint(self) -> dict:
         return await self._voice_call("DELETE", "voiceprint")
 
@@ -1331,15 +1328,12 @@ def recall_query(record: dict) -> str:
     return mask_display(" ".join(filter(None, (record.get("intent") or "", last[0]))))[:200]
 
 
-async def load_recall(memory: "MemoryClient", callstate: "CallStateClient", q: str = "", on_pack=None) -> bool:
+async def load_recall(memory: "MemoryClient", callstate: "CallStateClient", q: str = "") -> bool:
     """Once, when the caller reaches the recall tier: memory's pack into the call record, where every later agent reads it.
     Never raises: a refusal, an outage or the time limit leaves the record without recall."""
     try:
         async with asyncio.timeout(RECALL_WAIT):
-            pack = await memory.recall_pack(q)
-            if on_pack is not None:
-                on_pack(pack)  # the structured pack, for the repeat-caller offer (workers/memory_offer.py)
-            if lines := recall_lines(pack):
+            if lines := recall_lines(await memory.recall_pack(q)):
                 await callstate.save_recall(lines)
                 return True
     except Exception as e:  # the type only

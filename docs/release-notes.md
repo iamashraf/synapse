@@ -57,15 +57,9 @@ Upgrade: recreate the agent services. Rollback: set `SPEECH_FIRST_CHUNK_CHARS=0`
 
 This does not reach the 1.5 s first-audio target alone. In live turn metrics `first_audio_s` follows the model's first token (`llm_node_ttft` 1.7 to 4.5 s, with the 4.5 s model-trouble deadline often hit). Text-to-speech adds its time on top.
 
-## Repeat-caller offer (`SYNAPSE_MEMORY_OFFER`, off by default)
+## Recalled facts on the call page
 
-With `SYNAPSE_MEMORY_OFFER=1` on the worker, a caller who has just verified (recall tier) hears one fixed line, once per call, when the newest earlier call is open or dropped with one pending freeze or replace item: "Last time we were part way through freezing your debit card. Are you calling about that, or something else?" Only that code-written item is used, never memory facts. A plain yes only adds a hint: the normal read-back and yes still run. Anything else drops it. `SYNAPSE_MEMORY_OFFER_DAYS` (default 7) is the age limit.
-
-| What | Change |
-|---|---|
-| New route | `POST /calls/{id}/memory_offer` (worker only) writes `memory_offer_made`, then `memory_offer_accepted`, `_declined` or `_ignored`, with the item as a closed code (`freeze_debit_card`) as the reason. No row if the call ends before the caller answers. |
-| Call page | A `Memory` fact on the call detail shows counts only ("3 facts used, 1 open item"), from new `recalled_facts` and `recalled_open` on the call record. They survive the end of the call. Old rows show no line. |
-| Rollback | Unset the flag. The extra record fields default to 0. |
+A `Memory` fact on the call detail shows counts only ("3 facts used, 1 open item"), from `recalled_facts` and `recalled_open` on the call record. They survive the end of the call. Old rows show no line, and the fields default to 0.
 
 ## Audit traceability fields (branch `audit-traceability`)
 

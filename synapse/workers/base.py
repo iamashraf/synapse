@@ -25,7 +25,7 @@ from synapse.providers.factory import CALLER_SECTION
 from synapse.guard import mask_display, screen
 from synapse.interventions import COACH_NOTES, handback_note
 from synapse.tracing import emit_span
-from synapse.workers import lines, memory_offer, pace
+from synapse.workers import lines, pace
 from synapse.workers.backchannel import hold_backchannels
 from synapse.workers.closing import can_close, enabled as closing_enabled, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
@@ -99,9 +99,6 @@ class CallDeps:
     publish_expect: Any = None  # async callable(str) agent.py sets with the room; None: nothing to publish
     ended: asyncio.Event = field(default_factory=asyncio.Event)  # set when the job shuts down or the room disconnects (agent.py): waits stop
     recall_task: Any = None  # the call's one recall fetch, started when the record first shows the recall tier
-    offer_item: str | None = None  # the open item recall found for the repeat-caller offer (memory_offer.py); None: no offer
-    offer_made: bool = False  # the offer was tried on this call: once only
-    offer_open: str | None = None  # the item asked about, until the caller's next words answer it
     coach_seq: int = 0  # the newest coach note already added to a turn (hitl_interventions row id)
     compactor: Any = None  # the call's Compactor (compaction.py); None: the context is never compacted
     closing: str = ""  # end_call (closing.py): "" not asked, "asked" waiting for the caller, "answered", "done" the goodbye is said
@@ -123,8 +120,7 @@ def start_recall(deps: CallDeps, record: dict) -> None:
     if (deps.recall_task is not None or deps.memory is None or deps.forgotten or record.get("recall")
             or not specialists.tier_ok(record.get("tier", "unverified"), "memory.recall")):
         return
-    on_pack = (lambda pack: setattr(deps, "offer_item", memory_offer.pick(pack))) if memory_offer.enabled() else None
-    deps.recall_task = asyncio.create_task(load_recall(deps.memory, deps.client, recall_query(record), on_pack))
+    deps.recall_task = asyncio.create_task(load_recall(deps.memory, deps.client, recall_query(record)))
 def coach_note(deps: CallDeps, turn_ctx, coach) -> bool:
     """A supervisor's or observer's coach code from the call record: its fixed note goes into this turn's request only, once
     per code (the seq is remembered), never spoken and never into the saved context. A code outside the fixed list is ignored."""
@@ -497,7 +493,6 @@ class SynapseAgent(Agent):
             return
         if flagged:  # the lock lands in call-state before the model can call a tool
             await deps.client.guard_flag(guard_kind(raw), guard_rules(raw))
-        await memory_offer.answer_offer(deps, new_message.text_content or "", turn_ctx, self._chat_ctx)
         await self._offer_connector_tools(deps.call_id, turn_ctx)
         await self._tell_verification(turn_ctx)
         if deps.digit_pace is not None:  # only a bool leaves here: masked digits, and not an injection

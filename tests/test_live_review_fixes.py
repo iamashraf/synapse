@@ -171,7 +171,7 @@ def test_5_a_supervisor_who_loses_the_role_mid_stream_is_revoked(tmp_path, monke
     assert f[-1]["event"] == "revoked"
 
 
-# ---- 6: cut fillers, the observer, the memory offer ---------------------------------------------------------------
+# ---- 6: cut fillers, the observer ---------------------------------------------------------------------------------
 
 def test_6_a_cut_filler_is_still_a_filler(monkeypatch):
     from synapse.workers.common import TurnEvidence
@@ -187,24 +187,6 @@ def test_6_the_observer_skips_a_cut_agent_line():
     assert jobs_from_events([e]) == []
     e["data"]["truncated"] = False
     assert len(jobs_from_events([e])) == 1
-
-
-def test_6_an_offer_the_caller_never_heard_is_not_armed():
-    from synapse.workers import memory_offer
-
-    class Handle:
-        interrupted = True
-        chat_items = [SimpleNamespace(role="assistant", text_content="Last time we were part way")]
-
-        def add_done_callback(self, cb):
-            cb(self)
-
-    deps = SimpleNamespace(offer_open=None)
-    memory_offer.arm_when_heard(deps, Handle(), "freeze debit card")
-    assert deps.offer_open is None
-    Handle.chat_items = [SimpleNamespace(role="assistant", text_content="... Are you calling about that, or something else?")]
-    memory_offer.arm_when_heard(deps, Handle(), "freeze debit card")
-    assert deps.offer_open == "freeze debit card"
 
 
 # ---- 7: call-state's cue window after a reply cut before "PIN" ----------------------------------------------------

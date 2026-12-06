@@ -280,7 +280,6 @@
 "tests/test_memory_erasure.py": 1.8,
 "tests/test_memory_extract.py": 0.7,
 "tests/test_memory_layers.py": 1.8,
-"tests/test_memory_offer.py": 7.0,
 "tests/test_memory_recall_worker.py": 0.5,
 "tests/test_merge_audit.py": 1.4,
 "tests/test_model_failure.py": 7.3,

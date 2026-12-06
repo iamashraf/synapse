@@ -5,7 +5,7 @@ from livekit.agents import RunContext, StopResponse, function_tool
 from livekit.agents.llm import ToolResult
 
 from synapse import specialists
-from synapse.workers import lines, memory_offer
+from synapse.workers import lines
 from synapse.workers import verify
 from synapse.workers.base import CallDeps, SynapseAgent, expect_input, settle_expect, timed_tool, watch_keypad
 from synapse.workers.closing import can_close, close
@@ -57,8 +57,6 @@ class FrontDoor(SynapseAgent):
             raise StopResponse()
         if tier == "strong_verified":  # keypad callers: once per call, only with the flag
             await offer_enrolment(self.session.userdata, self.session)
-            if await memory_offer.offer_after_verify(self.session.userdata, self.session):
-                return ToolResult(tier, reply_required=False)  # the offer is the reply; the caller's answer comes next
         return tier
 
     @function_tool
@@ -80,8 +78,6 @@ class FrontDoor(SynapseAgent):
             result = await run_verification(deps, level)
             if result == "verified: strong_verified":
                 await offer_enrolment(deps, session)
-                if await memory_offer.offer_after_verify(deps, session):
-                    return ToolResult(result, reply_required=False)
             if deps.expecting == "pin":  # sent to the keypad: carry on once it verifies, without waiting for the caller to speak
                 watch_keypad(deps, self)
             if result == verify._KEYPAD_TOLD:  # the step's own line told the caller the keypad steps: nothing more is said

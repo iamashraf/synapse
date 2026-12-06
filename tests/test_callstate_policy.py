@@ -590,7 +590,6 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "PUT /calls/{call_id}/summary": ("call.summary_write", ("internal",), False),
         "PUT /calls/{call_id}/recall": ("call.recall_write", ("internal",), False),
         "POST /calls/{call_id}/guard_flag": ("call.guard_flag", ("internal",), False),
-        "POST /calls/{call_id}/memory_offer": ("call.memory_offer", ("internal",), False),
         "GET /calls/{call_id}/chat/inbound": ("call.chat_read", ("internal",), False),
         "POST /calls/{call_id}/chat/inbound/ack": ("call.chat_ack", ("internal",), False),
         "POST /calls/{call_id}/voice-leg": ("call.voice_leg", ("public",), False),

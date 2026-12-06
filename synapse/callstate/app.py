@@ -470,12 +470,6 @@ class VoiceBody(BaseModel):
         return v
 
 
-class MemoryOfferBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    event: Literal["made", "accepted", "declined", "ignored"]
-    item: str = Field(pattern=r"^(freeze|replace)_(debit|credit)_card$")  # the closed list of open items (workers/memory_offer.py)
-
-
 class EnrolBody(BaseModel):
     consent: bool  # the spoken yes, classified by code in the worker; False is recorded as a decline and stores nothing
     embeddings: list[list[float]] = Field(default_factory=list, max_length=5)
@@ -2486,19 +2480,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 out["episode"] = {"intent": rec.intent, "done": rec.done, "pending": rec.pending, "hops": rec.hops,
                                   **({"ended_reason": call["ended_reason"]} if call.get("ended_reason") else {})}
             return out
-
-    @app.post("/calls/{call_id}/memory_offer", status_code=204)
-    def memory_offer_route(call_id: str, body: MemoryOfferBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.memory_offer")):
-        """The repeat-caller offer (SYNAPSE_MEMORY_OFFER): one audit row per step, made then accepted, declined or ignored.
-        The reason is a closed code of the open item ("freeze_debit_card"), never memory text. Only at the recall tier."""
-        with mutate(call_id) as call:
-            if call["state"] == "ended":
-                raise HTTPException(409, REASON_CALL_ENDED)
-            check_caller(call, x_caller_sid)
-            if not tier_ok(call["record"].tier, "memory.recall"):
-                audit(call, f"memory_offer_{body.event}", "refused", REASON_TIER_TOO_LOW)
-                raise HTTPException(403, REASON_TIER_TOO_LOW)
-            audit(call, f"memory_offer_{body.event}", "allowed", body.item)
 
     @app.post("/calls/{call_id}/guard_flag", status_code=204)
     async def guard_flag(call_id: str, request: Request, _gate=worker_gate("call.guard_flag")):

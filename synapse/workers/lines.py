@@ -63,21 +63,6 @@ HUMAN_OFFER = "Would you like me to pass your question to our team?"
 REGULATED_OFFER = "Our team can help with this directly. Would you like me to pass your question to them?"
 ESCALATION_NOTED = "I've passed your question to our team. There's no one free to talk right now, so I'll keep helping you myself."
 ESCALATION_FAILED = "Sorry, I couldn't pass that to our team just now. I'll keep helping you myself."
-_ING = {"freeze": "freezing", "replace": "replacing"}
-
-
-def memory_offer(item: str) -> str:
-    """The repeat-caller offer (workers/memory_offer.py): `item` is "freeze debit card" from the closed list there."""
-    verb, kind, _ = item.split()
-    return f"Last time we were part way through {_ING[verb]} your {kind} card. Are you calling about that, or something else?"
-
-
-def memory_offer_hint(item: str) -> str:
-    """A note to the model, built by code and never spoken: the caller said yes to the offer, nothing is done yet."""
-    return (f"The caller said yes: they are calling about the unfinished request from their last call ({item}). Handle it "
-            "with your normal tools. The read-back and the caller's own yes are still needed before anything is done.")
-
-
 CONTINUE = "Answer the caller's latest request now. Do not ask them to repeat it."
 # Notes to the model, built by code: never spoken, never carrying anything the caller said or typed.
 SYSTEM_LINES_NOTE = ("Lines the system speaks (read-backs, transfer lines, outcome lines) appear in this conversation as "

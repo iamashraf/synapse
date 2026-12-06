@@ -290,7 +290,7 @@ add("P10", "search with a memory ticket", AGENT_MEM, "knowledge.search", call_re
 FLOW_READS = ("call.flow_read", "call.flow_graph_read", "call.chat_read")
 VOICE_LOGIN = ("call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint", "call.forget_me",
                "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol")
-FLOW_WRITES = ("call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.transcript_live", "call.chat_ack", "call.chat_expect", "call.memory_offer")
+FLOW_WRITES = ("call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.transcript_live", "call.chat_ack", "call.chat_expect")
 for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES), ("P5v", VOICE_LOGIN)):
     for act in acts:
         add(rule, f"agent {act}", AGENT_CAP, act, call_res(), OPEN, True)

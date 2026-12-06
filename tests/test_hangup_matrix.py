@@ -516,12 +516,12 @@ def test_caller_left_is_the_caller_leaving_for_the_naturalness_checks():
 
 # --- (f) the remaining assistant ends, a chat, and an act in flight when the caller hangs up
 
-def test_a_resume_that_failed_says_its_line_in_full_and_ends_as_agent_fault(tmp_path):
+def test_a_resume_that_failed_says_the_fault_line_in_full_and_never_ends(tmp_path):
     from synapse.workers.resume import ResumeFailed
     h = watched(harness(tmp_path, start=ResumeFailed))
     idle(h, 2)
-    assert said(h)[-1] == lines.RESUME_FAILED and h.said(lines.RESUME_FAILED).allow_interruptions is False
-    assert h.closed and h.deps.end_reason == "agent_fault"
+    assert said(h)[0] == lines.FAULT_HANDOFF and h.said(lines.FAULT_HANDOFF).allow_interruptions is False
+    assert not h.closed and h.deps.end_reason == "" and h.deps.fault is not None
 
 
 def test_a_compaction_with_nobody_free_goes_to_a_person_and_never_ends(tmp_path, monkeypatch):

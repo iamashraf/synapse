@@ -4,13 +4,13 @@ import asyncio
 import logging
 
 import httpx
-from livekit.agents import Agent, llm
+from livekit.agents import llm
 
 from synapse.guard import mask_output, redact_keypad
-from synapse.workers import lines
 from synapse.workers.base import SynapseAgent, resolve
-from synapse.workers.closing import end
+from synapse.workers.flow_steps import Holding
 from synapse.workers.handoff import handoff_context
+from synapse.workers.human import start_fault_handoff
 
 log = logging.getLogger(__name__)
 RESUME_REASON = "the call was cut and a new agent took over"
@@ -51,14 +51,12 @@ def resumed_agent(record: dict, notes=None, **kw) -> SynapseAgent:
     return resolve(record["active"])(chat_ctx=ctx, resumed=True, **kw)
 
 
-class ResumeFailed(Agent):
-    """The record could not be read: the caller is in the room, so say so and end. No model call, no tools."""
-
-    def __init__(self):
-        super().__init__(instructions="The call is ending. Say nothing.")
+class ResumeFailed(Holding):
+    """The record could not be read: the caller is in the room, so the call goes to a person (never ended for it). No model
+    call, no tools: Holding drops every caller turn."""
 
     async def on_enter(self) -> None:
-        end(self.session, "agent_fault", lines.RESUME_FAILED)  # drains: the line is heard first
+        start_fault_handoff(self.session.userdata, self.session)
 
 
 class Checkpointer:

@@ -141,7 +141,7 @@ test(`${ID} a supervisor's shift: team metrics, the wall, the queue, a long-wait
       // the row (about 1.5 s later) never shows under the lit "No live calls". Rehearsals: after the beat, 4.4 s of quiet; 1.5 s in, the row came
       // mid-line; at the clip's end, 0.5 s under the fading light
       const clip = loadDurations(`${kase.dir}/narration`)['wall-empty'] * 1000 + 1100;
-      const asking = pause(s, clip).then(() => callerAsksForPerson(chat, kase.dir, CALLER));
+      const asking = pause(s, clip).then(() => callerAsksForPerson(chat, kase.dir, CALLER, { line: 'person' }));
       asking.catch(() => {}); // awaited below
       await n.point('wall-empty', empty, { hold: 0 });
       await n.clearCaption(); // the caption "No live calls" must not stay over the row that comes next

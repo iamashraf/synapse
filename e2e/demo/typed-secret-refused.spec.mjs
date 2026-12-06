@@ -131,6 +131,7 @@ test(`${ID} a card number typed in chat is refused and never stored; the supervi
       await ns.point('sup-row', row, { hold: 1500 });
       await row.click(); // after the beat: the spotlight is fixed on screen and would be left over the call page
       await expect(s.getByTestId('call-detail-ended'), 'the call page says the call ended').toBeVisible({ timeout: 30000 });
+      if (!FIXTURES) await expect(s.locator('.react-flow__node').first(), 'the flow graph has loaded (it moves what is below it)').toBeVisible({ timeout: 30000 });
       const log_ = s.getByRole('log', { name: 'Call transcript' });
       const turns = s.getByTestId('call-detail-turn');
       await expect(turns.first(), 'the transcript is shown').toBeVisible();
@@ -142,6 +143,7 @@ test(`${ID} a card number typed in chat is refused and never stored; the supervi
         expect(transcript, 'the refused message is not in the record').not.toMatch(/card number is/i);
         expect(transcript, 'no digits of the made-up card number').not.toMatch(/5678|9012|3456/);
       }
+      if (!FIXTURES) await asked.evaluate((e) => e.scrollIntoView({ block: 'center' })); // the transcript sits below the flow graph
       await kase.shot(s, '02-transcript');
       await ns.point('sup-transcript', FIXTURES ? log_ : asked, { hold: 2500 });
       await card(s, { title: 'Typed secret refused', subtitle: 'Refused in the chat. Absent from the record.', tag: 'Demo data' }, { n: ns, say: 'close', keep: true });

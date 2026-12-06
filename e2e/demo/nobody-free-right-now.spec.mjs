@@ -7,10 +7,12 @@
 // The alert's button "Keep chatting with the assistant" only hides the alert on the page (useCaller dismissQueue): it is never pressed here.
 // The "Talk to a person" chip is pressed on the default line (Main line): the radio "Talk to a person" (person_line) has no other tools,
 // so a dead end there ends the chat with NO_COLLEAGUE. Storyboard and owner steps: demos/nobody-free-right-now/README.md.
+// Update: on the Main line the request now goes to general help and never queues, so the spec picks the person line. With demo-agent-1
+// signed in there is no dead end, and the customer's cancel is not one (machine.py R11); the reply after it is unproven live.
 import { test, expect, signIn, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { demoTag, typeSlow } from './ui.mjs';
+import { demoTag, typeSlow, callerView } from './ui.mjs';
 import { statusButton, setStatus, endCallerChat, logWrite } from './desk-common.mjs';
 import { getJson, liveIds, newLiveCall } from './sv-lib.mjs';
 
@@ -50,12 +52,13 @@ test(`${ID} nobody is free: the chat waits, the customer says carry on, and the 
     await expect(desk.getByRole('heading', { name: 'Agent desk' })).toBeVisible({ timeout: 30000 });
     await setStatus(desk, kase.dir, 'Away', 'Break');
 
-    // the customer page, loaded once and zoomed like a-person-takes-over's on-camera page (#root, so captions and cards keep 22 px)
+    // the customer page, loaded once and chat only, like a-person-takes-over's on-camera page
     await c.goto(CALLER);
-    await c.evaluate(() => { document.getElementById('root').style.zoom = '0.75'; document.body.style.paddingBottom = '64px'; });
     const tab = c.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
     if (await tab.count()) await tab.click();
     await expect(c.getByRole('region', { name: 'Chat with us' })).toBeVisible();
+    await c.getByRole('radio', { name: /^Talk to a person/ }).check(); // on the Main line the request went to general help and never queued
+    await callerView(c); // the chat fills the frame
 
     await s.goto(`${CONSOLE}/queue`);
     await expect(s.getByRole('heading', { name: 'Queue and agents' })).toBeVisible();

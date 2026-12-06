@@ -11,7 +11,7 @@
   {"id": "timing", "text": "Below it, the timings of this reply, and the cost of the whole call.", "caption": "Timings and call cost"},
   {"id": "l-open", "text": "Now the same call in Langfuse, through the Open trace link.", "caption": "The same call in Langfuse"},
   {"id": "l-stats", "text": "The trace header shows its duration, its cost and its tokens.", "caption": "Duration, cost, tokens"},
-  {"id": "l-tree", "text": "Below, the tree: the call state requests and the agent session.", "caption": "Call state and agent session"},
+  {"id": "l-tree", "text": "Search the tree for agent session: the agent's side of this call.", "caption": "The agent session"},
   {"id": "l-transfer", "text": "Search for transfer, and the hand-off shows as a tool call.", "caption": "The hand-off: a transfer"},
   {"id": "close", "text": "One call: its path, prompts, refusal, cost, timings and trace.", "caption": "One call, forensics"}
 ]

@@ -18,7 +18,7 @@
   {"id": "s-costpage", "text": "The LLM cost page adds up all calls by role over a period.", "caption": "The LLM cost page"},
 
   {"id": "l-open", "text": "Now Langfuse, opened from that link. This is the call's trace.", "caption": "The call's trace"},
-  {"id": "l-agent", "text": "The agent session covers the call. The call state service adds its own steps to the same trace.", "caption": "agent_session"},
+  {"id": "l-agent", "text": "The call state service adds its own steps to this trace. Search the tree for agent session: the agent's side of the call.", "caption": "agent_session"},
   {"id": "l-search", "text": "Searching the tree for transfer finds the handoffs.", "caption": "Search: transfer"},
   {"id": "l-refused", "text": "The first transfer was refused. The caller was not verified yet, and code decides that.", "caption": "A transfer refused"},
   {"id": "l-target", "text": "A transfer is a tool call. Its input names the agent it hands to: lost card.", "caption": "Target: lost_card"},

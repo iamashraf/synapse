@@ -236,7 +236,7 @@ Each demo is one function, told across every seat that touches it, narrated. Non
 | [two-flow-engines](two-flow-engines/GUIDE.md) | The same five calls on the direct and langgraph engines, parity checked | Operator | About 1.25 min |
 | [pdf-word-and-topics](pdf-word-and-topics/GUIDE.md) | PDF, Word and text uploads as drafts with topics; the same question on two lines | Admin, customer | About 1.75 min |
 | [withdraw-and-replace](withdraw-and-replace/GUIDE.md) | A new edition replaces and withdraws the old one; a withdrawn document is gone | Admin, customer, admin again, customer again | About 3 min |
-| [answer-settings](answer-settings/GUIDE.md) | Passages per answer and temperature changed, bad values refused, citations locked, restored | Admin | About 1.75 min |
+| [answer-settings](answer-settings/GUIDE.md) | Passages per answer changed, no temperature for this model, a bad value refused, citations locked, restored | Admin | About 1.5 min |
 | [backup-counts-only](backup-counts-only/GUIDE.md) | A backup of every store that prints names and counts, never data | Operator | About 45 s |
 | [reseed-demo-callers](reseed-demo-callers/GUIDE.md) | Demo callers reset, credentials never printed | Operator | About 45 s |
 | [one-machine-stack](one-machine-stack/GUIDE.md) | Every service plus Langfuse in one compose stack; overlays and profiles | Operator | About 1 min |

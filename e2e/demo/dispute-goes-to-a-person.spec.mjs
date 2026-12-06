@@ -8,7 +8,7 @@
 import { test, expect, signIn, CALLER, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { narrator, loadLines, loadDurations, lineSeconds, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
+import { pause, demoTag, clearPointer, typeSlow, callerView } from './ui.mjs';
 import { closeDesk, statusButton, setStatus, awaitOffer, offerField, endCallerChat, logWrite } from './desk-common.mjs';
 
 const ID = 'dispute-goes-to-a-person';
@@ -67,6 +67,8 @@ test(`${ID} a dispute goes to a person: the assistant hands the chat over, and t
       await expect(radio, `the line "${LINE}" is offered`).toBeVisible({ timeout: 30000 });
       await nc.show('cust-line', radio.locator('xpath=ancestor::label[1]'), () => radio.check(), { actAt: 1800, hold: 1000, pad: 4 });
       await expect(radio).toBeChecked();
+      await c.evaluate(() => { document.getElementById('root').style.zoom = ''; }); // callerView sets its own zoom
+      await callerView(c); // chat fills the frame; only now, because it hides the line chooser
       const box = c.locator('#msg');
       await nc.show('cust-ask', box, async () => { await box.click(); await typeSlow(c, ASK); }, { actAt: 1200, hold: 600 });
       await c.keyboard.press('Enter');

@@ -12,6 +12,17 @@ import { pause, demoTag, clearPointer, caption } from './ui.mjs';
 
 const ID = 'rate-the-call';
 const NOTE = 'Quick and clear, thank you.';
+// Recording layout: the Call us panel alone, large and centred, nothing scrolls, the top band left for the caption. The line list is four columns
+// so all eight lines fit without scrolling. A constructed sheet: the page's CSP blocks <style>.
+const CALL_SHEET = `
+  body{padding-bottom:0!important}
+  .skip,.hd,.hero,.ft,.tabs,.strip,#chat{display:none!important}
+  #root{zoom:1}
+  .wrap{box-sizing:border-box;height:720px;max-width:940px;padding:56px 16px 8px!important;overflow:hidden}
+  .panels{grid-template-columns:minmax(0,1fr)!important;margin-top:0}
+  #call .lines{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #call .lines-q{grid-column:1/-1}
+`;
 const HINT = 'This note is saved with your feedback. Do not include account numbers, dates of birth or codes.'; // MSG.fb_store
 // the call panel lists the browser's virtual test devices: shown as "Test microphone" / "Test speaker" (as chat-becomes-a-call)
 const RELABEL = `const fix = () => { if (!document.body) return; const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { const v = n.nodeValue.replace('Fake Default Audio Input', 'Test microphone').replace('Fake Default Audio Output', 'Test speaker'); if (v !== n.nodeValue) n.nodeValue = v; } }; new MutationObserver(fix).observe(document, { childList: true, subtree: true, characterData: true });`;
@@ -28,8 +39,8 @@ test(`${ID} a short call, End call, then a rating and a note on the feedback for
   let saved = false;
   try {
     await page.goto(CALLER);
-    await page.evaluate(() => { document.body.style.paddingBottom = '64px'; });
     await demoTag(page); // the Demo data tag stays on screen for the whole video
+    await page.evaluate((css) => { const sh = new CSSStyleSheet(); sh.replaceSync(css); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; }, CALL_SHEET);
     await page.bringToFront();
     await n.marker(); // the mixer's recorder start: the video and call-audio.json share it
 
@@ -47,6 +58,7 @@ test(`${ID} a short call, End call, then a rating and a note on the feedback for
       await n.show('call', callBtn, async () => { pressed = Date.now(); await callBtn.click(); await clearPointer(page); }, { actAt: 1200, hold: 300 });
       const live = callPanel.locator('.pill', { hasText: 'On a call' });
       await expect(live, 'the call connects').toBeVisible({ timeout: 60000 });
+      await caption(page, 'The assistant says hello', { top: 12 }); // the greeting is the sound here: say so on screen
       // the greeting is heard and over (1.5 s quiet); the narrator speaks only after it, so the two never overlap
       await page.waitForFunction((since) => window.__mix.lastLoud > since, pressed, { timeout: 60000, polling: 150 });
       await waitAgentTurn(page, pressed);

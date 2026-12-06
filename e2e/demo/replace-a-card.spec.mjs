@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { test, expect, signIn, useRole, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk, stopBeforeYes } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { pause, demoTag, clearPointer, caption } from './ui.mjs';
+import { pause, demoTag, clearPointer, caption, callerView } from './ui.mjs';
 
 const ID = 'replace-a-card';
 const REPO = new URL('../..', import.meta.url).pathname;
@@ -136,6 +136,7 @@ test(`${ID} verify in chat, read-back, yes, replacement ordered, asked again: al
         await expect(lineRadio, 'the Replace a card line is offered').toBeVisible({ timeout: 30000 });
         await nc.show('line', lineLabel, () => lineRadio.check(), { actAt: 1500, hold: 1000, pad: 4 }); // the line goes with the first message only: pick it first
         await expect(lineRadio).toBeChecked();
+        await callerView(page); // chat fills the frame; only now, because it hides the line chooser
         await typed('ask', composer, '#msg', ASK, { hold: 600 });
         await expect(chat.locator('.msg.me .b').first(), 'the request is sent').toHaveText(ASK);
         const waitHello = await nc.say('wait-reply', { wait: false });
@@ -217,6 +218,7 @@ test(`${ID} verify in chat, read-back, yes, replacement ordered, asked again: al
       await ns.point('sup-row', row, { hold: 1500 });
       await row.click(); // after the beat: the spotlight is fixed on screen and would be left over the call page
       await expect(s.getByTestId('call-detail-ended'), 'the call page says the call ended').toBeVisible({ timeout: 30000 });
+      if (!FIXTURES) await expect(s.locator('.react-flow__node').first(), 'the flow graph has loaded (it moves what is below it)').toBeVisible({ timeout: 30000 });
       if (!FIXTURES) {
         const transcript = await s.getByRole('log', { name: 'Call transcript' }).innerText();
         // other agents share the stack: the newest ended row must be this take's chat

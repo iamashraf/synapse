@@ -11,6 +11,8 @@
   {"id": "ready-2", "text": "This agent clicks the Ready button.", "caption": "Ready"},
   {"id": "offer-2", "text": "The same chat is offered here.", "caption": "The same chat"},
   {"id": "countdown", "text": "This time nobody answers. The countdown runs out.", "caption": "Nobody answers"},
+  {"id": "ring-wait", "text": "The offer shows why the customer needs a person, and the live transcript. The agent can read both before choosing.", "caption": "Read before accepting"},
+  {"id": "ring-gone", "text": "The ring time is over and the offer is gone. The desk updates the agent's status at its next check.", "caption": "Offer gone"},
   {"id": "missed", "text": "The desk says: You missed an offer.", "caption": "You missed an offer"},
   {"id": "away-2", "text": "The status is now Away, until the agent presses Ready again.", "caption": "Now Away"},
   {"id": "limits", "text": "A decline passes the chat to the next Ready agent. A missed offer sets that agent Away.", "caption": "Decline and missed offer"}

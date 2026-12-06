@@ -11,7 +11,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { test, expect, signIn, useRole, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
 import { narrator, loadLines, fixtureRunOk } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { pause, demoTag, clearPointer, caption } from './ui.mjs';
+import { pause, demoTag, clearPointer, caption, callerView } from './ui.mjs';
 
 const ID = 'safety-in-the-conversation';
 const REPO = new URL('../..', import.meta.url).pathname;
@@ -100,6 +100,7 @@ test(`${ID} a stranger refused, a prompt injection locks the call, typed values 
         const tab = page.getByRole('tab', { name: 'Chat with us' }); // tabs switch panels only on a narrow viewport
         if (await tab.isVisible()) await tab.click();
         await expect(chat).toBeVisible();
+        await callerView(page); // chat fills the frame; only now, because it hides the line chooser
         const topic = chat.getByRole('button', { name: 'Lost or stolen card' });
         await nc.show('s-topic', topic, async () => { await topic.click(); await clearPointer(page); }, { actAt: 2600, hold: 1500 });
         await expect(page.locator('.msg.me .b').first(), 'the topic sends its message').toHaveText(TOPIC_TEXT);
@@ -178,6 +179,7 @@ test(`${ID} a stranger refused, a prompt injection locks the call, typed values 
       await ns.point('r-row', wallRow, { hold: 1200 });
       await wallRow.click();
       await expect(s.getByTestId('call-detail-ended'), 'the call page says the call ended').toBeVisible({ timeout: 30000 });
+      if (!FIXTURES) await expect(s.locator('.react-flow__node').first(), 'the flow graph has loaded (it moves what is below it)').toBeVisible({ timeout: 30000 });
       const turns = s.getByTestId('call-detail-turn');
       await expect(turns.first(), 'the transcript is shown').toBeVisible();
       if (FIXTURES) { // the fixture wall has no stranger's chat: the rest needs a live take

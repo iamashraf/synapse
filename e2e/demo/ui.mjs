@@ -96,6 +96,16 @@ export async function pointAt(page, target, { glide = 700, pad: padOpt } = {}) {
       path.setAttribute('fill', '#111'); path.setAttribute('stroke', '#fff'); path.setAttribute('stroke-width', '1.6'); path.setAttribute('stroke-linejoin', 'round');
       cur.append(path);
     }
+    // a modal dialog is in the top layer, over any z-index: the spotlight joins it (and the caption is re-shown above its shade); the SVG cursor cannot
+    if (document.querySelector('dialog:modal')) {
+      if (!spot.matches(':popover-open')) {
+        spot.popover = 'manual';
+        Object.assign(spot.style, { margin: '0', padding: '0', right: 'auto', bottom: 'auto', overflow: 'visible', background: 'transparent' });
+        spot.showPopover(); void spot.offsetWidth;
+        const c = document.getElementById('demo-caption');
+        if (c?.matches(':popover-open')) { c.hidePopover(); c.showPopover(); }
+      }
+    } else spot.removeAttribute('popover');
     const first = spot.style.opacity !== '1';
     spot.style.border = `2px solid ${accent}`;
     spot.style.transition = first ? `opacity ${fade}ms ease` : `all ${fade}ms ease-in-out`;

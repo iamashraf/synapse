@@ -8,7 +8,7 @@
 import { test, expect, signIn, CALLER, CONSOLE, pickOption } from './lib.mjs';
 import { narrator, loadLines, loadDurations, lineSeconds, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
+import { pause, demoTag, clearPointer, typeSlow, callerView } from './ui.mjs';
 import { closeDesk, callerAsksOnCamera, statusButton, setStatus, callerAsksForPerson, awaitOffer, offerField, endCallerChat, logWrite } from './desk-common.mjs';
 
 const ID = 'a-person-takes-over';
@@ -66,6 +66,13 @@ test(`${ID} a person takes over: the customer's side, then the desk takes the ne
 
     await test.step('1 ask for a person (the customer)', async () => {
       await chapterCard(c, nc, { num: 1, title: 'Ask for a person', subtitle: 'The customer\'s screen' }, { say: 'seat-customer' });
+      const person = c.getByRole('radio', { name: /^Talk to a person/ }); // on the Main line the request was answered by the assistant, not queued
+      await expect(person).toBeVisible({ timeout: 30000 });
+      await nc.show('cust-line', person.locator('xpath=ancestor::label[1]'), () => person.check(), { actAt: 1500, hold: 1000, pad: 4 });
+      await expect(person).toBeChecked();
+      await clearPointer(c);
+      await c.evaluate(() => { document.getElementById('root').style.zoom = ''; }); // callerView sets its own zoom
+      await callerView(c); // the chat fills the frame
       await callerAsksOnCamera(c, nc, kase.dir, 'cust-topic', 'one customer chat asked for a person (seat 1)');
       const queued = c.getByRole('status').filter({ hasText: 'Waiting for a person' });
       const w = await nc.say('cust-wait-ai', { wait: false });
@@ -131,7 +138,7 @@ test(`${ID} a person takes over: the customer's side, then the desk takes the ne
       logWrite(kase.dir, 'desk status set to Ready');
       // offscreen: the second customer asks, under the wait line; a second line only if no offer is up 6 s after the first ends
       const w = await n.say('wait-offer', { wait: false });
-      const asking = callerAsksForPerson(chat, kase.dir, CALLER);
+      const asking = callerAsksForPerson(chat, kase.dir, CALLER, { line: 'person' });
       asking.catch(() => {}); // awaited below
       await w.done();
       const offerUp = () => desk.getByRole('group', { name: 'Chat offer' }).waitFor({ timeout: 6000 }).then(() => true, () => false);

@@ -4,7 +4,7 @@ from pathlib import Path
 
 LEDGER = Path(__file__).resolve().parents[2] / "notes/sdd/reports/demo-spend.md"
 APPROVED_CAP_USD = 20  # same approved cap as the integration-3 live-run guard (e2e/lib/live-run.mjs)
-DEFAULT_CAP_USD = 2  # owner's cap for the scripted-caller ledger (2026-12-04)
+DEFAULT_CAP_USD = 6  # owner's cap for the scripted-caller ledger (raised from 4 on 2026-12-05)
 CALLS_MADE = 0  # calls reserved by this process; gate refuses once it reaches --max-calls
 
 

@@ -14,7 +14,7 @@ import { test, expect, signIn, CALLER, CONSOLE, FIXTURES } from './lib.mjs';
 import { signInLangfuse } from './langfuse.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { card } from './cards.mjs';
-import { pause, demoTag, clearPointer } from './ui.mjs';
+import { pause, demoTag, clearPointer, pointAt } from './ui.mjs';
 import { getJson, liveIds, newLiveCall } from './sv-lib.mjs';
 import { MASK_IDS, together } from './cx-voice.mjs';
 import { balanceChat, readPersona, BLUR_CODE } from './obs-lib.mjs';
@@ -101,7 +101,7 @@ test(`${ID} one call end to end: path, prompts, refusal, cost, turns, the Explai
     const ns = narrator(kase, lines, { page: s, seat: 'console', ...opts });
     await ns.marker();
     await ns.point('open', s.getByTestId('call-detail-ended'), { hold: 1500, pad: 4 });
-    await ns.point('path', path, { hold: 2000 });
+    await ns.point('path', path, { hold: 2000, pad: 2 });
     if (hasPrompts) {
       const dt = s.locator('dt').filter({ hasText: /^Prompts used$/ });
       await dt.evaluate((el) => el.scrollIntoView({ block: 'center' }));
@@ -174,8 +174,13 @@ test(`${ID} one call end to end: path, prompts, refusal, cost, turns, the Explai
     await nl.point('l-open', l.getByRole('main').or(l.locator('body')).first(), { hold: 1500 });
     await kase.shot(l, '03-trace');
     await nl.point('l-stats', metrics, { hold: 2500, pad: 6 });
-    await nl.point('l-tree', together(name('callstate POST /calls').first(), name('agent_session').first()), { hold: 2500, pad: 4 });
-    await nl.show('l-transfer', search, async () => { await clearPointer(l); await search.pressSequentially('transfer', { delay: 80 }); await expect(name('transfer').first()).toBeVisible({ timeout: 15000 }); }, { actAt: 1500, hold: 2200, pad: 4 });
+    // agent_session is far down the virtual list: the search brings it on screen, then the box sits on that one row
+    await nl.show('l-tree', search, async () => {
+      await clearPointer(l); await search.pressSequentially('agent_session', { delay: 60 });
+      await expect(name('agent_session').first()).toBeVisible({ timeout: 15000 });
+      await pointAt(l, name('agent_session').first(), { pad: 4 });
+    }, { actAt: 1500, hold: 2000, pad: 4 });
+    await nl.show('l-transfer', search, async () => { await clearPointer(l); await search.fill(''); await search.pressSequentially('transfer', { delay: 80 }); await expect(name('transfer').first()).toBeVisible({ timeout: 15000 }); }, { actAt: 1500, hold: 2200, pad: 4 });
     await kase.shot(l, '04-transfer');
     await card(l, { title: 'One call, end to end', subtitle: 'Path, prompts, refusal, cost, timings and the trace of one chat.', tag: 'Demo data' }, { n: nl, say: 'close', keep: true });
     await pause(l, 800);

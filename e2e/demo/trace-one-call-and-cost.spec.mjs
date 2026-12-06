@@ -12,7 +12,7 @@ import { test, expect, signIn, CONSOLE, CALLER, FIXTURES } from './lib.mjs';
 import { signInLangfuse } from './langfuse.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { card } from './cards.mjs';
-import { pause, demoTag, clearPointer, callerView } from './ui.mjs';
+import { pause, demoTag, clearPointer, callerView, pointAt } from './ui.mjs';
 import { getJson, liveIds, newLiveCall } from './sv-lib.mjs';
 import { MASK_IDS, together, fact } from './cx-voice.mjs';
 
@@ -242,7 +242,8 @@ test(`${ID} one call across its agents: the call, the console, the Langfuse trac
       for (let i = 0; i < n; i++) {
         await row('transfer').nth(i).click();
         await expect(l.getByText(TARGET, { exact: true }).first(), `transfer ${i + 1} shows its target`).toBeVisible({ timeout: 15000 });
-        await pause(l, 1500); // let the right pane redraw: the previous transfer's text must not be read as this one's
+        await l.waitForLoadState('networkidle').catch(() => {});
+        await pause(l, 2500); // let the right pane redraw: the previous transfer's text must not be read as this one's (1.5 s was too short)
         if ((await l.getByText(REFUSED).count()) > 0) { if (refused < 0) refused = i; } else accepted = i;
       }
       expect(accepted, 'a transfer to lost_card that was not refused').toBeGreaterThan(-1);
@@ -262,8 +263,13 @@ test(`${ID} one call across its agents: the call, the console, the Langfuse trac
       await nl.marker();
       nl.chapter('Langfuse');
       await nl.point('l-open', l.getByRole('main').or(l.locator('body')).first(), { hold: 1500 });
-      await nl.point('l-agent', together(row('callstate POST /calls').first(), row('agent_session').first()), { hold: 2500, pad: 4 });
       const box = search();
+      // agent_session is far down the virtual list: the search brings it on screen, then the box sits on that one row
+      await nl.show('l-agent', box, async () => {
+        await clearPointer(l); await box.pressSequentially('agent_session', { delay: 60 });
+        await expect(row('agent_session').first()).toBeVisible({ timeout: 15000 });
+        await pointAt(l, row('agent_session').first(), { pad: 4 });
+      }, { actAt: 3000, hold: 2500, pad: 4 });
       await nl.show('l-search', box, async () => { await box.fill(''); await box.pressSequentially('transfer', { delay: 80 }); }, { actAt: 2000, hold: 1200 });
       await expect(row('transfer').first()).toBeVisible();
       if (refused > -1) {

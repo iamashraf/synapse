@@ -2,6 +2,7 @@
   {"id": "title", "text": "This is A person takes over. The bank, its customers and its staff are made up.", "caption": "Demo data"},
   {"id": "seat-customer", "text": "First, the customer's screen. They want a person, not the assistant.", "caption": "The customer's screen"},
 
+  {"id": "cust-line", "text": "The customer picks the line called Talk to a person.", "caption": "Line: Talk to a person"},
   {"id": "cust-topic", "text": "On the help page, the customer presses the topic Talk to a person.", "caption": "Talk to a person"},
   {"id": "cust-wait-ai", "text": "The assistant answers first, and passes the chat on.", "caption": "The assistant passes it on"},
   {"id": "cust-queued", "text": "The page says Waiting for a person. A person will join this chat soon.", "caption": "Waiting for a person"},

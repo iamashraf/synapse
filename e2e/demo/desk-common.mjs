@@ -28,12 +28,14 @@ export async function setStatus(desk, dir, name, reason) {
 }
 
 // The caller page: open the chat and press the "Talk to a person" topic button. The caller page has no desk logic; the assistant decides to hand the chat over.
-export async function callerAsksForPerson(page, dir, url) {
+export async function callerAsksForPerson(page, dir, url, { line } = {}) {
   await page.goto(url);
   await page.evaluate(() => { document.documentElement.style.zoom = '0.75'; });
   const tab = page.getByRole('tab', { name: 'Chat with us' }); // tabs exist only on narrow viewports
   if (await tab.count()) await tab.click();
   await expect(page.getByRole('region', { name: 'Chat with us' })).toBeVisible();
+  // on the Main line the request went to general help and never queued; { line: 'person' } picks the Talk to a person line first
+  if (line === 'person') await page.getByRole('radio', { name: /^Talk to a person/ }).check();
   await page.getByRole('group', { name: 'Common topics' }).getByRole('button', { name: 'Talk to a person' }).click();
   await expect(page.locator('.msg.me .b').first()).toHaveText('I want to talk to a person.');
   logWrite(dir, 'one test chat started on the caller page');

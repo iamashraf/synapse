@@ -75,7 +75,7 @@ test(`${ID} decline an offer: one agent declines, the next Ready agent is offere
 
     // off camera: the customer asks for a person; the chat queues
     const before = await liveIds({ request: api }, CONSOLE);
-    await callerAsksForPerson(cust, kase.dir, CALLER);
+    await callerAsksForPerson(cust, kase.dir, CALLER, { line: 'person' });
     callId = await newLiveCall({ request: api }, CONSOLE, before);
     const queued = (timeout) => expect.poll(async () => (await read('/api/queue/overview')).waiting.map((w) => w.call_id), { message: 'the chat is queued', timeout, intervals: [1000] }).toEqual([callId]);
     await queued(45000).catch(async () => { // the assistant may only ask a question first: state the request once more (desk-common awaitOffer)
@@ -140,6 +140,10 @@ test(`${ID} decline an offer: one agent declines, the next Ready agent is offere
       await kase.shot(d2, '03-offer-2');
       await n2.point('offer-2', offer, { hold: 800 });
       await n2.point('countdown', offer.getByText(/^Offer ends in /), { hold: 600, pad: 4 });
+      await pause(d2, 3500); // the ring is long: say what is on screen while it runs
+      await n2.say('ring-wait');
+      await expect(d2.getByTestId('desk-offer'), 'the ring ran out').toHaveCount(0, { timeout: (RING_S + 15) * 1000 });
+      await n2.say('ring-gone');
       const alert = d2.getByRole('alert').filter({ hasText: 'You are Not ready' });
       await expect(alert, 'the missed-offer notice').toContainText(MISSED, { timeout: (RING_S + 45) * 1000 }); // the ring, then the next presence beat (15 s)
       await expect(statusButton(d2, 'Away'), 'Away after the missed offer').toHaveAttribute('aria-pressed', 'true');

@@ -33,6 +33,7 @@ import numpy as np
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from synapse.versioned import iso_z
 from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.sqlsafe import ident
 from synapse.providers.secrets import secret_from_env
@@ -668,10 +669,6 @@ def agent_view(call: dict, studio: "StudioSnapshot | None") -> AgentView | None:
     if studio is not None:
         studio.check_reload()
     return AgentView(pinned, studio.disabled_agents(pinned) if studio is not None else frozenset(pinned))
-
-
-def rfc3339(wall: float) -> str:
-    return datetime.fromtimestamp(wall, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 PURGE_BATCH = 50  # calls per app-lock hold
@@ -1652,7 +1649,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     settle_reviews(work)  # in the same transaction: a review never outlives the pending action it holds
                     if work != before:
                         wall = time.time()
-                        store.add_events([{"call_id": call_id, "trace_id": work.get("trace_id"), "at": rfc3339(wall),
+                        store.add_events([{"call_id": call_id, "trace_id": work.get("trace_id"), "at": iso_z(wall),
                                            "kind": k, "data": {"channel": work.get("channel", "voice"), **d}, **({"replaces": "seq"} if k == "call.transcript_update" else {})}
                                           for k, d in new_events(before, work)])
                         store.save_call(work)
@@ -1835,7 +1832,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "transcript": [], "trace_id": trace_id, "trace_span": trace_span, "ended_reason": None, "ended_at": None}  # the last two are memory only
         try:  # save first: a crash after the dispatch must not leave a worker for a call nobody stored
             with lock, store.tx():
-                store.add_events([{"call_id": cid, "trace_id": call["trace_id"], "at": rfc3339(call["created_at"]),
+                store.add_events([{"call_id": cid, "trace_id": call["trace_id"], "at": iso_z(call["created_at"]),
                                    "kind": "call.started", "data": {"channel": call["channel"], "line": flow["line"], "flow": flow["name"],
                                                                      "version": flow["version"]}}])
                 store.save_call(call)
@@ -3144,7 +3141,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call.get("feedback_done"):
                 raise HTTPException(409, "already sent")
             call["feedback_done"] = True
-            at = datetime.fromtimestamp(time.time(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            at = iso_z(time.time())
             store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.feedback",
                                "data": {"rating": body.rating, "comment": mask_display(mask_email(body.comment))}}])
             audit(call, "feedback", "allowed")

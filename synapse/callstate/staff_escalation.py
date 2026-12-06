@@ -17,6 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
+from synapse.versioned import iso_z
 from synapse.ids import HEX32 as CALL_ID
 from synapse.audit.row import AuditEvent, SubjectRef, scan
 from synapse.callstate import flowstate, hitl, staff_monitor
@@ -121,10 +122,6 @@ class Refused(HTTPException):
     def __init__(self, code: str, audit_reason: str | None = None):
         super().__init__(ERRORS[code][0], code)
         self.audit_reason = audit_reason or AUDIT_REASON.get(code, "invalid request")
-
-
-def _iso(t: float | None) -> str | None:
-    return None if t is None else datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def reason_of(e: BaseException) -> str:
@@ -253,7 +250,7 @@ class _Sink:
         self.store, self.wall = store, wall
 
     def append(self, call_id, kind, payload):
-        at = datetime.fromtimestamp(self.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        at = iso_z(self.wall())
         self.store.add_events([{"call_id": call_id or "-", "trace_id": None, "at": at, "kind": kind, "data": payload}])
         return self.store.conn.execute("SELECT MAX(seq) FROM call_events").fetchone()[0]
 
@@ -551,7 +548,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
             when = at if took else e.accepted_at or e.queued_at if yours or taken else e.queued_at  # a lapsed connect: the row's queue time
             nxt = eng.store.transfer_of(e.eid) if yours and e.outcome == "transferred" else None
             return {"call": e.call_id[-4:], "channel": "chat" if e.kind == "chat" else "voice", "line": line if isinstance(line, str) else None,
-                    "at": _iso(when),
+                    "at": iso_z(when),
                     "seconds": round(e.ended_at - start) if yours and e.ended_at and start and e.ended_at >= start else None,  # a lost call's length is not this person's
                     "state": "live" if yours and e.state in OPEN_STATES else "ended",  # a row someone else holds now is over for this person
                     "disposition": e.outcome if yours and e.outcome in DISPOSITIONS else None,  # the engine writes other text there too

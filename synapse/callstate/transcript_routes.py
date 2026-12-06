@@ -1,11 +1,11 @@
 import logging
 import threading
-from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Path, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from synapse.versioned import iso_z
 from synapse.callmemory import RECALL_ITEM_MAX, RECALL_ITEMS, SUMMARY_MAX
 from synapse.guard import cue_state, mask_partial, screen
 from synapse.specialists import tier_ok
@@ -163,7 +163,7 @@ def router(ctx: Ctx) -> APIRouter:
                     ctx.take_directive(call_id, body.directive)  # taken, so the worker does not retry it; the 409 is final for it
                     ctx.audit(call, "person_line", "refused", "person turn not current")
                     raise HTTPException(409, "person turn not current")
-            at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            at = iso_z(ctx.wall())
             if body.cue and body.who == "agent":
                 cue_state.step(call_id, "pin")  # opens or renews the window; a flag, never text from the worker
             line = add_line(call.setdefault("transcript", []), body.who, body.text, body.seq, at,
@@ -226,7 +226,7 @@ def router(ctx: Ctx) -> APIRouter:
                 ctx.check_caller(call, x_caller_sid)
             if call["state"] == "ended":
                 raise HTTPException(409, "call ended")
-            at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            at = iso_z(ctx.wall())
             ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.speaking",
                                    "data": {"who": body.who, "on": body.on}, "replaces": "who"}])  # nothing is stored on the call
         return Response(status_code=204)
@@ -241,7 +241,7 @@ def router(ctx: Ctx) -> APIRouter:
             raise busy
         # masked before the lock (the slow part), and no copy of the call: a partial changes nothing on it
         text, held = mask_partial(body.text + " ", (call.get("keypad_token", ""), call.get("worker_token", "")))
-        at = datetime.fromtimestamp(ctx.wall(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        at = iso_z(ctx.wall())
         with ctx.lock:  # the checks and the row in one step: an end or a final cannot land between them
             call = ctx.worker_call(call_id, authorization)
             if call.get("channel") != "chat":

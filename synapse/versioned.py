@@ -32,6 +32,11 @@ def stamp(now: Callable[[], datetime]) -> str:
     return now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def iso_z(t: float | None) -> str | None:
+    """An epoch time as stamp() writes it; None stays None."""
+    return None if t is None else stamp(lambda: datetime.fromtimestamp(t, UTC))
+
+
 def no_duplicate_keys(pairs: list) -> dict:
     keys = [k for k, _ in pairs]
     dupes = sorted({k for k in keys if keys.count(k) > 1})

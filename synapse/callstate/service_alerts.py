@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from synapse.versioned import iso_z
 from synapse.callstate.limits import env_setting
 
 
@@ -220,10 +221,6 @@ def facts(s: Settings, starts: AgentStarts, calls: list[dict], queued: Iterable[
                  studio_shadowed=bool(studio.get("shadowed")), knowledge_down=down, **tools)
 
 
-def _iso(t: float) -> str:
-    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 @dataclass
 class _Open:
     raised_at: float
@@ -254,7 +251,7 @@ class Tracker:
                         del self._open[kind]
             return [{"id": hashlib.sha256(f"service.{kind}.{o.raised_at}".encode()).hexdigest()[:32], "kind": kind,
                      "call_id": None, "caller_label": None, "line": None, "detail_code": o.detail,
-                     "raised_at": _iso(o.raised_at), "waited_seconds": None}
+                     "raised_at": iso_z(o.raised_at), "waited_seconds": None}
                     for kind, o in sorted(self._open.items(), key=lambda kv: kv[1].raised_at, reverse=True)]
 
 

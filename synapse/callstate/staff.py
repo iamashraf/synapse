@@ -1,9 +1,9 @@
 """Staff read routes: the call list and one call's detail, masked, no room, customer, token or memory facts."""
-from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from synapse.versioned import iso_z
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 from synapse.callstate.store import CHANNELS, END_REASONS
@@ -19,10 +19,6 @@ def ended_reason(call: dict) -> str | None:
     return r if r in END_REASONS else None
 
 
-def _iso(t: float | None) -> str | None:
-    return None if t is None else datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def _moves(call: dict) -> list[dict]:
     flow = call.get("flow")
     return [t for t in flow["trace"] if t["event"] != "spoken"] if flow else []
@@ -36,7 +32,7 @@ def live(ctx: Ctx, call_id: str, secrets) -> dict:
     who is speaking. Event rows only: none of it is on the record."""
     with ctx.lock:  # one shared connection
         rows = ctx.store.live_rows(call_id) if ctx.store is not None else []
-    cutoff = _iso(ctx.wall() - PARTIAL_TTL)
+    cutoff = iso_z(ctx.wall() - PARTIAL_TTL)
     partials = [{"who": d["who"], "seg": d["seg"], "rev": d["rev"], "text": mask(d["text"], secrets, final=False), "held": bool(d["held"])}
                 for r in rows if r["kind"] == "call.transcript_partial" and r["at"] >= cutoff for d in [r["data"]]]
     speaking = {r["data"]["who"]: bool(r["data"]["on"]) for r in rows if r["kind"] == "call.speaking"}
@@ -65,8 +61,8 @@ def _item(ctx: Ctx, call: dict) -> dict:
     return {"id": call["id"], "channel": channel_of(call), "line": flow["line"] if flow else None, "flow": flow["name"] if flow else None,
             "version": flow["version"] if flow else None, "step": fv["step"] if fv else None, "step_type": step_type,
             "agent": call["record"].active if step_type == "agent" else None, "tier": call["record"].tier,
-            "state": "ended" if call["state"] == "ended" else "live", "started_at": _iso(call["created_at"]),
-            "step_entered_at": _iso(moves[-1]["at"] if moves else call["created_at"]) if flow else None,
+            "state": "ended" if call["state"] == "ended" else "live", "started_at": iso_z(call["created_at"]),
+            "step_entered_at": iso_z(moves[-1]["at"] if moves else call["created_at"]) if flow else None,
             "trace_id": call.get("trace_id"), "readback": readback(flow, fv)}
 
 
@@ -150,11 +146,11 @@ def router(ctx: Ctx) -> APIRouter:
         return {**_item(ctx, call), "transcript": view(call.get("transcript") or [], secrets),
                 "turns": turns(call.get("transcript") or []),  # per-turn timings, numbers only
                 "grounding": groundings(call.get("transcript") or [], secrets),  # per agent line: what retrieval backed it, masked
-                "path": [{"step": t["step"], "event": t["event"], "at": _iso(t["at"])} for t in _moves(call)[-PATH_LAST:]],
+                "path": [{"step": t["step"], "event": t["event"], "at": iso_z(t["at"])} for t in _moves(call)[-PATH_LAST:]],
                 "graph_ref": {"flow": flow["name"], "version": flow["version"]} if flow else None,
                 "memory": memory_counts(call["record"]),
                 "deadline_in": fv["deadline_in"] if fv else None, "ended_reason": ended_reason(call),
-                "ended_at": _iso(call.get("ended_at")),
+                "ended_at": iso_z(call.get("ended_at")),
                 "owner": ctx.call_owner(call_id) if ctx.call_owner else None,  # internal: the console checks it and drops it
                 # internal, for the separation of duties: everyone who ever owned a row of this call; the console checks and drops it
                 "handled_by": ctx.call_handlers(call_id) if ctx.call_handlers else [],

@@ -2435,6 +2435,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         with lock:  # the shared connection, as staff_typed
             return {"enrolled": sum(has_consent(c) for c in voiceprints._t), "opted_out": n("declined"), "erased": n("erased")}
 
+    @app.get("/staff/connectors/breakers")
+    def staff_breakers(x_staff_token: str = Header("")):
+        """{key: state} for every connector breaker this process has seen; a key not listed is closed."""
+        staff_check(x_staff_token)
+        return {"breakers": breaker.states()}
+
     @app.post("/calls/{call_id}/caller_joined")
     def caller_joined(call_id: str, body: CallerJoined, _gate=worker_gate("call.caller_joined", lapse=True)):
         # the worker reports the caller is in the room, so the call keeps its line for CALL_MAX_SECONDS, not CALL_TOKEN_TTL

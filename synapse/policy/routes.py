@@ -74,6 +74,7 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "GET /staff/refusals": RouteSpec("staff.refusals_read", _I, static=True),
     "GET /staff/prompts/usage": RouteSpec("staff.prompt_usage_read", _I, static=True),
     "GET /staff/health/calls": RouteSpec("staff.health_calls_read", _I, static=True),
+    "GET /staff/connectors/breakers": RouteSpec("staff.breakers_read", _I, static=True),
     "GET /staff/calls/{call_id}/state": RouteSpec("staff.call_state_read", _I, static=True),
     "GET /staff/events": RouteSpec("staff.events_read", _I, static=True),
     "POST /calls/{call_id}/signals": RouteSpec("staff.signal_write", _I, static=True),  # the observer identity only

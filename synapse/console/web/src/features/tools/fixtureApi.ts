@@ -4,16 +4,20 @@ import type { FixtureLayer, TransportRequest } from '@/api';
 import { fixtureTransport } from '@/api/fixtures/transport';
 
 export type ToolsScenario = 'ok' | 'empty' | 'error' | 'slow' | 'forbidden';
-interface FixtureTool { name: string; title: string; connector: string | null; state: string; builtin: boolean }
+interface FixtureTool {
+  name: string; title: string; connector: string | null; state: string; builtin: boolean;
+  kind: string | null; side_effect: string | null; breaker: string | null;
+}
 
+const C = { kind: 'connector', side_effect: 'read' } as const;
 const seed = (): FixtureTool[] => [
-  { name: 'order_status', title: 'Order status', connector: 'orders_api', state: 'draft', builtin: false },
-  { name: 'refund_lookup', title: 'Refund lookup', connector: 'orders_api', state: 'approved', builtin: false },
-  { name: 'loyalty_points', title: 'Loyalty points', connector: 'loyalty_api', state: 'canary', builtin: false },
-  { name: 'store_hours', title: 'Store hours', connector: null, state: 'active', builtin: false },
-  { name: 'branch_hours', title: 'Branch hours', connector: null, state: 'draft', builtin: false },
+  { name: 'order_status', title: 'Order status', connector: 'orders_api', state: 'draft', builtin: false, ...C, breaker: 'closed' },
+  { name: 'refund_lookup', title: 'Refund lookup', connector: 'orders_api', state: 'approved', builtin: false, ...C, breaker: 'unknown' },
+  { name: 'loyalty_points', title: 'Loyalty points', connector: 'loyalty_api', state: 'canary', builtin: false, ...C, breaker: 'open' },
+  { name: 'store_hours', title: 'Store hours', connector: null, state: 'active', builtin: false, ...C, breaker: 'closed' },
+  { name: 'branch_hours', title: 'Branch hours', connector: null, state: 'draft', builtin: false, ...C, breaker: 'half_open' },
 ];
-const builtins = (): FixtureTool[] => [{ name: 'lookup_card', title: 'Look up card', connector: null, state: 'active', builtin: true }];
+const builtins = (): FixtureTool[] => [{ name: 'lookup_card', title: 'Look up card', connector: null, state: 'active', builtin: true, kind: 'lookup', side_effect: 'read', breaker: null }];
 const CONNECTORS = [{ id: 'orders_api', host: 'orders.example.com', port: 443 }, { id: 'loyalty_api', host: 'loyalty.example.com', port: 443 }];
 
 /** Tests and dev tools choose the state here. `calls` lists "METHOD path" for every request that is not a plain read. */

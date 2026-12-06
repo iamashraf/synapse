@@ -99,7 +99,8 @@ def test_ground_check_reasons_and_never_activates(env):
 
 def test_builtin_tools_unchanged_and_listed_active(env):
     items = env.admin.get("/api/tools").json()["items"]
-    assert {"name": "list_cards", "title": "List the caller's cards", "connector": None, "state": "active", "builtin": True} in items
+    assert {"name": "list_cards", "title": "List the caller's cards", "connector": None, "state": "active", "builtin": True,
+            "kind": "lookup", "side_effect": "read", "breaker": None} in items
     assert mk(env.admin, name="list_cards").status_code == 422 == mk(env.admin, name="forget_me").status_code  # cannot shadow a built-in
 
 
@@ -166,7 +167,7 @@ def test_the_author_may_set_the_canary_share_and_list_of_their_own_tool(env):
 
 def test_the_tools_list_carries_exactly_these_fields_never_the_author(env):
     mk(env.admin)
-    keys = {"name", "title", "connector", "state", "builtin"}
+    keys = {"name", "title", "connector", "state", "builtin", "kind", "side_effect", "breaker"}
     items = seat(env).get("/api/tools").json()["items"]
     assert items and all(set(t) == keys for t in items)
     assert not any(k in json.dumps(items) for k in ('"by"', "created_by", '"author"'))
@@ -183,3 +184,40 @@ def test_create_refuses_reserved_and_non_flow_names(env):
         r = mk(env.admin, name=bad)
         assert r.status_code == 422 and r.json()["error"]["code"] == "invalid_name", bad
     assert mk(env.admin).status_code == 201
+
+
+class Breakers:
+    def __init__(self, answer):
+        self.answer = answer
+
+    async def breakers(self):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+def with_callstate(tmp_path, client):
+    from synapse.console.calls_api import CallsConfig
+    f = tmp_path / "connectors.json"
+    f.write_text(json.dumps({"connectors": [{"id": "crm", "host": "crm.example.com", "port": 443},
+                                            {"id": "maps", "host": "maps.example.com", "port": 443}]}))
+    env = Env(tmp_path, tools=ToolsConfig(load_connectors(f)), calls=CallsConfig(client=client))
+    mk(env.admin)
+    mk(env.admin, name="find_place", connector="maps")
+    return {i["name"]: i for i in env.admin.get("/api/tools").json()["items"]}
+
+
+def test_a_connector_row_shows_kind_side_effect_and_its_connectors_breaker(tmp_path):
+    items = with_callstate(tmp_path, Breakers({"breakers": {"connector:crm": "open"}}))
+    assert {k: items["lookup_crm"][k] for k in ("kind", "side_effect", "breaker")} == {"kind": "connector", "side_effect": "read", "breaker": "open"}
+    assert items["find_place"]["breaker"] == "closed"  # a key call-state has never seen
+    assert items["list_cards"]["kind"] == "lookup" and items["list_cards"]["breaker"] is None
+    assert items["request_freeze"]["side_effect"] == "write"
+
+
+def test_breaker_is_unknown_when_call_state_cannot_answer(tmp_path):
+    from synapse.console.callstate_client import CallStateDown
+    for client in (Breakers(CallStateDown("ConnectError")), Breakers({"nope": 1}), None):
+        (tmp_path / str(id(client))).mkdir()
+        items = with_callstate(tmp_path / str(id(client)), client)
+        assert items["lookup_crm"]["breaker"] == "unknown"

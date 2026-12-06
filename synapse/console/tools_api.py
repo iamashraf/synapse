@@ -26,7 +26,7 @@ from synapse.guard import mask_display
 from synapse.specialists import TIERS
 from synapse.studio import catalogue
 from synapse.studio.blocks.common import check_text
-from synapse.tools.spec import Param, ResultField
+from synapse.tools.spec import Param, ResultField, builtin_specs
 from . import store, tools_export
 from .auth import Subject, audit, require
 from .errors import ApiError
@@ -195,6 +195,9 @@ class ToolItem(BaseModel):
     connector: str | None
     state: str
     builtin: bool
+    kind: str | None = None
+    side_effect: str | None = None
+    breaker: str | None = None  # a connector tool's: closed, open, half_open, or unknown when call-state cannot say
 
 
 class ToolList(BaseModel):
@@ -250,7 +253,18 @@ def tail_rows(files):
                 yield row
 
 
-def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
+async def breaker_states(client) -> dict[str, str] | None:
+    """call-state's {"connector:<id>": state}, or None when it is unset or cannot answer (the page shows "unknown")."""
+    if client is None:
+        return None
+    try:
+        got = (await client.breakers()).get("breakers")
+    except Exception:  # CallStateDown, NotConfigured or a bad shape: the list still loads
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) -> APIRouter:
     r = APIRouter(prefix="/api")
 
     def publish():
@@ -276,10 +290,16 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time) -> APIRouter:
         raise ApiError(403, "egress_owner_only", "Connectors are registered by the owner from the shell, not in the console.")
 
     @r.get("/tools", response_model=ToolList)
-    def list_tools(who: Subject = Depends(require("tools.read"))):
+    async def list_tools(who: Subject = Depends(require("tools.read"))):
         with store.tx(db) as c:
             rows = [_row(x) for x in c.execute("SELECT name,title,connector,state,created_by FROM tools ORDER BY name")]
-        built = [{"name": i.id, "title": i.title, "connector": None, "state": "active", "builtin": True} for i in catalogue.IMPLS]
+        states = await breaker_states(callstate) if rows else None
+        for x in rows:  # every connector tool is a read; its breaker is its connector's
+            x.update(kind="connector", side_effect="read",
+                     breaker="unknown" if states is None else states.get(f"connector:{x['connector']}", "closed"))
+        specs = builtin_specs()
+        built = [{"name": i.id, "title": i.title, "connector": None, "state": "active", "builtin": True, "kind": specs[i.id].kind,
+                  "side_effect": specs[i.id].side_effect} for i in catalogue.IMPLS]
         return {"items": built + rows}
 
     @r.post("/tools", status_code=201)

@@ -224,7 +224,7 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
             if flows.adopt is _adopt_refused and calls.client is not None:
                 flows.adopt = make_adopter(calls.client, hub, flows)
             app.include_router(build_flows_router(flows))
-        tools_router = tools_api.build_router(tools or tools_api.ToolsConfig(), db, clock)
+        tools_router = tools_api.build_router(tools or tools_api.ToolsConfig(), db, clock, calls.client)
         app.include_router(tools_router)
         app.include_router(retrieval_api.build_router(retrieval or retrieval_api.RetrievalConfig()))
         if (tools or tools_api.ToolsConfig()).export:

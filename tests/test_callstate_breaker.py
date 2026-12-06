@@ -162,3 +162,16 @@ def test_the_cap_is_checked_before_the_probe_slot_is_taken(h, monkeypatch):
     assert gate(h) == {"refused": "call cap reached"}
     call(h)["connector_calls"] = 0
     assert gate(h) == {"ok": True}  # the slot was not burnt by the capped call
+
+
+def test_the_staff_read_lists_each_breaker_and_needs_the_staff_token(tmp_path, monkeypatch):
+    staff = "stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE"
+    (tmp_path / "staff").write_text(staff + "\n")
+    (tmp_path / "staff").chmod(0o600)
+    monkeypatch.setenv("STAFF_TOKEN_FILE", str(tmp_path / "staff"))
+    monkeypatch.setenv("CONNECTOR_MAX_CALLS", "50")
+    h = on_flow(tmp_path, monkeypatch)
+    trip(h)
+    read = lambda tok: h.runner.run(h.http.get("/staff/connectors/breakers", headers={"X-Staff-Token": tok}))  # noqa: E731
+    assert read(staff).json() == {"breakers": {"connector:crm": "open"}}
+    assert read("x" * 35).status_code in (401, 403)

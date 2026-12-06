@@ -645,14 +645,21 @@ def tool_connector(tool: str) -> str | None:
         return None
 
 
+REQ = r"^[0-9a-f]{32}$"  # the worker's id for one logical connector call: its gate's grant and its report are matched by it
+
+
 class ResultBody(BaseModel):
     tool: str = Field(max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
-    outcome: Literal["ok", "unavailable", "cancelled"]  # unavailable: a transient fault only (connect, timeout, 502/503/504, deadline); cancelled: a barge-in, never counted
+    # unavailable: a transient fault only (connect, timeout, 502/503/504, deadline); cancelled: no verdict on the host (a barge-in,
+    # or a gate whose answer never came back), never counted
+    outcome: Literal["ok", "unavailable", "cancelled"]
+    req: str = Field(pattern=REQ)
 
 
 class ConnectorBody(BaseModel):
     tool: str = Field(max_length=64, pattern=r"^[a-z][a-z0-9_]*$")  # the registered tool's name
     need: str = Field("", max_length=32)  # accepted for old workers, ignored: the tier comes from owner_need()
+    req: str = Field(pattern=REQ)
 
 
 def call_facts(call: dict, studio: "StudioSnapshot | None" = None) -> CallFacts:
@@ -2817,7 +2824,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, action, "refused", "call cap reached")
                 raise HTTPException(403, "call cap reached")
             key = f"connector:{c}" if (c := tool_connector(body.tool)) else None
-            slot = breaker.allow(key, call_id) if key else "closed"
+            slot = breaker.allow(key, call_id, body.req) if key else "closed"
             if slot is None:  # not counted: an open breaker's refusal is not a fetch outcome
                 audit(call, action, "refused", "breaker open")
                 raise HTTPException(403, "breaker open")
@@ -2830,7 +2837,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.post("/calls/{call_id}/action/connector_result")
     def connector_result(call_id: str, body: ResultBody, request: Request, authorization: str = Header("")):
         """The worker's report of one allowed connector call's fetch, for the breaker. No caller-sid or lock check: a report
-        changes no call state, and a lost report would hold a probe slot. One report per allowed gate (Breaker grants)."""
+        changes no call state, and a lost report would hold a probe slot. One report per allowed gate (Breaker grants). A
+        cancel with no grant releases nothing and is answered as done, unaudited: the worker sends one whenever a gate's answer
+        was lost, and most of those gates never reached call-state."""
         action = "tool.connector_result"
         subject = worker_subject(request, call_id, authorization, action)
         with lock:  # the identity check reads the active agent under the call's lock, as on the other routes
@@ -2842,7 +2851,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise HTTPException(403, d.reason)
         c = tool_connector(body.tool)
         with lock:  # audit() reads the lock-guarded deferred and moved batches: record and audit inside one hold
-            accepted, change = breaker.record(f"connector:{c}", call_id, body.outcome == "ok", cancelled=body.outcome == "cancelled") if c else (False, None)
+            cancelled = body.outcome == "cancelled"
+            accepted, change = breaker.record(f"connector:{c}", call_id, body.outcome == "ok", cancelled, body.req) if c else (False, None)
+            if not accepted and cancelled:
+                return {"ok": True}
             if not accepted:
                 audit(call, action, "refused", "not found")
                 raise HTTPException(403, "not found")

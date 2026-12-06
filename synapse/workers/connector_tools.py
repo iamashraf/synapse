@@ -160,11 +160,12 @@ class ConnectorRuntime:
         path = conn.path.format(**{k: quote(v, safe="") for k, v in params.items()})
 
         granted = asking = False
+        req = uuid.uuid4().hex  # the gate's grant and this call's one report are matched by it
 
         async def gate() -> str | None:  # once per logical call; a raise is an outage (the runner's tool_gate_unavailable)
             nonlocal granted, asking
-            asking = True  # a cancel from here on may leave a grant in call-state that only this call can release
-            g = await self.client.connector_call(name, conn.min_tier)
+            asking = True  # a cancel or a lost answer from here on may leave a grant in call-state that only this call can release
+            g = await self.client.connector_call(name, conn.min_tier, req)
             asking = False
             if "refused" in g:
                 return GATE_REASONS.get(g["refused"], "tool_denied")
@@ -182,9 +183,9 @@ class ConnectorRuntime:
         except asyncio.CancelledError:  # a caller barge-in: nothing is said, and the breaker counts nothing
             cancelled = True
             raise
-        finally:  # one report per allowed gate; a cancel releases the grant (and a probe's slot) without a verdict
-            if granted or (cancelled and asking):  # only a transient fault counts against the breaker (a 404 means the host answered)
-                self._report(name, "cancelled" if cancelled else
+        finally:  # one report per gate that may have granted; a cancel releases the grant (and a probe's slot) without a verdict
+            if granted or asking:  # only a transient fault counts against the breaker (a 404 means the host answered)
+                self._report(name, req, "cancelled" if cancelled or not granted else
                              "unavailable" if out is None or out.reason == "tool_unavailable" else "ok")
         self._audit(_AUDIT_OUTCOME[out.status], out.reason, call_id, name)
         span.update({"synapse.tool.outcome": out.status, "synapse.tool.reason": out.reason, "synapse.tool.attempts": out.attempts})
@@ -209,9 +210,11 @@ class ConnectorRuntime:
         context.session.say(f"{ln.TOOL_UNAVAILABLE} {ln.HUMAN_OFFER}" if offer else ln.TOOL_UNAVAILABLE)
         raise StopResponse()
 
-    def _report(self, name: str, outcome: str) -> None:
+    def _report(self, name: str, req: str, outcome: str) -> None:
         """In the background: the turn never waits on the report. The task is held until it ends."""
-        t = asyncio.ensure_future(self.client.connector_result(name, outcome))
+        if self.client is None:  # no call-state client: no gate was asked, so nothing was granted
+            return
+        t = asyncio.ensure_future(self.client.connector_result(name, outcome, req))
         self.reports.add(t)
         t.add_done_callback(self.reports.discard)
 

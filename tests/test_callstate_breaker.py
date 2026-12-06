@@ -2,7 +2,7 @@
 import pytest
 
 from synapse.callstate.breaker import Breaker
-from test_callstate_connector_gate import call, gate, on_flow
+from test_callstate_connector_gate import REQ, call, gate, on_flow
 
 K = "connector:crm"
 
@@ -145,6 +145,23 @@ def test_grants_expire():
     assert b.record(K, "c1", False) == (False, None)
 
 
+def test_each_report_uses_up_its_own_gate_by_request_id():  # two tool calls of one call: a cancel never spends the other's grant
+    c, b = fresh()
+    assert b.allow(K, "c1", "a") == "closed" and b.allow(K, "c1", "b") == "closed"
+    assert b.record(K, "c1", False, True, "x") == (False, None)  # a gate that never reached call-state: nothing to release
+    assert b.record(K, "c1", False, True, "b") == (True, None)
+    assert b.record(K, "c1", True, req="a") == (True, None) and b.record(K, "c1", True, req="a") == (False, None)
+
+
+def test_a_cancel_from_another_request_of_the_probing_call_keeps_the_probe():
+    c, b = fresh()
+    open_it(b, c)
+    c.t += 31
+    assert b.allow(K, "c1", "a") == "probe"
+    assert b.record(K, "c1", False, True, "b") == (False, None) and b.allow(K, "c3") is None  # still the probe's slot
+    assert b.record(K, "c1", False, True, "a") == (True, None) and b.allow(K, "c3") == "probe"
+
+
 def test_keys_are_independent():
     c, b = fresh()
     open_it(b, c)
@@ -153,8 +170,8 @@ def test_keys_are_independent():
 
 # --- the routes
 
-def post_result(h, outcome, tool="lookup_crm"):
-    return h.runner.run(h._real_client._http.post(f"/calls/{h.call_id}/action/connector_result", json={"tool": tool, "outcome": outcome}))
+def post_result(h, outcome, tool="lookup_crm", req=REQ):
+    return h.runner.run(h._real_client._http.post(f"/calls/{h.call_id}/action/connector_result", json={"tool": tool, "outcome": outcome, "req": req}))
 
 
 def breaker_rows(h):
@@ -197,6 +214,13 @@ def test_a_report_with_no_grant_or_an_unknown_tool_is_refused(h):
     gate(h)
     assert post_result(h, "unavailable", tool="nope").status_code == 403
     assert post_result(h, "maybe").status_code == 422
+
+
+def test_a_cancel_with_no_grant_releases_nothing_and_writes_no_row(h):  # the worker's gate answer was lost before call-state saw it
+    rows = lambda: [r for r in h.audit() if r["action"] == "tool.connector_result"]  # noqa: E731
+    assert post_result(h, "cancelled", req="1" * 32).status_code == 200 and rows() == []
+    assert post_result(h, "unavailable", req="1" * 32).status_code == 403 and [r["reason"] for r in rows()] == ["not found"]
+    assert post_result(h, "cancelled", req="nope").status_code == 422
 
 
 def test_a_cancelled_report_is_accepted_and_moves_nothing(h):

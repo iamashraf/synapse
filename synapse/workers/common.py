@@ -406,16 +406,18 @@ class CallStateClient:
             log.error("call_id=%s event=guard_flag_failed", self.call_id)
         return not self.guard_unsent
 
-    async def connector_call(self, tool: str, need: str):
-        """Ask call-state to allow one connector tool call (tier policy, per-call cap): {"ok": True} or {"refused": reason}."""
-        return await self._action("connector_call", tool=tool, need=need)
+    async def connector_call(self, tool: str, need: str, req: str):
+        """Ask call-state to allow one connector tool call (tier policy, per-call cap): {"ok": True} or {"refused": reason}.
+        `req`: this logical call's id (32 hex), which its report repeats."""
+        return await self._action("connector_call", tool=tool, need=need, req=req)
 
-    async def connector_result(self, tool: str, outcome: str) -> None:
+    async def connector_result(self, tool: str, outcome: str, req: str) -> None:
         """Report one allowed connector fetch to call-state's breaker: "ok", "unavailable" for a transient fault, or "cancelled" (never counted). A direct
         post with no caller sid, never through _action: an unsent guard flag or a new participant must not turn a report into a
         refusal. Short, and never raises: a lost report only undercounts."""
         try:
-            r = await self._http.post(f"/calls/{self.call_id}/action/connector_result", json={"tool": tool, "outcome": outcome}, timeout=2.0)
+            r = await self._http.post(f"/calls/{self.call_id}/action/connector_result", json={"tool": tool, "outcome": outcome, "req": req},
+                                      timeout=2.0)
             if r.status_code != 200:
                 log.warning("call_id=%s event=connector_result_refused status=%s", self.call_id, r.status_code)
         except Exception as e:

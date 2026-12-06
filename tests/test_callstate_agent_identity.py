@@ -231,8 +231,8 @@ def test_resume_reads_leave_no_row_in_log_mode_but_an_action_does(stack):
 
 # ---- review fixes: route sweep, chat secrets, swap window, folding ---------------------------------------------------
 
-BODIES = {"call.handoff": {"to": "lost_card"}, "call.joined": {"agent": "lost_card"}, "tool.connector_call": {"tool": "x"},
-          "tool.connector_result": {"tool": "x", "outcome": "ok"}}
+BODIES = {"call.handoff": {"to": "lost_card"}, "call.joined": {"agent": "lost_card"}, "tool.connector_call": {"tool": "x", "req": "0" * 32},
+          "tool.connector_result": {"tool": "x", "outcome": "ok", "req": "0" * 32}}
 
 
 def worker_routes():
@@ -311,7 +311,7 @@ def test_connector_call_audit_ref_is_the_grammar_form_and_never_a_raw_name(stack
     monkeypatch.setenv("CONSOLE_CONNECTORS_FILE", str(tmp_path / "missing.json"))  # tier floor: strong_verified, an unverified caller is refused
     w, sw, call, chain, _ = stack("off", None)
     sw.peer = FD
-    r = w.post(f"/calls/{call['call_id']}/action/connector_call", json={"tool": tool}, headers=worker(call))
+    r = w.post(f"/calls/{call['call_id']}/action/connector_call", json={"tool": tool, "req": "0" * 32}, headers=worker(call))
     assert r.status_code == code, r.text
     rows = connector_rows(chain)
     assert all(x.get("resource_ref") in (ref, None) for x in rows) and (ref is None or rows)

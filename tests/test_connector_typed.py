@@ -4,6 +4,7 @@ import json
 import threading
 import time
 
+import httpx
 import pytest
 from fake_llm import call, say
 from session_harness import harness, lost_card_harness
@@ -146,7 +147,7 @@ def test_a_gate_refusal_is_a_fixed_refusal_text_and_no_fetch(tmp_path, monkeypat
     w = setup(tmp_path, monkeypatch)
 
     class Refuse:
-        async def connector_call(self, tool, need):
+        async def connector_call(self, tool, need, req):
             return {"refused": why}
     out = run(connector_tools.from_env(client=Refuse()).call("lookup_crm", "c1", {"cid": "C1001"}))
     assert out.startswith("Refused: ") and out.endswith(". Do not retry; explain to the caller.") and w.hits == []
@@ -157,8 +158,11 @@ def test_a_gate_outage_is_unavailable_not_a_denial(tmp_path, monkeypatch):  # re
     w = setup(tmp_path, monkeypatch)
 
     class Down:
-        async def connector_call(self, tool, need):
+        async def connector_call(self, tool, need, req):
             raise OSError("down")
+
+        async def connector_result(self, tool, outcome, req):
+            pass
     for client in (Down(), None):
         assert run(connector_tools.from_env(client=client).call("lookup_crm", "c1", {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE
     assert w.hits == [] and [r["reason"] for r in audit_rows(tmp_path)] == ["tool_gate_unavailable"] * 2
@@ -247,24 +251,42 @@ def test_one_report_per_allowed_call_and_only_a_transient_fault_is_unavailable(t
     assert client.results == [("lookup_crm", outcome)]
 
 
-def test_no_report_for_a_refusal_bad_params_or_a_gate_outage(tmp_path, monkeypatch):
+class Gate:
+    def __init__(self, answer):
+        self.answer, self.results, self.asked = answer, [], []
+
+    async def connector_call(self, tool, need, req):
+        self.asked.append(req)
+        if self.answer is None:
+            raise httpx.ReadTimeout("no answer")  # call-state may have granted (and given the probe slot) before the answer was lost
+        return self.answer
+
+    async def connector_result(self, tool, outcome, req):
+        self.results.append((outcome, req))
+
+
+def test_no_report_for_a_refusal_or_bad_params(tmp_path, monkeypatch):
     w = setup(tmp_path, monkeypatch)
-
-    class Gate:
-        def __init__(self, answer):
-            self.answer, self.results = answer, []
-
-        async def connector_call(self, tool, need):
-            if self.answer is None:
-                raise OSError("down")
-            return self.answer
-
-        async def connector_result(self, tool, outcome):
-            self.results.append(outcome)
-    for g in (Gate({"refused": "call cap reached"}), Gate(None), Gate({"ok": True})):
+    for g in (Gate({"refused": "call cap reached"}), Gate({"ok": True})):
         call_and_report(connector_tools.from_env(client=g), {"cid": 1} if g.answer == {"ok": True} else None)
         assert g.results == []
     assert w.hits == []
+
+
+def test_a_gate_whose_answer_is_lost_releases_its_grant_by_request_id(tmp_path, monkeypatch):
+    w = setup(tmp_path, monkeypatch)
+    g = Gate(None)
+    assert call_and_report(connector_tools.from_env(client=g)) == lines.TOOL_UNAVAILABLE
+    assert g.results == [("cancelled", g.asked[0])] and len(g.asked[0]) == 32 and w.hits == []  # released, never counted
+
+
+def test_each_logical_call_has_its_own_request_id(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch, ("200 OK", OK), ("200 OK", OK))
+    g = Gate({"ok": True})
+    rt = connector_tools.from_env(client=g)
+    call_and_report(rt)
+    call_and_report(rt)
+    assert [r for _, r in g.results] == g.asked and len(set(g.asked)) == 2
 
 
 def test_an_open_breaker_is_tool_breaker_open_and_tool_unavailable_with_no_fetch(tmp_path, monkeypatch):
@@ -292,7 +314,7 @@ def test_a_failed_report_is_logged_and_swallowed(caplog):
     c = CallStateClient("c1", "tok", agent="lost_card", base_url="http://callstate", transport=httpx.MockTransport(boom))
     c.guard_unsent = True  # never through _action: an unsent guard flag does not turn the report into a refusal row
     with caplog.at_level("WARNING"):
-        assert asyncio.run(c.connector_result("lookup_crm", "ok")) is None
+        assert asyncio.run(c.connector_result("lookup_crm", "ok", "0" * 32)) is None
     assert "connector_result_failed" in caplog.text and "ConnectError" in caplog.text
 
 
@@ -384,7 +406,7 @@ def test_a_call_cancelled_while_the_gate_is_asked_reports_cancelled(tmp_path, mo
     w = setup(tmp_path, monkeypatch)
 
     class Slow(_Open):  # call-state took the grant; its answer is still on the way when the caller barges in
-        async def connector_call(self, tool, need):
+        async def connector_call(self, tool, need, req):
             await asyncio.Event().wait()
     client = Slow()
     rt = connector_tools.from_env(client=client)

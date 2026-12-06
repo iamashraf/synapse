@@ -687,7 +687,7 @@ async def entrypoint(ctx: JobContext):
         await session.start(agent=Holding() if down else first, room=ctx.room,
                             room_options=room_options(call_id, channel), **SESSION_START)
     except Exception as e:  # never an end for a fault (owner rule): a person takes the call; nobody can come: no_colleague
-        log.error("call %s: the session did not start: %s", call_id, type(e).__name__, exc_info=e)
+        log.error("call %s: the session did not start: %s", call_id, type(e).__name__)
         if humans and await escalate_without_session(deps):
             relieved = True  # queued for a person: this job leaves without reporting the call closed
         else:

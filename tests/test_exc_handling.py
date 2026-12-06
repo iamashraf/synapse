@@ -364,3 +364,27 @@ def test_the_guard_masks_strictly_and_logs_when_its_cue_state_fails(caplog, monk
     with caplog.at_level(logging.WARNING):
         out = guard.mask_display("my pin is 1234", call_id="a" * 32)
     assert "1234" not in out and _warned(caplog) == ["guard cue state failed: RuntimeError"]
+
+
+def test_a_session_that_did_not_start_is_logged_by_class_only(caplog, monkeypatch):
+    import asyncio
+
+    from session_harness import fake_job_ctx
+    from synapse.workers import agent
+    monkeypatch.delenv("ESCALATION_HUMANS", raising=False)
+    ctx = fake_job_ctx(monkeypatch)
+    built = agent.build_session
+
+    def build(vad, deps):
+        s = built(vad, deps)
+
+        async def start(**kw):
+            raise RuntimeError("caller 4111 1111 1111 1111, Bearer sk-SYNTHETIC")
+        s.start = start
+        return s
+    monkeypatch.setattr(agent, "build_session", build)
+    with caplog.at_level(logging.ERROR, logger="synapse.workers.agent"):
+        asyncio.run(agent.entrypoint(ctx))
+    rows = [r for r in caplog.records if r.name == "synapse.workers.agent"]
+    assert [r.getMessage() for r in rows] == ["call c1: the session did not start: RuntimeError"]
+    assert all(r.exc_info is None for r in rows)  # a traceback would carry the message text

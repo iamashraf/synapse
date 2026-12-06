@@ -17,7 +17,7 @@ from synapse.workers import agent, lines
 from synapse.workers.base import CallDeps
 from synapse.workers.common import CallStateClient, JobMeta, MemoryClient, parse_job_meta, report_closed, save_call_memory
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.lines import GREETING, RESUME_CONTINUE, RESUME_FAILED, RESUME_LINE
+from synapse.workers.lines import FAULT_HANDOFF, GREETING, RESUME_CONTINUE, RESUME_LINE
 from synapse.workers.lost_card import LostCard
 from synapse.workers.resume import (MARKER, RESUME_REASON, Checkpointer, ResumeFailed, fetch_record, full_transcript,
                                     resumed_agent)
@@ -86,7 +86,7 @@ def test_resume_does_not_refreeze_a_pending_freeze(tmp_path):
 
 
 def test_the_resume_line_is_in_the_warm_cache():
-    assert RESUME_LINE in lines.fixed_lines() and RESUME_FAILED in lines.fixed_lines()
+    assert RESUME_LINE in lines.fixed_lines() and FAULT_HANDOFF in lines.fixed_lines()
 
 
 def test_fetch_record_retries_then_raises():
@@ -169,15 +169,15 @@ def test_a_resume_that_cannot_read_the_record_tells_the_caller_and_never_resumes
     assert isinstance(ctx.start_kwargs["agent"], ResumeFailed)
 
 
-def test_resume_failed_says_one_fixed_line_then_ends_the_call(tmp_path):
+def test_resume_failed_says_the_fault_line_and_hands_the_call_to_a_person(tmp_path):
     h = lost_card_harness(tmp_path, start=lambda **_: ResumeFailed(), responses=[], verified=False, active="front_door")
     h.runner.run(asyncio.sleep(0.05))
-    assert h.assistant_texts() == [RESUME_FAILED] and h.llm.requests == []  # no model call, so no bank tool
+    assert h.assistant_texts()[0] == lines.FAULT_NO_TEAM and h.llm.requests == []  # no humans flag: no colleague promised  # no model call, so no bank tool
+    assert h.deps.fault is not None and h.deps.end_reason == ""
     assert h.allowed_actions() == ["caller_joined"]  # the join report only: no bank action
 
 
 def test_resume_failed_line_text():
-    assert RESUME_FAILED == "Sorry, I can't pick this call back up. Please call back in a few minutes. Goodbye."
     assert RESUME_LINE == "Sorry, I lost the line for a moment. I'm back."
 
 

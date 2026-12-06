@@ -177,7 +177,7 @@ class _Step(AgentTask[StepResult]):
 
     async def _guarded(self, turn, down: str) -> None:
         """Run one turn. Any failure (the service down, a bug) fails the step with the systems line; the model never runs."""
-        if self.done() or self._closing:
+        if self.done() or self._closing or getattr(self._deps, "fault", None) is not None:  # after a fault handoff: no turn
             raise StopResponse()
         try:
             await turn()

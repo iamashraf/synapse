@@ -13,6 +13,7 @@ from synapse.flow import loader
 from synapse.flow.catalogue import DEFAULT
 from synapse.flow.graphview import graph_view
 from synapse.workers import lines
+from synapse.workers.human import StaffOnCall
 from synapse.workers.flow_engine import PositionView
 from synapse.workers.flow_steps import LINES, StepRealiser
 from synapse.workers.front_door import FrontDoor
@@ -234,10 +235,21 @@ class FakeClient:
         return {}
 
 
+class Escalates:
+    """call-state's escalate route for a fault handoff: the caller is queued for a person."""
+    def __init__(self):
+        self.calls = []
+
+    async def escalate(self, trigger, reason, attachment=None):
+        self.calls.append((trigger, reason))
+        return {"eid": "e1", "mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}
+
+
 class FakeSession:
     def __init__(self, agent=None):
         self.said, self.shut, self.agent, self.handlers = [], [], agent, {}
-        self.userdata = SimpleNamespace(call_id="c1", mode="active", staff=None, end_reason="", end_hint="")  # closing.end reads it
+        self.userdata = SimpleNamespace(call_id="c1", mode="active", staff=StaffOnCall(), end_reason="", end_hint="",  # closing.end reads it
+                                        lines=lines, fault=None, pump=None, client=Escalates())  # a fault handoff reads these
 
     @property
     def current_agent(self):
@@ -492,15 +504,19 @@ def test_max_turns_move_in_the_turn_response_goes_through_observed(clock):
     asyncio.run(go())
 
 
-def test_second_hold_ends_the_call(clock, caplog):
+def test_second_hold_hands_the_call_to_a_person_and_never_ends_it(clock, caplog):
+    """Owner rule: a flow fault never ends the call. The second hold says the fault line and queues the caller for a person."""
     async def go():
         e, c = engine()
         await e.start()
+        e.session.userdata.engine = e
         with caplog.at_level(logging.WARNING):
             await e.hold("graph_mismatch")
             assert e.session.said == [lines.MODEL_TROUBLE] and e.session.shut == []
             await e.hold("graph_mismatch")
-        assert e.session.said == [lines.MODEL_TROUBLE, lines.MODEL_CLOSING] and e.session.shut == [{"drain": True}]
+        await asyncio.wait([e.session.userdata.fault.retry])
+        assert e.session.said == [lines.MODEL_TROUBLE, lines.FAULT_HANDOFF, lines.escalation_line("queued")] and e.session.shut == []
+        assert e.session.userdata.client.calls == [("ai_flag", "cannot_help")] and e._stopped and e.session.userdata.end_reason == ""
         assert any("graph_mismatch" in r.getMessage() and CALL in r.getMessage() for r in caplog.records)
         await e.aclose()
     asyncio.run(go())

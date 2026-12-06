@@ -39,7 +39,7 @@ def event(kind=TTSError, recoverable=False):
 class StubSession:
     def __init__(self, fail=False):
         self.said, self.fail, self.handlers = [], fail, {}
-        self.userdata = SimpleNamespace(call_id="c1")
+        self.userdata = SimpleNamespace(call_id="c1", fault=object())  # already handed over: these tests read the lines only
 
     def on(self, name):
         def reg(fn):
@@ -273,3 +273,31 @@ def test_the_shipped_tts_down_recording_loads(voice):
     with wave.open(str(path)) as w:
         pcm = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(float)
     assert np.sqrt((pcm ** 2).mean()) > 500  # not silence
+
+
+def test_a_speech_failure_hands_the_call_to_a_person_once_and_never_ends_it(tmp_path):
+    """Owner rule: speech input or output down never ends the call. STT: its line, then the handoff line through the voice;
+    TTS: the recorded line only (the voice cannot say a new one). Either way the escalation is asked for once."""
+    import asyncio
+    from synapse.workers import lines
+    from synapse.workers.human import StaffOnCall
+
+    async def go(kind):
+        asked = []
+
+        async def escalate(trigger, reason, attachment=None):
+            asked.append((trigger, reason))
+            return {"eid": "e1", "mode": "waiting", "directives": []}
+        s = StubSession()
+        s.userdata = SimpleNamespace(call_id="c1", fault=None, engine=None, pump=None, mode="active", lines=lines, staff=StaffOnCall(),
+                                     client=SimpleNamespace(escalate=escalate), ended=asyncio.Event())
+        frames = load_fixed_audio(make_wav(tmp_path / "x.wav"))
+        install_fault_handlers(s, frames, clock=Clock())
+        s.emit(event(kind))
+        s.emit(event(kind))
+        await asyncio.sleep(0.01)
+        return [t for t, _, _ in s.said], asked
+    said, asked = asyncio.run(go(STTError))
+    assert said == [STT_DOWN_TEXT, lines.FAULT_HANDOFF] and asked == [("ai_flag", "cannot_help")]
+    said, asked = asyncio.run(go(TTSError))
+    assert said == [TTS_DOWN_TEXT] and asked == [("ai_flag", "cannot_help")]

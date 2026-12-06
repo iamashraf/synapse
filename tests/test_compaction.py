@@ -344,7 +344,7 @@ def test_a_compacted_request_refused_again_goes_to_a_person_not_call_back_later(
     assert ("turn.context", "error", "context_overflow") in h.events
 
 
-def test_an_overflow_with_nobody_free_ends_with_the_closing_line(tmp_path, monkeypatch):
+def test_an_overflow_with_nobody_free_goes_to_a_person_and_never_ends(tmp_path, monkeypatch):
     h = long_call(tmp_path, monkeypatch, turns=4)
     h.session.conn_options.llm_conn_options = APIConnectOptions(max_retry=0, timeout=5.0)
     monkeypatch.setattr(compaction, "TRIGGER", 0.0)
@@ -352,9 +352,12 @@ def test_an_overflow_with_nobody_free_ends_with_the_closing_line(tmp_path, monke
     async def nobody(*a):
         raise RuntimeError("no route")
     h.deps.client.escalate = nobody
+    from synapse.workers.human import StaffOnCall
+    h.deps.staff = StaffOnCall()  # the humans flag: a colleague can come
     h.fake.overflow = 1
     talk(h, LINE.format(n=4))
-    assert h.assistant_texts()[-1] == lines.MODEL_CLOSING
+    assert lines.FAULT_HANDOFF in h.assistant_texts() and lines.MODEL_CLOSING not in h.assistant_texts()
+    assert h.deps.fault is not None and h.deps.end_reason == ""
 
 
 def test_an_error_under_the_budget_keeps_the_trouble_line(tmp_path, monkeypatch):

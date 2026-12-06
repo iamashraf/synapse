@@ -9,7 +9,6 @@ from synapse.providers.config import load_config
 from synapse.providers.factory import make_async_sdk
 from synapse.providers.logfilter import install as install_log_filter
 from synapse.providers.registry import Providers, StartReport
-from synapse.workers import lines
 
 log = logging.getLogger(__name__)
 
@@ -89,10 +88,3 @@ async def reachable(reg: Providers | None = None, role: str = "voice", agent: st
                 await sdk.close()
             except Exception:
                 pass
-
-
-async def say_unavailable_and_end(session, ctx) -> None:
-    try:
-        await session.say(lines.MODEL_UNAVAILABLE, allow_interruptions=False)
-    finally:
-        ctx.shutdown("model unavailable")

@@ -47,7 +47,7 @@ class ReviewHold(AgentTask[dict]):
                 raise
             except Exception as e:  # keep holding: the deadline below still ends the wait. The type only
                 log.warning("review read failed: %s", type(e).__name__)
-            if loop.time() - told >= self._reassure:
+            if loop.time() - told >= self._reassure and getattr(self.session.userdata, "fault", None) is None:
                 told = loop.time()
                 self.session.say(lines.review_reassure(), allow_interruptions=False)
             await asyncio.sleep(self._poll)
@@ -66,7 +66,9 @@ class ReviewHold(AgentTask[dict]):
         # the framework drops a turn that stops the response, so it is recorded here, as ConfirmedAction does
         self._chat_ctx.items.append(new_message)
         self.session._conversation_item_added(new_message)
-        if flagged:  # screened as any turn: an injection still locks the call
+        if getattr(self.session.userdata, "fault", None) is not None:  # a fault handed the call to a person: no turn is handled
+            pass
+        elif flagged:  # screened as any turn: an injection still locks the call
             await self.session.userdata.client.guard_flag(guard_kind(raw), guard_rules(raw))
         elif is_cancel(raw) and not self.done():
             try:

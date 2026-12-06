@@ -753,7 +753,7 @@ def test_an_end_reached_by_another_event_has_no_lapse_line(clock):
 # --- hold: the entry points Task 10b (graph_mismatch) and Task 11 (agent_mismatch) call
 
 @pytest.mark.parametrize("first, second", [("graph_mismatch", "agent_mismatch"), ("agent_mismatch", "agent_mismatch")])
-def test_two_holds_of_any_reason_end_the_call_and_each_logs_its_code_with_the_call_id(clock, caplog, first, second):
+def test_two_holds_of_any_reason_hand_the_call_to_a_person_and_each_logs_its_code_with_the_call_id(clock, caplog, first, second):
     async def go():
         e, c = engine()
         await e.start()
@@ -761,7 +761,7 @@ def test_two_holds_of_any_reason_end_the_call_and_each_logs_its_code_with_the_ca
             await e.hold(first)
             assert e.session.said == [lines.MODEL_TROUBLE] and e.session.shut == []
             await e.hold(second)
-        assert e.session.said == [lines.MODEL_TROUBLE, lines.MODEL_CLOSING] and e.session.shut == [{"drain": True}]
+        assert e.session.said[:2] == [lines.MODEL_TROUBLE, lines.FAULT_HANDOFF] and e.session.shut == []  # never ended for a fault
         logged = [r.getMessage() for r in caplog.records if "flow hold" in r.getMessage()]
         assert len(logged) == 2 and all(CALL in m for m in logged) and first in logged[0] and second in logged[1]
         assert [x for x in c.calls if x[0] == "event"] == []  # a hold stays on the step: nothing is posted

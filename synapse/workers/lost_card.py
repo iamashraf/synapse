@@ -38,6 +38,8 @@ async def held_for_review(context, r: dict, card: str, kind: str, last4: str):
                 await engine.observed(d)
         except Exception as e:
             log.warning("call %s: flow not read after the review: %s", deps.call_id, type(e).__name__)
+    if getattr(deps, "fault", None) is not None:  # a fault handed the call to a person meanwhile: nothing runs, nothing is said
+        return None
     state = out.get("state")
     if state in ("approved", "edited") and out.get("card") and out.get("kind"):
         return out["card"], out["kind"], out.get("last4", last4)

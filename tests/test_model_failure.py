@@ -128,16 +128,29 @@ def test_a_call_that_is_slow_then_fails_says_the_line_only_once(tmp_path):
     assert "".join(spoken(h)).count(lines.MODEL_TROUBLE) == 1
 
 
-def test_failures_in_a_row_end_the_call_after_a_fixed_closing_line(tmp_path):
+def test_failures_in_a_row_hand_the_call_to_a_person_after_a_fixed_line_and_never_end_it(tmp_path):
+    """Owner rule: a model fault never ends the call. The limit's reply is the handoff line, the caller is queued for a
+    person (ai_flag, cannot_help), and the model is never asked again: a later turn gets no reply and no request."""
     limit = 3  # the library's max_unrecoverable_errors
     h = scripted(tmp_path, ["fail"] * limit)
+    asked = []
+
+    async def escalate(trigger, reason, attachment=None):
+        asked.append((trigger, reason))
+        return {"eid": "e1", "mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}
+    h.deps.client.escalate = escalate
+    from synapse.workers.human import StaffOnCall
+    h.deps.staff = StaffOnCall()  # the humans flag: a colleague can come
     assert h.session.conn_options.max_unrecoverable_errors == limit
     for _ in range(limit):
         h.run("hi")
     texts = spoken(h)
-    assert texts[-1] == lines.MODEL_CLOSING and texts.count(lines.MODEL_TROUBLE) == limit - 1
-    h.runner.run(asyncio.sleep(0.2))  # the drain finishes the line, then the session closes
-    assert len(h.closed) == 1 and h.closed[0].reason.value == "user_initiated"
+    assert lines.FAULT_HANDOFF in texts and texts.count(lines.MODEL_TROUBLE) == limit - 1
+    h.runner.run(asyncio.sleep(0.2))
+    assert h.closed == [] and h.deps.end_reason == "" and asked == [("ai_flag", "cannot_help")]
+    requests = len(h.llm.requests)
+    h.run("hello?")
+    assert spoken(h)[-1] == lines.escalation_line("queued") and h.closed == [] and len(h.llm.requests) == requests
 
 
 def test_the_call_stays_open_before_the_limit_with_one_fixed_line_per_failure(tmp_path):  # fault-tolerance Review Focus 4

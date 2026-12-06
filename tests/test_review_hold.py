@@ -115,3 +115,18 @@ def test_a_call_state_that_stops_answering_ends_the_hold_on_its_own_deadline(tmp
     settle(h, 0.5)
     assert lines.review_timeout() in [s.text for s in h.says]
     assert h.card("card-1") == "active" and not isinstance(h.session.current_agent, AgentTask)
+
+
+def test_a_fault_mutes_the_hold_and_an_approval_never_runs(held, monkeypatch):
+    """A fault handed the call to a person while held: no reassure line, no turn handled, and an approval reads nothing back."""
+    from synapse.workers.human import FaultHandoff
+    h = held
+    h.deps.fault = FaultHandoff()
+    task = h.session.current_agent
+    task._reassure = 0.0
+    settle(h, 0.1)
+    assert lines.review_reassure() not in [s.text for s in h.says]
+    decide(h, "approve")
+    assert readback("debit", "1111") not in [s.text for s in h.says]
+    h.run("Yes please")
+    assert h.card("card-1") == "active"

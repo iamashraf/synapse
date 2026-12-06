@@ -10,6 +10,7 @@ from synapse.flow import loader
 from synapse.flow.graphview import graph_view
 from synapse.flow.validate import validate
 from synapse.workers import lines
+from synapse.workers.human import StaffOnCall
 from synapse.workers.flow_direct import DirectEngine
 from synapse.workers.flow_steps import LINES, StepRealiser
 
@@ -60,12 +61,19 @@ class Speech:
         return self
 
 
+class Escalates:
+    """call-state's escalate route for a fault handoff: the caller is queued for a person."""
+    async def escalate(self, trigger, reason, attachment=None):
+        return {"eid": "e1", "mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}
+
+
 class FakeSession:
     """Speaks instantly; `cuts` says, per say call, whether the caller cut that speech off. A model call raises."""
     def __init__(self, cuts=()):
         self.said, self.cuts, self.shut = [], list(cuts), False
         self.llm = self.generate_reply = self._model
-        self.userdata = SimpleNamespace(call_id="c1", mode="active", staff=None, end_reason="", end_hint="")  # closing.end reads it
+        self.userdata = SimpleNamespace(call_id="c1", mode="active", staff=StaffOnCall(), end_reason="", end_hint="",  # closing.end reads it
+                                        lines=lines, fault=None, pump=None, client=Escalates())  # a fault handoff reads these
 
     def _model(self, *a, **kw):
         raise AssertionError("the model must not be called on a say, collect or action step")
@@ -225,9 +233,10 @@ def test_collect_whose_event_post_fails_says_trouble_and_listens_once_more():
         r.client.flow_event = down
         await r.hear("yes please block my card")
         assert r.session.said[-1] == lines.MODEL_TROUBLE and r.engine.realiser.listening and r.engine.view.step == "pick"
-        await r.hear("yes please block my card")  # said again, still down: the call ends, no repeat is asked for
-        assert fails[0] == 2 and r.session.said[-1] == lines.MODEL_CLOSING and r.session.said.count(lines.MODEL_TROUBLE) == 1
-        assert r.session.userdata.end_reason == "agent_fault" and r.session.shut
+        await r.hear("yes please block my card")  # said again, still down: the call goes to a person, never ends
+        assert fails[0] == 2 and lines.FAULT_HANDOFF in r.session.said and r.session.said.count(lines.MODEL_TROUBLE) == 1
+        assert r.session.userdata.end_reason == "" and not r.session.shut and r.session.userdata.fault is not None
+        await asyncio.sleep(0)  # the escalation runs as its own task
         said = list(r.session.said)
         await r.hear("yes please block my card")  # turn 3: still taken by the step (never the model), nothing posted or said
         assert fails[0] == 2 and r.session.said == said and r.engine.realiser.listening
@@ -241,7 +250,7 @@ def test_collect_whose_event_post_fails_says_trouble_and_listens_once_more():
     run(go)
 
 
-def test_collect_with_call_state_fully_down_is_never_silent_and_ends():
+def test_collect_with_call_state_fully_down_is_never_silent_and_goes_to_a_person():
     async def go():
         r = Rig(fixture())
         await r.start()
@@ -254,7 +263,7 @@ def test_collect_with_call_state_fully_down_is_never_silent_and_ends():
         assert r.session.said[-1] == lines.MODEL_TROUBLE and r.engine.realiser.listening
         assert r.engine.turn_completed("yes please block my card") is True
         await r.settle()
-        assert r.session.said[-1] == lines.MODEL_CLOSING and r.session.userdata.end_reason == "agent_fault"
+        assert lines.FAULT_HANDOFF in r.session.said and r.session.userdata.end_reason == "" and not r.session.shut
     run(go)
 
 

@@ -184,10 +184,16 @@ def test_an_assistant_end_ends_the_job_and_reports_why(monkeypatch, reason):
     assert ctx.shutdown_reason == "agent ended" and ctx.closed_reason == reason
 
 
-@pytest.mark.parametrize("why, reason", [(CloseReason.ERROR, "agent_fault")])
-def test_a_session_the_library_closed_on_errors_ends_the_call(monkeypatch, why, reason):
-    ctx = _close(monkeypatch, ev=SimpleNamespace(reason=why))
-    assert ctx.shutdown_reason == "agent ended" and ctx.closed_reason == reason
+def test_a_session_the_library_closed_on_errors_never_ends_the_call(monkeypatch):
+    """Owner rule: a failing service never ends the call. The job leaves without the closed report (relieve), so the
+    watcher sends a new assistant that resumes from the record, as when the assistant is lost while a person has it."""
+    ctx = _close(monkeypatch, ev=SimpleNamespace(reason=CloseReason.ERROR))
+    assert ctx.shutdown_reason == "assistant lost" and getattr(ctx, "closed_reason", None) is None
+
+
+def test_a_library_error_close_during_a_goodbye_still_ends_as_the_goodbye(monkeypatch):
+    ctx = _close(monkeypatch, reason="goodbye", ev=SimpleNamespace(reason=CloseReason.ERROR))
+    assert ctx.shutdown_reason == "agent ended" and ctx.closed_reason == "goodbye"
 
 
 def test_a_caller_who_left_is_reported_and_the_job_ends_with_the_room(monkeypatch):
@@ -245,13 +251,13 @@ def test_the_assistant_never_ends_a_call_a_person_has(tmp_path, state):
     assert lines.LAPSE not in said(h) and not h.closed and h.deps.end_reason == ""
 
 
-def test_model_failures_end_as_agent_fault(tmp_path):
+def test_model_failures_never_end_the_call_they_go_to_a_person(tmp_path):
     from test_model_failure import scripted
     h = scripted(tmp_path, ["fail"] * 3)
     for _ in range(3):
         h.run("hi")
     h.runner.run(asyncio.sleep(0.2))
-    assert h.closed and h.deps.end_reason == "agent_fault"
+    assert not h.closed and h.deps.end_reason == "" and h.deps.fault is not None
 
 
 @pytest.mark.parametrize("event, reason", [("timeout", "lapse"), ("max_turns", "turn_limit"), ("handoff_lost_card", "flow_end")])
@@ -269,16 +275,18 @@ def test_a_flow_end_step_names_the_edge_that_led_there(event, reason):
     assert e.session.shut == [{"drain": True}] and e.session.userdata.end_reason == reason
 
 
-def test_a_second_flow_hold_ends_as_agent_fault():
+def test_a_second_flow_hold_never_ends_the_call_it_goes_to_a_person():
     async def go():
         e, _ = engine()
         await e.start()
         await e.hold("graph_mismatch")
         await e.hold("graph_mismatch")
+        await asyncio.wait([e.session.userdata.fault.retry])
         await e.aclose()
         return e
     e = asyncio.run(go())
-    assert e.session.said[-1] == lines.MODEL_CLOSING and e.session.userdata.end_reason == "agent_fault"
+    assert lines.FAULT_HANDOFF in e.session.said and lines.MODEL_CLOSING not in e.session.said
+    assert e.session.shut == [] and e.session.userdata.end_reason == ""
 
 
 def test_no_colleague_says_its_line_in_full_and_ends_as_no_colleague():
@@ -319,7 +327,7 @@ def test_a_flow_lapse_while_a_person_has_the_call_says_nothing_and_ends_nothing(
     assert e.session.userdata.end_reason == "" and e.session.userdata.end_hint == ""
 
 
-def test_the_model_closing_reply_survives_a_barge_in(tmp_path):
+def test_the_fault_handoff_reply_survives_a_barge_in_and_the_call_stays_open(tmp_path):
     from test_model_failure import ScriptedLLM
     h = harness(tmp_path, llm=ScriptedLLM(["fail"] * 3), audio=1.0)
     from livekit.agents import APIConnectOptions
@@ -330,12 +338,12 @@ def test_the_model_closing_reply_survives_a_barge_in(tmp_path):
         h.run("hi")
         idle(h, 3)
 
-    async def third_and_barge_in():  # the third failure: MODEL_CLOSING is the reply; the caller talks over it
+    async def third_and_barge_in():  # the third failure: FAULT_HANDOFF is the reply; the caller talks over it
         h.session.generate_reply(user_input="hi")
         for _ in range(200):
             await asyncio.sleep(0.01)
             s = h.session.current_speech
-            if s is not None and s.allow_interruptions is False or h.deps.end_reason:
+            if s is not None and s.allow_interruptions is False or h.deps.fault is not None:
                 break
         try:
             h.session.current_speech.interrupt()
@@ -343,8 +351,8 @@ def test_the_model_closing_reply_survives_a_barge_in(tmp_path):
             pass
     h.runner.run(third_and_barge_in())
     idle(h, 10)
-    last = [i for i in h.session.history.items if i.type == "message" and i.role == "assistant"][-1]
-    assert lines.MODEL_CLOSING in last.text_content and not last.interrupted and h.closed
+    last = [i for i in h.session.history.items if i.type == "message" and i.role == "assistant" and lines.FAULT_NO_TEAM in i.text_content][-1]  # no humans flag
+    assert not last.interrupted and not h.closed
 
 
 def test_the_console_knows_every_end_reason():
@@ -514,15 +522,15 @@ def test_caller_left_is_the_caller_leaving_for_the_naturalness_checks():
 
 # --- (f) the remaining assistant ends, a chat, and an act in flight when the caller hangs up
 
-def test_a_resume_that_failed_says_its_line_in_full_and_ends_as_agent_fault(tmp_path):
+def test_a_resume_that_failed_says_the_fault_line_in_full_and_never_ends(tmp_path):
     from synapse.workers.resume import ResumeFailed
     h = watched(harness(tmp_path, start=ResumeFailed))
     idle(h, 2)
-    assert said(h)[-1] == lines.RESUME_FAILED and h.said(lines.RESUME_FAILED).allow_interruptions is False
-    assert h.closed and h.deps.end_reason == "agent_fault"
+    assert said(h)[0] == lines.FAULT_NO_TEAM and h.said(lines.FAULT_NO_TEAM).allow_interruptions is False  # no humans flag
+    assert not h.closed and h.deps.end_reason == "" and h.deps.fault is not None
 
 
-def test_a_compaction_with_nobody_free_ends_as_agent_fault(tmp_path, monkeypatch):
+def test_a_compaction_with_nobody_free_goes_to_a_person_and_never_ends(tmp_path, monkeypatch):
     from livekit.agents import APIConnectOptions
     from synapse.workers import compaction
     from test_compaction import LINE, long_call, talk
@@ -533,9 +541,11 @@ def test_a_compaction_with_nobody_free_ends_as_agent_fault(tmp_path, monkeypatch
     async def nobody(*a):
         raise RuntimeError("no route")
     h.deps.client.escalate = nobody
+    from synapse.workers.human import StaffOnCall
+    h.deps.staff = StaffOnCall()  # the humans flag: a colleague can come
     h.fake.overflow = 1
     talk(h, LINE.format(n=4))
-    assert h.assistant_texts()[-1] == lines.MODEL_CLOSING and h.deps.end_reason == "agent_fault"
+    assert lines.FAULT_HANDOFF in h.assistant_texts() and h.deps.end_reason == "" and h.deps.fault is not None
 
 
 def test_a_chat_the_assistant_ends_ends_the_job_with_its_reason(monkeypatch):

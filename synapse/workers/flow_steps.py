@@ -13,6 +13,7 @@ from synapse.workers.base import SynapseAgent, resolve
 from synapse.workers.closing import end
 from synapse.workers.common import guard_kind, guard_rules, guard_turn, record_dropped
 from synapse.workers.common import guard_kind, screen
+from synapse.workers.human import start_fault_handoff
 from synapse.workers.flow_engine import PositionView
 
 log = logging.getLogger(__name__)
@@ -177,9 +178,9 @@ class StepRealiser:
             if (self.engine.view.step, self.engine.view.seq) != (view.step, view.seq):
                 return True  # call-state took the answer; only realising the next step failed (logged)
             self._ask = ask  # the step keeps the caller's turns: a collect answer never reaches the model
-            if ask.get("failed"):  # twice: call-state cannot take the answer; the call ends as a second flow hold does
+            if ask.get("failed"):  # twice: call-state cannot take the answer; the call goes to a person as a second flow hold does
                 ask["ended"] = True
-                end(ask["session"], "agent_fault", lines.MODEL_CLOSING)
+                start_fault_handoff(ask["session"].userdata, ask["session"])
                 return True
             ask["failed"] = True
             await ask["session"].say(lines.MODEL_TROUBLE)  # "...or say that again": the repeat comes back here

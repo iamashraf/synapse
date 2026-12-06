@@ -815,9 +815,10 @@ async def report_caller_joined(client, sid) -> bool:
     return False
 
 
-async def retry_first_report(client, shutdown, pause: float = 2.0, tries: int = 3) -> None:
+async def retry_first_report(client, on_fail, pause: float = 2.0, tries: int = 3) -> None:
     """The first report failed: without it the call cannot verify and is reaped after 600 s. Try again every `pause` seconds,
-    then end the call (the shutdown reports /closed). Each try reports the newest participant sid, so a rejoin meanwhile is covered."""
+    then call `on_fail` (agent.py hands the call to a person; it never ends it). Each try reports the newest participant sid,
+    so a rejoin meanwhile is covered."""
     for _ in range(tries):
         await asyncio.sleep(pause)
         try:
@@ -825,8 +826,8 @@ async def retry_first_report(client, shutdown, pause: float = 2.0, tries: int = 
             return
         except Exception:
             pass
-    log.error("call_id=%s event=first_report_failed tries=%d action=shutdown", client.call_id, tries + 2)
-    shutdown("caller join not recorded")
+    log.error("call_id=%s event=first_report_failed tries=%d action=handoff", client.call_id, tries + 2)
+    on_fail()
 
 
 def guard_turn(message, call_id: str | None = None) -> bool:

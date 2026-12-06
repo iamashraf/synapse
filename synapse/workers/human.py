@@ -13,6 +13,9 @@ from .escalation_lines import DEAD_ENDS, NO_COLLEAGUE, UNAVAILABLE, escalation_l
 from .waiting import MODES, set_mode
 
 log = logging.getLogger(__name__)
+sleep = asyncio.sleep  # a name of this module, so a test can run the fault retries on a fake clock
+FAULT_TRIES = 3  # escalation attempts after a fault, the first included; then the caller is told and the call stays open
+FAULT_PAUSE = 5.0  # seconds before the second attempt; each later pause doubles
 
 
 def staff_audio_identity(p) -> str | None:
@@ -58,6 +61,21 @@ class StaffOnCall:
         return True
 
 
+def status_of(e: Exception) -> int:
+    """An HTTP error's status; anything else (a transport error, a timeout) counts as 500, the retryable kind."""
+    return getattr(getattr(e, "response", None), "status_code", 500)
+
+
+async def queued_now(deps) -> dict | None:
+    """After a failed escalate: call-state's answer when it did queue the caller (the request timed out after it), else None."""
+    try:
+        after = deps.pump.after if getattr(deps, "pump", None) is not None else 0
+        answer = await deps.client.directives(after, 0)
+    except Exception:
+        return None
+    return answer if answer.get("mode") == "waiting" else None
+
+
 async def relay_staff_media(client, identity: str, event: str, tries: int = 4, pause: float = 1.0) -> None:
     """Tell call-state (the repeat is a no-op there); a refusal (4xx) is final, anything else is retried a few times."""
     for i in range(tries):
@@ -65,7 +83,7 @@ async def relay_staff_media(client, identity: str, event: str, tries: int = 4, p
             await client.staff_media(identity, event)
             return
         except Exception as e:
-            code = getattr(getattr(e, "response", None), "status_code", 500)
+            code = status_of(e)
             if 400 <= code < 500 or i == tries - 1:
                 log.warning("staff media relay (%s) not accepted: %s", event, type(e).__name__)
                 return
@@ -84,7 +102,11 @@ def human_only(agent) -> bool:
 
 async def end_call_no_colleague(deps, session) -> bool:
     """No person can take this call and the agent has nothing else to offer: say the fixed line and end through the step's
-    own `max_turns` edge (its `bye` end step; `timeout` is refused until the clock is due). False (nothing said) for any other step: that agent carries on, as before."""
+    own `max_turns` edge (its `bye` end step; `timeout` is refused until the clock is due). False (nothing said) for any other step: that agent carries on, as before.
+    A call handed over after a fault never ends here: the caller is told and the request is tried again (fault_again)."""
+    if getattr(deps, "fault", None) is not None:  # the queue gave up on a faulted call: the last line, no retry, no end
+        _spend(deps)
+        return fault_again(deps, session)
     engine = getattr(deps, "engine", None)
     if engine is None or not human_only(session.current_agent):
         return False
@@ -159,18 +181,102 @@ async def ask_for_person(deps, session, reason: str) -> None:
     try:
         gone = apply(await deps.client.escalate("caller_request", reason, None))
     except Exception as e:
-        log.warning("request_human failed: %s", type(e).__name__)
+        code = status_of(e)
+        log.warning("request_human failed: %s %s", type(e).__name__, code)
         # a timeout may have come after call-state queued the caller: ask it, so the caller is not told "I'll keep helping
         # you myself" and then "queued". A flow edge to a person with the flag off lands here too (no route): UNAVAILABLE.
-        try:
-            after = deps.pump.after if getattr(deps, "pump", None) is not None else 0
-            answer = await deps.client.directives(after, 0)
-            queued = answer.get("mode") == "waiting"
-        except Exception:
-            answer, queued = None, False
-        if queued:
+        answer = await queued_now(deps)
+        if answer is not None:
             gone = apply(answer)
+        elif only and not 400 <= code < 500:  # call-state unreachable on a person-only step: a fault, never an end (owner rule)
+            start_fault_handoff(deps, session)
         elif not await end_call_no_colleague(deps, session):
             session.say(UNAVAILABLE)
     if gone:
         await end_call_no_colleague(deps, session)
+
+
+class FaultHandoff:
+    """deps.fault: the assistant handed the call to a person after a fault. The attempt running or waiting; the count of
+    attempts is deps.fault_tries, kept when a person's hand-back clears the fault."""
+    def __init__(self):
+        self.retry, self.told = None, False
+
+
+def fault_line(deps) -> str:
+    """The first line of a fault handoff. Without the humans flag (no StaffOnCall) no colleague can come: never promised."""
+    return deps.lines.FAULT_HANDOFF if getattr(deps, "staff", None) is not None else deps.lines.FAULT_NO_TEAM
+
+
+def start_fault_handoff(deps, session, *, said: bool = False) -> None:
+    """A fault the assistant cannot carry on through (a broken flow, the model or speech failing, a resume that cannot read
+    the record): the call goes to a person and is never ended for it. Once per fault. The assistant stops acting first: the
+    flow engine halts, and the turn gate (waiting.gate), the model node (base.py) and the tasks drop everything from now on.
+    Then the existing escalation (trigger ai_flag, reason cannot_help) and fault_line (unless `said`: the caller heard it).
+    Without the humans flag nothing is queued: the line is honest, the call stays open, and silence (away.py) ends it.
+    Nothing here sets an end reason."""
+    if getattr(deps, "fault", None) is not None:
+        return
+    deps.fault = fault = FaultHandoff()
+    if (engine := getattr(deps, "engine", None)) is not None:
+        engine.halt()
+    if getattr(deps, "staff", None) is not None:  # before the line: a say that fails still queues the caller
+        fault.retry = asyncio.create_task(_fault_attempt(deps, session))  # held: the loop keeps only a weak reference
+    if not said:
+        session.say(fault_line(deps), allow_interruptions=False)
+
+
+def _spend(deps) -> None:
+    """Nobody can come (nobody free, outside hours, the cap, a refusal): no attempt changes that, so none is made."""
+    deps.fault_tries = max(getattr(deps, "fault_tries", 0), FAULT_TRIES)
+
+
+async def _fault_attempt(deps, session) -> None:
+    fault = deps.fault
+    deps.fault_tries = getattr(deps, "fault_tries", 0) + 1
+    try:
+        answer = await deps.client.escalate("ai_flag", "cannot_help", None)
+    except Exception as e:  # the type only
+        code = status_of(e)
+        log.warning("call %s: fault handoff attempt %d failed: %s %s", deps.call_id, deps.fault_tries, type(e).__name__, code)
+        answer = await queued_now(deps)  # a timeout may have come after call-state queued the caller
+        if answer is None:
+            fault.retry = None
+            if 400 <= code < 500:  # call-state refused: another try gets the same answer
+                _spend(deps)
+            fault_again(deps, session)  # unreachable (a transport error or a 5xx): tried again, a bounded number of times
+            return
+    fault.retry = None
+    if speak_answer(deps, session, answer, only=True) or ("eid" in answer and answer["eid"] is None):  # never "I'll keep helping"
+        _spend(deps)  # nobody free, outside hours or the cap (ADR 0097): never retried, never asked around
+        fault_again(deps, session)
+
+
+async def _fault_later(deps, session, pause: float) -> None:
+    await sleep(pause)
+    if not deps.ended.is_set() and deps.fault is not None:
+        await _fault_attempt(deps, session)
+
+
+def fault_again(deps, session) -> bool:
+    """No person is coming to a faulted call yet. Call-state unreachable: say so and try again after a pause, FAULT_TRIES
+    attempts in all. Nobody can come (spent): the last line, once. The call stays open either way. True: the caller was told,
+    or is about to be (an attempt is already running or waiting), so the pump says nothing more."""
+    fault = deps.fault
+    if fault.retry is not None and not fault.retry.done():
+        return True
+    tries = getattr(deps, "fault_tries", 0)
+    if tries >= FAULT_TRIES:
+        if not fault.told:
+            fault.told = True
+            session.say(deps.lines.FAULT_GAVE_UP)
+        return True
+    session.say(deps.lines.FAULT_RETRY)
+    fault.retry = asyncio.create_task(_fault_later(deps, session, FAULT_PAUSE * 2 ** max(tries - 1, 0)))
+    return True
+
+
+def fault_pending(deps) -> bool:
+    """An attempt to reach a person is running or waiting for its pause."""
+    fault = getattr(deps, "fault", None)
+    return fault is not None and fault.retry is not None and not fault.retry.done()

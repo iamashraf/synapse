@@ -87,14 +87,14 @@ def test_mismatch_holds_step_speaks_model_trouble_and_logs_hold_code(clock, capl
     asyncio.run(go())
 
 
-def test_second_mismatch_ends_the_call(clock):
+def test_second_mismatch_hands_the_call_to_a_person(clock):
     async def go():
         e, c, r, _ = lg(events=[d("lost_card", seq=1, path=P(("lost_card", "timeout"))),
                                d("front", seq=2, path=P(("front", "timeout")))])
         await e.start()
         await e.deliver("timeout")
         await e.deliver("timeout")
-        assert e.session.said == [lines.MODEL_TROUBLE, lines.MODEL_CLOSING] and e.session.shut == [{"drain": True}]
+        assert e.session.said[:2] == [lines.MODEL_TROUBLE, lines.FAULT_HANDOFF] and e.session.shut == []  # never ended for a fault
         await e.aclose()
     asyncio.run(go())
 
@@ -461,7 +461,7 @@ def test_a_flow_hold_that_fails_leaves_the_call_going(clock, kind, result):
 
 
 @pytest.mark.parametrize("kind", ["direct", "langgraph"])
-def test_second_hold_sends_hold_limit_then_ends(clock, kind):
+def test_second_hold_sends_hold_limit_then_hands_over(clock, kind):
     async def go():
         c = HoldClient()
         e = _engine(kind, c)
@@ -477,7 +477,7 @@ def test_second_hold_sends_hold_limit_then_ends(clock, kind):
         c.flow_hold = spy
         await e.hold("graph_mismatch")
         await e.hold("graph_mismatch")
-        assert order[-2:] == [("hold", "hold_limit"), ("say", lines.MODEL_CLOSING)] and e.session.shut == [{"drain": True}]
+        assert order[-2:] == [("hold", "hold_limit"), ("say", lines.FAULT_HANDOFF)] and e.session.shut == []
         await e.aclose()
     asyncio.run(go())
 

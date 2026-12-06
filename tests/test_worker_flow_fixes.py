@@ -78,8 +78,8 @@ def refused_log(name, args, caplog):
 
 
 def test_refused_tool_log_has_no_arguments(caplog):
-    msg = refused_log("freeze_everything", '{"pin": "4821"}', caplog)
-    assert "freeze_everything" in msg and "4821" not in msg and "pin" not in msg
+    msg = refused_log("list_cards", '{"pin": "4821"}', caplog)  # a built-in name leaves; a made-up one is "unknown" (below)
+    assert "list_cards" in msg and "4821" not in msg and "pin" not in msg
 
 
 @pytest.mark.parametrize("name", ["4821 my pin is", "x" * 41, "Tool-Name", "a b", "é"])

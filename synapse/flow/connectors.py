@@ -18,11 +18,16 @@ class ConnectorExportError(Exception):
     pass
 
 
-def registered_names(path: str | Path) -> frozenset[str]:
+def exported(path: str | Path) -> dict[str, str]:
+    """Each connector tool's name and state, in any state."""
     try:
-        return frozenset(t["name"] for t in json.loads(Path(path).read_text())["tools"])
+        return {t["name"]: t["state"] for t in json.loads(Path(path).read_text())["tools"]}
     except (OSError, ValueError, LookupError, TypeError) as e:
         raise ConnectorExportError(f"tools export {path} is unreadable: {type(e).__name__}") from e
+
+
+def registered_names(path: str | Path) -> frozenset[str]:
+    return frozenset(exported(path))
 
 
 def publish_catalogue(base: Catalogue = DEFAULT, env: Mapping = os.environ, *, required: bool = True) -> Catalogue:

@@ -1,4 +1,5 @@
 """GET /api/catalogue: derived from the loader and validator, never hand-copied."""
+import json
 import typing
 
 from console_fixtures import Env
@@ -22,7 +23,33 @@ def test_shape_is_the_contract(tmp_path):
         for f in t["fields"]:
             assert {"name", "kind", "required"} <= set(f) and f["kind"] in {"string", "int", "bool", "enum", "list", "map"}
     assert {"id", "label", "tools", "prompt_version"} == set(c["agents"][0])
-    assert {"name", "label", "state_changing"} == set(c["tools"][0])
+    assert {"name", "label", "state_changing", "kind", "side_effect", "state"} == set(c["tools"][0])
+
+
+def test_connector_tools_listed_with_kind_and_state(tmp_path, monkeypatch):
+    f = tmp_path / "tools-export.json"
+    f.write_text(json.dumps({"exported_at": 0, "tools": [
+        {"name": "weather_now", "connector": "weather", "state": "canary"},
+        {"name": "bd11_lookup_1", "connector": "weather", "state": "active"},  # a legacy name no step can list
+        {"name": "list_cards", "connector": "weather", "state": "active"}]}))  # never shadows a built-in
+    monkeypatch.setenv("TOOLS_EXPORT", str(f))
+    _, c = catalogue(tmp_path)
+    tools = {t["name"]: t for t in c["tools"]}
+    assert tools["weather_now"] == {"name": "weather_now", "label": "Weather now", "kind": "connector", "side_effect": "read",
+                                    "state": "canary", "state_changing": False}
+    assert tools["list_cards"] == {"name": "list_cards", "label": "List cards", "kind": "lookup", "side_effect": "read",
+                                   "state": "active", "state_changing": False}
+    assert tools["request_freeze"]["kind"] == "bank_action" and tools["request_freeze"]["side_effect"] == "write"
+    assert "bd11_lookup_1" not in tools and [t["name"] for t in c["tools"]] == sorted(tools)
+    assert "weather_now" not in {n for a in c["agents"] for n in a["tools"]}
+
+
+def test_no_or_unreadable_export_lists_no_connector_tools(tmp_path, monkeypatch):
+    monkeypatch.delenv("TOOLS_EXPORT", raising=False)
+    env, c = catalogue(tmp_path)
+    assert {t["kind"] for t in c["tools"]} != set() and "connector" not in {t["kind"] for t in c["tools"]}
+    monkeypatch.setenv("TOOLS_EXPORT", str(tmp_path / "missing.json"))
+    assert "connector" not in {t["kind"] for t in env.sup.get("/api/catalogue").json()["tools"]}
 
 
 def test_every_step_type_the_loader_accepts_is_listed(tmp_path):

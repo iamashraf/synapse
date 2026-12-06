@@ -27,8 +27,8 @@ GROUNDING = {"seq": 3, "status": "answered", "gate_score": 0.82,
              "sources": [{"passage_id": "p-1", "document": "Card fees", "heading_path": "Cards > Lost", "effective_date": "2026-01-01"}]}
 
 
-def env_with(tmp_path, decisions=DECISIONS, truncated=False):
-    env = calls_env(tmp_path)
+def env_with(tmp_path, decisions=DECISIONS, truncated=False, **kw):
+    env = calls_env(tmp_path, **kw)
     env.cs.start()
     env.cs.calls[CALL].update(transcript=TRANSCRIPT, turns=[TIMING], grounding=[GROUNDING],
                               path=[{"step": "lost_card", "event": "handoff", "at": "2026-12-01T10:00:12Z"}])
@@ -183,3 +183,61 @@ def test_a_hold_shows(tmp_path):  # call-state sends only hold and away flow row
     flow = [{"at": "2026-12-01T10:00:03Z", "action": "flow", "outcome": "hold", "reason": "hold_limit"}]
     first = get(env_with(tmp_path, decisions=flow))["turns"][0]
     assert [(d["action"], d["outcome"], d["reason"]) for d in first["decisions"]] == [("flow", "hold", "hold_limit")]
+
+
+def wrow(action="tools.call", outcome="success", reason="tool_ok", ts="2026-12-01T10:00:18.250000Z", call_id=CALL, resource="tool:crm_lookup",
+         actor="worker"):
+    """A worker audit row as the tools audit file holds it (the chain reader yields the same fields, its resource apart)."""
+    return {"ts": ts, "actor": actor, "action": action, "outcome": outcome, "reason": reason, "call_id": call_id, "resource": resource}
+
+
+WORKER = [wrow(), wrow("flow.engine", reason="engine_langgraph", ts="2026-12-01T10:00:01Z", resource=None),
+          wrow("turn.model", "error", "first_token_deadline", ts="2026-12-01T10:00:05.900000Z", resource="agent:front_door"),
+          wrow("tools.call", "refused", "tool_cap", ts="2026-12-01T10:00:25Z", resource="tool:*"),
+          wrow("flow.graph", "error", "graph_failed", ts="2026-12-01T10:00:26Z", resource=None),
+          wrow(call_id="b" * 32, reason=PIN), wrow(actor="7", reason=PIN), wrow("console.thing", reason=PIN)]
+
+
+def env_with_worker(tmp_path, rows=WORKER, **tools):
+    from synapse.console.tools_api import ToolsConfig
+    audit = tmp_path / "tools-audit.jsonl"
+    audit.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return env_with(tmp_path, tools=ToolsConfig(audit_files=(audit,), **tools))
+
+
+def test_worker_rows_sit_beside_the_decisions_of_their_turn(tmp_path):
+    body = get(env_with_worker(tmp_path))
+    assert body["worker"] == "ok" and body["engine"] == "langgraph"
+    first, second, after = body["turns"]
+    # 10:00:05.9 is in the answer's own second: it led to that answer
+    assert first["worker"] == [{"at": "2026-12-01T10:00:05.900000Z", "action": "turn.model", "outcome": "error",
+                                "reason": "first_token_deadline", "tool": None}]
+    assert second["worker"] == [{"at": "2026-12-01T10:00:18.250000Z", "action": "tools.call", "outcome": "success",
+                                 "reason": "tool_ok", "tool": "crm_lookup"}]
+    assert [(w["action"], w["tool"]) for w in after["worker"]] == [("tools.call", None), ("flow.graph", None)]  # tool:* names none
+    assert PIN not in json.dumps(body)  # another call's, a staff member's and an unknown action's rows never show
+
+
+def test_a_broken_worker_chain_shows_no_chain_row_and_says_so(tmp_path, monkeypatch):
+    from synapse.console import explain_api
+    from synapse.console.errors import ApiError
+
+    def broken(*_a):
+        yield "tool:x", wrow(ts="2026-12-01T10:00:02Z")
+        raise ApiError(503, "audit_chain_broken", "x")
+    monkeypatch.setattr(explain_api, "_chain_iter", broken)
+    body = get(env_with_worker(tmp_path, [wrow()], audit_chain=(tmp_path / "chain", tmp_path / "keys")))
+    assert body["worker"] == "unavailable" and [w["at"] for t in body["turns"] for w in t["worker"]] == ["2026-12-01T10:00:18.250000Z"]
+
+
+def test_chain_rows_count_and_too_many_rows_are_cut(tmp_path, monkeypatch):
+    from synapse.console import explain_api
+    monkeypatch.setattr(explain_api, "_chain_iter", lambda *a: iter([("tool:x", wrow(ts="2026-12-01T10:00:02Z"))]))
+    body = get(env_with_worker(tmp_path, [wrow()] * explain_api.WORKER_MAX, audit_chain=(tmp_path / "chain", tmp_path / "keys")))
+    assert body["worker"] == "truncated" and sum(len(t["worker"]) for t in body["turns"]) == explain_api.WORKER_MAX
+    assert body["turns"][0]["worker"][0]["tool"] == "x"  # the oldest kept: the chain's row
+
+
+def test_no_worker_trail_is_off_and_no_engine(tmp_path):
+    body = get(env_with(tmp_path))
+    assert body["worker"] == "off" and body["engine"] is None and all(t["worker"] == [] for t in body["turns"])

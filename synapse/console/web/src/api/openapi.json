@@ -685,6 +685,21 @@
             "title": "Decisions",
             "type": "string"
           },
+          "engine": {
+            "anyOf": [
+              {
+                "enum": [
+                  "direct",
+                  "langgraph"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine"
+          },
           "memory": {
             "anyOf": [
               {
@@ -701,12 +716,23 @@
             },
             "title": "Turns",
             "type": "array"
+          },
+          "worker": {
+            "enum": [
+              "ok",
+              "truncated",
+              "unavailable",
+              "off"
+            ],
+            "title": "Worker",
+            "type": "string"
           }
         },
         "required": [
           "call_id",
           "turns",
-          "decisions"
+          "decisions",
+          "worker"
         ],
         "title": "CallExplain",
         "type": "object"
@@ -1734,6 +1760,13 @@
                 "type": "null"
               }
             ]
+          },
+          "worker": {
+            "items": {
+              "$ref": "#/components/schemas/WorkerEvent"
+            },
+            "title": "Worker",
+            "type": "array"
           }
         },
         "required": [
@@ -1741,6 +1774,7 @@
           "prompt",
           "steps",
           "decisions",
+          "worker",
           "grounding",
           "timing"
         ],
@@ -5069,6 +5103,69 @@
         "title": "Windows",
         "type": "object"
       },
+      "WorkerEvent": {
+        "properties": {
+          "action": {
+            "enum": [
+              "tools.call",
+              "turn.model",
+              "turn.output",
+              "turn.context",
+              "flow.graph"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "outcome": {
+            "enum": [
+              "success",
+              "refused",
+              "error"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool"
+          }
+        },
+        "required": [
+          "action",
+          "outcome"
+        ],
+        "title": "WorkerEvent",
+        "type": "object"
+      },
       "WorstTurn": {
         "properties": {
           "agent": {
@@ -6588,7 +6685,7 @@
     },
     "/api/calls/{call_id}/explain": {
       "get": {
-        "description": "Per agent turn of one call: prompt pin, flow steps, decisions with reasons and guard rules, grounding, timings.",
+        "description": "Per agent turn of one call: prompt pin, flow steps, decisions with reasons and guard rules, the worker's tool\noutcomes and faults, grounding, timings, and the flow engine that ran the call.",
         "operationId": "call_explain_api_calls__call_id__explain_get",
         "parameters": [
           {

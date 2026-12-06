@@ -199,7 +199,7 @@ class _GuardStream(llm.LLMStream):
             if c.name not in self._allowed:
                 name = _tool_label(c.name)  # never the arguments, never free text
                 log.warning("tool %s is not in this step's list: refused", name)
-                # the only place that knows the tried name; the reason key exports once tracing lists it (O6)
+                # the only place that knows the tried name; the worker's span processor stamps the call on it
                 emit_span("tool.refused", {"synapse.tool.name": name, "synapse.tool.outcome": "refused", "synapse.tool.reason": "tool_not_in_step"})
                 c = FunctionToolCall(name=STEP_REFUSED_TOOL, arguments="{}", call_id=c.call_id)
             calls.append(c)

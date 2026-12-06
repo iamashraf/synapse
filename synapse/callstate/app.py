@@ -3509,12 +3509,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return True
 
     def end_call(call_id, detail):
-        if (call := calls.get(call_id)) and call["state"] != "ended":
+        with lock:  # the check and the end in one hold: a hang-up that wins is not counted as a start that failed
+            if not ((call := calls.get(call_id)) and call["state"] != "ended"):
+                return
             # the watcher's end: the caller left (the worker reports the same end as caller_left), or no agent came (expired)
             finish(call, "end", "caller_left" if detail == "caller left" else "expired", detail)
-            if detail == "no agent":
-                service.starts.no_agent(call_id)
-            call_ended(call_id)
+        if detail == "no agent":
+            service.starts.no_agent(call_id)
+        call_ended(call_id)  # after the lock is released: the engine takes it itself and runs its media hooks outside it
 
     def watcher_error(call_id, error_type):
         if call := calls.get(call_id):

@@ -215,6 +215,17 @@ def test_an_observer_end_that_loses_to_a_hang_up_leaves_no_end_intervention(tmp_
     assert (ivs, out["obs"].status_code) == ((1, 204) if reason == "observer_end" else (0, 409)), reason
 
 
+def test_a_no_agent_end_that_loses_to_a_hang_up_counts_no_failed_start(tmp_path, monkeypatch):
+    app = make_app(tmp_path)
+    call = mk(app)
+    cid, counted = call["call_id"], []
+    monkeypatch.setattr(app.state.watcher.starts, "no_agent", counted.append)
+    ended_by_racing(monkeypatch, app, lambda: app.state.watcher.end_call(cid, "no agent"),
+                    lambda: client(app).post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]}))
+    reason = app.state.calls[cid]["ended_reason"]
+    assert counted == ([cid] if reason == "expired" else []), reason
+
+
 def loop_stays_free(work):
     """A thread holds a lock; `work(reached, lock)` is a coroutine whose code takes that lock once it sets `reached`.
     True when the loop ran another task while the lock was still held, i.e. the lock was waited for off the loop."""

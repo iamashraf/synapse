@@ -121,8 +121,8 @@ export function Review({ manifest }: { manifest: Manifest | undefined }) {
             <p className="review-facts">
               {take.duration ? formatTime(take.duration) : 'length unknown'}, {(take.size / 1024 / 1024).toFixed(1)} MB, loudness {take.lufs === null ? 'not measured' : `${String(take.lufs)} LUFS`}, recorded {take.recordedAt.slice(0, 16).replace('T', ' ')}, spec {take.specCommit?.slice(0, 8) ?? 'unknown'}, sha256 {take.sha256.slice(0, 12)}
             </p>
-            <Player key={`${take.slug}/${String(take.take)}`} manifest={manifest ?? { inputs: '', areas: [], demos: [] }} demo={demo} startAt={null} tab="chapters" embedded />
-            <Decide key={`${take.slug}/${String(take.take)}`} take={take} checklist={state?.checklist ?? []} onSaved={load} />
+            <Player key={`player-${take.slug}/${String(take.take)}`} manifest={manifest ?? { inputs: '', areas: [], demos: [] }} demo={demo} startAt={null} tab="chapters" embedded />
+            <Decide key={`decide-${take.slug}/${String(take.take)}`} take={take} checklist={state?.checklist ?? []} onSaved={load} />
           </section>
 
           <aside className="review-guide" aria-label="Guide">

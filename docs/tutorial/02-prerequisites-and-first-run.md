@@ -42,5 +42,3 @@ STACK_DEMO=1 STACK_MTLS=1 scripts/stack.sh status
 - Rebuilds the `synapse-app` image only when its source changed.
 
 Next, trust the certificate authority: [3. Trust the CA and find the URLs](03-trust-the-ca-and-urls.md).
-
-Verified: rows 1 and 2.

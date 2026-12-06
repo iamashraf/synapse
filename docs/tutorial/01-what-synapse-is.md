@@ -32,6 +32,3 @@ The agent never acts on its own. Call-state decides whether a tool may run for t
 ## Where to go next
 
 - Run it: [2. Prerequisites and first run](02-prerequisites-and-first-run.md)
-- What works today: the [checklist](README.md#checklist)
-
-Verified: rows 1 to 5.

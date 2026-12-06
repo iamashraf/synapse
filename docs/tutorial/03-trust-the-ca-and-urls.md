@@ -36,7 +36,6 @@ Without the keychain, point one command at the file instead: `curl --cacert <rep
 - Open the console at the exact address above. It refuses other host names.
 - Call-state answers `403` on `/healthz` to anonymous callers. That means it is up and refusing, which is a pass.
 
-Verified: rows 2, 3 and 4.
 
 ## Console over HTTPS
 

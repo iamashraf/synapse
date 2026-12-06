@@ -3,7 +3,7 @@
 import { test, expect, CONSOLE, AGENT_AUDIO_INIT, saveAgentAudio } from './lib.mjs';
 import { statSync, writeFileSync } from 'node:fs';
 
-// Flaky (passed 1 of 3): retry at most twice, shorter wait. The result is recorded, never fatal for the run (see demos/capture-notes.md).
+// Flaky (passed 1 of 3): retry at most twice, shorter wait. The result is recorded, never fatal for the run. Check agent-audio.webm in a real case instead.
 test.describe.configure({ retries: 2 });
 test.afterEach(async ({ kase }, info) => { writeFileSync(`${kase.dir}/selftest-result.json`, JSON.stringify({ status: info.status, attempt: info.retry + 1 })); });
 

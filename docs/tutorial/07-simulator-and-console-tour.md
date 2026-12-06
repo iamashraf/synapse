@@ -61,5 +61,3 @@ The superuser's Privacy page erases one customer. Call-state deletes their memor
 - The customer id is typed twice: once in the form, once in the confirm dialog. It is never shown again.
 - It cannot be undone. A session may erase 3 times a minute.
 - The audit row keeps only a two-digit tail of the id.
-
-Verified: row 16. Rows 17 to 19 are unverified in a browser.

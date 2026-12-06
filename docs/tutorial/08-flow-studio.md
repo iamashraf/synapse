@@ -28,7 +28,6 @@ python -m synapse.flow bind lost_card lost_card_line@v005 \
 
 The earlier browser runs (D8a, D8b-ui) predate the role change, so they do not count.
 
-Verified: row 23. Rows 24 to 26 are unverified.
 
 ## Studio versions reach callers
 

@@ -45,5 +45,3 @@ Set `SYNAPSE_AGENT_IDENTITIES=on` in the environment of the compose command, the
 - `stack.sh down` and `reset` need `STACK_CONFIRM_DESTROY=1`. Both keep the Langfuse volumes.
 - Each image build reads its own `.containerignore` (`./.containerignore`, `deploy/tts/`, `deploy/livekit.Dockerfile.containerignore`) so models and `node_modules` stay out.
 - Remove old images by tag (`podman rmi synapse-app:pre-<sha>`). Never `prune`.
-
-Verified: rows 31 and 34. Rows 32, 33 and 35 are unverified.

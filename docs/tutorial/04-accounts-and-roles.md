@@ -45,5 +45,3 @@ podman exec synapse-console-1 python -m synapse.console users reset-password NAM
 ```
 
 Read the file, then delete it.
-
-Verified: row 21 (reset route gone). Rows 20 and 22 are unverified.

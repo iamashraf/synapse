@@ -88,3 +88,55 @@ def test_say_already_spoken_is_not_repeated_after_resume(clock):
         assert e.view.step == "pick"
         await e.aclose()
     asyncio.run(go())
+
+
+# --- FlowState is checked where call-state's view enters the graph
+
+def spy_graph(monkeypatch):
+    """Every aupdate_state and resume the compiled graph is given, recorded."""
+    from synapse.workers import flow_langgraph
+    seen, real = [], flow_langgraph.build
+
+    def build(*a, **kw):
+        g = real(*a, **kw)
+        update, invoke = g.aupdate_state, g.ainvoke
+
+        async def aupdate_state(cfg, values, **k):
+            seen.append(("update", values))
+            return await update(cfg, values, **k)
+
+        async def ainvoke(inp, cfg, **k):
+            if inp is not None:
+                seen.append(("resume", inp.resume))
+            return await invoke(inp, cfg, **k)
+        g.aupdate_state, g.ainvoke = aupdate_state, ainvoke
+        return g
+    monkeypatch.setattr(flow_langgraph, "build", build)
+    return seen
+
+
+@pytest.mark.parametrize("flow", [d("front", seq="3"), {**d("lost_card", seq=2), "step": "nowhere"}])
+def test_a_bad_view_is_refused_before_the_graph_state_is_set(clock, monkeypatch, flow):
+    from synapse.workers.flow_engine import FlowRefused
+    seen = spy_graph(monkeypatch)
+
+    async def go():
+        e, c, r, visited = lg(flow=flow)
+        with pytest.raises(FlowRefused) as refused:
+            await e.start()
+        assert refused.value.args[0] == "bad_state" and seen == [] and r.entered == []
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_resume_event_that_is_not_text_is_refused(clock, monkeypatch):
+    seen = spy_graph(monkeypatch)
+
+    async def go():
+        e, c, r, visited = lg()
+        await e.start()
+        assert seen[0][0] == "update"
+        await e.observed(d("lost_card", seq=1, effects_done=False, path=[{"step": "lost_card", "event": 5, "at": 1}]))
+        assert e.holds == 1 and [s for s in seen if s[0] == "resume"] == []
+        await e.aclose()
+    asyncio.run(go())

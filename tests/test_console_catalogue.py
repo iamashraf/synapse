@@ -70,6 +70,9 @@ def test_fields_and_events_come_from_the_models_and_tables(tmp_path):
         assert t["events"]["fixed"] == sorted(validate.EVENTS_BY_TYPE[kind])
         assert t["events"]["prefixes"] == list(validate.PREFIXES_BY_TYPE.get(kind, ()))
     assert by["agent"]["events"]["prefixes"] == ["handoff_", "confirm_"]
+    agent = {f["name"]: f for f in by["agent"]["fields"]}
+    assert list(agent) == ["lines", "agent", "tools", "entry_line", "max_turns", "timeout_s", "goal"]
+    assert agent["goal"] == {"name": "goal", "kind": "string", "required": False, "max": 200}
 
 
 def test_agents_tools_lines_limits(tmp_path):

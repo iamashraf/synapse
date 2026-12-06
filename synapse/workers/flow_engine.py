@@ -57,6 +57,7 @@ class PositionView:
     prompt_line: str | None = None  # collect: the question's line id
     tries: int = 1  # collect: asks in total
     options: tuple[tuple[str, tuple[str, ...]], ...] = ()  # collect: label -> phrases
+    goal: str = ""  # agent: the step's goal, shown to the agent as a note at step entry
     path: tuple[tuple[str, str], ...] = field(default=(), compare=False)  # the moves so far, oldest first: (destination step, event)
 
     @classmethod
@@ -73,6 +74,7 @@ class PositionView:
             "agent": node.get("agent"), "tools": tuple(node.get("tools") or ()), "entry_line": node.get("entry_line"),
             "line": node.get("line"), "required": bool(node.get("required")), "prompt_line": node.get("prompt_line"),
             "tries": node.get("tries", 1), "options": tuple((k, tuple(v)) for k, v in (node.get("options") or {}).items()),
+            "goal": node.get("goal") or "",
             "on": tuple((e["event"], e["to"]) for e in edges),
             "lines": tuple((e["event"], e["line"]) for e in edges if "line" in e)}
         return cls(flow=d["flow"], version=d["version"], sha256=d["sha256"], step=d["step"], type=d["type"],

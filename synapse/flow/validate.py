@@ -1,5 +1,6 @@
 """Flow validation. `validate_structure` checks the graph alone (no catalogue, no prompts); every issue is reported,
 not just the first. Pure: the document is never changed."""
+import re
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +9,7 @@ from synapse import specialists
 from synapse.flow.catalogue import DEFAULT, RESERVED, Catalogue
 from synapse.flow.model import MAX_EVENTS, ActionStep, AgentStep, CollectStep, ConfirmStep, EndStep, FlowDoc, ReviewStep, Step
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
+from synapse.studio.blocks.common import check_text
 from synapse.studio.catalogue import FRONT_DOOR_NAMES, PLANNED
 
 # Names a step may never list as a connector tool, even in load mode: built-ins (a studio catalogue may leave one out),
@@ -176,6 +178,7 @@ def validate_policy(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Pat
                 add("kind_unsupported", sid, "collect kind verification is not available yet")
         elif isinstance(step, AgentStep):
             _agent_policy(doc, cat, sid, step, add, prompts, prompts_root)
+            _goal_policy(cat, sid, step, add)
         elif isinstance(step, ConfirmStep):
             _confirm_policy(doc, cat, sid, step, add)
         elif isinstance(step, ReviewStep):
@@ -233,6 +236,20 @@ def _agent_policy(doc, cat, sid, step, add, prompts, prompts_root) -> None:
                 add("handoff_to_self", sid, f"{event} hands off to the same agent")
             elif not isinstance(dest, AgentStep) or dest.agent != to:
                 add("handoff_target_wrong_agent", sid, f"{event} must lead to an agent step for {to}")
+
+
+def _goal_policy(cat, sid, step, add) -> None:
+    """The goal is text the model sees: one bounded line that names no tool the step does not grant. The tool-word check
+    reads the catalogue itself, so it holds even when Studio's tool names were never registered."""
+    # a handoff edge grants transfer at run time (workers.base _step_tools)
+    granted = frozenset(step.tools) | ({"transfer"} if any(e.startswith("handoff_") and e != "handoff_human" for e in step.on) else set())
+    for issue in check_text(step.goal, f"{sid}.goal", allowed_tools=granted, max_len=200):
+        add("goal_invalid", sid, f"goal: {issue.message}")
+    if step.goal and not step.goal.strip():
+        add("goal_invalid", sid, "goal: text is only whitespace")
+    tools = {t.name for t in cat.tools} | set(cat.connectors or ()) | RESERVED
+    for word in sorted(set(re.findall(r"[a-z_]+", step.goal.lower())) & tools - granted):
+        add("goal_names_tool", sid, f"goal names {word}, which this step does not grant")
 
 
 def _confirm_policy(doc, cat, sid, step, add) -> None:

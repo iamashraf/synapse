@@ -1057,6 +1057,54 @@
         "title": "CheckOut",
         "type": "object"
       },
+      "Checks": {
+        "properties": {
+          "advice": {
+            "enum": [
+              "pass",
+              "fail",
+              "not_run"
+            ],
+            "title": "Advice",
+            "type": "string"
+          },
+          "citation": {
+            "enum": [
+              "pass",
+              "fail",
+              "not_run"
+            ],
+            "title": "Citation",
+            "type": "string"
+          },
+          "currency": {
+            "enum": [
+              "pass",
+              "fail",
+              "not_run"
+            ],
+            "title": "Currency",
+            "type": "string"
+          },
+          "figures": {
+            "enum": [
+              "pass",
+              "fail",
+              "not_run"
+            ],
+            "title": "Figures",
+            "type": "string"
+          }
+        },
+        "required": [
+          "citation",
+          "figures",
+          "advice",
+          "currency"
+        ],
+        "title": "Checks",
+        "type": "object"
+      },
       "Claim": {
         "additionalProperties": false,
         "properties": {
@@ -2098,6 +2146,16 @@
       },
       "Grounding": {
         "properties": {
+          "checks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Checks"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "gate_score": {
             "anyOf": [
               {

@@ -20,7 +20,8 @@ const body = (rest: object = {}) => ({
     { seq: 3, at: '2026-12-01T10:00:20Z', prompt: pin, timing,
       steps: [{ step: 'lost_card', event: 'handoff', at: '2026-12-01T10:00:12Z' }],
       decisions: [{ at: '2026-12-01T10:00:15Z', action: 'guard_flag', outcome: 'allowed', reason: 'guard lock engaged', rules: ['prompt_injection'], step: null, policy_sha256: 'c'.repeat(64) }],
-      grounding: { status: 'answered', gate_score: 0.82, sources: [{ document: 'Card help', heading_path: 'Lost or stolen', effective_date: '2026-01-01' }] } },
+      grounding: { status: 'answered', gate_score: 0.82, sources: [{ document: 'Card help', heading_path: 'Lost or stolen', effective_date: '2026-01-01' }],
+        checks: { citation: 'pass', figures: 'fail', advice: 'pass', currency: 'not_run' } } },
     { seq: null, at: null, prompt: pin, steps: [], grounding: null, timing: null,
       decisions: [{ at: '2026-12-01T10:00:30Z', action: 'freeze_card', outcome: 'allowed', reason: null, rules: [], step: null, policy_sha256: null }] },
   ],
@@ -69,6 +70,9 @@ describe('explain panel', () => {
     expect(within(decision).getByText('Guard rules: Prompt injection', { exact: false })).toBeTruthy();
     expect(within(section('Knowledge used')).getByText('Answered from the knowledge base, gate score 0.82')).toBeTruthy();
     expect(within(section('Knowledge used')).getByText('Card help')).toBeTruthy();
+    expect(within(section('Knowledge used')).getByText('Citation check: pass')).toBeTruthy();
+    expect(within(section('Knowledge used')).getByText('Figures check: fail')).toBeTruthy();
+    expect(within(section('Knowledge used')).getByText('Currency check: not run')).toBeTruthy();
     expect(within(section('Timings')).getByText('0.80 + 0.40 s')).toBeTruthy();
     expect(within(section('Timings')).getByText('End-of-turn wait').nextSibling?.textContent).toBe('0.60 s');
     expect(within(section('Timings')).getByText('Turn decision to first audio').nextSibling?.textContent).toBe('1.20 s');

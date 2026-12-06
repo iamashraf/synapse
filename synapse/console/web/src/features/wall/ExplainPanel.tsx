@@ -31,6 +31,7 @@ function Section({ title, children }: { readonly title: string; readonly childre
   );
 }
 
+const CHECKS = ['citation', 'figures', 'advice', 'currency'] as const;
 const NotRecorded = () => <p className="sm muted">{m.notRecorded}</p>;
 
 /** The badge: a guard row by its reason, never "Allowed"; a refusal, a hold and the guard in the warning tone. */
@@ -89,6 +90,14 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
             {grounding.sources.length > 0 && (
               <ul className="detail-list">
                 {grounding.sources.map((s, i) => <li key={i}><span>{s.document}</span><span className="sm muted">{s.headingPath}</span>{s.effectiveDate !== null && <span className="xs mono muted">{s.effectiveDate}</span>}</li>)}
+              </ul>
+            )}
+            {grounding.checks !== null && (
+              <ul className="detail-list" aria-label={m.checksLabel}>
+                {CHECKS.map((k) => {
+                  const v = grounding.checks?.[k] ?? 'not_run';
+                  return <li key={k}><span>{m.check(m.checks[k], m.verdicts[v])}</span></li>;
+                })}
               </ul>
             )}
           </div>

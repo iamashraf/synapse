@@ -52,10 +52,21 @@ class PromptPin(BaseModel):
     flow: FlowPin = None
 
 
+Verdict = Literal["pass", "fail", "not_run"]
+
+
+class Checks(BaseModel):
+    citation: Verdict
+    figures: Verdict
+    advice: Verdict
+    currency: Verdict
+
+
 class Grounding(BaseModel):
     status: Literal["answered", "refused_below_floor"]
     gate_score: float | None = Field(None, ge=0, le=1)
     sources: list[Source] = Field(max_length=6)
+    checks: Checks | None = None  # the knowledge worker's output checks; null on a line from before they were sent
 
 
 class ExplainTurn(BaseModel):
@@ -103,7 +114,7 @@ def assemble(call_id: str, src: dict) -> dict:
     rows = [r for r in (found or {}).get("items") or [] if isinstance(r, dict) and r.get("action") in EXPLAIN_ACTIONS]
     by_turn, steps = _group(rows, ends), _group(call.get("path") or [], ends)
     timings = {t.get("seq"): t for t in call.get("turns") or []}
-    grounding = {g.get("seq"): {k: g.get(k) for k in ("status", "gate_score", "sources")} for g in call.get("grounding") or []}
+    grounding = {g.get("seq"): {k: g.get(k) for k in ("status", "gate_score", "sources", "checks")} for g in call.get("grounding") or []}
     turns, pin = [], None
     for i, group in enumerate(by_turn):
         seq = answers[i]["seq"] if i < len(answers) else None

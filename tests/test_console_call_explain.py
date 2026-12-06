@@ -68,7 +68,7 @@ def test_each_agent_turn_gets_what_led_up_to_it(tmp_path):
     assert second["steps"] == [{"step": "lost_card", "event": "handoff", "at": "2026-12-01T10:00:12Z"}]
     assert first["timing"] is None and second["timing"] == TIMING
     assert first["grounding"] is None
-    assert second["grounding"] == {"status": "answered", "gate_score": 0.82,
+    assert second["grounding"] == {"status": "answered", "gate_score": 0.82, "checks": None,
                                    "sources": [{"document": "Card fees", "heading_path": "Cards > Lost", "effective_date": "2026-01-01"}]}
 
 
@@ -163,6 +163,14 @@ def test_a_refused_join_keeps_the_pin(tmp_path):
     refused = {"at": "2026-12-01T10:00:12Z", "action": "joined", "outcome": "refused", "reason": "tier too low"}
     first, second = get(env_with(tmp_path, decisions=[DECISIONS[0], refused]))["turns"]
     assert second["prompt"] == first["prompt"] and second["decisions"][0]["outcome"] == "refused"
+
+
+def test_grounding_carries_the_check_verdicts_and_an_old_line_has_none(tmp_path):
+    checks = {"citation": "pass", "figures": "fail", "advice": "pass", "currency": "not_run"}
+    env = env_with(tmp_path)
+    env.cs.calls[CALL]["grounding"] = [{**GROUNDING, "seq": 1, "checks": checks}, GROUNDING]
+    first, second, _ = get(env)["turns"]
+    assert first["grounding"]["checks"] == checks and second["grounding"]["checks"] is None
 
 
 def test_a_hold_shows(tmp_path):  # call-state sends only hold and away flow rows (callstate/explain.py)

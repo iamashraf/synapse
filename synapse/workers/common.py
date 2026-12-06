@@ -407,11 +407,12 @@ class CallStateClient:
         body = {"who": who, "text": text[:2000], "seq": seq, "final": final, "channel": origin or self.origin,
                 **({"grounding": grounding} if grounding else {}), **({"timings": timings} if timings else {})}
         live = {**({"seg": seg} if seg else {}), **({"truncated": True} if truncated else {}), **({"cue": True} if cue else {})}
+        older = {**body, "grounding": {k: v for k, v in grounding.items() if k != "checks"}} if grounding and "checks" in grounding else body
         try:  # with seg and truncated, the line, its cut and its partial's end are one write
             r = await self._http.post(f"/calls/{self.call_id}/transcript", json={**body, **live}, headers=self._sid())
-            if r.status_code == 422 and live:  # a call-state from before these fields (a rolling deploy): the line without them
+            if r.status_code == 422 and (live or older is not body):  # a call-state from before these fields (a rolling deploy): the line without them
                 log.warning("call_id=%s event=transcript_fields_refused status=422", self.call_id)
-                r = await self._http.post(f"/calls/{self.call_id}/transcript", json=body, headers=self._sid())
+                r = await self._http.post(f"/calls/{self.call_id}/transcript", json=older, headers=self._sid())
                 if r.status_code == 204 and truncated:
                     await self.transcript_cut(who)
         except Exception as e:

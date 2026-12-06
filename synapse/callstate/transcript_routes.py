@@ -24,12 +24,25 @@ class Source(BaseModel):
     effective_date: str | None = Field(None, max_length=10)
 
 
+Verdict = Literal["pass", "fail", "not_run"]
+
+
+class Checks(BaseModel):
+    """The knowledge worker's output checks on the reply (workers/knowledge.py checks_for): verdicts only."""
+    model_config = ConfigDict(extra="forbid")
+    citation: Verdict
+    figures: Verdict
+    advice: Verdict
+    currency: Verdict
+
+
 class Grounding(BaseModel):
     """What backed an agent's reply (workers/knowledge.py): the sources it cited, or that it refused for want of any."""
     model_config = ConfigDict(extra="forbid")
     status: Literal["answered", "refused_below_floor"]
     gate_score: float | None = Field(None, ge=0, le=1)
     sources: list[Source] = Field(default_factory=list, max_length=6)
+    checks: Checks | None = None  # absent from a worker before the checks rode the grounding
 
 
 SEG = r"^[a-z]{1,16}$"  # letters only: the console masks digit runs in any field it does not know

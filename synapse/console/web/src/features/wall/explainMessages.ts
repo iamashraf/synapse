@@ -68,6 +68,10 @@ export const explainMessages = {
     answered: (score: string | null) => (score === null ? 'Answered from the knowledge base' : `Answered from the knowledge base, gate score ${score}`),
     refused_below_floor: (score: string | null) => (score === null ? 'Declined: no passage was close enough' : `Declined: no passage was close enough, gate score ${score}`),
   },
+  checksLabel: 'Answer checks',
+  checks: { citation: 'Citation check', figures: 'Figures check', advice: 'Advice check', currency: 'Currency check' },
+  verdicts: { pass: 'pass', fail: 'fail', not_run: 'not run' },
+  check: (name: string, verdict: string) => `${name}: ${verdict}`,
   timings: {
     endOfTurn: 'End-of-turn wait',
     firstAudio: 'Turn decision to first audio',

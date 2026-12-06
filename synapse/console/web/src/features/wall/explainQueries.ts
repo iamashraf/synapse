@@ -13,7 +13,9 @@ const decision = object({
 });
 const prompt = object({ agent: nullable(str), version: nullable(str), sha256: nullable(str), flow: nullable(str) });
 const source = object({ document: str, headingPath: field('heading_path', str), effectiveDate: field('effective_date', nullable(str)) });
-const grounding = object({ status: literal('answered', 'refused_below_floor'), gateScore: field('gate_score', nullable(num)), sources: arrayOf(source) });
+const verdict = literal('pass', 'fail', 'not_run');
+const checks = object({ citation: verdict, figures: verdict, advice: verdict, currency: verdict });
+const grounding = object({ status: literal('answered', 'refused_below_floor'), gateScore: field('gate_score', nullable(num)), sources: arrayOf(source), checks: nullable(checks) });
 const step = object({ step: nullable(str), event: nullable(str), at: nullable(str) });
 const turn = object({
   seq: nullable(num),

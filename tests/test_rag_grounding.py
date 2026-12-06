@@ -25,12 +25,14 @@ def test_grounded_answer_yields_grounding_with_cited_ids_and_gate_score(tmp_path
     assert g["status"] == "answered" and g["gate_score"] == 0.9
     assert [s["passage_id"] for s in g["sources"]] == ["fees-international-payments#2"]
     assert set(g["sources"][0]) == {"passage_id", "document", "heading_path", "effective_date"}
+    assert g["checks"] == {"citation": "pass", "figures": "pass", "advice": "pass", "currency": "pass"}
 
 
 def test_below_floor_refusal_yields_refused_status_and_no_sources(tmp_path):
     h = kharness(tmp_path, knowledge={"who won the football last night": NOT_IN_CONTEXT}, channel="chat")
     h.run("who won the football last night")
-    assert h.deps.grounding == {"status": "refused_below_floor", "gate_score": 0.1, "sources": []}
+    assert h.deps.grounding == {"status": "refused_below_floor", "gate_score": 0.1, "sources": [],
+                                "checks": {"citation": "not_run", "figures": "not_run", "advice": "not_run", "currency": "not_run"}}
 
 
 def test_no_retrieval_no_grounding(tmp_path):
@@ -69,6 +71,18 @@ def test_grounding_body_is_strict(tmp_path):
     call = new_call(app)
     assert post(app, call, 1, "agent", "x", {**G, "extra": 1}).status_code == 422
     assert post(app, call, 2, "agent", "x", {**G, "status": "bogus"}).status_code == 422
+    assert post(app, call, 3, "agent", "x", {**G, "checks": {**CHECKS, "citation": "maybe"}}).status_code == 422
+    assert post(app, call, 4, "agent", "x", {**G, "checks": {**CHECKS, "tone": "pass"}}).status_code == 422
+
+
+CHECKS = {"citation": "pass", "figures": "fail", "advice": "pass", "currency": "not_run"}
+
+
+def test_the_check_verdicts_are_kept_with_the_grounding(tmp_path):
+    app = make_app(tmp_path)
+    call = new_call(app)
+    assert post(app, call, 1, "agent", "x", {**G, "checks": CHECKS}).status_code == 204
+    assert app.state.calls[call["call_id"]]["transcript"][0]["grounding"]["checks"] == CHECKS
 
 
 # 3. masking

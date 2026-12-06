@@ -965,3 +965,13 @@ def test_the_step_guard_passes_a_registry_tool_only_on_an_agent_step_that_lists_
     graph["nodes"][0]["tools"].append("lookup_crm")
     asyncio.run(ask("agent"))
     assert inner.tools == [[], [], ["lookup_crm"]]  # unlisted: none; a confirm step: call-state runs it, no tools
+
+
+def test_an_off_step_registered_tool_is_named_in_logs_and_spans_and_a_made_up_one_is_not(tmp_path, monkeypatch):
+    from synapse.workers.flow_engine import _tool_label
+    export = tmp_path / "tools-export.json"
+    export.write_text(json.dumps({"exported_at": time.time(), "tools": [{"name": "lookup_crm", "connector": "crm", "state": "draft"}]}))
+    monkeypatch.setenv("TOOLS_EXPORT", str(export))
+    assert [_tool_label(n) for n in ("lookup_crm", "list_cards", "pin_4821", None)] == ["lookup_crm", "list_cards", "unknown", "unknown"]
+    export.write_text("{")  # unreadable: nothing from it is trusted
+    assert _tool_label("lookup_crm") == "unknown"

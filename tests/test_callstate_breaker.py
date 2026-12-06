@@ -223,6 +223,18 @@ def test_a_cancel_with_no_grant_releases_nothing_and_writes_no_row(h):  # the wo
     assert post_result(h, "cancelled", req="nope").status_code == 422
 
 
+@pytest.mark.parametrize("route", ["connector_call", "connector_result"])
+def test_a_call_purged_after_the_token_check_is_a_404_not_a_500(h, monkeypatch, route):
+    d, real = h.app.state.decider, h.app.state.decider.subject
+
+    def subject(*a, **kw):  # the call ends and is purged between the token check and the route's own read
+        h.app.state.calls.pop(h.call_id, None)
+        return real(*a, **kw)
+    monkeypatch.setattr(d, "subject", subject)
+    body = {"tool": "lookup_crm", "req": REQ, **({"outcome": "ok"} if route == "connector_result" else {})}
+    assert h.runner.run(h._real_client._http.post(f"/calls/{h.call_id}/action/{route}", json=body)).status_code == 404
+
+
 def test_a_cancelled_report_is_accepted_and_moves_nothing(h):
     b = h.app.state.breaker
     b.allow(K, "other")

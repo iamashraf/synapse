@@ -1583,7 +1583,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         `attrs` (call_id -> dict) gives the resource facts the action's conditions read, taken under the lock."""
         def gate(call_id: str, request: Request, authorization: str = Header("")):
             subject = worker_subject(request, call_id, authorization, action)
-            call = calls[call_id]
+            call = get_call(call_id)
             if lapse:
                 reap()
             customer = call["customer_id"]
@@ -1644,7 +1644,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         counts, an expired handoff lapses). Any other error rolls everything back; a database error answers 503."""
         nonlocal deferred
         with lock:
-            before = calls[call_id]
+            before = get_call(call_id)  # a call purged since the route's token check is a 404, never a KeyError
             work, deferred, refusal = copy.deepcopy(before), [], None
             moved.clear()
             try:
@@ -2596,7 +2596,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     @app.post("/calls/{call_id}/handoff")
     def handoff(call_id: str, body: HandoffBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
         subject = worker_subject(request, call_id, authorization, "call.handoff")
-        customer = calls[call_id]["customer_id"]
+        customer = get_call(call_id)["customer_id"]
         # the slug of a known agent only: the body is model input and never goes into a row
         ref = f"agent:{body.to}" if body.to in specialist_names() | {FRONT_DOOR} else None
         with recorded(request, subject, "call.handoff", call_id, customer, ref) as armed, escalate_after(call_id) as fire, \
@@ -2634,7 +2634,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def joined(call_id: str, body: JoinedBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
                flow: bool = False):
         subject = worker_subject(request, call_id, authorization, "call.joined")
-        customer = calls[call_id]["customer_id"]
+        customer = get_call(call_id)["customer_id"]
         # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
         ref = f"agent:{body.agent}" if body.agent in specialist_names() | {FRONT_DOOR} else None
         with recorded(request, subject, "call.joined", call_id, customer, ref) as armed, mutate(call_id) as call:
@@ -2667,9 +2667,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             time.sleep(read_delay)  # a sync route on a worker thread: the delay holds no lock
         action = "bank." + name
         subject = worker_subject(request, call_id, authorization, action)
-        customer = calls[call_id]["customer_id"]
+        customer = get_call(call_id)["customer_id"]
         # the call's own handle names the card in a row; a made-up one or another call's is "unknown card", never the typed text
-        ref = None if name in CARDLESS else (body.card if body.card in calls[call_id]["handles"] else "unknown card")
+        ref = None if name in CARDLESS else (body.card if body.card in get_call(call_id)["handles"] else "unknown card")
         with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
             check_caller(call, caller_sid, chat_ok=True)
             flow_expire(call)
@@ -2794,7 +2794,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         """The gate for a registered connector tool, before the worker fetches: the tier policy, then the per-call cap."""
         action = "tool.connector_call"
         subject = worker_subject(request, call_id, authorization, action)
-        customer = calls[call_id]["customer_id"]
+        customer = get_call(call_id)["customer_id"]
         ref = tool_ref(body.tool)
         with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
             check_caller(call, x_caller_sid, chat_ok=True)
@@ -2843,7 +2843,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         action = "tool.connector_result"
         subject = worker_subject(request, call_id, authorization, action)
         with lock:  # the identity check reads the active agent under the call's lock, as on the other routes
-            call = calls[call_id]
+            call = get_call(call_id)
             identity_gate(request, subject, action, call_id, call)
         d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call, studio)),
                            call_id=call_id, customer=call["customer_id"], resource_ref=tool_ref(body.tool))
@@ -2897,12 +2897,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         worker_call(call_id, authorization)
         with mutate(call_id) as c:
             check_caller(c, sid, read=read, chat_ok=True)
-        call = calls[call_id]
+        call = get_call(call_id)
         flush_loads()
         if call.get("flow") is not None and (flowstate.due_event(call["flow"], clock()) or escalated_back(call)):
             with mutate(call_id) as c:
                 flow_expire(c)
-        call = calls[call_id]
+        call = get_call(call_id)
         if call.get("flow") is None:
             raise HTTPException(404, "no flow")
         return call
@@ -3356,7 +3356,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with mutate(call_id) as c:
                 flow_expire(c)
         with lock:
-            return copy.deepcopy(calls[call_id])
+            return copy.deepcopy(get_call(call_id))
 
     def fresh_all():
         reap()  # the idle and lapse ends, on a read too: on a quiet stack nothing else would run them

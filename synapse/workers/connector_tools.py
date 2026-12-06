@@ -192,6 +192,8 @@ class ConnectorRuntime:
         if out.status == "ok":
             if isinstance(out.data, str):
                 return safe_tool_result(mask_display(out.data))
+            # strings only: mask_display withholds every bare number ("7" too), so a declared number field reaches the model as a
+            # number, as a built-in balance does; the owner typed it, and the caller passed the connector's min_tier
             masked = out.data.model_copy(update={k: mask_display(v) for k, v in out.data if isinstance(v, str)})
             return safe_tool_result(masked.model_dump_json())
         if out.status == "refused":
@@ -276,6 +278,14 @@ class ConnectorRuntime:
             schema = {"name": n, "description": c.description or f"Registered connector tool {n}.", "parameters": params}
             out.append(function_tool(self._runner(n, call_id), raw_schema=schema))
         return out
+
+
+def registered(name: str | None, env=os.environ) -> bool:
+    """Whether `name` is a tool in the console's export, in any state (admin data, never model text). Any doubt: False."""
+    try:
+        return any(t["name"] == name for t in json.loads(Path(env["TOOLS_EXPORT"]).read_text())["tools"])
+    except Exception:  # unset, unreadable or malformed
+        return False
 
 
 def _filler(context: RunContext | None):

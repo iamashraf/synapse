@@ -224,6 +224,11 @@ class LangGraphEngine(DirectEngine):
         self._paused(await self._lg.ainvoke(None, self._cfg))
         self._gseq = seq
 
+    async def resume(self) -> None:
+        if self._halted:
+            self._gseq = None  # the graph starts again at call-state's step: a run while halted realised nothing
+        await super().resume()
+
     async def aclose(self) -> None:
         if self._driver is not None:
             self._driver.cancel()

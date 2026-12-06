@@ -293,6 +293,35 @@ def test_a_hand_back_after_a_fault_clears_it_and_keeps_the_try_count(monkeypatch
     assert deps.fault is None and deps.fault_tries == 2 and lines.FAULT_RETRY not in ctx.said
 
 
+def test_a_hand_back_after_a_fault_resumes_the_flow_engine(monkeypatch):
+    from session_harness import fake_job_ctx, run_shutdown
+    from synapse.workers import agent
+    from synapse.workers.human import FaultHandoff
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    ctx = fake_job_ctx(monkeypatch)
+    box, built = [], agent.build_session
+    monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
+    resumed = []
+
+    class Engine:
+        async def resume(self):
+            resumed.append(1)
+
+        async def aclose(self):
+            pass
+
+    async def go():
+        await agent.entrypoint(ctx)
+        deps = box[0]
+        deps.fault, deps.engine = FaultHandoff(), Engine()
+        deps.pump.on_mode("passive")  # a person took the call
+        deps.pump.on_mode("active")  # and handed it back
+        await asyncio.sleep(0.01)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert resumed == [1]
+
+
 def test_a_retry_left_from_a_fault_a_person_handed_back_never_acts_for_a_later_fault(monkeypatch):
     """A hand-back clears deps.fault while a retry waits: that retry is the old fault's, never the new one's."""
     gate = asyncio.Event()

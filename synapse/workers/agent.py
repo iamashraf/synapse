@@ -687,6 +687,10 @@ async def entrypoint(ctx: JobContext):
                     log.warning("call %s: interrupt on take-over failed: %s", call_id, type(e).__name__)
             elif deps.fault is not None and was == "passive" and deps.mode == "active":  # a person handed the call back
                 deps.fault = None  # the assistant takes it again; deps.fault_tries is kept, so a new fault has no fresh budget
+                if deps.engine is not None:  # the flow goes on from call-state's position (halted by the fault handoff)
+                    r = asyncio.create_task(deps.engine.resume())
+                    background.add(r)
+                    r.add_done_callback(background.discard)
             elif deps.fault is not None and was == "waiting" and deps.mode == "active":  # the wait failed (polls down): again
                 fault_again(deps, session)
         staff = deps.staff = StaffOnCall()

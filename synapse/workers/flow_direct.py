@@ -56,6 +56,7 @@ class DirectEngine:
         self._queue: asyncio.Queue[Callable[[], Awaitable]] | None = None
         self._worker: asyncio.Task | None = None
         self._stopped = False
+        self._halted = False  # stopped by a fault handoff (halt), the one stop a hand-back undoes (resume)
         self._idle = 0
         self._reports: set[asyncio.Task] = set()
 
@@ -215,12 +216,32 @@ class DirectEngine:
     def halt(self) -> None:
         """A fault handed the call to a person (human.start_fault_handoff): the assistant acts on the flow no more. Call-state
         keeps the position; no event, turn or timer is sent from here on."""
-        self._stopped = True
+        self._stopped = self._halted = True
         self._cancel_timer()
+
+    async def resume(self) -> None:
+        """A person handed the faulted call back (agent.py): the flow goes on from call-state's position as read now (the
+        person may have moved it), with the timer and the step guard on it. Only after halt(): a stale or closing engine
+        stays stopped. The hold count is kept, so a flow that faults again goes to a person at once. A failed read is a
+        fault: the call goes to a person again."""
+        if not self._halted:
+            return
+        self._halted = self._stopped = False
+        try:
+            d = await self.client.get_flow()
+            if "refused" in d:
+                raise FlowRefused("refused")
+        except Exception as e:  # the type only
+            log.warning("call %s: flow not resumed after a hand-back: %s", self.client.call_id, type(e).__name__)
+            start_fault_handoff(self.session.userdata, self.session)
+            return
+        new = self._view(d)
+        self._trace("resume", "resume", new)
+        await self._take(new)
 
     async def _stop(self) -> None:
         log.warning("call %s: flow engine stopped: this worker is stale", self.client.call_id)
-        self._stopped = True
+        self._stopped, self._halted = True, False
         self._cancel_timer()
 
     async def confirm_over(self, event: str) -> None:
@@ -374,7 +395,7 @@ class DirectEngine:
             reported.set()
 
     async def aclose(self) -> None:
-        self._stopped = True
+        self._stopped, self._halted = True, False
         self._cancel_timer()
         for t in (self._worker, *self.realiser.background, *self._reports):
             if t is not None:

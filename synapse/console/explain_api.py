@@ -9,7 +9,10 @@ One assembler joins sources the console already reads, joined on the call id; it
 - the agent worker's audit trail (the tools audit files and the verified worker chain, as the turns panel reads them): tool
   outcomes, turn faults, context compactions, LangGraph faults and which flow engine ran the call;
 - the cost ledger (cost_api): the whole call by role. Memory facts per turn are not recorded anywhere the console can
-  read, so they are not shown per turn.
+  read, so they are not shown per turn;
+- the observers' coverage and the post-call review (callstate/observer_routes.py, inside the decision read): per line,
+  which observer judged it and which did not (failed, timed out, dropped, capped, no prompt, no model, off); a line no
+  observer reported on reads "not_reported", and an observer with no report at all reads "not_running".
 
 A decision, a worker row, a step or a timing belongs to the first agent turn at or after its time (what led up to that
 answer); one after the last answer goes in a last group with seq null. Times are `...Z` strings (call-state's to the second,
@@ -92,6 +95,49 @@ class Grounding(BaseModel):
     checks: Checks | None = None  # the knowledge worker's output checks; null on a line from before they were sent
 
 
+LineObserver = Literal["guard", "sentiment", "quality"]
+LINE_OBSERVERS = ("guard", "sentiment", "quality")
+# callstate/observer_routes.py STATUSES, plus not_reported: the line was due a judgement and nothing came back
+CoverageStatus = Literal["ok", "error", "timeout", "dropped", "spend_cap", "cap_unreadable", "no_prompt", "no_model", "off",
+                         "not_reported"]
+ObserverState = Literal["ok", "partial", "not_running", "off", "no_prompt", "no_model", "spend_cap", "cap_unreadable", "failing",
+                        "idle"]
+
+
+class Observed(BaseModel):
+    observer: LineObserver
+    seq: int  # the transcript line it judged (or was due to)
+    status: CoverageStatus
+
+
+class ObserverSummary(BaseModel):
+    """One observer over the whole call. expected: lines it was due to judge (caller lines for guard and sentiment, final
+    answers for quality; 1 for the reviewer once the call ended). counts: how each of those went."""
+    observer: Literal["guard", "sentiment", "quality", "reviewer"]
+    state: ObserverState
+    expected: int = Field(ge=0)
+    counts: dict[CoverageStatus, int]
+
+
+class ReviewQuestion(BaseModel):
+    seq: int | None = None
+    about: Masked
+
+
+class PostCallReview(BaseModel):
+    status: Literal["ok", "error", "timeout", "spend_cap", "cap_unreadable", "no_prompt", "no_model", "off", "empty"]
+    summary: Masked = ""
+    quality: int | None = Field(None, ge=1, le=5)
+    went_well: list[Masked] = Field(default_factory=list, max_length=5)
+    went_badly: list[Masked] = Field(default_factory=list, max_length=5)
+    questions: list[ReviewQuestion] = Field(default_factory=list, max_length=5)
+    partial: bool = False
+    model: Name = None
+    input_tokens: int = Field(0, ge=0)
+    output_tokens: int = Field(0, ge=0)
+    cost_usd: float = Field(0.0, ge=0)
+
+
 class ExplainTurn(BaseModel):
     seq: int | None  # the agent line's seq; null: what came after the last answer
     at: Stamp = None
@@ -102,6 +148,7 @@ class ExplainTurn(BaseModel):
     line: Name = None  # the fixed line code said as this reply (model_trouble), by its name; null: the model's own words
     grounding: Grounding | None
     timing: TurnTiming | None
+    observed: list[Observed] = Field(default_factory=list)  # the observers per line of this turn: the caller lines and the answer
 
 
 class CallExplain(BaseModel):
@@ -112,6 +159,9 @@ class CallExplain(BaseModel):
     engine: Literal["direct", "langgraph"] | None = None  # the flow engine that ran the call; null: no flow, or not recorded
     memory: MemoryCounts | None = None  # for the whole call: memory facts used per turn are not recorded
     cost: CostReport | None = None  # for the whole call by role; null when the ledger cannot be read
+    # per observer; null when call-state's decision read is unavailable (then nothing is known about the observers)
+    observers: list[ObserverSummary] | None = None
+    review: PostCallReview | None = None  # the post-call review; null: none was reported (see observers, reviewer)
 
 
 masking.check_models([CallExplain])  # at import: a free-text field nobody marked stops the gateway from starting
@@ -130,6 +180,56 @@ def _group(items: list[dict], ends: list[str]) -> list[list[dict]]:
         at = item.get("at")
         out[next((i for i, end in enumerate(ends) if isinstance(at, str) and at <= end), len(ends))].append(item)
     return out
+
+
+def _due(call: dict) -> list[tuple[str, int]]:
+    """(observer, seq) of every line an observer was due to judge: caller lines to guard and sentiment, finished answers to
+    quality (an answer the caller cut off is a played start, never judged)."""
+    out = []
+    for t in call.get("transcript") or []:
+        if t.get("final", True) is False or type(t.get("seq")) is not int:
+            continue
+        if t.get("who") == "caller":
+            out += [("guard", t["seq"]), ("sentiment", t["seq"])]
+        elif t.get("who") == "agent" and not t.get("truncated"):
+            out.append(("quality", t["seq"]))
+    return out
+
+
+def _summary(name: str, statuses: list[str], expected: int) -> dict:
+    counts = {s: statuses.count(s) for s in dict.fromkeys(statuses)}
+    reported = [s for s in statuses if s != "not_reported"]
+    if expected == 0:
+        state = "idle"
+    elif not reported:
+        state = "not_running"  # the service was down, not deployed, or could not write (no observer certificate)
+    elif all(s == "ok" for s in statuses):
+        state = "ok"
+    elif len(set(reported)) == 1 and reported[0] in ("off", "no_prompt", "no_model", "spend_cap", "cap_unreadable") \
+            and len(reported) == len(statuses):
+        state = reported[0]
+    else:
+        state = "partial" if "ok" in reported else "failing"
+    return {"observer": name, "state": state, "expected": expected, "counts": counts}
+
+
+def observer_view(call: dict, found: dict | None) -> tuple[list[dict] | None, dict[tuple[str, int], str] | None, dict | None, list]:
+    """(the per-observer summary, {(observer, seq): status}, the review, the due lines). None for the first three when
+    call-state's decision read is unavailable: nothing is known, which is never shown as "not running"."""
+    due = _due(call)
+    obs = (found or {}).get("observers") if found is not None else None
+    if not isinstance(obs, dict):
+        return None, None, None, due
+    got = {(c.get("observer"), c.get("turn")): c.get("status") for c in obs.get("coverage") or [] if isinstance(c, dict)}
+    status = {k: got.get(k, "not_reported") for k in due}
+    rows = [_summary(n, [s for (o, _), s in status.items() if o == n], sum(o == n for o, _ in due)) for n in LINE_OBSERVERS]
+    review = obs.get("review") if isinstance(obs.get("review"), dict) else None
+    ended = call.get("state") == "ended"
+    rv = [] if not ended else ["not_reported"] if review is None else ["ok" if review.get("status") in ("ok", "empty") else review["status"]]
+    rows.append(_summary("reviewer", rv, 1 if ended else 0))
+    if review is not None:
+        review = {**review, "questions": [{"seq": q.get("turn"), "about": q.get("about", "")} for q in review.get("questions") or []]}
+    return rows, status, review, due
 
 
 def worker_rows(tools: ToolsConfig, call_id: str) -> dict:
@@ -165,12 +265,18 @@ def assemble(call_id: str, src: dict) -> dict:
     ends = [t["at"] for t in answers]
     rows = [r for r in (found or {}).get("items") or [] if isinstance(r, dict) and r.get("action") in EXPLAIN_ACTIONS]
     by_turn, steps, done = _group(rows, ends), _group(call.get("path") or [], ends), _group(worker["items"], ends)
+    observers, covered, review, due = observer_view(call, found)
+    # a line belongs to the first answer at or after it (its own answer for an agent line), else the last group
+    seqs = [a["seq"] for a in answers]
+    per_turn: list[list[dict]] = [[] for _ in range(len(answers) + 1)]
+    for o, seq in due if covered is not None else []:
+        per_turn[next((i for i, s in enumerate(seqs) if seq <= s), len(seqs))].append({"observer": o, "seq": seq, "status": covered[(o, seq)]})
     timings = {t.get("seq"): t for t in call.get("turns") or []}
     grounding = {g.get("seq"): {k: g.get(k) for k in ("status", "gate_score", "sources", "checks")} for g in call.get("grounding") or []}
     turns, pin = [], None
     for i, group in enumerate(by_turn):
         seq = answers[i]["seq"] if i < len(answers) else None
-        if seq is None and not group and not steps[i] and not done[i]:
+        if seq is None and not group and not steps[i] and not done[i] and not per_turn[i]:
             continue  # nothing after the last answer
         for r in group:
             # the agent keeps its prompt until a pinned row says otherwise; a join names the new agent's own pin, or none (a studio agent)
@@ -178,10 +284,11 @@ def assemble(call_id: str, src: dict) -> dict:
         turns.append({"seq": seq, "at": answers[i]["at"] if seq is not None else None, "prompt": pin, "steps": steps[i],
                       "decisions": group, "worker": done[i], "line": lines.line_id(answers[i].get("text")) if seq is not None else None,
                       "grounding": grounding.get(seq) if seq is not None else None,
-                      "timing": timings.get(seq) if seq is not None else None})
+                      "timing": timings.get(seq) if seq is not None else None, "observed": per_turn[i]})
     state = "unavailable" if found is None else "truncated" if found.get("truncated") is True else "ok"
     return CallExplain.model_validate({"call_id": call_id, "turns": turns, "decisions": state, "worker": worker["state"],
-                                       "engine": worker["engine"], "memory": call.get("memory"), "cost": src["cost"]},
+                                       "engine": worker["engine"], "memory": call.get("memory"), "cost": src["cost"],
+                                       "observers": observers, "review": review},
                                       context={"call_id": call_id}).model_dump()
 
 

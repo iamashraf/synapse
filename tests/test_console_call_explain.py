@@ -262,3 +262,54 @@ def test_reads_that_verify_the_whole_worker_trail_are_rate_limited_per_session(t
     r = env.sup.get(f"/api/calls/{CALL}/explain")
     assert r.status_code == 429 and r.headers["Retry-After"] == "60"
     assert env.sup.get(f"/api/calls/{CALL}").status_code == 200  # the call's own detail reads no trail: not limited
+
+
+# ---- observers: coverage per line and the post-call review ----
+
+def observers(tmp_path, coverage, review=None, state="ended"):
+    env = env_with(tmp_path)
+    env.cs.calls[CALL]["state"] = state
+    env.cs.explain_map[CALL]["observers"] = {"coverage": coverage, "review": review}
+    return get(env)
+
+
+def test_each_turn_shows_which_observer_saw_each_line_and_which_did_not(tmp_path):
+    cov = [{"observer": "guard", "turn": 0, "status": "ok"}, {"observer": "sentiment", "turn": 0, "status": "timeout"},
+           {"observer": "quality", "turn": 1, "status": "ok"}, {"observer": "sentiment", "turn": 2, "status": "ok"}]
+    body = observers(tmp_path, cov)
+    first, second = body["turns"][:2]
+    assert first["observed"] == [{"observer": "guard", "seq": 0, "status": "ok"}, {"observer": "sentiment", "seq": 0, "status": "timeout"},
+                                 {"observer": "quality", "seq": 1, "status": "ok"}]
+    assert {(o["observer"], o["seq"]): o["status"] for o in second["observed"]} == {
+        ("guard", 2): "not_reported", ("sentiment", 2): "ok", ("quality", 3): "not_reported"}
+    rows = {r["observer"]: r for r in body["observers"]}
+    assert rows["guard"]["state"] == "partial" and rows["guard"]["counts"] == {"ok": 1, "not_reported": 1}
+    assert rows["sentiment"]["state"] == "partial" and rows["sentiment"]["expected"] == 2
+    assert rows["reviewer"]["state"] == "not_running" and body["review"] is None
+
+
+def test_no_report_at_all_is_not_running_and_a_degraded_observer_says_why(tmp_path):
+    body = observers(tmp_path, [{"observer": "sentiment", "turn": s, "status": "no_prompt"} for s in (0, 2)])
+    rows = {r["observer"]: r["state"] for r in body["observers"]}
+    assert rows == {"guard": "not_running", "sentiment": "no_prompt", "quality": "not_running", "reviewer": "not_running"}
+
+
+def test_an_older_call_state_says_nothing_about_observers_rather_than_not_running(tmp_path):
+    body = get(env_with(tmp_path))  # no "observers" key in the decision read
+    assert body["observers"] is None and body["review"] is None and all(t["observed"] == [] for t in body["turns"])
+
+
+def test_the_post_call_review_shows_masked(tmp_path):
+    review = {"status": "ok", "summary": f"card {CARD} frozen", "quality": 4, "went_well": ["quick"], "went_badly": [f"asked pin {PIN}"],
+              "questions": [{"turn": 3, "about": "why freeze"}], "partial": False, "model": "claude-haiku-5-5",
+              "input_tokens": 900, "output_tokens": 100, "cost_usd": 0.00014}
+    body = observers(tmp_path, [], review)
+    r = body["review"]
+    assert r["quality"] == 4 and r["questions"] == [{"seq": 3, "about": "why freeze"}] and r["cost_usd"] == 0.00014
+    assert CARD not in json.dumps(r) and PIN not in json.dumps(r)
+    assert {x["observer"]: x["state"] for x in body["observers"]}["reviewer"] == "ok"
+
+
+def test_a_live_call_has_no_reviewer_due_yet(tmp_path):
+    body = observers(tmp_path, [], state="active")
+    assert {x["observer"]: x["state"] for x in body["observers"]}["reviewer"] == "idle"

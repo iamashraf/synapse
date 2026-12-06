@@ -710,6 +710,30 @@
               }
             ]
           },
+          "observers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ObserverSummary"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observers"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PostCallReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "turns": {
             "items": {
               "$ref": "#/components/schemas/ExplainTurn"
@@ -1733,6 +1757,13 @@
               }
             ],
             "title": "Line"
+          },
+          "observed": {
+            "items": {
+              "$ref": "#/components/schemas/Observed"
+            },
+            "title": "Observed",
+            "type": "array"
           },
           "prompt": {
             "anyOf": [
@@ -3017,6 +3048,111 @@
         "title": "Monitor",
         "type": "object"
       },
+      "Observed": {
+        "properties": {
+          "observer": {
+            "enum": [
+              "guard",
+              "sentiment",
+              "quality"
+            ],
+            "title": "Observer",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "error",
+              "timeout",
+              "dropped",
+              "spend_cap",
+              "cap_unreadable",
+              "no_prompt",
+              "no_model",
+              "off",
+              "not_reported"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "observer",
+          "seq",
+          "status"
+        ],
+        "title": "Observed",
+        "type": "object"
+      },
+      "ObserverSummary": {
+        "description": "One observer over the whole call. expected: lines it was due to judge (caller lines for guard and sentiment, final\nanswers for quality; 1 for the reviewer once the call ended). counts: how each of those went.",
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "ok",
+                "error",
+                "timeout",
+                "dropped",
+                "spend_cap",
+                "cap_unreadable",
+                "no_prompt",
+                "no_model",
+                "off",
+                "not_reported"
+              ]
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "expected": {
+            "minimum": 0.0,
+            "title": "Expected",
+            "type": "integer"
+          },
+          "observer": {
+            "enum": [
+              "guard",
+              "sentiment",
+              "quality",
+              "reviewer"
+            ],
+            "title": "Observer",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "partial",
+              "not_running",
+              "off",
+              "no_prompt",
+              "no_model",
+              "spend_cap",
+              "cap_unreadable",
+              "failing",
+              "idle"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "observer",
+          "state",
+          "expected",
+          "counts"
+        ],
+        "title": "ObserverSummary",
+        "type": "object"
+      },
       "Page": {
         "additionalProperties": false,
         "properties": {
@@ -3094,6 +3230,106 @@
           "version"
         ],
         "title": "Pinned",
+        "type": "object"
+      },
+      "PostCallReview": {
+        "properties": {
+          "cost_usd": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "input_tokens": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "output_tokens": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "partial": {
+            "default": false,
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewQuestion"
+            },
+            "maxItems": 5,
+            "title": "Questions",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "error",
+              "timeout",
+              "spend_cap",
+              "cap_unreadable",
+              "no_prompt",
+              "no_model",
+              "off",
+              "empty"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "went_badly": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Went Badly",
+            "type": "array"
+          },
+          "went_well": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Went Well",
+            "type": "array"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "PostCallReview",
         "type": "object"
       },
       "Presence": {
@@ -3453,6 +3689,30 @@
           "verdict"
         ],
         "title": "ReviewIn",
+        "type": "object"
+      },
+      "ReviewQuestion": {
+        "properties": {
+          "about": {
+            "title": "About",
+            "type": "string"
+          },
+          "seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seq"
+          }
+        },
+        "required": [
+          "about"
+        ],
+        "title": "ReviewQuestion",
         "type": "object"
       },
       "RoleCost": {

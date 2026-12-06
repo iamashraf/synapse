@@ -3536,7 +3536,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with lock:
                 audit(call, "watcher", "refused", f"error {error_type}")
 
-    app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, on_error=watcher_error, clock=clock, starts=service.starts)
+    def person_on(call_id) -> bool:  # with ESCALATION_HUMANS only: an open escalation (queued, offered, connecting, live)
+        return (eng := getattr(app.state, "escalation", None)) is not None and eng.mode(call_id) != "active"
+
+    app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, on_error=watcher_error, clock=clock, starts=service.starts,
+                                     person=person_on)
 
 
     sdk = os.environ.get("SDK_DIST")

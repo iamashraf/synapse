@@ -71,8 +71,9 @@ class _Seen:
 class AgentWatcher:
     def __init__(self, app_state, lister: RoomLister, redispatch: Callable[[str, bool], bool], end_call: Callable[[str, str], None],
                  *, on_error: Callable[[str, str], None] | None = None, clock=time.monotonic, interval=2.0, gone_grace=4.0, join_timeout=10.0, caller_gone_grace=15.0, limit=2,
-                 starts: AgentStarts | None = None):
+                 starts: AgentStarts | None = None, person: Callable[[str], bool] | None = None):
         self.state, self.lister, self.redispatch, self.end_call = app_state, lister, redispatch, end_call
+        self.person = person  # call id -> a person has the call or is coming to it (the escalation engine); None: never
         self.on_error = on_error
         self.clock, self.interval, self.gone_grace, self.join_timeout = clock, interval, gone_grace, join_timeout
         self.caller_gone_grace, self.limit = caller_gone_grace, limit
@@ -123,7 +124,9 @@ class AgentWatcher:
         if now - s.agent_missing < (self.join_timeout if s.awaiting or not s.agent_seen else self.gone_grace):
             return
         if call["dispatches"] - 1 + s.failed >= self.limit:
-            await asyncio.to_thread(self.end_call, call["id"], "no agent")
+            # no assistant can come: a call a person has, or is queued for, stays theirs (owner rule: errors go to a person)
+            if self.person is None or not await asyncio.to_thread(self.person, call["id"]):
+                await asyncio.to_thread(self.end_call, call["id"], "no agent")
             return
         # the window restarts before the thread runs, so a second tick (or the next one) cannot dispatch again meanwhile
         s.agent_missing, s.awaiting = now, True

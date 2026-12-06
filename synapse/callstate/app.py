@@ -2490,6 +2490,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                                   **({"ended_reason": call["ended_reason"]} if call.get("ended_reason") else {})}
             return out
 
+    escalating: set[str] = set()  # calls whose guard escalation is between its claim and its mark (memory only, under the lock)
+
     @app.post("/calls/{call_id}/guard_flag", status_code=204)
     async def guard_flag(call_id: str, request: Request, _gate=worker_gate("call.guard_flag")):
         """The worker's guard flagged a caller turn: lock the call for the rest of its life. The body is the class enum, never
@@ -2507,42 +2509,48 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
         def work():
             eng, agent = getattr(app.state, "escalation", None), None
-            with mutate(call_id) as call:
-                # no check_caller: the flag carries no caller text, and a stale sid must never leave a flag unlocked
-                if call["state"] == "ended":
-                    raise HTTPException(409, "call ended")
-                if refused:  # a refusal the worker made on its own (no call-state action ran): one row, the lock is untouched
-                    call["worker_refusals"] = call.get("worker_refusals", 0) + 1
-                    if call["worker_refusals"] <= WORKER_REFUSAL_ROWS:
-                        action, reason = WORKER_REFUSALS[refused]
-                        audit(call, action, "refused", reason, **{} if turn is None else {"turn": turn})
-                    return
-                if not call.get("guard_locked"):
-                    call["guard_locked"] = True
-                    audit(call, "guard_flag", "allowed", "guard lock engaged", rules=rules, policy=policy_sha256())
-                    verdict("lock")
-                if kind == "injection" and "prompt_injection" in guard_profile.escalate_on and eng is not None \
-                        and not call.get("guard_escalated"):
-                    agent = call["record"].active
-            if agent is not None:  # after the lock is committed: an engine failure never undoes it
-                try:
-                    m = eng.trigger(call_id, agent, "ai_flag", "guard_flag", kind=escalation_kind(call_id),  # a repeat on an open escalation adds none (engine R18)
-                                    admit=lambda: limiter.admit_escalation(call_id, clock()) is None)  # counted like every trigger
-                    if m.eid is None:
-                        capped_row(call_id)
-                    with mutate(call_id) as call:  # the once-per-call mark only after the engine took it: a failure is retried by the next flag
-                        call["guard_escalated"] = True
-                        audit(call, "guard_flag", "allowed", "guard escalation requested")
-                    verdict("escalate")
-                    if m.mode == "waiting":
-                        staff_escalation.enter_escalate_step(ctx, call_id)
-                    else:  # R1 unstaffed, R2 outside hours or R18 repeat: the flow is not moved; leave a trace (class and engine row only)
-                        log.warning("guard flag kind=%s row=%s mode=%s: not queued", kind, m.row, m.mode)
-                        with mutate(call_id) as call:
-                            audit(call, "guard_flag", "allowed", "guard escalation not queued")
-                except Exception as e:
-                    log.error("guard escalation failed: %s", type(e).__name__)
-                    return True
+            try:
+                with mutate(call_id) as call:
+                    # no check_caller: the flag carries no caller text, and a stale sid must never leave a flag unlocked
+                    if call["state"] == "ended":
+                        raise HTTPException(409, "call ended")
+                    if refused:  # a refusal the worker made on its own (no call-state action ran): one row, the lock is untouched
+                        call["worker_refusals"] = call.get("worker_refusals", 0) + 1
+                        if call["worker_refusals"] <= WORKER_REFUSAL_ROWS:
+                            action, reason = WORKER_REFUSALS[refused]
+                            audit(call, action, "refused", reason, **{} if turn is None else {"turn": turn})
+                        return
+                    if not call.get("guard_locked"):
+                        call["guard_locked"] = True
+                        audit(call, "guard_flag", "allowed", "guard lock engaged", rules=rules, policy=policy_sha256())
+                        verdict("lock")
+                    if kind == "injection" and "prompt_injection" in guard_profile.escalate_on and eng is not None \
+                            and not call.get("guard_escalated") and call_id not in escalating:
+                        agent = call["record"].active
+                        escalating.add(call_id)  # claimed under the lock: a racing flag leaves the escalation to this one
+                if agent is not None:  # after the lock is committed: an engine failure never undoes it
+                    try:
+                        m = eng.trigger(call_id, agent, "ai_flag", "guard_flag", kind=escalation_kind(call_id),  # a repeat on an open escalation adds none (engine R18)
+                                        admit=lambda: limiter.admit_escalation(call_id, clock()) is None)  # counted like every trigger
+                        if m.eid is None:
+                            capped_row(call_id)
+                        with mutate(call_id) as call:  # the once-per-call mark only after the engine took it: a failure is retried by the next flag
+                            call["guard_escalated"] = True
+                            audit(call, "guard_flag", "allowed", "guard escalation requested")
+                        verdict("escalate")
+                        if m.mode == "waiting":
+                            staff_escalation.enter_escalate_step(ctx, call_id)
+                        else:  # R1 unstaffed, R2 outside hours or R18 repeat: the flow is not moved; leave a trace (class and engine row only)
+                            log.warning("guard flag kind=%s row=%s mode=%s: not queued", kind, m.row, m.mode)
+                            with mutate(call_id) as call:
+                                audit(call, "guard_flag", "allowed", "guard escalation not queued")
+                    except Exception as e:
+                        log.error("guard escalation failed: %s", type(e).__name__)
+                        return True
+            finally:
+                if agent is not None:  # the mark is set, or the engine failed and the next flag retries
+                    escalating.discard(call_id)
+
         retry = await run_in_threadpool(work)  # the store and the engine block: not on the event loop
         if retry:  # the lock holds but the escalation did not queue: 202 tells the worker not to treat this kind as done
             return Response(status_code=202)

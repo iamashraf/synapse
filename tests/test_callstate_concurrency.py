@@ -226,6 +226,34 @@ def test_a_no_agent_end_that_loses_to_a_hang_up_counts_no_failed_start(tmp_path,
     assert counted == ([cid] if reason == "expired" else []), reason
 
 
+def test_two_racing_injection_flags_escalate_once(tmp_path, monkeypatch):
+    from test_handoff_triggers import new_call, world
+
+    w = world(tmp_path, monkeypatch)
+    w.ready()
+    cid, h = new_call(w)
+    eng, park, triggers = w.app.state.escalation, Park(), []
+    real = eng.trigger
+
+    def trigger(*a, **kw):  # the first flag's engine call waits; the second flag runs meanwhile
+        triggers.append(a[0])
+        park()
+        return real(*a, **kw)
+    monkeypatch.setattr(eng, "trigger", trigger)
+    park.thread, out = "any", []
+    send = lambda: out.append(client(w.app).post(f"/calls/{cid}/guard_flag", headers=h, json={"kind": "injection"}).status_code)
+    t1 = threading.Thread(target=send, daemon=True)
+    t1.start()
+    assert park.parked.wait(T)
+    t2 = threading.Thread(target=send, daemon=True)
+    t2.start()
+    t2.join(T)
+    park.go.set()
+    t1.join(T)
+    assert sorted(out) == [204, 204] and triggers == [cid]
+    assert [r["reason"] for r in w.rows() if r["action"] == "guard_flag" and "escalation" in r["reason"]] == ["guard escalation requested"]
+
+
 def loop_stays_free(work):
     """A thread holds a lock; `work(reached, lock)` is a coroutine whose code takes that lock once it sets `reached`.
     True when the loop ran another task while the lock was still held, i.e. the lock was waited for off the loop."""

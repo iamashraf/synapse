@@ -470,7 +470,7 @@ def test_reason_is_a_closed_set():
                             "demo_posture", "citation_mandatory", "sampling_unsupported",
                             "egress_refused", "transition_refused", "ground_pass", "ground_fail", "tool_ok", "tool_inactive",
                             "tool_state_unreadable", "tool_bad_params", "tool_failed", "tool_tier", "tool_cap", "tool_denied",
-                            "tool_config_invalid", "output_filtered", "first_token_deadline", "model_failed", "forgotten", "partial_memory", "partial_voiceprint", "refused", "call_state_unavailable",
+                            "tool_config_invalid", "tool_bad_shape", "tool_breaker_open", "tool_gate_unavailable", "tool_no_flow", "tool_not_in_step", "tool_unavailable", "output_filtered", "first_token_deadline", "model_failed", "forgotten", "partial_memory", "partial_voiceprint", "refused", "call_state_unavailable",
                             "ingested", "approved", "rejected", "outcome unknown", "write failed", "invalid name", "unsupported type",
                             "transferred", "unlocked", "was_not_locked",  # emitted by agent_api (transfer) and customers_api (unlock)
                             "withdrawn", "in use", "rollback failed", "reviewed", "superseded",  # emitted by documents_api (withdraw, edition) and answers_api (review)

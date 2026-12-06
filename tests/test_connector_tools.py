@@ -965,6 +965,27 @@ def test_a_tool_audit_write_never_blocks_the_event_loop_and_a_failed_one_still_r
     run(both())
     assert seen == [True]
 
+    class Rows:
+        def __init__(self):
+            self.rows = []
+
+        def write(self, *a, **kw):
+            self.rows.append(kw["reason"])
+
+    async def barge_in():  # the tool call is cancelled while its row waits for the audit thread: the row is still written
+        busy = threading.Event()
+        pool, loop = connector_tools.audit_pool(), asyncio.get_running_loop()
+        pool.submit(busy.wait, 2)
+        call = asyncio.create_task(rt._call("lookup_crm", "c1", {}, None))
+        await asyncio.sleep(0)
+        call.cancel()
+        await asyncio.wait([call])
+        busy.set()
+        await loop.run_in_executor(pool, lambda: None)
+    rt = connector_tools.ConnectorRuntime(None, {}, ("127.0.0.1", 0), Rows())
+    run(barge_in())
+    assert rt.audit.rows == ["tool_inactive"]
+
     class Broken:
         def write(self, *a, **kw):
             raise OSError("disk full")

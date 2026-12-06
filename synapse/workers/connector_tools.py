@@ -113,8 +113,9 @@ class ConnectorRuntime:
             raise Refused("tool_failed") from None
 
     async def _audited(self, outcome, reason, call_id, tool):
-        """_audit on the audit thread; its Refused still reaches the caller (fail closed)."""
-        await asyncio.get_running_loop().run_in_executor(audit_pool(), self._audit, outcome, reason, call_id, tool)
+        """_audit on the audit thread; its Refused still reaches the caller (fail closed). Shielded: a barge-in that cancels
+        the call never cancels its queued row."""
+        await asyncio.shield(asyncio.get_running_loop().run_in_executor(audit_pool(), self._audit, outcome, reason, call_id, tool))
 
     def visible(self, name: str, call_id: str) -> Connector | None:
         """The connector behind `name` if this call may use the tool now. Any doubt (unreadable state) hides it, audited."""

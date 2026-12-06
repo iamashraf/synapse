@@ -26,7 +26,12 @@ def _edges(doc: FlowDoc, sid: str) -> list[tuple[str, str]]:
     return [*step.on.items(), *((event, r.to) for event, routes in step.when.items() for r in routes)]
 
 
-def _witnesses(doc: FlowDoc) -> dict[str, list[tuple[str, str]]]:
+def _witnesses(doc: FlowDoc) -> dict[str, list[str]]:
+    """The shortest event list from start to each reachable step."""
+    return {sid: [event for event, _ in path] for sid, path in _routes(doc).items()}
+
+
+def _routes(doc: FlowDoc) -> dict[str, list[tuple[str, str]]]:
     """The shortest (event, target) list from start to each reachable step (breadth-first)."""
     paths: dict[str, list[tuple[str, str]]] = {doc.start: []}
     queue = deque([doc.start])
@@ -41,7 +46,7 @@ def _witnesses(doc: FlowDoc) -> dict[str, list[tuple[str, str]]]:
 
 def walk(doc: FlowDoc, cat: Catalogue) -> WalkResult:
     changing = frozenset(a for t in cat.tools if t.state_changing for a in t.call_actions)
-    witnesses = _witnesses(doc) if doc.start in doc.steps else {}
+    witnesses = _routes(doc) if doc.start in doc.steps else {}
     issues: list[Issue] = []
     checked_steps: set[str] = set()
     checked_edges: set[tuple[str, str, str]] = set()

@@ -55,7 +55,7 @@ describe('call actions panel', () => {
   });
 });
 
-const LABELS = { chat_verify_start: 'Chat identity check', otp_verify: 'One-time code', dob_verify: 'Date of birth', verify: 'Keypad PIN', voice_verify: 'Voice match', handoff: 'Hand-off to a specialist', guard_lock: 'Flagged message, call locked' };
+const LABELS = { chat_verify_start: 'Chat identity check', otp_verify: 'One-time code', dob_verify: 'Date of birth', verify: 'Keypad PIN', voice_verify: 'Voice match', handoff: 'Hand-off to a specialist', tool_refused: 'Tool refused by the AI worker', guard_lock: 'Flagged message, call locked' };
 
 describe('call refusals panel', () => {
   it('lists a row per attempt with its label, never the raw key as the label', async () => {
@@ -66,7 +66,7 @@ describe('call refusals panel', () => {
     for (const label of Object.values(LABELS)) expect(within(table).getByText(label)).toBeTruthy();
     expect(screen.getAllByTestId('call-refusals-row').map((r) => r.dataset['action'])).toEqual(Object.keys(LABELS));
     for (const h of ['Time', 'Attempt', 'Outcome']) expect(within(table).getByRole('columnheader', { name: h })).toBeTruthy();
-    expect(within(table).getAllByText('Refused')).toHaveLength(7);
+    expect(within(table).getAllByText('Refused')).toHaveLength(8);
     expect(screen.getByText('Recorded by call-state. What the caller typed is never kept.')).toBeTruthy();
   });
 

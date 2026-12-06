@@ -223,7 +223,8 @@ def timed_tool(fn):
 
 
 @function_tool(name=STEP_REFUSED_TOOL, description="Not offered to the model: the answer to a tool call the step does not allow.")
-async def step_refused() -> str:
+async def step_refused(context: RunContext["CallDeps"]) -> str:
+    context.userdata.client.refused_soon("step_refused")  # a row for Refused attempts, in the background; best effort
     return STEP_REFUSED
 
 
@@ -734,7 +735,7 @@ class SynapseAgent(Agent):
 
     async def _verify_before(self, deps: CallDeps, target: str) -> bool:
         """True for the first transfer to a built-in team the caller's tier does not reach yet: the model is told how to
-        verify and call-state is not asked, so a normal call (route, verify, route) leaves no refused row. A repeat to the
+        verify and call-state's hand-off is not asked; the worker reports the refusal, so Refused attempts shows it. A repeat to the
         same team (told to verify, did not) and an unreadable record go to call-state, which refuses and records it.
         Built-in teams only: their entry tier here is the one call-state checks (AgentView.entry_tier); studio agents go there."""
         if target not in specialists.names() or target in self._verify_told:
@@ -747,6 +748,7 @@ class SynapseAgent(Agent):
         if specialists.tier_ok(tier, "handoff", specialists.entry_tier(target)):
             return False
         self._verify_told.add(target)
+        await deps.client.refused_locked("verify_first")
         log.info("call %s: transfer to %s needs verification first; told the model, call-state not asked", deps.call_id, target)
         return True
 

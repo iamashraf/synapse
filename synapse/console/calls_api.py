@@ -157,8 +157,8 @@ class CallActions(BaseModel):
     truncated: bool
 
 
-REFUSAL_ACTIONS = ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "guard_lock")  # call-state's own copy is pinned equal by a test
-RefusalName = Literal["chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "guard_lock"]
+REFUSAL_ACTIONS = ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "tool_refused", "guard_lock")  # call-state's own copy is pinned equal by a test
+RefusalName = Literal["chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "tool_refused", "guard_lock"]
 
 
 class RefusalItem(BaseModel):

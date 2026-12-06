@@ -20,7 +20,7 @@ def row(action="chat_verify_start", outcome="refused", call_id=A, ts="2026-11-22
 
 
 def test_the_action_set():
-    assert REFUSAL_ACTIONS == ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "guard_lock")
+    assert REFUSAL_ACTIONS == ("chat_verify_start", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "tool_refused", "guard_lock")
 
 
 RAW = [a for a in REFUSAL_ACTIONS if a != "guard_lock"]  # guard_lock is a name that leaves, read from the lock row below

@@ -40,7 +40,10 @@ export const explainMessages = {
   reason: 'Reason',
   rules: 'Guard rules',
   policy: 'Policy',
-  outcomes: { allowed: 'Allowed', refused: 'Refused' } as Readonly<Record<string, string>>,
+  outcomes: { allowed: 'Allowed', refused: 'Refused', hold: 'On hold', away: 'Caller away' } as Readonly<Record<string, string>>,
+  /** The guard's row is audited as allowed (the lock is call-state's own act): its badge names what happened instead. */
+  guard: { 'guard lock engaged': 'Locked', 'guard escalation requested': 'Escalated', 'guard escalation not queued': 'Escalation not queued' } as Readonly<Record<string, string>>,
+  guardOther: 'Flagged',
   actions: {
     chat_verify_start: 'Chat identity check',
     otp_issued: 'One-time code sent',
@@ -49,6 +52,7 @@ export const explainMessages = {
     verify: 'Keypad PIN check',
     voice_verify: 'Voice match',
     handoff: 'Hand-off to a specialist',
+    joined: 'Specialist joined the call',
     guard_flag: 'Message flagged, call locked',
     tool_refused: 'Tool refused by the AI worker',
     request_freeze: 'Freeze read back',
@@ -58,11 +62,16 @@ export const explainMessages = {
     confirm_order_card: 'Caller confirmed the replacement',
     order_card: 'Replacement ordered',
     take_over: 'A person took over',
+    flow: 'Flow held the call',
   } as Readonly<Record<string, string>>,
   grounding: {
     answered: (score: string | null) => (score === null ? 'Answered from the knowledge base' : `Answered from the knowledge base, gate score ${score}`),
     refused_below_floor: (score: string | null) => (score === null ? 'Declined: no passage was close enough' : `Declined: no passage was close enough, gate score ${score}`),
   },
+  checksLabel: 'Answer checks',
+  checks: { citation: 'Citation check', figures: 'Figures check', advice: 'Advice check', currency: 'Currency check' },
+  verdicts: { pass: 'pass', fail: 'fail', not_run: 'not run' },
+  check: (name: string, verdict: string) => `${name}: ${verdict}`,
   timings: {
     endOfTurn: 'End-of-turn wait',
     firstAudio: 'Turn decision to first audio',

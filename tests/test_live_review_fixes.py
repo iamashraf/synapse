@@ -47,6 +47,25 @@ def test_1_a_final_refused_by_an_old_call_state_is_sent_again_without_the_new_fi
     assert not {"seg", "truncated", "cue"} & set(sent[1][1])
 
 
+def test_1_grounding_checks_refused_by_an_old_call_state_are_sent_again_without_them(caplog):
+    sent = []
+    grounding = {"status": "answered", "gate_score": 0.9, "sources": [], "checks": {"citation": "pass", "figures": "pass", "advice": "pass", "currency": "pass"}}
+
+    def old_callstate(request):
+        body = json.loads(request.content)
+        sent.append(body)
+        return httpx.Response(422 if "checks" in body.get("grounding", {}) else 204)
+
+    async def go():
+        c = _client(old_callstate)
+        seq = await c.transcript("agent", "It is 15 pounds.", grounding=grounding)
+        await c.aclose()
+        return seq
+    assert run(go()) is not None
+    assert len(sent) == 2 and sent[1]["grounding"] == {k: v for k, v in grounding.items() if k != "checks"}
+    assert "event=transcript_checks_dropped" in caplog.text and "It is 15" not in caplog.text
+
+
 def test_1_partial_404_from_an_old_call_state_pauses_the_speaker(monkeypatch):
     monkeypatch.setattr(live_transcript, "INTERVAL", 0.01)
     calls = []

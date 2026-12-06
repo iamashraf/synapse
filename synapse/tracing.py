@@ -175,6 +175,58 @@ def _mask_status(status: Status, call_id: str = "") -> Status:
 
 
 WITHHELD = "[content withheld]"
+
+# Owner decision 2026-12-06: a tool's result leaves for Langfuse only when its ToolSpec is data_class public. It rides the
+# tool span and the next model request's history; a customer-data, unknown or unnamed tool's result is withheld in each.
+TOOL_RESULT_KEYS = ("lk.pii.function_tool.output", "gen_ai.tool.call.result")
+_HISTORY_KEYS = ("gen_ai.input.messages", "lk.pii.chat_ctx")
+_RESULT_PARTS = {"tool_call_response": "response", "function_call_output": "output"}  # gen_ai.input.messages, lk.pii.chat_ctx
+_public: frozenset[str] | None = None
+
+
+def _public_tools() -> frozenset[str]:
+    """The built-in tools whose spec says public. Connector tools are not built in: their results are withheld (unknown).
+    Imported on first use: call-state imports this module early, and the specs pull in the studio catalogue."""
+    global _public
+    if _public is None:
+        try:
+            from synapse.tools.spec import builtin_specs
+            _public = frozenset(n for n, s in builtin_specs().items() if s.data_class == "public")
+        except Exception as e:  # the specs cannot be read: every result is withheld
+            log.error("tool specs unavailable for trace export: %s", type(e).__name__)
+            _public = frozenset()
+    return _public
+
+
+def _history_without_results(text: str) -> str:
+    """The history JSON with each non-public tool result withheld; text that does not parse is withheld whole."""
+    try:
+        doc = json.loads(text)
+        items = doc.get("items") if isinstance(doc, dict) else [p for m in doc if isinstance(m, dict) for p in m.get("parts") or []]
+        names = {i.get("id") or i.get("call_id"): i.get("name") for i in items if i.get("type") in ("tool_call", "function_call")}
+        results = [i for i in items if i.get("type") in _RESULT_PARTS]
+    except Exception:
+        return WITHHELD
+    if not results:
+        return WITHHELD  # it names a result we could not find
+    for r in results:
+        if (r.get("name") or names.get(r.get("id") or r.get("call_id"))) not in _public_tools():
+            r[_RESULT_PARTS[r["type"]]] = WITHHELD
+    return json.dumps(doc)
+
+
+def _without_results(attrs: Mapping | None) -> Mapping | None:
+    if not attrs:
+        return attrs
+    out = dict(attrs)
+    if any(k in out for k in TOOL_RESULT_KEYS):
+        name = out.get("lk.function_tool.name") or out.get("gen_ai.tool.name")
+        if name not in _public_tools():
+            out |= {k: WITHHELD for k in TOOL_RESULT_KEYS if k in out}
+    for k in _HISTORY_KEYS:
+        if isinstance(v := out.get(k), str) and any(t in v for t in _RESULT_PARTS):
+            out[k] = _history_without_results(v)
+    return out
 _ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})|\\([nrt/\"\\])")
 _ESCAPED = {"n": "\n", "r": "\r", "t": "\t"}
 
@@ -316,8 +368,8 @@ class MaskingExporter(SpanExporter):
     @staticmethod
     def _copy(s: ReadableSpan) -> ReadableSpan:
         call_id = next((v for k in ("langfuse.session.id", "gen_ai.conversation.id") if isinstance(v := (s.attributes or {}).get(k), str) and v), "")
-        events = tuple(Event(e.name, _mask(e.attributes, call_id), e.timestamp) for e in s.events)
-        attrs = _mask(s.attributes, call_id)
+        events = tuple(Event(e.name, _mask(_without_results(e.attributes), call_id), e.timestamp) for e in s.events)
+        attrs = _mask(_without_results(s.attributes), call_id)
         if s.name in _NOT_GENERATIONS:
             attrs = {k: v for k, v in attrs.items() if not k.startswith(_GENERATION_ONLY)}
             attrs["langfuse.observation.type"] = "span"

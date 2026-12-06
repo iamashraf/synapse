@@ -605,26 +605,29 @@ class KnowledgeAgent(SynapseAgent):
         modelled = status in ("cited", "replaced", "partial")
         past = asks_about_past(self._asked, date.today())
         shown = list(shown)[:6] if modelled else []
+        checks = checks_for(status, failures, shown, past)
         self._open = {
             "answer_id": aid, "call_id": deps.call_id, "trace_id": trace_id, "agent": self.label,
             "question": mask_display(self._asked)[:300],
             "passages": [{k: p[k] for k in ("passage_id", "n", "document", "effective_date", "superseded_by")} for p in shown],
             "cited": list(passages)[:6], "spoken": mask_display(spoken)[:2000], "status": status, "failures": list(failures)[:10],
-            "checks": checks_for(status, failures, shown, past), "model_calls": self._model_calls, "tokens": self._tokens,
+            "checks": checks, "model_calls": self._model_calls, "tokens": self._tokens,
             "first_text_ms": first_ms, "total_ms": total_ms, "escalation_eid": None,
             "gate_score": self._gate, "tags": line["tags"], "low_confidence": self._low, "searched_tags": list(self.tags), "created_at": datetime.now(UTC).isoformat(timespec="seconds")}
-        deps.grounding = self._grounding(status, passages, shown)  # before the draft's gate score is reset
+        deps.grounding = self._grounding(status, passages, shown, checks)  # before the draft's gate score is reset
         self._asked = ""
         self._reset_draft()
 
-    def _grounding(self, status: str, cited, shown) -> dict | None:
+    def _grounding(self, status: str, cited, shown, checks: dict[str, str]) -> dict | None:
         """What the caller's page shows under the reply: the cited sources, or that the bank's documents had no answer. None for
-        a reply with no retrieval (an ack, a service-down line). The strings are corpus text; call-state masks them as it does the line."""
+        a reply with no retrieval (an ack, a service-down line). The strings are corpus text; call-state masks them as it does the line.
+        `checks`: the output checks' verdicts (checks_for), for the console's Explain drawer."""
         if status in ("refused_in_code", "replaced"):
-            return {"status": "refused_below_floor", "gate_score": self._gate, "sources": []}
+            return {"status": "refused_below_floor", "gate_score": self._gate, "sources": [], "checks": checks}
         if status in ("cited", "partial") and (src := [p for p in shown if p["passage_id"] in cited]):
             return {"status": "answered", "gate_score": self._gate,
-                    "sources": [{k: p[k] for k in ("passage_id", "document", "heading_path", "effective_date")} for p in src[:6]]}
+                    "sources": [{k: p[k] for k in ("passage_id", "document", "heading_path", "effective_date")} for p in src[:6]],
+                    "checks": checks}
         return None
 
     # --- the tool

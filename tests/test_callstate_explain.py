@@ -33,9 +33,16 @@ def test_closed_fields_only(tmp_path):
 
 
 def test_only_this_call_and_only_decisions(tmp_path):
-    p = rows(tmp_path, row(call_id="c2"), row(call_id=None), row("joined", "allowed"), row("transcript_export", "allowed"),
+    p = rows(tmp_path, row(call_id="c2"), row(call_id=None), row("joined", "allowed", "knowledge"), row("transcript_export", "allowed"),
              row("handoff", "allowed", "", step="billing"), tail='{"ts": "2026')
-    assert [(i["action"], i.get("step")) for i in read_call_explain(p, "c1")["items"]] == [("handoff", "billing")]
+    assert [(i["action"], i.get("step")) for i in read_call_explain(p, "c1")["items"]] == [("joined", None), ("handoff", "billing")]
+
+
+def test_flow_rows_only_for_holds_and_away_and_never_against_the_cap(tmp_path):
+    moves = [row("flow", "enter", "verify") for _ in range(5)] + [row("flow", "refused", "stale position"), row("flow", "refused", "not_due")]
+    p = rows(tmp_path, *moves, row("flow", "hold", "hold_limit"), row("flow", "away", "caller away"))
+    out = read_call_explain(p, "c1", limit=2)
+    assert [(i["action"], i["outcome"]) for i in out["items"]] == [("flow", "hold"), ("flow", "away")] and out["truncated"] is False
 
 
 def test_limit_marks_truncated_and_a_missing_file_is_empty(tmp_path):

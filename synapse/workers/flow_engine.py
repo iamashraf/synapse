@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import logging
 import os
-import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import ClassVar, Protocol
@@ -14,11 +14,19 @@ from livekit.agents import llm
 from livekit.agents.llm import ChatChunk, FunctionToolCall
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS, NOT_GIVEN
 
-from synapse.tracing import DELEGATING_LLM_SPAN
+from synapse.tracing import DELEGATING_LLM_SPAN, emit_span
 from synapse.workers.base import STEP_REFUSED_TOOL
 
 log = logging.getLogger(__name__)
-_TOOL_NAME = re.compile(r"[a-z0-9_]{1,40}")  # a model-chosen name is logged only in this shape
+@functools.cache
+def _known_tools() -> frozenset[str]:
+    from synapse.tools.spec import builtin_specs  # here, not at import: the specs pull in the studio catalogue
+    return frozenset(builtin_specs())
+
+
+def _tool_label(name: str | None) -> str:
+    """A model-chosen name leaves (log, span) only when it is a built-in tool: a made-up one can carry digits ("pin_4821")."""
+    return name if name in _known_tools() else "unknown"
 ENGINES = ("direct", "langgraph")
 
 
@@ -189,8 +197,10 @@ class _GuardStream(llm.LLMStream):
         calls = []
         for c in chunk.delta.tool_calls:
             if c.name not in self._allowed:
-                name = c.name if _TOOL_NAME.fullmatch(c.name or "") else "unknown"  # never the arguments, never free text
+                name = _tool_label(c.name)  # never the arguments, never free text
                 log.warning("tool %s is not in this step's list: refused", name)
+                # the only place that knows the tried name; the reason key exports once tracing lists it (O6)
+                emit_span("tool.refused", {"synapse.tool.name": name, "synapse.tool.outcome": "refused", "synapse.tool.reason": "tool_not_in_step"})
                 c = FunctionToolCall(name=STEP_REFUSED_TOOL, arguments="{}", call_id=c.call_id)
             calls.append(c)
         return chunk.model_copy(update={"delta": chunk.delta.model_copy(update={"tool_calls": calls})})

@@ -33,7 +33,7 @@ _TEMPLATES = [
     "forgotten: memory and voiceprint", "forgotten: memory", "forgotten: voiceprint", "forgotten: nothing held",
     "invalid request", "not configured", "outcome unknown", "call state unavailable", "search unavailable", "state unavailable", "answer log unavailable", "no checkpoint",
     # escalation: one fixed reason per state, and the staff steps
-    "call locked", "guard lock engaged", "guard escalation requested", "guard escalation not queued",
+    "call locked", "verify first", "guard lock engaged", "guard escalation requested", "guard escalation not queued",
     "escalation queued", "escalation offered", "escalation connecting", "escalation live", "escalation returned",
     "escalation unstaffed", "escalation closed", "escalation transferred", "escalation transfer refused", "escalation transfer repeat", "escalation offer accepted", "escalation offer declined",
     "escalation wrap-up saved", "escalation person turn", "no such person turn", "person turn not current", "summary off", "summary refused", "jobs unavailable", "job gone", "seq repeat", "escalation handed back", "staff ended call", "monitor started", "monitor stopped", "escalation taken over", "take-over refused", "own call unlock refused", "call not monitorable", "no human agent", "monitor limit", "escalation state restored", "routing mode changed",

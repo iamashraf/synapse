@@ -68,7 +68,7 @@ def test_each_agent_turn_gets_what_led_up_to_it(tmp_path):
     assert second["steps"] == [{"step": "lost_card", "event": "handoff", "at": "2026-12-01T10:00:12Z"}]
     assert first["timing"] is None and second["timing"] == TIMING
     assert first["grounding"] is None
-    assert second["grounding"] == {"status": "answered", "gate_score": 0.82,
+    assert second["grounding"] == {"status": "answered", "gate_score": 0.82, "checks": None,
                                    "sources": [{"document": "Card fees", "heading_path": "Cards > Lost", "effective_date": "2026-01-01"}]}
 
 
@@ -148,3 +148,38 @@ def test_one_audit_row_per_session_and_call_shared_with_the_other_call_reads(tmp
 
 def test_route_table_lists_explain():
     assert ("GET", "/api/calls/{call_id}/explain", "calls.watch") in ROUTES
+
+
+def test_a_join_pins_the_new_agents_prompt_and_a_studio_join_carries_no_old_pin(tmp_path):
+    knowledge = {**PINNED, "acting_agent": "knowledge", "prompt_version": "v003", "prompt_sha256": "d" * 64}
+    joins = [{**DECISIONS[0], "outcome": "allowed", "action": "joined", "reason": "knowledge", **knowledge, "at": "2026-12-01T10:00:04Z"},
+             {"at": "2026-12-01T10:00:12Z", "action": "joined", "outcome": "allowed", "reason": "studio_agent"}]  # prompt_pin gave None
+    first, second = get(env_with(tmp_path, decisions=[DECISIONS[0] | {"at": "2026-12-01T10:00:01Z"}, *joins]))["turns"]
+    assert first["prompt"]["agent"] == "knowledge" and first["prompt"]["version"] == "v003"
+    assert second["prompt"] is None  # "Not recorded", never the knowledge pin carried forward
+
+
+def test_a_refused_join_keeps_the_pin(tmp_path):
+    refused = {"at": "2026-12-01T10:00:12Z", "action": "joined", "outcome": "refused", "reason": "tier too low"}
+    first, second = get(env_with(tmp_path, decisions=[DECISIONS[0], refused]))["turns"]
+    assert second["prompt"] == first["prompt"] and second["decisions"][0]["outcome"] == "refused"
+
+
+def test_the_check_models_match_call_states():
+    from synapse.callstate.transcript_routes import Checks as Stored
+    from synapse.console.explain_api import Checks
+    assert Checks.model_json_schema()["properties"] == Stored.model_json_schema()["properties"]
+
+
+def test_grounding_carries_the_check_verdicts_and_an_old_line_has_none(tmp_path):
+    checks = {"citation": "pass", "figures": "fail", "advice": "pass", "currency": "not_run"}
+    env = env_with(tmp_path)
+    env.cs.calls[CALL]["grounding"] = [{**GROUNDING, "seq": 1, "checks": checks}, GROUNDING]
+    first, second, _ = get(env)["turns"]
+    assert first["grounding"]["checks"] == checks and second["grounding"]["checks"] is None
+
+
+def test_a_hold_shows(tmp_path):  # call-state sends only hold and away flow rows (callstate/explain.py)
+    flow = [{"at": "2026-12-01T10:00:03Z", "action": "flow", "outcome": "hold", "reason": "hold_limit"}]
+    first = get(env_with(tmp_path, decisions=flow))["turns"][0]
+    assert [(d["action"], d["outcome"], d["reason"]) for d in first["decisions"]] == [("flow", "hold", "hold_limit")]

@@ -160,7 +160,7 @@ const routes: readonly Route[] = [
             prompt: { ...pin, agent: 'lost_card' },
             steps: [{ step: 'lost_card', event: 'handoff', at: '2026-11-22T10:00:20Z' }],
             decisions: [{ at: '2026-11-22T10:00:20Z', action: 'handoff', outcome: 'allowed', reason: null, rules: [], step: 'lost_card', policy_sha256: null }],
-            grounding: { status: 'answered', gate_score: 0.82, sources: [{ document: 'Card help', heading_path: 'Lost or stolen', effective_date: '2026-01-01' }] },
+            grounding: { status: 'answered', gate_score: 0.82, sources: [{ document: 'Card help', heading_path: 'Lost or stolen', effective_date: '2026-01-01' }], checks: { citation: 'pass', figures: 'pass', advice: 'pass', currency: 'pass' } },
           }),
         ] },
     };

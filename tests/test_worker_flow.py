@@ -268,9 +268,12 @@ def test_step_guard_llm_forwards_chunks_unchanged():
     assert out == chunks
 
 
-def test_tool_call_outside_step_gets_refusal_result_never_silence(tmp_path):
+def test_tool_call_outside_step_gets_refusal_result_never_silence(tmp_path, monkeypatch):
     # the agent still holds list_cards (its step moved on under it) but the engine's position does not list it:
     # the model asks for it and gets the fixed refusal as the tool's result, and the cards tool never runs
+    import synapse.workers.flow_engine as fe
+    spans = []
+    monkeypatch.setattr(fe, "emit_span", lambda name, attrs, call_id="": spans.append((name, attrs)))
     inner = FakeLLM([call("hello", "list_cards")])
     h = lost_card_harness(tmp_path, llm=StepGuardLLM(inner, lambda: position()), start=lambda **k: LostCard(step=LOST, **k))
     h.run("hello")
@@ -278,6 +281,19 @@ def test_tool_call_outside_step_gets_refusal_result_never_silence(tmp_path):
     assert [i.name for i in items if i.type == "function_call"] == [STEP_REFUSED_TOOL]
     assert [i.output for i in items if i.type == "function_call_output"] == [STEP_REFUSED]
     assert "list_cards" not in inner.tools[0]  # the model was never offered it
+    # the refusal is recorded: one call-state row (Refused attempts), and a span naming the tool that was tried
+    assert [(r["outcome"], r["reason"]) for r in h.audit() if r.get("action") == "tool_refused"] == [("refused", "tool_not_in_step")]
+    assert spans == [("tool.refused", {"synapse.tool.name": "list_cards", "synapse.tool.outcome": "refused", "synapse.tool.reason": "tool_not_in_step"})]
+
+
+def test_a_refused_tool_name_outside_the_span_shape_is_unknown(monkeypatch):
+    import synapse.workers.flow_engine as fe
+    spans = []
+    monkeypatch.setattr(fe, "emit_span", lambda name, attrs, call_id="": spans.append(attrs["synapse.tool.name"]))
+    names = ("4821_pin", "Bad Name", "x" * 41, "pin_4821", "made_up", "list_cards")
+    calls = [FunctionToolCall(name=n, arguments="{}", call_id=f"c{i}") for i, n in enumerate(names)]
+    asyncio.run(collect(StepGuardLLM(Scripted([chunk(delta=ChoiceDelta(tool_calls=calls))]), lambda: position()), tool_set()))
+    assert spans == ["unknown"] * 5 + ["list_cards"]  # only a known tool's name leaves: a model-made name can carry digits
 
 
 def test_step_guard_label_and_model_come_from_inner():
@@ -513,3 +529,23 @@ def test_engine_start_failing_continues_on_the_legacy_path(monkeypatch, caplog):
     assert ctx.session_started and ctx.start_kwargs["agent"] != "flow-agent" and decks[0].engine is None and eng.closed
     msgs = " ".join(r.getMessage() for r in caplog.records)
     assert "RuntimeError" in msgs and "c1" in msgs and "secret detail" not in msgs
+
+
+def test_a_step_refusal_report_never_holds_the_turn():
+    gate, sent = asyncio.Event(), []
+
+    async def slow_callstate(request):
+        await gate.wait()  # call-state is slow: the tool must answer first
+        sent.append(json.loads(request.content))
+        return httpx.Response(204)
+
+    async def go():
+        c = CallStateClient("c1", "tok-step-refused-0123456789", agent="lost_card", base_url="http://cs",
+                            transport=httpx.MockTransport(slow_callstate))
+        c.refused_soon("step_refused")  # returns at once
+        assert sent == []
+        gate.set()
+        await asyncio.sleep(0.05)
+        await c.aclose()
+    asyncio.run(go())
+    assert sent == [{"refused": "step_refused", "turn": 1}]

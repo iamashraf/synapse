@@ -289,6 +289,7 @@ class CallStateClient:
         self.guard_unsent = False  # a flagged turn whose report to call-state failed
         self.refusals = 0  # tools refused here because the call is locked: the count goes up as the report's turn
         self._posting: dict[str, asyncio.Future] = {}
+        self._reports: set[asyncio.Future] = set()  # refusal reports in flight: the loop keeps only a weak reference to a task
         self.flagged: set[str] = set()  # the kinds call-state has recorded for this call (guard_flag posts each once)
         self._rereport: asyncio.Future | None = None
         self._rereport_at = -REREPORT_EVERY
@@ -353,13 +354,21 @@ class CallStateClient:
         r.raise_for_status()
         return r.json()
 
-    async def refused_locked(self) -> None:
-        """Report the call-locked refusal this worker made on its own (no call-state action ran) so it gets an audit row; best effort."""
+    async def refused_locked(self, code: str = "call_locked") -> None:
+        """Report a refusal this worker made on its own (no call-state action ran) so it gets an audit row; best effort.
+        `code`: one of call-state's WORKER_REFUSALS (call_locked, step_refused, verify_first)."""
         self.refusals += 1
         try:
-            await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid(), json={"refused": "call_locked", "turn": self.refusals})
+            await self._http.post(f"/calls/{self.call_id}/guard_flag", headers=self._sid(), json={"refused": code, "turn": self.refusals})
         except Exception:
             log.error("call_id=%s event=refusal_report_failed", self.call_id)
+
+    def refused_soon(self, code: str) -> None:
+        """refused_locked in the background, so the report never holds the turn. No ordering is lost: call-state stamps the
+        row itself and nothing waits on it."""
+        t = asyncio.ensure_future(self.refused_locked(code))
+        self._reports.add(t)
+        t.add_done_callback(self._reports.discard)
 
     async def guard_flag(self, kind: str = "other", rules: Sequence[str] = ()) -> bool:
         """Tell call-state a caller turn was flagged; the lock lives there. True when it is recorded. A failure leaves
@@ -417,11 +426,14 @@ class CallStateClient:
         body = {"who": who, "text": text[:2000], "seq": seq, "final": final, "channel": origin or self.origin,
                 **({"grounding": grounding} if grounding else {}), **({"timings": timings} if timings else {})}
         live = {**({"seg": seg} if seg else {}), **({"truncated": True} if truncated else {}), **({"cue": True} if cue else {})}
+        older = {**body, "grounding": {k: v for k, v in grounding.items() if k != "checks"}} if grounding and "checks" in grounding else body
         try:  # with seg and truncated, the line, its cut and its partial's end are one write
             r = await self._http.post(f"/calls/{self.call_id}/transcript", json={**body, **live}, headers=self._sid())
-            if r.status_code == 422 and live:  # a call-state from before these fields (a rolling deploy): the line without them
+            if r.status_code == 422 and (live or older is not body):  # a call-state from before these fields (a rolling deploy): the line without them
                 log.warning("call_id=%s event=transcript_fields_refused status=422", self.call_id)
-                r = await self._http.post(f"/calls/{self.call_id}/transcript", json=body, headers=self._sid())
+                if older is not body:  # the reply's check verdicts are lost for this line (an older call-state)
+                    log.warning("call_id=%s event=transcript_checks_dropped", self.call_id)
+                r = await self._http.post(f"/calls/{self.call_id}/transcript", json=older, headers=self._sid())
                 if r.status_code == 204 and truncated:
                     await self.transcript_cut(who)
         except Exception as e:

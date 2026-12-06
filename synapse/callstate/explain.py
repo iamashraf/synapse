@@ -9,9 +9,12 @@ from pathlib import Path
 from synapse.callstate.actions import _utc_z
 
 # the verification checks, hand-offs, guard and worker refusals and card acts; the console's copy is pinned equal by a test
-EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "guard_flag",
+EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "joined", "guard_flag",
                    "tool_refused", "request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card",
-                   "order_card", "take_over")
+                   "order_card", "take_over", "flow")
+# of the flow rows only holds and the caller-away end: every move writes an `enter` row (the steps section shows moves), and
+# normal races (stale position, not_due) are not refusals the drawer should count
+FLOW_SHOWN = ("hold", "away")
 FIELDS = ("action", "outcome", "reason", "rules", "policy_sha256", "step", "acting_agent", "prompt_version", "prompt_sha256", "flow_version")
 
 
@@ -25,7 +28,8 @@ def read_call_explain(path: Path, call_id: str, limit: int = 200) -> dict:
                     row = json.loads(line)
                 except ValueError:
                     continue  # a write in flight
-                if not isinstance(row, dict) or row.get("call_id") != call_id or row.get("action") not in EXPLAIN_ACTIONS:
+                if not isinstance(row, dict) or row.get("call_id") != call_id or row.get("action") not in EXPLAIN_ACTIONS \
+                        or (row["action"] == "flow" and row.get("outcome") not in FLOW_SHOWN):
                     continue
                 if len(items) == limit:
                     truncated = True

@@ -31,15 +31,23 @@ function Section({ title, children }: { readonly title: string; readonly childre
   );
 }
 
+const CHECKS = ['citation', 'figures', 'advice', 'currency'] as const;
 const NotRecorded = () => <p className="sm muted">{m.notRecorded}</p>;
 
+/** The badge: a guard row by its reason, never "Allowed"; a refusal, a hold and the guard in the warning tone. */
+function badge(d: Decision): { text: string; warn: boolean } | null {
+  if (d.action === 'guard_flag') return { text: (d.reason === null ? undefined : m.guard[d.reason]) ?? m.guardOther, warn: true };
+  if (d.outcome === null) return null;
+  return { text: m.outcomes[d.outcome] ?? plain(d.outcome), warn: d.outcome !== 'allowed' };
+}
+
 function DecisionItem({ d }: { readonly d: Decision }) {
-  const refused = d.outcome === 'refused';
+  const b = badge(d);
   return (
     <li data-testid="explain-decision" data-action={d.action}>
       <span className="mono xs muted">{d.at === null ? m.unknownTime : formatClock(d.at)}</span>
       <span>{m.actions[d.action] ?? plain(d.action)}</span>
-      {d.outcome !== null && <Pill tone={refused ? 'warning' : 'verified'}>{m.outcomes[d.outcome] ?? plain(d.outcome)}</Pill>}
+      {b !== null && <Pill tone={b.warn ? 'warning' : 'verified'}>{b.text}</Pill>}
       {d.step !== null && <span className="sm muted">{m.moved(plain(d.step), null)}</span>}
       {d.reason !== null && <span className="sm">{m.reason}: {plain(d.reason)}</span>}
       {d.rules.length > 0 && <span className="sm">{m.rules}: {d.rules.map(plain).join(', ')}</span>}
@@ -82,6 +90,14 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
             {grounding.sources.length > 0 && (
               <ul className="detail-list">
                 {grounding.sources.map((s, i) => <li key={i}><span>{s.document}</span><span className="sm muted">{s.headingPath}</span>{s.effectiveDate !== null && <span className="xs mono muted">{s.effectiveDate}</span>}</li>)}
+              </ul>
+            )}
+            {grounding.checks !== null && (
+              <ul className="detail-list" aria-label={m.checksLabel}>
+                {CHECKS.map((k) => {
+                  const v = grounding.checks?.[k] ?? 'not_run';
+                  return <li key={k}><span>{m.check(m.checks[k], m.verdicts[v])}</span></li>;
+                })}
               </ul>
             )}
           </div>

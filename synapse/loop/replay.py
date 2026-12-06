@@ -17,6 +17,7 @@ import statistics
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+import secrets
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -163,7 +164,7 @@ def diff(active: Reading, cand: Reading) -> dict:
 
 
 def new_replay_id() -> str:
-    return datetime.now(UTC).strftime("replay-%Y%m%dT%H%M%SZ")
+    return datetime.now(UTC).strftime("replay-%Y%m%dT%H%M%SZ-") + secrets.token_hex(3)  # two replays in one second never share a directory
 
 
 def _write_private(path: Path, text: str) -> None:

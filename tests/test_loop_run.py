@@ -263,3 +263,9 @@ def test_cli_refuses_a_judge_that_is_the_subject(root, monkeypatch, capsys):
         default="a", providers={"a": C.ProviderEntry(kind="anthropic-login", model="m1")}))
     assert cli.main(["run", "--agent", AGENT, "--root", str(root)]) == 2
     assert "would grade itself" in capsys.readouterr().err
+
+
+def test_two_runs_started_in_the_same_second_get_their_own_ids():
+    from synapse.loop.replay import new_replay_id
+    from synapse.loop.run import new_run_id
+    assert len({new_run_id() for _ in range(50)}) == 50 and len({new_replay_id() for _ in range(50)}) == 50

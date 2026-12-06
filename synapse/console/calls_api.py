@@ -29,6 +29,7 @@ from .auth import Subject, audit, require
 from .authz import authorize
 from .callstate_client import CallState, CallStateDown, NotConfigured
 from .errors import ApiError
+from .throttle import RateLimit
 from .tools_api import ToolsConfig, _chain_iter, tail_rows
 from .masking import Masked, safe
 from synapse.ids import HEX32 as CALL_ID
@@ -411,6 +412,14 @@ class Watcher:
         # shortcut: the seen views live in this process only and are lost on a restart (a restart audits each view again, the
         # safe direction), move them to a shared store when the console runs more than one process
         self.seen: OrderedDict[tuple[str, str], None] = OrderedDict()
+        self.trail_reads = RateLimit(time.time, limit=20)  # per user, over every session: see trail_read
+
+    def trail_read(self, request: Request, who: Subject, call_id: str) -> None:
+        """The reads that verify the worker's whole audit chain (turns, explain): 20 a minute per user, so reopening a panel
+        in a loop cannot load the console without bound. The chain is still verified on every read that is allowed."""
+        if not self.trail_reads.allow(who.user.id):
+            audit(request.app.state.ctx, who.user.id, "calls.watch", request.url.path, "denied", "rate_limit", call_id=call_id)
+            raise ApiError(429, "rate_limited", "Too many requests. Try again in a minute.", headers={"Retry-After": "60"})
 
     async def read(self, call_id: str, request: Request, who: Subject, fetch, shape: Callable[[str, dict], dict]) -> dict:
         """`fetch(call_id)` from call-state, cut by `shape` to its response model. One audit row for the first view of a
@@ -506,6 +515,7 @@ def build_router(calls: CallsConfig, hub: events.EventHub, watcher: Watcher, too
     async def call_turns(call_id: str, request: Request, who: Subject = Depends(require("calls.watch"))):
         """Per-turn timings of one call, oldest first: speech-to-text, model first token, speech first byte, first audio,
         input tokens; and when the worker compacted an agent's context (`context`)."""
+        watcher.trail_read(request, who, call_id)
         out = await _watched(call_id, request, who, client and client.get_call, _turns)
         return {**out, "context": await asyncio.to_thread(_context_events, tools, call_id)}
 

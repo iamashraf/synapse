@@ -251,3 +251,14 @@ def test_a_fixed_line_is_named_beside_the_fault_that_made_code_say_it(tmp_path):
     assert first["line"] is None  # the model's own words
     assert second["line"] == "model_trouble" and [w["reason"] for w in second["worker"]] == ["first_token_deadline"]
     assert second["timing"]["cost_usd"] == 0.0042  # the voice model's cost of that turn
+
+
+def test_reads_that_verify_the_whole_worker_trail_are_rate_limited_per_user(tmp_path):
+    # explain and turns each verify the worker's whole audit chain per read: reopening a panel in a loop must not cost
+    # the console without bound, and the check itself is never skipped or cached
+    env = env_with(tmp_path)
+    for i in range(20):  # the panels poll every 30 s: twenty a minute is far above one person's use
+        assert env.sup.get(f"/api/calls/{CALL}/{'explain' if i % 2 else 'turns'}").status_code == 200
+    r = env.sup.get(f"/api/calls/{CALL}/explain")
+    assert r.status_code == 429 and r.headers["Retry-After"] == "60"
+    assert env.sup.get(f"/api/calls/{CALL}").status_code == 200  # the call's own detail reads no trail: not limited

@@ -47,6 +47,9 @@ class StudioAgent(LostCard):
         self._tools = self._step_tools(self._step) if self._step is not None else list(self._all_tools)
         self._chat_ctx = self._chat_ctx.copy(tools=self._tools)
 
+    async def _offer_connector_tools(self, call_id, turn_ctx=None) -> None:
+        """None: a connector needs a grant from both the step and the agent, and a studio agent has no connector grant yet."""
+
     async def _facts(self, tier: str) -> str:
         # the host reads the caller's cards for its prompt; a studio agent without the lookup grant reads nothing
         return await super()._facts(tier) if "list_cards" in self.studio_tools else ""

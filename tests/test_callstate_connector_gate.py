@@ -1,5 +1,6 @@
 """Call-state allows a connector tool call only on a flow step that lists the tool: no flow, or another step, is refused
 before the per-call cap is spent, and the worker audits the refusal under its own reason."""
+import asyncio
 
 from session_harness import lost_card_harness
 from test_connector_tools import active_crm, audit_rows, connector_flows
@@ -74,3 +75,53 @@ def test_on_the_flow_engine_a_listed_tool_is_offered_allowed_and_fetched(tmp_pat
     h.run("who")
     assert TOOL in h.fake.tools[0] and h.tool_outputs() == [result] and w.hits == ["/customers/C1001"]
     assert audit_rows(tmp_path / "a")[-1]["reason"] == "tool_ok"
+
+
+def test_an_overdue_step_is_expired_before_the_tool_is_checked(tmp_path, monkeypatch):
+    # front lists the tool, but its time is up: the clock moves the call on (to the end step) before the gate reads the step
+    h = on_flow(tmp_path, monkeypatch)
+    call(h)["flow"]["pos"]["deadline_at"] = 0
+    assert gate(h) == {"refused": "not in step"} and call(h).get("connector_calls", 0) == 0
+
+
+def test_a_damaged_position_is_refused_not_an_error(tmp_path, monkeypatch):
+    h = on_flow(tmp_path, monkeypatch)
+    call(h)["flow"]["pos"]["step"] = "no_such_step"
+    assert gate(h) == {"refused": "not in step"} and call(h).get("connector_calls", 0) == 0
+
+
+def test_the_worker_maps_only_exact_refusals(tmp_path, monkeypatch):
+    # a refusal that merely contains "step", "flow", "cap" or "tier" is tool_denied
+    active_crm(tmp_path / "a", monkeypatch)
+    seen = {}
+
+    class Gate:
+        async def connector_call(self, tool, need):
+            return {"refused": seen["why"]}
+    rt = connector_tools.from_env(client=Gate())
+    cases = {"call cap reached": "tool_cap", "tier too low": "tool_tier", "tier too low: needs strong_verified": "tool_tier",
+             "not in step": "tool_not_in_step", "no flow": "tool_no_flow", "not the current step": "tool_denied",
+             "stored flow failed verification": "tool_denied", "escalation unstaffed": "tool_denied", "gate unavailable": "tool_denied"}
+    for why, reason in cases.items():
+        seen["why"] = why
+        asyncio.run(rt.call(TOOL, "c1", {"cid": "C1001"}))
+        assert audit_rows(tmp_path / "a")[-1]["reason"] == reason, why
+
+
+def test_a_studio_agent_gets_no_connector_tool_even_on_a_step_that_lists_it(tmp_path, monkeypatch):
+    # the design needs both the step and the agent to grant it; studio agents have no connector grant yet, so none
+    from livekit.agents.llm import function_tool
+    from test_connector_tools import _lost_step
+    from synapse.workers import studio_agent as sa
+
+    async def run(raw_arguments: dict) -> str:
+        return ""
+    fake = function_tool(run, raw_schema={"name": TOOL, "description": "x", "parameters": {"type": "object", "properties": {}}})
+    monkeypatch.setattr(connector_tools, "offered", lambda rt, call_id: [fake])
+
+    class Agent(sa.StudioAgent):
+        label = "studio_x"
+        studio_tools = frozenset({"list_cards"})
+    agent = Agent(step=_lost_step(TOOL))
+    asyncio.run(agent._offer_connector_tools("c1"))
+    assert TOOL not in {t.id for t in agent.tools}

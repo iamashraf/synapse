@@ -7,6 +7,8 @@
 // SEEDS (API, off camera): the tool, as a draft on the registered connector demo_crm, named bd_lookup_<letter> (the first free letter a, b, ...; a retake needs a new tool).
 // Then a new published version of the main line's flow whose start (front) step lists the tool, with the main line bound to it: a connector tool is offered and
 // allowed only on a flow step that lists it. flows/ is backed up first (DEMO_FLOWS_DIR); the line is bound back to its old version at the end.
+// A KILLED run skips that: main stays bound to the version that lists the tool, so every main call is offered it. The take's writes.json names the old
+// version ("bound to it (was vNNN)"); bind it back on the console Lines page, or POST /api/lines/main/bind {flow, version, expected}.
 // LEAVES an ACTIVE tool for good (there is no move back and no delete): record this demo last in a cycle. Refuses without DEMO_CONFIRM=1, and while any call is live.
 // Run (headed, from e2e/): DEMO_CONFIRM=1 DEMO_FLOWS_DIR=/abs/path/to/live/flows npx playwright test -c demo/playwright.config.mjs --headed demo/canary-then-live-tool.spec.mjs
 import { mkdirSync, writeFileSync } from 'node:fs';

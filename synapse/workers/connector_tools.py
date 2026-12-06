@@ -34,6 +34,9 @@ HEAD_MAX = 8192
 EXPORT_MAX_AGE = 120  # seconds; the console refreshes every 30, so an older file means a dead console
 AUDIT_DEFAULT = "/var/lib/synapse/tools-audit/tools-audit.jsonl"
 AUDIT_DIR_DEFAULT = "/var/lib/synapse/tools-audit/chain"  # the per-worker chain segment; keys come from TOOLS_AUDIT_KEY_DIR (no default)
+# call-state's connector_call refusals, matched exactly: anything else is tool_denied
+GATE_REASONS = {"call cap reached": "tool_cap", "tier too low": "tool_tier", "tier too low: needs voice_verified": "tool_tier",
+                "tier too low: needs strong_verified": "tool_tier", "not in step": "tool_not_in_step", "no flow": "tool_no_flow"}
 _DECISION = {"success": "ok", "refused": "deny", "error": "error"}
 _CHAINS: dict[tuple[str, int], Chain] = {}  # one open Chain per (root, process); a forked child must not reuse the parent's
 
@@ -143,8 +146,7 @@ class ConnectorRuntime:
             gate = {"refused": "gate unavailable"}
         if "refused" in gate:
             why = gate["refused"]
-            self._audit("refused", "tool_cap" if "cap" in why else "tool_tier" if "tier" in why else "tool_not_in_step" if "step" in why
-                        else "tool_no_flow" if "flow" in why else "tool_denied", call_id, name)
+            self._audit("refused", GATE_REASONS.get(why, "tool_denied"), call_id, name)
             return "That tool is not available.", "refused"
         path = conn.path.format(**{k: quote(v, safe="") for k, v in args.items()})
         try:
@@ -202,7 +204,7 @@ class ConnectorRuntime:
 
 
 def canary_percent(raw: str) -> int:
-    """A plain integer 0-100: anything else (-1, 101, ' 5 ', '5.0') is a config error, so for_call hides every tool."""
+    """A plain integer 0-100: anything else (-1, 101, ' 5 ', '5.0') is a config error, so offered hides every tool."""
     if not re.fullmatch(r"[0-9]{1,3}", raw) or int(raw) > 100:
         raise ValueError("TOOLS_CANARY_PERCENT is an integer from 0 to 100")
     return int(raw)
@@ -245,7 +247,3 @@ def offered(rt: ConnectorRuntime | None, call_id: str) -> list:
     except Exception as e:
         _disabled(call_id, e)
         return []
-
-
-def for_call(call_id: str, client) -> list:
-    return offered(runtime(call_id, client), call_id)

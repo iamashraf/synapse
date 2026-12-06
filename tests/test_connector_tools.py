@@ -106,8 +106,13 @@ def move(env, *verbs):
         assert env.admin.post(f"/api/tools/lookup_crm/{v}", headers=env.admin.h).status_code == 200
 
 
+def for_call(call_id, client):
+    """What the worker offers a call before any step filter (runtime, then offered)."""
+    return connector_tools.offered(connector_tools.runtime(call_id, client), call_id)
+
+
 def offered(call_id="c1"):
-    return [t.id for t in connector_tools.for_call(call_id, None)]
+    return [t.id for t in for_call(call_id, None)]
 
 
 def audit_rows(tmp_path):
@@ -154,7 +159,7 @@ def listed(**k):
 
 def test_default_stack_offers_nothing(monkeypatch):
     monkeypatch.delenv("TOOLS_EXPORT", raising=False)
-    assert connector_tools.for_call("c1", None) == []
+    assert for_call("c1", None) == []
 
 
 def test_only_active_is_offered_canary_only_to_its_share_and_a_draft_cannot_be_called(tmp_path, monkeypatch):
@@ -295,13 +300,13 @@ def test_bad_connector_config_fails_closed_audited_and_does_not_raise(tmp_path, 
     bad.write_text("{not json")
     for k, v in {"TOOLS_EXPORT": str(tmp_path / "x.json"), "CONSOLE_CONNECTORS_FILE": str(bad), "TOOLS_AUDIT_FILE": str(tmp_path / "tools-audit.jsonl"), "TOOLS_AUDIT_JSONL": "1"}.items():
         monkeypatch.setenv(k, v)
-    assert connector_tools.for_call("c1", None) == []
+    assert for_call("c1", None) == []
     monkeypatch.setenv("CONSOLE_CONNECTORS_FILE", str(tmp_path / "missing.json"))
-    assert connector_tools.for_call("c1", None) == []
+    assert for_call("c1", None) == []
     rows = audit_rows(tmp_path)
     assert [r["reason"] for r in rows] == ["tool_config_invalid"] * 2 and rows[0]["outcome"] == "refused"
     monkeypatch.setenv("TOOLS_AUDIT_FILE", "/proc/nope/a.jsonl")  # even a dead audit sink does not break the call
-    assert connector_tools.for_call("c1", None) == []
+    assert for_call("c1", None) == []
 
 
 def test_unreadable_tools_db_with_dead_audit_sink_hides_tools_and_does_not_raise(tmp_path, monkeypatch):  # mutant: rt.tools outside for_call's try
@@ -310,9 +315,9 @@ def test_unreadable_tools_db_with_dead_audit_sink_hides_tools_and_does_not_raise
     (tmp_path / "db").mkdir()  # a directory is not a readable export
     for k, v in {"TOOLS_EXPORT": str(tmp_path / "db"), "CONSOLE_CONNECTORS_FILE": str(ok), "TOOLS_AUDIT_FILE": "/proc/nope/a.jsonl", "TOOLS_AUDIT_JSONL": "1"}.items():
         monkeypatch.setenv(k, v)
-    assert connector_tools.for_call("c1", None) == []
+    assert for_call("c1", None) == []
     monkeypatch.setenv("TOOLS_AUDIT_FILE", str(tmp_path / "tools-audit.jsonl"))  # a working sink: still hidden, one audited row
-    assert connector_tools.for_call("c1", None) == []
+    assert for_call("c1", None) == []
     assert len(audit_rows(tmp_path)) == 1
 
 
@@ -437,7 +442,7 @@ def test_canary_percent_is_an_integer_0_to_100(tmp_path, monkeypatch):
         monkeypatch.setenv("TOOLS_CANARY_PERCENT", bad)
         with pytest.raises(ValueError):
             connector_tools.from_env(client=OPEN)
-        assert connector_tools.for_call("c1", OPEN) == []  # a bad value hides every tool, audited, never raises
+        assert for_call("c1", OPEN) == []  # a bad value hides every tool, audited, never raises
     assert audit_rows(tmp_path)[-1]["reason"] == "tool_config_invalid"
 
 
@@ -735,7 +740,7 @@ def test_chain_write_failure_never_returns_the_reply_and_a_refusal_row_failure_m
 def test_chain_without_a_key_folder_hides_every_tool(tmp_path, monkeypatch):
     setup(tmp_path, monkeypatch)
     monkeypatch.delenv("TOOLS_AUDIT_JSONL")
-    assert connector_tools.for_call(CID, OPEN) == []
+    assert for_call(CID, OPEN) == []
 
 
 def test_canary_share_is_clamped_and_calls_are_capped_on_the_worker_read(tmp_path, monkeypatch):  # mutants: clamp removed, cap removed
@@ -905,7 +910,7 @@ def test_the_step_guard_passes_a_registry_tool_only_on_an_agent_step_that_lists_
     from livekit.agents import llm
     from synapse.workers.flow_engine import PositionView, StepGuardLLM
     active_crm(tmp_path / "a", monkeypatch)
-    tool = connector_tools.for_call("c1", None)[0]
+    tool = for_call("c1", None)[0]
     view = {"flow": "f", "version": "v1", "sha256": "ab" * 32, "step": "s", "deadline_in": None, "turns": 0, "seq": 0, "effects_done": False}
     graph = {"nodes": [{"id": "s", "agent": "front_door", "tools": ["check_verification"]}], "edges": []}
     inner = FakeLLM([say("hi", "x")] * 3)

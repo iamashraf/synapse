@@ -113,6 +113,19 @@ def test_gate_refuses_a_call_to_a_flow_that_is_no_longer_active(tmp_path, monkey
     assert r.status_code == 409 and "validation_failed" in r.json()["error"]["details"]["reasons"]
 
 
+def test_publish_blames_a_damaged_call_target_not_the_version_published(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLOW_EXEC", "graph")
+    env = Env(tmp_path, "one")
+    assert draft(env.admin, v2_graph(with_call(target="lost_card_line", carry=())), None, name=NAME).status_code == 201
+    (env.root / "lost_card_line" / "v001.yaml").write_text("schema: 1\n")
+    r = publish(env)
+    assert r.status_code == 409 and r.json()["error"]["details"] == {"reasons": ["call_target_damaged"]}
+    with pytest.raises(store.PublishRefused) as e:
+        store.publish(NAME, "v001", actor="ops", channel="cli", approval=None, reason="r", root=env.root,
+                      prompts_root=env.cfg.prompts_root)
+    assert e.value.reasons == ("call_target_damaged",) and "lost_card_line/v001" in str(e.value)
+
+
 def test_check_graph_keeps_its_three_part_answer_for_studio():
     from synapse.flow.catalogue import DEFAULT
     out = flows_api.check_graph(v2_graph(), DEFAULT)

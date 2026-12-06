@@ -18,14 +18,15 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
-from pydantic import TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 
 from synapse.flow.machine import Refused
-from synapse.flow.model import SYSTEM_KEYS, CallStep, FlowDoc, Route, StateVar, Step, graph_only
+from synapse.flow.model import INT_CAP, SYSTEM_KEYS, CallStep, FlowDoc, Route, StateVar, Step, graph_only
 from synapse.flow.validate import Issue
 
-# Does the step's effect and returns the event of a non-waiting step that has an `on` table, else None.
-EnterFn = Callable[[str, dict], Awaitable[str | None]]
+# Does the step's effect and returns the event of a non-waiting step that has an `on` table, else None. Async, or sync
+# with compile_flow(sync=True).
+EnterFn = Callable[[str, dict], Awaitable[str | None]] | Callable[[str, dict], str | None]
 
 
 class FlowState(TypedDict):
@@ -43,7 +44,15 @@ SYSTEM_STATE: dict[str, Any] = {
 assert set(SYSTEM_STATE) == SYSTEM_KEYS
 FLOW_WRITES = ("step", "event", "seq")
 _BASE = {"bool": bool, "int": int, "str": str}
-_REDUCERS = {"add": operator.add, "latch": operator.or_}
+
+
+def capped_add(a: int, b: int) -> int:
+    """The `add` reducer, saturating at +-INT_CAP: a counter in a loop stops at the bound instead of growing without end."""
+    return max(-INT_CAP, min(INT_CAP, a + b))
+
+
+_REDUCERS = {"add": capped_add, "latch": operator.or_}
+_BOUNDED_INT = Annotated[int, Field(ge=-INT_CAP, le=INT_CAP)]
 HANDOFF = "handoff"  # a call step's effect returns this once the next flow has started: this graph ends
 
 
@@ -75,7 +84,7 @@ def checked_writes(doc: FlowDoc, fn: Callable) -> Callable:
     """Wraps a node so every key it writes is a flow-writable key and every value fits that key's type (strict: True is
     not an int). The wrapper has no annotation, so LangGraph gives it the graph's full state."""
     adapters = {k: TypeAdapter(SYSTEM_STATE[k]) for k in FLOW_WRITES} | {
-        channel(k): TypeAdapter(_base_type(v)) for k, v in doc.state.items()}
+        channel(k): TypeAdapter(_BOUNDED_INT if v.type == "int" else _base_type(v)) for k, v in doc.state.items()}
 
     def check(out: Any) -> Any:
         for key, value in out.items():
@@ -160,8 +169,9 @@ async def _no_effects(step_id: str, state: dict) -> str | None:
     return None
 
 
-def compile_flow(doc: FlowDoc, effects: EnterFn | None = None) -> StateGraph:
-    """`effects=None` compiles the same shape with stubs that do nothing, to check a flow compiles."""
+def compile_flow(doc: FlowDoc, effects: EnterFn | None = None, *, sync: bool = False) -> StateGraph:
+    """`effects=None` compiles the same shape with stubs that do nothing, to check a flow compiles. `sync=True` takes a
+    sync EnterFn and makes sync nodes, for the sync API (call-state runs the graph inside its lock); same shape."""
     enter = effects or _no_effects
     typed = graph_only(doc)  # a v1 document keeps exactly the untyped shape, so its structure digest is unchanged
     graph = StateGraph(state_schema(doc) if typed else FlowState)
@@ -170,10 +180,16 @@ def compile_flow(doc: FlowDoc, effects: EnterFn | None = None) -> StateGraph:
     for sid, step in doc.steps.items():
         waiting = is_waiting(step)
 
-        async def enter_node(state: FlowState, sid: str = sid, waiting: bool = waiting, step: Step = step) -> dict:
-            event = await enter(sid, dict(state))
+        def entered(state: FlowState, event: str | None, sid: str = sid, waiting: bool = waiting, step: Step = step) -> dict:
             event = None if waiting else event
             return {"step": sid, "event": event, "seq": state["seq"] + 1, **_delta(step, event)}
+
+        if sync:
+            def enter_node(state: FlowState, sid: str = sid, entered: Callable = entered) -> dict:
+                return entered(state, enter(sid, dict(state)))
+        else:
+            async def enter_node(state: FlowState, sid: str = sid, entered: Callable = entered) -> dict:
+                return entered(state, await enter(sid, dict(state)))
 
         graph.add_node(f"{sid}__enter", guard(enter_node))
         source = f"{sid}__enter"

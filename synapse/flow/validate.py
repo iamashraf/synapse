@@ -9,7 +9,7 @@ from pathlib import Path
 from synapse import specialists
 from synapse.errlog import warn_limited
 from synapse.flow.catalogue import DEFAULT, RESERVED, Catalogue
-from synapse.flow.model import (MAX_EVENTS, SYSTEM_KEYS, ActionStep, AgentStep, CallStep, CollectStep, ConfirmStep, EndStep, FlowDoc,
+from synapse.flow.model import (INT_CAP, MAX_EVENTS, SYSTEM_KEYS, ActionStep, AgentStep, CallStep, CollectStep, ConfirmStep, EndStep, FlowDoc,
                                 ReviewStep, StateVar, Step, graph_only)
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
 from synapse.studio.blocks.common import check_text
@@ -145,10 +145,13 @@ _TYPES = {"bool": bool, "int": int, "str": str, "enum": str}
 
 
 def _fits(var: StateVar, value: object) -> bool:
-    return type(value) is _TYPES[var.type] and (var.type != "enum" or value in var.values)  # type(): True is not an int
+    return (type(value) is _TYPES[var.type] and (var.type != "enum" or value in var.values)  # type(): True is not an int
+            and (var.type != "int" or -INT_CAP <= value <= INT_CAP))
 
 
 def _kind(var: StateVar) -> str:
+    if var.type == "int":
+        return f"an int from {-INT_CAP} to {INT_CAP}"
     return f"one of {', '.join(var.values)}" if var.type == "enum" else f"a {var.type}"
 
 

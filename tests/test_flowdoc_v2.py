@@ -170,6 +170,8 @@ def test_state_key_may_not_be_a_system_key():
     ({"type": "bool", "default": 0}, "state_default_wrong"),
     ({"type": "int", "default": True}, "state_default_wrong"),
     ({"type": "int", "default": "three"}, "state_default_wrong"),
+    ({"type": "int", "default": 10001, "reducer": "add"}, "state_default_wrong"),
+    ({"type": "int", "default": -10001}, "state_default_wrong"),
     ({"type": "str", "default": 3}, "state_default_wrong"),
     ({"type": "enum", "values": ["a", "b"], "default": "c"}, "state_default_wrong"),
     ({"type": "enum", "default": "a"}, "state_values_wrong"),
@@ -192,6 +194,8 @@ def test_set_rules():
     assert i.path == "steps.front.set.handoff_lost_card.tries" and "int" in i.message
     i = issue(doc(lambda d: d["steps"]["freeze_confirm"]["set"]["yes"].update(card_kind="gold")), "state_value_wrong")
     assert "debit, credit" in i.message
+    i = issue(doc(lambda d: d["steps"]["front"]["set"]["handoff_lost_card"].update(tries=10001)), "state_value_wrong")
+    assert "10000" in i.message
     i = issue(doc(lambda d: d["steps"]["front"]["set"].update(ok={"tries": 1})), "set_no_edge")
     assert i.path == "steps.front.set.ok"
 
@@ -201,6 +205,8 @@ def test_when_rules():
     assert i.path == "steps.lost_card.when.timeout.0.key"
     i = issue(doc(lambda d: d["steps"]["lost_card"]["when"]["timeout"][0].update(key="tries")), "when_not_bool")
     assert "tries" in i.message
+    i = issue(doc(lambda d: d["steps"]["lost_card"]["when"]["max_turns"][1].update(eq=-10001)), "state_value_wrong")
+    assert i.path == "steps.lost_card.when.max_turns.1.eq"
     i = issue(doc(lambda d: d["steps"]["lost_card"]["when"]["max_turns"][0].update(eq="gold")), "state_value_wrong")
     assert i.path == "steps.lost_card.when.max_turns.0.eq"
     i = issue(doc(lambda d: d["steps"]["lost_card"]["when"].update(ok=[{"key": "asked_twice", "to": "bye"}])), "when_no_edge")

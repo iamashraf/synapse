@@ -1,4 +1,5 @@
 """Per-call token ledger: counts by agent label, cache hits, cost against a budget. Never holds message text."""
+import fcntl
 import json
 import logging
 import math
@@ -194,10 +195,13 @@ def log_usage_summary(ledger: UsageLedger, call_id: str, framework: dict | None,
     log.info(line)
     if path := os.environ.get("USAGE_SUMMARY_FILE"):
         try:
-            if os.path.exists(path) and os.path.getsize(path) > USAGE_FILE_MAX_BYTES:
-                os.replace(path, path + ".1")  # bound: at most two generations (~2x the cap); the console reads the current one only
-            with open(path, "a", encoding="utf-8") as f:  # shortcut: no lock, one short O_APPEND write per line; use a store if writers multiply
-                f.write(line + "\n")
+            # one writer at a time across processes: two rotating at once lose a generation or a line
+            with open(path + ".lock", "a") as lk:
+                fcntl.flock(lk, fcntl.LOCK_EX)
+                if os.path.exists(path) and os.path.getsize(path) > USAGE_FILE_MAX_BYTES:
+                    os.replace(path, path + ".1")  # bound: at most two generations (~2x the cap); the console reads the current one only
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(line + "\n")
         except OSError as e:
             log.warning("usage file unavailable: %s", type(e).__name__)
     return payload

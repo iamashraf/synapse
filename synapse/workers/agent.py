@@ -528,7 +528,8 @@ async def entrypoint(ctx: JobContext):
         why = getattr(ev, "reason", None)
         if why == CloseReason.PARTICIPANT_DISCONNECTED:  # the caller left: LiveKit closes the room, the job ends with it
             deps.end_reason = deps.end_reason or "caller_left"
-        elif why == CloseReason.ERROR:  # the library gave up on a failing service, without a word: never an end (owner rule)
+        elif why == CloseReason.ERROR and deps.end_reason in ("", "agent_fault"):  # the library gave up on a failing service,
+            # without a word: never an end (owner rule). An end already under way (a goodbye, a flow end) still ends
             log.warning("call %s: the assistant's session failed; the call goes on for a new assistant or a person", call_id)
             lost = True  # relieve() leaves without ending the call: the watcher sends a new assistant, which resumes
             relieve()

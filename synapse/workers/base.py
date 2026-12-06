@@ -422,13 +422,13 @@ class SynapseAgent(Agent):
                             yield chunk
                     elif not await compactor.give_up():
                         keep_reply(self.session)
-                        yield deps.lines.FAULT_HANDOFF
                         start_fault_handoff(deps, self.session, said=True)  # never an end: the call goes to a person
+                        yield deps.lines.FAULT_HANDOFF
                     return
                 if failures.streak >= self.session.conn_options.max_unrecoverable_errors:
                     keep_reply(self.session)  # the reply that carries the handoff line plays in full
+                    start_fault_handoff(deps, self.session, said=True)  # first: a reply closed after the line still hands over
                     yield deps.lines.FAULT_HANDOFF
-                    start_fault_handoff(deps, self.session, said=True)  # never an end: the call goes to a person
                 elif not told:
                     yield deps.lines.MODEL_TROUBLE
                 return

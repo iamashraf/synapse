@@ -191,6 +191,11 @@ def test_a_session_the_library_closed_on_errors_never_ends_the_call(monkeypatch)
     assert ctx.shutdown_reason == "assistant lost" and getattr(ctx, "closed_reason", None) is None
 
 
+def test_a_library_error_close_during_a_goodbye_still_ends_as_the_goodbye(monkeypatch):
+    ctx = _close(monkeypatch, reason="goodbye", ev=SimpleNamespace(reason=CloseReason.ERROR))
+    assert ctx.shutdown_reason == "agent ended" and ctx.closed_reason == "goodbye"
+
+
 def test_a_caller_who_left_is_reported_and_the_job_ends_with_the_room(monkeypatch):
     ctx = _close(monkeypatch, ev=SimpleNamespace(reason=CloseReason.PARTICIPANT_DISCONNECTED))
     assert ctx.shutdown_reason is None and ctx.closed_reason == "caller_left"

@@ -214,6 +214,8 @@ export const parseFlowGraph = object({
   flow: str,
   description: str,
   start: str,
+  /** Schema 2: typed author state, kept as sent so a save writes it back unchanged. Absent on a v1 flow. */
+  state: optional(recordOf(jsonValue)),
   nodes: arrayOf(parseFlowNode),
   edges: arrayOf(object({ from: str, event: str, to: str, line: optional(str) })),
 });
@@ -235,15 +237,19 @@ export const parseIssue = object({
   step: optional(str),
   event: optional(str),
   message: str,
+  /** The field the issue is about, as dotted keys from the document root. */
+  path: optional(str),
 });
 
 export const parseValidation = object({
   ok: bool,
   issues: arrayOf(parseIssue),
   coverage: object({ edges: num, covered: num }),
+  /** Mermaid text of the compiled LangGraph graph; empty when it cannot be built. Absent from an older server. */
+  picture: optional(str),
 });
 
-export const parseDraftAck = object({ version: str, state: literal('candidate'), sha256: str });
+export const parseDraftAck = object({ version: str, state: literal('candidate'), sha256: str, picture: optional(str) });
 
 export const parsePublishResult = object({
   // A committed publish must never read as failed: state and gate may be absent (contract v1.6i), wrong types still fail.

@@ -17,7 +17,7 @@ import { blockingCount, placeIssues } from './issues';
 import { loadLayout, saveLayout } from './layoutStore';
 import { discardUnsavedOptions, hasUnsavedOptions } from './OptionsField';
 import { Palette } from './Palette';
-import { Problems } from './Problems';
+import { Problems, graphOnly } from './Problems';
 import { saveProblem, type SaveProblem } from './saveProblem';
 import { flowsSource, type EditorSource } from './source';
 import { StepList } from './StepList';
@@ -199,9 +199,11 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
   // By what is selected, not by object: an undo makes a new object for the same step.
   const isDismissed = dismissed !== null && dismissed.kind === selection.kind && dismissed.id === selection.id;
   const issues = !readOnly && check.current ? check.issues : [];
-  const problemsShown = problemsOpen && issues.length > 0;
+  // A graph-only flow (schema 2) also shows the compiled graph picture, so its panel can open with no problems.
+  const picture = !readOnly && graphOnly(state.graph) ? check.picture : undefined;
+  const problemsShown = problemsOpen && (issues.length > 0 || Boolean(picture));
   // Once a finished check finds nothing, the list is done: a later problem must not open the dock unasked.
-  if (problemsOpen && check.current && issues.length === 0) setProblemsOpen(false);
+  if (problemsOpen && check.current && issues.length === 0 && !picture) setProblemsOpen(false);
   const warnings = issues.filter((i) => i.severity === 'warning').length;
   const dockOpen = !inChanges && ((selection.kind !== null && !isDismissed) || problemsShown);
   // Below this width a dock and the flyout together would cover the canvas: one at a time.
@@ -324,14 +326,16 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
       <span className="sr" aria-live="polite">{check.current ? messages.editor.problems.announce(errors > 0 ? messages.editor.problems.pill(errors) : warnings > 0 ? messages.editor.problems.warnings(warnings) : messages.editor.problems.none) : ''}</span>
       {check.current && (errors > 0 || warnings > 0
         ? <button type="button" className="flows-pill-button" aria-expanded={problemsShown} onClick={() => { if (narrow()) setFlyout(false); setProblemsOpen((on) => !on); }}><Pill tone={errors > 0 ? 'danger' : 'warning'}>{errors > 0 ? messages.editor.problems.pill(errors) : messages.editor.problems.warnings(warnings)}</Pill></button>
-        : <Pill tone="verified">{messages.editor.problems.none}</Pill>)}
+        : picture
+          ? <button type="button" className="flows-pill-button" aria-expanded={problemsShown} onClick={() => { if (narrow()) setFlyout(false); setProblemsOpen((on) => !on); }}><Pill tone="verified">{messages.editor.problems.none}</Pill></button>
+          : <Pill tone="verified">{messages.editor.problems.none}</Pill>)}
       <Button variant="primary" loading={saving} {...(saveReason !== undefined ? { disabledReason: saveReason, reasonAs: 'tooltip' as const } : {})} onClick={() => { void save(); }}>{shell?.saveLabel ?? sv.button}</Button>
       </>)}
     </>
   );
   const dockNode = dockOpen && (
     <Dock label={messages.editor.dock.label} onClose={closeDock}>
-      {problemsShown && <Problems issues={issues} graph={state.graph} onJump={(to) => { setTab('parameters'); select(to); }} />}
+      {problemsShown && <Problems issues={issues} graph={state.graph} picture={picture} onJump={(to) => { setTab('parameters'); select(to); }} />}
       {selection.kind !== null && !isDismissed && (
         <Inspector
           graph={state.graph}

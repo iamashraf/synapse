@@ -217,6 +217,7 @@ export const messages = {
       jump: (step: string) => `Go to ${step}`,
       severity: { error: 'Error', warning: 'Warning' },
       wholeFlow: 'Whole flow',
+      picture: 'Graph picture (Mermaid)',
     },
     tools: { label: 'Canvas tools' },
     optionsLeave: { title: 'Leave without finishing the options?', consequence: 'The options you were typing are not complete, so they are not saved. If you leave this step they are lost.', confirm: 'Leave and lose them' },

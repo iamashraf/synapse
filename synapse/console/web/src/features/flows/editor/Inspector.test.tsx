@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Catalogue, FlowGraph } from '@/api';
 import { fixtureCatalogue, fixtureFlowVersion } from '@/api/fixtures/data';
 import { lostCardV5 } from '@/api/fixtures/lostCardLine';
-import { parseFlowGraph } from '@/api/schemas';
+import catalogueCapture from '@/api/gatewayShapes/catalogue.json?raw';
+import { parseCatalogue, parseFlowGraph } from '@/api/schemas';
 import { Inspector, type InspectorEdit, type InspectorTab } from './Inspector';
 import { StepList } from './StepList';
 import { useFlowEditor } from './useFlowEditor';
@@ -146,6 +147,21 @@ describe('Inspector fields', () => {
 
 describe('Inspector typed editors', () => {
   const pick = { kind: 'node', id: 'lost_card' } as const;
+
+  it('edits the goal of an agent step from the gateway catalogue, and clearing it removes the key', async () => {
+    render(<Harness graph={lostCardV5} catalogue={parseCatalogue(JSON.parse(catalogueCapture))} start={pick} />);
+    const goal = within(panel()).getByRole('textbox', { name: 'Goal' });
+    await userEvent.type(goal, 'Freeze the lost card.');
+    await userEvent.tab();
+    expect(node('lost_card')).toMatchObject({ goal: 'Freeze the lost card.' });
+    fireEvent.change(goal, { target: { value: 'x'.repeat(201) } });
+    fireEvent.blur(goal);
+    expect(within(panel()).getByText('At most 200 characters.')).toBeTruthy();
+    expect(node('lost_card')).toMatchObject({ goal: 'Freeze the lost card.' });
+    await userEvent.clear(goal);
+    await userEvent.tab();
+    expect(node('lost_card')).not.toHaveProperty('goal');
+  });
   const optionsGraph = (options: Record<string, string[]>): FlowGraph => ({
     schema: 1, flow: 'f', description: '', start: 'ask',
     nodes: [{ id: 'ask', type: 'collect', prompt: 'Which?', slot: 'card', options }, { id: 'bye', type: 'end', outcome: 'resolved' }],

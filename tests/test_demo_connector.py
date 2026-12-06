@@ -108,6 +108,14 @@ def test_the_runtime_fetches_the_fixed_json_through_the_proxy():
     assert asyncio.run(go()) == dc.BODY
 
 
+def test_the_shipped_connector_is_typed_so_retry_breaker_and_the_fixed_line_cover_it():  # resilience J
+    from synapse.tools.spec import connector_spec, shape
+    (c,) = load_connectors(ROOT / "deploy" / "demo-connectors.json").values()
+    spec = connector_spec("branch_lookup", c)
+    assert c.is_typed and spec.retries == 1 and spec.breaker == "connector:demo_crm" and c.description
+    assert shape(spec, dc.BODY).model_dump() == {"branch": "Demo Branch", "hours": "Mon-Fri 09:00-17:00", "phone": "0000 000 000"}
+
+
 def test_overlay_services_are_internal_limited_hardened_and_publish_no_host_port():
     for n in ("demo-crm", "egress"):
         s = OVERLAY[n]

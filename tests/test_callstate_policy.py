@@ -575,6 +575,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /calls/{call_id}/closed": ("call.closed", ("internal",), False),
         "POST /calls/{call_id}/handoff": ("call.handoff", ("internal",), False),
         "POST /calls/{call_id}/action/connector_call": ("tool.connector_call", ("internal",), False),
+        "POST /calls/{call_id}/action/connector_result": ("tool.connector_result", ("internal",), False),
         "POST /calls/{call_id}/joined": ("call.joined", ("internal",), False),
         **{f"POST /calls/{{call_id}}/action/{n}": (f"bank.{n}", ("internal",), False)
            for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card", "get_balance", "list_transactions",
@@ -614,7 +615,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /admin/customers/{customer_id}/pin_unlock": ("staff.pin_unlock", ("internal",), True),
         **{f"{m} /staff/{n}": (a, ("internal",), True)  # decided by the guard on the peer's identity; the staff token is the route's own
            for m, n, a in (("GET", "bank/counts", "staff.bank_counts"), ("GET", "calls", "staff.calls_list"),("GET", "calls/{call_id}", "staff.call_read"),
-                           ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "calls/{call_id}/actions", "staff.call_actions_read"), ("GET", "calls/{call_id}/refusals", "staff.refusals_read"), ("GET", "calls/{call_id}/explain", "staff.call_explain_read"), ("GET", "refusals", "staff.refusals_read"), ("GET", "prompts/usage", "staff.prompt_usage_read"), ("GET", "health/calls", "staff.health_calls_read"),("GET", "customers/{customer_id}/voice", "staff.voice_status"), ("GET", "customers/{customer_id}/locks", "staff.customer_locks"), ("POST", "customers/ref", "staff.customer_ref"), ("GET", "voice/summary", "staff.voice_summary"), ("GET", "events", "staff.events_read"),
+                           ("GET", "calls/{call_id}/state", "staff.call_state_read"), ("GET", "calls/{call_id}/actions", "staff.call_actions_read"), ("GET", "calls/{call_id}/refusals", "staff.refusals_read"), ("GET", "calls/{call_id}/explain", "staff.call_explain_read"), ("GET", "refusals", "staff.refusals_read"), ("GET", "prompts/usage", "staff.prompt_usage_read"), ("GET", "health/calls", "staff.health_calls_read"), ("GET", "connectors/breakers", "staff.breakers_read"),("GET", "customers/{customer_id}/voice", "staff.voice_status"), ("GET", "customers/{customer_id}/locks", "staff.customer_locks"), ("POST", "customers/ref", "staff.customer_ref"), ("GET", "voice/summary", "staff.voice_summary"), ("GET", "events", "staff.events_read"),
                            ("GET", "flows/adopted", "staff.flows_adopted"), ("POST", "flows/reload", "staff.flows_reload"))},
         "POST /calls/{call_id}/signals": ("staff.signal_write", ("internal",), True),
         "POST /calls/{call_id}/interventions": ("staff.intervention_write", ("internal",), True),

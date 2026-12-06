@@ -3958,6 +3958,17 @@
       "ToolItem": {
         "description": "One row of the tools list: the response model drops anything else, so the author's id can never leave.",
         "properties": {
+          "breaker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Breaker"
+          },
           "builtin": {
             "title": "Builtin",
             "type": "boolean"
@@ -3973,9 +3984,31 @@
             ],
             "title": "Connector"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "side_effect": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side Effect"
           },
           "state": {
             "title": "State",

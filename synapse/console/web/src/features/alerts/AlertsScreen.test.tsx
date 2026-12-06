@@ -188,9 +188,11 @@ describe('service alerts', () => {
   });
 
   it('names every service kind and cause the server sends', () => {
-    for (const kind of ['agent_unavailable', 'slow_answers', 'queue_backlog', 'observer_quiet', 'studio_bundle', 'studio_dropped', 'studio_shadowed']) expect(messages.kinds[kind]).toBeTruthy();
+    for (const kind of ['agent_unavailable', 'slow_answers', 'queue_backlog', 'observer_quiet', 'studio_bundle', 'studio_dropped', 'studio_shadowed',
+      'connector_breaker', 'connector_failures', 'tools_export', 'knowledge']) expect(messages.kinds[kind]).toBeTruthy();
     for (const code of ['dispatch_failing', 'agent_not_joining', 'slow_first_audio', 'queue_backed_up', 'observer_silent',
-      'studio_bundle_refused', 'studio_items_dropped', 'studio_lines_shadowed']) expect(messages.details[code]).toBeTruthy();
+      'studio_bundle_refused', 'studio_items_dropped', 'studio_lines_shadowed',
+      'connector_breaker_open', 'connector_failing', 'tools_export_stale', 'knowledge_unavailable']) expect(messages.details[code]).toBeTruthy();
   });
 });
 

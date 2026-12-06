@@ -23,6 +23,7 @@ export const messages = {
     long_wait: 'Long wait', guard_lock: 'Locked by the guard',
     agent_unavailable: 'Agents not answering', slow_answers: 'Slow answers', queue_backlog: 'Queue backed up', observer_quiet: 'Observer quiet',
     studio_bundle: 'Studio publish not applied', studio_dropped: 'Studio item not served', studio_shadowed: 'Studio line overlap',
+    connector_breaker: 'Connector paused', connector_failures: 'Connector failing', tools_export: 'Tools list stale', knowledge: 'Knowledge search down',
   } as Readonly<Record<string, string>>,
   unknownKind: 'Needs attention',
   details: {
@@ -37,6 +38,10 @@ export const messages = {
     studio_bundle_refused: 'Call-state did not accept the newest studio publish. Callers still get the one before it.',
     studio_items_dropped: 'A studio agent, tool, flow or line failed its checks and is not served. Other lines still work.',
     studio_lines_shadowed: 'A studio line shares its name or number with a registry line. Callers reach the registry line.',
+    connector_breaker_open: 'A connector failed again and again, so its tool is paused. Callers hear that the information is not available.',
+    connector_failing: 'Many connector lookups are failing. Check the connector hosts and the egress proxy.',
+    tools_export_stale: 'The worker cannot read a fresh tools list, so no connector tool is offered. Check that the console is running.',
+    knowledge_unavailable: 'Knowledge search is failing, so callers are told it cannot look that up. Check the knowledge service.',
   } as Readonly<Record<string, string>>,
   unknownDetail: 'See the call for details',
   empty: {

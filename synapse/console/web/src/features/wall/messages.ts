@@ -13,6 +13,7 @@ export const messages = {
         long_wait: 'Long wait', guard_lock: 'Locked by the guard',
         agent_unavailable: 'Agents not answering', slow_answers: 'Slow answers', queue_backlog: 'Queue backed up', observer_quiet: 'Observer quiet',
         studio_bundle: 'Studio publish not applied', studio_dropped: 'Studio item not served', studio_shadowed: 'Studio line overlap',
+        connector_breaker: 'Connector paused', connector_failures: 'Connector failing', tools_export: 'Tools list stale', knowledge: 'Knowledge search down',
       } as Readonly<Record<string, string>>, unknownKind: 'Needs attention',
       empty: { title: 'Nothing needs attention', body: 'A service problem, a guard lock, a waiting approval or a queue over its target shows here.' } },
     presence: { title: 'Team now', open: 'Open team', labels: { on_call: 'On a call', wrap_up: 'Wrap-up', ready: 'Ready', not_ready: 'Not ready', offline: 'Offline' } },

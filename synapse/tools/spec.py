@@ -112,6 +112,8 @@ class BadShape(Exception):
 _PY = {"string": str, "number": float, "integer": int}
 # strict: nothing is coerced ("40.7" is not a number, true is not an integer); python-re: the owner's regex dialect
 _STRICT = ConfigDict(strict=True, regex_engine="python-re")
+RESULT_TEXT_MAX = 500  # a declared string result field: one line of at most this many characters, or the body is a bad shape
+_RESULT_BOUNDS = {"number": {"allow_inf_nan": False}, "string": {"max_length": RESULT_TEXT_MAX, "pattern": r"^[^\x00-\x1f\x7f]*$"}}
 
 
 def _field(p: Param):
@@ -136,7 +138,7 @@ def connector_spec(tool: str, conn: "Connector") -> ToolSpec:
     model = create_model(tool, __config__=ConfigDict(extra="forbid", **_STRICT), **{k: (_field(typed.get(k, Param(r))), ...) for k, r in conn.params})
     output = create_model(f"{tool}_result", __config__=_STRICT, **{  # extra keys are dropped: only declared fields reach the model
         k: (Annotated[_PY[f.type], Field(validation_alias=AliasPath(*(int(x) if x.isdigit() else x for x in f.path.split("."))),
-                                          **({"allow_inf_nan": False} if f.type == "number" else {}))], ...)
+                                          **_RESULT_BOUNDS.get(f.type, {}))], ...)
         for k, f in conn.result}) if conn.result else None
     return ToolSpec(name=tool, kind="connector", title=tool, description=conn.description, input=model, output=output, side_effect="read",
                     min_tier=conn.min_tier, data_class=conn.data_class, timeout_s=conn.timeout, retries=conn.retries,
@@ -156,6 +158,14 @@ def check_params(spec: ToolSpec, conn: "Connector", args) -> dict[str, str] | No
         if not re.fullmatch(regex, out[k]):
             return None
     return out
+
+
+def text_result(body: bytes) -> str:
+    """A text body (no declared result): the same limits as a declared string field, after the outer whitespace, or BadShape."""
+    t = body.decode("utf-8", "replace").strip()
+    if len(t) > RESULT_TEXT_MAX or re.search(r"[\x00-\x1f\x7f]", t):
+        raise BadShape("text")
+    return t
 
 
 def shape(spec: ToolSpec, body: bytes) -> BaseModel:

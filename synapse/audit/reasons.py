@@ -76,6 +76,9 @@ _TEMPLATES = [
     # connector tool calls (synapse/workers/connector_tools.py)
     "tool_ok", "tool_inactive", "tool_state_unreadable", "tool_bad_params", "tool_failed", "tool_tier", "tool_cap", "tool_denied",
     "tool_config_invalid", "tool_not_in_step", "tool_no_flow",
+    "tool_unavailable", "tool_breaker_open", "tool_bad_shape", "tool_gate_unavailable",
+    # the per-connector breaker in call-state (synapse/callstate/breaker.py): one row per state change
+    "breaker open", "breaker opened", "breaker closed", "breaker half open",
     # a voice turn the caller did not hear as the model meant it (synapse/workers/common.py turn_faults)
     "output_filtered", "first_token_deadline", "model_failed",
     # a long call's context rebuilt or handed to a person (synapse/workers/compaction.py)

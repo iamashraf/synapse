@@ -28,6 +28,7 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
        for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card", "get_balance", "list_transactions", "open_dispute",
                  "request_order_card", "confirm_order_card", "order_card")},
     "POST /calls/{call_id}/action/connector_call": RouteSpec("tool.connector_call", _I),
+    "POST /calls/{call_id}/action/connector_result": RouteSpec("tool.connector_result", _I),
     "POST /calls/{call_id}/voice/verify": RouteSpec("call.voice_verify", _I),
     "POST /calls/{call_id}/dob": RouteSpec("call.dob_verify", _I),
     "POST /calls/{call_id}/reset_verification": RouteSpec("call.reset_verification", _I),
@@ -73,6 +74,7 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "GET /staff/refusals": RouteSpec("staff.refusals_read", _I, static=True),
     "GET /staff/prompts/usage": RouteSpec("staff.prompt_usage_read", _I, static=True),
     "GET /staff/health/calls": RouteSpec("staff.health_calls_read", _I, static=True),
+    "GET /staff/connectors/breakers": RouteSpec("staff.breakers_read", _I, static=True),
     "GET /staff/calls/{call_id}/state": RouteSpec("staff.call_state_read", _I, static=True),
     "GET /staff/events": RouteSpec("staff.events_read", _I, static=True),
     "POST /calls/{call_id}/signals": RouteSpec("staff.signal_write", _I, static=True),  # the observer identity only

@@ -55,13 +55,18 @@ def test_fatal_is_not_retried(caplog):
     with caplog.at_level("WARNING", logger="synapse.tools.runner"):
         out = go(spec(), w)
     assert "http_404" in caplog.text and "weather_now" in caplog.text
-    assert (out.status, out.reason, out.attempts, len(w.timeouts)) == ("unavailable", "tool_unavailable", 1, 1)
+    assert (out.status, out.reason, out.attempts, len(w.timeouts)) == ("unavailable", "tool_failed", 1, 1)  # not a transient fault: the breaker never counts it
 
 
 def test_a_write_never_retries():  # model_construct: the validator would already zero retries on a write; this pins the runner's own check
     w = World(Retryable("503"), b"twice")
     out = go(ToolSpec.model_construct(**{**spec().model_dump(), "side_effect": "write", "retries": 1}), w)
-    assert (out.status, out.reason, out.attempts, len(w.timeouts)) == ("unavailable", "tool_unavailable", 1, 1)
+    assert (out.status, out.reason, out.attempts, len(w.timeouts)) == ("unknown", "outcome unknown", 1, 1)  # it may have run
+
+
+def test_a_write_refused_at_the_gate_is_not_unknown():
+    out = go(ToolSpec.model_construct(**{**spec().model_dump(), "side_effect": "write", "retries": 0}), World(b"x", refuse="tool_cap"))
+    assert (out.status, out.attempts) == ("refused", 0)
 
 
 def test_retries_spent_is_unavailable():
@@ -105,7 +110,21 @@ def test_bad_shape_is_not_retried():
 
 def test_an_unexpected_error_is_unavailable_not_raised():
     out = go(spec(), World(RuntimeError("bug"), b"never"))
-    assert (out.status, out.reason, out.attempts) == ("unavailable", "tool_unavailable", 1)
+    assert (out.status, out.reason, out.attempts) == ("unavailable", "tool_failed", 1)
+
+
+def test_a_proxy_closing_mid_handshake_is_an_outcome_not_raised():
+    out = go(spec(), World(asyncio.IncompleteReadError(b"HTTP/1.1", 4), b"never"))
+    assert (out.status, out.reason, out.attempts) == ("unavailable", "tool_failed", 1)
+
+
+def test_a_raising_gate_is_an_outage_not_a_refusal_and_never_attempts():
+    class Down(World):
+        async def gate(self):
+            raise OSError("call-state down")
+    w = Down(b"never")
+    out = go(spec(), w)
+    assert (out.status, out.reason, out.attempts, w.timeouts) == ("unavailable", "tool_gate_unavailable", 0, [])
 
 
 def test_ok_carries_the_typed_result():

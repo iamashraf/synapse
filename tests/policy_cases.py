@@ -262,6 +262,10 @@ add("P8T", "connector tool, unknown tier fails closed", AGENT_CAP, "tool.connect
 add("P8T", "connector tool, locked call", AGENT_CAP, "tool.connector_call", T({"need": ""}), ctx(facts(guard_locked=True)), False, reason="call locked")
 add("P8T", "connector tool, ended call", AGENT_CAP, "tool.connector_call", T({"need": ""}), ENDED, False, reason="forbidden")
 add("P8T", "connector tool, wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), "tool.connector_call", T({"need": ""}), OPEN, False, reason="bad token")
+# P8TR the fetch's report for the breaker: bound to the call only, so a lock or a lower tier never loses a report
+add("P8TR", "connector report, unverified and locked caller", AGENT_CAP, "tool.connector_result", T({}),
+    ctx(facts("unverified", None, tier="unverified", guard_locked=True)), True)
+add("P8TR", "connector report, wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), "tool.connector_result", T({}), OPEN, False, reason="bad token")
 
 for rule, subj in (("P8R", AGENT_MEM), ("P8RL", AGENT_CAP)):
     add(rule, "memory.recall verified", subj, "memory.recall", M(), OPEN, True)
@@ -298,7 +302,7 @@ for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES), ("P5v", VOICE_LOGI
 
 # P30 / P31 staff routes: identity only, no call binding
 STAFF_S1 = ("staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload", "staff.call_actions_read",
-            "staff.customer_locks", "staff.refusals_read", "staff.prompt_usage_read", "staff.customer_ref", "staff.call_explain_read", "staff.health_calls_read")  # customer_locks: the lock page's read, the console only (not e2e, not retention)
+            "staff.customer_locks", "staff.refusals_read", "staff.prompt_usage_read", "staff.customer_ref", "staff.call_explain_read", "staff.health_calls_read", "staff.breakers_read")  # customer_locks: the lock page's read, the console only (not e2e, not retention)
 for act in STAFF_S1 + ("staff.call_state_read", "staff.voice_status", "staff.voice_summary"):
     rule, who = ("P31", ("console", "e2e")) if act in ("staff.call_state_read", "staff.voice_status", "staff.voice_summary") else ("P30", ("console",))
     for ident in who:

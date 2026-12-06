@@ -28,6 +28,8 @@ FD, LC, PL, GH = "agent-front-door", "agent-lost-card", "agent-products-loans", 
     (LC, "call.joined", "lost_card", "products_loans", "products_loans", True, False),  # the outgoing one cannot join for it
     (LC, "tool.connector_call", "lost_card", "products_loans", None, True, True),
     (PL, "tool.connector_call", "lost_card", "products_loans", None, True, False),  # the pending agent has no tool use yet
+    (LC, "tool.connector_result", "lost_card", "products_loans", None, True, True),
+    (PL, "tool.connector_result", "lost_card", "products_loans", None, True, False),
     (PL, "call.transcript_write", "lost_card", "products_loans", None, True, True),  # plumbing in the swap window
     (GH, "call.transcript_write", "lost_card", "products_loans", None, True, False),
     (PL, "call.summary_write", "lost_card", "products_loans", None, True, True),  # the background summary in the swap window
@@ -229,7 +231,8 @@ def test_resume_reads_leave_no_row_in_log_mode_but_an_action_does(stack):
 
 # ---- review fixes: route sweep, chat secrets, swap window, folding ---------------------------------------------------
 
-BODIES = {"call.handoff": {"to": "lost_card"}, "call.joined": {"agent": "lost_card"}, "tool.connector_call": {"tool": "x"}}
+BODIES = {"call.handoff": {"to": "lost_card"}, "call.joined": {"agent": "lost_card"}, "tool.connector_call": {"tool": "x"},
+          "tool.connector_result": {"tool": "x", "outcome": "ok"}}
 
 
 def worker_routes():

@@ -36,6 +36,20 @@ describe('tools page: list', () => {
     expect(within(built).queryByRole('button')).toBeNull();
   });
 
+  it('shows each tool\'s kind and side effect, and a connector tool\'s breaker', async () => {
+    await open();
+    const table = await screen.findByRole('table', { name: 'Tools list' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(expect.arrayContaining(['Kind', 'Side effect', 'Breaker']));
+    const loyalty = await rowOf('Loyalty points');
+    expect(within(loyalty).getByText('Connector')).toBeTruthy();
+    expect(within(loyalty).getByText('Reads')).toBeTruthy();
+    expect(within(loyalty).getByText('Open')).toBeTruthy();
+    expect(within(await rowOf('Refund lookup')).getByText('Unknown')).toBeTruthy();
+    const built = await rowOf('Look up card');
+    expect(within(built).getByText('Lookup')).toBeTruthy();
+    expect(within(built).getByText('Not used')).toBeTruthy();
+  });
+
   it('shows the connector registry read-only, with who manages it', async () => {
     await open();
     const table = await screen.findByRole('table', { name: 'Connector registry' });

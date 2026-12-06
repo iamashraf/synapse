@@ -55,6 +55,12 @@ function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly 
     { id: 'tool', header: messages.columns.tool, cell: (t) => <span className="tools-nowrap"><b>{t.title}</b> <span className="mono">{t.name}</span></span>, sortValue: (t) => t.title },
     { id: 'connector', header: messages.columns.connector, cell: (t) => (t.connector === null ? messages.noConnector : <span className="mono tools-nowrap">{t.connector}</span>) },
     { id: 'state', header: messages.columns.state, cell: (t) => (t.builtin ? <Pill tone="verified">{messages.builtIn}</Pill> : <Pill tone={messages.stateTone[t.state]}>{messages.states[t.state]}</Pill>) },
+    { id: 'kind', header: messages.columns.kind, cell: (t) => (t.kind === null ? null : messages.kinds[t.kind] ?? t.kind) },
+    { id: 'sideEffect', header: messages.columns.sideEffect, cell: (t) => (t.side_effect === null ? null : messages.sideEffects[t.side_effect] ?? t.side_effect) },
+    {
+      id: 'breaker', header: messages.columns.breaker,
+      cell: (t) => (t.breaker === null ? messages.noBreaker : <Pill tone={messages.breakerTone[t.breaker] ?? 'unverified'}>{messages.breakers[t.breaker] ?? t.breaker}</Pill>),
+    },
     {
       id: 'details', header: messages.columns.details,
       cell: (t) => (t.builtin ? null : <Button size="sm" aria-label={messages.detail.open(t.title)} onClick={() => { setSelected(t.name); }}>{messages.columns.details}</Button>),

@@ -6,7 +6,7 @@ a request signed as an agent that is not the one the call has right now. Pure: n
 
 Who may sign what, for a peer whose identity is an agent identity (anything else is left to the route table):
 - call.joined: the INCOMING agent (body.agent), who presents its own certificate.
-- call.handoff, bank.*, tool.connector_call: the ACTIVE agent only (a handoff is asked for by the outgoing one).
+- call.handoff, bank.*, tool.connector_call, tool.connector_result: the ACTIVE agent only (a handoff is asked for by the outgoing one).
 - every other worker route (state, flow, transcript, verification, end, ...): the active agent, or the agent a handoff
   is pending for (its on_enter retargets the clients before it sends `joined`, and the session's own posts follow).
 - PRE_SESSION routes also take front_door: a resumed or re-dispatched worker builds its clients as front_door and
@@ -58,7 +58,7 @@ def mismatch(identity: str | None, action: str, active: str, pending: str | None
         return None if legacy_ok else _identity(incoming if action == "call.joined" else active) or ""
     if action == "call.joined":
         want = {_identity(incoming)}
-    elif action in ("call.handoff", "tool.connector_call") or action.startswith("bank."):
+    elif action in ("call.handoff", "tool.connector_call", "tool.connector_result") or action.startswith("bank."):
         want = {_identity(active)}
     else:
         want = {_identity(active), _identity(pending) if action in PENDING_OK else None}

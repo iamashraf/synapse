@@ -3,7 +3,8 @@
 # Each service mounts only its own certificate folders, read-only. Whisper (a host process) is started by stack.sh as an mTLS server
 # (synapse.tls.serve_stt). Langfuse: langfuse-tls fronts the page (3000, server TLS) and OTLP (3443, mTLS for agent, callstate, memory,
 # knowledge); its four stores take TLS on lfdata (decision 0074's design, spiked there). Plain by design: the console's own listener
-# (8900) and LiveKit media ports; tests/test_mtls_hops.py lists every plain endpoint with its reason. SYNAPSE_REQUIRE_TLS stays unset.
+# (8900) and LiveKit media ports; tests/test_mtls_hops.py lists every plain endpoint with its reason (with the local model profile,
+# also the one Ollama hop through model-relay: Ollama has no TLS). SYNAPSE_REQUIRE_TLS stays unset.
 # The paths below honour SYNAPSE_PKI_DIR (default ../.pki, relative to this file).
 x-tls: &tls  # every TLS server and client in this file reloads renewed certificates
   TLS_RELOAD_SECONDS: "30"

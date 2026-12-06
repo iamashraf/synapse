@@ -39,15 +39,14 @@ from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers, record_dr
 from synapse.workers.output import MaskCheck
 
 log = logging.getLogger(__name__)
-TIMEOUT = 2.5  # seconds for one search request
-RETRY_AFTER = 0.2  # seconds before the one retry
+TIMEOUT = 2.5
+RETRY_AFTER = 0.2
 MAX_PASSAGES = 3
 MAX_ANSWER_BYTES = 65536
-RECORD_TIMEOUT = 2.0  # seconds for one answer-record POST
+RECORD_TIMEOUT = 2.0
 NO_CHECK = {"citation": "not_run", "figures": "not_run", "advice": "not_run", "currency": "not_run"}
 PASSAGE_KEYS = ("passage_id", "document", "heading_path", "effective_date", "superseded_by", "text")
 BLOCK_ID = "knowledge-block:"  # id prefix of the passage message this agent adds to a reply's context
-# the answer to the feedback question gets no lookup, and a model with no passages is told to search: tell it what this turn is
 FEEDBACK_ANSWER = ("The caller is answering your question about how the call was. Unless they ask a new question, do not search and "
                    "do not repeat an earlier answer: call end_call.")
 NOT_IN_CONTEXT, UNAVAILABLE = "not_in_context", "unavailable"
@@ -59,7 +58,7 @@ def placement(value: str) -> str:
     return value
 
 
-PLACEMENT = placement(os.environ.get("KNOWLEDGE_PLACEMENT", "prefetch"))  # one placement will be kept and this setting removed
+PLACEMENT = placement(os.environ.get("KNOWLEDGE_PLACEMENT", "prefetch"))
 
 
 class KnowledgeUnavailable(Exception):
@@ -70,16 +69,16 @@ class KnowledgeClient:
     def __init__(self, call_id: str, worker_token: str, *, agent: str, base_url: str | None = None,
                  transport: httpx.AsyncBaseTransport | None = None, caller_sid: Callable[[], str | None] = lambda: None):
         self.call_id = call_id
-        self._sid = caller_sid  # the call-state client's current sid on each request: the knowledge service forwards it to call-state
+        self._sid = caller_sid
 
-        async def sid_header(request: httpx.Request) -> None:  # the caller's room participant, as call-state's /state wants it
+        async def sid_header(request: httpx.Request) -> None:
             if sid := self._sid():
                 request.headers["X-Caller-Sid"] = sid
         base_url = base_url or os.environ.get("KNOWLEDGE_URL", "http://127.0.0.1:8802")
         self._http = httpx.AsyncClient(
             base_url=base_url,
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
-            event_hooks={"request": [_trace_headers, sid_header]}, transport=transport or agent_transport(base_url, agent), timeout=TIMEOUT)  # https: mTLS from TLS_CLIENT_DIR
+            event_hooks={"request": [_trace_headers, sid_header]}, transport=transport or agent_transport(base_url, agent), timeout=TIMEOUT)
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -101,12 +100,12 @@ class KnowledgeClient:
                         raise
             if resp.status_code != 200:
                 log.warning("call %s: answer record not stored: status %d", self.call_id, resp.status_code)
-        except Exception as e:  # the type only
+        except Exception as e:
             log.warning("call %s: answer record not stored: %s", self.call_id, type(e).__name__)
 
     async def search(self, query: str, tag: str | None = None, tags: tuple[str, ...] = ()) -> dict:
         """The service's answer, checked. The tier asked for is always verified: the service lowers it to the caller's
-        real tier from call state. One retry on a transport error only (a search is read-only)."""
+        real tier from call state. One retry on a transport error only."""
         body = {"call_id": self.call_id, "query": query, "tier": "verified"}
         if tag:
             body["tag"] = tag
@@ -141,7 +140,7 @@ class KnowledgeClient:
 
 
 def currency_check(shown, past: bool) -> str:
-    """A superseded passage shown for a question that did not ask about the past is a failure (8b keeps it from happening)."""
+    """A superseded passage shown for a question that did not ask about the past is a failure."""
     return "fail" if not past and any(p.get("superseded_by") for p in shown) else "pass"
 
 
@@ -156,18 +155,18 @@ def _no_tokens() -> dict[str, int]:
     return {"input": 0, "cache_read": 0, "cache_creation": 0, "output": 0}
 
 
-_SPEECH_VAR = ("livekit.agents.voice.agent_activity", "_SpeechHandleContextVar")   # a test points this at a name that is gone
+_SPEECH_VAR = ("livekit.agents.voice.agent_activity", "_SpeechHandleContextVar")
 _WARNED_NO_SPEECH_HANDLE = False
 
 
 def _speech_var():
-    """The library's private context variable that holds the reply's speech handle, or None (one warning, naming the exception
-    type) when a library upgrade removed or changed it."""
+    """The library's private context variable that holds the reply's speech handle, or None (one warning) when a library
+    upgrade removed or changed it."""
     global _WARNED_NO_SPEECH_HANDLE
     try:
         module, name = _SPEECH_VAR
         return getattr(importlib.import_module(module), name)
-    except Exception as e:  # the type only
+    except Exception as e:
         if not _WARNED_NO_SPEECH_HANDLE:
             _WARNED_NO_SPEECH_HANDLE = True
             log.warning("no offer is armed: the library's speech handle lookup failed: %s", type(e).__name__)
@@ -175,15 +174,14 @@ def _speech_var():
 
 
 def _reply_speech():
-    """The speech handle of the reply being generated, which carries what llm_node yields. Not session.current_speech: the model
-    starts before the reply's speech does, so that can be the advice disclosure or a filler. If the library's private symbol is
-    gone this returns None, which arms no offer (the call goes on); `_can_escalate` then also stops the lines offering a human."""
+    """The speech handle of the reply being generated. Not session.current_speech: the model starts before the reply's
+    speech does. None when the library's private symbol is gone: no offer is armed."""
     var = _speech_var()
     return None if var is None else var.get(None)
 
 
 _YES = {"yes", "yeah", "yep", "yes please", "yeah please", "yes pass it on", "pass it on", "please do", "yes please do", "sure", "sure please",
-        "okay yes", "ok yes", "yes okay", "yes ok"}   # exactly these, whatever the case or punctuation; nothing else is a yes to a human offer
+        "okay yes", "ok yes", "yes okay", "yes ok"}
 
 
 def _is_yes(text: str) -> bool:
@@ -198,38 +196,36 @@ def _is_no(text: str) -> bool:
 
 
 class KnowledgeAgent(SynapseAgent):
-    tags: tuple[str, ...] = ()   # knowledge domain tags: searches look only inside them (any one matches); empty searches everything
+    tags: tuple[str, ...] = ()   # knowledge domain tags: searches look only inside them; empty searches everything
     def __init__(self, **kw):
         super().__init__(**kw)
         if bad := [t for t in self.tags if t not in DOMAIN_TAGS]:
             raise ValueError(f"unknown tag: {bad!r}; allowed: {sorted(DOMAIN_TAGS)}")
         self.sources = Sources()
         self._prefetched: dict | None = None  # {"id", "texts", "result"} for the question the hook or llm_node last looked at
-        self._started = False  # a reply has begun on this agent
-        self._question = ""  # the caller's words for the current reply
-        self._block: llm.ChatMessage | None = None  # the current reply's passage message
+        self._started = False
+        self._question = ""
+        self._block: llm.ChatMessage | None = None
         self._refusal = lines.knowledge_refusal()
         self._searches = self._model_calls = 0
-        self._fillers = 0  # filler lines said this turn: the prefetch and the search tool share one sequence
-        self._cfg = RetrievalSettings()  # the service's settings for this agent, from the last search
+        self._fillers = 0
+        self._cfg = RetrievalSettings()
         self._asked = ""  # the caller's words for the reply being answered, before any quoting
-        self._began: float | None = None  # monotonic time the reply began
-        self._first: float | None = None  # ... and when its first text was produced
-        self._tokens = _no_tokens()  # the model's use in the current reply; the open record holds this same dict
+        self._began: float | None = None
+        self._first: float | None = None
+        self._tokens = _no_tokens()
         self._open: dict | None = None  # the finished reply's record, posted when the next reply starts or the agent exits
         self._flushing: set[asyncio.Task] = set()
         self._metrics_from = None
-        self._deps: CallDeps | None = None  # kept: the session is gone when the shutdown callback flushes
-        self._gate: float | None = None  # the reply's highest search gate score, and whether any search was thin (the offer's inputs)
+        self._deps: CallDeps | None = None  # the session is gone when the shutdown callback flushes
+        self._gate: float | None = None
         self._low = False
         self._pending: tuple[str, str, dict, object, str] | None = None  # (trigger, reason, attachment, speech, answer_id) of the offer, until the next turn
-        self._offer_ended = 0.0  # wall clock when the offer's speech finished playing
-        self._speech = None  # the handle of the fixed line the hook just said
-        self._escalation_note: str | None = None  # "lapsed", logged on the next reply's line
-        self._answering = False  # this turn answers the feedback question (closing.py)
-        self._below_floor = False  # this reply's search found nothing: the model decides (end_call), the check refuses the rest
-
-    # --- answer records
+        self._offer_ended = 0.0
+        self._speech = None
+        self._escalation_note: str | None = None
+        self._answering = False
+        self._below_floor = False
 
     def _metric(self, ev) -> None:
         if getattr(ev, "type", "") != "llm_metrics":
@@ -258,7 +254,7 @@ class KnowledgeAgent(SynapseAgent):
     def _take(self) -> dict | None:
         rec, self._open = self._open, None
         if rec is not None:
-            self._tokens = _no_tokens()  # the next reply counts its own
+            self._tokens = _no_tokens()
         return rec
 
     def _flush_soon(self) -> None:
@@ -269,9 +265,8 @@ class KnowledgeAgent(SynapseAgent):
             task.add_done_callback(self._flushing.discard)
 
     async def flush_answer(self) -> None:
-        """Post the open record and wait for every post in flight. The post is its own task and asyncio.wait never cancels
-        what it waits on: a flush cancelled mid-post (the chat job's early flush, cut by its shutdown) leaves the post
-        running, and the shutdown's own flush waits for it."""
+        """Post the open record and wait for every post in flight. A flush cancelled mid-post leaves the post running; the
+        next flush waits for it."""
         self._flush_soon()
         if self._flushing:
             await asyncio.wait(set(self._flushing))
@@ -280,10 +275,8 @@ class KnowledgeAgent(SynapseAgent):
         try:
             if self._deps is not None and self._deps.knowledge is not None:
                 await self._deps.knowledge.record(rec)
-        except Exception as e:  # the type only
+        except Exception as e:
             log.warning("call %s: answer record not stored: %s", rec["call_id"], type(e).__name__)
-
-    # --- the human offer
 
     def _reset_draft(self) -> None:
         self._gate, self._low = None, False
@@ -291,17 +284,16 @@ class KnowledgeAgent(SynapseAgent):
     def _observe(self, body: dict) -> None:
         try:
             self._cfg = RetrievalSettings(**body.get("settings", {}))
-        except (ValueError, TypeError):  # a malformed block keeps the defaults: citations stay required
+        except (ValueError, TypeError):
             self._cfg = RetrievalSettings()
         g = body.get("gate_score")
         if isinstance(g, (int, float)) and not isinstance(g, bool):
-            g = round(min(1.0, max(0.0, float(g))), 3) if math.isfinite(g) else 0.0  # 3 decimals: a card number fits behind "0." otherwise; a cosine can stray past [0, 1]; the attachment is bounded to it
+            g = round(min(1.0, max(0.0, float(g))), 3) if math.isfinite(g) else 0.0  # 3 decimals: a card number fits behind "0." otherwise
             self._gate = g if self._gate is None else max(self._gate, g)
         self._low = self._low or body.get("low_confidence") is True
 
     def _can_escalate(self) -> bool:
-        """Offer a human only when this call's client can hand one the call (call-state's gets `escalate`), and the offer
-        can be armed: with the library's speech handle symbol gone a "yes" would do nothing, so no line offers it."""
+        """Offer a human only when this call's client can hand one the call and the offer can be armed."""
         return _speech_var() is not None and callable(getattr(self.session.userdata.client, "escalate", None))
 
     def _refusal_line(self) -> str:
@@ -309,9 +301,8 @@ class KnowledgeAgent(SynapseAgent):
         return self._refusal if self._refusal == lines.KNOWLEDGE_DOWN or not self._can_escalate() else self._refusal + " " + lines.HUMAN_OFFER
 
     def _arm_offer(self, aid: str, status: str, passages, shown, spoken: str) -> str | None:
-        """Keep the offer for the caller's next turn when this reply spoke one. The trigger comes from the status, the
-        caller's words and the searches; the offer counts only if its line was in what was said. It is answerable only
-        once its speech has finished playing: the turn after it checks that (see _answer_offer)."""
+        """Keep the offer for the caller's next turn when this reply spoke one; it counts only if its line was in what was
+        said, and is answerable only once its speech has finished playing (see _answer_offer)."""
         speech, self._speech = self._speech or _reply_speech(), None
         if speech is None or not self._can_escalate():
             return None
@@ -325,7 +316,7 @@ class KnowledgeAgent(SynapseAgent):
         keys = ("passage_id", "document", "heading_path", "effective_date")
         try:
             att = KnowledgeAttachment(**fields, passages=[AttachedPassage(**{k: p[k] for k in keys}, text=p["text"][:1200]) for p in list(shown)[:6]])
-        except ValueError:  # a passage too long for the shared 12 KB cap: the human still gets the question and the ids
+        except ValueError:
             att = KnowledgeAttachment(**fields, passages=[])
         self._pending = (trigger, topic or trigger, att.model_dump(), speech, aid)
         speech.add_done_callback(self._offer_done)
@@ -336,8 +327,7 @@ class KnowledgeAgent(SynapseAgent):
 
     async def _answer_offer(self, new_message: llm.ChatMessage) -> None:
         """The caller's turn after an offer: a plain yes escalates and ends the turn; anything else lets the offer lapse.
-        A turn heard before the offer finished playing (or that began before its end, less the detector's prefix padding,
-        as in confirm.py) is not an answer to it, whatever it says."""
+        A turn heard before the offer finished playing is not an answer to it, whatever it says."""
         pending, self._pending = self._pending, None
         if pending is None:
             return
@@ -352,18 +342,18 @@ class KnowledgeAgent(SynapseAgent):
         try:
             reply = await deps.client.escalate(trigger, reason, attachment)
             state, eid = reply.get("state"), reply.get("eid")
-        except Exception as e:  # the type only
+        except Exception as e:
             log.warning("call %s: escalation failed: %s", deps.call_id, type(e).__name__)
             status, line = "failed", lines.ESCALATION_FAILED
         else:
             if state != "unstaffed":
                 log.warning("call %s: escalation answered with state %s", deps.call_id, state)
-            if self._open is not None and self._open["answer_id"] == aid:  # still unposted: link it
+            if self._open is not None and self._open["answer_id"] == aid:
                 self._open["escalation_eid"] = eid
             status, line = "noted", None
             if any(escalation_line(d.get("key", "")) for d in reply.get("directives") or []):
-                speak_answer(deps, self.session, reply)  # call-state's own lines (queued, nobody free, ...) and its mode, as request_human does
-            else:  # no line of its own: noted only for the answer that says no one is signed in; anything else is not claimed
+                speak_answer(deps, self.session, reply)
+            else:
                 status, line = ("noted", lines.ESCALATION_NOTED) if state == "unstaffed" else ("unclear", lines.UNAVAILABLE)
         log.info(json.dumps({"event": "knowledge_escalation", "call_id": deps.call_id, "agent": self.label, "escalation": status}))
         if line:
@@ -374,8 +364,6 @@ class KnowledgeAgent(SynapseAgent):
         if self._began is None:
             self._began = time.monotonic()
 
-    # --- retrieval
-
     def _filler(self, _step: int = 0) -> str | None:
         """The turn's next filler line (with_filler's step is ignored), so the lookup and the tool never both say the first."""
         s = pace.settings()
@@ -384,7 +372,7 @@ class KnowledgeAgent(SynapseAgent):
         return line
 
     def _say_filler(self) -> None:
-        if self.session.userdata.lines is not lines.CHAT and (line := self._filler()):  # a typed turn: nothing is spoken
+        if self.session.userdata.lines is not lines.CHAT and (line := self._filler()):
             self.session.say(line)
 
     async def _filler_after_delay(self) -> None:
@@ -393,7 +381,7 @@ class KnowledgeAgent(SynapseAgent):
 
     async def prefetch(self, text: str, filler: bool = True) -> Formatted | str:
         """Search with the caller's words. A passage block, or NOT_IN_CONTEXT or UNAVAILABLE for a fixed line. `filler`
-        is False inside llm_node: a line said there queues behind the reply it is waiting for and plays after the answer."""
+        is False inside llm_node, where a line would play after the answer."""
         deps: CallDeps = self.session.userdata
         filler = asyncio.create_task(self._filler_after_delay()) if filler else None
         if filler:
@@ -401,8 +389,8 @@ class KnowledgeAgent(SynapseAgent):
         try:
             if deps.knowledge is None:
                 return UNAVAILABLE
-            body = await deps.knowledge.search(search_query(mask_display(text)), tags=self.tags)  # leaves the process: masked like the model's copy
-        except Exception as e:  # the type only: a failed search refuses, it never guesses
+            body = await deps.knowledge.search(search_query(mask_display(text)), tags=self.tags)  # leaves the process: masked
+        except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             return UNAVAILABLE
         finally:
@@ -411,12 +399,12 @@ class KnowledgeAgent(SynapseAgent):
         self._observe(body)
         if body["status"] == NOT_IN_CONTEXT:
             return NOT_IN_CONTEXT
-        formatted = self.sources.number(select_current(body["passages"], asks_about_past(self._asked or text, date.today())))  # the raw words: the model's copy has the year masked
+        formatted = self.sources.number(select_current(body["passages"], asks_about_past(self._asked or text, date.today())))
         return formatted if formatted.text else NOT_IN_CONTEXT
 
     async def _look_up(self, message_id: str, texts: set[str], raw: str, filler: bool = True) -> Formatted | str | None:
         """The prefetch for this question, kept so a repeat call for the same message does not search again."""
-        result = await self.prefetch(raw, filler) if worth_searching(raw) and not asks_for_human(raw) else None  # a request for a person is no question for the documents
+        result = await self.prefetch(raw, filler) if worth_searching(raw) and not asks_for_human(raw) else None
         self._prefetched = {"id": message_id, "texts": texts, "result": result}
         return result
 
@@ -428,38 +416,36 @@ class KnowledgeAgent(SynapseAgent):
         return lines.KNOWLEDGE_DOWN if result == UNAVAILABLE else self._refusal_line()
 
     def _model_decides(self, result) -> bool:
-        """Nothing in the documents for these words, on a call the assistant can end: they may be a goodbye ("That is all,
-        thank you"), so the model sees them and may call end_call, rather than code growing a phrase list. Its words still
-        pass the check with no passages, so anything else it says becomes the same refusal."""
+        """Nothing in the documents for these words, on a call the assistant can end: they may be a goodbye, so the model
+        sees them and may call end_call. Its words still pass the check with no passages, so anything else it says becomes
+        the same refusal."""
         return result == NOT_IN_CONTEXT and self._closes and can_close(self.session.userdata, self.session)
 
-    # --- the hook
-
     async def on_user_turn_completed(self, turn_ctx, new_message):
-        raw = new_message.text_content or ""  # before the guard may quote it: the search and the checks use the caller's words
+        raw = new_message.text_content or ""
         self._began, self._first, self._asked = time.monotonic(), None, raw
         try:
             answering = self._closes and self.session.userdata.closing == "asked"  # read before the base hook marks it answered
-        except RuntimeError:  # no session (a hook run alone)
+        except RuntimeError:
             answering = False
         await super().on_user_turn_completed(turn_ctx, new_message)
         try:
             await self._turn(turn_ctx, new_message, raw, answering)
-        except StopResponse:  # code answered (an ack, a refusal, the offer's yes): the framework drops the masked message
+        except StopResponse:
             record_dropped(self.session, new_message)
             raise
 
     async def _turn(self, turn_ctx, new_message, raw: str, answering: bool) -> None:
-        await self._answer_offer(new_message)  # before the flush: a yes links the escalation to the record still waiting to be posted
+        await self._answer_offer(new_message)  # before the flush: a yes links the escalation to the unposted record
         self._flush_soon()
         self._reset_draft()
         self._refusal, self._searches, self._model_calls, self._fillers = lines.knowledge_refusal(), 0, 0, 0
         self._answering = answering
-        if answering:  # the answer to the feedback question, or a new request: the model decides (end_call, or a search)
-            self._prefetched = {"id": new_message.id, "texts": {raw, new_message.text_content or ""}, "result": None}  # no lookup in llm_node
+        if answering:
+            self._prefetched = {"id": new_message.id, "texts": {raw, new_message.text_content or ""}, "result": None}
             return
         if is_ack(raw):
-            if self._closes and is_farewell(raw) and can_close(deps := self.session.userdata, self.session):  # "thanks, bye": what end_call does, from code
+            if self._closes and is_farewell(raw) and can_close(deps := self.session.userdata, self.session):
                 close(self.session, deps)
                 self._record("ack", spoken=lines.GOODBYE if deps.closing == "done" else lines.FEEDBACK_ASK)
                 raise StopResponse()
@@ -477,17 +463,15 @@ class KnowledgeAgent(SynapseAgent):
             self._record("refused_in_code" if result == NOT_IN_CONTEXT else UNAVAILABLE, spoken=line)
             raise StopResponse()
         if isinstance(result, Formatted):
-            if not (self._fillers or advice):  # the model's wait (seconds) is ahead, and a line said once the reply starts plays after it
+            if not (self._fillers or advice):
                 self._say_filler()
             turn_ctx.insert(self._passage_message(new_message.id, result, new_message.created_at - 1e-6))
 
     @staticmethod
     def _passage_message(question_id: str, formatted: Formatted, created_at: float | None = None) -> llm.ChatMessage:
-        # a user message just before the question: passages are data, never system or assistant text
+        # a user message: passages are data, never system or assistant text
         kw = {} if created_at is None else {"created_at": created_at}
         return llm.ChatMessage(id=BLOCK_ID + question_id, role="user", content=[formatted.text], **kw)
-
-    # --- the model call
 
     @staticmethod
     def _last_user(items: list) -> int | None:
@@ -496,14 +480,14 @@ class KnowledgeAgent(SynapseAgent):
 
     async def llm_node(self, chat_ctx, tools, model_settings):
         ctx = chat_ctx.copy()
-        fillers = getattr(getattr(self.session.userdata, "evidence", None), "fillers", set())  # a cut one, by item id
-        ctx.items[:] = [i for i in ctx.items if not (i.type == "message" and i.role == "assistant" and (i.text_content in lines.FILLERS or i.id in fillers))]  # code's waiting lines: not the model's words
+        fillers = getattr(getattr(self.session.userdata, "evidence", None), "fillers", set())
+        ctx.items[:] = [i for i in ctx.items if not (i.type == "message" and i.role == "assistant" and (i.text_content in lines.FILLERS or i.id in fillers))]
         at = self._last_user(ctx.items)
-        for i in range(at or 0):  # passages live for one reply: an earlier search's output is not sent again
+        for i in range(at or 0):
             if ctx.items[i].type == "function_call_output" and ctx.items[i].name == "search_knowledge":
                 ctx.items[i] = ctx.items[i].model_copy(update={"output": OLD_SEARCH})
         question = ctx.items[at] if at is not None else None
-        new_reply = not (chat_ctx.items and chat_ctx.items[-1].type == "function_call_output")  # not a tool round
+        new_reply = not (chat_ctx.items and chat_ctx.items[-1].type == "function_call_output")
         if new_reply:
             self._flush_soon()
             self._begin()
@@ -516,7 +500,7 @@ class KnowledgeAgent(SynapseAgent):
                 result = stored["result"]
             elif question and (PLACEMENT == "llm_node" or (self._by_handoff and not self._started)):
                 asked = self._question
-                if self._by_handoff and not self._started and is_routing(asked):  # the entry turn: "connect me" is not the question
+                if self._by_handoff and not self._started and is_routing(asked):
                     asked = next((t for m in reversed(ctx.items[:at]) if m.type == "message" and m.role == "user" and not m.id.startswith(BLOCK_ID)
                                   and worth_searching(t := m.text_content or "") and not is_routing(t)), "")
                     if not asked:
@@ -543,18 +527,17 @@ class KnowledgeAgent(SynapseAgent):
             self._block = self._passage_message(question.id, result) if result and question else None
             if self._answering and question:
                 self._block = llm.ChatMessage(id=BLOCK_ID + question.id, role="user", content=[FEEDBACK_ANSWER])
-            if self._below_floor and question:  # the model is told the search already ran, so it does not search again
+            if self._below_floor and question:
                 self._block = llm.ChatMessage(id=BLOCK_ID + question.id, role="user", content=[NO_PASSAGES])
         if self._block is not None and at is not None and ctx.get_by_id(self._block.id) is None:
             ctx.items.insert(at, self._block)
         after = None if not self._can_escalate() else lines.REGULATED_OFFER if regulated_topic(self._question) else lines.HUMAN_OFFER if self._low else None
-        # the answer to the feedback question gets the goodbye, never the refusal; below the floor the refusal is code's. Either
-        # line is said after the reply, and only when the model called no tool (it may talk, then call end_call or search)
+        # the goodbye or the refusal is said after the reply, and only when the model called no tool
         goodbye = new_reply and self._answering and not self._searches and self.session.userdata.closing == "answered"
         after_reply = goodbye or (self._below_floor and not self.sources.reply)
         check = KnowledgeCheck(self.sources.reply, refusal="" if after_reply else self._refusal_line(), partial=lines.PARTIAL_LINE,
                                disclosure=lines.ADVICE_DISCLOSURE, after_answer=after,
-                               citation_required=self._cfg.citation_required or self._below_floor)  # no passages: nothing uncited is said
+                               citation_required=self._cfg.citation_required or self._below_floor)
         self._model_calls += 1
         stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()], self._sampling())
         try:
@@ -564,13 +547,13 @@ class KnowledgeAgent(SynapseAgent):
         finally:
             await stream.aclose()
         o = check.outcome
-        if after_reply and (check.tool_called or self.session.userdata.end_reason):  # the tool (end_call, a search, a transfer) goes on
+        if after_reply and (check.tool_called or self.session.userdata.end_reason):
             return
         if goodbye:
-            say_goodbye(self.session, self.session.userdata)  # once only, uninterruptible, then the session closes
+            say_goodbye(self.session, self.session.userdata)
             self._record("ack", spoken=lines.GOODBYE)
-        elif after_reply:  # nothing in the documents: the same refusal and miss as in code
-            line = o.spoken  # an advice disclosure already said stands alone
+        elif after_reply:
+            line = o.spoken
             if not line.strip():
                 line = self._refusal_line()
                 self._speech = self.session.say(line)
@@ -579,12 +562,12 @@ class KnowledgeAgent(SynapseAgent):
             self._record(o.status, o.cited, o.documents, o.failures, spoken=o.spoken, shown=list(self.sources.reply.values()))
 
     def _sampling(self) -> dict:
-        """The temperature or top_p sent with the model call: none to a model that refuses them, whatever the settings file holds."""
+        """The temperature or top_p sent with the model call: none to a model that refuses them."""
         return self._cfg.model_kwargs() if self.session.userdata.sampling else {}
 
     def _record(self, status: str, passages=(), documents=(), failures=(), *, spoken: str = "", shown=()) -> None:
-        """One log line and one span per finished reply, and the answer record to post: the log and the span carry ids,
-        counts and kinds only, never the caller's or the model's text. The record's question is masked here and again on store."""
+        """One log line and one span per finished reply, and the answer record to post. The log and the span carry ids,
+        counts and kinds only, never the caller's or the model's text."""
         deps: CallDeps = self.session.userdata
         now = time.monotonic()
         began = self._began if self._began is not None else now
@@ -623,8 +606,7 @@ class KnowledgeAgent(SynapseAgent):
 
     def _grounding(self, status: str, cited, shown, checks: dict[str, str]) -> dict | None:
         """What the caller's page shows under the reply: the cited sources, or that the bank's documents had no answer. None for
-        a reply with no retrieval (an ack, a service-down line). The strings are corpus text; call-state masks them as it does the line.
-        `checks`: the output checks' verdicts (checks_for), for the console's Explain drawer."""
+        a reply with no retrieval. The strings are corpus text; call-state masks them."""
         if status in ("refused_in_code", "replaced"):
             return {"status": "refused_below_floor", "gate_score": self._gate, "sources": [], "checks": checks}
         if status in ("cited", "partial") and (src := [p for p in shown if p["passage_id"] in cited]):
@@ -632,8 +614,6 @@ class KnowledgeAgent(SynapseAgent):
                     "sources": [{k: p[k] for k in ("passage_id", "document", "heading_path", "effective_date")} for p in src[:6]],
                     "checks": checks}
         return None
-
-    # --- the tool
 
     @function_tool
     @timed_tool
@@ -657,15 +637,15 @@ class KnowledgeAgent(SynapseAgent):
                     raise KnowledgeUnavailable("no client")
                 body = await deps.knowledge.search(q, tags=self.tags)
                 self._observe(body)
-        except Exception as e:  # the type only
+        except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             if isinstance(e, KnowledgeUnavailable):
                 self._refusal = lines.KNOWLEDGE_DOWN
-        # the caller's own words decide whether a past edition is shown, never the model's query
+        # the caller's words decide whether a past edition is shown, never the model's query
         return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, date.today()))
 
 
-PRODUCTS_LOANS_TAGS = ("accounts", "lending", "mortgages", "savings", "cards")   # its prompt answers accounts too; the closed set has no "products_loans" tag; GeneralHelp stays untagged (shared)
+PRODUCTS_LOANS_TAGS = ("accounts", "lending", "mortgages", "savings", "cards")
 
 
 class ProductsLoans(KnowledgeAgent):

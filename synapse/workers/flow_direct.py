@@ -1,11 +1,11 @@
-"""The direct flow engine: call-state owns the position, this module writes ahead to it, keeps the deadline timer and
-the ordered turn posts, and hands every new position to the realiser. No graph library."""
+"""The direct flow engine: call-state owns the position; this module writes ahead to it, keeps the deadline timer and the
+ordered turn posts, and hands every new position to the realiser."""
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 
 from livekit.agents import get_job_context
-from livekit.agents.telemetry import tracer  # the worker's provider (setup_tracing); a global get_tracer has none
+from livekit.agents.telemetry import tracer
 
 from synapse.callstate.flowstate import worker_deliverable
 from synapse.flow.model import AgentStep
@@ -17,13 +17,13 @@ from synapse.workers.flow_steps import LINES, StepRealiser
 from synapse.workers.human import start_fault_handoff
 
 log = logging.getLogger(__name__)
-sleep = asyncio.sleep  # a name of this module, so a test can run the timer on a fake clock
-RETRY_FLOOR = 0.5  # seconds before a timer that call-state answered "not due" tries again
-SPOKEN_WAIT = 1.0  # seconds deliver() waits at most for the report of a reply that started and is not yet reported
-LAPSE_EVENTS = ("timeout", "max_turns")  # an `end` step reached by one of these, with no line of its own, says LAPSE or TURN_LIMIT first
-HOLD_REASONS = ("graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit")  # the closed list
-HOLD_POST_WAIT = 1.0  # seconds a report of the closing hold is waited for, and the longest any report may run
-NO_PROGRESS_LIMIT = 3  # firings in a row that moved nothing: the timer stops (call-state's own clock still applies)
+sleep = asyncio.sleep
+RETRY_FLOOR = 0.5
+SPOKEN_WAIT = 1.0
+LAPSE_EVENTS = ("timeout", "max_turns")
+HOLD_REASONS = ("graph_mismatch", "agent_mismatch", "event_refused", "transition_limit", "hold_limit")
+HOLD_POST_WAIT = 1.0
+NO_PROGRESS_LIMIT = 3
 
 
 def _graph_ok(g) -> bool:
@@ -42,11 +42,11 @@ def _last_move(path) -> str | None:
 
 
 class DirectEngine:
-    name = "direct"  # the engine label on the call's spans and its worker audit row
+    name = "direct"
 
     def __init__(self, client, session=None, realiser: StepRealiser | None = None):
-        self.client, self.session = client, session  # the session is bound after it is built (its model needs us)
-        self._outstanding: asyncio.Event | None = None  # set when an assistant reply that started has been reported
+        self.client, self.session = client, session
+        self._outstanding: asyncio.Event | None = None  # set once a started assistant reply is reported
         self.realiser = realiser or StepRealiser(client)
         self.realiser.engine = self
         self.view: PositionView | None = None
@@ -56,7 +56,7 @@ class DirectEngine:
         self._queue: asyncio.Queue[Callable[[], Awaitable]] | None = None
         self._worker: asyncio.Task | None = None
         self._stopped = False
-        self._halted = False  # stopped by a fault handoff (halt), the one stop a hand-back undoes (resume)
+        self._halted = False  # stopped by halt(): the one stop resume() undoes
         self._idle = 0
         self._reports: set[asyncio.Task] = set()
 
@@ -70,7 +70,7 @@ class DirectEngine:
         return self.realiser.first_agent
 
     def agent_step(self, step_id: str | None = None) -> AgentStep | None:
-        """The agent step `step_id` (default: the current one) from the pinned graph, for the agent that serves it."""
+        """The agent step `step_id` (default: the current one) from the pinned graph."""
         node = next((n for n in (self._graph or {}).get("nodes", ()) if n["id"] == (step_id or self.view.step)), None)
         if node is None or node.get("type") != "agent":
             return None
@@ -87,7 +87,7 @@ class DirectEngine:
     async def start(self) -> PositionView:
         graph = await self.client.get_flow_graph()
         pinned = graph.get("graph") if isinstance(graph, Mapping) else None
-        if "refused" in graph or not _graph_ok(pinned):  # refused or malformed: no body, so no tools; the worker goes legacy
+        if "refused" in graph or not _graph_ok(pinned):
             raise FlowRefused("flow_unavailable")
         self._graph = pinned
         d = await self.client.get_flow()
@@ -110,31 +110,29 @@ class DirectEngine:
         """The session has started: a first step that is not an agent step is realised now, not before."""
         await self.realiser.started(self.session)
 
-    # --- the position
-
     async def deliver(self, event: str, detail: Mapping[str, str] | None = None, *, speak: bool = True, said: bool = False,
                       away: bool = False, at: PositionView | None = None) -> PositionView:
         """A worker event: written ahead to call-state, then realised. 409: the position moved or the event was not
-        due, so it is read again and nothing is said. 403: this worker is stale (a redispatch took the call). `away`: the
-        caller stayed silent after STILL_THERE, so call-state takes a timeout into an end step before its deadline."""
+        due, so it is read again and nothing is said. 403: this worker is stale. `away`: the caller stayed silent after
+        STILL_THERE, so call-state takes a timeout into an end step before its deadline."""
         if self._stopped:
             return self.view
-        if not worker_deliverable(event):  # handoff_*, confirm_* and yes are call-state's own: refused here, as it would be there
+        if not worker_deliverable(event):
             log.warning("call %s: event %s refused: not a worker event (event_refused)", self.client.call_id, event)
             self._report("event_refused")
             return self.view
         await self._after_report()
-        if self._stopped:  # a fault handed the call to a person while the report was awaited
+        if self._stopped:
             return self.view
         if at is not None and (at.step, at.seq) != (self.view.step, self.view.seq):
-            return self.view  # `at`, the step whose event this is, was left meanwhile: never posted from the new one
+            return self.view
         before = self.view
         try:
             r = await self.client.flow_event(event, before.step, before.seq, **({"away": True} if away else {}))
         except Exception as e:
             raise FlowRefused(f"call_state_{type(e).__name__}") from None
         match r.get("status"):
-            case 403 if r.get("refused") == "not a worker event":  # this event is refused: the worker is not stale
+            case 403 if r.get("refused") == "not a worker event":
                 log.warning("call %s: event %s refused by call-state: not a worker event (event_refused)", self.client.call_id, event)
                 self._report("event_refused")
                 return self.view
@@ -151,7 +149,7 @@ class DirectEngine:
             raise FlowRefused("refused")
         new = self._view(r)
         if new.seq <= self.view.seq:
-            return self.view  # this position (a repeat's answer) or a newer one was taken while the post was in flight
+            return self.view
         self._trace("deliver", event, new)
         if speak and not self._stopped and (line := LINES.get(dict(before.lines).get(event, ""))):
             self.session.say(line)
@@ -160,8 +158,7 @@ class DirectEngine:
         return self.view
 
     async def _after_report(self) -> None:
-        """A reply is being spoken and not yet reported: its report goes to call-state first, so it is counted on the
-        step it was said on. At most SPOKEN_WAIT; a reply that never reports (cut before any text) does not hold the call."""
+        """A reply is being spoken and not yet reported: its report goes to call-state first. At most SPOKEN_WAIT."""
         pending = self._outstanding
         if pending is None:
             return
@@ -172,8 +169,8 @@ class DirectEngine:
                 self._outstanding = None
 
     async def observed(self, view) -> None:
-        """Call-state moved the position itself (a handoff joined, a confirmation asked, a yes, a freeze result), or
-        a response shows that it did: never moved back, and nothing happens for a position already held."""
+        """Call-state moved the position itself, or a response shows that it did: never moved back; a position already
+        held does nothing."""
         if self._stopped:
             return
         new = self._view(view)
@@ -186,16 +183,15 @@ class DirectEngine:
         await self._take(new, _last_move(view.get("path") if isinstance(view, Mapping) else None))
 
     async def _take(self, new: PositionView, event: str | None = None, said: bool = False) -> None:
-        if self._stopped:  # an answer that landed after halt(): adopted, never realised (a person has the call)
+        if self._stopped:  # adopted after halt(), never realised: a person has the call
             self.view = new
             return
         self.view, self._idle = new, 0
         self._arm(new)
         if new.type == "end" and event in LAPSE_EVENTS:
             deps = self.session.userdata
-            note_end(deps, "turn_limit" if event == "max_turns" else "lapse")  # why the end step closes the call
+            note_end(deps, "turn_limit" if event == "max_turns" else "lapse")
             if not new.line and not said and not person_has_call(deps):
-                # a hang-up is never silent; the end step then drains and closes
                 self.session.say(lines.TURN_LIMIT if event == "max_turns" else lines.LAPSE, allow_interruptions=False)
         await self._enter(new)
 
@@ -214,16 +210,13 @@ class DirectEngine:
                 self._arm(new, floor=RETRY_FLOOR)
 
     def halt(self) -> None:
-        """A fault handed the call to a person (human.start_fault_handoff): the assistant acts on the flow no more. Call-state
-        keeps the position; no event, turn or timer is sent from here on."""
+        """A fault handed the call to a person (human.start_fault_handoff): no event, turn or timer is sent from here on."""
         self._stopped = self._halted = True
         self._cancel_timer()
 
     async def resume(self) -> None:
-        """A person handed the faulted call back (agent.py): the flow goes on from call-state's position as read now (the
-        person may have moved it), with the timer and the step guard on it. Only after halt(): a stale or closing engine
-        stays stopped. The hold count is kept, so a flow that faults again goes to a person at once. A failed read is a
-        fault: the call goes to a person again."""
+        """A person handed the faulted call back: the flow goes on from call-state's position as read now. Only after
+        halt(): a stale or closing engine stays stopped. The hold count is kept. A failed read hands the call to a person again."""
         if not self._halted:
             return
         self._halted = self._stopped = False
@@ -231,7 +224,7 @@ class DirectEngine:
             d = await self.client.get_flow()
             if "refused" in d:
                 raise FlowRefused("refused")
-        except Exception as e:  # the type only
+        except Exception as e:
             log.warning("call %s: flow not resumed after a hand-back: %s", self.client.call_id, type(e).__name__)
             start_fault_handoff(self.session.userdata, self.session)
             return
@@ -245,8 +238,7 @@ class DirectEngine:
         self._cancel_timer()
 
     async def confirm_over(self, event: str) -> None:
-        """A confirmation ended without a yes (no, unclear, failed): tell call-state, but only when it still waits on
-        that confirmation. After a yes nothing is posted; call-state moved the position itself."""
+        """A confirmation ended without a yes: tell call-state, but only while it still waits on that confirmation."""
         if self._stopped:
             return
         try:
@@ -255,18 +247,18 @@ class DirectEngine:
                 return
             await self.observed(d)
             if self.view.type == "confirm":
-                await self.deliver(event, speak=False)  # the existing code says the line
+                await self.deliver(event, speak=False)
         except Exception as e:
             log.warning("call %s: confirmation outcome not posted: %s", self.client.call_id, type(e).__name__)
 
     def entered_after(self, text: str) -> Callable[[], None]:
-        """Post /flow/entered for the current step once the session has finished saying `text` (the read-back).
-        Returns the call that posts, for the same step, that the read-back has started playing."""
+        """Post /flow/entered for the current step once the session has finished saying `text`. Returns the call that
+        posts that the read-back has started playing."""
         step, session = self.view.step, self.session
 
         def item(ev):
             i = ev.item
-            cut = bool(getattr(i, "interrupted", False)) and bool(i.text_content) and text.startswith(i.text_content)  # its played start
+            cut = bool(getattr(i, "interrupted", False)) and bool(i.text_content) and text.startswith(i.text_content)
             if i.type == "message" and i.role == "assistant" and (i.text_content == text or cut):
                 session.off("conversation_item_added", item)
                 if not i.interrupted:
@@ -275,18 +267,16 @@ class DirectEngine:
         return lambda: self.realiser.spawn(self.realiser.line_started(step))
 
     async def agent_entered(self, agent) -> None:
-        """An agent just entered: its entry line, when due (a redispatch to a step already entered says nothing)."""
+        """An agent just entered: its entry line, when due."""
         if self.view.type == "agent" and self.view.agent == agent.label:
             await self.realiser.entry(self.view, self.session)
 
-    # --- holding
-
     async def hold(self, reason: str) -> None:
         """The graph and call-state disagree: stay on this step. The first time the caller hears the trouble line;
-        the second time the call goes to a person (never ended for it). The reason code is logged and reported."""
-        if reason not in HOLD_REASONS:  # never a step id or free text in a log or an audit row
+        the second time the call goes to a person."""
+        if reason not in HOLD_REASONS:  # never a step id or free text in a log or audit row
             raise ValueError("unknown hold reason")
-        if self._stopped:  # a person has the call (or this worker is stale or closing): no trouble line after the fault line
+        if self._stopped:
             return
         self.holds += 1
         log.warning("call %s: flow hold %d: %s", self.client.call_id, self.holds, reason)
@@ -297,24 +287,22 @@ class DirectEngine:
         else:
             log.warning("call %s: hold_limit, the call goes to a person", self.client.call_id)
             try:
-                await asyncio.wait([self._report("hold_limit")], timeout=HOLD_POST_WAIT)  # before the handoff halts the engine
-            finally:  # also when cancelled (a move re-armed the timer task this runs on): the call still goes to a person
-                if not self._stopped:  # unless the call is closing, or this worker is stale
+                await asyncio.wait([self._report("hold_limit")], timeout=HOLD_POST_WAIT)
+            finally:
+                if not self._stopped:
                     start_fault_handoff(self.session.userdata, self.session)
 
     def _report(self, reason: str) -> asyncio.Task:
-        """Tell call-state (fire and forget, bounded): a failure or a False answer never disturbs the call."""
+        """Tell call-state (fire and forget, bounded): a failure never disturbs the call."""
         async def post():
             try:
                 await asyncio.wait_for(self.client.flow_hold(reason), HOLD_POST_WAIT)
-            except Exception as e:  # the type only; the log line above stays the record
+            except Exception as e:
                 log.warning("call %s: hold %s not reported: %s", self.client.call_id, reason, type(e).__name__)
         t = asyncio.create_task(post())
         self._reports.add(t)
         t.add_done_callback(self._reports.discard)
         return t
-
-    # --- the deadline timer
 
     def _cancel_timer(self) -> None:
         if self._timer is not None and self._timer is not asyncio.current_task():
@@ -332,10 +320,8 @@ class DirectEngine:
             await self.deliver("timeout")
         except asyncio.CancelledError:
             raise
-        except Exception as e:  # the type only
+        except Exception as e:
             log.warning("call %s: timeout not delivered: %s", self.client.call_id, type(e).__name__)
-
-    # --- the ordered background posts
 
     def _enqueue(self, post: Callable[[], Awaitable]) -> None:
         if self._queue is None:
@@ -350,13 +336,13 @@ class DirectEngine:
                 await post()
             except asyncio.CancelledError:
                 raise
-            except Exception as e:  # logged; the call goes on
+            except Exception as e:
                 log.warning("call %s: flow post failed: %s", self.client.call_id, type(e).__name__)
 
     def turn_completed(self, text: str | None = None) -> bool:
         """A caller turn ended: counted in call-state, in order, never awaited on the reply path. With the caller's
-        words, a collect step that is waiting takes them (True: the model gets no reply for this turn). The words go to
-        the classifier only: no call-state request carries them."""
+        words, a waiting collect step takes them (True: the model gets no reply for this turn). The words go to the
+        classifier only; no call-state request carries them."""
         taken = text is not None and not self._stopped and self.realiser.listening
         if not self._stopped:
             self._enqueue(lambda: self._post_turn(text if taken else None))
@@ -365,17 +351,17 @@ class DirectEngine:
     async def _post_turn(self, heard: str | None = None) -> None:
         try:
             r = await self.client.flow_turn()
-        except Exception as e:  # the type only; a taken answer still reaches its collect, which says a line when call-state is down
+        except Exception as e:
             log.warning("call %s: flow turn not counted: %s", self.client.call_id, type(e).__name__)
             r = {"refused": "unreachable"}
         if r.get("status") == 403:
             return await self._stop()
         if "refused" not in r:
             old, new = self.view, self._view(r)
-            await self.observed(r)  # a `max_turns` move is a new position; otherwise the turn count
+            await self.observed(r)
             if (new.step, new.seq) == (old.step, old.seq) and not self._stopped:
-                self._arm(new)  # a turn restarts the step's deadline in call-state: the timer follows it
-        if heard is not None and not self._stopped:  # after the count, and as its own task: the answer may wait for a line to be said
+                self._arm(new)
+        if heard is not None and not self._stopped:
             self.realiser.spawn(self.realiser.heard(heard))
 
     def spoken(self, item) -> None:
@@ -388,7 +374,7 @@ class DirectEngine:
                 await self.client.flow_spoken(step, interrupted, chars)
             finally:
                 if reported is not None:
-                    reported.set()  # a waiting deliver() goes on, also when the post failed
+                    reported.set()
         if not self._stopped:
             self._enqueue(post)
         elif reported is not None:
@@ -401,14 +387,12 @@ class DirectEngine:
             if t is not None:
                 t.cancel()
 
-    # --- traceability
-
     def _trace(self, how: str, event: str, view: PositionView | None = None) -> None:
         v = view or self.view
         attrs = {**call_attributes(self.client.call_id, v.agent or ""), "synapse.flow": f"{v.flow}@{v.version}",
                  "synapse.flow.step": v.step, "synapse.flow.event": event, "synapse.flow.via": how,
                  "synapse.flow.engine": self.name}
         if job := get_job_context(required=False):
-            job.proc.userdata["synapse_flow"] = attrs["synapse.flow"]  # every later span of the call carries it (job_pins)
+            job.proc.userdata["synapse_flow"] = attrs["synapse.flow"]
         with tracer.start_as_current_span("flow.transition", attributes=attrs):
             log.info("call %s: flow %s@%s step %s event %s via %s", self.client.call_id, v.flow, v.version, v.step, event, how)

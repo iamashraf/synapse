@@ -5,6 +5,7 @@ import pytest
 pytest.importorskip("langgraph")
 
 from console_fixtures import Env, draft, example_graph
+from flow_fixtures import EXAMPLE
 from synapse.console import flows_api
 from synapse.flow import loader, store
 from synapse.flow.graphview import graph_view
@@ -116,3 +117,31 @@ def test_check_graph_keeps_its_three_part_answer_for_studio():
     from synapse.flow.catalogue import DEFAULT
     out = flows_api.check_graph(v2_graph(), DEFAULT)
     assert len(out) == 3 and out[0] == doc() and out[1] == []
+
+
+# ---- studio: its gate, line binding and the bundle publisher all check flows through service._flow ------------------
+
+def _studio_issues(d):
+    from synapse.studio import activeset as A
+    from synapse.studio.service import _flow
+    return [i.code for i in _flow(d.model_dump(mode="json"), A.builtin_activeset())]
+
+
+def test_studio_refuses_a_graph_only_flow_while_the_graph_engine_is_off(monkeypatch):
+    monkeypatch.delenv("FLOW_EXEC", raising=False)
+    assert _studio_issues(doc()) == ["graph_engine_off"]
+    monkeypatch.setenv("FLOW_EXEC", "graph")
+    assert _studio_issues(doc()) == []
+
+
+def test_studio_v1_flow_check_is_unchanged(monkeypatch):
+    monkeypatch.delenv("FLOW_EXEC", raising=False)
+    assert _studio_issues(loader.load_text(EXAMPLE, fmt="yaml")) == []
+
+
+def test_a_damaged_call_target_is_a_503_not_a_500(tmp_path):
+    env = Env(tmp_path, "one")
+    (env.root / "lost_card_line" / "v001.yaml").write_text("schema: 1\n")  # the target's file no longer matches its hash
+    r = env.admin.post("/api/flows/validate", json={"graph": v2_graph(with_call(target="lost_card_line", carry=()))},
+                       headers=env.admin.h)
+    assert r.status_code == 503 and r.json()["error"]["code"] == "dependency_down"

@@ -459,9 +459,8 @@ def _issue(i: flow_validate.Issue) -> dict:
 
 
 def _check_doc(cfg: FlowsConfig, graph: dict) -> tuple[model.FlowDoc | None, list[dict], dict]:
-    with _store_errors():
-        flows = store.active_docs(cfg.root)
-    return publish_check(graph, DEFAULT, cfg.prompts_root, flows=flows)
+    with _store_errors():  # a call target is read while checking, so a damaged one maps like any store fault
+        return publish_check(graph, DEFAULT, cfg.prompts_root, flows=store.active_docs(cfg.root))
 
 
 def _picture(doc: model.FlowDoc | None) -> str:

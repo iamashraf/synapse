@@ -22,6 +22,8 @@ from synapse.audit.keys import KeyRing
 from synapse.flow import lines
 from synapse.flow.connectors import ConnectorExportError, publish_catalogue
 from synapse.flow.loader import FlowFormatError, load_text
+from synapse.flow.gate import GRAPH_ENGINE_OFF, graph_engine_on
+from synapse.flow.model import graph_only
 from synapse.flow.validate import validate as flow_validate
 from synapse.providers.secrets import read_secret_file
 from synapse.studio import bundle, routes
@@ -66,7 +68,10 @@ def _flow(body: dict, active: ActiveSet) -> list[BlockIssue]:
         cat = publish_catalogue(active.to_flow_catalogue())
     except ConnectorExportError:
         return [BlockIssue("tools_export_unreadable", "", "the tools export cannot be read, so connector tools cannot be checked")]
-    return [BlockIssue(i.code, i.step or "", i.message) for i in flow_validate(doc, cat).issues]
+    issues = [BlockIssue(i.code, i.step or "", i.message) for i in flow_validate(doc, cat).issues]
+    if graph_only(doc) and not graph_engine_on():  # set, when and call run on the graph engine only (as flows/ publish)
+        issues.append(BlockIssue("graph_engine_off", "", GRAPH_ENGINE_OFF))
+    return issues
 
 
 def _binding(store: Store) -> Callable[[dict, ActiveSet], list[BlockIssue]]:

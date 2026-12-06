@@ -67,7 +67,8 @@ def dropping_host(mode, hits):
 def runtime(tmp_path, port, proxy_port, client, audit=None):
     f = tmp_path / "c.json"
     f.write_text(json.dumps({"connectors": [{"id": "crm", "host": HOST, "port": port, "scheme": "http", "path": "/c/{cid}",
-                                             "params": {"cid": {"pattern": "C[0-9]{4}"}}, "timeout": 2}]}))
+                                             "params": {"cid": {"pattern": "C[0-9]{4}", "description": "The customer id."}}, "timeout": 2,
+                                             "description": "A customer's CRM record summary, by customer id."}]}))
     export = tmp_path / "e.json"
     export.write_text(json.dumps({"exported_at": time.time(), "tools": [{"name": "lookup_crm", "state": "active", "connector": "crm"}]}))
     return ConnectorRuntime(str(export), load_connectors(f), ("127.0.0.1", proxy_port), audit or Audit(), client=client)

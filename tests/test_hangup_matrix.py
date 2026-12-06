@@ -103,7 +103,7 @@ def test_the_first_end_stands_a_later_hang_up_changes_nothing(cs):
     assert got["ended_reason"] == "goodbye" and got["ended_at"] == at and len(end_rows(audit, cid)) == 1
 
 
-@pytest.mark.parametrize("how", ["closed", "keypad", "observer", "no agent"])
+@pytest.mark.parametrize("how", ["closed", "keypad", "no agent"])
 def test_every_end_deletes_the_voice_room(cs, how):
     app, c, call, rooms, _ = cs
     cid = call["call_id"]
@@ -111,9 +111,6 @@ def test_every_end_deletes_the_voice_room(cs, how):
         c.post(f"/calls/{cid}/closed", json={"reason": "lapse"}, headers=wk(call))
     elif how == "keypad":
         c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
-    elif how == "observer":
-        from test_callstate_staff_wiring import peer_client
-        assert peer_client(app, "observer").post(f"/calls/{cid}/interventions", json={"kind": "end", "turn": 1}).status_code == 204
     else:
         app.state.watcher.end_call(cid, "no agent")
     assert app.state.calls[cid]["state"] == "ended"
@@ -127,11 +124,12 @@ def test_the_watchers_end_names_who(cs, detail, reason):
     assert app.state.calls[call["call_id"]]["ended_reason"] == reason
 
 
-def test_the_observers_end_is_its_own_reason(cs):
+def test_the_observer_can_never_end_a_call(cs):
+    """observer_end stays a reason only so older rows still read; no route writes it now."""
     app, _, call, _, _ = cs
     from test_callstate_staff_wiring import peer_client
-    peer_client(app, "observer").post(f"/calls/{call['call_id']}/interventions", json={"kind": "end", "turn": 1})
-    assert app.state.calls[call["call_id"]]["ended_reason"] == "observer_end"
+    r = peer_client(app, "observer").post(f"/calls/{call['call_id']}/interventions", json={"kind": "end", "turn": 1, "evidence": [1]})
+    assert r.status_code == 409 and app.state.calls[call["call_id"]]["state"] != "ended"
 
 
 def test_a_hang_up_with_a_freeze_waiting_for_its_yes_runs_nothing_after(tmp_path):
@@ -488,7 +486,7 @@ def test_every_end_reason_is_a_registered_audit_reason():
     assert all(registered(r) for r in END_REASONS)
 
 
-@pytest.mark.parametrize("how, reason", [("closed", "lapse"), ("keypad", "hangup"), ("observer", "observer_end"), ("watcher", "caller_left")])
+@pytest.mark.parametrize("how, reason", [("closed", "lapse"), ("keypad", "hangup"), ("watcher", "caller_left")])
 def test_each_end_writes_one_chain_row_with_its_reason(tmp_path, how, reason):
     from test_callstate_policy import make_chain
     chain = make_chain(tmp_path)
@@ -502,9 +500,6 @@ def test_each_end_writes_one_chain_row_with_its_reason(tmp_path, how, reason):
         c.post(f"/calls/{cid}/closed", json={"reason": reason}, headers=wk(call))
     elif how == "keypad":
         c.post(f"/calls/{cid}/end", headers={"X-Keypad-Token": call["keypad_token"]})
-    elif how == "observer":
-        from test_callstate_staff_wiring import peer_client
-        peer_client(app, "observer").post(f"/calls/{cid}/interventions", json={"kind": "end", "turn": 1})
     else:
         app.state.watcher.end_call(cid, "caller left")
     c.post(f"/calls/{cid}/closed", json={"reason": "goodbye"}, headers=wk(call))  # a later report changes nothing

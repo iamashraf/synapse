@@ -31,7 +31,7 @@ def run(tmp_path, call, approved=False, env=None):
     (b / "podman").write_text(f'#!/bin/sh\necho "profiles=[${{COMPOSE_PROFILES-UNSET}}] $*" >> "{log}"\n')
     (b / "podman").chmod(0o755)
     e = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "MANIFEST": str(manifest), **(env or {})}
-    (root / ".env").write_text("COMPOSE_PROFILES=otel\n")  # an .env line: compose reads it from --env-file unless the process env wins
+    (root / ".env").write_text("COMPOSE_PROFILES=otel\n")
     script = f'ROOT="{root}"\nOUT="$ROOT/results/stack"\nENV_FILE="$ROOT/.env"\n{FNS}\n{call}\n'
     r = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30, env=e)
     return r, log.read_text() if log.exists() else ""
@@ -72,7 +72,7 @@ def test_stack_otel_layers_the_overlay_and_the_profile_only_after_the_gate(tmp_p
     r, log = run(tmp_path / "b", "compose up -d", approved=True, env={"STACK_OTEL": "1"})
     assert r.returncode == 0 and "/deploy/compose.otel.yaml --profile otel up -d" in log
     r, log = run(tmp_path / "c", "compose up -d", approved=True)
-    assert r.returncode == 0 and "compose.otel.yaml" not in log and "--profile otel" not in log  # off by default
+    assert r.returncode == 0 and "compose.otel.yaml" not in log and "--profile otel" not in log
 
 
 @pytest.mark.parametrize("script, start", [("setup.sh", "for ref in $("), ("stack.sh", "  refs=\"$(")])
@@ -97,5 +97,5 @@ def test_the_image_loops_skip_an_unapproved_held_image(tmp_path, script, start):
     r = subprocess.run(["sh", "-c", f'ROOT="{root}"\n{loop}\n'], capture_output=True, text=True, timeout=30, env=env)
     assert r.returncode == 0, r.stderr
     seen = log.read_text()
-    assert "langfuse/langfuse@sha256" in seen  # the loop ran over the other pinned images
+    assert "langfuse/langfuse@sha256" in seen
     assert "opentelemetry-collector" not in seen and "jaegertracing" not in seen

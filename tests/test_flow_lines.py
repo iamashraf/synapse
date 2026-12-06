@@ -85,7 +85,7 @@ def test_number_unique(rp):
     bind(root, number="+441234567")
     with pytest.raises(ValueError, match="number"):
         bind(root, line="second", number="+441234567")
-    bind(root, line="main", number="+441234567")  # a line may keep its own number
+    bind(root, line="main", number="+441234567")
 
 
 @pytest.mark.parametrize("number", ["12", "+1234567890123456", "abc123", "+44 1234", "+4412345\n", ""])
@@ -144,7 +144,7 @@ def test_resolve_unknown_unbound_and_test_only_give_one_message(rp):
             lines.resolve_line(line, root=root, prompts_root=prompts)
         messages.add(str(e.value))
     lines.unbind("main", actor=ACTOR, channel=CHANNEL, approval=None, now=clock, root=root)
-    for line in ("main", None):  # unbound, and the default line unbound
+    for line in ("main", None):
         with pytest.raises(LineUnavailable) as e:
             lines.resolve_line(line, root=root, prompts_root=prompts)
         messages.add(str(e.value))
@@ -190,7 +190,7 @@ def test_line_for_number(rp):
     bind(root, line="lab", number="+449999999", exposure="test_only")
     assert lines.line_for_number("+441234567", root) == "main"
     assert lines.line_for_number("+440000000", root) is None
-    assert lines.line_for_number("+449999999", root) is None  # a test-only line is never reached by phone
+    assert lines.line_for_number("+449999999", root) is None
 
 
 def test_list_lines_shape(rp):
@@ -278,8 +278,8 @@ def _short_lock_wait(monkeypatch):
     ("+15550100", "15550100"),
     ("++15550100", "15550100"),
     ("15550100", "15550100"),
-    ("+-15550100", "-15550100"),  # only leading plus signs go; a junk char stops the strip
-    (" 15550100", " 15550100"),   # leading space is kept, not stripped
+    ("+-15550100", "-15550100"),
+    (" 15550100", " 15550100"),
     (" +15550100", " +15550100"),
 ])
 def test_norm_strips_only_leading_plus(raw, want):

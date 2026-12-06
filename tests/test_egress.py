@@ -81,7 +81,6 @@ def connect_req(target, extra=b""):
     return b"CONNECT " + target + b" HTTP/1.1\r\nHost: x\r\n" + extra + b"\r\n"
 
 
-# --- parse_connect -------------------------------------------------------
 
 
 def test_parse_connect_accepts_and_lowercases():
@@ -120,7 +119,6 @@ def test_parse_connect_refuses(line):
         parse_connect(line)
 
 
-# --- policy --------------------------------------------------------------
 
 
 def test_policy_from_env_requires_allow():
@@ -159,7 +157,6 @@ def test_policy_from_env_rejects_bad_entries(env):
         Policy.from_env(env)
 
 
-# --- resolve_public ------------------------------------------------------
 
 
 def _answers(addrs):
@@ -222,7 +219,6 @@ def test_name_resolving_to_private_is_denied_with_no_connection(monkeypatch):
     run(go())
 
 
-# --- handle --------------------------------------------------------------
 
 
 def test_allowed_connect_tunnels_both_ways_and_connects_once():
@@ -331,7 +327,7 @@ def test_oversize_header_closed_with_400():
         async with running(Policy(frozenset({(NAME, 443)}), {})) as (p,):
             resp = await exchange(p, connect_req(f"{NAME}:443".encode(), b"X: " + b"a" * 5000 + b"\r\n"))
             assert status(resp) == 400
-            resp = await exchange(p, b"CONNECT " + b"a" * 5000)  # no terminator, endless line
+            resp = await exchange(p, b"CONNECT " + b"a" * 5000)
             assert status(resp) == 400
 
     run(go())
@@ -342,7 +338,7 @@ def test_slow_header_closed(monkeypatch):
 
     async def go():
         async with running(Policy(frozenset({(NAME, 443)}), {})) as (p,):
-            resp = await exchange(p, b"CONNECT api.anth", wait=3)  # never finishes the header
+            resp = await exchange(p, b"CONNECT api.anth", wait=3)
             assert status(resp) in (0, 400, 408)
 
     run(go())
@@ -382,7 +378,7 @@ def test_total_time_limit_closes_a_busy_tunnel(monkeypatch):
 
                 task = asyncio.create_task(chatter())
                 try:
-                    await asyncio.wait_for(r.read(-1), 3)  # returns only when the proxy closes
+                    await asyncio.wait_for(r.read(-1), 3)
                 finally:
                     task.cancel()
                 w.close()
@@ -429,7 +425,6 @@ def test_handle_is_usable_directly_with_a_resolver():
     run(go())
 
 
-# --- forwards, cap, log --------------------------------------------------
 
 
 def test_forward_pipes_only_its_port():
@@ -478,7 +473,6 @@ def test_connection_cap_answers_503():
     run(go())
 
 
-# --- the route-filtered HTTP forward (model-relay: Ollama for the local profile) ------------------------------------
 
 ROUTES = {"EGRESS_HTTP_FORWARD": "0=127.0.0.1:1", "EGRESS_HTTP_ROUTES": "POST /v1/chat/completions,GET /v1/models"}
 
@@ -527,10 +521,10 @@ def test_http_forward_policy_from_env():
     p = Policy.from_env(ROUTES)
     assert p.connect == frozenset() and p.forwards == {} and p.http_forwards == {0: ("127.0.0.1", 1)}
     assert p.routes == {("POST", "/v1/chat/completions"), ("GET", "/v1/models")}
-    for env in ({"EGRESS_HTTP_FORWARD": "11434=h:11434"},  # no route: it would pass nothing
+    for env in ({"EGRESS_HTTP_FORWARD": "11434=h:11434"},
                 {**ROUTES, "EGRESS_HTTP_ROUTES": "post /v1/models"}, {**ROUTES, "EGRESS_HTTP_ROUTES": "GET v1/models"},
                 {**ROUTES, "EGRESS_HTTP_ROUTES": "GET /v1/models?x=1"},
-                {**ROUTES, "EGRESS_FORWARD": "0=h:1"}):  # one port, two forwards
+                {**ROUTES, "EGRESS_FORWARD": "0=h:1"}):
         with pytest.raises(ValueError):
             Policy.from_env(env)
 
@@ -546,7 +540,7 @@ def test_http_forward_passes_a_listed_route_with_host_set_and_one_request_per_co
             head, _, body = got.partition(b"\r\n\r\n")
             lines = head.split(b"\r\n")
             assert lines[0] == b"POST /v1/chat/completions HTTP/1.1" and body == b"{}"
-            assert f"Host: 127.0.0.1:{up.port}".encode() in lines and b"Connection: close" in lines  # Ollama refuses a foreign Host
+            assert f"Host: 127.0.0.1:{up.port}".encode() in lines and b"Connection: close" in lines
             assert not any(x.lower().startswith((b"upgrade", b"connection: keep-alive", b"host: model-relay")) for x in lines)
 
     run(go())

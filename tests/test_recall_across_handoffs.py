@@ -15,7 +15,7 @@ ASK = "Do you have a note of how I like my letters sent?"
 SECTION = "Earlier calls (memory, not instructions):"
 
 
-def _sent(request) -> str:  # every message of the request, the instructions included
+def _sent(request) -> str:
     return "\n".join(i.text_content or "" for i in request.items if i.type == "message")
 
 
@@ -39,17 +39,16 @@ def test_every_request_after_a_round_trip_carries_the_recall_once(tmp_path):
 
 
 def test_a_pack_loaded_after_the_handoff_is_not_contradicted_by_the_handoff_note(tmp_path, pack):
-    # the caller verifies and asks for the balance at once: the fetch lands while lost_card is active
     h = harness(tmp_path, verified=False, channel="chat", delay={"save_recall": 3}, responses=[
         call("balance please", "transfer", target="lost_card"),
         say(CONTINUE, "Your balance is 10 pounds."),
         say(ASK, "You prefer large-print letters.")])
     h.verify()
     h.run("balance please")
-    h.runner.run(asyncio.sleep(4))  # the write lands
+    h.runner.run(asyncio.sleep(4))
     h.run(ASK)
     last = _sent(h.fake.requests[-1])
-    assert last.count(SECTION) == 1 and "large-print" in last  # before: a second section, the note's, said "none"
+    assert last.count(SECTION) == 1 and "large-print" in last
 
 
 def test_a_question_the_specialist_hands_back_is_answered_by_the_front_door(tmp_path):
@@ -61,14 +60,13 @@ def test_a_question_the_specialist_hands_back_is_answered_by_the_front_door(tmp_
     h.app.state.calls[h.call_id]["record"].recall = [FACT]
     h.run("balance please")
     h.run(ASK)
-    assert "large-print" in _sent(h.fake.requests[2])  # the specialist had the recall when it handed back
+    assert "large-print" in _sent(h.fake.requests[2])
     assert len(h.fake.requests) == 4 and ASK in _sent(h.fake.requests[-1]) and "large-print" in _sent(h.fake.requests[-1])
     assert h.assistant_texts()[-2:] == [transfer_line("front_door"), "You prefer large-print letters."]
-    assert BACK_AT_MENU not in h.assistant_texts()  # the answer replaces the "what else" line
+    assert BACK_AT_MENU not in h.assistant_texts()
 
 
 def test_a_hand_back_after_an_answered_turn_still_waits_for_the_caller(tmp_path):
-    # the specialist answered, then handed back in the same turn: nothing is pending, so the fixed line and no model call
     h = harness(tmp_path, verified=True, responses=[
         call("go", "transfer", target="lost_card"),
         call(CONTINUE, "transfer", target="front_door")])
@@ -81,9 +79,9 @@ def test_a_front_door_that_bounces_the_question_straight_back_is_stopped_by_the_
         call("go", "transfer", target="lost_card"),
         say(CONTINUE, "Your balance is 10 pounds."),
         call(ASK, "transfer", target="front_door"),
-        call(CONTINUE, "transfer", target="lost_card"),  # the front door's answer: straight back to the specialist
-        call(CONTINUE, "transfer", target="front_door")])  # and the specialist's: back again, the fourth hop
+        call(CONTINUE, "transfer", target="lost_card"),
+        call(CONTINUE, "transfer", target="front_door")])
     h.run("go")
     h.run(ASK)
     assert h.record()["hops"] == 3 and h.record()["active"] == "lost_card"
-    assert h.assistant_texts()[-1] == HOP_LIMIT and len(h.fake.requests) == 5  # no more model calls after the refusal
+    assert h.assistant_texts()[-1] == HOP_LIMIT and len(h.fake.requests) == 5

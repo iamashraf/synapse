@@ -33,7 +33,7 @@ class FakeUserSpeech(BaseModel):
     type: Literal["user_speech"] = "user_speech"
     start_time: float
     end_time: float
-    transcript: str  # empty string fires VAD SOS/EOS only — no STT events
+    transcript: str
     stt_delay: float
     final: bool = True
 
@@ -209,7 +209,6 @@ class FakeRecognizeStream(RecognizeStream):
         if not self._stt._fake_user_speeches:
             return
 
-        # start from when the first frame is pushed
         await self._input_ch.recv()
         start_time = time.perf_counter()
 
@@ -218,9 +217,6 @@ class FakeRecognizeStream(RecognizeStream):
 
         for fake_speech in self._stt._fake_user_speeches:
             if not fake_speech.transcript:
-                # empty transcript: VAD SOS/EOS fire but STT emits nothing — still
-                # advance the clock past this speech so subsequent speeches (and the
-                # done signal) are timed correctly relative to it.
                 final_transcript_time = fake_speech.end_time + fake_speech.stt_delay
                 if curr_time() < final_transcript_time:
                     await asyncio.sleep(final_transcript_time - curr_time())

@@ -29,7 +29,7 @@ def test_probe(tmp_path):
     assert not out
 
 
-@pytest.mark.slow  # a call-state app and event stream per planted form
+@pytest.mark.slow
 def test_probe_sse(tmp_path):
     """The same forms in a transcript event, in agent/step fields and in `at`, through the real stream."""
     import asyncio

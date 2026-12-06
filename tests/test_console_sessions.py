@@ -43,7 +43,7 @@ def test_idle_expiry_slides_with_use(env):
     clock.t += IDLE - 1
     assert s.lookup(sid)
     clock.t += IDLE - 1
-    assert s.lookup(sid)  # touched, still alive
+    assert s.lookup(sid)
     clock.t += IDLE + 1
     assert s.lookup(sid) is None
 
@@ -72,9 +72,9 @@ def test_destroy_and_lazy_purge(env):
     s.destroy(a)
     assert s.lookup(a) is None
     clock.t += ABSOLUTE + 1
-    s.create(3)  # purges the expired row for b
+    s.create(3)
     assert sqlite3.connect(path).execute("SELECT count(*) FROM sessions").fetchone() == (1,)
-    s.destroy("never existed")  # no error
+    s.destroy("never existed")
 
 
 def test_destroy_for_user(env):
@@ -96,5 +96,5 @@ def test_at_most_five_live_sessions_per_user_oldest_ends(env):
     for _ in range(6):
         clock.t += 1
         ids.append(s.create(1)[0])
-    assert s.lookup(ids[0]) is None  # the oldest ended
+    assert s.lookup(ids[0]) is None
     assert all(s.lookup(i) for i in ids[1:]) and s.lookup(other)

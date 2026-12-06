@@ -57,7 +57,7 @@ def test_no_improvement_writes_nothing(reg):
 def test_budget_is_a_hard_cap(reg, budget):
     w = World(cost=1.0)
     res = run(reg, w, budget_usd=budget, rounds=50)
-    assert w.spent <= budget and res.stopped == "budget"  # steps are reserved before they run
+    assert w.spent <= budget and res.stopped == "budget"
 
 
 def test_budget_already_spent_or_over_cap_refused(reg):
@@ -124,7 +124,7 @@ def test_cli_builds_its_clients_on_declared_roles(monkeypatch, capsys):
     built = []
 
     def make(budget, **kw):
-        c = ClaudeClient(budget, **kw)  # the real factory resolves the role: an unknown one raises here
+        c = ClaudeClient(budget, **kw)
         built.append(c.role)
         return c
     monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: types.SimpleNamespace(messages=object()))

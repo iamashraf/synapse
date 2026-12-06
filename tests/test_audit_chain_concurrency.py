@@ -10,7 +10,7 @@ import pytest
 from synapse.audit.keys import KeyRing, keygen
 from synapse.audit.verify import verify_dir
 
-pytestmark = pytest.mark.slow  # worker subprocesses racing on one audit chain
+pytestmark = pytest.mark.slow
 
 N, ROWS = 4, 25
 WRITER = """
@@ -44,14 +44,14 @@ def run_writers(tmp_path, reader=None):
     return root, keys, [(p.wait(), p.stderr.read()) for p in ps], seen
 
 
-def test_concurrent_worker_processes_lose_no_audit_row(tmp_path):  # mutants: one shared directory (lock), a forked chain
+def test_concurrent_worker_processes_lose_no_audit_row(tmp_path):
     root, keys, outs, _ = run_writers(tmp_path)
-    assert all(rc == 0 for rc, _ in outs), outs  # base: AuditLocked in N-1 writers
+    assert all(rc == 0 for rc, _ in outs), outs
     dirs = sorted({p.parent for p in root.rglob("audit-*.jsonl")})
     assert len(dirs) == N
     reports = [verify_dir(d, KeyRing(keys)) for d in dirs]
     assert all(r.ok for r in reports), reports
-    assert sum(r.rows for r in reports) == N * (ROWS + 1)  # each chain: audit.start + its rows
+    assert sum(r.rows for r in reports) == N * (ROWS + 1)
 
 
 def test_reader_never_reports_a_transient_503_while_writers_run(tmp_path):
@@ -61,7 +61,7 @@ def test_reader_never_reports_a_transient_503_while_writers_run(tmp_path):
     def reader(root, keys):
         try:
             return len(_chain_rows(root, keys, "tool:lookup_crm"))
-        except ApiError as e:  # a half-written last line, a head a row behind
+        except ApiError as e:
             return e.code
     root, keys, outs, seen = run_writers(tmp_path, reader)
     assert all(rc == 0 for rc, _ in outs), outs
@@ -69,7 +69,6 @@ def test_reader_never_reports_a_transient_503_while_writers_run(tmp_path):
     assert len(_chain_rows(root, keys, "tool:lookup_crm")) == N * ROWS
 
 
-# ---- c0 fixes: new-dir window, wiped segments, dir filter, per-dir coverage
 
 from synapse.audit.chain import Chain  # noqa: E402
 from synapse.audit.row import AuditEvent, SubjectRef  # noqa: E402
@@ -117,14 +116,14 @@ def code_of(root, keys):
     return e.value.details["code"]
 
 
-def test_reader_started_first_never_sees_a_new_worker_dir_as_broken(tmp_path):  # mutant: head-missing tolerance off
+def test_reader_started_first_never_sees_a_new_worker_dir_as_broken(tmp_path):
     keygen(tmp_path / "keys")
     bad, reads = [], 0
     for it in range(8):
         root = tmp_path / f"r{it}"
         root.mkdir()
         ps = [subprocess.Popen([sys.executable, "-c", FRESH, str(root), str(tmp_path / "keys")]) for _ in range(2)]
-        while any(p.poll() is None for p in ps):  # the reader is already looping when each worker creates its dir
+        while any(p.poll() is None for p in ps):
             reads += 1
             try:
                 _chain_rows(root, tmp_path / "keys", RES)
@@ -134,21 +133,21 @@ def test_reader_started_first_never_sees_a_new_worker_dir_as_broken(tmp_path):  
     assert reads > 8 and not bad, bad[:3]
 
 
-def test_row_written_but_head_not_yet_is_a_new_dir_not_an_error(tree):  # the window itself, deterministic
+def test_row_written_but_head_not_yet_is_a_new_dir_not_an_error(tree):
     root, keys = tree
-    d = mk(root, "w-1-aaaaaaaa", 0)  # audit.start only (seq 0)
+    d = mk(root, "w-1-aaaaaaaa", 0)
     (d / "chain.head").unlink()
     assert _chain_rows(root, keys, RES) == []
 
 
-def test_head_missing_after_more_rows_is_still_truncated(tree):  # mutant: tolerate a missing head at any seq
+def test_head_missing_after_more_rows_is_still_truncated(tree):
     root, keys = tree
     d = mk(root, "w-1-aaaaaaaa", 4)
     (d / "chain.head").unlink()
     assert code_of(root, keys) == "truncated"
 
 
-def test_wiped_segments_with_head_left_is_truncated(tree):  # mutant: chain_dirs lists only dirs with segments
+def test_wiped_segments_with_head_left_is_truncated(tree):
     root, keys = tree
     mk(root, "w-0-aaaaaaaa")
     d = mk(root, "w-1-aaaaaaaa")
@@ -157,19 +156,19 @@ def test_wiped_segments_with_head_left_is_truncated(tree):  # mutant: chain_dirs
     assert code_of(root, keys) == "truncated"
 
 
-def test_only_real_worker_dirs_are_listed(tree, tmp_path):  # mutants: symlinks followed, any name accepted
+def test_only_real_worker_dirs_are_listed(tree, tmp_path):
     root, keys = tree
     good = mk(root, "w-12-0a1b2c3d")
     other = mk(tmp_path / "elsewhere", "w-1-aaaaaaaa")
     (root / "link").symlink_to(other)
-    (root / "w-13-0a1b2c3e").symlink_to(other)  # right name, but a symlink
+    (root / "w-13-0a1b2c3e").symlink_to(other)
     mk(root, "junk-name")
     mk(root, ".hidden")
     mk(root, "w-12-nothex")
     assert chain_dirs(root) == [good]
 
 
-def test_a_tampered_non_first_dir_is_reported(tree):  # mutant: verify only the first dir
+def test_a_tampered_non_first_dir_is_reported(tree):
     root, keys = tree
     for k in range(3):
         mk(root, f"w-{k}-aaaaaaaa")
@@ -178,7 +177,7 @@ def test_a_tampered_non_first_dir_is_reported(tree):  # mutant: verify only the 
     assert code_of(root, keys) in ("malformed", "mac")
 
 
-def test_a_malformed_mid_file_line_fails_even_with_tail_tolerance(tree):  # mutant: tolerate every malformed line
+def test_a_malformed_mid_file_line_fails_even_with_tail_tolerance(tree):
     root, keys = tree
     d = mk(root, "w-1-aaaaaaaa", 4)
     seg = next(d.glob("audit-*.jsonl"))
@@ -188,13 +187,13 @@ def test_a_malformed_mid_file_line_fails_even_with_tail_tolerance(tree):  # muta
     assert code_of(root, keys) == "malformed"
 
 
-def test_a_restart_in_the_same_pid_gets_a_new_dir(tree):  # mutant: dir name = pid only
+def test_a_restart_in_the_same_pid_gets_a_new_dir(tree):
     from synapse.workers import connector_tools as ct
     root, keys = tree
     env = {"TOOLS_AUDIT_DIR": str(root), "TOOLS_AUDIT_KEY_DIR": str(keys)}
     ct._CHAINS.clear()
     ct.audit_sink(env).write("worker", "tools.call", RES, "success", "%032x" % 1, "tool_ok")
-    ct._CHAINS.clear()  # a restart that reuses the pid
+    ct._CHAINS.clear()
     ct.audit_sink(env).write("worker", "tools.call", RES, "success", "%032x" % 2, "tool_ok")
     ct._CHAINS.clear()
     assert len(chain_dirs(root)) == 2 and len(_chain_rows(root, keys, RES)) == 2

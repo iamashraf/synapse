@@ -47,7 +47,7 @@ def ctx(client):
     said = []
     session = SimpleNamespace(say=said.append)
     deps = SimpleNamespace(client=client, freeze_lock=asyncio.Lock(), call_id="c1", engine=None, lines=lines.for_channel("voice"))
-    session.userdata = deps  # the real RunContext has both: context.userdata and context.session.userdata
+    session.userdata = deps
     return SimpleNamespace(userdata=deps, session=session, with_filler=lambda *a, **k: contextlib.nullcontext()), said
 
 
@@ -71,7 +71,7 @@ def yes(monkeypatch, outcome=None):
             seen["readback"], self.confirm, self.act = readback, confirm, act
 
         def __await__(self):
-            async def go():  # as ConfirmedAction: the yes is recorded first, the action runs only if that was not refused
+            async def go():
                 if outcome:
                     return outcome
                 r = await self.confirm()
@@ -114,7 +114,7 @@ def test_order_replacement_card_refuses_an_unknown_handle_and_a_no(agent, monkey
 def test_the_same_card_ordered_twice_in_one_turn_is_asked_once_even_after_a_no(agent, monkeypatch):
     client = Client()
     c, said = ctx(client)
-    yes(monkeypatch, ActionOutcome(False, None, True))  # the caller says no
+    yes(monkeypatch, ActionOutcome(False, None, True))
 
     async def both():
         f = lost_card.LostCard.order_replacement_card._func
@@ -126,7 +126,7 @@ def test_the_same_card_ordered_twice_in_one_turn_is_asked_once_even_after_a_no(a
 def test_an_unanswered_order_drops_the_turns_other_orders_and_says_so_once(agent, monkeypatch):
     client = Client()
     c, said = ctx(client)
-    yes(monkeypatch, ActionOutcome(False, None, False))  # no answer: silence, or the read-back cut off
+    yes(monkeypatch, ActionOutcome(False, None, False))
 
     async def three():
         f = lost_card.LostCard.order_replacement_card._func
@@ -141,13 +141,13 @@ def test_order_end_to_end_through_call_state(tmp_path):
     from fake_llm import call as asks
     from session_harness import lost_card_harness
     from synapse.flow import store
-    flows = shutil.copytree(store.FLOWS_ROOT, tmp_path / "flows")  # the committed binding: main_line v002 grants the tool
+    flows = shutil.copytree(store.FLOWS_ROOT, tmp_path / "flows")
     h = lost_card_harness(tmp_path, flows_root=flows, responses=[asks("replace my debit card", "order_replacement_card", card="card-1"),
                                                                  asks("replace it again", "order_replacement_card", card="card-1")])
     for text in ("replace my debit card", "Yes please", "replace it again"):
         h.run(text)
     assert [a for a in h.allowed_actions() if "order" in a] == ["request_order_card", "confirm_order_card", "order_card"]
-    assert h.app.state.bank.execute("SELECT COUNT(*) FROM card_orders").fetchone()[0] == 1  # the second ask: already ordered
+    assert h.app.state.bank.execute("SELECT COUNT(*) FROM card_orders").fetchone()[0] == 1
     assert lines.order_done("debit", "1111") in h.assistant_texts()
     assert h.app.state.calls[h.call_id]["pending"] is None
 

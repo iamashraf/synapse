@@ -96,7 +96,7 @@ def test_grant_state_changing_to_low_entry_tier_refused():
     assert "entry_tier_below_tool" in grants("unverified", "list_cards", "request_freeze")
 
 
-def test_voice_verified_agent_cannot_grant_request_freeze():  # call-state runs lost_card actions at strong_verified only
+def test_voice_verified_agent_cannot_grant_request_freeze():
     assert cat.get("request_freeze").min_tier == "strong_verified"
     assert "entry_tier_below_tool" in grants("voice_verified", "list_cards", "request_freeze")
 

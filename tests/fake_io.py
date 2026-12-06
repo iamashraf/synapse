@@ -1,6 +1,4 @@
-"""Copied from livekit/agents `tests/fake_io.py` (Apache-2.0), 2026-11-13, for livekit-agents 1.8.11.
-Changes: FakeTextOutput no longer prints what it receives (a test must not echo a secret to its output).
-"""
+"""Copied from livekit/agents `tests/fake_io.py` (Apache-2.0). FakeTextOutput does not print what it receives (a test must not echo a secret)."""
 from __future__ import annotations
 
 import asyncio
@@ -79,7 +77,7 @@ class FakeAudioOutput(AudioOutput):
             self._flush_handle.cancel()
             self._flush_handle = None
         if self._paused_at is not None:
-            return  # defer until resume()
+            return
 
         pushed_duration = self._pushed_duration
         delay = max(pushed_duration - self._played_duration(), 0.0)
@@ -99,7 +97,7 @@ class FakeAudioOutput(AudioOutput):
 
         self._pushed_duration += frame.duration
         if self._paused_at is not None:
-            return  # frames arriving during pause are held implicitly (no side effects)
+            return
 
         if self._started_at is None:
             self._started_at = time.time()
@@ -118,7 +116,6 @@ class FakeAudioOutput(AudioOutput):
         if self._paused_at is not None:
             self._total_paused += time.time() - self._paused_at
             self._paused_at = None
-        # fire on_playback_started if frames arrived while paused (first frame now plays)
         if self._started_at is None and self._pushed_duration > 0:
             self._started_at = time.time()
             self.on_playback_started(created_at=self._started_at)

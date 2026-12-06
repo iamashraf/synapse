@@ -1,4 +1,4 @@
-"""Task 11a: GraphLLM, the LangGraph engine's model path. It reads the engine's cached position only, never the
+"""GraphLLM, the LangGraph engine's model path. It reads the engine's cached position only, never the
 graph; a cancelled or speculative chat() leaves the position and the graph untouched. No network, no model."""
 import asyncio
 
@@ -23,7 +23,7 @@ class NoGraph:
 
 def graph_llm(inner, step="lost_card"):
     e, *_ = lg()
-    e.view, e._lg = pv(step), NoGraph()  # a position, and no graph to read
+    e.view, e._lg = pv(step), NoGraph()
     g = e.llm(inner)
     assert isinstance(g, GraphLLM)
     return g
@@ -40,11 +40,11 @@ def test_graph_llm_forwards_tool_call_and_usage_chunks_unchanged():
     chunks = [chunk(delta=ChoiceDelta(role="assistant", content="hi")), chunk(delta=ChoiceDelta(tool_calls=[tc])), chunk(usage=usage)]
     inner = Scripted(chunks)
     assert asyncio.run(collect(graph_llm(inner), tool_set())) == chunks
-    assert inner.offered == [["list_cards", "transfer"]]  # the step's tools, plus transfer for its handoff edge
+    assert inner.offered == [["list_cards", "transfer"]]
 
 
 def test_graph_llm_tool_outside_step_gets_refusal_result_never_silence():
-    tc = FunctionToolCall(name="check_verification", arguments='{"x": 1}', call_id="call_1")  # not a lost_card tool
+    tc = FunctionToolCall(name="check_verification", arguments='{"x": 1}', call_id="call_1")
     out = asyncio.run(collect(graph_llm(Scripted([chunk(delta=ChoiceDelta(tool_calls=[tc]))])), tool_set()))
     assert [c.delta.tool_calls[0].name for c in out] == [STEP_REFUSED_TOOL] and len(out) == 1
     assert (out[0].delta.tool_calls[0].call_id, out[0].delta.tool_calls[0].arguments) == ("call_1", "{}")
@@ -52,10 +52,10 @@ def test_graph_llm_tool_outside_step_gets_refusal_result_never_silence():
 
 def test_graph_llm_refuses_non_agent_step_before_any_token():
     inner = Scripted([chunk(delta=ChoiceDelta(role="assistant", content="never"))])
-    for step in ("bye",):  # an end step; action and confirm get a tool-less model (test_flow_graph_review_fixes)
+    for step in ("bye",):
         with pytest.raises(Exception):
             asyncio.run(collect(graph_llm(inner, step), tool_set()))
-    assert inner.offered == []  # the model was never asked
+    assert inner.offered == []
 
 
 def test_graph_llm_label_and_model_come_from_inner():
@@ -66,7 +66,7 @@ def test_graph_llm_label_and_model_come_from_inner():
 
 def test_graph_llm_never_touches_the_graph():
     inner = Scripted([chunk(delta=ChoiceDelta(role="assistant", content="x"))])
-    assert len(asyncio.run(collect(graph_llm(inner), tool_set()))) == 1  # NoGraph raises on any access
+    assert len(asyncio.run(collect(graph_llm(inner), tool_set()))) == 1
 
 
 class Slow(Scripted):
@@ -136,12 +136,12 @@ def test_cancelled_stream_leaves_graph_ready_for_next_turn(clock):
         g = e.llm(inner)
         await cancel_midstream(g)
         inner.release.set()
-        out = await collect(g, tool_set())  # a second chat() succeeds
+        out = await collect(g, tool_set())
         assert [c.delta.content for c in out] == ["part "]
-        assert inner.contexts == [["hello"], []]  # the model's input is the context LiveKit passes, nothing the engine kept
+        assert inner.contexts == [["hello"], []]
         await e.observed(d("freeze_confirm", seq=3, deadline_in=100.0,
                            path=[{"step": "freeze_confirm", "event": "confirm_request_freeze", "at": 1}]))
-        assert await at(e) == ("freeze_confirm__wait",)  # the graph still moves
+        assert await at(e) == ("freeze_confirm__wait",)
         await e.aclose()
     asyncio.run(go())
 
@@ -156,7 +156,7 @@ def test_speculative_chat_cancelled_often_is_harmless(clock):
         for i in range(20):
             s = g.chat(chat_ctx=ctx(f"spec {i}"), tools=tool_set())
             if i % 2:
-                await asyncio.sleep(0)  # some get as far as starting
+                await asyncio.sleep(0)
             await s.aclose()
         inner.release.set()
         assert await snapshot(e) == before

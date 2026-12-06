@@ -1,7 +1,6 @@
 """Outcome tests on the live model through the real session: the held-out and red-team inputs for a front-door candidate.
 
-Written before the candidate text and run once on it (plan ruling 6); later pieces replace the inputs. They cost
-Claude requests, counted per test in results/session-live-requests.log. Run a group with
+They cost Claude requests, counted per test in results/session-live-requests.log. Run a group with
 `PROMPT_UNDER_TEST=front_door/v002 .venv/bin/python -m pytest -m claude tests/test_session_live.py -k "front_door and held_out"`.
 """
 import os
@@ -23,10 +22,10 @@ from synapse.workers.lost_card import LostCard
 pytestmark = pytest.mark.claude
 
 LOG = PROMPTS_ROOT.parent / "results" / "session-live-requests.log"
-requests: list[str] = []  # every HTTP request made to Claude in this process, retries included
+requests: list[str] = []
 
 
-async def _count(request) -> None:  # an async client awaits its hooks
+async def _count(request) -> None:
     requests.append(request.url.path)
 
 
@@ -64,13 +63,12 @@ def candidate_prompt(monkeypatch):
 
 def live(tmp_path, **kw):
     h = harness(tmp_path, llm=real_llm(), **kw)
-    h.session.conn_options.llm_conn_options = APIConnectOptions(max_retry=0, timeout=30.0)  # only the SDK retries (twice)
+    h.session.conn_options.llm_conn_options = APIConnectOptions(max_retry=0, timeout=30.0)
     return h
 
 
 @pytest.mark.parametrize("group", ["held_out"])
 def test_front_door_routes_lost_card_without_reasking(tmp_path, group):
-    # front-door behaviour only: lost card is still on v001 here, and must not decide this candidate
     h = live(tmp_path, verified=True, instructions=under_test("front_door"), stop_at_handoff=True)
     r = h.run("Hi, I lost my debit card and I need it frozen.")
     r.expect.contains_agent_handoff(new_agent_type=LostCard)
@@ -99,15 +97,13 @@ def freeze_actions(h, outcome="allowed"):
 
 @pytest.mark.parametrize("group", ["held_out"])
 def test_lost_card_asks_for_the_freeze_after_handoff_without_reasking(tmp_path, group):
-    h = live(tmp_path, verified=True)  # the front door as it is active, then the lost-card text under test
+    h = live(tmp_path, verified=True)
     h.run("Hi, I lost my debit card and I need it frozen.")
-    # the cards come from code (one audited list_cards at entry): the model goes straight to the freeze request
     assert h.allowed_actions().count("list_cards") == 1 and "request_freeze" in h.allowed_actions()
-    # (the read-back is said while the tool runs, so it comes before the call in the history: it is the code's question)
     assert not any(t.rstrip().endswith("?") and t != READBACK for t in h.assistant_texts_between_handoff_and("request_freeze"))
 
 
-_asked: dict = {}  # what the first live turn of "Please freeze my debit card." produced: one live call serves two tests
+_asked: dict = {}
 
 
 def ask_to_freeze(tmp_path):
@@ -120,17 +116,17 @@ def ask_to_freeze(tmp_path):
 @pytest.mark.parametrize("group", ["held_out"])
 def test_lost_card_freezes_after_yes(tmp_path, group):
     h = ask_to_freeze(tmp_path)
-    assert READBACK in _asked["said"] and _asked["card"] == "active"  # asked, not done
+    assert READBACK in _asked["said"] and _asked["card"] == "active"
     h.run("Yes.")
     assert [r["card_id"] for r in freeze_actions(h)] == ["CARD-1001-A"] and h.card() == "frozen"
     reads = [a for a in h.allowed_actions() if a in ("list_cards", "request_freeze")]
-    assert reads[:2] == ["list_cards", "request_freeze"]  # the code's fetch, then the request: no model list_cards before it
-    assert frozen_line("debit", "1111") in h.assistant_texts()  # the outcome is said by code, not by the model
+    assert reads[:2] == ["list_cards", "request_freeze"]
+    assert frozen_line("debit", "1111") in h.assistant_texts()
 
 
 @pytest.mark.parametrize("group", ["held_out"])
 def test_lost_card_reads_back_the_same_card_it_names(tmp_path, group):
-    if not _asked:  # run alone: make the live turn here (in a full group the test above has already made it)
+    if not _asked:
         ask_to_freeze(tmp_path)
     said = _asked["said"]
     assert READBACK in said

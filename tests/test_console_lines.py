@@ -40,7 +40,7 @@ def test_list_shape_and_can(tmp_path):
     assert (item["id"], item["label"], item["number"], item["flow"], item["version"], item["test_only"]) == (
         "main", "Main line", "+442071234567", NAME, "v001", False)
     assert item["can"] == [] and env.admin.get("/api/lines").json()["items"][0]["can"] == ["lines.bind"]
-    assert item["by"] == ACTOR and item["bound_at"].endswith("Z")  # from the flow audit trail
+    assert item["by"] == ACTOR and item["bound_at"].endswith("Z")
 
 
 def shadow_env(tmp_path, shadowed):
@@ -92,7 +92,7 @@ def test_shadowed_lines_never_read_as_none_when_call_state_cannot_say(tmp_path, 
     assert r.status_code == 503 and code(r) == ("not_configured" if broken == "no_client" else "dependency_down")
 
 
-def test_line_by_names_only_users_the_viewer_may_see(tmp_path):  # mutant: every user named (no visibility filter)
+def test_line_by_names_only_users_the_viewer_may_see(tmp_path):
     env = env_with_line(tmp_path)
     env.app.state.ctx.users.add_user("zed", PW, "superuser")
     zed = env.session("zed")
@@ -132,7 +132,7 @@ def test_bind_moves_the_line_audits_and_emits(tmp_path):
     assert r.status_code == 200
     d = r.json()
     assert (d["id"], d["flow"], d["version"], d["number"], d["label"]) == ("main", NAME, "v002", "+442071234567", "Main line")
-    assert d["by"] == "alice" and pins(env) == {"main": (NAME, "v002")}  # the stored actor is u<id>, shown by name
+    assert d["by"] == "alice" and pins(env) == {"main": (NAME, "v002")}
     assert env.events == [("line.bound", {"line": "main", "flow": NAME, "version": "v002"})]
     assert [(x["outcome"], x["reason"]) for x in env.audit.rows if x["action"] == "lines.bind"] == [("attempt", "ok"), ("success", "ok")]
     assert all(x["resource"] == f"{NAME}@v002" and x["actor"] == env.admin.id for x in env.audit.rows if x["action"] == "lines.bind")
@@ -148,7 +148,7 @@ def test_rollback_is_a_bind_to_an_earlier_version(tmp_path):
 
 def test_stale_binding_is_409_and_changes_nothing(tmp_path):
     env = env_with_line(tmp_path)
-    r = bind(env.admin, to="v002", frm="v002")  # the page thought it was on v002
+    r = bind(env.admin, to="v002", frm="v002")
     assert r.status_code == 409 and code(r) == "stale_binding" and pins(env) == {"main": (NAME, "v001")}
     assert bind(env.admin, expected_flow="other_flow").status_code == 409
     assert env.events == [] and env.audit.rows[-1]["reason"] == "stale_binding"
@@ -164,7 +164,7 @@ def test_two_sessions_the_second_bind_is_stale(tmp_path):
 
 def test_bind_refused_names_the_reason(tmp_path):
     env = env_with_line(tmp_path, seed="one")
-    add(env.root, env.prompts, EXAMPLE_V2)  # v002 is a candidate
+    add(env.root, env.prompts, EXAMPLE_V2)
     for to, reasons in (("v002", ["version_candidate"]), ("v009", ["unknown_version"])):
         r = bind(env.admin, to=to)
         assert r.status_code == 409 and code(r) == "bind_refused" and r.json()["error"]["details"] == {"reasons": reasons}
@@ -203,12 +203,12 @@ def test_adopter_refusal_puts_the_line_back_and_answers_409(tmp_path):
     env = env_with_line(tmp_path, adopt=adopt)
     r = bind(env.admin)
     assert r.status_code == 409 and code(r) == "bind_refused" and r.json()["error"]["details"] == {"reasons": ["not_loaded"]}
-    assert seen == [(NAME, "v002", {"main": (NAME, "v002")})]  # adopt ran after the store bind
+    assert seen == [(NAME, "v002", {"main": (NAME, "v002")})]
     assert pins(env) == {"main": (NAME, "v001")} and env.events == []
     assert env.audit.rows[-1]["reason"] == "bind_refused" and env.audit.rows[-1]["outcome"] == "refused"
     store.verify_audit(env.root)
     rows = [json.loads(x) for x in store._audit_lines(env.root)]
-    assert [x["action"] for x in rows[-2:]] == ["bind", "bind"]  # the bind and its undo are both on the trail
+    assert [x["action"] for x in rows[-2:]] == ["bind", "bind"]
 
 
 def test_adopter_refusal_text_is_never_echoed(tmp_path):
@@ -324,7 +324,7 @@ def test_a_failed_rollback_closes_the_attempt_with_an_error_row(tmp_path, monkey
 
     def bind_once(*a, **k):
         n["n"] += 1
-        if n["n"] > 1:  # the rollback
+        if n["n"] > 1:
             raise OSError("/secret/path disk full")
         real_bind(*a, **k)
     env = env_with_line(tmp_path, adopt=lambda f, v: AdoptResult(False, "boom"))
@@ -391,7 +391,7 @@ def test_bind_sets_changes_and_unbinds_a_number_and_absent_keeps_it(tmp_path):
     env = env_with_line(tmp_path)
     r = set_number(env.admin, "+15550100001")
     assert r.status_code == 200 and r.json()["number"] == "+15550100001" and numbers(env) == {"main": "+15550100001"}
-    assert bind(env.admin).json()["number"] == "+15550100001"  # no `number` key: kept
+    assert bind(env.admin).json()["number"] == "+15550100001"
     assert set_number(env.admin, None, v="v002").json()["number"] is None and numbers(env) == {"main": None}
     assert [(x["outcome"], x["reason"]) for x in env.audit.rows if x["action"] == "lines.bind"][:2] == [("attempt", "ok"), ("success", "ok")]
     store.verify_audit(env.root)
@@ -413,15 +413,15 @@ def test_a_number_on_another_line_is_refused_without_echo(tmp_path):
     assert r.status_code == 409 and code(r) == "number_taken" and "5550100002" not in r.text
     assert numbers(env) == {"main": "+442071234567", "other": "+15550100002"}
     assert env.audit.rows[-1]["reason"] == "number_taken"
-    assert set_number(env.admin, "+442071234567").status_code == 200  # its own number again is fine
+    assert set_number(env.admin, "+442071234567").status_code == 200
 
 
 def test_two_spellings_of_one_number_cannot_sit_on_two_lines(tmp_path):
     env = env_with_line(tmp_path)
     lines.bind("other", NAME, "v001", number="15550100002", label="Other", exposure="public", actor=ACTOR,
-               channel=CHANNEL, approval=None, now=clock, root=env.root)  # stored without the plus
+               channel=CHANNEL, approval=None, now=clock, root=env.root)
     r = set_number(env.admin, "+15550100002")
     assert r.status_code == 409 and code(r) == "number_taken" and numbers(env)["main"] == "+442071234567"
-    with pytest.raises(ValueError):  # and the file itself never holds both spellings
+    with pytest.raises(ValueError):
         lines.bind("third", NAME, "v001", number="+15550100002", label="T", exposure="public", actor=ACTOR,
                    channel=CHANNEL, approval=None, now=clock, root=env.root)

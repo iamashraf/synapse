@@ -1,4 +1,4 @@
-"""Task 8b: the say, collect and action realisers on fixture flows. A scripted call-state and a fake session; no model,
+"""The say, collect and action realisers on fixture flows. A scripted call-state and a fake session; no model,
 no network. The fixture flows are built through the repo's loader and validator."""
 import asyncio
 import logging
@@ -56,7 +56,7 @@ class Speech:
     def __init__(self, interrupted):
         self.interrupted = interrupted
 
-    def __await__(self):  # as SpeechHandle's: waits, then gives the handle back
+    def __await__(self):
         yield from asyncio.sleep(0).__await__()
         return self
 
@@ -72,8 +72,8 @@ class FakeSession:
     def __init__(self, cuts=()):
         self.said, self.cuts, self.shut = [], list(cuts), False
         self.llm = self.generate_reply = self._model
-        self.userdata = SimpleNamespace(call_id="c1", mode="active", staff=StaffOnCall(), end_reason="", end_hint="",  # closing.end reads it
-                                        lines=lines, fault=None, pump=None, client=Escalates())  # a fault handoff reads these
+        self.userdata = SimpleNamespace(call_id="c1", mode="active", staff=StaffOnCall(), end_reason="", end_hint="",
+                                        lines=lines, fault=None, pump=None, client=Escalates())
 
     def _model(self, *a, **kw):
         raise AssertionError("the model must not be called on a say, collect or action step")
@@ -157,7 +157,7 @@ def test_say_required_repeats_once_when_cut():
         r = Rig(fixture(required=True), cuts=[True])
         await r.start()
         assert r.session.said[:2] == [LINES["GREETING"]] * 2 and r.client.events() == ["ok"]
-        r = Rig(fixture(required=True), cuts=[True, True])  # cut again: said once more at most, then ok regardless
+        r = Rig(fixture(required=True), cuts=[True, True])
         await r.start()
         assert r.session.said.count(LINES["GREETING"]) == 2 and r.client.events() == ["ok"]
     run(go)
@@ -176,7 +176,7 @@ def test_collect_choice_routes_by_classifier_not_model():
         r = Rig(fixture())
         await r.start()
         assert r.session.said[-1] == LINES["KEYPAD_ENTRY"] and ("entered", "pick") in r.client.calls
-        await r.hear("yes please block my card")  # the session's model raises if it is touched
+        await r.hear("yes please block my card")
         assert r.client.events() == ["ok", "choice_freeze"] and r.engine.view.step == "done"
     run(go)
 
@@ -187,7 +187,7 @@ def test_collect_unclear_after_tries(tries):
         r = Rig(fixture(tries=tries))
         await r.start()
         for n in range(tries):
-            assert r.session.said.count(LINES["KEYPAD_ENTRY"]) == n + 1  # the first ask is try 1
+            assert r.session.said.count(LINES["KEYPAD_ENTRY"]) == n + 1
             assert "unclear" not in r.client.events()
             await r.hear("hmm what")
         assert r.session.said.count(LINES["KEYPAD_ENTRY"]) == tries
@@ -233,18 +233,18 @@ def test_collect_whose_event_post_fails_says_trouble_and_listens_once_more():
         r.client.flow_event = down
         await r.hear("yes please block my card")
         assert r.session.said[-1] == lines.MODEL_TROUBLE and r.engine.realiser.listening and r.engine.view.step == "pick"
-        await r.hear("yes please block my card")  # said again, still down: the call goes to a person, never ends
+        await r.hear("yes please block my card")
         assert fails[0] == 2 and lines.FAULT_HANDOFF in r.session.said and r.session.said.count(lines.MODEL_TROUBLE) == 1
         assert r.session.userdata.end_reason == "" and not r.session.shut and r.session.userdata.fault is not None
-        await asyncio.sleep(0)  # the escalation runs as its own task
+        await asyncio.sleep(0)
         said = list(r.session.said)
-        await r.hear("yes please block my card")  # turn 3: still taken by the step (never the model), nothing posted or said
+        await r.hear("yes please block my card")
         assert fails[0] == 2 and r.session.said == said and r.engine.realiser.listening
         r2 = Rig(fixture())
         await r2.start()
         post2, r2.client.flow_event = r2.client.flow_event, down
         await r2.hear("yes please block my card")
-        r2.client.flow_event = post2  # back: the repeat goes to the step, never to the model (its model raises)
+        r2.client.flow_event = post2
         await r2.hear("yes please block my card")
         assert r2.client.events()[-1] == "choice_freeze" and r2.engine.view.step == "done"
     run(go)
@@ -257,7 +257,7 @@ def test_collect_with_call_state_fully_down_is_never_silent_and_goes_to_a_person
 
         async def down(*a, **kw):
             raise OSError("call-state down")
-        r.client.flow_turn = r.client.flow_event = down  # the turn count fails before the answer reaches the step
+        r.client.flow_turn = r.client.flow_event = down
         assert r.engine.turn_completed("yes please block my card") is True
         await r.settle()
         assert r.session.said[-1] == lines.MODEL_TROUBLE and r.engine.realiser.listening
@@ -300,7 +300,7 @@ def test_a_say_or_collect_whose_step_was_left_while_its_line_played_acts_no_more
             return await say(text, **kw)
         r.session.say = parked
         await r.start()
-        r.client.step, r.client.seq = "act", 1  # call-state's own move, to a step the worker only observes
+        r.client.step, r.client.seq = "act", 1
         await r.engine.observed(await r.client.get_flow())
         gate.set()
         await r.settle()
@@ -313,7 +313,7 @@ def test_a_turn_taken_before_a_fault_handoff_is_not_heard_after_it():
         r = Rig(fixture())
         await r.start()
         asks = r.session.said.count(LINES["KEYPAD_ENTRY"])
-        assert r.engine.turn_completed("hmm what") is True  # unclear: heard, it would ask again
+        assert r.engine.turn_completed("hmm what") is True
         r.engine.halt()
         await r.settle()
         assert r.session.said.count(LINES["KEYPAD_ENTRY"]) == asks
@@ -332,7 +332,7 @@ def test_action_step_worker_makes_no_action_call():
         r = Rig(fixture(start="act"))
         await r.start()
         assert r.session.said == [] and {c[0] for c in r.client.calls} <= {"get_flow_graph", "get_flow"}
-        r.client.step, r.client.seq = "done", 1  # call-state ran the action and moved the position
+        r.client.step, r.client.seq = "done", 1
         await r.engine.observed(await r.client.get_flow())
         await r.settle()
         assert r.engine.view.step == "done" and not r.client.events() and ("entered", "act") not in r.client.calls

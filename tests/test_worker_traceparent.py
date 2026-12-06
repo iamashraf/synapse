@@ -49,7 +49,6 @@ def test_span_nests_under_the_call_trace(mem):
                 pass
         return s
 
-    # a copied context stands in for the job's own process: the attach is never detached
     s = otel_context.get_current()
     import contextvars
     contextvars.copy_context().run(run)
@@ -89,7 +88,7 @@ def test_entrypoint_adopts_the_trace_before_the_session_starts(monkeypatch, mem)
     inner = ctx.wait_for_participant
 
     async def wait(identity=None):
-        provider.get_tracer("t").start_span("agent_session").end()  # where the framework starts its root span
+        provider.get_tracer("t").start_span("agent_session").end()
         return await inner(identity)
     ctx.wait_for_participant = wait
     asyncio.run(agent.entrypoint(ctx))
@@ -139,7 +138,6 @@ def test_shutdown_callback_spans_nest_under_the_call(monkeypatch, mem):
 
     async def go():
         await agent.entrypoint(ctx)
-        # the framework runs the callback in a fresh context, with no trace of its own adopted
         await asyncio.get_running_loop().create_task(run_shutdown(ctx), context=__import__("contextvars").Context())
     asyncio.run(go())
     (span,) = exp.get_finished_spans()

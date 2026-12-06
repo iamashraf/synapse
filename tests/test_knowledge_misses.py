@@ -25,7 +25,7 @@ def test_the_closed_list_of_reasons():
     assert miss_reason(row(low_confidence=True)) == ("low_grounding", None)
     assert miss_reason(row(review={"verdict": "incorrect"})) == ("reviewed_incorrect", None)
     assert miss_reason(row(review={"verdict": "correct"})) is None
-    for quiet in ("unavailable", "ack"):   # a service that is down, or an acknowledgement, is not a knowledge miss
+    for quiet in ("unavailable", "ack"):
         assert miss_reason(row(status=quiet, review={"verdict": "incorrect"})) is None
 
 
@@ -44,8 +44,8 @@ def test_misses_count_by_reason_and_tag_inside_the_window(tmp_path):
     log.add(rec(aid(1), status="refused_in_code", passages=[], cited=[], searched_tags=["fees"], question="What is the Swift fee"))
     log.add(rec(aid(2), status="refused_in_code", passages=[], cited=[], searched_tags=["fees"], question="what is the swift fee"))
     log.add(rec(aid(3), status="replaced", failures=["figures"], tags=["cards"], question="what is the card limit"))
-    log.add(rec(aid(4), status="cited"))   # a clean answer
-    log.add(rec(aid(5), status="refused_in_code", passages=[], cited=[], created_at=(now - timedelta(days=15)).isoformat()))   # outside 14 days
+    log.add(rec(aid(4), status="cited"))
+    log.add(rec(aid(5), status="refused_in_code", passages=[], cited=[], created_at=(now - timedelta(days=15)).isoformat()))
     log.add(rec(aid(6), status="cited", tags=["cards"]))
     log.review(aid(6), "incorrect", "sam")
     out = log.misses(14)
@@ -53,9 +53,9 @@ def test_misses_count_by_reason_and_tag_inside_the_window(tmp_path):
     assert out["by_reason"] == {"not_in_corpus": 2, "failed_check": 1, "reviewed_incorrect": 1}
     assert out["by_tag"] == {"fees": 2, "cards": 2}
     top = {r["answer_id"]: r for r in out["rows"]}
-    assert top[aid(1)]["repeats"] == 2 and top[aid(2)]["repeats"] == 2 and top[aid(3)]["repeats"] == 1   # exact match on the lowercased question
+    assert top[aid(1)]["repeats"] == 2 and top[aid(2)]["repeats"] == 2 and top[aid(3)]["repeats"] == 1
     assert top[aid(3)]["sub"] == "figures" and top[aid(1)]["tags"] == ["fees"]
-    assert out["rows"][0]["created_at"] >= out["rows"][-1]["created_at"]   # newest first
+    assert out["rows"][0]["created_at"] >= out["rows"][-1]["created_at"]
 
 
 def test_agent_and_reason_filters(tmp_path):

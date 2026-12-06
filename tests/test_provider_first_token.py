@@ -152,7 +152,6 @@ def test_caching_true_marks_the_last_system_block_and_tool(fake, tmp_path):
 
 def test_the_login_request_carries_no_key(fake, tmp_path, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_BASE_URL", fake.url)
-    # hermetic login: the SDK reads <ANTHROPIC_CONFIG_DIR>/{active_config,configs,credentials}, not the host's profile (whose token may be expired)
     cfgdir = tmp_path / "anthropic"
     (cfgdir / "configs").mkdir(parents=True)
     (cfgdir / "credentials").mkdir()

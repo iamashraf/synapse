@@ -102,7 +102,7 @@ def test_generated_schema_passes_strict_mode():
     sent, sent2 = (x["input_schema"] for x in llm.ToolContext([t, t2]).parse_function_tools("anthropic", strict=True))
     assert sent["additionalProperties"] is False and sent["required"] == ["lat", "lon"]
     lat = sent["properties"]["lat"]
-    assert (lat["type"], lat["minimum"], lat["maximum"], lat["description"]) == ("number", -90, 90, "latitude")  # nothing dropped on the way
+    assert (lat["type"], lat["minimum"], lat["maximum"], lat["description"]) == ("number", -90, 90, "latitude")
     assert sent2["properties"]["q"]["pattern"] == "[A-Z]{3}" and sent2["additionalProperties"] is False
 
 
@@ -113,7 +113,7 @@ def test_connector_spec_fields(monkeypatch):
     assert s.description.startswith("Current temperature") and set(s.output.model_fields) == {"temperature_c", "wind_kmh"}
     monkeypatch.setenv("CONNECTOR_MAX_CALLS", "2")
     assert weather()[0].max_calls == 2
-    for bad in ("x", "0", "-1", ""):  # a bad setting never crashes the spec: call-state enforces the real cap
+    for bad in ("x", "0", "-1", ""):
         monkeypatch.setenv("CONNECTOR_MAX_CALLS", bad)
         assert weather()[0].max_calls == 5
 
@@ -125,7 +125,7 @@ def test_check_params_formats_then_matches():
 
 
 @pytest.mark.parametrize("args", [
-    {"lat": "40.7", "lon": 1.0},  # nothing is coerced (Review Focus 3)
+    {"lat": "40.7", "lon": 1.0},
     {"lat": 91, "lon": 1.0}, {"lat": 1.0, "lon": -180.5},
     {"lat": 1.0, "lon": 1.0, "extra": 1}, {"lat": 1.0},
     {"lat": True, "lon": 1.0}, {"lat": float("nan"), "lon": 1.0}, {"lat": float("inf"), "lon": 1.0},
@@ -139,11 +139,11 @@ def test_check_params_refuses(args):
 def test_owner_regex_runs_after_formatting():
     from synapse.console.tools_api import Connector
     from synapse.tools.spec import Param
-    c = Connector("t", "h.example.com", 443, "/{n}/{q}", (("n", "[0-9]{1,2}"), ("q", "[A-Z]{3}")), typed=(("n", Param("[0-9]{1,2}", "integer")), ("q", Param("[A-Z]{3}"))))  # every param is typed now
+    c = Connector("t", "h.example.com", 443, "/{n}/{q}", (("n", "[0-9]{1,2}"), ("q", "[A-Z]{3}")), typed=(("n", Param("[0-9]{1,2}", "integer")), ("q", Param("[A-Z]{3}"))))
     s = connector_spec("t_tool", c)
-    assert s.output is None and s.retries == 1  # Connector.retries defaults to 1: reads retry once
+    assert s.output is None and s.retries == 1
     assert check_params(s, c, {"n": 12, "q": "ABC"}) == {"n": "12", "q": "ABC"}
-    assert check_params(s, c, {"n": 123, "q": "ABC"}) is None  # the owner's regex is the last word
+    assert check_params(s, c, {"n": 123, "q": "ABC"}) is None
     assert check_params(s, c, {"n": 12.0, "q": "ABC"}) is None and check_params(s, c, {"n": 1, "q": "ABCD"}) is None
     assert check_params(s, c, {"n": 1, "q": "xABC"}) is None
 

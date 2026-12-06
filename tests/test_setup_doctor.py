@@ -41,7 +41,7 @@ def tree(tmp_path, pki_tree):
     ctx, paths = make_ctx(tmp_path, now=lambda: NOW, platform="linux")
     shutil.copytree(pki_tree, paths.pki_dir)
     values = seed_secrets(paths)
-    for c in (c for c in REGISTRY if c.kind == "audit"):  # the sentinel is not a valid-length key
+    for c in (c for c in REGISTRY if c.kind == "audit"):
         d = paths.root / c.location
         for f in d.iterdir():
             f.unlink()
@@ -70,7 +70,7 @@ def test_doctor_env_keys_names_missing_and_empty_keys_only(tree):
     ctx, paths, values = tree
     lines = [ln for ln in paths.env_file.read_text().splitlines() if not ln.startswith(ENV_KEYS[0] + "=")]
     lines = [ENV_KEYS[1] + "=" if ln.startswith(ENV_KEYS[1] + "=") else ln for ln in lines]
-    paths.env_file.write_text("\n".join(lines))  # no trailing newline
+    paths.env_file.write_text("\n".join(lines))
     c = by_id(ctx)["env.keys"]
     assert c.status == "fail" and ENV_KEYS[0] in c.detail and ENV_KEYS[1] in c.detail and ENV_KEYS[2] not in c.detail
     assert_no_leak(doctor.render_text(paths.root, list(by_id(ctx).values())), values)
@@ -109,7 +109,7 @@ def test_doctor_flags_an_expired_leaf(tree):
 
 
 def test_leaves_warn_only_when_the_renewer_is_overdue(tree):
-    ctx, _, _ = tree  # 24 h leaves, renewed 8 h before expiry
+    ctx, _, _ = tree
     for hours, want in ((0, "ok"), (10, "ok"), (17, "warn"), (23.5, "fail")):
         ctx.now = lambda h=hours: NOW + timedelta(hours=h)
         assert by_id(ctx)["pki.leaves"].status == want, hours
@@ -120,8 +120,8 @@ def test_leaves_warn_only_when_the_renewer_is_overdue(tree):
 def test_a_leaf_folder_the_spec_no_longer_names_is_not_judged(tree):
     ctx, paths, _ = tree
     live = paths.pki_dir / "live"
-    shutil.copytree(live / "langfuse-server", live / "gone-server")  # an identity dropped from the spec leaves its folder on disk
-    pki.renew(paths.pki_dir, NOW + timedelta(hours=20))  # the renewer renews the spec's folders only
+    shutil.copytree(live / "langfuse-server", live / "gone-server")
+    pki.renew(paths.pki_dir, NOW + timedelta(hours=20))
     ctx.now = lambda: NOW + timedelta(hours=23.5)
     assert by_id(ctx)["pki.leaves"].status == "ok"
 
@@ -187,7 +187,7 @@ def test_leaf_hours_check(tree, tmp_path, monkeypatch):
     (paths.pki_dir / "leaf_hours").write_text("336")
     assert by_id(ctx)["pki.leaf_hours"].status == "ok"
     (paths.pki_dir / "leaf_hours").unlink()
-    assert by_id(ctx)["pki.leaf_hours"].status == "ok"  # 24 h leaves need no file
+    assert by_id(ctx)["pki.leaf_hours"].status == "ok"
     monkeypatch.setattr(local_ca, "LEAF_LIFETIME", timedelta(hours=336))
     long_root = tmp_path / "long" / ".pki"
     pki.init(long_root, NOW, False)
@@ -204,7 +204,7 @@ def test_leaf_hours_reports_the_environment_as_the_source_when_set(tree, monkeyp
     ctx.now = lambda: NOW + timedelta(hours=1)
     c = by_id(ctx)["pki.leaf_hours"]
     assert c.status == "ok" and "from SYNAPSE_PKI_LEAF_HOURS" in c.detail and "336" in c.detail
-    (paths.pki_dir / "leaf_hours").write_text("abc")  # the env wins, as it does in pki.py
+    (paths.pki_dir / "leaf_hours").write_text("abc")
     assert by_id(ctx)["pki.leaf_hours"].status == "ok"
     monkeypatch.setenv("SYNAPSE_PKI_LEAF_HOURS", "5")
     assert by_id(ctx)["pki.leaf_hours"].status == "fail"
@@ -212,7 +212,7 @@ def test_leaf_hours_reports_the_environment_as_the_source_when_set(tree, monkeyp
 
 def test_watcher_alive(tree):
     ctx, paths, _ = tree
-    assert by_id(ctx)["watcher.alive"].status == "warn"  # live dir, no pidfile
+    assert by_id(ctx)["watcher.alive"].status == "warn"
     paths.watcher_pidfile.parent.mkdir(parents=True, exist_ok=True)
     paths.watcher_pidfile.write_text("123\n")
     ctx.run = FakeRunner({"ps": RunResult(0, "python scripts/pki.py watch --interval 3600\n")})
@@ -339,7 +339,7 @@ def test_a_crashing_check_becomes_a_fail_without_a_traceback(tree, monkeypatch):
     monkeypatch.setattr(doctor, "fetch_cert", lambda addr, **kw: (paths.pki_dir / "live/langfuse-server/tls.crt").read_text())
     (paths.pki_dir / "live/langfuse-server/tls.crt").write_text("not a certificate")
     paths.watcher_pidfile.parent.mkdir(parents=True, exist_ok=True)
-    paths.watcher_pidfile.mkdir()  # reading it raises OSError
+    paths.watcher_pidfile.mkdir()
     got = by_id(ctx)
     assert got["watcher.alive"].status == "fail" and "IsADirectoryError" in got["watcher.alive"].detail
     assert got["services.certs"].status == "fail"

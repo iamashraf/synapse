@@ -9,7 +9,7 @@ import pytest
 from synapse.escalation import machine as m
 from synapse.escalation.model import Escalation, Snapshot
 
-NOW = 1000.0  # fake clock: step never reads a clock, the test passes one
+NOW = 1000.0
 SNAP = Snapshot(ring_s=20, max_wait_s=180, sl_target_s=30, wrapup_s=120, skills=(), skill_fallback_s=60, hours_open=True)
 
 
@@ -96,7 +96,7 @@ def test_R9_connect_timeout_revokes_requeues_at_the_head_and_marks_connection_lo
     mv = do("connecting", m.ConnectTimeout(), esc("connecting", owner="ann"))
     assert (mv.new_state, mv.row) == ("queued", "R9")
     assert mv.effects == (m.RevokeToken("ann"), m.SetPresence("ann", "not_ready", "connection_lost"), m.Say("reassure"))
-    assert not any(isinstance(f, m.Deadline) for f in mv.effects)  # queued_at and max_wait_at stay
+    assert not any(isinstance(f, m.Deadline) for f in mv.effects)
 
 
 def test_R10_max_wait_returns_with_the_timeout_line_and_active_mode():
@@ -112,7 +112,6 @@ def test_R11_cancel_returns_with_active_mode_and_no_line():
 
 
 def test_R12_hand_back_says_back_to_ai_and_returns_agent_wrap_up():
-    # live run 242782da: with no line the caller heard nothing until "Are you still there?" 7 s later
     mv = do("live", m.HandBack(), esc("live", owner="ann"))
     assert (mv.new_state, mv.row) == ("returned", "R12")
     assert mv.effects == (m.Say("back_to_ai"), m.SetMode("active"), m.SetPresence("ann", "wrap_up"), m.Outcome("handed_back"))
@@ -146,7 +145,7 @@ def test_R16_a_new_trigger_after_returned_opens_a_new_row_and_leaves_the_old_alo
     assert mv.new_state == "queued" and mv.row == "R3"
     assert mv == m.open_escalation(TRIG, ctx())
     assert do("returned", TRIG, old, signed_in=False).new_state == "unstaffed"
-    assert old.outcome == "timeout"  # the machine never mutates the old row
+    assert old.outcome == "timeout"
 
 
 def test_R17_reassure_due_keeps_queued():
@@ -199,7 +198,7 @@ def test_final_states_accept_no_event_except_call_end_which_is_a_noop(final):
         if isinstance(ev, m.CallEnded):
             assert r.new_state == final and r.effects == ()
         elif isinstance(ev, m.Trigger) and final == "returned":
-            assert r.row in ("R1", "R2", "R3")  # R16
+            assert r.row in ("R1", "R2", "R3")
         else:
             assert isinstance(r, m.Refusal), (final, ev)
 
@@ -212,7 +211,7 @@ def test_accept_from_queued_is_refused_decline_from_live_is_refused():
 
 def test_every_event_without_a_row_is_refused_and_every_row_event_is_not():
     for (s, name), row in m.TABLE.items():
-        name = name.split(":")[0]  # "Trigger:R1" keys name rows reached through open_escalation
+        name = name.split(":")[0]
         ev = next(e for e in ALL_EVENTS if type(e).__name__ == name)
         assert not isinstance(do(s, ev, esc(s or "queued", owner="a", offered_to="a")), m.Refusal), (s, name)
     for s in ("queued", "offered", "connecting", "live"):

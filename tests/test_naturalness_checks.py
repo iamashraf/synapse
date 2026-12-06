@@ -37,7 +37,6 @@ def test_good_passes_all():
 
 @pytest.mark.parametrize("name,cid", BAD.items())
 def test_bad_fails_exactly_its_check(name, cid):
-    # the shipped transfer-back line itself says "main menu", a banned phrase: check 5 fires with 7 on the loop fixture
     assert failed(run(name)) == (cid if isinstance(cid, set) else {cid})
 
 
@@ -60,10 +59,8 @@ def test_timestamps_as_floats_and_strings_agree():
 
 
 def test_fixed_marker_wins_over_text():
-    # stacked by marker although neither text is in fixed_lines
     tr = [C(0), A(1, "Alpha one.", fixed=True), A(9, "Beta two.", fixed=True)]
     assert failed(n.run_checks(tr, fixed_lines=())) == {4}
-    # fixed: false wins over a text that is a known fixed line
     tr = [C(0), A(1, lines.GREETING, fixed=False), A(9, lines.HOP_LIMIT, fixed=False)]
     assert 4 not in failed(n.run_checks(tr))
 

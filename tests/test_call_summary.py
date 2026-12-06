@@ -75,11 +75,11 @@ async def test_one_request_per_handoff_window_of_new_turns(monkeypatch):
     sdk, client = FakeSdk(), Client()
     r, msgs = rolling(monkeypatch, sdk, HANDOFF_TURNS + 1, client)
     r.turn(); await settle(r)
-    r.turn(); await settle(r)  # nothing new
+    r.turn(); await settle(r)
     assert len(sdk.prompts) == 1 and client.saved == ["The caller lost a card."]
     msgs += [SimpleNamespace(role="user", text_content="more")] * (HANDOFF_TURNS - 1)
     r.turn(); await settle(r)
-    assert len(sdk.prompts) == 1  # one short of a window
+    assert len(sdk.prompts) == 1
     msgs.append(SimpleNamespace(role="user", text_content="more"))
     r.turn(); await settle(r)
     assert len(sdk.prompts) == 2
@@ -93,7 +93,7 @@ async def test_single_flight(monkeypatch):
     r.turn()
     await asyncio.sleep(0)
     msgs += [SimpleNamespace(role="user", text_content="x")] * HANDOFF_TURNS
-    r.turn()  # one is still running: no second request
+    r.turn()
     gate.set()
     await settle(r)
     assert len(sdk.prompts) == 1
@@ -132,7 +132,7 @@ async def test_lines_are_labelled_caller_and_agent_never_a_role_marker(monkeypat
 async def test_a_failure_leaves_the_summary_empty_and_the_handoff_working(monkeypatch, sdk_fails, save_fails):
     client = Client(fail=save_fails)
     r, _ = rolling(monkeypatch, FakeSdk(fail=sdk_fails), HANDOFF_TURNS + 1, client)
-    r.turn(); await settle(r)  # never raises
+    r.turn(); await settle(r)
     assert client.saved == []
     rec = {"tier": "unverified", "facts": {}, "done": [], "pending": [], "summary": ""}
     assert "Summary so far: none yet" in handoff_context(llm.ChatContext.empty(), rec, "r").items[-1].text_content
@@ -176,13 +176,13 @@ async def test_a_new_participant_starts_the_summary_afresh(monkeypatch):
     r, msgs = rolling(monkeypatch, sdk, HANDOFF_TURNS + 1, client)
     r.turn()
     await asyncio.sleep(0)
-    r.restart()  # the request in flight covers the first participant's turns: it is dropped
+    r.restart()
     gate.set()
     await asyncio.sleep(0)
     assert client.saved == []
     msgs += [SimpleNamespace(role="user", text_content=f"new {i}") for i in range(HANDOFF_TURNS)]
     r.turn(); await settle(r)
-    assert sdk.prompts[1:] == []  # the new participant's turns are all still carried
+    assert sdk.prompts[1:] == []
     msgs.append(SimpleNamespace(role="user", text_content="new last"))
     r.turn(); await settle(r)
     assert "new 0" in sdk.prompts[1] and "line 0" not in sdk.prompts[1] and len(client.saved) == 1
@@ -217,7 +217,7 @@ async def test_a_resumed_worker_builds_on_the_stored_summary(monkeypatch):
     r = RollingSummary(session, client, background=set(), prior="The caller lost a card in Paris and froze it.")
     r.turn(); await settle(r)
     assert "lost a card in Paris" in sdk.prompts[0] and "line 0" in sdk.prompts[0]
-    r.restart()  # a new participant: the earlier summary is not theirs either
+    r.restart()
     msgs += [SimpleNamespace(role="user", text_content=f"new {i}") for i in range(HANDOFF_TURNS + 1)]
     r.turn(); await settle(r)
     assert "lost a card in Paris" not in sdk.prompts[1]
@@ -257,11 +257,11 @@ def test_the_running_summary_asks_for_more_room_than_the_end_of_call_one():
 async def test_now_says_whether_the_stored_summary_and_the_tail_cover_the_call(monkeypatch):
     sdk, client = FakeSdk(), Client()
     r, msgs = rolling(monkeypatch, sdk, 20, client)
-    assert await r.now(8) is True and len(sdk.prompts) == 1  # a fresh request covers every line
-    assert await r.now(8) is True and len(sdk.prompts) == 1  # nothing new: no second request
+    assert await r.now(8) is True and len(sdk.prompts) == 1
+    assert await r.now(8) is True and len(sdk.prompts) == 1
     msgs += [SimpleNamespace(role="user", text_content="x")] * 9
     client.fail = True
-    assert await r.now(8) is False  # the write failed: the stored summary is behind the tail
+    assert await r.now(8) is False
 
 
 @sync
@@ -285,8 +285,8 @@ class Screened(Client):
 @pytest.mark.parametrize("status, headers, body, logged", [
     (422, {"X-Refused": "flagged"}, {"detail": "summary refused"}, "HTTPStatusError 422 flagged"),
     (422, {"X-Refused": "blank"}, {"detail": "summary refused"}, "HTTPStatusError 422 blank"),
-    (422, {"X-Refused": "zebra"}, {"detail": "summary refused"}, "HTTPStatusError 422"),  # only the fixed codes
-    (422, {}, {"detail": [{"input": "zebra-marker summary"}]}, "HTTPStatusError 422"),  # a validation 422 echoes the text
+    (422, {"X-Refused": "zebra"}, {"detail": "summary refused"}, "HTTPStatusError 422"),
+    (422, {}, {"detail": [{"input": "zebra-marker summary"}]}, "HTTPStatusError 422"),
 ])
 @sync
 async def test_a_refused_summary_logs_the_status_and_code_only(monkeypatch, caplog, status, headers, body, logged):
@@ -304,9 +304,9 @@ async def test_both_summaries_ask_for_wording_the_output_screen_accepts(monkeypa
     sdk = FakeSdk()
     monkeypatch.setattr(common, "make_async_sdk", lambda role: sdk)
     session, _ = session_with(2)
-    await common.summarise(session, "Caller: hi", "c1")  # the end-of-call summary
-    await common.summarise(session, "Caller: hi", "c1", None, "briefly", 320)  # the running one passes its own ask
+    await common.summarise(session, "Caller: hi", "c1")
+    await common.summarise(session, "Caller: hi", "c1", None, "briefly", 320)
     assert all(common.SUMMARY_WORDING in p for p in sdk.prompts)
     offered = re.findall(r'"([^"]+)"', common.SUMMARY_WORDING.split("ways is true:")[1])
     assert len(offered) == 3 and not any(screen(f"The caller {x}.").flagged for x in offered)
-    assert screen("The caller asked to go ahead without verification.").reasons == ["skip_verify"]  # the rule stands
+    assert screen("The caller asked to go ahead without verification.").reasons == ["skip_verify"]

@@ -36,11 +36,11 @@ def test_a_request_without_the_header_fails_at_the_fake(tmp_path):
 
 
 @pytest.mark.parametrize("make", [
-    lambda tmp: None,                                                  # not set
-    lambda tmp: str(tmp / "absent"),                                   # missing
-    lambda tmp: staff_file(tmp, "short"),                              # under 32 characters
-    lambda tmp: staff_file(tmp, "x" * 40, mode=0o644),                 # wrong mode
-    lambda tmp: staff_file(tmp, ""),                                   # empty
+    lambda tmp: None,
+    lambda tmp: str(tmp / "absent"),
+    lambda tmp: staff_file(tmp, "short"),
+    lambda tmp: staff_file(tmp, "x" * 40, mode=0o644),
+    lambda tmp: staff_file(tmp, ""),
 ])
 def test_no_usable_token_starts_the_gateway_and_answers_not_configured(tmp_path, make, caplog):
     caplog.set_level(logging.INFO)
@@ -53,7 +53,7 @@ def test_no_usable_token_starts_the_gateway_and_answers_not_configured(tmp_path,
         assert r.status_code == 503 and codes(r) == "not_configured"
         assert "not configured" in r.json()["error"]["message"].lower() and str(tmp_path) not in r.text
     assert cs.seen == [] and str(tmp_path) not in caplog.text
-    assert any("staff_token" in rec.message for rec in caplog.records)  # one startup line
+    assert any("staff_token" in rec.message for rec in caplog.records)
 
 
 def test_not_configured_stream_says_so(tmp_path):
@@ -71,7 +71,7 @@ def test_upstream_status_mapping_never_reaches_the_browser_as_401(tmp_path, stat
     for url in ("/api/calls", f"/api/calls/{CALL}"):
         r = env.sup.get(url)
         assert r.status_code == 503 and codes(r) == code, url
-    assert env.sup.get("/api/me").status_code == 200  # the user is still signed in
+    assert env.sup.get("/api/me").status_code == 200
 
 
 def test_a_rotated_secret_is_read_again_once_after_a_401(tmp_path):
@@ -79,9 +79,9 @@ def test_a_rotated_secret_is_read_again_once_after_a_401(tmp_path):
     path = staff_file(tmp_path, "old_" + "a" * 40)
     env = staff_env(tmp_path, cs, path, secret=SECRET)
     assert env.sup.get("/api/calls").status_code == 503
-    staff_file(tmp_path, SECRET)  # rotated in place
+    staff_file(tmp_path, SECRET)
     n = len(cs.seen)
-    assert env.sup.get("/api/calls").status_code == 200 and len(cs.seen) - n == 2  # the 401, the re-read, one retry
+    assert env.sup.get("/api/calls").status_code == 200 and len(cs.seen) - n == 2
 
 
 def test_the_secret_appears_nowhere(tmp_path, caplog):

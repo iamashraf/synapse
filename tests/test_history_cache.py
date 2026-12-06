@@ -46,7 +46,7 @@ def test_the_last_block_of_the_last_assistant_message_is_the_one_marked():
             {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "r"}]}]
     out = sent(system="s", tools=[{"name": "a"}], messages=msgs)
     assert marked(out["messages"]) == [(1, 1)]
-    assert out["system"][-1]["cache_control"] == CC and out["tools"][-1]["cache_control"] == CC  # 3 breakpoints of the 4 allowed
+    assert out["system"][-1]["cache_control"] == CC and out["tools"][-1]["cache_control"] == CC
 
 
 def test_string_content_is_marked_as_one_text_block_and_nothing_before_an_assistant_line():
@@ -101,13 +101,12 @@ def _requests(tmp_path):
 
 def test_every_request_of_a_call_reads_what_the_one_before_it_cached(tmp_path):
     reqs = [anthropic(r) for r in _requests(tmp_path)]
-    assert len(reqs) >= 5  # the tool round is its own request
-    for earlier, later in zip(reqs[1:], reqs[2:]):  # the first request has no assistant line yet
+    assert len(reqs) >= 5
+    for earlier, later in zip(reqs[1:], reqs[2:]):
         _prefix_holds(earlier, later)
 
 
 def test_a_verified_callers_section_is_the_same_on_every_request_so_the_history_stays_cached(tmp_path):
-    # with history caching the caller section (tier, cards) sits before the cached messages: it must not change per request
     from test_caller_section import specialists_cls
     h = harness(tmp_path, start=specialists_cls("lost_card"), active="lost_card", verified=True,
                 responses=[say("hello", "Hi."), say("my card", "Which card?"), say("the debit one", "Got it.")])
@@ -122,9 +121,9 @@ def test_a_verified_callers_section_is_the_same_on_every_request_so_the_history_
 def test_a_coach_note_for_one_request_and_a_stubbed_search_result_keep_the_prefix(tmp_path):
     reqs = _requests(tmp_path)
     coached = reqs[-2].copy()
-    coached.items.append(llm.ChatMessage(role="system", content=["coach: be brief"], extra={"coach": 1}))  # base.coach_note
+    coached.items.append(llm.ChatMessage(role="system", content=["coach: be brief"], extra={"coach": 1}))
     _prefix_holds(anthropic(coached), anthropic(reqs[-1]))
-    stubbed = reqs[-1].copy()  # knowledge.py: an earlier search's output is replaced before each new reply
+    stubbed = reqs[-1].copy()
     for i, item in enumerate(stubbed.items):
         if item.type == "function_call_output":
             stubbed.items[i] = item.model_copy(update={"output": "(earlier search, not shown)"})

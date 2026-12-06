@@ -94,9 +94,9 @@ def test_a_lifetime_given_only_in_the_environment_survives_a_renewer_without_it(
     assert run("init").returncode == 0
     assert run("renew").returncode == 0
     assert leafhours.read_leaf_hours(tmp_path) == "336"
-    assert run_pki(tmp_path, "renew", "--force").returncode == 0  # no variable
+    assert run_pki(tmp_path, "renew", "--force").returncode == 0
     assert abs(leaf_span(tmp_path) - timedelta(hours=336)) <= timedelta(minutes=6)
-    assert run("renew", SYNAPSE_PKI_LEAF_HOURS="48").returncode == 0  # a later override applies to its run only
+    assert run("renew", SYNAPSE_PKI_LEAF_HOURS="48").returncode == 0
     assert leafhours.read_leaf_hours(tmp_path) == "336"
 
 

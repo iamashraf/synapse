@@ -8,7 +8,7 @@ NESTED = b"[" * 200000 + b"\n"
 def test_walk_segment_reports_a_nested_line_as_malformed(tmp_path):
     seg = tmp_path / "audit-000000.jsonl"
     seg.write_bytes(NESTED)
-    walk_segment(seg, None, None)  # must not raise: the line is reported as malformed
+    walk_segment(seg, None, None)
 
 
 def test_read_head_treats_a_nested_head_as_unreadable(tmp_path):

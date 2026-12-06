@@ -13,7 +13,7 @@ from synapse.prompts import PROMPTS_ROOT
 
 pytestmark = pytest.mark.claude
 
-LIVE_BUDGET_TOKENS = 110_000  # starting value: 19 cases at about 4,000 tokens for conversation and judge, with margin
+LIVE_BUDGET_TOKENS = 110_000
 RESULTS = PROMPTS_ROOT.parent / "results" / "evals"
 
 

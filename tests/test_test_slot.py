@@ -15,7 +15,7 @@ def test_one_slot_runs_two_commands_in_sequence(tmp_path):
     runs = [subprocess.Popen([SLOT, "sleep", "1"], env=_env(tmp_path), stderr=subprocess.PIPE, text=True) for _ in range(2)]
     errs = [p.communicate()[1] for p in runs]
     assert [p.returncode for p in runs] == [0, 0]
-    assert time.monotonic() - t0 >= 2  # the second waited for the first
+    assert time.monotonic() - t0 >= 2
     assert all(re.search(r"after waiting \d+s", e) for e in errs)
 
 

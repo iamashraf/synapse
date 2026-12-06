@@ -56,7 +56,7 @@ def test_summary_span_has_usage_and_summariser_agent(monkeypatch, livekit_tracer
     from livekit.agents.telemetry import set_tracer_provider
 
     provider, exp = mem
-    provider.add_span_processor(CallSpanProcessor(lambda: ("c1", "lost_card")))  # stamps at start, before export at end
+    provider.add_span_processor(CallSpanProcessor(lambda: ("c1", "lost_card")))
     set_tracer_provider(provider, allow_pii=True)
 
     class FakeAnthropic:
@@ -94,7 +94,7 @@ def test_flush_job_flushes_the_provider():
     provider = TracerProvider()
     provider.add_span_processor(BatchSpanProcessor(exp, schedule_delay_millis=60000))
     provider.get_tracer("t").start_span("s").end()
-    assert len(exp.get_finished_spans()) == 0  # still queued
+    assert len(exp.get_finished_spans()) == 0
     asyncio.run(flush_job(SimpleNamespace(proc=SimpleNamespace(userdata={"tracer_provider": provider}))))
     assert len(exp.get_finished_spans()) == 1
 

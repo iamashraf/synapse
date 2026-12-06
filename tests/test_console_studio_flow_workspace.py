@@ -88,7 +88,7 @@ def test_the_graph_keeps_numbers_in_a_description_and_in_step_ids_the_body_displ
     got = a.get(D).json()
     assert got["graph"] is not None and got["graph"]["description"] == text
     assert "s1234" in {n["id"] for n in got["graph"]["nodes"]}
-    assert text not in str(got["body"])  # the display stays masked
+    assert text not in str(got["body"])
 
 
 def test_a_draft_whose_body_does_not_load_has_a_null_graph(ws):
@@ -124,7 +124,7 @@ def test_saving_needs_the_csrf_token(ws):
 
 def test_the_studio_catalogue_lists_an_active_studio_tool_the_static_one_lacks(ws):
     _, _, a = ws
-    static = flows_api.catalogue(PROMPTS_ROOT)  # what /api/catalogue serves
+    static = flows_api.catalogue(PROMPTS_ROOT)
     r = a.get("/api/studio/flow-catalogue")
     assert r.status_code == 200, r.text
     cat = r.json()
@@ -183,14 +183,14 @@ def test_a_check_is_quiet_reads_the_catalogue_once_and_has_its_own_rate_bucket(w
         return await real(self, method, url, **kw)
     monkeypatch.setattr(httpx.AsyncClient, "request", spy)
     rows = len(env.audit.rows)
-    for _ in range(45):  # past the shared 30 a minute
+    for _ in range(45):
         assert env.send(a, "POST", "/api/studio/flow-check", {"graph": GRAPH}).status_code == 200
-    assert len(env.audit.rows) == rows  # a read-only check writes nothing, as /api/flows/validate does
+    assert len(env.audit.rows) == rows
     assert len([u for u in seen if u.endswith("/flow-catalogue")]) == 1
-    assert put(env, a).status_code == 201  # Save is not starved
+    assert put(env, a).status_code == 201
     env.clock.t += 60
     env.send(a, "POST", "/api/studio/flow-check", {"graph": GRAPH})
-    assert len([u for u in seen if u.endswith("/flow-catalogue")]) == 2  # the copy is short-lived
+    assert len([u for u in seen if u.endswith("/flow-catalogue")]) == 2
 
 
 def test_a_hand_save_round_trips_a_description_with_markup_and_never_gains_an_untrusted_wrapper(ws):

@@ -21,7 +21,6 @@ def repo_root(tmp_path):
 
 
 def stub_podman(tmp_path, volumes: str) -> str:
-    # a fake podman on PATH: `volume ls` prints the given names; ensure_env asks nothing else
     d = tmp_path / "bin"
     d.mkdir(exist_ok=True)
     (d / "podman").write_text(f"#!/bin/sh\nprintf '%s' '{volumes}'\n")
@@ -30,7 +29,6 @@ def stub_podman(tmp_path, volumes: str) -> str:
 
 
 def run(tmp_path, volumes="", fn="ensure_env"):
-    # the functions only, taken from stack.sh between make_env and langfuse_port_ok (sourcing the whole script would run a command)
     text = STACK.read_text()
     keys = "\n".join(line for line in text.splitlines() if line.startswith(("LF_KEYS=", "SECRET_FILES=")))
     body = text[text.index("make_env() {"):text.index("# Langfuse's page answers")]
@@ -49,9 +47,9 @@ def test_a_piece_1_env_gains_the_langfuse_ids_and_every_secret_file_and_keeps_it
     r = run(tmp_path)
     assert r.returncode == 0, r.stderr
     lines = env.read_text().splitlines()
-    assert lines[:2] == ["LIVEKIT_API_KEY=APIabc", "LIVEKIT_API_SECRET=" + "s" * 64]  # the old line stays; its value migrates to the file
+    assert lines[:2] == ["LIVEKIT_API_KEY=APIabc", "LIVEKIT_API_SECRET=" + "s" * 64]
     got = dict(line.split("=", 1) for line in lines)
-    assert sorted(k for k in got if k.startswith("LANGFUSE_")) == ["LANGFUSE_MINIO_USER", "LANGFUSE_PUBLIC_KEY"]  # ids only: no credential lands in .env
+    assert sorted(k for k in got if k.startswith("LANGFUSE_")) == ["LANGFUSE_MINIO_USER", "LANGFUSE_PUBLIC_KEY"]
     assert got["LANGFUSE_PUBLIC_KEY"].startswith("pk-lf-") and len(got["LANGFUSE_PUBLIC_KEY"]) == 6 + 32
     assert sec(tmp_path, "livekit/api_secret").read_text() == "s" * 64
     assert sec(tmp_path, "livekit/keys").read_text() == "APIabc: " + "s" * 64
@@ -60,15 +58,15 @@ def test_a_piece_1_env_gains_the_langfuse_ids_and_every_secret_file_and_keeps_it
     assert stat.S_IMODE(env.stat().st_mode) == 0o600 and stat.S_IMODE(sec(tmp_path, "langfuse/salt").stat().st_mode) == 0o600
     assert stat.S_IMODE(sec(tmp_path, "langfuse").stat().st_mode) == 0o700
     files = [p.read_text() for p in (tmp_path / ".secrets").rglob("*") if p.is_file()]
-    assert len(files) == 14 and not [v for v in files if v in r.stdout + r.stderr]  # names only, never a value
+    assert len(files) == 14 and not [v for v in files if v in r.stdout + r.stderr]
     before = {p: p.read_bytes() for p in (tmp_path / ".secrets").rglob("*") if p.is_file()}
     env_before = env.read_text()
-    assert run(tmp_path).returncode == 0 and env.read_text() == env_before  # a second run adds nothing
-    assert {p: p.read_bytes() for p in before} == before  # a second run changes no file
+    assert run(tmp_path).returncode == 0 and env.read_text() == env_before
+    assert {p: p.read_bytes() for p in before} == before
 
 
 def test_an_empty_secret_file_stops_and_names_the_path_only(tmp_path):
-    assert run(tmp_path).returncode == 0  # creates .env and every file
+    assert run(tmp_path).returncode == 0
     sec(tmp_path, "langfuse/redis_auth").write_text("")
     r = run(tmp_path)
     assert r.returncode != 0 and "langfuse/redis_auth is empty" in r.stderr
@@ -92,8 +90,8 @@ def test_a_missing_salt_file_is_not_regenerated_when_langfuse_volumes_exist(tmp_
     f = full_env(tmp_path, "langfuse/salt")
     r = run(tmp_path, VOLS)
     assert r.returncode == 1 and "LANGFUSE_SALT" in r.stderr and "unreadable" in r.stderr and "original value" in r.stderr
-    assert not f.exists()  # nothing written
-    assert run(tmp_path).returncode == 0 and len(f.read_text()) == 64  # no volumes: generated
+    assert not f.exists()
+    assert run(tmp_path).returncode == 0 and len(f.read_text()) == 64
 
 
 def test_a_missing_encryption_key_file_with_volumes_is_refused(tmp_path):
@@ -117,7 +115,7 @@ def test_the_redis_and_session_files_are_still_generated_with_volumes(tmp_path):
 
 
 def test_an_existing_setup_with_volumes_and_no_viewer_file_gets_one_and_nothing_else_changes(tmp_path):
-    f = full_env(tmp_path, "langfuse/viewer_password")  # mutant: VIEWER not regenerable -> refused
+    f = full_env(tmp_path, "langfuse/viewer_password")
     env_before = (tmp_path / ".env").read_text()
     others = {p: p.read_bytes() for p in (tmp_path / ".secrets").rglob("*") if p.is_file()}
     r = run(tmp_path, VOLS)
@@ -139,7 +137,7 @@ def test_ensure_secret_files_migrates_an_env_line_value_unchanged_and_never_prin
     r = run(tmp_path)
     assert r.returncode == 0, r.stderr
     salt, pg = sec(tmp_path, "langfuse/salt"), sec(tmp_path, "langfuse/postgres_password")
-    assert salt.read_bytes() == b"quoted-dummy-salt" and pg.read_bytes() == b"plain-dummy-pg"  # quotes stripped, no trailing newline
+    assert salt.read_bytes() == b"quoted-dummy-salt" and pg.read_bytes() == b"plain-dummy-pg"
     assert stat.S_IMODE(salt.stat().st_mode) == 0o600
     assert "quoted-dummy-salt" not in r.stdout + r.stderr and "plain-dummy-pg" not in r.stdout + r.stderr
     assert "langfuse/salt: migrated from .env" in r.stdout
@@ -154,7 +152,7 @@ def test_an_existing_secret_file_is_never_overwritten(tmp_path):
     f.chmod(0o644)
     r = run(tmp_path)
     assert r.returncode == 0, r.stderr
-    assert f.read_text() == "kept-dummy" and stat.S_IMODE(f.stat().st_mode) == 0o600  # content kept, mode tightened
+    assert f.read_text() == "kept-dummy" and stat.S_IMODE(f.stat().st_mode) == 0o600
 
 
 def test_the_mode_is_tightened_before_a_secret_is_appended():
@@ -163,7 +161,6 @@ def test_the_mode_is_tightened_before_a_secret_is_appended():
     assert body.index('chmod 600 "$ENV_FILE"') < body.index("printf '%s' \"$new\"")
 
 
-# --- Task 4 fix round, item 4: down, reset and logs parse the compose file on a .env from before the Langfuse keys
 
 def compose_parse(tmp_path, with_placeholders):
     text = STACK.read_text()
@@ -182,20 +179,19 @@ def test_compose_parses_on_a_piece_1_env_only_with_the_placeholders(tmp_path):
     env = tmp_path / ".env"
     env.write_text("LIVEKIT_API_KEY=APIabc\nLIVEKIT_API_SECRET=" + "s" * 64 + "\n")
     before = env.read_text()
-    assert compose_parse(tmp_path, False).returncode != 0  # the ${VAR:?} guard fires without them
+    assert compose_parse(tmp_path, False).returncode != 0
     r = compose_parse(tmp_path, True)
     assert r.returncode == 0, r.stderr
-    assert env.read_text() == before  # nothing generated or written
+    assert env.read_text() == before
 
 
 def test_down_reset_and_logs_use_the_placeholders_and_up_does_not():
     disp = STACK.read_text().split('case "$cmd" in')[1]
     for c in ("down", "reset", "logs"):
         assert re.search(rf"{c}\) (confirm_destroy {c}; )?placeholders_for_missing;", disp)
-    assert 'up) up "$@" ;;' in disp  # up passes its flag on
+    assert 'up) up "$@" ;;' in disp
 
 
-# --- Task 7a item 5: Whisper is warmed after it reports healthy
 
 def warm_script(tmp_path, base: str) -> str:
     text = STACK.read_text()
@@ -231,9 +227,9 @@ def test_the_warm_up_posts_one_wav_to_the_transcription_route_with_the_workers_m
     (path, body, ctype), = seen
     from synapse.workers.agent import STT_MODEL_DEFAULT
     assert path == "/v1/audio/transcriptions" and ctype.startswith("multipart/form-data")
-    assert b"RIFF" in body and b'name="model"' in body and STT_MODEL_DEFAULT.encode() in body  # the warm-up asks for the worker's default model
-    assert f'STT_MODEL="${{STT_MODEL:-{STT_MODEL_DEFAULT}}}"' in STACK.read_text()  # and that is stack.sh's own default
-    assert not (tmp_path / "warm-stt.wav").exists()  # the clip is removed
+    assert b"RIFF" in body and b'name="model"' in body and STT_MODEL_DEFAULT.encode() in body
+    assert f'STT_MODEL="${{STT_MODEL:-{STT_MODEL_DEFAULT}}}"' in STACK.read_text()
+    assert not (tmp_path / "warm-stt.wav").exists()
 
 
 def test_a_failed_warm_up_is_reported_and_does_not_fail_the_start(tmp_path):
@@ -241,7 +237,7 @@ def test_a_failed_warm_up_is_reported_and_does_not_fail_the_start(tmp_path):
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
-    s.close()  # nothing listens here
+    s.close()
     r = subprocess.run(["sh", "-c", warm_script(tmp_path, f"http://127.0.0.1:{port}/v1")], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0 and "could not warm Whisper" in r.stderr and "warmed Whisper" not in r.stdout
 
@@ -253,13 +249,13 @@ def test_up_warms_whisper_after_it_is_healthy_and_before_compose_starts():
 
 
 def test_up_test_token_file_is_made_once_by_ensure_env_and_never_printed(tmp_path):
-    r = run(tmp_path)  # no .env: ensure_env makes it and every file, so up --test needs no token step of its own
+    r = run(tmp_path)
     assert r.returncode == 0, r.stderr
     f = sec(tmp_path, "callstate/test_reset_token")
     tok = f.read_text()
     assert len(tok) == 48 and stat.S_IMODE(f.stat().st_mode) == 0o600 and "TEST_RESET_TOKEN" not in (tmp_path / ".env").read_text()
     assert tok not in r.stdout + r.stderr
-    assert run(tmp_path).returncode == 0 and f.read_text() == tok  # present: left alone
+    assert run(tmp_path).returncode == 0 and f.read_text() == tok
     f.write_text("")
     r = run(tmp_path)
     assert r.returncode != 0 and "callstate/test_reset_token is empty" in r.stderr
@@ -267,7 +263,7 @@ def test_up_test_token_file_is_made_once_by_ensure_env_and_never_printed(tmp_pat
 
 def test_the_posture_flag_comes_from_the_command_line_not_from_env():
     text = STACK.read_text()
-    assert 'export SYNAPSE_TEST_POSTURE=1 ;;' in text and '"") export SYNAPSE_TEST_POSTURE= ;;' in text  # plain up sets it empty over any .env value
+    assert 'export SYNAPSE_TEST_POSTURE=1 ;;' in text and '"") export SYNAPSE_TEST_POSTURE= ;;' in text
     assert "SYNAPSE_TEST_POSTURE" not in text[text.index("make_env() {"):text.index("# one .env line's value")]
 
 
@@ -292,7 +288,7 @@ def test_up_no_longer_passes_the_reset_token_through_the_environment():
     text = STACK.read_text()
     case = text[text.index('case "${1:-}" in'):text.index("report >/dev/null; then")]
     assert 'export SYNAPSE_TEST_POSTURE=1 ;;' in case and '"") export SYNAPSE_TEST_POSTURE= ;;' in case
-    assert "TEST_RESET_TOKEN" not in case  # the token is a mounted file, read by the service only in the test posture
+    assert "TEST_RESET_TOKEN" not in case
 
 
 def test_secrets_check_prints_names_modes_and_states_and_fails_on_a_difference(tmp_path):
@@ -321,12 +317,12 @@ def test_existing_secret_folders_are_tightened_and_a_planted_tmp_symlink_is_neve
     (tmp_path / ".secrets").chmod(0o755)
     victim = tmp_path / "victim"
     victim.write_text("untouched")
-    (d / "salt.tmp").symlink_to(victim)  # an old fixed-name tmp path: a write through it would land in the victim
+    (d / "salt.tmp").symlink_to(victim)
     r = run(tmp_path)
     assert r.returncode == 0, r.stderr
     assert victim.read_text() == "untouched" and sec(tmp_path, "langfuse/salt").is_file()
     assert stat.S_IMODE(d.stat().st_mode) == 0o700 and stat.S_IMODE((tmp_path / ".secrets").stat().st_mode) == 0o700
-    assert not list(d.glob(".tmp.*"))  # no temp file left behind
+    assert not list(d.glob(".tmp.*"))
 
 
 def test_secrets_check_fails_on_a_wide_folder(tmp_path):
@@ -341,7 +337,7 @@ def test_secrets_check_reports_the_demo_peer_token_mode_and_fails_when_wide(tmp_
     (tmp_path / ".env").write_text("LIVEKIT_API_KEY=APIabc\n")
     assert run(tmp_path).returncode == 0
     check = f'ROOT="{repo_root(tmp_path)}"; secrets_check'
-    assert "customer_peer_token" not in run(tmp_path, fn=check).stdout  # absent outside the demo: nothing to report
+    assert "customer_peer_token" not in run(tmp_path, fn=check).stdout
     t = tmp_path / ".secrets" / "demo" / "customer_peer_token"
     t.parent.mkdir(mode=0o700)
     t.write_text("a" * 48 + "\n")
@@ -351,4 +347,4 @@ def test_secrets_check_reports_the_demo_peer_token_mode_and_fails_when_wide(tmp_
     t.chmod(0o644)
     r = run(tmp_path, fn=check)
     assert r.returncode == 1 and re.search(r"^demo/customer_peer_token +mode 644", r.stdout, re.M)
-    assert "a" * 48 not in r.stdout + r.stderr  # the value is never printed
+    assert "a" * 48 not in r.stdout + r.stderr

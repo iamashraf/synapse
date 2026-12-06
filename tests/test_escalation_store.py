@@ -43,7 +43,7 @@ def test_starting_set_is_seeded_once(tmp_path):
     for name in {"front_door"} | set(specialists.names()):
         assert s.queue_for(name).qid == "general"
     assert s.setting("skill_fallback_s") == 60
-    s2 = EscalationStore(conn_at(p))  # second start: no reseed
+    s2 = EscalationStore(conn_at(p))
     assert len(s2.queues()) == 1
     assert s2.conn.execute("SELECT COUNT(*) FROM schema_version").fetchone() == (1,)
 
@@ -66,9 +66,9 @@ def test_rows_roundtrip_and_survive_reopening_the_file(tmp_path):
     assert [x.eid for x in s2.all_open()] == ["e1"]
     assert s2.open_escalation_of("c2") is None
     assert s2.get("nope") is None and s2.presence("nope") is None
-    assert s2.owner_of_call("c1") is None  # offered, not yet accepted
+    assert s2.owner_of_call("c1") is None
     s2.put(esc("e3", "c3", state="closed", owner="ann", accepted_at=5.0))
-    assert s2.owner_of_call("c3") == "ann"  # a finished escalation still names who took it
+    assert s2.owner_of_call("c3") == "ann"
 
 
 def test_directives_get_a_per_call_sequence_and_purge_by_age():
@@ -99,7 +99,7 @@ def test_ensure_queue_adds_a_queue_once_and_leaves_the_rest():
     with s.tx():
         assert s.ensure_queue(spec) is True
     with s.tx():
-        assert s.ensure_queue(dataclasses.replace(spec, name="Changed")) is False  # present: untouched
+        assert s.ensure_queue(dataclasses.replace(spec, name="Changed")) is False
     assert s.queues() == [*general, spec] and s.queue_map() == mapping
 
 
@@ -118,14 +118,14 @@ def test_tx_inside_an_outer_transaction_uses_a_savepoint():
     s.conn.execute("BEGIN")
     with s.tx():
         s.put(esc())
-    assert s.conn.in_transaction and s.get("e1") is not None  # inner release does not commit
+    assert s.conn.in_transaction and s.get("e1") is not None
     with pytest.raises(RuntimeError):
         with s.tx():
             s.put(esc("e2", "c2"))
             raise RuntimeError
-    assert s.get("e2") is None and s.get("e1") is not None  # only the inner work rolled back
+    assert s.get("e2") is None and s.get("e1") is not None
     s.conn.execute("ROLLBACK")
-    assert s.get("e1") is None  # the outer rollback undoes the escalation write
+    assert s.get("e1") is None
 
 
 def test_sql_is_parameterised():
@@ -133,7 +133,7 @@ def test_sql_is_parameterised():
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
              and n.func.attr in ("execute", "executemany", "executescript")]
     assert calls
-    def literal(n):  # a string constant, or a choice between two
+    def literal(n):
         return (isinstance(n, ast.Constant) and isinstance(n.value, str)) or (
             isinstance(n, ast.IfExp) and literal(n.body) and literal(n.orelse))
     for c in calls:
@@ -147,7 +147,7 @@ def test_old_schema_presence_table_gains_the_leaving_mark_and_keeps_rows(tmp_pat
         skills TEXT, team TEXT, display_name TEXT, wrapup_until REAL, wrapup_extended INT)""")
     c.execute("""INSERT INTO presence VALUES('ann', 'ready', NULL, 1.0, 1.0, 1.0, '[]', 't1', 'Ann', NULL, 0)""")
     c.close()
-    for _ in range(2):  # opening again is a no-op
+    for _ in range(2):
         s = EscalationStore(conn_at(p))
         old = s.presence("ann")
         assert (old.state, old.left_at, old.wrapup_expired) == ("ready", None, None)
@@ -156,7 +156,7 @@ def test_old_schema_presence_table_gains_the_leaving_mark_and_keeps_rows(tmp_pat
     assert s.presence("ann").wrapup_expired == "e" * 12
     s.put_presence(dataclasses.replace(old, left_at=5.0, left_pages=("a" * 32, "b" * 32)))
     assert (s.presence("ann").left_at, s.presence("ann").left_pages) == (5.0, ("a" * 32, "b" * 32))
-    s.conn.execute("UPDATE presence SET left_page = ? WHERE user = 'ann'", ("c" * 32,))  # one id, as the first version wrote it
+    s.conn.execute("UPDATE presence SET left_page = ? WHERE user = 'ann'", ("c" * 32,))
     assert s.presence("ann").left_pages == ("c" * 32,)
 
 
@@ -166,10 +166,10 @@ def test_old_schema_directives_table_gains_text_and_keeps_rows(tmp_path):
     c.execute("CREATE TABLE directives(call_id TEXT, seq INT, eid TEXT, key TEXT, ts REAL, PRIMARY KEY(call_id, seq))")
     c.execute("INSERT INTO directives VALUES('c1', 1, 'e1', 'queued', 1.0)")
     c.close()
-    for _ in range(2):  # opening again is a no-op
+    for _ in range(2):
         s = EscalationStore(conn_at(p))
         assert [(d.seq, d.key, d.text) for d in s.directives_after("c1", 0)] == [(1, "queued", None)]
-        assert s.conn.execute("SELECT taken FROM directives").fetchall() == [(1,)]  # a row from before the column was handled by the old protocol
+        assert s.conn.execute("SELECT taken FROM directives").fetchall() == [(1,)]
         assert [r[1] for r in s.conn.execute("PRAGMA table_info(directives)")].count("taken") == 1
     assert s.add_directive("c1", "e1", "person_say", 2.0, "hello") == 2
     assert s.directives_after("c1", 1)[0].text == "hello"
@@ -210,10 +210,10 @@ def test_directive_cursor_is_before_the_oldest_person_turn_not_yet_taken_else_be
     s.take_person_directive("c1", a)
     assert s.directive_cursor("c1") == b - 1
     s.take_person_directive("c1", b)
-    assert s.directive_cursor("c1") == b - 1  # the newest is replayed: a repeat is a no-op for a person turn, one line for a status
+    assert s.directive_cursor("c1") == b - 1
     s.purge_directive_text(10.0)
     c = _person(s, "c")
-    s.purge_directive_text(10.0)  # its text is gone: nothing can be delivered, so it holds no cursor back
+    s.purge_directive_text(10.0)
     assert s.directive_cursor("c1") == c - 1 and s.take_person_directive("c1", c) is True
 
 
@@ -243,7 +243,7 @@ def test_an_open_person_turn_of_the_rows_owner_is_open(state, owner, author):
                                                 ("live", None, "ann"), ("live", "ann", None), (None, None, "ann")])
 def test_a_person_turn_whose_author_no_longer_holds_the_row_is_stale(state, owner, author):
     s = EscalationStore(conn_at(":memory:"))
-    if state is not None:  # None: the row is gone
+    if state is not None:
         _held(s, state, owner)
     a = _person(s, author=author)
     assert s.directive_state("c1", a) == "stale"
@@ -254,7 +254,7 @@ def test_a_call_s_escalations_are_read_by_the_call_id_index_on_an_old_database_t
     """The customer chat stream reads person_state every half second under the lock: open_escalation_of and last_of_call."""
     p = str(tmp_path / "old.db")
     c = conn_at(p)
-    c.execute("CREATE TABLE escalations(eid TEXT PRIMARY KEY, call_id TEXT, state TEXT, queued_at REAL)")  # from before the index
+    c.execute("CREATE TABLE escalations(eid TEXT PRIMARY KEY, call_id TEXT, state TEXT, queued_at REAL)")
     c.close()
     s = EscalationStore(conn_at(p))
     for sql in ("SELECT * FROM escalations WHERE call_id = ? AND state IN ('queued','offered','connecting','live')",
@@ -273,8 +273,8 @@ def test_reads_by_owner_use_an_index_and_the_index_is_added_to_an_old_database(t
     c.commit()
     c.close()
     s = EscalationStore(conn_at(p))
-    EscalationStore(s.conn)  # a second start: the index is created once, no error
+    EscalationStore(s.conn)
     plan = lambda sql: " ".join(r[-1] for r in s.conn.execute("EXPLAIN QUERY PLAN " + sql, ("ann",)))  # noqa: E731
-    for sql in ("SELECT * FROM escalations WHERE owner=? AND state IN ('connecting','live') ORDER BY queued_at DESC LIMIT 1",  # open_owned_by
-                "SELECT eid FROM escalations WHERE owner = ?"):  # handled_by and handled_customer
+    for sql in ("SELECT * FROM escalations WHERE owner=? AND state IN ('connecting','live') ORDER BY queued_at DESC LIMIT 1",
+                "SELECT eid FROM escalations WHERE owner = ?"):
         assert "USING INDEX esc_owner" in plan(sql), plan(sql)

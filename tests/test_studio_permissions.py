@@ -1,4 +1,4 @@
-"""Plan 36 Task 1: one generated test per cell of the permission table, plus the conditions and the shape guarantees."""
+"""One generated test per cell of the permission table, plus the conditions and the shape guarantees."""
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,11 +31,9 @@ def decide(s, action, **kw):
     return pr.decide(s, action, res(**kw), CTX)
 
 
-# action -> roles that get yes (with the good attributes). Every other role must be refused.
 YES = {
     "studio.read": {"admin", "studio_designer", "supervisor", "auditor", "operator", "engineer"},
     "studio.draft": {"admin", "studio_designer"}, "studio.submit": {"admin", "studio_designer"},
-    # the flow designer publishes, rolls back and discards; no second person
     "studio.approve": {"admin"}, "studio.reject": {"admin", "supervisor", "studio_designer"},
     "studio.activate": {"admin", "studio_designer"},
     "studio.retire": {"admin"}, "studio.disable": {"admin", "supervisor"}, "studio.rollback": {"admin", "studio_designer"},
@@ -69,8 +67,8 @@ def test_designer_live_changes_need_a_fresh_step_up():
 def test_a_stacked_subject_is_judged_on_every_role_it_holds():
     both = Subject("staff-gateway", "internal", role="studio_designer", roles=frozenset({"studio_designer", "supervisor"}),
                    user="dee", stepup_at=T - 10)
-    assert decide(both, "studio.draft").allow and decide(both, "studio.disable").allow  # designer + supervisor
-    assert not decide(both, "studio.kill_switch").allow and not decide(both, "studio.retire").allow  # neither holds these
+    assert decide(both, "studio.draft").allow and decide(both, "studio.disable").allow
+    assert not decide(both, "studio.kill_switch").allow and not decide(both, "studio.retire").allow
 
 
 def test_supervisor_can_disable_and_discard_only():
@@ -99,10 +97,10 @@ def test_owner_cli_only_cosign():
     assert {a for a in pr.STUDIO_ACTIONS if machine("owner-cli", a).allow} == {"studio.cosign"}
 
 
-def test_watcher_can_only_turn_the_kill_switch_on():  # the KILL record file (bundle.read_kill) is what the runtime reads
+def test_watcher_can_only_turn_the_kill_switch_on():
     assert {a for a in pr.STUDIO_ACTIONS if machine("studio-watch", a, on=True).allow} == {"studio.kill_switch"}
     assert machine("studio-watch", "studio.kill_switch", on=False).reason == "kill on only"
-    assert not machine("studio-watch", "studio.kill_switch").allow  # no "on" fact: denied
+    assert not machine("studio-watch", "studio.kill_switch").allow
     assert machine("studio-watch", "studio.kill_switch", on=True, reason_code="free text").reason == "reason code not allowed"
 
 
@@ -130,11 +128,11 @@ def test_designer_cannot_edit_other_designers_draft_admin_can():
     assert decide(staff("studio_designer", "eve"), "studio.bind").reason == "not your draft"
 
 
-def test_author_may_approve_an_approval_is_an_optional_record():  # owner decision 2026-11-28: no four-eyes
+def test_author_may_approve_an_approval_is_an_optional_record():
     d = decide(staff("admin", "dee"), "studio.approve", risk="R1")
     assert (d.allow, d.rule_id) == (True, "P54")
     assert decide(staff("admin", "dee"), "studio.approve", risk="R1", mode="two_person", pool=frozenset({"dee"})).allow
-    assert decide(staff("admin", "dee"), "studio.approve", kind="agent", impact_seen=False).allow  # impact is read at promote
+    assert decide(staff("admin", "dee"), "studio.approve", kind="agent", impact_seen=False).allow
 
 
 def test_approve_still_needs_a_fresh_step_up():

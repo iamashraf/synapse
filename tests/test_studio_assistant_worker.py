@@ -123,7 +123,7 @@ def test_turn_runs_tools_then_say_and_stores_messages(env):
     assert env.says() == [{"say": "Here is the plan."}]
     roles = [x["role"] for x in env.assistant.messages(env.session.id).items]
     assert roles == ["admin", "tool", "assistant"]
-    sys_, msgs, names = m.inputs[1]  # the tool result went back quoted-and-rendered, as a tool_result block
+    sys_, msgs, names = m.inputs[1]
     assert "PROMPT" in sys_ and "untrusted" in sys_ and "draft_propose" in names and "catalogue_read" in names
     assert msgs[-1]["content"][0]["type"] == "tool_result" and "impls" in msgs[-1]["content"][0]["content"]
     assert env.assistant.get_session(env.session.id, user="alice").tokens == 200
@@ -134,7 +134,7 @@ def test_tool_results_are_rendered_never_raw(env, monkeypatch):
     real = worker.render_tool_result
     monkeypatch.setattr(worker, "render_tool_result", lambda t, d: seen.append(t) or real(t, d))
     env.turn(Model([read(), say()]))
-    assert seen == ["catalogue.read", "catalogue.read"]  # the preloaded read, then the model's own
+    assert seen == ["catalogue.read", "catalogue.read"]
 
 
 @pytest.mark.parametrize("cap", ["tool_calls", "turns", "session_tokens", "mid_turn_tokens", "daily", "wall"])
@@ -145,23 +145,23 @@ def test_loop_stops_at_each_cap(env, cap):
     elif cap == "session_tokens":
         env.assistant.add_usage(env.session.id, 60_000, turns=0)
     elif cap == "daily":
-        env.assistant.add_usage(other.id, 200_000, turns=0)  # another session of the same admin, same day
+        env.assistant.add_usage(other.id, 200_000, turns=0)
     model = {"tool_calls": lambda n: read(), "mid_turn_tokens": lambda n: read(61_000),
              "wall": lambda n: (setattr(env.clock, "t", env.clock.t + 121) or read())}.get(cap, lambda n: read())
     m = Model([model])
     r = env.turn(m)
     assert r.status == "limit" and env.says()[-1] == {"say": CAP_MESSAGE, "code": "limit"} and env.status() == "limit"
-    if cap == "wall":  # the clock ran out during the model call: its tool call is not made
+    if cap == "wall":
         assert [m for m in env.assistant.messages(env.session.id).items if m["role"] == "tool"] == []
     assert len(m.inputs) == {"tool_calls": 8, "mid_turn_tokens": 1, "wall": 1}.get(cap, 0)
 
 
 def test_a_create_request_stages_a_valid_flow_from_the_preloaded_context(env):
-    """The live failure: a create spent all its calls on reads. The catalogue (block index, flow agents and an example) is
+    """The catalogue (block index, flow agents and an example) is
     read for the model before its first call, so a flow is proposed on the first call, against the real validators."""
     _real_validators(env)
 
-    def propose(n):  # a model that builds only from what the first call shows
+    def propose(n):
         result = json.loads(m.inputs[0][1][-1]["content"][0]["content"])
         flow = result.get("result", result)["flow"]
         body = json.loads(json.dumps(flow["example"]))
@@ -203,7 +203,7 @@ def _staged(env):
 
 
 def test_a_gate_request_on_a_proposal_not_yet_accepted_is_refused_with_an_actionable_code(env):
-    """The live run: the model staged a flow, then asked for the gate on it before the admin accepted it. There is no saved
+    """The model staged a flow, then asked for the gate on it before the admin accepted it. There is no saved
     draft yet, so the request is refused with not_saved (not a bare not_found), the model reads that and says so, and the
     turn ends said: the staged proposal stands."""
     _real_validators(env)
@@ -227,7 +227,7 @@ def test_a_vague_create_stages_a_draft_and_says_the_assumptions(env):
     m = Model([ModelReply("draft.propose", {"kind": "flow", "name": "greet_line", "body": GREET_AND_HAND_OVER}, 10), say(said)])
     r = env.turn(m, env.ask("create a flow that greets the caller and hands over to a person"))
     assert r.status == "said" and _staged(env) == [("flow", "greet_line", "staged")]
-    assert env.says() == [{"say": said}]  # not marked a question: the draft is there to react to
+    assert env.says() == [{"say": said}]
 
 
 def test_one_question_is_allowed_and_marked_when_a_fact_has_no_safe_default(env):
@@ -246,9 +246,9 @@ def test_a_second_question_before_any_proposal_is_refused_so_the_model_proposes(
     r = env.turn(m, env.ask("the general queue"))
     assert r.status == "said" and _staged(env) == [("flow", "greet_line", "staged")]
     assert [s["say"] for s in env.says()] == ["Which agent should it hand over to?", "I drafted greet_line with the general queue."]
-    sent = m.inputs[1][1][-1]["content"][0]  # the refusal went back to the model as the say call's result
+    sent = m.inputs[1][1][-1]["content"][0]
     assert sent["type"] == "tool_result" and json.loads(sent["content"]) == {"error": "propose_first"}
-    assert env.status() == "open"  # a refused question is not misuse
+    assert env.status() == "open"
 
 
 def test_a_model_that_keeps_asking_is_nudged_once_then_code_ends_the_turn_and_the_chat_stays_open(env):
@@ -280,7 +280,7 @@ def test_model_outage_ends_turn_with_code_message_and_stages_nothing(env):
     assert env.status() == "open"
 
 
-def test_no_key_ends_turn_with_the_not_set_up_message_and_code(env):  # mutant: NoKeyError arm removed => generic unavailable
+def test_no_key_ends_turn_with_the_not_set_up_message_and_code(env):
     r = env.turn(Model([NoKeyError("no key configured")]))
     assert r.status == "unavailable" and env.says() == [{"say": NO_KEY_MESSAGE, "code": "no_key"}]
     assert "key" in NO_KEY_MESSAGE and "/" not in NO_KEY_MESSAGE and "no key configured" not in NO_KEY_MESSAGE
@@ -328,7 +328,7 @@ def test_no_retry_after_a_proposal_was_staged(env):
     m = Model([say("second")])
     q = Queue([again])
     AssistantWorker(q, env.port, m, prompt="P", limits=env.limits, clock=env.clock).run_once()
-    assert m.inputs == [] and q.reports[-1][1] == "done"  # the staged proposal stands; the turn is not run again
+    assert m.inputs == [] and q.reports[-1][1] == "done"
 
 
 def test_worker_has_no_callstate_or_bank_url_setting():
@@ -346,7 +346,7 @@ def test_session_isolation_one_session_per_job(env):
     m = Model([say()])
     env.turn(m)
     assert "SECRET-OTHER-SESSION" not in json.dumps(m.inputs)
-    assert len(m.inputs[0][1]) == 3  # this session's one message, then the preloaded catalogue read
+    assert len(m.inputs[0][1]) == 3
 
 
 def test_assistant_text_stored_separately_from_proposals(env):
@@ -371,7 +371,7 @@ def test_claude_forced_sends_any_tool_choice_and_maps_wire_names():
     r = f.call("sys", [{"role": "user", "content": "hi"}], tools.wire_schemas(), budget_tokens=10_000)
     assert (r.tool, r.tokens) == ("draft.propose", 60)
     assert sdk.calls[0]["tool_choice"] == {"type": "any"} and sdk.calls[0]["model"] == SONNET
-    assert all("." not in t["name"] for t in sdk.calls[0]["tools"])  # the API refuses dots in tool names
+    assert all("." not in t["name"] for t in sdk.calls[0]["tools"])
     bad = ClaudeForced(sdk=SimpleNamespace(resolved=SimpleNamespace(model="claude-opus-5"), messages=None))
     with pytest.raises(ValueError):
         bad.call("s", [], [], budget_tokens=1)
@@ -403,12 +403,12 @@ def test_demoted_admin_loses_write_tools_at_once(env):
     calls = {"draft.propose": {"kind": "template", "name": "t_one", "body": {"title": "x"}},
              "gate.request": {"kind": "agent", "name": "a"}, "sandbox.run": {"kind": "agent", "name": "a", "text": "hi"}}
     assert all(env.port.call_tool(sid, t, a).ok for t, a in calls.items())
-    env.roles["alice"] = "auditor"  # demoted between two tool calls of one turn
+    env.roles["alice"] = "auditor"
     assert {t: env.port.call_tool(sid, t, a).code for t, a in calls.items()} == dict.fromkeys(calls, "forbidden")
-    assert env.port.call_tool(sid, "catalogue.read", {}).ok  # an auditor still reads
-    env.roles["alice"] = None  # no longer staff
+    assert env.port.call_tool(sid, "catalogue.read", {}).ok
+    env.roles["alice"] = None
     assert all(not env.port.call_tool(sid, t, a).ok for t, a in calls.items())
-    for tool, args in (("say", {"text": "hi"}), ("catalogue.read", {})):  # not even a tool with no action
+    for tool, args in (("say", {"text": "hi"}), ("catalogue.read", {})):
         assert env.port.call_tool(sid, tool, args).code == "forbidden"
 
 
@@ -457,7 +457,7 @@ def test_closing_message_only_when_the_turn_gave_no_answer(env):
     env.port.call_tool = say_then_crash
     with pytest.raises(RuntimeError):
         env.turn(Model([say("the answer")]))
-    assert env.says() == [{"say": "the answer"}]  # no second, closing message
+    assert env.says() == [{"say": "the answer"}]
 
 
 def test_a_hung_model_call_ends_the_turn_with_the_closing_message(env):

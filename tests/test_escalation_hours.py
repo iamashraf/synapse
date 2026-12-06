@@ -17,7 +17,7 @@ def test_always_is_open_at_any_time():
 
 
 def test_open_inside_and_closed_outside_a_day_window_in_utc():
-    hrs = h.parse_hours(MON)  # 2026-11-16 is a Monday
+    hrs = h.parse_hours(MON)
     assert not h.is_open(hrs, "UTC", at(2026, 11, 16, 8, 59))
     assert h.is_open(hrs, "UTC", at(2026, 11, 16, 9, 0))
     assert h.is_open(hrs, "UTC", at(2026, 11, 16, 16, 59))
@@ -45,7 +45,6 @@ def _has_tz():
 @pytest.mark.skipif(not _has_tz(), reason="no tz data")
 def test_named_zone_when_data_exists():
     hrs = h.parse_hours(MON)
-    # Mon 09:00 local: EDT (UTC-4) on 2026-10-26, EST (UTC-5) on 2026-11-02
     assert h.is_open(hrs, "America/New_York", at(2026, 10, 26, 13, 0))
     assert not h.is_open(hrs, "America/New_York", at(2026, 10, 26, 12, 59))
     assert h.is_open(hrs, "America/New_York", at(2026, 11, 2, 14, 0))

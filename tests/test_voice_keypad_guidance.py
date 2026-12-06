@@ -29,7 +29,6 @@ def test_voice_tool_result_tells_the_model_what_to_say_and_never_to_ask_aloud():
     assert verify._NOT_VERIFIED_VOICE == (
         "not verified: use the keypad on the page. Tell the caller: tap Enter PIN, type the customer ID, the last four "
         "digits of the card and the PIN, press Send PIN, then say done. Never ask for them aloud.")
-    # the chat gate's result: a pure chat has no keypad, so it never sends the caller to one
     assert "use the keypad" not in verify._NOT_VERIFIED and "try again here in the chat" in verify._NOT_VERIFIED
 
 

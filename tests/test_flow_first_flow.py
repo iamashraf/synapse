@@ -21,7 +21,7 @@ from synapse.workers.front_door import FrontDoor
 from synapse.workers.knowledge import GeneralHelp, ProductsLoans
 from synapse.workers.lost_card import LostCard
 
-FLOWS = head_flows()  # the committed data at HEAD: a checkout may hold uncommitted flow state
+FLOWS = head_flows()
 AGENT_CLASSES = {"front_door": FrontDoor, "lost_card": LostCard}
 
 
@@ -29,23 +29,22 @@ def committed_doc(version="v002"):
     return store.read("lost_card_line", version, FLOWS)
 
 
-# ---- the data ------------------------------------------------------------------------------------------------
 
 def test_registry_loads_and_flow_is_active():
     reg = store.load_registry(FLOWS)
     assert {k: v.state for k, v in reg.flows["lost_card_line"].versions.items()} == {"v001": "retired", "v002": "active"}
-    assert store.FLOWS_ROOT == Path(store.__file__).resolve().parents[2] / "flows"  # the default root is the repo's flows/
+    assert store.FLOWS_ROOT == Path(store.__file__).resolve().parents[2] / "flows"
 
 
 def test_the_committed_file_is_the_documented_flow():
     assert loader.sha256(committed_doc("v001")) == loader.sha256(loader.load_text(EXAMPLE, fmt="yaml"))
 
 
-def test_default_line_resolves_to_lost_card_line_v001():  # v002 is active but not proven: main was rolled back
+def test_default_line_resolves_to_lost_card_line_v001():
     got = lines.resolve_line(None, root=FLOWS)
-    assert (got.line, got.flow, got.version) == ("main", "main_line", "v004")  # bound on integration-3 (coordinator ruling), was lost_card_line v001
+    assert (got.line, got.flow, got.version) == ("main", "main_line", "v004")
     assert got.sha256 == loader.sha256(got.doc)
-    line = next(l for l in lines.list_lines(FLOWS) if l["id"] == "main")  # other lines are bound beside it
+    line = next(l for l in lines.list_lines(FLOWS) if l["id"] == "main")
     assert (line["id"], line["label"], line["exposure"], line["number"]) == ("main", "Main line", "public", "+15550100001")
 
 
@@ -57,15 +56,15 @@ def test_audit_chain_verifies():
                                           "add_candidate", "publish", "bind",
                                           "add_candidate", "add_candidate",
                                           "add_candidate", "publish", "bind",
-                                          "add_candidate", "publish", "bind",  # person_line v001, bound as line person
+                                          "add_candidate", "publish", "bind",
                                           "publish", "publish", "bind", "bind", "bind",
-                                          "add_candidate", "publish", "bind",  # main_line v004 (re-chained after the int-3 rows)
-                                          "add_candidate",  # account_line v001, a candidate
-                                          "bind", "bind", "bind", "bind", "bind",  # ec7f9f9c: lines balance, dispute, replace_card (main_line v004), loans (product_line), general (chat_to_call_line)
-                                          "add_candidate", "publish", "add_candidate", "publish", "add_candidate", "publish",  # ten-lines-r: dispute_line, general_line, replace_card_line
-                                          "publish"] + ["bind"] * 10)  # account_line v001 published; all ten lines rebound with their dial numbers
+                                          "add_candidate", "publish", "bind",
+                                          "add_candidate",
+                                          "bind", "bind", "bind", "bind", "bind",
+                                          "add_candidate", "publish", "add_candidate", "publish", "add_candidate", "publish",
+                                          "publish"] + ["bind"] * 10)
     assert {r["channel"] for r in rows} == {"shell"}
-    assert not any(re.search(r"/Users/|/home/|\w@\w+\.\w", json.dumps(r)) for r in rows)  # no home path or address committed
+    assert not any(re.search(r"/Users/|/home/|\w@\w+\.\w", json.dumps(r)) for r in rows)
 
 
 def test_gate_passes_on_committed_data():
@@ -81,7 +80,6 @@ def test_every_edge_of_the_flow_has_a_witness_path():
         assert walked.issues == [] and walked.edges == walked.edges_covered == edges
 
 
-# ---- the catalogue against the code --------------------------------------------------------------------------
 
 AGENT_CLASSES |= {"products_loans": ProductsLoans, "general_help": GeneralHelp}
 
@@ -91,7 +89,7 @@ def tool_names(cls) -> set[str]:
 
 
 def test_catalogue_tools_equal_agent_tools():
-    doc = store.read("main_line", "v004", FLOWS)  # the flow that has every agent as a step
+    doc = store.read("main_line", "v004", FLOWS)
     for agent, cls in AGENT_CLASSES.items():
         in_catalogue = {t.name for t in DEFAULT.tools if agent in t.agents}
         granted = {t for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == agent for t in s.tools}
@@ -99,10 +97,10 @@ def test_catalogue_tools_equal_agent_tools():
 
 
 def test_handoffs_equal_specialist_registry():
-    doc = store.read("main_line", "v004", FLOWS)  # the flow in which every specialist is a step
+    doc = store.read("main_line", "v004", FLOWS)
     front = next(s for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == specialists.FRONT_DOOR)
     assert {e.removeprefix("handoff_") for e in front.on if e.startswith("handoff_")} == specialists.names()
-    for name in specialists.names():  # every specialist hands back to the front door, and its class is the registry's
+    for name in specialists.names():
         step = next(s for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == name)
         assert f"handoff_{specialists.FRONT_DOOR}" in step.on
         assert AGENT_CLASSES[name] is resolve(name)
@@ -116,20 +114,20 @@ def test_every_catalogue_line_id_resolves_in_lines_module():
     assert used == {"GREETING"} and used <= DEFAULT.line_ids
     edge = {line for s in committed_doc().steps.values() for line in s.lines.values()}
     assert edge <= DEFAULT.line_ids | {b.id for b in DEFAULT.built}
-    for line_id in edge - DEFAULT.line_ids:  # a built line is a function of the worker lines, not a constant
+    for line_id in edge - DEFAULT.line_ids:
         assert callable(getattr(worker_lines, DEFAULT.built_line(line_id).builder))
 
 
 def test_catalogue_call_actions_equal_policy():
     for agent in (specialists.FRONT_DOOR, *specialists.names()):
         from_tools = frozenset().union(*(t.call_actions for t in DEFAULT.tools if agent in t.agents))
-        assert from_tools == specialists.allowed_actions(agent) - {"open_dispute"}, agent  # allowed but refused by call-state; no tool
+        assert from_tools == specialists.allowed_actions(agent) - {"open_dispute"}, agent
 
 
 def test_state_changing_set_matches_catalogue():
     every = frozenset().union(*(t.call_actions for t in DEFAULT.tools))
     assert every - specialists.READ_ONLY == {"request_freeze", "confirm_freeze", "freeze_card",
-                                                    "request_order_card", "confirm_order_card", "order_card"}  # written out, not derived
+                                                    "request_order_card", "confirm_order_card", "order_card"}
     assert {t.name for t in DEFAULT.tools if t.state_changing} == {"request_freeze", "order_replacement_card"}
     assert DEFAULT.runnable_actions <= frozenset().union(*(t.call_actions for t in DEFAULT.tools))
 
@@ -143,7 +141,7 @@ def test_the_flow_grants_no_action_that_policy_would_refuse_to_its_agent():
 
 
 def test_hop_limit_not_in_document():
-    assert "hop" not in loader.canonical(committed_doc()).decode().lower()  # call-state's HANDOFF_HOP_LIMIT, not the flow's
+    assert "hop" not in loader.canonical(committed_doc()).decode().lower()
 
 
 def test_timeout_equals_call_max_seconds_default():
@@ -157,7 +155,6 @@ def test_confirm_timeout_covers_worst_case_task():
     client = CallStateClient("call", "token", agent="lost_card")
     request_timeout = client._http.timeout.read
     asyncio.run(client.aclose())
-    # the longest read-back: slow speech is taken as 2 words a second
     longest = max(worker_lines.readback(kind, "0000") for kind in worker_lines.CARD_KINDS)
     spoken = math.ceil(len(longest.split()) / 2.0)
     worst = spoken + 2 * (confirm.WAIT_SECONDS + confirm.HOLD_MAX) + request_timeout
@@ -165,7 +162,6 @@ def test_confirm_timeout_covers_worst_case_task():
     assert step.timeout_s >= worst, (step.timeout_s, worst)
 
 
-# ---- v002: edge lines and the freeze as an action step ---------------------------------------------------------
 
 def test_v002_steps_and_edges():
     doc = committed_doc()
@@ -186,8 +182,8 @@ def test_v002_edge_line_ids_resolve_to_today_texts():
         for line in step.lines.values():
             if line in DEFAULT.line_ids:
                 assert isinstance(getattr(worker_lines, line), str)
-    assert doc.steps["freeze_confirm"].lines["no"] == "FREEZE_NOT_CONFIRMED"  # lost_card._freeze: no yes heard
-    assert doc.steps["freeze_confirm"].lines["failed"] == "FREEZE_FAILED"  # lost_card._freeze: the task failed
+    assert doc.steps["freeze_confirm"].lines["no"] == "FREEZE_NOT_CONFIRMED"
+    assert doc.steps["freeze_confirm"].lines["failed"] == "FREEZE_FAILED"
 
 
 def test_v002_max_turns_is_the_models_maximum_and_described_as_a_new_cap():
@@ -202,7 +198,7 @@ def test_v001_stays_servable_and_unchanged():
 
 def test_v005_lets_the_lost_card_step_order_a_replacement_after_the_freeze():
     from synapse.flow.validate import validate
-    doc = loader.load_text((FLOWS / "lost_card_line" / "v005.yaml").read_text(), fmt="yaml")  # a candidate: not in the committed registry
+    doc = loader.load_text((FLOWS / "lost_card_line" / "v005.yaml").read_text(), fmt="yaml")
     assert validate(doc).ok
     step = doc.steps["lost_card"]
     assert {"request_freeze", "order_replacement_card"} <= set(step.tools)

@@ -27,7 +27,6 @@ def setup(tmp_path, ignore=True, model=True, ready=True, bank_code=200, exec_exi
     b.mkdir()
     stub(b, "curl", f"cat > \"{tmp_path}/curl_stdin\"; " + f"case \"$*\" in *bank/counts*) " + ("exit 7; " if no_response else "") + f"echo '{counts}';; esac; case \"$*\" in *http_code*) printf '\\n{bank_code}\\n';; esac; " + ("exit 0" if ready else "exit 22"))
     log, ctr = tmp_path / "podman.log", tmp_path / "container_roster"
-    # exec <ctr> sh -c = the roster command (writes the container copy, prints a password); exec <ctr> rm = the cleanup; other exec = the knowledge health
     stub(b, "podman", f"""echo "$*" >> "{log}"
 case "$1" in
   inspect) echo "running healthy";; port) echo x;;
@@ -63,7 +62,7 @@ def test_happy_path_lines_and_second_run_identical(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     lines = r.stdout.splitlines()
     assert "bank: already present 2 customers, 3 cards" in lines and "knowledge: already present 2" in lines and "knowledge: passages 7" in lines and lines[-1] == "seed ok"
-    assert PASSWORD not in r.stdout + r.stderr  # the roster command's output never reaches ours
+    assert PASSWORD not in r.stdout + r.stderr
     assert run(root, path).stdout == r.stdout
 
 
@@ -128,7 +127,7 @@ CLEANUP = "exec synapse-console-1 rm -f /tmp/demo-roster.md"
 
 
 def test_roster_is_copied_to_a_0600_file_in_a_0700_dir_and_the_container_copy_removed(tmp_path):
-    root, path = setup(tmp_path)  # the stub's cp leaves the file 0644, as a container's would
+    root, path = setup(tmp_path)
     old = os.umask(0o022)
     try:
         r = run(root, path)
@@ -265,7 +264,7 @@ def test_second_run_where_seed_writes_no_roster_keeps_the_host_roster_untouched(
     assert run(root, path).returncode == 0
     host = root / "secrets" / "demo-roster.md"
     first = host.read_text()
-    root2, path2 = setup(tmp_path / "again", no_roster=True)  # seed exits 0, no container file
+    root2, path2 = setup(tmp_path / "again", no_roster=True)
     (root2 / "secrets").mkdir(mode=0o700)
     (root2 / "secrets" / "demo-roster.md").write_text(first)
     (root2 / "secrets" / "demo-roster.md").chmod(0o600)
@@ -282,7 +281,7 @@ def test_no_container_roster_and_no_host_roster_fails_naming_rotate(tmp_path):
 
 
 def test_flag_unset_refuses_even_when_users_exist_and_a_roster_is_on_disk(tmp_path):
-    root, path = setup(tmp_path, demo_seed=None, no_roster=True)  # rerun shape: users exist, seed would write no roster
+    root, path = setup(tmp_path, demo_seed=None, no_roster=True)
     (root / "secrets").mkdir(mode=0o700)
     (root / "secrets" / "demo-roster.md").write_text("old")
     r = run(root, path)
@@ -296,7 +295,7 @@ def test_flag_set_rerun_with_users_enabled_is_unchanged_rc0_and_forgotten_users_
     (root / "secrets" / "demo-roster.md").write_text("old")
     r = run(root, path)
     assert r.returncode == 0 and "roster: unchanged" in r.stdout and r.stdout.splitlines()[-1] == "seed ok"
-    root, path = setup(tmp_path / "b", demo_seed="1", exec_exit=3)  # seed.py exits 3 after --forget / partial seed
+    root, path = setup(tmp_path / "b", demo_seed="1", exec_exit=3)
     r = run(root, path)
     assert r.returncode == 1 and "roster seed exited 3" in r.stdout and "unchanged" not in r.stdout
 
@@ -308,8 +307,8 @@ def test_rc3_hint_reaches_the_operator_on_stderr_not_stdout_and_no_secret_does(t
     root, path = setup(tmp_path, exec_exit=3, seed_err=HINT)
     r = run(root, path)
     assert r.returncode == 1 and "roster seed exited 3" in r.stdout
-    assert HINT in r.stderr and HINT not in r.stdout  # stderr: stdout is the report, diagnostics go beside it
-    assert PASSWORD not in r.stdout + r.stderr  # the stub prints the password on the seed's stdout, which stays discarded
+    assert HINT in r.stderr and HINT not in r.stdout
+    assert PASSWORD not in r.stdout + r.stderr
 
 
 def test_seed_stderr_is_silent_on_success(tmp_path):

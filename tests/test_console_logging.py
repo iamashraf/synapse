@@ -22,7 +22,7 @@ def clean_logger():
 def test_configure_logging_makes_hub_emit_visible_as_one_json_line(tmp_path, clean_logger):
     buf = io.StringIO()
     cli.configure_logging(stream=buf)
-    cli.configure_logging(stream=buf)  # twice: still one handler, no doubled lines
+    cli.configure_logging(stream=buf)
     env = calls_env(tmp_path)
     poll(env)
     env.cs.start(CALL)

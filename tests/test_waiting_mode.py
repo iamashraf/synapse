@@ -33,9 +33,7 @@ def test_near_misses_and_longer_sentences_do_not_cancel(text):
 
 
 def test_cancel_match_ignores_zero_width_characters_but_does_not_match_with_them_inside_words():
-    # A zero-width char becomes a space, so it splits a word and the phrase no longer matches.
     assert not is_cancel("ca​rry on with you")
-    # Between words it is just another separator.
     assert is_cancel("never​ mind")
 
 
@@ -273,7 +271,6 @@ async def test_pump_sends_its_known_mode_so_a_hand_back_wakes_the_poll():
     assert client.modes[:3] == ["active", "passive", "active"] and modes[:2] == ["passive", "active"]
 
 
-# a person's typed chat reply is delivered through the person sink, never spoken
 
 def person(seq, text="hello there", key="person_say"):
     return {"mode": "waiting", "directives": [{"seq": seq, "key": key, "display_name": "Ann", **({"text": text} if text is not ... else {})}]}
@@ -321,7 +318,7 @@ async def test_an_undelivered_person_turn_is_asked_for_again_and_holds_back_late
     two = {"mode": "waiting", "directives": [person(1)["directives"][0], {"seq": 2, "key": "queued"}]}
     pump, client, spoken, _ = await run_pump([two, two], person=sink(got, [False, True]), backoff=0)
     assert got == [(1, "hello there"), (1, "hello there")] and client.afters[:3] == [0, 0, 2]
-    assert len(spoken) == 1 and pump.after == 2  # the status line waited for the person turn, and was said once
+    assert len(spoken) == 1 and pump.after == 2
 
 
 async def test_a_raising_person_sink_skips_that_turn_like_any_malformed_directive():
@@ -336,7 +333,7 @@ async def test_a_restarted_worker_says_only_the_newest_status_line_of_the_backlo
     backlog = {"mode": "waiting", "directives": [{"seq": 4, "key": "queued"}, {"seq": 5, "key": "reassure"}, {"seq": 6, "key": "queued"}]}
     later = {"mode": "waiting", "directives": [{"seq": 7, "key": "reassure"}]}
     pump, _, spoken, _ = await run_pump([backlog, later], catch_up=True)
-    assert len(spoken) == 2  # the newest of the backlog, then the later line
+    assert len(spoken) == 2
     ended = []
 
     async def dead_end():
@@ -345,7 +342,7 @@ async def test_a_restarted_worker_says_only_the_newest_status_line_of_the_backlo
 
     dead = {"mode": "waiting", "directives": [{"seq": 4, "key": "queued"}, {"seq": 5, "key": sorted(DEAD_ENDS)[0]}]}
     _, _, spoken2, _ = await run_pump([dead], catch_up=True, dead_end=dead_end)
-    assert ended == [1] and len(spoken2) == 1  # the dead end acted; the one status line before it is the newest left to say
+    assert ended == [1] and len(spoken2) == 1
 
 
 async def test_a_fresh_worker_says_every_line_in_order():
@@ -355,7 +352,7 @@ async def test_a_fresh_worker_says_every_line_in_order():
 
 async def test_catch_up_ends_with_the_first_answer_that_has_directives():
     _, _, spoken, _ = await run_pump([ans("waiting"), ans("waiting", 1, 2), ans("waiting", 3, 4)], catch_up=True)
-    assert len(spoken) == 3  # newest of the backlog, then each later line
+    assert len(spoken) == 3
 
 
 async def test_one_status_line_for_the_whole_catch_up_even_across_a_retry():
@@ -363,13 +360,13 @@ async def test_one_status_line_for_the_whole_catch_up_even_across_a_retry():
     first = {"mode": "waiting", "directives": [{"seq": 4, "key": "queued"}, person(5)["directives"][0]]}
     again = {"mode": "waiting", "directives": [person(5)["directives"][0], {"seq": 6, "key": "reassure"}]}
     pump, _, spoken, _ = await run_pump([first, again], person=sink(got, [False, True]), catch_up=True, backoff=0)
-    assert got == [(5, "hello there")] * 2 and len(spoken) == 1 and spoken[0].startswith("Thanks for waiting")  # the newest, not the first
+    assert got == [(5, "hello there")] * 2 and len(spoken) == 1 and spoken[0].startswith("Thanks for waiting")
 
 
 async def test_catch_up_is_not_over_while_a_person_turn_is_still_being_retried():
     first = {"mode": "waiting", "directives": [{"seq": 4, "key": "queued"}, person(5)["directives"][0]]}
     pump, _, spoken, _ = await run_pump([first, first], person=sink([], [False, False]), catch_up=True, backoff=0)
-    assert pump.catch_up is True and spoken == []  # nothing said while the person turn is stuck
+    assert pump.catch_up is True and spoken == []
 
 
 async def test_a_held_status_line_is_not_said_before_a_failed_person_turn_and_not_again_after_the_retry():
@@ -383,7 +380,7 @@ async def test_a_person_turn_that_never_lands_stops_blocking_after_the_cap_and_s
     got = []
     stuck = {"mode": "waiting", "directives": [person(5)["directives"][0], {"seq": 6, "key": "queued"}]}
     pump, _, spoken, _ = await run_pump([stuck] * 5, person=sink(got, [False] * 20), person_tries=3, backoff=0)
-    assert len(got) == 3 and pump.after == 6 and len(spoken) == 1  # three tries, then the later directive flows
+    assert len(got) == 3 and pump.after == 6 and len(spoken) == 1
     assert sum("not delivered" in r.message for r in caplog.records) == 1 and "hello there" not in caplog.text
 
 
@@ -396,7 +393,6 @@ async def test_the_retry_backs_off_1_2_4_8_then_stays_at_8(monkeypatch):
     assert [d for d in slept if d][:6] == [1.0, 2.0, 4.0, 8.0, 8.0, 8.0]
 
 
-# a turn parked after the fast cap is not abandoned: slow timer, a changed sid, never blocking, ends with the pump
 
 class Parked:
     """A pump whose person sink fails until `ok` says otherwise; the directives client answers once and then idles."""
@@ -414,7 +410,7 @@ class Parked:
                 C.calls += 1
                 await asyncio.sleep(0.01)
                 every = [person(5)["directives"][0], {"seq": 6, "key": "queued"}]
-                return {"mode": "waiting", "directives": [d for d in every if d["seq"] > after]}  # as call-state answers
+                return {"mode": "waiting", "directives": [d for d in every if d["seq"] > after]}
 
         self.client = C()
 
@@ -443,8 +439,8 @@ async def test_a_parked_turn_does_not_block_later_directives_and_is_retried_on_a
     p = Parked()
     task = await p.run_for(0.7)
     task.cancel()
-    assert len(p.spoken) == 1 and p.pump.after == 6  # the status line after the stuck turn was said
-    assert 3 <= len(p.tries) <= 6  # two fast tries, then about one per 0.2 s: never a tight loop
+    assert len(p.spoken) == 1 and p.pump.after == 6
+    assert 3 <= len(p.tries) <= 6
     gaps = [b - a for a, b in zip(p.tries[2:], p.tries[3:])]
     assert gaps and min(gaps) >= 0.15
 
@@ -484,7 +480,7 @@ async def test_cancelling_the_pump_stops_the_parked_retries():
 async def test_a_turn_refused_for_good_while_parked_is_dropped_not_retried_forever():
     p = Parked()
     task = await p.run_for(0.3)
-    p.pump.person = lambda seq, text: asyncio.sleep(0, result=True)  # what person_line answers once the call has ended
+    p.pump.person = lambda seq, text: asyncio.sleep(0, result=True)
     await asyncio.sleep(0.5)
     task.cancel()
     assert p.pump._parked == {} and p.pump._parker.done()
@@ -509,7 +505,7 @@ async def test_person_turns_land_oldest_first_while_one_is_parked_and_status_lin
     feed, order, spoken, down = Feed(), [], [], {"on": True}
 
     async def deliver(seq, text):
-        if down["on"] and seq == 5:  # only turn 5 is refused (a call-state that is back for the next turn must not overtake it)
+        if down["on"] and seq == 5:
             return False
         order.append(seq)
         return True
@@ -522,10 +518,10 @@ async def test_person_turns_land_oldest_first_while_one_is_parked_and_status_lin
     feed.items = [turn(5, "first")]
     task = asyncio.create_task(pump.run())
     await asyncio.sleep(0.1)
-    assert pump._parked == {5: "first"}  # past the fast cap
-    feed.items += [turn(6, "second"), {"seq": 7, "key": "queued"}]  # typed while 5 is parked, and a status line
+    assert pump._parked == {5: "first"}
+    feed.items += [turn(6, "second"), {"seq": 7, "key": "queued"}]
     await asyncio.sleep(0.1)
-    assert order == [] and len(spoken) == 1 and pump.after == 7  # 6 did not overtake 5; the status line was not held back
+    assert order == [] and len(spoken) == 1 and pump.after == 7
     down["on"] = False
     await asyncio.sleep(0.4)
     task.cancel()
@@ -546,9 +542,9 @@ async def test_a_turn_typed_while_one_is_parked_is_parked_without_its_own_tries_
     await asyncio.sleep(0.2)
     n = len(tries)
     feed.items += [turn(6, "second")]
-    await asyncio.sleep(0.2)  # the parker's own tick is 0.5 s: only a wake gets it moving this soon
+    await asyncio.sleep(0.2)
     task.cancel()
-    assert 6 not in tries[n:n + 1] and tries[n] == 5 and len(tries) > n  # 6 never tried before 5; the new park woke the parker
+    assert 6 not in tries[n:n + 1] and tries[n] == 5 and len(tries) > n
 
 
 async def test_a_crashed_parker_is_logged_by_type_only(caplog):
@@ -577,8 +573,8 @@ async def _storm(arrivals, gap):
 
     async def deliver(seq, text):
         tries.append(seq)
-        await asyncio.sleep(0)  # a real send yields; a loop that spins then shows as a count, not a hang
-        return seq != 5  # turn 5 never lands, so every later turn queues behind it
+        await asyncio.sleep(0)
+        return seq != 5
 
     pump = DirectivePump(feed, lambda t: asyncio.sleep(0), lambda m: None, person=deliver, person_tries=2, backoff=0, wait=0,
                          park_tick=0.5, park_interval=1000.0, park_jitter=0.0)
@@ -597,7 +593,7 @@ async def _storm(arrivals, gap):
 
 async def test_many_turns_arriving_together_while_one_is_parked_cause_one_pass_not_a_storm():
     base, tries = await _storm(10, 0)
-    assert base == 2 and tries.count(5) <= base + 1 and all(t == 5 for t in tries)  # one wake pass, and no later turn was tried
+    assert base == 2 and tries.count(5) <= base + 1 and all(t == 5 for t in tries)
 
 
 async def test_turns_arriving_one_by_one_cost_the_parked_turn_at_most_one_try_each():

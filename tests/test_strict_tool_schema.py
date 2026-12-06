@@ -1,7 +1,7 @@
 """Strict tool schemas: the schema livekit sends Anthropic for every tool must be one Anthropic accepts.
 
 A parameter with a default makes strict mode emit a nullable enum (`enum [a, b, null]`, `type [string, null]`), which
-Anthropic rejects with a 400 (the forget_me outage). Built offline with the same call the anthropic plugin makes."""
+Anthropic rejects with a 400. Built offline with the same call the anthropic plugin makes."""
 import glob
 import json
 
@@ -41,7 +41,7 @@ def test_no_tool_has_a_nullable_or_mismatched_enum_in_strict_mode():
 def test_every_tool_a_flow_step_names_is_covered_by_the_check():
     have = {t.id for t in all_tools()}
     named = {t for f in glob.glob("flows/*/*.yaml") for s in (yaml.safe_load(open(f)).get("steps") or {}).values() for t in s.get("tools") or []}
-    assert named - have <= {"open_dispute"}, named - have  # retired main_line@v002 names it; no agent registers it, so it is never offered
+    assert named - have <= {"open_dispute"}, named - have
 
 
 def test_forget_me_scope_is_a_required_plain_enum():

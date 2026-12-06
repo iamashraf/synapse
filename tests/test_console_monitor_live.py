@@ -107,13 +107,12 @@ def test_audit_start_and_stop_rows_hold_no_token_and_the_token_is_not_logged(s, 
 def test_aside_is_the_desks_only(s):
     s.answer = lambda req: httpx.Response(200, json={"aside": None})
     assert s.env.agent.get("/api/agent/aside", headers=s.env.agent.h).json() == {"aside": None}
-    assert s.seen[0][:2] == ("GET", "/staff/escalations/aside") and s.seen[0][2]["x-staff-role"] == "agent"  # the desk's own role, for call-state's audit rows; only "supervisor" unlocks a supervisor route
-    assert s.env.admin.get("/api/agent/aside", headers=s.env.admin.h).status_code == 403  # a supervisor holds desk.handle
+    assert s.seen[0][:2] == ("GET", "/staff/escalations/aside") and s.seen[0][2]["x-staff-role"] == "agent"
+    assert s.env.admin.get("/api/agent/aside", headers=s.env.admin.h).status_code == 403
     assert len(s.seen) == 1
 
 
 def test_the_vouched_role_is_empty_unless_the_user_holds_supervisor(s, monkeypatch):
-    # even if the console table ever granted calls.monitor to another role, call-state is told no supervisor is asking
     from synapse.console import routes_table
     monkeypatch.setitem(routes_table.ROLE_PERMISSIONS, "admin", routes_table.ROLE_PERMISSIONS["admin"] + ("calls.monitor",))
     c = s.env.admin
@@ -144,4 +143,4 @@ def test_monitor_audit_rows_carry_the_call_id(s):
     post(s.env.sup)
     s.env.sup.delete(f"/api/calls/{CID}/monitor", headers=s.env.sup.h)
     got = [x for x in s.env.audit.rows if x["action"].startswith("monitor.")]
-    assert len(got) >= 3 and all(x["call_id"] == CID for x in got)  # attempt + outcome of start, and of stop
+    assert len(got) >= 3 and all(x["call_id"] == CID for x in got)

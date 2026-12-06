@@ -29,8 +29,6 @@ class Priced(FakeLLM):
         return "claude-haiku-5-5"
 
 
-# ---------- recorded call -> scenario ----------
-
 def test_only_caller_turns_are_replayed_and_they_are_masked_again():
     src = replay.source_from(recorded(("agent", "Hello"), ("caller", f"my card is {CARD}"), ("caller", "  "),
                                       ("caller", "freeze it")))
@@ -55,15 +53,13 @@ def test_a_call_with_no_caller_turns_or_no_agent_is_refused():
         replay.source_from(recorded(("agent", "Hello")))
     with pytest.raises(ValueError, match="agent"):
         replay.source_from(recorded(("caller", "hi"), agent=None))
-    with pytest.raises(ValueError, match="specialist"):  # the sandbox hands the call from the front door to it
+    with pytest.raises(ValueError, match="specialist"):
         replay.source_from(recorded(("caller", "hi"), agent="front_door"))
 
 
 def test_the_agent_can_be_named_when_the_record_has_none():
     assert replay.source_from(recorded(("caller", "hi"), agent=None), agent="lost_card").agent == "lost_card"
 
-
-# ---------- diff ----------
 
 def reading(tools=(), refusals=(), cost=0.0, ttft=()):
     return replay.Reading(list(tools), list(refusals), cost, list(ttft), [], None)
@@ -84,8 +80,6 @@ def test_an_unpriced_run_has_no_cost_delta_and_no_output_requests_have_no_first_
     assert d["cost_usd"] is None and d["first_token_s"]["candidate"] == {"requests": 0, "p50": None, "max": None}
 
 
-# ---------- end to end in the sandbox ----------
-
 def run_replay(tmp_path, active_llm, cand_llm, lines=(("caller", "Freeze my debit card."),)):
     src = replay.source_from(recorded(*lines))
     active = replay.Variant("active", None, lambda: active_llm, ClaudeClient(100_000, sdk=FakeSDK([])))
@@ -104,7 +98,7 @@ def test_replay_diffs_tool_calls_cost_and_first_token(tmp_path, monkeypatch):
     assert report["active"]["cost_usd"] > 0 and report["candidate"]["cost_usd"] > 0
     assert report["diff"]["first_token_s"]["active"]["requests"] >= 1
     assert report["candidate"]["error"] is None and report["source"]["verify"] == "debit"
-    assert "candidate prompt text" not in json.dumps(report)  # the prompt is named by its hash, never quoted
+    assert "candidate prompt text" not in json.dumps(report)
     assert len(report["candidate"]["prompt_sha256"]) == 64 and report["active"]["prompt_sha256"] is None
 
 
@@ -128,10 +122,8 @@ def test_a_model_outage_in_one_variant_is_recorded_not_raised(tmp_path, monkeypa
 
     report = run_replay(tmp_path, Priced([say("Freeze my debit card.", "Sure.")]), Down([]))
     assert report["candidate"]["error"] == "ModelUnavailable" and report["active"]["error"] is None
-    assert report["diff"] is None  # no diff against a run that did not finish
+    assert report["diff"] is None
 
-
-# ---------- the seams the harness needs ----------
 
 def test_make_livekit_llm_builds_a_named_entry_without_the_role_fallback(tmp_path):
     cfg = {"default": "a", "providers": {"a": {"kind": "anthropic-login", "model": "claude-haiku-5-5"},

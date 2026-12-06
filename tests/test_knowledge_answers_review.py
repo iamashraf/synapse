@@ -30,7 +30,7 @@ def built(tmp_path, write_token=WRITE, mtls=True):
     log = AnswerLog(tmp_path / "answers.db")
     log.add(rec(ID))
     app = create_app(index=index, callstate=FakeCallState(), answer_log=log, read_token=READ, write_token=write_token)
-    guarded = PolicyMiddleware(app, KNOWLEDGE) if mtls else app   # plain mode: the compose base stack, no peer identity
+    guarded = PolicyMiddleware(app, KNOWLEDGE) if mtls else app
 
     def call(method, path, bearer=WRITE, peer="console", body=None, content=None):
         headers = {"Authorization": f"Bearer {bearer}"} if bearer is not None else {}
@@ -51,8 +51,6 @@ def env(tmp_path):
 def review(env, verdict="correct", note="", **kw):
     return env("POST", PATH, body={"verdict": verdict, "reviewer": "sup.ana", "note": note}, **kw)
 
-
-# ---- the gate first ----------------------------------------------------------------------------------------------
 
 def test_review_without_bearer_403(env):
     r = review(env, bearer=None)
@@ -80,7 +78,7 @@ def test_review_without_a_write_token_configured_503(tmp_path, tok):
 def test_plain_mode_the_bearer_alone_holds_and_answers_first(tmp_path, bearer, path, body):
     e = built(tmp_path, mtls=False)
     r = e("POST", path, bearer=bearer, body=body)
-    assert r.status_code == 403 and r.json() == {"detail": "forbidden"}   # before any 404 or 422
+    assert r.status_code == 403 and r.json() == {"detail": "forbidden"}
     assert e.log.get(ID)["review"] is None
     assert review(e).status_code == 200
 
@@ -94,10 +92,8 @@ def test_review_only_from_the_console_identity(env, peer):
 def test_read_bearer_still_reads(env):
     assert env("GET", "/answers", bearer=READ).status_code == 200
     assert env("GET", f"/answers/{ID}", bearer=READ).status_code == 200
-    assert env("GET", "/answers", bearer=WRITE).status_code == 403   # and the write bearer does not read
+    assert env("GET", "/answers", bearer=WRITE).status_code == 403
 
-
-# ---- the write ---------------------------------------------------------------------------------------------------
 
 def test_review_stores_and_latest_wins(env):
     first = review(env, "correct")
@@ -135,7 +131,7 @@ def test_review_bad_verdict_422(env, body):
 
 
 def escaped(note):
-    return json.dumps({"verdict": "correct", "reviewer": "sup.ana", "note": note})   # ensure_ascii: 12 bytes per emoji
+    return json.dumps({"verdict": "correct", "reviewer": "sup.ana", "note": note})
 
 
 def test_the_longest_note_fits_the_body_cap_even_json_escaped(env):
@@ -161,11 +157,9 @@ def test_review_log_line_has_no_note_or_reviewer(env, caplog):
     caplog.set_level("INFO", logger="synapse.knowledge")
     review(env, "incorrect", note=f"card {CARD}")
     text = caplog.text
-    assert f"answer review answer_id={ID} verdict=incorrect" in text and text.count(f"answer_id={ID} verdict=") == 1   # one line per review
+    assert f"answer review answer_id={ID} verdict=incorrect" in text and text.count(f"answer_id={ID} verdict=") == 1
     assert "sup.ana" not in text and CARD not in text and "withheld" not in text
 
-
-# ---- policy rows -------------------------------------------------------------------------------------------------
 
 def test_the_policy_rows():
     assert KNOWLEDGE["POST /answers/{answer_id}/review"] == frozenset({"console"})

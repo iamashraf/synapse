@@ -75,7 +75,7 @@ def test_walk_cost_is_polynomial():
     d = {"schema": 1, "flow": "big", "start": "m0", "steps": {"bye": {"type": "end"}}}
     for i in range(39):
         nxt = f"m{i + 1}" if i < 38 else "bye"
-        back = "m0" if i % 5 == 4 else f"m{max(i - 1, 0)}"  # eight loops back to the first menu, the rest step back
+        back = "m0" if i % 5 == 4 else f"m{max(i - 1, 0)}"
         d["steps"][f"m{i}"] = {"type": "collect", "slot": "choice", "prompt_line": "GREETING", "tries": 2, "timeout_s": 30,
                                "options": {"a": ["alpha"], "b": ["beta"]},
                                "on": {"choice_a": nxt, "choice_b": back, "unclear": nxt, "timeout": "bye"}}

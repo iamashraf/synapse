@@ -1,4 +1,4 @@
-"""Builders and the case table for the production rules. Later pieces append cases for the routes they wire."""
+"""Builders and the case table for the production rules."""
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
@@ -10,25 +10,25 @@ CALL_ID = "a" * 32
 OTHER_CALL = "b" * 32
 NOW = 1000.0
 LIMITS = {"hop_limit": 6, "confirm_ttl": 120}
-HANDLES = {"card-1": "CARD-1001-A", "card-3": "CARD-1002-A"}  # card-3 belongs to another customer
+HANDLES = {"card-1": "CARD-1001-A", "card-3": "CARD-1002-A"}
 OWNERS = {"CARD-1001-A": "C1001", "CARD-1001-B": "C1001", "CARD-1002-A": "C1002"}
 WALL = datetime(2026, 11, 13, tzinfo=timezone.utc)
 
 AGENT_CAP = Subject("agent", "internal", "capability", CALL_ID)
 AGENT_MEM = replace(AGENT_CAP, audience="memory")
 AGENT_KNW = replace(AGENT_CAP, audience="knowledge")
-MEMORY_CAP = replace(AGENT_CAP, identity="memory")  # the legacy forwarded worker token
+MEMORY_CAP = replace(AGENT_CAP, identity="memory")
 KNOWLEDGE_CAP = replace(AGENT_CAP, identity="knowledge")
 MEMORY_TICKET = Subject("memory", "internal", "memory", CALL_ID)
 KNOWLEDGE_TICKET = Subject("knowledge", "internal", "knowledge", CALL_ID)
 BROWSER_ANON = Subject("browser", "public")
 BROWSER_CALLER = Subject("browser", "public", "caller", CALL_ID)
 
-PENDING_FRESH = {"card_id": "CARD-1001-A", "confirmed_at": NOW - 120.0}  # on the boundary: still usable
+PENDING_FRESH = {"card_id": "CARD-1001-A", "confirmed_at": NOW - 120.0}
 PENDING_STALE = {"card_id": "CARD-1001-A", "confirmed_at": NOW - 121.0}
 PENDING_UNCONFIRMED = {"card_id": "CARD-1001-A", "confirmed_at": None}
 PENDING_OTHER_CARD = {"card_id": "CARD-1001-B", "confirmed_at": NOW}
-ORDER_FRESH = {**PENDING_FRESH, "action": "order_card"}  # the same record, naming the order
+ORDER_FRESH = {**PENDING_FRESH, "action": "order_card"}
 ORDER_UNCONFIRMED = {**PENDING_UNCONFIRMED, "action": "order_card"}
 
 
@@ -52,14 +52,14 @@ def bank_res(name: str, card: str = "card-1", call_id: str = CALL_ID) -> Resourc
 
 @dataclass(frozen=True)
 class Case:
-    rule_id: str  # the rule row this case exercises
+    rule_id: str
     name: str
     subject: Subject
     action: str
     resource: Resource
     ctx: Context
     allow: bool
-    rule: str  # the rule that must decide
+    rule: str
     reason: str | None = None
 
 
@@ -84,7 +84,6 @@ for _who in ("agent", "ops", "memory", "console"):
 add("P0c", "test reset on public", Subject("ops", "public"), "test.reset_bank", Resource("test"), ctx(), False, "P29", "wrong listener")
 add("P0c", "test reset with no identity", Subject(None, "internal"), "test.reset_bank", Resource("test"), ctx(), False, "P29", "identity not allowed")
 
-# P1 create
 add("P1", "good origin, admitted", BROWSER_ANON, "call.create", Resource("call", attrs={"origin_ok": True, "admit_refusal": None}), ctx(), True)
 add("P1", "bad origin", BROWSER_ANON, "call.create", Resource("call", attrs={"origin_ok": False, "admit_refusal": None}), ctx(), False, reason="origin")
 for r in ("rate_limit", "client_cap", "concurrent_cap"):
@@ -92,7 +91,6 @@ for r in ("rate_limit", "client_cap", "concurrent_cap"):
 add("P1", "an agent cannot create", AGENT_CAP, "call.create", Resource("call", attrs={"origin_ok": True, "admit_refusal": None}), ctx(), False, "P29", "wrong listener")
 add("P1", "wrong identity on public", Subject("agent", "public"), "call.create", Resource("call", attrs={"origin_ok": True, "admit_refusal": None}), ctx(), False, "P29", "identity not allowed")
 
-# P2 verify
 V = lambda cid="C1001", locked=False: call_res(customer_id=cid, locked=locked)  # noqa: E731
 add("P2", "first verify", BROWSER_CALLER, "call.verify", V(), ctx(facts("unverified", None)), True)
 add("P2", "same customer again", BROWSER_CALLER, "call.verify", V(), OPEN, True)
@@ -104,7 +102,6 @@ add("P2", "other customer", BROWSER_CALLER, "call.verify", V("C1002"), OPEN, Fal
 add("P2", "locked", BROWSER_CALLER, "call.verify", V(locked=True), ctx(facts("unverified", None)), False, reason="account locked")
 add("P2", "internal listener", replace(BROWSER_CALLER, listener="internal"), "call.verify", V(), ctx(facts("unverified", None)), False, "P29", "wrong listener")
 
-# P3 / P3a end and closed
 add("P3", "caller hangs up", BROWSER_CALLER, "call.end", call_res(), OPEN, True)
 add("P3", "token of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.end", call_res(), OPEN, False, reason="bad token")
 add("P3", "no token", BROWSER_ANON, "call.end", call_res(), OPEN, False, "P29", "wrong audience")
@@ -124,7 +121,7 @@ add("P3u", "caller voice_forget", BROWSER_CALLER, "call.voice_forget", call_res(
 add("P3u", "voice_forget after the end", BROWSER_CALLER, "call.voice_forget", call_res(), ENDED, False, reason="call ended")
 add("P3u", "voice_forget with no token", BROWSER_ANON, "call.voice_forget", call_res(), OPEN, False, "P29", "wrong audience")
 add("P3u", "voice_forget of another call", replace(BROWSER_CALLER, bound_call=OTHER_CALL), "call.voice_forget", call_res(), OPEN, False, reason="bad token")
-for _a in ("call.caller_verify_start", "call.caller_verify_code", "call.demo_phone"):  # the caller page's chat verify and demo phone: the call's own caller only
+for _a in ("call.caller_verify_start", "call.caller_verify_code", "call.demo_phone"):
     add("P3x", f"caller {_a}", BROWSER_CALLER, _a, call_res(), OPEN, True)
     add("P3x", f"{_a} after the end", BROWSER_CALLER, _a, call_res(), ENDED, False, reason="call ended")
     add("P3x", f"{_a} with no token", BROWSER_ANON, _a, call_res(), OPEN, False, "P29", "wrong audience")
@@ -150,7 +147,6 @@ add("P3s", "stream of another call", replace(BROWSER_CALLER, bound_call=OTHER_CA
 add("P3s", "stream with no token", BROWSER_ANON, "call.chat_stream", call_res(), OPEN, False, "P29", "wrong audience")
 add("P3a", "memory cannot close", MEMORY_CAP, "call.closed", call_res(), OPEN, False, "P29", "identity not allowed")
 
-# P4 reads
 for act in ("call.read_state", "call.read_record"):
     add("P4", f"agent {act}", AGENT_CAP, act, call_res(), OPEN, True)
     add("P4", f"{act} wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), act, call_res(), OPEN, False, reason="bad token")
@@ -166,7 +162,6 @@ add("P4s", "agent cannot read the subject", replace(MEMORY_TICKET, identity="age
 add("P4s", "capability is not a ticket", MEMORY_CAP, "call.read_subject", call_res(), OPEN, False, "P29", "wrong audience")
 add("P4s", "ticket of another call", replace(MEMORY_TICKET, bound_call=OTHER_CALL), "call.read_subject", call_res(), OPEN, False, reason="bad token")
 
-# P5 handoff
 H = lambda to: call_res(to=to)  # noqa: E731
 add("P5", "handoff to lost_card", AGENT_CAP, "call.handoff", H("lost_card"), ctx(facts(active="front_door")), True)
 add("P5", "repeat of the pending target", AGENT_CAP, "call.handoff", H("lost_card"), ctx(facts(active="front_door", pending_handoff="lost_card", state="ended")), True)
@@ -181,7 +176,6 @@ add("P5", "hop 5 still allowed", AGENT_CAP, "call.handoff", H("lost_card"), ctx(
 add("P5", "caller cannot hand off", BROWSER_CALLER, "call.handoff", H("lost_card"), OPEN, False, "P29", "wrong listener")
 add("P5", "wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), "call.handoff", H("lost_card"), ctx(facts(active="front_door")), False, reason="bad token")
 
-# P5b joined, P5c caller_joined
 J = lambda agent: call_res(agent=agent)  # noqa: E731
 add("P5b", "join the pending agent", AGENT_CAP, "call.joined", J("lost_card"), ctx(facts(pending_handoff="lost_card")), True)
 add("P5b", "join an agent nobody asked for", AGENT_CAP, "call.joined", J("front_door"), ctx(facts(pending_handoff="lost_card")), False, reason="no handoff pending for front_door")
@@ -192,7 +186,6 @@ add("P5c", "caller joined", AGENT_CAP, "call.caller_joined", call_res(), OPEN, T
 add("P5c", "caller joined after end", AGENT_CAP, "call.caller_joined", call_res(), ENDED, False, reason="call ended")
 add("P5c", "from memory", MEMORY_CAP, "call.caller_joined", call_res(), OPEN, False, "P29", "identity not allowed")
 
-# P6 / P7 / P7a bank
 def bank_case(rule, name, action, *, subject=AGENT_CAP, allow, decided=None, reason=None, card="card-1", now=NOW, **f):
     add(rule, name, subject, f"bank.{action}", bank_res(action, card), ctx(facts(**f), now), allow, decided, reason)
 
@@ -226,7 +219,6 @@ bank_case("P7a", "freeze_card confirmed 121 s ago", "freeze_card", allow=False, 
 bank_case("P7a", "freeze_card confirmed 120.0 s ago", "freeze_card", allow=True, pending=PENDING_FRESH)
 bank_case("P6", "open_dispute is not available", "open_dispute", allow=False, reason="not available", card="")
 bank_case("P6", "open_dispute not available even with a card", "open_dispute", allow=False, reason="not available")
-# the order shares the freeze's record: each needs a record naming its own action, for this card, confirmed in the window
 bank_case("P7", "confirm_order_card no pending order", "confirm_order_card", allow=False, reason="no pending order for this card")
 bank_case("P7", "confirm_order_card on a pending freeze", "confirm_order_card", allow=False, reason="no pending order for this card", pending=PENDING_UNCONFIRMED)
 bank_case("P7", "confirm_freeze on a pending order", "confirm_freeze", allow=False, reason="no pending freeze for this card", pending=ORDER_UNCONFIRMED)
@@ -237,12 +229,10 @@ bank_case("P7a", "order_card not confirmed", "order_card", allow=False, reason="
 bank_case("P7a", "order_card confirmed 121 s ago", "order_card", allow=False, reason="not confirmed", pending={**ORDER_FRESH, "confirmed_at": NOW - 121.0})
 bank_case("P7a", "freeze_card confirmed a moment ago", "freeze_card", allow=True, pending={"card_id": "CARD-1001-A", "confirmed_at": NOW})
 
-# P5g the worker reports a flagged caller turn: the call locks
 add("P5g", "guard_flag from the agent", AGENT_CAP, "call.guard_flag", call_res(), OPEN, True)
 add("P5g", "guard_flag on an ended call", AGENT_CAP, "call.guard_flag", call_res(), ENDED, False, reason="call ended")
 add("P5g", "guard_flag wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), "call.guard_flag", call_res(), OPEN, False, reason="bad token")
 add("P5g", "guard_flag from memory", MEMORY_CAP, "call.guard_flag", call_res(), OPEN, False, "P29", "identity not allowed")
-# P8 / P9 / P10 (and the legacy rows)
 M = lambda ended=False: call_res(allow_ended=ended)  # noqa: E731
 for rule, subj in (("P8", AGENT_MEM), ("P8L", AGENT_CAP)):
     add(rule, "memory.save verified", subj, "memory.save", M(), OPEN, True)
@@ -262,7 +252,6 @@ add("P8T", "connector tool, unknown tier fails closed", AGENT_CAP, "tool.connect
 add("P8T", "connector tool, locked call", AGENT_CAP, "tool.connector_call", T({"need": ""}), ctx(facts(guard_locked=True)), False, reason="call locked")
 add("P8T", "connector tool, ended call", AGENT_CAP, "tool.connector_call", T({"need": ""}), ENDED, False, reason="forbidden")
 add("P8T", "connector tool, wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), "tool.connector_call", T({"need": ""}), OPEN, False, reason="bad token")
-# P8TR the fetch's report for the breaker: bound to the call only, so a lock or a lower tier never loses a report
 add("P8TR", "connector report, unverified and locked caller", AGENT_CAP, "tool.connector_result", T({}),
     ctx(facts("unverified", None, tier="unverified", guard_locked=True)), True)
 add("P8TR", "connector report, wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), "tool.connector_result", T({}), OPEN, False, reason="bad token")
@@ -286,7 +275,6 @@ for rule, subj in (("P10", AGENT_KNW), ("P10L", AGENT_CAP)):
     add(rule, "search from memory", replace(subj, identity="memory"), "knowledge.search", call_res(), OPEN, False, "P29", "identity not allowed")
 add("P10", "search with a memory ticket", AGENT_MEM, "knowledge.search", call_res(), OPEN, False, "P29", "wrong audience")
 
-# P4f flow reads, P5f the worker's flow and transcript writes, P5v voice login
 FLOW_READS = ("call.flow_read", "call.flow_graph_read", "call.chat_read")
 VOICE_LOGIN = ("call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint", "call.forget_me",
                "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol")
@@ -300,9 +288,8 @@ for rule, acts in (("P4f", FLOW_READS), ("P5f", FLOW_WRITES), ("P5v", VOICE_LOGI
         add(rule, f"{act} on public", replace(AGENT_CAP, listener="public"), act, call_res(), OPEN, False, "P29", "wrong listener")
         add(rule, f"{act} with no identity", Subject(None, "internal"), act, call_res(), OPEN, False, "P29", "identity not allowed")
 
-# P30 / P31 staff routes: identity only, no call binding
 STAFF_S1 = ("staff.calls_list", "staff.call_read", "staff.events_read", "staff.flows_adopted", "staff.flows_reload", "staff.call_actions_read",
-            "staff.customer_locks", "staff.refusals_read", "staff.prompt_usage_read", "staff.customer_ref", "staff.call_explain_read", "staff.health_calls_read", "staff.breakers_read")  # customer_locks: the lock page's read, the console only (not e2e, not retention)
+            "staff.customer_locks", "staff.refusals_read", "staff.prompt_usage_read", "staff.customer_ref", "staff.call_explain_read", "staff.health_calls_read", "staff.breakers_read")
 for act in STAFF_S1 + ("staff.call_state_read", "staff.voice_status", "staff.voice_summary"):
     rule, who = ("P31", ("console", "e2e")) if act in ("staff.call_state_read", "staff.voice_status", "staff.voice_summary") else ("P30", ("console",))
     for ident in who:
@@ -314,7 +301,6 @@ for act in STAFF_S1 + ("staff.call_state_read", "staff.voice_status", "staff.voi
 for act in STAFF_S1 + ("staff.call_state_read", "staff.voice_status", "staff.voice_summary"):
     add("P31" if act in ("staff.call_state_read", "staff.voice_status", "staff.voice_summary") else "P30", f"{act} from owner-cli", Subject("owner-cli", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 
-# P36 the observer service: it reads the event feed and writes signals, nothing else (deny by default)
 OBS = Subject("observer", "internal")
 for act in ("staff.events_read", "staff.signal_write", "staff.intervention_write", "staff.verdict_write"):
     add("P36", f"{act} from the observer", OBS, act, Resource("staff"), ctx(), True)
@@ -322,7 +308,6 @@ for act in ("staff.events_read", "staff.signal_write", "staff.intervention_write
         if act != "staff.events_read":
             add("P36", f"{act} from {who}", subj, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 
-# P39 the console: the supervisor's coach code and the desk's staff reviews (the role is the route's check); nobody else
 for act in ("staff.coach", "staff.approvals_read", "staff.approval_claim", "staff.approval_decide"):
     add("P39", f"{act} from the console", Subject("console", "internal"), act, Resource("staff"), ctx(), True)
     add("P39", f"{act} from the observer", OBS, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
@@ -336,9 +321,7 @@ for act in ("staff.calls_list", "staff.call_read", "staff.call_state_read", "sta
 for who, subj in (("the console", Subject("console", "internal")), ("the agent", AGENT_CAP), ("no identity", Subject(None, "internal"))):
     add("P36", f"staff.signal_write from {who}", subj, "staff.signal_write", Resource("staff"), ctx(), False, "P29", "identity not allowed")
 
-# P33 full forget by customer: the retention identity only
 add("P33", "staff.customer_forget from retention", Subject("retention", "internal"), "staff.customer_forget", Resource("staff"), ctx(), True)
-# P34 the two unlocks: retention, and the console (the supervisor's lock page; a deliberate new right, pinned here)
 for act in ("staff.dob_unlock", "staff.pin_unlock"):
     add("P34", f"{act} from retention", Subject("retention", "internal"), act, Resource("staff"), ctx(), True)
     add("P34", f"{act} from the console", Subject("console", "internal"), act, Resource("staff"), ctx(), True)
@@ -351,14 +334,13 @@ add("P33", "staff.customer_forget from the console", Subject("console", "interna
 add("P33", "staff.customer_forget from the console on public", Subject("console", "public"), "staff.customer_forget", Resource("staff"), ctx(), False, "P29", "wrong listener")
 for who, subj in (("the agent", AGENT_CAP), ("the observer", OBS), ("e2e", Subject("e2e", "internal"))):
     add("P33", f"staff.customer_forget from {who}", subj, "staff.customer_forget", Resource("staff"), ctx(), False, "P29", "identity not allowed")
-for act, rule in (("staff.customer_forget", "P33"), ("staff.dob_unlock", "P34"), ("staff.pin_unlock", "P34")):  # what the lenient decider gives a no-peer request
+for act, rule in (("staff.customer_forget", "P33"), ("staff.dob_unlock", "P34"), ("staff.pin_unlock", "P34")):
     add(rule, f"{act} with no identity", Subject(None, "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 add("P35", "staff.simulator_phone from the console", Subject("console", "internal"), "staff.simulator_phone", Resource("staff"), ctx(), True)
 for who, subj in (("the agent", AGENT_CAP), ("the browser", replace(BROWSER_ANON, listener="internal")), ("no identity", Subject(None, "internal")),
                   ("retention", Subject("retention", "internal"))):
     add("P35", f"staff.simulator_phone from {who}", subj, "staff.simulator_phone", Resource("staff"), ctx(), False, "P29", "identity not allowed")
 add("P35", "staff.simulator_phone on public", Subject("console", "public"), "staff.simulator_phone", Resource("staff"), ctx(), False, "P29", "wrong listener")
-# P32 bank counts: the e2e identity only, not even the console
 add("P32", "staff.bank_counts from e2e", Subject("e2e", "internal"), "staff.bank_counts", Resource("staff"), ctx(), True)
 for who, subj in (("console", Subject("console", "internal")), ("the agent", AGENT_CAP), ("no identity", Subject(None, "internal"))):
     add("P32", f"staff.bank_counts from {who}", subj, "staff.bank_counts", Resource("staff"), ctx(), False, "P29", "identity not allowed")
@@ -367,7 +349,6 @@ add("P32", "staff.bank_counts on public", Subject("e2e", "public"), "staff.bank_
 add("P28", "nobody manages staff", Subject("staff-gateway", "internal", None, None, "u1", "admin"), "staff.manage", Resource("staff"), ctx(), False, "P28")
 add("P28", "not even the agent", AGENT_CAP, "staff.manage", Resource("staff"), ctx(), False, "P28")
 
-# P40 to P4C escalation rows (route wiring and the mTLS identity map are not in this tree)
 STAFF_GW = Subject("staff-gateway", "internal", "staff", None, "u1", "agent", "t1")
 as_role = lambda role, **kw: replace(STAFF_GW, role=role, **kw)  # noqa: E731
 E = lambda **attrs: Resource("escalation", CALL_ID, attrs=attrs)  # noqa: E731
@@ -379,7 +360,7 @@ for rule, act, extra in (("P40", "escalation.raise", {}), ("P41", "escalation.ca
     add(rule, f"{act} on public", replace(AGENT_CAP, listener="public"), act, E(**extra), OPEN, False, "P29", "wrong listener")
 add("P40", "raise on an ended call", AGENT_CAP, "escalation.raise", E(), ENDED, False, reason="call ended")
 add("P41", "cancel with nothing queued", AGENT_CAP, "escalation.cancel", E(waiting=False), OPEN, False, reason="no escalation to cancel")
-ROWS = {  # rule: (action, allowed roles, a role that is refused, attrs that pass, (attrs that fail, reason) or None)
+ROWS = {
     "P43": ("presence.set", ("agent",), "supervisor", {"move_ok": True}, ({"move_ok": False}, "move not allowed")),
     "P44": ("presence.heartbeat", ("agent",), "admin", {}, None),
     "P46": ("queue.read", ("agent", "supervisor"), "admin", {}, None),
@@ -399,14 +380,13 @@ for rule, (act, roles, bad_role, ok, bad) in ROWS.items():
     add(rule, f"{act} on public", replace(as_role(roles[0]), listener="public"), act, E(**ok), ctx(), False, "P29", "wrong listener")
     if bad:
         add(rule, f"{act} condition fails", as_role(roles[0]), act, E(**bad[0]), ctx(), False, reason=bad[1])
-for role in ("agent", "supervisor", "admin"):  # P45 has no role: the identity is the whole check
+for role in ("agent", "supervisor", "admin"):
     add("P45", f"offline as {role}", as_role(role), "presence.offline", E(), ctx(), True)
 add("P45", "offline from the agent worker", AGENT_CAP, "presence.offline", E(), ctx(), False, "P29", "identity not allowed")
 add("P4A", "a supervisor of the calls team", as_role("supervisor", user="u9"), "call.facts", E(owner="u2", call_team="t1"), ctx(), True)
 add("P4A", "an agent on a team call they do not hold", as_role("agent"), "call.facts", E(owner="u2", call_team="t1"), ctx(), False, reason="not assigned")
 add("P-ESC-SYS", "tick move by call-state", Subject("callstate", "internal"), "escalation.move", E(), ctx(), True)
 add("P-ESC-SYS", "tick move by a worker", AGENT_CAP, "escalation.move", E(), ctx(), False, "P29", "identity not allowed")
-# P4D the staff escalation routes as call-state serves them: the console's identity, decided by the guard
 for act in ("staff.presence_set", "staff.heartbeat", "staff.leaving", "staff.wrapup", "staff.offers_read", "staff.escalation_accept",
             "staff.escalation_decline", "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_end_call", "staff.escalation_mine", "staff.escalations_handled", "staff.monitor_read", "staff.monitor_start", "staff.monitor_renew", "staff.monitor_stop", "staff.take_over", "staff.escalation_aside",
             "staff.routing_mode_read", "staff.routing_mode_set", "staff.transfer_targets", "staff.escalation_transfer"):
@@ -414,7 +394,6 @@ for act in ("staff.presence_set", "staff.heartbeat", "staff.leaving", "staff.wra
     add("P4D", f"{act} from the agent", AGENT_CAP, act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
     add("P4D", f"{act} from e2e", Subject("e2e", "internal"), act, Resource("staff"), ctx(), False, "P29", "identity not allowed")
 
-# P37 the answers page's read of the knowledge answer log: the console identity only, internal listener only
 KA = "knowledge.answers_read"
 add("P37", "answers read from the console", Subject("console", "internal"), KA, Resource("knowledge"), ctx(), True)
 add("P37", "answers read on public", Subject("console", "public"), KA, Resource("knowledge"), ctx(), False, "P29", "wrong listener")
@@ -423,7 +402,6 @@ for who, subj in (("the agent", AGENT_CAP), ("callstate", Subject("callstate", "
                   ("the browser", replace(BROWSER_ANON, listener="internal")), ("no identity", Subject(None, "internal"))):
     add("P37", f"answers read from {who}", subj, KA, Resource("knowledge"), ctx(), False, "P29", "identity not allowed")
 
-# P38 the documents page and the answer review: the console identity only, internal listener only, for the reads and for upload, approve, reject, review
 for act in ("knowledge.documents_read", "knowledge.documents_write", "knowledge.answers_review"):
     add("P38", f"{act} from the console", Subject("console", "internal"), act, Resource("knowledge"), ctx(), True)
     add("P38", f"{act} on public", Subject("console", "public"), act, Resource("knowledge"), ctx(), False, "P29", "wrong listener")

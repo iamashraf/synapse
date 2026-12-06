@@ -88,7 +88,7 @@ def test_prefix_and_tool_keys_take_numbers_or_short_codes_only(t):
     (s,) = exported(t)
     assert dict(s.attributes) == {"synapse.turn.ms": 120, "synapse.turn.role": "assistant", "gen_ai.tool.name": "freeze_card"}
     with t.tracer.start_as_current_span("y") as span:
-        span.set_attribute("synapse.turn.role", "alice")  # not a role: dropped
+        span.set_attribute("synapse.turn.role", "alice")
     assert dict(exported(t)[-1].attributes) == {}
 
 
@@ -142,7 +142,7 @@ def test_server_duration_labels_the_route_template_never_the_path(t):
     (p,) = points(t, "http.server.request.duration")
     assert dict(p.attributes) == {"http.request.method": "GET", "http.route": "/customers/{customer_id}/memory",
                                   "http.response.status_code": 200}
-    assert tuple(p.explicit_bounds) == otel._BUCKETS  # the wildcard view keeps the seconds buckets
+    assert tuple(p.explicit_bounds) == otel._BUCKETS
     (s,) = exported(t)
     assert s.name == "GET /customers/{customer_id}/memory" and s.kind == trace.SpanKind.SERVER
     assert s.status.status_code == StatusCode.UNSET
@@ -165,7 +165,7 @@ def test_health_probes_are_timed_but_never_a_span(t):
 
 def test_client_duration_has_method_host_port_status_and_never_the_url(t):
     otel._patch_httpx()
-    otel._patch_httpx()  # idempotent: one record per request
+    otel._patch_httpx()
     handler = httpx.MockTransport(lambda r: httpx.Response(200))
     with httpx.Client(transport=handler) as c:
         c.get("http://memory:8801/customers/C12345678/memory?q=my+pin+4821")
@@ -175,7 +175,7 @@ def test_client_duration_has_method_host_port_status_and_never_the_url(t):
     assert p.count == 1
     attrs = otel._client_attrs(httpx.Request("GET", "https://memory/customers/C1?q=x"), 200, None)
     assert attrs == {"http.request.method": "GET", "server.address": "memory", "server.port": 443,
-                     "http.response.status_code": 200}  # the view would also drop a url, but none is ever set
+                     "http.response.status_code": 200}
 
 
 def test_async_client_failure_records_the_error_type(t):
@@ -280,7 +280,7 @@ def test_a_line_from_another_process_or_the_exporter_itself_is_not_sent(t):
 
 
 def test_setup_in_a_service_leaves_the_global_providers_alone(monkeypatch):
-    """FastAPI 0.162 records its own request metrics, spans (with url.path) and exception logs on any global provider."""
+    """FastAPI records its own request metrics, spans (with url.path) and exception logs on any global provider."""
     from opentelemetry import _logs, metrics
 
     monkeypatch.setattr(otel, "_current", None)
@@ -290,7 +290,7 @@ def test_setup_in_a_service_leaves_the_global_providers_alone(monkeypatch):
     try:
         t = otel.setup("knowledge", env={"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:9", "OTEL_SERVICE_NAME": "knowledge"})
         assert t is otel._current and t.resource.attributes["service.name"] == "knowledge"
-        assert otel.setup("other", env={"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:9"}) is t  # once per process
+        assert otel.setup("other", env={"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:9"}) is t
         assert (metrics.get_meter_provider(), trace.get_tracer_provider(), _logs.get_logger_provider()) == before
     finally:
         root.handlers = handlers

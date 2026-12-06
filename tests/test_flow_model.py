@@ -31,7 +31,7 @@ def collect_flow(options: dict, label: str = "card") -> dict:
 def test_example_flow_loads():
     doc = load_text(EXAMPLE, fmt="yaml")
     assert doc.flow == "lost_card_line" and doc.start == "front" and len(doc.steps) == 4
-    assert doc.steps["freeze_confirm"].on["yes"] == "lost_card"  # bare yes and no stay strings
+    assert doc.steps["freeze_confirm"].on["yes"] == "lost_card"
 
 
 def test_json_and_yaml_give_same_sha():
@@ -108,7 +108,6 @@ def test_yaml_anchor_refused():
 
 
 def test_alias_without_anchor_in_text_still_names_rule():
-    # an alias to an undefined anchor is refused as an alias before the composer looks for the anchor
     refused("a: *x\n", "alias_refused")
 
 
@@ -129,11 +128,10 @@ def test_duplicate_key_refused():
     d = example_data()
     text = EXAMPLE.replace("  bye: {type: end}\n", "  bye: {type: end}\n  bye: {type: end}\n")
     refused(text, "duplicate_key")
-    assert d  # example untouched
+    assert d
 
 
 def test_unquoted_no_is_not_false():
-    # pinned: a bare yes/no/on/off loads as the string, so an event named `no` works and is never False
     data = yaml.load("on: {yes: a, no: b, 'off': c}", Loader=loader._StrictLoader)
     assert data == {"on": {"yes": "a", "no": "b", "off": "c"}}
     assert yaml.load("[true, false, no]", Loader=loader._StrictLoader) == [True, False, "no"]
@@ -170,7 +168,6 @@ def test_depth_over_6_refused():
 
 
 def test_depth_at_limit_is_not_depth_refused():
-    # six levels of nesting pass the depth rule and fail later, on the schema
     refused("a: [[[[[1]]]]]", "schema")
     refused('{"a":[[[[[1]]]]]}', "schema", "json")
 

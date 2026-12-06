@@ -152,7 +152,7 @@ def test_long_run_released_without_splitting_digits():
 
 def test_a_long_reply_is_released_before_the_end():
     b = SentenceBuffer()
-    assert b.feed("word " * (MAX_HOLD_CHARS // 5 + 20))  # no sentence end, still released in part
+    assert b.feed("word " * (MAX_HOLD_CHARS // 5 + 20))
 
 
 def test_tool_call_passes_after_held_text():
@@ -203,7 +203,7 @@ def test_checks_run_in_order_mask_first():
     assert spy.seen == ["Acct ending eight eight two three. "]
 
 
-def test_later_check_can_hold_and_replace():  # the piece 8b shape
+def test_later_check_can_hold_and_replace():
     out = collect(checked_text(agen(["A. B."]), [MaskCheck(), HoldAll(replacement="Fixed refusal.")]))
     assert out == ["Fixed refusal."]
 
@@ -238,7 +238,7 @@ def test_fixed_trouble_line_is_not_checked(tmp_path, monkeypatch):
     must not touch it."""
     monkeypatch.setattr(LostCard, "make_checks", lambda self: [HoldAll("replaced")])
     monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.0)
-    monkeypatch.setattr(base, "HANDOFF_FIRST_TOKEN_DEADLINE", 0.0)  # the agent's first call has the cold-prompt deadline
+    monkeypatch.setattr(base, "HANDOFF_FIRST_TOKEN_DEADLINE", 0.0)
     h = lost_card_harness(tmp_path, responses=[say("hi", "Hello there.")])
     h.run("hi")
     assert any(lines.MODEL_TROUBLE in t for t in h.assistant_texts())

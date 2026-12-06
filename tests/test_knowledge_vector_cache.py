@@ -52,7 +52,7 @@ def test_a_new_document_embeds_only_its_passages_and_the_index_matches_a_cold_bu
     assert first == len(load_corpus(bank, count_words))
     spy.seen.clear()
     same(build(bank, spy, cache), build(bank, FakeEmbedder()))
-    assert spy.seen == []   # nothing changed: nothing embedded
+    assert spy.seen == []
     write(bank, "giraffe-fees", "public", "# Giraffe fees\n\nThe giraffe surcharge is eight pounds.")
     warm = build(bank, spy, cache)
     assert spy.seen == [passage_text(p) for p in warm._passages if p.doc_id == "giraffe-fees"]
@@ -63,7 +63,7 @@ def test_the_key_is_the_embedded_text_so_a_heading_change_is_embedded_again(bank
     spy, cache = Spy(), VectorCache()
     build(bank, spy, cache)
     spy.seen.clear()
-    write(bank, "card-fees", "verified", "# Card charges\n\nThe monthly fee is five pounds.")   # same body, new heading path
+    write(bank, "card-fees", "verified", "# Card charges\n\nThe monthly fee is five pounds.")
     warm = build(bank, spy, cache)
     assert spy.seen and all(t.startswith("Card charges") for t in spy.seen)
     same(warm, build(bank, FakeEmbedder()))
@@ -141,7 +141,7 @@ def test_a_failed_save_never_fails_the_build_and_leaves_no_stale_file(bank, tmp_
     monkeypatch.setattr(np, "savez", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
     index = build(bank, FakeEmbedder(), cache)
     assert len(index) == len(load_corpus(bank, count_words))
-    assert not path.exists()   # the old file still held the withdrawn document's vectors
+    assert not path.exists()
     assert not list(tmp_path.glob(".*.tmp"))
     assert "giraffe" not in caplog.text and "surcharge" not in caplog.text
 
@@ -205,7 +205,7 @@ def test_the_service_approve_and_withdraw_embed_only_the_changed_document(tmp_pa
     assert client.post("/documents/giraffe-fees/withdraw", headers=auth, json={"withdrawn_by": "admin.one"}).status_code == 200
     assert seen == []
     assert len(np.load(tmp_path / "data" / "passage-vectors.npz")["keys"]) == 1
-    app()   # a restart
+    app()
     assert seen == []
 
 
@@ -278,7 +278,7 @@ class _Payload:
         self.flag = str(flag)
 
     def __reduce__(self):
-        return (os.mkdir, (self.flag,))   # unpickling creates the flag folder
+        return (os.mkdir, (self.flag,))
 
 
 @pytest.mark.parametrize("headers_checked", [True, False])

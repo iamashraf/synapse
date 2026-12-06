@@ -43,7 +43,6 @@ def parse(text):
     return out
 
 
-# ---- hub ----------------------------------------------------------------------------------------------------------
 
 def test_ids_increase_and_the_ring_evicts_the_oldest(tmp_path):
     env = calls_env(tmp_path, ring_size=3)
@@ -59,14 +58,14 @@ def test_since_resumes_or_asks_for_a_reset(tmp_path):
     for _ in range(5):
         hub.publish("line.bound", {"line": "main", "flow": "f", "version": "v001"})
     assert [e.id for e in hub.since(3)[0]] == [4, 5] and hub.since(5) == ([], False)
-    assert hub.since(2)[0] == [e for e in hub.ring] and hub.since(2)[1] is False  # 2 is just before the oldest kept
-    assert hub.since(1) == ([], True)    # older than the ring
-    assert hub.since(99) == ([], True)   # ahead of it: the gateway restarted
+    assert hub.since(2)[0] == [e for e in hub.ring] and hub.since(2)[1] is False
+    assert hub.since(1) == ([], True)
+    assert hub.since(99) == ([], True)
 
 
 def test_polling_relays_call_state_in_order_with_exact_shapes(tmp_path):
     env = calls_env(tmp_path)
-    poll(env)  # first poll fixes the cursor "from now"
+    poll(env)
     env.cs.scenario(CALL)
     poll(env)
     hub = env.app.state.hub
@@ -76,7 +75,7 @@ def test_polling_relays_call_state_in_order_with_exact_shapes(tmp_path):
     assert started["id"] == CALL and started["step"] == "block" and started["trace_id"] == TRACE and "can" not in started
     assert step == {"id": CALL, "step": "verify", "event": "caller_ready", "at": step["at"]}
     assert set(say) == {"id", "at", "who", "text", "flag", "seq", "final", "channel", "seg", "truncated", "sources"} and say["flag"] is None
-    assert (say["seq"], say["final"], say["channel"]) == (None, None, None)  # the fake feed carries none of them
+    assert (say["seq"], say["final"], say["channel"]) == (None, None, None)
     assert end == {"id": CALL, "at": end["at"], "reason": "hangup"}
 
 
@@ -108,13 +107,13 @@ def test_the_poller_survives_garbage_and_backs_off(tmp_path, caplog):
     env.cs.garbage = True
     for _ in range(12):
         poll(env)
-    assert hub.backoff == 10.0 and kinds(env) == ["reset"] and hub.cause == "down"  # one reset when it went bad (3rd failure)
+    assert hub.backoff == 10.0 and kinds(env) == ["reset"] and hub.cause == "down"
     env.cs.garbage = False
     assert sum('"event": "poll_failed"' in r.message for r in caplog.records) >= 1
     env.cs.garbage = False
     env.cs.start(CALL)
     poll(env)
-    assert hub.backoff == 0 and hub.cause is None and kinds(env) == ["reset", "reset", "call.started"]  # recovery: one more reset
+    assert hub.backoff == 0 and hub.cause is None and kinds(env) == ["reset", "reset", "call.started"]
 
 
 def test_a_malformed_event_is_skipped_not_fatal(tmp_path):
@@ -147,7 +146,7 @@ def test_flow_and_line_events_from_the_routes_feed_the_same_ring(tmp_path):
     assert env.admin.post(f"/api/flows/{NAME}/versions/v001/publish", json={"sha256": sha}, headers=env.admin.h).status_code == 200
     e = env.app.state.hub.ring[0]
     assert (e.kind, e.data) == ("flow.published", {"flow": NAME, "version": "v001", "sha256": sha})
-    assert env.events and env.events[0][0] == "flow.published"  # the configured sink still gets it
+    assert env.events and env.events[0][0] == "flow.published"
 
 
 def test_poller_starts_and_stops_with_the_app_and_leaks_no_thread(tmp_path):
@@ -157,7 +156,7 @@ def test_poller_starts_and_stops_with_the_app_and_leaks_no_thread(tmp_path):
     with TestClient(env.app):
         env.cs.requests.clear()
         time.sleep(0.2)
-        assert env.cs.requests  # polling
+        assert env.cs.requests
     n = len(env.cs.requests)
     time.sleep(0.15)
     assert len(env.cs.requests) == n and env.app.state.hub.task is None
@@ -188,8 +187,8 @@ def test_the_role_filter_fails_closed():
     sup, agent = User(1, "s", "supervisor"), User(2, "a", "agent")
     step = {"id": CALL, "step": "x", "event": "y", "at": "t"}
     assert events.visible(sup, "call.step", step) and events.visible(sup, "flow.published", {}) and events.visible(agent, "reset", {})
-    assert not events.visible(agent, "call.step", step)                      # no owner field: denied
-    assert not events.visible(agent, "call.step", {**step, "owner_id": 3})   # someone else's
+    assert not events.visible(agent, "call.step", step)
+    assert not events.visible(agent, "call.step", {**step, "owner_id": 3})
     assert events.visible(agent, "call.step", {**step, "owner_id": 2})
     assert not events.visible(agent, "flow.published", {}) and not events.visible(sup, "unknown.kind", {})
 
@@ -215,7 +214,6 @@ def test_a_cut_event_replays_to_a_supervisor_and_never_to_an_agent(tmp_path):
     assert parse(sse(env, env.agent, "/api/events?last_event_id=0").text) == []
 
 
-# ---- the stream ---------------------------------------------------------------------------------------------------
 
 def test_acceptance_a_whole_call_over_one_stream_masked(tmp_path, caplog):
     caplog.set_level(logging.INFO)
@@ -223,7 +221,7 @@ def test_acceptance_a_whole_call_over_one_stream_masked(tmp_path, caplog):
     poll(env)
     threading.Timer(0.15, env.cs.scenario).start()
     from fastapi.testclient import TestClient
-    with TestClient(env.app):  # runs the poller
+    with TestClient(env.app):
         r = sse(env, env.sup, after=0.6)
     assert r.status_code == 200
     got = parse(r.text)
@@ -257,10 +255,10 @@ def seeded(tmp_path, **kw):
 
 def test_resume_by_header_and_by_query_and_nothing_replays_without_an_id(tmp_path):
     env = seeded(tmp_path)
-    by_header = parse(sse(env, env.session("sam"), headers={"Last-Event-ID": "3"}).text)  # each stream's end logs its user out
+    by_header = parse(sse(env, env.session("sam"), headers={"Last-Event-ID": "3"}).text)
     by_query = parse(sse(env, env.session("sam"), "/api/events?last_event_id=3").text)
     assert [g["id"] for g in by_header] == [g["id"] for g in by_query] == [4, 5]
-    assert parse(sse(env, env.session("sam")).text) == []  # live only
+    assert parse(sse(env, env.session("sam")).text) == []
 
 
 @pytest.mark.parametrize("last", ["99", "abc", "-1"])
@@ -279,7 +277,7 @@ def test_an_id_older_than_the_ring_gets_one_reset(tmp_path):
 def test_a_replay_larger_than_the_queue_resets_and_closes(tmp_path):
     env = seeded(tmp_path, queue_size=2)
     t0 = time.time()
-    r = env.sup.get("/api/events?last_event_id=0")  # no killer: it must close by itself
+    r = env.sup.get("/api/events?last_event_id=0")
     assert [g["event"] for g in parse(r.text)] == ["reset"] and time.time() - t0 < 1.5
 
 
@@ -328,11 +326,11 @@ def test_wall_visible_failure_then_recovery(tmp_path):
     env.cs.down = True
     for _ in range(2):
         poll(env)
-    assert kinds(env) == [] and env.app.state.hub.cause is None  # two failures are not yet an outage
+    assert kinds(env) == [] and env.app.state.hub.cause is None
     poll(env)
     assert kinds(env) == ["reset"] and env.sup.get("/api/calls").json()["error"]["code"] == "dependency_down"
     poll(env)
-    assert kinds(env) == ["reset"]  # exactly one
+    assert kinds(env) == ["reset"]
     env.cs.down = False
     poll(env)
     assert kinds(env) == ["reset", "reset"] and env.sup.get("/api/calls").status_code == 200
@@ -356,7 +354,7 @@ def test_poll_once_tolerates_omitted_fields(tmp_path):
     env.cs.events = bare
     poll(env)
     assert hub.cursor == 5
-    poll(env)  # items, next and gap all omitted: nothing happens, the cursor stays, no failure
+    poll(env)
     assert hub.cursor == 5 and hub.fails == 0 and kinds(env) == []
 
 
@@ -383,7 +381,7 @@ def test_a_lease_releases_once_even_when_the_stream_never_starts(tmp_path):
     hub = calls_env(tmp_path).app.state.hub
     lease = hub.lease("s1")
     lease.release()
-    lease.release()  # idempotent: must not free someone else's slot
+    lease.release()
     hub.acquire("s1")
     lease.release()
     assert hub.streams == {"s1": 1}
@@ -409,7 +407,6 @@ def test_an_agent_resuming_from_anyones_id_gets_no_call_events(tmp_path):
     assert parse(sse(env, env.agent, headers={"Last-Event-ID": "0"}).text) == []
 
 
-# ---- planted tokens through the real list, detail and SSE paths ---------------------------------------------------
 
 TOK = "tok_live_9f8e7d6c5b4a3210"
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl"
@@ -430,12 +427,12 @@ def test_planted_tokens_never_appear_on_list_detail_stream_logs_or_audit(tmp_pat
     env = calls_env(tmp_path)
     poll(env)
     env.cs.start(CALL)
-    env.cs.calls[CALL].update(agent=TOK, step=f"Bearer {JWT}")  # a name field: the Safe check nulls it
+    env.cs.calls[CALL].update(agent=TOK, step=f"Bearer {JWT}")
     env.cs.say(CALL, "caller", TOKEN_TEXT)
     env.cs.calls[CALL]["path"].append({"step": TOK, "event": "cust_48213", "at": "2026-11-13T16:31:30Z"})
     poll(env)
     lst, detail = env.sup.get("/api/calls?state=all"), env.sup.get(f"/api/calls/{CALL}")
-    stream = sse(env, env.sup, "/api/events?last_event_id=0").text  # ends the session, so last
+    stream = sse(env, env.sup, "/api/events?last_event_id=0").text
     _no_token(stream, lst.text, detail.text, caplog.text, json.dumps(env.audit.rows))
     d = detail.json()
     assert "[token]" in d["transcript"][0]["text"] and "[customer]" in d["transcript"][0]["text"]

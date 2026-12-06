@@ -29,7 +29,7 @@ def test_well_formed_and_no_pin():
 def test_traps_marked():
     traps = [i for i in ITEMS if i["trap"]]
     assert len(traps) >= 20
-    for i in ITEMS:  # every yes-in-a-longer-sentence and every "know" item is a trap
+    for i in ITEMS:
         toks = ws.normalise(i["say_text"])
         if i["kind"] == "yes_no" and (len(toks) > 3 or "know" in toks):
             assert i["trap"], i["id"]

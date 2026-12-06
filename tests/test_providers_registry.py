@@ -18,7 +18,7 @@ def compat(model="llama3.2:3b", url="http://127.0.0.1:11434/v1", **caps):
 
 
 def tmp_root():
-    return Path("/nonexistent-synapse-root")  # no probe records
+    return Path("/nonexistent-synapse-root")
 
 
 def providers(entries=None, roles=None, policy=None, env=None, root=None):
@@ -86,7 +86,7 @@ def test_compatible_entry_declared_but_not_probed_is_refused_for_tools(tmp_path)
     p = providers({"loc": compat(**FULL, context_window=16384)}, roles={"voice": {"provider": "loc"}}, root=tmp_path)
     (why,) = p.startup_check(["voice"]).reasons("voice")
     assert "has not been probed" in why and "python -m synapse.providers probe loc" in why
-    assert p.startup_check(["summariser"]).ok("summariser")  # the default entry still serves the other roles
+    assert p.startup_check(["summariser"]).ok("summariser")
 
 
 def test_probed_entry_passes_and_a_failed_check_refuses(tmp_path):
@@ -109,7 +109,6 @@ def test_a_declared_context_window_must_pass_its_probe(tmp_path):
 
 
 def test_voice_on_a_compatible_entry_without_a_context_window_is_refused(tmp_path):
-    # the server's own window is unknown: it may cut the prompt from the front, system text and guard rules first
     cfg = compat(**FULL)
     write_probe(tmp_path, "loc", cfg, streaming=True, tools=True, forced_tool=True, usage=True)
     p = providers({"loc": cfg}, roles={"voice": {"provider": "loc"}, "observer": {"provider": "loc"}}, root=tmp_path)

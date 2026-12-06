@@ -40,7 +40,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(search, "METHOD", "fused")
     monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
     drop_floor_for_fake_scores(monkeypatch)
-    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.3)   # separates the fixture questions under FakeEmbedder
+    monkeypatch.setattr(search, "GATE_THRESHOLD", 0.3)
     index = Index.build(load_corpus(tmp_path, count_words), FakeEmbedder())
     return TestClient(create_app(index=index, callstate=FakeCallState()))
 
@@ -184,7 +184,7 @@ def test_log_line_has_no_query_text(client, caplog):
         post(client, "x", "secret question words", "verified")
     lines = [r.getMessage() for r in caplog.records if r.name == "synapse.knowledge"]
     assert len(lines) == 3 and "call_id=v" in lines[0] and "fees-x#0" in lines[0]
-    assert lines[1] == "call_id=x call-state check failed: ConnectionError"  # the class only, then the status line
+    assert lines[1] == "call_id=x call-state check failed: ConnectionError"
     assert not any("SWIFT" in line or "secret" in line or "£15" in line for line in lines)
 
 
@@ -222,9 +222,8 @@ def test_http_callstate_retries_once_then_refuses():
 
 def test_http_callstate_request_meets_the_callstate_rules():
     transport, calls = _transport(fail=0)
-    call_id = "0123456789abcdef0123456789abcdef"   # call ids are 32 hex characters
+    call_id = "0123456789abcdef0123456789abcdef"
     HttpCallState("http://callstate:8800", transport=transport).get_state(call_id, "tok")
-    # compose lets call state answer to Host callstate:8800 only, besides the loopback names
     assert calls[0].headers["Host"] == "callstate:8800"
     assert calls[0].headers["Authorization"] == "Bearer tok"
     assert calls[0].url.path == f"/calls/{call_id}/state"
@@ -256,7 +255,7 @@ def test_http_callstate_has_a_total_time_cap():
     start = time.perf_counter()
     with pytest.raises(ConnectionError):
         HttpCallState("http://callstate", transport=httpx.MockTransport(handler), total_timeout=0.5).get_state("v", "tok")
-    assert time.perf_counter() - start < 1.0 and len(calls) == 1   # the cap covers the retry too
+    assert time.perf_counter() - start < 1.0 and len(calls) == 1
 
 
 def test_http_callstate_default_total_cap_is_under_five_seconds():
@@ -276,7 +275,6 @@ def test_http_callstate_bad_body_is_connection_error():
 
 
 def test_unreachable_callstate_answers_503_quickly(tmp_path, monkeypatch):
-    # the in-process smoke check: nothing listens on 127.0.0.1:1
     write(tmp_path, "fees-x", "public", "# Fees\n## Abroad\nA SWIFT payment costs £15.")
     drop_floor_for_fake_scores(monkeypatch)
     monkeypatch.setattr(search, "GATE_THRESHOLD", 0.0)
@@ -320,16 +318,16 @@ def test_empty_index_is_refused():
 
 
 @pytest.mark.needs_models
-@pytest.mark.slow  # embeds the real corpus
+@pytest.mark.slow
 def test_startup_builds_the_real_corpus(monkeypatch, tmp_path):
-    monkeypatch.setenv("KNOWLEDGE_DB", str(tmp_path / "answers.db"))   # the answer log and the passage vector cache stay out of the tree
+    monkeypatch.setenv("KNOWLEDGE_DB", str(tmp_path / "answers.db"))
     app = create_app(callstate=FakeCallState())
     assert TestClient(app).get("/healthz").json()["passages"] > 100
 
 
 def test_main_starts_through_the_shared_serving_config():
     from synapse import serving
-    assert main_module.serve is serving.serve   # proxy_headers=False lives there; test_serving.py proves its effect
+    assert main_module.serve is serving.serve
 
 
 def test_main_binds_loopback_by_default(monkeypatch):
@@ -351,7 +349,7 @@ def test_one_search_embeds_the_query_once(tmp_path, monkeypatch):
     real = embedder.embed
     monkeypatch.setattr(embedder, "embed", lambda texts, **k: (seen.append(texts), real(texts, **k))[1])
     index = Index.build(load_corpus(tmp_path, count_words), embedder)
-    seen.clear()   # index building embeds the passages
+    seen.clear()
     monkeypatch.setattr(search, "METHOD", "fused")
     monkeypatch.setattr(search, "GATE_SIGNAL", "cosine_top")
     drop_floor_for_fake_scores(monkeypatch)
@@ -378,7 +376,7 @@ def test_the_workers_sid_header_is_forwarded_unchanged_to_call_state(tmp_path):
     c = _http_app(tmp_path, transport)
     body = {"call_id": "v", "query": "fees", "tier": "unverified"}
     c.post("/search", json=body, headers={"Authorization": "Bearer tok", "X-Caller-Sid": "PA_first"})
-    c.post("/search", json=body, headers={"Authorization": "Bearer tok"})  # missing: not refused here, call-state decides
+    c.post("/search", json=body, headers={"Authorization": "Bearer tok"})
     assert [r.headers.get("x-caller-sid") for r in calls] == ["PA_first", None]
 
 

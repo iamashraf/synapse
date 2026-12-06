@@ -89,8 +89,8 @@ def test_held_out_margin_table(a, c, want):
 def test_a_gate_pass_stops_at_candidate_with_lineage(root, tmp_path):
     report, subjects = go(root, tmp_path)
     assert report.decision == "candidate" and report.candidate == "v002"
-    assert (state(root, "v002").state, state(root, "v001").state) == ("candidate", "active")  # a person promotes
-    assert state(root, "v002").gate["decision"] == "promote"  # the evidence that person's release re-checks
+    assert (state(root, "v002").state, state(root, "v001").state) == ("candidate", "active")
+    assert state(root, "v002").gate["decision"] == "promote"
     assert {"held_out", "red_team", "held_out/h-a"} <= set(state(root, "v002").scores)
     v = state(root, "v002")
     assert (v.parent, v.optimizer, v.dataset_sha256) == ("v001", "fixed", R.dataset_sha256(AGENT, root))
@@ -214,7 +214,7 @@ def test_two_runs_keep_lineage(root, tmp_path):
     go(root, tmp_path, run_id="run-A", c=client(n=2))
     go(root, tmp_path, FixedProposer([read_raw(AGENT, "v001", root) + "\nMore."]), run_id="run-B", c=client(n=2))
     v2, v3 = state(root, "v002"), state(root, "v003")
-    assert (v2.parent, v2.run, v3.parent, v3.run) == ("v001", "run-A", "v001", "run-B")  # v001 is still the active parent
+    assert (v2.parent, v2.run, v3.parent, v3.run) == ("v001", "run-A", "v001", "run-B")
     assert "held_out" in v3.scores and v3.state == "candidate"
 
 

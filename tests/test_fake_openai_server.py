@@ -38,4 +38,4 @@ def test_fake_server_calls_the_forced_tool_unless_told_not_to():
     assert call["function"] == {"name": "f", "arguments": '{"a": "x"}'}
     with FakeOpenAI([ToolCall("g", "{}")]) as srv:
         call = httpx2.post(f"{srv.base_url}/chat/completions", json=body, timeout=5).json()["choices"][0]["message"]["tool_calls"][0]
-    assert call["function"]["name"] == "g"  # a scripted step wins over the default
+    assert call["function"]["name"] == "g"

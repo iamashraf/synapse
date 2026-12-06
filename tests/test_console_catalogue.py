@@ -30,8 +30,8 @@ def test_connector_tools_listed_with_kind_and_state(tmp_path, monkeypatch):
     f = tmp_path / "tools-export.json"
     f.write_text(json.dumps({"exported_at": 0, "tools": [
         {"name": "weather_now", "connector": "weather", "state": "canary"},
-        {"name": "bd11_lookup_1", "connector": "weather", "state": "active"},  # a legacy name no step can list
-        {"name": "list_cards", "connector": "weather", "state": "active"}]}))  # never shadows a built-in
+        {"name": "bd11_lookup_1", "connector": "weather", "state": "active"},
+        {"name": "list_cards", "connector": "weather", "state": "active"}]}))
     monkeypatch.setenv("TOOLS_EXPORT", str(f))
     _, c = catalogue(tmp_path)
     tools = {t["name"]: t for t in c["tools"]}
@@ -117,7 +117,7 @@ def test_the_console_writes_the_export_at_startup_and_a_failed_write_does_not_st
     from synapse.console.tools_api import ToolsConfig
     ok = tmp_path / "ok" / "tools-export.json"
     ok.parent.mkdir()
-    Env(tmp_path / "a", tools=ToolsConfig(export=ok, export_every=3600))  # before the first timer tick
+    Env(tmp_path / "a", tools=ToolsConfig(export=ok, export_every=3600))
     assert json.loads(ok.read_text())["tools"] == []
     env = Env(tmp_path / "b", tools=ToolsConfig(export=tmp_path / "missing" / "tools-export.json", export_every=3600))
     assert env.sup.get("/api/catalogue").status_code == 200

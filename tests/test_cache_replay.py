@@ -24,11 +24,11 @@ def test_ledger_mode(tmp_path):
 def test_sim_min_length_and_ttl():
     c = cr.SimCache()
     req = lambda n: {"site": "s", "model": "claude-haiku-5-5", "prefix_id": "p", "prefix_tokens": n, "tail_tokens": 10}
-    assert c.send(0, req(511))["cache_creation_input_tokens"] == 0  # under the minimum: never cached
+    assert c.send(0, req(511))["cache_creation_input_tokens"] == 0
     assert c.send(1, req(512))["cache_creation_input_tokens"] == 512
     assert c.send(100, req(512))["cache_read_input_tokens"] == 512
-    assert c.send(400, req(512))["cache_read_input_tokens"] == 512  # the hit at 100 refreshed it to 400
-    assert c.send(701, req(512))["cache_creation_input_tokens"] == 512  # 301 s idle: expired
+    assert c.send(400, req(512))["cache_read_input_tokens"] == 512
+    assert c.send(701, req(512))["cache_creation_input_tokens"] == 512
 
 
 def test_sim_observers_never_hit():

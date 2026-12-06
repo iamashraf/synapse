@@ -16,8 +16,8 @@ ITEMS = ["verification", "policy", "grounding", "progress", "tone"]
 @pytest.fixture
 def env(tmp_path):
     e = calls_env(tmp_path)
-    e.cs.scenario()                     # CALL: ended, with every planted secret in the caller's words
-    e.cs.start(CALL2)                   # CALL2: still live
+    e.cs.scenario()
+    e.cs.start(CALL2)
     return e
 
 
@@ -48,17 +48,15 @@ def object_block(name: str) -> str:
             return QUERIES[i:j]
 
 
-# ---- contract: what queries.ts parses --------------------------------------------------------------------------
 
 def test_list_row_keys_are_exactly_the_parser_keys(env):
     rows = env.sup.get("/api/reviews?state=all").json()["reviews"]
-    assert [r["call_id"] for r in rows] == [CALL]  # the live call is not reviewable
+    assert [r["call_id"] for r in rows] == [CALL]
     assert set(rows[0]) == keys_of(object_block("row")) == {"call_id", "caller_label", "line", "ended_at", "verdict", "flags", "review_state", "reviewed_by"}
     assert rows[0]["verdict"] == "ok" and rows[0]["flags"] == [] and rows[0]["review_state"] == "unreviewed" and rows[0]["reviewed_by"] is None
 
 
 def test_the_label_ends_as_the_call_id_ends(env):
-    # the wall and My calls name a call by its tail (and the demo narrates the last 4): the label is the id's last 8, not its first
     rows = env.sup.get("/api/reviews?state=all").json()["reviews"]
     assert rows[0]["caller_label"] == env.sup.get(f"/api/reviews/{CALL}").json()["caller_label"] == f"Call {CALL[-8:]}" == "Call 6d7e8f90"
 
@@ -95,11 +93,10 @@ def test_saved_keys_are_exactly_the_parser_keys(env):
 
 
 def test_the_score_body_keys_queries_sends_match_the_server(env):
-    assert "readonly expectedVersion: number" in QUERIES and "readonly score: Result; readonly comment: string" in QUERIES  # toSnake on the wire
+    assert "readonly expectedVersion: number" in QUERIES and "readonly score: Result; readonly comment: string" in QUERIES
     assert put(env.sup).status_code == 200
 
 
-# ---- roles --------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("who", ["sup"])
 def test_supervisor_can_read_and_score(env, who):
@@ -114,7 +111,6 @@ def test_an_agent_can_do_none_of_it(env):
     assert env.sup.get(f"/api/reviews/{CALL}").json()["version"] == 0
 
 
-# ---- masking ------------------------------------------------------------------------------------------------------
 
 def blob(*rs):
     return " ".join(r.text for r in rs)
@@ -127,23 +123,22 @@ def test_no_planted_secret_in_any_payload_and_text_is_masked_not_dropped(env):
     assert all(r.status_code == 200 for r in rs)
     text = blob(*rs)
     assert not [p for p in PLANTED if p in text]
-    assert rs[1].json()["transcript"][0]["text"]  # still there, masked
-    assert rs[3].json()["scorecard"][0]["comment"].startswith("caller said")  # the stored comment is the masked one
+    assert rs[1].json()["transcript"][0]["text"]
+    assert rs[3].json()["scorecard"][0]["comment"].startswith("caller said")
     assert not [p for p in PLANTED if p in json.dumps(env.audit.rows)]
-    with sqlite3.connect(env.app.state.ctx.users.path) as db:  # what is kept, not only what is shown
+    with sqlite3.connect(env.app.state.ctx.users.path) as db:
         kept = db.execute("SELECT scorecard FROM review_scores").fetchone()[0]
     assert not [p for p in PLANTED if p in kept] and "caller said" in kept
 
 
-# ---- score PUT ----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("body", [
-    {"expected_version": 0, "scores": [{"item": i, "score": "great", "comment": ""} for i in ITEMS]},                      # score outside the set
+    {"expected_version": 0, "scores": [{"item": i, "score": "great", "comment": ""} for i in ITEMS]},
     {"expected_version": 0, "scores": [{"item": i, "score": 3, "comment": ""} for i in ITEMS]},
-    {"expected_version": 0, "scores": scores()[:4]},                                                                       # item missing
-    {"expected_version": 0, "scores": scores()[:4] + [scores()[0]]},                                                      # item twice
-    {"expected_version": 0, "scores": scores()[:4] + [{"item": "rudeness", "score": "yes", "comment": ""}]},             # unknown item
-    {"expected_version": 0, "scores": scores("yes", "x" * 501)},                                                           # comment too long
+    {"expected_version": 0, "scores": scores()[:4]},
+    {"expected_version": 0, "scores": scores()[:4] + [scores()[0]]},
+    {"expected_version": 0, "scores": scores()[:4] + [{"item": "rudeness", "score": "yes", "comment": ""}]},
+    {"expected_version": 0, "scores": scores("yes", "x" * 501)},
     {"expected_version": -1, "scores": scores()},
     {"expected_version": "0", "scores": scores()},
     {"expected_version": 0, "scores": scores(), "extra": 1},
@@ -175,7 +170,7 @@ def test_a_stale_version_is_409_and_keeps_the_first_score(env):
 
 def test_score_is_audited_attempt_then_success_and_stale_refused(env):
     put(env.sup)
-    put(env.sup)  # stale
+    put(env.sup)
     rows = [(r["actor"], r["outcome"], r["reason"]) for r in env.audit.rows if r["action"] == "reviews.score"]
     assert rows == [(env.sup.id, "attempt", "ok"), (env.sup.id, "success", "ok"), (env.sup.id, "attempt", "ok"), (env.sup.id, "refused", "stale_base")]
 
@@ -209,12 +204,11 @@ def test_a_bad_state_filter_is_422(env):
     assert env.sup.get("/api/reviews?state=everything").status_code == 422
 
 
-# ---- separation of duties: a call you handled is scored by someone else -------------------------------
 
 def test_a_supervisor_who_handled_the_call_cannot_score_it_and_sees_why(env):
-    env.cs.calls[CALL]["handled_by"] = ["bob", "sam"]  # sam took it over once, then bob took it from sam
+    env.cs.calls[CALL]["handled_by"] = ["bob", "sam"]
     r = env.sup.get(f"/api/reviews/{CALL}")
-    assert "handled_by" not in r.text and '"sam"' not in r.text  # the list stays inside the console
+    assert "handled_by" not in r.text and '"sam"' not in r.text
     d = r.json()
     assert (d["can_score"], d["can_score_reason"]) == (False, "own_call")
     r = put(env.sup)
@@ -222,7 +216,7 @@ def test_a_supervisor_who_handled_the_call_cannot_score_it_and_sees_why(env):
     assert r.json()["error"]["message"] == "You handled this call, so someone else must score it."
     rows = [(x["outcome"], x["reason"]) for x in env.audit.rows if x["action"] == "reviews.score"]
     assert rows == [("refused", "own_call_score")]
-    assert env.sup.get(f"/api/reviews/{CALL}").json()["version"] == 0  # nothing stored
+    assert env.sup.get(f"/api/reviews/{CALL}").json()["version"] == 0
 
 
 def test_someone_who_did_not_handle_it_scores_as_before(env):
@@ -236,7 +230,7 @@ def test_a_missing_or_malformed_handler_list_fails_closed(env, bad):
         del env.cs.calls[CALL]["handled_by"]
     else:
         env.cs.calls[CALL]["handled_by"] = bad
-    r = put(env.sup)  # call-state did not say who handled it: the existing 503, no own-call row for someone who never handled it
+    r = put(env.sup)
     assert (r.status_code, r.json()["error"]["code"]) == (503, "dependency_down")
     assert "own_call_score" not in {x["reason"] for x in env.audit.rows} and env.sup.get(f"/api/reviews/{CALL}").json()["can_score"] is False
 

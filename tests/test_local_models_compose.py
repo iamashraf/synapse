@@ -36,12 +36,12 @@ def test_overlay_takes_every_model_service_off_egress_and_mounts_the_local_file(
     o = overlay()
     assert set(o) == {"model-relay", *MODEL_SERVICES}
     for name in MODEL_SERVICES:
-        assert o[name]["networks"] == {"!override": ["offline"]}, name  # replaced, not merged: compose unions a plain list
+        assert o[name]["networks"] == {"!override": ["offline"]}, name
         env = o[name]["environment"]
         assert env["SYNAPSE_MODEL_PROFILE"] == "local" and env["SYNAPSE_MODEL_RELAY"] == "model-relay", name
         assert "./providers.local.toml:/app/deploy/providers.local.toml:ro" in o[name]["volumes"], name
-        assert ".config/anthropic:" not in str(o[name]["volumes"]), name  # the login is never mounted
-    assert {"type": "tmpfs", "target": LOGIN} in o["agent"]["volumes"]  # replaces the base file's login mount by target
+        assert ".config/anthropic:" not in str(o[name]["volumes"]), name
+    assert {"type": "tmpfs", "target": LOGIN} in o["agent"]["volumes"]
     assert o["agent"]["environment"]["STT_URL"] == "http://model-relay:8711/v1"
 
 
@@ -49,10 +49,10 @@ def test_the_relay_forwards_only_ollama_chat_and_models_and_whisper():
     r = overlay()["model-relay"]
     assert r["networks"] == ["offline", "egress"] and r["command"] == ["python", "-m", "synapse.egress"]
     p = Policy.from_env(r["environment"])
-    assert p.connect == frozenset()  # no EGRESS_ALLOW: every CONNECT is denied
+    assert p.connect == frozenset()
     assert p.http_forwards == {11434: ("host.containers.internal", 11434)}
     assert p.routes == {("POST", "/v1/chat/completions"), ("GET", "/v1/models")}
-    assert not any(path.startswith("/api/") for _, path in p.routes)  # pull, delete, create, push: never
+    assert not any(path.startswith("/api/") for _, path in p.routes)
     assert p.forwards == {8711: ("host.containers.internal", 8711)}
     for k in ("read_only", "cap_drop", "security_opt"):
         assert k in r
@@ -117,6 +117,6 @@ def test_merged_render_has_no_egress_and_no_login_on_any_model_service(tmp_path,
         assert targets["/app/deploy/providers.local.toml"]["read_only"] is True, name
         env = svcs[name]["environment"]
         assert ("SYNAPSE_MODEL_PROFILE=local" in env) if isinstance(env, list) else env["SYNAPSE_MODEL_PROFILE"] == "local", name
-    assert next(v for v in svcs["agent"]["volumes"] if v["target"] == LOGIN)["type"] == "tmpfs"  # the login mount, replaced
+    assert next(v for v in svcs["agent"]["volumes"] if v["target"] == LOGIN)["type"] == "tmpfs"
     assert sorted(svcs["model-relay"]["networks"]) == ["egress", "offline"]
     assert "model-relay" in svcs["agent"]["depends_on"]

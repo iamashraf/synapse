@@ -10,7 +10,6 @@ from console_fixtures import CALL, CARD, PIN, SAY
 from synapse.console import calls_api, masking
 from synapse.console.masking import Masked, Safe, check_models, mask_text, mask_value, safe
 
-# the review's forms (fake values only)
 SPOKEN = ["my pin is 4 8 2 1", "pin 4-8-2-1", "my pin is four eight two one", "card 4929\u00a03847\u00a05566\u00a07788",
           "card 4929.3847.5566.7788", "card 4929-3847-5566-7788",
           "card four nine two nine three eight four seven five five six six seven seven eight eight", "last four 7788",
@@ -34,7 +33,7 @@ def test_mask_text_is_only_a_thin_wrapper_over_the_house_function():
     from synapse.guard import mask_display
     assert all(mask_text(t) == mask_display(t) for t in SPOKEN)
     src = open(masking.__file__).read()
-    assert "_PIN" not in src and "_CARD" not in src and "_TOKEN" not in src and "_CUST" not in src  # no second masking regex set
+    assert "_PIN" not in src and "_CARD" not in src and "_TOKEN" not in src and "_CUST" not in src
 
 
 @pytest.mark.parametrize("text", ["I lost my card", "step front", "room 12", "call me at 5", "lost_card", "unverified"])

@@ -13,7 +13,7 @@ LIVE = f"/api/calls/{CALL}/live"
 
 def setup(tmp_path, readers=()):
     env = calls_env(tmp_path)
-    poll(env)  # the first poll fixes the cursor "from now"
+    poll(env)
     env.cs.start(CALL)
     env.cs.calls[CALL]["live_readers"] = list(readers)
     env.cs.say(CALL, "agent", "your card ends 4417")
@@ -38,15 +38,15 @@ def test_a_supervisor_gets_the_snapshot_first_masked_and_audited_once_per_sessio
     rows = [x for x in env.audit.rows if x["call_id"] == CALL]
     assert [(x["action"], x["outcome"]) for x in rows] == [("calls.watch", "success")]
     frames(env, env.sup)
-    assert len([x for x in env.audit.rows if x["call_id"] == CALL]) == 1  # the same session and call: not audited again
+    assert len([x for x in env.audit.rows if x["call_id"] == CALL]) == 1
 
 
 def test_an_agent_is_denied_unless_the_call_is_offered_to_or_held_by_them(tmp_path):
     env = setup(tmp_path)
-    assert env.agent.get(LIVE).status_code == 404  # nobody: denied
+    assert env.agent.get(LIVE).status_code == 404
     env.cs.calls[CALL]["live_readers"] = ["bob"]
-    assert env.agent.get(LIVE).status_code == 404  # offered to another agent
-    assert env.agent.get(f"/api/calls/{CALL2}/live").status_code == 404  # no such call: the same answer
+    assert env.agent.get(LIVE).status_code == 404
+    assert env.agent.get(f"/api/calls/{CALL2}/live").status_code == 404
     assert env.agent.get("/api/calls/nothex/live").status_code == 404
     assert not [x for x in env.audit.rows if x["action"] in ("calls.read", "calls.watch") and x["outcome"] == "success"]
 
@@ -90,7 +90,7 @@ def test_partials_reach_the_followed_call_only_and_never_the_firehose(tmp_path):
         asyncio.run(hub.poll_once())
         env.cs.say(CALL, "agent", "and the fee is waived")
         asyncio.run(hub.poll_once())
-        time.sleep(0.6)  # the stream drains on its next tick
+        time.sleep(0.6)
         env.app.state.ctx.sessions.destroy_user(env.sup.id)
 
     threading.Timer(0.3, emit).start()
@@ -109,7 +109,7 @@ def test_an_agent_who_loses_the_call_gets_revoked_and_the_stream_ends(tmp_path):
     env = setup(tmp_path, readers=["ann"])
 
     def lose():
-        env.cs.calls[CALL]["live_readers"] = ["bob"]  # declined or rang out: offered to someone else now
+        env.cs.calls[CALL]["live_readers"] = ["bob"]
         env.cs.emit("escalation", CALL, qid="cards", state="offered", priority="normal", trigger="caller_asked")
         asyncio.run(env.app.state.hub.poll_once())
 

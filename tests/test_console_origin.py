@@ -22,7 +22,7 @@ def test_foreign_origin_or_cross_site_is_refused_as_csrf_invalid(tmp_path, metho
     r = c.request(method, path, json=body, headers={**c.h, **bad})
     assert r.status_code == 403 and r.json()["error"]["code"] == "csrf_invalid"
     assert env.audit.rows[-1]["reason"] == "csrf_invalid"
-    assert c.get("/api/me").status_code == 200  # nothing happened to the session
+    assert c.get("/api/me").status_code == 200
 
 
 def test_the_right_origin_and_same_origin_pass_the_check(tmp_path):

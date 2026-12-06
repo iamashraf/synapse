@@ -75,7 +75,7 @@ def test_wrong_outer_tag(pem):
 
 def test_wrong_inner_tag_serial(pem):
     der = x509.load_pem_x509_certificate(pem).public_bytes(serialization.Encoding.DER)
-    i = der.index(b"\xa0\x03\x02\x01\x02") + 5  # the serial INTEGER follows the [0] version
+    i = der.index(b"\xa0\x03\x02\x01\x02") + 5
     bad = bytearray(der)
     bad[i] = 0x04
     with pytest.raises(ValueError):

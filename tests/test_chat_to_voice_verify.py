@@ -46,7 +46,7 @@ class VoiceRig(Rig):
         self.deps.publish_expect = publish
         self.voice_steps = []
 
-        async def steps(deps, *, strong, voice=True):  # stands in for the LiveKit task group: records what would run
+        async def steps(deps, *, strong, voice=True):
             self.voice_steps.append({"strong": strong, "voice": voice})
         self.mp.setattr(verify_mod, "build_verification", steps)
         if run:
@@ -90,18 +90,18 @@ async def test_a_switch_mid_check_stops_the_typed_check_and_runs_the_voice_steps
     s = Session()
     switch_to_voice(s, r.deps, SWITCH)
     assert r.deps.chat_gate is None and r.deps.channel == "chat+voice" and s.audio == [True, True]
-    result = await asyncio.wait_for(r.task, 5)  # the typed check no longer waits out its 360 s
-    assert r.voice_steps == [{"strong": True, "voice": True}]  # voiceprint first, then the spoken date of birth
-    assert r.tier() == "unverified"  # the half-done chat check (an ID, no date, no code) earned nothing
-    assert result == verify_mod._NOT_VERIFIED_VOICE and r.expects == ["pin"]  # the steps failed here: the keypad is the fallback
-    assert "chat_expect" not in r.app.state.calls[r.cid]  # the private chat field is closed on the page
+    result = await asyncio.wait_for(r.task, 5)
+    assert r.voice_steps == [{"strong": True, "voice": True}]
+    assert r.tier() == "unverified"
+    assert result == verify_mod._NOT_VERIFIED_VOICE and r.expects == ["pin"]
+    assert "chat_expect" not in r.app.state.calls[r.cid]
 
 
 @voice_rig
 async def test_a_switch_before_any_check_runs_the_voice_steps_and_never_asks_in_the_chat(r):
     await r.start(run=False)
     switch_to_voice(Session(), r.deps, SWITCH)
-    assert await asyncio.wait_for(verify_mod.run_verification(r.deps, "strong"), 5) == verify_mod._NOT_VERIFIED_VOICE  # bounded: a kept gate would wait 360 s
+    assert await asyncio.wait_for(verify_mod.run_verification(r.deps, "strong"), 5) == verify_mod._NOT_VERIFIED_VOICE
     assert r.voice_steps == [{"strong": True, "voice": True}]
     assert ("agent", V.ASK_ID) not in r.posts and r.tier() == "unverified"
 
@@ -114,21 +114,20 @@ async def test_a_tier_earned_in_the_chat_stays_and_the_switch_never_raises_one(r
     await r.type(DOB_TEXT)
     await r.asked(V.ASK_CODE)
     await r.type(r.code())
-    assert await r.task == "verified: strong_verified"  # ID, date of birth and the one-time code: strong
+    assert await r.task == "verified: strong_verified"
     switch_to_voice(Session(), r.deps, SWITCH)
     assert r.tier() == "strong_verified" and r.deps.chat_gate is None
     assert await verify_mod.run_verification(r.deps, "strong") == "verified: strong_verified"
-    assert r.voice_steps == []  # met already: no step runs, as for any call (test_verify_flow)
+    assert r.voice_steps == []
 
 
 @voice_rig
 async def test_a_refused_switch_leaves_the_typed_check_running(r):
     await r.start()
-    switch_to_voice(Session(), r.deps, '{"channel":"voice"}')  # not chat -> chat+voice: ignored
+    switch_to_voice(Session(), r.deps, '{"channel":"voice"}')
     assert r.deps.chat_gate is r.gate and r.gate.step == "id" and not r.task.done()
 
 
-# --- a stopped gate stays stopped: the races of a switch while a call-state request is on its way -------------------------------------------------
 
 def paused(r, name, when=lambda *a: True):
     """Wraps one client method so the call waits on `go` once it is entered; returns (entered, go)."""
@@ -177,8 +176,8 @@ async def test_a_switch_while_the_code_is_being_sent_never_asks_for_it_or_opens_
     await typing
     await asyncio.wait_for(r.task, 5)
     assert not asked_after(r, n, V.ASK_CODE) and r.gate.step is None
-    assert "chat_expect" not in r.app.state.calls[r.cid]  # the private field stays closed: nothing can be typed as a code
-    assert (await r.type(r.code())).status_code == 422 and r.tier() == "unverified"  # the late code is a plain number: refused, no tier
+    assert "chat_expect" not in r.app.state.calls[r.cid]
+    assert (await r.type(r.code())).status_code == 422 and r.tier() == "unverified"
 
 
 @voice_rig
@@ -221,23 +220,23 @@ async def test_a_typed_secret_that_lands_after_the_switch_reaches_no_gate(r):
     await r.type("my id is C1001")
     await r.asked(V.ASK_DOB)
     stored = await r.http.post(f"/calls/{r.cid}/messages", json={"text": DOB_TEXT}, headers={"X-Keypad-Token": r.call["keypad_token"]})
-    assert stored.status_code < 300  # the row was taken while the field was open; the reader sees it only after the switch
+    assert stored.status_code < 300
     n = len(r.posts)
     switch_to_voice(Session(), r.deps, SWITCH)
     await asyncio.wait_for(r.task, 5)
     for ev in await r.client.chat_inbound(r.reader.cursor, 1):
-        await r.reader.handle(ev)  # NoSession: a model turn would raise
-    assert r.posts[n:] == []  # no placeholder from the gate, no prompt, no model line
-    assert r.app.state.otp_outbox.get(r.cid) is None and r.tier() == "unverified"  # no code was sent for it
+        await r.reader.handle(ev)
+    assert r.posts[n:] == []
+    assert r.app.state.otp_outbox.get(r.cid) is None and r.tier() == "unverified"
 
 
 @voice_rig
 async def test_a_tier_earned_while_the_switch_lands_skips_the_voice_steps(r):
     await r.start()
-    r.app.state.calls[r.cid]["record"].tier = "strong_verified"  # the page's own form verified the call while the chat check waited
+    r.app.state.calls[r.cid]["record"].tier = "strong_verified"
     switch_to_voice(Session(), r.deps, SWITCH)
     assert await asyncio.wait_for(r.task, 5) == "verified: strong_verified"
-    assert r.voice_steps == []  # the tier is read again after the gate stops: no voice question for a verified caller
+    assert r.voice_steps == []
 
 
 @voice_rig
@@ -251,9 +250,9 @@ async def test_the_voice_leg_withdraws_a_code_sent_in_the_chat(r):
     code = r.code()
     assert code
     assert (await voice_leg(r)).status_code == 200
-    assert r.app.state.otp_outbox.get(r.cid) is None  # the demo phone stops showing it
+    assert r.app.state.otp_outbox.get(r.cid) is None
     live = r.app.state.bank.execute("SELECT COUNT(*) FROM otp WHERE call_id=? AND used=0", (r.cid,)).fetchone()[0]
-    assert live == 0  # no route can consume it any more, whoever holds it
+    assert live == 0
 
 
 @voice_rig
@@ -263,7 +262,7 @@ async def test_a_refusal_that_lands_after_the_switch_posts_no_line(r):
     await r.asked(V.ASK_DOB)
     entered, go = asyncio.Event(), asyncio.Event()
 
-    async def refused(*a):  # call-state answers after the switch: this date is locked
+    async def refused(*a):
         entered.set()
         await go.wait()
         return {"refused": "locked"}
@@ -275,7 +274,7 @@ async def test_a_refusal_that_lands_after_the_switch_posts_no_line(r):
     go.set()
     await typing
     await asyncio.wait_for(r.task, 5)
-    assert r.posts[n:] == []  # no "Sorry, I can't check" in a call that has moved on
+    assert r.posts[n:] == []
 
 
 @voice_rig
@@ -283,7 +282,7 @@ async def test_a_code_check_refused_by_call_state_after_the_voice_leg_posts_no_l
     """The real order: the code check is on its way, call-state takes the voice leg, the worker switches; call-state then
     refuses the check (409 caller not joined: a chat+voice call needs a joined caller) and the client raises."""
     leg_ok(r)
-    r.mp.setattr(verify_mod, "JOIN_WAIT", 0.3)  # the caller never joins here: the re-read gives up fast
+    r.mp.setattr(verify_mod, "JOIN_WAIT", 0.3)
     await r.start()
     await r.type("my id is C1001")
     await r.asked(V.ASK_DOB)
@@ -299,14 +298,14 @@ async def test_a_code_check_refused_by_call_state_after_the_voice_leg_posts_no_l
     go.set()
     await typing
     await asyncio.wait_for(r.task, 5)
-    assert r.posts[n:] == [] and r.tier() == "unverified"  # no "Sorry, I can't check" in a call that has moved on
+    assert r.posts[n:] == [] and r.tier() == "unverified"
 
 
 @voice_rig
 async def test_a_gate_stopped_before_it_runs_returns_at_once_and_asks_nothing(r):
     await r.start(run=False)
     switch_to_voice(Session(), r.deps, SWITCH)
-    await asyncio.wait_for(r.gate.run(), 5)  # never waits out its 360 s
+    await asyncio.wait_for(r.gate.run(), 5)
     assert ("agent", V.ASK_ID) not in r.posts and r.gate.step is None and "chat_expect" not in r.app.state.calls[r.cid]
 
 
@@ -315,18 +314,17 @@ async def test_a_switch_while_a_date_re_ask_is_on_its_way_leaves_no_ask_open(r):
     await r.start()
     await r.type("my id is C1001")
     await r.asked(V.ASK_DOB)
-    entered, go = paused(r, "chat_expect", when=lambda kind: kind == "dob")  # the re-ask after an unreadable date
+    entered, go = paused(r, "chat_expect", when=lambda kind: kind == "dob")
     typing = asyncio.create_task(r.type("sometime in spring"))
     await asyncio.wait_for(entered.wait(), 5)
     switch_to_voice(Session(), r.deps, SWITCH)
-    await asyncio.wait_for(r.task, 5)  # run() closes the field first
+    await asyncio.wait_for(r.task, 5)
     go.set()
-    await typing  # then the re-ask lands
+    await typing
     await asyncio.sleep(0.05)
     assert "chat_expect" not in r.app.state.calls[r.cid] and r.gate.step is None
 
 
-# --- production order: call-state takes the voice leg, the worker switches, then the caller joins -------------------------------------------------
 
 @voice_rig
 async def test_in_production_order_the_voice_steps_run_once_the_caller_joins(r):
@@ -334,13 +332,13 @@ async def test_in_production_order_the_voice_steps_run_once_the_caller_joins(r):
     await r.start()
     await r.type("my id is C1001")
     await r.asked(V.ASK_DOB)
-    assert (await voice_leg(r)).status_code == 200  # call-state: chat+voice, no caller bound yet
+    assert (await voice_leg(r)).status_code == 200
     switch_to_voice(Session(), r.deps, SWITCH)
     await asyncio.sleep(0.3)
-    assert not r.task.done() and r.voice_steps == []  # waiting for the caller, not falling to the keypad
+    assert not r.task.done() and r.voice_steps == []
     await join(r)
-    assert await asyncio.wait_for(r.task, 5) == verify_mod._NOT_VERIFIED_VOICE  # the stand-in steps verify nobody
-    assert r.voice_steps == [{"strong": True, "voice": True}]  # the voiceprint step ran, after the join
+    assert await asyncio.wait_for(r.task, 5) == verify_mod._NOT_VERIFIED_VOICE
+    assert r.voice_steps == [{"strong": True, "voice": True}]
     assert r.tier() == "unverified" and r.expects == ["pin"]
 
 
@@ -365,20 +363,20 @@ async def test_a_caller_who_never_joins_gets_the_keypad_within_the_bound_and_no_
     assert (await voice_leg(r)).status_code == 200
     switch_to_voice(Session(), r.deps, SWITCH)
     t0 = asyncio.get_running_loop().time()
-    assert await asyncio.wait_for(r.task, 5) == verify_mod._NOT_VERIFIED_VOICE  # fails closed: the keypad
-    assert asyncio.get_running_loop().time() - t0 < 3  # no hang past the bound
+    assert await asyncio.wait_for(r.task, 5) == verify_mod._NOT_VERIFIED_VOICE
+    assert asyncio.get_running_loop().time() - t0 < 3
     assert r.voice_steps == [] and r.tier() == "unverified"
 
 
 
-@pytest.mark.parametrize("chat_seconds", [0.2, 0.8])  # 0.8 > JOIN_WAIT: the bound starts at the first "caller not joined", not at the check's start
+@pytest.mark.parametrize("chat_seconds", [0.2, 0.8])
 def test_the_join_bound_starts_when_the_caller_is_first_missing(tmp_path, monkeypatch, caplog, chat_seconds):
     @voice_rig
     async def body(r):
         leg_ok(r)
         r.mp.setattr(verify_mod, "JOIN_WAIT", 0.5)
         await r.start()
-        await asyncio.sleep(chat_seconds)  # the caller spends a while in the chat check first
+        await asyncio.sleep(chat_seconds)
         assert (await voice_leg(r)).status_code == 200
         switch_to_voice(Session(), r.deps, SWITCH)
         await asyncio.sleep(0.1)
@@ -388,7 +386,6 @@ def test_the_join_bound_starts_when_the_caller_is_first_missing(tmp_path, monkey
     body(tmp_path, monkeypatch, caplog)
 
 
-# --- the wait itself, against a stand-in call-state: bounded polling, only the one refusal, only on chat+voice, and the end of the call ------------
 
 class NotJoined:
     """get_record answers call-state's 409 "caller not joined" (or `status`/`detail`) every time and counts the reads."""
@@ -425,7 +422,7 @@ def test_the_wait_polls_at_most_about_once_a_second(monkeypatch):
     assert asyncio.run(verify_mod.run_verification(d, "strong")) == verify_mod._NOT_VERIFIED_VOICE
     took = time.monotonic() - t0
     assert 2.5 < took < 5 and steps == []
-    assert client.reads <= 3 + 5  # a 0.25 s start doubling to 1 s: one call-state audit row per read, about one a second (no hot spin)
+    assert client.reads <= 3 + 5
 
 
 @pytest.mark.parametrize("status,detail", [(500, "boom"), (409, "reverify-other"), (403, "refused")])
@@ -434,7 +431,7 @@ def test_any_other_refusal_ends_the_wait_at_once(monkeypatch, status, detail):
     d, steps, _ = waiting_deps(monkeypatch, client, wait=3.0)
     t0 = time.monotonic()
     asyncio.run(verify_mod.run_verification(d, "strong"))
-    assert time.monotonic() - t0 < 1 and client.reads <= 2  # the first read, and the final one
+    assert time.monotonic() - t0 < 1 and client.reads <= 2
 
 
 def test_a_voice_call_never_waits_for_a_join(monkeypatch):
@@ -442,7 +439,7 @@ def test_a_voice_call_never_waits_for_a_join(monkeypatch):
     d, _, _ = waiting_deps(monkeypatch, client, channel="voice", wait=3.0)
     t0 = time.monotonic()
     asyncio.run(verify_mod.run_verification(d, "strong"))
-    assert time.monotonic() - t0 < 1  # a voice call's caller is joined before any step: a 409 there is not a wait
+    assert time.monotonic() - t0 < 1
 
 
 def test_the_wait_ends_with_the_call_and_publishes_nothing(monkeypatch):
@@ -453,12 +450,12 @@ def test_the_wait_ends_with_the_call_and_publishes_nothing(monkeypatch):
         task = asyncio.create_task(verify_mod.run_verification(d, "strong"))
         await asyncio.sleep(0.4)
         reads, t = client.reads, time.monotonic()
-        d.ended.set()  # the job shuts down or the room disconnects (agent.py)
+        d.ended.set()
         await asyncio.wait_for(task, 2)
         return client.reads - reads, time.monotonic() - t
     extra, took = asyncio.run(go())
-    assert took < 0.5 and extra <= 2  # stops at once: no more polling of an ended call
-    assert steps == [] and published == []  # no keypad ask to a call that is over
+    assert took < 0.5 and extra <= 2
+    assert steps == [] and published == []
 
 
 def test_the_room_disconnect_and_the_job_shutdown_mark_the_call_ended(monkeypatch):

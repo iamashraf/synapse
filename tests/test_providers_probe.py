@@ -59,7 +59,7 @@ def test_probe_detects_a_server_that_cuts_the_context(tmp_path):
 def test_probe_does_not_test_what_is_not_declared(tmp_path):
     with FakeOpenAI(supports_tools=False) as srv:
         rec = run_probe("loc", providers(srv, tmp_path, streaming=True), root=tmp_path)
-        assert [r.get("tools") for r in srv.requests] == [None]  # one streaming request, no tools offered
+        assert [r.get("tools") for r in srv.requests] == [None]
     assert rec.passed
     assert rec.checks == {"streaming": True, "tools": None, "forced_tool": None, "usage": None, "context_window": None,
                           "server_identity": True}
@@ -73,7 +73,7 @@ def test_probe_fails_server_identity_when_the_model_is_not_listed(tmp_path):
 
 def test_probe_fails_usage_when_the_server_reports_none(tmp_path):
     from fake_openai_server import NoUsage
-    with FakeOpenAI([NoUsage(Text("hi"))]) as srv:  # the first chat request is the usage check
+    with FakeOpenAI([NoUsage(Text("hi"))]) as srv:
         rec = run_probe("loc", providers(srv, tmp_path, usage="exact"), root=tmp_path)
     assert rec.checks["usage"] is False and not rec.passed
 
@@ -90,7 +90,7 @@ def test_probe_record_goes_stale_when_the_entry_changes(tmp_path):
 
 def test_probe_record_makes_the_start_up_check_pass_for_tools(tmp_path):
     with FakeOpenAI() as srv:
-        p = providers(srv, tmp_path, **FULL)  # the default entry is loc, so voice and eval.judge resolve to it
+        p = providers(srv, tmp_path, **FULL)
         assert "has not been probed" in p.startup_check(["voice"]).reasons("voice")[0]
         run_probe("loc", p, root=tmp_path)
         assert p.startup_check(["voice", "eval.judge"]).failed() == {}

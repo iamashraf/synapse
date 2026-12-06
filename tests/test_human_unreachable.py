@@ -35,13 +35,13 @@ class Client:
     async def escalate(self, trigger, reason, attachment=None):
         if self.boom == "down":
             raise httpx.ConnectError("call-state down")
-        if self.boom:  # the flag off: call-state has no route (404)
+        if self.boom:
             req = httpx.Request("POST", "http://cs/escalate")
             raise httpx.HTTPStatusError("no route", request=req, response=httpx.Response(404, request=req))
         return self.answer
 
     async def directives(self, after, wait, mode=None):
-        await asyncio.sleep(0.01)  # a real poll yields
+        await asyncio.sleep(0.01)
         if self.polled is None:
             raise RuntimeError("down")
         return self.polled
@@ -83,7 +83,7 @@ def test_flag_off_no_route_says_goodbye_and_ends_by_the_bye_edge():
 
 
 def test_call_state_unreachable_on_a_person_only_step_hands_over_and_never_ends():
-    """Owner rule: call-state down is a fault, not "nobody can come". The fault line, a bounded retry, and no bye edge."""
+    """Call-state down is a fault, not "nobody can come". The fault line, a bounded retry, and no bye edge."""
     async def go():
         ctx, said, engine = setup(boom="down")
         engine.halt = lambda: None
@@ -132,7 +132,7 @@ def test_a_step_with_tools_keeps_the_old_line_and_the_call_goes_on(make):
     assert GOODBYE not in said and said and engine.delivered == []
 
 
-CAPPED = {"eid": None, "state": "refused", "mode": "active", "directives": [{"seq": 1, "key": "escalation_limit"}]}  # call-state's cap answer
+CAPPED = {"eid": None, "state": "refused", "mode": "active", "directives": [{"seq": 1, "key": "escalation_limit"}]}
 
 
 @pytest.mark.parametrize("step,line", [(WITH_TOOLS, escalation_line("escalation_limit")), (HUMAN_ONLY, GOODBYE)])

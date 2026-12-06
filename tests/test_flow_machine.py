@@ -42,7 +42,7 @@ def test_apply_resets_turns_and_deadline():
     pos = apply(DOC, pos, "handoff_lost_card", 10.0)
     freeze = apply(DOC, pos, "confirm_request_freeze", 20.0)
     assert pos.turns == 0 and pos.deadline_at == 10.0 + 1800
-    assert freeze.deadline_at == 20.0 + 120  # the confirm step's own timeout
+    assert freeze.deadline_at == 20.0 + 120
     assert not apply(DOC, dataclasses.replace(freeze, effects_done=True), "yes", 30.0).effects_done
 
 

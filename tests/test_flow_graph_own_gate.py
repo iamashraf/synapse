@@ -32,6 +32,6 @@ def test_the_graph_offers_the_model_no_tool_and_refuses_the_call_at_an_action_or
     tc = FunctionToolCall(name=tool, arguments='{"card": "card-1"}', call_id="c1")
     inner = Scripted([chunk(delta=ChoiceDelta(tool_calls=[tc]))])
     out = asyncio.run(collect(graph_llm(inner, step), offered_tools()))
-    assert inner.offered == [[]]  # the graph's filter bound nothing, though the session offered all five
-    assert [c.delta.tool_calls[0].name for c in out] == [STEP_REFUSED_TOOL]  # and a call that came anyway never reaches the session
+    assert inner.offered == [[]]
+    assert [c.delta.tool_calls[0].name for c in out] == [STEP_REFUSED_TOOL]
     assert tool not in str(out[0].delta.tool_calls[0].arguments)

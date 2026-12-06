@@ -15,7 +15,7 @@ from synapse.prompts.states import record_measurement, token_input_sha256
 
 FIXTURE_PROMPTS = Path(__file__).parent / "fixtures" / "prompts"
 AT = "2026-01-01T00:00:00Z"
-SEED_TOKENS = {"front_door": 800, "lost_card": 1200}  # fake counts, recorded below the way a person would record them
+SEED_TOKENS = {"front_door": 800, "lost_card": 1200}
 
 
 def build_fixture_registry(root: Path) -> Path:
@@ -27,7 +27,7 @@ def build_fixture_registry(root: Path) -> Path:
         agents[agent] = {"versions": {"v001": entry.model_dump()},
                          "transitions": [Transition(version="v001", from_state=None, to_state="active", at=AT,
                                                     reason="seed: fixture").model_dump()]}
-    Registry.model_validate({"agents": agents})  # the shape the code accepts
+    Registry.model_validate({"agents": agents})
     (root / "registry.json").write_text(json.dumps({"agents": agents}, indent=2))
     for agent, count in SEED_TOKENS.items():
         record_measurement(agent, "v001", token_count=count, root=root,

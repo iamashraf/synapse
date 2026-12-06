@@ -72,14 +72,14 @@ def test_docx_headings_and_self_describing_rows(tmp_path):
     assert text.startswith("# Fees policy") and "\n\n## Cards\n\n" in text and "\n\n### Late fees\n\n" in text
     assert "Fee: Late payment | Amount: 12 GBP | Waived for: Premier" in text
     assert "Fee: Card replacement | Amount: 5 GBP | Waived for: Everyone" in text
-    assert "Fee | Amount | Waived for" not in text   # header only repeats inside rows
+    assert "Fee | Amount | Waived for" not in text
 
 
 def test_pdf_table_rows(tmp_path):
     text = parse(make_pdf(tmp_path / "fees.pdf"))
     assert "Fee: Late payment | Amount: 12 GBP | Waived for: Premier" in text
     assert "Fee: Card replacement | Amount: 5 GBP | Waived for: Everyone" in text
-    assert text.startswith("# fees\n")   # no heading markup in a PDF: the file name is the title
+    assert text.startswith("# fees\n")
 
 
 def test_md_and_txt_pass_through(tmp_path):
@@ -107,7 +107,7 @@ def test_corrupt_or_encrypted_writes_nothing_and_audits(tmp_path, name, maker):
     with pytest.raises(IngestRefused) as e:
         run(src, tmp_path, chain)
     assert e.value.reason in ("corrupt", "encrypted")
-    assert list((tmp_path / "docs").iterdir()) == []   # not even a temp file
+    assert list((tmp_path / "docs").iterdir()) == []
     assert [(x.decision, x.reason) for x in chain.events] == [("error", e.value.reason)]
 
 
@@ -148,8 +148,8 @@ def test_page_cap(tmp_path, monkeypatch):
 
 def test_zip_bomb_and_entities(tmp_path, monkeypatch):
     bomb = make_docx(tmp_path / "bomb.docx", extra={"word/junk.bin": b"\0" * 5_000_000})
-    assert bomb.stat().st_size < 100_000                      # small on disk
-    monkeypatch.setattr(docparse, "MAX_UNZIPPED", 1_000_000)  # large when unpacked
+    assert bomb.stat().st_size < 100_000
+    monkeypatch.setattr(docparse, "MAX_UNZIPPED", 1_000_000)
     with pytest.raises(IngestRefused) as e:
         parse(bomb)
     assert e.value.reason == "archive too large"
@@ -192,9 +192,9 @@ def test_loader_rejection_leaves_no_temp_file(tmp_path):
 
 def _flip_method(path: Path) -> None:
     b = bytearray(path.read_bytes())
-    b[8:10] = (99).to_bytes(2, "little")                                  # local header
+    b[8:10] = (99).to_bytes(2, "little")
     c = b.rindex(b"PK\x01\x02")
-    b[c + 10:c + 12] = (99).to_bytes(2, "little")                         # central directory
+    b[c + 10:c + 12] = (99).to_bytes(2, "little")
     path.write_bytes(b)
 
 
@@ -258,8 +258,6 @@ def _write(p: Path) -> Path:
     return p
 
 
-# --- docparse-r3: c0's SHOULDs ---
-
 def test_utf16_doctype_is_refused(tmp_path):
     xml = (f'<!DOCTYPE x [<!ENTITY a "BOOM">]><w:document {W}><w:body><w:p><w:r><w:t>a&a;</w:t></w:r></w:p></w:body></w:document>').encode("utf-16")
     bad = make_docx(tmp_path / "u16.docx")
@@ -288,7 +286,6 @@ def test_audit_sha_is_of_the_bytes_that_were_parsed(tmp_path, monkeypatch):
     src = tmp_path / "fees.md"
     orig = b"# Fees\n\nORIGINAL\n"
     src.write_bytes(orig)
-    # the swap lands after the read, before the parse would have re-read the file
     monkeypatch.setattr(docparse.passages, "check_name", lambda p: src.write_bytes(b"# Fees\n\nTAMPERED\n"))
     chain = Chain()
     dest, _ = run(src, tmp_path, chain)

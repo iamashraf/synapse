@@ -37,12 +37,12 @@ def test_erasure_end_to_end_success(tmp_path, env_strong, mem):  # noqa: F811
     assert mem.rows() != []
     r = s.post("/api/admin/erasure", json=BODY, headers=s.h)
     assert r.status_code == 200 and r.json() == {"done": True, "remaining": [], "customer": "C**01"}
-    assert mem.rows() == []  # the memory service really deleted
+    assert mem.rows() == []
     assert [(x["outcome"], x["reason"]) for x in rows()] == [("attempt", "ok"), ("success", "forgotten")]
 
 
 def test_erasure_end_to_end_memory_failure_is_not_success(tmp_path, env_strong, mem):  # noqa: F811
-    mem.down = 2  # both tries fail
+    mem.down = 2
     s, rows = console(tmp_path, env_strong.app)
     r = s.post("/api/admin/erasure", json=BODY, headers=s.h)
     assert r.status_code == 200 and r.json() == {"done": False, "remaining": ["memory"], "customer": "C**01"}

@@ -17,7 +17,7 @@ V2 = f"{A}/lost_card/versions/v002"
 @pytest.fixture
 def env(tmp_path):
     e = calls_env(tmp_path)
-    candidate(e.prompts)  # lost_card v002, a candidate of v001
+    candidate(e.prompts)
     return e
 
 
@@ -55,7 +55,7 @@ def test_reads_list_versions_with_state_gate_and_evidence(env):
     assert (v2["version"], v2["state"], v2["parent"], v2["promote"], v2["gate"]["decision"]) == ("v002", "candidate", "v001", {"ok": True, "reason": None}, "promote")
     assert v1["evidence"]["calls"] == 3 and v1["evidence"]["examples"][0]["call_id"] == CALL and v1["models_passed"]
     assert d["health"] == "ok" and d["rollback"]["ok"] is False and v2["evidence"] is None
-    assert env.agent.get(A).status_code == 403  # agents never see it
+    assert env.agent.get(A).status_code == 403
 
 
 def test_the_version_view_carries_the_parent_run_beside_the_candidate_run(env):
@@ -65,14 +65,14 @@ def test_the_version_view_carries_the_parent_run_beside_the_candidate_run(env):
                 root=env.prompts)
     v2 = env.sup.get(f"{A}/lost_card").json()["versions"][0]
     assert (v2["gate"]["parent_checks"], v2["gate"]["cases"], v2["gate"]["parent_cases"]) == (
-        "pass", cases, [{"id": "01", "outcome": "soft_fail", "tokens": 11}])  # no reply text is stored or served
+        "pass", cases, [{"id": "01", "outcome": "soft_fail", "tokens": 11}])
 
 
 def test_promote_is_disabled_without_recorded_gate_and_says_why(env):
     v2 = env.admin.get(f"{A}/lost_card").json()["versions"][0]
     assert v2["promote"]["ok"] is False and "no recorded gate" in v2["promote"]["reason"]
     r = env.admin.post(f"{V2}/promote", json={"reason": "ready"}, headers={**env.admin.h, **ifm(env)})
-    assert r.status_code == 409 and r.json()["error"]["code"] == "gate_refused"  # refused before any password is asked
+    assert r.status_code == 409 and r.json()["error"]["code"] == "gate_refused"
     assert state(env, "v002") == "candidate"
 
 
@@ -84,7 +84,7 @@ def test_promote_needs_step_up_for_this_request_then_releases_and_audits(env):
     assert (state(env, "v002"), state(env, "v001")) == ("active", "retired")
     t = load_registry(env.prompts).agents["lost_card"].transitions
     assert any(x.version == "v002" and x.to_state == "active" and x.reason.startswith("console release by adm-") for x in t)
-    assert "4929" not in (env.prompts / "registry.json").read_text()  # the reason is masked
+    assert "4929" not in (env.prompts / "registry.json").read_text()
     rel = env.admin.get(f"{A}/lost_card").json()
     assert rel["releases"][0]["action"] == "promote" and rel["releases"][0]["to_version"] == "v002" and rel["pending_rollout"] is None
     assert ("prompts.promote", "success", "ok", "admin") in [(x["action"], x["outcome"], x["reason"], x.get("role")) for x in env.audit.rows]
@@ -114,7 +114,7 @@ def test_safety_critical_needs_a_second_distinct_admin(env, monkeypatch):
     body = {"reason": "tighten refusal wording"}
     r = stepped(env, env.admin, f"{V2}/promote", body, ifm(env))
     assert r.status_code == 202 and r.json()["status"] == "awaiting_approval" and state(env, "v002") == "candidate"
-    assert stepped(env, env.admin, f"{V2}/promote", body, ifm(env)).status_code == 202  # the same admin again: still waiting
+    assert stepped(env, env.admin, f"{V2}/promote", body, ifm(env)).status_code == 202
     v2 = env.admin.get(f"{A}/lost_card").json()["versions"][0]
     assert v2["approval"]["needed"] and v2["approval"]["mine"] and len(v2["approval"]["requested_by"]) == 1
     env.app.state.ctx.users.add_user("bob", PW, "admin")
@@ -131,7 +131,7 @@ def test_supervisor_releases_alone_with_a_step_up(env):
 
 
 def test_rollback_retires_by_default_and_needs_step_up_only(env, monkeypatch):
-    monkeypatch.setattr(prompts_api, "safety_critical", lambda agent, v, first=False: True)  # still no second person for a rollback
+    monkeypatch.setattr(prompts_api, "safety_critical", lambda agent, v, first=False: True)
     gated(env)
     from synapse.prompts.states import change_state
     change_state("lost_card", "v002", "active", "test", gate=gate_for(env.prompts), root=env.prompts)
@@ -184,10 +184,8 @@ def test_safety_critical_rule(tmp_path, monkeypatch):
 
     def sc(agent, first=False, **kw):
         return prompts_api.safety_critical(agent, VersionEntry(**base, **kw), first=first)
-    # the shipped table: nobody needs a second person, whatever the prompt (owner, 2026-11-29)
     assert not sc("citation_guard") and not sc("lost_card", frozen_change="x") and not sc("guardrail", frozen_change="x")
     assert not any(sc(o) for o in ("sentiment", "guardrail", "quality", "supervisor")) and not sc("brand_new", first=True)
-    # the table is the owner's lever; a missing key or an unreadable file is two-person
     table = tmp_path / "risk.json"
     monkeypatch.setattr(prompts_api, "RISK_TABLE_PATH", table)
     table.write_text(json.dumps({"observer": "R1", "guard_or_citation": "R0", "frozen_change": "R1", "new_agent": "R0"}))

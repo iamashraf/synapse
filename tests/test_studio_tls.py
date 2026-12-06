@@ -65,6 +65,6 @@ def test_only_the_owner_cli_certificate_reaches_cosign(live):
             return c.post(f"https://127.0.0.1:{port}/internal/studio/v1/cosign", json=body,
                           extensions={"sni_hostname": "studio"})
     r = post("owner-cli-client")
-    assert r.status_code == 404 and r.json()["error"]["code"] == "not_found", r.text  # past the policy, into the store
+    assert r.status_code == 404 and r.json()["error"]["code"] == "not_found", r.text
     for client in ("studio-assistant-client", "console-client", "staff-gateway-client"):
         assert post(client).status_code == 403, client

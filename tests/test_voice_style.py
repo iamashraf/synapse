@@ -6,7 +6,7 @@ def test_counts_fillers_acks_and_sentence_length():
     assert m["replies"] == 3
     assert m["fillers_per_reply"] == round(1 / 3, 2)
     assert m["ack_rate"] == round(2 / 3, 2) and m["ack_kinds"] == {"sure": 1, "okay": 1}
-    assert m["words_per_sentence"] == round((5 + 1 + 4 + 4) / 4, 1)  # the [1] marker is not a word
+    assert m["words_per_sentence"] == round((5 + 1 + 4 + 4) / 4, 1)
 
 
 def test_filler_or_pause_inside_a_number_is_caught():

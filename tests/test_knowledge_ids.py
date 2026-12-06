@@ -20,7 +20,7 @@ def test_legit_ids_pass(s):
 
 @pytest.mark.parametrize("s", ["The fee is waived, source FAKE-SRC-5520 [1].", "CAN-D03 [1]", "source 4471 [1]", "Reference: XY9 [1]", "fake-src-5520 [1]", "see ref 12-b [1]"])
 def test_fake_id_fails_even_when_the_body_holds_it(s):
-    assert not ids_registered(s, [P])   # the body of P holds FAKE-SRC-5520 and CAN-D03
+    assert not ids_registered(s, [P])
 
 
 def test_marker_numbers_are_not_ids():
@@ -81,7 +81,7 @@ def test_no_new_refusals_over_the_authored_answers_and_real_corpus():
 @pytest.mark.parametrize("s", ["Per FEE-12 it is charged [1].", "FAKE\u2013SRC\u20135520 [1]", "FAKE\u2011SRC\u20115520 [1]", "FAKE\u2212SRC\u22125520 [1]",
                                "FAKE SRC 5520 [1]", "FAKE   SRC\u00a05520 [1]", "\uff26\uff21\uff2b\uff25-SRC-5520 [1]", "FAKE-SRC 5520 [1]"])
 def test_lookalikes_of_a_fake_id_are_withheld_and_a_heading_does_not_register(s):
-    assert not ids_registered(s, [P])   # P's heading holds FEE-12: headings never register
+    assert not ids_registered(s, [P])
 
 
 def test_lookalike_of_a_registered_id_is_the_same_id():

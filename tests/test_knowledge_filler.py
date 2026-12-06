@@ -14,7 +14,7 @@ from test_knowledge_agents import PREMIER, PREMIER_P, FakeKnowledge, Q, SWIFT, k
 from synapse.workers import knowledge, lines
 
 ANSWER = "A SWIFT payment costs £15 [1]."
-SPOKEN = "A SWIFT payment costs £15."  # the first sentence the voice is asked for (the citation marker is not spoken)
+SPOKEN = "A SWIFT payment costs £15."
 
 
 @pytest.fixture(autouse=True)
@@ -40,7 +40,7 @@ class SlowKnowledge(FakeKnowledge):
 
 
 def _heard(h) -> list[str]:
-    return h.tts.requests  # the sentences the voice was asked for, in order
+    return h.tts.requests
 
 
 def test_a_fast_search_still_gets_the_filler_before_the_answer(tmp_path):
@@ -50,7 +50,7 @@ def test_a_fast_search_still_gets_the_filler_before_the_answer(tmp_path):
     assert heard.count(h.first_filler()) == 1 and heard.index(h.first_filler()) < heard.index(SPOKEN), heard
 
 
-@pytest.mark.slow  # searches that take 0.6 s on the real clock
+@pytest.mark.slow
 def test_a_slow_prefetch_and_a_slow_tool_search_say_the_first_filler_once(tmp_path):
     h = kharness(tmp_path, knowledge=SlowKnowledge({Q: SWIFT, "premier swift fee": PREMIER}, 0.6), audio=0.2,
                  responses=[call(Q, "search_knowledge", query="premier swift fee"), say(tool_out(PREMIER_P, start=2), ANSWER)])
@@ -60,9 +60,9 @@ def test_a_slow_prefetch_and_a_slow_tool_search_say_the_first_filler_once(tmp_pa
     assert all(heard.index(f) < heard.index(SPOKEN) for f in lines.FILLERS if f in heard), heard
 
 
-@pytest.mark.slow  # a search that takes 0.6 s on the real clock
+@pytest.mark.slow
 def test_a_search_inside_the_model_step_never_queues_a_filler_after_the_answer(tmp_path, monkeypatch):
-    monkeypatch.setattr(knowledge, "PLACEMENT", "llm_node")  # the search runs in llm_node, as a handoff's entry turn does
+    monkeypatch.setattr(knowledge, "PLACEMENT", "llm_node")
     h = kharness(tmp_path, knowledge=SlowKnowledge({Q: SWIFT}, 0.6), responses=[say(Q, ANSWER)], audio=0.2)
     h.run(Q)
     heard = _heard(h)
@@ -79,7 +79,7 @@ def test_the_model_never_sees_the_filler_lines(tmp_path):
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, ANSWER), say(Q, ANSWER)])
     h.run(Q)
     h.run(Q)
-    assert h.first_filler() in h.assistant_texts()  # said and kept in the call's history
+    assert h.first_filler() in h.assistant_texts()
     assert not any(i.type == "message" and i.text_content in lines.FILLERS for r in h.llm.requests for i in r.items)
 
 
@@ -88,10 +88,10 @@ def test_the_turns_first_audio_is_the_answers_not_the_fillers(tmp_path):
     taken = []
 
     @h.session.on("conversation_item_added")
-    def _(ev):  # as the worker's entrypoint takes a line's timings
+    def _(ev):
         if h.evidence.answers(ev.item):
             taken.append((ev.item.text_content, h.evidence.take(ev.item)))
     h.run(Q)
     assert h.first_filler() in h.assistant_texts() and not [t for t, _ in taken if t in lines.FILLERS]
     (answer,) = [timed for t, timed in taken if t.startswith(SPOKEN)]
-    assert answer["first_audio_s"] >= 0.3  # after the filler's own 0.3 s of speech
+    assert answer["first_audio_s"] >= 0.3

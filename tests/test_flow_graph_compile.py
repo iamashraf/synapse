@@ -48,7 +48,7 @@ def test_waiting_step_has_enter_and_wait_nodes():
     for sid in ("front", "lost_card", "freeze_confirm"):
         assert {f"{sid}__enter", f"{sid}__wait"} <= set(g.nodes)
         assert (f"{sid}__enter", f"{sid}__wait") in g.edges
-    assert "pick__wait" in compile_flow(doc_with_say_and_action(), Recorder()).nodes  # say(required)
+    assert "pick__wait" in compile_flow(doc_with_say_and_action(), Recorder()).nodes
 
 
 def test_non_waiting_step_has_only_enter_node():
@@ -64,7 +64,7 @@ def test_wait_node_only_interrupts():
     async def go():
         graph = build(doc, rec)
         await graph.ainvoke({"step": "front", "event": None, "seq": 0}, CFG)
-        assert rec.calls == ["front"]  # the wait node ran and called nothing
+        assert rec.calls == ["front"]
         out = await graph.ainvoke(Command(resume="handoff_lost_card"), CFG)
         assert rec.calls == ["front", "lost_card"] and "__interrupt__" in out
     run(go())
@@ -92,7 +92,7 @@ def test_terminal_steps_go_to_end():
 
 def test_edges_computed_from_document_not_from_callstate():
     doc = mutate()
-    rec = Recorder({"front": "timeout"})  # a waiting step's return is ignored
+    rec = Recorder({"front": "timeout"})
 
     async def go():
         graph = build(doc, rec)
@@ -152,7 +152,7 @@ def test_event_repeat_is_noop_through_the_graph():
         graph = build(mutate(), rec)
         await graph.ainvoke({"step": "front", "event": None, "seq": 0}, CFG)
         await graph.ainvoke(Command(resume="handoff_lost_card"), CFG)
-        await graph.ainvoke(Command(resume="timeout"), CFG)  # lost_card -> bye
+        await graph.ainvoke(Command(resume="timeout"), CFG)
         for _ in range(2):
             await graph.ainvoke(Command(resume="timeout"), CFG)
     run(go())

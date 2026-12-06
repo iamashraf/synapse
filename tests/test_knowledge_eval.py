@@ -70,8 +70,6 @@ def test_tune_gate_separates_and_prefers_lower():
 
 
 def test_tune_gate_keeps_false_refusal_under_the_ceiling():
-    # the plan's equal-weight cost would pick .8 (refuses a: FR 1/2, FA 0, cost .5);
-    # the owner's rule only considers thresholds with FR <= 0.10, so .35 wins although c and d get through
     qs = [q("a", kind="basic"), q("b", kind="basic"), q("c", kind="out_of_scope"), q("d", kind="near_miss"), q("e", kind="out_of_scope")]
     assert tune_gate({"cosine_top": {"a": .5, "b": .9, "c": .6, "d": .7, "e": .2}}, qs, "fused") == ("cosine_top", pytest.approx(.35))
 
@@ -79,14 +77,13 @@ def test_tune_gate_keeps_false_refusal_under_the_ceiling():
 def test_tune_gate_with_no_threshold_under_the_ceiling_raises():
     qs = [q("a", kind="basic"), q("b", kind="basic"), q("c", kind="out_of_scope")]
     with pytest.raises(ValueError):
-        tune_gate({"cosine_top": {"a": .1, "b": .2, "c": .9}}, qs, "fused")   # the lowest cut already refuses a
+        tune_gate({"cosine_top": {"a": .1, "b": .2, "c": .9}}, qs, "fused")
 
 
 def test_tune_gate_picks_lowest_false_answer_within_the_ceiling():
     ans = [q(f"a{i}", kind="basic") for i in range(10)]
     qs = [*ans, q("c", kind="out_of_scope"), q("d", kind="near_miss")]
     scores = {"c": .2, "d": .5, "a0": .4, **{f"a{i}": .8 for i in range(1, 10)}}
-    # .3 lets d through (FA 1/2); .45 refuses a0 (FR .1, allowed) and lets d through; .65 refuses c, d and a0: FA 0, FR .1
     assert tune_gate({"cosine_top": scores}, qs, "fused") == ("cosine_top", pytest.approx(.65))
 
 
@@ -94,7 +91,6 @@ def test_tune_gate_ties_go_to_the_lower_threshold_and_method_signal():
     ans = [q(f"a{i}", kind="basic") for i in range(10)]
     qs10 = [*ans, q("c", kind="out_of_scope")]
     scores = {"c": .2, "a0": .4, **{f"a{i}": .8 for i in range(1, 10)}}
-    # .3 (FR 0) and .6 (FR .1) both let nothing through, so the lower one wins
     assert tune_gate({"cosine_top": scores}, qs10, "fused") == ("cosine_top", pytest.approx(.3))
     qs = [q("a", kind="basic"), q("b", kind="basic"), q("c", kind="out_of_scope")]
     same = {"a": 2.0, "b": 3.0, "c": 1.0}
@@ -108,7 +104,7 @@ def test_choose_method_prefers_simpler_unless_clearly_better():
     base = {"keyword": m(.80, .70), "vector": m(.81, .70), "vector_noinstruct": m(.70, .60), "fused": m(.81, .71), "fused_noinstruct": m(.5, .5)}
     assert choose_method(base) == ("keyword", True)
     assert choose_method({**base, "fused_noinstruct": m(.83, .70)}) == ("fused", False)
-    assert choose_method({**base, "vector": m(.80, .73)}) == ("vector", True)          # recall tie, MRR +0.03
+    assert choose_method({**base, "vector": m(.80, .73)}) == ("vector", True)
     assert choose_method({**base, "vector": m(.82, .80), "fused": m(.83, .80)}) == ("vector", True)
 
 
@@ -127,7 +123,7 @@ def test_evaluate_breaks_down_by_kind_and_flags_facts_in_other_documents(tmp_pat
     report = evaluate(index, qs)
     assert report["by_kind"]["basic"]["n"] == 2 and report["by_kind"]["out_of_scope"]["refused"] == 1.0
     assert report["by_kind"]["basic"]["misses_at_3"] == report["by_kind"]["basic"]["misses_answered_by_other_doc"] == []
-    qs[0]["docs"] = ["cards-c"]   # now the label text sits only in other documents' passages
+    qs[0]["docs"] = ["cards-c"]
     qs[0]["must_contain"] = ["£20"]
     report = evaluate(index, qs)
     assert report["by_kind"]["basic"]["misses_answered_by_other_doc"] == ["a"]
@@ -202,7 +198,7 @@ def test_thresholds_are_the_plan_values():
 
 
 @pytest.mark.needs_models
-@pytest.mark.slow  # loads the embedding model and embeds the answer set
+@pytest.mark.slow
 def test_labels_resolve_with_model_tokens(real_index):
     ps = real_index._passages
     for x in load_questions():
@@ -213,7 +209,7 @@ def test_labels_resolve_with_model_tokens(real_index):
 @pytest.mark.needs_models
 def test_settings_come_from_the_tuning_split(real_index):
     t = [x for x in load_questions() if x["split"] == "tuning"]
-    assert choose_method(compare(real_index, t)) == (search.METHOD, search.QUERY_INSTRUCTION_ON)   # compare(): the 5-variant measurement, also used by the CLI
+    assert choose_method(compare(real_index, t)) == (search.METHOD, search.QUERY_INSTRUCTION_ON)
     signal, threshold = tune_gate(all_gate_scores(real_index, t), t, search.METHOD)
     assert (signal, threshold) == (search.GATE_SIGNAL, pytest.approx(search.GATE_THRESHOLD))
 
@@ -231,10 +227,6 @@ def test_shipped_gate_is_lowest_false_answer_within_the_ceiling(real_index):
             assert g["false_answer"] >= chosen["false_answer"], threshold
 
 
-# The held-out numbers recorded in knowledge/eval/results.json were computed by the CLI at frozen commit 6a7bdf9
-# (the decision record says how the read happened). The default run checks the recorded values only and never
-# touches held-out rows; recomputing them is tests/heldout_recompute.py, run only when named explicitly.
-# The two missed targets stay strict expected failures so the miss is reported on every run.
 RESULTS = json.loads((DOCS.parent / "eval" / "results.json").read_text(encoding="utf-8"))
 MISSED = {
     "false_answer_out_of_scope": "held-out miss at 6a7bdf9: out-of-scope not refused 0.200 (2 of 10) > ceiling 0.10",

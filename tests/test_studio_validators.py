@@ -86,7 +86,7 @@ def test_binding_to_a_candidate_version_is_refused(validators, store):
 def test_binding_to_a_version_that_no_longer_checks_is_refused(validators, store, state):
     """A bound version serves calls whatever its state: the reader runs the flow check on it and drops the line when it
     fails (no exemption for a retired version), so binding refuses it first."""
-    def open_dispute(d):  # what retired main_line v002 does: a tool 4b never had
+    def open_dispute(d):
         next(s for s in d["steps"].values() if s["type"] == "agent")["tools"].append("open_dispute")
     v = store.add_version("flow", "lost_card_flow", bad_flow(open_dispute), parent=None, locks=None, compiled_sha256=None,
                           actor="alice")
@@ -107,7 +107,7 @@ def test_binding_without_a_line_is_refused(validators, store):
 
 def test_unknown_kind_still_fails_closed(validators):
     from synapse.studio.store import KINDS
-    assert set(validators) == set(KINDS)  # exactly the known kinds: nothing else is accepted
+    assert set(validators) == set(KINDS)
     from synapse.studio.assistant.staging import Staging
     stg = Staging.__new__(Staging)
     stg.studio = type("S", (), {"validators": validators, "activeset": staticmethod(lambda: ACTIVE)})()

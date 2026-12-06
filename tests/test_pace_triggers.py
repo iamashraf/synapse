@@ -75,8 +75,8 @@ def test_the_entrypoint_arms_on_our_own_digit_prompt_and_releases_on_handoff_and
         fire = ctx.session.handlers["conversation_item_added"]
         item = lambda text, role="assistant": SimpleNamespace(item=SimpleNamespace(id="i", type="message", role=role, text_content=text, metrics={}))  # noqa: E731
         pace_ = made[0]
-        fire(item("Please read me the digits"))  # a near miss: our line only, an exact match
-        fire(item("Please read me the digits.", role="user"))  # the caller saying it is not our line
+        fire(item("Please read me the digits"))
+        fire(item("Please read me the digits.", role="user"))
         assert not pace_.armed
         fire(item("Please read me the digits."))
         assert pace_.armed

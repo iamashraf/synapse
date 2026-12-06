@@ -60,7 +60,7 @@ def test_other_sections_stay_byte_identical_on_replace_append_and_remove(tmp_pat
     assert read_section_names(p) == ["console", "callstate"]
     remove_section(p, "console")
     assert p.read_bytes() == b"[callstate]\ncallstate\tdemo-bob\tfake-secret-zzzz\n" and mode(p) == 0o600
-    remove_section(p, "nothing")  # absent: no error, no change
+    remove_section(p, "nothing")
     assert read_section_names(p) == ["callstate"]
 
 
@@ -114,10 +114,9 @@ def test_forget_overwrites_before_it_lets_go(tmp_path, monkeypatch):
     real = os.ftruncate
     monkeypatch.setattr(seedfile.os, "ftruncate", lambda fd, n: (seen.append(os.pread(fd, 100, 0)), real(fd, n))[1])
     forget(p)
-    assert seen and set(seen[0]) == {0}  # zero bytes were written over the content first
+    assert seen and set(seen[0]) == {0}
 
 
-# G6b part 1: atomic rewrite, lock timeout, nlink, parent directory ----------------------------------
 
 import errno
 import fcntl
@@ -179,7 +178,7 @@ def test_in_place_fallback_rolls_back_on_a_failed_write(tmp_path, monkeypatch):
     monkeypatch.setattr(seedfile.os, "replace", lambda *a: (_ for _ in ()).throw(OSError(errno.EBUSY, "busy")))
     real, calls = os.write, []
 
-    def bad(fd, data):  # the first (in-place) write is cut short, the rollback write works
+    def bad(fd, data):
         if not calls:
             calls.append(1)
             real(fd, data[: len(data) // 2])
@@ -204,7 +203,7 @@ def test_the_lock_times_out_with_a_path_free_error(tmp_path, monkeypatch):
         assert str(p) not in str(e.value)
     finally:
         os.close(holder)
-    write_section(p, "callstate", B)  # released: works again
+    write_section(p, "callstate", B)
 
 
 def test_a_waiting_writer_does_not_lose_the_other_writers_section(tmp_path):
@@ -222,8 +221,6 @@ def test_a_waiting_writer_does_not_lose_the_other_writers_section(tmp_path):
 
 
 def test_a_writer_whose_file_was_replaced_before_its_check_starts_over(tmp_path, monkeypatch):
-    # the interleaving the threaded test above hits only under load: writer "two" has opened the file, and before it
-    # checks it, another writer replaces it (rename over the path), so two's inode has no links left (st_nlink 0)
     p = tmp_path / "seed.txt"
     write_section(p, "console", A)
     real, raced = seedfile._check_fd, []
@@ -231,7 +228,7 @@ def test_a_writer_whose_file_was_replaced_before_its_check_starts_over(tmp_path,
     def check(fd):
         if not raced:
             raced.append(1)
-            write_section(p, "one", [("one", "n", "fake-secret-1")])  # completes in full: two holds no lock yet
+            write_section(p, "one", [("one", "n", "fake-secret-1")])
         return real(fd)
     monkeypatch.setattr(seedfile, "_check_fd", check)
     write_section(p, "two", [("two", "n", "fake-secret-2")])

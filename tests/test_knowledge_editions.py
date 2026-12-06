@@ -1,4 +1,4 @@
-"""A new edition of a document (K1): approving a draft with `supersedes` withdraws the old upload in the same step.
+"""A new edition of a document: approving a draft with `supersedes` withdraws the old upload in the same step.
 
 The old file moves unchanged into withdrawn/; its sidecar records who, when and the edition that replaced it.
 """
@@ -45,7 +45,7 @@ def test_an_edition_replaces_the_old_document_in_one_step(env):
     assert r.status_code == 200, r.text
     assert r.json()["id"] == "wire-fees-v2" and r.json()["status"] == "approved" and r.json()["approved_by"] == "admin.two"
     assert cited(env, NEW_Q, "wire-fees-v2") and not cited(env, OLD_Q, "wire-fees")
-    assert (env.withdrawn / "wire-fees.md").read_bytes() == old_bytes   # moved unchanged
+    assert (env.withdrawn / "wire-fees.md").read_bytes() == old_bytes
     assert not (env.drafts / "wire-fees-v2.md").exists() and not (env.approved / "wire-fees.md").exists()
     side = json.loads((env.withdrawn / "wire-fees.withdrawn.json").read_text())
     assert side["withdrawn_by"] == "admin.two" and side["superseded_by"] == "wire-fees-v2"
@@ -63,9 +63,9 @@ def test_a_plain_approve_and_a_plain_withdraw_record_no_edition(env):
 
 
 def test_only_an_approved_upload_can_be_replaced(env):
-    env("POST", "/documents/wire-fees/withdraw", json_body={"withdrawn_by": "admin.one"})   # now withdrawn
+    env("POST", "/documents/wire-fees/withdraw", json_body={"withdrawn_by": "admin.one"})
     assert env.up(name="other-draft.md", content="# Other\n\nThe zebra surcharge is nine pounds.\n").status_code == 200
-    for target in ("bank-doc", "other-draft", "wire-fees", "nothing-here", "wire-fees-v2"):   # built-in, draft, withdrawn, missing, itself
+    for target in ("bank-doc", "other-draft", "wire-fees", "nothing-here", "wire-fees-v2"):
         r = approve(env, supersedes=target)
         assert r.status_code == 404 and r.json() == {"detail": "not found"}, target
         assert (env.drafts / "wire-fees-v2.md").exists() and not (env.approved / "wire-fees-v2.md").exists()
@@ -88,7 +88,7 @@ def test_the_store_checks_the_target_name_itself(env):
 
 
 def test_an_edition_of_a_document_in_use_is_refused_before_anything_moves(env):
-    (env.bank / "old-fees.md").write_text(OLD, encoding="utf-8")   # a built-in names wire-fees as its replacement
+    (env.bank / "old-fees.md").write_text(OLD, encoding="utf-8")
     calls = []
     with pytest.raises(docstore.DocRefused) as x:
         env.store.approve("wire-fees-v2", "admin.two", lambda: calls.append(1), supersedes="wire-fees")
@@ -124,25 +124,22 @@ def test_a_rebuild_and_move_back_double_fault_keeps_the_edition_and_never_cites_
 
     def replace(src, dst):
         if Path(dst) == env.approved / "wire-fees.md":
-            raise PermissionError("no")   # the move back fails
+            raise PermissionError("no")
         return real(src, dst)
     env.broken.append(lambda: monkeypatch.setattr(docstore.os, "replace", replace))
     with caplog.at_level("INFO", logger="synapse.knowledge"):
         r = approve(env)
     env.broken.clear()
     assert r.status_code == 503 and r.json() == {"detail": "rollback failed"}
-    assert not cited(env, OLD_Q, "wire-fees")   # dropped from the live index at once
+    assert not cited(env, OLD_Q, "wire-fees")
     assert cited(env, "monthly fee five pounds", "bank-doc")
-    assert not cited(env, NEW_Q, "wire-fees-v2")   # not live until the index rebuilds
-    # on disk the edition is complete: a restart loads the new edition and never the old one
+    assert not cited(env, NEW_Q, "wire-fees-v2")
     assert (env.approved / "wire-fees-v2.md").exists() and (env.withdrawn / "wire-fees.md").exists()
     assert json.loads((env.withdrawn / "wire-fees.withdrawn.json").read_text())["superseded_by"] == "wire-fees-v2"
     assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == ["document edition rollback failed id=wire-fees-v2 supersedes=wire-fees"]
-    # the edition reads as approved once, never also as a draft
     assert not (env.drafts / "wire-fees-v2.md").exists()
     assert env("GET", "/documents/wire-fees-v2").json()["status"] == "approved"
     assert [d["status"] for d in env("GET", "/documents").json()["documents"] if d["id"] == "wire-fees-v2"] == ["approved"]
-    # the console's refresh (GET /documents) retried the rebuild: the edition is live without a restart
     assert cited(env, NEW_Q, "wire-fees-v2") and not cited(env, OLD_Q, "wire-fees")
 
 
@@ -154,18 +151,18 @@ def _double_fault(env, monkeypatch):
 
 
 def test_the_rebuild_is_retried_once_on_the_next_documents_request(env, monkeypatch, caplog):
-    _double_fault(env, monkeypatch)   # broken stays: the retry fails too
+    _double_fault(env, monkeypatch)
     with caplog.at_level("INFO", logger="synapse.knowledge"):
-        assert env("GET", "/documents").status_code == 200   # the list still answers
+        assert env("GET", "/documents").status_code == 200
     assert "index rebuild retry failed" in caplog.text
     env.broken.clear()
     env("GET", "/documents")
-    assert not cited(env, NEW_Q, "wire-fees-v2")   # once only: a failing rebuild is not hammered on every request
+    assert not cited(env, NEW_Q, "wire-fees-v2")
 
 
 def test_a_plain_document_request_never_rebuilds(env, monkeypatch):
     calls = []
-    env.broken.append(lambda: calls.append(1))   # any rebuild would record a call
+    env.broken.append(lambda: calls.append(1))
     env("GET", "/documents")
     env("GET", "/documents/wire-fees")
     assert calls == []
@@ -179,8 +176,6 @@ def test_refusals_never_log_the_caller_text(env, caplog):
         approve(env)
     assert "document approved id=wire-fees-v2 by=admin.two supersedes=wire-fees" in caplog.text
 
-
-# ---- crash points: the startup index runs after recover() -----------------------------------------------------------
 
 def _crash_state(tmp_path, new_approved: bool, old_moved: bool):
     """The folders as a crash leaves them: the sidecar is written first, then the new edition, then the old file moves."""
@@ -214,9 +209,9 @@ def test_a_crash_after_the_new_edition_before_the_old_move_is_finished_at_startu
     approved, withdrawn = _crash_state(tmp_path, new_approved=True, old_moved=False)
     client, ids = _restart(tmp_path, monkeypatch)
     assert (withdrawn / "giraffe-fees.md").exists() and not (approved / "giraffe-fees.md").exists()
-    assert not (tmp_path / "data" / "drafts" / "giraffe-fees-v2.md").exists()   # the crash's leftover draft goes too
-    assert not any(i.startswith("giraffe-fees#") for i in ids("giraffe surcharge eight pounds"))   # never in the startup index
-    assert client.get("/healthz").json()["passages"] == 2   # the bank's and the new edition
+    assert not (tmp_path / "data" / "drafts" / "giraffe-fees-v2.md").exists()
+    assert not any(i.startswith("giraffe-fees#") for i in ids("giraffe surcharge eight pounds"))
+    assert client.get("/healthz").json()["passages"] == 2
     g = client.get("/documents/giraffe-fees", headers={"Authorization": f"Bearer {TOKEN}"}).json()
     assert g["status"] == "withdrawn" and g["superseded_by"] == "giraffe-fees-v2"
 
@@ -225,7 +220,7 @@ def test_a_crash_before_the_new_edition_leaves_the_old_one_approved(tmp_path, mo
     approved, withdrawn = _crash_state(tmp_path, new_approved=False, old_moved=False)
     client, ids = _restart(tmp_path, monkeypatch)
     assert (approved / "giraffe-fees.md").exists() and list(withdrawn.iterdir()) == []
-    assert (tmp_path / "data" / "drafts" / "giraffe-fees-v2.md").exists()   # not approved yet: the draft stays
+    assert (tmp_path / "data" / "drafts" / "giraffe-fees-v2.md").exists()
     assert "giraffe-fees#0" in ids("giraffe surcharge eight pounds")
 
 
@@ -234,7 +229,6 @@ def test_a_crash_after_both_moves_loads_the_new_edition_only(tmp_path, monkeypat
     client, ids = _restart(tmp_path, monkeypatch)
     assert client.get("/healthz").json()["passages"] == 2
     assert not any(i.startswith("giraffe-fees#") for i in ids("giraffe surcharge eight pounds"))
-    # the edition's draft, left because the crash came before its unlink, is gone: the edition is listed once, as approved
     assert not (tmp_path / "data" / "drafts" / "giraffe-fees-v2.md").exists()
     auth = {"Authorization": f"Bearer {TOKEN}"}
     assert client.get("/documents/giraffe-fees-v2", headers=auth).json()["status"] == "approved"
@@ -244,7 +238,7 @@ def test_a_crash_after_both_moves_loads_the_new_edition_only(tmp_path, monkeypat
 def test_recovery_ignores_a_sidecar_whose_edition_link_is_not_a_name(tmp_path):
     approved, withdrawn = _crash_state(tmp_path, new_approved=True, old_moved=False)
     (withdrawn / "giraffe-fees.withdrawn.json").write_text('{"superseded_by": "../approved/giraffe-fees-v2"}')
-    build(tmp_path)   # create_app runs the recovery
+    build(tmp_path)
     assert (approved / "giraffe-fees.md").exists() and list(withdrawn.iterdir()) == []
 
 
@@ -281,7 +275,7 @@ def test_a_stale_sidecar_never_withdraws_the_old_document_when_its_draft_is_appr
     side.write_text('{"withdrawn_by": "admin.two", "withdrawn_at": "2026-11-27T10:00:00Z", "superseded_by": "wire-fees-v2"}')
     assert approve(env, supersedes=None).status_code == 200
     assert not side.exists()
-    docstore.DocStore(env.bank, env.drafts, env.approved, env.withdrawn).recover()   # the next startup
+    docstore.DocStore(env.bank, env.drafts, env.approved, env.withdrawn).recover()
     assert (env.approved / "wire-fees.md").exists() and cited(env, OLD_Q, "wire-fees")
 
 

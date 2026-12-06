@@ -67,7 +67,7 @@ def test_file_not_owned_by_running_user_refused(tmp_path, monkeypatch):
 
 
 def test_pepper_bytes_round_trip_exactly(tmp_path):
-    raw = bytes(range(256)) * 4  # arbitrary bytes, incl. whitespace edges, invalid UTF-8, NUL
+    raw = bytes(range(256)) * 4
     p = tmp_path / "pepper"
     p.write_bytes(raw)
     os.chmod(p, 0o600)
@@ -95,7 +95,7 @@ def test_bytes_reader_keeps_checks_and_size_bounds(tmp_path):
 def test_file_growing_after_fstat_is_refused(tmp_path, monkeypatch):
     p = key_file(tmp_path, content="x" * 10)
     real_read = os.read
-    monkeypatch.setattr(os, "read", lambda fd, n: b"x" * (n))  # 4097 bytes though fstat said 10
+    monkeypatch.setattr(os, "read", lambda fd, n: b"x" * (n))
     with pytest.raises(ConfigError):
         read_secret_bytes(str(p), entry="e")
     monkeypatch.setattr(os, "read", real_read)

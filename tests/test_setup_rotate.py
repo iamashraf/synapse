@@ -95,7 +95,7 @@ def test_rotate_file_class_replaces_only_that_file(tmp_path):
     others = {p: p.read_bytes() for p in (paths.root / ".secrets").rglob("*") if p.is_file() and p != f}
     assert go(ctx, "redis-auth", "--yes") == 0
     assert re.fullmatch(r"[0-9a-f]{48}\n", f.read_text()) and stat.S_IMODE(f.stat().st_mode) == 0o600
-    assert paths.env_file.read_bytes() == env_before  # no credential in .env
+    assert paths.env_file.read_bytes() == env_before
     assert {p: p.read_bytes() for p in others} == others
     assert "stack.sh recreate langfuse-redis langfuse-web langfuse-worker" in " ".join(calls(runner))
 
@@ -113,7 +113,7 @@ def test_rotate_livekit_replaces_the_secret_file_and_the_key_id_line_with_the_ri
     env_before = paths.env_file.read_text()
     assert go(ctx, "livekit", "--yes") == 0
     assert re.fullmatch(r"[0-9a-f]{64}\n", (paths.root / ".secrets/livekit/api_secret").read_text())
-    assert paths.env_file.read_text() == env_before  # the secret alone: the key id is its own class
+    assert paths.env_file.read_text() == env_before
     assert go(ctx, "livekit-key-id", "--yes") == 0
     kv = dict(line.split("=", 1) for line in paths.env_file.read_text().splitlines())
     assert re.fullmatch(r"API[0-9a-f]{16}", kv["LIVEKIT_API_KEY"])
@@ -254,7 +254,7 @@ def test_rotate_never_prints_a_secret_value(tmp_path, name, yes):
     go(ctx, name, *yes)
     assert_no_leak(text(ctx), values)
     if yes and by_name(name).kind == "env":
-        assert_no_leak(text(ctx), set(re.findall(r"=((?:API)?[0-9a-f]{16,})", paths.env_file.read_text())))  # API + 16 hex is the LiveKit key
+        assert_no_leak(text(ctx), set(re.findall(r"=((?:API)?[0-9a-f]{16,})", paths.env_file.read_text())))
     if yes and by_name(name).kind == "file" and (f := paths.root / by_name(name).location).read_text().strip() not in values:
         assert_no_leak(text(ctx), {f.read_text().strip()})
 
@@ -294,7 +294,7 @@ def test_the_fallback_services_are_exactly_the_compose_services_that_mount_pki_m
             if any("/live/" in str(v) for v in svc.get("volumes", [])) and not n.startswith("langfuse-"):
                 mounting.add(n)
     listed = set(PY_SERVICES.split()) | {CUSTOMER}
-    assert mounting == listed  # a new mounting service and a stale entry both fail
+    assert mounting == listed
     assert listed <= every
 
 
@@ -377,7 +377,7 @@ def test_rotate_ca_tells_the_user_to_recreate_the_agent_right_after_the_switch(t
 def test_rotate_ca_with_the_window_open_and_no_next_ca_says_to_prepare_it(tmp_path, monkeypatch):
     ctx, paths, runner, _ = world(tmp_path)
     with_ca(paths, False)
-    ctx.now = lambda: datetime(2027, 1, 31, tzinfo=timezone.utc)  # 70 days in: past the window that opens at day 60
+    ctx.now = lambda: datetime(2027, 1, 31, tzinfo=timezone.utc)
     assert go(ctx, "ca", "--yes") == 3
     err = ctx.err.getvalue()
     assert "scripts/synapse rotate leaf --yes" in err and "pki.py renew" in err and "window opens" not in err
@@ -418,7 +418,7 @@ def test_the_temp_file_is_exclusive_private_and_a_stale_one_is_replaced(tmp_path
     target = tmp_path / "tok"
     victim = tmp_path / "victim"
     victim.write_text("keep")
-    (tmp_path / "tok.tmp").symlink_to(victim)  # a stale tmp that is a symlink must not be written through
+    (tmp_path / "tok.tmp").symlink_to(victim)
     _write_file(target, "new\n")
     assert victim.read_text() == "keep" and target.read_text() == "new\n"
     assert stat.S_IMODE(target.stat().st_mode) == 0o600 and not (tmp_path / "tok.tmp").exists()

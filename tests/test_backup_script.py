@@ -28,11 +28,10 @@ def repo(tmp_path, volumes=VOLUMES) -> tuple[Path, dict]:
     (root / "scripts").mkdir(parents=True)
     for s in ("backup.sh", "backup_store.py", "audit_verify.py"):
         shutil.copy(ROOT / "scripts" / s, root / "scripts" / s)
-    os.symlink(ROOT / "synapse", root / "synapse")  # audit_verify.py imports the package from the repo root
+    os.symlink(ROOT / "synapse", root / "synapse")
     db(root / "results" / "stack" / "memory" / "memory.db")
     (root / "results" / "stack" / "callstate").mkdir(parents=True)
     (root / "results" / "stack" / "callstate" / "audit.jsonl").write_text("{}\n")
-    # every credential a careless backup could pick up, each holding the planted value
     (root / "results" / "stack" / "staff_token").write_text(SECRET)
     (root / "results" / "stack" / "connectors").mkdir()
     (root / "results" / "stack" / "connectors" / "connectors.json").write_text(SECRET)
@@ -85,14 +84,14 @@ def test_a_backup_holds_every_store_and_no_credential(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     b = only(tmp_path)
     everything = b"".join(p.read_bytes() for p in (tmp_path / "backups").rglob("*") if p.is_file())
-    assert SECRET.encode() not in everything  # mutation: a parent folder (results/stack, the repo) as a source carries it in
+    assert SECRET.encode() not in everything
     m = json.loads((b / "manifest.json").read_text())
     assert m["status"] == "ok" and m["langfuse"] == "skipped"
     assert m["stores"] == {"memory": "ok", "callstate-data": "ok", "callstate-state": "ok", "callstate-audit": "ok", "console": "ok",
                            "knowledge": "ok", "studio": "ok", "studio-audit": "ok", "tools-audit": "absent", "retrieval": "absent"}
     assert (b / "callstate-state" / "state.db").is_file() and (b / "memory" / "memory.db").is_file()
     assert oct(b.stat().st_mode & 0o777) == "0o700"
-    for c in calls(tmp_path):  # read-only on the stack: only exists checks and :ro throwaway runs
+    for c in calls(tmp_path):
         assert c.split()[0] in ("volume", "run") and (c.startswith("volume exists ") or ("--network none" in c and ":/src:ro" in c and "--rm" in c))
 
 
@@ -119,14 +118,13 @@ def test_old_backups_are_pruned_to_the_keep_count(tmp_path):
     for n in ("20250101-000000", "20250102-000000", "notes"):
         (br / n).mkdir(parents=True)
         (br / n / "manifest.json").write_text('{"status":"ok"}')
-    (br / "20250103-000000.partial").mkdir()  # a crashed run: it holds data a forget may have reached since
+    (br / "20250103-000000.partial").mkdir()
     assert run(root, env, BACKUP_KEEP="2").returncode == 0
     left = sorted(p.name for p in br.iterdir())
     assert "20250101-000000" not in left and "20250102-000000" in left and "notes" in left and len(left) == 3
 
 
 def test_failed_backups_never_push_out_good_ones(tmp_path):
-    # mutation: counting every backup, a week of failed runs deletes the last good one
     root, env = repo(tmp_path)
     br = tmp_path / "backups"
     (br / "20250101-000000").mkdir(parents=True)
@@ -139,7 +137,6 @@ def test_failed_backups_never_push_out_good_ones(tmp_path):
 
 
 def test_a_failed_oldest_backup_inside_the_window_does_not_fail_the_run(tmp_path):
-    # set -e: a prune loop whose last test is false would exit 1 after a good backup. Stale .partial runs still go
     root, env = repo(tmp_path)
     br = tmp_path / "backups"
     (br / "20250101-000000").mkdir(parents=True)
@@ -151,11 +148,10 @@ def test_a_failed_oldest_backup_inside_the_window_does_not_fail_the_run(tmp_path
 
 
 def test_a_second_run_waits_its_turn_and_never_prunes_the_first(tmp_path):
-    # mutation: without the lock the second run deletes the first run's .partial as stale
     root, env = repo(tmp_path)
     br = tmp_path / "backups"
-    (br / ".lock").mkdir(parents=True)  # the first run holds it
-    (br / "20250102-000000.partial").mkdir()  # and is still writing this
+    (br / ".lock").mkdir(parents=True)
+    (br / "20250102-000000.partial").mkdir()
     r = run(root, env)
     assert r.returncode == 3 and "another backup is running" in r.stderr
     assert sorted(p.name for p in br.iterdir()) == [".lock", "20250102-000000.partial"]
@@ -168,11 +164,10 @@ def test_a_finished_run_releases_the_lock(tmp_path):
 
 
 def test_a_run_in_the_same_second_as_a_finished_one_gets_its_own_folder(tmp_path):
-    # mutation: without the wait, mv puts the new run inside the existing folder
     root, env = repo(tmp_path)
     n = tmp_path / "date-calls"
     real = subprocess.run(["sh", "-c", "command -v date"], capture_output=True, text=True).stdout.strip()
-    fake = tmp_path / "bin" / "date"  # the stamp format counts up from 20260101-000000, one per call; any other format is real
+    fake = tmp_path / "bin" / "date"
     fake.write_text(f'''#!/bin/sh
 case "$*" in *%Y%m%d-%H%M%S*) c=$(cat "{n}" 2>/dev/null || echo 0); echo $((c + 1)) > "{n}"; printf '20260101-00000%s\\n' "$c" ;;
   *) exec {real} "$@" ;; esac

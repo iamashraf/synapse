@@ -27,8 +27,8 @@ from synapse.workers.verify import (CallerVoiceTask, DateOfBirthTask, VoiceCaptu
                                     parse_customer_id, run_verification)
 
 SAY_ID = "my customer ID is C one zero zero one"
-DOB1 = "March the fourteenth, nineteen eighty eight"  # C1001
-DOB2 = "November the second, nineteen ninety one"  # C1002
+DOB1 = "March the fourteenth, nineteen eighty eight"
+DOB2 = "November the second, nineteen ninety one"
 PATTERNS = dob_patterns(DEMO_DOBS["C1001"]) + dob_patterns(DEMO_DOBS["C1002"])
 STRICT = dob_patterns(DEMO_DOBS["C1001"], strict=True) + dob_patterns(DEMO_DOBS["C1002"], strict=True)
 
@@ -42,7 +42,7 @@ def sync(fn):
 
 
 def heard(r):
-    return " ".join(r.said)  # the fake voice is asked once per sentence
+    return " ".join(r.said)
 
 
 def heard_of(*fixed):
@@ -71,7 +71,7 @@ def test_parse_customer_id(text, want):
 
 
 @sync
-async def test_only_the_spoken_id_step_ends_a_turn_sooner(tmp_path):  # 1.5 s instead of the session's 2.5 s max_delay
+async def test_only_the_spoken_id_step_ends_a_turn_sooner(tmp_path):
     from synapse.workers.confirm import ANSWER_MAX_DELAY
     h = good(tmp_path)
     assert CallerVoiceTask(h.deps)._turn_handling["endpointing"] == {"max_delay": ANSWER_MAX_DELAY} and ANSWER_MAX_DELAY == 1.5
@@ -224,14 +224,14 @@ async def test_dob_three_wrong_locks_and_gives_the_keypad_route(tmp_path):
 @sync
 async def test_dob_split_across_two_segments_is_joined(tmp_path):
     h = good(tmp_path, tier="voice_verified")
-    speeches = [Speech("March the fourteenth", 0.5, 1.5), Speech("nineteen eighty eight", 2.6, 3.8)]  # a gap well over 0.3 s
+    speeches = [Speech("March the fourteenth", 0.5, 1.5), Speech("nineteen eighty eight", 2.6, 3.8)]
     r = await h.run(DateOfBirthTask(h.deps), speeches)
     assert heard(r) == heard_of(lines.ASK_DOB, lines.DOB_REASK, lines.DOB_OK) and h.spy.dob_calls == ["1988-03-14"]
 
 
 def _clean(r):
     leaks = scan({"requests": "\n".join(r.requests), "history": r.history, "events": "\n".join(r.events)}, PATTERNS)
-    assert leaks == {}  # keys only name the blob
+    assert leaks == {}
     return True
 
 
@@ -247,7 +247,7 @@ async def test_trailing_segment_after_completion_never_reaches_the_model(tmp_pat
 @sync
 async def test_trailing_segment_after_failure_never_reaches_the_model(tmp_path):
     h = good(tmp_path, tier="voice_verified")
-    speeches = dob_turns(DOB2, DOB2, DOB2) + [Speech("nineteen eighty eight", 9.3, 10.0)]  # within 2 s of the last answer
+    speeches = dob_turns(DOB2, DOB2, DOB2) + [Speech("nineteen eighty eight", 9.3, 10.0)]
     r = await h.run(DateOfBirthTask(h.deps), speeches, settle=6.0)
     assert h.result.status == "failed" and _clean(r) and r.requests == []
 
@@ -264,7 +264,7 @@ async def test_two_trailing_turns_both_held_back(tmp_path):
 async def test_date_said_in_the_voice_turn_is_in_no_events_or_spans(tmp_path):
     h = good(tmp_path)
     r = await h.run(CallerVoiceTask(h.deps), id_turns(1, text=f"{SAY_ID}, born {DOB1}"))
-    assert heard(r) == heard_of(lines.ASK_CUSTOMER_ID, lines.REASK_ID)  # "eight" makes two runs of digit words: no ID
+    assert heard(r) == heard_of(lines.ASK_CUSTOMER_ID, lines.REASK_ID)
     assert _clean(r) and r.requests == []
 
 
@@ -310,7 +310,7 @@ async def test_dob_never_reaches_events_history_requests_spans_logs(tmp_path):
     blobs = {**r.blobs(), "audit": "\n".join(map(str, h.audit())),
              "record": str(h.record())}
     assert scan(blobs, STRICT) == {} and scan({k: v for k, v in blobs.items() if k != "said"}, PATTERNS) == {}
-    assert DEMO_DOBS["C1001"].isoformat() in h.spy.dob_calls  # positive control: the date did reach the service, by the one path
+    assert DEMO_DOBS["C1001"].isoformat() in h.spy.dob_calls
 
 
 @sync
@@ -332,7 +332,7 @@ async def test_taskgroup_runs_voice_then_dob_with_no_model_call(tmp_path):
 async def test_a_rejoin_during_the_voice_step_fails_it_and_sends_nothing(tmp_path):
     h = good(tmp_path)
     await h._ready()
-    asyncio.get_running_loop().call_later(1.0, setattr, h.real, "caller_sid", "PA_second")  # another participant joins
+    asyncio.get_running_loop().call_later(1.0, setattr, h.real, "caller_sid", "PA_second")
     r = await h.run(CallerVoiceTask(h.deps), id_turns(1))
     assert heard(r) == heard_of(lines.ASK_CUSTOMER_ID, lines.VOICE_FAILED) and h.result.status == "failed"
     assert h.voice_calls == 0 and h.record()["tier"] == "unverified"
@@ -353,7 +353,7 @@ async def test_verify_caller_returns_only_tier_words(tmp_path):
     (tmp_path / "s").mkdir()
     h = good(tmp_path / "s", tier="strong_verified")
     await h._ready()
-    assert await run_verification(h.deps, "strong") == "verified: strong_verified"  # already there: no step runs
+    assert await run_verification(h.deps, "strong") == "verified: strong_verified"
     await h.real.aclose()
     await h.http.aclose()
 
@@ -398,7 +398,7 @@ async def test_a_refusal_with_attempts_left_ends_the_dob_step_without_a_retry(tm
 
 @sync
 async def test_a_failed_step_below_the_needed_tier_is_not_verified(tmp_path):
-    h = good(tmp_path)  # unverified
+    h = good(tmp_path)
     await h._ready()
     h.spy._inner = _Wrap(h.real, RuntimeError("down"))
     llm = FakeLLM([call("verify me", "verify_caller", level="voice")])
@@ -430,7 +430,7 @@ def test_hints_for_an_agent_without_verify_caller_never_name_it():
 
 def test_verify_first_level_comes_from_the_target_tier():
     assert 'level "strong"' in lines.verify_first("lost_card")
-    assert 'level "voice"' in lines.verify_first("products_loans")  # not strong, whatever the refusal text said
+    assert 'level "voice"' in lines.verify_first("products_loans")
 
 
 def test_the_note_says_what_each_tier_is():
@@ -463,7 +463,7 @@ async def test_hangup_then_reconnect_keeps_the_ended_call_as_it_was(tmp_path):
     h = good(tmp_path, tier="voice_verified")
     await h._ready()
     await h.real.closed()
-    with pytest.raises(httpx.HTTPStatusError):  # a reconnect after the hang-up is refused: the call is over
+    with pytest.raises(httpx.HTTPStatusError):
         await h.real.caller_joined("PA_again")
     call = h.app.state.calls[h.call_id]
     assert call["state"] == "ended" and call["customer_id"] == "C1001" and h.record()["tier"] == "voice_verified"
@@ -471,12 +471,11 @@ async def test_hangup_then_reconnect_keeps_the_ended_call_as_it_was(tmp_path):
     await h.http.aclose()
 
 
-def test_the_hold_after_an_outcome_is_two_seconds_of_quiet_capped_at_four():  # the three trailing tests go red with QUIET=0
+def test_the_hold_after_an_outcome_is_two_seconds_of_quiet_capped_at_four():
     from synapse.workers import verify
     assert (verify.QUIET, verify.HOLD) == (2.0, 4.0)
 
 
-# ---- leaving a step, the keypad told once, carrying on after the keypad (live calls 822b253e, f5a9cce7, c8bddd4d) ----
 
 FOUND = "Actually, I have just found it. That is all, thanks."
 
@@ -516,7 +515,7 @@ async def test_a_caller_who_gives_up_at_the_date_step_leaves_it_unchecked(tmp_pa
 @sync
 async def test_goodbye_at_the_id_step_gets_the_closing_and_the_words_never_reach_the_model(tmp_path):
     h = good(tmp_path)
-    words = "one zero zero, never mind, I have just found it. That is all, thanks."  # three digits: not an ID
+    words = "one zero zero, never mind, I have just found it. That is all, thanks."
     llm = FakeLLM([call("I have lost my bank card", "verify_caller", level="voice"), say(verify_mod._LEFT, "MODEL SPOKE")])
     r = await h.run(FrontDoor(), [Speech("I have lost my bank card", 0.5, 1.5), Speech(words, 5.0, 7.5, tone(3))], llm=llm)
     assert tool_outputs(r) == [verify_mod._LEFT] and h.record()["tier"] == "unverified" and h.voice_calls == 0
@@ -540,7 +539,7 @@ async def test_asking_for_a_person_at_the_id_step_queues_the_caller_from_code(tm
                                              Speech("please let me talk to a human being", 5.0, 7.5, tone(3))], llm=llm)
     assert tool_outputs(r) == [verify_mod._PERSON] and asked == [("caller_request", "asked_for_person")]
     assert heard(r) == heard_of(lines.GREETING, lines.ASK_CUSTOMER_ID, lines.ESCALATION["queued"]) and h.deps.mode == "waiting"
-    assert [k for k, blob in r.blobs().items() if "let me talk" in blob] == []  # the words stay in the step
+    assert [k for k, blob in r.blobs().items() if "let me talk" in blob] == []
 
 
 def _keypad_run(tmp_path):
@@ -577,12 +576,12 @@ async def test_a_keypad_verification_is_acknowledged_without_the_caller_speaking
         r = await h.http.post(f"/calls/{h.call_id}/verify", headers={"X-Keypad-Token": token},
                               json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
         assert r.status_code == 200
-    asyncio.get_running_loop().call_later(40.0, lambda: asyncio.ensure_future(keypad()))  # long after VOICE_FAILED; no caller turn after it
+    asyncio.get_running_loop().call_later(40.0, lambda: asyncio.ensure_future(keypad()))
     r = await h.run(FrontDoor(), turns, llm=llm, settle=30.0)
     assert h.record()["tier"] == "strong_verified" and sent == ["pin", ""]
     text = heard(r)
     assert lines.VOICE_OK in text and text.index(lines.VOICE_OK) > text.index(lines.VOICE_FAILED)
-    assert text.endswith("CARRYING ON") and len(llm.requests) == 2  # one more model reply, from code's prompt alone
+    assert text.endswith("CARRYING ON") and len(llm.requests) == 2
 
 
 @sync
@@ -595,7 +594,7 @@ async def test_the_keypad_watch_says_nothing_once_a_person_holds_the_call(tmp_pa
         await h.http.post(f"/calls/{h.call_id}/verify", headers={"X-Keypad-Token": token},
                           json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
     loop = asyncio.get_running_loop()
-    loop.call_later(38.0, setattr, h.deps, "mode", "passive")  # a person took the call while the pad was open
+    loop.call_later(38.0, setattr, h.deps, "mode", "passive")
     loop.call_later(40.0, lambda: asyncio.ensure_future(keypad()))
     r = await h.run(FrontDoor(), turns, llm=llm, settle=30.0)
     assert h.record()["tier"] == "strong_verified" and lines.VOICE_OK not in heard(r) and len(llm.requests) == 1
@@ -620,7 +619,7 @@ async def test_done_said_just_after_a_keypad_send_gets_one_carry_on(tmp_path):
                           json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})
     asyncio.get_running_loop().call_later(40.0, lambda: asyncio.ensure_future(keypad()))
     r = await h.run(FrontDoor(), turns + [Speech("I have done it", 41.0, 42.0)], llm=llm, settle=30.0)
-    text = heard(r)  # the caller's own turn after the acknowledgement is an ordinary turn: the model answers it with the tier known
+    text = heard(r)
     assert h.record()["tier"] == "strong_verified" and lines.MODEL_TROUBLE not in text
     assert text.count(lines.VOICE_OK) == 1 and text.count("CARRYING ON") == 1
 

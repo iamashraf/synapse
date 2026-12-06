@@ -84,7 +84,7 @@ def test_quality_quotes_agent_text_and_tool_output():
                                    text_reply("no tool here"), api_error(), status_error(500), status_error(401)])
 def test_bad_or_failed_reply_is_an_error_observation(reply):
     _, o = _ask(reply, run_guard, "hi", [], "")
-    assert o.output is None and o.error and "hi" not in o.error  # class name only
+    assert o.output is None and o.error and "hi" not in o.error
 
 
 def test_timeout_is_an_error_observation():

@@ -33,18 +33,18 @@ esac
 def test_viewer_is_org_viewer_upserted_and_no_secret_is_shown(tmp_path):
     r, sql = run(tmp_path)
     assert r.returncode == 0 and "viewer@synapse.local" in r.stdout
-    assert "'VIEWER'" in sql and "ADMIN" not in sql and "OWNER" not in sql  # mutant: viewer gets admin
-    assert sql.count("ON CONFLICT") == 2  # mutant: not rerun-safe
+    assert "'VIEWER'" in sql and "ADMIN" not in sql and "OWNER" not in sql
+    assert sql.count("ON CONFLICT") == 2
     assert HASH in sql and PW not in sql
-    assert sql.splitlines()[0] == f"\\set h '{HASH}'" and sql.count(HASH) == 1 and ":'h'" in sql  # hash is a psql variable, not spliced into SQL
-    shown = r.stdout + r.stderr + (tmp_path / "log").read_text().split("PGENV")[0]  # the password reaches psql by environment only, not argv
-    assert PW not in shown and PGPW not in shown and HASH not in shown  # mutant: secret printed
+    assert sql.splitlines()[0] == f"\\set h '{HASH}'" and sql.count(HASH) == 1 and ":'h'" in sql
+    shown = r.stdout + r.stderr + (tmp_path / "log").read_text().split("PGENV")[0]
+    assert PW not in shown and PGPW not in shown and HASH not in shown
 
 
 def test_a_failed_hash_or_write_seeds_nothing_and_says_so(tmp_path):
     r, sql = run(tmp_path, hash_out="oops")
     assert "not seeded" in r.stderr and sql == ""
-    for bad in (HASH[:-1] + "'", HASH[:-1] + ";", HASH + "x", "$2b$1x$" + HASH[7:]):  # shell/SQL metacharacters or wrong shape never reach psql
+    for bad in (HASH[:-1] + "'", HASH[:-1] + ";", HASH + "x", "$2b$1x$" + HASH[7:]):
         (tmp_path / "sql").unlink(missing_ok=True)
         r, sql = run(tmp_path, hash_out=bad)
         assert "not seeded" in r.stderr and sql == ""
@@ -52,7 +52,7 @@ def test_a_failed_hash_or_write_seeds_nothing_and_says_so(tmp_path):
     assert "not seeded" in r.stderr and "demo login" not in r.stdout
 
 
-class U:  # authorize() is the real one; a supervisor can watch, a viewer-of-calls cannot
+class U:
     pass
 
 
@@ -62,7 +62,7 @@ def test_trace_link_needs_base_url_id_and_watch(monkeypatch):
     monkeypatch.setattr(calls_api, "authorize", lambda u, a, *x: seen.append(a) or type("D", (), {"allowed": u == "sup"})())
     t = "a" * 32
     assert trace_link("sup", t, "http://127.0.0.1:3000/") == f"http://127.0.0.1:3000/project/synapse/traces/{t}"
-    assert trace_link("reader", t, "http://127.0.0.1:3000") is None  # mutant: link without calls.watch
+    assert trace_link("reader", t, "http://127.0.0.1:3000") is None
     assert trace_link("sup", None, "http://x") is None and trace_link("sup", t, "") is None
     assert trace_link("sup", t, "javascript:alert(1)") is None
     assert set(seen) == {"calls.watch"}

@@ -1,5 +1,4 @@
-"""T8 triggers in call-state: hop limit and account lock open an escalation; the original answer never changes.
-Flag (piece 9 /interventions) and the 8c knowledge worker are not in this tree."""
+"""Triggers in call-state: hop limit and account lock open an escalation; the original answer never changes."""
 import json
 
 import pytest
@@ -18,7 +17,7 @@ def new(w, ready=True):
         w.ready()
     call = w.c.post("/calls").json()
     call = {**call, "worker_token": w.app.state.calls[call["call_id"]]["worker_token"]}
-    w.c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=worker(call))  # the first participant is recorded before anything else works
+    w.c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=worker(call))
     return call
 
 
@@ -45,13 +44,13 @@ def test_third_wrong_pin_locks_and_opens_one_escalation_first_two_open_nothing(w
     assert verify(w.c, call, pin="0000").status_code == 401
     e = open_esc(w, call)
     assert e and e.trigger == "account_locked" and e.priority == "normal"
-    assert verify(w.c, call, pin="4821").status_code == 401  # locked now; not a new trigger
+    assert verify(w.c, call, pin="4821").status_code == 401
     assert open_esc(w, call).eid == e.eid
 
 
 def _world(tmp_path, monkeypatch, name):
     (tmp_path / name).mkdir()
-    monkeypatch.setenv("STATE_DB", str(tmp_path / name / "state.db"))  # a bank of its own: the lock counters of one run never leak into the next
+    monkeypatch.setenv("STATE_DB", str(tmp_path / name / "state.db"))
     return World(tmp_path / name, monkeypatch)
 
 
@@ -87,7 +86,7 @@ def test_the_customer_sees_the_same_at_every_miss_whatever_the_id(tmp_path, monk
     runs = {k: _run(tmp_path, monkeypatch, k, v[0][0], v[1]) for k, v in KINDS.items()}
     views = {k: [x for x in r[0]] for k, r in runs.items()}
     first = views["known"]
-    assert [x[1] for x in first] == [False, False, True]  # nothing before the third miss, one escalation at it
+    assert [x[1] for x in first] == [False, False, True]
     assert all(v == first for v in views.values()), views
 
 
@@ -111,7 +110,7 @@ def test_staff_alone_learn_the_class_and_never_the_typed_id(tmp_path, monkeypatc
 def _chat_call(w, channel="chat"):
     call = w.c.post("/calls", json={"channel": "chat"}).json()
     call = {**call, "worker_token": w.app.state.calls[call["call_id"]]["worker_token"]}
-    w.app.state.calls[call["call_id"]]["channel"] = channel  # chat+voice is made by the voice-leg route, which needs LiveKit
+    w.app.state.calls[call["call_id"]]["channel"] = channel
     w.c.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": "PA_first"}, headers=worker(call))
     return call
 
@@ -129,7 +128,7 @@ def test_a_keypad_escalation_has_the_kind_of_its_call_and_accept_follows_it(tmp_
     w.app.state.escalation.tick()
     r = w.c.post(f"/staff/escalations/{e.eid}/accept", headers=w.h())
     assert r.status_code == 200 and r.json()["kind"] == kind
-    assert (r.json()["token"] is None) == (kind == "chat")  # no LiveKit token for a chat caller
+    assert (r.json()["token"] is None) == (kind == "chat")
 
 
 def test_a_keypad_escalation_on_a_voice_call_is_voice(tmp_path, monkeypatch):
@@ -151,7 +150,7 @@ def test_a_restart_keeps_the_miss_count_and_the_third_miss_escalates(tmp_path, m
     call = new(w)
     for _ in range(2):
         _miss(w, call, cid)
-    w2 = World(tmp_path / "r", monkeypatch)  # the same STATE_DB: call-state restarted
+    w2 = World(tmp_path / "r", monkeypatch)
     assert w2.app.state.calls[call["call_id"]]["keypad_misses"] == 2
     assert open_esc(w2, call) is None
     _miss(w2, call, cid)

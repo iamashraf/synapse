@@ -10,7 +10,7 @@ def test_committed_openapi_is_current():
 
 def test_openapi_check_fails_when_file_is_edited(tmp_path):
     p = tmp_path / "src" / "api" / "openapi.json"
-    assert not cli.openapi_check(p)  # missing
+    assert not cli.openapi_check(p)
     cli.openapi_write(p)
     assert cli.openapi_check(p)
     p.write_text(p.read_text().replace("health", "heal"))
@@ -49,7 +49,7 @@ def test_listen_host_comes_from_the_environment(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cli, "run_serve", lambda host=cli.LOOPBACK, port=8900: got.append((host, port)))
     monkeypatch.delenv("CONSOLE_LISTEN_HOST", raising=False)
     assert cli.main(["serve", "--port", "9"]) == 0 and got == [("127.0.0.1", 9)]
-    monkeypatch.setenv("CONSOLE_LISTEN_HOST", "0.0.0.0")  # a container's published port reaches its own address
+    monkeypatch.setenv("CONSOLE_LISTEN_HOST", "0.0.0.0")
     assert cli.main(["serve", "--port", "9"]) == 0 and got[-1] == ("0.0.0.0", 9)
     monkeypatch.undo()
 

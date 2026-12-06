@@ -20,14 +20,14 @@ def test_handoff_and_freeze_confirmation_complete_on_the_fake_openai_provider(tm
         h.run("Yes please")
     assert h.record()["active"] == "lost_card" and h.record()["done"] == ["froze debit card"]
     assert ("freeze_card", "allowed") in [(a["action"], a["outcome"]) for a in h.audit()]
-    assert {r["model"] for r in srv.requests} == {"fake-model"}  # every model request went to the fake provider
+    assert {r["model"] for r in srv.requests} == {"fake-model"}
     assert all(r.authorization == "Bearer local" for r in srv.requests)
 
 
 def test_role_not_ok_means_transfer_speaks_the_fixed_line_and_calls_nothing(tmp_path):
     with FakeOpenAI([ToolCall("transfer", '{"target":"lost_card"}'), Text("never")]) as srv:
         p = openai_providers(srv, tmp_path, roles={"voice.lost_card": {"provider": "unprobed"}},
-                             extra={"unprobed": {"model": "other-model"}})  # no probe record for it: voice.lost_card refused
+                             extra={"unprobed": {"model": "other-model"}})
         h = harness(tmp_path, verified=True, providers=p)
         assert not h.deps.provider_report.ok("voice.lost_card") and h.deps.provider_report.ok("voice.front_door")
         calls = []
@@ -49,7 +49,7 @@ def test_provider_500_raises_the_session_error_event_and_the_call_stays(tmp_path
         try:
             h.run("hello")
         except Exception:
-            pass  # the run reports the model error; what matters is the event and that the session lives
+            pass
         assert h.session.current_agent is not None and h.session._started
     assert errors and errors[0].error.type == "llm_error" and srv.requests[0].authorization == "Bearer SENTINEL-KEY"
     assert "SENTINEL-KEY" not in caplog.text and "SENTINEL-KEY" not in str(errors[0])
@@ -57,7 +57,7 @@ def test_provider_500_raises_the_session_error_event_and_the_call_stays(tmp_path
 
 def test_provider_down_at_call_start_hands_the_call_to_a_person_and_never_ends_it(monkeypatch, tmp_path):
     ctx = fake_job_ctx(monkeypatch)
-    down = Providers(openai_providers_down(), env={})  # nothing listens on that port, and no fallback is set
+    down = Providers(openai_providers_down(), env={})
     monkeypatch.setattr(pw, "Providers", lambda cfg: down)
     monkeypatch.setattr(pw, "load_config", lambda: None)
 
@@ -65,8 +65,8 @@ def test_provider_down_at_call_start_hands_the_call_to_a_person_and_never_ends_i
         await agent.entrypoint(ctx)
         await run_shutdown(ctx)
     asyncio.run(go())
-    assert ctx.said[0] == lines.FAULT_NO_TEAM and ctx.shutdown_reason is None  # the humans flag is off here  # the job is not ended for the fault
-    assert ctx.start_kwargs["agent"].__class__.__name__ == "Holding"  # not the front door: no greeting, every turn dropped
+    assert ctx.said[0] == lines.FAULT_NO_TEAM and ctx.shutdown_reason is None
+    assert ctx.start_kwargs["agent"].__class__.__name__ == "Holding"
 
 
 def openai_providers_down():

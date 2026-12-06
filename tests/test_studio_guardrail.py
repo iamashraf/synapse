@@ -34,7 +34,7 @@ def test_no_off_value_for_any_control():
         if field in ("name", "title"):
             continue
         for bad in ("off", False, None):
-            try:  # a Name-shaped value such as "off" passes the model and is refused by the validator
+            try:
                 d = g.GuardrailDef(**{**VALID, field: bad})
             except ValidationError:
                 continue
@@ -72,7 +72,7 @@ def test_citations_off_refused():
     with pytest.raises(ValidationError):
         make(knowledge={"citations": "optional", "max_passages": 3})
     d = make()
-    object.__setattr__(d.knowledge, "citations", "off")  # a model built around validation is still caught
+    object.__setattr__(d.knowledge, "citations", "off")
     assert "citations_not_required" in codes(d)
 
 
@@ -108,7 +108,6 @@ def test_messages_are_fixed_and_short():
 
 
 def test_every_offered_escalation_fits_the_schema():
-    # the assistant catalogue offers floor.ESCALATIONS, so a profile choosing all of them must validate
     d = make(escalate_on=sorted(floor.ESCALATIONS))
     assert g.validate_guardrail(d) == []
     with pytest.raises(ValidationError):

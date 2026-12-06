@@ -49,10 +49,10 @@ def test_buckets_percentiles_rates_cost_and_worst_turns(env):
     env.audit_file.write_text(deadline(A) + deadline(A))
     d = env.sup.get(URL).json()
     assert d["evidence"] == {"calls": "ok", "cost": "ok", "deadlines": "ok"} and d["budget_usd"] == 0.05
-    today, none, older = d["rows"]  # newest day first; a null agent sorts first within its day
+    today, none, older = d["rows"]
     assert (today["agent"], today["version"], today["calls"], today["turns"]) == ("lost_card", "v001", 2, 3)
-    assert today["cost_usd"] == pytest.approx(0.09) and today["cost_calls"] == 2 and today["budget_breaches"] == 1  # A passes 0.05
-    assert (today["first_audio_p50_s"], today["first_audio_p95_s"]) == (3.0, 9.0)  # nearest rank over 1, 3, 9
+    assert today["cost_usd"] == pytest.approx(0.09) and today["cost_calls"] == 2 and today["budget_breaches"] == 1
+    assert (today["first_audio_p50_s"], today["first_audio_p95_s"]) == (3.0, 9.0)
     assert (today["refusal_rate"], today["guard_rate"], today["handoff_rate"], today["deadline_rate"]) == (0.5, 0.5, 0.5, 0.5)
     assert older["version"] == "v002" and older["day"] == day(1) and older["budget_breaches"] == 0 and older["deadline_rate"] == 0.0
     assert none["agent"] is None and none["cost_usd"] is None and none["first_audio_p50_s"] is None and none["cost_calls"] == 0

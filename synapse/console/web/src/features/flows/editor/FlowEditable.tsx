@@ -374,8 +374,8 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
         onClick={() => { if (narrow()) setFlyout(false); setStateOpen((on) => !on); }}
       >
         {messages.editor.flowState.button}
-        {/* A plain flow shows the word only: its bar has no room to spare at 1280. */}
-        {Object.keys(stateOf(state.graph)).length > 0 && <span className="cnt" aria-hidden="true">{messages.editor.flowState.count(Object.keys(stateOf(state.graph)).length, MAX_STATE_KEYS)}</span>}
+        {/* The count shows only with keys and nothing unsaved: at 1250 the bar has no room for it next to Unsaved. The spoken name always has it. */}
+        {Object.keys(stateOf(state.graph)).length > 0 && !(dirty && !readOnly) && <span className="cnt" aria-hidden="true">{messages.editor.flowState.count(Object.keys(stateOf(state.graph)).length, MAX_STATE_KEYS)}</span>}
         <span className="sr">{messages.editor.flowState.countSr(Object.keys(stateOf(state.graph)).length, MAX_STATE_KEYS)}</span>
       </button>
       {!readOnly && (<>

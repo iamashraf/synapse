@@ -42,6 +42,8 @@ const refusals: Readonly<Record<string, string>> = {
   prompt_not_active: 'An AI step uses a prompt that is not active.',
   validation_failed: 'The flow has errors that the checks found.',
   walk_failed: 'The test walk through the flow failed.',
+  graph_engine_off: 'This flow uses flow state, set, routes or a call step, and the graph engine is off.',
+  compile_failed: 'The graph engine could not build this flow.',
 };
 
 /** Why the server refused a publish or a bind, in plain words. A reason this console does not know says so, never the raw code. */

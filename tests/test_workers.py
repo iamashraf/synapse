@@ -701,7 +701,7 @@ def test_a_failing_first_report_is_retried_in_the_background_then_the_call_goes_
         return reason
     with caplog.at_level("ERROR"):
         assert asyncio.run(go()) is None  # never an end (owner rule)
-    assert slept.count(2.0) == 3 and lines.FAULT_HANDOFF in ctx.said
+    assert slept.count(2.0) == 3 and lines.FAULT_NO_TEAM in ctx.said  # the humans flag is off here
     assert [r.getMessage() for r in caplog.records if "first_report_failed" in r.getMessage()] == ["call_id=c1 event=first_report_failed tries=5 action=handoff"]
 
 

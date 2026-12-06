@@ -528,7 +528,7 @@ async def entrypoint(ctx: JobContext):
         why = getattr(ev, "reason", None)
         if why == CloseReason.PARTICIPANT_DISCONNECTED:  # the caller left: LiveKit closes the room, the job ends with it
             deps.end_reason = deps.end_reason or "caller_left"
-        elif why == CloseReason.ERROR and deps.end_reason in ("", "agent_fault"):  # the library gave up on a failing service,
+        elif why == CloseReason.ERROR and not deps.end_reason:  # the library gave up on a failing service,
             # without a word: never an end (owner rule). An end already under way (a goodbye, a flow end) still ends
             log.warning("call %s: the assistant's session failed; the call goes on for a new assistant or a person", call_id)
             lost = True  # relieve() leaves without ending the call: the watcher sends a new assistant, which resumes
@@ -671,7 +671,9 @@ async def entrypoint(ctx: JobContext):
                     session.interrupt(force=True)
                 except Exception as e:  # nothing was speaking, or the session is closing: the turn gate still drops its turns
                     log.warning("call %s: interrupt on take-over failed: %s", call_id, type(e).__name__)
-            elif deps.fault is not None and was != "active" and deps.mode == "active":  # a faulted call's transfer failed: again
+            elif deps.fault is not None and was == "passive" and deps.mode == "active":  # a person handed the call back
+                deps.fault = None  # the assistant takes it again; deps.fault_tries is kept, so a new fault has no fresh budget
+            elif deps.fault is not None and was == "waiting" and deps.mode == "active":  # the wait failed (polls down): again
                 fault_again(deps, session)
         staff = deps.staff = StaffOnCall()
         deps.pump = DirectivePump(client, fixed_line_say(session, staff), on_mode, dead_end=lambda: end_call_no_colleague(deps, session),

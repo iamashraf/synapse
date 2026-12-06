@@ -26,6 +26,7 @@ NO_COLLEAGUE = "I am sorry, I cannot reach a colleague right now. Please call ba
 # team, and the one once the attempts are spent; the call stays open after each.
 FAULT_HANDOFF = "Sorry, I'm having trouble on my side, so I'm passing you to a colleague. Please stay on the line."
 FAULT_RETRY = "I couldn't reach a colleague yet. Please stay on the line while I keep trying."
+FAULT_NO_TEAM = "Sorry, I'm having trouble on my side and can't help any further right now. Please call back later."  # no humans flag
 FAULT_GAVE_UP = "I'm sorry, I can't reach a colleague right now. Please call back later."
 DEAD_ENDS = frozenset({"nobody", "outside_hours", "timeout", "escalation_limit"})  # the directive keys after which no person is coming
 

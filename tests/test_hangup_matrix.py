@@ -351,7 +351,7 @@ def test_the_fault_handoff_reply_survives_a_barge_in_and_the_call_stays_open(tmp
             pass
     h.runner.run(third_and_barge_in())
     idle(h, 10)
-    last = [i for i in h.session.history.items if i.type == "message" and i.role == "assistant" and lines.FAULT_HANDOFF in i.text_content][-1]
+    last = [i for i in h.session.history.items if i.type == "message" and i.role == "assistant" and lines.FAULT_NO_TEAM in i.text_content][-1]  # no humans flag
     assert not last.interrupted and not h.closed
 
 
@@ -526,7 +526,7 @@ def test_a_resume_that_failed_says_the_fault_line_in_full_and_never_ends(tmp_pat
     from synapse.workers.resume import ResumeFailed
     h = watched(harness(tmp_path, start=ResumeFailed))
     idle(h, 2)
-    assert said(h)[0] == lines.FAULT_HANDOFF and h.said(lines.FAULT_HANDOFF).allow_interruptions is False
+    assert said(h)[0] == lines.FAULT_NO_TEAM and h.said(lines.FAULT_NO_TEAM).allow_interruptions is False  # no humans flag
     assert not h.closed and h.deps.end_reason == "" and h.deps.fault is not None
 
 
@@ -541,6 +541,8 @@ def test_a_compaction_with_nobody_free_goes_to_a_person_and_never_ends(tmp_path,
     async def nobody(*a):
         raise RuntimeError("no route")
     h.deps.client.escalate = nobody
+    from synapse.workers.human import StaffOnCall
+    h.deps.staff = StaffOnCall()  # the humans flag: a colleague can come
     h.fake.overflow = 1
     talk(h, LINE.format(n=4))
     assert lines.FAULT_HANDOFF in h.assistant_texts() and h.deps.end_reason == "" and h.deps.fault is not None

@@ -31,7 +31,7 @@ from synapse.workers.closing import can_close, enabled as closing_enabled, is_fe
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query, record_dropped)
 from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
-from synapse.workers.human import make_request_human_tool, start_fault_handoff
+from synapse.workers.human import fault_line, make_request_human_tool, start_fault_handoff
 from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
 from synapse.workers.providers_wiring import provider_ok
 from synapse.workers.waiting import gate
@@ -109,6 +109,7 @@ class CallDeps:
     end_hint: str = ""  # why the coming end step ends the call (closing.note_end); closing.end takes it
     staff: Any = None  # the call's StaffOnCall (agent.py, with the humans flag); None: no staff voice can be on the call
     fault: Any = None  # human.FaultHandoff once a fault handed the call to a person: the assistant acts no more on this call
+    fault_tries: int = 0  # escalation attempts after faults on this call (human.py); a hand-back clears `fault`, not this
     lines: Any = field(init=False)  # the fixed-line set for the channel (lines.py)
 
     def __post_init__(self):
@@ -423,12 +424,12 @@ class SynapseAgent(Agent):
                     elif not await compactor.give_up():
                         keep_reply(self.session)
                         start_fault_handoff(deps, self.session, said=True)  # never an end: the call goes to a person
-                        yield deps.lines.FAULT_HANDOFF
+                        yield fault_line(deps)
                     return
                 if failures.streak >= self.session.conn_options.max_unrecoverable_errors:
                     keep_reply(self.session)  # the reply that carries the handoff line plays in full
                     start_fault_handoff(deps, self.session, said=True)  # first: a reply closed after the line still hands over
-                    yield deps.lines.FAULT_HANDOFF
+                    yield fault_line(deps)
                 elif not told:
                     yield deps.lines.MODEL_TROUBLE
                 return

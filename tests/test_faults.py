@@ -280,6 +280,7 @@ def test_a_speech_failure_hands_the_call_to_a_person_once_and_never_ends_it(tmp_
     TTS: the recorded line only (the voice cannot say a new one). Either way the escalation is asked for once."""
     import asyncio
     from synapse.workers import lines
+    from synapse.workers.human import StaffOnCall
 
     async def go(kind):
         asked = []
@@ -288,7 +289,7 @@ def test_a_speech_failure_hands_the_call_to_a_person_once_and_never_ends_it(tmp_
             asked.append((trigger, reason))
             return {"eid": "e1", "mode": "waiting", "directives": []}
         s = StubSession()
-        s.userdata = SimpleNamespace(call_id="c1", fault=None, engine=None, pump=None, mode="active", lines=lines,
+        s.userdata = SimpleNamespace(call_id="c1", fault=None, engine=None, pump=None, mode="active", lines=lines, staff=StaffOnCall(),
                                      client=SimpleNamespace(escalate=escalate), ended=asyncio.Event())
         frames = load_fixed_audio(make_wav(tmp_path / "x.wav"))
         install_fault_handlers(s, frames, clock=Clock())

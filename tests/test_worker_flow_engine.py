@@ -13,6 +13,7 @@ from synapse.flow import loader
 from synapse.flow.catalogue import DEFAULT
 from synapse.flow.graphview import graph_view
 from synapse.workers import lines
+from synapse.workers.human import StaffOnCall
 from synapse.workers.flow_engine import PositionView
 from synapse.workers.flow_steps import LINES, StepRealiser
 from synapse.workers.front_door import FrontDoor
@@ -247,7 +248,7 @@ class Escalates:
 class FakeSession:
     def __init__(self, agent=None):
         self.said, self.shut, self.agent, self.handlers = [], [], agent, {}
-        self.userdata = SimpleNamespace(call_id="c1", mode="active", staff=None, end_reason="", end_hint="",  # closing.end reads it
+        self.userdata = SimpleNamespace(call_id="c1", mode="active", staff=StaffOnCall(), end_reason="", end_hint="",  # closing.end reads it
                                         lines=lines, fault=None, pump=None, client=Escalates())  # a fault handoff reads these
 
     @property

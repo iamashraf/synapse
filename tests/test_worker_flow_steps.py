@@ -10,6 +10,7 @@ from synapse.flow import loader
 from synapse.flow.graphview import graph_view
 from synapse.flow.validate import validate
 from synapse.workers import lines
+from synapse.workers.human import StaffOnCall
 from synapse.workers.flow_direct import DirectEngine
 from synapse.workers.flow_steps import LINES, StepRealiser
 
@@ -71,7 +72,7 @@ class FakeSession:
     def __init__(self, cuts=()):
         self.said, self.cuts, self.shut = [], list(cuts), False
         self.llm = self.generate_reply = self._model
-        self.userdata = SimpleNamespace(call_id="c1", mode="active", staff=None, end_reason="", end_hint="",  # closing.end reads it
+        self.userdata = SimpleNamespace(call_id="c1", mode="active", staff=StaffOnCall(), end_reason="", end_hint="",  # closing.end reads it
                                         lines=lines, fault=None, pump=None, client=Escalates())  # a fault handoff reads these
 
     def _model(self, *a, **kw):

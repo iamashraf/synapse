@@ -65,7 +65,7 @@ def test_provider_down_at_call_start_hands_the_call_to_a_person_and_never_ends_i
         await agent.entrypoint(ctx)
         await run_shutdown(ctx)
     asyncio.run(go())
-    assert ctx.said[0] == lines.FAULT_HANDOFF and ctx.shutdown_reason is None  # the job is not ended for the fault
+    assert ctx.said[0] == lines.FAULT_NO_TEAM and ctx.shutdown_reason is None  # the humans flag is off here  # the job is not ended for the fault
     assert ctx.start_kwargs["agent"].__class__.__name__ == "Holding"  # not the front door: no greeting, every turn dropped
 
 

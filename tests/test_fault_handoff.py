@@ -44,9 +44,10 @@ NOBODY = {"eid": "e1", "mode": "active", "directives": [{"seq": 1, "key": "nobod
 CAPPED = {"eid": None, "mode": "active", "directives": [{"seq": 1, "key": "escalation_limit"}]}
 
 
-def make(*answers, channel="voice"):
+def make(*answers, channel="voice", humans=True):
     said = []
     deps = SimpleNamespace(client=Client(*answers), call_id="c1", mode="active", pump=None, engine=Engine(), fault=None,
+                           fault_tries=0, staff=object() if humans else None,  # the StaffOnCall exists with the humans flag only
                            end_reason="", end_hint="", ended=asyncio.Event(), lines=lines.for_channel(channel))
     session = SimpleNamespace(say=lambda text, **kw: said.append(text), current_agent=None)
     return deps, session, said
@@ -100,26 +101,80 @@ def test_said_skips_the_first_line():
     assert asyncio.run(go()) == [lines.escalation_line("queued")]
 
 
-def test_nobody_free_never_says_keep_helping_and_tries_again_then_stays_open():
+@pytest.mark.parametrize("key", ["nobody", "outside_hours"])
+def test_nobody_free_is_final_at_once_never_keep_helping_and_the_call_stays_open(key):
+    """No retry burns the per-peer escalation budget: one attempt, then the last line."""
     async def go():
-        deps, session, said = make(NOBODY)
+        deps, session, said = make({"eid": "e1", "mode": "active", "directives": [{"seq": 1, "key": key}]})
         start_fault_handoff(deps, session)
         await settle(deps)
         return deps, said
     deps, said = asyncio.run(go())
-    assert len(deps.client.calls) == FAULT_TRIES
-    assert said == [lines.FAULT_HANDOFF, *[lines.FAULT_RETRY] * (FAULT_TRIES - 1), lines.FAULT_GAVE_UP]
-    assert lines.escalation_line("nobody") not in said and deps.end_reason == ""
+    assert len(deps.client.calls) == 1 and said == [lines.FAULT_HANDOFF, lines.FAULT_GAVE_UP]
+    assert lines.escalation_line(key) not in said and deps.end_reason == ""
 
 
-def test_nobody_then_a_person_queued_on_the_retry():
+def test_unreachable_then_a_person_queued_on_the_retry():
     async def go():
-        deps, session, said = make(NOBODY, QUEUED)
+        deps, session, said = make(httpx.ConnectError("down"), QUEUED)
         start_fault_handoff(deps, session)
         await settle(deps)
         return deps, said
     deps, said = asyncio.run(go())
     assert said == [lines.FAULT_HANDOFF, lines.FAULT_RETRY, lines.escalation_line("queued")] and deps.mode == "waiting"
+
+
+def test_a_timed_out_escalate_that_did_queue_is_not_retried():
+    """As ask_for_person: after a failed escalate, call-state is asked whether the caller is queued after all."""
+    async def go():
+        deps, session, said = make(httpx.ReadTimeout("slow"))
+
+        async def directives(after, wait, mode=None):
+            return QUEUED
+        deps.client.directives = directives
+        start_fault_handoff(deps, session)
+        await settle(deps)
+        return deps, said
+    deps, said = asyncio.run(go())
+    assert len(deps.client.calls) == 1 and said == [lines.FAULT_HANDOFF, lines.escalation_line("queued")]
+
+
+def test_the_budget_holds_across_a_redispatch():
+    """The relieved job's deps go with it; the new assistant's own fault with nobody free makes one attempt, not three."""
+    async def go():
+        calls = 0
+        for _ in range(2):  # the first job, then the redispatched one: fresh deps each
+            deps, session, said = make(NOBODY)
+            start_fault_handoff(deps, session)
+            await settle(deps)
+            calls += len(deps.client.calls)
+        return calls
+    assert asyncio.run(go()) == 2
+
+
+def test_without_the_humans_flag_no_colleague_is_promised_and_nothing_is_queued():
+    async def go():
+        deps, session, said = make(QUEUED, humans=False)
+        start_fault_handoff(deps, session)
+        await asyncio.sleep(0)
+        return deps, said
+    deps, said = asyncio.run(go())
+    assert said == [lines.FAULT_NO_TEAM] and deps.client.calls == [] and "colleague" not in lines.FAULT_NO_TEAM
+    assert not human.fault_pending(deps)  # nothing pending: the silence time-out (away.py) may end the call
+
+
+def test_the_escalation_starts_before_the_line_so_a_failed_say_still_queues():
+    async def go():
+        deps, session, said = make(QUEUED)
+
+        def broken(text, **kw):
+            raise RuntimeError("tts down")
+        session.say = broken
+        with pytest.raises(RuntimeError):
+            start_fault_handoff(deps, session)
+        await settle(deps)
+        return deps
+    assert asyncio.run(go()).client.calls == [("ai_flag", "cannot_help")]
 
 
 def test_call_state_unreachable_retries_with_a_bound_and_never_ends():
@@ -154,8 +209,8 @@ def test_the_escalation_cap_is_final_and_never_asked_around():
     assert len(deps.client.calls) == 1 and said == [lines.FAULT_HANDOFF, lines.FAULT_GAVE_UP]
 
 
-def test_the_pumps_dead_end_on_a_faulted_call_retries_instead_of_ending():
-    """A transfer that fails later (the queue's timeout) reaches the pump's dead end: no goodbye, one more try."""
+def test_the_pumps_dead_end_on_a_faulted_call_says_the_last_line_and_never_ends():
+    """A transfer that fails later (the queue's timeout) reaches the pump's dead end: no goodbye, no retry, no end."""
     async def go():
         deps, session, said = make(QUEUED)
         start_fault_handoff(deps, session)
@@ -165,8 +220,8 @@ def test_the_pumps_dead_end_on_a_faulted_call_retries_instead_of_ending():
         await settle(deps)
         return deps, said, handled, engine
     deps, said, handled, engine = asyncio.run(go())
-    assert handled is True and NO_COLLEAGUE not in said and len(deps.client.calls) == 2
-    assert said[-2:] == [lines.FAULT_RETRY, lines.escalation_line("queued")]
+    assert handled is True and NO_COLLEAGUE not in said and len(deps.client.calls) == 1
+    assert said[-1] == lines.FAULT_GAVE_UP and deps.end_reason == "" and deps.end_hint == ""
 
 
 def test_chat_wording():
@@ -186,7 +241,7 @@ def test_the_gate_drops_every_turn_of_a_faulted_call_even_a_cancel(text):
 
 
 def test_new_lines_are_fixed_lines():
-    assert {lines.FAULT_HANDOFF, lines.FAULT_RETRY, lines.FAULT_GAVE_UP} <= set(lines.fixed_lines())
+    assert {lines.FAULT_HANDOFF, lines.FAULT_RETRY, lines.FAULT_GAVE_UP, lines.FAULT_NO_TEAM} <= set(lines.fixed_lines())
     assert "Goodbye" not in lines.FAULT_GAVE_UP
 
 
@@ -205,7 +260,7 @@ def test_a_faulted_calls_failed_transfer_in_the_worker_is_tried_again_not_ended(
         await agent.entrypoint(ctx)
         deps = box[0]
         deps.fault = FaultHandoff()
-        deps.fault.tries = 1
+        deps.fault_tries = 1
         deps.pump.on_mode("waiting")
         deps.pump.on_mode("active")
         await asyncio.sleep(0.05)  # the retries run on the instant clock
@@ -213,7 +268,29 @@ def test_a_faulted_calls_failed_transfer_in_the_worker_is_tried_again_not_ended(
         await run_shutdown(ctx)
         return reason, deps
     reason, deps = asyncio.run(go())
-    assert reason is None and lines.FAULT_RETRY in ctx.said and deps.fault.tries == FAULT_TRIES and deps.end_reason == ""
+    assert reason is None and lines.FAULT_RETRY in ctx.said and deps.fault_tries == FAULT_TRIES and deps.end_reason == ""
+
+
+def test_a_hand_back_after_a_fault_clears_it_and_keeps_the_try_count(monkeypatch):
+    from session_harness import fake_job_ctx, run_shutdown
+    from synapse.workers import agent
+    from synapse.workers.human import FaultHandoff
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    ctx = fake_job_ctx(monkeypatch)
+    box, built = [], agent.build_session
+    monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
+
+    async def go():
+        await agent.entrypoint(ctx)
+        deps = box[0]
+        deps.fault, deps.fault_tries = FaultHandoff(), 2
+        deps.pump.on_mode("passive")  # a person took the call
+        deps.pump.on_mode("active")  # and handed it back
+        await asyncio.sleep(0.01)
+        await run_shutdown(ctx)
+        return deps
+    deps = asyncio.run(go())
+    assert deps.fault is None and deps.fault_tries == 2 and lines.FAULT_RETRY not in ctx.said
 
 
 def test_a_verification_step_drops_every_turn_after_a_fault():

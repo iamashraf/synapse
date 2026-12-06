@@ -31,7 +31,7 @@ FINISH_FIRST = "Let me finish this request first. Then I can transfer you."
 MODEL_TROUBLE = "Sorry, I'm having trouble getting an answer. Please give me a moment, or say that again."
 FILTER_APOLOGY = MODEL_TROUBLE  # an output check failed; the same words, so the fixed set holds them once
 MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this call. Please call back in a few minutes. Goodbye."
-TTS_DOWN_TEXT = "Sorry, I'm having trouble with my voice. Please hold the line or call back shortly."  # played from a recording
+TTS_DOWN_TEXT = "Sorry, I'm having trouble with my voice."  # played from a recording; a person is asked for next (faults.py)
 STT_DOWN_TEXT = "Sorry, I'm having trouble hearing you."  # FAULT_HANDOFF follows: a person takes the call
 LAPSE = "I haven't heard from you, so I'm going to end the call now. Goodbye."  # before a hang-up after silence
 TURN_LIMIT = "We've covered a lot on this call, so I'm going to end it here. Please call again if you need anything else. Goodbye."  # a step's turn cap
@@ -46,7 +46,7 @@ FILLERS = frozenset((*FILLER, *FILLER_FIRST))  # every waiting line: never a tur
 DIGIT_PROMPTS: frozenset[str] = frozenset()  # fixed lines that ask the caller to read digits; hearing one arms the digit pace. None yet: voice-auth adds them
 FILLER_DELAY = 0.6  # seconds of silence before the first filler (SPEECH_FILLER_DELAY); a knowledge turn that goes to the model says it at once
 FILLER_INTERVAL = 3.4  # seconds between fillers
-from synapse.workers.escalation_lines import ESCALATION, FAULT_GAVE_UP, FAULT_HANDOFF, FAULT_RETRY, UNAVAILABLE, escalation_line  # noqa: F401  (re-exported)
+from synapse.workers.escalation_lines import ESCALATION, FAULT_GAVE_UP, FAULT_HANDOFF, FAULT_NO_TEAM, FAULT_RETRY, UNAVAILABLE, escalation_line  # noqa: F401  (re-exported)
 RESUME_LINE = "Sorry, I lost the line for a moment. I'm back."
 RESUME_CONTINUE = ("The line dropped and you took over. Use the handoff note. Do not repeat anything already done. "
                    "Ask the caller what they still need.")
@@ -327,7 +327,7 @@ def fixed_lines() -> tuple[str, ...]:
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, STT_DOWN_TEXT, LAPSE, TURN_LIMIT, STILL_THERE, FEEDBACK_ASK, GOODBYE,
             FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK, VOICE_OK_AS_STRONG,
             VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_VOICE_READBACK, FORGET_VOICE_OK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, BANK_DOWN, WAITING_NOTICE, ACK_LINE,
-            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, FAULT_HANDOFF, FAULT_RETRY, FAULT_GAVE_UP, ENTRY_ASK, *(t for t in ESCALATION.values() if "{" not in t), *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))
+            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, FAULT_HANDOFF, FAULT_RETRY, FAULT_GAVE_UP, FAULT_NO_TEAM, ENTRY_ASK, *(t for t in ESCALATION.values() if "{" not in t), *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))
 
 
 # The written-text set for channel "chat": the same names as this module, so a call site reads `deps.lines.X` and gets
@@ -345,6 +345,7 @@ CHAT.MODEL_TROUBLE = "Sorry, I'm having trouble getting an answer. Please give m
 CHAT.MODEL_CLOSING = "Sorry, I'm having trouble on my side and can't continue this chat. Please try again in a few minutes."
 CHAT.FAULT_HANDOFF = "Sorry, I'm having trouble on my side, so I'm passing you to a colleague. Please keep this chat open."
 CHAT.FAULT_RETRY = "I couldn't reach a colleague yet. Please keep this chat open while I keep trying."
+CHAT.FAULT_NO_TEAM = "Sorry, I'm having trouble on my side and can't help any further right now. Please try again later."
 CHAT.FAULT_GAVE_UP = "I'm sorry, I can't reach a colleague right now. Please try again later."
 CHAT.readback = lambda kind, last4: f"I'll freeze your {_chat_card(kind, last4)}. Shall I go ahead?"
 CHAT.frozen_line = lambda kind, last4: f"Done. Your {_chat_card(kind, last4)} is now frozen."

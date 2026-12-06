@@ -139,6 +139,8 @@ def test_failures_in_a_row_hand_the_call_to_a_person_after_a_fixed_line_and_neve
         asked.append((trigger, reason))
         return {"eid": "e1", "mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}
     h.deps.client.escalate = escalate
+    from synapse.workers.human import StaffOnCall
+    h.deps.staff = StaffOnCall()  # the humans flag: a colleague can come
     assert h.session.conn_options.max_unrecoverable_errors == limit
     for _ in range(limit):
         h.run("hi")

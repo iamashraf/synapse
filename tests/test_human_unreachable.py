@@ -9,7 +9,7 @@ import pytest
 from livekit.agents import StopResponse
 from synapse.workers import lines
 from synapse.workers.escalation_lines import NO_COLLEAGUE, UNAVAILABLE, escalation_line
-from synapse.workers.human import make_request_human_tool
+from synapse.workers.human import StaffOnCall, make_request_human_tool
 from synapse.workers.waiting import DirectivePump
 
 GOODBYE = "I am sorry, I cannot reach a colleague right now. Please call back later. Goodbye."
@@ -62,7 +62,7 @@ class Agent:
 def setup(step=HUMAN_ONLY, **kw):
     said, engine = [], Engine()
     deps = SimpleNamespace(client=Client(**kw), mode="active", pump=None, engine=engine, end_reason="", end_hint="",
-                           call_id="c1", fault=None, lines=lines, ended=asyncio.Event())
+                           call_id="c1", fault=None, lines=lines, staff=StaffOnCall(), ended=asyncio.Event())
     session = SimpleNamespace(say=lambda text, **kw: said.append(text), current_agent=Agent(step))
     return SimpleNamespace(userdata=deps, session=session), said, engine
 

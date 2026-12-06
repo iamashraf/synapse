@@ -352,6 +352,8 @@ def test_an_overflow_with_nobody_free_goes_to_a_person_and_never_ends(tmp_path, 
     async def nobody(*a):
         raise RuntimeError("no route")
     h.deps.client.escalate = nobody
+    from synapse.workers.human import StaffOnCall
+    h.deps.staff = StaffOnCall()  # the humans flag: a colleague can come
     h.fake.overflow = 1
     talk(h, LINE.format(n=4))
     assert lines.FAULT_HANDOFF in h.assistant_texts() and lines.MODEL_CLOSING not in h.assistant_texts()

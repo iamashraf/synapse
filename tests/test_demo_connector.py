@@ -4,7 +4,7 @@ import dataclasses
 import http.client
 import json
 import threading
-from http.server import HTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import yaml
@@ -20,7 +20,7 @@ BASE = yaml.safe_load((ROOT / "deploy" / "compose.yaml").read_text())["services"
 
 
 def mock():
-    s = HTTPServer(("127.0.0.1", 0), dc.Handler)
+    s = ThreadingHTTPServer(("127.0.0.1", 0), dc.Handler)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     return s
 
@@ -37,6 +37,17 @@ def test_mock_returns_the_same_fixed_json_every_time():
     a, b = ask(s, "GET"), ask(s, "GET", "/branch/XYZ")
     s.shutdown()
     assert a == b and a[0] == 200 and json.loads(a[1])["demo"] is True
+
+
+def test_path_table_serves_branch_fx_atm_and_404s_the_rest():
+    s = mock()
+    fx = {c: json.loads(ask(s, "GET", f"/fx/{c}")[1]) for c in ("EUR", "GBP", "USD", "INR")}
+    atm = [json.loads(ask(s, "GET", f"/atm/{c}")[1])["status"] for c in ("ABC", "DWN")]
+    nope = [ask(s, "GET", p) for p in ("/fx/XXX", "/atm/", "/nothing")]
+    s.shutdown()
+    assert all(v["demo"] is True and isinstance(v["rate"], float) for v in fx.values()) and fx["USD"]["rate"] == 1.0
+    assert atm == ["up", "down"]
+    assert all(st == 404 and "error" in json.loads(b) for st, b in nope)
 
 
 def test_mock_rejects_every_method_but_get():

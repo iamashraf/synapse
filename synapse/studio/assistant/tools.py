@@ -12,6 +12,7 @@ from typing import Any, Literal, Protocol
 from pydantic import Field, ValidationError
 
 from synapse.audit.chain import AuditUnavailable
+from synapse.errlog import warn_limited
 from synapse import specialists
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.flow import validate as flow_validate
@@ -187,7 +188,8 @@ def current_role(roles: Callable[[str], str | None], user: str) -> str | None:
     """The user's role now, or None for no role, an empty role or a directory that fails: all of those mean no rights."""
     try:
         return roles(user) or None
-    except Exception:  # noqa: BLE001  (a failing directory denies; it never grants)
+    except Exception as e:  # a failing directory denies; it never grants
+        warn_limited("assistant role directory", e)
         return None
 
 
@@ -442,7 +444,8 @@ def _call(ctx: ToolContext, name: str, args: Mapping) -> ToolResult:
         return ToolResult(False, code=e.code)
     except AuditUnavailable:
         raise
-    except Exception:  # noqa: BLE001  (the model sees a code, never exception text)
+    except Exception as e:  # the model sees a code, never exception text; the operator sees the class
+        warn_limited(f"assistant tool {name}", e)
         _audit(ctx, "studio.assistant_tool", {"tool": name, "args": args}, "deny", "refused")
         return ToolResult(False, code="tool_error")
     _audit(ctx, "studio.assistant_tool", {"tool": name, "args": args}, "allow", "ok")

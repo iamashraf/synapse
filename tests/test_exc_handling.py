@@ -300,6 +300,13 @@ def test_not_joined_reads_only_the_409_body():
     assert _not_joined(e) is True
 
 
+def test_a_failing_role_directory_denies_and_says_so(caplog):
+    from synapse.studio.assistant.tools import current_role
+    with caplog.at_level(logging.WARNING):
+        assert current_role(lambda u: (_ for _ in ()).throw(OSError("ldap://x")), "ann") is None
+    assert _warned(caplog) == ["assistant role directory failed: OSError"]
+
+
 def test_the_guard_masks_strictly_and_logs_when_its_cue_state_fails(caplog, monkeypatch):
     from synapse import guard
     monkeypatch.setattr(guard.cue_state, "step", lambda *a: (_ for _ in ()).throw(RuntimeError("x")))

@@ -41,29 +41,53 @@ class CallStateControl:
             await asyncio.sleep(RETRY_AFTER_S)
         raise AssertionError  # unreachable
 
-    async def _post(self, call_id: str, path: str, body: dict) -> bool:
-        what = path.rsplit("/", 1)[-1]  # signals, interventions or verdict: a fixed word, never a body
+    async def _request(self, method: str, call_id: str, path: str, body: dict | None = None) -> httpx.Response | None:
+        """The response when it succeeded, else None after one error line (route word, status or class, call; never a body)."""
+        what = path.rsplit("/", 1)[-1]  # signals, interventions, verdict, coverage, ...: a fixed word, never a body
         try:
-            r = await self._send("POST", f"/calls/{call_id}/{path}", json=body, headers={"X-Control-Token": self._token})
+            r = await self._send(method, f"/calls/{call_id}/{path}", json=body, headers={"X-Control-Token": self._token})
             if not r.is_success:  # loud: an intervention that did not land must never look like one that did
                 self.refused += 1
                 log.error("control post refused: route=%s status=%s call=%s refused_total=%d", what, r.status_code, call_id, self.refused)
-            return r.is_success
+                return None
+            return r
         except Exception as e:  # the class name and call only: a message can carry a URL or a body
             self.refused += 1
             log.error("control post failed: route=%s %s call=%s refused_total=%d", what, type(e).__name__, call_id, self.refused)
-            return False
+            return None
+
+    async def _post(self, call_id: str, path: str, body: dict) -> bool:
+        return await self._request("POST", call_id, path, body) is not None
 
     async def post_verdict(self, call_id: str, turn: int, verdict: str, risk: str, reason: str) -> bool:
         return await self._post(call_id, f"turns/{turn}/verdict", {"verdict": verdict, "risk": risk, "reason": reason[:200]})
 
-    async def post_signal(self, call_id: str, turn: int, name: str, value: str, reason: str) -> bool:
-        return await self._post(call_id, "signals", {"turn": turn, "name": name, "value": value[:40], "reason": reason[:200]})
+    async def post_signal(self, call_id: str, turn: int, name: str, value: str, reason: str) -> int | None:
+        """The signal's event seq (what an intervention cites as evidence), or None when it did not land."""
+        r = await self._request("POST", call_id, "signals", {"turn": turn, "name": name, "value": value[:40], "reason": reason[:200]})
+        try:
+            seq = r.json()["seq"] if r is not None else None
+        except (ValueError, KeyError, TypeError):
+            return None
+        return seq if type(seq) is int else None
 
-    async def post_intervention(self, call_id: str, iv: Intervention, turn: int) -> bool:
+    async def post_intervention(self, call_id: str, iv: Intervention, turn: int, evidence: list[int]) -> bool:
         return await self._post(call_id, "interventions", {
-            "kind": iv.kind, "turn": turn, "code": iv.code, "target": iv.target, "reason": iv.reason[:200],
-            "signals": [s[:80] for s in iv.signals[:8]]})
+            "kind": iv.kind, "turn": turn, "code": iv.code, "reason": iv.reason[:200],
+            "signals": [s[:80] for s in iv.signals[:8]], "evidence": evidence[:8]})
+
+    async def post_coverage(self, call_id: str, items: list[dict]) -> bool:
+        return await self._post(call_id, "coverage", {"items": items[:32]})
+
+    async def review_input(self, call_id: str) -> dict | None:
+        r = await self._request("GET", call_id, "review-input")
+        try:
+            return r.json() if r is not None else None
+        except ValueError:
+            return None
+
+    async def post_review(self, call_id: str, body: dict) -> bool:
+        return await self._post(call_id, "post-call-review", body)
 
     async def get_state(self, call_id: str, worker_token: str, caller_sid: str) -> str | None:
         """The call's state; None when the call is unknown. A 403 or 409 raises CallStateRefused; anything else raises."""

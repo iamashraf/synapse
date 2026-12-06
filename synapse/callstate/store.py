@@ -258,7 +258,7 @@ class Store:
             "ORDER BY seq DESC) AS n FROM call_events WHERE kind='call.signal') WHERE n=1").fetchall()
 
     def latest_interventions(self) -> list[tuple[str, str, str, str]]:
-        """(call_id, name, value, at) of the newest intervention event per call and name (coach, flag, redirect)."""
+        """(call_id, name, value, at) of the newest intervention event per call and name (coach, flag)."""
         return self.conn.execute("SELECT call_id, json_extract(data, '$.name'), json_extract(data, '$.value'), at FROM call_events "
                                  "WHERE kind='call.intervention'").fetchall()
 

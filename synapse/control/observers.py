@@ -169,7 +169,7 @@ def review_input(lines: list[dict], decisions: list[dict]) -> str:
     decision rows (codes only). Masked again before it leaves."""
     said = [_quote(f"[{l['seq']}] {l['who']}: {l['text']}", "call_record") for l in lines]
     acts = [" ".join(f"{k}={d[k]}" for k in ("action", "outcome", "reason", "step") if d.get(k)) for d in decisions]
-    return _user(*said, _quote("\n".join(acts), "call_decisions") if acts else "")
+    return _user(*said, _quote("\n".join(acts), "call_record") if acts else "")
 
 
 async def run_review(model: ObserverModel, lines: list[dict], decisions: list[dict], timeout: float) -> Observation:

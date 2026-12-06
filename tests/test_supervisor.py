@@ -3,11 +3,10 @@ import json
 
 import pytest
 
-from synapse.control.observers import ObserverModel, QualityOut
+from synapse.control.observers import ObserverModel
 from synapse.control.supervisor import (COACH_COOLDOWN, MAX_COACHES, CallWatch, Conflict, Intervention, ask_supervisor,
                                         decide_guard, decide_mood)
 from synapse.interventions import COACH_NOTES, KINDS
-from synapse.specialists import FRONT_DOOR, names
 from tests.fake_claude import AsyncFakeSDK, api_error, tool_reply
 
 
@@ -15,12 +14,10 @@ def _kinds(ivs):
     return [i.kind for i in ivs]
 
 
-def _no_progress():
-    return QualityOut(on_policy=True, grounded=True, progressed=False, reason="r")
-
-
-def test_high_risk_locks_and_nothing_else_needs_a_model():
-    assert decide_guard(CallWatch(), 1, "high") == [Intervention("lock", reason="high injection risk")]
+def test_high_risk_locks_once_per_call_and_needs_no_model():
+    w = CallWatch()
+    assert _kinds(decide_guard(w, 1, "high")) == ["lock"]
+    assert decide_guard(w, 2, "high") == [] and decide_guard(w, 3, "medium") == []  # one lock per call; no conflict after it
 
 
 def test_medium_risk_is_a_conflict_not_a_decision():
@@ -31,17 +28,12 @@ def test_low_and_none_do_nothing():
     assert decide_guard(CallWatch(), 1, "low") == [] == decide_guard(CallWatch(), 2, "none")
 
 
-def test_third_risky_turn_ends_the_call_once():
+def test_third_risky_turn_locks_instead_of_ending_the_call():
     w = CallWatch()
     [decide_guard(w, t, "medium") for t in (1, 2)]
-    assert _kinds(decide_guard(w, 3, "medium")) == ["end"]  # ending needs no supervisor
-    assert not any(i.kind == "end" for i in decide_guard(w, 4, "medium"))
-
-
-def test_high_risk_on_the_third_risky_turn_locks_then_ends():
-    w = CallWatch()
-    [decide_guard(w, t, "medium") for t in (1, 2)]
-    assert _kinds(decide_guard(w, 3, "high")) == ["lock", "end"]
+    got = decide_guard(w, 3, "medium")
+    assert _kinds(got) == ["lock"] and got[0].reason == "repeated risky turns"  # a lock, which call-state pairs with a person
+    assert decide_guard(w, 4, "high") == []
 
 
 def test_conflict_carries_labels_only():
@@ -52,63 +44,42 @@ def test_conflict_carries_labels_only():
 
 @pytest.mark.parametrize("label,code", [("angry", "calm_and_brief"), ("distressed", "check_in")])
 def test_coach_for_angry_and_distressed(label, code):
-    first = decide_mood(CallWatch(), 1, label, None, FRONT_DOOR)[0]
+    first = decide_mood(CallWatch(), 1, label)[0]
     assert (first.kind, first.code) == ("coach", code) and first.code in COACH_NOTES
 
 
 def test_frustrated_coaches_only_when_worsening():
     w = CallWatch()
-    assert decide_mood(w, 1, "frustrated", None, FRONT_DOOR) == []
+    assert decide_mood(w, 1, "frustrated") == []
     w = CallWatch(labels=["calm"])
-    got = decide_mood(w, 2, "frustrated", None, FRONT_DOOR)
+    got = decide_mood(w, 2, "frustrated")
     assert [(i.kind, i.code) for i in got] == [("coach", "apologise_then_answer")]
 
 
 def test_coach_cooldown_and_cap():
     w, coached = CallWatch(), []
     for t in (1, 2, 3, 4, 7, 10, 13):
-        if any(i.kind == "coach" for i in decide_mood(w, t, "angry", None, FRONT_DOOR)):
+        if any(i.kind == "coach" for i in decide_mood(w, t, "angry")):
             coached.append(t)
     assert coached == [1, 4, 7] and COACH_COOLDOWN == 3 and MAX_COACHES == 3
 
 
 def test_flag_on_two_distressed_and_on_three_angry_in_a_row():
     w = CallWatch()
-    assert "flag" not in _kinds(decide_mood(w, 1, "distressed", None, FRONT_DOOR))
-    assert "flag" in _kinds(decide_mood(w, 2, "distressed", None, FRONT_DOOR))
-    assert "flag" not in _kinds(decide_mood(w, 3, "distressed", None, FRONT_DOOR))  # once per reason
+    assert "flag" not in _kinds(decide_mood(w, 1, "distressed"))
+    assert "flag" in _kinds(decide_mood(w, 2, "distressed"))
+    assert "flag" not in _kinds(decide_mood(w, 3, "distressed"))  # once per reason
     w = CallWatch()
-    runs = [_kinds(decide_mood(w, t, "angry", None, FRONT_DOOR)) for t in (1, 2, 3)]
+    runs = [_kinds(decide_mood(w, t, "angry")) for t in (1, 2, 3)]
     assert ["flag" in r for r in runs] == [False, False, True]
     w = CallWatch()
-    decide_mood(w, 1, "angry", None, FRONT_DOOR), decide_mood(w, 2, "calm", None, FRONT_DOOR)
-    assert "flag" not in _kinds(decide_mood(w, 3, "angry", None, FRONT_DOOR))
-
-
-def test_two_no_progress_runs_on_a_specialist_redirect_once():
-    w = CallWatch()
-    assert decide_mood(w, 3, None, _no_progress(), "lost_card") == []
-    got = decide_mood(w, 6, None, _no_progress(), "lost_card")
-    assert [(i.kind, i.target) for i in got] == [("redirect", FRONT_DOOR)]
-    assert decide_mood(w, 9, None, _no_progress(), "lost_card") == []
-
-
-def test_no_progress_on_the_front_door_does_nothing():
-    w = CallWatch()
-    assert [decide_mood(w, t, None, _no_progress(), FRONT_DOOR) for t in (3, 6, 9)] == [[], [], []]
-
-
-def test_progress_resets_the_no_progress_count():
-    w = CallWatch()
-    ok = QualityOut(on_policy=True, grounded=True, progressed=True, reason="r")
-    decide_mood(w, 3, None, _no_progress(), "lost_card")
-    decide_mood(w, 6, None, ok, "lost_card")
-    assert decide_mood(w, 9, None, _no_progress(), "lost_card") == []
+    decide_mood(w, 1, "angry"), decide_mood(w, 2, "calm")
+    assert "flag" not in _kinds(decide_mood(w, 3, "angry"))
 
 
 def test_calm_turns_do_nothing():
     w = CallWatch()
-    assert [decide_mood(w, t, "calm", None, "lost_card") for t in (1, 2, 3)] == [[], [], []]
+    assert [decide_mood(w, t, "calm") for t in (1, 2, 3)] == [[], [], []]
 
 
 def _conflict():
@@ -142,8 +113,8 @@ def test_every_intervention_kind_is_in_the_fixed_list():
             for i in decide_guard(w, t, r) if not isinstance(i, Conflict)]
     w = CallWatch()
     for t in range(1, 8):
-        seen += decide_mood(w, t, "angry", _no_progress(), "lost_card")
+        seen += decide_mood(w, t, "angry")
     seen += asyncio.run(ask_supervisor(ObserverModel(AsyncFakeSDK([api_error()])), _conflict(), "p", 3))
     assert seen and {i.kind for i in seen} <= set(KINDS)
     assert all(i.code in COACH_NOTES for i in seen if i.kind == "coach")
-    assert all(i.target in names() | {FRONT_DOOR} for i in seen if i.kind == "redirect")
+    assert "end" not in KINDS and "redirect" not in KINDS

@@ -1,4 +1,8 @@
-"""python -m synapse.control: the observer service. CALLSTATE_URL, STAFF_TOKEN_FILE (read-only feed)."""
+"""python -m synapse.control: the observer service. CALLSTATE_URL, STAFF_TOKEN_FILE (read-only feed), OBSERVER_SPEND_FILE and
+OBSERVER_SPEND_CAP_USD (the day's cap, cloud only), OBSERVER_INTERVENTIONS (kinds it may propose; call-state's own list decides).
+
+It never stops on a missing prompt, login or model: each observer that cannot run reports so per line (coverage), and the
+call's Explain shows it as not running. It never crash-loops: a setup it cannot use is logged every few minutes instead."""
 import asyncio
 import logging
 import os
@@ -10,40 +14,69 @@ from synapse.control.client import CallStateControl
 from synapse.control.engine import Engine
 from synapse.control.observers import observer_prompts
 from synapse.control.scores import DropSink
-from synapse.control.service import LedgerModel, ObserverService, SignalOnly, feed_client, poll
+from synapse.control.service import CappedModel, Coverage, ObserverService, feed_client, poll
+from synapse.control.spend import DaySpend
+from synapse.interventions import allowed_kinds
 from synapse.providers.secrets import read_secret_file
 from synapse.tls.clients import async_transport
 from synapse.tracing import make_provider
-from synapse.usage import UsageLedger
-
 
 log = logging.getLogger("synapse.observer")
 REPEAT_S = 300.0
+CAP_USD = float(os.environ.get("OBSERVER_SPEND_CAP_USD", "2"))
+# observer name -> (prompt name, role): each binds observer.<prompt> in the providers file, else the observer role
+MODELS = {"guard": "guardrail", "sentiment": "sentiment", "quality": "quality", "reviewer": "reviewer"}
 
 
-async def idle_without_prompts(error: Exception) -> None:
-    """Degraded mode: no active observer prompt, so no feed is read and no model is called. It says so every few minutes
-    instead of crash-looping, and a person promotes the prompts (docs/observer-prompts.md)."""
+async def idle(why: str) -> None:
+    """Nothing can be read or posted: say so every few minutes instead of crash-looping. Explain shows every observer as
+    not running for the calls meanwhile."""
     while True:
-        log.error("observer DEGRADED, no verdicts and no model calls: %s. Promote the observer prompts, then restart: "
-                  "docs/observer-prompts.md", error)
+        log.error("observer DEGRADED, no model calls and no coverage: %s", why)
         await asyncio.sleep(REPEAT_S)
+
+
+def build_model(role: str, agent: str | None, prompts: dict, spend: DaySpend) -> CappedModel | None:
+    """The role's bound model (observer.<agent> first), or None when it cannot be set up: no login, an unknown or refused
+    entry. The class only is logged."""
+    from synapse.providers.factory import make_async_sdk
+    try:
+        sdk = make_async_sdk(role, agent=agent)
+        esc = getattr(sdk.resolved, "escalate", None)
+        return CappedModel(sdk, prompts, escalate_sdk=make_async_sdk(role, agent=agent, entry=esc) if esc else None, spend=spend)
+    except Exception as e:
+        log.error("observer model not set up: role=%s observer=%s %s; it reports no_model per line", role, agent, type(e).__name__)
+        return None
 
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
     otel.setup("observer")
     provider = make_provider("observer")  # the observer.* spans: no global provider exists for them
-    url = os.environ["CALLSTATE_URL"]
-    staff = read_secret_file(os.environ["STAFF_TOKEN_FILE"], entry="STAFF_TOKEN_FILE").reveal()
     try:
-        prompts = observer_prompts()
-    except ValueError as e:  # no active version, or a stale one
-        await idle_without_prompts(e)
+        url = os.environ["CALLSTATE_URL"]
+        staff = read_secret_file(os.environ["STAFF_TOKEN_FILE"], entry="STAFF_TOKEN_FILE").reveal()
+    except Exception as e:
+        await idle(f"no feed: {type(e).__name__}")
         return
-    model = LedgerModel(prompts=prompts, ledger=UsageLedger())
-    engine = Engine(model, SignalOnly(CallStateControl(url, "", async_transport(url))), DropSink(), provider.get_tracer("synapse.observer") if provider else trace.get_tracer("synapse.observer"), prompts, guard=False)
-    svc, stop = ObserverService(engine), asyncio.Event()
+    try:
+        kinds = allowed_kinds(os.environ.get("OBSERVER_INTERVENTIONS", ""))
+    except ValueError as e:
+        log.error("%s: proposing none (score-only)", e)
+        kinds = frozenset()
+    prompts, missing = observer_prompts()
+    for name, why in missing.items():
+        log.error("observer %s has no active prompt (%s): it reports no_prompt per line. docs/observer-prompts.md", name, why)
+    local = os.environ.get("SYNAPSE_MODEL_PROFILE") == "local"
+    spend = DaySpend(os.environ.get("OBSERVER_SPEND_FILE"), CAP_USD, applies=not local)
+    models = {n: build_model("observer", p, prompts, spend) for n, p in MODELS.items()}
+    models["supervisor"] = build_model("supervisor", None, prompts, spend)
+    cs = CallStateControl(url, "", async_transport(url))
+    tracer = provider.get_tracer("synapse.observer") if provider else trace.get_tracer("synapse.observer")
+    engine = Engine(None, cs, DropSink(), tracer, prompts, guard=True, models=models, kinds=kinds)
+    log.info("observer up: profile=%s cap=%s interventions=%s", "local" if local else "cloud",
+             "off (local)" if local else f"{CAP_USD} USD/day", ",".join(sorted(kinds)) or "none (score-only)")
+    svc, stop = ObserverService(engine, coverage=Coverage(cs)), asyncio.Event()
     async with feed_client(url, staff) as http:
         await asyncio.gather(poll(svc, http, stop), svc.run(stop))
 

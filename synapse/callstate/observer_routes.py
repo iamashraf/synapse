@@ -22,9 +22,10 @@ log = logging.getLogger(__name__)
 
 LINE_OBSERVERS = ("guard", "sentiment", "quality")  # the per-line observers; the reviewer reports through its own route
 # ok: judged. error, timeout: the model call failed. dropped: the observer's queue was full. spend_cap, cap_unreadable: the
-# day's cap stopped the model call. no_prompt: no active prompt. off: not switched on.
-STATUSES = ("ok", "error", "timeout", "dropped", "spend_cap", "cap_unreadable", "no_prompt", "off")
-REVIEW_STATUSES = ("ok", "error", "timeout", "spend_cap", "cap_unreadable", "no_prompt", "off")
+# day's cap stopped the model call. no_prompt: no active prompt. no_model: its model could not be set up (no login, no
+# local model). off: not switched on. A review is also "empty": the call had no line to review.
+STATUSES = ("ok", "error", "timeout", "dropped", "spend_cap", "cap_unreadable", "no_prompt", "no_model", "off")
+REVIEW_STATUSES = (*STATUSES[:3], *STATUSES[4:], "empty")
 TEXT_MAX, ITEMS_MAX = 160, 5
 
 COVERAGE = """CREATE TABLE IF NOT EXISTS observer_coverage(

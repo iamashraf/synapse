@@ -13,7 +13,7 @@ from synapse.control.client import CallStateControl
 from synapse.control.engine import Engine
 from synapse.control.observers import ObserverModel
 from synapse.control.scores import DropSink
-from synapse.control.service import SignalOnly, jobs_from_events
+from synapse.control.service import jobs_from_events
 from synapse.tls.asgi import PolicyMiddleware
 from synapse.tls.policies import CALLSTATE
 from synapse.workers import common
@@ -74,7 +74,7 @@ def test_the_observer_and_the_record_stay_on_after_a_take_over(tmp_path, monkeyp
                 scope["state"] = {"peer": "observer"}
             await guarded(scope, receive, send)
         cs = CallStateControl(BASE, "ctl", transport=httpx.ASGITransport(app=as_observer))
-        eng = Engine(ObserverModel(AsyncFakeSDK(replies), PROMPTS), SignalOnly(cs), DropSink(), trace.get_tracer("t"), PROMPTS, guard=False)
+        eng = Engine(ObserverModel(AsyncFakeSDK(replies), PROMPTS), cs, DropSink(), trace.get_tracer("t"), PROMPTS, guard=False)
         for j in jobs:
             await eng.handle(j)
         after = (await h.http.get("/staff/events?after=0", headers=H)).json()["items"]

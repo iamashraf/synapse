@@ -1,19 +1,19 @@
 """The observer's intervention and verdict writes, and the supervisor's coach note. Closed codes only: a reason or a
 signal list is accepted so the client's fields are not a 422, and never stored.
 
-  POST /calls/{id}/interventions          observer identity (P36): coach, redirect, lock, flag, each only when listed
+  POST /calls/{id}/interventions          observer identity (P36): coach, lock, flag, each only when listed
   POST /calls/{id}/turns/{turn}/verdict   observer identity (P36): pass, block, error (recorded; gates nothing)
   POST /staff/calls/{id}/coach            console identity (P4D) with X-Staff-Role supervisor: a coach code
 
 Call-state decides, not the observer. A kind outside OBSERVER_INTERVENTIONS (default empty: score-only) answers 409 with a
-refused audit row; `end` is never accepted. Each post cites up to 8 signal event seqs as evidence: each must be a
+refused audit row; `end` is never accepted, and nothing moves the call to another agent. Each post cites up to 8 signal event seqs as evidence: each must be a
 `call.signal` row of this call on one of its newest EVIDENCE_LINES transcript lines, one must back the kind
 (interventions.EVIDENCE), and `turn` must be the newest evidence turn; else 409, audited. One row per (call, kind, turn): a
 repeat answers 204 and changes nothing. The audit row names the peer certificate and the evidence seqs.
 
 Effects: lock sets the call's guard lock (the one every action already obeys) and asks for a person, as the worker's guard
-flag does. Coach stores a code the worker adds, once, to the assistant's next turn. Flag and redirect are recorded and shown
-on the supervisor wall; neither moves the call. A coach note during an open review or a wait for a person is refused."""
+flag does. Coach stores a code the worker adds, once, to the assistant's next turn. Flag is recorded and shown on the
+supervisor wall; it does not move the call. A coach note during an open review or a wait for a person is refused."""
 import json
 import logging
 from typing import Literal
@@ -26,7 +26,6 @@ from synapse.callstate import hitl
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 from synapse.interventions import COACH_NOTES, EVIDENCE, KINDS
-from synapse.specialists import FRONT_DOOR
 
 log = logging.getLogger(__name__)
 EVIDENCE_LINES = 6  # about the last 3 turns: a caller line and an answer each
@@ -38,7 +37,6 @@ class InterventionBody(BaseModel):
     turn: int = Field(ge=0)
     evidence: list[int] = Field(min_length=1, max_length=8)  # call.signal event seqs
     code: str | None = None
-    target: str | None = None
     reason: str = Field("", max_length=200)  # never stored
     signals: list[str] = Field(default_factory=list, max_length=8)  # never stored
 
@@ -46,8 +44,6 @@ class InterventionBody(BaseModel):
     def _closed(self):
         if (self.kind == "coach") != (self.code is not None) or (self.code is not None and self.code not in COACH_NOTES):
             raise ValueError("code")
-        if (self.kind == "redirect") != (self.target is not None) or self.target not in (None, FRONT_DOOR):
-            raise ValueError("target")
         if any(len(s) > 80 for s in self.signals):
             raise ValueError("signals")
         return self
@@ -139,10 +135,10 @@ def router(ctx: Ctx, *, waiting, allowed: frozenset[str], ask_person) -> APIRout
                 escalate = not call.get("guard_escalated")
             elif body.kind == "coach":
                 coach(call, body.code, "observer", **why)
-            else:  # flag, redirect: a wall alert; the call is not moved
-                hitl.add_intervention(ctx.store.conn, call_id, body.kind, body.target, "observer", body.turn, ctx.wall())
-                event(call, "call.intervention", {"name": body.kind, "value": body.kind, "source": "observer"})
-                ctx.audit(call, "intervention", "allowed", "observer flag" if body.kind == "flag" else "observer redirect", **why)
+            else:  # flag: a wall alert; the call is not moved
+                hitl.add_intervention(ctx.store.conn, call_id, "flag", None, "observer", body.turn, ctx.wall())
+                event(call, "call.intervention", {"name": "flag", "value": "flag", "source": "observer"})
+                ctx.audit(call, "intervention", "allowed", "observer flag", **why)
         if escalate:
             ask_person(call_id)  # after the lock is committed: a failure never undoes it
         return Response(status_code=204)

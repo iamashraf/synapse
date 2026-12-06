@@ -1,95 +1,119 @@
-"""The observer service: reads masked call-state lines, scores them off the call path, writes only signals.
+"""The observer service: reads masked call-state lines and judges them off the call path.
+
+Each observer (guard, sentiment, quality, and the post-call reviewer) is its own consumer of the same feed: its own queue,
+task, timeout, model binding (observer.<name>) and failure count. A slow or failing observer never delays another. Each one
+reports, per line, what it did (coverage), so a call's Explain shows which observer saw which line and which did not.
 Call-state masks every line on write (it holds the per-call cue state), so /staff/events is the only source used."""
 import asyncio
 import logging
 import os
-from collections import deque
+from collections import Counter, deque
+from collections.abc import Awaitable, Callable
 
 import httpx
 
 from synapse.control.engine import Engine, TurnJob
 from synapse.control.observers import Observation, ObserverModel
+from synapse.control.spend import SPEND_CAP, DaySpend
 from synapse.tls.clients import async_transport
-from synapse.usage import UsageLedger
 
 log = logging.getLogger("synapse.control.service")
 QUEUE_MAX = int(os.environ.get("OBSERVER_QUEUE_MAX", "100"))
-SPEND_CAP_USD = float(os.environ.get("OBSERVER_SPEND_CAP_USD", "2"))
+LINE_OBSERVERS = ("guard", "sentiment", "quality")
+DRAIN_WAIT_S = 30.0  # the reviewer waits this long, at most, for the line observers to finish a call before it logs the cost
+COVERAGE_EVERY_S = 0.5
 
 
-class LedgerModel(ObserverModel):
-    """Records every model call under role "observer"; past the cap it refuses without calling the model."""
+class CappedModel(ObserverModel):
+    """Every model call is checked against the day's persisted spend first, and booked after; past the cap, or with a
+    spend file that cannot be read, it refuses without calling the model."""
 
-    def __init__(self, *a, ledger: UsageLedger, cap_usd: float = SPEND_CAP_USD, **kw):
+    def __init__(self, *a, spend: DaySpend, **kw):
         super().__init__(*a, **kw)
-        self.ledger, self.cap_usd = ledger, cap_usd
+        self.spend = spend
 
     async def _attempt(self, sdk, model, observer, *a, **kw) -> Observation:
-        """Each model call, an escalated one too, is checked against the cap and booked under its own model."""
-        try:
-            over = self.ledger.cost_usd("observer") >= self.cap_usd
-        except KeyError:
-            over = True  # an unpriced model is not free
-        if over:
-            return Observation(observer, error="SpendCap")
+        if why := self.spend.refusal():
+            return Observation(observer, error="SpendCap" if why == SPEND_CAP else "CapUnreadable")
         obs = await super()._attempt(sdk, model, observer, *a, **kw)
-        u = obs.usage
-        self.ledger.record("observer", input=u.input_tokens, cache_read=u.cache_read_tokens,
-                           cache_creation=u.cache_creation_tokens, output=u.output_tokens, model=model)
+        await self.spend.book(model, obs.usage)
         return obs
 
 
-class SignalOnly:
-    """Read-only toward calls: only a signal goes out, a fixed enum value with the engine's masked reason (call-state masks it
-    again on write); no intervention, no verdict."""
+class Coverage:
+    """What each observer did per line, batched per call and posted to call-state. Its own queue: a slow call-state never
+    holds an observer. A post that fails is logged and dropped (the line then reads as not reported)."""
 
-    def __init__(self, cs):
-        self._cs = cs
-        self._told: set[tuple[str, str]] = set()  # (call, kind) already logged: one line each, a bounded set
+    def __init__(self, cs, maxlen: int = 2000):
+        self.cs = cs
+        self.q: deque[tuple[str, dict]] = deque(maxlen=maxlen)
+        self.lost = 0
 
-    async def post_signal(self, call_id, turn, name, value, reason="") -> bool:
-        return await self._cs.post_signal(call_id, turn, name, value, reason)
+    def put(self, call_id: str, observer: str, turn: int, status: str) -> None:
+        if len(self.q) == self.q.maxlen:
+            self.lost += 1
+        self.q.append((call_id, {"observer": observer, "turn": turn, "status": status}))
 
-    async def post_intervention(self, call_id, iv, *a, **kw) -> bool:
-        """Dropped by design in this profile, and said so: a decided intervention never vanishes without a line."""
-        if (call_id, iv.kind) not in self._told:
-            if len(self._told) > 4096:
-                self._told.clear()
-            self._told.add((call_id, iv.kind))
-            log.warning("intervention not sent (signal-only observer): kind=%s call=%s", iv.kind, call_id)
-        return False
+    async def flush(self) -> None:
+        by_call: dict[str, list[dict]] = {}
+        while self.q:
+            cid, item = self.q.popleft()
+            by_call.setdefault(cid, []).append(item)
+        for cid, items in by_call.items():
+            for i in range(0, len(items), 32):
+                if not await self.cs.post_coverage(cid, items[i:i + 32]):
+                    self.lost += len(items[i:i + 32])
 
-    async def post_verdict(self, *a, **kw) -> bool:
-        return False
+    async def run(self, stop: asyncio.Event) -> None:
+        while not stop.is_set():
+            await self.flush()
+            await asyncio.sleep(COVERAGE_EVERY_S)
 
 
-class ObserverService:
-    def __init__(self, engine: Engine, maxlen: int = QUEUE_MAX):
-        self.engine = engine
-        self.q: deque[TurnJob | str] = deque(maxlen=maxlen)  # a call id is its end marker; a full deque drops the oldest
-        self.dropped = 0
+class Lane:
+    """One observer's own queue and task. A full queue drops the oldest job and reports that line as dropped."""
+
+    def __init__(self, name: str, work: Callable[[object], Awaitable[str]], coverage: Coverage | None, maxlen: int = QUEUE_MAX):
+        self.name, self.work, self.coverage = name, work, coverage
+        self.q: deque = deque(maxlen=maxlen)
+        self.pending: Counter[str] = Counter()  # call id -> jobs queued or running
+        self.done: Counter[str] = Counter()  # status -> count, since start
         self._wake = asyncio.Event()
 
-    def submit(self, job: TurnJob) -> None:
+    @staticmethod
+    def _call(x) -> str:
+        return x if isinstance(x, str) else x.call_id
+
+    def submit(self, x) -> None:
         """Never blocks and never raises: the observer must not slow what feeds it."""
         if len(self.q) == self.q.maxlen:
-            self.dropped += 1
-        self.q.append(job)
+            old = self.q.popleft()
+            self._finish(old, "dropped")
+            if self.done["dropped"] in (1, 10, 100) or self.done["dropped"] % 1000 == 0:
+                log.warning("observer queue full: oldest dropped observer=%s dropped_total=%d", self.name, self.done["dropped"])
+        self.pending[self._call(x)] += 1
+        self.q.append(x)
         self._wake.set()
 
-    def submit_end(self, call_id: str) -> None:
-        """Queued behind the call's turns, so the usage summary is logged after the last one has run."""
-        self.q.append(call_id)
-        self._wake.set()
+    def _finish(self, x, status: str) -> None:
+        self.done[status] += 1
+        cid = self._call(x)
+        self.pending[cid] -= 1
+        if self.pending[cid] <= 0:
+            del self.pending[cid]
+        if self.coverage is not None and not isinstance(x, str):
+            self.coverage.put(x.call_id, self.name, x.turn, status)
 
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
             while self.q:
                 x = self.q.popleft()
-                if isinstance(x, str):
-                    self.engine.end_call(x)
-                else:
-                    await self.engine.handle(x)  # handle() contains its own failures
+                try:
+                    status = await self.work(x)
+                except Exception as e:  # work contains its own failures; this is the last line
+                    log.warning("observer lane failed: %s observer=%s", type(e).__name__, self.name)
+                    status = "error"
+                self._finish(x, status)
             self._wake.clear()
             try:
                 await asyncio.wait_for(self._wake.wait(), 0.5)
@@ -97,8 +121,41 @@ class ObserverService:
                 pass
 
 
+class ObserverService:
+    def __init__(self, engine: Engine, maxlen: int = QUEUE_MAX, coverage: Coverage | None = None, drain_wait_s: float = DRAIN_WAIT_S):
+        self.engine, self.coverage, self.drain_wait_s = engine, coverage, drain_wait_s
+        self.lanes = {n: Lane(n, (lambda job, n=n: engine.observe(n, job)), coverage, maxlen) for n in LINE_OBSERVERS}
+        self.reviewer = Lane("reviewer", self._end, None, maxlen)
+
+    def submit(self, job: TurnJob) -> None:
+        names = (["guard", "sentiment"] if job.caller_text else []) + (["quality"] if job.agent_text else [])
+        for n in names:
+            if n == "guard" and not self.engine.guard:
+                if self.coverage is not None:
+                    self.coverage.put(job.call_id, "guard", job.turn, "off")
+                continue
+            self.lanes[n].submit(job)
+
+    def submit_end(self, call_id: str) -> None:
+        self.reviewer.submit(call_id)
+
+    async def _end(self, call_id: str) -> str:
+        """After the hang-up: wait (bounded) for the line observers to finish the call, review it, then log its cost once."""
+        waited = 0.0
+        while any(lane.pending.get(call_id) for lane in self.lanes.values()) and waited < self.drain_wait_s:
+            await asyncio.sleep(0.2)
+            waited += 0.2
+        status = await self.engine.review(call_id)
+        self.engine.end_call(call_id)
+        return status
+
+    async def run(self, stop: asyncio.Event) -> None:
+        tasks = [lane.run(stop) for lane in (*self.lanes.values(), self.reviewer)]
+        await asyncio.gather(*tasks, *([self.coverage.run(stop)] if self.coverage is not None else []))
+
+
 def jobs_from_events(items: list[dict]) -> list[TurnJob]:
-    """One job per final caller or agent line of /staff/events (already masked by call-state)."""
+    """One job per final caller or agent line of /staff/events (already masked by call-state). The feed names no agent."""
     out = []
     for e in items:
         d = e.get("data") or {}
@@ -107,24 +164,27 @@ def jobs_from_events(items: list[dict]) -> list[TurnJob]:
         if d["who"] == "agent" and d.get("truncated"):  # cut off by the caller: a played start, not a reply to judge
             continue
         caller = d["who"] == "caller"
-        out.append(TurnJob(call_id=e["id"], turn=d.get("seq", 0), caller_text=d["text"] if caller else "", agent="agent",
+        out.append(TurnJob(call_id=e["id"], turn=d.get("seq", 0), caller_text=d["text"] if caller else "", agent="",
                            agent_text="" if caller else d["text"], untrusted=[], summary="", final=not caller, carrier={}))
     return out
 
 
 async def poll(svc: ObserverService, http: httpx.AsyncClient, stop: asyncio.Event, every: float = 1.0) -> None:
-    after = None
+    after, gaps = None, 0
     while not stop.is_set():
         try:
             r = await http.get("/staff/events", params={"after": after} if after is not None else {})
             r.raise_for_status()
             body = r.json()
+            if body.get("gap"):  # the feed trimmed rows we had not read: those lines are never judged, and Explain shows them unreported
+                gaps += 1
+                log.warning("feed gap: lines were trimmed before the observers read them gaps_total=%d", gaps)
             after = body["next"]
             for e in body["items"]:
-                if e.get("kind") == "call.ended":
-                    svc.submit_end(e["id"])
                 for j in jobs_from_events([e]):
                     svc.submit(j)
+                if e.get("kind") == "call.ended":
+                    svc.submit_end(e["id"])
         except Exception as e:  # quiet: the class only, then try again
             log.warning("feed poll failed: %s", type(e).__name__)
         await asyncio.sleep(every)

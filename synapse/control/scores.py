@@ -12,6 +12,7 @@ QUALITY_ON_POLICY = "observer.quality.on_policy"
 QUALITY_GROUNDED = "observer.quality.grounded"
 QUALITY_PROGRESSED = "observer.quality.progressed"
 INTERVENTION = "supervisor.intervention"
+REVIEW_QUALITY = "observer.review.quality"
 
 
 @dataclass(frozen=True)

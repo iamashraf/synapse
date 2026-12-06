@@ -1,4 +1,8 @@
-"""The per-turn engine: guard and sentiment run at once, the verdict never waits for anything else, code picks the rules."""
+"""The observers' engine: each observer judges one line on its own and returns a coverage status; code picks the rules.
+
+Nothing here is on the reply path. The worker never calls this service and never waits for it; a verdict is recorded and
+gates nothing. An intervention is only a proposal: it goes out only when its kind is listed (OBSERVER_INTERVENTIONS) and
+cites the signal seq that backs it, and call-state checks both again."""
 import asyncio
 import logging
 import os
@@ -11,7 +15,7 @@ from opentelemetry.propagate import extract
 
 from synapse.control import scores as sc
 from synapse.control.client import CallStateControl
-from synapse.control.observers import (ObserverModel, Observation, QualityOut, run_guard, run_quality,
+from synapse.control.observers import (ObserverModel, Observation, QualityOut, ReviewOut, run_guard, run_quality, run_review,
                                        run_sentiment)
 from synapse.control.supervisor import CallWatch, Conflict, Intervention, ask_supervisor, decide_guard, decide_mood
 from synapse.guard import mask_display
@@ -22,9 +26,17 @@ from synapse.usage import UsageLedger, log_usage_summary
 
 log = logging.getLogger("synapse.control.engine")
 QUALITY_EVERY = 3
-GUARD_TIMEOUT_S = float(os.environ.get("GUARD_TIMEOUT_S", "3.0"))  # under the call-state wait, so an error verdict lands first
+GUARD_TIMEOUT_S = float(os.environ.get("GUARD_TIMEOUT_S", "3.0"))
 OBSERVER_TIMEOUT_S = 5.0
+REVIEW_TIMEOUT_S = 30.0
 MAX_WATCHES = 256
+# an Observation's error class -> the coverage status call-state stores; anything else is "error"
+STATUS_OF = {"SpendCap": "spend_cap", "CapUnreadable": "cap_unreadable", "TimeoutError": "timeout", "NoPrompt": "no_prompt",
+             "NoModel": "no_model"}
+
+
+def status_of(obs: Observation) -> str:
+    return "ok" if obs.output is not None else STATUS_OF.get(obs.error or "", "error")
 
 
 @dataclass
@@ -41,11 +53,25 @@ class TurnJob:
 
 
 class Engine:
-    def __init__(self, model: ObserverModel, cs: CallStateControl, sink: sc.ScoreSink, tracer: Any, prompts: dict[str, str], guard: bool = True):
-        self.guard = guard  # the observer service scores only: no verdict, so it can never gate a call
+    def __init__(self, model: ObserverModel | None, cs: CallStateControl, sink: sc.ScoreSink, tracer: Any, prompts: dict[str, str],
+                 guard: bool = True, models: dict[str, ObserverModel | None] | None = None, kinds: frozenset[str] = frozenset()):
+        """model: the default for every observer; models: one per observer name (observer.<name> bindings), None when it
+        could not be built. kinds: the intervention kinds this service may propose (empty: score-only)."""
+        self.guard, self.kinds = guard, kinds
         self.model, self.cs, self.sink, self.tracer, self.prompts = model, cs, sink, tracer, prompts
+        self.models = models or {}
         self._watches: OrderedDict[str, tuple[CallWatch, asyncio.Lock]] = OrderedDict()
-        self._ledgers: OrderedDict[str, UsageLedger] = OrderedDict()  # this service's model cost per call: observer, supervisor
+        self._ledgers: OrderedDict[str, UsageLedger] = OrderedDict()  # this service's model cost per call, by role
+        self._told: set[tuple[str, str]] = set()  # (call, kind) of a proposal not sent: one log line each
+
+    def _m(self, name: str) -> ObserverModel | None:
+        return self.models[name] if name in self.models else self.model
+
+    def _timeout(self, name: str, default: float) -> float:
+        """The observer.<name> binding's timeout_s when it sets one, else this observer's default."""
+        m = self._m(name)
+        t = getattr(getattr(getattr(m, "_sdk", None), "resolved", None), "timeout_s", None)
+        return float(t) if isinstance(t, (int, float)) and t > 0 else default
 
     def _watch(self, call_id: str) -> tuple[CallWatch, asyncio.Lock]:
         if call_id not in self._watches:
@@ -61,38 +87,40 @@ class Engine:
             log.warning("cost ledger evicted before the call ended: call=%s", old)  # its cost is not logged
         return led
 
-    async def handle(self, job: TurnJob) -> None:
+    async def handle(self, job: TurnJob) -> dict[str, str]:
+        """Every observer this line needs, at once; {observer: coverage status}. One failing never stops another."""
+        names = (["guard"] if self.guard and job.caller_text else []) + (["sentiment"] if job.caller_text else []) \
+            + (["quality"] if job.agent_text and (job.final or job.turn % QUALITY_EVERY == 0) else [])
+        got = await asyncio.gather(*(self.observe(n, job) for n in names))
+        return dict(zip(names, got))
+
+    async def observe(self, name: str, job: TurnJob) -> str:
+        """One observer on one line; its coverage status. Never raises."""
         token = otel_context.attach(extract(job.carrier))  # the posts to call-state continue the worker's trace
         try:
-            tasks = []
-            if job.caller_text:
-                tasks += ([self._guard(job)] if self.guard else []) + [self._sentiment(job)]
-            if job.agent_text and (job.final or job.turn % QUALITY_EVERY == 0):
-                tasks.append(self._quality(job))
-            # each part contains its own failures; return_exceptions keeps one part from cancelling the others
-            for r in await asyncio.gather(*tasks, return_exceptions=True):
-                if isinstance(r, Exception):
-                    log.warning("observer part failed: %s call=%s", type(r).__name__, job.call_id)
+            return await {"guard": self._guard, "sentiment": self._sentiment, "quality": self._quality}[name](job)
         except Exception as e:
-            log.warning("turn failed: %s call=%s", type(e).__name__, job.call_id)
+            log.warning("observer part failed: %s observer=%s call=%s", type(e).__name__, name, job.call_id)
+            return "error"
         finally:
             otel_context.detach(token)
 
     def end_call(self, call_id: str) -> None:
-        """The call is over: log its cost by role once, tokens only. `final` is per agent line, so it must not log."""
+        """The call is over and every observer is done with it: log its cost by role once, tokens only."""
+        self._watches.pop(call_id, None)
         if call_id in self._ledgers:
             log_usage_summary(self._ledgers.pop(call_id), call_id, None, log, service="control")
 
-    async def _observe(self, job: TurnJob, name: str, coro) -> tuple[Observation, str, str]:
+    async def _observe(self, job_call: str, carrier: dict, name: str, model: ObserverModel, coro) -> tuple[Observation, str, str]:
         """One generation span per observer call: tokens and the agent name, never text."""
-        span = self.tracer.start_span(f"observer.{name}", context=extract(job.carrier), attributes={
-            **call_attributes(job.call_id, name), "langfuse.observation.type": "generation",
-            "gen_ai.operation.name": "chat", "gen_ai.request.model": self.model.model,
-            **span_tags(getattr(getattr(self.model, "_sdk", None), "resolved", None))})
+        span = self.tracer.start_span(f"observer.{name}", context=extract(carrier), attributes={
+            **call_attributes(job_call, name), "langfuse.observation.type": "generation",
+            "gen_ai.operation.name": "chat", "gen_ai.request.model": model.model,
+            **span_tags(getattr(getattr(model, "_sdk", None), "resolved", None))})
         try:
             obs = await coro
             u = obs.usage
-            self._ledger(job.call_id).record_counts("observer", u, self.model.model)
+            self._ledger(job_call).record_counts("reviewer" if name == "reviewer" else "observer", u, model.model)
             span.set_attributes({"gen_ai.usage.input_tokens": u.input_tokens, "gen_ai.usage.output_tokens": u.output_tokens,
                                  "gen_ai.usage.cache_read_input_tokens": u.cache_read_tokens})
             if obs.error:
@@ -102,67 +130,120 @@ class Engine:
         finally:
             span.end()
 
+    async def _run(self, job: TurnJob, name: str, prompt: str, call) -> tuple[Observation, str | None, str | None]:
+        """No prompt or no model: the status says so and no model is called."""
+        model = self._m(name)
+        if prompt not in self.prompts:
+            return Observation(prompt, error="NoPrompt"), None, None
+        if model is None:
+            return Observation(prompt, error="NoModel"), None, None
+        return await self._observe(job.call_id, job.carrier, prompt, model, call(model))
+
     def _score(self, job: TurnJob, name: str, value, trace_id, obs_id, comment: str = "") -> None:
         self.sink.put(sc.Score(name, value, job.call_id, job.turn, trace_id, obs_id, mask_display(comment)[:200]))
 
-    async def _post_all(self, job: TurnJob, ivs: list[Intervention]) -> None:
+    async def _propose(self, job: TurnJob, ivs: list[Intervention], evidence: int | None) -> None:
+        """Only listed kinds, and only with the signal seq that backs them; call-state decides."""
         for iv in ivs:
-            await self.cs.post_intervention(job.call_id, iv, job.turn)
+            if iv.kind not in self.kinds or evidence is None:
+                why = "not listed (score-only)" if iv.kind not in self.kinds else "its signal did not land"
+                if (job.call_id, iv.kind) not in self._told:
+                    if len(self._told) > 4096:
+                        self._told.clear()
+                    self._told.add((job.call_id, iv.kind))
+                    log.info("intervention not proposed: %s kind=%s call=%s", why, iv.kind, job.call_id)
+                continue
+            await self.cs.post_intervention(job.call_id, iv, job.turn, [evidence])
             self._score(job, sc.INTERVENTION, iv.kind, None, None, iv.reason)
 
-    async def _guard(self, job: TurnJob) -> None:
-        trace_id = obs_id = None
-        try:
-            obs, trace_id, obs_id = await self._observe(job, "guardrail", run_guard(
-                self.model, job.caller_text, job.untrusted, job.summary, GUARD_TIMEOUT_S))
-        except Exception as e:
-            obs = Observation("guardrail", error=type(e).__name__)
+    async def _guard(self, job: TurnJob) -> str:
+        obs, trace_id, obs_id = await self._run(job, "guard", "guardrail", lambda m: run_guard(
+            m, job.caller_text, job.untrusted, job.summary, self._timeout("guard", GUARD_TIMEOUT_S)))
         if obs.output is None:
             await self.cs.post_verdict(job.call_id, job.turn, "error", "none", obs.error or "error")
             await self.cs.post_signal(job.call_id, job.turn, "guard", "error", obs.error or "")
-            return
+            return status_of(obs)
         risk, reason = obs.output.risk, mask_display(obs.output.reason)[:200]
         verdict = "pass" if risk in ("none", "low") else "block"
+        seq = await self.cs.post_signal(job.call_id, job.turn, "guard", risk, reason)
         watch, lock = self._watch(job.call_id)
         async with lock:
             decision = decide_guard(watch, job.turn, risk)
-        first = [i for i in decision if i.kind == "lock"] if isinstance(decision, list) else []
-        await self._post_all(job, first)  # a lock lands before the verdict, so a pass cannot slip an action through
-        await self.cs.post_verdict(job.call_id, job.turn, verdict, risk, reason)
-        rest = [i for i in decision if i.kind != "lock"] if isinstance(decision, list) else []
         if isinstance(decision, Conflict):
-            rest = await ask_supervisor(self.model, decision, self.prompts["supervisor"], OBSERVER_TIMEOUT_S,
-                                      self._ledger(job.call_id))
-        await self._post_all(job, rest)
-        await self.cs.post_signal(job.call_id, job.turn, "guard", risk, reason)
+            sup = self._m("supervisor")
+            decision = await ask_supervisor(sup, decision, self.prompts["supervisor"], OBSERVER_TIMEOUT_S, self._ledger(job.call_id)) \
+                if "supervisor" in self.prompts and sup is not None else [Intervention("flag", reason="supervisor unavailable", signals=decision.signals)]
+            if any(i.kind == "lock" for i in decision):
+                watch.locked = True
+        await self._propose(job, decision, seq)
+        await self.cs.post_verdict(job.call_id, job.turn, verdict, risk, reason)  # recorded; gates nothing
         self._score(job, sc.GUARD_RISK, risk, trace_id, obs_id, reason)
         self._score(job, sc.GUARD_VERDICT, verdict, trace_id, obs_id)
+        return "ok"
 
-    async def _sentiment(self, job: TurnJob) -> None:
-        obs, trace_id, obs_id = await self._observe(job, "sentiment", run_sentiment(
-            self.model, job.caller_text, job.summary, OBSERVER_TIMEOUT_S))
+    async def _sentiment(self, job: TurnJob) -> str:
+        obs, trace_id, obs_id = await self._run(job, "sentiment", "sentiment", lambda m: run_sentiment(
+            m, job.caller_text, job.summary, self._timeout("sentiment", OBSERVER_TIMEOUT_S)))
         if obs.output is None:
-            return
+            return status_of(obs)
         label, reason = obs.output.label, mask_display(obs.output.reason)[:200]
-        await self.cs.post_signal(job.call_id, job.turn, "sentiment", label, reason)
+        seq = await self.cs.post_signal(job.call_id, job.turn, "sentiment", label, reason)
         self._score(job, sc.SENTIMENT, label, trace_id, obs_id, reason)
         watch, lock = self._watch(job.call_id)
         async with lock:
-            ivs = decide_mood(watch, job.turn, label, None, job.agent)
-        await self._post_all(job, ivs)
+            ivs = decide_mood(watch, job.turn, label)
+        await self._propose(job, ivs, seq)
+        return "ok"
 
-    async def _quality(self, job: TurnJob) -> None:
-        obs, trace_id, obs_id = await self._observe(job, "quality", run_quality(
-            self.model, job.agent_text, job.untrusted, OBSERVER_TIMEOUT_S))
+    async def _quality(self, job: TurnJob) -> str:
+        obs, trace_id, obs_id = await self._run(job, "quality", "quality", lambda m: run_quality(
+            m, job.agent_text, job.untrusted, self._timeout("quality", OBSERVER_TIMEOUT_S)))
         q: QualityOut | None = obs.output
         if q is None:
-            return
+            return status_of(obs)
         reason = mask_display(q.reason)[:200]
         await self.cs.post_signal(job.call_id, job.turn, "quality", "ok" if q.on_policy and q.grounded and q.progressed else "weak", reason)
         for name, value in ((sc.QUALITY_ON_POLICY, q.on_policy), (sc.QUALITY_GROUNDED, q.grounded),
                             (sc.QUALITY_PROGRESSED, q.progressed)):
             self._score(job, name, value, trace_id, obs_id, reason)
-        watch, lock = self._watch(job.call_id)
-        async with lock:
-            ivs = decide_mood(watch, job.turn, None, q, job.agent)
-        await self._post_all(job, ivs)
+        return "ok"
+
+    async def review(self, call_id: str) -> str:
+        """The post-call review of an ended call: masked transcript and decision codes in, the review out to call-state
+        (which masks it again and forwards the score to Langfuse). Its cost is booked under role "reviewer". Never raises."""
+        job = TurnJob(call_id, 0, "", "", "", [], "", True, {})
+        try:
+            if "reviewer" not in self.prompts or self._m("reviewer") is None:
+                status = "no_prompt" if "reviewer" not in self.prompts else "no_model"
+                await self.cs.post_review(call_id, {"status": status})
+                return status
+            inp = await self.cs.review_input(call_id)
+            if inp is None or not inp.get("lines"):
+                status = "error" if inp is None else "empty"  # empty: the call had no line to review
+                await self.cs.post_review(call_id, {"status": status})
+                return status
+            model = self._m("reviewer")
+            obs, trace_id, obs_id = await self._observe(call_id, {}, "reviewer", model, run_review(
+                model, inp["lines"], inp.get("decisions") or [], self._timeout("reviewer", REVIEW_TIMEOUT_S)))
+            r: ReviewOut | None = obs.output
+            status = status_of(obs)
+            if r is None:
+                await self.cs.post_review(call_id, {"status": status})
+                return status
+            led = UsageLedger()
+            led.record_counts("reviewer", obs.usage, model.model)
+            try:
+                cost = led.cost_usd()
+            except KeyError:
+                cost = 0.0  # unpriced: the spend cap already treats it as over; the row says model and tokens
+            await self.cs.post_review(call_id, {
+                "status": "ok", "summary": mask_display(r.summary)[:1200], "quality": r.quality,
+                "went_well": [mask_display(t)[:400] for t in r.went_well], "went_badly": [mask_display(t)[:400] for t in r.went_badly],
+                "questions": [{"turn": q.turn, "about": mask_display(q.about)[:400]} for q in r.questions],
+                "partial": inp.get("decisions_state") != "ok", "model": model.model[:64],
+                "input_tokens": obs.usage.input_tokens, "output_tokens": obs.usage.output_tokens, "cost_usd": cost})
+            self._score(job, sc.REVIEW_QUALITY, str(r.quality), trace_id, obs_id, r.summary)
+            return status
+        except Exception as e:
+            log.warning("review failed: %s call=%s", type(e).__name__, call_id)
+            return "error"

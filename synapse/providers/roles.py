@@ -34,7 +34,7 @@ ROLES: dict[str, Role] = {r.name: r for r in (
     _role("optimiser", "native", False, ("usage",), 30.0, 2),
     _role("builder", "studio-assistant", False, ("forced_tool", "usage")),
 )}
-OBSERVERS = frozenset({"sentiment", "guardrail", "quality"})
+OBSERVERS = frozenset({"sentiment", "guardrail", "quality", "reviewer"})
 
 
 def parent_role(name: str) -> str | None:

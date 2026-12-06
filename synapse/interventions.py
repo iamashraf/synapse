@@ -4,12 +4,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
-KINDS = ("coach", "redirect", "lock", "flag")  # what an observer may propose; ending a call is never one
+KINDS = ("coach", "lock", "flag")  # what an observer may propose; ending or moving a call is never one
 # the (signal name, value) pairs that back each kind: an intervention cites at least one such signal of the same call
 EVIDENCE: dict[str, frozenset[tuple[str, str]]] = {
     "coach": frozenset({("sentiment", "frustrated"), ("sentiment", "angry"), ("sentiment", "distressed")}),
     "flag": frozenset({("sentiment", "angry"), ("sentiment", "distressed"), ("guard", "medium"), ("guard", "high")}),
-    "redirect": frozenset({("quality", "weak")}),
     "lock": frozenset({("guard", "medium"), ("guard", "high")}),
 }
 

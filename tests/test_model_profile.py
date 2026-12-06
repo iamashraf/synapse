@@ -12,7 +12,8 @@ import pytest
 from fake_claude import AsyncFakeSDK, FakeSDK, text_reply, tool_reply
 from fake_openai_server import FakeOpenAI, Text
 from synapse.control.observers import ObserverModel, SentimentOut
-from synapse.control.service import LedgerModel
+from synapse.control.service import CappedModel
+from synapse.control.spend import DaySpend
 from synapse.evals.judge import JudgeError, Verdict, ask_judge
 from synapse.evals.client import ClaudeClient
 from synapse.evals.regate import build_client
@@ -169,15 +170,20 @@ def _sdk(replies, entry, model):
 def test_observer_escalates_once_on_a_failed_validation_and_logs_it(caplog):
     caplog.set_level(logging.INFO)
     first, second = _sdk([_bad_sentiment()], "t2", "llama3.1:8b"), _sdk([tool_reply("SentimentOut", {"label": "calm", "reason": "ok"})], "t3", "gpt-oss:20b")
-    led = UsageLedger()
-    m = LedgerModel(first, {"sentiment": "p"}, escalate_sdk=second, ledger=led, cap_usd=1.0)
+    booked = []
+    spend = DaySpend(None, 1.0, applies=False)
+
+    async def book(model, u):
+        booked.append(model)
+    spend.book = book
+    m = CappedModel(first, {"sentiment": "p"}, escalate_sdk=second, spend=spend)
     obs = asyncio.run(m.ask("sentiment", "p", "hi", SentimentOut, 5))
     assert obs.error is None and obs.output.label == "calm" and len(first.calls) == len(second.calls) == 1
     assert second.calls[0]["model"] == "gpt-oss:20b"
     line = next(json.loads(r.message) for r in caplog.records if "llm_escalate" in r.message)
     assert line == {"event": "llm_escalate", "role": "observer", "observer": "sentiment", "from": "t2", "to": "t3",
                     "reason": "ValidationError"}
-    assert led.agents()["observer"].requests == 2  # each attempt is booked (and capped) on its own
+    assert booked == ["llama3.1:8b", "gpt-oss:20b"]  # each attempt is booked (and capped) on its own, under its own model
 
 
 def test_observer_does_not_escalate_on_an_outage_or_when_none_is_set():
@@ -266,7 +272,7 @@ def test_the_observer_spend_cap_does_not_refuse_a_local_model():
     cfg = ProvidersConfig.model_validate(local_cfg(t8={**COMPAT, "model": "free-observer-model"}))
     factory.make_sdk("observer", registry=Providers(cfg, env={}), entry="t8")
     sdk = _sdk([tool_reply("SentimentOut", {"label": "calm", "reason": "ok"})] * 2, "t8", "free-observer-model")
-    m = LedgerModel(sdk, {"sentiment": "p"}, ledger=UsageLedger(), cap_usd=0.01)
+    m = CappedModel(sdk, {"sentiment": "p"}, spend=DaySpend(None, 0.0, applies=False))  # local: the cap is not applied
     m.model = "free-observer-model"
     for _ in range(2):
         assert asyncio.run(m.ask("sentiment", "p", "hi", SentimentOut, 5)).error is None

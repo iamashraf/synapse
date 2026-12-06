@@ -29,7 +29,7 @@ class Room:
         self.removed.append((room, identity))
 
 
-ALL = "coach,flag,redirect,lock"
+ALL = "coach,flag,lock"
 
 
 def build(tmp_path, monkeypatch, dispatcher, kinds=ALL):
@@ -62,8 +62,8 @@ def sig(obs, cid, turn, name, value):
     return r.json()["seq"]
 
 
-BACKING = {"coach": ("sentiment", "angry"), "flag": ("sentiment", "distressed"), "redirect": ("quality", "weak"),
-           "lock": ("guard", "high"), "end": ("guard", "high")}
+BACKING = {"coach": ("sentiment", "angry"), "flag": ("sentiment", "distressed"), "lock": ("guard", "high"),
+           "end": ("guard", "high"), "redirect": ("quality", "weak")}
 
 
 def iv(pc, cid, kind, turn=1, evidence=None, **kw):
@@ -129,11 +129,11 @@ def test_end_is_never_accepted_and_cannot_be_listed(world, tmp_path, monkeypatch
         build(tmp_path, monkeypatch, dispatcher=Room(), kinds="flag,end")
 
 
-@pytest.mark.parametrize("kind", ["coach", "flag", "redirect", "lock"])
+@pytest.mark.parametrize("kind", ["coach", "flag", "lock"])
 def test_the_default_empty_list_is_score_only(tmp_path, monkeypatch, kind):
     app, c, _ = build(tmp_path, monkeypatch, dispatcher=Room(), kinds="")
     call = new(c, app)
-    extra = {"code": CODE} if kind == "coach" else {"target": "front_door"} if kind == "redirect" else {}
+    extra = {"code": CODE} if kind == "coach" else {}
     r = backed(c, call, peer_client(app, "observer"), kind, **extra)
     assert r.status_code == 409 and r.json()["detail"] == "intervention not allowed"
     assert app.state.store.conn.execute("SELECT COUNT(*) FROM hitl_interventions").fetchone()[0] == 0
@@ -191,7 +191,7 @@ def test_coach_reaches_the_record_once_with_its_code_and_never_the_reason(world)
 
 @pytest.mark.parametrize("body", [
     {"kind": "coach"}, {"kind": "coach", "code": "say_anything"}, {"kind": "lock", "code": CODE},
-    {"kind": "redirect"}, {"kind": "redirect", "target": "lost_card"}, {"kind": "barge"},
+    {"kind": "redirect"}, {"kind": "redirect", "target": "front_door"}, {"kind": "flag", "target": "front_door"}, {"kind": "barge"},
     {"kind": "flag", "extra": 1}, {"kind": "flag", "reason": "x" * 201}, {"kind": "flag", "turn": -1},
     {"kind": "flag", "signals": ["x" * 81]}, {"kind": "flag", "evidence": []}, {"kind": "flag", "evidence": list(range(1, 10))}])
 def test_anything_outside_the_closed_codes_is_refused(world, body):
@@ -217,14 +217,13 @@ def test_coach_notes_are_capped_and_spaced_and_the_limit_survives_a_restart(worl
     assert r.status_code == 409 and r.json()["detail"] == "coach limit"
 
 
-def test_flag_and_redirect_are_recorded_and_flag_raises_a_wall_alert(world, monkeypatch):
+def test_a_flag_is_recorded_and_does_not_move_the_call(world, monkeypatch):
     app, c, call, obs, _ = world
     cid = call["call_id"]
     assert backed(c, call, obs, "flag").status_code == 204
-    assert backed(c, call, obs, "redirect", 2, target="front_door").status_code == 204
     kinds = {r[0] for r in app.state.store.conn.execute("SELECT kind FROM hitl_interventions WHERE call_id=?", (cid,))}
-    assert kinds == {"flag", "redirect"}
-    assert app.state.calls[cid]["state"] != "ended" and not app.state.calls[cid].get("guard_locked")  # neither moves the call
+    assert kinds == {"flag"}
+    assert app.state.calls[cid]["state"] != "ended" and not app.state.calls[cid].get("guard_locked")
 
 
 def test_a_verdict_is_recorded_without_its_reason_and_gates_nothing(world):
@@ -281,7 +280,7 @@ def test_a_refused_control_post_is_logged_as_an_error(caplog):
     from synapse.control.supervisor import Intervention
     cs = CallStateControl("http://cs", "", transport=httpx.MockTransport(lambda req: httpx.Response(404)))
     with caplog.at_level(logging.ERROR, "synapse.control.client"):
-        assert not asyncio.run(cs.post_intervention("c1", Intervention("lock"), 1))
+        assert not asyncio.run(cs.post_intervention("c1", Intervention("lock"), 1, [7]))
     assert "route=interventions status=404" in caplog.text and cs.refused == 1
 
 

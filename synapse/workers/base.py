@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 
 from synapse import specialists
-from synapse.errlog import warn_limited
+from synapse.errlog import task_failed, warn_limited
 from synapse.callmemory import CallMemory
 from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
@@ -203,6 +203,7 @@ def watch_keypad(deps: CallDeps, agent: "SynapseAgent") -> None:
             session.generate_reply(instructions=lines.CONTINUE)
             return
     deps.pad_watch = asyncio.create_task(run())  # held here: the loop keeps only a weak reference to a task
+    deps.pad_watch.add_done_callback(task_failed("keypad watch"))
 
 
 def timed_tool(fn):

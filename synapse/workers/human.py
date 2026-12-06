@@ -6,6 +6,7 @@ from typing import Literal
 from livekit import rtc
 from livekit.agents import RunContext, StopResponse, function_tool
 
+from synapse.errlog import task_failed
 from synapse.livekit_grants import AGENT_PREFIX
 
 from .closing import note_end
@@ -239,6 +240,7 @@ def release_faults(deps, session) -> None:
 def _hand_over(deps, session, fault, said: bool) -> None:
     if getattr(deps, "staff", None) is not None:  # before the line: a say that fails still queues the caller
         fault.retry = asyncio.create_task(_fault_attempt(deps, session))  # held: the loop keeps only a weak reference
+        fault.retry.add_done_callback(task_failed("fault handoff attempt"))
     if not said:
         session.say(fault_line(deps), allow_interruptions=False)
 
@@ -290,6 +292,7 @@ def fault_again(deps, session) -> bool:
         return True
     session.say(deps.lines.FAULT_RETRY)
     fault.retry = asyncio.create_task(_fault_later(deps, session, FAULT_PAUSE * 2 ** max(tries - 1, 0)))
+    fault.retry.add_done_callback(task_failed("fault handoff retry"))
     return True
 
 

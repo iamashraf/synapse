@@ -14,6 +14,7 @@ from livekit import rtc
 from livekit.agents import (AgentServer, AgentSession, APIConnectOptions, CloseReason, JobContext, SessionConnectOptions,
                             TurnHandlingOptions, cli, inference, room_io)
 
+from synapse.errlog import task_failed
 from synapse import otel, specialists
 from synapse.guard import cue_state, names_cue, unquote_caller
 from synapse.callstate.limits import env_setting
@@ -428,6 +429,7 @@ async def entrypoint(ctx: JobContext):
         retry = asyncio.create_task(retry_first_report(client, lambda: start_fault_handoff(deps, session)))  # before the pump: held
         background.add(retry)
         retry.add_done_callback(background.discard)
+        retry.add_done_callback(task_failed("first report retry"))
 
     @ctx.room.on("participant_connected")
     def joined(p):  # the same identity joining again (a new sid) is reported: call-state drops the old verification
@@ -722,7 +724,9 @@ async def entrypoint(ctx: JobContext):
             await bounded("answer record", ANSWER_BUDGET, flush_answer)
             ctx.shutdown("call ended")
         deps.chat_gate = chat_verify_gate(channel, client, post, session.stt)
-        background.add(asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate, on_ended=call_over).run()))
+        reader = asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate, on_ended=call_over).run())
+        reader.add_done_callback(task_failed("chat reader"))
+        background.add(reader)
     watch_away(session, deps, staff)
     release_faults(deps, session)  # after the pump, as `down` below
     if down:  # after the pump: it follows the escalation's mode

@@ -328,6 +328,36 @@ def test_a_failing_role_directory_denies_and_says_so(caplog):
     assert _warned(caplog) == ["assistant role directory failed: OSError"]
 
 
+def test_a_background_task_failure_is_logged_and_a_cancel_is_not(caplog):
+    import asyncio
+
+    async def run():
+        async def boom():
+            raise KeyError("4111")
+        bad = asyncio.create_task(boom())
+        bad.add_done_callback(errlog.task_failed("keypad watch"))
+        quiet = asyncio.create_task(asyncio.sleep(10))
+        quiet.add_done_callback(errlog.task_failed("quiet"))
+        quiet.cancel()
+        await asyncio.gather(bad, quiet, return_exceptions=True)
+        await asyncio.sleep(0)
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(run())
+    assert _warned(caplog) == ["keypad watch failed: KeyError"] and "4111" not in caplog.text
+
+
+def test_a_score_whose_body_will_not_build_is_one_lost_score(caplog, monkeypatch):
+    import asyncio
+    from synapse.callstate import scores
+    monkeypatch.setattr(scores, "langfuse_body", lambda s: (_ for _ in ()).throw(TypeError()))
+    sink = object.__new__(scores.LangfuseScoreSink)
+    sink.http = type("H", (), {"post": lambda *a, **k: None})()
+    s = type("S", (), {"name": "n", "call_id": "c"})()
+    with caplog.at_level(logging.WARNING):
+        assert asyncio.run(sink._send(s)) is False
+    assert "score post failed: TypeError" in caplog.text
+
+
 def test_the_guard_masks_strictly_and_logs_when_its_cue_state_fails(caplog, monkeypatch):
     from synapse import guard
     monkeypatch.setattr(guard.cue_state, "step", lambda *a: (_ for _ in ()).throw(RuntimeError("x")))

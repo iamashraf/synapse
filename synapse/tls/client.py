@@ -9,6 +9,7 @@ from pathlib import Path
 
 import httpx
 
+from synapse.errlog import task_failed
 from synapse.tls.asgi import reload_interval
 from synapse.tls.files import TlsFolder, client_context
 
@@ -109,6 +110,7 @@ class AsyncRotatingTransport(httpx.AsyncBaseTransport):
         task = asyncio.ensure_future(old.aclose())
         self._closing.add(task)
         task.add_done_callback(self._closing.discard)
+        task.add_done_callback(task_failed("tls client old context close"))
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         return await self._current().handle_async_request(request)

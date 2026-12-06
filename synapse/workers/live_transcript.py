@@ -13,6 +13,7 @@ from collections import deque
 from livekit.agents.voice import io
 from livekit.agents.voice.transcription import TranscriptSynchronizer
 
+from synapse.errlog import task_failed
 from synapse.guard import cue_state, mask_partial
 
 log = logging.getLogger(__name__)
@@ -204,6 +205,7 @@ def install(session, poster: PartialPoster) -> MaskedSink | None:
         swap()
     else:
         sink.watch = asyncio.create_task(when_idle())
+        sink.watch.add_done_callback(task_failed("live transcript swap"))
     return sink
 
 

@@ -18,3 +18,11 @@ def warn_limited(site: str, e: BaseException, *, clock=time.monotonic) -> None:
             return
         _last[key] = now
     log.warning("%s failed: %s", *key)
+
+
+def task_failed(site: str):
+    """A done-callback for a background task: a failure (not a cancel) is logged by class, never lost unseen."""
+    def seen(t) -> None:
+        if not t.cancelled() and (e := t.exception()) is not None:
+            warn_limited(site, e)
+    return seen

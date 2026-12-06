@@ -97,8 +97,8 @@ async def main(a):
             await publish(mon)
             await asyncio.sleep(1)
             out("INFO", "2 hidden monitor publish", "allowed" if mon.local_participant.track_publications else "refused")
-        except Exception:
-            out("INFO", "2 hidden monitor publish", "refused")
+        except Exception as e:
+            out("INFO", "2 hidden monitor publish", f"refused ({type(e).__name__})")
 
     async def c3():
         r, a_room = f"{room_name}-w", f"{room_name}-w-aside"

@@ -23,6 +23,9 @@ MAX_DEPTH = 6
 _ON_CAP = 64  # the model bounds the table; the validator's MAX_EVENTS rule reports the overflow by step
 MAX_STATE_KEYS = 16
 MAX_ROUTES = 8
+# Bound of every int state value: default, set and eq literals, node writes, and the `add` reducer, which saturates here.
+# Far above any per-call count (MAX_STEPS, max_turns 500), so only a runaway loop reaches it.
+INT_CAP = 10_000
 # Keys the call record and the position own. An author state key may never take one of these names.
 SYSTEM_KEYS = frozenset({"guard_locked", "guard_escalated", "tier", "verified", "ended", "ended_reason", "connector_calls",
                          "fault", "faults", "phase", "step", "seq", "event"})

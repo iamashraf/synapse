@@ -41,7 +41,7 @@ def test_v2_state_schema_has_system_keys_and_author_keys_with_reducers():
     assert SYSTEM_KEYS <= set(hints)
     assert {k for k in hints if k.startswith("v__")} == {"v__card_kind", "v__asked_twice", "v__tries", "v__note"}
     assert typing.get_args(hints["v__card_kind"]) == ("debit", "credit")
-    assert typing.get_args(hints["v__tries"])[1] is operator.add
+    assert typing.get_args(hints["v__tries"])[1] is flow_graph.capped_add
     assert typing.get_args(hints["v__asked_twice"])[1] is operator.or_
     channels = {k: type(v).__name__ for k, v in compile_flow(doc()).compile().channels.items()}
     assert channels["v__tries"] == channels["v__asked_twice"] == "BinaryOperatorAggregate"
@@ -149,3 +149,42 @@ def test_write_check_passes_good_writes():
     d = doc()
     node = flow_graph.checked_writes(d, lambda state: {"step": "front", "seq": 1, "event": None, "v__tries": 1})
     assert _one_node_graph(state_schema(d), node).invoke(initial_state(d))["v__tries"] == 1
+
+
+def test_add_saturates_at_the_int_cap_both_ways():
+    cap = flow_graph.INT_CAP
+    assert flow_graph.capped_add(cap - 1, 5) == cap and flow_graph.capped_add(-cap, -1) == -cap
+    assert flow_graph.capped_add(1, 5) == 6
+
+
+@pytest.mark.parametrize("value", [flow_graph.INT_CAP + 1, -flow_graph.INT_CAP - 1])
+def test_write_check_refuses_an_int_past_the_cap(value):
+    d = doc()
+    node = flow_graph.checked_writes(d, lambda state: {"v__tries": value})
+    with pytest.raises(WriteRefused):
+        _one_node_graph(state_schema(d), node).invoke(initial_state(d))
+
+
+def test_a_counter_in_a_loop_stops_at_the_cap():
+    d = doc()
+    start = {**initial_state(d), "v__tries": flow_graph.INT_CAP - 1}
+    node = flow_graph.checked_writes(d, lambda state: {"v__tries": 1})
+    out = _one_node_graph(state_schema(d), node).invoke(start)
+    assert out["v__tries"] == flow_graph.INT_CAP
+    out = _one_node_graph(state_schema(d), node).invoke(out)
+    assert out["v__tries"] == flow_graph.INT_CAP
+
+
+def test_sync_effects_compile_sync_nodes_that_run_with_the_sync_api():
+    seen = []
+
+    def effects(step_id, state):
+        seen.append(step_id)
+        return None
+    d = doc()
+    graph = compile_flow(d, effects).compile(checkpointer=InMemorySaver())
+    cfg = {"configurable": {"thread_id": "t"}}
+    out = graph.invoke(initial_state(d), cfg)
+    out = graph.invoke(Command(resume="handoff_lost_card"), cfg)
+    assert out["step"] == "lost_card" and out["v__tries"] == 1 and seen == ["front", "lost_card"]
+    assert sorted(compile_flow(d, effects).nodes) == sorted(compile_flow(d).nodes)

@@ -9,13 +9,12 @@ import threading
 import time
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
-from typing import Literal
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.versioned import iso_z
 from synapse.ids import HEX32 as CALL_ID
@@ -32,7 +31,7 @@ from synapse.escalation.model import DISPOSITIONS, OPEN_STATES, MediaUnavailable
 from synapse.escalation.store import EscalationStore, EscalationUnavailable
 from synapse.flow.machine import Refused as FlowRefused
 from synapse.guard import mask_display
-from synapse.interventions import HANDBACK_DISPOSITIONS, HANDBACK_MOODS, HANDBACK_TOPICS
+from synapse.interventions import HandBack, Page, Presence, RoutingMode
 from synapse.knowledge.escalation import KnowledgeAttachment
 from synapse.callstate.staff_listen import WATCH, Denied, Monitors
 from synapse.livekit_grants import AGENT_PREFIX, agent_aside_token, agent_token
@@ -97,16 +96,6 @@ TAKE_OVERS_PER_MIN = 5  # per supervisor: each one moves a person off a call
 
 class _Claimed(Exception):
     """Another supervisor took the call inside the claim lease (hitl.take): rolls the take-over's transaction back."""
-
-
-class HandBack(BaseModel):
-    """The structured hand-back: closed codes only (synapse/interventions.py); nothing typed reaches the assistant."""
-    model_config = ConfigDict(extra="forbid", strict=True)
-    disposition: Literal[HANDBACK_DISPOSITIONS]  # type: ignore[valid-type]
-    done: list[Literal[tuple(HANDBACK_TOPICS)]] = Field(default_factory=list, max_length=len(HANDBACK_TOPICS))  # type: ignore[valid-type]
-    todo: list[Literal[tuple(HANDBACK_TOPICS)]] = Field(default_factory=list, max_length=len(HANDBACK_TOPICS))  # type: ignore[valid-type]
-    mood: Literal[tuple(HANDBACK_MOODS)]  # type: ignore[valid-type]
-    identity_checked: bool
 
 
 class MonitorBody(BaseModel):
@@ -180,21 +169,6 @@ class WorkerMedia(BaseModel):
     event: str = Field(pattern=r"^(?:track_published|participant_left)$")
 
 
-class Presence(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    state: str = Field(max_length=16)
-    reason: str | None = Field(None, max_length=16)
-    display_name: str | None = Field(None, max_length=64)
-    team: str | None = Field(None, max_length=32)
-    skills: list[str] | None = Field(None, max_length=8)
-
-
-class RoutingMode(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    mode: StrictInt = Field(ge=0, le=2)  # 0 today's pick, 1 rules, 2 scored
-    version: StrictInt = Field(ge=0)  # the version the caller read; a stale one is a 409
-
-
 _TIER_LABEL = {"unverified": "not verified", "voice_verified": "verified: voice", "strong_verified": "verified: keypad"}
 _WHY = {"asked_for_person": "The caller asked for a person.", "complaint": "The caller has a complaint.",
         "cannot_help": "The assistant could not help the caller."}
@@ -214,11 +188,6 @@ class Escalate(BaseModel):
     trigger: Trigger  # closed lists: no caller text reaches the store or the console through these
     reason: Reason
     attachment: KnowledgeAttachment | None = None  # typed and extra=forbid: no numeric leaf or free key reaches the store
-
-
-class Page(BaseModel):  # the desk page's id, minted per page load: optional, a page built before it sends no body
-    model_config = ConfigDict(extra="forbid")
-    page: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
 
 
 class Wrapup(BaseModel):

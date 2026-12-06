@@ -313,3 +313,21 @@ def test_without_a_way_to_a_person_the_line_promises_none(tmp_path, monkeypatch)
     setup(tmp_path / "a", monkeypatch, ("404 Not Found", "{}"))
     h = ask(tmp_path)
     assert [s.text for s in h.says][-1] == lines.TOOL_UNAVAILABLE
+
+
+def test_a_cancelled_call_still_reports_its_grant_and_the_cancel_propagates(tmp_path, monkeypatch):
+    from test_connector_tools import _Open
+    w = setup(tmp_path, monkeypatch, timeout=5)
+    w.delay = 3
+    client = _Open()
+    rt = connector_tools.from_env(client=client)
+
+    async def go():
+        t = asyncio.ensure_future(rt.call("lookup_crm", "c1", {"cid": "C1001"}))
+        await asyncio.sleep(0.5)  # gated, fetch in flight
+        t.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await t
+        await asyncio.gather(*rt.reports)
+    asyncio.run(go())
+    assert client.results == [("lookup_crm", "unavailable")]  # never closes a probe it did not finish

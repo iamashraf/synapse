@@ -2,7 +2,7 @@
 console can all read it. The built-in specs derive from synapse.studio.catalogue; only the rows below are new data."""
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from synapse import specialists
 from synapse.flow.model import Name
@@ -12,6 +12,8 @@ Kind = Literal["lookup", "bank_action", "session", "memory", "knowledge", "conne
 
 
 class ToolSpec(BaseModel, frozen=True):
+    model_config = ConfigDict(extra="forbid")  # a misspelt field fails, never silently defaults
+
     name: Name
     kind: Kind
     title: Annotated[str, StringConstraints(max_length=60)]
@@ -53,7 +55,10 @@ _CONTROL_TITLES = {"transfer": "Transfer to another agent", "request_human": "Ha
 # No call action marks these state-changing, but each one changes the call: verify_caller sets the tier, forget_me deletes data.
 _WRITES = frozenset({"verify_caller", "forget_me"})
 _PUBLIC = frozenset({"search_knowledge"})
-# Seconds. 10.0 covers one call-state (5 s) or memory (10 s) client request; knowledge is workers.knowledge.TIMEOUT.
+# Seconds, descriptive for now. 10.0 is at or above one call-state (5 s) or memory (10 s) client request; knowledge is
+# workers.knowledge.TIMEOUT. It is NOT a bound on a whole tool call: request_freeze, order_replacement_card, forget_me and
+# verify_caller wait inside the tool for the caller's answer or a review. A later outer timeout must bound only the client
+# requests, or exempt these tools, or it cuts a write mid-confirmation.
 TIMEOUTS: dict[str, float] = {**{i.id: 10.0 for i in IMPLS + FRONT_DOOR}, **dict.fromkeys(CONTROL, 10.0), "search_knowledge": 2.5}
 
 

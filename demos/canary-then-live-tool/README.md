@@ -40,7 +40,7 @@ The spec asserts every claim before its line: each state change (the success toa
 
 | Change | Lasts | Clean up |
 |---|---|---|
-| The tool `bd11_lookup_<n>` on `demo_crm`, ending Active | For good (no move back, no delete). Every later call on the stack is offered it | None. Record this demo last in a cycle. A retake makes `bd11_lookup_<n+1>` |
+| The tool `bd_lookup_<letter>` on `demo_crm`, ending Active | For good (no move back, no delete). Every later call on the stack is offered it | None. Record this demo last in a cycle. A retake makes the next free letter, a to z |
 | Two chats, with call records and model calls | For good | None |
 | Audit rows for each step and each call | For good | None |
 

@@ -39,7 +39,7 @@ The mux plays the author part, then the approver part, with a cross-fade. Each p
 
 | Change | Lasts | Clean up |
 |---|---|---|
-| One tool `two_people_<stamp>`, title `Demo branch hours <stamp>`, no connector, state approved | For good: there is no delete route | None possible from the console. The unique name keeps takes apart. An approved tool is not callable |
+| One tool `two_people_<stamp>` (stamp: lower-case letters only), title `Demo branch hours <stamp>`, no connector, state approved | For good: there is no delete route | None possible from the console. The unique name keeps takes apart. An approved tool is not callable |
 | Audit rows: `tools.create`, `tools.approve` refused `own_tool_move`, `tools.approve` success | For good | None |
 
 `writes.json` in the case folder lists each write.

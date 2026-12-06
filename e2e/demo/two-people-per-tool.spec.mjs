@@ -11,8 +11,9 @@ import { demoTag, pointAt, clearPointer } from './ui.mjs';
 import { api } from './flows-lib.mjs';
 
 const ID = 'two-people-per-tool';
-const STAMP = Date.now().toString(36); // unique per take: names and titles of earlier takes stay in the list
-const NAME = `two_people_${STAMP}`; // [a-z][a-z0-9_]{0,39}
+// unique per take: names and titles of earlier takes stay in the list. Letters only: Date.now() in base 26, each digit mapped to a-z
+const STAMP = [...Date.now().toString(26)].map((c) => String.fromCharCode(97 + parseInt(c, 26))).join('');
+const NAME = `two_people_${STAMP}`; // tool names follow the flow Name pattern [a-z][a-z_]{0,31}
 const TITLE = `Demo branch hours ${STAMP}`; // row labels key on the title ("Approve <title>"), so it is unique too; never spoken
 const OWN = 'Someone else must approve a tool you created.';
 

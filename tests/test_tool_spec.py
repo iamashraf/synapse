@@ -53,7 +53,7 @@ def test_timeout_bounds():
 
 
 def test_name_tier_and_description_are_checked():
-    for bad in ({"name": "crm2"}, {"min_tier": "gold"}, {"description": "two\nlines"}, {"title": "x" * 61}, {"retries": 3}):
+    for bad in ({"name": "crm2"}, {"min_tier": "gold"}, {"description": "two\nlines"}, {"title": "x" * 61}, {"retries": 3}, {"timeout": 3.0}):
         with pytest.raises(ValidationError):
             spec(**bad)
 

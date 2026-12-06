@@ -40,6 +40,7 @@ from synapse.audit.keys import KeyRing
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.bodylimit import BodyLimit
 from synapse.callstate.actions import read_actions
+from synapse.callstate.breaker import Breaker
 from synapse.callstate.explain import read_call_explain
 from synapse.callstate.refusals import read_call_refusals, read_refusals
 from synapse.callstate.health_calls import read_call_health
@@ -625,6 +626,20 @@ def owner_need(tool: str) -> str:
         return ""
 
 
+def tool_connector(tool: str) -> str | None:
+    """The connector id behind a registered tool, from the tools-only export: the breaker key, never the worker's word. None
+    when unset, unreadable or unknown."""
+    try:
+        return next(t["connector"] for t in json.loads(Path(os.environ["TOOLS_EXPORT"]).read_text())["tools"] if t["name"] == tool)
+    except Exception:
+        return None
+
+
+class ResultBody(BaseModel):
+    tool: str = Field(max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
+    outcome: Literal["ok", "unavailable"]  # unavailable: a transient fault only (connect, timeout, 502/503/504, deadline)
+
+
 class ConnectorBody(BaseModel):
     tool: str = Field(max_length=64, pattern=r"^[a-z][a-z0-9_]*$")  # the registered tool's name
     need: str = Field("", max_length=32)  # accepted for old workers, ignored: the tier comes from owner_need()
@@ -1026,6 +1041,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     moved: list[str] = []  # steps an action just moved its call to; the action's audit row takes it (under the lock)
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
     app.state.limiter = limiter  # exposed for tests
+    breaker = app.state.breaker = Breaker()  # one per call-state process, memory only; exposed for tests and the console read
     # the limiter forgets a restart, so refill it from the stored calls, oldest first; each keeps its remaining life
     for c in calls.values():
         limiter.restore(c["id"], c["client"], clock() - max(0.0, time.time() - c["created_at"]), c["caller_joined"])
@@ -2779,12 +2795,41 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if body.tool not in (info or {}).get("tools", ()):
                 audit(call, action, "refused", "not in step")
                 raise HTTPException(403, "not in step")
-            if call.get("connector_calls", 0) >= connector_cap:
+            if call.get("connector_calls", 0) >= connector_cap:  # before the breaker: a capped call never takes the probe slot
                 audit(call, action, "refused", "call cap reached")
                 raise HTTPException(403, "call cap reached")
+            key = f"connector:{c}" if (c := tool_connector(body.tool)) else None
+            slot = breaker.allow(key, call_id) if key else "closed"
+            if slot is None:  # not counted: an open breaker's refusal is not a fetch outcome
+                audit(call, action, "refused", "breaker open")
+                raise HTTPException(403, "breaker open")
+            if slot == "probe":
+                audit(call, "tool.breaker", "changed", "breaker half open")
             call["connector_calls"] = call.get("connector_calls", 0) + 1
             audit(call, action, "allowed", body.tool)
             return {"ok": True}
+
+    @app.post("/calls/{call_id}/action/connector_result")
+    def connector_result(call_id: str, body: ResultBody, request: Request, authorization: str = Header("")):
+        """The worker's report of one allowed connector call's fetch, for the breaker. No caller-sid or lock check: a report
+        changes no call state, and a lost report would hold a probe slot. One report per allowed gate (Breaker grants)."""
+        action = "tool.connector_result"
+        subject = worker_subject(request, call_id, authorization, action)
+        with lock:  # the identity check reads the active agent under the call's lock, as on the other routes
+            call = calls[call_id]
+            identity_gate(request, subject, action, call_id, call)
+        d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call, studio)),
+                           call_id=call_id, customer=call["customer_id"], resource_ref=tool_ref(body.tool))
+        if not d.allow:
+            raise HTTPException(403, d.reason)
+        c = tool_connector(body.tool)
+        accepted, change = breaker.record(f"connector:{c}", call_id, body.outcome == "ok") if c else (False, None)
+        if not accepted:
+            audit(call, action, "refused", "not found")
+            raise HTTPException(403, "not found")
+        if change:
+            audit(call, "tool.breaker", "changed", f"breaker {change}")
+        return {"ok": True}
 
     @app.post("/calls/{call_id}/action/list_cards")
     def list_cards(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),

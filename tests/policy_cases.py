@@ -262,6 +262,10 @@ add("P8T", "connector tool, unknown tier fails closed", AGENT_CAP, "tool.connect
 add("P8T", "connector tool, locked call", AGENT_CAP, "tool.connector_call", T({"need": ""}), ctx(facts(guard_locked=True)), False, reason="call locked")
 add("P8T", "connector tool, ended call", AGENT_CAP, "tool.connector_call", T({"need": ""}), ENDED, False, reason="forbidden")
 add("P8T", "connector tool, wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), "tool.connector_call", T({"need": ""}), OPEN, False, reason="bad token")
+# P8TR the fetch's report for the breaker: bound to the call only, so a lock or a lower tier never loses a report
+add("P8TR", "connector report, unverified and locked caller", AGENT_CAP, "tool.connector_result", T({}),
+    ctx(facts("unverified", None, tier="unverified", guard_locked=True)), True)
+add("P8TR", "connector report, wrong call", replace(AGENT_CAP, bound_call=OTHER_CALL), "tool.connector_result", T({}), OPEN, False, reason="bad token")
 
 for rule, subj in (("P8R", AGENT_MEM), ("P8RL", AGENT_CAP)):
     add(rule, "memory.recall verified", subj, "memory.recall", M(), OPEN, True)

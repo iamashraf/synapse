@@ -1,0 +1,99 @@
+"""A circuit breaker per connector (key "connector:<id>"), held by call-state: LiveKit runs one job per process, so a breaker
+in the worker would reset on every call. Memory only: a restart starts closed, which fails open by design.
+
+Closed: `fails` reported failures in a row inside `window` seconds open it. Open: every call is refused for `open_for`
+seconds. Half open: then one call (the probe) may go; only the probe's report closes it (ok) or opens it again. A probe
+whose report never comes frees its slot after another `open_for` seconds, so a lost report never keeps it open forever.
+
+A report counts only against a grant: each allowed gate grants its call one report for that key, so a buggy or repeating
+worker cannot open a breaker for everyone. Grants older than `grant_ttl` are dropped (old-form tools never report)."""
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Literal
+
+State = Literal["closed", "open", "half_open"]
+
+
+@dataclass
+class _Key:
+    fails: deque = field(default_factory=deque)  # times of the failures in a row
+    opened_at: float | None = None
+    probe: tuple[str, float] | None = None  # (call id, when) of the call let through while half open
+
+
+class Breaker:
+    def __init__(self, clock=time.monotonic, *, fails=5, window=60.0, open_for=30.0, grant_ttl=120.0):
+        self.clock, self.fails, self.window, self.open_for, self.grant_ttl = clock, fails, window, open_for, grant_ttl
+        self._keys: dict[str, _Key] = {}
+        self._grants: dict[tuple[str, str], deque] = {}  # (call id, key) -> times of the gates not yet reported
+        self._lock = threading.Lock()
+
+    def _state(self, k: _Key, now: float) -> State:
+        if k.opened_at is None:
+            return "closed"
+        return "open" if now - k.opened_at < self.open_for else "half_open"
+
+    def state(self, key: str) -> State:
+        with self._lock:
+            return self._state(self._keys.get(key) or _Key(), self.clock())
+
+    def states(self) -> dict[str, State]:
+        with self._lock:
+            now = self.clock()
+            return {key: self._state(k, now) for key, k in self._keys.items()}
+
+    def allow(self, key: str, call_id: str) -> Literal["closed", "probe"] | None:
+        """None: refused (open, or a probe is out). "probe": this call is the half-open probe. Each allow grants one report."""
+        with self._lock:
+            now = self.clock()
+            self._prune(now)
+            k = self._keys.setdefault(key, _Key())
+            s = self._state(k, now)
+            if s == "open":
+                return None
+            if s == "half_open":
+                if k.probe is not None and now - k.probe[1] < self.open_for:
+                    return None
+                k.probe = (call_id, now)
+            self._grants.setdefault((call_id, key), deque()).append(now)
+            return "closed" if s == "closed" else "probe"
+
+    def record(self, key: str, call_id: str, ok: bool) -> tuple[bool, Literal["opened", "closed"] | None]:
+        """(accepted, state change). A report with no grant is not accepted. While open or half open only the probe's counts."""
+        with self._lock:
+            now = self.clock()
+            self._prune(now)
+            g = self._grants.get((call_id, key))
+            if not g:
+                return False, None
+            g.popleft()
+            if not g:
+                del self._grants[(call_id, key)]
+            k = self._keys.setdefault(key, _Key())
+            if k.opened_at is not None:
+                if k.probe is None or k.probe[0] != call_id:  # a late report from before it opened, or not the probe
+                    return True, None
+                k.probe = None
+                if ok:
+                    k.opened_at = None
+                    k.fails.clear()
+                    return True, "closed"
+                k.opened_at = now
+                return True, "opened"
+            if ok:
+                k.fails.clear()
+                return True, None
+            k.fails.append(now)
+            while k.fails and now - k.fails[0] > self.window:
+                k.fails.popleft()
+            if len(k.fails) >= self.fails:
+                k.opened_at, k.probe = now, None
+                k.fails.clear()
+                return True, "opened"
+            return True, None
+
+    def _prune(self, now: float) -> None:
+        for gk in [gk for gk, g in self._grants.items() if now - g[-1] > self.grant_ttl]:
+            del self._grants[gk]

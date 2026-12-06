@@ -34,6 +34,7 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/closed": AGENTS,
     "POST /calls/{call_id}/action/list_cards": AGENTS,
     "POST /calls/{call_id}/action/connector_call": AGENTS,
+    "POST /calls/{call_id}/action/connector_result": AGENTS,
     "POST /calls/{call_id}/action/request_freeze": AGENTS,
     "POST /calls/{call_id}/action/confirm_freeze": AGENTS,
     "POST /calls/{call_id}/action/freeze_card": AGENTS,

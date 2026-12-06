@@ -72,6 +72,8 @@ RULES: tuple[Rule, ...] = (
     # a registered connector tool: the owner file's tier (default strong_verified) must be met; the per-call cap is the route's
     Rule("P8T", F({"tool.connector_call"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call", "call_not_ended", "connector_tier", "guard_unlocked")),
+    # its fetch's report for the breaker: no tier, end or lock condition, so a report is never lost to a later change of the call
+    Rule("P8TR", F({"tool.connector_result"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     Rule("P9", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
     Rule("P9L", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=VERIFIED_CALLER, legacy=True),
     Rule("P10", KNOWLEDGE_ACTIONS, listeners=INTERNAL, identities=AGENT, audiences=F({"knowledge"}),

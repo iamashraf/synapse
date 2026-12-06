@@ -161,8 +161,3 @@ STT = _table({
     "POST /v1/audio/transcriptions": {"agent", "console"},  # console: builder voice input (synapse/console/transcribe_api.py), nothing else
     "GET /v1/models": {"agent", "ops"},
 })
-
-RELAY = _table({
-    "POST /v1/traces": {"agent", "callstate", "memory", "knowledge", "control"},
-    "GET /healthz": {"*"},
-})

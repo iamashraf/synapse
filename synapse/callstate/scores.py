@@ -42,7 +42,7 @@ class ScoreSink(Protocol):
 
 
 class DropSink:
-    """Tracing is off, or relayed (the relay forwards spans only): scores go nowhere, and the start log says so."""
+    """Tracing is off: scores go nowhere, and the start log says so."""
 
     def put(self, score: Score) -> None:
         pass
@@ -106,10 +106,10 @@ class LangfuseScoreSink:
 
 
 def score_sink(env: Mapping[str, str] = os.environ) -> ScoreSink:
-    """The same switch as tracing.make_provider: no host, or relay mode, means no scores; a host needs both keys."""
+    """The same switch as tracing.make_provider: no host means no scores; a host needs both keys."""
     host = env.get("LANGFUSE_HOST", "")
-    if not host or env.get("TRACE_RELAY_URL"):
-        log.info("observer scores off: %s", "relay forwards spans only" if host else "LANGFUSE_HOST unset")
+    if not host:
+        log.info("observer scores off: LANGFUSE_HOST unset")
         return DropSink()
     public = env.get("LANGFUSE_PUBLIC_KEY", "")
     secret = (s := secret_from_env("LANGFUSE_SECRET_KEY", env, required=False)) and s.reveal()

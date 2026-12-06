@@ -114,9 +114,8 @@ def test_put_never_blocks_and_a_full_queue_drops_the_oldest():
     asyncio.run(sink.aclose())
 
 
-def test_no_langfuse_host_or_a_relay_gives_the_drop_sink():
+def test_no_langfuse_host_gives_the_drop_sink():
     assert isinstance(score_sink({}), DropSink)
-    assert isinstance(score_sink({"TRACE_RELAY_URL": "http://relay:4318", "LANGFUSE_HOST": "http://lf"}), DropSink)
 
 
 def test_a_host_without_keys_is_refused():
@@ -186,7 +185,7 @@ def test_a_refused_signal_forwards_nothing(world):
                          ids=["base", "mtls"])
 def test_the_observer_has_no_langfuse_key(services):
     obs = services["observer"]
-    assert not [k for k in obs.get("environment", {}) if k.startswith("LANGFUSE") or k == "TRACE_RELAY_URL"]
+    assert not [k for k in obs.get("environment", {}) if k.startswith("LANGFUSE")]
     assert not [s for s in obs.get("secrets", []) if "langfuse" in str(s)]
 
 

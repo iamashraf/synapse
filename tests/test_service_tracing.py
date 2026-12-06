@@ -366,7 +366,7 @@ def test_only_the_label_code_names_the_agent_header():
     assert memory.count("AGENT_HEADER") == 2 and "headers.get(AGENT_HEADER" not in memory  # import and the one outgoing call
 
 
-# ---- relay mode of make_provider: no key, same spans, client cert re-read per new connection ----
+# ---- make_provider: the key in the Authorization header, client cert re-read per new connection ----
 import datetime as _dt
 import http.server
 import ssl
@@ -423,44 +423,20 @@ def span_attrs(body):
             for r in req.resource_spans for ss in r.scope_spans for s in ss.spans}
 
 
-def test_relay_mode_needs_no_keys_and_sends_no_authorization():
-    srv, seen = capture_server()
+def test_direct_mode_posts_to_langfuse_with_the_key():
+    direct, seen = capture_server()
     try:
-        export_one({"TRACE_RELAY_URL": f"http://127.0.0.1:{srv.server_port}/"})
+        export_one({**LF, "LANGFUSE_HOST": f"http://127.0.0.1:{direct.server_port}"}, "call.turn", **{"synapse.outcome": "allowed"})
     finally:
-        srv.shutdown()
-    path, headers, _, _ = seen[0]
-    assert path == "/v1/traces" and "authorization" not in headers
-
-
-def test_relay_wins_when_both_set_and_direct_mode_is_unchanged():
-    relay, rseen = capture_server()
-    direct, dseen = capture_server()
-    try:
-        export_one({**LF, "TRACE_RELAY_URL": f"http://127.0.0.1:{relay.server_port}"})
-        assert len(rseen) == 1 and not dseen
-        export_one({**LF, "LANGFUSE_HOST": f"http://127.0.0.1:{direct.server_port}"})
-    finally:
-        relay.shutdown(), direct.shutdown()
-    path, headers, _, _ = dseen[0]
+        direct.shutdown()
+    path, headers, body, _ = seen[0]
     assert path == "/api/public/otel/v1/traces" and headers["authorization"].startswith("Basic ")
+    assert "call.turn" in span_attrs(body)
 
 
-def test_relay_mode_posts_the_same_spans_as_direct_mode():
-    relay, rseen = capture_server()
-    direct, dseen = capture_server()
-    attrs = {"langfuse.session.id": "c1", "synapse.outcome": "allowed"}
-    try:
-        export_one({"TRACE_RELAY_URL": f"http://127.0.0.1:{relay.server_port}"}, "call.turn", **attrs)
-        export_one({**LF, "LANGFUSE_HOST": f"http://127.0.0.1:{direct.server_port}"}, "call.turn", **attrs)
-    finally:
-        relay.shutdown(), direct.shutdown()
-    assert span_attrs(rseen[0][2]) == span_attrs(dseen[0][2]) and "call.turn" in span_attrs(rseen[0][2])
-
-
-def test_https_relay_needs_tls_client_dir():
+def test_https_langfuse_needs_tls_client_dir():
     with pytest.raises(ValueError, match="TLS_CLIENT_DIR"):
-        make_provider("svc", env={"TRACE_RELAY_URL": "https://relay:8443"})
+        make_provider("svc", env={**LF, "LANGFUSE_HOST": "https://langfuse:3000"})
 
 
 def _cert(subject, issuer, key, issuer_key, serial, *, ca=False, usage=None):
@@ -479,8 +455,8 @@ def _cert(subject, issuer, key, issuer_key, serial, *, ca=False, usage=None):
     return b.sign(issuer_key, hashes.SHA256())
 
 
-# Finding: the exporter's requests session pools the connection, so while the relay keeps it alive the old leaf
-# stays in use (expected [100, 100]); only a NEW connection (the relay closed the old one) presents the rotated leaf.
+# Finding: the exporter's requests session pools the connection, so while the server keeps it alive the old leaf
+# stays in use (expected [100, 100]); only a NEW connection (the server closed the old one) presents the rotated leaf.
 @pytest.mark.parametrize("keep_alive, expected", [(True, [100, 100]), (False, [100, 200])])
 def test_rotated_client_leaf_is_used_by_the_next_new_connection(tmp_path, keep_alive, expected):
     from cryptography.x509.oid import ExtendedKeyUsageOID as EKU
@@ -503,7 +479,7 @@ def test_rotated_client_leaf_is_used_by_the_next_new_connection(tmp_path, keep_a
         (tmp_path / "tls.key").write_bytes(key.private_bytes(pem, **raw))
 
     rotate(100)
-    provider = make_provider("svc", env={"TRACE_RELAY_URL": f"https://127.0.0.1:{srv_.server_port}", "TLS_CLIENT_DIR": str(tmp_path)})
+    provider = make_provider("svc", env={**LF, "LANGFUSE_HOST": f"https://127.0.0.1:{srv_.server_port}", "TLS_CLIENT_DIR": str(tmp_path)})
     try:
         for serial in (100, 200):
             if serial == 200:

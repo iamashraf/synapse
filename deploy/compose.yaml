@@ -74,7 +74,7 @@ x-secrets: &livekit-secrets
 # No userns_mode: on the libkrun VM, virtiofs shows host bind mounts as owned by the container's uid 1000, so it can
 # write results/stack and ~/.config/anthropic as is. keep-id is not needed and would map uid 1000 to the VM user.
 # Tracing: spans go to Langfuse over the offline network. Tracing is off when LANGFUSE_HOST is unset; no service waits for Langfuse.
-# The keys sit in these containers until the write-only trace relay (piece 18, limit L7).
+# Each traced service holds the project's Langfuse key pair, which the public API also accepts for reads.
 x-tracing: &tracing
   LANGFUSE_HOST: http://langfuse-web:3000
   LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:?LANGFUSE_PUBLIC_KEY missing from .env; run scripts/stack.sh up}

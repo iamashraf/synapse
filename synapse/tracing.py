@@ -404,24 +404,18 @@ def tls_files(url: str, env: Mapping[str, str], name: str) -> dict[str, str]:
 
 
 def make_provider(service: str, env: Mapping[str, str] = os.environ) -> TracerProvider | None:
-    # Relay mode (TRACE_RELAY_URL) wins over direct Langfuse: no key, no Authorization header; the relay holds the key.
-    # Spans, masking and the traceparent/call-attributes path are the same in both modes.
-    relay = env.get("TRACE_RELAY_URL", "")
-    host = relay or env.get("LANGFUSE_HOST", "")
+    host = env.get("LANGFUSE_HOST", "")
     if not host:
         return None
-    headers = None
-    if not relay:
-        public = env.get("LANGFUSE_PUBLIC_KEY", "")  # the key id: config
-        secret = (s := secret_from_env("LANGFUSE_SECRET_KEY", env, required=False)) and s.reveal()
-        if not public or not secret:
-            raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set")
-        headers = exporter_headers(public, secret)
+    public = env.get("LANGFUSE_PUBLIC_KEY", "")  # the key id: config
+    secret = (s := secret_from_env("LANGFUSE_SECRET_KEY", env, required=False)) and s.reveal()
+    if not public or not secret:
+        raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set")
+    headers = exporter_headers(public, secret)
     # shutdown_on_exit=False: the default exit hook drains the whole queue, and with Langfuse down that stalls exit
     provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False)
-    tls = tls_files(host, env, "TRACE_RELAY_URL" if relay else "LANGFUSE_HOST")
-    path = "/v1/traces" if relay else "/api/public/otel/v1/traces"
-    exporter = OTLPSpanExporter(endpoint=f"{host.rstrip('/')}{path}", headers=headers, timeout=5, **tls)
+    tls = tls_files(host, env, "LANGFUSE_HOST")
+    exporter = OTLPSpanExporter(endpoint=f"{host.rstrip('/')}/api/public/otel/v1/traces", headers=headers, timeout=5, **tls)
     provider.add_span_processor(BatchSpanProcessor(
         MaskingExporter(exporter), max_queue_size=2048, max_export_batch_size=256, schedule_delay_millis=1000))
     return provider

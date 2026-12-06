@@ -343,7 +343,6 @@
 "tests/test_redteam_grade.py": 0.0,
 "tests/test_regate.py": 4.6,
 "tests/test_registry_recovery.py": 2.7,
-"tests/test_relay.py": 0.2,
 "tests/test_remask_stored.py": 1.4,
 "tests/test_request_human.py": 0.0,
 "tests/test_resilience_checks.py": 13.0,

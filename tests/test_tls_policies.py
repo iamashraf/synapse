@@ -124,17 +124,16 @@ KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /answers": C, "GET /ans
              "GET /documents": C, "GET /documents/{doc_id}": C, "POST /documents": C, "POST /documents/{doc_id}/approve": C, "DELETE /documents/{doc_id}": C,
              "POST /documents/{doc_id}/withdraw": C, "GET /healthz": W}
 TTS = {"POST /v1/audio/speech": A, "GET /v1/models": A, "GET /healthz": W}
-RELAY = {"POST /v1/traces": {"agent", "callstate", "memory", "knowledge", "control"}, "GET /healthz": W}
 STT = {"POST /v1/audio/transcriptions": {"agent", "console"}, "GET /v1/models": {"agent", "ops"}}  # console: builder voice input
 
 
-WIDENED = ("CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS")  # STT and RELAY keep `agent` only until the worker presents a per-agent identity there
+WIDENED = ("CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS")  # STT keeps `agent` only until the worker presents a per-agent identity there
 
 
 def test_every_policy_table_is_pinned_whole():
     tables = {k for k, v in vars(policies).items() if k.isupper() and isinstance(v, dict)}
-    assert tables == {"CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "STT", "RELAY"}  # a new table needs its pin here
-    for name, pinned in (("CALLSTATE", CALLSTATE), ("MEMORY", MEMORY), ("KNOWLEDGE", KNOWLEDGE), ("TTS", TTS), ("STT", STT), ("RELAY", RELAY)):
+    assert tables == {"CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "STT"}  # a new table needs its pin here
+    for name, pinned in (("CALLSTATE", CALLSTATE), ("MEMORY", MEMORY), ("KNOWLEDGE", KNOWLEDGE), ("TTS", TTS), ("STT", STT)):
         want = {k: frozenset(v) for k, v in pinned.items()}
         if name in WIDENED:  # the literals above are the table before the per-agent identities: `agent` now stands for all of AGENTS
             want = {k: frozenset(v - {"agent"} | AGENTS) if "agent" in v else v for k, v in want.items()}
@@ -182,5 +181,4 @@ def test_every_agent_identity_is_accepted_wherever_agent_is_and_nobody_else_gain
                 assert AGENTS <= who, (name, key)
             else:
                 assert not (set(AGENT_IDENTITIES) & who), (name, key)  # no row gained an agent identity it did not have
-    for name in ("STT", "RELAY"):
-        assert not any(set(AGENT_IDENTITIES) & who for who in getattr(policies, name).values()), name
+    assert not any(set(AGENT_IDENTITIES) & who for who in policies.STT.values())

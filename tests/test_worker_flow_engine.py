@@ -605,3 +605,31 @@ def test_the_engines_model_path_makes_no_call_to_call_state(clock):
         assert c.calls == before  # nothing was read or posted: the guard reads the cached position only
         await e.aclose()
     asyncio.run(go())
+
+
+def gated(c):
+    """flow_event parks until the returned event is set: two posts are in flight at once."""
+    gate, post = asyncio.Event(), c.flow_event
+
+    async def parked(event, from_step, seq, **kw):
+        await gate.wait()
+        return await post(event, from_step, seq)
+    c.flow_event = parked
+    return gate
+
+
+def test_a_response_at_a_position_already_taken_is_not_realised_again(clock):
+    """The timer's timeout and a second post of it (an away close, a turn's answer) both come back at the same end step:
+    call-state answers the repeat with the position the first made. LAPSE once, one end."""
+    async def go():
+        e, c = engine(events=[d("bye", seq=1), d("bye", seq=1)])
+        await e.start()
+        gate = gated(c)
+        both = asyncio.gather(e.deliver("timeout"), e.deliver("timeout"))
+        await tick()
+        gate.set()
+        await both
+        await tick()
+        assert e.session.said == [lines.LAPSE] and e.session.shut == [{"drain": True}]
+        await e.aclose()
+    asyncio.run(go())

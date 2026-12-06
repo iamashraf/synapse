@@ -54,7 +54,7 @@ MAPPED = {400: (400, "bad_request"), 401: (410, "expired"), 403: (410, "expired"
 KEYPAD = {(401, "verification failed"): (422, "wrong_pin")}
 # starting a session: call-state's per-peer live-call cap has its own line; every other 429 stays "rate"
 START = {(429, "too many live calls"): (429, "too_many_calls")}
-SECRET_KEYS = frozenset({"keypad_token", "worker_token"})
+SECRET_KEYS = frozenset({"keypad_token", "worker_token", "token"})
 
 
 class Fail(Exception):

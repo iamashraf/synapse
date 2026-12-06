@@ -5,8 +5,6 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
-
 from synapse.providers.legacy import LEGACY_MODEL  # noqa: F401  (re-exported)
 from synapse.prompts.render import frozen_sections, render
 from synapse.versioned import Transition, _Strict

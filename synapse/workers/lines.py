@@ -2,7 +2,6 @@
 model, not spoken."""
 import hashlib
 import sys
-from collections.abc import Sequence
 from datetime import date
 from types import SimpleNamespace
 

@@ -5,7 +5,7 @@ import shlex
 
 from synapse.setup import cli
 from synapse.setup.ctx import Ctx
-from synapse.setup.doctor import Check, run_checks, render_text
+from synapse.setup.doctor import Check, run_checks
 
 _INIT = {"env.file", "env.keys", "secret.files", "audit.keys", "pki.ca", "pki.leaves"}
 

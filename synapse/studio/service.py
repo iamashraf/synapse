@@ -25,7 +25,7 @@ from synapse.flow.loader import FlowFormatError, load_text
 from synapse.flow.validate import validate as flow_validate
 from synapse.providers.secrets import read_secret_file
 from synapse.studio import bundle, routes
-from synapse.studio.activeset import ActiveSet, builtin_activeset
+from synapse.studio.activeset import ActiveSet
 from synapse.studio.api.assistant import AssistantServices
 from synapse.studio.api.staff import GATEWAY, GatewayStaff, StaffContext
 from synapse.studio.assistant.staging import Staging

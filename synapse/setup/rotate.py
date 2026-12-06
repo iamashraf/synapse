@@ -2,7 +2,6 @@
 import os
 import secrets
 import subprocess
-from datetime import timedelta
 
 from synapse.pki.leafhours import validate_hours, write_leaf_hours
 from synapse.pki.local_ca import LocalCA

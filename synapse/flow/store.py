@@ -254,6 +254,17 @@ def read(flow: str, version: str, root: Path = FLOWS_ROOT):
     return _read_checked(root, flow, version, entry)[0]
 
 
+def active_docs(root: Path = FLOWS_ROOT):
+    """flow id -> its active document, or None: what a call step would hand the call to today."""
+    reg = _read_registry(root, missing_ok=True)
+
+    def find(flow: str):
+        entry = reg.flows.get(flow)
+        active = _active(entry) if entry else None
+        return _read_checked(root, flow, active, entry.versions[active])[0] if active else None
+    return find
+
+
 def _read_checked(root: Path, flow: str, version: str, v: VersionEntry):
     path = _find_file(root, flow, version)
     try:
@@ -342,7 +353,7 @@ def add_candidate(flow: str, text: str, *, fmt: Literal["yaml", "json"], actor: 
         cat = cat or publish_catalogue()
     except ConnectorExportError as e:
         raise PublishRefused(("tools_export_unreadable",), str(e)) from e
-    report = validate(doc, cat, prompts_root=prompts_root)
+    report = validate(doc, cat, prompts_root=prompts_root, flows=active_docs(root))
     if not report.ok:
         raise PublishRefused(("invalid_flow",), ", ".join(sorted({i.code for i in report.issues})), report.issues)
     digest = loader.sha256(doc)

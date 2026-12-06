@@ -1592,6 +1592,17 @@
       "DraftOut": {
         "additionalProperties": false,
         "properties": {
+          "picture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picture"
+          },
           "sha256": {
             "title": "Sha256",
             "type": "string"
@@ -2700,6 +2711,17 @@
           "message": {
             "title": "Message",
             "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
           },
           "severity": {
             "enum": [
@@ -5046,6 +5068,17 @@
           "ok": {
             "title": "Ok",
             "type": "boolean"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picture"
           }
         },
         "required": [

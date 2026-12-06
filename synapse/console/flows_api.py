@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from synapse import specialists
 from synapse.guard import mask_display
 from synapse.flow import lines, loader, model, simulate, store, validate as flow_validate
+from synapse.flow.gate import GRAPH_ENGINE_OFF
 from synapse.flow.catalogue import DEFAULT, Catalogue
 from synapse.flow.connectors import ConnectorExportError, exported, publish_catalogue
 from synapse.flow.graphview import from_graph_view, graph_view
@@ -170,6 +171,7 @@ class IssueOut(_Out):
     step: str | None = None
     event: str | None = None
     message: str
+    path: str | None = None  # the field the issue is about, as dotted keys from the document root
 
 
 class CoverageOut(_Out):
@@ -181,12 +183,14 @@ class ValidateOut(_Out):
     ok: bool
     issues: list[IssueOut]
     coverage: CoverageOut
+    picture: str | None = None  # Mermaid text of the compiled LangGraph graph; empty when it cannot be built
 
 
 class DraftOut(_Out):
     version: str
     state: Literal["candidate"]
     sha256: str
+    picture: str | None = None
 
 
 class CheckOut(_Out):
@@ -450,25 +454,37 @@ def _rule(e: Exception) -> str:
 
 
 def _issue(i: flow_validate.Issue) -> dict:
-    return {"code": i.code, "severity": "error", **({"step": i.step} if i.step else {}), "message": i.message}
+    return {"code": i.code, "severity": "error", **({"step": i.step} if i.step else {}), "message": i.message,
+            **({"path": i.path} if i.path else {})}
 
 
 def _check_doc(cfg: FlowsConfig, graph: dict) -> tuple[model.FlowDoc | None, list[dict], dict]:
-    return publish_check(graph, DEFAULT, cfg.prompts_root)
+    with _store_errors():
+        flows = store.active_docs(cfg.root)
+    return publish_check(graph, DEFAULT, cfg.prompts_root, flows=flows)
 
 
-def publish_check(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT) -> tuple[model.FlowDoc | None, list[dict], dict]:
+def _picture(doc: model.FlowDoc | None) -> str:
+    """The Mermaid picture of the document's LangGraph graph; empty when there is no document or it cannot be built."""
+    from synapse.workers.flow_graph import compile_check  # langgraph is imported only when a flow is checked
+    return compile_check(doc).picture if doc is not None else ""
+
+
+def publish_check(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT,
+                  flows: Callable[[str], model.FlowDoc | None] | None = None) -> tuple[model.FlowDoc | None, list[dict], dict]:
     """check_graph in publish mode: a connector tool must be registered in TOOLS_EXPORT, and an unreadable export is one issue."""
     try:
         cat = publish_catalogue(cat)
     except ConnectorExportError:
         return None, [{"code": "tools_export_unreadable", "severity": "error",
                        "message": "The tools export cannot be read, so connector tools cannot be checked."}], {"edges": 0, "covered": 0}
-    return check_graph(graph, cat, prompts_root)
+    return check_graph(graph, cat, prompts_root, flows=flows)
 
 
-def check_graph(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT) -> tuple[model.FlowDoc | None, list[dict], dict]:
-    """The document the graph builds (None when the loader refuses it), every issue found against `cat`, and the edge coverage."""
+def check_graph(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT,
+                flows: Callable[[str], model.FlowDoc | None] | None = None) -> tuple[model.FlowDoc | None, list[dict], dict]:
+    """The document the graph builds (None when the loader refuses it), every issue found against `cat`, and the edge
+    coverage. `flows` resolves call targets; the graph compile check runs too, so a graph it cannot build is an issue."""
     try:
         doc = from_graph_view(graph)
     except (FlowFormatError, RecursionError) as e:
@@ -476,7 +492,9 @@ def check_graph(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT) 
         return None, [{"code": code, "severity": "error",
                        "message": str(e)[:300] if isinstance(e, FlowFormatError) else "The graph is nested too deeply."}], \
             {"edges": 0, "covered": 0}
-    issues = [_issue(i) for i in flow_validate.validate(doc, cat, prompts_root=prompts_root).issues]
+    issues = [_issue(i) for i in flow_validate.validate(doc, cat, prompts_root=prompts_root, flows=flows).issues]
+    from synapse.workers.flow_graph import compile_check  # langgraph is imported only when a flow is checked
+    issues += [_issue(i) for i in compile_check(doc).errors]
     walk = simulate.walk(doc, cat)
     issues += [_issue(i) for i in walk.issues]
     if walk.edges_covered != walk.edges:
@@ -579,8 +597,8 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
 
     @r.post("/flows/validate", response_model=ValidateOut, response_model_exclude_unset=True)
     def validate_graph(body: ValidateIn, _: Subject = Depends(require("flows.draft"))):
-        _, issues, coverage = _check_doc(cfg, body.graph)
-        return {"ok": not issues, "issues": issues, "coverage": coverage}
+        doc, issues, coverage = _check_doc(cfg, body.graph)
+        return {"ok": not issues, "issues": issues, "coverage": coverage, "picture": _picture(doc)}
 
     @r.post("/flows/{name}/drafts", status_code=201, response_model=DraftOut)
     def draft(name: str, body: DraftIn, request: Request, who: Subject = Depends(require("flows.draft"))):
@@ -629,7 +647,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 except OSError as e:  # positions are cosmetic: the candidate stands without them
                     log.error(json.dumps({"event": "layout_not_written", "error_type": type(e).__name__}))
             audit(ctx, who.user.id, action, f"{name}@{change.version}", "success", "ok")
-            return {"version": change.version, "state": "candidate", "sha256": digest}
+            return {"version": change.version, "state": "candidate", "sha256": digest, "picture": _picture(doc)}
 
     @r.post("/flows/{name}/versions/{version}/publish", response_model=PublishOut, response_model_exclude_none=True)
     def publish(name: str, version: str, body: PublishIn, request: Request,
@@ -646,8 +664,10 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                     store.publish(name, version, actor=_actor(who), channel=CHANNEL, approval=None,
                                   reason="published from the console", root=cfg.root, prompts_root=cfg.prompts_root)
             except store.PublishRefused as e:
+                message = ("The gate refused this version: " + GRAPH_ENGINE_OFF + "."
+                           if "graph_engine_off" in e.reasons else "The gate refused this version.")
                 raise _refuse(who, request, action, res, "publish_refused", 409, "publish_refused",
-                              "The gate refused this version.", {"reasons": list(e.reasons)}) from None
+                              message, {"reasons": list(e.reasons)}) from None
             audit(ctx, who.user.id, action, res, "success", "ok")
             try:
                 with _store_errors():

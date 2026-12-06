@@ -1,5 +1,7 @@
 # the-observer-reads-the-call: The observer reads the call
 
+> Changed 2026-12-06 (branch feat/tr-observers), so parts below are out of date: the observer now starts with the stack in both model profiles (no compose profile), mounts the `ant` login read-only under cloud, keeps its day spend cap across restarts, runs the guard, and runs a post-call reviewer. `SignalOnly` is gone: an intervention is a proposal that call-state applies only when `OBSERVER_INTERVENTIONS` (call-state env, default empty) lists its kind and a fresh signal backs it. `end` and `redirect` no longer exist. Explain shows which observer saw each line. Re-check the tables below before recording.
+
 > Status: written, not recorded, not run live. The spec checks the observer end to end before it films anything. It needs the `observer` compose profile running with model access: see "Before recording".
 
 A calm caller and an upset caller, seen from the supervisor's screen. The calm chat raises no alert. The upset chat raises a "Needs attention" alert on Alerts while it is live, and the call stays live. After the call the alert is gone and the Quality review lists no signals. 28 lines, one seat on camera, about 3 minutes.

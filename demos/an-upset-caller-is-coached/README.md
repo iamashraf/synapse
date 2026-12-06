@@ -1,5 +1,7 @@
 # An upset caller is coached
 
+> Changed 2026-12-06 (branch feat/tr-observers), so parts below are out of date: the observer now starts with the stack in both model profiles (no compose profile), mounts the `ant` login read-only under cloud, keeps its day spend cap across restarts, runs the guard, and runs a post-call reviewer. `SignalOnly` is gone: an intervention is a proposal that call-state applies only when `OBSERVER_INTERVENTIONS` (call-state env, default empty) lists its kind and a fresh signal backs it. `end` and `redirect` no longer exist. Explain shows which observer saw each line. Re-check the tables below before recording.
+
 > Status: CONDITIONAL, not recorded, and blocked by code on main. The spec refuses until the owner's live check passes (`DEMO_OBSERVER_CHECKED=1`). Read "Blocked by code" first.
 
 What main shows today is the [the-observer-reads-the-call](../the-observer-reads-the-call/README.md) demo (a live alert on Alerts, no coach note, no Langfuse score). This package waits for the coach note and the score sink.

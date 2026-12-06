@@ -101,7 +101,9 @@ Known gaps:
 - The studio assistant still requires an Anthropic entry (spec B3). Under `local` it answers every ask with its outage line.
 - Voice prompts are gated for Haiku only. The voice agents refuse to start until each prompt is regated on `ollama-t2`. `SYNAPSE_UNGATED_AGENTS` is not passed into the agent container today.
 - Cold loads take seconds. `qwen3:1.7b` took about 3 s for its first summary, close to the 3.5 s summary timeout. Warm the models before calls.
-- `observer.<name>` bindings are not applied yet: sentiment runs on `ollama-t2` with guardrail and quality.
+- Each observer resolves its own `observer.<name>` binding (`guardrail`, `sentiment`, `quality`, `reviewer`), falling back to `roles.observer` (`ollama-t2`).
+- The observer service starts with the stack under `local` too, but `local` runs without mTLS, so the observer has no identity and call-state refuses its writes (403). After the first refusal it calls no model, and each call's Explain shows the observers as not running. Under `cloud` with `STACK_MTLS=1` it writes normally.
+- No spend cap under `local`: the models are free and the cap file is not read.
 - Observer escalation is off in the file: to `gpt-oss:20b` it would load 13 GB during a call and delay the guard verdict.
 
 ## How to verify

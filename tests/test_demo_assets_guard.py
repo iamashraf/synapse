@@ -132,6 +132,10 @@ def test_demo_player_goes_stale_when_a_guide_changes(tmp_path):
     shutil.copytree(ROOT / "demos", demos, ignore=shutil.ignore_patterns("node_modules", "dist", "*.mp4"))
     for mp4 in (ROOT / "demos").glob("*/*-demo.mp4"):
         (demos / mp4.parent.name / mp4.name).symlink_to(mp4)
+    (demos / "fixture").mkdir()
+    for name in ("README.md", "GUIDE.md"):
+        (demos / "fixture" / name).write_text("# Fixture\n")
+    subprocess.run(["node", str(ROOT / "demos/player/scripts/build-manifest.ts"), str(demos)], capture_output=True, check=True)
     assert player_stale(tmp_path) == []
-    (demos / "ai-agent-handles-a-call" / "GUIDE.md").write_text("changed\n")
+    (demos / "fixture" / "GUIDE.md").write_text("changed\n")
     assert any("stale" in p for p in player_stale(tmp_path))

@@ -21,7 +21,7 @@ def run(tmp_path, **env):
     (shim / "podman").chmod(0o755)
     base = {k: v for k, v in os.environ.items() if not k.startswith("NARRATOR_")}
     e = {**base, "PATH": f"{shim}:{base['PATH']}", "DEMO_OUT": str(tmp_path / "out"), **env}
-    return subprocess.run(["sh", str(SCRIPT), "build-a-graph-flow"], capture_output=True, text=True, env=e, cwd=ROOT)
+    return subprocess.run(["sh", str(SCRIPT), "xx-template"], capture_output=True, text=True, env=e, cwd=ROOT)
 
 
 @pytest.mark.parametrize("var", ["NARRATOR_VOICE", "NARRATOR_SPEED", "NARRATOR_ENGINE", "NARRATOR_ANYTHING"])

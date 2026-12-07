@@ -1,48 +1,6 @@
 # Synapse demos
 
-Four demos of Synapse, an AI voice and chat contact centre for a sample bank, built on LangGraph and LiveKit. Open demos/index.html in a browser to see them (see [player/README.md](player/README.md)). None is recorded yet.
-
-## Features
-
-### A. Build
-
-Agents, tools and typed state compiled into a graph: [Build a graph flow](build-a-graph-flow/GUIDE.md).
-
-### B. Run
-
-The agent runs the graph from chat to voice: [AI agent handles a call](ai-agent-handles-a-call/GUIDE.md).
-
-### C. People
-
-A person approves, takes over and supervises: [People in the loop](people-in-the-loop/GUIDE.md).
-
-### D. Operate
-
-One call followed by one id: [Explain and operate](explain-and-operate/GUIDE.md).
-
-## Demos
-
-Length is the narration alone, estimated. The recordings will be longer.
-
-| Demo | Concept | Seats | Narration | Storyboard, status and blockers |
-|---|---|---|---|---|
-| Build a graph flow: [GUIDE](build-a-graph-flow/GUIDE.md) | Typed state, compile, publish, test | admin | about 3:27 | [README](build-a-graph-flow/README.md) |
-| AI agent handles a call: [GUIDE](ai-agent-handles-a-call/GUIDE.md) | Graph agent on chat and LiveKit voice, observed | customer, observer, privacy | about 3:43 | [README](ai-agent-handles-a-call/README.md) |
-| People in the loop: [GUIDE](people-in-the-loop/GUIDE.md) | Review, take-over, supervision | customer, approver, agents, supervisor | about 3:39 | [README](people-in-the-loop/README.md) |
-| Explain and operate: [GUIDE](explain-and-operate/GUIDE.md) | Explain, trace, audit, cost | supervisor, Langfuse, operator | about 3:12 | [README](explain-and-operate/README.md) |
-
-## Run order
-
-1. `build-a-graph-flow` points "Lost or stolen card" at `demo_graph_flow` and writes `$DEMO_OUT/graph-demo-line.json`.
-2. `ai-agent-handles-a-call` writes `$DEMO_OUT/graph-demo-calls.json`.
-3. `people-in-the-loop` uses the same number.
-4. `explain-and-operate` reads the calls file and costs $0. Run `scripts/backup.sh` before it.
-5. Put the number back on the Lines page from `graph-demo-line.json`.
-6. Reseed the callers whose cards were frozen: erase C2001 and C2006, then `DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh all` ([details](reseed-demo-callers.md)).
-
-An erase fences memory writes for 1 hour. Wait before another take.
-
-Concept coverage (outside the repo): `~/notes/synapse/sdd/2026-12-06-typed-tool-registry/demo-coverage.md`
+Demos of Synapse, an AI voice and chat contact centre for a sample bank, built on LangGraph and LiveKit. Open demos/index.html in a browser to see them (see [player/README.md](player/README.md)). There are none now: the scenarios will be re-scripted.
 
 ## Before you start
 
@@ -72,7 +30,7 @@ Only C2001 (Ana Demo) has a voiceprint, from a synthetic voice. Erasure needs th
 
 ### Reset before a take
 
-The sample bank has no unfreeze. Do steps 5 and 6 of [Run order](#run-order) first.
+The sample bank has no unfreeze. Erase the callers whose cards were frozen, then reseed them ([details](reseed-demo-callers.md)). An erase fences memory writes for 1 hour.
 
 ## Recordings
 

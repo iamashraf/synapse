@@ -19,8 +19,6 @@ try {
 const page0 = pathToFileURL(resolve(process.env.PLAYER_PAGE ?? resolve(import.meta.dirname, '../../index.html'))).href;
 const shots = process.argv[2] ? resolve(process.argv[2]) : null;
 if (shots) mkdirSync(shots, { recursive: true });
-const A = 'build-a-graph-flow';
-const B = 'ai-agent-handles-a-call';
 const fails = [];
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
 
@@ -36,6 +34,8 @@ await page.goto(page0);
 const manifest = await page.evaluate(() => window.DEMO_MANIFEST);
 check(Boolean(manifest), 'manifest embedded as window.DEMO_MANIFEST');
 check(await page.locator('.card').count() === manifest.demos.length, `library shows ${manifest.demos.length} demos`);
+const [A, B = A] = manifest.demos.filter((d) => d.video).map((d) => d.slug);
+if (!A) { console.error('no recorded demo to smoke test'); process.exit(2); }
 await shot('library-light');
 check(await page.getByRole('button', { name: /Approve|Reject|Commit|Push/ }).count() === 0 && !(await page.evaluate(() => window.DEMO_REVIEW)), 'public page has no review controls');
 
@@ -96,8 +96,11 @@ await playChecks(A);
 check(!(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), 'no horizontal scroll at 390 px (player)');
 await shot('player-390-captions');
 
-await page.goto(`${page0}#/demo/ai-agent-handles-a-call`);
-check(await page.getByText('Not recorded yet.').count() === 1, 'a demo with no video says so and links the guide');
+const bare = manifest.demos.find((d) => !d.video);
+if (bare) {
+  await page.goto(`${page0}#/demo/${bare.slug}`);
+  check(await page.getByText('Not recorded yet.').count() === 1, 'a demo with no video says so and links the guide');
+}
 
 check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
 await browser.close();

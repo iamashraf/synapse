@@ -124,11 +124,11 @@ class Staging:
         v = self.store.active_version(kind, name)
         return (v.body, v.sha256) if v else ({}, "none")
 
-    def _validate(self, kind: str, body: dict) -> list[BlockIssue]:
-        check = self.checks.get(kind) or self.studio.validators.get(kind)
-        if check is None:
-            return [BlockIssue("no_validator", "", "no validator for this kind")]  # fail closed
-        return check(body, self.studio.activeset())
+    def _validate(self, kind: str, name: str, body: dict) -> list[BlockIssue]:
+        if check := self.checks.get(kind):
+            return check(body, self.studio.activeset())
+        issues = self.studio.check(kind, name, body, self.studio.activeset())
+        return [BlockIssue("no_validator", "", "no validator for this kind")] if issues is None else issues  # fail closed
 
     def propose(self, ctx: ToolContext, kind: str, name: str, base_rev: int | None, body: dict) -> Proposal:
         if kind == "agent" and name in specialists.names() | {specialists.FRONT_DOOR} or kind == "tool" and name in builtin_tooldefs():
@@ -136,7 +136,7 @@ class Staging:
         if len(canonical_json(body)) > MAX_BODY_BYTES:
             raise StoreError("limit", "body over 64 KiB")
         base, base_sha = self._base(kind, name, base_rev)
-        issues = self._validate(kind, body)
+        issues = self._validate(kind, name, body)
         diff = diff_bodies(base, body)
         if not diff["changes"]:
             raise StoreError("invalid", "no_change")
@@ -261,7 +261,7 @@ class Staging:
             body = apply_changes(base, diff["changes"], change_ids)
         except ValueError:
             raise ApiError(400, "bad_request") from None
-        issues = self._validate(kind, body)
+        issues = self._validate(kind, name, body)
         if issues:
             raise ApiError(400, "validation_failed", tuple(issues))
         risk = lifecycle.risk_of(kind, active.body if active else None, body)  # of the body actually applied, a subset or not

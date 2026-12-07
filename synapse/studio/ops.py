@@ -84,6 +84,17 @@ class Studio:
         self.activeset, self.owner, self.mode, self.clock = activeset, owner_os_user, mode, clock
         self.on_change = on_change
 
+    def check(self, kind: str, name: str, body: dict, active: ActiveSet) -> list[BlockIssue] | None:
+        """The kind's validator (None: no validator, so fail closed). A binding is named by its line: a body naming another line
+        is refused here, where the admin sees it, instead of being dropped by the bundle reader."""
+        check = self.validators.get(kind)
+        if check is None:
+            return None
+        issues = list(check(body, active))
+        if kind == "binding" and isinstance(body, dict) and body.get("line") != name:
+            issues.append(BlockIssue("line_mismatch", "line", "the line must be the binding's own name"))
+        return issues
+
 
     def _run(self, action: str, ref: str, sha: str | None, subject: Actor, fn: Callable[[], Any],
              reason: str | Callable[[Any], str]) -> Any:
@@ -206,10 +217,9 @@ class Studio:
         validation result it wrote."""
         if not d.editors:
             return Refused("authors_unknown")
-        check = self.validators.get(d.kind)
-        if check is None:
+        issues = self.check(d.kind, d.name, d.body, self.activeset())
+        if issues is None:
             return Refused("invalid")  # fail closed: no validator, no candidate
-        issues = check(d.body, self.activeset())
         self.store.set_validation(d.kind, d.name, d.rev, {"ok": not issues, "issues": [
             {"code": i.code, "path": i.path, "message": i.message} for i in issues]})
         if issues:
@@ -297,8 +307,7 @@ class Studio:
         report is bound to that set's hashes, so a later change makes it stale. The model tier is recorded not_run."""
         v = self._get(kind, name, version)
         a = self.activeset()
-        check = self.validators.get(kind)
-        found = [("validate", check is not None and not check(v.body, a))]
+        found = [("validate", self.check(kind, name, v.body, a) == [])]
         if kind == "flow":
             found.append(("walk", _walk_ok(v.body, a)))
         if kind == "agent":  # validate_agent does not compose: the composer runs here for the frozen blocks
@@ -353,8 +362,7 @@ class Studio:
             raise Refused("not_in_test")
         if v.kind == "agent" and actor not in self.store.impact_seen(v.kind, v.name, v.version):
             raise Refused("shared_impact_unseen")
-        check = self.validators.get(v.kind)
-        if check is None or check(v.body, self.activeset()):
+        if self.check(v.kind, v.name, v.body, self.activeset()) != []:
             raise Refused("revalidate")
         self._locks_current(v)
         req = self._requirement(v, g)  # the people step last, before the supersede check writes regate rows

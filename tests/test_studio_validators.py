@@ -110,9 +110,10 @@ def test_unknown_kind_still_fails_closed(validators, store):
     assert set(validators) == set(KINDS)
     from synapse.studio.assistant.staging import Staging
     stg = Staging.__new__(Staging)
-    stg.studio = type("S", (), {"validators": validators, "activeset": staticmethod(lambda: ACTIVE)})()
+    from synapse.studio.ops import Studio
+    stg.studio = type("S", (), {"validators": validators, "activeset": staticmethod(lambda: ACTIVE), "check": Studio.check})()
     stg.checks = service.make_draft_checks(store)
-    assert codes(stg._validate("widget", {})) == ["no_validator"]
+    assert codes(stg._validate("widget", "w_one", {})) == ["no_validator"]
 
 
 def test_validating_never_activates_or_writes(validators, store, tmp_path, monkeypatch):

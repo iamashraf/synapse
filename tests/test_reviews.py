@@ -336,3 +336,16 @@ def test_an_approval_takes_a_note_but_no_reason_and_a_bare_decision_stores_nothi
     [fb] = con.get(f"/staff/calls/{call['call_id']}/explain").json()["reviews"]
     assert fb["outcome"] == "approved" and fb["note"] == "checked the address" and "reason" not in fb
     assert "reason" not in review(c, call, rid)
+
+
+def test_a_forget_yes_ends_an_action_waiting_on_review_and_closes_that_review(tmp_path, monkeypatch):
+    """The caller moves on to a forget while a replacement waits for a person: the order is dropped and the flow leaves its
+    review step, and its review is closed (superseded), never left open beside the forget's."""
+    rules = {**RULES, "rules": [*RULES["rules"], {"tool": "forget_me", "approvers": ["agent", "supervisor"]}]}
+    app, c = make(tmp_path, monkeypatch, rules)
+    call, rid = requested(app, c)
+    r = c.post(f"/calls/{call['call_id']}/forget/confirm", json={"scope": "everything"}, headers=w(call))
+    assert r.status_code == 200, r.text
+    assert review(c, call, rid)["state"] == "superseded"
+    assert [a["id"] for a in listed(staff(app))] == [r.json()["review"]["id"]]
+    assert app.state.calls[call["call_id"]]["pending"]["action"] == "forget_me" and step(app, call) == "replace"

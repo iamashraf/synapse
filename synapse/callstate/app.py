@@ -1523,6 +1523,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 {"reason": r} if (r := (call.get("pending") or {}).get("reason")) else {})
         now, old = time.time(), hitl.open_for(bank, call["id"])
         same = old and old["tool"] == tool and old["card_id"] == card_id and old["args"].get("payload") == payload
+        if old and not same and hitl.close(bank, old["id"], "superseded", now):  # one open review per call: the old one never lingers
+            audit(call, "review", "allowed", hitl.REASON["superseded"])
         rev = old if same else hitl.open_review(bank, call["id"], tool, card_id, {"payload": payload}, list(need.approvers),
                                                 list(need.edit), now, need.deadline_s, need.lease_s)
         call["pending"]["review"] = rev["id"]
@@ -2636,6 +2638,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             p = call.get("pending") or {}
             if review_need(call, FORGET_TOOL) and not (p.get("action") == FORGET_TOOL and p.get("card_id") == body.scope
                                                          and hitl.usable(hitl.get(bank, p.get("review")) if p.get("review") else None, body.scope)):
+                if p and p.get("action") != FORGET_TOOL:
+                    release(call, "rejected")  # another action waited on the caller or a person: it is over, as a new request ends it
                 call["pending"] = {"action": FORGET_TOOL, "card_id": body.scope, "confirmed_at": None}  # what the review holds
                 hold_for_review(call, FORGET_TOOL, body.scope, out, {"scope": body.scope})
         return out

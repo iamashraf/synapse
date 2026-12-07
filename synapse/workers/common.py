@@ -218,7 +218,7 @@ TIMING_MAX_S = 86400.0  # call-state's bound on one timing
 TOKENS_MAX = 10_000_000  # call-state's bound on one turn's token count
 COST_MAX_USD = 1000.0  # call-state's bound on one turn's cost
 TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens", "output_tokens")
-NEWER_TIMING_KEYS = ("cost_usd", "tools", "output_tokens", "model")  # what an older call-state refuses: the line is sent again without them
+NEWER_TIMING_KEYS = ("cost_usd", "tools", "output_tokens", "model", "memory_reads")  # what an older call-state refuses: the line is sent again without them
 _TOOL_NAME = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}")  # call-state's shape for the turn's model id
 ATTEMPTS_MAX = 20  # call-state's bound on one tool run's attempts
@@ -244,6 +244,9 @@ def turn_timings(evidence: dict) -> dict:
             out[key] = gap
     if runs := [r for r in evidence.get("tool_runs") or [] if _tool_run(r)][:TurnEvidence.MAX]:
         out["tools"] = runs
+    kinds = [i.split(":", 1)[0] for i in evidence.get("memory_ids") or [] if isinstance(i, str)]
+    if reads := {k: kinds.count(k) for k in dict.fromkeys(kinds) if _MEMORY_KIND.fullmatch(k)}:  # counts by kind, never the ids
+        out["memory_reads"] = reads
     if evidence.get("model_requests"):
         out.update({k: v for k in TOKEN_KEYS if type(v := evidence.get(k)) is int and 0 <= v <= TOKENS_MAX})
         if isinstance(model := evidence.get("model"), str) and MODEL_ID.fullmatch(model):
@@ -910,14 +913,18 @@ async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedge
         await memory.save("transcript", transcript)
     except Exception as e:
         log.warning("transcript not saved for call %s: %s", memory.call_id, type(e).__name__)
+        audit_rows(memory.call_id, "", [("memory.save", "error", "memory_transcript")])
         return
+    audit_rows(memory.call_id, "", [("memory.save", "success", "memory_transcript")])  # the call's Explain shows each write
     try:
         text = await summarise(session, transcript, memory.call_id, ledger)
         if text is None:
             return
         await memory.save("summary", text)
+        audit_rows(memory.call_id, "", [("memory.save", "success", "memory_summary")])
     except Exception as e:
         log.warning("summary not saved for call %s: %s", memory.call_id, type(e).__name__)
+        audit_rows(memory.call_id, "", [("memory.save", "error", "memory_summary")])
 
 
 SUMMARY_ASK = "in two sentences: what the caller needed and what was done"

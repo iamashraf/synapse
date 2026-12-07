@@ -46,7 +46,7 @@ LenientSha = safe(r"[0-9a-f]{64}", lenient=True)
 FlowPin = safe(r"[A-Za-z0-9_.-]{1,64}@[A-Za-z0-9_.-]{1,32}", lenient=True)
 Rule = safe(r"[a-z][a-z0-9_]{0,63}")
 PolicyRule = safe(r"P[0-9A-Za-z-]{1,8}", lenient=True)  # the policy library's rule id (audit/row.py)
-WORKER_ACTIONS = ("tools.call", "turn.model", "turn.output", "turn.context", "flow.graph")
+WORKER_ACTIONS = ("tools.call", "turn.model", "turn.output", "turn.context", "flow.graph", "memory.save")
 WORKER_MAX = 200
 ENGINES = {"engine_direct": "direct", "engine_langgraph": "langgraph"}
 

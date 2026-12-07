@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiQuery, arrayOf, field, literal, nullable, num, object, optional, str, type Endpoint } from '@/api';
+import { apiQuery, arrayOf, field, literal, nullable, num, object, optional, recordOf, str, type Endpoint } from '@/api';
 
 const secondsList = arrayOf(num);
 /** Also the timing of an Explain turn (explainQueries). Token counts are absent on a turn with no model request. */
@@ -16,6 +16,7 @@ export const turnTiming = object({
   cacheCreationTokens: field('cache_creation_tokens', optional(num)),
   outputTokens: field('output_tokens', optional(nullable(num))),
   model: optional(nullable(str)), // the voice model of the turn
+  memoryReads: field('memory_reads', optional(nullable(recordOf(num)))), // items memory gave the turn, by kind; never the items
   costUsd: field('cost_usd', optional(num)), // the voice model's cost of the turn; absent when unpriced or not measured
   tools: optional(arrayOf(object({ name: str, s: num, attempts: optional(nullable(num)) }))), // each tool run: seconds, connector attempts
 });

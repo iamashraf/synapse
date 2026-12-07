@@ -69,7 +69,7 @@ class ChainAudit:
         self.chain = chain
 
     def write(self, actor, action, resource, outcome, call_id=None, reason=None) -> None:
-        rule = "P-TURN" if action.startswith("turn.") else "P-TOOL"
+        rule = "P-TURN" if action.startswith("turn.") else "P-MEM" if action.startswith("memory.") else "P-TOOL"
         self.chain.write(AuditEvent(kind="outcome", action=action, decision=_DECISION[outcome], rule_id=rule, reason=reason or "ok",
                                     subject=SubjectRef(), call_id=call_id, resource=resource))
 

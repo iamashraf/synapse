@@ -171,6 +171,19 @@ describe('explain panel', () => {
     expect(within(dialog).getByTestId('explain-tokens').textContent).toBe('40 in (+1900 cached), 120 out');
   });
 
+  it('shows what memory gave a reply by kind, and the hang-up memory writes after the last reply', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], timing: { ...timing, memory_reads: { fact: 2, summary: 1 } } },
+      { ...turns[2], worker: [{ at: '2026-12-01T10:01:00.100000Z', action: 'memory.save', outcome: 'success', reason: 'memory_summary', tool: null }] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    expect(within(await screen.findByRole('dialog')).getByTestId('explain-memory-reads').textContent).toBe('2 fact, 1 summary');
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close' }));
+    fireEvent.click(within(row('after')).getByRole('button'));
+    expect(within(await screen.findByRole('dialog')).getByText('Memory saved')).toBeTruthy();
+  });
+
   it('warns when call-state could not give the checks, and when cost is unavailable', async () => {
     answer(body({ decisions: 'unavailable', cost: null, memory: null }));
     renderWithProviders(<ExplainPanel callId={ID} />);

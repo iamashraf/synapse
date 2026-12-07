@@ -75,6 +75,7 @@ class Timings(BaseModel):
     model: str | None = Field(None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}$")  # the voice model id (config, never text)
     cost_usd: Annotated[float, Field(ge=0, le=1000)] | None = None  # the voice model's cost of the turn (absent: unpriced)
     tools: list[ToolRun] = Field(default_factory=list, max_length=8)
+    memory_reads: dict[Annotated[str, Field(pattern=r"^[a-z_]{1,20}$")], Annotated[int, Field(ge=0, le=8, strict=True)]] | None = Field(None, max_length=8)
 
 
 class LineBody(BaseModel):

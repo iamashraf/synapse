@@ -14,7 +14,7 @@ from test_callstate_staff_wiring import H, build, new, w
 TIMINGS = {"end_of_turn_s": 0.7, "first_audio_s": 1.25, "stt_s": [0.31], "llm_ttft_s": [0.8, 0.4], "tts_ttfb_s": [0.12]}
 TOKENS = {"input_tokens": 9, "cache_read_tokens": 4, "cache_creation_tokens": 0}
 COST = {"cost_usd": 0.004213}
-NEWER = {"tools": [], "output_tokens": None, "model": None}  # what call-state serves for a turn that sent none of them
+NEWER = {"tools": [], "output_tokens": None, "model": None, "memory_reads": None}  # what call-state serves for a turn that sent none of them
 NO_TOKENS = {**dict.fromkeys([*TOKENS, *COST]), **NEWER}
 
 

@@ -92,3 +92,45 @@ def test_call_state_and_the_console_keep_model_and_output_tokens():
     assert got[0]["output_tokens"] == 40 and got[0]["model"] == "ollama/qwen2.5:7b"
     dumped = TurnTiming.model_validate(got[0]).model_dump()
     assert dumped["output_tokens"] == 40 and dumped["model"] == "ollama/qwen2.5:7b"
+
+
+# ---------- memory: what each turn read, what the call wrote
+
+def test_a_turn_carries_how_many_memory_items_it_read_by_kind_never_the_ids():
+    from synapse.callstate.transcript import turns
+    from synapse.callstate.transcript_routes import Timings
+    from synapse.console.calls_api import TurnTiming
+    from synapse.workers.common import TurnEvidence, turn_timings
+    ev = TurnEvidence()
+    ev.memory("fact", [{"id": 1}, {"id": 2}])
+    ev.memory("summary", [{"id": 9}])
+    out = turn_timings(ev.take(None))
+    assert out["memory_reads"] == {"fact": 2, "summary": 1}
+    Timings.model_validate(out)
+    got = turns([{"seq": 3, "at": "2026-12-01T10:00:20Z", "who": "agent", "timings": {"stt_s": [], "memory_reads": {"fact": 2}}}])
+    assert got[0]["memory_reads"] == {"fact": 2}
+    assert TurnTiming.model_validate(got[0]).model_dump()["memory_reads"] == {"fact": 2}
+
+
+def test_the_hang_up_memory_writes_are_audited_for_the_call(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from synapse.workers import common
+    rows = []
+    monkeypatch.setattr(common, "audit_rows", lambda call_id, agent, r: rows.extend((call_id, *x) for x in r))
+    monkeypatch.setattr(common, "summarise", lambda *a, **k: asyncio.sleep(0, "short summary"))
+
+    class Mem:
+        call_id = "c" * 32
+        def __init__(self, fail=()):
+            self.fail = fail
+        async def save(self, kind, text):
+            if kind in self.fail:
+                raise RuntimeError
+    msg = SimpleNamespace(role="user", text_content="hello")
+    session = SimpleNamespace(userdata=SimpleNamespace(forgotten=False), history=SimpleNamespace(messages=lambda: [msg]))
+    asyncio.run(common.save_call_memory(session, Mem()))
+    asyncio.run(common.save_call_memory(session, Mem(fail=("summary",))))
+    assert [r[1:] for r in rows] == [("memory.save", "success", "memory_transcript"), ("memory.save", "success", "memory_summary"),
+                                     ("memory.save", "success", "memory_transcript"), ("memory.save", "error", "memory_summary")]
+    assert {r[0] for r in rows} == {"c" * 32}

@@ -106,5 +106,6 @@ def turns(lines: list[dict]) -> list[dict]:
     return [{"seq": l["seq"], "at": l["at"], "end_of_turn_s": l["timings"].get("end_of_turn_s"),
              "first_audio_s": l["timings"].get("first_audio_s"), "cost_usd": l["timings"].get("cost_usd"),
              **{k: l["timings"].get(k, []) for k in TIMING_KEYS}, **{k: l["timings"].get(k) for k in TOKEN_KEYS},
-             "tools": l["timings"].get("tools", []), "model": l["timings"].get("model")}
+             "tools": l["timings"].get("tools", []), "model": l["timings"].get("model"),
+             "memory_reads": l["timings"].get("memory_reads")}
             for l in lines if l.get("timings")]

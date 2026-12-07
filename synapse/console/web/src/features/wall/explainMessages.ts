@@ -48,6 +48,7 @@ export const explainMessages = {
     'turn.output': 'Reply check',
     'turn.context': 'Context compacted',
     'flow.graph': 'LangGraph run',
+    'memory.save': 'Memory saved',
   } as Readonly<Record<string, string>>,
   workerOutcomes: { success: 'Done', refused: 'Refused', error: 'Failed' },
   engine: (name: string) => `Flow engine: ${name}`,
@@ -122,6 +123,8 @@ export const explainMessages = {
     cost: 'Voice model cost',
     tools: 'Tool runs',
     model: 'Model',
+    memory: 'Memory read',
+    memoryReads: (reads: Readonly<Record<string, number>>) => Object.entries(reads).map(([kind, n]) => `${String(n)} ${kind}`).join(', '),
     tokens: 'Tokens',
     tokenCounts: (input: number, cached: number, output: number | null) =>
       `${String(input)} in${cached > 0 ? ` (+${String(cached)} cached)` : ''}, ${output === null ? 'output not recorded' : `${String(output)} out`}`,

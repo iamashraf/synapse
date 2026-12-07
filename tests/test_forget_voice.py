@@ -53,7 +53,8 @@ async def test_voice_scope_without_the_yes_or_below_strong_keeps_the_voice(tmp_p
 @pytest.mark.parametrize("phrase", PHRASES)
 async def test_a_voice_forget_phrase_reaches_the_strict_yes_then_deletes_and_revokes(tmp_path, mem, phrase):
     h = verify_harness(tmp_path, embedder=FakeEmbedder(unit(0)), enrolled={"C1001": unit(0)}, tier="strong_verified", memory_delete=mem)
-    h.app.state.bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES ('C1001','x',1.0)")
+    with h.app.state.lock, h.app.state.store.tx():  # Postgres refuses a write outside a transaction (strict mode)
+        h.app.state.bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES ('C1001','x',1.0)")
     note = llm.ChatMessage(role="system", content=[lines.verification_note("strong_verified"), lines.SYSTEM_LINES_NOTE])
     script = FakeLLM([call(phrase, "forget_me", scope="everything"), call(note.text_content, "forget_me", scope="everything")])
     r = await h.run(FrontDoor(), [ask_speech(phrase), reply("yes please")], llm=script, settle=4.0)
@@ -83,3 +84,47 @@ def ask_speech(text):
 def reply(text, at=9.5):
     from voice_session import Speech
     return Speech(text, at, at + 1.5)
+
+
+def held_harness(tmp_path, mem, monkeypatch):
+    """A rules file that holds forget_me for a supervisor, and the desk that decides."""
+    import json
+    import os
+    from test_callstate_staff_wiring import H, STAFF, peer_client
+    f = tmp_path / "staff"
+    f.write_text(STAFF + "\n")
+    os.chmod(f, 0o600)
+    monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
+    (tmp_path / "rules.json").write_text(json.dumps({"schema": 1, "rules": [{"tool": "forget_me", "approvers": ["supervisor"]}]}))
+    monkeypatch.setenv("REVIEW_RULES_FILE", str(tmp_path / "rules.json"))
+    h = verify_harness(tmp_path, embedder=FakeEmbedder(unit(0)), enrolled={"C1001": unit(0)}, tier="strong_verified", memory_delete=mem)
+    desk = peer_client(h.app, "console")
+    desk.headers.update({**H, "X-Staff-User": "sam", "X-Staff-Role": "supervisor"})
+    return h, desk
+
+
+@sync
+@pytest.mark.parametrize("outcome", ["approve", "reject"])
+async def test_a_held_forget_runs_only_after_a_person_approves_it(tmp_path, mem, monkeypatch, outcome):
+    """The caller's yes opens the review; the caller holds (ReviewHold) until the person decides; an approval runs the forget
+    then, a rejection says the fixed line and deletes nothing."""
+    from synapse.workers import front_door
+    h, desk = held_harness(tmp_path, mem, monkeypatch)
+    seen = []
+
+    async def person_decides(client, rid, deadline_in):  # stands in for the hold's polling: the desk decides, the hold reads it
+        [a] = desk.get("/staff/approvals").json()["approvals"]
+        seen.append(a["payload"])
+        a = desk.post(f"/staff/approvals/{rid}/claim", json={"version": a["version"]}).json()
+        desk.post(f"/staff/approvals/{rid}/decide", json={"outcome": outcome, "version": a["version"]})
+        return await client.review(rid)
+    monkeypatch.setattr(front_door, "ReviewHold", person_decides)
+    note = llm.ChatMessage(role="system", content=[lines.verification_note("strong_verified"), lines.SYSTEM_LINES_NOTE])
+    script = FakeLLM([call("forget my voice", "forget_me", scope="voice"), call(note.text_content, "forget_me", scope="voice")])
+    r = await h.run(FrontDoor(), [ask_speech("forget my voice"), reply("yes please")], llm=script, settle=4.0)
+    said = " ".join(r.said)
+    assert seen == [{"scope": "voice"}]
+    if outcome == "approve":
+        assert lines.FORGET_VOICE_OK in said and "C1001" not in h.vp._t
+    else:
+        assert lines.FORGET_VOICE_OK not in said and lines.FORGET_PARTIAL not in said and "C1001" in h.vp._t

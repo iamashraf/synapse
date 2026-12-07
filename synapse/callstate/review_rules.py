@@ -78,9 +78,13 @@ class Rules:
 NONE = Rules()
 
 
-def reviewable(cat: Catalogue = DEFAULT) -> dict[str, tuple[str, str, str]]:
-    """tool -> (request, confirm, run) for every catalogue tool that reads an action back and runs it: what a review can hold."""
-    out = {}
+def reviewable(cat: Catalogue = DEFAULT) -> dict[str, tuple[str, str, str] | None]:
+    """What a review can hold, from catalogue metadata only: tool -> (request, confirm, run) for every flow catalogue tool that
+    reads an action back and runs it, and tool -> None for a built-in tool spec that writes after a read-back but has no such
+    actions (forget_me: its own routes record the yes and run it)."""
+    from synapse.tools.spec import builtin_specs
+    out: dict[str, tuple[str, str, str] | None] = {
+        n: None for n, s in builtin_specs().items() if s.side_effect == "write" and s.confirm == "readback"}
     for t in cat.tools:
         req = [a for a in t.call_actions if a.startswith("request_")]
         conf = [a for a in t.call_actions if a.startswith("confirm_")]
@@ -100,7 +104,7 @@ def parse(text: str, source: str = "REVIEW_RULES_FILE") -> Rules:
     for r in f.rules:
         if r.tool not in known:
             raise ConfigError(f"{source}: rules: not a reviewable tool")
-        if r.edit and set(known[r.tool]) <= CARDLESS:
+        if r.edit and (known[r.tool] is None or set(known[r.tool]) <= CARDLESS):
             raise ConfigError(f"{source}: rules: this tool has no card to edit")
     return Rules(f.deadline_s, f.lease_s, tuple((r.tool, tuple(dict.fromkeys(r.approvers)), tuple(r.edit)) for r in f.rules))
 

@@ -100,6 +100,7 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
                 "card": current and {k: current[k] for k in ("card", "kind", "status")},
                 "options": [{k: c[k] for k in ("card", "kind", "status")} for c in own if c["eligible"] and c["card_id"] != rev["card_id"]]
                            if "card" in rev["edit"] else [],
+                "payload": (rev["args"] or {}).get("payload"),  # exactly what the run will use, as the review row keeps it
                 "approvers": rev["approvers"], "editable": rev["edit"], "deadline_in": round(max(0.0, rev["deadline"] - now), 1),
                 "claimed_by": rev["claimed_by"] if lease and lease > 0 else None,
                 "lease_in": round(lease, 1) if lease and lease > 0 else None, "version": rev["version"]}

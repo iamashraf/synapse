@@ -163,7 +163,7 @@ def test_a_transaction_this_call_did_not_list_and_a_low_tier_are_refused(app_c):
 def test_a_review_rule_holds_the_yes_and_the_run_until_a_person_approves(app_c):
     app, c = app_c(RULES)
     call = at_help(app, c)
-    listed(app, c, call)
+    t = listed(app, c, call)["txn-2"]
     r = act(c, call, "request_dispute")
     rid = r.json()["review"]["id"]
     assert refused(act(c, call, "confirm_dispute"), "review pending")
@@ -171,6 +171,7 @@ def test_a_review_rule_holds_the_yes_and_the_run_until_a_person_approves(app_c):
     con.headers.update({**H, "X-Staff-User": "ann", "X-Staff-Role": "agent"})
     [a] = con.get("/staff/approvals").json()["approvals"]
     assert a["tool"] == "open_dispute" and a["card"] is None and a["options"] == []
+    assert a["payload"] == {"txn": "txn-2", "amount": t["amount"], "description": t["description"], "posted": t["posted"]}
     a = con.post(f"/staff/approvals/{rid}/claim", json={"version": a["version"]}).json()
     assert con.post(f"/staff/approvals/{rid}/decide", json={"outcome": "edit", "version": a["version"], "card": "card-2"}).status_code == 400
     assert con.post(f"/staff/approvals/{rid}/decide", json={"outcome": "approve", "version": a["version"]}).json()["state"] == "approved"
@@ -235,6 +236,7 @@ def test_on_the_graph_engine_a_dispute_waits_for_a_person_who_approves_with_a_no
     con = peer_client(app, "console")
     con.headers.update({**H, "X-Staff-User": "ann", "X-Staff-Role": "agent"})
     [a] = con.get("/staff/approvals").json()["approvals"]
+    assert a["payload"]["reason"] == "not mine"  # the caller's words the run stores, masked, are part of what is approved
     a = con.post(f"/staff/approvals/{rid}/claim", json={"version": a["version"]}).json()
     note = "checked with the merchant, card 4111111111111111"
     assert con.post(f"/staff/approvals/{rid}/decide", json={"outcome": "approve", "version": a["version"], "note": note}).json()["state"] == "approved"

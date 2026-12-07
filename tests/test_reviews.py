@@ -133,6 +133,7 @@ def test_the_yes_and_the_run_wait_for_an_approval_then_run_once(tmp_path, monkey
     con = staff(app)
     [a] = listed(con)
     assert a["card"] == {"card": "card-1", "kind": a["card"]["kind"], "status": "active"} and "last4" not in json.dumps(a)
+    assert a["payload"] == {"card": "card-1", "kind": a["card"]["kind"]}  # the exact request the run uses; never the last 4
     a = claimed(app, con, rid)
     assert a["claimed_by"] == "ann" and a["state"] == "claimed"
     assert con.post(f"/staff/approvals/{rid}/decide", json={"outcome": "approve", "version": a["version"]}).json()["state"] == "approved"

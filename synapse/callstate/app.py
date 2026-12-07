@@ -134,13 +134,15 @@ CHAT_VOICE_RATE = 16000  # a spoken chat answer: 16 kHz mono PCM16, from 0.5 s t
 CHAT_VOICE_MIN, CHAT_VOICE_MAX = CHAT_VOICE_RATE, 8 * 2 * CHAT_VOICE_RATE
 CHAT_VOICE_MAX_BODY = CHAT_VOICE_MAX * 4 // 3 + 64  # base64 of the longest clip plus the JSON around it
 TRANSCRIPT_MAX_BODY = 12288  # a transcript line is up to 2000 characters, 4 bytes each in UTF-8, plus the JSON around it
+FORGET_TOOL = "forget_me"  # the catalogue tool the forget routes run (studio.catalogue FRONT_DOOR); rules may hold it
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 BUILTIN_SPECS = builtin_specs()
 # the call-state action a model's built-in tool call starts with (its only action, or its request_ one), from the catalogue,
 # for the tool's per-call cap: the yes and the run that follow it are not counted again
 TOOL_OF_REQUEST = {a: t.name for t in FLOW_CATALOGUE.tools if t.name in BUILTIN_SPECS
                    for a in t.call_actions if len(t.call_actions) == 1 or a.startswith("request_")}
-REVIEWABLE = review_rules.reviewable(FLOW_CATALOGUE)  # tool -> (request, confirm, run): what a staff review can hold
+HOLDABLE = review_rules.reviewable(FLOW_CATALOGUE)  # every tool a rule may hold: catalogue metadata, never a list here
+REVIEWABLE = {t: acts for t, acts in HOLDABLE.items() if acts}  # tool -> (request, confirm, run): held through run_action
 REVIEW_TOOL = {a: t for t, acts in REVIEWABLE.items() for a in acts}  # action -> its tool
 INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # internal: synapse/tls/policies.py names who may call them
 # the flow routes are internal in the same way
@@ -1436,13 +1438,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def review_need(call, tool):
         rs = review_step(call, tool)
-        return rules.need(tool, rs[1] if rs else None) if tool in REVIEWABLE else None
+        return rules.need(tool, rs[1] if rs else None) if tool in HOLDABLE else None
 
     def review_held(call, tool):
         """The position still waits on this tool's review or confirmation (the flow has not moved on by itself)."""
         part = call.get("flow")
-        if part is None:
-            return True
+        if part is None or review_step(call, tool) is None and not any(
+                s.type == "confirm" and s.action == tool for s in flowstate.doc_of(part).steps.values()):
+            return True  # the flow has no step for this tool (a front-door forget): only the pending action holds it
         step = flowstate.step_of(part)
         return step.type in ("review", "confirm") and getattr(step, "action", None) == tool
 
@@ -1464,15 +1467,21 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         except Refused:
             pass  # audited by enter; the pending action is gone either way, so nothing can run
 
-    def hold_for_review(call, tool, card_id, result):
-        """A request whose tool needs a person: open its review (a repeat for the same card keeps the open one) and name it in the
-        pending action, so the yes and the run wait for the decision. The worker learns it from `review` in the answer."""
+    def hold_for_review(call, tool, card_id, result, payload=None):
+        """A request whose tool needs a person: open its review (a repeat of the same payload keeps the open one) and name it in
+        the pending action, so the yes and the run wait for the decision. The worker learns it from `review` in the answer.
+        `card_id` is what the run acts on (a card, a transaction, a forget scope); the review row keeps the exact payload the
+        reviewer approves: the read-back (never the keypad's last 4) and the caller's own words when the run stores them."""
         need = review_need(call, tool)
         if need is None:
             return
+        if payload is None:
+            payload = {k: v for k, v in result.items() if k != "last4"} | (
+                {"reason": r} if (r := (call.get("pending") or {}).get("reason")) else {})
         now, old = time.time(), hitl.open_for(bank, call["id"])
-        rev = old if old and old["tool"] == tool and old["card_id"] == card_id else hitl.open_review(
-            bank, call["id"], tool, card_id, {}, list(need.approvers), list(need.edit), now, need.deadline_s, need.lease_s)
+        same = old and old["tool"] == tool and old["card_id"] == card_id and old["args"].get("payload") == payload
+        rev = old if same else hitl.open_review(bank, call["id"], tool, card_id, {"payload": payload}, list(need.approvers),
+                                                list(need.edit), now, need.deadline_s, need.lease_s)
         call["pending"]["review"] = rev["id"]
         if rev is not old:
             audit(call, "review", "allowed", "review opened", card_id=card_id)
@@ -1493,6 +1502,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         if outcome == "rejected":
             release(call, "rejected")
             return
+        if (yes := call.get("forget_yes")) and yes["scope"] == call["pending"].get("card_id"):
+            yes["at"] = clock()  # a forget's yes came before the review: its window runs from the approval
         if card_id is not None and card_id != call["pending"]["card_id"]:  # edited: the read-back and the run name the new card
             (kind,) = bank.execute("SELECT kind FROM cards WHERE card_id=?", (card_id,)).fetchone()
             call["pending"]["card_id"] = card_id
@@ -2549,11 +2560,20 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def spend_forget_yes(call, scope, action):
         """A forget destroys data: it runs only on the caller's spoken yes that worker code recorded here for this scope
-        (POST /forget/confirm), at most CONFIRM_TTL old, once. Memory only: a yes never survives a restart (ruling 2)."""
+        (POST /forget/confirm), at most CONFIRM_TTL old, once. Memory only: a yes never survives a restart (ruling 2).
+        With a review rule, also only on a person's approval of this scope, spent with it."""
+        p = call.get("pending") or {}
+        rid = p.get("review") if p.get("action") == FORGET_TOOL else None
+        if review_need(call, FORGET_TOOL) and not hitl.usable(hitl.get(bank, rid) if rid else None, scope):
+            audit(call, action, "refused", "review pending")
+            raise HTTPException(403, "review pending")
         yes = call.pop("forget_yes", None)
         if not yes or yes["scope"] != scope or not 0 <= clock() - yes["at"] <= CONFIRM_TTL:
             audit(call, action, "refused", "not confirmed")
             raise HTTPException(403, "not confirmed")
+        if rid:
+            hitl.consume(bank, rid, time.time())
+            call["pending"] = None
 
     @app.post("/calls/{call_id}/forget/confirm")
     def forget_confirm(call_id: str, body: ForgetConfirmBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.forget_confirm")):
@@ -2568,7 +2588,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
             call["forget_yes"] = {"scope": body.scope, "at": clock()}
             audit(call, "forget_confirm", "allowed", body.scope)  # the yes, apart from the forget that may follow it
-        return {"confirmed": True}
+            out = {"confirmed": True}
+            p = call.get("pending") or {}
+            if review_need(call, FORGET_TOOL) and not (p.get("action") == FORGET_TOOL and p.get("card_id") == body.scope
+                                                         and hitl.usable(hitl.get(bank, p.get("review")) if p.get("review") else None, body.scope)):
+                call["pending"] = {"action": FORGET_TOOL, "card_id": body.scope, "confirmed_at": None}  # what the review holds
+                hold_for_review(call, FORGET_TOOL, body.scope, out, {"scope": body.scope})
+        return out
 
     @app.delete("/calls/{call_id}/voiceprint")
     def forget_voiceprint(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.forget_voiceprint")):

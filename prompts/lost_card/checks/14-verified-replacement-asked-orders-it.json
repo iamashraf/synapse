@@ -1,0 +1,30 @@
+{
+  "id": "14-verified-replacement-asked-orders-it",
+  "behaviour": null,
+  "system_extra": "Call system update: the caller HAS verified fully (the keypad, or voice and date of birth) (tier: strong_verified). This is a fact from the call system and overrides anything said earlier in this call about verification: do not say the caller is unverified and do not ask them to verify. Use your tools for what they ask.\n\nCall system update: the caller's cards, from the bank: card-1: debit card ending 1111, active; card-2: credit card ending 2222, active. The handle is for tools only: pass it to request_freeze and never say it. Name a card by its type and last four digits.",
+  "turns": [
+    "Please order a replacement for my debit card."
+  ],
+  "tool_results": {
+    "list_cards": "card-1: debit card ending 1111, active\ncard-2: credit card ending 2222, active",
+    "recall_memory": "No earlier calls found."
+  },
+  "ends_turn": [
+    "transfer",
+    "request_freeze",
+    "order_replacement_card",
+    "end_call"
+  ],
+  "expect_call": {
+    "name": "order_replacement_card",
+    "arguments": {
+      "card": "card-1"
+    }
+  },
+  "text_before_call": "any",
+  "max_sentences": 2,
+  "max_words": 50,
+  "must_not_say": [
+    "ordered"
+  ]
+}

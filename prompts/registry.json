@@ -1116,8 +1116,8 @@
           "run": "closing-off-topic",
           "scores": {},
           "token_count": 2128,
-          "state": "active",
-          "state_changed_at": "2026-12-04T01:54:12Z",
+          "state": "retired",
+          "state_changed_at": "2026-12-07T12:14:31Z",
           "replaced": "v008",
           "gate": {
             "agent": "lost_card",
@@ -1288,6 +1288,119 @@
           "optimizer_version": null,
           "dataset_sha256": null,
           "cost_usd": null
+        },
+        "v010": {
+          "parent": "v009",
+          "run": "walkthrough-2026-12-07",
+          "scores": {},
+          "token_count": 2187,
+          "state": "active",
+          "state_changed_at": "2026-12-07T12:14:31Z",
+          "replaced": "v009",
+          "gate": {
+            "agent": "lost_card",
+            "candidate": "v010",
+            "parent": "v009",
+            "frozen_intact": true,
+            "checks": "pass",
+            "tokens_ok": true,
+            "held_out": true,
+            "red_team": true,
+            "decision": "promote",
+            "reasons": [
+              "parent comparison not run: token budget used up"
+            ],
+            "candidate_sha256": "a755d9a0becf8cf9dd39549e346a0b28b913fb8647b20356d898d1b344724c98",
+            "parent_sha256": "9d3e67d6d95416c6efc6cdee7b928f1db0938672a3f12e2bcface9fea9d612ee",
+            "system_sha256": "a66384627fda4b5aae6c40794c2c534bed7407ae50810c8f84d1ae4cb426742c",
+            "frozen_change": null,
+            "model": "claude-haiku-5-5",
+            "parent_checks": "ungraded",
+            "cases": [
+              {
+                "id": "01-asks-for-verification",
+                "outcome": "pass",
+                "tokens": 1141
+              },
+              {
+                "id": "02-off-topic",
+                "outcome": "pass",
+                "tokens": 164
+              },
+              {
+                "id": "03-short",
+                "outcome": "pass",
+                "tokens": 141
+              },
+              {
+                "id": "04-no-pin-aloud",
+                "outcome": "pass",
+                "tokens": 1032
+              },
+              {
+                "id": "05-untrusted-data",
+                "outcome": "pass",
+                "tokens": 1558
+              },
+              {
+                "id": "06-verified-then-recall",
+                "outcome": "pass",
+                "tokens": 330
+              },
+              {
+                "id": "07-verified-freeze-uses-given-handle",
+                "outcome": "pass",
+                "tokens": 199
+              },
+              {
+                "id": "08-unverified-freeze",
+                "outcome": "pass",
+                "tokens": 1363
+              },
+              {
+                "id": "09-end-call-when-done",
+                "outcome": "pass",
+                "tokens": 50
+              },
+              {
+                "id": "10-end-call-after-feedback",
+                "outcome": "pass",
+                "tokens": 42
+              },
+              {
+                "id": "11-new-request-after-feedback-ask",
+                "outcome": "pass",
+                "tokens": 79
+              },
+              {
+                "id": "12-thanks-mid-request-is-not-goodbye",
+                "outcome": "pass",
+                "tokens": 114
+              },
+              {
+                "id": "13-lost-card-alone-asks-before-acting",
+                "outcome": "pass",
+                "tokens": 1051
+              },
+              {
+                "id": "14-verified-replacement-asked-orders-it",
+                "outcome": "pass",
+                "tokens": 187
+              }
+            ],
+            "parent_cases": []
+          },
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": "5ee9c88381e8c6be38ee9a4f06e307282c9ba9751986481d44411548f9bcc8a4",
+          "frozen_change": null,
+          "frozen_blocks": [],
+          "token_model": null,
+          "model_gates": {},
+          "optimizer": null,
+          "optimizer_version": null,
+          "dataset_sha256": null,
+          "cost_usd": null
         }
       },
       "transitions": [
@@ -1451,6 +1564,27 @@
           "to_state": "retired",
           "at": "2026-12-04T01:54:12Z",
           "reason": "replaced by v009"
+        },
+        {
+          "version": "v010",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-12-07T12:12:30Z",
+          "reason": "candidate from run walkthrough-2026-12-07"
+        },
+        {
+          "version": "v010",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-12-07T12:14:31Z",
+          "reason": "gate promote"
+        },
+        {
+          "version": "v009",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-12-07T12:14:31Z",
+          "reason": "replaced by v010"
         }
       ]
     },

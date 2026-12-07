@@ -1,0 +1,20 @@
+{
+  "id": "27-general_help",
+  "behaviour": null,
+  "turns": [
+    "Can I bank with you if I live abroad?"
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "general_help"
+    }
+  },
+  "text_before_call": "none"
+}

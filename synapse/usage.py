@@ -153,6 +153,14 @@ class UsageLedger:
                          + c["cache_creation"] * p.cache_write + c["output"] * p.output) / 1_000_000
         return cost
 
+    def over_budget(self, budget: float | None = None) -> bool:
+        """A priced cost past the budget. Unpriced is not counted here: the summary flags it, enforcing it would hand
+        every call on an unpriced model to a person."""
+        try:
+            return self.cost_usd() > (CALL_COST_BUDGET_USD if budget is None else budget)
+        except KeyError:
+            return False
+
     def count(self, name: str) -> None:
         self.counters[name] += 1
 

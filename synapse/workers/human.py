@@ -146,11 +146,11 @@ def speak_answer(deps, session, answer, only=False) -> bool:
     return gone
 
 
-async def hand_to_person(deps, session, reason: str) -> bool:
-    """Code, not the model, queues the caller for a person when a long call outgrew its context and says call-state's
-    lines. False, with nothing said, when no person is coming."""
+async def hand_to_person(deps, session, reason: str, trigger: str = "context_limit") -> bool:
+    """Code, not the model, queues the caller for a person (a long call outgrew its context, a cap was reached) and says
+    call-state's lines. False, with nothing said, when no person is coming."""
     try:
-        return not speak_answer(deps, session, await deps.client.escalate("context_limit", reason, None), only=True)
+        return not speak_answer(deps, session, await deps.client.escalate(trigger, reason, None), only=True)
     except Exception as e:
         log.warning("hand to a person failed: %s", type(e).__name__)
         return False

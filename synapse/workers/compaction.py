@@ -102,6 +102,9 @@ class Compactor:
         agent = self._session.current_agent
         if not isinstance(agent, SynapseAgent) or (self._task is not None and not self._task.done()):
             return
+        if not self._handed and self._ledger.over_budget() and self._ready(agent):
+            self._start(self._over_spend(agent))
+            return
         n = _requests(self._ledger)
         if agent is not self._agent:
             self._agent, self._floor, self._entry, self._seen, self._failed = agent, None, n, n, 0
@@ -189,6 +192,13 @@ class Compactor:
         self._handed = True
         self._event("error", reason, self.history())
         return await hand_to_person(self._session.userdata, self._session, reason)
+
+    async def _over_spend(self, agent) -> bool:
+        """The call's priced cost passed CALL_COST_BUDGET_USD: a person, once. Nobody to take it: the call goes on."""
+        self._handed = True
+        deps = self._session.userdata
+        audit_rows(deps.call_id, agent.label, [("turn.cost", "error", "cost_limit")])
+        return await hand_to_person(deps, self._session, "cannot_help", trigger="ai_flag")
 
     async def give_up(self) -> bool:
         """A compacted request overflowed again: a person, or False (the caller hears the closing line)."""

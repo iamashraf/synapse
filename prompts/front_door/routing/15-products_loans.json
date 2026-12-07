@@ -1,0 +1,20 @@
+{
+  "id": "15-products_loans",
+  "behaviour": null,
+  "turns": [
+    "Tell me about your credit cards for people with no credit history."
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "products_loans"
+    }
+  },
+  "text_before_call": "none"
+}

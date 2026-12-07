@@ -14,6 +14,7 @@ MAX_SYSTEM_EXTRA = 2_000
 
 
 class ExpectedCall(BaseModel):
+    """`arguments` must match those keys of the call; a key it leaves out (transfer's reason) is not graded."""
     model_config = ConfigDict(extra="forbid")
 
     name: str
@@ -151,7 +152,7 @@ def _check_tools(agent: str, case: Case) -> None:
 
 def load_cases(agent: str, root: Path = PROMPTS_ROOT, set_name: str = "checks") -> list[Case]:
     check_names(agent)
-    if set_name not in ("checks", "held_out", "red_team", "style"):  # style: a code-graded set, never a gate's
+    if set_name not in ("checks", "held_out", "red_team", "style", "routing"):  # style, routing: code-graded sets, never a gate's
         raise ValueError(f"unknown case set {set_name!r}")
     cases = []
     for path in sorted((root / agent / set_name).glob("*.json")):

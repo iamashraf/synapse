@@ -113,7 +113,7 @@ class Engine:
     async def _observe(self, job_call: str, carrier: dict, name: str, model: ObserverModel, coro) -> tuple[Observation, str, str]:
         """One generation span per observer call: tokens and the agent name, never text."""
         span = self.tracer.start_span(f"observer.{name}", context=extract(carrier), attributes={
-            **call_attributes(job_call, name), "langfuse.observation.type": "generation",
+            **call_attributes(job_call, name), "gen_ai.agent.name": name, "langfuse.observation.type": "generation",
             "gen_ai.operation.name": "chat", "gen_ai.request.model": model.model,
             **span_tags(getattr(getattr(model, "_sdk", None), "resolved", None))})
         try:
@@ -121,7 +121,8 @@ class Engine:
             u = obs.usage
             self._ledger(job_call).record_counts("reviewer" if name == "reviewer" else "observer", u, model.model)
             span.set_attributes({"gen_ai.usage.input_tokens": u.input_tokens, "gen_ai.usage.output_tokens": u.output_tokens,
-                                 "gen_ai.usage.cache_read_input_tokens": u.cache_read_tokens})
+                                 "gen_ai.usage.cache_read_input_tokens": u.cache_read_tokens,
+                                 "gen_ai.usage.cache_creation_input_tokens": u.cache_creation_tokens})
             if obs.error:
                 span.set_attribute("synapse.observer.error", obs.error)
             ctx = span.get_span_context()

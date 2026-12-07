@@ -89,7 +89,9 @@ def test_the_row_lands_on_the_verified_chain_under_its_own_rule(tmp_path, monkey
 
 CONTEXT_REASONS = ("context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld")
 WORKER_ROWS = [*(("turn.context", r) for r in CONTEXT_REASONS), ("flow.engine", "engine_direct"), ("flow.engine", "engine_langgraph"),
-               ("flow.graph", "graph_mismatch"), ("flow.graph", "graph_failed")]
+               ("flow.graph", "graph_mismatch"), ("flow.graph", "graph_failed"), ("turn.cost", "cost_limit"), ("turn.loop", "repeat_limit"),
+               *(("route.caller_need", f"route_{c}") for c in ("unknown_target", "not_in_step", "busy", "finish_first", "provider_down",
+                                                             "no_edge", "verify_first", "refused", "handed", "interrupted", "failed", "record_invalid"))]
 
 
 def test_every_worker_reason_is_written_by_the_jsonl_sink(jsonl):
@@ -152,3 +154,8 @@ def test_a_worker_audit_write_never_blocks_the_event_loop(monkeypatch):
         await asyncio.get_running_loop().run_in_executor(connector_tools.audit_pool(), lambda: None)
     asyncio.run(go())
     assert seen == [("graph_mismatch", True), ("graph_failed", True)]
+
+
+def test_a_builtin_tool_row_names_the_tool_as_its_resource(jsonl):
+    audit_rows(CALL, "front_door", [("tools.call", "success", "tool_ok")], resource="tool:end_call")
+    assert [(r["action"], r["resource"], r["reason"]) for r in rows(jsonl)] == [("tools.call", "tool:end_call", "tool_ok")]

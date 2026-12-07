@@ -188,7 +188,8 @@ def _can_hop(host: Host, part: dict, step) -> bool:
         return False
     try:
         host.cache.get(target, sha)
-    except Exception:  # a target that cannot be built is a handoff that cannot start
+    except Exception as e:  # a target that cannot be built is a handoff that cannot start
+        log.warning("handoff target %s cannot be built: %s", step.flow, type(e).__name__)
         return False
     return True
 

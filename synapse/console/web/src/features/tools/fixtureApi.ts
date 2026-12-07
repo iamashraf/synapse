@@ -25,14 +25,16 @@ export const fixtureControl: {
   scenario: ToolsScenario; tools: FixtureTool[]; calls: string[]; refuseTransition: number | null; refuseGround: number | null; permissions: string[] | null;
   canary: Record<string, { share: number; calls: string[] }>; audit: Record<string, object[]>; bodies: unknown[];
   refuseCanary: number | null; canaryReadStatus: number | null; auditStatus: number | null;
+  /** The checklist gaps a step is refused with (422). */
+  checklist: string[] | null;
 } = {
   scenario: 'ok', tools: seed(), calls: [], refuseTransition: null, refuseGround: null, permissions: null,
-  canary: {}, audit: {}, bodies: [], refuseCanary: null, canaryReadStatus: null, auditStatus: null,
+  canary: {}, audit: {}, bodies: [], refuseCanary: null, canaryReadStatus: null, auditStatus: null, checklist: null,
 };
 export function resetToolsFixture(): void {
   Object.assign(fixtureControl, {
     scenario: 'ok', tools: seed(), calls: [], refuseTransition: null, refuseGround: null, permissions: null,
-    canary: {}, audit: {}, bodies: [], refuseCanary: null, canaryReadStatus: null, auditStatus: null,
+    canary: {}, audit: {}, bodies: [], refuseCanary: null, canaryReadStatus: null, auditStatus: null, checklist: null,
   });
 }
 
@@ -75,6 +77,7 @@ const routes = routeLayer([
   { method: 'GET', path: /^\/api\/connectors$/, make: async () => { await gate(); return { items: CONNECTORS }; } },
   { method: 'POST', path: /^\/api\/tools\/([a-z_0-9]+)\/(approve|canary|activate)$/, make: (r, m) => {
     note(r, m[0]);
+    if (fixtureControl.checklist) throw new ApiError('http', 'fixture 422', 422, 'tool_checklist_failed', 'e-fixture', { problems: fixtureControl.checklist });
     if (fixtureControl.refuseTransition) throw fail(fixtureControl.refuseTransition, 'forbidden');
     const t = fixtureControl.tools.find((x) => x.name === m[1]);
     const to = TO[m[2] ?? ''] ?? '';

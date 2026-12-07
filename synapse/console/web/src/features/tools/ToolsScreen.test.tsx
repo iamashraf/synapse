@@ -146,6 +146,16 @@ describe('tools page: lifecycle buttons', () => {
     expect(await screen.findByText(/Not moved. You cannot change tools/)).toBeTruthy();
   });
 
+  it('on a 422 checklist refusal lists each problem the server named', async () => {
+    await open();
+    fixtureControl.checklist = ['description: say what the tool returns', 'params.limit: a number needs a minimum and a maximum'];
+    await userEvent.click(buttonOf(await rowOf('Order status'), 'Approve', 'Order status'));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve Order status' }));
+    expect(await within(dialog).findByText(/Not moved. This tool does not meet the tool checklist yet/)).toBeTruthy();
+    expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent)).toEqual(fixtureControl.checklist.map((x) => `Untrusted text: ${x}`));
+  });
+
   it('your own tool: the author may take the next step, no note and no block', async () => {
     await open();
     const row = await rowOf('Branch hours');

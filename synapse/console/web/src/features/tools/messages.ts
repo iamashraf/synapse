@@ -35,6 +35,7 @@ export const messages = {
   },
   done: (title: string, to: string) => ({ title: `${title} is now ${to}.`, body: 'The change is recorded in the audit log.' }),
   problem: {
+    checklist: { title: 'Not moved. This tool does not meet the tool checklist yet.', body: 'Fix each item, then try again:' },
     illegal: { title: 'Not moved. This step is not allowed from the tool\'s current state.', body: 'Someone may have moved it first. The list is refreshed: check it and try again.' },
     forbidden: { title: 'Not moved. You cannot change tools.', body: 'Moving a tool needs an administrator.' },
     notFound: { title: 'Not moved. This tool no longer exists.', body: 'The list is refreshed.' },

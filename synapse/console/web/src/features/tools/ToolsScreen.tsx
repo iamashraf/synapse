@@ -113,7 +113,7 @@ function MoveDialog({ open, tool, verb, log, onClose }: { readonly open: boolean
   const client = useQueryClient();
   const { push } = useToast();
   const v = messages.verbs[verb];
-  const [problem, setProblem] = useState<{ title: string; body: string; ref?: string } | null>(null);
+  const [problem, setProblem] = useState<{ title: string; body: string; ref?: string; items?: readonly string[] } | null>(null);
   const refresh = () => client.invalidateQueries({ queryKey: toolsKey() });
   const move = useMutation({
     mutationFn: () => request(toolsEndpoints[verb], { params: { name: tool.name } }),
@@ -125,7 +125,9 @@ function MoveDialog({ open, tool, verb, log, onClose }: { readonly open: boolean
     },
     onError: (error) => {
       const status = isApiError(error) ? error.status : undefined;
-      const p = status === 409 ? messages.problem.illegal : status === 403 ? messages.problem.forbidden : status === 404 ? messages.problem.notFound : messages.problem.other;
+      const listed: unknown = isApiError(error) && error.status === 422 ? error.details?.['problems'] : undefined;
+      const items = Array.isArray(listed) ? listed.filter((x): x is string => typeof x === 'string') : [];
+      const p = items.length > 0 ? { ...messages.problem.checklist, items } : status === 409 ? messages.problem.illegal : status === 403 ? messages.problem.forbidden : status === 404 ? messages.problem.notFound : messages.problem.other;
       setProblem({ ...p, ...(isApiError(error) && error.ref !== undefined ? { ref: error.ref } : {}) });
       log(messages.trail.row(tool.title, messages.trail.refused(v.label)));
       if (status === 409 || status === 404) void refresh();
@@ -142,6 +144,7 @@ function MoveDialog({ open, tool, verb, log, onClose }: { readonly open: boolean
       problem={problem && (
         <Banner tone="danger" title={problem.title}>
           {problem.body}{problem.ref !== undefined && <> {m.reference} <IdText value={problem.ref} label="reference" copy /></>}
+          {problem.items && <ul className="tools-reasons">{problem.items.map((x) => <li key={x}><UntrustedText text={x} /></li>)}</ul>}
         </Banner>
       )}
       onConfirm={() => { move.mutate(); }}

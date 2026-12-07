@@ -31,7 +31,7 @@ const DOC_ID = /^braille-statements/; // the approved document general_help cite
 const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); };
 const BLOCKERS = {
   'B-ENGINE': 'Explain\'s "Flow engine" comes from the worker\'s FLOW_ENGINE audit row (direct|langgraph); nothing shows that call-state ran the graph (FLOW_EXEC=graph)',
-  'B-WHO': 'Explain decisions have no actor: hitl_reviews.decided_by (the off-camera approver) never reaches Explain',
+  'B-WHO': 'Explain has no review row (review_decide is not in EXPLAIN_ACTIONS) and no actor: hitl_reviews.decided_by (the off-camera approver) never reaches Explain',
   'B-TIMELINE': 'no per-step input and output: worker rows and tool spans carry name and outcome only; graphhost NodeRecord has no reader',
   'B-PROMPT-NODE': 'graphhost NodeRecord has no prompt version; Explain\'s prompt pin comes from decision rows, with no approver or time',
   'B-MEMSRC': 'Explain shows memory as counts only (facts, open_items); no recalled fact names the call it came from',
@@ -236,12 +236,6 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
     await test.step('6 observed: review and confirm', async () => {
       ob.n.chapter('Observed: review and confirm');
       await ob.n.point('obs-path', ob.s.getByRole('list', { name: 'Path taken' }), { hold: 2500 });
-      const approved = (t) => t.decisions.some((d) => /review approved/.test(d.reason ?? ''));
-      if ((await explain(call1)).turns.some(approved)) { // B2b for the graph path
-        await ob.why(approved, 'the approval is on a reply');
-        await ob.n.point('obs-review', ob.region('Checks and actions'), { hold: 2500 }); // B-WHO: no name
-        await ob.close();
-      } else console.log('no "review approved" decision in Explain: the beat is skipped');
     });
     await test.step('7 observed: handoff', async () => {
       ob.n.chapter('Observed: handoff');
@@ -316,7 +310,7 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
     await expect.poll(async () => (await explain(call2)).memory?.facts, { message: 'Explain counts the recalled facts', timeout: 60000 }).toBeGreaterThan(0);
     const ob2 = await observe('observer2', call2);
     await test.step('12 observed: memory', async () => {
-      ob2.n.chapter('Observed: memory');
+      await chapterCard(ob2.s, ob2.n, { title: 'Observed: memory' }); // also lifts COVER
       await ob2.why((t) => t.seq !== null, 'a reply of call 2');
       const whole = ob2.region('For the whole call');
       await whole.scrollIntoViewIfNeeded();

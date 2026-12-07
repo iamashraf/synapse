@@ -24,7 +24,6 @@
   {"id": "obs-tools", "text": "Tools. The agent worker lists each call and its outcome. Arguments and results are not shown.", "caption": "Tool calls and outcomes"},
   {"id": "obs-actions", "text": "Account actions: the replacement ordered, then the card frozen.", "caption": "Account actions"},
   {"id": "obs-path", "text": "The path shows the difference. The order stopped at a review. The freeze went to the confirm.", "caption": "One review, one immediate"},
-  {"id": "obs-review", "text": "The approval is on the record. It does not say who approved.", "caption": "Review approved"},
   {"id": "obs-handoff", "text": "The same path carries on into the second flow, on one call record.", "caption": "One call, two flows"},
   {"id": "obs-knowledge", "text": "The braille answer: the knowledge used, with its source document.", "caption": "Knowledge used"},
   {"id": "obs-guard", "text": "The injection: a check flagged the message and locked the call.", "caption": "Flagged and locked"},

@@ -16,7 +16,7 @@ import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
 import { MASK_IDS, RELABEL } from './cx-voice.mjs';
 import { getJson, liveIds, newLiveCall } from './sv-lib.mjs';
-import { FLOW, LINE, LINE_LABEL, CALLERS, BLUR_CODE, BIGGER, personaFrom, chatSeat } from './graph-lib.mjs';
+import { FLOW, LINE, LINE_LABEL, CALLERS, BLUR_CODE, BIGGER, personaFrom, chatSeat, loadBinding } from './graph-lib.mjs';
 import { SILENT_MIC, statusButton, setStatus, openDesk, offerValue, closeDesk, quietEndChat, auditRow } from './people-in-the-loop-lib.mjs';
 
 const ID = 'people-in-the-loop';
@@ -473,5 +473,7 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
     for (const x of [handler, sup, agent1, agent2]) await closeDesk(x?.page).catch((e) => console.log(`desk cleanup: ${e.message}`));
     await api.dispose();
     console.log(`calls: freeze ${freezeCall || '-'}, offer ${offerCall || '-'}, waiting ${waitCall || '-'}, voice ${voiceCall || '-'}`);
+    const orig = loadBinding(); // the last demo that uses the number
+    console.log(`After explain-and-operate, put ${LINE_LABEL} back on the Lines page: ${orig ? `${orig.flow} ${orig.version}` : 'see graph-demo-line.json'}. Then erase C2001 and C2006 and reseed (demos/demo.md, Run order).`);
   }
 });

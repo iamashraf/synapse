@@ -87,6 +87,12 @@ The spec writes the blockers to `<case dir>/blockers.json` and never narrates th
 - Ana Demo's debit card is active and C2001 has no `card_orders` row. The caller page is the `STACK_DEMO=1` build.
 - WAVs `person.wav` and `sup-whisper.wav`.
 
+## Owner steps
+
+1. Run `build-a-graph-flow` and `ai-agent-handles-a-call` first ([run order](../demo.md#run-order)).
+2. Run this demo. It prints how to put "Lost or stolen card" back.
+3. After `explain-and-operate`, put the number back, erase C2001 and reseed.
+
 ## State it changes and cleanup
 
 | Change | Lasts | Cleanup |

@@ -24,7 +24,7 @@ const LF_USER = process.env.DEMO_LANGFUSE_USER ?? 'admin@synapse.local';
 const LF_PASSWORD_FILE = process.env.DEMO_LANGFUSE_PASSWORD_FILE ?? `${REPO}/.secrets/langfuse/admin_password`;
 const BLOCKERS = {
   'B-ENGINE': 'Explain\'s "Flow engine" reads the worker\'s FLOW_ENGINE audit row; nothing shows that call-state ran the graph (FLOW_EXEC=graph)',
-  'B-WHO': 'Explain decisions have no actor: hitl_reviews.decided_by and the take-over\'s person never reach Explain; the Audit log names who approved by review id, not by call',
+  'B-WHO': 'Explain has no review row (review_decide is not in EXPLAIN_ACTIONS) and no actor: hitl_reviews.decided_by and the take-over\'s person never reach Explain; the Audit log names who approved by review id, not by call',
   'B-TIMELINE': 'no tool arguments or results; tool latency only on connector tools (tool.call span), none on the bank tools',
   'B-PROMPT-NODE': 'graphhost NodeRecord has no prompt version; Explain\'s prompt pin has no approver or time',
   'B-MEMSRC': 'memory is counts only (facts, open_items)',
@@ -120,7 +120,6 @@ test(`${ID} one call by one id: call page, Explain, Langfuse, audit, operate`, a
       const decided = (re) => (t) => t.decisions.some((d) => re.test(`${d.action} ${d.reason ?? ''}`));
       await why('prompt', 'Prompt in use', (t) => t.prompt?.version != null); // B2b for graph moves; B-PROMPT-NODE
       await why('steps', 'Flow steps', (t) => t.steps.some((x) => x.event)); // B2b
-      await why('review', 'Checks and actions', decided(/review approved/)); // B2b; B-WHO
       await why('policy', 'Checks and actions', (t) => t.decisions.some((d) => d.policy_sha256));
       await why('guard', 'Checks and actions', decided(/^guard_flag/));
       await why('worker', 'Agent worker', (t) => t.worker.some((w) => w.action === 'tools.call' || w.action === 'turn.model'));

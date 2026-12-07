@@ -50,7 +50,7 @@ test(`${ID} agents, tools and typed state: compile, prompt versions, publish, po
   const a = api(context, csrf);
   const bar = page.getByRole('toolbar', { name: 'Flow' });
   const goTo = (path) => page.evaluate((u) => { history.pushState({}, '', u); dispatchEvent(new PopStateEvent('popstate')); }, path);
-  let orig, moved = false, chatOpen = false;
+  let orig, chatOpen = false;
   try {
     // ---- checks and seed, before the marker
     const line = await getLine(a, LINE);
@@ -218,7 +218,6 @@ test(`${ID} agents, tools and typed state: compile, prompt versions, publish, po
       saveBinding(orig);
       W.guard();
       W.add({ what: 'UI bind', line: LINE, from: orig, to: { flow: FLOW, version: edited.version } });
-      moved = true;
       await n.show('switch', bind.confirm, async () => {
         await clearPointer(page); await bind.confirm.click();
         await expect(page.getByText(`${LINE_LABEL} updated.`)).toBeVisible({ timeout: 20000 });
@@ -284,6 +283,5 @@ test(`${ID} agents, tools and typed state: compile, prompt versions, publish, po
     n.write();
     writeFileSync(`${kase.dir}/blockers.json`, JSON.stringify(BLOCKERS, null, 2));
     if (chatOpen) await page.getByRole('button', { name: 'End chat' }).click({ timeout: 2000 }).catch(() => {});
-    if (moved) console.log(`${LINE_LABEL} now runs ${FLOW}. After ai-agent-handles-a-call, put it back on the Lines page: ${orig.flow} ${orig.version} (also in $DEMO_OUT/graph-demo-line.json).`);
   }
 });

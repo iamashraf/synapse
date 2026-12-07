@@ -33,7 +33,7 @@ One call, followed by one id through the console, Langfuse and the audit trail. 
 | Chapter | Seat | On screen |
 |---|---|---|
 | 1 The call | console | Path, actions, refusals, trace id |
-| 2 Explain each reply | console | Prompt, steps, review, policy, guard, worker, knowledge, timings, memory, cost, observers, review |
+| 2 Explain each reply | console | Prompt, steps, policy, guard, worker, knowledge, timings, memory, cost, observers, review |
 | 3 The same id in Langfuse | langfuse | Session, then spans |
 | 4 The audit trail | audit, operator | Filter, Verify chain, who approved the replacement order, offline verify, tamper |
 | 5 Operate | operate | Quality review, cost by role |
@@ -55,10 +55,10 @@ B2b is the graph wiring on `feat/tr-graphwire`.
 |---|---|
 | Call 1 file | `ai-agent-handles-a-call` writes `$DEMO_OUT/graph-demo-calls.json` (`{call1, call2}`). Run it first |
 | 1 Two flows on the path | B2b |
-| 2 Graph steps, review approval, prompt per graph move | B2b |
+| 2 Graph steps, prompt per graph move | B2b |
 | 3 `flow.node` spans | B2b. Without it the direct engine's `flow.transition` is shown |
 | Engine shown as graph | BLOCKER B-ENGINE |
-| Who approved, who took over, in Explain | BLOCKER B-WHO. The Audit log names the approver by review id only |
+| The review decision, who approved, who took over, in Explain | BLOCKER B-WHO. The Audit log names the approver by review id only |
 | Tool arguments, results, latency of bank tools | BLOCKER B-TIMELINE. `tool.call` spans with latency exist for connector tools only |
 | Prompt approver and time per step | BLOCKER B-PROMPT-NODE |
 | Source of a memory | BLOCKER B-MEMSRC |
@@ -79,9 +79,10 @@ None. No call is made.
 
 ## Owner steps
 
-1. Run `ai-agent-handles-a-call`.
+1. Run demos 1 to 3 ([run order](../demo.md#run-order)). This one reads call 1 of `ai-agent-handles-a-call`.
 2. Run `scripts/backup.sh`.
 3. Run this demo.
+4. Put "Lost or stolen card" back and reseed.
 
 ## State it changes and cleanup
 

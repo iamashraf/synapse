@@ -13,7 +13,7 @@ You follow one finished call by its id. Nothing is run and nothing costs money.
 1. Open `/wall/<call id>`. Read Path taken, Account actions and Refused attempts.
 2. Note the Trace id and the Open trace link.
 3. In Explain, press Why on a reply. Read Prompt in use, Flow steps, Checks and actions, Agent worker, Knowledge used, Timings and For the whole call.
-4. Open other replies to find the approved review, the lock and the cited document.
+4. Open other replies to find the lock and the cited document.
 5. On the same page read the LLM cost table, Observers and Post-call review.
 6. Open `/project/synapse/sessions/<call id>` in Langfuse. Read the trace count, tokens and cost.
 7. Press Open trace. Search `agent_session`, `llm_request`, `request_freeze`, `freeze_card` and `flow.`.

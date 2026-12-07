@@ -1,4 +1,4 @@
-# Build it by voice: do it by hand
+# Build a graph flow: do it by hand
 
 You finish a call flow in the editor, publish it, point a phone number at it and test it in a chat. The voice build is not possible yet, so you do it by clicking.
 

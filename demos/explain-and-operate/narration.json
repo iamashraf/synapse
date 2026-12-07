@@ -8,7 +8,6 @@
   {"id": "table", "text": "Explain has one row for each AI reply.", "caption": "Explain: one row per reply"},
   {"id": "prompt", "text": "For a reply: the agent, the prompt version and its hash.", "caption": "Prompt in use"},
   {"id": "steps", "text": "The step the flow moved to, and the event that moved it.", "caption": "Flow steps"},
-  {"id": "review", "text": "The check that records the review was approved. It does not name who approved.", "caption": "Review approved"},
   {"id": "policy", "text": "A policy decision: allowed or refused, with the hash of the policy that decided.", "caption": "Policy decision"},
   {"id": "guard", "text": "The flagged message, and the lock that followed.", "caption": "Guard lock"},
   {"id": "worker", "text": "What the agent worker did, and how each step ended.", "caption": "Agent worker"},

@@ -28,4 +28,4 @@ You chat, move to a voice call, and read what the agent did. You need a micropho
 
 ## Reset
 
-Leave "Lost or stolen card" on the graph flow for demo 3. After the last demo, set it back on the Lines page. The owner reseeds ([reseed](../reseed-demo-callers.md)). Wait one hour before another take.
+Leave "Lost or stolen card" on the graph flow for demo 3. After the last demo, set it back on the Lines page. The owner erases C2006 and runs `scripts/demo_reseed.sh all` ([run order](../demo.md#run-order)). Wait one hour before another take.

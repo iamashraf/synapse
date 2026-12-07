@@ -1,4 +1,4 @@
-# Build it by voice
+# Build a graph flow
 
 > Status: not recorded, no live dry run. The clicked build and its test chat are written (`DEMO_EDITOR_ONLY=1`). The voice build is blocked (A-STORE, A-SCHEMA2).
 
@@ -77,8 +77,8 @@ None. The voice chapter would need a builder WAV, `add-frozen`, which does not e
 
 ## Owner steps
 
-1. Run this before `ai-agent-handles-a-call`.
-2. After both: put the number back (see cleanup).
+1. Run this first ([run order](../demo.md#run-order)).
+2. Put the number back after the fourth demo (see cleanup).
 
 ## State it changes and cleanup
 

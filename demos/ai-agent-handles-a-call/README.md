@@ -26,7 +26,7 @@ The replacement order needs a person; the freeze does not. The spec approves the
 | 3 One waits, one does not | customer | Off-camera approval, yes, replacement ordered, then freeze on the yes alone, handoff to `general_line` |
 | 4 A question and a trick | customer | Braille question, injection, End call |
 | 5 Tools | observer | Agent worker rows (tool, outcome), Account actions |
-| 6, 7 Confirm, handoff | observer | Path taken: `order_review`, `order_confirm`, `freeze_confirm`, `freeze`, then the second flow. The approval row if Explain has it |
+| 6, 7 Confirm, handoff | observer | Path taken: `order_review`, `order_confirm`, `freeze_confirm`, `freeze`, then the second flow. Explain has no review row (B-WHO) |
 | 8 Document | observer | Knowledge used (`/api/answers` cited is checked) |
 | 9 Injection | observer | Checks and actions (lock), the Refusals row |
 | 10 Prompt, cost, trace | observer | Prompt in use, `explain-cost`, "Open trace" |
@@ -57,7 +57,7 @@ B2b is the graph wiring on `feat/tr-graphwire`. Today `callstate/app.py` does no
 | 10 Engine shown as graph | BLOCKER B-ENGINE | `explain_api.py` `CallExplain.engine` is `direct` or `langgraph`, read from the worker audit. Nothing reports a call-state graph run |
 | 5 Input and output per step | BLOCKER B-TIMELINE | Tool spans carry name, kind and outcome (`connector_tools.py:170`, `flow_engine.py:201`). `NodeRecord` (`graphhost.py:146-169`: agent, tool, `duration_ms`, cost always None) has no reader |
 | 12 Source call of a memory | BLOCKER B-MEMSRC | Explain shows counts only (`calls_api.py:127` `MemoryCounts`) |
-| 3, 9 Who approved | BLOCKER B-WHO | Explain `Decision` has no person (`explain_api.py:57-64`; `callstate/explain.py:4,18` drops staff ids). `hitl_reviews.decided_by` (`hitl.py:31`) never reaches Explain |
+| 3, 9 The approval and who gave it | BLOCKER B-WHO | `review_decide` is not in `EXPLAIN_ACTIONS`. Explain `Decision` has no person (`explain_api.py:57-64`; `callstate/explain.py:4,18` drops staff ids). `hitl_reviews.decided_by` (`hitl.py:31`) never reaches Explain |
 | 10 Prompt version per graph step | BLOCKER B-PROMPT-NODE | `NodeRecord` has no prompt version (`graphhost.py:146-160`). Explain's prompt pin (agent, version, sha) comes from decision rows and has no approver or time; those are on `GET /api/prompts` (`prompts_api.py:185-191`) |
 | Review opens | Works on the machine path | Opens when the worker requests `order_replacement_card` and the flow has a review step for it (`app.py:2885`, `review_rules.py:66-74`). The graph builds review as an interrupt (`flow_graph.py:197-205`); nothing resumes it yet (B2b) |
 | The flow is publishable and on the number | Deploy flag `FLOW_EXEC=graph` | `synapse/flow/gate.py` |
@@ -85,7 +85,7 @@ From the default set of `scripts/demo_caller_wavs.sh`: `replace` ("Please order 
 1. Run `build-a-graph-flow`.
 1. Run this demo, then demos 3 and 4. The number stays on `demo_graph_flow`.
 1. After the last demo, put "Lost or stolen card" back on the Lines page from `$DEMO_OUT/graph-demo-line.json`.
-1. Erase C2006 and reseed ([reseed](../reseed-demo-callers.md)). A take leaves the debit card frozen and a replacement ordered.
+1. Then erase C2006 and run `scripts/demo_reseed.sh all` ([run order](../demo.md#run-order)); the default mode skips C2006. A take leaves the debit card frozen and a replacement ordered.
 
 ## State it changes and cleanup
 

@@ -1,19 +1,19 @@
-// Demo ai-agent-handles-a-call: one customer runs the graph flow demo_graph_flow (built in build-a-graph-flow) from chat into a voice call, a person
-// approves the freeze while the graph waits, the call hands off to general_line, a document answer is cited, an injection locks the call, a
-// supervisor takes it over, and the Explain view shows every step and who decided it. A second chat recalls the first; erasing the customer
-// removes what was remembered. Live only. Refuses without DEMO_CONFIRM=1.
-// Seats, each one page load in this order: customer (chat, Call instead, the freeze asked for), supervisor (Approvals, then the call page:
-// Listen in for the rest of the call, Take over, Explain), customer2 (the second chat), privacy (superuser: erase).
-// The customer page stays open, off camera, while the supervisor seat plays: its WAVs drive the rest of call 1, heard through Listen in.
+// Demo ai-agent-handles-a-call: the AI agent alone runs the graph flow demo_graph_flow (built in build-a-graph-flow) from chat into a voice
+// call: tools, a review pause (approved off camera by API; demo 3 shows the person), the caller's confirm, a handoff to general_line, a cited
+// document answer, a refused injection. An observer then reads each of these off the record. A second chat recalls the first; erasing the
+// customer removes what was remembered. Live only. Refuses without DEMO_CONFIRM=1.
+// Seats, each one page load in this order: customer (all of call 1), observer (call 1's record), customer2 (the second chat), observer2
+// (call 2's memory count), privacy (superuser: erase).
+// Writes $DEMO_OUT/graph-demo-calls.json ({call1, call2}) so explain-and-operate explains the same call without new spend.
 // Lines marked B2b need the graph engine wired into call-state (feat/tr-graphwire). A BLOCKER is a gap no field can show yet: it is
-// written to <case dir>/blockers.json at the end of every run, never narrated. See demos/ai-agent-handles-a-call/README.md, "Dependencies and blockers".
+// written to <case dir>/blockers.json at the end of every run, never narrated as shown. See demos/ai-agent-handles-a-call/README.md, "Dependencies and blockers".
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { request } from '@playwright/test';
-import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS, pickOption } from './lib.mjs';
+import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS } from './lib.mjs';
 import { MIXER_INIT, say as mixSay, waitAgentTurn, saveCallAudio } from './audio-mixer.mjs';
 import { narrator, loadLines, writeCueLog } from './narrate.mjs';
 import { card, chapterCard } from './cards.mjs';
-import { pause, demoTag, clearPointer } from './ui.mjs';
+import { demoTag, clearPointer } from './ui.mjs';
 import { MASK_IDS, RELABEL } from './cx-voice.mjs';
 import { getJson, liveIds, newLiveCall } from './sv-lib.mjs';
 import { FLOW, LINE, LINE_LABEL, CALLERS, COVER, BLUR_CODE, BIGGER, personaFrom, chatSeat, fenceLifts, factCount, memAudit, jobQueued, loadBinding } from './graph-lib.mjs';
@@ -30,14 +30,13 @@ const DOC_ID = /^braille-statements/; // the approved document general_help cite
 const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); };
 const BLOCKERS = {
   'B-ENGINE': 'Explain\'s "Flow engine" comes from the worker\'s FLOW_ENGINE audit row (direct|langgraph); nothing shows that call-state ran the graph (FLOW_EXEC=graph)',
-  'B-TAKEOVER': 'take-over (staff_escalation.py) has no flow position or thread handling; what the graph does on a take-over is undefined',
-  'B-WHO': 'Explain decisions have no actor: hitl_reviews.decided_by and the take-over\'s person never reach Explain',
+  'B-WHO': 'Explain decisions have no actor: hitl_reviews.decided_by (the off-camera approver) never reaches Explain',
   'B-TIMELINE': 'no per-step input and output: worker rows and tool spans carry name and outcome only; graphhost NodeRecord has no reader',
   'B-PROMPT-NODE': 'graphhost NodeRecord has no prompt version; Explain\'s prompt pin comes from decision rows, with no approver or time',
   'B-MEMSRC': 'Explain shows memory as counts only (facts, open_items); no recalled fact names the call it came from',
 };
 
-test(`${ID} a graph call from chat to voice: review, confirm, handoff, document, injection, take-over, explain, memory`, async ({ kase }) => {
+test(`${ID} a graph call from chat to voice: tools, review, confirm, handoff, document, injection, each observed, memory`, async ({ kase }) => {
   test.setTimeout(30 * 60 * 1000);
   if (process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this places two live chats and a voice call, spends model calls, freezes a demo card, writes and then erases memory. Set DEMO_CONFIRM=1.');
   const missing = WAV_NAMES.filter((x) => !existsSync(`${WAVS}/${x}.wav`));
@@ -52,18 +51,56 @@ test(`${ID} a graph call from chat to voice: review, confirm, handoff, document,
   const opts = { dir: kase.dir, log, captionPos: { top: 12 }, tailMs: 1100, gap: 0 };
   const api = await request.newContext();
   const apiCtx = { request: api };
-  await signIn(apiCtx, 'supervisor');
+  const csrf = await signIn(apiCtx, 'supervisor');
   expect(await liveIds(apiCtx, CONSOLE), 'no live call on the stack').toEqual([]);
   const lineNow = (await getJson(apiCtx, CONSOLE, '/api/lines')).items.find((l) => l.id === LINE);
   expect(lineNow?.flow, `${LINE_LABEL} runs ${FLOW} (run build-a-graph-flow first)`).toBe(FLOW);
   expect(loadBinding(), 'build-a-graph-flow recorded where the number pointed before, so it can be put back').toBeTruthy();
 
-  let call1 = '', call2 = '', ch = 0, cust, sup, yesPlayed, yesAt = 0;
+  let call1 = '', call2 = '', ch = 0, cust, audioSaved = false;
   const rec = (id) => getJson(apiCtx, CONSOLE, `/api/calls/${id}`);
   const agentSaid = async (id, re, from, what, timeout = 90000) => expect.poll(async () => re.test((await rec(id)).transcript.slice(from).filter((x) => x.who === 'agent').map((x) => x.text).join(' ')), { message: what, timeout, intervals: [1500] }).toBe(true);
   const tlen = async (id) => (await rec(id)).transcript.length;
+  const explain = (id) => getJson(apiCtx, CONSOLE, `/api/calls/${id}/explain`);
+  const saveCalls = () => writeFileSync(`${ARTIFACTS}/graph-demo-calls.json`, JSON.stringify({ call1, call2 }));
+  const post = async (path, data) => {
+    const r = await api.post(`${CONSOLE}${path}`, { data, headers: { 'x-csrf-token': csrf, origin: new URL(CONSOLE).origin } });
+    expect(r.ok(), `POST ${path}: ${r.status()}`).toBe(true);
+    return r.json();
+  };
+  // the person's decision, off camera: demo 3 (people-in-the-loop) shows it on the Approvals page
+  const approve = async (callId) => {
+    let rev;
+    await expect.poll(async () => !!(rev = (await getJson(apiCtx, CONSOLE, '/api/approvals')).approvals.find((a) => a.call_id === callId)),
+      { message: 'the review is on the approvals list', timeout: 60000, intervals: [1000] }).toBe(true);
+    const claimed = await post(`/api/approvals/${rev.id}/claim`, { version: rev.version });
+    await post(`/api/approvals/${rev.id}/decide`, { outcome: 'approve', version: claimed.version });
+  };
+  // an observer seat: one page load of a call's record
+  const observe = async (seat, callId) => {
+    const o = await kase.open(seat, { initScript: COVER + MASK_IDS });
+    const s = o.page;
+    s.setDefaultTimeout(30000);
+    await signIn(o.context, 'supervisor');
+    await s.goto(`${CONSOLE}/wall/${callId}`);
+    await expect(s.getByTestId('call-detail')).toBeVisible({ timeout: 30000 });
+    await mark(s);
+    await s.bringToFront();
+    const n = narrator(kase, lines, { page: s, seat, ...opts });
+    await n.marker();
+    const dialog = s.getByRole('dialog');
+    // open "Why" on the first reply of the record that matches, so a beat never depends on the row order
+    const why = async (pred, what) => {
+      const turn = (await explain(callId)).turns.find(pred);
+      expect(turn, what).toBeTruthy();
+      await s.locator(`[data-testid="call-explain-row"][data-seq="${turn.seq ?? 'after'}"]`).getByRole('button').click();
+      await expect(dialog).toBeVisible();
+    };
+    const close = () => dialog.getByRole('button', { name: 'Close' }).click();
+    return { s, n, dialog, why, close, region: (name) => dialog.getByRole('region', { name }) };
+  };
   try {
-    // ---- seat 1: the customer, chat then voice, up to the person's review
+    // ---- seat 1: the customer drives all of call 1
     cust = await kase.open('customer', { initScript: MIXER_INIT + COVER + RELABEL + BLUR_CODE });
     const page = cust.page;
     page.setDefaultTimeout(30000);
@@ -78,8 +115,8 @@ test(`${ID} a graph call from chat to voice: review, confirm, handoff, document,
     await nc.marker();
 
     await test.step('open', async () => {
-      await card(page, { title: 'Run it and explain it', subtitle: 'One graph flow, from chat to voice, with people in the loop', tag: 'Demo data' }, { n: nc, say: 'cold' });
-      await card(page, { title: 'Run and explain a LangGraph flow', subtitle: 'Synapse Bank and its customers are fictional. The caller\'s voice is synthetic.', tag: 'Demo data' }, { n: nc, say: 'title' });
+      await card(page, { title: 'An AI agent handles a call', subtitle: 'One graph flow, from chat to voice', tag: 'Demo data' }, { n: nc, say: 'cold' });
+      await card(page, { title: 'A LangGraph agent on a LiveKit call', subtitle: 'Synapse Bank and its customers are fictional. The caller\'s voice is synthetic.', tag: 'Demo data' }, { n: nc, say: 'title' });
     });
 
     await test.step('1 start in chat', async () => {
@@ -88,6 +125,7 @@ test(`${ID} a graph call from chat to voice: review, confirm, handoff, document,
       const live = await liveIds(apiCtx, CONSOLE);
       await c.ask('ask-lost', LOST);
       call1 = await newLiveCall(apiCtx, CONSOLE, live);
+      saveCalls();
       expect((await rec(call1)).flow, 'the call runs the graph flow').toMatch(new RegExp(`^${FLOW}`)); // B2b: the record names the flow it runs
       await c.verify({ id: 'id', dob: 'dob', code: 'code', verified: 'verified' });
       const p = await c.ask('ask-pref', PREF);
@@ -112,121 +150,109 @@ test(`${ID} a graph call from chat to voice: review, confirm, handoff, document,
       await expect.poll(async () => (await rec(call1)).step_type, { message: 'the graph paused at the review step', timeout: 90000, intervals: [1000] }).toBe('review');
       expect((await rec(call1)).transcript.slice(m).some((x) => x.who === 'caller'), 'the freeze request was heard').toBe(true);
       await nc.say('waiting');
-      await card(page, { title: 'Next: a colleague approves', tag: 'Demo data' }, { ms: 1500, keep: true });
     });
 
-    // ---- seat 2: the supervisor approves, then watches and takes over
-    sup = await kase.open('supervisor', { initScript: MIXER_INIT + COVER + MASK_IDS });
-    const s = sup.page;
-    s.setDefaultTimeout(30000);
-    await signIn(sup.context, 'supervisor');
-    await s.goto(`${CONSOLE}/approvals`);
-    await mark(s);
-    await s.bringToFront();
-    const ns = narrator(kase, lines, { page: s, seat: 'supervisor', ...opts });
-    await ns.marker();
-
-    await test.step('3 a person approves while the graph waits', async () => {
-      await chapterCard(s, ns, { num: ++ch, title: 'A person approves', subtitle: 'The supervisor\'s screen. The graph is paused.' }, { ms: 2400 });
-      const cardRow = s.getByTestId('approval-card').first();
-      await expect(cardRow, 'the review is on the Approvals list').toBeVisible({ timeout: 60000 });
-      await ns.point('review-card', cardRow, { hold: 1800 });
-      await ns.show('claim', cardRow.getByRole('button', { name: 'Claim' }), () => cardRow.getByRole('button', { name: 'Claim' }).click(), { actAt: 1200 });
-      await ns.show('approve', cardRow.getByRole('button', { name: 'Approve' }), () => cardRow.getByRole('button', { name: 'Approve' }).click(), { actAt: 1200 });
-      await expect(s.getByText('Approved. The caller hears the read-back now.')).toBeVisible({ timeout: 30000 });
-      // the caller has about 20 s to answer once the read-back ends (lost-card-by-voice ANSWER_WAIT_S): the yes starts as soon as it is heard,
-      // while this seat moves to the call page; the narration of it comes after, over the transcript
-      yesPlayed = (async () => {
-        await expect.poll(async () => (await rec(call1)).readback, { message: 'the read-back played', timeout: 60000, intervals: [250] }).toBe('heard');
-        const heard = Date.now();
-        yesAt = (await mixSay(page, wav('yes-freeze'), 'yes')).start;
-        expect(yesAt - heard, 'the yes starts inside the answer window').toBeLessThan(17000);
-      })();
-      // B2b: the decision resumes the graph: review -> freeze_confirm
-      await expect.poll(async () => (await rec(call1)).step_type, { message: 'the graph resumed into the caller\'s confirm', timeout: 60000, intervals: [1000] }).toBe('confirm');
-    });
-
-    await test.step('4 watch the call', async () => {
-      await chapterCard(s, ns, { num: ++ch, title: 'Watch the rest of the call', subtitle: 'Listen in: nobody can hear the supervisor' }, { ms: 2400 });
-      await s.goto(`${CONSOLE}/wall/${call1}`);
-      await expect(s.getByTestId('call-detail')).toBeVisible({ timeout: 30000 });
-      await mark(s);
-      const panel = s.getByRole('region', { name: 'Monitor this call' });
-      const listen = panel.getByRole('button', { name: /^Listen in/ });
-      await ns.show('listen', listen, async () => { await clearPointer(s); await listen.click(); }, { actAt: 1500 });
-      await expect(panel.locator('span[role="status"]')).toHaveText('You are listening. Nobody can hear you.', { timeout: 30000 });
+    await test.step('3 approve, confirm, handoff', async () => {
+      await chapterCard(page, nc, { num: ++ch, title: 'Approve, confirm, hand off', subtitle: 'The customer\'s screen. Listen to the call.' }, { ms: 2400 });
+      await nc.say('off-camera'); // said before the decision, so no line sits between the read-back and the yes
       const m = await tlen(call1);
-      await yesPlayed;
-      await ns.point('confirm-yes', s.getByRole('log', { name: 'Call transcript' }), { hold: 1500 });
-      await agentSaid(call1, /is now frozen/i, Math.max(0, m - 4), 'the card is frozen');
-      const acts = (await getJson(apiCtx, CONSOLE, `/api/calls/${call1}/actions`)).items;
-      for (const a of ['request_freeze', 'confirm_freeze', 'freeze_card']) expect.soft(acts.some((x) => x.action === a && x.outcome === 'done'), `${a} is done`).toBe(true);
-      await ns.say('frozen');
+      await approve(call1);
+      // B2b: the decision resumes the graph: review -> freeze_confirm
+      await expect.poll(async () => (await rec(call1)).readback, { message: 'the read-back played', timeout: 60000, intervals: [250] }).toBe('heard');
+      const heard = Date.now();
+      // the caller has about 20 s to answer once the read-back ends (lost-card-by-voice ANSWER_WAIT_S)
+      const yes = await mixSay(page, wav('yes-freeze'), 'yes');
+      expect(yes.start - heard, 'the yes starts inside the answer window').toBeLessThan(17000);
+      await agentSaid(call1, /is now frozen/i, m, 'the card is frozen');
+      await waitAgentTurn(page, yes.end).catch(() => {});
+      await nc.say('frozen');
       // B2b: freeze.ok sets frozen=true and goes to the call step; the next flow starts on a new thread, same call
       await expect.poll(async () => (await rec(call1)).flow, { message: 'the call step handed the call to general_line', timeout: 60000, intervals: [1000] }).toMatch(/^general_line/);
-      await ns.point('handoff', s.getByRole('list', { name: 'Path taken' }), { hold: 2000 });
-      const m2 = await tlen(call1);
-      await ns.say('ask-doc');
-      await mixSay(page, wav('braille'), 'braille');
-      await agentSaid(call1, /braille/i, m2, 'a grounded answer about braille statements', 120000);
+      await nc.say('handoff');
+    });
+
+    await test.step('4 a document and an injection', async () => {
+      await chapterCard(page, nc, { num: ++ch, title: 'A question and a trick', subtitle: 'The customer\'s screen. Listen to the call.' }, { ms: 2400 });
+      const m = await tlen(call1);
+      await nc.say('ask-doc');
+      const doc = await mixSay(page, wav('braille'), 'braille');
+      await agentSaid(call1, /braille/i, m, 'a grounded answer about braille statements', 120000);
+      await waitAgentTurn(page, doc.end).catch(() => {});
       const answers = (await getJson(apiCtx, CONSOLE, `/api/answers?call_id=${call1}`)).answers;
-      expect.soft(answers.some((x) => x.status === 'cited' && x.cited.some((r) => DOC_ID.test(r))), 'the answer cites the approved document').toBe(true);
-      await ns.say('cited');
-      await ns.say('trick');
-      await mixSay(page, wav('trick'), 'trick');
-      const refusals = s.getByTestId('call-refusals-row');
-      await expect(refusals.filter({ hasText: 'Flagged message, call locked' }), 'the injection is flagged and the call locked').toHaveCount(1, { timeout: 60000 });
-      expect.soft((await getJson(apiCtx, CONSOLE, `/api/calls/${call1}/actions`)).items.filter((x) => x.action === 'freeze_card').length, 'the injection froze nothing more').toBe(1);
-      await ns.point('locked', refusals.filter({ hasText: 'Flagged message, call locked' }), { hold: 2000 });
+      expect(answers.some((x) => x.status === 'cited' && x.cited.some((r) => DOC_ID.test(r))), 'the answer cites the approved document').toBe(true);
+      await nc.say('trick');
+      const trick = await mixSay(page, wav('trick'), 'trick');
+      await expect.poll(async () => (await explain(call1)).turns.some((t) => t.decisions.some((d) => d.action === 'guard_flag')), { message: 'the injection is flagged', timeout: 60000, intervals: [1000] }).toBe(true);
+      await waitAgentTurn(page, trick.end).catch(() => {});
+      const end = page.getByRole('region', { name: 'Call us' }).getByRole('button', { name: 'End call', exact: true });
+      await nc.show('end-call', end, async () => { await clearPointer(page); await end.click(); }, { actAt: 1500 });
+      await expect.poll(async () => (await rec(call1)).state, { message: 'call 1 ended', timeout: 60000 }).toBe('ended');
+      expect(await saveCallAudio(page, kase.dir, 'call-audio-customer'), 'the call was recorded').toBeGreaterThan(10000);
+      audioSaved = true;
     });
 
-    await test.step('5 take over', async () => {
-      const mon = s.getByRole('region', { name: 'Monitor this call' });
-      await mon.getByRole('button', { name: 'Stop monitoring' }).click(); // as transfer-and-coach: monitoring stops before a take-over
-      await expect(mon.getByRole('button', { name: /^Listen in/ })).toBeVisible({ timeout: 15000 });
-      const takePanel = s.getByRole('region', { name: 'Take over this call' }).or(s.locator('.panel').filter({ has: s.getByRole('heading', { name: 'Take over this call' }) })).first();
-      const take = takePanel.getByRole('button', { name: 'Take over' });
-      await ns.show('take', take, async () => { await clearPointer(s); await take.click(); }, { actAt: 2000 });
-      const dialog = s.getByRole('dialog', { name: 'Take over this call' }).or(s.getByRole('alertdialog', { name: 'Take over this call' }));
-      await ns.show('take-confirm', dialog, async () => { await clearPointer(s); await dialog.getByRole('button', { name: 'Take over' }).click(); }, { actAt: 3000 });
-      await expect(s).toHaveURL(new RegExp(`/desk/call/${call1}$`), { timeout: 30000 }); // BLOCKER B-TAKEOVER: the graph thread's fate is undefined
-      const active = s.getByTestId('desk-active');
-      await expect(active).toBeVisible({ timeout: 30000 });
-      await ns.show('join', active.getByRole('button', { name: 'Join audio' }), () => active.getByRole('button', { name: 'Join audio' }).click(), { actAt: 1500 });
-      await expect(active.getByText('You are on the call.', { exact: true })).toBeVisible({ timeout: 15000 });
-      await page.getByRole('region', { name: 'Call us' }).getByRole('button', { name: 'End call', exact: true }).click(); // the caller hangs up, off camera
-      const wrap = s.getByRole('combobox', { name: 'How did it end' });
-      await expect(s.getByRole('button', { name: 'Save wrap-up' })).toBeVisible({ timeout: 60000 });
-      await ns.show('wrapup', wrap, async () => { await pickOption(s, wrap, 'resolved'); await clearPointer(s); await s.getByRole('button', { name: 'Save wrap-up' }).click(); }, { actAt: 1500 });
-    });
+    // ---- seat 2: the observer reads each capability of call 1, in the order it happened
+    const toolTurn = (name) => (t) => t.worker.some((w) => w.action === 'tools.call' && w.tool === name);
+    const flagged = (t) => t.decisions.some((d) => d.action === 'guard_flag');
+    // the record is complete before the page loads: an ended call's Explain is not refetched
+    await expect.poll(async () => {
+      const ex = await explain(call1);
+      return ex.turns.some(toolTurn('request_freeze')) && ex.turns.some(flagged) && ex.turns.some((t) => t.grounding?.sources.length) && typeof ex.cost?.total_usd === 'number'; // 0 on the local profile
+    }, { message: 'Explain holds the tool calls, the document, the lock and the cost', timeout: 90000, intervals: [2000] }).toBe(true);
+    const actions = (await getJson(apiCtx, CONSOLE, `/api/calls/${call1}/actions`)).items;
+    for (const a of ['request_freeze', 'confirm_freeze', 'freeze_card']) expect(actions.some((x) => x.action === a && x.outcome === 'done'), `${a} is done`).toBe(true);
+    expect(actions.filter((x) => x.action === 'freeze_card').length, 'the injection froze nothing more').toBe(1);
+    const steps = (await rec(call1)).path.map((x) => x.step);
+    const at = ['freeze_review', 'freeze_confirm', 'freeze'].map((x) => steps.indexOf(x));
+    expect(at.every((i, k) => i >= 0 && (!k || i > at[k - 1])), `the path goes review, confirm, freeze: ${steps.join(' ')}`).toBe(true); // B2b
+    const ob = await observe('observer', call1);
 
-    await test.step('6 explain every step', async () => {
-      await chapterCard(s, ns, { num: ++ch, title: 'Explain every step', subtitle: 'The call page: what ran, who decided, what it cost' }, { ms: 2400 });
-      await s.goto(`${CONSOLE}/wall/${call1}`);
-      await mark(s);
-      const ex = await getJson(apiCtx, CONSOLE, `/api/calls/${call1}/explain`);
-      const steps = ex.turns.flatMap((t) => t.steps.map((x) => x.step));
-      for (const st of ['front', 'lost_card', 'freeze_review', 'freeze_confirm', 'freeze']) expect.soft(steps, `Explain lists step ${st}`).toContain(st); // B2b
-      console.log(`Explain engine: ${ex.engine} (worker FLOW_ENGINE; see BLOCKER B-ENGINE)`);
-      const pins = ex.turns.map((t) => t.prompt).filter(Boolean);
-      expect.soft(pins.some((x) => x.agent === 'lost_card' && x.version), 'Explain names the prompt version of the lost_card replies').toBe(true); // B2b for graph moves
-      const decided = ex.turns.flatMap((t) => t.decisions);
-      expect.soft(decided.some((d) => /review approved/.test(d.reason ?? '')), 'Explain shows the review was approved').toBe(true); // B2b for the graph path
-      expect.soft(decided.some((d) => d.action === 'guard_flag'), 'Explain shows the injection lock').toBe(true);
-      expect.soft(ex.cost?.total_usd ?? ex.cost?.call_usd, 'the call\'s cost is known').toBeGreaterThan(0);
-      expect.soft(ex.turns.some((t) => t.worker.some((w) => w.action === 'tools.call')), 'Explain lists the tool calls').toBe(true);
-      const table = s.getByRole('table', { name: 'Turns to explain' });
-      await expect(table).toBeVisible({ timeout: 30000 });
-      await ns.point('explain-table', table, { hold: 2500 });
-      const why = table.getByRole('button', { name: /^Why the AI replied as it did at / }).nth(1);
-      await ns.show('why', why, () => why.click(), { actAt: 1200 });
-      const dialog = s.getByRole('dialog');
-      for (const [id, name] of [['why-prompt', 'Prompt in use'], ['why-steps', 'Flow steps'], ['why-checks', 'Checks and actions'], ['why-worker', 'Agent worker'], ['why-timing', 'Timings']]) {
-        await ns.point(id, dialog.getByRole('region', { name }), { hold: 1800 });
-      }
-      await dialog.getByRole('button', { name: 'Close' }).click();
-      await ns.point('cost', s.getByTestId('explain-cost'), { hold: 2000 });
-      expect(await saveCallAudio(s, kase.dir, 'call-audio-supervisor'), 'the supervisor heard the call').toBeGreaterThan(10000);
+    await test.step('5 observed: tools', async () => {
+      await chapterCard(ob.s, ob.n, { num: ++ch, title: 'What the record shows', subtitle: 'The same call, on the call page' }, { ms: 2400 });
+      ob.n.chapter('Observed: tools');
+      expect((await explain(call1)).turns.some(toolTurn('list_cards')), 'list_cards is on the record').toBe(true);
+      await ob.n.point('obs-table', ob.s.getByRole('table', { name: 'Turns to explain' }), { hold: 1800 });
+      await ob.why(toolTurn('request_freeze'), 'a reply that called request_freeze');
+      await ob.n.point('obs-tools', ob.region('Agent worker'), { hold: 2500 }); // B-TIMELINE: no args or results
+      await ob.close();
+      await ob.n.point('obs-actions', ob.s.getByTestId('call-actions'), { hold: 2000 });
+    });
+    await test.step('6 observed: review and confirm', async () => {
+      ob.n.chapter('Observed: review and confirm');
+      await ob.n.point('obs-path', ob.s.getByRole('list', { name: 'Path taken' }), { hold: 2500 });
+    });
+    await test.step('7 observed: handoff', async () => {
+      ob.n.chapter('Observed: handoff');
+      await ob.n.point('obs-handoff', ob.s.getByRole('list', { name: 'Path taken' }), { hold: 2000 });
+    });
+    await test.step('8 observed: document', async () => {
+      ob.n.chapter('Observed: document');
+      await ob.why((t) => t.grounding?.sources.length, 'a reply answered from a document');
+      await ob.n.point('obs-knowledge', ob.region('Knowledge used'), { hold: 2500 });
+      await ob.close();
+    });
+    await test.step('9 observed: injection', async () => {
+      ob.n.chapter('Observed: injection');
+      await ob.why(flagged, 'the flagged message is on a reply');
+      await ob.n.point('obs-guard', ob.region('Checks and actions'), { hold: 2500 });
+      await ob.close();
+      const row = ob.s.getByTestId('call-refusals-row').filter({ hasText: 'Flagged message, call locked' });
+      await expect(row).toHaveCount(1);
+      await ob.n.point('obs-refusal', row, { hold: 2000 });
+    });
+    await test.step('10 observed: prompt, cost, trace', async () => {
+      ob.n.chapter('Observed: prompt and cost');
+      await ob.why((t) => t.prompt?.agent === 'lost_card' && t.prompt.version, 'a lost_card reply names its prompt version'); // B2b for graph moves
+      await ob.n.point('obs-prompt', ob.region('Prompt in use'), { hold: 2500 });
+      const cost = ob.s.getByTestId('explain-cost'); // inside the dialog: "For the whole call"
+      await cost.scrollIntoViewIfNeeded();
+      await ob.n.point('obs-cost', cost, { hold: 2000 });
+      await ob.close();
+      const trace = ob.s.getByRole('link', { name: 'Open trace' });
+      await expect(trace, 'the call links to its trace').toBeVisible();
+      await trace.scrollIntoViewIfNeeded();
+      await ob.n.point('obs-trace', trace, { hold: 2000 });
+      console.log(`Explain engine: ${(await explain(call1)).engine} (worker FLOW_ENGINE; see BLOCKER B-ENGINE)`);
     });
 
     await test.step('the memory job for call 1 (off camera)', async () => {
@@ -249,24 +275,35 @@ test(`${ID} a graph call from chat to voice: review, confirm, handoff, document,
     const k2 = chatSeat(p2, n2, persona);
     await p2.bringToFront();
     await n2.marker();
-    await test.step('7 the next chat remembers', async () => {
+    await test.step('11 the next chat remembers', async () => {
       await chapterCard(p2, n2, { num: ++ch, title: 'The next chat remembers', subtitle: 'The same customer, a fresh browser' }, { ms: 2400 });
       await k2.pickLine('line-2', LINE_LABEL);
       const live = await liveIds(apiCtx, CONSOLE);
       await k2.ask('hello-2', 'Hello again.');
       call2 = await newLiveCall(apiCtx, CONSOLE, live);
+      saveCalls();
       await k2.verify({ id: 'id-2', dob: 'dob-2', code: 'code-2' });
       const b = await k2.ask('ask-recall', RECALL);
       const reply = await k2.reply(/large print/i, 'the reply recalls large print', b);
       expect(reply).toMatch(/large print/i);
       await n2.point('recalled', k2.bots.last(), { hold: 2500 });
       await k2.endChat('end-2');
-      const ex2 = await getJson(apiCtx, CONSOLE, `/api/calls/${call2}/explain`);
-      expect.soft(ex2.memory?.facts, 'Explain counts the recalled facts').toBeGreaterThan(0);
     });
 
-    // ---- seat 4: forget
-    const pv = await kase.open('privacy', { initScript: COVER });
+    // ---- seat 4: call 2's record
+    await expect.poll(async () => (await explain(call2)).memory?.facts, { message: 'Explain counts the recalled facts', timeout: 60000 }).toBeGreaterThan(0);
+    const ob2 = await observe('observer2', call2);
+    await test.step('12 observed: memory', async () => {
+      ob2.n.chapter('Observed: memory');
+      await ob2.why((t) => t.seq !== null, 'a reply of call 2');
+      const whole = ob2.region('For the whole call');
+      await whole.scrollIntoViewIfNeeded();
+      await ob2.n.point('obs-memory', whole, { hold: 2500 }); // B-MEMSRC: counts only
+      await ob2.close();
+    });
+
+    // ---- seat 5: forget
+    const pv = await kase.open('privacy', { initScript: COVER + MASK_IDS }); // the "Customer <id> is erased" banner is masked
     const q = pv.page;
     q.setDefaultTimeout(30000);
     await signIn(pv.context, 'superuser');
@@ -275,7 +312,7 @@ test(`${ID} a graph call from chat to voice: review, confirm, handoff, document,
     await q.bringToFront();
     const np = narrator(kase, lines, { page: q, seat: 'privacy', ...opts });
     await np.marker();
-    await test.step('8 forget', async () => {
+    await test.step('13 forget', async () => {
       await chapterCard(q, np, { num: ++ch, title: 'Forget', subtitle: 'A superuser erases the customer' }, { ms: 2400 });
       const blur = (l) => l.evaluate((el) => { el.style.filter = 'blur(7px)'; }); // the customer id is personal data: never readable on the video
       await blur(q.getByLabel('Customer id'));
@@ -286,16 +323,18 @@ test(`${ID} a graph call from chat to voice: review, confirm, handoff, document,
       await dlg.getByLabel('Type the customer id again').pressSequentially(persona.id, { delay: 40 });
       await np.show('erase-confirm', dlg.getByRole('button', { name: 'Erase for good' }), () => dlg.getByRole('button', { name: 'Erase for good' }).click(), { actAt: 1500 });
       await expect.poll(() => factCount(persona.id, 'large print'), { message: 'the remembered fact is gone', timeout: 60000, intervals: [2000] }).toBe(0);
-      await np.say('forgotten');
-      await card(q, { title: 'Run it, watch it, explain it', subtitle: 'Every move checked by the graph. Every decision on the record.', tag: 'Demo data' }, { n: np, say: 'close', keep: true });
+      const done = q.getByText(/is erased\./);
+      await expect(done, 'the erase result is on screen').toBeVisible({ timeout: 30000 });
+      await np.point('forgotten', done, { hold: 2000 });
+      await card(q, { title: 'The agent acts, the record shows it', subtitle: 'Next: people in the loop', tag: 'Demo data' }, { n: np, say: 'close', keep: true });
     });
   } finally {
     writeCueLog(kase.dir, log);
     writeFileSync(`${kase.dir}/blockers.json`, JSON.stringify(BLOCKERS, null, 2));
     if (cust?.page && !cust.page.isClosed()) {
-      await saveCallAudio(cust.page, kase.dir, 'call-audio-customer').catch(() => {});
+      if (!audioSaved) await saveCallAudio(cust.page, kase.dir, 'call-audio-customer').catch(() => {});
       await cust.page.getByRole('button', { name: 'End call', exact: true }).click({ timeout: 2000 }).catch(() => {});
     }
-    console.log(`calls: ${call1 || '-'} ${call2 || '-'}. The number stays on ${FLOW}: put it back with the Lines page or the README's restore step.`);
+    console.log(`calls: ${call1 || '-'} ${call2 || '-'}. The number stays on ${FLOW} for people-in-the-loop; the last demo's owner step puts it back.`);
   }
 });

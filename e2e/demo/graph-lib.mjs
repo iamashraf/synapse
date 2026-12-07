@@ -1,4 +1,4 @@
-// Shared by the two LangGraph demos (build-it-by-voice, run-and-explain-it): the demo flow document, the phone number it is pointed at,
+// Shared by the two LangGraph demos (build-a-graph-flow, ai-agent-handles-a-call): the demo flow document, the phone number it is pointed at,
 // the customer chat seat (lifted from the retired it-remembers-you), the memory store reads (counts and ids only, never text), and page masks.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';

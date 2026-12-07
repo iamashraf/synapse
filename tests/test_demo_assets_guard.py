@@ -133,5 +133,5 @@ def test_demo_player_goes_stale_when_a_guide_changes(tmp_path):
     for mp4 in (ROOT / "demos").glob("*/*-demo.mp4"):
         (demos / mp4.parent.name / mp4.name).symlink_to(mp4)
     assert player_stale(tmp_path) == []
-    (demos / "run-and-explain-it" / "GUIDE.md").write_text("changed\n")
+    (demos / "ai-agent-handles-a-call" / "GUIDE.md").write_text("changed\n")
     assert any("stale" in p for p in player_stale(tmp_path))

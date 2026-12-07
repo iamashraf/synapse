@@ -6,11 +6,11 @@ Two demos of Synapse, an AI voice and chat contact centre for a sample bank, bui
 
 ### A. Builder
 
-An admin finishes a call flow, publishes it and points a line at it: [Build it by voice](build-it-by-voice/GUIDE.md).
+An admin finishes a call flow, publishes it and points a line at it: [Build it by voice](build-a-graph-flow/GUIDE.md).
 
 ### B. Calls at run time
 
-A customer chats, then calls; a person approves and takes over; the call is explained: [Run and explain it](run-and-explain-it/GUIDE.md).
+A customer chats, then calls; a person approves and takes over; the call is explained: [Run and explain it](ai-agent-handles-a-call/GUIDE.md).
 
 ## Demos
 
@@ -18,8 +18,8 @@ Run them in this order: the second uses the flow the first publishes.
 
 | Demo | Do it by hand | Storyboard, status and blockers |
 |---|---|---|
-| Build it by voice | [GUIDE](build-it-by-voice/GUIDE.md) | [README](build-it-by-voice/README.md) |
-| Run and explain it | [GUIDE](run-and-explain-it/GUIDE.md) | [README](run-and-explain-it/README.md) |
+| Build it by voice | [GUIDE](build-a-graph-flow/GUIDE.md) | [README](build-a-graph-flow/README.md) |
+| Run and explain it | [GUIDE](ai-agent-handles-a-call/GUIDE.md) | [README](ai-agent-handles-a-call/README.md) |
 
 ## Before you start
 

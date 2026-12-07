@@ -4,7 +4,7 @@ You chat, move to a voice call, approve a freeze as a supervisor, and read how t
 
 ## Before you start
 
-- Do [build-it-by-voice](../build-it-by-voice/GUIDE.md) first.
+- Do [build-a-graph-flow](../build-a-graph-flow/GUIDE.md) first.
 - Logins: supervisor and superuser from `secrets/demo-roster.md`. Fay Demo's values are in `.secrets/demo/seed-callers.env`.
 - Customer page http://help.localhost:8901/, console http://127.0.0.1:8900/.
 - This freezes Fay Demo's debit card for good.

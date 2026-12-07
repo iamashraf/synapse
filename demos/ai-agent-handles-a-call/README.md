@@ -2,7 +2,7 @@
 
 > Status: not recorded, no live dry run. The graph engine is not wired into calls yet (B2b), and four gaps remain after it.
 
-A customer runs the graph flow from [build-it-by-voice](../build-it-by-voice/README.md): chat, then a voice call. A person approves the card freeze while the graph waits. A supervisor takes the call over and explains it, a later chat remembers the customer, and erasing removes that memory.
+A customer runs the graph flow from [build-a-graph-flow](../build-a-graph-flow/README.md): chat, then a voice call. A person approves the card freeze while the graph waits. A supervisor takes the call over and explains it, a later chat remembers the customer, and erasing removes that memory.
 
 ## Seats
 
@@ -66,7 +66,7 @@ Works today on any engine:
 
 ## State needed
 
-- `build-it-by-voice` ran first: "Lost or stolen card" runs `demo_graph_flow`, and `$DEMO_OUT/graph-demo-line.json` exists.
+- `build-a-graph-flow` ran first: "Lost or stolen card" runs `demo_graph_flow`, and `$DEMO_OUT/graph-demo-line.json` exists.
 - No live call. Fay Demo's debit card is active.
 - Memory recall needs `strong_verified` (`memory/app.py:246-252`). The chat check (ID, date of birth, one-time code) gives it, hence Fay Demo. A voice match counts as strong only with `SYNAPSE_VOICE_AS_STRONG=1`.
 - Fay Demo holds no large print fact and was not erased in the last hour. An erase fences memory writes for 1 hour.
@@ -86,7 +86,7 @@ From the default set of `scripts/demo_caller_wavs.sh`, which now also writes `br
 ## Owner steps
 
 1. Redeploy after B2b with `FLOW_EXEC=graph` on the console and call-state. Explain's "Flow engine" label reads the agent's `FLOW_ENGINE` (compose default `direct`), not `FLOW_EXEC` (B-ENGINE).
-1. Run `build-it-by-voice`.
+1. Run `build-a-graph-flow`.
 2. Run this demo.
 3. Put "Lost or stolen card" back on the Lines page from `$DEMO_OUT/graph-demo-line.json`.
 4. Erase C2006 and reseed ([reseed](../reseed-demo-callers.md)). A take leaves the debit card frozen.
@@ -120,13 +120,13 @@ Book $0.10 per run for retries. Local profile (`SYNAPSE_MODEL_PROFILE=local`): e
 ## Reproduce
 
 ```sh
-export DEMO_OUT=$HOME/synapse-run/demo-out D=$HOME/synapse-run/demo-out/run-and-explain-it
+export DEMO_OUT=$HOME/synapse-run/demo-out D=$HOME/synapse-run/demo-out/ai-agent-handles-a-call
 PKI_DIR=<main repo>/.pki/live/agent-client scripts/demo_caller_wavs.sh $DEMO_OUT/wav-voice
-scripts/demo_narration.sh run-and-explain-it
+scripts/demo_narration.sh ai-agent-handles-a-call
 cd e2e && DEMO_CONFIRM=1 DEMO_CALLERS=<main repo>/.secrets/demo/seed-callers.env DEMO_ROSTER=<main repo>/secrets/demo-roster.md \
-  DEMO_STACK_DIR=<main repo>/results/stack perl -e 'alarm 1800; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/run-and-explain-it.spec.mjs
+  DEMO_STACK_DIR=<main repo>/results/stack perl -e 'alarm 1800; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/ai-agent-handles-a-call.spec.mjs
 cd .. && node scripts/check_demo_gaps.mjs $D
-node scripts/demo_narrated_mux.mjs $D demos/run-and-explain-it/run-and-explain-it-demo.mp4 \
+node scripts/demo_narrated_mux.mjs $D demos/ai-agent-handles-a-call/ai-agent-handles-a-call-demo.mp4 \
   --seat customer=$D/customer.webm,$D/call-audio-customer.webm --seat supervisor=$D/supervisor.webm,$D/call-audio-supervisor.webm \
   --seat customer2=$D/customer2.webm --seat privacy=$D/privacy.webm
 python3 scripts/check_demo_assets.py

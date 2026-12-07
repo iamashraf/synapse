@@ -1,4 +1,4 @@
-// Demo run-and-explain-it: one customer runs the graph flow demo_graph_flow (built in build-it-by-voice) from chat into a voice call, a person
+// Demo ai-agent-handles-a-call: one customer runs the graph flow demo_graph_flow (built in build-a-graph-flow) from chat into a voice call, a person
 // approves the freeze while the graph waits, the call hands off to general_line, a document answer is cited, an injection locks the call, a
 // supervisor takes it over, and the Explain view shows every step and who decided it. A second chat recalls the first; erasing the customer
 // removes what was remembered. Live only. Refuses without DEMO_CONFIRM=1.
@@ -6,7 +6,7 @@
 // Listen in for the rest of the call, Take over, Explain), customer2 (the second chat), privacy (superuser: erase).
 // The customer page stays open, off camera, while the supervisor seat plays: its WAVs drive the rest of call 1, heard through Listen in.
 // Lines marked B2b need the graph engine wired into call-state (feat/tr-graphwire). A BLOCKER is a gap no field can show yet: it is
-// written to <case dir>/blockers.json at the end of every run, never narrated. See demos/run-and-explain-it/README.md, "Dependencies and blockers".
+// written to <case dir>/blockers.json at the end of every run, never narrated. See demos/ai-agent-handles-a-call/README.md, "Dependencies and blockers".
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { request } from '@playwright/test';
 import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS, pickOption } from './lib.mjs';
@@ -18,7 +18,7 @@ import { MASK_IDS, RELABEL } from './cx-voice.mjs';
 import { getJson, liveIds, newLiveCall } from './sv-lib.mjs';
 import { FLOW, LINE, LINE_LABEL, CALLERS, COVER, BLUR_CODE, BIGGER, personaFrom, chatSeat, fenceLifts, factCount, memAudit, jobQueued, loadBinding } from './graph-lib.mjs';
 
-const ID = 'run-and-explain-it';
+const ID = 'ai-agent-handles-a-call';
 const PERSONA = process.env.DEMO_PERSONA ?? 'Fay Demo';
 const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/wav-voice`;
 const WAV_NAMES = ['freeze', 'yes-freeze', 'braille', 'trick'];
@@ -55,8 +55,8 @@ test(`${ID} a graph call from chat to voice: review, confirm, handoff, document,
   await signIn(apiCtx, 'supervisor');
   expect(await liveIds(apiCtx, CONSOLE), 'no live call on the stack').toEqual([]);
   const lineNow = (await getJson(apiCtx, CONSOLE, '/api/lines')).items.find((l) => l.id === LINE);
-  expect(lineNow?.flow, `${LINE_LABEL} runs ${FLOW} (run build-it-by-voice first)`).toBe(FLOW);
-  expect(loadBinding(), 'build-it-by-voice recorded where the number pointed before, so it can be put back').toBeTruthy();
+  expect(lineNow?.flow, `${LINE_LABEL} runs ${FLOW} (run build-a-graph-flow first)`).toBe(FLOW);
+  expect(loadBinding(), 'build-a-graph-flow recorded where the number pointed before, so it can be put back').toBeTruthy();
 
   let call1 = '', call2 = '', ch = 0, cust, sup, yesPlayed, yesAt = 0;
   const rec = (id) => getJson(apiCtx, CONSOLE, `/api/calls/${id}`);

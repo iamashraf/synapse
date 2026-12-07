@@ -25,4 +25,4 @@ You finish a call flow in the editor, publish it and point a phone number at it.
 
 ## Reset
 
-After [run-and-explain-it](../run-and-explain-it/GUIDE.md), set "Lost or stolen card" back to the flow and version you noted. The flow versions stay.
+After [ai-agent-handles-a-call](../ai-agent-handles-a-call/GUIDE.md), set "Lost or stolen card" back to the flow and version you noted. The flow versions stay.

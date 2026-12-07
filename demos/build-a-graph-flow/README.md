@@ -2,7 +2,7 @@
 
 > Status: not recorded, no live dry run. Only the editor chapters are written (`DEMO_EDITOR_ONLY=1`). The voice build is blocked (A-STORE, A-SCHEMA2).
 
-An admin finishes a call flow with agents, tools and typed state (values the flow remembers during one call). The save compiles it into a LangGraph graph. The admin publishes it and points "Lost or stolen card" at it, ready for [run-and-explain-it](../run-and-explain-it/README.md).
+An admin finishes a call flow with agents, tools and typed state (values the flow remembers during one call). The save compiles it into a LangGraph graph. The admin publishes it and points "Lost or stolen card" at it, ready for [ai-agent-handles-a-call](../ai-agent-handles-a-call/README.md).
 
 Without `DEMO_EDITOR_ONLY=1` the spec stops at the start and names the two blockers. The voice chapter exists as `voiceChapter` in the spec and nothing calls it.
 
@@ -57,7 +57,7 @@ None. The voice chapter would need a builder WAV, `add-frozen`, which does not e
 
 ## Owner steps
 
-1. Run this before `run-and-explain-it`.
+1. Run this before `ai-agent-handles-a-call`.
 2. After both: put the number back (see cleanup).
 
 ## State it changes and cleanup
@@ -84,19 +84,19 @@ None: there is no call. The owner's login is blurred on screen.
 ## Reproduce
 
 ```sh
-export DEMO_OUT=$HOME/synapse-run/demo-out D=$HOME/synapse-run/demo-out/build-it-by-voice
-scripts/demo_narration.sh build-it-by-voice
+export DEMO_OUT=$HOME/synapse-run/demo-out D=$HOME/synapse-run/demo-out/build-a-graph-flow
+scripts/demo_narration.sh build-a-graph-flow
 cd e2e && DEMO_CONFIRM=1 DEMO_EDITOR_ONLY=1 DEMO_FLOWS_DIR=<main repo>/flows DEMO_ROSTER=<main repo>/secrets/demo-roster.md \
-  perl -e 'alarm 900; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/build-it-by-voice.spec.mjs
+  perl -e 'alarm 900; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/build-a-graph-flow.spec.mjs
 cd .. && node scripts/check_demo_gaps.mjs $D
-node scripts/demo_narrated_mux.mjs $D demos/build-it-by-voice/build-it-by-voice-demo.mp4
+node scripts/demo_narrated_mux.mjs $D demos/build-a-graph-flow/build-a-graph-flow-demo.mp4
 python3 scripts/check_demo_assets.py
 ```
 
 ## Before recording
 
 - Rehearse once. No locator here has run against a live console.
-- The two demos pick the document differently. This one wants "braille" in the title. `run-and-explain-it` wants a cited id starting `braille-statements`.
+- The two demos pick the document differently. This one wants "braille" in the title. `ai-agent-handles-a-call` wants a cited id starting `braille-statements`.
 - If the server rewrites a saved graph, each take adds one more seed version. Harmless.
 
 ## Takes

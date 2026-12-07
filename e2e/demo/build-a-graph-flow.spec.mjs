@@ -1,8 +1,8 @@
-// Demo build-it-by-voice: an admin finishes the graph flow demo_graph_flow in the editor (agents, tools, review, call step, a typed state key
-// and a set), saves it so it is compiled, sees the graph picture, publishes it and points "Lost or stolen card" at it. run-and-explain-it runs it.
+// Demo build-a-graph-flow: an admin finishes the graph flow demo_graph_flow in the editor (agents, tools, review, call step, a typed state key
+// and a set), saves it so it is compiled, sees the graph picture, publishes it and points "Lost or stolen card" at it. ai-agent-handles-a-call runs it.
 // The voice half is not possible yet (voiceChapter below), so the spec refuses unless DEMO_EDITOR_ONLY=1 asks for the editor chapters alone.
-// Seat: one admin (demo-admin-sup). Live only. Refuses without DEMO_CONFIRM=1. The number is NOT put back: run-and-explain-it needs it.
-// See demos/build-it-by-voice/README.md, "Dependencies and blockers".
+// Seat: one admin (demo-admin-sup). Live only. Refuses without DEMO_CONFIRM=1. The number is NOT put back: ai-agent-handles-a-call needs it.
+// See demos/build-a-graph-flow/README.md, "Dependencies and blockers".
 import { isDeepStrictEqual } from 'node:util';
 import { test, expect, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { card, chapterCard } from './cards.mjs';
@@ -13,7 +13,7 @@ import { adminApi, docRow } from './kb-lib.mjs';
 import { builderChat } from './console-voice.mjs';
 import { DOC, FLOW, LINE, LINE_LABEL, seed, saveBinding, loadBinding } from './graph-lib.mjs';
 
-const ID = 'build-it-by-voice';
+const ID = 'build-a-graph-flow';
 
 // BLOCKED: A-STORE, A-SCHEMA2. Not called. The builder drafts Studio flows (another store than this editor) and knows schema 1 only.
 // Ready for when both close: the same edit the editor chapters make, spoken.
@@ -184,6 +184,6 @@ test(`${ID} agents, tools and typed state: compile, graph picture, publish, poin
     await card(page, { title: 'Designed, checked, published', subtitle: 'Next: run it and explain it', tag: 'Demo data' }, { n, say: 'close', keep: true });
   } finally {
     n.write();
-    if (moved) console.log(`${LINE_LABEL} now runs ${FLOW}. After run-and-explain-it, put it back on the Lines page: ${orig.flow} ${orig.version} (also in $DEMO_OUT/graph-demo-line.json).`);
+    if (moved) console.log(`${LINE_LABEL} now runs ${FLOW}. After ai-agent-handles-a-call, put it back on the Lines page: ${orig.flow} ${orig.version} (also in $DEMO_OUT/graph-demo-line.json).`);
   }
 });

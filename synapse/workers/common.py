@@ -22,7 +22,7 @@ from synapse.errlog import warn_limited
 from synapse.evals.client import MODEL
 from synapse.tracing import emit_span
 from synapse.usage import UsageLedger
-from synapse.tls.clients import agent_transport, select_agent
+from synapse.tls.clients import async_transport
 from synapse.providers.factory import make_async_sdk
 from synapse.providers.registry import span_tags
 from synapse import otel
@@ -362,7 +362,7 @@ class CallStateClient:
             base_url=base_url,
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
             event_hooks={"request": [_trace_headers, _timer_start, _spend(evidence)], "response": [_timer(evidence), _fence(self)]},
-            transport=transport or agent_transport(base_url, agent),
+            transport=transport or async_transport(base_url),
             timeout=5.0,
         )
 
@@ -373,7 +373,6 @@ class CallStateClient:
 
     def set_agent(self, label: str) -> None:
         self._http.headers[AGENT_HEADER] = label
-        select_agent(self._http._transport, label)
 
     def set_model(self, model: str | None) -> None:
         """The model id the agents run on, reported with every call-state request (X-Synapse-Model): call-state labels the
@@ -764,14 +763,13 @@ class MemoryClient:
             base_url=base_url,
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
             event_hooks={"request": [_trace_headers, _timer_start], "response": [_timer(evidence), _fence(self)]},
-            transport=transport or agent_transport(base_url, agent), timeout=10.0)
+            transport=transport or async_transport(base_url), timeout=10.0)
 
     async def aclose(self):
         await self._http.aclose()
 
     def set_agent(self, label: str) -> None:
         self._http.headers[AGENT_HEADER] = label
-        select_agent(self._http._transport, label)
 
     def _sid_header(self):
         return {"X-Caller-Sid": sid} if (sid := self._sid()) else {}

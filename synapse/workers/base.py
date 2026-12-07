@@ -23,7 +23,6 @@ from synapse.errlog import task_failed, warn_limited
 from synapse.callmemory import CallMemory
 from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
-from synapse.tls.clients import retarget_tts
 from synapse.providers.factory import CALLER_SECTION
 from synapse.guard import mask_display, screen
 from synapse.interventions import COACH_NOTES, handback_note
@@ -691,8 +690,6 @@ class SynapseAgent(Agent):
                 c.set_agent(self.label)
         if deps.client is not None and hasattr(deps.client, "set_model"):
             deps.client.set_model(getattr(getattr(self.session, "llm", None), "model", None))
-        if (tts := getattr(self.session, "tts", None)) is not None and os.environ.get("TTS_URL"):
-            retarget_tts(tts, os.environ["TTS_URL"], self.label)
         if job := get_job_context(required=False):
             job.proc.userdata["synapse_agent"] = self.label
         if self._resumed:

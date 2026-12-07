@@ -123,11 +123,10 @@ def test_overlay_gives_each_server_its_own_folders_read_only():
                 assert v.endswith(":ro") and (f"/live/{OWNER.get(name, name)}-" in v or f"/live/{EXTRA_OWNER.get(name)}-" in v), (name, v)
 
 
-def test_per_agent_identity_folders_are_mounted_read_only():
-    from synapse.pki.spec import AGENT_IDENTITIES
-    vols = services(OVERLAY)["agent"]["volumes"]
-    for n in AGENT_IDENTITIES:
-        assert f"${{SYNAPSE_PKI_DIR:-../.pki}}/live/{n}-client:/run/synapse/tls/clients/{n}:ro" in vols
+def test_the_worker_mounts_only_its_one_client_identity():
+    a = services(OVERLAY)["agent"]
+    assert [v for v in a["volumes"] if "/live/" in v] == ["${SYNAPSE_PKI_DIR:-../.pki}/live/agent-client:/run/synapse/tls/client:ro"]
+    assert not [k for k in a["environment"] if k.startswith("SYNAPSE_AGENT_")]
 
 
 def test_every_wired_client_has_a_client_folder_and_an_https_callstate_url():

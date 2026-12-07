@@ -29,7 +29,7 @@ from synapse.knowledge.passages import DOMAIN_TAGS
 from synapse.knowledge.settings import RetrievalSettings
 from synapse.knowledge.escalation import AttachedPassage, KnowledgeAttachment, offer_trigger, regulated_topic
 from synapse.knowledge.quote import Formatted
-from synapse.tls.clients import agent_transport, select_agent
+from synapse.tls.clients import async_transport
 from synapse.tracing import AGENT_HEADER
 from synapse.workers import lines, pace
 from synapse.workers.escalation_lines import escalation_line
@@ -79,14 +79,13 @@ class KnowledgeClient:
         self._http = httpx.AsyncClient(
             base_url=base_url,
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
-            event_hooks={"request": [_trace_headers, sid_header]}, transport=transport or agent_transport(base_url, agent), timeout=TIMEOUT)
+            event_hooks={"request": [_trace_headers, sid_header]}, transport=transport or async_transport(base_url), timeout=TIMEOUT)
 
     async def aclose(self) -> None:
         await self._http.aclose()
 
     def set_agent(self, label: str) -> None:
         self._http.headers[AGENT_HEADER] = label
-        select_agent(self._http._transport, label)
 
     async def record(self, r: dict) -> None:
         """Post one answer record. Never raises: a record that cannot be stored is logged and the reply is unharmed.

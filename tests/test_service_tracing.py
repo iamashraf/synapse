@@ -359,7 +359,7 @@ def test_only_the_label_code_names_the_agent_header():
     from pathlib import Path
     root = Path(__file__).resolve().parents[1] / "synapse"
     named = {p.relative_to(root).as_posix() for p in root.rglob("*.py") if "x-synapse-agent" in (t := p.read_text().lower()) or "agent_header" in t}
-    # callstate/app.py and policy/agent_identity.py only say in a comment that the header is never read (the certificate is)
+    # call-state reads it for one purpose: the identity check of the agent a worker request claims (policy/agent_identity.py)
     assert named == {"tracing.py", "memory/app.py", "memory/extract.py", "workers/common.py", "workers/knowledge.py", "control/client.py",
                      "callstate/app.py", "policy/agent_identity.py"}
     memory = (root / "memory/app.py").read_text()

@@ -238,8 +238,9 @@ class World:
         `worker_token` (read server-side: the browser never sees it)."""
         call = self.browser.post("/calls").json()
         call["worker_token"] = self.cs.state.calls[call["call_id"]]["worker_token"]
+        call["agent"] = "front_door"  # the agent the worker acts as (X-Synapse-Agent); call-state refuses any other
         r = self.worker.post(f"/calls/{call['call_id']}/caller_joined", json={"sid": SID},  # verify needs a recorded participant
-                             headers={"Authorization": f"Bearer {call['worker_token']}"})
+                             headers={"Authorization": f"Bearer {call['worker_token']}", "X-Synapse-Agent": call["agent"]})
         assert r.status_code == 200, r.text
         r = self.browser.post(f"/calls/{call['call_id']}/verify", headers={"X-Keypad-Token": call["keypad_token"]},
                               json={"customer_id": "C1001", "pin": PIN, "card_last4": "1111"})
@@ -250,14 +251,15 @@ class World:
         """The worker's handoff, then its join: the flow position moves front -> lost_card."""
         h = {"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": SID}
         cid = call["call_id"]
-        assert self.worker.post(f"/calls/{cid}/handoff", json={"to": "lost_card"}, headers=h).status_code == 200
-        r = self.worker.post(f"/calls/{cid}/joined", json={"agent": "lost_card"}, headers=h)
+        assert self.worker.post(f"/calls/{cid}/handoff", json={"to": "lost_card"}, headers={**h, "X-Synapse-Agent": call["agent"]}).status_code == 200
+        call["agent"] = "lost_card"  # the incoming agent joins
+        r = self.worker.post(f"/calls/{cid}/joined", json={"agent": "lost_card"}, headers={**h, "X-Synapse-Agent": call["agent"]})
         assert r.status_code == 200, r.text
 
     def transcript(self, call, who, text):
         call["seq"] = call.get("seq", -1) + 1  # call-state's W1 body needs `seq` (routes.md says {who, text}: see the mismatch log)
         return self.worker.post(f"/calls/{call['call_id']}/transcript", json={"who": who, "text": text, "seq": call["seq"]},
-                                headers={"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": SID})
+                                headers={"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": SID, "X-Synapse-Agent": call["agent"]})
 
     def poll(self):
         """One poll of call-state's event feed by the gateway's hub (the lifespan poller does not run in tests)."""

@@ -79,7 +79,7 @@ def stack(tmp_path, monkeypatch):
                 return c.request(method, f"https://127.0.0.1:{port}{path}", extensions={"sni_hostname": "callstate"}, **kw)
         page = {"Host": f"call.localhost:{bport}", "Origin": f"https://call.localhost:{bport}"}
         cid = call("POST", bport, "/calls", None, headers=page).json()["call_id"]
-        worker = {"Authorization": f"Bearer {app.state.calls[cid]['worker_token']}", "X-Caller-Sid": "PA_first"}
+        worker = {"Authorization": f"Bearer {app.state.calls[cid]['worker_token']}", "X-Caller-Sid": "PA_first", "X-Synapse-Agent": "front_door"}
         assert call("POST", iport, f"/calls/{cid}/caller_joined", "agent-client", json={"sid": "PA_first"}, headers=worker).status_code == 200
         def speak():  # the feed's first read starts at the newest row, so the lines are said once the observer reads it
             for seq, who, text in ((1, "caller", "I am furious, my card is gone"), (2, "agent", "I have frozen the card for you.")):

@@ -118,9 +118,10 @@ def test_acting_agent_and_prompt_pin_ride_on_worker_rows(tmp_path):
     call = mk(page(app))
     assert verify(page(app), call).status_code == 200
     cid, h = call["call_id"], worker(call)
-    assert c.post(f"/calls/{cid}/handoff", json={"to": "lost_card"}, headers=h).status_code == 200
-    assert c.post(f"/calls/{cid}/joined", json={"agent": "lost_card"}, headers=h).status_code == 200
-    assert c.post(f"/calls/{cid}/action/list_cards", json={}, headers=h).status_code == 200
+    fd, lc = {**h, "X-Synapse-Agent": "front_door"}, {**h, "X-Synapse-Agent": "lost_card"}  # the agent each request acts as
+    assert c.post(f"/calls/{cid}/handoff", json={"to": "lost_card"}, headers=fd).status_code == 200
+    assert c.post(f"/calls/{cid}/joined", json={"agent": "lost_card"}, headers=lc).status_code == 200
+    assert c.post(f"/calls/{cid}/action/list_cards", json={}, headers=lc).status_code == 200
     got = rows(tmp_path / "audit.jsonl")
     joined = [x for x in got if x["action"] == "joined" and x["outcome"] == "allowed"][0]
     pin = registry.prompt_pin("lost_card")

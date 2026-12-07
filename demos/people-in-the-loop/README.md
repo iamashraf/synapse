@@ -1,6 +1,6 @@
 # People in the loop
 
-> Status: not recorded, no live dry run. The graph engine is not wired into calls yet (B2b), and gaps remain after it (see below).
+> Status: not recorded, no live dry run. The graph wiring (B2b) is not merged, and gaps remain after it (see below).
 
 Shows where a person steps into an AI call. The flow design puts a person on the replacement order and none on the freeze. Also: approving a paused action, taking an offered call, and supervising it. Each act ends on the record: call page, Explain, queue and Audit log.
 
@@ -56,26 +56,27 @@ Not shown: Rules or Scored routing, transfer, after-hours, editing the card, a h
 
 ## Dependencies and blockers
 
-B2b is the graph wiring on `feat/tr-graphwire`. Today `callstate/app.py` does not import `graphhost`.
+B2b is the graph wiring on `feat/tr-graphwire`. It is unmerged. `FLOW_EXEC=graph` needs the Postgres overlay (deploy commit `d44067ee3`).
 
 | Step | Needs |
 |---|---|
-| 1 Record names the flow; pause at `order_review`; hold line | B2b |
-| 2, 3 `rejected` and `approved` resume the graph | B2b |
-| 4 Freeze confirm and handoff to `general_line` | B2b |
-| 5, 10 `handoff_human` and escalate steps on graph calls | B2b |
-| 11 Hand back resumes the graph | B2b and B-TAKEOVER |
-| 11 Take over | BLOCKER B-TAKEOVER: no flow position or thread handling (`staff_escalation.py`) |
+| 1 Record names the flow; pause at `order_review`; hold line | B2b (`1eafe00ef`) |
+| 2, 3 `rejected` and `approved` resume the graph | B2b (`1eafe00ef`) |
+| 2, 3 The order waits for a person | B2b (`359c30c69`, `deploy/review-rules.json`) |
+| 4 Freeze confirm and handoff to `general_line` | B2b (`1eafe00ef`) |
+| 4 Who decided, prompt and tool per node, in Explain's API | B2b (`359c30c69`, `CallExplain.graph`) |
+| 5, 10 `handoff_human` and escalate steps on graph calls | B2b (`1eafe00ef`) |
+| 11 Take over holds the graph; hand back goes on in the same thread | B2b (`359c30c69`, `tests/test_callstate_graph_hitl.py`) |
 | 2, 3 Reviewer gives a reason | BLOCKER B-FEEDBACK: the decision has no text field |
-| Gate a dispute with a review | BLOCKER B-DISPUTE: no model tool opens one |
-| Gate forget-me with a review | BLOCKER B-FORGET: no catalogue action to review |
+| Gate a dispute with a review | BLOCKER B-DISPUTE: no model tool opens one, and `open_dispute` now refuses |
+| Gate forget-me with a review | BLOCKER B-FORGET: no catalogue action to review. The caller's recorded yes is a confirm |
 | 5 Case opened, reference said to the caller | FOLLOWUP lane (`followUpCaseOpened`) |
 | Staff work the case and record the outcome | FOLLOWUP lane (`followUpStaffWorksCase`) |
 | A later verified call hears the status | FOLLOWUP lane (`followUpCallerHearsStatus`) |
-| 3 Review result in Explain | BLOCKER B-REVIEW-ROW: `review_decide` is not in `EXPLAIN_ACTIONS` |
-| 3, 12 Who decided, per call | BLOCKER B-WHO: Explain has no actor. Call-state's `review_decide` rows are not on /audit. The console's `approval.*` and `agent.*` rows are, with the actor but no call id |
+| 3 Review result on screen in Explain | BLOCKER B-REVIEW-ROW: `review_decide` is not in `EXPLAIN_ACTIONS`, and no screen renders the graph rows |
+| 3, 12 Who decided, on screen per call | BLOCKER B-WHO: the "Why" dialog names nobody. The console's `approval.*` and `agent.*` audit rows name the actor but no call id |
 | 7, 12 Offer and missed offer on the console | BLOCKER B-OFFER-AUDIT: only call-state's `escalation.move` rows and trace spans |
-| Engine shown as graph | BLOCKER B-ENGINE |
+| Engine shown on screen | BLOCKER B-ENGINE |
 
 The spec writes the blockers to `<case dir>/blockers.json` and never narrates them. The three FOLLOWUP functions are not called.
 
@@ -117,6 +118,8 @@ Estimate, not measured: about $0.04 per run (claude-haiku-5-5, about $0.0005 per
 | voice call, 1 turn before the person | 2 + 3 + 3 |
 
 Nothing is spent while a person holds the call. Local profile: every role is Ollama, $0.
+
+The spec books $0.08 with `spend_gate.py` before its first page load and refuses if the gate does. Ledger: `$DEMO_SPEND_LEDGER`, else `~/notes/synapse/sdd/reports/demo-spend.md`.
 
 ## Reproduce
 

@@ -49,18 +49,19 @@ A section or span with no data is skipped, not narrated. It is listed under `mis
 
 ## Dependencies and blockers
 
-B2b is the graph wiring on `feat/tr-graphwire`.
+B2b is the graph wiring on `feat/tr-graphwire`. It is unmerged. `FLOW_EXEC=graph` needs the Postgres overlay (deploy commit `d44067ee3`).
 
 | Step | Needs |
 |---|---|
 | Call 1 file | `ai-agent-handles-a-call` writes `$DEMO_OUT/graph-demo-calls.json` (`{call1, call2}`). Run it first |
-| 1 Two flows on the path | B2b |
-| 2 Graph steps, prompt per graph move | B2b |
-| 3 `flow.node` spans | B2b. Without it the direct engine's `flow.transition` is shown |
-| Engine shown as graph | BLOCKER B-ENGINE |
-| The review decision, who approved, who took over, in Explain | BLOCKER B-WHO. The Audit log names the approver by review id only |
-| Tool arguments, results, latency of bank tools | BLOCKER B-TIMELINE. `tool.call` spans with latency exist for connector tools only |
-| Prompt approver and time per step | BLOCKER B-PROMPT-NODE |
+| 1 Two flows on the path | B2b (`1eafe00ef`) |
+| 2 Graph steps, prompt per graph move | B2b (`1eafe00ef`) |
+| 2 Engine proof, who approved, prompt, agent, tool and duration per node, in Explain's API | B2b (`359c30c69`, `CallExplain.graph`) |
+| 3 `flow.node` spans | B2b (`359c30c69`). Without it the direct engine's `flow.transition` is shown |
+| Engine shown on screen | BLOCKER B-ENGINE |
+| The approver on screen in Explain | BLOCKER B-WHO. No screen renders the graph rows. The Audit log names the approver by review id only |
+| Tool arguments, results, cost per node, latency of bank tools on screen | BLOCKER B-TIMELINE. `tool.call` spans with latency exist for connector tools only |
+| Prompt approver and time per step | BLOCKER B-APPROVER |
 | Source of a memory | BLOCKER B-MEMSRC |
 | Audit log by call | BLOCKER B-AUDIT-ID: no call column or filter, no action rows, Verify chain checks the tool chain only |
 | Operator telemetry screen | BLOCKER B-OPTEL |
@@ -68,8 +69,9 @@ B2b is the graph wiring on `feat/tr-graphwire`.
 
 ## State needed
 
-- Call 1 has ended. Its memory job and post-call review have run.
+- Call 1 has ended. Its memory job has run. No post-call review is expected: the reviewer prompt is only a candidate (`no_prompt`). The gap is listed under `missing`.
 - A backup taken after call 1 (`results/backups`).
+- Suspected bug: `scripts/backup.sh` verifies the `callstate-audit` volume root, while call-state writes to its `callstate/` subfolder, so its check may pass with 0 rows. The spec checks the same folder and fails unless the row count is above 0.
 - `jq` and `perl` on the host. The main checkout's `.venv` and `.secrets/audit/callstate`.
 - Langfuse is up. The console runs with the demo overlay (tool chain for Verify chain).
 
@@ -99,7 +101,7 @@ No audio is captured.
 
 ## Model spend
 
-$0. The demo makes no call, chat or model request. Console, Langfuse and audit reads are free. This is the same on the local profile.
+$0. The demo makes no call, chat or model request. Console, Langfuse and audit reads are free. This is the same on the local profile. Nothing is booked in the spend ledger.
 
 ## Reproduce
 

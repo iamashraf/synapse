@@ -1,6 +1,6 @@
 # AI agent handles a call
 
-> Status: not recorded, no live dry run. The graph engine is not wired into calls yet (B2b), and some gaps remain after it.
+> Status: not recorded, no live dry run. The graph wiring (B2b) is not merged, and some gaps remain after it.
 
 Demo 2 of 4. The AI agent alone runs the graph flow from [build-a-graph-flow](../build-a-graph-flow/README.md): chat, then a LiveKit voice call. An observer then reads each capability off the record. A later chat remembers the customer, and erasing removes that memory.
 
@@ -43,23 +43,26 @@ The replacement order needs a person; the freeze does not. The spec approves the
 
 ## Dependencies and blockers
 
-B2b is the graph wiring on `feat/tr-graphwire`. Today `callstate/app.py` does not import `graphhost`.
+B2b is the graph wiring on `feat/tr-graphwire`. It is unmerged. `FLOW_EXEC=graph` needs the Postgres overlay (deploy commit `d44067ee3`).
 
 | Step | Needs | Evidence |
 |---|---|---|
-| 1 Record names the flow and `step_type` | B2b | `graphhost` not imported by `callstate/app.py` |
-| 2, 3 Review pause and resume on the decision | B2b | same |
-| 3 Confirm pause and resume, set `frozen` | B2b | same |
-| 3 Call step starts `general_line` on a new thread | B2b | No code starts the next flow's thread or carries anything |
-| 2 Chat to voice keeps the graph position | B2b | `voice-leg app.py:3300-3340` keeps the call id, no graph handling |
-| 5-10 Explain and the path list graph moves | B2b | No graph steps recorded |
-| 11 Memory recall and extraction for graph calls | B2b | No memory code in the graph path |
-| 10 Engine shown as graph | BLOCKER B-ENGINE | `explain_api.py` `CallExplain.engine` is `direct` or `langgraph`, read from the worker audit. Nothing reports a call-state graph run |
-| 5 Input and output per step | BLOCKER B-TIMELINE | Tool spans carry name, kind and outcome (`connector_tools.py:170`, `flow_engine.py:201`). `NodeRecord` (`graphhost.py:146-169`: agent, tool, `duration_ms`, cost always None) has no reader |
-| 12 Source call of a memory | BLOCKER B-MEMSRC | Explain shows counts only (`calls_api.py:127` `MemoryCounts`) |
-| 3, 9 The approval and who gave it | BLOCKER B-WHO | `review_decide` is not in `EXPLAIN_ACTIONS`. Explain `Decision` has no person (`explain_api.py:57-64`; `callstate/explain.py:4,18` drops staff ids). `hitl_reviews.decided_by` (`hitl.py:31`) never reaches Explain |
-| 10 Prompt version per graph step | BLOCKER B-PROMPT-NODE | `NodeRecord` has no prompt version (`graphhost.py:146-160`). Explain's prompt pin (agent, version, sha) comes from decision rows and has no approver or time; those are on `GET /api/prompts` (`prompts_api.py:185-191`) |
-| Review opens | Works on the machine path | Opens when the worker requests `order_replacement_card` and the flow has a review step for it (`app.py:2885`, `review_rules.py:66-74`). The graph builds review as an interrupt (`flow_graph.py:197-205`); nothing resumes it yet (B2b) |
+| 1 Record names the flow and `step_type` | B2b | `1eafe00ef`: call-state hosts the graph |
+| 2, 3 Review pause and resume, confirm, set `frozen` | B2b | `1eafe00ef`, `022d7bc34` |
+| 3 Call step starts `general_line` on a new thread | B2b | `1eafe00ef` (`graphexec._hop`) |
+| 2 Chat to voice keeps the graph position | B2b | The call id and its thread stay. Not tested |
+| 5-10 Explain and the path list graph moves | B2b | `359c30c69` |
+| 10 Engine proof in Explain's API | B2b | `359c30c69`: `CallExplain.graph` |
+| 3 Who approved, in Explain's API | B2b | `359c30c69`: `by.kind` `staff`, `by.who` on `order_review` |
+| 10 Prompt version per graph node | B2b | `359c30c69`: `prompt.prompt_version` |
+| 5 Per step: agent, tool, duration | B2b | `359c30c69`. `tool` is set on action steps only |
+| 11 Memory recall and extraction for graph calls | B2b | The branch changes no memory code. Not tested |
+| 10 Engine shown on a screen | BLOCKER B-ENGINE | No console screen renders the graph rows. "Flow engine" is `direct` or `langgraph`, from the worker audit |
+| 3 The approver on screen | BLOCKER B-WHO | The "Why" dialog has no review row and renders no graph rows |
+| 5 Tool arguments, results, cost per node | BLOCKER B-TIMELINE | `graphhost.NodeRecord`: cost is not known to the graph, and it holds no arguments or results |
+| 10 Who approved the prompt, and when | BLOCKER B-APPROVER | `GraphPrompt` holds ids and hashes only |
+| 12 Source call of a memory | BLOCKER B-MEMSRC | Explain shows counts only (`calls_api.py` `MemoryCounts`) |
+| Replacement order waits for a person | B2b | `359c30c69`: `deploy/review-rules.json`. The flow's own 120 s review timeout still applies |
 | The flow is publishable and on the number | Deploy flag `FLOW_EXEC=graph` | `synapse/flow/gate.py` |
 
 A gap with no field to check is written to `<case dir>/blockers.json` on every run and never narrated. Memory is still written after a locked or taken-over call (`workers/common.py:883-893`, `memory/app.py:359-372`), so chapter 11 does not depend on chapter 4.
@@ -81,7 +84,7 @@ From the default set of `scripts/demo_caller_wavs.sh`: `replace` ("Please order 
 
 ## Owner steps
 
-1. Redeploy after B2b with `FLOW_EXEC=graph` on the console and call-state. Explain's "Flow engine" label reads the agent's `FLOW_ENGINE` (compose default `direct`), not `FLOW_EXEC` (B-ENGINE).
+1. Merge B2b and redeploy with the Postgres overlay (`FLOW_EXEC=graph` on call-state, console and studio). Explain's "Flow engine" label still reads the agent's `FLOW_ENGINE` (B-ENGINE).
 1. Run `build-a-graph-flow`.
 1. Run this demo, then demos 3 and 4. The number stays on `demo_graph_flow`.
 1. After the last demo, put "Lost or stolen card" back on the Lines page from `$DEMO_OUT/graph-demo-line.json`.
@@ -109,9 +112,11 @@ About $0.03 per full run on the Anthropic profile (claude-haiku-5-5, `synapse/us
 | Voice and chat agent, call 1 | about 16 | $0.008 |
 | Observers (guard, sentiment, quality), about 8 caller turns | about 24 | $0.012 |
 | Call 2 (agent about 5, observers 2 turns) | about 11 | $0.006 |
-| Post-call reviewer, summariser, memory extract, both calls | about 6 | $0.003 |
+| Summariser, memory extract, both calls | about 4 | $0.002 |
 
-The off-camera approval and the observer seats make no model calls. Book $0.10 per run for retries. Local profile (`SYNAPSE_MODEL_PROFILE=local`): every role is Ollama, $0.
+The off-camera approval and the observer seats make no model calls. Book $0.10 per run for retries. The post-call reviewer makes no model call: its prompt is only a candidate (`no_prompt`). Local profile (`SYNAPSE_MODEL_PROFILE=local`): every role is Ollama, $0.
+
+The spec books $0.10 with `spend_gate.py` before its first page load and refuses if the gate does. Ledger: `$DEMO_SPEND_LEDGER`, else `~/notes/synapse/sdd/reports/demo-spend.md`. `DEMO_STOP_BEFORE_YES=1` books $0.03 and stops at the review pause: nothing is approved, ordered or frozen, and the preference is not typed.
 
 ## Reproduce
 

@@ -39,6 +39,8 @@ The spec asserts that the saved version's state and the freeze step's set equal 
 
 ## Dependencies and blockers
 
+B2b is the graph wiring on `feat/tr-graphwire`. It is unmerged. `FLOW_EXEC=graph` needs the Postgres overlay (deploy commit `d44067ee3`).
+
 | Step | Needs | Evidence |
 |---|---|---|
 | Voice build reaches the editor | BLOCKER A-STORE | The builder chat drafts Studio flows, published through the signed bundle. The editor, compile check, graph picture, publish gate and Lines work on the shell registry. `synapse/flow/lines.py:60` (source `studio` vs `shell`). Studio publish never writes `flows/registry.json`; `/flows` lists only that registry (`flows_api.py:560-572`); binding a Studio-only flow is refused `unknown_version` (`flows_api.py:793-805`) |
@@ -48,9 +50,10 @@ The spec asserts that the saved version's state and the freeze step's set equal 
 | Prompt change versioned, gated, reviewed, approved | Not scripted | The console cannot create a prompt (`prompts_api.py`: list, diff, feedback, promote, rollback). The gate runs off-console and spends credit. Promote needs a fresh password, a second admin for a safety-critical version, and stays "pending rollout" until the image is rebuilt |
 | 4 Who approved the active prompt | BLOCKER B-APPROVER | `GET /api/prompts/<agent>` returns `releases` for console releases only, and `approval` for candidates only. The registry's current active versions came from `gate promote` or a seed |
 | 7 Test chat on the graph | B2b | The call record, path and Explain for a graph-hosted call |
-| 7 Prompt per graph node, engine | BLOCKER B-PROMPT-NODE, B-ENGINE | Explain's prompt pin comes from decision rows; "Flow engine" reads the worker's `FLOW_ENGINE`, not `FLOW_EXEC` |
+| 7 Engine proof and prompt per node, in Explain's API | B2b | `359c30c69`: `CallExplain.graph` rows carry node, agent, duration and `prompt.prompt_version` |
+| 7 Engine shown on a screen | BLOCKER B-ENGINE | No console screen renders the graph rows. "Flow engine" is `direct` or `langgraph`, from the worker audit |
 | Design a `follow_up` human step (unrecognised debit case) | FOLLOWUP lane, not built | The editor has no such step type. Design: `lane-followup-brief.md` |
-| 5 Publish | Deploy flag `FLOW_EXEC=graph` (set at the B2b redeploy) | Without it a schema 2 flow is refused with `graph_engine_off` (`synapse/flow/gate.py`) |
+| 5 Publish | Deploy flag `FLOW_EXEC=graph` (Postgres overlay, `d44067ee3`) | Without it a schema 2 flow is refused with `graph_engine_off` (`synapse/flow/gate.py`) |
 
 ## Not scripted: changing a prompt
 
@@ -65,7 +68,7 @@ A person does this in a throwaway worktree. Commands are from the retired prompt
 
 ## State needed
 
-- The live demo stack, its console started with `FLOW_EXEC=graph`.
+- The live demo stack with the Postgres overlay, which sets `FLOW_EXEC=graph`.
 - `general_line` has a published version.
 - An approved document with "braille" in its title.
 - "Lost or stolen card" does not already run `demo_graph_flow`.
@@ -108,6 +111,8 @@ Method: requests times about $0.0005 each on claude-haiku-5-5.
 | Prompt gate (not scripted) | up to 60,000 tokens | $0.01 to $0.03 |
 
 Total per run: about $0.004. On the local profile the test chat is $0 and the builder is refused. Whisper is local.
+
+The spec books $0.004 with `spend_gate.py` before its first page load and refuses if the gate does. Ledger: `$DEMO_SPEND_LEDGER`, else `~/notes/synapse/sdd/reports/demo-spend.md`. `DEMO_STOP_BEFORE_YES=1` stops after chapter 4: a draft is saved, nothing is published, no number moves, no model call, nothing booked.
 
 ## Reproduce
 

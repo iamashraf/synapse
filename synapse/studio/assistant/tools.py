@@ -19,7 +19,7 @@ from synapse.flow import validate as flow_validate
 from synapse.guard import floor
 from synapse.policy.model import Context, Resource, Subject
 from synapse.studio import catalogue, policy_rows
-from synapse.studio.assistant.quoting import unquote_definition
+from synapse.studio.assistant.quoting import TRUNCATED, render_tool_result, unquote_definition
 from synapse.studio.assistant.store import AssistantStore, Session
 from synapse.studio.blocks import flow as flow_block
 from synapse.studio.blocks.common import NAME, VERSION, Strict
@@ -337,7 +337,10 @@ def _flows(ctx: ToolContext, a: _Named) -> dict:
     if body is None:
         raise StoreError("not_found", "flow")
     _, issues = flow_block.check(body, ctx.studio.activeset())
-    return {"body": body, "issues": [{"code": i.code, "path": i.path, "message": i.message} for i in issues]}
+    out = {"body": body, "issues": [{"code": i.code, "path": i.path, "message": i.message} for i in issues]}
+    if render_tool_result("flows.read", out).endswith(TRUNCATED):  # a cut body proposed back would drop its tail steps
+        raise StoreError("limit", "flow too large to read whole")
+    return out
 
 
 def _bindings(ctx: ToolContext, a: _Empty) -> dict:

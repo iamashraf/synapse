@@ -107,3 +107,13 @@ def test_the_catalogue_shows_a_schema2_example_that_passes_the_draft_check(env):
     assert service.DRAFT_CHECKS["flow"](json.loads(json.dumps(ex)), builtin_activeset()) == []
     p = env.staging.propose(env.ctx(), "flow", ex["flow"], None, ex)
     assert p.status == "staged" and p.diff["walk"]["issues"] == [] and p.diff["walk"]["edges"] == p.diff["walk"]["edges_covered"]
+
+
+def test_flows_read_refuses_a_body_it_cannot_show_whole(env):
+    """The tool result is cut at 12 KiB; a cut body proposed back would drop its tail, so the read is refused instead."""
+    steps = {f"s{i}": {"type": "agent", "agent": "general_help", "tools": [], "max_turns": 200, "timeout_s": 1800,
+                       "goal": "help the caller with the one card question they ask about today " * 2,
+                       "on": {"timeout": "bye", "max_turns": f"s{i + 1}", "handoff_human": "person"}} for i in range(37)}
+    steps |= {"s37": {"type": "escalate", "queue": "general"}, "person": {"type": "escalate", "queue": "general"}, "bye": {"type": "end"}}
+    env.store.create_draft("flow", "big_line", {"schema": 1, "flow": "big_line", "start": "s0", "steps": steps}, actor="alice")
+    assert call_tool(env.ctx(), "flows.read", {"name": "big_line"}).code == "limit"

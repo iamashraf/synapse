@@ -67,7 +67,7 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
   const agentSaid = async (id, re, from, what, timeout = 90000) => expect.poll(async () => re.test((await rec(id)).transcript.slice(from).filter((x) => x.who === 'agent').map((x) => x.text).join(' ')), { message: what, timeout, intervals: [1500] }).toBe(true);
   const tlen = async (id) => (await rec(id)).transcript.length;
   const explain = (id) => getJson(apiCtx, CONSOLE, `/api/calls/${id}/explain`);
-  const saveCalls = () => writeFileSync(`${ARTIFACTS}/graph-demo-calls.json`, JSON.stringify({ call1, call2 }));
+  const saveCalls = () => stopBeforeYes() || writeFileSync(`${ARTIFACTS}/graph-demo-calls.json`, JSON.stringify({ call1, call2 }));
   const post = async (path, data) => {
     const r = await api.post(`${CONSOLE}${path}`, { data, headers: { 'x-csrf-token': csrf, origin: new URL(CONSOLE).origin } });
     expect(r.ok(), `POST ${path}: ${r.status()}`).toBe(true);

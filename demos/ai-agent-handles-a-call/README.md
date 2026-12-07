@@ -116,7 +116,7 @@ About $0.03 per full run on the Anthropic profile (claude-haiku-5-5, `synapse/us
 
 The off-camera approval and the observer seats make no model calls. Book $0.10 per run for retries. The post-call reviewer makes no model call: its prompt is only a candidate (`no_prompt`). Local profile (`SYNAPSE_MODEL_PROFILE=local`): every role is Ollama, $0.
 
-The spec books $0.10 with `spend_gate.py` before its first page load and refuses if the gate does. Ledger: `$DEMO_SPEND_LEDGER`, else `~/notes/synapse/sdd/reports/demo-spend.md`. `DEMO_STOP_BEFORE_YES=1` books $0.03 and stops at the review pause: nothing is approved, ordered or frozen, and the preference is not typed.
+The spec books $0.10 with `spend_gate.py` before its first page load and refuses if the gate does. Ledger: `$DEMO_SPEND_LEDGER`, else `~/notes/synapse/sdd/reports/demo-spend.md`. `DEMO_STOP_BEFORE_YES=1` books $0.03 and stops at the review pause: nothing is approved, ordered or frozen, and the preference is not typed. A rehearsal does not write `graph-demo-calls.json`, so it does not feed demo 4.
 
 ## Reproduce
 

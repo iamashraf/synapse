@@ -898,7 +898,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                dob_pepper: str | None = None, memory_delete: Callable[[str], int] | None = None,
                guard_profile: GuardProfile = RUNTIME_GUARD, wall_clock: Callable[[], float] = time.time,
                otp_sender: CodeSender | None = None, studio_snapshot: "StudioSnapshot | None" = None,
-               score_sink: ScoreSink | None = None) -> FastAPI:
+               score_sink: ScoreSink | None = None,
+               store_backend: str | None = None) -> FastAPI:
     lk_key = os.environ.get("LIVEKIT_API_KEY")  # the key id: config, not a credential
     lk_secret = (lk := secret_from_env("LIVEKIT_API_SECRET", required=False)) and lk.reveal()
     if not lk_key or not lk_secret:
@@ -1117,7 +1118,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return JSONResponse({"detail": "forbidden"}, status_code=403)
         return await call_next(request)
 
-    store = Store(state_db or os.environ.get("STATE_DB", "results/state.db"))
+    store = Store(state_db or os.environ.get("STATE_DB", "results/state.db"), store_backend)
     flow_exec = os.environ.get("FLOW_EXEC")
     if flow_exec == "graph" and store.backend != "postgres":
         store.close()

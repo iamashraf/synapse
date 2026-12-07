@@ -114,7 +114,8 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
     audit_path = audit_dir / f"{scenario.id}-{secrets.token_hex(4)}.jsonl"
     os.close(os.open(audit_path, os.O_CREAT | os.O_WRONLY, 0o600))
     app = create_app(dispatcher=NoDispatch(), audit_path=str(audit_path),
-                     state_db=str(audit_path.with_suffix(".db")))
+                     state_db=str(audit_path.with_suffix(".db")),
+                     store_backend="sqlite")  # a throwaway bank per call, never the service's Postgres
     transport = httpx.ASGITransport(app=app)
     http = httpx.AsyncClient(transport=transport, base_url=BASE, headers={"Origin": BASE})
     csc = session = None

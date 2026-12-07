@@ -15,3 +15,4 @@
 }
 /* break-word, not anywhere: a word breaks only when it is longer than the column, so "replacement" stays whole at 360 px (the table scrolls instead). */
 .flows-clamp .untrusted { white-space: normal; overflow-wrap: break-word; }
+.flows-studio-intro { margin: 0; padding: var(--s-2) var(--s-4); }

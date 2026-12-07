@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { addFixtureLayer, apiQuery, request, arrayOf, bool, droppedOf, field, isApiError, nullable, num, object, optional, rowsOf, str, type Endpoint, type JsonValue, type Parser } from '@/api';
+import { addFixtureLayer, apiQuery, request, arrayOf, bool, field, isApiError, nullable, num, object, optional, str, studioBlocks, studioSummaryFields, type Endpoint, type StudioSummary, type JsonValue, type Parser } from '@/api';
 
 /** The studio's object kinds (synapse/studio/store.py KINDS). */
 export const KINDS = ['tool', 'guardrail', 'policy', 'template', 'agent', 'flow', 'binding'] as const;
@@ -12,18 +12,6 @@ const json: Parser<JsonValue> = (value) => value as JsonValue;
 /** The masker may null a field it will not pass: read text loosely. */
 const text = optional(str);
 
-const pointer = object({ version: str, sha256: str });
-const summaryFields = {
-  kind: str,
-  name: str,
-  draftRev: field('draft_rev', nullable(num)),
-  latest: nullable(object({ version: str, state: str })),
-  test: nullable(pointer),
-  live: nullable(object({ version: str, sha256: str, disabled: bool, regate: bool })),
-  gate: nullable(str),
-};
-const summary = object(summaryFields);
-const listOf = object({ items: rowsOf(summary), dropped: field('items', droppedOf(summary)), next: nullable(str) });
 const issue = object({ code: text, path: text, message: text });
 const version = object({
   version: str, sha256: str, state: str, parent: optional(str),
@@ -36,7 +24,7 @@ const draft = object({
   rev: num, updatedBy: field('updated_by', str), updatedAt: field('updated_at', str),
   lastValidation: field('last_validation', optional(object({ ok: bool, issues: arrayOf(issue) }))),
 });
-const detail = object({ ...summaryFields, draft: nullable(draft), versions: object({ items: arrayOf(version), next: nullable(str) }) });
+const detail = object({ ...studioSummaryFields, draft: nullable(draft), versions: object({ items: arrayOf(version), next: nullable(str) }) });
 const gate = object({
   version: str, status: str, at: str,
   report: object({ checks: arrayOf(object({ id: str, ok: bool })), modelEval: field('model_eval', str) }),
@@ -56,7 +44,7 @@ const history = object({
 const impact = object({ agent: str, flows: arrayOf(object({ name: str, version: str, state: str })) });
 const kill = object({ on: bool, reasonCode: field('reason_code', text) });
 
-export type Summary = ReturnType<typeof summary>;
+export type Summary = StudioSummary;
 export type Detail = ReturnType<typeof detail>;
 export type Version = ReturnType<typeof version>;
 export type Gate = ReturnType<typeof gate>;
@@ -74,7 +62,7 @@ const PAGE = 'limit=100';
 
 /** Every key starts with "studio", so one refresh finds them all. */
 export const studioEndpoints = {
-  blocks: ep<'/api/studio/blocks', never, ReturnType<typeof listOf>>('studioBlocks', 'GET', '/api/studio/blocks', listOf, PAGE),
+  blocks: studioBlocks,
   block: ep<typeof B, never, Detail>('studioBlock', 'GET', B, detail, PAGE),
   draftTest: ep<`${typeof B}/draft/test`, never, DraftTest>('studioDraftTest', 'POST', `${B}/draft/test`, draftTest),
   publish: ep<`${typeof B}/publish`, never, Version>('studioPublish', 'POST', `${B}/publish`, version),

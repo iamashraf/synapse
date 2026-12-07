@@ -21,7 +21,7 @@ TABLE = {
                       "tools.transition", "retrieval.read", "sim.run", "studio.chat", "studio.read", "studio.build",
                       "studio.promote", "studio.disable", "studio.stepup"},
     "superuser": {"flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
-                  "users.read", "users.create", "users.disable", "audit.read", "erasure.run", "sim.run"},
+                  "users.read", "users.create", "users.disable", "audit.read", "erasure.run", "sim.run", "studio.read"},
 }
 for _role in ("supervisor", "flow_designer", "admin", "superuser"):
     TABLE[_role] = TABLE[_role] | {"insights.read"}

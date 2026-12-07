@@ -32,7 +32,7 @@ def decide(s, action, **kw):
 
 
 YES = {
-    "studio.read": {"admin", "studio_designer", "supervisor", "auditor", "operator", "engineer"},
+    "studio.read": {"admin", "superuser", "studio_designer", "supervisor", "auditor", "operator", "engineer"},
     "studio.draft": {"admin", "studio_designer"}, "studio.submit": {"admin", "studio_designer"},
     "studio.approve": {"admin"}, "studio.reject": {"admin", "supervisor", "studio_designer"},
     "studio.activate": {"admin", "studio_designer"},

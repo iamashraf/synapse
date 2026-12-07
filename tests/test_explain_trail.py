@@ -24,7 +24,7 @@ def test_a_bank_read_names_the_rule_that_allowed_or_refused_it(env):
 
 def test_a_connector_gate_names_its_rule(tmp_path, monkeypatch):
     h = on_flow(tmp_path, monkeypatch)
-    assert gate(h) == {"ok": True}
+    assert gate(h)["ok"] is True  # the grant also names the verified caller for a customer_data connector
     call(h)["flow"]["pos"]["step"] = "freeze_confirm"
     assert gate(h) == {"refused": "not in step"}
     allowed, refused = [r for r in h.audit() if r["action"] == "tool.connector_call"]

@@ -222,6 +222,31 @@ class StudioSnapshot:
         off = idx.bundle.disabled if idx is not None else frozenset()
         return frozenset(n for n, a in pinned.items() if f"agent/{n}/{a.get('version')}" in off)
 
+    def call_target(self, flow: str):
+        """A call step's target as flow.store.call_targets resolves it, studio first: None when the studio has no active
+        version of `flow` (the caller then asks flows/); ("studio", None) when it has one that cannot serve (dropped,
+        disabled, an agent it locks is not active), so the step takes its error edge and never falls back to flows/;
+        else ("studio", (version, sha256, doc, pin)) with the part's studio pin."""
+        idx = self.index
+        if idx is None or self.kill:
+            return None
+        vb = idx.bundle
+        version = next((r.split("/")[2] for r in vb.manifest.active if r.startswith(f"flow/{flow}/") and r.count("/") == 2), None)
+        if version is None:
+            return None
+        entry = vb.flows.get((flow, version))
+        if entry is None or f"flow/{flow}/{version}" in vb.disabled:
+            return ("studio", None)
+        try:
+            agents = pin_agents(entry.locks, vb.activeset)
+            doc = loader.load_text(json.dumps(entry.document), fmt="json")
+        except (PinError, KeyError, ValueError):
+            return ("studio", None)
+        if any(f"agent/{n}/{a['version']}" in vb.disabled for n, a in agents.items()):
+            return ("studio", None)
+        pin = {"seq": vb.manifest.seq, "version_sha": entry.sha256, "binding_version": None, **({"agents": agents} if agents else {})}
+        return ("studio", (version, loader.sha256(doc), doc, pin))
+
     def line_for_number(self, number: str) -> str | None:
         idx = self.index
         return idx.numbers.get(lines.norm(number)) if idx is not None and not self.kill else None

@@ -439,6 +439,44 @@ def test_a_call_step_whose_target_cannot_start_takes_its_error_edge(env, monkeyp
     assert part(c, call)["lg"]["hops"] == []
 
 
+def hop_with_studio(boot, clk, monkeypatch, target):
+    c = boot()
+    monkeypatch.setattr(c.app.state.studio, "call_target", target, raising=False)
+    call = new(c)
+    to_lost_card(c, call)
+    c.post(url(call, "/action/request_freeze?flow=true"), json={"card": "card-1"}, headers=w(call))
+    event(c, call, "no")
+    clk.t += 4000
+    pos(c, call)  # the lazy expiry takes `timeout`; its `when` route picks the call step
+    return c, call
+
+
+def test_a_call_step_resolves_a_studio_target_first_as_the_editors_do(env, monkeypatch):
+    """flow.store.call_targets' order: the studio's active flow, then flows/. The hop pins that studio version and its agents."""
+    boot, clk, _ = env
+    seen = []
+
+    def studio_target(flow):
+        seen.append(flow)
+        if flow != "graph_target":
+            return None
+        _, _, doc = c0.app.state.flows.active("graph_target")
+        from synapse.flow import loader
+        return ("studio", ("v900", loader.sha256(doc), doc, {"seq": 7, "version_sha": "s" * 64, "binding_version": None}))
+    c0 = boot()
+    c, call = hop_with_studio(boot, clk, monkeypatch, studio_target)
+    p = part(c, call)
+    assert "graph_target" in seen and (p["name"], p["version"]) == ("graph_target", "v900")
+    assert p["studio"] == {"seq": 7, "version_sha": "s" * 64, "binding_version": None}
+
+
+def test_a_damaged_studio_target_takes_the_error_edge_never_the_flows_copy(env, monkeypatch):
+    boot, clk, _ = env
+    c, call = hop_with_studio(boot, clk, monkeypatch, lambda flow: ("studio", None) if flow == "graph_target" else None)
+    p = pos(c, call)
+    assert (p["flow"], p["step"]) == ("graph_line", "human") and part(c, call)["lg"]["hops"] == []
+
+
 def test_a_thread_whose_first_rows_were_trimmed_is_partial_not_folded_wrong(env):
     """The delta cap (store.DELTA_CAP) can trim a thread's __init__ row: the fold then cannot know
     the reducers, so the rows say partial and carry no state rather than a wrong one."""

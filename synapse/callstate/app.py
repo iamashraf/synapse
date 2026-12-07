@@ -1302,7 +1302,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             log.error("flow graph not compiled at boot: %s", refused.reason)
 
     def graph_host(call_id):
-        return graphexec.Host(call_id, graphexec.PgBinder(store.conn), graphs, flows.active,
+        def hop_target(flow):  # flow.store.call_targets' order: the studio's active flow, then flows/ (no studio pin)
+            found = getattr(studio, "call_target", lambda f: None)(flow)
+            if found is not None:
+                return found[1]
+            return (*active, None) if (active := flows.active(flow)) else None
+        return graphexec.Host(call_id, graphexec.PgBinder(store.conn), graphs, hop_target,
                               lambda agent: prompt_pin(agent, Path(prompts_root or PROMPTS_ROOT)))
 
     def hosting(call_id):

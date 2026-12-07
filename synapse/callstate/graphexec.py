@@ -72,7 +72,7 @@ class Host:
     call_id: str
     binder: PgBinder
     cache: Any  # graphhost.GraphCache(hosted=True)
-    resolve: Callable[[str], tuple[str, str, Any] | None]  # flow id -> (version, sha256, doc) of its active version
+    resolve: Callable[[str], tuple[str, str, Any, dict | None] | None]  # flow id -> (version, sha256, doc, studio pin) of its active version
     pin: Callable[[str], dict | None] = lambda agent: None  # agent -> the prompt pin it runs on (prompts.registry.prompt_pin)
     rows: list = field(default_factory=list)
     spans: list = field(default_factory=list)
@@ -182,7 +182,7 @@ def _can_hop(host: Host, part: dict, step) -> bool:
     found = host.resolve(step.flow)
     if found is None:
         return False
-    _, sha, target = found
+    _, sha, target, _ = found
     here = flowstate_doc(part)
     if any(k not in target.state or target.state[k].type != here.state[k].type for k in step.carry):
         return False
@@ -259,10 +259,14 @@ def _hop(host: Host, part: dict, step, values: dict, now: float, wall: float, au
     from synapse.callstate import flowstate, graphhost as gh
     from synapse.flow import loader, machine
     from synapse.workers.flow_graph import HANDOFF, channel, initial_state
-    version, sha, target = host.resolve(step.flow)  # _can_hop found it in this same move
+    version, sha, target, pin = host.resolve(step.flow)  # _can_hop found it in this same move
     lg = part["lg"]
     hop = {"flow": part["name"], "version": part["version"], "step": part["pos"]["step"], "thread": lg["thread"]}
     part.update(name=step.flow, version=version, sha256=sha, doc=json.loads(loader.canonical(target)))
+    if pin is not None:  # a studio target: its own version and agents, as a studio line pins them at start
+        part["studio"] = pin
+    else:  # a flows/ target: the line's studio pins belonged to the flow that handed off
+        part.pop("studio", None)
     part["lg"] = {"thread": f"{host.call_id}/{len(lg['hops']) + 1}", "hops": [*lg["hops"], hop]}
     part["vars"] = {k: v.default for k, v in target.state.items()} | {k: values[channel(k)] for k in step.carry}
     part.pop("resume", None)  # an escalation's saved position belonged to the flow that handed off

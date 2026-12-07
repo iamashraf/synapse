@@ -85,6 +85,9 @@ def test_a_flow_built_by_chat_is_published_bound_and_loaded_by_call_state(w):
     assert graph_only(r.doc) and graphhost.engine_for(r.doc, "graph") == "graph"
     built = flow_graph.compile_check(r.doc)
     assert built.errors == [] and built.picture
+    kind, (version, sha, doc, pin) = snap.call_target(NAME)  # a call step's target resolves to the same studio version
+    assert (kind, version, sha, doc) == ("studio", v, r.sha256, r.doc) and pin["version_sha"] == r.version_sha
+    assert snap.call_target("no_such_flow") is None  # not a studio flow: call-state then asks flows/
 
 
 def test_call_state_starts_the_chat_flow_on_the_graph_engine(w):

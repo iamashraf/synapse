@@ -2,7 +2,7 @@ import { Fragment, useId, useState, type ReactNode } from 'react';
 import { isApiError } from '@/api';
 import { Banner, Button, Dialog, DialogBody, DialogFooter, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, formatClock, formatVersion, type Column } from '@/ui';
 import { explainMessages as m } from './explainMessages';
-import { useCallExplain, type CallExplain, type Decision, type ExplainTurn, type Observed, type ObserverSummary, type PostCallReview, type WorkerEvent } from './explainQueries';
+import { useCallExplain, type CallExplain, type Decision, type ExplainTurn, type GraphNode, type Observed, type ObserverSummary, type PostCallReview, type WorkerEvent } from './explainQueries';
 
 /** snake_case and kebab-case codes from the server, in plain words: front_door is "Front door". */
 const plain = (code: string): string => {
@@ -244,6 +244,27 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
   );
 }
 
+/** The graph engine's node runs, oldest first: who decided each move, and the prompt version and model a node ran on. */
+function GraphSection({ nodes }: { readonly nodes: readonly GraphNode[] }) {
+  const g = m.graph;
+  const dash = (v: string | null | undefined) => v ?? '-';
+  const columns: Column<GraphNode>[] = [
+    { id: 'time', header: g.columns.time, cell: (n) => <span className="mono">{n.at === null ? m.unknownTime : formatClock(n.at)}</span> },
+    { id: 'node', header: g.columns.node, cell: (n) => <span>{plain(n.step ?? n.node.replace(/__(enter|wait)$/, ''))}{n.event != null && <span className="sm muted"> ({plain(n.event)})</span>}</span> },
+    { id: 'status', header: g.columns.status, cell: (n) => <Pill tone={n.status === 'failed' ? 'warning' : 'verified'}>{g.status[n.status ?? 'done'] ?? plain(n.status ?? 'done')}</Pill> },
+    { id: 'by', header: g.columns.by, cell: (n) => (n.by == null ? '-' : n.by.who == null ? (g.by[n.by.kind] ?? plain(n.by.kind)) : g.byWho(g.by[n.by.kind] ?? plain(n.by.kind), n.by.who)) },
+    { id: 'prompt', header: g.columns.prompt, cell: (n) => <span className="mono">{n.prompt?.promptVersion == null ? dash(n.agent) : `${plain(n.prompt.promptId ?? n.agent ?? '')} ${formatVersion(n.prompt.promptVersion)}`}</span> },
+    { id: 'model', header: g.columns.model, cell: (n) => <span className="mono">{dash(n.model)}</span> },
+    { id: 'took', header: g.columns.took, align: 'end', cell: (n) => <span className="mono">{n.durationMs == null ? '-' : g.ms(n.durationMs)}</span> },
+  ];
+  return (
+    <section className="col" data-testid="explain-graph">
+      <h4 className="sm">{g.title}</h4>
+      <Table label={g.label} columns={columns} rows={nodes} getRowId={(n) => `${String(nodes.indexOf(n))}-${n.node}`} />
+    </section>
+  );
+}
+
 /** Why the AI did what it did, one reply at a time, plus the memory, total cost and flow engine of the whole call. Shown with calls.watch. */
 export function ExplainPanel({ callId, live = false }: { readonly callId: string; readonly live?: boolean }) {
   const q = useCallExplain(callId, live);
@@ -274,6 +295,7 @@ export function ExplainPanel({ callId, live = false }: { readonly callId: string
             {q.data.engine !== undefined && <p className="sm muted" data-testid="explain-engine">{m.engine(m.engines[q.data.engine])}</p>}
             {q.data.observers !== undefined && <ObserversSection observers={q.data.observers} />}
             {q.data.review !== undefined && <ReviewSection review={q.data.review} />}
+            {q.data.graph != null && q.data.graph.length > 0 && <GraphSection nodes={q.data.graph} />}
             {q.data.turns.length === 0 ? (
               <p className="sm muted" data-testid="call-explain-empty">{m.empty}</p>
             ) : (

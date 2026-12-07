@@ -67,6 +67,14 @@ const turn = object({
   timing: nullable(turnTiming),
   observed: optional(arrayOf(observed)),
 });
+/** One node run of the call's flow graph (graph engine only): who decided the move, the prompt version and model it ran on. */
+const graphNode = object({
+  at: nullable(str), node: str, step: optional(nullable(str)), event: optional(nullable(str)), status: optional(literal('done', 'waiting', 'failed')),
+  durationMs: field('duration_ms', optional(nullable(num))), agent: optional(nullable(str)), tool: optional(nullable(str)),
+  model: optional(nullable(str)), cost: optional(nullable(num)),
+  by: optional(nullable(object({ kind: str, who: optional(nullable(str)) }))),
+  prompt: optional(nullable(object({ promptId: field('prompt_id', optional(nullable(str))), promptVersion: field('prompt_version', optional(nullable(str))) }))),
+});
 const roleCost = object({ role: str, costUsd: field('cost_usd', nullable(num)), priced: bool });
 const callExplain = object({
   callId: field('call_id', str),
@@ -77,12 +85,14 @@ const callExplain = object({
   memory: nullable(object({ facts: num, openItems: field('open_items', num) })),
   observers: optional(arrayOf(observerSummary)), // absent: call-state too old to say, so nothing is shown
   review: optional(review),
+  graph: optional(nullable(arrayOf(graphNode))), // absent or null: the call did not run on the graph engine
   cost: nullable(object({ roles: arrayOf(roleCost), totalUsd: field('total_usd', nullable(num)), unpriced: bool })),
 });
 export type CallExplain = ReturnType<typeof callExplain>;
 export type ExplainTurn = CallExplain['turns'][number];
 export type Decision = ExplainTurn['decisions'][number];
 export type WorkerEvent = ExplainTurn['worker'][number];
+export type GraphNode = NonNullable<CallExplain['graph']>[number];
 export type ObserverSummary = NonNullable<CallExplain['observers']>[number];
 export type Observed = NonNullable<ExplainTurn['observed']>[number];
 export type PostCallReview = NonNullable<CallExplain['review']>;

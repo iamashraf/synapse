@@ -193,6 +193,28 @@ describe('explain panel', () => {
     expect(within(await screen.findByRole('dialog')).getByTestId('explain-release').textContent).toBe('Released by adm-ann, approved by adm-bob');
   });
 
+  it('lists the flow graph node runs with who decided, the prompt version and the model', async () => {
+    answer(body({ engine: 'langgraph', graph: [
+      { at: '2026-12-01T10:00:12Z', thread: ID, node: 'lost_card__enter', step: 'lost_card', event: 'handoff', status: 'done', duration_ms: 42,
+        agent: 'lost_card', by: { kind: 'assistant', who: null }, prompt: { prompt_id: 'lost_card', prompt_version: 'v009' }, model: 'claude-x', delta: {}, state: {} },
+      { at: '2026-12-01T10:00:30Z', thread: ID, node: 'review__wait', step: 'review', event: 'approve', status: 'done', by: { kind: 'staff', who: 'ann' }, delta: {}, state: {} },
+    ] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    const table = await screen.findByRole('table', { name: 'Flow graph node runs' });
+    expect(within(table).getByText('Lost card v9')).toBeTruthy();
+    expect(within(table).getByText('claude-x')).toBeTruthy();
+    expect(within(table).getByText('A person (ann)')).toBeTruthy();
+    expect(within(table).getByText('The AI')).toBeTruthy();
+    expect(within(table).getByText('42 ms')).toBeTruthy();
+  });
+
+  it('shows no graph section for a call on the direct engine', async () => {
+    answer(body());
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    expect(screen.queryByTestId('explain-graph')).toBeNull();
+  });
+
   it('warns when call-state could not give the checks, and when cost is unavailable', async () => {
     answer(body({ decisions: 'unavailable', cost: null, memory: null }));
     renderWithProviders(<ExplainPanel callId={ID} />);

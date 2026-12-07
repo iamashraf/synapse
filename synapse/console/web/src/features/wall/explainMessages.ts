@@ -53,6 +53,15 @@ export const explainMessages = {
   workerOutcomes: { success: 'Done', refused: 'Refused', error: 'Failed' },
   engine: (name: string) => `Flow engine: ${name}`,
   engines: { direct: 'Direct', langgraph: 'LangGraph' },
+  graph: {
+    title: 'Flow graph runs',
+    label: 'Flow graph node runs',
+    columns: { time: 'At', node: 'Node', status: 'Status', by: 'Decided by', prompt: 'Prompt', model: 'Model', took: 'Took' },
+    by: { staff: 'A person', clock: 'The clock', caller: 'The caller', escalation: 'The escalation', 'call-state': 'Call-state', assistant: 'The AI' } as Readonly<Record<string, string>>,
+    byWho: (kind: string, who: string) => `${kind} (${who})`,
+    status: { done: 'Done', waiting: 'Waiting', failed: 'Failed' } as Readonly<Record<string, string>>,
+    ms: (n: number) => `${n.toFixed(0)} ms`,
+  },
   released: (by: string, at: string | null, approver: string | null) =>
     `Released by ${by}${at === null ? '' : ` on ${at}`}${approver === null ? '' : `, approved by ${approver}`}`,
   notReleasedHere: 'Not released from the console',
@@ -107,6 +116,7 @@ export const explainMessages = {
     'staff.escalation_end_call': 'A person ended the call',
     'staff.wrapup': 'A person wrapped up the call',
     voice_leg: 'Chat moved to voice',
+    chat_leg: 'Call added a chat',
     feedback: 'Caller rated the call',
   } as Readonly<Record<string, string>>,
   grounding: {

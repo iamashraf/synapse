@@ -52,11 +52,7 @@ All calls run on the graph engine when `FLOW_EXEC=graph`.
 - Decline keeps the agent Ready. A ring that runs out (20 s) sets Not ready. Neither is offered that call again (`escalation/machine.py` R5, R6).
 - With no agent signed in, there is no queue at all (R1). The demo keeps two agents signed in and Away.
 
-## What it does not show
-
-- Rules or Scored routing, transfer between queues, after-hours.
-- Editing the card on Approvals.
-- A human voice. The caller and whisper are synthetic.
+Not shown: Rules or Scored routing, transfer, after-hours, editing the card, a human voice.
 
 ## Dependencies and blockers
 
@@ -77,7 +73,7 @@ B2b is the graph wiring on `feat/tr-graphwire`. Today `callstate/app.py` does no
 | Staff work the case and record the outcome | FOLLOWUP lane (`followUpStaffWorksCase`) |
 | A later verified call hears the status | FOLLOWUP lane (`followUpCallerHearsStatus`) |
 | 3 Review result in Explain | BLOCKER B-REVIEW-ROW: `review_decide` is not in `EXPLAIN_ACTIONS` |
-| 3, 12 Who decided, per call | BLOCKER B-WHO: Explain has no actor. Audit `approval.*` and `agent.*` rows have no call id |
+| 3, 12 Who decided, per call | BLOCKER B-WHO: Explain has no actor. Call-state's `review_decide` rows are not on /audit. The console's `approval.*` and `agent.*` rows are, with the actor but no call id |
 | 7, 12 Offer and missed offer on the console | BLOCKER B-OFFER-AUDIT: only call-state's `escalation.move` rows and trace spans |
 | Engine shown as graph | BLOCKER B-ENGINE |
 
@@ -88,7 +84,7 @@ The spec writes the blockers to `<case dir>/blockers.json` and never narrates th
 - `build-a-graph-flow` ran: Lost or stolen card runs `demo_graph_flow`.
 - `ESCALATION_HUMANS=1`, queue `general` open, ring 20 s, max wait 180 s.
 - No live call, empty queue, no open approval, no agent signed in. Routing is Round robin. The spec checks these.
-- Ana Demo's debit card is active. The caller page is the `STACK_DEMO=1` build.
+- Ana Demo's debit card is active and C2001 has no `card_orders` row. The caller page is the `STACK_DEMO=1` build.
 - WAVs `person.wav` and `sup-whisper.wav`.
 
 ## State it changes and cleanup
@@ -100,8 +96,6 @@ The spec writes the blockers to `<case dir>/blockers.json` and never narrates th
 | Desk presence | Until changed | The spec ends the desks Offline |
 
 `DEMO_STOP_BEFORE_YES=1` stops before each yes. Nothing is ordered or frozen and no reseed is needed.
-
-## Muted audio
 
 No ID is spoken. Listen for card digits and mute them with `--mute A-B`.
 

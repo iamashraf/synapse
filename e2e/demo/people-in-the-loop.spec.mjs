@@ -16,7 +16,7 @@ import { card, chapterCard } from './cards.mjs';
 import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
 import { MASK_IDS, RELABEL } from './cx-voice.mjs';
 import { getJson, liveIds, newLiveCall } from './sv-lib.mjs';
-import { FLOW, LINE, LINE_LABEL, CALLERS, COVER, BLUR_CODE, BIGGER, personaFrom, chatSeat } from './graph-lib.mjs';
+import { FLOW, LINE, LINE_LABEL, CALLERS, BLUR_CODE, BIGGER, personaFrom, chatSeat } from './graph-lib.mjs';
 import { SILENT_MIC, statusButton, setStatus, openDesk, offerValue, closeDesk, quietEndChat, auditRow } from './people-in-the-loop-lib.mjs';
 
 const ID = 'people-in-the-loop';
@@ -111,7 +111,7 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
     expect((await read('/api/lines')).items.find((l) => l.id === LINE)?.flow, `${LINE_LABEL} runs ${FLOW} (run build-a-graph-flow first)`).toBe(FLOW);
 
     // ---- seat customer: up to the review pause
-    cust = await customerPage('customer', COVER + BLUR_CODE);
+    cust = await customerPage('customer', BLUR_CODE);
     const page = cust.page;
     await mark(page);
     const nc = seat(page, 'customer');
@@ -131,12 +131,12 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
       await c.verify({ id: 'id', dob: 'dob', code: 'code', verified: 'verified' });
       await c.ask('ask-order', 'Please order a replacement for my debit card.');
       await stepType(freezeCall, 'review', 'the graph paused at order_review'); // B2b
-      await said(freezeCall, 'agent', HOLD, 0, 'the caller hears the hold line'); // B2b
+      await expect.soft.poll(async () => (await rec(freezeCall)).transcript.some((x) => x.who === 'agent' && HOLD.test(x.text)), { message: 'the caller hears the hold line', timeout: 60000 }).toBe(true); // B2b; unconfirmed in chat
       await nc.point('hold', c.bots.last(), { hold: 2000, pad: 4 });
     });
 
     // ---- seat approver
-    const ap = await staff('approver', 'supervisor', { initScript: COVER + MASK_IDS });
+    const ap = await staff('approver', 'supervisor', { initScript: MASK_IDS });
     const s = ap.page;
     await s.goto(`${CONSOLE}/approvals`);
     await mark(s);
@@ -162,6 +162,10 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
     await test.step('2 reject', async () => {
       await chapterCard(s, na, { num: ++ch, title: 'Reject', subtitle: 'The supervisor\'s screen. The graph is paused.' }, { ms: 2400 });
       await expect(open()).toBeVisible({ timeout: 60000 });
+      const item = (await read('/api/approvals')).approvals.find((a) => a.call_id === freezeCall);
+      expect(item?.tool, 'the reviewed action').toBe('order_replacement_card');
+      expect(item.card, 'the reviewer sees the card').toBeTruthy();
+      await expect(open()).toContainText('Order a replacement card');
       await na.point('review-card', open(), { hold: 1500 });
       await decide('claim', 'reject', 'Reject', 'Rejected. The caller is told nothing was done.');
       await said(freezeCall, 'agent', NOT_APPROVED, 0, 'the caller is told nothing was done'); // B2b: rejected -> lost_card
@@ -195,11 +199,12 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
 
     await test.step('4 the freeze runs at once', async () => {
       await chapterCard(s, na, { num: ++ch, title: 'No person for a freeze', subtitle: 'The flow puts a person only where it is designed.' }, { ms: 2400 });
+      await stepType(freezeCall, 'agent', 'back on lost_card before the freeze'); // else the order confirm would satisfy the next check
       const from = await tlen();
       await type('Now please freeze my debit card.');
       await stepType(freezeCall, 'confirm', 'the freeze goes straight to the caller\'s confirm'); // B2b
       await said(freezeCall, 'agent', /freeze/i, from, 'the freeze read-back');
-      expect((await read('/api/approvals')).approvals.filter((a) => a.state !== 'rejected' && a.state !== 'approved'), 'no review opened for the freeze').toEqual([]);
+      expect((await read('/api/approvals')).approvals.filter((a) => a.call_id === freezeCall), 'no review opened for the freeze').toEqual([]);
       await na.point('freeze-now', transcript(), { hold: 1500 });
       if (!stopBeforeYes()) {
         await type('Yes, freeze it.');
@@ -225,13 +230,13 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
     await noLive();
 
     // ---- the unrecognised debit: Dispute a charge has no tool for it, so the flow hands the caller to a person
-    agent1 = await staff('agent', 'agent', { initScript: COVER + MASK_IDS });
-    agent2 = await staff('second', 'demo-agent-2', { initScript: COVER + MASK_IDS });
+    agent1 = await staff('agent', 'agent', { initScript: MASK_IDS });
+    agent2 = await staff('second', 'demo-agent-2', { initScript: MASK_IDS });
     const d1 = agent1.page, d2 = agent2.page;
     await openDesk(d1, CONSOLE);
     await setStatus(d1, 'Away');
     await openDesk(d2, CONSOLE);
-    const asker = await customerPage('dispute', COVER + BLUR_CODE);
+    const asker = await customerPage('dispute', BLUR_CODE);
     await mark(asker.page);
     await asker.page.bringToFront();
     const nd = seat(asker.page, 'dispute');
@@ -292,8 +297,8 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
     await setStatus(d1, 'Away');
 
     // ---- nobody free: a second chat; the supervisor's queue, then the customer
-    const qs = await staff('queue', 'supervisor', { initScript: COVER + MASK_IDS });
-    waiter = await customerPage('waiting', COVER);
+    const qs = await staff('queue', 'supervisor', { initScript: MASK_IDS });
+    waiter = await customerPage('waiting', '');
     const w = waiter.page;
     const q = qs.page;
     await q.goto(`${CONSOLE}/queue`);
@@ -344,7 +349,7 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
     await closeDesk(d1);
     await d1.goto('about:blank');
     await closeDesk(d2);
-    handler = await staff('handler', 'agent', { initScript: SILENT_MIC + COVER + MASK_IDS });
+    handler = await staff('handler', 'agent', { initScript: SILENT_MIC + MASK_IDS });
     const h = handler.page;
     await openDesk(h, CONSOLE);
     await setStatus(h, 'Away');
@@ -381,7 +386,7 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
     });
 
     // ---- seat supervisor: wall, listen, whisper, take over, hand back, then the record
-    sup = await staff('supervisor', 'supervisor', { initScript: MIXER_INIT + COVER + MASK_IDS });
+    sup = await staff('supervisor', 'supervisor', { initScript: MIXER_INIT + MASK_IDS });
     const v = sup.page;
     await v.goto(`${CONSOLE}/wall`);
     await mark(v);
@@ -402,6 +407,7 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
       await expect(status).toHaveText('You are listening. Nobody can hear you.', { timeout: 30000 });
       const stop = panel.getByRole('button', { name: 'Stop monitoring' });
       await stop.click();
+      await expect(panel.getByRole('button', { name: /^Listen in/ })).toBeVisible({ timeout: 15000 });
       const whisper = panel.getByRole('button', { name: /^Whisper to agent/ });
       await nv.show('whisper', whisper, async () => { await clearPointer(v); await whisper.click(); }, { actAt: 1500 });
       await expect(status).toHaveText('Whisper is open. Your microphone is off until you press Talk.', { timeout: 30000 });
@@ -413,6 +419,7 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
       await pause(v, 1500);
       expect(await caller.evaluate(([a, b]) => !(window.__mix.lastLoud > a && window.__mix.lastLoud < b + 1500), [wh.start, wh.end]), 'the caller did not hear the whisper').toBe(true);
       await stop.click();
+      await expect(panel.getByRole('button', { name: /^Listen in/ })).toBeVisible({ timeout: 15000 });
       const takePanel = v.getByRole('region', { name: 'Take over this call' }).or(v.locator('.panel').filter({ has: v.getByRole('heading', { name: 'Take over this call' }) })).first();
       const take = takePanel.getByRole('button', { name: 'Take over' });
       await nv.show('take', take, async () => { await clearPointer(v); await take.click(); }, { actAt: 1500 });

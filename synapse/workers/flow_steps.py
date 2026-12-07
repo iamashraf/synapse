@@ -128,7 +128,8 @@ class StepRealiser:
         elif isinstance(cur, SynapseAgent) and cur.label == view.agent:
             if step is not None and cur._step != step:
                 await cur.use_step(step)
-        elif isinstance(cur, SynapseAgent) and view.path and not view.path[-1][1].startswith("handoff_"):
+        # handoff_<agent> within a flow, or `handoff`: a call step started the next flow on this step
+        elif isinstance(cur, SynapseAgent) and view.path and not view.path[-1][1].startswith("handoff"):
             await self.engine.hold("agent_mismatch")
             return
         else:

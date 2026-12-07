@@ -129,7 +129,7 @@ def test_a_position_on_another_agent_taken_during_a_task_is_realised_when_the_ta
     r = realiser()
     updated = []
     h.session.update_agent = updated.append
-    view = pv("front", seq=7, effects_done=True)
+    view = pv("front", seq=7, effects_done=True, path=[{"step": "to_general", "event": "ok"}, {"step": "front", "event": "handoff"}])
     r.engine.view = view
     enter(h, r, view)
     assert updated == []

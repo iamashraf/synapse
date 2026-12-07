@@ -4,7 +4,7 @@ from pathlib import Path
 
 LEDGER = Path(__file__).resolve().parents[2] / "notes/sdd/reports/demo-spend.md"
 APPROVED_CAP_USD = 20  # must equal the cap in e2e/lib/live-run.mjs
-DEFAULT_CAP_USD = 6
+DEFAULT_CAP_USD = 20  # owner, 2026-12-06: cap 20 USD on condition every Claude call is prompt-cached
 CALLS_MADE = 0  # calls reserved by this process; gate refuses once it reaches --max-calls
 
 

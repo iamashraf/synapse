@@ -30,7 +30,7 @@ from synapse.interventions import COACH_NOTES, handback_note
 from synapse.tracing import emit_span
 from synapse.workers import lines, pace
 from synapse.workers.backchannel import hold_backchannels
-from synapse.workers.closing import can_close, enabled as closing_enabled, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye
+from synapse.workers.closing import can_close, enabled as closing_enabled, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye, spoken_rating
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, audit_rows, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query, record_dropped)
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
@@ -486,6 +486,7 @@ class SynapseAgent(Agent):
             if getattr(self.session.userdata, "closing", "") == "asked":
                 answering = True
                 self.session.userdata.closing = "answered"
+                self.session.userdata.client.rating_soon(spoken_rating(new_message.text_content or ""))
         except Exception as e:  # any fault here must not cost the turn
             warn_limited("turn hook", e)
         if taken:  # the screen still reads it, so an injection locks the call

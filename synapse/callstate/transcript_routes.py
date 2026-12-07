@@ -125,6 +125,11 @@ class RecallBody(BaseModel):
     items: list[str] = Field(max_length=RECALL_ITEMS)  # the memory service's recall pack as lines; masked, screened, cut here
 
 
+class RatingBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rating: Annotated[int, Field(ge=1, le=5, strict=True)] | None  # the worker's word map; None: the answer was unrated
+
+
 class SummaryBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(max_length=4000)  # model output: masked, screened, then cut to SUMMARY_MAX
@@ -280,6 +285,22 @@ def router(ctx: Ctx) -> APIRouter:
             ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": at, "kind": "call.transcript_partial",
                                    "data": {"who": body.who, "seg": body.seg, "rev": body.rev, "text": text[-MAX_TEXT:],
                                             "held": body.held or held, "channel": call.get("channel", "voice")}, "replaces": "who"}])
+        return Response(status_code=204)
+
+    @r.post("/calls/{call_id}/rating", status_code=204)
+    def rating(call_id: str, body: RatingBody, x_caller_sid: str = Header(""), _gate=ctx.gate("call.rating_write")):  # the gate checks the worker token
+        """The caller's spoken answer to the feedback question, as a number or unrated: one call.feedback event per call,
+        for the whole call (no agent). A repeat adds nothing. The web rating is a separate event (source absent)."""
+        with ctx.mutate(call_id) as call:
+            if call.get("channel") != "chat":
+                ctx.check_caller(call, x_caller_sid)
+            if call["state"] == "ended":
+                raise HTTPException(409, "call ended")
+            if call.get("spoken_rating_done"):
+                return Response(status_code=204)
+            call["spoken_rating_done"] = True
+            ctx.store.add_events([{"call_id": call_id, "trace_id": call.get("trace_id"), "at": iso_z(ctx.wall()), "kind": "call.feedback",
+                                   "data": {"source": "voice", "rating": body.rating, "status": "unrated" if body.rating is None else "rated"}}])
         return Response(status_code=204)
 
     @r.put("/calls/{call_id}/summary", status_code=204)

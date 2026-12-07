@@ -29,8 +29,9 @@
   {"id": "wrapup", "text": "The caller hangs up, and the supervisor saves the wrap-up.", "caption": "Wrap-up"},
   {"id": "explain-table", "text": "Now, explain it. Every AI reply is a row, with its prompt and what happened.", "caption": "Explain: one row per reply"},
   {"id": "why", "text": "Open one reply.", "caption": "Why"},
+  {"id": "why-prompt", "text": "The prompt in use: which agent, which version.", "caption": "Prompt version"},
   {"id": "why-steps", "text": "The flow steps the graph moved through.", "caption": "Flow steps"},
-  {"id": "why-checks", "text": "Every check and action, and who decided it.", "caption": "Checks, actions and who decided"},
+  {"id": "why-checks", "text": "Every check and action: the review approved, the injection lock.", "caption": "Checks and actions"},
   {"id": "why-worker", "text": "The tool calls and the model's reply.", "caption": "Tools and model"},
   {"id": "why-timing", "text": "And how long each part took.", "caption": "Timings"},
   {"id": "cost", "text": "The model cost of the whole call.", "caption": "Cost"},
@@ -45,5 +46,5 @@
   {"id": "erase", "text": "Last, a superuser erases this customer.", "caption": "Erase the customer"},
   {"id": "erase-confirm", "text": "They type the ID again to confirm. It is blurred here.", "caption": "Erase for good"},
   {"id": "forgotten", "text": "What was remembered is gone.", "caption": "Memory removed"},
-  {"id": "close", "text": "A graph runs every move. People approve, watch and take over. And every step is on the record.", "caption": "Run it and explain it"}
+  {"id": "close", "text": "A graph runs every move. People approve, watch and take over. And every reply is on the record.", "caption": "Run it and explain it"}
 ]

@@ -1,12 +1,13 @@
 """The flow draft check every builder editor shares (the canvas save, a chat or voice proposal, its accept, flows.read):
-the strict loader, the validator against the catalogue the active tools make, and the LangGraph compile check for a
-schema-2 document. Reads only. Submit adds the graph-engine rule on top (service._flow)."""
+the strict loader, then flow.gate.check (the validator, and the LangGraph compile check for a schema-2 document, as the
+console canvas and the publish gate run) against the catalogue the active tools make. Reads only. Submit adds the
+graph-engine rule on top (service._flow)."""
 import json
 
 from synapse.flow.connectors import ConnectorExportError, publish_catalogue
 from synapse.flow.loader import FlowFormatError, load_text
-from synapse.flow.model import FlowDoc, graph_only
-from synapse.flow.validate import validate
+from synapse.flow.gate import check as flow_check
+from synapse.flow.model import FlowDoc
 from synapse.studio.blocks.common import BlockIssue
 
 
@@ -24,11 +25,7 @@ def check(body: dict, active) -> tuple[FlowDoc | None, list[BlockIssue]]:
         cat = publish_catalogue(active.to_flow_catalogue())
     except ConnectorExportError:
         return doc, [BlockIssue("tools_export_unreadable", "", "the tools export cannot be read, so connector tools cannot be checked")]
-    issues = [_issue(i) for i in validate(doc, cat).issues]
-    if graph_only(doc):  # as the publish gate: langgraph is imported only for a schema-2 document
-        from synapse.workers.flow_graph import compile_check
-        issues += [_issue(i) for i in compile_check(doc).errors]
-    return doc, issues
+    return doc, [_issue(i) for i in flow_check(doc, cat)]
 
 
 def draft_issues(body: dict, active) -> list[BlockIssue]:

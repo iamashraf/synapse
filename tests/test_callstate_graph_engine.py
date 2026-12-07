@@ -365,3 +365,18 @@ def test_a_call_step_whose_target_cannot_start_takes_its_error_edge(env, monkeyp
     assert (p["flow"], p["step"]) == ("graph_line", "human")
     assert [t["step"] for t in part(c, call)["trace"]][-2:] == ["handover", "human"]
     assert part(c, call)["lg"]["hops"] == []
+
+
+def test_a_thread_whose_first_rows_were_trimmed_is_partial_not_folded_wrong(env):
+    """The event cap (store.EVENT_CAP, shared by every kind) can trim a thread's __init__ row: the fold then cannot know
+    the reducers, so the rows say partial and carry no state rather than a wrong one."""
+    boot, _, _ = env
+    c = boot()
+    call = new(c)
+    to_lost_card(c, call)
+    store = c.app.state.store
+    with c.app.state.lock, store.tx():
+        store.conn.execute("DELETE FROM call_events WHERE call_id=? AND kind='call.delta' AND data LIKE ?",
+                           (call["call_id"], '%"__init__"%'))
+    tl = graphexec.timeline(store.conn, call["call_id"])
+    assert tl and all(t.get("partial") and "state" not in t for t in tl)

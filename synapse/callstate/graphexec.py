@@ -333,18 +333,24 @@ def _flow_key(k: str) -> bool:
 def timeline(conn, call_id: str, limit: int = 1000) -> list[dict]:
     """The call's call.delta rows in order, each with the state after it: the fold starts from each thread's __init__ row
     and re-applies the document's reducers (a delta holds a node's write before its reducer: `add` an increment, `latch`
-    the bool written). A __resync__ row overwrites. Only flow keys are shown (step, event, seq and author keys): any other
+    the bool written). A __resync__ row overwrites. A thread whose first rows the event cap trimmed is shown `partial`, with
+    no state. Only flow keys are shown (step, event, seq and author keys): any other
     key is hidden, as is anything that is not an id, a bool or a number."""
     import json
     from synapse.workers.flow_graph import capped_add
     rows = conn.execute("SELECT at, data FROM call_events WHERE call_id = ? AND kind = 'call.delta' ORDER BY seq LIMIT ?",
                         (call_id, limit)).fetchall()
-    out, values, reducers = [], {}, {}
+    out, values, reducers, whole = [], {}, {}, {}
     for at, data in rows:
         d = json.loads(data) if isinstance(data, str) else data
         th = d.get("thread")
         delta = {k: v for k, v in (d.get("delta") or {}).items() if _flow_key(k) and isinstance(v, bool | int | str | None)}
         v = values.setdefault(th, {})
+        # the event cap may have trimmed a thread's first rows: without its __init__ the fold cannot know the reducers
+        whole.setdefault(th, d.get("node") in ("__init__", "__resync__"))
+        if not whole[th]:
+            out.append({"at": at, **{k: d[k] for k in _SHOWN if d.get(k) is not None}, "delta": delta, "partial": True})
+            continue
         if d.get("node") in ("__init__", "__resync__"):
             if d.get("node") == "__init__":
                 reducers[th] = d.get("reducers") or {}

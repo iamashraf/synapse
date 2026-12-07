@@ -24,7 +24,7 @@ The spec asserts each narrated claim: "Not available" naming superuser, the warn
 
 ## What it does not show
 
-- That nothing remains after an erase. Host tests check it: `tests/test_memory_erasure.py`, `tests/test_forget_me.py`.
+- What an erase removes. Deleted or purged data is removed at once: no query, connection or later backup returns it. Earlier backups, database logs and disk blocks are not scrubbed. Host tests check the removal: `tests/test_memory_erasure.py`, `tests/test_forget_me.py`.
 - Forget my voice on the customer page (A11): off on the demo stack.
 - The offline verify command, `scripts/audit_verify.py` (PV4), and re-masking stored text (PV5).
 - How the chain row was made. The chain setup runs off camera.

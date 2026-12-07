@@ -49,6 +49,8 @@ SPAN_PREFIXES = ("gen_ai.usage.", "synapse.turn.")
 # keys matched by prefix take numbers only, except the turn's role, from livekit's closed set. Tool names: a short lower-case code.
 TURN_ROLES = frozenset({"user", "assistant", "system", "developer"})
 ENUM_KEYS = frozenset({"gen_ai.tool.name", "synapse.tool.name"})
+HASH_KEYS = frozenset({"synapse.prompt.sha"})  # the prompt file's sha256: the join to the approved registry version
+_HASH = re.compile(r"[0-9a-f]{64}")
 _ENUM = re.compile(r"[a-z][a-z0-9_]{0,39}")
 # Metric attributes, for every instrument in the process (ours, livekit's, any library's): the rest are dropped by a view.
 METRIC_KEYS = frozenset({
@@ -78,6 +80,8 @@ def _allowed(key: str, value) -> bool:
         return isinstance(value, int | float)
     if key in ENUM_KEYS:
         return isinstance(value, str) and bool(_ENUM.fullmatch(value))
+    if key in HASH_KEYS:  # a hash, exported as written (the masker would take it for a token): exactly 64 hex or nothing
+        return isinstance(value, str) and bool(_HASH.fullmatch(value))
     return not isinstance(value, str) or len(value) <= MAX_TEXT
 
 
@@ -92,7 +96,7 @@ class AllowListExporter(SpanExporter):
         return self._inner.export([ReadableSpan(
             name=mask_text(s.name, bare=False), context=s.context, parent=s.parent, resource=self._resource, kind=s.kind,
             links=tuple(Link(link.context) for link in s.links),  # the linked span only, never a link's attributes
-            attributes={k: mask_text(v, bare=False) if isinstance(v, str) else v
+            attributes={k: mask_text(v, bare=False) if isinstance(v, str) and k not in HASH_KEYS else v
                         for k, v in (s.attributes or {}).items() if _allowed(k, v)},
             status=Status(s.status.status_code), start_time=s.start_time, end_time=s.end_time,
             instrumentation_scope=s.instrumentation_scope) for s in spans])

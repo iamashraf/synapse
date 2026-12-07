@@ -180,6 +180,7 @@ class GraphNode(BaseModel):
     model: Name = None
     delta: dict[Name, Value | None] = Field(default_factory=dict, max_length=24)
     state: dict[Name, Value | None] = Field(default_factory=dict, max_length=24)
+    partial: bool = False  # the event cap trimmed this thread's first rows: no state is folded
 
 
 def graph_nodes(rows, call_id: str) -> list[dict] | None:

@@ -173,7 +173,7 @@ def test_reseed_re_enrols_before_consent_and_recreates_callstate_last(tmp_path):
     assert r.stdout.strip().splitlines()[-1] == "done; C2001 voice re-enrolled"
     [consent] = [c for c in calls(tmp_path) if "synapse-reseed-consent" in c]
     sec = root / ".secrets" / "demo"
-    assert f"-v {sec}/voiceprint-key:/run/demo/voiceprint-key:ro" in consent and "'/run/demo/voiceprint-key/key'" in RESEED
+    assert f"-v {sec}/voiceprint-key:/run/demo/voiceprint-key:ro" in consent and "--key /run/demo/voiceprint-key/key" in RESEED
     assert f"{sec}/voiceprint:/run/demo/voiceprint:ro" in consent  # the consent step only reads the store
     assert KEY not in "\n".join(calls(tmp_path)) + r.stdout + r.stderr
 

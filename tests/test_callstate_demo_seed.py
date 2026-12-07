@@ -4,6 +4,7 @@ import sqlite3
 import sys
 
 import pytest
+import statedb
 from fastapi.testclient import TestClient
 
 from synapse.callstate import __main__ as entry
@@ -57,7 +58,7 @@ def verify(app, cid, pin, last4):
 
 
 def rows(db, q):
-    with sqlite3.connect(db) as c:
+    with statedb.open_db(db) as c:
         return c.execute(q).fetchall()
 
 
@@ -191,7 +192,7 @@ def test_dob_round_trip_through_the_real_routes(world, pepper_env):
     dobs = {e[1]: e[2] for e in w.calls[0][2] if e[0] == "dob"}
     for cid, name, ok in (("C2001", "Ana Demo", True), ("C2002", "Bo Demo (DOB check fails)", False)):
         vecs = {cid: np.eye(EMBEDDING_DIM)[0]}
-        with sqlite3.connect(db) as conn:  # voice login needs consent on record (an enrolment the demo roster gets from the operator's seed)
+        with statedb.open_db(db) as conn:  # voice login needs consent on record (an enrolment the demo roster gets from the operator's seed)
             conn.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES(?,?,?)", (cid, "seed-test", 1.0))
         app = create_app(dispatcher=Disp(), audit_path=str(out) + cid, state_db=db, dob_pepper=PEPPER, voiceprints=VoicePrints(vecs))
         c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
@@ -211,7 +212,7 @@ def test_without_a_pepper_dob_stays_null_and_store_dob_is_false(world):
     demo_seed.seed_demo(db, out, env=ENV, write_section=w)
     assert all(h is None for _, _, h in dob_rows(db))
     assert ("dob", "Bo Demo (DOB check fails)", "no DOB pepper") in w.calls[0][2]
-    with sqlite3.connect(db) as c:
+    with statedb.open_db(db) as c:
         assert demo_seed.store_dob(c, "C2001", "1970-01-01") is False
 
 
@@ -408,7 +409,7 @@ def test_reset_clears_stale_c200x_state_only(world):
     real_run(db, out)
     stale = {"voice_consent": "(customer_id, call_id, granted_at)", "dob_failure_log": "(customer_id, call_id, at)",
              "otp": "(customer_id, call_id, expires_at)", "voice_optout": "(customer_id, status, at)"}
-    with sqlite3.connect(db) as c:
+    with statedb.open_db(db) as c:
         for t, cols in stale.items():
             for cid in ("C2002", "C1001"):
                 c.execute(f"INSERT INTO {t}{cols} VALUES(?,?,?)", (cid, "x", 1.0))
@@ -427,7 +428,7 @@ def test_seeded_callers_carry_their_demo_contact(world):
 def test_reset_clears_card_orders_for_demo_customers_only(world):
     _, db, out = world
     demo_seed.seed_demo(db, out, env=ENV, write_section=Writer())
-    with sqlite3.connect(db) as c:  # a replacement ordered before the reseed reuses the same card id
+    with statedb.open_db(db) as c:  # a replacement ordered before the reseed reuses the same card id
         c.executemany("INSERT INTO card_orders(card_id, customer_id) VALUES(?,?)", [("CARD-2001-A", "C2001"), ("CARD-2003-B", "C2003"), ("CARD-1001-A", "C1001")])
     demo_seed.seed_demo(db, out, reset=True, env=ENV, write_section=Writer())
     assert rows(db, "SELECT customer_id FROM card_orders") == [("C1001",)]
@@ -439,7 +440,7 @@ def entries_of(out):
 
 def bank_rows(db, ids):
     q = ",".join("?" * len(ids))
-    with sqlite3.connect(db) as c:
+    with statedb.open_db(db) as c:
         return (c.execute(f"SELECT * FROM customers WHERE id IN ({q}) ORDER BY id", ids).fetchall(),
                 c.execute(f"SELECT * FROM cards WHERE customer_id IN ({q}) ORDER BY card_id", ids).fetchall())
 
@@ -450,7 +451,7 @@ FRESH = ("C2004", "C2005", "C2006")
 def test_add_seeds_only_missing_callers_and_keeps_existing_rows_and_entries(world):
     app, db, out = world
     real_run(db, out)
-    with sqlite3.connect(db) as c:  # a used base caller: frozen card and an order, which --add must leave alone
+    with statedb.open_db(db) as c:  # a used base caller: frozen card and an order, which --add must leave alone
         c.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-2001-A'")
         c.execute("INSERT INTO card_orders(card_id, customer_id) VALUES('CARD-2001-A','C2001')")
     before_rows, before_entries = bank_rows(db, demo_seed.BASE_IDS), entries_of(out)
@@ -530,7 +531,7 @@ def test_a_restart_keeps_the_refs_and_never_backfills(tmp_path):  # the store is
     before = active_refs(db)
     create_app(dispatcher=Disp(), audit_path=str(tmp_path / "a.jsonl"), state_db=db)
     assert active_refs(db) == before
-    with sqlite3.connect(db) as c:
+    with statedb.open_db(db) as c:
         c.execute("DELETE FROM customer_refs WHERE customer_id='C2001'")
     create_app(dispatcher=Disp(), audit_path=str(tmp_path / "a.jsonl"), state_db=db)
     assert "C2001" not in active_refs(db)
@@ -561,3 +562,17 @@ def test_add_customer_cli_dispatches_without_serving(monkeypatch, tmp_path, caps
     monkeypatch.setattr(entry, "serve", lambda *a, **k: pytest.fail("served"))
     assert entry.main(["add-customer", "--name", "Gus Demo", "--out", str(tmp_path / "s.env")]) == 0
     assert seen == {"name": "Gus Demo"} and "C3001" in capsys.readouterr().out
+
+
+def test_grant_seed_consent_adds_each_enrolled_caller_once_under_the_write_lock(world):
+    _, db, out = world
+    demo_seed.seed_demo(db, out, env=ENV, write_section=Writer())
+
+    class Prints:
+        def has(self, cid):
+            return cid in ("C2001", "C2003")
+    assert demo_seed.grant_seed_consent(db, Prints()) == 2
+    assert demo_seed.grant_seed_consent(db, Prints()) == 0  # a rerun grants nothing twice
+    with statedb.open_db(db) as c:
+        rows = c.execute("SELECT customer_id, call_id FROM voice_consent ORDER BY customer_id").fetchall()
+    assert [tuple(r) for r in rows] == [("C2001", "seed"), ("C2003", "seed")]

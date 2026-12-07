@@ -73,6 +73,7 @@ Works today on any engine: injection screening (`guard.screen`, a regex; a `guar
 - Memory recall needs `strong_verified` (`memory/app.py:246-252`). The chat check (ID, date of birth, one-time code) gives it, hence Fay Demo. A voice match counts as strong only with `SYNAPSE_VOICE_AS_STRONG=1`.
 - Fay Demo holds no large print fact and was not erased in the last hour. An erase fences memory writes for 1 hour.
 - The caller page is the `STACK_DEMO=1` build (demo phone panel). The memory extractor is running.
+- The call page shows "Open trace": the console has the Langfuse trace URL configured.
 
 ## Caller lines
 

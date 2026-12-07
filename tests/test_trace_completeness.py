@@ -2,6 +2,7 @@
 every demo-moment span with its call id and nothing that carries what was said. scripts/check_trace_completeness.py is the
 same check against a live Langfuse."""
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -123,3 +124,22 @@ def test_export_failure_is_logged(caplog):
     with caplog.at_level("ERROR", logger="synapse.tracing"), provider_into(Down()).get_tracer("t").start_as_current_span("x"):
         pass
     assert "spans dropped" in caplog.text
+
+
+def test_a_free_local_voice_model_request_is_priced_at_zero_not_blank():
+    from synapse.providers.config import load_config
+    from synapse.providers.registry import Providers, free_models
+    free = free_models(Providers(load_config(Path(__file__).parents[1] / "deploy" / "providers.local.toml", env={})))
+    assert free, "the local profile names at least one free model"
+    mem = InMemorySpanExporter()
+    t = provider_into(mem).get_tracer("t")
+    tracing.use_free_models(free)
+    try:
+        for model in (next(iter(free)), "claude-x"):
+            with t.start_as_current_span("llm_request", attributes={"gen_ai.request.model": model}):
+                pass
+    finally:
+        tracing.use_free_models(())
+    local, cloud = (dict(s.attributes) for s in mem.get_finished_spans())
+    assert local["langfuse.observation.cost_details"] == '{"input": 0, "output": 0, "total": 0}'
+    assert "langfuse.observation.cost_details" not in cloud

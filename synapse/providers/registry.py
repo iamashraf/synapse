@@ -352,6 +352,12 @@ def span_tags(resolved: Resolved | None) -> dict:
     return out
 
 
+def free_models(reg: "Providers") -> frozenset[str]:
+    """Model ids every entry prices as free (the local models): their generation spans get an explicit zero cost."""
+    entries = reg.cfg.providers.values()
+    return frozenset(e.model for e in entries if e.prices == "free") - {e.model for e in entries if e.prices != "free"}
+
+
 def price_for(resolved: Resolved) -> ModelPrice | None:
     """None for 'builtin' (the usage ledger's own table holds it and fails closed on an unknown price), zero for 'free'."""
     spec = resolved.price_spec

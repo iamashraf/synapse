@@ -26,7 +26,7 @@ from synapse.tls.clients import agent_transport, select_agent
 from synapse.providers.factory import make_async_sdk
 from synapse.providers.registry import span_tags
 from synapse import otel
-from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider, use_moments
+from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider, use_free_models, use_moments
 from synapse.workers import lines
 from synapse.knowledge.settings import sampling_offered
 from synapse.workers.providers_wiring import check_providers, require_ok
@@ -1068,6 +1068,12 @@ def setup_tracing(proc) -> None:
     if provider is None:
         return
     provider.add_span_processor(CallSpanProcessor(lambda: job_call(get_job_context(required=False)), lambda agent: job_pins(proc, agent)))
+    try:
+        from synapse.providers.config import load_config
+        from synapse.providers.registry import Providers, free_models
+        use_free_models(free_models(Providers(load_config())))
+    except Exception as e:  # tracing never stops a worker: the local voice cost then shows blank in Langfuse
+        log.warning("free model prices not read: %s", type(e).__name__)
     otel.export_spans(provider)
     set_tracer_provider(provider, allow_pii=True)
     use_moments(provider)

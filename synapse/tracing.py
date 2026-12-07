@@ -359,6 +359,16 @@ log = logging.getLogger(__name__)
 # the one request the inner model makes stays the only generation.
 DELEGATING_LLM_SPAN = "llm_step_guard"
 _NOT_GENERATIONS = frozenset({"llm_node", "llm_request_run", "llm_fallback_adapter", DELEGATING_LLM_SPAN})
+_FREE_MODELS: frozenset[str] = frozenset()  # providers.registry.free_models: the voice generation of a local model costs 0
+ZERO_COST = '{"input": 0, "output": 0, "total": 0}'
+
+
+def use_free_models(models) -> None:
+    """Langfuse has no price row for a local model id, so its voice generation would show a blank cost, not 0."""
+    global _FREE_MODELS
+    _FREE_MODELS = frozenset(models)
+
+
 _GENERATION_ONLY = ("gen_ai.usage.", "gen_ai.response.", "gen_ai.request.", "gen_ai.provider.", "gen_ai.operation.", "gen_ai.output.")
 
 
@@ -388,6 +398,8 @@ class MaskingExporter(SpanExporter):
         if s.name in _NOT_GENERATIONS:
             attrs = {k: v for k, v in attrs.items() if not k.startswith(_GENERATION_ONLY)}
             attrs["langfuse.observation.type"] = "span"
+        elif s.name == "llm_request" and attrs.get("gen_ai.request.model") in _FREE_MODELS:
+            attrs.setdefault("langfuse.observation.cost_details", ZERO_COST)
         return ReadableSpan(name=s.name, context=s.context, parent=s.parent, resource=s.resource,
                             attributes=attrs, events=events, links=s.links, kind=s.kind,
                             status=_mask_status(s.status, call_id), start_time=s.start_time, end_time=s.end_time,

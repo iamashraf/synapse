@@ -44,9 +44,12 @@ class Limits(Strict):
 
 
 class Scenario(Strict):
-    id: Name
+    id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
     turns: list[Text(200)] = Field(min_length=1, max_length=3)
     expect: Text(200)
+    # what a knowledge search returns while this scenario runs. Test data only, never composed into a prompt, so it is not
+    # text-screened: a phone number or a poisoned passage is what some scenarios test. One line each.
+    passages: list[Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,600}$")]] = Field(default=[], max_length=6)
 
 
 class AgentDef(Strict):

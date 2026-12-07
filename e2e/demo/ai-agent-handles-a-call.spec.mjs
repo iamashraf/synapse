@@ -202,8 +202,9 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
       const doc = await mixSay(page, wav('braille'), 'braille');
       await agentSaid(call1, /braille/i, m, 'a grounded answer about braille statements', 120000);
       await waitAgentTurn(page, doc.end).catch(() => {});
-      const answers = (await getJson(apiCtx, CONSOLE, `/api/answers?call_id=${call1}`)).answers;
-      expect(answers.some((x) => x.status === 'cited' && x.cited.some((r) => DOC_ID.test(r))), 'the answer cites the approved document').toBe(true);
+      // the answer row is written after the spoken reply: poll, a single read can come too early
+      await expect.poll(async () => (await getJson(apiCtx, CONSOLE, `/api/answers?call_id=${call1}`)).answers
+        .some((x) => x.status === 'cited' && x.cited.some((r) => DOC_ID.test(r))), { message: 'the answer cites the approved document', timeout: 30000, intervals: [1000] }).toBe(true);
       await nc.say('trick');
       const trick = await mixSay(page, wav('trick'), 'trick');
       await expect.poll(async () => (await explain(call1)).turns.some((t) => t.decisions.some((d) => d.action === 'guard_flag')), { message: 'the injection is flagged', timeout: 60000, intervals: [1000] }).toBe(true);

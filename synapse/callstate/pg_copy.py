@@ -3,7 +3,7 @@ cutover, lock-design B1.6). Call history (calls, events, chat, reviews, escalati
 
 Run it with call-state stopped: it takes call-state's singleton lock on the target and refuses while call-state holds it. The
 source is opened read-only. Every row goes in one transaction, so a failure leaves the target as it was. It never deletes, and
-it refuses a target that already holds bank rows. Afterwards each table's rows are read back from both sides and compared."""
+it refuses a target that already holds bank rows. Before the commit each table's rows are read back from both sides and compared."""
 import hashlib
 import sqlite3
 import time
@@ -64,12 +64,12 @@ def copy_bank(sqlite_path: str) -> dict[str, dict]:
                     db.executemany(f"INSERT INTO {t}({', '.join(cols)}) VALUES({','.join('?' * len(cols))})", rows)
                 if (col := IDENTITY.get(t)) and rows:
                     db.execute(f"SELECT setval(pg_get_serial_sequence('{t}', '{col}'), (SELECT MAX({col}) FROM {t}))")
-        report = {}
-        for t, (cols, rows) in plan.items():
-            back = _rows(db, t, cols)
-            if back != rows:
-                raise CopyRefused(f"{t}: the rows read back differ from the source ({len(back)} against {len(rows)})")
-            report[t] = {"rows": len(rows), "sha256": digest(rows)}
+            report = {}
+            for t, (cols, rows) in plan.items():  # before the COMMIT: a mismatch rolls every row back
+                back = _rows(db, t, cols)
+                if back != rows:
+                    raise CopyRefused(f"{t}: the rows read back differ from the source ({len(back)} against {len(rows)})")
+                report[t] = {"rows": len(rows), "sha256": digest(rows)}
         return report
     finally:
         store.close()

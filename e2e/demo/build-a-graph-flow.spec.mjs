@@ -175,8 +175,8 @@ test(`${ID} agents, tools and typed state: compile, prompt versions, publish, po
         await row.click(); // the newest version is selected first, and it may be a candidate
         const sha = page.getByTestId('prompts-selected').getByText(v.sha256.slice(0, 8), { exact: true });
         await expect(sha).toBeVisible();
-        await n.point(`prompt-${agent}`, row, { hold: 2000 });
-        await n.point(`sha-${agent}`, sha, { hold: 1500 });
+        await n.point(`prompt-${agent.replaceAll('_', '-')}`, row, { hold: 2000 });
+        await n.point(`sha-${agent.replaceAll('_', '-')}`, sha, { hold: 1500 });
         if (agent === 'lost_card') {
           const history = page.getByRole('table', { name: 'Release history' }).or(page.getByText('Nothing released from the console yet.'));
           await history.scrollIntoViewIfNeeded();

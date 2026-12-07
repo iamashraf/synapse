@@ -63,7 +63,7 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
 
   bookSpend(ID, stopBeforeYes() ? 0.03 : 0.10);
 
-  let call1 = '', call2 = '', ch = 0, cust, audioSaved = false, cited = Promise.resolve();
+  let call1 = '', call2 = '', ch = 0, cust, audioSaved = false;
   const rec = (id) => getJson(apiCtx, CONSOLE, `/api/calls/${id}`);
   const agentSaid = async (id, re, from, what, timeout = 90000) => expect.poll(async () => re.test((await rec(id)).transcript.slice(from).filter((x) => x.who === 'agent').map((x) => x.text).join(' ')), { message: what, timeout, intervals: [1500] }).toBe(true);
   const tlen = async (id) => (await rec(id)).transcript.length;
@@ -202,14 +202,13 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
       const doc = await mixSay(page, wav('braille'), 'braille');
       await agentSaid(call1, /braille/i, m, 'a grounded answer about braille statements', 120000);
       await waitAgentTurn(page, doc.end).catch(() => {});
-      // the worker posts an answer record when the next reply starts (KnowledgeAgent._flush_soon): checked in the background, awaited at the end
-      cited = expect.poll(async () => (await getJson(apiCtx, CONSOLE, `/api/answers?call_id=${call1}`)).answers
-        .some((x) => x.status === 'cited' && x.cited.some((r) => DOC_ID.test(r))), { message: 'the answer cites the approved document', timeout: 240000, intervals: [2000] }).toBe(true);
-      cited.catch(() => {}); // rejection is reported by the await at the end
       await nc.say('trick');
       const trick = await mixSay(page, wav('trick'), 'trick');
       await expect.poll(async () => (await explain(call1)).turns.some((t) => t.decisions.some((d) => d.action === 'guard_flag')), { message: 'the injection is flagged', timeout: 60000, intervals: [1000] }).toBe(true);
       await waitAgentTurn(page, trick.end).catch(() => {});
+      // the worker posts the braille answer's record only when the next reply starts (KnowledgeAgent._flush_soon), so it is read after the trick turn
+      await expect.poll(async () => (await getJson(apiCtx, CONSOLE, `/api/answers?call_id=${call1}`)).answers
+        .some((x) => x.status === 'cited' && x.cited.some((r) => DOC_ID.test(r))), { message: 'the answer cites the approved document', timeout: 30000, intervals: [3000] }).toBe(true);
       const end = page.getByRole('region', { name: 'Call us' }).getByRole('button', { name: 'End call', exact: true });
       await nc.show('end-call', end, async () => { await clearPointer(page); await end.click(); }, { actAt: 1500 });
       await expect.poll(async () => (await rec(call1)).state, { message: 'call 1 ended', timeout: 60000 }).toBe('ended');
@@ -363,7 +362,6 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
       await np.point('forgotten', done, { hold: 2000 });
       await close(q, np);
     });
-    await cited;
   } finally {
     writeCueLog(kase.dir, log);
     writeFileSync(`${kase.dir}/blockers.json`, JSON.stringify(BLOCKERS, null, 2));

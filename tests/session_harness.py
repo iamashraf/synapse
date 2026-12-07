@@ -642,8 +642,7 @@ def fake_job_ctx(monkeypatch, *, participant=SimpleNamespace(identity="caller-c1
     monkeypatch.setattr(agent, "build_session", lambda vad, deps: Session())
     monkeypatch.setattr(agent, "save_call_memory", save)
     monkeypatch.setattr(agent, "flush_job", flush)
-    monkeypatch.setattr(agent, "FrontDoor", lambda *a, **kw: None)
-    monkeypatch.setattr(agent, "resolve", lambda label: (lambda: f"agent:{label}"))
+    monkeypatch.setattr(agent, "resolve", lambda label: (lambda **kw: f"agent:{label}"))
     monkeypatch.setattr(agent, "fixed_frames", lambda voice=None: [])  # the recorded wav is not in the repository until Task 6
     return ctx
 
@@ -672,6 +671,22 @@ def openai_providers(srv, root, *, roles=None, extra=None, **entry):
     srv.script[:] = script
     srv.reset()
     return p
+
+
+def with_agent(monkeypatch) -> dict:
+    """fake_job_ctx arguments for a call with a flow and a first agent. This fake has no flow engine, so the engine does not
+    start and the worker takes the record's active agent, as it does for a real flow whose engine failed. A call with no
+    flow goes to a person instead."""
+    class NoEngine:
+        name, first_agent = "direct", None
+
+        async def start(self):
+            raise RuntimeError("no engine in this fake")
+
+        async def aclose(self):
+            pass
+    monkeypatch.setattr(agent, "make_engine", lambda *a, **k: NoEngine())
+    return {"active": "front_door", "flow": {"step": "front"}}
 
 
 def run_entry(monkeypatch, **kw):

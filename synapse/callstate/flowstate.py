@@ -35,9 +35,16 @@ def new(resolved, now: float, wall: float) -> dict:
             "trace": [{"step": pos.step, "event": "start", "at": int(wall)}]}
     if resolved.source == "studio":  # where it came from, kept for the life of the call: a promotion never reaches it
         part["studio"] = {"seq": resolved.seq, "version_sha": resolved.version_sha, "binding_version": resolved.binding_version}
-        if resolved.agents:  # a copy: the policy and the worker read this pinned record for the whole call
-            part["studio"]["agents"] = json.loads(json.dumps(resolved.agents))
+    if resolved.agents:  # a copy: the policy and the worker read this pinned record for the whole call, whatever the line's source
+        part.setdefault("studio", {})["agents"] = json.loads(json.dumps(resolved.agents))
     return part
+
+
+def start_agent(part: dict | None) -> str:
+    """The agent of the flow's start step: the call's first active agent. Empty for no flow or a start step that is not an agent's."""
+    if part is None:
+        return ""
+    return getattr(step_of(part), "agent", "") or ""
 
 
 @lru_cache(maxsize=64)

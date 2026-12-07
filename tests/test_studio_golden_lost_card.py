@@ -39,7 +39,7 @@ def test_lost_card_definition_validates_with_no_issue():
     assert validate_agent(LOST_CARD, SET.directory()) == []
 
 
-def test_front_door_is_not_defineable():
+def test_a_tool_name_is_not_defineable():
     d = SET.directory()
-    for name in ("front_door", "lost_card"):
+    for name in ("list_cards", "human"):
         assert "name_reserved" in {i.code for i in validate_agent(LOST_CARD.model_copy(update={"name": name}), d)}

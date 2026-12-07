@@ -445,15 +445,21 @@ def entry_with(monkeypatch, flow, engine=None, **kw):
     return ctx, made, decks
 
 
-def test_no_flow_call_uses_legacy_path(monkeypatch):
-    ctx, made, decks = entry_with(monkeypatch, None)
+@pytest.mark.parametrize("active", ["front_door", "", None])
+def test_a_call_with_no_flow_goes_to_a_person(monkeypatch, active):
+    """No flow: no agent is started, whatever the record names; the call waits on hold for a person."""
+    from synapse.workers.flow_steps import Holding
+    ctx, made, decks = entry_with(monkeypatch, None, active=active)
     monkeypatch.setattr(worker_agent, "make_engine", lambda *a, **k: pytest.fail("an engine was built"))
+    monkeypatch.setattr(worker_agent, "reachable", lambda: asyncio.sleep(0, True))
+    handed = []
+    monkeypatch.setattr(worker_agent, "start_fault_handoff", lambda deps, session, said=False: handed.append(deps.call_id))
 
     async def go():
         await worker_agent.entrypoint(ctx)
         await run_shutdown(ctx)
     asyncio.run(go())
-    assert decks[0].engine is None and ctx.session_started
+    assert decks[0].engine is None and isinstance(ctx.start_kwargs["agent"], Holding) and handed == ["c1"]
 
 
 def test_flow_call_builds_the_engine_binds_the_session_and_starts_with_its_agent(monkeypatch):

@@ -51,7 +51,17 @@ def test_a_start_fault_in_the_job_meta_starts_the_worker_on_hold_for_a_person(mo
     ctx = run_entry(monkeypatch, metadata={"call_id": "c1", "worker_token": "t", "fault": True}, active="front_door")
     assert isinstance(ctx.start_kwargs["agent"], Holding) and handed == ["c1"]
     handed.clear()
-    ctx = run_entry(monkeypatch, metadata={"call_id": "c1", "worker_token": "t"}, active="front_door")
+
+    class NoEngine:  # a flow whose engine does not start: the record's active agent takes the call
+        name, first_agent = "direct", None
+
+        async def start(self):
+            raise RuntimeError("no engine")
+
+        async def aclose(self):
+            pass
+    monkeypatch.setattr(agent, "make_engine", lambda *a, **k: NoEngine())
+    ctx = run_entry(monkeypatch, metadata={"call_id": "c1", "worker_token": "t"}, active="front_door", flow={"step": "front"})
     assert not isinstance(ctx.start_kwargs["agent"], Holding) and handed == []
 
 

@@ -12,10 +12,11 @@ FLOWS = Path(__file__).resolve().parent.parent / "flows"
 
 def test_catalogue_sha_is_pinned():
     from synapse.studio.catalogue import CATALOGUE_SHA
-    # re-pinned deliberately: verify_caller and forget_me became grantable Impls and search_knowledge carries cite_passages;
-    # bundles and studio agents built on the old sha are refused as stale_image until the studio store is reseeded
-    assert CATALOGUE_SHA != "e69425f617a5b1c8cf2b64240d111247ccbba725cd10240bb88c78bef88bfd03"
-    assert CATALOGUE_SHA == "0e89b695187b49c8746cedb28c6223785d6f3c5b41f09c63b74150067599006c"
+    # re-pinned deliberately: search_knowledge carries cite_passages only and check_verification keypad_entry (the seed
+    # prompts' frozen text); bundles and studio agents built on an old sha are refused as stale_image until the studio store is reseeded
+    assert CATALOGUE_SHA not in ("e69425f617a5b1c8cf2b64240d111247ccbba725cd10240bb88c78bef88bfd03",
+                                 "0e89b695187b49c8746cedb28c6223785d6f3c5b41f09c63b74150067599006c")
+    assert CATALOGUE_SHA == "45591bfcd5e98804a86714520a623864f32e2b4a7747f2c29078ae56ed6cae4c"
 
 
 COMMITTED = {

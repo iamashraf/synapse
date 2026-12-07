@@ -213,6 +213,16 @@ class StudioSnapshot:
             raise lines.LineUnavailable(lines.UNAVAILABLE)
         return found[1]
 
+    def pin_named(self, names) -> dict[str, dict]:
+        """For a flows/ line: each named agent the current bundle holds active, pinned as a studio flow's lock pins it. A name
+        the bundle lacks, or whose active version it disables, is left out; with no bundle or under the kill switch, none."""
+        idx = self.index
+        if idx is None or self.kill:
+            return {}
+        a, off = idx.bundle.activeset, idx.bundle.disabled
+        locks = {f"agent:{n}": {"version": a.agents[n][0].version, "sha256": a.agents[n][0].sha256} for n in names if n in a.agents}
+        return {n: r for n, r in pin_agents(locks, a).items() if f"agent/{n}/{r['version']}" not in off}
+
     def disabled_agents(self, pinned: dict) -> frozenset[str]:
         """The pinned studio agents that must not act now: all of them under the kill switch, else those whose pinned
         version the current bundle disables. No verified bundle (and no kill seen) disables nothing: the pin stands."""

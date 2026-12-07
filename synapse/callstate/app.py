@@ -73,6 +73,7 @@ from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, en
 from . import customer_refs as refs
 from . import flowstate, pgconn
 from .flowsnap import Flows
+from .studiopin import PinError
 from .studiosnap import StudioSnapshot
 from synapse.policy.agent_view import BUILTIN as BUILTIN_AGENTS, AgentView
 from .otp_sender import DEMO_CONTACTS, CodeSender, sender_from_env
@@ -708,6 +709,20 @@ class ConnectorBody(BaseModel):
 def call_facts(call: dict, studio: "StudioSnapshot | None" = None) -> CallFacts:
     return CallFacts(call["state"], call["customer_id"], call["pending_handoff"], call["pending"], call["handles"], call["record"],
                      bool(call.get("guard_locked")), agents=agent_view(call, studio))
+
+
+def pin_file_flow(resolved, studio: "StudioSnapshot | None"):
+    """A flows/ line's agents, pinned from the bundle as a studio flow's locks pin them: each agent the bundle holds active.
+    A built-in it lacks is still served by its class (until its definition replaces it); any other agent it lacks makes the
+    line unable to run, and that fault goes to a person (LineUnavailable)."""
+    names = {s.agent for s in resolved.doc.steps.values() if s.type == "agent"}
+    try:
+        pins = studio.pin_named(names) if studio is not None else {}
+    except (PinError, KeyError, ValueError) as e:  # an agent the bundle cannot pin: the line cannot run
+        raise LineUnavailable("agent not pinned") from e
+    if names - pins.keys() - specialist_names() - {FRONT_DOOR}:
+        raise LineUnavailable("agent not pinned")
+    return replace(resolved, agents=pins or None)
 
 
 def agent_view(call: dict, studio: "StudioSnapshot | None") -> AgentView | None:
@@ -2127,6 +2142,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         # start fault stored, so every dispatch tells the worker to hold the caller and hand over (start_fault_handoff)
         fault = False
         try:
+            if resolved.source == "shell":  # a flows/ line pins its agents from the bundle too: one pin path
+                resolved = pin_file_flow(resolved, studio)
             flow = flowstate.new(resolved, clock(), time.time())
             if not flowstate.verified(flow):  # the pin is checked again, whatever the snapshot says
                 raise LineUnavailable("flow does not validate")
@@ -2142,7 +2159,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "keypad_token": keypad_token, "worker_token": None,
                 "keypad_hash": hashlib.sha256(keypad_token.encode()).hexdigest(),
                 "worker_hash": hashlib.sha256(secrets.token_bytes(24)).hexdigest(),
-                "record": CallMemory(), "pending": None, "pending_handoff": None, "pending_at": 0.0,
+                "record": CallMemory(active=flowstate.start_agent(flow)), "pending": None, "pending_handoff": None, "pending_at": 0.0,
                 "handles": {},  # "card-1" -> bank card id, this call only
                 "flow": flow,  # pinned for the life of the call: a later publish, rebind or rollback never reaches it
                 "dispatches": 1, "voice_attempts": 0, "agent_seen": False, "caller_seen": False, "caller_joined": False,

@@ -267,8 +267,9 @@ def studio_teams(step: AgentStep | None) -> str:
     if step is None:
         return ""
     from synapse.workers import defined_agent
+    builtin = specialists.names() | {specialists.FRONT_DOOR}  # a built-in served by its class is in the prompts already, pinned or not
     names = [e.removeprefix("handoff_") for e in step.on if e.startswith("handoff_")]
-    rows = [f"For {defined_agent.menu(n)}, call transfer with {n}." for n in names if defined_agent.known(n)]
+    rows = [f"For {defined_agent.menu(n)}, call transfer with {n}." for n in names if n not in builtin and defined_agent.known(n)]
     return ("\n\n## Teams added by this line\n" + "\n".join(rows)) if rows else ""
 
 

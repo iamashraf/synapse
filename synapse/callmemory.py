@@ -5,7 +5,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synapse.specialists import FRONT_DOOR
 from synapse.tiers import TIERS
 
 MAX_ITEMS, MAX_KEY, MAX_VALUE = 20, 40, 200
@@ -21,7 +20,7 @@ class CallMemory(BaseModel):
     done: list[str] = Field(default_factory=list)
     pending: list[str] = Field(default_factory=list)
     tier: Literal[*TIERS] = "unverified"
-    active: str = Field(FRONT_DOOR, max_length=40)
+    active: str = Field("", max_length=40)  # set from the flow's start step; empty: no agent (a call with no flow goes to a person)
     hops: int = Field(0, ge=0)
     summary: str = Field("", max_length=SUMMARY_MAX)
     recall: list[str] = Field(default_factory=list, max_length=RECALL_ITEMS)

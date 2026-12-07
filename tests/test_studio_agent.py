@@ -38,7 +38,12 @@ def test_valid_card_replacement_agent():
     assert ag.validate_agent(mk(), directory()) == []
 
 
-@pytest.mark.parametrize("name", ["front_door", "lost_card", "verify_caller", "forget_me", "human"])
+@pytest.mark.parametrize("name", ["front_door", "lost_card", "products_loans", "general_help"])
+def test_a_built_in_name_is_defineable_for_its_seed(name):
+    assert "name_reserved" not in codes(mk(name=name, model_role="voice"))
+
+
+@pytest.mark.parametrize("name", ["verify_caller", "forget_me", "human"])
 def test_name_reserved_front_door_builtin_and_clash(name):
     assert "name_reserved" in codes(mk(name=name))
     assert "name_reserved" in codes(mk(name="list_cards"))
@@ -170,7 +175,7 @@ def test_31_scenarios_refused():
 
 
 def test_validation_is_pure_and_reports_all_issues():
-    a = mk(entry_tier="unverified", name="front_door", model_role="x")
+    a = mk(entry_tier="unverified", name="human", model_role="x")
     d = directory(guardrails=set())
     before = a.model_dump()
     first = ag.validate_agent(a, d)

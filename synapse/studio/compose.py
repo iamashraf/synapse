@@ -87,7 +87,7 @@ def compose_studio(a: AgentDef, tools: Mapping[str, ToolDef], *, teams: Sequence
         if note := a.prompt.tool_notes.get(g):
             tool_lines.append(note)
         for b in catalogue.get(tools[g].impl).frozen_blocks:
-            if b not in ids:
+            if b not in ids and b not in CLOSING:  # a closing block is said once, at the end
                 ids.append(b)
                 tool_lines.append(_block(b))
     if not any(catalogue.get(tools[g].impl).kind in _REACHES for g in a.grants):

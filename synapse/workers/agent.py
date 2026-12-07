@@ -37,7 +37,6 @@ from synapse.workers.faults import (DependencyHealth, default_probes, install_fa
                                     tts_down_wav)
 from synapse.workers.flow_engine import ENGINES, make_engine
 from synapse.workers.flow_steps import Holding, StepRealiser
-from synapse.workers.front_door import FrontDoor
 from synapse.livekit_grants import AGENT_PREFIX
 from synapse.workers.human import (StaffOnCall, end_call_no_colleague, escalate_without_session, fault_again, person_may_come,
                                    relay_staff_media, release_faults, staff_audio_identity, start_fault_handoff)
@@ -394,7 +393,8 @@ async def entrypoint(ctx: JobContext):
             joined(p)
 
     humans = humans_enabled(os.environ)
-    if await _has_flow(client):
+    has_flow = await _has_flow(client)
+    if has_flow:
         deps.engine = make_engine(os.environ.get("FLOW_ENGINE"), client=client, realiser=StepRealiser(client, humans=humans))
         try:
             await deps.engine.start()
@@ -407,9 +407,7 @@ async def entrypoint(ctx: JobContext):
             audit_rows(call_id, "", [("flow.engine", "success", f"engine_{deps.engine.name}")])
 
     kw = {"humans": True} if humans else {}
-    first = FrontDoor(**kw)
-    if deps.engine is not None:
-        first = deps.engine.first_agent or first
+    first = deps.engine.first_agent if deps.engine is not None else None  # None: no agent to start with, so a person
     consumed = 0  # last acked chat inbound id
     directive_after = 0  # the newest directive a worker took; the pump starts after it
     before = None  # a task: what the call said before the line dropped
@@ -436,9 +434,8 @@ async def entrypoint(ctx: JobContext):
             active, consumed = rec["active"], int(rec.get("chat_consumed") or 0)
             directive_after = int(rec.get("directive_after") or 0)
             prior = rec.get("summary") or ""
-            if active != specialists.FRONT_DOOR:
-                if deps.engine is None:
-                    first = resolve(active)(**kw)
+            if first is None and has_flow and active:  # a flow whose engine did not start: its first agent from the record
+                first = resolve(active)(**kw)
         except Exception as e:
             log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
 
@@ -624,7 +621,7 @@ async def entrypoint(ctx: JobContext):
             background.add(t)
             t.add_done_callback(background.discard)
 
-    down = meta.fault or not await reachable()  # either way: start on hold and hand the call to a person
+    down = meta.fault or first is None or not await reachable()  # any of them: start on hold and hand the call to a person
     if down and deps.engine is not None:
         await deps.engine.aclose()
         deps.engine = None

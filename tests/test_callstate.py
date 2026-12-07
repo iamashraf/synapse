@@ -1297,7 +1297,7 @@ def test_a_handoff_waiting_on_the_lock_sees_the_ended_call(env):
 def test_policy_functions_are_pure():
     from synapse.callmemory import CallMemory
     from synapse.policy.calls import action_refusal, handoff_refusal, joined_refusal
-    live, rec = {"state": "verified"}, CallMemory()
+    live, rec = {"state": "verified"}, CallMemory(active="front_door")
     assert handoff_refusal({"state": "ended"}, rec, "lost_card", 6) == "state is ended"
     assert handoff_refusal({"state": "ended"}, rec, "nope", 6) == "state is ended"  # the first row wins
     assert handoff_refusal(live, rec, "nope", 6) == "unknown target"
@@ -1310,7 +1310,8 @@ def test_policy_functions_are_pure():
     assert joined_refusal({"pending_handoff": "lost_card"}, "lost_card") is None
     assert joined_refusal({"pending_handoff": "lost_card"}, "front_door") == "no handoff pending for front_door"
     assert joined_refusal({"pending_handoff": None}, "lost_card") == "no handoff pending for lost_card"
-    assert action_refusal(CallMemory(), "list_cards") == "not allowed for front_door"
+    assert action_refusal(CallMemory(active="front_door"), "list_cards") == "not allowed for front_door"
+    assert action_refusal(CallMemory(tier="strong_verified"), "list_cards") == "not allowed for "  # no active agent: nothing runs
     assert action_refusal(CallMemory(active="lost_card", tier="strong_verified"), "list_cards") is None
     assert action_refusal(CallMemory(active="lost_card", tier="strong_verified"), "close_account") == "not allowed for lost_card"
     assert action_refusal(CallMemory(active="lost_card", tier="unverified"), "list_cards") == "tier too low"

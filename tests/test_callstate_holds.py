@@ -72,10 +72,10 @@ def pct(xs, p):
 @pytest.mark.slow
 def test_lock_hold_per_route_under_load(tmp_path, monkeypatch):
     timed_lock = TimedRLock()
-    monkeypatch.setattr(store_mod.Store, "lock_factory", staticmethod(lambda: timed_lock))  # Store's one lock (P1), this app only
-    app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), state_db=str(tmp_path / "state.db"),
-                     limiter=InMemoryCallLimiter(100000, 60.0, CAP, 1800.0, 100, CALLS, 600.0))
-    monkeypatch.undo()
+    with monkeypatch.context() as m:  # Store's one lock (P1), for this app only
+        m.setattr(store_mod.Store, "lock_factory", staticmethod(lambda: timed_lock))
+        app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), state_db=str(tmp_path / "state.db"),
+                         limiter=InMemoryCallLimiter(100000, 60.0, CAP, 1800.0, 100, CALLS, 600.0))
     timed_lock.holds.clear()  # startup is not a route
     statuses = []
 

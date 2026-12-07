@@ -177,6 +177,8 @@ describe('builder voice input', () => {
     expect(seen).not.toContain('/api/studio/chat/sessions/s1/proposals/p5/accept');
     const typed = screen.getAllByRole('article').find((a) => within(a).queryByText('card_kind_line') !== null);
     expect(typed && within(typed).getByText('Waiting for you')).toBeTruthy();
+    expect(typed && within(typed).getByText(/This removes or changes typed flow content \(state\)/)).toBeTruthy();
+    expect(screen.getByText(/Not saved automatically: the proposal for card_kind_line removes or changes typed flow content/).closest('[role=status]')).toBeTruthy();
   }, 20000);
 
   it('offers undo on a saved change, as a normal chat turn', async () => {

@@ -53,7 +53,7 @@ export default function BuilderScreen() {
 function Chat({ sid, onDown, onNew }: { readonly sid: string; readonly onDown: (kind: 'down' | 'unconfigured') => void; readonly onNew: () => void }) {
   const thread = useMessages(sid);
   const proposals = useProposals(sid);
-  const { voice, onVoice, hold, setWaiting, saveFailed, down } = useVoiceAutoSave(sid, proposals, undefined, thread, onDown);
+  const { voice, onVoice, hold, setWaiting, saveFailed, held, down } = useVoiceAutoSave(sid, proposals, undefined, thread, onDown);
   const undo = useSend(sid);
   const end = useEndChat(sid);
   const working = thread.data !== undefined && jobOf(thread.data.items) === 'working';
@@ -68,6 +68,7 @@ function Chat({ sid, onDown, onNew }: { readonly sid: string; readonly onDown: (
       <Panel title={m.proposalsTitle}>
         {voice && <Banner tone="ai" title={m.voice.on} />}
         {saveFailed !== null && <Banner tone="warning" title={m.voice.saveFailed(saveFailed)} />}
+        {held.map((name) => <Banner key={name} tone="warning" title={m.voice.held(name)} />)}
         {proposals.data ? (
           proposals.data.items.length === 0 ? (
             <EmptyState title={m.noProposalsTitle}>{m.noProposalsBody}</EmptyState>

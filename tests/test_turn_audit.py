@@ -89,7 +89,7 @@ def test_the_row_lands_on_the_verified_chain_under_its_own_rule(tmp_path, monkey
 
 CONTEXT_REASONS = ("context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld")
 WORKER_ROWS = [*(("turn.context", r) for r in CONTEXT_REASONS), ("flow.engine", "engine_direct"), ("flow.engine", "engine_langgraph"),
-               ("flow.graph", "graph_mismatch"), ("flow.graph", "graph_failed"), ("turn.cost", "cost_limit")]
+               ("flow.graph", "graph_mismatch"), ("flow.graph", "graph_failed"), ("turn.cost", "cost_limit"), ("turn.loop", "repeat_limit")]
 
 
 def test_every_worker_reason_is_written_by_the_jsonl_sink(jsonl):

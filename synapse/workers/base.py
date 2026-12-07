@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 import functools
 import importlib
+import json
 import logging
 import os
 import time
@@ -29,10 +30,10 @@ from synapse.tracing import emit_span
 from synapse.workers import lines, pace
 from synapse.workers.backchannel import hold_backchannels
 from synapse.workers.closing import can_close, enabled as closing_enabled, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye
-from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
+from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, audit_rows, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query, record_dropped)
 from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
-from synapse.workers.human import fault_line, fault_turn, make_request_human_tool, start_fault_handoff
+from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff
 from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
 from synapse.workers.providers_wiring import provider_ok
 from synapse.workers.waiting import gate
@@ -155,6 +156,25 @@ async def settle_expect(deps: CallDeps) -> None:
         return
     if specialists.tier_ok(have, "verify", deps.expect_need):
         await expect_input(deps, "")
+
+
+REPEAT_LIMIT = 4  # above call-state's MAX_VOICE_ATTEMPTS (3), so a caller's verify retries never trip it
+
+
+def _same_args(raw: str) -> str:
+    try:
+        return json.dumps(json.loads(raw), sort_keys=True)
+    except ValueError:
+        return raw
+
+
+def repeated_tool(items, limit: int = REPEAT_LIMIT) -> str | None:
+    """The tool's name when the last `limit` tool calls in the context are one tool with the same arguments, whatever was
+    said between them; otherwise None."""
+    calls = [i for i in items if i.type == "function_call"][-limit:]
+    if len(calls) < limit or len({(c.name, _same_args(c.arguments)) for c in calls}) > 1:
+        return None
+    return calls[0].name
 
 
 PAD_POLL, PAD_WATCH = 2.0, 300.0  # seconds between reads of the tier while the pad is open, and the most it is watched
@@ -371,6 +391,12 @@ class SynapseAgent(Agent):
         deps = self.session.userdata
         if getattr(deps, "fault", None) is not None:
             return
+        if not getattr(deps, "repeat_handed", False) and repeated_tool(chat_ctx.items) is not None:
+            deps.repeat_handed = True  # once a call: with nobody to take it the model goes on as before
+            log.warning("call %s: one tool called %d times in a row with the same arguments", deps.call_id, REPEAT_LIMIT)
+            audit_rows(deps.call_id, self.label, [("turn.loop", "error", "repeat_limit")])
+            if await hand_to_person(deps, self.session, "cannot_help", trigger="ai_flag"):
+                return
         failures: LlmFailures = deps.failures
         system = chat_ctx.get_by_id(INSTRUCTIONS_ID)
         log.info("call %s: model request, verification in the system text: %s", self.session.userdata.call_id,

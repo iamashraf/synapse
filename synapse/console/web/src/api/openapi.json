@@ -1476,7 +1476,30 @@
               "confirm_order_card",
               "order_card",
               "take_over",
-              "flow"
+              "flow",
+              "get_balance",
+              "list_transactions",
+              "list_cards",
+              "open_dispute",
+              "tool.connector_call",
+              "tool.breaker",
+              "coach",
+              "intervention",
+              "field_fix",
+              "review",
+              "review_claim",
+              "review_decide",
+              "escalation.raise",
+              "escalation.cancel",
+              "staff.escalation_accept",
+              "staff.escalation_decline",
+              "staff.escalation_transfer",
+              "staff.escalation_hand_back",
+              "staff.escalation_end_call",
+              "staff.wrapup",
+              "voice_leg",
+              "chat_leg",
+              "feedback"
             ],
             "title": "Action",
             "type": "string"
@@ -1524,6 +1547,17 @@
               }
             ],
             "title": "Reason"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
           },
           "rules": {
             "items": {
@@ -3036,6 +3070,30 @@
         "title": "MemoryCounts",
         "type": "object"
       },
+      "MemorySource": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "MemorySource",
+        "type": "object"
+      },
       "MessageBody": {
         "additionalProperties": false,
         "properties": {
@@ -3449,6 +3507,17 @@
             ],
             "title": "Agent"
           },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
           "flow": {
             "anyOf": [
               {
@@ -3459,6 +3528,44 @@
               }
             ],
             "title": "Flow"
+          },
+          "released_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released At"
+          },
+          "released_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released By"
+          },
+          "released_how": {
+            "anyOf": [
+              {
+                "enum": [
+                  "console",
+                  "gate",
+                  "seed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released How"
           },
           "sha256": {
             "anyOf": [
@@ -4485,6 +4592,90 @@
         "title": "ToolOut",
         "type": "object"
       },
+      "ToolRun": {
+        "properties": {
+          "args": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "maxProperties": 8,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Args"
+          },
+          "attempts": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempts"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "s": {
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "s"
+        ],
+        "title": "ToolRun",
+        "type": "object"
+      },
       "TranscriptItem": {
         "properties": {
           "at": {
@@ -4731,6 +4922,55 @@
             "title": "Llm Ttft S",
             "type": "array"
           },
+          "memory_reads": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maximum": 8.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "maxProperties": 8,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Reads"
+          },
+          "memory_sources": {
+            "items": {
+              "$ref": "#/components/schemas/MemorySource"
+            },
+            "maxItems": 8,
+            "title": "Memory Sources",
+            "type": "array"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
           "seq": {
             "maximum": 2147483647.0,
             "minimum": 0.0,
@@ -4745,6 +4985,14 @@
             },
             "maxItems": 8,
             "title": "Stt S",
+            "type": "array"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolRun"
+            },
+            "maxItems": 8,
+            "title": "Tools",
             "type": "array"
           },
           "tts_ttfb_s": {
@@ -5428,7 +5676,8 @@
               "turn.model",
               "turn.output",
               "turn.context",
-              "flow.graph"
+              "flow.graph",
+              "memory.save"
             ],
             "title": "Action",
             "type": "string"
@@ -6664,6 +6913,23 @@
                 }
               ],
               "title": "Resource"
+            }
+          },
+          {
+            "in": "query",
+            "name": "call_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Call Id"
             }
           }
         ],

@@ -5,6 +5,7 @@ only reads it at start. Admins list connectors, create tools that attach a regis
 through draft -> approved -> canary -> active, one audited call per step. The ground-check reads a proposed tool or agent
 against pending policy text and writes nothing but an audit row. Built-in catalogue tools are listed as active and read-only.
 """
+import asyncio
 import json
 import logging
 import math
@@ -298,8 +299,10 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
 
     @r.get("/tools", response_model=ToolList)
     async def list_tools(who: Subject = Depends(require("tools.read"))):
-        with store.tx(db) as c:
-            rows = [_row(x) for x in c.execute("SELECT name,title,connector,state,created_by FROM tools ORDER BY name")]
+        def read():  # in a thread: BEGIN IMMEDIATE may wait 5 s for the write lock
+            with store.tx(db) as c:
+                return [_row(x) for x in c.execute("SELECT name,title,connector,state,created_by FROM tools ORDER BY name")]
+        rows = await asyncio.to_thread(read)
         states = await breaker_states(callstate) if rows else None
         for x in rows:
             x.update(kind="connector", side_effect="read",

@@ -178,10 +178,11 @@ def check_params(spec: ToolSpec, conn: "Connector", args) -> dict[str, str] | No
     return out
 
 
-def text_result(body: bytes) -> str:
-    """A text body (no declared result): the same limits as a declared string field, after the outer whitespace, or BadShape."""
+def text_result(body: bytes, structured: bool = True) -> str:
+    """A text body (no declared result): the same limits as a declared string field, after the outer whitespace, or BadShape.
+    `structured` False (customer data): JSON-like text is refused, so keys and nested values pass only as declared typed fields."""
     t = body.decode("utf-8", "replace").strip()
-    if len(t) > RESULT_TEXT_MAX or re.search(r"[\x00-\x1f\x7f]", t):
+    if len(t) > RESULT_TEXT_MAX or re.search(r"[\x00-\x1f\x7f]", t) or (not structured and t[:1] in ("{", "[")):
         raise BadShape("text")
     return t
 

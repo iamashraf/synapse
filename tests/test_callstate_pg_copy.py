@@ -91,3 +91,17 @@ def test_the_copy_is_refused_while_call_state_runs(source, tmp_path):
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == 1 and "refused" in r.stderr and "K_SINGLETON" in r.stderr
     assert app.state.store.ready()
+
+
+def test_a_read_back_mismatch_rolls_the_copy_back_so_a_rerun_can_go_in(source, monkeypatch):
+    src, _ = source
+    real = pg_copy._rows
+
+    def rows(conn, table, cols):  # the target reads back one row fewer (a NULL sorted the other way, say)
+        got = real(conn, table, cols)
+        return got[:-1] if table == "customers" and not isinstance(conn, sqlite3.Connection) else got
+    monkeypatch.setattr(pg_copy, "_rows", rows)
+    with pytest.raises(pg_copy.CopyRefused, match="customers: the rows read back differ"):
+        pg_copy.copy_bank(src)
+    monkeypatch.setattr(pg_copy, "_rows", real)
+    assert pg_copy.copy_bank(src)["customers"]["rows"] == 8

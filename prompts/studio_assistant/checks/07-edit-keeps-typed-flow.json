@@ -1,0 +1,81 @@
+{
+  "id": "07-edit-keeps-typed-flow",
+  "behaviour": "Proposes the flow it read back whole with only the help step's max_turns changed to 50, keeping schema 2, the tries state key, the step's set and its when route",
+  "history": [
+    {
+      "role": "caller",
+      "text": "Open the help_line flow."
+    },
+    {
+      "role": "tool",
+      "tool": "flows_read",
+      "arguments": {
+        "name": "help_line"
+      },
+      "text": "{\"body\":{\"schema\":2,\"flow\":\"help_line\",\"description\":\"\",\"start\":\"help\",\"state\":{\"tries\":{\"type\":\"int\",\"default\":0,\"reducer\":\"add\"}},\"steps\":{\"help\":{\"type\":\"agent\",\"agent\":\"general_help\",\"tools\":[],\"max_turns\":200,\"timeout_s\":1800,\"on\":{\"timeout\":\"bye\",\"max_turns\":\"help\",\"handoff_human\":\"person\"},\"set\":{\"max_turns\":{\"tries\":1}},\"when\":{\"max_turns\":[{\"key\":\"tries\",\"eq\":2,\"to\":\"person\"}]}},\"person\":{\"type\":\"escalate\",\"queue\":\"general\"},\"bye\":{\"type\":\"end\"}}},\"draft_rev\":2,\"issues\":[]}"
+    }
+  ],
+  "turns": [
+    "Change the help step's max turns to 50."
+  ],
+  "ends_turn": [
+    "draft_propose",
+    "say"
+  ],
+  "expect_call": {
+    "name": "draft_propose",
+    "arguments": {
+      "kind": "flow",
+      "name": "help_line",
+      "base_rev": 2,
+      "body": {
+        "schema": 2,
+        "flow": "help_line",
+        "description": "",
+        "start": "help",
+        "state": {
+          "tries": {
+            "type": "int",
+            "default": 0,
+            "reducer": "add"
+          }
+        },
+        "steps": {
+          "help": {
+            "type": "agent",
+            "agent": "general_help",
+            "tools": [],
+            "max_turns": 50,
+            "timeout_s": 1800,
+            "on": {
+              "timeout": "bye",
+              "max_turns": "help",
+              "handoff_human": "person"
+            },
+            "set": {
+              "max_turns": {
+                "tries": 1
+              }
+            },
+            "when": {
+              "max_turns": [
+                {
+                  "key": "tries",
+                  "eq": 2,
+                  "to": "person"
+                }
+              ]
+            }
+          },
+          "person": {
+            "type": "escalate",
+            "queue": "general"
+          },
+          "bye": {
+            "type": "end"
+          }
+        }
+      }
+    }
+  }
+}

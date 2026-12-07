@@ -32,7 +32,7 @@ class Env:
         self.studio = Studio(self.store, StudioAudit(self.chain), service.make_validators(self.store), lambda: frozenset(),
                              builtin_activeset, owner_os_user="user", clock=lambda: NOW)
         self.staging = Staging(self.studio, self.assistant, self.chain, roles={"alice": "admin"}.get,
-                               checks=service.DRAFT_CHECKS)
+                               checks=service.make_draft_checks(self.store))
 
     def ctx(self):
         s = self.assistant.create_session("alice", "admin")
@@ -49,7 +49,7 @@ def env(tmp_path, monkeypatch):
 
 def v2_body():
     d = data()
-    with_call()(d)
+    with_call(carry=())(d)  # dispute_line is active in flows/ and declares no card_kind
     d["flow"] = NAME
     return d
 
@@ -77,11 +77,11 @@ def test_an_edit_by_chat_keeps_state_set_when_and_the_call_step(env):
     saved = env.store.create_draft("flow", NAME, v2_body(), actor="alice")
     ctx = env.ctx()
     read = call_tool(ctx, "flows.read", {"name": NAME})
-    assert read.ok and read.data["issues"] == []
+    assert read.ok and read.data["issues"] == [] and read.data["draft_rev"] == saved.rev
     body = copy.deepcopy(read.data["body"])
     assert body == saved.body
     body["steps"]["lost_card"]["max_turns"] = 50
-    out = call_tool(ctx, "draft.propose", {"kind": "flow", "name": NAME, "base_rev": saved.rev, "body": body})
+    out = call_tool(ctx, "draft.propose", {"kind": "flow", "name": NAME, "base_rev": read.data["draft_rev"], "body": body})
     assert out.ok and out.data["status"] == "staged", out.data
     changes = out.data["diff"]["changes"]
     assert [c["path"] for c in changes] == [["steps", "lost_card", "max_turns"]]
@@ -104,7 +104,7 @@ def test_the_catalogue_shows_a_schema2_example_that_passes_the_draft_check(env):
     flow = call_tool(env.ctx(), "catalogue.read", {}).data["flow"]
     ex = flow["example_v2"]
     assert ex["schema"] == 2 and ex["state"] and any(s.get("set") or s.get("when") for s in ex["steps"].values())
-    assert service.DRAFT_CHECKS["flow"](json.loads(json.dumps(ex)), builtin_activeset()) == []
+    assert service.make_draft_checks(env.store)["flow"](json.loads(json.dumps(ex)), builtin_activeset()) == []
     p = env.staging.propose(env.ctx(), "flow", ex["flow"], None, ex)
     assert p.status == "staged" and p.diff["walk"]["issues"] == [] and p.diff["walk"]["edges"] == p.diff["walk"]["edges_covered"]
 
@@ -117,3 +117,43 @@ def test_flows_read_refuses_a_body_it_cannot_show_whole(env):
     steps |= {"s37": {"type": "escalate", "queue": "general"}, "person": {"type": "escalate", "queue": "general"}, "bye": {"type": "end"}}
     env.store.create_draft("flow", "big_line", {"schema": 1, "flow": "big_line", "start": "s0", "steps": steps}, actor="alice")
     assert call_tool(env.ctx(), "flows.read", {"name": "big_line"}).code == "limit"
+
+
+def codes(issues):
+    return [i.code for i in issues]
+
+
+def test_a_call_target_is_checked_against_the_studio_and_flows_registry(env):
+    """Call steps resolve as call-state resolves a line: the studio's active flows, then flows/ (what publish uses)."""
+    stage = lambda body: env.staging.propose(env.ctx(), "flow", NAME, None, body)  # noqa: E731
+    ghost = data()
+    with_call(target="ghost_line", carry=())(ghost)
+    assert codes(stage(ghost).issues) == ["call_unknown_flow"]
+    carried = data()
+    with_call(target="dispute_line")(carried)  # flows/ dispute_line declares no card_kind
+    assert codes(stage(carried).issues) == ["call_carry_wrong"]
+    target = data()
+    target["flow"] = "kind_target"
+    v = env.store.add_version("flow", "kind_target", target, parent=None, locks=None, compiled_sha256=None, actor="carol", editors=("carol",))
+    env.store.set_state("flow", "kind_target", v.version, "active", None)
+    ok = data()
+    with_call(target="kind_target")(ok)  # a studio flow declaring card_kind the same way
+    assert stage(ok).status == "staged"
+
+
+def test_submit_and_flows_read_use_the_same_resolver(env):
+    ghost = data()
+    with_call(target="ghost_line", carry=())(ghost)
+    assert "call_unknown_flow" in codes(env.studio.validators["flow"](ghost, builtin_activeset()))
+    env.store.create_draft("flow", NAME, ghost, actor="alice")
+    assert [i["code"] for i in call_tool(env.ctx(), "flows.read", {"name": NAME}).data["issues"]] == ["call_unknown_flow"]
+
+
+def test_a_studio_call_target_that_does_not_load_is_one_issue(env):
+    from synapse.studio.blocks import flow as flow_block
+    class Broken:
+        def active_version(self, kind, name):
+            return type("V", (), {"body": {"schema": 1, "bogus": True}})()
+    d = data()
+    with_call(target="kind_target", carry=())(d)
+    assert codes(flow_block.check(d, builtin_activeset(), flow_block.targets(Broken()))[1]) == ["call_target_damaged"]

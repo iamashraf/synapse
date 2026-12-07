@@ -5,13 +5,14 @@ import { isDown, isUnconfigured, useAutoSave, type useMessages, type useProposal
 const typedStep = (before: unknown): boolean =>
   typeof before === 'object' && before !== null && ((before as { type?: unknown }).type === 'call' || 'set' in before || 'when' in before);
 
-/** True when a flow proposal removes or rewrites schema-2 content: the schema, state, a step's set or when, or a call step.
+/** The paths where a flow proposal removes or rewrites schema-2 content: the schema, state, a step's set or when, or a call step.
  * A proposal is a whole body, so a typed key the model left out arrives as a removal; it waits for a click, never saved unseen. */
-export const dropsTyped = (p: Proposal): boolean => p.kind === 'flow' && p.diff.changes.some((c) => {
-  if (c.op === 'add' || c.path === undefined) return false;
+export const typedChanges = (p: Proposal): string[] => p.kind !== 'flow' ? [] : p.diff.changes.flatMap((c) => {
+  if (c.op === 'add' || c.path === undefined) return [];
   const [top, , field] = c.path.split('.');
-  return top === 'schema' || top === 'state' || (top === 'steps' && (field === 'set' || field === 'when' || (field === undefined && typedStep(c.before))));
+  return top === 'schema' || top === 'state' || (top === 'steps' && (field === 'set' || field === 'when' || (field === undefined && typedStep(c.before)))) ? [c.path] : [];
 });
+export const dropsTyped = (p: Proposal): boolean => typedChanges(p).length > 0;
 
 /**
  * Voice mode: a valid proposal that shows up while voice is on is saved into the draft, one at a time, through the same accept
@@ -36,7 +37,10 @@ export function useVoiceAutoSave(
     setVoice(on);
     if (on) setSkip(new Set(proposals.data?.items.map((p) => p.id)));
   };
-  const candidates = voice ? (proposals.data?.items ?? []).filter((p) => (filter?.(p) ?? true) && p.status === 'staged' && p.issues.length === 0 && !dropsTyped(p) && !skip.has(p.id)) : [];
+  const ready = voice ? (proposals.data?.items ?? []).filter((p) => (filter?.(p) ?? true) && p.status === 'staged' && p.issues.length === 0 && !skip.has(p.id)) : [];
+  const candidates = ready.filter((p) => !dropsTyped(p));
+  /** Names of the proposals voice left for a click because they drop typed flow content; the screen says so. */
+  const held = [...new Set(ready.filter(dropsTyped).map((p) => p.name))];
   // only the newest proposal for one draft is saved; an older one would land on the same revision and lose the race
   const toSave = candidates.filter((p, i) => !candidates.slice(i + 1).some((q) => q.kind === p.kind && q.name === p.name));
   // Spoken text waits until the proposals were read after the latest turn and every save is done: the next turn builds on the saved draft.
@@ -55,5 +59,5 @@ export function useVoiceAutoSave(
     });
   });
 
-  return { voice, onVoice, hold, setWaiting, saveFailed, down };
+  return { voice, onVoice, hold, setWaiting, saveFailed, held, down };
 }

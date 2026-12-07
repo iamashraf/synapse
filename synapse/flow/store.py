@@ -275,6 +275,22 @@ def active_docs(root: Path = FLOWS_ROOT):
     return find
 
 
+def call_targets(bodies, root: Path = FLOWS_ROOT):
+    """active_docs with the studio's active flows first, as call-state resolves a line (studio bundle, then flows/).
+    `bodies(flow)` is the studio's active body of that flow, or None. A studio body that no longer loads is damaged."""
+    registry = active_docs(root)
+
+    def find(flow: str):
+        body = bodies(flow)
+        if body is None:
+            return registry(flow)
+        try:
+            return loader.load_text(json.dumps(body), fmt="json")
+        except (FlowFormatError, ValueError, RecursionError):
+            raise CallTargetDamaged(f"call target {flow}: the studio's active version does not load") from None
+    return find
+
+
 def _read_checked(root: Path, flow: str, version: str, v: VersionEntry):
     path = _find_file(root, flow, version)
     try:

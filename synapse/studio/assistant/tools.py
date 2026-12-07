@@ -323,21 +323,23 @@ def _blocks(ctx: ToolContext, a: _BlocksRead) -> dict:
     return {"blocks": out[:20]}  # free text is quoted by quoting.render_tool_result, where the model reads it
 
 
-def _flow_body(ctx: ToolContext, name: str) -> dict | None:
+def _flow_body(ctx: ToolContext, name: str) -> tuple[dict | None, int | None]:
+    """The admin's own draft and its rev, else the active body and no rev."""
     d = ctx.store.get_draft("flow", name)
     if d is not None and ctx.subject.user in d.editors:
-        return d.body
+        return d.body, d.rev
     v = ctx.store.active_version("flow", name)
-    return v.body if v else None
+    return (v.body if v else None), None
 
 
 def _flows(ctx: ToolContext, a: _Named) -> dict:
-    """The stored body as is, so an edit proposes it back with only the change; the issues are the proposal's own check."""
-    body = _flow_body(ctx, a.name)
+    """The stored body as is, so an edit proposes it back with only the change, and the draft rev it was read at (draft.propose's
+    base_rev); the issues are the proposal's own check."""
+    body, rev = _flow_body(ctx, a.name)
     if body is None:
         raise StoreError("not_found", "flow")
-    _, issues = flow_block.check(body, ctx.studio.activeset())
-    out = {"body": body, "issues": [{"code": i.code, "path": i.path, "message": i.message} for i in issues]}
+    _, issues = flow_block.check(body, ctx.studio.activeset(), flow_block.targets(ctx.store))
+    out = {"body": body, **({"draft_rev": rev} if rev is not None else {}), "issues": [{"code": i.code, "path": i.path, "message": i.message} for i in issues]}
     if render_tool_result("flows.read", out).endswith(TRUNCATED):  # a cut body proposed back would drop its tail steps
         raise StoreError("limit", "flow too large to read whole")
     return out

@@ -4,6 +4,7 @@ import { Banner, Button, Link, Pill, UntrustedText, href, useToast } from '@/ui'
 import { DraftReview } from './DraftReview';
 import { messages as m } from '../messages';
 import { isDown, useAccept } from '../queries';
+import { typedChanges } from '../useVoiceAutoSave';
 import '../builder.css';
 
 const CLIP = 200;
@@ -56,6 +57,7 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false, 
   const open = proposal.status === 'staged';
   const walk = proposal.diff.walk;
   const undoable = proposal.status === 'accepted' ? undoText(proposal) : null;
+  const typed = open ? typedChanges(proposal) : [];
 
   const fail = (error: unknown) => {
     if (isDown(error)) { onDown(error); return; }
@@ -90,6 +92,7 @@ export function ProposalCard({ sid, proposal, onDown, onUndo, undoBusy = false, 
           {m.walk(walk.edgesCovered, walk.edges)} {walk.issues.length > 0 && m.walkProblems(walk.issues.length)}
         </p>
       )}
+      {typed.length > 0 && <Banner tone="warning" title={m.typedNote(typed.join(', '))} />}
       {proposal.issues.length > 0 && (
         <Banner tone="danger" title={m.issuesTitle}>
           <ul>

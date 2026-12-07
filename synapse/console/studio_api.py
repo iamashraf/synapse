@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -25,6 +26,7 @@ from synapse.flow.catalogue import Catalogue, Tool
 from synapse.guard import mask_display
 from synapse.flow.graphview import body_of, from_graph_view, graph_view
 from synapse.flow.loader import FlowFormatError, load_text
+from synapse.flow.store import FLOWS_ROOT, CallTargetDamaged, call_targets
 from synapse.prompts.registry import PROMPTS_ROOT
 from . import stepup as grants
 from .auth import BAD_LOGIN, DEVICE_COOKIE, Subject, _guarded, _read_login, audit, audit_off, require
@@ -271,7 +273,7 @@ def _valid_path(p) -> bool:
             and bool(VERSION.fullmatch(p.get("v", "v000"))))
 
 
-def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) -> APIRouter:
+def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, flows_root: Path = FLOWS_ROOT) -> APIRouter:
     """The lifecycle routes, and the password step-up the studio policy asks for on live changes. `clock` is wall time:
     the studio compares the step-up stamp with its own wall clock."""
     r = APIRouter(prefix="/api/studio")
@@ -371,27 +373,33 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time) ->
 
     cached: list = [0.0, None]
 
-    async def studio_catalogue(request: Request, who: Subject, quiet: bool = False) -> Catalogue:
+    async def studio_catalogue(request: Request, who: Subject, quiet: bool = False) -> tuple[Catalogue, dict]:
+        """The studio's catalogue, and its active flows' bodies by name (call targets; a flow body holds no caller data)."""
         if quiet and cached[1] is not None and clock() < cached[0]:
             return cached[1]
-        _, c, _ = await forward(request, who, "GET", "/flow-catalogue", "studio.read", None, quiet=quiet)
+        _, c, _ = await forward(request, who, "GET", "/flow-catalogue", "studio.read", None, plain=True, quiet=quiet)
         cat = Catalogue(tools=tuple(Tool(t["name"], frozenset(t["agents"]), frozenset(t["call_actions"])) for t in c["tools"]),
                         line_ids=frozenset(c["line_ids"]), runnable_actions=frozenset(c["runnable_actions"]),
                         agents=frozenset(c["agents"]))
+        out = (cat, c.get("flows") or {})
         if quiet:
-            cached[:] = [clock() + CHECK_CATALOGUE_TTL, cat]
-        return cat
+            cached[:] = [clock() + CHECK_CATALOGUE_TTL, out]
+        return out
 
     @r.get("/flow-catalogue")
     async def flow_catalogue(request: Request, who: Subject = Depends(require("studio.read"))):
-        return flow_palette(PROMPTS_ROOT, await studio_catalogue(request, who))
+        return flow_palette(PROMPTS_ROOT, (await studio_catalogue(request, who))[0])
 
     check_limit = (RateLimit(clock, limit=CHECKS_PER_MINUTE), "Too many checks. Try again in a minute.")
 
     @r.post("/flow-check")
     async def flow_check(request: Request, who: Subject = Depends(require("studio.build", own=check_limit))):
         graph = await graph_body(request)
-        _, issues, coverage = publish_check(graph, await studio_catalogue(request, who, quiet=True))
+        cat, flows = await studio_catalogue(request, who, quiet=True)
+        try:  # a call step resolves as call-state resolves a line: the studio's active flows, then flows/
+            _, issues, coverage = publish_check(graph, cat, flows=call_targets(flows.get, flows_root))
+        except CallTargetDamaged:
+            raise ApiError(503, "dependency_down", "A flow this one calls cannot be read right now.") from None
         return {"ok": not issues, "issues": issues, "coverage": coverage}
 
     def _stepup(ctx, who: Subject, body: StepUpBody, device: str):

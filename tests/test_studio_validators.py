@@ -105,13 +105,13 @@ def test_binding_without_a_line_is_refused(validators, store):
     assert codes(validators["binding"]({k: v for k, v in BIND.items() if k != "line"}, ACTIVE)) == ["schema"]
 
 
-def test_unknown_kind_still_fails_closed(validators):
+def test_unknown_kind_still_fails_closed(validators, store):
     from synapse.studio.store import KINDS
     assert set(validators) == set(KINDS)
     from synapse.studio.assistant.staging import Staging
     stg = Staging.__new__(Staging)
     stg.studio = type("S", (), {"validators": validators, "activeset": staticmethod(lambda: ACTIVE)})()
-    stg.checks = service.DRAFT_CHECKS
+    stg.checks = service.make_draft_checks(store)
     assert codes(stg._validate("widget", {})) == ["no_validator"]
 
 

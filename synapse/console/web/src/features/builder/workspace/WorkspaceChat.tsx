@@ -77,7 +77,7 @@ function Chat({ sid, name, dirty, onVoice, onPending, onDown, escapeScope }: Pro
   const thread = useMessages(sid);
   const proposals = useProposals(sid);
   const mine = (p: Proposal) => p.kind === 'flow' && p.name === name;
-  const { voice, onVoice: voiceChanged, hold, setWaiting, saveFailed, down } = useVoiceAutoSave(sid, proposals, mine, thread, onDown);
+  const { voice, onVoice: voiceChanged, hold, setWaiting, saveFailed, held, down } = useVoiceAutoSave(sid, proposals, mine, thread, onDown);
   const undo = useSend(sid);
   const working = thread.data !== undefined && jobOf(thread.data.items) === 'working';
   const all = proposals.data?.items ?? [];
@@ -95,6 +95,7 @@ function Chat({ sid, name, dirty, onVoice, onPending, onDown, escapeScope }: Pro
           {others > 0 && <span className="sm">{m.moreElsewhere(others)}</span>}
         </div>
         {saveFailed !== null && <Banner tone="warning" title={chat.voice.saveFailed(saveFailed)} />}
+        {held.map((name) => <Banner key={name} tone="warning" title={chat.voice.held(name)} />)}
         {proposals.isError && !isDown(proposals.error) && <Banner tone="warning" title={chat.proposalsFailed} />}
         {dirty && pending.length > 0 && <p className="sm builder-ws-reason"><Icon name="lock" /> {m.dirtyReason}</p>}
         {pending.map((p) => <ProposalCard key={p.id} plain sid={sid} proposal={p} onDown={down} {...(dirty ? { blockedReason: m.dirtyReason } : {})} />)}

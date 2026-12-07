@@ -56,16 +56,19 @@ def _validator(model, check, arg=None):
     return run
 
 
-def _flow(body: dict, active: ActiveSet) -> list[BlockIssue]:
-    """The draft check, and a graph-only flow is refused while the graph engine is off: submit, bind and publish use this."""
-    doc, issues = flow_block.check(body, active)
+def _flow(body: dict, active: ActiveSet, flows=None) -> list[BlockIssue]:
+    """The draft check, and a graph-only flow is refused while the graph engine is off: submit, bind and publish use this.
+    `flows` resolves call targets; the bundle and binding checks pass none and check call steps within the flow only."""
+    doc, issues = flow_block.check(body, active, flows)
     if doc is not None and graph_only(doc) and not graph_engine_on():  # set, when and call run on the graph engine only (as flows/ publish)
         issues.append(BlockIssue("graph_engine_off", "", GRAPH_ENGINE_OFF))
     return issues
 
 
-# What a proposal and its accept are checked with: a draft is not run, so the engine rule waits for submit, as on the canvas.
-DRAFT_CHECKS = {"flow": flow_block.draft_issues}
+def make_draft_checks(store: Store) -> dict:
+    """What a proposal and its accept are checked with: a draft is not run, so the engine rule waits for submit, as on the
+    canvas. Call targets resolve against the studio's active flows, then flows/."""
+    return {"flow": lambda body, active: flow_block.check(body, active, flow_block.targets(store))[1]}
 
 
 def _binding(store: Store) -> Callable[[dict, ActiveSet], list[BlockIssue]]:
@@ -94,7 +97,7 @@ def _binding(store: Store) -> Callable[[dict, ActiveSet], list[BlockIssue]]:
 
 
 def make_validators(store: Store) -> dict:
-    return {**VALIDATORS, "binding": _binding(store)}
+    return {**VALIDATORS, "flow": lambda body, active: _flow(body, active, flow_block.targets(store)), "binding": _binding(store)}
 
 
 VALIDATORS = {"tool": _validator(ToolDef, validate_tool), "guardrail": _validator(GuardrailDef, validate_guardrail),
@@ -217,7 +220,7 @@ def build_service(env=os.environ, *, chain=None, staff: StaffContext | None = No
     # the active studio agents and tools, so a flow can name a studio agent; built-ins only on a stored fault
     studio = Studio(store, StudioAudit(chain), make_validators(store), lambda: frozenset(), lambda: bundle.store_activeset(store),
                     owner_os_user=env.get("STUDIO_OWNER_OS_USER") or None, on_change=publisher.run if publisher else None)
-    staging = Staging(studio, assistant, chain, roles=roles, checks=DRAFT_CHECKS)
+    staging = Staging(studio, assistant, chain, roles=roles, checks=make_draft_checks(store))
     svc = AssistantServices(assistant, staging, LocalPort(studio, assistant, chain, staging, roles=roles),
                             JobStore(store, chain), roles)
     app = routes.build_app(studio, None, staff, decider=routes.studio_decider(chain), ports={port: "internal"},

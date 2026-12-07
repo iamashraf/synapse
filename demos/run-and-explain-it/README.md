@@ -51,9 +51,12 @@ B2b is the graph wiring on `feat/tr-graphwire`. Today `callstate/app.py` does no
 | 6 Engine shown as graph | BLOCKER B-ENGINE | `explain_api.py` `CallExplain.engine` is `direct` or `langgraph`, read from the worker audit. Nothing reports a call-state graph run |
 | 6 Input and output per step | BLOCKER B-TIMELINE | Tool spans carry name, kind and outcome (`connector_tools.py:170`, `flow_engine.py:201`). `NodeRecord` (`graphhost.py:146-169`: agent, tool, `duration_ms`, cost always None) has no reader |
 | 7 Source call of a memory | BLOCKER B-MEMSRC | Explain shows counts only (`calls_api.py:127` `MemoryCounts`) |
+| 3, 6 Who approved, who took over | BLOCKER B-WHO | Explain `Decision` has no person (`explain_api.py:57-64`; `callstate/explain.py:4,18` drops staff ids). `hitl_reviews.decided_by` (`hitl.py:31`) never reaches Explain |
+| 6 Prompt version per graph step | BLOCKER B-PROMPT-NODE | `NodeRecord` has no prompt version (`graphhost.py:146-160`). Explain's prompt pin (agent, version, sha) comes from decision rows and has no approver or time; those are on `GET /api/prompts` (`prompts_api.py:185-191`) |
+| Review opens | Works on the machine path | Opens when the worker requests `request_freeze` and the flow has a review step for it (`app.py:2885`, `review_rules.py:66-74`). The graph builds review as an interrupt (`flow_graph.py:197-205`); nothing resumes it yet (B2b) |
 | The flow is publishable and on the number | Deploy flag `FLOW_EXEC=graph` | `synapse/flow/gate.py` |
 
-BLOCKER checks are soft, so one rehearsal lists every gap.
+A gap with no field to check is written to `<case dir>/blockers.json` on every run and never narrated. Memory is still written after a locked or taken-over call (`workers/common.py:883-893`, `memory/app.py:359-372`), so chapter 7 does not depend on chapter 5.
 
 Works today on any engine:
 
@@ -82,6 +85,7 @@ From the default set of `scripts/demo_caller_wavs.sh`, which now also writes `br
 
 ## Owner steps
 
+1. Redeploy after B2b with `FLOW_EXEC=graph` on the console and call-state. Explain's "Flow engine" label reads the agent's `FLOW_ENGINE` (compose default `direct`), not `FLOW_EXEC` (B-ENGINE).
 1. Run `build-it-by-voice`.
 2. Run this demo.
 3. Put "Lost or stolen card" back on the Lines page from `$DEMO_OUT/graph-demo-line.json`.
@@ -102,7 +106,16 @@ No ID is spoken: the customer types it into private fields, and the code is blur
 
 ## Model spend
 
-See the estimate in the coordinator report
+About $0.03 per full run on the Anthropic profile (claude-haiku-5-5, `synapse/usage.py`: $0.10 per M input, $0.01 cache read, $0.50 output). Method: count requests per role from the script, price them at about $0.0005 each (6k input mostly cached, 150 output), and check against the measured $0.001 per short chat in MASTER.md.
+
+| Role | Requests | Cost |
+|---|---|---|
+| Voice and chat agents, call 1 | about 15 | $0.008 |
+| Observers (guard, sentiment, quality), about 12 caller turns | about 36 | $0.015 |
+| Post-call reviewer, summariser, memory extract | about 4 | $0.003 |
+| Call 2 (agents and observers) | about 12 | $0.005 |
+
+Book $0.10 per run for retries. Local profile (`SYNAPSE_MODEL_PROFILE=local`): every role is Ollama, $0.
 
 ## Reproduce
 

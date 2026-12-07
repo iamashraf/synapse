@@ -36,10 +36,11 @@ The spec asserts that the saved version's state and the freeze step's set equal 
 
 | Step | Needs | Evidence |
 |---|---|---|
-| Voice build reaches the editor | BLOCKER A-STORE | The builder chat drafts Studio flows, published through the signed bundle. The editor, compile check, graph picture, publish gate and Lines work on the shell registry. `synapse/flow/lines.py:60` (source `studio` vs `shell`), `synapse/console/flows_api.py` |
+| Voice build reaches the editor | BLOCKER A-STORE | The builder chat drafts Studio flows, published through the signed bundle. The editor, compile check, graph picture, publish gate and Lines work on the shell registry. `synapse/flow/lines.py:60` (source `studio` vs `shell`). Studio publish never writes `flows/registry.json`; `/flows` lists only that registry (`flows_api.py:560-572`); binding a Studio-only flow is refused `unknown_version` (`flows_api.py:793-805`) |
 | Voice build of a typed graph | BLOCKER A-SCHEMA2 | Builder guidance is schema 1 only: `synapse/studio/assistant/tools.py:261` (`FLOW_EXAMPLE`); `FLOW_NOTE` says nothing of state, set, when or call. Studio validation passes no call resolver and runs no compile check (`synapse/studio/service.py:61-75`) and returns no picture (`staging.py:135-158`) |
-| Voice input works | Not re-checked | Seen 2026-11-30: stt-relay missing (transcribe 503) and the builder hit its 8 tool call cap before `draft.propose` ([build-a-flow-by-voice](../build-a-flow-by-voice/README.md), Before recording) |
+| Voice input works | Not re-checked | Seen 2026-11-30: stt-relay missing (transcribe 503) and the builder hit its 8 tool call cap before `draft.propose` (retired demo build-a-flow-by-voice, archived at `~/notes/synapse/repo-docs-archive/demos/demos/build-a-flow-by-voice/README.md`) |
 | Builder model | Anthropic access | Always Anthropic, also under `SYNAPSE_MODEL_PROFILE=local` (`synapse/studio/assistant/worker.py:285-290`, `providers.local.toml:74`). Whisper speech to text is local |
+| Prompt change versioned, gated, reviewed, approved | Not scripted yet | The console cannot create a prompt (`prompts_api.py:160-441`: list, diff, feedback, promote, rollback). A candidate comes from `synapse.prompts.states.add_candidate`; the gate runs off-console (`measure_tokens`, `pytest -m claude tests/test_session_live.py`, `python -m synapse.evals.promote`). Promote needs a fresh password, a second admin for R1, and stays "pending rollout" until the image is rebuilt. The retired prompt-promotion-gate spec (archive) films the off-console part as terminal screens |
 | 5 Publish | Deploy flag `FLOW_EXEC=graph` (set at the B2b redeploy) | Without it a schema 2 flow is refused with `graph_engine_off` (`synapse/flow/gate.py`) |
 
 ## State needed
@@ -76,7 +77,9 @@ None: there is no call. The owner's login is blurred on screen.
 
 ## Model spend
 
-See the estimate in the coordinator report
+- Editor chapters (`DEMO_EDITOR_ONLY=1`): $0. Validate, compile check and the gate's walk run locally.
+- Voice chapter, once A-STORE and A-SCHEMA2 close: one builder turn is about 34k tokens (2026-11-30 session), about $0.005 on claude-haiku-5-5; book $0.02 for up to three turns. Whisper is local. The builder is Anthropic only: on the local profile it is refused.
+- A prompt change through the gate, if added: up to 60,000 tokens on claude-haiku-5-5, about $0.01 to $0.03 per gate run.
 
 ## Reproduce
 

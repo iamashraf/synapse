@@ -10,7 +10,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict
 
 from synapse.versioned import VERSION as VERSION
 from synapse.guard import screen
-from synapse.specialists import TIERS
+from synapse.tiers import TIERS
 
 NAME = re.compile(r"[a-z][a-z_]{0,31}")
 Tier = Literal["unverified", "voice_verified", "strong_verified"]

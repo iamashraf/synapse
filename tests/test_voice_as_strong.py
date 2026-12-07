@@ -1,5 +1,5 @@
 """SYNAPSE_VOICE_AS_STRONG (demo): a voice_verified caller satisfies a strong_verified need the tier table marks overridable.
-The table in specialists.MIN_TIER is the one place; the recorded tier never changes. Default off = strict tiers."""
+The table in tiers.MIN_TIER is the one place; the recorded tier never changes. Default off = strict tiers."""
 import re
 from pathlib import Path
 
@@ -8,11 +8,12 @@ from fastapi.testclient import TestClient
 from test_voice_callstate import yes, DOB, act, audit, dob, handoff, make_env, record, state, unit, voice
 from test_voice_callstate import staff_file  # noqa: F401
 
-from synapse import specialists
+from synapse import specialists, tiers
 from synapse.callmemory import CallMemory
 from synapse.memory.app import create_app as memory_app
 from synapse.policy.calls import action_refusal
-from synapse.specialists import MIN_TIER, SPECIALISTS, tier_ok
+from synapse.specialists import SPECIALISTS
+from synapse.tiers import MIN_TIER, tier_ok
 
 STRICT = {a: (True, True) for a in ("get_balance", "list_transactions", "open_dispute", "request_dispute", "confirm_dispute", "request_order_card", "confirm_order_card",
                                     "order_card", "memory.recall", "card.last4", "handoff", "verify")}
@@ -35,7 +36,7 @@ def test_the_table_holds_exactly_the_strict_defaults():
     assert {k: (v[0] == "strong_verified", v[1]) for k, v in MIN_TIER.items() if k not in BLOCK} == STRICT
     assert all(MIN_TIER[a] == ("voice_verified", True) for a in BLOCK)
     lost = next(s for s in SPECIALISTS if s.name == "lost_card")
-    assert lost.voice_actions == frozenset(BLOCK) and set(ENTRY_AND_BANK + BLOCK) <= lost.actions
+    assert set(BLOCK) <= lost.actions and set(ENTRY_AND_BANK + BLOCK) <= lost.actions
 
 
 @pytest.mark.parametrize("on", [False, True])
@@ -44,8 +45,8 @@ def test_every_key_in_both_flag_states(monkeypatch, key, on):
     flag(monkeypatch, on)
     assert tier_ok("strong_verified", key) and not tier_ok("unverified", key)
     assert tier_ok("voice_verified", key) is (on and STRICT[key][1])
-    assert (specialists.admitted_by_flag("voice_verified", key) is (on and STRICT[key][1]))
-    assert not specialists.admitted_by_flag("strong_verified", key)
+    assert (tiers.admitted_by_flag("voice_verified", key) is (on and STRICT[key][1]))
+    assert not tiers.admitted_by_flag("strong_verified", key)
 
 
 @pytest.mark.parametrize("on", [False, True])
@@ -62,7 +63,7 @@ def test_policy_action_refusal_for_a_voice_caller(monkeypatch, action, block, on
 class FakeCallState:
     def get_state(self, call_id, token, caller_sid=""):
         return {"state": "verified", "customer_id": "C1001", "tier": "voice_verified",
-                **({"voice_as_strong": True} if specialists.voice_as_strong() else {})}
+                **({"voice_as_strong": True} if tiers.voice_as_strong() else {})}
 
 
 @pytest.mark.parametrize("on", [False, True])

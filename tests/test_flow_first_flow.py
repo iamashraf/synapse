@@ -10,6 +10,7 @@ from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import head_flows
 from livekit.agents import llm
 from synapse import specialists
+from synapse.studio import catalogue
 from synapse.flow import gate, lines, loader, simulate, store
 from synapse.flow.catalogue import DEFAULT
 from synapse.flow.model import AgentStep, ConfirmStep
@@ -126,7 +127,7 @@ def test_catalogue_call_actions_equal_policy():
 
 def test_state_changing_set_matches_catalogue():
     every = frozenset().union(*(t.call_actions for t in DEFAULT.tools))
-    assert every - specialists.READ_ONLY == {"request_freeze", "confirm_freeze", "freeze_card",
+    assert every - catalogue.READ_ONLY == {"request_freeze", "confirm_freeze", "freeze_card",
                                                     "request_order_card", "confirm_order_card", "order_card",
                                                     "request_dispute", "confirm_dispute", "open_dispute"}
     assert {t.name for t in DEFAULT.tools if t.state_changing} == {"request_freeze", "order_replacement_card", "open_dispute"}

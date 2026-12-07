@@ -5,7 +5,7 @@ from typing import Literal
 from livekit.agents import RunContext, StopResponse, function_tool
 from livekit.agents.llm import ToolResult
 
-from synapse import specialists
+from synapse import tiers
 from synapse.workers import lines
 from synapse.workers import verify
 from synapse.workers.base import CallDeps, SynapseAgent, expect_input, settle_expect, timed_tool, watch_keypad
@@ -132,7 +132,7 @@ class FrontDoor(SynapseAgent):
         except Exception as e:
             log.warning("call %s: forget: tier unreadable, refused: %s", deps.call_id, type(e).__name__)
             tier = "unverified"
-        if not specialists.tier_ok(tier, "forget_me"):  # code decides from call-state's tier, never the model
+        if not tiers.tier_ok(tier, "forget_me"):  # code decides from call-state's tier, never the model
             context.session.say(lines.FORGET_REFUSED)
             return ToolResult("not verified enough", reply_required=False)
 

@@ -5,7 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synapse.specialists import FRONT_DOOR, TIERS
+from synapse.specialists import FRONT_DOOR
+from synapse.tiers import TIERS
 
 MAX_ITEMS, MAX_KEY, MAX_VALUE = 20, 40, 200
 RECALL_ITEMS, RECALL_ITEM_MAX = 12, 300

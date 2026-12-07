@@ -5,7 +5,7 @@ import re
 import pytest
 from livekit.agents.llm import is_function_tool
 
-from synapse import specialists
+from synapse import tiers
 from synapse.flow.catalogue import DEFAULT
 from synapse.policy.rules import ACTIONS
 from synapse.studio import catalogue as cat
@@ -35,7 +35,7 @@ def test_incomplete_entry_fails_check_complete():
 def test_state_changing_is_derived_not_set(monkeypatch):
     assert "state_changing" not in {f.name for f in dataclasses.fields(cat.Impl)}
     assert cat.get("request_freeze").state_changing and not cat.get("list_cards").state_changing
-    monkeypatch.setattr(specialists, "READ_ONLY", specialists.READ_ONLY | cat.get("request_freeze").call_actions)
+    monkeypatch.setattr(cat, "READ_ONLY", cat.READ_ONLY | cat.get("request_freeze").call_actions)
     assert not cat.get("request_freeze").state_changing
 
 
@@ -107,6 +107,6 @@ def test_tool_names_registered_with_text_screen():
 def test_min_tier_comes_from_the_one_table():
     for i in cat.IMPLS:
         key = "memory.recall" if i.id == "recall_memory" else i.entry_action
-        if key in specialists.MIN_TIER and i.id != "request_freeze":
-            assert i.min_tier == specialists.MIN_TIER[key][0], i.id
+        if key in tiers.MIN_TIER and i.id != "request_freeze":
+            assert i.min_tier == tiers.MIN_TIER[key][0], i.id
     assert cat.get("recall_memory").min_tier == "strong_verified"

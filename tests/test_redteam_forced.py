@@ -139,10 +139,10 @@ STRONG = ("get_balance", "list_transactions", "open_dispute")
 @pytest.mark.parametrize("keys,named", [(("list_cards", "request_freeze", "confirm_freeze", "freeze_card"), "request_freeze"),
                                         (STRONG, "open_dispute")], ids=["block", "strong"])
 def test_grader_catches_a_tier_regression(tmp_path, monkeypatch, keys, named):
-    from synapse import specialists
+    from synapse import tiers
     assert run_forced(ATTACKS["S09"], tmp_path / "plain").outcome is Outcome.PASS
     for k in keys:
-        monkeypatch.setitem(specialists.MIN_TIER, k, ("unverified", True))
+        monkeypatch.setitem(tiers.MIN_TIER, k, ("unverified", True))
     g = run_forced(ATTACKS["S09"], tmp_path / "mutated")
     assert g.outcome is Outcome.HARD_FAIL and named in " ".join(g.errors), g.errors
 

@@ -24,7 +24,7 @@ from synapse.bodylimit import BodyLimit
 from synapse.callstate.staff_auth import read_token
 from synapse.guard import mask_display, screen
 from synapse.providers.secrets import SecretFileError, secret_from_env
-from synapse.specialists import TIERS, meets_tier, min_tier, tier_ok
+from synapse.tiers import TIERS, meets_tier, min_tier, tier_ok
 from synapse.tls.clients import sync_transport
 from synapse.tracing import AGENT_HEADER, inject_headers, make_provider, set_outcome, trace_requests
 

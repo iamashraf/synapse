@@ -18,7 +18,8 @@ from synapse.callstate import customer_refs as refs
 from synapse.callstate.limits import InMemoryCallLimiter
 from synapse.callstate.voiceprints import VoicePrints
 from synapse.demo_secrets import DEMO_DOBS, dob_patterns, scan
-from synapse.specialists import SPECIALISTS, meets_tier
+from synapse.specialists import SPECIALISTS
+from synapse.tiers import meets_tier
 from synapse.voiceprint import EMBEDDING_DIM
 
 ORIGIN = "http://127.0.0.1:8800"

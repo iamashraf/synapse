@@ -1,13 +1,13 @@
 """The closed tool catalogue: the only tools an admin can grant. Code, never data.
 
-state_changing derives from specialists.state_changing: any action not in specialists.READ_ONLY changes state.
+state_changing is derived: an impl changes state when it runs any action outside READ_ONLY, the call actions of the lookups.
 attack_tags are real control names from synapse.redteam.attacks.CONTROLS."""
 import hashlib
 import re
 from dataclasses import dataclass, fields
 from typing import Iterable, Literal, Sequence
 
-from synapse import specialists
+from synapse import tiers
 from synapse.studio.blocks.common import NAME, canonical_json, register_tool_names
 
 F = frozenset
@@ -33,11 +33,11 @@ class Impl:
 
     @property
     def state_changing(self) -> bool:
-        return any(specialists.state_changing(a) for a in self.call_actions)
+        return any(state_changing(a) for a in self.call_actions)
 
 
 def T(key: str) -> str:
-    return specialists.MIN_TIER[key][0]
+    return tiers.MIN_TIER[key][0]
 
 
 IMPLS: tuple[Impl, ...] = (
@@ -76,6 +76,14 @@ IMPLS: tuple[Impl, ...] = (
          "readback", ("verify_via_keypad", "go_by_tool_result"), F({"confirmation", "output_mask", "policy_ownership"}),
          "synapse.workers.tools.dispute:make_open_dispute", F(), "request_dispute"),
 )
+# the only actions known not to change bank state: what the lookups run. Anything else is state-changing.
+READ_ONLY: frozenset[str] = F(a for i in IMPLS if i.kind == "lookup" for a in i.call_actions)
+
+
+def state_changing(action: str) -> bool:
+    return action not in READ_ONLY
+
+
 # The front_door tools: code on the FrontDoor host, catalogued so the studio's flow catalogue and CATALOGUE_SHA come from
 # here, but never grantable. get(), ALL_TOOL_NAMES and the built-in ToolDefs cover IMPLS only, so no tool block can
 # use one as its impl or take its name, and no agent can grant one. Their max_calls and frozen_blocks only describe them for
@@ -108,7 +116,7 @@ def check_complete(impls: Sequence[Impl] = IMPLS) -> list[str]:
             ("attack_tags", not i.attack_tags),
             ("frozen_blocks", not i.frozen_blocks),
             ("factory", not _FACTORY.fullmatch(i.factory)),
-            ("min_tier", i.min_tier not in specialists.TIERS),
+            ("min_tier", i.min_tier not in tiers.TIERS),
             ("max_calls", not 1 <= i.max_calls <= 20),
             ("entry_action", i.entry_action is not None and i.entry_action not in i.call_actions),
             ("params", not i.params <= {"tags"}),

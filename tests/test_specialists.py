@@ -2,7 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from synapse.specialists import FRONT_DOOR, allowed_actions, get, meets_tier, names
+from synapse.specialists import FRONT_DOOR, allowed_actions, get, names
+from synapse.tiers import BLOCK, meets_tier
 from synapse.workers.lines import FILLER, filler, readback, transfer_line
 
 
@@ -60,14 +61,14 @@ def test_registry_lists_the_knowledge_specialists():
 
 
 def test_account_reads_are_read_only_and_writes_are_state_changing():
-    from synapse.specialists import state_changing
+    from synapse.studio.catalogue import state_changing
     assert not state_changing("get_balance") and not state_changing("list_transactions")
     assert state_changing("open_dispute") and state_changing("order_card")
 
 
 def test_a_replacement_order_stays_strong_verified_even_with_the_voice_block_on(monkeypatch):
     monkeypatch.setenv("SYNAPSE_VOICE_ENROL", "1")
-    from synapse.specialists import min_tier
+    from synapse.tiers import min_tier
     order = {"request_order_card", "confirm_order_card", "order_card"}
-    assert order <= allowed_actions("lost_card") and not order & get("lost_card").voice_actions
+    assert order <= allowed_actions("lost_card") and not order & set(BLOCK)
     assert {min_tier(a) for a in order} == {"strong_verified"}

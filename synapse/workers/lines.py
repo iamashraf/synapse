@@ -5,7 +5,7 @@ import hashlib
 import sys
 from types import SimpleNamespace
 
-from synapse import specialists
+from synapse import specialists, tiers
 from synapse.guard.fixed_lines import CHAT_VERIFY, SPOKEN
 from synapse.guard.patterns import say_digits
 from synapse.tracing import emit_span
@@ -122,7 +122,7 @@ def _menu(name: str) -> str:
 
 
 def voice_ok() -> str:
-    return VOICE_OK_AS_STRONG if specialists.voice_as_strong() else VOICE_OK
+    return VOICE_OK_AS_STRONG if tiers.voice_as_strong() else VOICE_OK
 
 
 KEYPAD_HINT = "Tell the caller to enter their details on the on-screen keypad."

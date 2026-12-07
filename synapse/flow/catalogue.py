@@ -3,7 +3,7 @@
 A test checks the catalogue against the agent classes and the line texts, so it cannot drift from the code."""
 from dataclasses import dataclass
 
-from synapse import specialists
+from synapse.studio import catalogue
 
 # Names a console tool may never take: the control tools and the name a refused step call is renamed to (workers.base).
 RESERVED: frozenset[str] = frozenset({"transfer", "request_human", "end_call", "step_refused"})
@@ -18,7 +18,7 @@ class Tool:
     @property
     def state_changing(self) -> bool:
         """Derived, never set by hand: a tool is state-changing unless every action it runs is read-only."""
-        return any(specialists.state_changing(a) for a in self.call_actions)
+        return any(catalogue.state_changing(a) for a in self.call_actions)
 
 
 @dataclass(frozen=True)

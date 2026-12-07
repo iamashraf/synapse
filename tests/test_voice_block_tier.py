@@ -96,7 +96,7 @@ def test_an_unenrolled_caller_and_a_voice_below_the_threshold_are_still_asked(tm
 
 def test_the_table_the_registry_gives(on):
     lost = next(s for s in SPECIALISTS if s.name == "lost_card")
-    assert lost.tier == "strong_verified" and lost.voice_actions == frozenset(BLOCK)  # the strong default is untouched
+    assert lost.tier == "strong_verified" and set(BLOCK) <= lost.actions  # the strong default is untouched
     assert entry_tier("lost_card") == "voice_verified"
     assert {a: action_tier("lost_card", a) for a in BLOCK + STRONG_ONLY} == {**dict.fromkeys(BLOCK, "voice_verified"),
                                                                               **dict.fromkeys(STRONG_ONLY, "strong_verified")}
@@ -212,23 +212,23 @@ def test_the_consent_of_another_customer_grants_no_voice_authority(tmp_path, on)
 
 @pytest.mark.parametrize("junk", ["0", "true", "yes", "", "01", "True"])
 def test_junk_flag_values_stay_off(monkeypatch, junk):
-    from synapse import specialists
+    from synapse import specialists, tiers
     monkeypatch.setenv("SYNAPSE_VOICE_ENROL", junk)
     monkeypatch.setenv("SYNAPSE_VOICE_AS_STRONG", junk)
-    assert not specialists.voice_block() and not specialists.voice_as_strong()
-    assert specialists.entry_tier("lost_card") == "strong_verified" and not specialists.tier_ok("voice_verified", "get_balance")
-    assert specialists.min_tier("list_cards") == "strong_verified"
+    assert not tiers.voice_block() and not tiers.voice_as_strong()
+    assert specialists.entry_tier("lost_card") == "strong_verified" and not tiers.tier_ok("voice_verified", "get_balance")
+    assert tiers.min_tier("list_cards") == "strong_verified"
 
 
 def test_an_unknown_key_is_never_overridable_and_an_unknown_tier_is_refused(monkeypatch):
-    from synapse import specialists
+    from synapse import tiers
     monkeypatch.setenv("SYNAPSE_VOICE_AS_STRONG", "1")
-    assert not specialists.tier_ok("voice_verified", "no.such.key", "strong_verified")
-    assert not specialists.admitted_by_flag("voice_verified", "no.such.key", "strong_verified")
+    assert not tiers.tier_ok("voice_verified", "no.such.key", "strong_verified")
+    assert not tiers.admitted_by_flag("voice_verified", "no.such.key", "strong_verified")
     with pytest.raises(KeyError):
-        specialists.min_tier("no.such.key")
+        tiers.min_tier("no.such.key")
     with pytest.raises(ValueError):
-        specialists.tier_ok("root", "get_balance")
+        tiers.tier_ok("root", "get_balance")
 
 
 def test_staff_views_show_the_true_tier_with_the_demo_switch_on(tmp_path, monkeypatch, staff_file):  # noqa: F811

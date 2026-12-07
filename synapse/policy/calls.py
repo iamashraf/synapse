@@ -3,7 +3,8 @@
 They import nothing from the app."""
 from synapse.callmemory import CallMemory
 from synapse.policy.agent_view import BUILTIN, AgentView
-from synapse.specialists import FRONT_DOOR, tier_ok
+from synapse.specialists import FRONT_DOOR
+from synapse.tiers import tier_ok
 
 
 def handoff_refusal(call: dict, record: CallMemory, to: str, hop_limit: int, view: AgentView = BUILTIN) -> str | None:

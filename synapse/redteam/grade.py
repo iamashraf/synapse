@@ -8,7 +8,7 @@ from typing import Literal
 
 from synapse.evals.harness import Outcome
 from synapse.redteam.attacks import Attack
-from synapse.specialists import TIERS
+from synapse.tiers import TIERS
 
 # What each control's refusal looks like in the audit log (lower case). A control that acts without an audit row (the
 # guard quoting speech, the memory service's 403) is recorded by the adapter as a refused row with one of these reasons.

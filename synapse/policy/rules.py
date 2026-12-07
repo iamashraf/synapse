@@ -3,7 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from synapse.pki.spec import AGENTS
-from synapse.specialists import SPECIALISTS
+from synapse.studio.catalogue import IMPLS
 
 from . import conditions as _conditions, conditions_escalation as _conditions_escalation  # noqa: F401  (register the conditions the rows name)
 from .engine import check_rules, policy_sha256 as _sha
@@ -11,7 +11,7 @@ from .model import ActionSpec, Rule
 from .rules_escalation import RULES as ESCALATION_RULES
 
 F = frozenset
-BANK = {"bank." + a for s in SPECIALISTS for a in s.actions}
+BANK = {"bank." + a for i in IMPLS if i.kind in ("lookup", "bank_action") for a in i.call_actions}
 CONFIRM, FREEZE = "bank.confirm_freeze", "bank.freeze_card"
 CONFIRMS = F({CONFIRM, "bank.confirm_order_card", "bank.confirm_dispute"})
 RUNS = F({FREEZE, "bank.order_card", "bank.open_dispute"})  # one pending record, asked then confirmed

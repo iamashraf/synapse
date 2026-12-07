@@ -17,7 +17,7 @@ import numpy as np
 from livekit import rtc
 from livekit.agents import Agent, AgentTask, StopResponse
 from livekit.agents.beta.workflows import TaskGroup
-from synapse import specialists
+from synapse import tiers
 from synapse.callstate.limits import env_setting
 from synapse.guard import screen
 from synapse.knowledge.answers import asks_for_human
@@ -318,7 +318,7 @@ async def offer_enrolment(deps: "CallDeps", session, *, tier: str | None = None)
     from synapse.workers.confirm import ConfirmedAction
     try:
         rec = await deps.client.get_record()
-        if not specialists.tier_ok(rec["tier"], "voice.enrol") or rec.get("voice_enrolled") is not False or rec.get("voice_status") == "opted_out":
+        if not tiers.tier_ok(rec["tier"], "voice.enrol") or rec.get("voice_enrolled") is not False or rec.get("voice_status") == "opted_out":
             return
 
         async def nothing() -> dict:
@@ -363,7 +363,7 @@ class DateOfBirthTask(_Step):
         except Exception as e:
             log.warning("verification step failed: %s", type(e).__name__)
             return await self._end("failed", lines.SYSTEMS_DOWN)
-        if specialists.tier_ok(tier, "verify", "strong_verified") or not specialists.meets_tier(tier, "voice_verified"):
+        if tiers.tier_ok(tier, "verify", "strong_verified") or not tiers.meets_tier(tier, "voice_verified"):
             self.complete(StepResult("skipped"))
         elif rec.get("dob_locked"):
             await self._end("failed", lines.DOB_FAILED)
@@ -445,24 +445,24 @@ async def run_verification(deps: "CallDeps", level: Literal["voice", "strong"]) 
 
     have = await tier()
     steps: dict = {}
-    if have is not None and not specialists.tier_ok(have, "verify", need):
+    if have is not None and not tiers.tier_ok(have, "verify", need):
         try:
             if deps.chat_gate is not None:
                 await deps.chat_gate.run()
                 if deps.chat_gate is None:
                     have = await tier()
-            if deps.chat_gate is None and have is not None and not specialists.tier_ok(have, "verify", need):
+            if deps.chat_gate is None and have is not None and not tiers.tier_ok(have, "verify", need):
                 steps = (await build_verification(deps, strong=level == "strong",
-                                                  voice=not specialists.meets_tier(have, "voice_verified"))).task_results
+                                                  voice=not tiers.meets_tier(have, "voice_verified"))).task_results
         except Exception as e:
             log.warning("verification group failed: %s", type(e).__name__)
         have = await tier()
     from synapse.workers.base import expect_input
     gave_up = next((r.status for r in steps.values() if getattr(r, "status", None) in ("left", "person")), None)
-    if gave_up and not (have is not None and specialists.tier_ok(have, "verify", need)):
+    if gave_up and not (have is not None and tiers.tier_ok(have, "verify", need)):
         await expect_input(deps, "")
         return _PERSON if gave_up == "person" else _LEFT
-    if have is not None and specialists.tier_ok(have, "verify", need):
+    if have is not None and tiers.tier_ok(have, "verify", need):
         if deps.chat_gate is None:
             await expect_input(deps, "")
         return f"verified: {have}"

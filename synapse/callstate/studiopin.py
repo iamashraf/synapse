@@ -7,7 +7,7 @@ call with the flow, so a later bundle never changes a call in progress. Call-sta
 studio agent (AgentView); the worker rebuilds the prompt and must get the same sha256 or it refuses the agent."""
 from collections.abc import Mapping
 
-from synapse import specialists
+from synapse import tiers
 from synapse.studio import catalogue
 from synapse.studio.activeset import ActiveSet
 from synapse.studio.compose import compose_studio
@@ -15,10 +15,6 @@ from synapse.studio.compose import compose_studio
 
 class PinError(Exception):
     pass
-
-
-def _stricter(a: str, b: str) -> str:
-    return a if specialists.TIERS.index(a) >= specialists.TIERS.index(b) else b
 
 
 def pin_agents(locks: Mapping[str, dict], aset: ActiveSet) -> dict[str, dict]:
@@ -33,16 +29,15 @@ def pin_agents(locks: Mapping[str, dict], aset: ActiveSet) -> dict[str, dict]:
             raise PinError("agent lock")
         lk, a = got
         tools = {g: aset.tools[g][1] for g in a.grants}
-        tiers: dict[str, str] = {}
+        need: dict[str, str] = {}
         for td in tools.values():
             impl = catalogue.get(td.impl)
             for action in impl.call_actions:
-                need = specialists.min_tier(action) if action in specialists.MIN_TIER else "strong_verified"
-                tiers[action] = _stricter(_stricter(need, td.config.min_tier), tiers.get(action, "unverified"))
+                need[action] = tiers.stricter(tiers.action_tier(action, td.config.min_tier), need.get(action, "unverified"))
         out[name] = {"version": lk.version, "sha256": lk.sha256, "definition": a.model_dump(mode="json"),
                      "tools": {g: td.model_dump(mode="json") for g, td in tools.items()},
                      "system_sha256": compose_studio(a, tools).system_sha256,
-                     "entry_tier": a.entry_tier, "action_tiers": dict(sorted(tiers.items())),
+                     "entry_tier": tiers.entry_tier(a.entry_tier, need), "action_tiers": dict(sorted(need.items())),
                      "catalogue_sha256": aset.catalogue_sha256, "floor_sha256": aset.floor_sha256,
                      "packs_sha256": aset.packs_sha256}
     return out

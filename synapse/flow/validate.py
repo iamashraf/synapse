@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from synapse import specialists
+from synapse.studio import catalogue
 from synapse.errlog import warn_limited
 from synapse.flow.catalogue import DEFAULT, RESERVED, Catalogue
 from synapse.flow.model import (INT_CAP, MAX_EVENTS, SYSTEM_KEYS, ActionStep, AgentStep, CallStep, CollectStep, ConfirmStep, EndStep, FlowDoc,
@@ -317,7 +318,7 @@ def validate_policy(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Pat
         elif isinstance(step, ActionStep):
             if step.action not in cat.runnable_actions:
                 add("action_not_runnable", sid, f"{step.action} is not an action call-state can run in a step")
-            if specialists.state_changing(step.action):
+            if catalogue.state_changing(step.action):
                 entered = incoming[sid]
                 confirmed = {(src, ev) for src, ev in entered if doc.steps[src].type == "confirm" and ev == "yes"}
                 if doc.start == sid or any(e not in confirmed for e in entered):

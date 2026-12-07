@@ -8,7 +8,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from synapse.versioned import iso_z
 from synapse.callmemory import RECALL_ITEM_MAX, RECALL_ITEMS, SUMMARY_MAX
 from synapse.guard import cue_state, mask_display, mask_partial, screen
-from synapse.specialists import tier_ok
+from synapse.tiers import tier_ok
 
 from .ctx import Ctx
 from .transcript import MAX_TEXT, add_line, mark_truncated, mask, update_line

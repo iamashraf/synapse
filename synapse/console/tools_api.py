@@ -24,7 +24,7 @@ from synapse.egress.proxy import parse_connect
 from synapse.flow.catalogue import RESERVED
 from synapse.flow.model import NAME_ID
 from synapse.guard import mask_display
-from synapse.specialists import TIERS
+from synapse.tiers import TIERS
 from synapse.studio import catalogue
 from synapse.studio.blocks.common import check_text
 from synapse.tools.spec import Param, ResultField, builtin_specs, publish_problems

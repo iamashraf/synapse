@@ -10,7 +10,7 @@ from session_harness import harness
 from test_verification_note import system_text
 
 import synapse
-from synapse import specialists
+from synapse import specialists, tiers
 from synapse.providers.config import ConfigError, ProvidersConfig
 from synapse.providers.factory import CALLER_SECTION, _cached_system, _with_role_settings
 from synapse.providers.registry import Providers
@@ -19,7 +19,7 @@ from synapse.workers.base import SynapseAgent
 from synapse.workers.front_door import FrontDoor
 
 CALLER_WORDS = ("card-1", "card-2", "1111", "2222", "C1001", "card ending")
-NOTES = [lines.verification_note(t) for t in specialists.TIERS]
+NOTES = [lines.verification_note(t) for t in tiers.TIERS]
 
 
 def _all_subclasses(cls):

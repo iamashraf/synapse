@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
-from synapse.specialists import TIERS
+from synapse.tiers import TIERS
 from synapse.studio.blocks.common import canonical_json
 
 ALLOWED: Mapping[tuple[str, str], tuple[str, ...]] = {

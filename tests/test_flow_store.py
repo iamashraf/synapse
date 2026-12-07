@@ -4,7 +4,7 @@ import pytest
 
 from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import ACTOR, CHANNEL, EXAMPLE_V2, add, clock, publish, roots, two_published
-from synapse import specialists
+from synapse.studio import catalogue
 from synapse.flow import lock, store
 from synapse.flow.store import AuditChainError, FlowRegistryError, PublishRefused
 
@@ -102,7 +102,7 @@ def test_publish_refuses_when_walk_fails(rp, monkeypatch):
 def test_publish_refuses_a_flow_that_no_longer_validates(rp, monkeypatch):
     root, prompts = rp
     add(root, prompts)
-    monkeypatch.setattr(specialists, "READ_ONLY", specialists.READ_ONLY | {"request_freeze", "confirm_freeze", "freeze_card"})
+    monkeypatch.setattr(catalogue, "READ_ONLY", catalogue.READ_ONLY | {"request_freeze", "confirm_freeze", "freeze_card"})
     with pytest.raises(PublishRefused) as e:
         publish(root, prompts, "v001")
     assert "validation_failed" in e.value.reasons

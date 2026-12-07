@@ -4,7 +4,8 @@ Handlers read their facts first (the card they looked up, the origin check, the 
 `Resource.attrs`; call facts come from `Context.call`.
 A condition that needs call facts and finds none raises, and the engine denies with P-ERR."""
 from synapse.policy.agent_view import BUILTIN, AgentView
-from synapse.specialists import FRONT_DOOR, TIERS, tier_ok
+from synapse.specialists import FRONT_DOOR
+from synapse.tiers import TIERS, tier_ok
 
 from . import calls
 from .engine import condition

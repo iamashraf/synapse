@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 from livekit.agents.telemetry import tracer
 
-from synapse import specialists
+from synapse import specialists, tiers
 from synapse.errlog import task_failed, warn_limited
 from synapse.callmemory import CallMemory
 from synapse.flow.model import AgentStep
@@ -117,7 +117,7 @@ def start_recall(deps: CallDeps, record: dict) -> None:
     """Once per call, the first time the record shows the recall tier: fetch memory of earlier calls in the background.
     Not after a forget, not when the record has it already."""
     if (deps.recall_task is not None or deps.memory is None or deps.forgotten or record.get("recall")
-            or not specialists.tier_ok(record.get("tier", "unverified"), "memory.recall")):
+            or not tiers.tier_ok(record.get("tier", "unverified"), "memory.recall")):
         return
     deps.recall_task = asyncio.create_task(load_recall(deps.memory, deps.client, recall_query(record)))
 def coach_note(deps: CallDeps, turn_ctx, coach) -> bool:
@@ -156,7 +156,7 @@ async def settle_expect(deps: CallDeps) -> None:
     except Exception as e:
         log.warning("could not read the call record: %s", type(e).__name__)
         return
-    if specialists.tier_ok(have, "verify", deps.expect_need):
+    if tiers.tier_ok(have, "verify", deps.expect_need):
         await expect_input(deps, "")
 
 
@@ -210,7 +210,7 @@ def watch_keypad(deps: CallDeps, agent: "SynapseAgent") -> None:
             except Exception as e:
                 log.warning("call %s: could not read the call record: %s", deps.call_id, type(e).__name__)
                 continue
-            if not specialists.tier_ok(tier, "verify", deps.expect_need) or deps.expecting != "pin":
+            if not tiers.tier_ok(tier, "verify", deps.expect_need) or deps.expecting != "pin":
                 continue
             await expect_input(deps, "")
             session.say(lines.VOICE_OK)
@@ -639,13 +639,13 @@ class SynapseAgent(Agent):
             else:
                 self.session.say(lines.BACK_AT_MENU)
             return
-        if self._tier is not None and not specialists.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
+        if self._tier is not None and not tiers.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
             # the caller may have verified since the tier was read: say the line, then read the record again
             await line
             self._tier = await self._tier_now(deps)
-            if specialists.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
+            if tiers.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
                 await self._tell_verification(llm.ChatContext.empty())
-        if self._tier is not None and not specialists.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
+        if self._tier is not None and not tiers.tier_ok(self._tier, "handoff", specialists.entry_tier(self.label)):
             self.session.say(deps.lines.KEYPAD_ENTRY)
         else:
             await self._tell_verification(llm.ChatContext.empty())
@@ -758,7 +758,7 @@ class SynapseAgent(Agent):
         except Exception as e:
             log.warning("call %s: could not read the tier before a transfer: %s", deps.call_id, type(e).__name__)
             return False
-        if specialists.tier_ok(tier, "handoff", specialists.entry_tier(target)):
+        if tiers.tier_ok(tier, "handoff", specialists.entry_tier(target)):
             return False
         self._verify_told.add(target)
         deps.client.refused_soon("verify_first")

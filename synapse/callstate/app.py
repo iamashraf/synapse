@@ -101,7 +101,8 @@ from synapse.flow.model import EVENT_ID, STEP_ID, ActionStep
 from synapse.flow.store import FLOWS_ROOT
 from synapse.prompts.registry import PROMPTS_ROOT, prompt_pin
 
-from synapse.specialists import FRONT_DOOR, voice_as_strong, admitted_by_flag, get, meets_tier, names as specialist_names, tier_ok
+from synapse.specialists import FRONT_DOOR, get, names as specialist_names
+from synapse.tiers import voice_as_strong, admitted_by_flag, meets_tier, tier_ok
 from synapse.tracing import CALL_AUTHED, emit_span, make_provider, set_call, set_outcome, trace_requests, use_moments
 
 log = logging.getLogger("synapse.callstate")

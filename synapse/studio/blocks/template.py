@@ -5,7 +5,7 @@ from typing import Any, Literal, Mapping
 
 from pydantic import Field, ValidationError
 
-from synapse import specialists
+from synapse.studio import catalogue
 from synapse.flow.catalogue import Catalogue
 from synapse.flow.model import (STEP_ID, ActionStep, AgentStep, CollectStep, ConfirmStep, EndStep, Label, LineId,
                                 MAX_EVENTS, Name, Phrase, SayStep, Step)
@@ -111,7 +111,7 @@ def validate_template(t: TemplateDef, cat: Catalogue) -> list[BlockIssue]:
             if not tool.state_changing:
                 found.append(("tool_not_state_changing", "params.tool"))
     # a lookup never changes state, even an action call-state may run in a step (stricter than the flow catalogue)
-    elif t.kind == "lookup_then" and (p.action not in cat.runnable_actions or specialists.state_changing(p.action)):
+    elif t.kind == "lookup_then" and (p.action not in cat.runnable_actions or catalogue.state_changing(p.action)):
         found.append(("action_not_runnable", "params.action"))
     return _issues(found)
 

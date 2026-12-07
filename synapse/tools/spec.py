@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import AliasPath, BaseModel, ConfigDict, Field, StringConstraints, ValidationError, create_model, field_validator, model_validator
 
-from synapse import specialists
+from synapse import tiers
 from synapse.flow.model import Name
 from synapse.studio.catalogue import FRONT_DOOR, IMPLS
 
@@ -38,8 +38,8 @@ class ToolSpec(BaseModel, frozen=True):
     @field_validator("min_tier")
     @classmethod
     def _tier(cls, v: str) -> str:
-        if v not in specialists.TIERS:
-            raise ValueError(f"not one of {specialists.TIERS}")
+        if v not in tiers.TIERS:
+            raise ValueError(f"not one of {tiers.TIERS}")
         return v
 
     @model_validator(mode="after")

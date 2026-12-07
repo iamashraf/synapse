@@ -11,7 +11,7 @@ from typing import Any
 from synapse.audit.row import SubjectRef
 from synapse.flow import simulate
 from synapse.flow.loader import FlowFormatError, load_text
-from synapse.specialists import TIERS
+from synapse.tiers import TIERS
 from synapse.guard import mask_display
 from synapse.studio import lifecycle
 from synapse.studio.activeset import ActiveSet, Locked

@@ -433,6 +433,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         return await run_in_threadpool(_stepup, ctx, who, body, request.cookies.get(DEVICE_COOKIE, ""))
 
     async def catalogue_only(request: Request, who: Subject) -> Catalogue:
-        return (await studio_catalogue(request, who, quiet=True))[0]
+        # never the shared cache: the studio decides, per staff member, who may read the catalogue
+        return (await studio_catalogue(request, who))[0]
     r.flow_catalogue = catalogue_only  # the flows/ routes check against it (create_app wires FlowsConfig.catalogue)
     return r

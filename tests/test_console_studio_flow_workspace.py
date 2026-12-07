@@ -215,3 +215,30 @@ def test_the_check_resolves_call_targets_in_the_studio_and_flows_registry(ws):
     store.set_state("flow", "kind_target", v.version, "active", None)
     env.clock.t += 120  # past the quiet check's catalogue cache
     assert check(with_call(target="kind_target")) == set()
+
+
+def test_the_console_flows_check_reads_the_studio_catalogue_as_the_staff_member(tmp_path):
+    """The flows/ routes check a graph against the studio's live agents, read from the studio as the signed-in staff member.
+    A flow designer gets the check; a superuser holds flows.draft but not studio.read, so the studio refuses it (an open
+    owner decision: give superuser studio.read, or let the gateway read the catalogue as itself)."""
+    import httpx
+
+    from console_fixtures import example_graph
+    from flow_registry_fixtures import roots
+    from synapse.console.app import create_app
+    from synapse.console.flows_api import FlowsConfig
+    from test_studio_api_foundation import Peer
+    env, store, studio_app, clock = real_studio(tmp_path, seeded_activeset)
+    client = httpx.AsyncClient(base_url="http://studio:8804", transport=httpx.ASGITransport(app=Peer(studio_app)),
+                               headers={"x-peer": "staff-gateway"})
+    root, prompts = roots(tmp_path / "f")
+    env.app = create_app(data_dir=tmp_path / "console3", clock=clock, audit=env.audit, studio=client,
+                         flows=FlowsConfig(root=root, prompts_root=prompts))
+    for name, role in (("sue", "superuser"), ("dee", "flow_designer")):
+        env.app.state.ctx.users.add_user(name, PW, role)
+    try:
+        r = env.send(env.login("dee"), "POST", "/api/flows/validate", {"graph": example_graph()})
+        assert r.status_code == 200 and r.json()["ok"] is True, r.text
+        assert env.send(env.login("sue"), "POST", "/api/flows/validate", {"graph": example_graph()}).status_code == 403
+    finally:
+        store.close()

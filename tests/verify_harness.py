@@ -121,8 +121,9 @@ class VerifyHarness:
                               dob_pepper=PEPPER, state_db=str(tmp_path / "state.db"),
                               **({"memory_delete": memory_delete} if memory_delete else {}))
         self.vp, self.enrolled, self.host, self.ready = vp, enrolled, None, False
-        for cid in enrolled:  # a template enrolled with consent, as the enrolment leaves it
-            self.app.state.bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES (?,?,1.0)", (cid, "x"))
+        with self.app.state.store.tx():
+            for cid in enrolled:  # a template enrolled with consent, as the enrolment leaves it
+                self.app.state.bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES (?,?,1.0)", (cid, "x"))
         self.spy = Spy(client)  # the inner client is the real one unless `client` is given; set on the first run
         self.deps = CallDeps("pending", self.spy, FakeMemory(), embedder=embedder)  # tasks are built from it before the call exists
 

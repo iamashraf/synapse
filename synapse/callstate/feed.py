@@ -1,10 +1,10 @@
 """GET /staff/events: the staff event feed, paged by seq. Uses only Ctx."""
 import asyncio
-import sqlite3
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from synapse.callstate.ctx import Ctx
+from synapse.callstate.store import DB_ERRORS
 from synapse.callstate.transcript import mask
 
 
@@ -33,7 +33,7 @@ def router(ctx: Ctx) -> APIRouter:
         try:
             with ctx.lock:  # one shared connection: the console and the observer poll this at once from threadpool threads
                 return ctx.store.events_after(after_n, limit_n)
-        except sqlite3.Error:
+        except DB_ERRORS:
             raise HTTPException(503, "state unavailable") from None
 
     @r.get("/staff/events")
@@ -45,7 +45,7 @@ def router(ctx: Ctx) -> APIRouter:
                 try:
                     with ctx.lock:
                         return ctx.store.last_seq()
-                except sqlite3.Error:
+                except DB_ERRORS:
                     raise HTTPException(503, "state unavailable") from None
             return {"items": [], "next": await asyncio.to_thread(last), "gap": False}
         rows, nxt, gap = await asyncio.to_thread(read, after_n, limit_n)

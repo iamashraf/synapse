@@ -51,6 +51,7 @@ def _start_together(path, n=4):
     return errors
 
 
+@pytest.mark.sqlite_only("starters racing on one SQLite file; on Postgres a second starter is refused (K_SINGLETON, test_callstate_pg_locks)")
 @pytest.mark.parametrize("old", [True, False], ids=["old_file", "new_file"])
 def test_concurrent_starts_upgrade_and_seed_once(tmp_path, old):
     for run in range(30):

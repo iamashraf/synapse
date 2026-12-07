@@ -141,7 +141,8 @@ def test_order_refused_at_voice_tier(env):
 def test_order_refused_for_a_card_not_active_or_frozen_and_for_another_customers_card(env):
     c, _, _ = env
     call = ready(c)
-    c.app.state.bank.execute("UPDATE cards SET status='closed' WHERE card_id='CARD-1001-A'")
+    with c.app.state.lock, c.app.state.store.tx():
+        c.app.state.bank.execute("UPDATE cards SET status='closed' WHERE card_id='CARD-1001-A'")
     assert refused(post(c, call, "request_order_card", card="card-1"), "card not eligible")
     for card in ("CARD-1002-A", ""):
         assert post(c, call, "request_order_card", card=card).status_code == 403

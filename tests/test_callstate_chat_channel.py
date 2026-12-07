@@ -17,6 +17,7 @@ class Recorder:
         self.sent.append(json.loads(metadata))
 
 
+@pytest.mark.sqlite_only("upgrade of a hand-built old .db file")
 def test_old_schema_file_migrates_twice_and_old_rows_read_voice(tmp_path):
     db = tmp_path / "old.db"
     old = sqlite3.connect(db)
@@ -34,6 +35,7 @@ def test_old_schema_file_migrates_twice_and_old_rows_read_voice(tmp_path):
         s.conn.close()
 
 
+@pytest.mark.sqlite_only("upgrade of a hand-built old .db file")
 def test_keypad_misses_column_is_added_once_and_defaults_to_zero(tmp_path):
     db = tmp_path / "state.db"
     old = sqlite3.connect(db)
@@ -51,6 +53,7 @@ def test_keypad_misses_column_is_added_once_and_defaults_to_zero(tmp_path):
         s.conn.close()
 
 
+@pytest.mark.sqlite_only("upgrade of a hand-built old .db file")
 def test_last_message_at_column_is_added_once_and_a_null_chat_survives_a_restart(tmp_path):
     db = tmp_path / "state.db"
     old = sqlite3.connect(db)

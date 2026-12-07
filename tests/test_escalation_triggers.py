@@ -3,6 +3,8 @@ import json
 
 import pytest
 
+import statedb
+
 from tests.test_callstate import handoff, verify, worker
 from tests.test_staff_escalation import World
 
@@ -49,6 +51,7 @@ def test_third_wrong_pin_locks_and_opens_one_escalation_first_two_open_nothing(w
 
 
 def _world(tmp_path, monkeypatch, name):
+    statedb.fresh()
     (tmp_path / name).mkdir()
     monkeypatch.setenv("STATE_DB", str(tmp_path / name / "state.db"))
     return World(tmp_path / name, monkeypatch)

@@ -220,8 +220,7 @@ class _Sink:
 
     def append(self, call_id, kind, payload):
         at = iso_z(self.wall())
-        self.store.add_events([{"call_id": call_id or "-", "trace_id": None, "at": at, "kind": kind, "data": payload}])
-        return self.store.conn.execute("SELECT MAX(seq) FROM call_events").fetchone()[0]
+        return self.store.add_events([{"call_id": call_id or "-", "trace_id": None, "at": at, "kind": kind, "data": payload}])[0]
 
     def publish(self):
         pass
@@ -749,7 +748,7 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
     @r.put("/staff/routing/mode")
     def routing_mode_set(body: RoutingMode, rec: Rec = Depends(closing), user: str = Depends(user_of)):
         rec.ok = "routing mode changed"
-        with lock:
+        with lock, eng.store.tx():  # the version check and both writes in one transaction
             if body.version != eng.store.last_change("routing_mode")[0]:
                 raise Refused("conflict")
             old = eng.store.setting("routing_mode") or 0

@@ -1,5 +1,7 @@
 """Memory of earlier calls in the call record (spec 2026-11-26): written once through a validated route, read by every
 agent's instructions as quoted data, cleared like the summary."""
+import statedb
+import os
 from test_callstate import env, mk, record, verify, worker  # noqa: F401
 
 from synapse.callmemory import RECALL_ITEM_MAX, RECALL_ITEMS
@@ -51,10 +53,13 @@ def test_recall_text_is_gone_from_the_state_file_after_the_call_ends(env, tmp_pa
     verify(c, call)
     put(c, call, ["Has a dog called zanzibarquokka"])
     db = tmp_path / "state.db"
-    assert b"zanzibarquokka" in db.read_bytes()  # present before: a clean scan after means something
+    postgres = os.environ.get("STORE_BACKEND") == "postgres"  # no file to scan there: every stored row instead
+    stored = lambda: statedb.dump().encode() if postgres else db.read_bytes()
+    assert b"zanzibarquokka" in stored()  # present before: a clean scan after means something
     assert c.post(f"/calls/{call['call_id']}/end", headers=worker(call)).status_code == 200
     left = [p.name for p in tmp_path.iterdir() if p.is_file() and b"zanzibarquokka" in p.read_bytes()]
     assert left == [], left
+    assert not postgres or b"zanzibarquokka" not in stored()
 
 
 def test_recall_keeps_counts_only_for_the_call_page(env):

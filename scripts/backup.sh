@@ -1,7 +1,7 @@
 #!/bin/sh
 # Nightly backup of the Synapse stores into BACKUP_ROOT/<UTC stamp>/ (0700), then the oldest beyond BACKUP_KEEP are deleted
 # (docs/runbooks/backup-restore.md). Prints store names and counts, never content.
-# Usage: [BACKUP_ROOT=results/backups] [BACKUP_KEEP=7] [BACKUP_LANGFUSE=1] [APP_IMAGE=...] scripts/backup.sh
+# Usage: [BACKUP_ROOT=results/backups] [BACKUP_KEEP=7] [BACKUP_LANGFUSE=1] [BACKUP_CALLSTATE_PG=1] [APP_IMAGE=...] scripts/backup.sh
 # Credentials stay out (decision 0110): .secrets, .pki, .env and results/stack/staff_token are never sources. Each store is named
 # below; no parent folder is copied. The audit keys under .secrets/audit are read on the host to verify the chain copies, never copied.
 # Read-only on the stack: volumes are mounted :ro in throwaway containers (--network none); the Langfuse dump (opt-in) runs
@@ -85,9 +85,15 @@ if [ "${BACKUP_LANGFUSE:-0}" = 1 ]; then  # shared with sibling project: a read-
   echo "langfuse $lf"
 fi
 
+cs=skipped
+if [ "${BACKUP_CALLSTATE_PG:-0}" = 1 ]; then  # call-state's own Postgres (STORE_BACKEND=postgres): a custom-format dump over its socket
+  if sh "$ROOT/scripts/callstate_pg.sh" dump "$WORK/callstate-pg" </dev/null >/dev/null; then cs=ok; else cs=failed; rc=1; fi
+  echo "callstate-pg $cs"
+fi
+
 status=ok; [ "$rc" = 0 ] || status=failed
-printf '{"taken_at":"%s","status":"%s","stores":{%s},"audit":{%s},"langfuse":"%s"}\n' \
-  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$status" "$stores" "$audit" "$lf" > "$WORK/manifest.json"
+printf '{"taken_at":"%s","status":"%s","stores":{%s},"audit":{%s},"langfuse":"%s","callstate_pg":"%s"}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$status" "$stores" "$audit" "$lf" "$cs" > "$WORK/manifest.json"
 chmod 600 "$WORK/manifest.json"
 mv "$WORK" "$BR/$TS"
 echo "backup $status: $BR/$TS"

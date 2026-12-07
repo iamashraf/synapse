@@ -15,7 +15,8 @@ SET log_min_duration_statement = -1;
 SELECT 'CREATE ROLE callstate' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'callstate') \gexec
 ALTER ROLE callstate WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 30 PASSWORD :'pw';
 \unset pw
-SELECT 'CREATE DATABASE callstate OWNER callstate' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'callstate') \gexec
+-- byte-order text comparison, as SQLite's: ORDER BY and < on ids and times behave the same after the cutover
+SELECT 'CREATE DATABASE callstate OWNER callstate TEMPLATE template0 ENCODING ''UTF8'' LOCALE_PROVIDER builtin BUILTIN_LOCALE ''C.UTF-8''' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'callstate') \gexec
 ALTER DATABASE callstate OWNER TO callstate;
 REVOKE ALL ON DATABASE callstate FROM PUBLIC;
 SQL

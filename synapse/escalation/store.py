@@ -7,6 +7,9 @@ from dataclasses import astuple
 
 from synapse import specialists
 
+from synapse.callstate import pgconn
+from synapse.callstate.store import DB_ERRORS
+
 from .model import Directive, Escalation, Presence, Queue, Snapshot
 
 
@@ -18,7 +21,7 @@ def _guard(fn: Callable) -> Callable:
     def wrapped(*a, **kw):
         try:
             return fn(*a, **kw)
-        except sqlite3.Error as e:
+        except DB_ERRORS as e:
             raise EscalationUnavailable(type(e).__name__) from None
     return wrapped
 
@@ -58,19 +61,22 @@ class EscalationStore:
         priority TEXT, trigger TEXT, reason TEXT, queued_at REAL, offered_to TEXT, offer_expires REAL, owner TEXT,
         accepted_at REAL, connect_deadline REAL, live_at REAL, ended_at REAL, outcome TEXT, declined_by TEXT,
         attachment TEXT, snapshot TEXT, max_wait_at REAL, last_directive_at REAL, media_lost_since REAL)""")
-            self.conn.execute("""CREATE TABLE IF NOT EXISTS presence(user TEXT PRIMARY KEY, state TEXT, reason TEXT, since REAL,
+            self.conn.execute("""CREATE TABLE IF NOT EXISTS presence(\"user\" TEXT PRIMARY KEY, state TEXT, reason TEXT, since REAL,
         last_heartbeat REAL, last_idle_at REAL, skills TEXT, team TEXT, display_name TEXT, wrapup_until REAL,
         wrapup_extended INT, left_at REAL, left_page TEXT, wrapup_expired TEXT)""")
             # every user who ever owned a row: separation of duties needs them all
-            self.conn.execute("CREATE TABLE IF NOT EXISTS escalation_owners(eid TEXT, call_id TEXT, user TEXT, PRIMARY KEY(eid, user))")
-            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner_user ON escalation_owners(user)")
+            self.conn.execute("CREATE TABLE IF NOT EXISTS escalation_owners(eid TEXT, call_id TEXT, \"user\" TEXT, PRIMARY KEY(eid, \"user\"))")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner_user ON escalation_owners(\"user\")")
             self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner_call ON escalation_owners(call_id)")
-            if "owner" in [r[1] for r in self.conn.execute("PRAGMA table_info(escalations)")]:
-                self.conn.execute("INSERT OR IGNORE INTO escalation_owners SELECT eid, call_id, owner FROM escalations WHERE owner IS NOT NULL")
+            if "owner" in pgconn.columns(self.conn, "escalations"):
+                self.conn.execute("INSERT INTO escalation_owners SELECT eid, call_id, owner FROM escalations WHERE owner IS NOT NULL ON CONFLICT DO NOTHING")
                 self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner ON escalations(owner, queued_at)")
             self.conn.execute("CREATE INDEX IF NOT EXISTS esc_queued_at ON escalations(queued_at)")
             self.conn.execute("CREATE INDEX IF NOT EXISTS esc_call_id ON escalations(call_id, queued_at)")
-            cols = [r[1] for r in self.conn.execute("PRAGMA table_info(presence)")]
+            # one open escalation per call (I8; a transfer closes the old row before it inserts the new one), one offer per agent
+            pgconn.add_unique(self.conn, "esc_one_open_per_call", "escalations", "call_id", "state IN ('queued','offered','connecting','live')")
+            pgconn.add_unique(self.conn, "esc_one_offer_per_agent", "escalations", "offered_to", "state = 'offered'")
+            cols = pgconn.columns(self.conn, "presence")
             if "left_at" not in cols:
                 self.conn.execute("ALTER TABLE presence ADD COLUMN left_at REAL")
                 self.conn.execute("ALTER TABLE presence ADD COLUMN left_page TEXT")
@@ -78,7 +84,7 @@ class EscalationStore:
                 self.conn.execute("ALTER TABLE presence ADD COLUMN wrapup_expired TEXT")
             self.conn.execute("""CREATE TABLE IF NOT EXISTS directives(call_id TEXT, seq INT, eid TEXT, key TEXT, ts REAL,
         text TEXT, PRIMARY KEY(call_id, seq))""")
-            have = [r[1] for r in self.conn.execute("PRAGMA table_info(directives)")]
+            have = pgconn.columns(self.conn, "directives")
             if "text" not in have:
                 self.conn.execute("ALTER TABLE directives ADD COLUMN text TEXT")
             if "taken" not in have:
@@ -99,7 +105,7 @@ class EscalationStore:
         nested = self.conn.in_transaction
         try:
             self.conn.execute("SAVEPOINT esc" if nested else "BEGIN IMMEDIATE")
-        except sqlite3.Error as e:
+        except DB_ERRORS as e:
             raise EscalationUnavailable(type(e).__name__) from None
         try:
             yield
@@ -110,12 +116,12 @@ class EscalationStore:
                     self.conn.execute("RELEASE esc")
                 else:
                     self.conn.execute("ROLLBACK")
-            except sqlite3.Error:
+            except DB_ERRORS:
                 pass
             raise
         try:
             self.conn.execute("RELEASE esc" if nested else "COMMIT")
-        except sqlite3.Error as e:
+        except DB_ERRORS as e:
             raise EscalationUnavailable(type(e).__name__) from None
 
     @_guard
@@ -137,7 +143,7 @@ class EscalationStore:
     @_guard
     def ensure_queue(self, q: Queue) -> bool:
         """Adds q when no queue has its qid; an existing one and the agent map stay as they are. True when added."""
-        return self.conn.execute("INSERT OR IGNORE INTO queues VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        return self.conn.execute("INSERT INTO queues VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
                                  (q.qid, q.name, json.dumps(q.skills), q.priority, q.ring_s, q.max_wait_s, q.sl_target_s,
                                   q.wrapup_s, json.dumps(q.hours), q.tz, q.changed_by, q.changed_at)).rowcount == 1
 
@@ -160,7 +166,7 @@ class EscalationStore:
 
     @_guard
     def set_setting(self, key: str, value: int) -> None:
-        self.conn.execute("INSERT OR REPLACE INTO routing_settings VALUES(?,?)", (key, value))
+        self.conn.execute("INSERT INTO routing_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
     @_guard
     def log_change(self, ts: float, actor: str, field: str, old, new, reason: str) -> None:
@@ -208,14 +214,14 @@ class EscalationStore:
     @_guard
     def handlers_of(self, call_id: str) -> list[str]:
         """Every staff user who owned an escalation row of this call, by accept or take-over, whatever happened after."""
-        return [r[0] for r in self.conn.execute("SELECT DISTINCT user FROM escalation_owners WHERE call_id = ? ORDER BY user", (call_id,))]
+        return [r[0] for r in self.conn.execute("SELECT DISTINCT \"user\" FROM escalation_owners WHERE call_id = ? ORDER BY \"user\"", (call_id,))]
 
     @_guard
     def handled_customer(self, user: str, customer_id: str) -> bool:
         """Whether `user` owned (in the history, or as the row's current owner) an escalation of a call verified as this
         customer or that typed this customer's id and missed. Reads call-state's calls and call_tries, which share this connection."""
         return self.conn.execute(
-            "SELECT 1 FROM (SELECT call_id FROM escalation_owners WHERE user = ? UNION SELECT call_id FROM escalations WHERE owner = ?) o "
+            "SELECT 1 FROM (SELECT call_id FROM escalation_owners WHERE \"user\" = ? UNION SELECT call_id FROM escalations WHERE owner = ?) o "
             "WHERE EXISTS (SELECT 1 FROM calls c WHERE c.id = o.call_id AND c.customer_id = ?) "
             "OR EXISTS (SELECT 1 FROM call_tries t WHERE t.call_id = o.call_id AND t.customer_id = ?) LIMIT 1",
             (user, user, customer_id, customer_id)).fetchone() is not None
@@ -224,11 +230,11 @@ class EscalationStore:
     def handled_by(self, user: str, limit: int, offset: int) -> tuple[list[tuple[Escalation, str | None]], int]:
         """The escalations `user` owned (in the history, or as the row's current owner), newest accept first, each with its
         call's flow line, and how many there are. Reads call-state's calls, which share this connection."""
-        total = self.conn.execute("SELECT COUNT(*) FROM (SELECT eid FROM escalation_owners WHERE user = ? "
+        total = self.conn.execute("SELECT COUNT(*) FROM (SELECT eid FROM escalation_owners WHERE \"user\" = ? "
                                   "UNION SELECT eid FROM escalations WHERE owner = ?)", (user, user)).fetchone()[0]
         rows = self.conn.execute(
             "SELECT e.*, CASE WHEN json_valid(c.flow) THEN json_extract(c.flow, '$.line') END FROM escalations e "
-            "LEFT JOIN calls c ON c.id = e.call_id WHERE e.eid IN (SELECT eid FROM escalation_owners WHERE user = ? "
+            "LEFT JOIN calls c ON c.id = e.call_id WHERE e.eid IN (SELECT eid FROM escalation_owners WHERE \"user\" = ? "
             "UNION SELECT eid FROM escalations WHERE owner = ?) "
             "ORDER BY COALESCE(e.accepted_at, e.queued_at) DESC, e.eid LIMIT ? OFFSET ?", (user, user, limit, offset)).fetchall()
         return [(_esc(r[:-1]), r[-1]) for r in rows], total
@@ -285,18 +291,27 @@ class EscalationStore:
         v[19] = json.dumps({"ring_s": s.ring_s, "max_wait_s": s.max_wait_s, "sl_target_s": s.sl_target_s,
                             "wrapup_s": s.wrapup_s, "skills": list(s.skills),
                             "skill_fallback_s": s.skill_fallback_s, "hours_open": s.hours_open})
-        self.conn.execute("INSERT OR REPLACE INTO escalations VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", v)
+        self.conn.execute(  # INSERT OR REPLACE, in SQL both backends read
+            'INSERT INTO escalations VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(eid) DO UPDATE SET '
+            'call_id=excluded.call_id, kind=excluded.kind, qid=excluded.qid, state=excluded.state, '
+            'priority=excluded.priority, trigger=excluded.trigger, reason=excluded.reason, '
+            'queued_at=excluded.queued_at, offered_to=excluded.offered_to, offer_expires=excluded.offer_expires, '
+            'owner=excluded.owner, accepted_at=excluded.accepted_at, connect_deadline=excluded.connect_deadline, '
+            'live_at=excluded.live_at, ended_at=excluded.ended_at, outcome=excluded.outcome, '
+            'declined_by=excluded.declined_by, attachment=excluded.attachment, snapshot=excluded.snapshot, '
+            'max_wait_at=excluded.max_wait_at, last_directive_at=excluded.last_directive_at, '
+            'media_lost_since=excluded.media_lost_since', v)
         if e.owner is not None:  # in the same transaction as the row: an owner is never set without its history
-            self.conn.execute("INSERT OR IGNORE INTO escalation_owners VALUES(?,?,?)", (e.eid, e.call_id, e.owner))
+            self.conn.execute("INSERT INTO escalation_owners VALUES(?,?,?) ON CONFLICT DO NOTHING", (e.eid, e.call_id, e.owner))
 
     @_guard
     def presence(self, user: str) -> Presence | None:
-        r = self.conn.execute("SELECT * FROM presence WHERE user = ?", (user,)).fetchone()
+        r = self.conn.execute("SELECT * FROM presence WHERE \"user\" = ?", (user,)).fetchone()
         return _presence(r) if r else None
 
     @_guard
     def all_presence(self) -> list[Presence]:
-        return [_presence(r) for r in self.conn.execute("SELECT * FROM presence ORDER BY user")]
+        return [_presence(r) for r in self.conn.execute("SELECT * FROM presence ORDER BY \"user\"")]
 
     @_guard
     def put_presence(self, p: Presence) -> None:
@@ -304,7 +319,13 @@ class EscalationStore:
         v[6] = json.dumps(p.skills)
         v[10] = int(p.wrapup_extended)
         v[12] = ",".join(p.left_pages) or None
-        self.conn.execute("INSERT OR REPLACE INTO presence VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", v)
+        self.conn.execute(  # "user" is a reserved word in Postgres
+            'INSERT INTO presence VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT("user") DO UPDATE SET '
+            'state=excluded.state, reason=excluded.reason, since=excluded.since, '
+            'last_heartbeat=excluded.last_heartbeat, last_idle_at=excluded.last_idle_at, skills=excluded.skills, '
+            'team=excluded.team, display_name=excluded.display_name, wrapup_until=excluded.wrapup_until, '
+            'wrapup_extended=excluded.wrapup_extended, left_at=excluded.left_at, left_page=excluded.left_page, '
+            'wrapup_expired=excluded.wrapup_expired', v)
 
     @_guard
     def add_directive(self, call_id: str, eid: str, key: str, ts: float, text: str | None = None, author: str | None = None) -> int:

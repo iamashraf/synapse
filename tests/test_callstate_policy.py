@@ -977,7 +977,8 @@ def test_every_refusal_keeps_its_text_and_status(env, tmp_path, prep, name, card
         for n in ("request_order_card", "confirm_order_card", "order_card"):
             assert act(c, call, n, "card-1").status_code == 200
     if prep == "closed":
-        c.app.state.bank.execute("UPDATE cards SET status='closed' WHERE card_id='CARD-1001-A'")
+        with c.app.state.lock, c.app.state.store.tx():
+            c.app.state.bank.execute("UPDATE cards SET status='closed' WHERE card_id='CARD-1001-A'")
     if prep == "ended":
         assert end(c, call, **worker(call)).status_code == 200
     r = act(c, call, name, card)

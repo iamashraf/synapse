@@ -271,11 +271,13 @@ def test_phone_route_never_500s_and_never_echoes_an_exception(phone_env):
     assert phone(e).status_code == 404 and phone(e).json() == {"detail": "nothing sent"}  # nothing sent: a voice-style call
     assert phone(e, "0" * 32).status_code == 404  # an unknown call
     start(e)
-    e.app.state.bank.execute("UPDATE otp SET used=1 WHERE call_id=?", (e.id,))  # the old 500: a code in the outbox, its row used
+    with e.app.state.lock, e.app.state.store.tx():
+        e.app.state.bank.execute("UPDATE otp SET used=1 WHERE call_id=?", (e.id,))  # the old 500: a code in the outbox, its row used
     r = phone(e)
     assert r.status_code == 404 and "Traceback" not in r.text and e.id not in e.app.state.otp_outbox
     start(e)
-    e.app.state.bank.execute("UPDATE customers SET contact=NULL WHERE id='C1001'")
+    with e.app.state.lock, e.app.state.store.tx():
+        e.app.state.bank.execute("UPDATE customers SET contact=NULL WHERE id='C1001'")
     assert phone(e).status_code == 404
 
 
@@ -320,8 +322,9 @@ def test_pure_chat_call_keeps_the_sid_check_with_the_flag_unset(tmp_path, monkey
 
 
 def _row(e, cid, dob="1970-01-02"):
-    e.app.state.bank.execute("INSERT INTO customers(id,salt,pin_hash,failures) VALUES(?,?,?,0)", (cid, b"s", b"h"))  # contact NULL, as the seed left it
-    demo_seed.store_dob(e.app.state.bank, cid, dob, PEPPER)
+    with e.app.state.store.tx():
+        e.app.state.bank.execute("INSERT INTO customers(id,salt,pin_hash,failures) VALUES(?,?,?,0)", (cid, b"s", b"h"))  # contact NULL, as the seed left it
+        demo_seed.store_dob(e.app.state.bank, cid, dob, PEPPER)
 
 
 def test_seeded_demo_caller_without_contact_gets_one_at_startup_and_verifies(env):

@@ -139,10 +139,41 @@ def livekit_credentials(monkeypatch):
     monkeypatch.setenv("LIVEKIT_API_SECRET", "t" * 32)
 
 
-@pytest.fixture(autouse=True)
-def state_db(monkeypatch, tmp_path):
+# Call-state's store backends to run each test on: STORE_BACKENDS=sqlite,postgres runs both (parity). Postgres needs the
+# CALLSTATE_PG_* keys of a throwaway server; each test then gets its own schema, dropped afterwards.
+STORE_BACKENDS = os.environ.get("STORE_BACKENDS", "sqlite").split(",")
+
+
+@pytest.fixture(autouse=True, params=STORE_BACKENDS if len(STORE_BACKENDS) > 1 else None)
+def state_db(request, monkeypatch, tmp_path):
     # each test gets its own call-state file; the default (results/state.db) would carry one test's bank into the next
     monkeypatch.setenv("STATE_DB", str(tmp_path / "state.db"))
+    backend = getattr(request, "param", STORE_BACKENDS[0])
+    monkeypatch.setenv("STORE_BACKEND", backend)
+    marker = request.node.get_closest_marker("sqlite_only")
+    if marker and backend == "postgres":
+        pytest.skip(f"SQLite file mechanics: {marker.args[0]}")
+    if backend != "postgres":
+        yield
+        return
+    from synapse.callstate import pgconn, store
+    schema = "t_" + uuid.uuid4().hex
+    monkeypatch.setenv("CALLSTATE_PG_SCHEMA", schema)
+    monkeypatch.setenv("CALLSTATE_STRICT_TX", "1")  # rule 3: a write outside a transaction fails the test
+    plain = {k: v for k, v in os.environ.items() if k != "CALLSTATE_PG_SCHEMA"}
+
+    def admin(sql):  # a fresh connection each time: a test may restart the server in between
+        conn = pgconn.connect(env=plain)
+        try:
+            conn.execute(sql)
+        finally:
+            conn.close()
+    admin(f"CREATE SCHEMA {schema}")
+    try:
+        yield
+    finally:
+        store.close_all()  # the test's apps never close their stores: their connections would hold the schema
+        admin(f"DROP SCHEMA {schema} CASCADE")
 
 
 @pytest.fixture

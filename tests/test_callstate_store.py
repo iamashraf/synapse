@@ -13,6 +13,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from flow_registry_fixtures import v002_flows
+import statedb
+from synapse.callstate import pgconn
 from synapse.callstate.app import create_app
 from synapse.callmemory import CallMemory
 from synapse.callstate.store import Store
@@ -123,7 +125,7 @@ def test_restart_keeps_pending_handoff_and_rebuilds_handles(tmp_path):
 
 def test_tokens_stored_as_hashes_only(tmp_path):
     a = make_app(tmp_path); call = mk(a); verify(a, call)
-    dump = "\n".join(sqlite3.connect(tmp_path / "state.db").iterdump())
+    dump = statedb.dump()
     assert call["worker_token"] not in dump and call["keypad_token"] not in dump
     assert not re.search(r"(?<![0-9A-Za-z])4821(?![0-9A-Za-z])", dump)  # the PIN is only ever a salted scrypt hash in the bank; a bare match, not 4821 inside random hex
 
@@ -140,7 +142,7 @@ def test_old_tokens_work_after_restart(tmp_path):
 def test_ended_call_not_reloaded(tmp_path):
     a = make_app(tmp_path); call = mk(a); to_lost_card(a, call); action(a, call, "request_freeze")
     assert client(a).post(f"/calls/{call['call_id']}/end", headers=worker(call)).status_code == 200
-    row = sqlite3.connect(tmp_path / "state.db").execute("SELECT state, pending, pending_handoff FROM calls").fetchone()
+    row = statedb.one("SELECT state, pending, pending_handoff FROM calls")
     assert row == ("ended", None, None)  # a confirmation never outlives its call
     assert call["call_id"] not in make_app(tmp_path).state.calls
 
@@ -150,7 +152,7 @@ def test_failed_write_refuses_and_changes_nothing(tmp_path, monkeypatch):
     action(a, call, "request_freeze"); action(a, call, "confirm_freeze")
     real = Store.save_call
 
-    def boom(self, c):
+    def boom(self, call, *a):
         raise sqlite3.OperationalError("disk full")
     monkeypatch.setattr(Store, "save_call", boom)
     r = action(a, call, "freeze_card")
@@ -165,13 +167,14 @@ def test_failed_write_refuses_and_changes_nothing(tmp_path, monkeypatch):
 def test_failed_create_is_503_and_registers_nothing(tmp_path, monkeypatch):
     a = make_app(tmp_path)
 
-    def boom(self, c):
+    def boom(self, c, *a):
         raise sqlite3.OperationalError("disk full")
     monkeypatch.setattr(Store, "save_call", boom)
     r = client(a).post("/calls")
     assert r.status_code == 503 and not a.state.calls
 
 
+@pytest.mark.sqlite_only("file mode 0600")
 def test_store_file_is_owner_only(tmp_path):
     a = make_app(tmp_path); mk(a)
     assert stat.S_IMODE(os.stat(tmp_path / "state.db").st_mode) == 0o600
@@ -193,7 +196,8 @@ def test_sigkill_mid_write_leaves_a_valid_database(tmp_path):
         os.kill(p.pid, signal.SIGKILL)  # by PID only
         p.wait(timeout=10)
     s = Store(str(db))
-    assert s.conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    if pgconn.dialect(s.conn) == "sqlite":  # a file check; on Postgres the reload below is the evidence
+        assert s.conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert len(s.load_calls()) >= 1
 
 
@@ -248,6 +252,7 @@ OLD_CALLS = """CREATE TABLE calls(
     record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL)"""
 
 
+@pytest.mark.sqlite_only("upgrade of a hand-built old .db file")
 def test_an_old_database_without_caller_sid_is_migrated_and_keeps_its_calls(tmp_path):
     from synapse.callmemory import CallMemory
     path = tmp_path / "state.db"
@@ -266,6 +271,7 @@ def test_an_old_database_without_caller_sid_is_migrated_and_keeps_its_calls(tmp_
     assert Store(str(path)).load_calls()["old1"]["caller_sid"] == "PA_x"
 
 
+@pytest.mark.sqlite_only("upgrade of a hand-built old .db file")
 def test_a_file_from_before_flows_gets_the_flow_column_once(tmp_path):
     db = tmp_path / "old.db"
     old = sqlite3.connect(db)
@@ -332,7 +338,8 @@ def test_posture_without_a_long_enough_token_refuses_to_start(tmp_path, monkeypa
 
 def test_reset_needs_the_right_token_and_refuses_alike(tmp_path, monkeypatch):
     a = posture_app(tmp_path, monkeypatch)
-    a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
+    with a.state.lock, a.state.store.tx():
+        a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
     bodies = {reset(a, token=t).text for t in (None, "", "wrong", RESET_TOKEN[:-1], RESET_TOKEN + "x")}
     assert len(bodies) == 1 and RESET_TOKEN not in bodies.pop()
     assert all(reset(a, token=t).status_code == 403 for t in (None, "wrong"))
@@ -347,7 +354,8 @@ def test_reset_restores_the_seed_bank_and_clears_calls_and_limits(tmp_path, monk
     mk(a); mk(a)
     assert client(a).post("/calls").status_code == 429
     assert a.state.bank.execute("SELECT MAX(failures) FROM customers").fetchone()[0] > 0
-    a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
+    with a.state.lock, a.state.store.tx():
+        a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
     audit = tmp_path / "audit.jsonl"
     before = audit.read_text()
     assert before
@@ -367,16 +375,18 @@ def test_reset_restores_the_seed_bank_and_clears_calls_and_limits(tmp_path, monk
 def test_reset_is_durable_across_a_reopen(tmp_path, monkeypatch):
     a = posture_app(tmp_path, monkeypatch)
     call = mk(a)
-    a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
+    with a.state.lock, a.state.store.tx():
+        a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
     assert reset(a).status_code == 200
     b = make_app(tmp_path)
     assert status(b, "CARD-1001-A") == "active" and b.state.calls == {}
-    assert sqlite3.connect(tmp_path / "state.db").execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 0
+    assert statedb.one("SELECT COUNT(*) FROM calls")[0] == 0
 
 
 def test_a_restart_preserves_a_frozen_card_even_in_test_posture(tmp_path, monkeypatch):
     a = posture_app(tmp_path, monkeypatch)
-    a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
+    with a.state.lock, a.state.store.tx():
+        a.state.bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
     assert status(posture_app(tmp_path, monkeypatch), "CARD-1001-A") == "frozen"  # only the route resets
 
 
@@ -392,6 +402,7 @@ OLD_SCHEMA = """CREATE TABLE calls(
     record TEXT, pending TEXT, pending_handoff TEXT, dispatches INT, agent_seen INT, caller_seen INT, created_at REAL)"""
 
 
+@pytest.mark.sqlite_only("upgrade of a hand-built old .db file")
 def test_a_database_with_the_old_thirteen_column_schema_loads_and_writes(tmp_path):
     from synapse.callmemory import CallMemory
     db = sqlite3.connect(tmp_path / "state.db"); db.execute(OLD_SCHEMA)
@@ -423,8 +434,7 @@ def lim(per_client=3, cap=12):
 
 
 def age(tmp_path, call, seconds):
-    db = sqlite3.connect(tmp_path / "state.db")
-    db.execute("UPDATE calls SET created_at=created_at-? WHERE id=?", (seconds, call["call_id"])); db.commit(); db.close()
+    statedb.one("UPDATE calls SET created_at=created_at-? WHERE id=? RETURNING id", (seconds, call["call_id"]))
 
 
 def test_restart_keeps_the_concurrent_cap(tmp_path):
@@ -491,7 +501,7 @@ def test_failed_dispatch_deletes_the_row_and_frees_the_line(tmp_path):
     a = make_app(tmp_path, dispatcher=d, dispatch_sleep=lambda s: None, limiter=lim(cap=1))
     r = client(a).post("/calls")
     assert r.status_code == 502 and r.json() == {"detail": "dispatch failed"} and a.state.calls == {}
-    assert sqlite3.connect(tmp_path / "state.db").execute("SELECT COUNT(*) FROM calls").fetchone()[0] == 0
+    assert statedb.one("SELECT COUNT(*) FROM calls")[0] == 0
     d.up = True
     assert client(a).post("/calls").status_code == 200  # the cap of one was released
 
@@ -522,6 +532,7 @@ def test_the_reset_answers_unchanged_under_the_guard(tmp_path, monkeypatch):
     assert (r.status_code, r.json()) == (403, {"detail": "forbidden"})
 
 
+@pytest.mark.sqlite_only("secure_delete raw byte scan of the db files")
 def test_a_delete_right_after_open_leaves_no_text_in_the_raw_files(tmp_path):
     """secure_delete is set when the store opens, not first by a retention purge: a forget's summary blank and the
     escalation store's directive purge share this connection and may run before any purge has."""

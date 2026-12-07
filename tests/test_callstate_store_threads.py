@@ -10,7 +10,8 @@ from synapse.callstate.store import Store
 THREADS, ROUNDS = 16, 150
 
 
-def test_store_survives_concurrent_reads_and_writes(tmp_path):
+def test_store_survives_concurrent_reads_and_writes(tmp_path, monkeypatch):
+    monkeypatch.delenv("CALLSTATE_STRICT_TX", raising=False)  # its raw statements outside a transaction are the point
     store = Store(str(tmp_path / "s.db"))
     rec = CallMemory().model_dump_json()
     store.conn.execute("INSERT INTO calls(id, room, state, record, dispatches, agent_seen, caller_seen, created_at) "

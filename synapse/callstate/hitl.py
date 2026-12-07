@@ -11,6 +11,7 @@ import json
 import secrets
 import sqlite3
 
+from synapse.callstate import pgconn
 from synapse.interventions import COACH_NOTES
 
 MAX_COACHES = 3  # per call, from any source
@@ -38,6 +39,8 @@ def init(conn: sqlite3.Connection) -> None:
     conn.execute(REVIEWS)
     conn.execute("CREATE INDEX IF NOT EXISTS hitl_interventions_call ON hitl_interventions(call_id, kind)")
     conn.execute("CREATE INDEX IF NOT EXISTS hitl_reviews_state ON hitl_reviews(state, call_id)")
+    pgconn.add_rowid(conn, "hitl_reviews")  # newest first by insertion
+    pgconn.add_unique(conn, "hitl_one_open_takeover", "hitl_reviews", "call_id", "kind = 'takeover' AND state IN ('open', 'claimed')")  # open_for's predicate
 
 
 STAFF_CODE = {400: "bad_request", 403: "forbidden", 404: "conflict", 409: "conflict", 422: "bad_request", 429: "rate_limited",
@@ -57,8 +60,8 @@ def staff_refusal(e):
 # --- interventions
 
 def add_intervention(conn, call_id: str, kind: str, code: str | None, source: str, turn: int | None, at: float) -> int:
-    return conn.execute("INSERT INTO hitl_interventions(call_id, kind, code, source, turn, at) VALUES(?,?,?,?,?,?)",
-                        (call_id, kind, code, source, turn, at)).lastrowid
+    return conn.execute("INSERT INTO hitl_interventions(call_id, kind, code, source, turn, at) VALUES(?,?,?,?,?,?) RETURNING id",
+                        (call_id, kind, code, source, turn, at)).fetchone()[0]
 
 
 def has_intervention(conn, call_id: str, kind: str, turn: int) -> bool:

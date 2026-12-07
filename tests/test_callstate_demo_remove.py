@@ -1,5 +1,5 @@
 """Throwaway demo customers: add-customer's contact and marker, and remove-customer with every refusal."""
-import sqlite3
+import statedb
 
 import pytest
 
@@ -7,7 +7,7 @@ from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.audit.keys import KeyRing, keygen
 from synapse.audit.verify import verify_dir
 from synapse.callstate import __main__ as entry
-from synapse.callstate import demo_remove, demo_seed
+from synapse.callstate import demo_remove, demo_seed, pgconn
 from synapse.callstate.otp_sender import DEMO_CONTACTS, DemoPhoneSender, SendFailed
 from synapse.callstate.store import Store
 from test_callstate_demo_seed import ENV, entries_of, rows, world  # noqa: F401  (world is a fixture)
@@ -47,19 +47,19 @@ def add(db, out, name="Gus Demo"):
 
 def give_history(db, cid, call_id, state="ended"):
     """One call with an event and typed text, plus a row in each customer-keyed table the test bank has."""
-    with sqlite3.connect(db) as c:
+    with statedb.open_db(db) as c:
         c.execute("INSERT INTO calls(id, state, customer_id, record, transcript) VALUES(?,?,?,'{}','[]')", (call_id, state, cid))
         c.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES(?,?,?,'{}')", (call_id, "t", "call.started"))
         c.execute("INSERT INTO chat_inbound(call_id, text, ts) VALUES(?,?,?)", (call_id, "I lost my debit card.", "t"))
         c.execute("INSERT INTO otp(call_id, customer_id) VALUES(?,?)", (call_id, cid))
-        c.execute("INSERT INTO card_orders(card_id, customer_id) VALUES(?,?)", ("CARD-x", cid))
+        c.execute("INSERT INTO card_orders(card_id, customer_id) VALUES(?,?)", (f"CARD-x-{call_id}", cid))  # one order per card
         c.execute("INSERT INTO voice_consent(customer_id, call_id) VALUES(?,?)", (cid, call_id))
         c.execute("INSERT INTO dob_failure_log(customer_id, call_id) VALUES(?,?)", (cid, call_id))
 
 
 def snapshot(db):
-    with sqlite3.connect(db) as c:
-        tables = [r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+    with statedb.open_db(db) as c:
+        tables = [t for t in pgconn.tables(c) if not t.startswith("sqlite_")]
         return {t: sorted(map(repr, c.execute(f"SELECT * FROM {t}").fetchall())) for t in tables}
 
 
@@ -140,7 +140,7 @@ def test_remove_refuses_every_planned_customer_even_when_marked(world, chain, ci
     _, db, out = world
     demo_seed.seed_demo(db, out, env=ENV)
     demo_seed.seed_demo(db, out, add=True, env=ENV)
-    with sqlite3.connect(db) as c:
+    with statedb.open_db(db) as c:
         c.execute("UPDATE customers SET added_demo=1")
     assert refused(db, out, cid, chain, "demo plan").calls == []
 
@@ -148,7 +148,7 @@ def test_remove_refuses_every_planned_customer_even_when_marked(world, chain, ci
 def test_remove_refuses_an_unmarked_customer_whatever_its_id(world, chain):  # noqa: F811
     _, db, out = world
     cid = add(db, out)
-    with sqlite3.connect(db) as c:
+    with statedb.open_db(db) as c:
         c.execute("UPDATE customers SET added_demo=NULL")  # as the C3xxx made before the marker
     assert refused(db, out, cid, chain, "not made by add-customer").calls == []
 
@@ -230,9 +230,9 @@ def test_rows_of_another_customer_logged_under_the_removed_customers_call_stay(w
     _, db, out = world
     cid, call = add(db, out), "d" * 32
     give_history(db, cid, call)
-    with sqlite3.connect(db) as c:  # the call typed C2001's id: its failures and tries belong to C2001's lockout
+    with statedb.open_db(db) as c:  # the call typed C2001's id: its failures and tries belong to C2001's lockout
         c.execute("INSERT INTO dob_failure_log(customer_id, call_id) VALUES('C2001',?)", (call,))
-        c.execute("INSERT INTO otp(call_id, customer_id) VALUES(?,'C2001')", (call,))
+        c.execute("INSERT INTO otp(call_id, customer_id, used) VALUES(?,'C2001',1)", (call,))  # used: one live code per call
         c.execute("INSERT INTO call_tries(call_id, customer_id) VALUES(?,'C2001')", (call,))
         c.execute("INSERT INTO dob_failure_log(customer_id, call_id) VALUES(NULL,?)", (call,))  # an unknown typed id: nobody's
     remove(db, out, cid, chain)

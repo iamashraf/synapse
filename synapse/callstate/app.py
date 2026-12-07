@@ -11,6 +11,7 @@ import math
 import re
 import os
 import secrets
+import signal
 import sqlite3
 import threading
 import time
@@ -68,13 +69,13 @@ from synapse.tls import policies
 from synapse.tls.clients import _check, livekit_session
 from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, env_setting
 from . import customer_refs as refs
-from . import flowstate
+from . import flowstate, pgconn
 from .flowsnap import Flows
 from .studiosnap import StudioSnapshot
 from synapse.policy.agent_view import BUILTIN as BUILTIN_AGENTS, AgentView
 from .otp_sender import DEMO_CONTACTS, CodeSender, sender_from_env
 from .scores import ScoreSink, score_sink as langfuse_score_sink
-from .store import END_REASONS, WORKER_END_REASONS, Store
+from .store import DB_ERRORS, END_REASONS, WORKER_END_REASONS, StaleCall, Store
 from synapse.guard.email import mask_email
 from synapse.escalation.model import Queue
 
@@ -309,7 +310,7 @@ def _migrate(db: sqlite3.Connection, pepper: str | None, now: float | None = Non
 
 
 def _migrate_in_tx(db: sqlite3.Connection, pepper: str | None, now: float | None) -> None:
-    have = {r[1] for r in db.execute("PRAGMA table_info(customers)")}
+    have = set(pgconn.columns(db, "customers"))
     for col, decl in (("dob_salt", "BLOB"), ("dob_hash", "BLOB"), ("voice_failures", "INT DEFAULT 0"),
                       ("dob_failures", "INT DEFAULT 0"), ("voice_failure_at", "REAL"), ("dob_failure_at", "REAL"),
                       ("dob_locked_at", "REAL"), ("contact", "TEXT"), ("pin_failure_at", "REAL"),
@@ -327,6 +328,11 @@ def _migrate_in_tx(db: sqlite3.Connection, pepper: str | None, now: float | None
     db.execute("CREATE TABLE IF NOT EXISTS voice_consent(customer_id TEXT, call_id TEXT, granted_at REAL, revoked_at REAL)")  # wall-clock seconds; no audio or embedding
     db.execute("CREATE TABLE IF NOT EXISTS voice_optout(customer_id TEXT PRIMARY KEY, status TEXT, at REAL)")  # declined | erased; a tombstone, never a template, audio or feature, never consent
     db.execute("CREATE TABLE IF NOT EXISTS otp(call_id TEXT, customer_id TEXT, code_hash BLOB, expires_at REAL, attempts INT DEFAULT 0, used INT DEFAULT 0)")
+    pgconn.add_rowid(db, "otp")
+    pgconn.add_unique(db, "otp_one_live", "otp", "call_id", "used = 0")  # one live code per call (I6)
+    pgconn.add_check(db, "otp", "otp_attempts_nonneg", "attempts >= 0")
+    for k in ("failures", "voice_failures", "dob_failures"):  # the lockout counters (I3, I4)
+        pgconn.add_check(db, "customers", f"customers_{k}_nonneg", f"{k} >= 0")
     for cid, contact in DEMO_CONTACTS.items():
         db.execute("UPDATE customers SET contact=? WHERE id=? AND contact IS NULL", (contact, cid))
     refs.create_table(db)  # no backfill: refs are minted at creation; an old bank is wiped (scripts/demo_wipe.sh), not migrated
@@ -337,13 +343,19 @@ def _migrate_in_tx(db: sqlite3.Connection, pepper: str | None, now: float | None
                 db.execute("UPDATE customers SET dob_salt=?, dob_hash=? WHERE id=?", (salt, _dob_hash(dob.isoformat(), salt, pepper), cid))
 
 
+def _bank_tables(db: sqlite3.Connection) -> None:
+    """The bank's tables, empty: what _seed fills, and what a one-shot copy into a new database writes into."""
+    db.execute("CREATE TABLE IF NOT EXISTS customers(id TEXT PRIMARY KEY, salt BLOB, pin_hash BLOB, failures INT DEFAULT 0)")
+    refs.create_table(db)
+    db.execute("CREATE TABLE IF NOT EXISTS cards(card_id TEXT PRIMARY KEY, customer_id TEXT, last4 TEXT, kind TEXT, status TEXT)")
+    for ddl in ACCOUNT_TABLES:
+        db.execute(ddl)
+    pgconn.add_unique(db, "card_orders_one_per_card", "card_orders", "card_id")  # "open" is "a row exists" (I5)
+
+
 def _seed(db: sqlite3.Connection):
     with _immediate(db):  # the counts are read under the lock: two starts at once seed once
-        db.execute("CREATE TABLE IF NOT EXISTS customers(id TEXT PRIMARY KEY, salt BLOB, pin_hash BLOB, failures INT DEFAULT 0)")
-        refs.create_table(db)
-        db.execute("CREATE TABLE IF NOT EXISTS cards(card_id TEXT PRIMARY KEY, customer_id TEXT, last4 TEXT, kind TEXT, status TEXT)")
-        for ddl in ACCOUNT_TABLES:
-            db.execute(ddl)
+        _bank_tables(db)
         if db.execute("SELECT COUNT(*) FROM customers").fetchone()[0]:  # a restart: the bank on disk is the bank
             if not db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]:  # a bank from before the account tables
                 _insert_accounts(db)
@@ -1057,22 +1069,31 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     store = Store(state_db or os.environ.get("STATE_DB", "results/state.db"))
     lock = store._tx  # one RLock for the one shared connection: writes that take only store.tx() (signals, interventions) serialise with the routes too
     bank = store.conn
-    hitl.init(bank)
-    _seed(bank)
-    _migrate(bank, dob_pepper, wall_clock())
+    with store.migrating():  # Postgres: one startup at a time across processes (K_MIGRATE); each step is its own K_WRITE transaction
+        hitl.init(bank)
+        _seed(bank)
+        _migrate(bank, dob_pepper, wall_clock())
     if seeded:  # the operator's sealed seed is the demo roster's enrolment: it carries consent, once (an erased customer has no template to re-consent)
-        for (cid,) in bank.execute("SELECT id FROM customers").fetchall():
-            if voiceprints.has(cid) and not bank.execute("SELECT 1 FROM voice_consent WHERE customer_id=?", (cid,)).fetchone():
-                bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES (?,?,?)", (cid, "seed", time.time()))
+        with store.tx():
+            for (cid,) in bank.execute("SELECT id FROM customers").fetchall():
+                if voiceprints.has(cid) and not bank.execute("SELECT 1 FROM voice_consent WHERE customer_id=?", (cid,)).fetchone():
+                    bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES (?,?,?)", (cid, "seed", time.time()))
     calls: dict[str, dict] = store.load_calls()  # a cache of the store; the store is the record
+    # each cached call's row version: a change claims the next one (store.claim), so a row written by anything but this cache is
+    # refused, not overwritten. The retention purge does not count: it blanks the cache in the same lock hold
+    vers: dict[str, int] = store.vers()
     for c in calls.values():  # a handoff that was waiting gets a fresh window: the old clock reading died with the process
         c["pending_at"] = clock()
         if c.get("channel") == "chat":  # a chat keeps the time since its last accepted line (or since it opened) across a restart
             c["chat_ok"] = clock() - max(0.0, time.time() - (c.get("last_message_at") or c["created_at"]))
+    # a customer row read that a write follows (PIN, voice and DOB counters): locked on Postgres. Today K_WRITE already orders
+    # every write; the row lock is what keeps these counters right once calls run in parallel (lock-design ladder rung 2)
+    for_update = " FOR UPDATE" if store.backend == "postgres" else ""
+    suspect: dict[str, tuple[dict, list, int]] = {}  # call id -> (copy, audit rows, version) of a change whose COMMIT reply was lost
     deferred: list[dict] | None = None  # audit rows held until the write that they describe has committed
     moved: list[str] = []  # steps an action just moved its call to; the action's audit row takes it (under the lock)
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
-    app.state.limiter = limiter  # exposed for tests
+    app.state.limiter, app.state.vers = limiter, vers  # exposed for tests
     breaker = app.state.breaker = Breaker()  # one per call-state process, memory only; exposed for tests and the console read
     service.breakers, service.connector_reports, service.export_age = breaker.states, breaker.recent, tools_export_age
     # the limiter forgets a restart, so refill it from the stored calls, oldest first; each keeps its remaining life
@@ -1686,6 +1707,23 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return
         audit_refusal(call_id, "body_too_large", action="transcript", call_id=call_id, size=size)
 
+    def resolve_suspect(call_id, before):
+        """A change whose COMMIT reply was lost: its row's version says whether it landed. Landed: the cache takes its copy and
+        its audit rows are written once. Not landed: both are dropped. The database still down: 503, and it stays held."""
+        work, rows, ver = suspect[call_id]
+        try:
+            now = store.ver_of(call_id)
+        except DB_ERRORS:
+            raise HTTPException(503, "state unavailable") from None
+        del suspect[call_id]
+        if now == ver:
+            calls[call_id], vers[call_id] = work, ver
+            write_rows(rows)
+            log.warning("call %s: the change whose commit reply was lost had landed", call_id)
+            return work
+        log.warning("call %s: the change whose commit reply was lost had not landed", call_id)
+        return before
+
     @contextmanager
     def mutate(call_id):
         """Change a call and the bank in one transaction. The body works on a copy; the cache takes it only after the commit.
@@ -1695,12 +1733,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         nonlocal deferred
         with lock:
             before = get_call(call_id)  # 404 for a call dropped since the route looked it up
+            if call_id in suspect:
+                before = resolve_suspect(call_id, before)
             if (auth := (WORKER_AUTH.get() or {}).get(call_id)) is not None:
                 still_worker(before, auth)  # before any change: a fenced worker's request changes nothing
             work, deferred, refusal = copy.deepcopy(before), [], None
             moved.clear()
             try:
                 with store.tx():
+                    ver = store.claim(call_id, vers[call_id])  # first: a stale cache stops here, before the handler runs
                     try:
                         yield work
                     except HTTPException as e:
@@ -1711,16 +1752,25 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         store.add_events([{"call_id": call_id, "trace_id": work.get("trace_id"), "at": iso_z(wall),
                                            "kind": k, "data": {"channel": work.get("channel", "voice"), **d}, **({"replaces": "seq"} if k == "call.transcript_update" else {})}
                                           for k, d in new_events(before, work)])
-                        store.save_call(work)
+                        store.save_call(work, ver)
                         if work["state"] == "ended" and before["state"] != "ended":
                             store.drop_partials(call_id)  # a live line with no final yet is gone with the call
-            except sqlite3.Error:
+            except StaleCall:
+                log.error("call %s: its row changed outside this process's cache (another writer?): refused", call_id)
+                set_outcome("refused", "state unavailable")
+                raise HTTPException(503, "state unavailable") from None
+            except pgconn.CommitUnknown:  # the change may have landed: the next change of this call reads its version first
+                suspect[call_id] = (work, list(deferred or ()), ver)
+                log.error("call %s: the commit reply was lost; the call is held until its version tells", call_id)
+                set_outcome("refused", "state unavailable")
+                raise HTTPException(503, "state unavailable") from None
+            except DB_ERRORS:
                 set_outcome("refused", "state unavailable")
                 raise HTTPException(503, "state unavailable") from None
             finally:
                 rows, deferred = deferred, None
                 moved.clear()  # a step no row took must not ride on the next outside row
-            calls[call_id] = work
+            calls[call_id], vers[call_id] = work, ver
             write_rows(rows)
             if refusal:
                 raise refusal
@@ -1767,6 +1817,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     @app.get("/healthz")
     def healthz():
+        try:
+            if not store.ready():  # Postgres: the singleton connection is down; it re-takes K_SINGLETON on the next probe
+                raise HTTPException(503, "state unavailable")
+        except pgconn.SecondProcess:  # another call-state took the database while this one's connection was down
+            log.critical("another call-state process holds the database: stopping")
+            os.kill(os.getpid(), signal.SIGTERM)
+            raise HTTPException(503, "state unavailable") from None
         return {"status": "ok"}
 
     @app.post("/calls")
@@ -1895,8 +1952,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 store.add_events([{"call_id": cid, "trace_id": call["trace_id"], "at": iso_z(call["created_at"]),
                                    "kind": "call.started", "data": {"channel": call["channel"], "line": flow["line"], "flow": flow["name"],
                                                                      "version": flow["version"]}}])
-                store.save_call(call)
-        except sqlite3.Error:
+                store.save_call(call)  # no version: a new row
+                vers[cid] = 0
+        except DB_ERRORS as e:
+            if isinstance(e, pgconn.CommitUnknown):  # the row may exist: remove it if the database is back, else the reaper ends it
+                try:
+                    with lock, store.tx():
+                        store.delete_call(cid)
+                except DB_ERRORS:
+                    pass
             raise HTTPException(503, "state unavailable") from None
         calls[cid] = call
         try:
@@ -1907,9 +1971,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 try:
                     with store.tx():
                         store.delete_call(cid)
-                except sqlite3.Error:
+                except DB_ERRORS:
                     pass  # the row stays and the reaper ends it after token_ttl
             service.starts.dispatch_failed()  # the row is gone, so only this counts the start that got no agent
+            if isinstance(e, HTTPException) and e.status_code == 503:  # the store, not the dispatcher: say so
+                raise HTTPException(503, "state unavailable") from None
             raise HTTPException(502, "dispatch failed") from e
         set_call(cid)
         # worker_token stays server-side; workers get it only in dispatch metadata
@@ -1934,7 +2000,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if call["state"] != "ended" and call.get("caller_sid") is None:  # no recorded participant to bind the verification to: a later joiner would count as the first
                     audit(call, "verify", "refused", "caller not joined")
                     raise HTTPException(409, "caller not joined")
-                row = bank.execute("SELECT salt,pin_hash,failures,pin_failure_at FROM customers WHERE id=?",
+                row = bank.execute("SELECT salt,pin_hash,failures,pin_failure_at FROM customers WHERE id=?" + for_update,
                                    (body.customer_id,)).fetchone()
                 if row and row[2] and not pin_failures(row[2], row[3]):  # lapsed: written back, so the next miss counts from one
                     bank.execute("UPDATE customers SET failures=0, pin_failure_at=NULL WHERE id=?", (body.customer_id,))
@@ -1998,7 +2064,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def tried(call_id, cid):
         if cid:  # a known id only: an unknown one is probe text
-            bank.execute("INSERT OR IGNORE INTO call_tries VALUES(?,?)", (call_id, cid))
+            bank.execute("INSERT INTO call_tries VALUES(?,?) ON CONFLICT DO NOTHING", (call_id, cid))
 
     def pin_failures(count, last_at):
         """Wrong PINs that still count: all of them lapse PIN_LOCK_DECAY after the last one. A try while locked checks no PIN
@@ -2023,7 +2089,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def note_failure(cid, kind):
         k = ident(kind, FAILURE_KINDS)
-        row = bank.execute(f"SELECT {k}_failures,{k}_failure_at FROM customers WHERE id=?", (cid,)).fetchone()
+        row = bank.execute(f"SELECT {k}_failures,{k}_failure_at FROM customers WHERE id=?" + for_update, (cid,)).fetchone()
         live = live_failures(*row)
         bank.execute(f"UPDATE customers SET {k}_failures=?,{k}_failure_at=? WHERE id=?",
                      (live + 1, row[1] if live else clock(), cid))
@@ -2037,7 +2103,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return "opted_out" if bank.execute("SELECT 1 FROM voice_optout WHERE customer_id=?", (cid,)).fetchone() else "not_enrolled"
 
     def tombstone(cid, status) -> None:
-        bank.execute("INSERT OR REPLACE INTO voice_optout(customer_id, status, at) VALUES (?,?,?)", (cid, status, time.time()))
+        bank.execute("INSERT INTO voice_optout(customer_id, status, at) VALUES (?,?,?) "
+                     "ON CONFLICT(customer_id) DO UPDATE SET status=excluded.status, at=excluded.at", (cid, status, time.time()))
 
     @app.post("/calls/{call_id}/voice/verify")
     def voice_verify(call_id: str, body: VoiceBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.voice_verify")):
@@ -2356,11 +2423,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             except Exception as e:
                 log.warning("forget: voiceprint delete failed: %s", type(e).__name__)
                 return {"done": False, "remaining": ["voiceprint"]}, "partial: voiceprint"
-            revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
-            bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
-            bank.execute("DELETE FROM call_tries WHERE customer_id=?", (cid,))  # the ids a call typed and missed
-            with store.tx():  # the mapping goes last: rows holding the old ref no longer lead here; the bank row gets a fresh ref
-                refs.erase(bank, cid)
+            with store.tx():  # the rows together, in one transaction (before: three autocommitted deletes)
+                revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
+                bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
+                bank.execute("DELETE FROM call_tries WHERE customer_id=?", (cid,))  # the ids a call typed and missed
+                refs.erase(bank, cid)  # the mapping goes last: rows holding the old ref no longer lead here; the bank row gets a fresh ref
         held = " and ".join(n for n, had in (("memory", deleted), ("voiceprint", had_voiceprint)) if had) or "nothing held"
         return {"done": True}, f"forgotten: {held}"  # what was held, never a count: a registered reason has no digit
 
@@ -2786,7 +2853,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             def shown(last4):  # a keypad factor: below strong_verified (a voice match) the caller sees it masked
                 return last4 if tier_ok(rec.tier, "card.last4") else "****"
             if name == "get_balance":
-                (cents,) = bank.execute("SELECT COALESCE(SUM(balance_cents),0) FROM accounts WHERE customer_id=?", (cust,)).fetchone()
+                (cents,) = bank.execute("SELECT CAST(COALESCE(SUM(balance_cents),0) AS BIGINT) FROM accounts WHERE customer_id=?", (cust,)).fetchone()
                 result = {"balance": f"{cents / 100:,.2f}"}
             elif name == "list_transactions":
                 rows = bank.execute("SELECT txn_id,posted,amount_cents,description FROM transactions WHERE customer_id=? "
@@ -3531,7 +3598,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         for table in ("customers", "cards", "calls", "call_tries", "accounts", "transactions", "disputes", "card_orders"):
                             bank.execute(f"DELETE FROM {table}")
                         _insert_seed(bank)
-                except sqlite3.Error:
+                except DB_ERRORS:
                     set_outcome("refused", "state unavailable")
                     raise HTTPException(503, "state unavailable") from None
                 calls.clear()

@@ -1,4 +1,5 @@
 """GET /staff/calls/{id}/state: the read-only staff view of one call, on the real app (build group F)."""
+import statedb
 import json
 import os
 
@@ -174,11 +175,10 @@ def test_unknown_id_404_same_body_as_the_detail_route(tmp_path, monkeypatch):
 
 
 def test_a_hand_written_ended_reason_reads_as_null_after_a_restart(tmp_path, monkeypatch):
-    import sqlite3
     app, c = build(tmp_path, monkeypatch)
     call = new(c, app)
     post(c, call, "/closed")
-    sqlite3.connect(tmp_path / "state.db").execute("UPDATE calls SET ended_reason='PIN 4821'").connection.commit()
+    statedb.one("UPDATE calls SET ended_reason='PIN 4821' RETURNING id", path=tmp_path / "state.db")
     app2, c2 = build(tmp_path, monkeypatch)
     cid = call["call_id"]
     d, s = c2.get(f"/staff/calls/{cid}", headers=H), state(c2, call)

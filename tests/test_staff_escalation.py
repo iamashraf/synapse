@@ -992,7 +992,8 @@ def test_directive_poll_after_is_bounded_and_the_poll_writes_nothing(w):
     assert w.c.get(f"/calls/{cid}/directives", params={"after": 2**63}, headers=wh).status_code == 422
     assert _say(w, eid, "x").status_code == 200
     eng = w.app.state.escalation
-    eng.store.add_directive(cid, eid, "reassure", 1.0)  # the person turn (3) is no longer the newest row
+    with w.app.state.lock, eng.store.tx():
+        eng.store.add_directive(cid, eid, "reassure", 1.0)  # the person turn (3) is no longer the newest row
     w.c.get(f"/calls/{cid}/directives", params={"after": 0}, headers=wh)
     w.c.get(f"/calls/{cid}/directives", params={"after": 99}, headers=wh)
     assert eng.directive_state(cid, 3) == "open" and _record(w, cid)["directive_after"] == 2  # only a transcript post takes it

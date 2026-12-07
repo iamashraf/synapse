@@ -206,7 +206,8 @@ def test_a_wrap_up_agent_never_gets_another_agents_returned_escalation(w):
     assert w.c.post(f"/staff/escalations/{eid}/hand_back", headers=w.h("ann")).status_code == 200
     w.ready("bob")
     store = w.app.state.escalation.store
-    store.put_presence(replace(store.presence("bob"), state="wrap_up"))
+    with w.app.state.lock, w.app.state.escalation.store.tx():
+        store.put_presence(replace(store.presence("bob"), state="wrap_up"))
     b = get(w, "bob")
     assert b.json() == {"open": None, "presence": "wrap_up", "reason": None} and eid not in b.text and CALL not in b.text
 

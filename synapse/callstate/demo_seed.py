@@ -18,13 +18,16 @@ import re
 import secrets
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 from synapse import seedfile
 from synapse.providers.secrets import SecretFileError, read_secret_file
 
 from . import customer_refs as refs
+from . import pgconn
 from .app import DEMO_CONTACTS, _dob_hash, _scrypt
+from .store import DB_ERRORS
 
 _PLAN = (  # (customer id, label, [(card id, kind)]) with fake labels only
     ("C2001", "Ana Demo", [("CARD-2001-A", "debit")]),
@@ -114,9 +117,9 @@ def seed_demo(db_path: str, out_path: str, *, reset: bool = False, add: bool = F
         raise ValueError("--all needs --reset")  # alone it would replace C2001..C2003 whenever a fresh caller is missing
     write_section = write_section or seedfile.write_section  # tests inject a recorder
     pepper = _pepper(env)
-    db = sqlite3.connect(db_path, timeout=10, isolation_level=None)
+    db = pgconn.tool_conn(db_path)  # backend and server from the process environment, like call-state
     try:
-        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        tables = pgconn.tables(db)
         if not {"customers", "cards"} <= tables:
             raise ValueError(_NO_TABLES)
         db.execute("BEGIN IMMEDIATE")
@@ -180,9 +183,9 @@ def add_customer(db_path: str, out_path: str, name: str, *, env=os.environ, writ
         raise ValueError("a caller with that name already exists in the seed file")
     write_section = write_section or seedfile.write_section
     pepper = _pepper(env)
-    db = sqlite3.connect(db_path, timeout=10, isolation_level=None)
+    db = pgconn.tool_conn(db_path)  # backend and server from the process environment, like call-state
     try:
-        if not {"customers", "cards"} <= {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}:
+        if not {"customers", "cards"} <= pgconn.tables(db):
             raise ValueError(_NO_TABLES)
         db.execute("BEGIN IMMEDIATE")
         try:
@@ -206,6 +209,48 @@ def add_customer(db_path: str, out_path: str, name: str, *, env=os.environ, writ
     return cid
 
 
+def grant_seed_consent(db_path: str, prints, ids=BASE_IDS) -> int:
+    """The reseed's consent grant: call-state grants voice consent (call id "seed") to the enrolled demo callers only at its start,
+    and a reseed clears it. One write transaction through the tools' connection; the template reads run before it, outside the
+    write lock. Returns how many rows it added."""
+    enrolled = [i for i in ids if prints.has(i)]
+    db = pgconn.tool_conn(db_path)
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            n = 0
+            for cid in enrolled:
+                if not db.execute("SELECT 1 FROM voice_consent WHERE customer_id=?", (cid,)).fetchone():
+                    db.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES (?,?,?)", (cid, "seed", time.time()))
+                    n += 1
+            db.execute("COMMIT")
+        except BaseException:
+            if db.in_transaction:
+                db.execute("ROLLBACK")
+            raise
+    finally:
+        db.close()
+    return n
+
+
+def consent_main(argv: list[str]) -> int:
+    import argparse
+
+    from .voiceprints import VoicePrints
+    ap = argparse.ArgumentParser(prog="python -m synapse.callstate grant-consent")
+    ap.add_argument("--store", required=True, help="the sealed voiceprint store")
+    ap.add_argument("--key", required=True, help="its key file")
+    ap.add_argument("--db", default=os.environ.get("STATE_DB", "results/state.db"))
+    a = ap.parse_args(argv)
+    try:
+        n = grant_seed_consent(a.db, VoicePrints.load(Path(a.store), a.key))
+    except DB_ERRORS as e:
+        print(f"the state database refused the write ({type(e).__name__}); nothing was changed, run it again", file=sys.stderr)
+        return 1
+    print("consent rows granted", n)
+    return 0
+
+
 def add_main(argv: list[str]) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="python -m synapse.callstate add-customer")
@@ -217,6 +262,9 @@ def add_main(argv: list[str]) -> int:
         cid = add_customer(a.db, a.out, a.name)
     except ValueError as e:
         print(e, file=sys.stderr)
+        return 1
+    except DB_ERRORS as e:  # call-state held the write lock past lock_timeout, or the database is down: nothing was written
+        print(f"the state database refused the write ({type(e).__name__}); nothing was changed, run it again", file=sys.stderr)
         return 1
     print(f"customer {cid} added; credentials are in the seed file")
     return 0
@@ -239,6 +287,9 @@ def main(argv: list[str]) -> int:
         reseeded = seed_demo(a.db, a.out, reset=a.reset, add=a.add, all_ids=a.all)
     except ValueError as e:
         print(e, file=sys.stderr)
+        return 1
+    except DB_ERRORS as e:  # call-state held the write lock past lock_timeout, or the database is down: nothing was written
+        print(f"the state database refused the write ({type(e).__name__}); nothing was changed, run it again", file=sys.stderr)
         return 1
     if reseeded:
         print(RESEED_NOTE, file=sys.stderr)

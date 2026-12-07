@@ -46,6 +46,8 @@ otel_gate() {
 }
 
 compose() {
+  # call-state's Postgres, when that is the persisted store (persisted_choice below)
+  [ "${STORE_BACKEND:-sqlite}" = postgres ] && set -- -f "$ROOT/deploy/compose.callstate-pg.yaml" --profile callstate-pg "$@"
   # set and empty, never unset: the process env wins over the --env-file in both compose tools, so neither a
   # caller's nor an .env line's profile list can start the held otel services past the gate; profiles are chosen here
   export COMPOSE_PROFILES=
@@ -983,6 +985,23 @@ usage() {
   echo "warning: 'podman volume prune' (or a compose volume wipe) removes the volumes of every STOPPED stack, including the Langfuse traces of all tenants. Do not run it." >&2
   exit 64
 }
+
+# The store backend and flow engine are one persisted choice: the STORE_BACKEND and FLOW_EXEC lines of .env (absent: SQLite
+# and the machine). Every up, recreate and rotate reads them, so none can put call-state back on the old file by omission. A
+# shell value that says otherwise is refused: it would last for one run only.
+persisted_choice() {
+  for k in STORE_BACKEND FLOW_EXEC; do
+    v="$(env_line_value "$k")"
+    case "$k" in STORE_BACKEND) v="${v:-sqlite}"; s="${STORE_BACKEND-}" ;; *) s="${FLOW_EXEC-}" ;; esac
+    [ -z "$s" ] || [ "$s" = "$v" ] || { echo "$k=$s in this shell, but .env says '${v}': set it in .env (the persisted choice) or unset it; nothing started" >&2; exit 1; }
+    export "$k=$v"
+  done
+  case "$STORE_BACKEND" in sqlite | postgres) ;; *) echo "STORE_BACKEND in .env must be sqlite or postgres; nothing started" >&2; exit 1 ;; esac
+  case "$FLOW_EXEC" in "" | machine | graph) ;; *) echo "FLOW_EXEC in .env must be machine or graph; nothing started" >&2; exit 1 ;; esac
+  [ "$FLOW_EXEC" != graph ] || [ "$STORE_BACKEND" = postgres ] || { echo "FLOW_EXEC=graph needs STORE_BACKEND=postgres in .env; nothing started" >&2; exit 1; }
+  [ "$STORE_BACKEND" != postgres ] || SERVICES="$SERVICES callstate-postgres"
+}
+persisted_choice
 
 cmd="${1:-}"
 [ $# -gt 0 ] && shift

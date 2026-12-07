@@ -208,6 +208,13 @@ def test_callstate_postgres_is_dumped_only_when_asked(tmp_path):
     assert run(root, env, BACKUP_CALLSTATE_PG="1", PGDUMP_RC="1").returncode != 0  # a failed dump fails the backup
 
 
+def test_a_persisted_postgres_store_is_dumped_without_being_asked(tmp_path):
+    root, env = repo(tmp_path)
+    (root / ".env").write_text(f"X={SECRET}\nSTORE_BACKEND=postgres\n")
+    assert run(root, env).returncode == 0
+    assert json.loads((only(tmp_path) / "manifest.json").read_text())["callstate_pg"] == "ok"
+
+
 def test_a_broken_audit_chain_is_recorded(tmp_path):
     root, env = repo(tmp_path)
     keys = root / ".secrets" / "audit" / "callstate"

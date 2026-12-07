@@ -1,7 +1,9 @@
-# Sourced by demo_reseed.sh and demo_wipe.sh (ROOT set): which store call-state uses, and how a throwaway container reaches it.
+# Sourced by demo_reseed.sh, demo_wipe.sh, demo_customer.sh and remask_pg.sh (ROOT set): which store call-state uses, and how a throwaway container reaches it.
 # STORE_BACKEND=postgres: the container joins callstate-postgres's network with call-state's own connection keys. The password
 # file is mounted, never read here. [CALLSTATE_PG_PASSWORD_SRC=...] [SYNAPSE_PKI_DIR=...]
-STORE="${STORE_BACKEND:-sqlite}"
+# the shell's value, else the persisted one (.env, as stack.sh reads it)
+STORE="${STORE_BACKEND:-$(sed -n 's/^STORE_BACKEND=//p' "$ROOT/.env" 2>/dev/null | head -1 | tr -d "\"'")}"
+STORE="${STORE:-sqlite}"
 case "$STORE" in sqlite | postgres) ;; *) echo "STORE_BACKEND must be sqlite or postgres" >&2; exit 2 ;; esac
 PGPW="${CALLSTATE_PG_PASSWORD_SRC:-$ROOT/.secrets/callstate/pg_password}"
 PGTLS="${SYNAPSE_PKI_DIR:-$ROOT/.pki}/live/callstate-client"

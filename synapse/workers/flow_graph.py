@@ -169,16 +169,23 @@ async def _no_effects(step_id: str, state: dict) -> str | None:
     return None
 
 
-def compile_flow(doc: FlowDoc, effects: EnterFn | None = None, *, sync: bool = False) -> StateGraph:
+def hosted_waiting(step: Step) -> bool:
+    """Inside call-state every step with edges waits: its event comes later, from the worker or a call-state route (an
+    action's outcome, a say step's `ok`). A call step does not: its effect decides the handoff at once."""
+    return bool(step.on) and step.type != "call"
+
+
+def compile_flow(doc: FlowDoc, effects: EnterFn | None = None, *, sync: bool = False, hosted: bool = False) -> StateGraph:
     """`effects=None` compiles the same shape with stubs that do nothing, to check a flow compiles. `sync=True` takes a
-    sync EnterFn and makes sync nodes, for the sync API (call-state runs the graph inside its lock); same shape."""
+    sync EnterFn and makes sync nodes, for the sync API (call-state runs the graph inside its lock); same shape.
+    `hosted=True` is call-state's shape: one resume is one transition (hosted_waiting)."""
     enter = effects or _no_effects
     typed = graph_only(doc)  # a v1 document keeps exactly the untyped shape, so its structure digest is unchanged
     graph = StateGraph(state_schema(doc) if typed else FlowState)
     guard = (lambda fn: checked_writes(doc, fn)) if typed else (lambda fn: fn)
     graph.add_edge(START, f"{doc.start}__enter")
     for sid, step in doc.steps.items():
-        waiting = is_waiting(step)
+        waiting = hosted_waiting(step) if hosted else is_waiting(step)
 
         def entered(state: FlowState, event: str | None, sid: str = sid, waiting: bool = waiting, step: Step = step) -> dict:
             event = None if waiting else event

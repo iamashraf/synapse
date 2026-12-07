@@ -81,7 +81,13 @@ def _record(part: dict, pos: Position, event: str, from_step: str, from_seq: int
 
 
 def enter(part: dict, event: str, now: float, wall: float, audit: Audit) -> Position:
-    """Apply `event` through the machine, trace and audit it. Raises Refused (audited, with the machine's reason)."""
+    """Apply `event` through the machine, trace and audit it. Raises Refused (audited, with the machine's reason).
+    A call pinned to the graph engine moves through its compiled graph instead (graphexec.enter): the machine still
+    refuses first, then the graph's router picks the step."""
+    if part.get("exec") == "graph":
+        from synapse.callstate import graphexec
+        graphexec.enter(part, event, now, wall, audit)
+        return position(part)
     before = position(part)
     try:
         pos = machine.apply(doc_of(part), before, event, now)
@@ -173,7 +179,7 @@ def view(part: dict | None, now: float) -> dict | None:
     out = {"line": part["line"], "flow": part["name"], "version": part["version"], "sha256": part["sha256"],
            "step": pos.step, "type": step.type, "body": body_of(step), "deadline_in": machine.deadline_in(pos, now) if has_deadline else None,
            "turns": pos.turns, "seq": pos.transitions, "effects_done": pos.effects_done,
-           "path": [dict(t) for t in part["trace"][-PATH_LAST:]]}
+           "path": [dict(t) for t in part["trace"][-PATH_LAST:]], "exec": part.get("exec", "machine")}
     if agents := (part.get("studio") or {}).get("agents"):  # the pinned studio agents: the worker builds them only from this
         out["studio_agents"] = agents
     return out

@@ -200,10 +200,14 @@ class Store:
             self.conn = pgconn.PgConn(pgconn.connect, self._tx, strict=os.environ.get("CALLSTATE_STRICT_TX") == "1")
             self._singleton = _take_singleton(self)  # before any DDL: a second process stops here (SecondProcess)
             self.conn.held = self._singleton.alive
-            with self.migrating(), self.tx():  # K_MIGRATE orders whole startups; K_WRITE makes this one atomic
-                for ddl in (*PG_FUNCTIONS, CALLS, *(f"ALTER TABLE calls ADD COLUMN {c} {d}" for c, d in ADDED_CALL_COLUMNS)):
-                    self.conn.execute(ddl)
-                self._tables()
+            with self.migrating() as admin:  # K_MIGRATE orders whole startups
+                with self.tx():  # K_WRITE makes this one atomic
+                    for ddl in (*PG_FUNCTIONS, CALLS, *(f"ALTER TABLE calls ADD COLUMN {c} {d}" for c, d in ADDED_CALL_COLUMNS)):
+                        self.conn.execute(ddl)
+                    self._tables()
+                if os.environ.get("FLOW_EXEC") == "graph":  # the graph engine's checkpoint tables, at startup only
+                    from synapse.callstate import graphexec
+                    graphexec.setup(admin)
             return
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -344,7 +348,8 @@ class Store:
 
     def events_after(self, seq: int, limit: int = 200) -> tuple[list[dict], int, bool]:
         limit = max(1, min(limit, 1000))
-        rows = self.conn.execute("SELECT seq, call_id, trace_id, at, kind, data FROM call_events WHERE seq > ? "
+        # the graph engine's per-node rows are read through Explain (graphexec.timeline), never by the staff feed's readers
+        rows = self.conn.execute("SELECT seq, call_id, trace_id, at, kind, data FROM call_events WHERE seq > ? AND kind != 'call.delta' "
                                  "ORDER BY seq LIMIT ?", (seq, limit)).fetchall()
         oldest = self.conn.execute("SELECT MIN(seq) FROM call_events").fetchone()[0]
         gap = seq > 0 and oldest is not None and seq < oldest - 1
@@ -435,7 +440,31 @@ class Store:
                 if not w:
                     del self._waiters[call_id]
 
+    def drop_checkpoints(self, call_ids) -> None:
+        """Erasure of the graph engine's checkpoints of these calls, every hop thread included. Joins an open tx."""
+        from synapse.callstate import graphexec
+        if self.backend != "postgres":
+            return
+        def run():
+            for cid in call_ids:
+                graphexec.delete_threads(self.conn, cid)
+        if self.conn.in_transaction:
+            run()
+        else:
+            with self.tx():
+                run()
+
+    def ended_ids(self, call_ids, before: float) -> list[str]:
+        """The calls of `call_ids` that ended before `before` (epoch seconds): past retention."""
+        out = []
+        for cid in call_ids:
+            r = self.conn.execute("SELECT state, ended_at FROM calls WHERE id=?", (cid,)).fetchone()
+            if r and r[0] == "ended" and r[1] is not None and float(r[1]) < before:
+                out.append(cid)
+        return out
+
     def delete_call(self, call_id: str) -> None:
+        self.drop_checkpoints([call_id])
         self.conn.execute("DELETE FROM call_events WHERE call_id=?", (call_id,))
         self.conn.execute("DELETE FROM chat_inbound WHERE call_id=?", (call_id,))
         self.conn.execute("DELETE FROM call_tries WHERE call_id=?", (call_id,))

@@ -315,6 +315,11 @@ def test_threshold_outside_zero_one_refused(tmp_path):
             make_env(tmp_path, threshold=bad)
 
 
+def yes(e, scope="voice"):
+    """The caller's spoken yes, recorded the way the worker's ConfirmedAction does before a forget."""
+    assert e.c.post(f"/calls/{e.id}/forget/confirm", json={"scope": scope}, headers=e.auth).status_code == 200
+
+
 def test_forget_voiceprint_deletes_memory_and_file(tmp_path):
     key = tmp_path / "key"
     key.write_bytes(b"k" * 32)
@@ -324,10 +329,12 @@ def test_forget_voiceprint_deletes_memory_and_file(tmp_path):
     env = make_env(tmp_path, VoicePrints.load(seed, key))
     assert voice(env, "C1001", unit(0)).json() == {"verified": True}
     assert dob(env, DOB).json() == {"verified": True}
+    yes(env)
     assert env.c.delete(f"/calls/{env.id}/voiceprint", headers=env.auth).json() == {"deleted": True}
     assert voice(second_call(env), "C1001", unit(0)).json()["verified"] is False
     again = VoicePrints.load(seed, key)
     assert not again.has("C1001") and again.has("C1002") and oct(seed.stat().st_mode & 0o777) == "0o600"
+    yes(env)
     assert env.c.delete(f"/calls/{env.id}/voiceprint", headers=env.auth).json() == {"deleted": False}
 
 

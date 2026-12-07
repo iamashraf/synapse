@@ -109,6 +109,9 @@ def _result(name: str, v) -> ResultField:
     return ResultField(v["path"], v["type"])
 
 
+CUSTOMER = "customer"  # the server-filled path placeholder of a customer_data connector
+
+
 def load_connectors(path: Path | str | None) -> dict[str, Connector]:
     """The owner's file: {"connectors": [{"id", "host", "port"}]}. A bad entry stops start-up: never half a registry."""
     if path is None:
@@ -134,8 +137,12 @@ def load_connectors(path: Path | str | None) -> dict[str, Connector]:
             raise ValueError("retries is 0 to 2 and timeout 0.5 to 30 seconds")
         if c.data_class not in ("public", "customer_data") or c.min_tier not in TIERS or (c.data_class == "customer_data" and c.min_tier == "unverified"):
             raise ValueError("data_class is public or customer_data; min_tier a known tier, and customer data needs a verified one")
-        if c.scheme not in ("http", "https") or not c.path.startswith("/") or set(re.findall(r"{(\w+)}", c.path)) != {k for k, _ in c.params}:
-            raise ValueError("a connector path starts with / and names exactly its params")
+        server = {CUSTOMER} if c.data_class == "customer_data" else set()
+        if CUSTOMER in {k for k, _ in c.params}:
+            raise ValueError("{customer} is filled by call-state with the verified caller's id, never a model param")
+        if c.scheme not in ("http", "https") or not c.path.startswith("/") or set(re.findall(r"{(\w+)}", c.path)) != {k for k, _ in c.params} | server:
+            raise ValueError("a connector path starts with / and names exactly its params; a customer_data path names {customer}, "
+                             "which call-state fills with the verified caller's id (the model can never pick whose record it reads)")
         out[c.id] = c
     return out
 

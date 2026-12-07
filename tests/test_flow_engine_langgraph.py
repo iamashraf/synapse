@@ -641,3 +641,33 @@ def test_a_failed_graph_run_is_told_apart_from_a_mismatch(clock, graph_trail):
     (failed,) = [a for a in spans() if a["synapse.flow.graph"] == "failed"]
     assert failed["error.type"] == "RuntimeError" and "caller words" not in repr(dict(failed))
     assert rows() == [("flow.graph", "graph_failed")]
+
+
+# --- a call call-state runs on its own graph (FLOW_EXEC=graph): the worker follows its position, one decision only
+
+def test_a_call_hosted_on_call_states_graph_builds_no_worker_graph_and_never_holds(clock):
+    async def go():
+        flow = d("front", exec="graph")
+        # call-state's graph took `timeout` from lost_card to bye: the worker's own graph would have disagreed and held
+        e, c, r, visited = lg(flow=flow, events=[d("lost_card", seq=1, exec="graph", path=P(("lost_card", "timeout")))])
+        await e.start()
+        assert e._lg is None and e._jobs is None and visited == []
+        await e.deliver("timeout")
+        assert e.holds == 0 and e.view.step == "lost_card" and [s for s, _ in r.entered] == ["front", "lost_card"]
+        assert events_posted(c) == [("event", "timeout", "front", 0)]  # one post: call-state decided, nothing replayed
+        await e.aclose()
+    asyncio.run(go())
+
+
+def test_a_view_of_another_pinned_flow_reads_its_graph_again(clock):
+    """A call step handed the call to the next flow: the view's sha256 changes and the step bodies come from that flow."""
+    async def go():
+        flow = d("front", exec="graph")
+        e, c, r, _ = lg(flow=flow, events=[d("lost_card", seq=1, exec="graph", sha256="f" * 64)])
+        await e.start()
+        reads = c.graph_reads
+        c.flow = d("lost_card", seq=1, exec="graph", sha256="f" * 64)  # what flow/graph's position now says
+        await e.deliver("timeout")
+        assert c.graph_reads == reads + 1 and e._sha == "f" * 64
+        await e.aclose()
+    asyncio.run(go())

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from test_voice_callstate import DOB, act, audit, dob, handoff, make_env, record, state, unit, voice
+from test_voice_callstate import yes, DOB, act, audit, dob, handoff, make_env, record, state, unit, voice
 from test_voice_callstate import staff_file  # noqa: F401
 
 from synapse import specialists
@@ -112,6 +112,7 @@ def test_enrol_forget_and_voiceprint_delete_judge_the_real_tier(tmp_path, monkey
               env.c.post(f"/calls/{env.id}/forget", headers=env.auth)):
         assert r.status_code == 403, r.request.url
     assert dob(env, DOB).status_code == 200
+    yes(env)
     assert env.c.delete(f"/calls/{env.id}/voiceprint", headers=env.auth).status_code == 200
 
 

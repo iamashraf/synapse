@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from peer import Peer
-from test_voice_callstate import ORIGIN, STAFF, staff_file, audit, keypad, make_env, record, second_call, unit, voice  # noqa: F401
+from test_voice_callstate import yes, ORIGIN, STAFF, staff_file, audit, keypad, make_env, record, second_call, unit, voice  # noqa: F401
 from test_voice_enrol import SAMPLES, consent_rows, enrol, on, store, strong  # noqa: F401
 
 from synapse.callstate.voiceprints import VoicePrints
@@ -29,6 +29,7 @@ def test_decline_writes_a_declined_tombstone_and_the_status_says_opted_out(stron
 def test_voice_erase_writes_an_erased_tombstone(strong, how):
     assert enrol(strong).json() == {"enrolled": True} and status(strong) == "enrolled" and tomb(strong) == []
     if how == "delete":
+        yes(strong)
         strong.c.delete(f"/calls/{strong.id}/voiceprint", headers=strong.auth)
     else:
         strong.c.post(f"/calls/{strong.id}/voice/forget", json={}, headers={"X-Keypad-Token": strong.keypad})
@@ -38,6 +39,7 @@ def test_voice_erase_writes_an_erased_tombstone(strong, how):
 
 def full_forget(e, how):
     if how == "call":
+        yes(e, "everything")
         return e.c.post(f"/calls/{e.id}/forget", headers=e.auth)
     staff = TestClient(Peer(e.app, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN, **STAFF})
     return staff.post("/admin/customers/C1001/forget")
@@ -59,6 +61,7 @@ def test_full_forget_after_a_voice_erase_leaves_nothing(tmp_path, on, staff_file
     e = make_env(tmp_path, vp, consent=False, memory_delete=lambda cid: 0)
     keypad(e)
     enrol(e)
+    yes(e)
     e.c.delete(f"/calls/{e.id}/voiceprint", headers=e.auth)
     assert tomb(e) == [("C1001", "erased")]
     assert full_forget(e, "admin").json() == {"done": True}

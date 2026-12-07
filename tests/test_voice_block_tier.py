@@ -1,7 +1,7 @@
 """7e ruling (spec C2/R1): with voice enrolment on, an enrolled voice match is enough for the lost-card BLOCK step only
 (entry to lost_card, list_cards, request/confirm/freeze). Everything else stays strong_verified."""
 import pytest
-from test_voice_callstate import DOB, act, dob, handoff, keypad, make_env, record, second_call, state, unit, voice
+from test_voice_callstate import yes, DOB, act, dob, handoff, keypad, make_env, record, second_call, state, unit, voice
 from test_voice_callstate import staff_file  # noqa: F401
 
 from synapse.callstate.voiceprints import VoicePrints
@@ -105,6 +105,7 @@ def test_the_table_the_registry_gives(on):
 def test_forget_my_voice_then_the_next_call_asks_the_questions_again(tmp_path, on):
     env = make_env(tmp_path)
     assert keypad(env).status_code == 200  # forget needs strong
+    yes(env)
     assert env.c.delete(f"/calls/{env.id}/voiceprint", headers=env.auth).json() == {"deleted": True}
     nxt = second_call(env)
     assert voice(nxt, "C1001", unit(0)).json()["verified"] is False

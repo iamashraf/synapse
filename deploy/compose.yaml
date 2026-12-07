@@ -209,9 +209,12 @@ services:
       ORT_DISABLE_TELEMETRY: "1"
       SDK_DIST: /sdk
       STAFF_TOKEN_FILE: /run/secrets/staff_token  # the file's path; one name on both sides (see the secrets block)
+      # owner decision: a replacement card order waits for a person's approval (a freeze stays immediate: it protects)
+      REVIEW_RULES_FILE: /run/review-rules.json
     secrets: [staff_token, livekit_api_secret, langfuse_secret_key]
     volumes:
       # each data service sees only its own folder (not the other's data, nor Whisper's pid and log files)
+      - ./review-rules.json:/run/review-rules.json:ro
       - ../results/stack/callstate:/data
       - callstate_state:/state
       - callstate-audit:/audit

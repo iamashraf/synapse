@@ -307,6 +307,12 @@ class CallStateClient:
         self._http.headers[AGENT_HEADER] = label
         select_agent(self._http._transport, label)
 
+    def set_model(self, model: str | None) -> None:
+        """The model id the agents run on, reported with every call-state request (X-Synapse-Model): call-state labels the
+        graph engine's call.delta rows and node spans with it, beside the prompt version, for the prompt audit."""
+        if isinstance(model, str) and model:
+            self._http.headers["X-Synapse-Model"] = model
+
     def _sid(self):
         return {"X-Caller-Sid": self.caller_sid} if self.caller_sid else {}
 
@@ -525,6 +531,9 @@ class CallStateClient:
 
     async def forget_me(self) -> dict:  # {"done": bool, "remaining": [...]} or {"refused": reason}
         return await self._voice_call("POST", "forget")
+
+    async def forget_confirm(self, scope: str) -> dict:  # the caller's spoken yes, matched by worker code: {"confirmed": True} or {"refused": reason}
+        return await self._voice_call("POST", "forget/confirm", json={"scope": scope})
 
     async def chat_expect(self, kind: str) -> None:  # kind "none": stop; raises on any refusal
         r = await self._http.post(f"/calls/{self.call_id}/chat/expect", json={"kind": kind})

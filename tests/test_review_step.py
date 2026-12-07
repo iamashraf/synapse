@@ -145,7 +145,8 @@ def test_a_rejection_or_a_missed_deadline_takes_the_steps_own_edge(cs, how):
     if how == "reject":
         _decide(app, rid, "reject")
     else:
-        app.state.store.conn.execute("UPDATE hitl_reviews SET deadline = 0")
+        with app.state.store.tx():  # a test write: inside a transaction, as on Postgres every write must be
+            app.state.store.conn.execute("UPDATE hitl_reviews SET deadline = 0")
         c.get(f"/calls/{call['call_id']}/review", params={"id": rid}, headers=w(call))
     assert step(app, call) == "replace"
     trail = [t["event"] for t in app.state.calls[call["call_id"]]["flow"]["trace"]]

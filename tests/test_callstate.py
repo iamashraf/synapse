@@ -223,7 +223,9 @@ def test_model_supplied_confirmed_flag_is_ignored(env):
     to_specialist(c, call)
     r = c.post(f"/calls/{call['call_id']}/action/freeze_card",
                json={"card": "card-1", "confirmed": True}, headers=worker(call))
-    assert r.status_code == 403
+    # ActionBody forbids unknown keys (tools lane item d): the flag is refused before the policy even reads the body (was 403)
+    assert r.status_code == 422
+    assert c.app.state.bank.execute("SELECT status FROM cards WHERE card_id='CARD-1001-A'").fetchone()[0] != "frozen"
 
 
 def test_confirmation_is_single_use_and_expires(env, monkeypatch):

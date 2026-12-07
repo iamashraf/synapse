@@ -646,6 +646,8 @@ class SynapseAgent(Agent):
         for c in (deps.client, deps.memory, deps.knowledge):
             if c is not None:
                 c.set_agent(self.label)
+        if deps.client is not None and hasattr(deps.client, "set_model"):
+            deps.client.set_model(getattr(getattr(self.session, "llm", None), "model", None))
         if (tts := getattr(self.session, "tts", None)) is not None and os.environ.get("TTS_URL"):
             retarget_tts(tts, os.environ["TTS_URL"], self.label)
         if job := get_job_context(required=False):

@@ -30,7 +30,7 @@ class Client:
         self.results = []
 
     async def connector_call(self, tool, need, req):
-        return {"ok": True}
+        return {"ok": True, "customer": "C1001"}
 
     async def connector_result(self, tool, outcome, req):
         self.results.append(outcome)
@@ -42,7 +42,7 @@ class BreakerClient:
         self.b, self.call = b, call
 
     async def connector_call(self, tool, need, req):
-        return {"ok": True} if self.b.allow("connector:crm", self.call, req) else {"refused": "breaker open"}
+        return {"ok": True, "customer": "C1001"} if self.b.allow("connector:crm", self.call, req) else {"refused": "breaker open"}
 
     async def connector_result(self, tool, outcome, req):
         self.b.record("connector:crm", self.call, outcome == "ok", outcome == "cancelled", req)
@@ -66,8 +66,8 @@ def dropping_host(mode, hits):
 
 def runtime(tmp_path, port, proxy_port, client, audit=None):
     f = tmp_path / "c.json"
-    f.write_text(json.dumps({"connectors": [{"id": "crm", "host": HOST, "port": port, "scheme": "http", "path": "/c/{cid}",
-                                             "params": {"cid": {"pattern": "C[0-9]{4}", "description": "The customer id."}}, "timeout": 2,
+    f.write_text(json.dumps({"connectors": [{"id": "crm", "host": HOST, "port": port, "scheme": "http", "path": "/c/{customer}",
+                                             "timeout": 2,
                                              "description": "A customer's CRM record summary, by customer id."}]}))
     export = tmp_path / "e.json"
     export.write_text(json.dumps({"exported_at": time.time(), "tools": [{"name": "lookup_crm", "state": "active", "connector": "crm"}]}))
@@ -97,7 +97,7 @@ def test_a_host_that_drops_the_connection_is_unavailable_retried_and_reported_un
 
     async def calls(make):
         rt = make(client, audit)
-        said = await rt.call("lookup_crm", "c1", {"cid": "C1001"})
+        said = await rt.call("lookup_crm", "c1", {})
         await asyncio.gather(*rt.reports)
         return said
     hits, said = asyncio.run(via_proxy(tmp_path, mode, calls))
@@ -114,7 +114,7 @@ def test_a_host_that_keeps_dropping_opens_the_breaker(tmp_path, mode):
     async def calls(make):
         for i in range(6):  # two callers hitting the same down host
             rt = make(BreakerClient(b, "ab"[i % 2]))
-            await rt.call("lookup_crm", "ab"[i % 2], {"cid": "C1001"})
+            await rt.call("lookup_crm", "ab"[i % 2], {})
             await asyncio.gather(*rt.reports)
     asyncio.run(via_proxy(tmp_path, mode, calls))
     assert b.state("connector:crm") == "open"
@@ -133,7 +133,7 @@ def test_a_proxy_that_closes_before_answering_connect_is_unavailable(tmp_path):
         client = Client()
         rt = runtime(tmp_path, 80, srv.sockets[0].getsockname()[1], client)
         try:
-            said = await rt.call("lookup_crm", "c1", {"cid": "C1001"})
+            said = await rt.call("lookup_crm", "c1", {})
             await asyncio.gather(*rt.reports)
         finally:
             srv.close()
@@ -147,7 +147,7 @@ def test_a_complete_but_malformed_reply_is_a_host_answer_not_an_outage(tmp_path)
 
     async def calls(make):
         rt = make(client, audit)
-        said = await rt.call("lookup_crm", "c1", {"cid": "C1001"})
+        said = await rt.call("lookup_crm", "c1", {})
         await asyncio.gather(*rt.reports)
         return said
     hits, said = asyncio.run(via_proxy(tmp_path, "malformed", calls))

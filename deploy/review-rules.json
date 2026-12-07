@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "deadline_s": 90,
+  "lease_s": 30,
+  "rules": [
+    {"tool": "order_replacement_card", "approvers": ["agent", "supervisor"], "edit": ["card"]}
+  ]
+}

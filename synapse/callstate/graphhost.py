@@ -54,12 +54,12 @@ def _effect(step_id: str, state: dict) -> str | None:
     return get_runtime().context.effect(step_id, state)
 
 
-def _compile(doc: FlowDoc, sha256: str):
+def _compile(doc: FlowDoc, sha256: str, hosted: bool = False):
     if loader.sha256(doc) != sha256:
         raise HostRefused("doc_mismatch", f"{doc.flow}: the document does not hash to {sha256[:12]}")
     from synapse.workers import flow_graph
     try:
-        return flow_graph.compile_flow(doc, _effect, sync=True).compile()  # no saver: one is bound per move
+        return flow_graph.compile_flow(doc, _effect, sync=True, hosted=hosted).compile()  # no saver: one is bound per move
     except Exception as e:  # any build fault: this document cannot run on the graph
         raise HostRefused("compile_failed", f"{doc.flow}: the graph could not be built: {str(e)[:200]}") from e
 
@@ -73,10 +73,11 @@ class _Pending:
 
 class GraphCache:
     """Compiled graphs by (flow, sha256), least recently used evicted past `max_size`. One compile per key however many
-    threads ask; other keys never wait on it. A failed compile leaves no entry."""
+    threads ask; other keys never wait on it. A failed compile leaves no entry. `hosted`: call-state's shape, where every
+    step with edges waits (flow_graph.hosted_waiting)."""
 
-    def __init__(self, max_size: int = 64):
-        self._max, self._lock = max_size, threading.Lock()
+    def __init__(self, max_size: int = 64, hosted: bool = False):
+        self._max, self._lock, self._hosted = max_size, threading.Lock(), hosted
         self._graphs: OrderedDict[tuple[str, str], Any] = OrderedDict()
         self._pending: dict[tuple[str, str], _Pending] = {}
 
@@ -99,7 +100,7 @@ class GraphCache:
                 raise HostRefused(pending.error.reason, pending.error.message)
             return pending.graph
         try:
-            pending.graph = _compile(doc, sha256)
+            pending.graph = _compile(doc, sha256, self._hosted)
         except HostRefused as e:
             pending.error = e
             raise

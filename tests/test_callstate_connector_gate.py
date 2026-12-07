@@ -49,16 +49,16 @@ def test_a_confirm_step_is_refused(tmp_path, monkeypatch):
 
 def test_a_step_that_lists_the_tool_is_allowed_and_counted(tmp_path, monkeypatch):
     h = on_flow(tmp_path, monkeypatch)
-    assert gate(h) == {"ok": True} and call(h)["connector_calls"] == 1
+    assert gate(h) == {"ok": True, "customer": "C1001"} and call(h)["connector_calls"] == 1
 
 
 def test_the_worker_audits_each_refusal_under_its_own_reason(tmp_path, monkeypatch):
     h = on_flow(tmp_path, monkeypatch)
     rt = connector_tools.from_env(client=h._real_client)
     call(h)["flow"]["pos"]["step"] = "freeze_confirm"
-    assert h.runner.run(rt.call(TOOL, h.call_id, {"cid": "C1001"})) == f"Refused: {connector_tools.REFUSED['tool_not_in_step']}. Do not retry; explain to the caller."
+    assert h.runner.run(rt.call(TOOL, h.call_id, {})) == f"Refused: {connector_tools.REFUSED['tool_not_in_step']}. Do not retry; explain to the caller."
     call(h)["flow"] = None
-    assert h.runner.run(rt.call(TOOL, h.call_id, {"cid": "C1001"})) == f"Refused: {connector_tools.REFUSED['tool_no_flow']}. Do not retry; explain to the caller."
+    assert h.runner.run(rt.call(TOOL, h.call_id, {})) == f"Refused: {connector_tools.REFUSED['tool_no_flow']}. Do not retry; explain to the caller."
     assert [r["reason"] for r in audit_rows(tmp_path / "a")[-2:]] == ["tool_not_in_step", "tool_no_flow"] and not [r for r in audit_rows(tmp_path / "a") if r["reason"] == "tool_ok"]
 
 
@@ -72,7 +72,7 @@ def test_on_the_flow_engine_a_listed_tool_is_offered_allowed_and_fetched(tmp_pat
     w = active_crm(tmp_path / "a", monkeypatch)
     result = safe_tool_result(mask_display(BODY))
     h = harness(tmp_path / "h", engine=True, verified=True, flows_root=connector_flows(tmp_path),
-                responses=[asks("who", TOOL, cid="C1001"), say(result, "gold")])
+                responses=[asks("who", TOOL), say(result, "gold")])
     h.run("who")
     assert TOOL in h.fake.tools[0] and h.tool_outputs() == [result] and w.hits == ["/customers/C1001"]
     assert audit_rows(tmp_path / "a")[-1]["reason"] == "tool_ok"
@@ -105,7 +105,7 @@ def test_the_worker_maps_only_exact_refusals(tmp_path, monkeypatch):
              "stored flow failed verification": "tool_denied", "escalation unstaffed": "tool_denied", "gate unavailable": "tool_denied"}
     for why, reason in cases.items():
         seen["why"] = why
-        asyncio.run(rt.call(TOOL, "c1", {"cid": "C1001"}))
+        asyncio.run(rt.call(TOOL, "c1", {}))
         assert audit_rows(tmp_path / "a")[-1]["reason"] == reason, why
 
 
@@ -126,3 +126,26 @@ def test_a_studio_agent_gets_no_connector_tool_even_on_a_step_that_lists_it(tmp_
     agent = Agent(step=_lost_step(TOOL))
     asyncio.run(agent._offer_connector_tools("c1"))
     assert TOOL not in {t.id for t in agent.tools}
+
+
+def test_a_gate_whose_change_does_not_commit_frees_its_grant_and_probe_slot(tmp_path, monkeypatch):
+    """review-merged item 4: the breaker's grant (and a half-open probe slot) is taken inside mutate; a commit that fails
+    answers 503, the worker never reports, so the slot must be freed at once, not after open_for."""
+    import sqlite3
+    import psycopg
+    h = on_flow(tmp_path, monkeypatch)
+    br, key = h.app.state.breaker, "connector:crm"
+    from synapse.callstate.breaker import _Key
+    br._keys[key] = _Key(opened_at=br.clock() - br.open_for - 1)  # half open: the next gate is the probe
+    real = h.app.state.store.save_call
+
+    def failing(*a, **k):
+        raise sqlite3.OperationalError("disk gone") if h.app.state.store.backend == "sqlite" else psycopg.OperationalError("gone")
+    monkeypatch.setattr(h.app.state.store, "save_call", failing)
+    import httpx
+    import pytest
+    with pytest.raises(httpx.HTTPStatusError, match="503"):
+        gate(h)
+    assert br._keys[key].probe is None and not br._grants
+    monkeypatch.setattr(h.app.state.store, "save_call", real)
+    assert gate(h) == {"ok": True, "customer": "C1001"} and br._keys[key].probe is not None  # the slot was free for the next gate

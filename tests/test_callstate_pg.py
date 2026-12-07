@@ -122,7 +122,7 @@ def test_callstate_gets_dsn_keys_and_a_password_file_never_a_password():
     assert not [k for k in env if "PASSWORD" in k and not k.endswith("_FILE")] and "DSN" not in " ".join(env)
     assert cs["depends_on"][SVC] == {"condition": "service_healthy"}
     assert "callstate_pg_admin_password" not in cs["secrets"]  # the superuser's never leaves the database container
-    assert set(doc(PG)["services"]) == {"callstate"}  # the overlay adds no service; the database is in the base file
+    assert set(doc(PG)["services"]) <= set(doc(BASE)["services"])  # the overlay adds no service; the database is in the base file
 
 
 def test_callstate_keeps_its_base_secrets_when_the_overlay_adds_one():
@@ -380,3 +380,24 @@ def test_restore_reapplies_later_erasures_and_refuses_a_backup_folder_itself(tmp
     r, calls = run_ops(tmp_path, "restore", str(f), "callstate_restore")
     assert r.returncode == 0, r.stderr
     assert calls[-1] == "exec -i c1 psql -h /tmp -U postgres -d callstate_restore -v ON_ERROR_STOP=1 -1 -q"
+
+
+def test_the_graph_engine_is_on_only_with_postgres_and_the_publish_gates_agree():
+    """FLOW_EXEC=graph needs the Postgres store (call-state refuses it on SQLite at start), so only the overlay sets it, for
+    call-state and for both publish gates (console, studio)."""
+    for name, s in doc(BASE)["services"].items():
+        assert "FLOW_EXEC" not in (s.get("environment") or {}), name
+    over = doc(PG)["services"]
+    assert over["callstate"]["environment"]["STORE_BACKEND"] == "postgres"
+    for name in ("callstate", "console", "studio"):
+        assert over[name]["environment"]["FLOW_EXEC"] == "graph", name
+
+
+def test_the_deployed_review_rules_hold_a_replacement_order_for_a_person_and_never_a_freeze():
+    from synapse.callstate import review_rules
+    cs = doc(BASE)["services"]["callstate"]
+    assert cs["environment"]["REVIEW_RULES_FILE"] == "/run/review-rules.json"
+    assert "./review-rules.json:/run/review-rules.json:ro" in cs["volumes"]
+    rules = review_rules.parse((DEPLOY / "review-rules.json").read_text())
+    assert rules.need("order_replacement_card", None) is not None
+    assert rules.need("request_freeze", None) is None  # an urgent protective action stays immediate

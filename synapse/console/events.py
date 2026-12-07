@@ -256,6 +256,8 @@ class EventHub:
     async def _relay(self, item) -> None:
         try:
             id, kind, d = item["id"], item["kind"], item["data"]
+            if kind == "call.delta":  # the graph engine's per-node record: read through Explain, never pushed to screens
+                return
             if kind in ("presence", "queue"):
                 if not isinstance(d, dict):
                     raise ValueError("event")

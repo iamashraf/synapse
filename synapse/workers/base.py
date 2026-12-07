@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm
+from livekit.agents.telemetry import tracer
 
 from synapse import specialists
 from synapse.errlog import task_failed, warn_limited
@@ -298,6 +299,7 @@ def assert_strict_schemas(tools: list) -> None:
 
 class SynapseAgent(Agent):
     label: ClassVar[str] = specialists.FRONT_DOOR
+    _agent_span = None  # this agent's stay on the call: on_enter to on_exit
     closes_calls: ClassVar[bool] = True  # holds end_call; an agent whose caller turns code answers first sets False
 
     def __init__(self, *, chat_ctx: llm.ChatContext | None = None, by_handoff: bool = False,
@@ -660,7 +662,19 @@ class SynapseAgent(Agent):
             log.warning("call %s: could not re-read the tier: %s", deps.call_id, type(e).__name__)
             return self._tier
 
+    def end_agent_span(self) -> None:
+        span, self._agent_span = self._agent_span, None
+        if span is not None:
+            span.end()
+
+    async def on_exit(self) -> None:
+        self.end_agent_span()
+        await super().on_exit()
+
     async def on_enter(self) -> None:
+        # names and kinds only (allow-listed keys); no usage here: the model requests below are the priced generations
+        self._agent_span = tracer.start_span(f"invoke_agent {self.label}", attributes={
+            "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": self.label, "langfuse.observation.type": "agent"})
         deps: CallDeps = self.session.userdata
         from synapse.workers import connector_tools
         self._connectors = connector_tools.runtime(deps.call_id, deps.client)

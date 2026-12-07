@@ -923,7 +923,7 @@ async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger 
     require_ok(session, "summariser")  # the start-up check refused this role: no model request
     sdk = make_async_sdk("summariser")
     with tracer.start_as_current_span("summarise", attributes={
-            "langfuse.observation.metadata.agent": "summariser", "langfuse.observation.type": "generation",
+            "langfuse.observation.metadata.agent": "summariser", "gen_ai.agent.name": "summariser", "langfuse.observation.type": "generation",
             "gen_ai.operation.name": "chat", "gen_ai.request.model": sdk.resolved.model, **span_tags(sdk.resolved)},
             record_exception=False, set_status_on_exception=False) as span:
         started = time.perf_counter()
@@ -940,7 +940,10 @@ async def summarise(session, transcript: str, call_id: str, ledger: UsageLedger 
             if ledger is not None:
                 ledger.record_sdk("summariser", usage, sdk.resolved.model, time.perf_counter() - started)
             span.set_attributes({"gen_ai.usage.input_tokens": usage.input_tokens,
-                                 "gen_ai.usage.output_tokens": usage.output_tokens})
+                                 "gen_ai.usage.output_tokens": usage.output_tokens,
+                                 # the cache keys the observer spans use (control/engine.py), which Langfuse prices
+                                 "gen_ai.usage.cache_read_input_tokens": getattr(usage, "cache_read_input_tokens", None) or 0,
+                                 "gen_ai.usage.cache_creation_input_tokens": getattr(usage, "cache_creation_input_tokens", None) or 0})
     text = next((b.text for b in r.content if b.type == "text"), None)
     if text is None:
         log.warning("summary not saved for call %s: reply had no text block", call_id)

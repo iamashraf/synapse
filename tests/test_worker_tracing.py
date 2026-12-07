@@ -65,7 +65,8 @@ def test_summary_span_has_usage_and_summariser_agent(monkeypatch, livekit_tracer
 
         async def create(self, **kw):
             return SimpleNamespace(content=[SimpleNamespace(type="text", text="Caller lost a card.")],
-                                   usage=SimpleNamespace(input_tokens=50, output_tokens=20))
+                                   usage=SimpleNamespace(input_tokens=50, output_tokens=20, cache_read_input_tokens=30,
+                                                         cache_creation_input_tokens=10))
     monkeypatch.setattr(anthropic, "AsyncAnthropic", FakeAnthropic)
     saved = []
 
@@ -82,6 +83,8 @@ def test_summary_span_has_usage_and_summariser_agent(monkeypatch, livekit_tracer
     a = next(s for s in exp.get_finished_spans() if s.name == "summarise").attributes
     assert a["langfuse.observation.metadata.agent"] == "summariser" and a["langfuse.session.id"] == "c1"
     assert a["gen_ai.usage.input_tokens"] == 50 and a["gen_ai.usage.output_tokens"] == 20
+    assert a["gen_ai.usage.cache_read_input_tokens"] == 30 and a["gen_ai.usage.cache_creation_input_tokens"] == 10
+    assert a["gen_ai.agent.name"] == "summariser"
     assert "Caller lost a card." not in json.dumps(dict(a))
 
 

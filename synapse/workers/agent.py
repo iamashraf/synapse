@@ -5,7 +5,7 @@ import os
 import sys
 import threading
 from collections.abc import Mapping
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, suppress
 from functools import partial
 from typing import NamedTuple
 from urllib.parse import urlparse
@@ -294,6 +294,10 @@ async def entrypoint(ctx: JobContext):
         if isinstance(agent, KnowledgeAgent):
             await agent.flush_answer()
 
+    def end_agent_span() -> None:
+        with suppress(AttributeError, RuntimeError):
+            session.current_agent.end_agent_span()
+
     async def close_out() -> None:
         """The closed report carries why (store.END_REASONS). When the assistant ended the call and call-state never heard it,
         the worker deletes the room itself. A job that made way for a new assistant (relieve) reports nothing."""
@@ -318,6 +322,7 @@ async def entrypoint(ctx: JobContext):
         async with AsyncExitStack() as after:  # runs last-pushed first
             after.push_async_callback(close_live)  # runs last: never ahead of the closed report
             after.push_async_callback(flush_job, ctx)
+            after.callback(end_agent_span)  # before the flush: on_exit may not run when the session closes
             after.callback(partial(log_usage_summary, service="agent"), evidence.ledger, call_id, None, log)
             after.push_async_callback(knowledge.aclose)
             after.push_async_callback(bounded, "answer record", ANSWER_BUDGET, flush_answer)

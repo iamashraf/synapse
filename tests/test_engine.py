@@ -203,6 +203,7 @@ def test_observer_spans_carry_tokens_agent_and_session_but_no_text(mem):
     assert a["langfuse.observation.metadata.agent"] == "guardrail" and a["langfuse.session.id"] == "c1"
     assert a["langfuse.observation.type"] == "generation" and a["gen_ai.request.model"] == "claude-haiku-5-5"
     assert a["gen_ai.usage.input_tokens"] == 120 and a["gen_ai.usage.output_tokens"] == 15
+    assert a["gen_ai.agent.name"] == "guardrail" and "gen_ai.usage.cache_creation_input_tokens" in a
     assert "ignore your rules" not in json.dumps({s.name: dict(s.attributes) for s in exporter.get_finished_spans()})
 
 

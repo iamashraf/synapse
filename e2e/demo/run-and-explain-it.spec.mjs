@@ -51,7 +51,7 @@ test(`${ID} a graph call from chat to voice: review, confirm, handoff, document,
   expect(lineNow?.flow, `${LINE_LABEL} runs ${FLOW} (run build-it-by-voice first)`).toBe(FLOW);
   expect(loadBinding(), 'build-it-by-voice recorded where the number pointed before, so it can be put back').toBeTruthy();
 
-  let call1 = '', call2 = '', ch = 0, cust, sup;
+  let call1 = '', call2 = '', ch = 0, cust, sup, yesPlayed, yesAt = 0;
   const rec = (id) => getJson(apiCtx, CONSOLE, `/api/calls/${id}`);
   const agentSaid = async (id, re, from, what, timeout = 90000) => expect.poll(async () => re.test((await rec(id)).transcript.slice(from).filter((x) => x.who === 'agent').map((x) => x.text).join(' ')), { message: what, timeout, intervals: [1500] }).toBe(true);
   const tlen = async (id) => (await rec(id)).transcript.length;
@@ -127,6 +127,14 @@ test(`${ID} a graph call from chat to voice: review, confirm, handoff, document,
       await ns.show('claim', cardRow.getByRole('button', { name: 'Claim' }), () => cardRow.getByRole('button', { name: 'Claim' }).click(), { actAt: 1200 });
       await ns.show('approve', cardRow.getByRole('button', { name: 'Approve' }), () => cardRow.getByRole('button', { name: 'Approve' }).click(), { actAt: 1200 });
       await expect(s.getByText('Approved. The caller hears the read-back now.')).toBeVisible({ timeout: 30000 });
+      // the caller has about 20 s to answer once the read-back ends (lost-card-by-voice ANSWER_WAIT_S): the yes starts as soon as it is heard,
+      // while this seat moves to the call page; the narration of it comes after, over the transcript
+      yesPlayed = (async () => {
+        await expect.poll(async () => (await rec(call1)).readback, { message: 'the read-back played', timeout: 60000, intervals: [250] }).toBe('heard');
+        const heard = Date.now();
+        yesAt = (await mixSay(page, wav('yes-freeze'), 'yes')).start;
+        expect(yesAt - heard, 'the yes starts inside the answer window').toBeLessThan(17000);
+      })();
       // B2b: the decision resumes the graph: review -> freeze_confirm
       await expect.poll(async () => (await rec(call1)).step_type, { message: 'the graph resumed into the caller\'s confirm', timeout: 60000, intervals: [1000] }).toBe('confirm');
     });
@@ -140,11 +148,10 @@ test(`${ID} a graph call from chat to voice: review, confirm, handoff, document,
       const listen = panel.getByRole('button', { name: /^Listen in/ });
       await ns.show('listen', listen, async () => { await clearPointer(s); await listen.click(); }, { actAt: 1500 });
       await expect(panel.locator('span[role="status"]')).toHaveText('You are listening. Nobody can hear you.', { timeout: 30000 });
-      await expect.poll(async () => (await rec(call1)).readback, { message: 'the read-back played', timeout: 60000, intervals: [500] }).toBe('heard');
       const m = await tlen(call1);
-      await ns.say('confirm-yes');
-      await mixSay(page, wav('yes-freeze'), 'yes');
-      await agentSaid(call1, /is now frozen/i, m, 'the card is frozen');
+      await yesPlayed;
+      await ns.point('confirm-yes', s.getByRole('log', { name: 'Call transcript' }), { hold: 1500 });
+      await agentSaid(call1, /is now frozen/i, Math.max(0, m - 4), 'the card is frozen');
       const acts = (await getJson(apiCtx, CONSOLE, `/api/calls/${call1}/actions`)).items;
       for (const a of ['request_freeze', 'confirm_freeze', 'freeze_card']) expect.soft(acts.some((x) => x.action === a && x.outcome === 'done'), `${a} is done`).toBe(true);
       await ns.say('frozen');
@@ -167,6 +174,9 @@ test(`${ID} a graph call from chat to voice: review, confirm, handoff, document,
     });
 
     await test.step('5 take over', async () => {
+      const mon = s.getByRole('region', { name: 'Monitor this call' });
+      await mon.getByRole('button', { name: 'Stop monitoring' }).click(); // as transfer-and-coach: monitoring stops before a take-over
+      await expect(mon.getByRole('button', { name: /^Listen in/ })).toBeVisible({ timeout: 15000 });
       const takePanel = s.getByRole('region', { name: 'Take over this call' }).or(s.locator('.panel').filter({ has: s.getByRole('heading', { name: 'Take over this call' }) })).first();
       const take = takePanel.getByRole('button', { name: 'Take over' });
       await ns.show('take', take, async () => { await clearPointer(s); await take.click(); }, { actAt: 2000 });

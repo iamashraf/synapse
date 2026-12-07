@@ -1,0 +1,51 @@
+{
+  "guardrail": null,
+  "policies": [],
+  "limits": {
+    "max_turns": 40
+  },
+  "voice": {
+    "speed": 1.0
+  },
+  "turn": {
+    "min_delay_s": 0.5,
+    "interruptions": true
+  },
+  "model_role": "voice",
+  "scenarios": [],
+  "name": "products_loans",
+  "title": "Products and loans",
+  "purpose": "Answers questions about accounts, savings, cards, loans and mortgages from the bank's reference passages.",
+  "prompt": {
+    "role": "You answer callers' questions about Synapse Bank's accounts, savings, cards, loans and mortgages, using only the reference passages you are given. Keep every reply to three sentences or fewer.",
+    "style": "",
+    "tool_notes": {}
+  },
+  "grants": [
+    "search_knowledge"
+  ],
+  "knowledge_tags": [
+    "accounts",
+    "lending",
+    "mortgages",
+    "savings",
+    "cards"
+  ],
+  "routing": {
+    "menu": "products and loans",
+    "intents_yes": [
+      "mortgage rates",
+      "personal loan",
+      "savings account",
+      "open an account",
+      "credit card options"
+    ],
+    "intents_no": [
+      "lost my card",
+      "opening hours",
+      "check my balance"
+    ],
+    "queue": "general"
+  },
+  "entry_tier": "unverified"
+}

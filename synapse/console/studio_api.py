@@ -22,7 +22,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.versioned import VERSION
-from synapse.flow.catalogue import Catalogue, Tool
+from synapse.flow.catalogue import DEFAULT, Catalogue, Tool
 from synapse.guard import mask_display
 from synapse.flow.graphview import body_of, from_graph_view, graph_view
 from synapse.flow.loader import FlowFormatError, load_text
@@ -380,7 +380,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         _, c, _ = await forward(request, who, "GET", "/flow-catalogue", "studio.read", None, plain=True, quiet=quiet)
         cat = Catalogue(tools=tuple(Tool(t["name"], frozenset(t["agents"]), frozenset(t["call_actions"])) for t in c["tools"]),
                         line_ids=frozenset(c["line_ids"]), runnable_actions=frozenset(c["runnable_actions"]),
-                        agents=frozenset(c["agents"]))
+                        built=DEFAULT.built, agents=frozenset(c["agents"]))  # built lines are code, not studio data
         out = (cat, c.get("flows") or {})
         if quiet:
             cached[:] = [clock() + CHECK_CATALOGUE_TTL, out]
@@ -432,4 +432,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         body = _read_login(ctx, request, await request.body(), StepUpBody)
         return await run_in_threadpool(_stepup, ctx, who, body, request.cookies.get(DEVICE_COOKIE, ""))
 
+    async def catalogue_only(request: Request, who: Subject) -> Catalogue:
+        return (await studio_catalogue(request, who, quiet=True))[0]
+    r.flow_catalogue = catalogue_only  # the flows/ routes check against it (create_app wires FlowsConfig.catalogue)
     return r

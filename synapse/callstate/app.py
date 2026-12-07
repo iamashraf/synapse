@@ -100,6 +100,7 @@ from synapse.flow.lines import UNAVAILABLE, LineUnavailable
 from synapse.flow.machine import Refused
 from synapse.flow.model import EVENT_ID, STEP_ID, ActionStep
 from synapse.flow.store import FLOWS_ROOT
+from synapse.flow.validate import validate
 from synapse.prompts.registry import PROMPTS_ROOT, prompt_pin
 
 from synapse.specialists import FRONT_DOOR, get, names as specialist_names
@@ -712,17 +713,42 @@ def call_facts(call: dict, studio: "StudioSnapshot | None" = None) -> CallFacts:
 
 
 def pin_file_flow(resolved, studio: "StudioSnapshot | None"):
-    """A flows/ line's agents, pinned from the bundle as a studio flow's locks pin them: each agent the bundle holds active.
-    A built-in it lacks is still served by its class (until its definition replaces it); any other agent it lacks makes the
-    line unable to run, and that fault goes to a person (LineUnavailable)."""
-    names = {s.agent for s in resolved.doc.steps.values() if s.type == "agent"}
+    """A flows/ line's agents, pinned from the bundle (file_flow_pins)."""
+    return replace(resolved, agents=file_flow_pins(resolved.doc, studio) or None)
+
+
+def file_flow_pins(doc, studio: "StudioSnapshot | None") -> dict:
+    """A flows/ document's agents, pinned from the bundle as a studio flow's locks pin them: each agent the bundle holds
+    active, after the document is checked against the bundle's agents. A built-in it lacks is still served by its class
+    (until its definition replaces it); any other agent it lacks makes the flow unable to run, and that fault goes to a
+    person (LineUnavailable)."""
+    names = {s.agent for s in doc.steps.values() if s.type == "agent"}
+    cat = studio.flow_catalogue() if studio is not None else None
+    if cat is not None and not validate(doc, cat).ok:  # what its agents may do, as the bundle defines them now
+        raise LineUnavailable("flow does not validate")
     try:
         pins = studio.pin_named(names) if studio is not None else {}
     except (PinError, KeyError, ValueError) as e:  # an agent the bundle cannot pin: the line cannot run
         raise LineUnavailable("agent not pinned") from e
     if names - pins.keys() - specialist_names() - {FRONT_DOOR}:
         raise LineUnavailable("agent not pinned")
-    return replace(resolved, agents=pins or None)
+    return pins
+
+
+def hop_target(flow: str, studio: "StudioSnapshot | None", flows: Flows):
+    """A call step's target, (version, sha256, doc, pin), in flow.store.call_targets' order: the studio's active flow with
+    its own pin, then flows/, whose agents are pinned from the bundle as a flows/ line's are at start. None: the handoff
+    cannot start (the step's error edge)."""
+    found = getattr(studio, "call_target", lambda f: None)(flow)
+    if found is not None:
+        return found[1]
+    if not (active := flows.active(flow)):
+        return None
+    try:
+        pins = file_flow_pins(active[2], studio)
+    except LineUnavailable:
+        return None
+    return (*active, {"agents": pins} if pins else None)
 
 
 def agent_view(call: dict, studio: "StudioSnapshot | None") -> AgentView | None:
@@ -1329,8 +1355,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 return
             store_row("loaded", head)
 
-    flows = Flows(Path(flows_root or os.environ.get("FLOWS_ROOT") or FLOWS_ROOT), Path(prompts_root or PROMPTS_ROOT),
-                  flow_store_audit)
+    flows = Flows(Path(flows_root or os.environ.get("FLOWS_ROOT") or FLOWS_ROOT), flow_store_audit)
     allow_test_lines = os.environ.get("CALL_ALLOW_TEST_LINES") == "1"
     app.state.flows = flows  # exposed for tests
 
@@ -1365,12 +1390,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             log.error("flow graph not compiled at boot: %s", refused.reason)
 
     def graph_host(call_id):
-        def hop_target(flow):  # flow.store.call_targets' order: the studio's active flow, then flows/ (no studio pin)
-            found = getattr(studio, "call_target", lambda f: None)(flow)
-            if found is not None:
-                return found[1]
-            return (*active, None) if (active := flows.active(flow)) else None
-        return graphexec.Host(call_id, graphexec.PgBinder(store.conn), graphs, hop_target,
+        return graphexec.Host(call_id, graphexec.PgBinder(store.conn), graphs, lambda flow: hop_target(flow, studio, flows),
                               lambda agent: prompt_pin(agent, Path(prompts_root or PROMPTS_ROOT)))
 
     def hosting(call_id):

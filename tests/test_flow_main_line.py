@@ -8,6 +8,7 @@ from synapse.flow import gate, lines, simulate, store
 from synapse.flow.__main__ import main as flow_cli
 from synapse.flow.catalogue import DEFAULT
 from synapse.flow.model import AgentStep
+from seeded import CATALOGUE
 
 FLOWS = head_flows()
 
@@ -28,7 +29,7 @@ def test_main_line_validates_and_is_published():
     doc = store.read("main_line", "v004", FLOWS)
     walked = simulate.walk(doc, DEFAULT)
     assert walked.issues == [] and walked.edges == walked.edges_covered
-    result = gate.run("main_line", "v004", root=FLOWS)
+    result = gate.run("main_line", "v004", CATALOGUE, root=FLOWS)
     assert result.ok, result.issues
     assert store.load_registry(FLOWS).flows["main_line"].versions["v004"].state == "active"
     assert store.verify_audit(FLOWS) == store.audit_head(FLOWS)
@@ -70,8 +71,8 @@ def test_undeclared_handoff_target_is_still_refused_on_a_pinned_call(tmp_path):
     assert narrow != text
     f = tmp_path / "narrow.yaml"
     f.write_text(narrow)
-    assert flow_cli(["add", "narrow_line", str(f)], root=root) == 0
-    assert flow_cli(["publish", "narrow_line", "v001", "--reason", "test"], root=root) == 0
+    assert flow_cli(["add", "narrow_line", str(f)], root=root, cat=CATALOGUE) == 0
+    assert flow_cli(["publish", "narrow_line", "v001", "--reason", "test"], root=root, cat=CATALOGUE) == 0
     lines.bind("main", "narrow_line", "v001", number=None, label="Main line", exposure="public", approval=None,
                actor="tester", channel="shell", root=root)
     h = harness(tmp_path / "h2", verified=True, flows_root=root)

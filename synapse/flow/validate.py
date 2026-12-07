@@ -4,15 +4,11 @@ import re
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 
-from synapse import specialists
-from synapse.studio import catalogue
-from synapse.errlog import warn_limited
 from synapse.flow.catalogue import DEFAULT, RESERVED, Catalogue
 from synapse.flow.model import (INT_CAP, MAX_EVENTS, SYSTEM_KEYS, ActionStep, AgentStep, CallStep, CollectStep, ConfirmStep, EndStep, FlowDoc,
                                 ReviewStep, StateVar, Step, graph_only)
-from synapse.prompts.registry import PROMPTS_ROOT, load_active
+from synapse.studio import catalogue
 from synapse.studio.blocks.common import check_text
 from synapse.studio.catalogue import ALL_TOOL_NAMES, PLANNED
 
@@ -264,29 +260,13 @@ def validate_calls(doc: FlowDoc, flows: Callable[[str], FlowDoc | None]) -> list
     return issues
 
 
-def _known_agent(name: str, cat: Catalogue = DEFAULT) -> bool:
-    return name == specialists.FRONT_DOOR or name in specialists.names() or name in cat.agents
-
-
-def _prompt_active(agent: str, root: Path, cache: dict[str, bool]) -> bool:
-    if agent not in cache:
-        try:
-            load_active(agent, root)
-            cache[agent] = True
-        except Exception as e:  # any registry fault (missing, no active version, hash mismatch) means not usable
-            warn_limited("prompt registry", e)  # a fixed site: a draft's agent name is not trusted text
-            cache[agent] = False
-    return cache[agent]
-
-
-def validate_policy(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Path = PROMPTS_ROOT) -> list[Issue]:
+def validate_policy(doc: FlowDoc, cat: Catalogue) -> list[Issue]:
     """What the flow may name and grant. It can only restrict: call-state still enforces policy when it runs."""
     issues: list[Issue] = []
 
     def add(code: str, step: str | None, message: str) -> None:
         issues.append(Issue(code, step, message))
 
-    prompts: dict[str, bool] = {}
     incoming: dict[str, list[tuple[str, str]]] = {sid: [] for sid in doc.steps}
     for sid, step in doc.steps.items():
         for event, target in step.on.items():
@@ -309,7 +289,7 @@ def validate_policy(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Pat
             if step.slot == "verification":
                 add("kind_unsupported", sid, "collect kind verification is not available yet")
         elif isinstance(step, AgentStep):
-            _agent_policy(doc, cat, sid, step, add, prompts, prompts_root)
+            _agent_policy(doc, cat, sid, step, add)
             _goal_policy(cat, sid, step, add)
         elif isinstance(step, ConfirmStep):
             _confirm_policy(doc, cat, sid, step, add)
@@ -326,17 +306,12 @@ def validate_policy(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Pat
     return issues
 
 
-def _agent_policy(doc, cat, sid, step, add, prompts, prompts_root) -> None:
-    known = _known_agent(step.agent, cat)
-    studio = step.agent in cat.agents and step.agent not in specialists.names() | {specialists.FRONT_DOOR}
+def _agent_policy(doc, cat, sid, step, add) -> None:
+    known = step.agent in cat.agents
     if not known:
-        add("unknown_agent", sid, f"agent {step.agent} is not the Welcome agent or a specialist")
-    elif not studio and not _prompt_active(step.agent, prompts_root, prompts):
-        add("agent_prompt_inactive", sid, f"agent {step.agent} has no usable active prompt")
-    if studio:  # what its grants give it; call-state enforces the same set from the pinned definition
-        allowed = frozenset().union(*(t.call_actions for t in cat.tools if step.agent in t.agents))
-    else:
-        allowed = specialists.allowed_actions(step.agent) if known else frozenset()
+        add("unknown_agent", sid, f"agent {step.agent} is not an active agent")
+    # what its grants give it; call-state enforces the same set from the pinned definition
+    allowed = frozenset().union(*(t.call_actions for t in cat.tools if step.agent in t.agents))
     for name in step.tools:
         tool = cat.tool(name)
         if tool is None:
@@ -362,8 +337,8 @@ def _agent_policy(doc, cat, sid, step, add, prompts, prompts_root) -> None:
             if to == "human":  # not an agent: the edge is the person_line trigger and leads to an escalate step
                 if dest is None or dest.type != "escalate":
                     add("handoff_human_target_wrong", sid, f"{event} must lead to an escalate step")
-            elif not _known_agent(to, cat):
-                add("handoff_target_unknown", sid, f"{event}: {to} is not the Welcome agent or a specialist")
+            elif to not in cat.agents:
+                add("handoff_target_unknown", sid, f"{event}: {to} is not an active agent")
             elif to == step.agent:
                 add("handoff_to_self", sid, f"{event} hands off to the same agent")
             elif not isinstance(dest, AgentStep) or dest.agent != to:
@@ -425,8 +400,7 @@ def _review_policy(doc, cat, sid, step, add, incoming) -> None:
             add("review_not_returning", sid, f"{event} must lead to an agent step that grants {step.action} or an end step")
 
 
-def validate(doc: FlowDoc, cat: Catalogue = DEFAULT, *, prompts_root: Path = PROMPTS_ROOT,
-             flows: Callable[[str], FlowDoc | None] | None = None) -> Report:
+def validate(doc: FlowDoc, cat: Catalogue, *, flows: Callable[[str], FlowDoc | None] | None = None) -> Report:
     """`flows` resolves a flow id to the document it runs today; without it, call steps are checked within this document only."""
     calls = validate_calls(doc, flows) if flows is not None else []
-    return Report(tuple(validate_structure(doc)) + tuple(validate_policy(doc, cat, prompts_root=prompts_root)) + tuple(calls))
+    return Report(tuple(validate_structure(doc)) + tuple(validate_policy(doc, cat)) + tuple(calls))

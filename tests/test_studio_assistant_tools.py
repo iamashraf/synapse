@@ -14,6 +14,7 @@ from synapse.studio.assistant.tools import ACTION_OF, SCHEMAS, TOOL_NAMES, ToolC
 from synapse.studio.audit import StudioAudit
 from synapse.studio.ops import Studio
 from synapse.studio.store import KINDS, Store
+from seeded import CATALOGUE
 
 NOW = 10_000.0
 FLAGS = ("confirm", "accept", "approved", "risk", "session", "user")
@@ -189,7 +190,7 @@ def test_the_flow_example_hands_over_to_a_person_and_passes_the_validator(env):
     from synapse.flow.validate import validate
     ex = call_tool(env.ctx(), "catalogue.read", {}).data["flow"]["example"]
     assert ex["steps"][ex["steps"]["help"]["on"]["handoff_human"]]["type"] == "escalate"
-    assert validate(load_text(json.dumps(ex), fmt="json")).ok
+    assert validate(load_text(json.dumps(ex), fmt="json"), CATALOGUE).ok
 
 
 def test_only_wired_tools_are_offered():

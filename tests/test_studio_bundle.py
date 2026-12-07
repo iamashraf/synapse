@@ -13,7 +13,7 @@ from test_studio_agent import body as agent_body
 
 from synapse.audit.keys import KeyRing, keygen
 from synapse.studio import bundle as B
-from synapse.studio.activeset import builtin_activeset
+from seeded import activeset as seeded_activeset  # the built-in tools and the seed agents
 from synapse.studio.blocks.common import canonical_json, dump, version_sha
 from synapse.studio.bundle import BundleError, Expected, read_bundle, reconcile, write_bundle
 from synapse.guard.floor import REFUSALS
@@ -24,7 +24,7 @@ def guardrail():
 
 
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=timezone.utc)
-A = builtin_activeset()
+A = seeded_activeset()
 EXPECT = Expected(A.catalogue_sha256, A.floor_sha256, A.packs_sha256)
 OK_FLOW = lambda doc, a: []  # noqa: E731
 
@@ -182,6 +182,10 @@ def test_a_bad_built_in_override_drops_a_real_flow_that_uses_the_tool(env):
     from flow_fixtures import example_data
     from synapse.callstate.studiosnap import flow_check
     from synapse.prompts.registry import PROMPTS_ROOT
+    from seeded import SEED
+    from synapse.studio.seed import seed_bodies
+    for name, body in seed_bodies(SEED).items():  # the agents the flow names
+        env.put("agent", name, body)
     env.put("flow", "f_one", json.loads(json.dumps(example_data())), locks={})
     env.bump()
     env.write()
@@ -193,7 +197,7 @@ def test_a_bad_built_in_override_drops_a_real_flow_that_uses_the_tool(env):
     env.write()
     vb = env.read(validate_flow_body=check, verify_locks=B.locks_check)
     assert vb.flows == {} and vb.dropped["tool/list_cards/v001"] == "body_invalid (cap_above_impl)"
-    assert vb.dropped["flow/f_one/v001"] == "body_invalid (unknown_tool)"
+    assert "unknown_tool" in vb.dropped["flow/f_one/v001"]  # and lost_card, which grants the tool, is dropped too
 
 
 def test_a_bundled_file_that_is_not_json_still_refuses_the_whole_bundle(env):

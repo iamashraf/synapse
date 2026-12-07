@@ -10,6 +10,7 @@ from synapse.flow.validate import validate
 from synapse.workers.base import SynapseAgent  # noqa: F401  (import check: the worker side loads)
 from synapse.workers.front_door import FrontDoor
 from tests.test_staff_escalation import World
+from seeded import CATALOGUE
 
 PATH = "flows/person_line/v001.yaml"
 
@@ -19,7 +20,7 @@ def doc():
 
 
 def test_loads_and_validates():
-    assert validate(doc()).issues == ()
+    assert validate(doc(), CATALOGUE).issues == ()
 
 
 def test_handoff_human_reaches_the_escalate_step():
@@ -31,7 +32,7 @@ def test_handoff_human_reaches_the_escalate_step():
 def test_handoff_human_must_lead_to_an_escalate_step():
     from synapse.flow.loader import load_text
     text = open(PATH).read().replace("handoff_human: human", "handoff_human: bye")
-    assert "handoff_human_target_wrong" in {i.code for i in validate(load_text(text, fmt="yaml")).issues}
+    assert "handoff_human_target_wrong" in {i.code for i in validate(load_text(text, fmt="yaml"), CATALOGUE).issues}
 
 
 def test_it_grants_no_bank_tool_and_no_verification():
@@ -360,7 +361,7 @@ def test_the_person_line_is_bound_public_with_its_own_flow_id():
     assert p["flow"] != rows["main"]["flow"]  # not inside main_line
     assert [r["id"] for r in rows.values() if r["flow"] == "person_line"] == ["person"]  # no other line runs the person flow (ten-lines-r: balance, dispute, replace_card, general have their own flows)
     r = lines.resolve_line("person")  # validated again at resolve: the escalate step passes the validator
-    assert r.flow == "person_line" and validate(r.doc).ok
+    assert r.flow == "person_line" and validate(r.doc, CATALOGUE).ok
     assert store.load_registry().flows["person_line"].versions["v001"].gate["ok"]
 
 

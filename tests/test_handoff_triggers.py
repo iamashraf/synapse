@@ -13,6 +13,7 @@ from synapse.guard import floor
 from synapse.guard.profile import effective
 from synapse.workers.common import CallStateClient, guard_kind
 from tests.test_staff_escalation import World
+from seeded import CATALOGUE
 
 FLOWS = Path("flows")
 LINES = ["main_line", "lost_card_line", "product_line", "chat_to_call_line", "account_line", "general_line",
@@ -27,7 +28,7 @@ def latest(flow):
 @pytest.mark.parametrize("flow", LINES)
 def test_every_line_can_hand_a_caller_to_a_person(flow):
     d = load_file(latest(flow))[0]
-    assert validate(d).issues == ()
+    assert validate(d, CATALOGUE).issues == ()
     agents = {k: s for k, s in d.steps.items() if s.type == "agent"}
     for k, s in agents.items():
         assert s.on.get("handoff_human") and d.steps[s.on["handoff_human"]].type == "escalate", (flow, k)

@@ -12,7 +12,7 @@ from synapse.evals.client import BudgetExceeded
 from synapse.policy.model import Context, Resource, Subject
 from synapse.providers.errors import ModelUnavailable
 from synapse.studio import policy_rows
-from synapse.studio.activeset import builtin_activeset
+from seeded import activeset as seeded_activeset  # the built-in tools and the seed agents
 from synapse.studio.assistant import tools, worker
 from synapse.studio.assistant.staging import Staging
 from synapse.studio.assistant.store import AssistantStore
@@ -86,7 +86,7 @@ class Env:
         self.store, self.chain, self.clock = Store(tmp_path / "s.db"), Chain(), Clock()
         self.assistant = AssistantStore(self.store)
         self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS}, lambda: frozenset(),
-                             builtin_activeset, owner_os_user="user", clock=lambda: 10_000.0)
+                             seeded_activeset, owner_os_user="user", clock=lambda: 10_000.0)
         self.roles = {"alice": "admin"}
         self.staging = Staging(self.studio, self.assistant, self.chain, roles=self.roles.get)
         self.spy = Spy()

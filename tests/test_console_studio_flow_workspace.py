@@ -16,6 +16,7 @@ from synapse.studio import activeset as A
 from synapse.studio.blocks.common import sha256_of
 from synapse.studio.blocks.tool import ToolConfig, ToolDef
 from test_console_studio_lifecycle import err, real_studio
+from seeded import CATALOGUE, activeset as seeded_activeset
 
 DOC = doc_from(example_data() | {"flow": "lost_card_line"})
 def canon(g):
@@ -29,7 +30,7 @@ CREATE = {"If-None-Match": "*"}
 
 
 def with_card_peek():
-    b = A.builtin_activeset()
+    b = seeded_activeset()
     td = ToolDef(name="card_peek", impl="list_cards", title="Peek", config=ToolConfig(min_tier="voice_verified", max_calls=3))
     return replace(b, tools={**b.tools, "card_peek": (A.Locked("card_peek", "v001", sha256_of(td)), td)})
 
@@ -124,7 +125,7 @@ def test_saving_needs_the_csrf_token(ws):
 
 def test_the_studio_catalogue_lists_an_active_studio_tool_the_static_one_lacks(ws):
     _, _, a = ws
-    static = flows_api.catalogue(PROMPTS_ROOT)
+    static = flows_api.catalogue(PROMPTS_ROOT, CATALOGUE)
     r = a.get("/api/studio/flow-catalogue")
     assert r.status_code == 200, r.text
     cat = r.json()

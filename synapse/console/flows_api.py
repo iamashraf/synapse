@@ -17,17 +17,19 @@ import typing
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import Any, Awaitable, Callable, Literal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
+
+import anyio
 
 from synapse import specialists
 from synapse.guard import mask_display
 from synapse.flow import lines, loader, model, simulate, store, validate as flow_validate
 from synapse.flow import gate
 from synapse.flow.gate import GRAPH_ENGINE_OFF
-from synapse.flow.catalogue import DEFAULT, Catalogue
+from synapse.flow.catalogue import Catalogue
 from synapse.flow.connectors import ConnectorExportError, exported, publish_catalogue
 from synapse.flow.graphview import from_graph_view, graph_view
 from synapse.flow.loader import FlowFormatError
@@ -69,6 +71,8 @@ class FlowsConfig:
     publish_event: Callable[[str, dict], None] = lambda kind, payload: None
     adopt: Callable[[str, str], AdoptResult] = _adopt_refused
     lock: threading.Lock = field(default_factory=threading.Lock)  # the store assumes one writer at a time
+    # the studio's flow catalogue, read as the staff member (create_app wires the studio gateway's); None answers 503
+    catalogue: Callable[[Request, Subject], Awaitable[Catalogue]] | None = None
 
 
 
@@ -325,8 +329,8 @@ def _prompt_version(agent: str, prompts_root: Path) -> str | None:
         return None
 
 
-def catalogue(prompts_root: Path, cat: Catalogue = DEFAULT) -> dict:
-    agents = sorted({specialists.FRONT_DOOR, *specialists.names(), *cat.agents})
+def catalogue(prompts_root: Path, cat: Catalogue) -> dict:
+    agents = sorted(cat.agents)
     texts = {i: getattr(spoken, i, None) for i in sorted(cat.line_ids)}
     return {
         "step_types": step_types(),
@@ -455,9 +459,17 @@ def _issue(i: flow_validate.Issue) -> dict:
             **({"path": i.path} if i.path else {})}
 
 
-def _check_doc(cfg: FlowsConfig, graph: dict) -> tuple[model.FlowDoc | None, list[dict], dict]:
+def _studio(cfg: FlowsConfig, request: Request, who: Subject) -> Catalogue:
+    """The studio's flow catalogue: a flows/ document is checked against the agents a call would pin. Every role that edits
+    flows holds studio.read. Called from a sync route, so from a worker thread."""
+    if cfg.catalogue is None:
+        raise ApiError(503, "not_configured", "The studio is not configured on this server.")
+    return anyio.from_thread.run(cfg.catalogue, request, who)
+
+
+def _check_doc(cfg: FlowsConfig, graph: dict, cat: Catalogue) -> tuple[model.FlowDoc | None, list[dict], dict]:
     with _store_errors():
-        return publish_check(graph, DEFAULT, cfg.prompts_root, flows=store.active_docs(cfg.root))
+        return publish_check(graph, cat, flows=store.active_docs(cfg.root))
 
 
 def _picture(doc: model.FlowDoc | None) -> str:
@@ -466,7 +478,7 @@ def _picture(doc: model.FlowDoc | None) -> str:
     return compile_check(doc).picture if doc is not None else ""
 
 
-def publish_check(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT,
+def publish_check(graph: dict, cat: Catalogue,
                   flows: Callable[[str], model.FlowDoc | None] | None = None) -> tuple[model.FlowDoc | None, list[dict], dict]:
     """check_graph in publish mode: a connector tool must be registered in TOOLS_EXPORT, and an unreadable export is one issue."""
     try:
@@ -474,10 +486,10 @@ def publish_check(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT
     except ConnectorExportError:
         return None, [{"code": "tools_export_unreadable", "severity": "error",
                        "message": "The tools export cannot be read, so connector tools cannot be checked."}], {"edges": 0, "covered": 0}
-    return check_graph(graph, cat, prompts_root, flows=flows)
+    return check_graph(graph, cat, flows=flows)
 
 
-def check_graph(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT,
+def check_graph(graph: dict, cat: Catalogue,
                 flows: Callable[[str], model.FlowDoc | None] | None = None) -> tuple[model.FlowDoc | None, list[dict], dict]:
     """The document the graph builds (None when the loader refuses it), every issue found against `cat`, and the edge
     coverage. `flows` resolves call targets; the graph compile check runs too, so a graph it cannot build is an issue."""
@@ -488,7 +500,7 @@ def check_graph(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT,
         return None, [{"code": code, "severity": "error",
                        "message": str(e)[:300] if isinstance(e, FlowFormatError) else "The graph is nested too deeply."}], \
             {"edges": 0, "covered": 0}
-    issues = [_issue(i) for i in gate.check(doc, cat, prompts_root=prompts_root, flows=flows)]
+    issues = [_issue(i) for i in gate.check(doc, cat, flows=flows)]
     walk = simulate.walk(doc, cat)
     issues += [_issue(i) for i in walk.issues]
     if walk.edges_covered != walk.edges:
@@ -553,8 +565,8 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
     r = APIRouter(prefix="/api")
 
     @r.get("/catalogue", response_model=CatalogueOut, response_model_exclude_unset=True)
-    def get_catalogue(_: Subject = Depends(require("flows.read"))):
-        return catalogue(cfg.prompts_root)
+    def get_catalogue(request: Request, who: Subject = Depends(require("flows.read"))):
+        return catalogue(cfg.prompts_root, _studio(cfg, request, who))
 
     @r.get("/flows", response_model=FlowList, response_model_exclude_unset=True)
     def list_flows(request: Request, who: Subject = Depends(require("flows.read"))):
@@ -590,8 +602,8 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                 "can": _can(who, "flows.draft") + (_can(who, "flows.publish") if v.state == "candidate" else [])}
 
     @r.post("/flows/validate", response_model=ValidateOut, response_model_exclude_unset=True)
-    def validate_graph(body: ValidateIn, _: Subject = Depends(require("flows.draft"))):
-        doc, issues, coverage = _check_doc(cfg, body.graph)
+    def validate_graph(body: ValidateIn, request: Request, who: Subject = Depends(require("flows.draft"))):
+        doc, issues, coverage = _check_doc(cfg, body.graph, _studio(cfg, request, who))
         return {"ok": not issues, "issues": issues, "coverage": coverage, "picture": _picture(doc)}
 
     @r.post("/flows/{name}/drafts", status_code=201, response_model=DraftOut)
@@ -601,6 +613,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
         except ValueError:
             raise ApiError(400, "invalid_name", "The flow name is not valid.") from None
         ctx, action = request.app.state.ctx, "flows.draft"
+        cat = _studio(cfg, request, who)  # before the lock: a network read
         with cfg.lock:
             entry = _registry(cfg).flows.get(name)
             latest = _latest(entry)
@@ -608,7 +621,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                     latest and (body.base.version, body.base.sha256) != (latest, entry.versions[latest].sha256)):
                 raise _refuse(who, request, action, f"{name}@new", "stale_base", 409, "stale_base",
                               "The flow has changed since you opened it.")
-            doc, issues, _ = _check_doc(cfg, body.graph)
+            doc, issues, _ = _check_doc(cfg, body.graph, cat)
             if doc is not None and doc.flow != name:
                 issues.append({"code": "flow_name_mismatch", "severity": "error",
                                "message": "The graph is for a different flow than the address."})
@@ -628,7 +641,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                     text = json.dumps(doc.model_dump(mode="json"), indent=2)
                     digest = loader.sha256(doc)
                     change = store.add_candidate(name, text, fmt="json", actor=_actor(who), channel=CHANNEL,
-                                                 root=cfg.root, prompts_root=cfg.prompts_root)
+                                                 cat=cat, root=cfg.root)
             except store.PublishRefused as e:
                 raise _refuse(who, request, action, f"{name}@new", "invalid_flow", 400, "invalid_flow",
                               "The flow is not valid.", {"issues": [_issue(i) for i in e.issues] or
@@ -647,6 +660,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
     def publish(name: str, version: str, body: PublishIn, request: Request,
                 who: Subject = Depends(require("flows.publish"))):
         ctx, action, res = request.app.state.ctx, "flows.publish", f"{name}@{version}"
+        cat = _studio(cfg, request, who)  # before the lock: a network read
         with cfg.lock:
             v = _version_or_404(cfg, name, version)
             if body.sha256 != v.sha256:
@@ -656,7 +670,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
             try:
                 with _close_attempt(ctx, who, action, res), _store_errors():
                     store.publish(name, version, actor=_actor(who), channel=CHANNEL, approval=None,
-                                  reason="published from the console", root=cfg.root, prompts_root=cfg.prompts_root)
+                                  reason="published from the console", cat=cat, root=cfg.root)
             except store.PublishRefused as e:
                 message = ("The gate refused this version: " + GRAPH_ENGINE_OFF + "."
                            if "graph_engine_off" in e.reasons else "The gate refused this version.")
@@ -668,8 +682,7 @@ def build_router(cfg: FlowsConfig) -> APIRouter:
                     gate = _registry(cfg).flows[name].versions[version].gate or {}
                 agents, walk = gate.get("agents", []), gate.get("walk", {})
                 checks = [{"name": "validation", "ok": True, "detail": "no issues"},
-                          {"name": "prompts_active", "ok": True,
-                           "detail": ", ".join(f"{a['agent']}@{a['prompt_version']}" for a in agents) or "no agent steps"},
+                          {"name": "agents_active", "ok": True, "detail": ", ".join(agents) or "no agent steps"},
                           {"name": "walk", "ok": True, "detail": f"{walk.get('edges_covered')} of {walk.get('edges')} edges covered"}]
             except Exception as e:
                 log.error(json.dumps({"event": "publish_gate_read_failed", "error_type": type(e).__name__}))

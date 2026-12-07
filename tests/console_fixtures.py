@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import add, publish, roots, two_published
+from seeded import studio_catalogue
 from synapse.console.app import create_app
 from synapse.console.audit import REASONS
 from synapse.console.callstate_client import CallStateDown
@@ -54,6 +55,7 @@ class Env:
         if not cfg.pop("fail_closed", False):
             cfg.setdefault("adopt", lambda flow, version: AdoptResult(True))
         self.events, self.audit = [], audit or Rows()
+        cfg.setdefault("catalogue", studio_catalogue)
         self.cfg = FlowsConfig(root=self.root, prompts_root=self.prompts,
                                publish_event=lambda k, p: self.events.append((k, p)), **cfg)
         self.app = create_app(data_dir=tmp_path / "console", clock=Clock(), audit=self.audit, flows=self.cfg, calls=calls, tools=tools, retrieval=retrieval, answers=answers, documents=documents, sim=sim)

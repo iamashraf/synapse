@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from flow_fixtures import example_data
 from synapse.studio import routes as R
-from synapse.studio.activeset import builtin_activeset
+from seeded import activeset as seeded_activeset  # the built-in tools and the seed agents
 from synapse.studio.api import errors, staff
 from synapse.studio.audit import StudioAudit
 from synapse.studio.ops import Studio
@@ -33,7 +33,7 @@ class Env:
     def __init__(self, tmp_path, staff_ctx=None):
         self.store, self.chain, self.decisions = Store(tmp_path / "s.db"), Chain(), Chain()
         self.s = Studio(self.store, StudioAudit(self.chain), make_validators(self.store), lambda: frozenset(),
-                        builtin_activeset, owner_os_user="user", clock=lambda: NOW)
+                        seeded_activeset, owner_os_user="user", clock=lambda: NOW)
         decider = R.studio_decider(self.decisions, wall=lambda: datetime.fromtimestamp(NOW, timezone.utc))
         app = R.build_app(self.s, None, staff_ctx or staff.TestStaff(), decider=decider, ports={80: "internal"})
         self.http = TestClient(Peer(app), raise_server_exceptions=False)
@@ -343,7 +343,7 @@ def test_retire_over_http_writes_attempt_and_outcome(env):
 def test_the_impact_read_unlocks_an_agent_promotion_and_is_audited(env):
     v = env.store.add_version("agent", "a_one", {"x": 1}, parent=None, locks=None, compiled_sha256=None, actor="ann",
                               editors=("ann",))
-    a = builtin_activeset()
+    a = seeded_activeset()
     report = {"catalogue_sha256": a.catalogue_sha256, "floor_sha256": a.floor_sha256, "packs_sha256": a.packs_sha256}
     env.store.put_gate("agent", "a_one", "v001", status="passed", version_sha=v.sha256, report_sha="a" * 64, report=report,
                        **report)
@@ -470,7 +470,21 @@ def test_one_admin_does_the_whole_lifecycle_over_http(env):
     assert ("studio.activate", "outcome") in decided and ("studio.rollback", "outcome") in decided
 
 
-def test_a_flow_is_drafted_tested_with_a_walk_and_gated_over_http(env):
+@pytest.fixture
+def seeded_env(tmp_path, monkeypatch):
+    """Env on a studio the seed released into: a flow that names the seed agents locks them."""
+    from seeded import seeded_db
+    from synapse.studio import bundle
+    monkeypatch.setattr(staff, "TEST_ENABLED", True)
+    seeded_db(tmp_path / "s.db")
+    e = Env(tmp_path)
+    e.s.activeset = lambda: bundle.store_activeset(e.store)
+    yield e
+    e.store.close()
+
+
+def test_a_flow_is_drafted_tested_with_a_walk_and_gated_over_http(seeded_env):
+    env = seeded_env
     assert env.draft("flow", "f_one", example_data()).status_code == 201
     t = env.call("POST", f"{B}/flow/f_one/draft/test").json()
     assert t["ok"] is True and t["walk"]["edges"] == t["walk"]["edges_covered"] > 0

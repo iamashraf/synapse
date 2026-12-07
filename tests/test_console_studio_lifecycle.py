@@ -24,6 +24,7 @@ from synapse.studio.store import KINDS, Store
 from test_studio_api_foundation import Chain, Peer
 from test_studio_api_lifecycle import GUARD
 from registry_fixture import _tightened_risk_table  # noqa: F401 (autouse fixture)
+from seeded import activeset as seeded_activeset
 
 
 SHA = hashlib.sha256(b"v001").hexdigest()
@@ -480,7 +481,7 @@ def test_no_grant_table_row_holds_a_session_id_or_a_password(env, alice):
 
 
 
-def real_studio(tmp_path, activeset=builtin_activeset):
+def real_studio(tmp_path, activeset=seeded_activeset):
     """The console in front of the real studio app (GatewayStaff behind the peer layer), one clock for both."""
     clock = Clock()
     clock.t = 1_764_324_000.0

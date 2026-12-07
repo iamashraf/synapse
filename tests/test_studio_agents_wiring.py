@@ -16,6 +16,9 @@ from test_studio_agent import body
 from test_studio_wiring import LINE, Wired, binding, pinned, start
 
 AGENT = "card_helper"
+# the flow's entry step is the seeded Welcome agent: the flow locks it and its grants too
+WELCOME = {"agent:front_door", "tool:check_verification", "tool:verify_caller", "tool:forget_me"}
+
 
 
 def agent_body(**kw):
@@ -71,7 +74,7 @@ def w(tmp_path, monkeypatch):
 
 def test_publish_locks_the_studio_agent_and_its_tools(w):
     v = w.env.store.active_version("flow", "demo_flow")
-    assert set(v.locks) == {f"agent:{AGENT}", "tool:list_cards", "tool:request_freeze"}
+    assert set(v.locks) == {f"agent:{AGENT}", "tool:list_cards", "tool:request_freeze"} | WELCOME
 
 
 def test_the_call_pins_the_agent_record_and_the_view_carries_it(w):
@@ -122,7 +125,7 @@ def test_kill_switch_stops_the_pinned_agent_at_the_next_request(w):
     w.tick()
     w.snap.check_reload()
     off = w.snap.disabled_agents(agents)
-    assert off == {AGENT}
+    assert off == {AGENT, "front_door"}
     assert calls.action_refusal(CallMemory(active=AGENT, tier="strong_verified"), "list_cards", AgentView(agents, off)) == "agent disabled"
 
 
@@ -225,7 +228,7 @@ def test_a_studio_agent_grants_open_dispute_and_a_flow_confirms_it_through_to_th
         w.env.s.activeset = lambda: bundle.store_activeset(w.env.store)
         w.live_flow(dispute_flow())
         w.live_binding()
-        assert set(w.env.store.active_version("flow", "demo_flow").locks) == {f"agent:{AGENT}", "tool:list_transactions", "tool:open_dispute"}
+        assert set(w.env.store.active_version("flow", "demo_flow").locks) == {f"agent:{AGENT}", "tool:list_transactions", "tool:open_dispute"} | WELCOME
         rec = pinned(w, start(w.callstate(), line=LINE, test=True))["studio"]["agents"][AGENT]
         assert set(rec["action_tiers"]) == {"list_transactions", "request_dispute", "confirm_dispute", "open_dispute"}
         view, mem = AgentView({AGENT: rec}), CallMemory(active=AGENT, tier="strong_verified")

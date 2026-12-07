@@ -10,6 +10,7 @@ from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import EXAMPLE_V2, add, publish as publish_flow
 from synapse.console.throttle import RateLimit
 from synapse.flow import lines, loader, store
+from seeded import CATALOGUE, without
 
 NAME = "lost_card_line"
 POS = {"front": {"x": 10, "y": 20}, "bye": {"x": 5.5, "y": -3}}
@@ -72,9 +73,8 @@ def test_flow_list_shape_and_can_per_role(tmp_path):
 def test_flow_list_names_the_lines_bound_to_each_flow(tmp_path):
     env = Env(tmp_path, "two")
     other = EXAMPLE.replace("flow: lost_card_line", "flow: other_line")
-    store.add_candidate("other_line", other, fmt="yaml", actor="tester", channel="shell", root=env.root, prompts_root=env.prompts)
-    store.publish("other_line", "v001", actor="tester", channel="shell", approval=None, reason="ready", root=env.root,
-                  prompts_root=env.prompts)
+    store.add_candidate("other_line", other, fmt="yaml", actor="tester", channel="shell", root=env.root, cat=CATALOGUE)
+    store.publish("other_line", "v001", actor="tester", channel="shell", approval=None, reason="ready", root=env.root, cat=CATALOGUE)
     for line, version, exposure in (("main", "v002", "public"), ("test", "v001", "test_only")):
         lines.bind(line, NAME, version, number=None, label=line, exposure=exposure, actor="tester", channel="shell",
                    approval=None, root=env.root)
@@ -259,7 +259,7 @@ def test_publish_gates_activates_audits_and_emits(tmp_path):
     assert r.status_code == 200
     d = r.json()
     assert d["state"] == "active" and d["gate"]["ok"] is True
-    assert {c["name"] for c in d["gate"]["checks"]} == {"validation", "prompts_active", "walk"}
+    assert {c["name"] for c in d["gate"]["checks"]} == {"validation", "agents_active", "walk"}
     assert all(c["ok"] and isinstance(c["detail"], str) for c in d["gate"]["checks"])
     assert env.admin.get(f"/api/flows/{NAME}/versions/v001").json()["state"] == "active"
     assert env.events == [("flow.published", {"flow": NAME, "version": "v001", "sha256": sha})]
@@ -272,13 +272,12 @@ def test_publish_gates_activates_audits_and_emits(tmp_path):
 
 def test_version_by_is_a_name_only_for_a_console_actor(tmp_path):
     env = Env(tmp_path)
-    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{env.admin.id}", channel="shell", root=env.root,
-                        prompts_root=env.prompts)
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{env.admin.id}", channel="shell", root=env.root, cat=CATALOGUE)
     assert env.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == f"u{env.admin.id}"
     draft(env.admin, example_graph(), base_of(env))
     assert env.admin.get("/api/flows").json()["items"][0]["versions"][1]["by"] == "alice"
     gone = Env(tmp_path / "other")
-    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor="u999", channel="console", root=gone.root, prompts_root=gone.prompts)
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor="u999", channel="console", root=gone.root, cat=CATALOGUE)
     assert gone.admin.get("/api/flows").json()["items"][0]["versions"][0]["by"] == "u999"
 
 
@@ -286,7 +285,7 @@ def test_a_name_that_reads_like_an_actor_id_keeps_the_id_beside_it(tmp_path):
     env = Env(tmp_path)
     env.app.state.ctx.users.add_user("u7", PW, "admin")
     fake = env.session("u7")
-    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{fake.id}", channel="console", root=env.root, prompts_root=env.prompts)
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{fake.id}", channel="console", root=env.root, cat=CATALOGUE)
     assert fake.get("/api/flows").json()["items"][0]["versions"][0]["by"] == f"u7 (u{fake.id})"
 
 
@@ -294,7 +293,7 @@ def test_a_version_by_name_runs_through_the_masker(tmp_path):
     env = Env(tmp_path)
     env.app.state.ctx.users.add_user("abc12345", PW, "admin")
     me = env.session("abc12345")
-    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{me.id}", channel="console", root=env.root, prompts_root=env.prompts)
+    store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{me.id}", channel="console", root=env.root, cat=CATALOGUE)
     by = me.get("/api/flows").json()["items"][0]["versions"][0]["by"]
     assert by and "12345" not in by
 
@@ -303,8 +302,7 @@ def test_version_by_names_only_users_the_viewer_may_see(tmp_path):
     env.app.state.ctx.users.add_user("zed", PW, "superuser")
     zed = env.session("zed")
     for who in (env.admin, zed):
-        store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{who.id}", channel="console", root=env.root,
-                            prompts_root=env.prompts)
+        store.add_candidate(NAME, EXAMPLE, fmt="yaml", actor=f"u{who.id}", channel="console", root=env.root, cat=CATALOGUE)
 
     def by(c):
         return [v["by"] for v in c.get("/api/flows").json()["items"][0]["versions"]]
@@ -338,14 +336,13 @@ def test_publish_refusal_reasons_pass_through_by_name(tmp_path):
     assert env.admin.post(url("v009"), json={"sha256": sha}, headers=env.admin.h).status_code == 404
 
 
-def test_publish_failing_gate_by_prompt_names_the_reason(tmp_path):
-    env = Env(tmp_path, "candidate")
-    reg = json.loads((env.prompts / "registry.json").read_text())
-    reg["agents"].pop("lost_card")
-    (env.prompts / "registry.json").write_text(json.dumps(reg))
+def test_publish_failing_gate_by_an_inactive_agent_names_the_reason(tmp_path):
+    async def no_lost_card(request, who):
+        return without("lost_card")
+    env = Env(tmp_path, "candidate", catalogue=no_lost_card)
     r = env.admin.post(url(), json={"sha256": base_of(env)["sha256"]}, headers=env.admin.h)
     assert r.status_code == 409 and codes(r) == "publish_refused"
-    assert "prompt_not_active" in r.json()["error"]["details"]["reasons"] or "validation_failed" in r.json()["error"]["details"]["reasons"]
+    assert r.json()["error"]["details"]["reasons"][0] == "agent_not_active"
     assert env.events == []
 
 

@@ -11,6 +11,7 @@ from synapse.flow import lines as flow_lines
 from synapse.flow.graphview import graph_view
 from synapse.workers import lines
 from synapse.workers.flow_engine import PositionView
+from seeded import CATALOGUE
 
 V002 = (Path(__file__).parent.parent / "flows" / "lost_card_line" / "v002.yaml").read_text()
 FRONT_GOAL = "Find out what the caller needs and send card problems to the lost card team."
@@ -26,8 +27,8 @@ def goal_flows(tmp_path, *, front=FRONT_GOAL, lost=LOST_GOAL) -> Path:
     if lost:
         text = text.replace("    agent: lost_card\n", f"    agent: lost_card\n    goal: {lost}\n")
     kw = {"actor": "tester", "channel": "shell", "root": root}
-    store.add_candidate("goal_line", text, fmt="yaml", version="v001", **kw)
-    store.publish("goal_line", "v001", approval=None, reason="goal test", **kw)
+    store.add_candidate("goal_line", text, fmt="yaml", version="v001", **kw, cat=CATALOGUE)
+    store.publish("goal_line", "v001", approval=None, reason="goal test", **kw, cat=CATALOGUE)
     flow_lines.bind("main", "goal_line", "v001", number=None, label="Main line", exposure="public", approval=None, **kw)
     return root
 

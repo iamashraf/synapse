@@ -264,9 +264,9 @@ def _hop(host: Host, part: dict, step, values: dict, now: float, wall: float, au
     lg = part["lg"]
     hop = {"flow": part["name"], "version": part["version"], "step": part["pos"]["step"], "thread": lg["thread"]}
     part.update(name=step.flow, version=version, sha256=sha, doc=json.loads(loader.canonical(target)))
-    if pin is not None:  # a studio target: its own version and agents, as a studio line pins them at start
+    if pin is not None:  # the target's own agents (and, for a studio target, its version), as a line pins them at start
         part["studio"] = pin
-    else:  # a flows/ target: the line's studio pins belonged to the flow that handed off
+    else:  # no agent pinned (built-ins only): the pins belonged to the flow that handed off
         part.pop("studio", None)
     part["lg"] = {"thread": f"{host.call_id}/{len(lg['hops']) + 1}", "hops": [*lg["hops"], hop]}
     part["vars"] = {k: v.default for k, v in target.state.items()} | {k: values[channel(k)] for k in step.carry}

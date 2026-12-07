@@ -24,6 +24,7 @@ from synapse.egress.proxy import Policy, open_servers
 from synapse.guard import mask_display
 from synapse.workers import connector_tools, lines
 from synapse.workers.common import safe_tool_result
+from seeded import CATALOGUE
 
 BODY = "Customer C1001 tier gold. Card on file 4111 1111 1111 1111."
 HOST = "crm.example.com"
@@ -147,15 +148,14 @@ def connector_flows(tmp_path):
     from dataclasses import replace
     from session_harness import main_line_flows
     from synapse.flow import lines as flow_lines, store
-    from synapse.flow.catalogue import DEFAULT
     root = shutil.copytree(main_line_flows(), tmp_path / "flows")
     text = (root / "main_line" / "v001.yaml").read_text()
     for tools in ("[check_verification]", "[list_cards, request_freeze, recall_memory]"):
         assert text.count(f"tools: {tools}") == 1
         text = text.replace(f"tools: {tools}", f"tools: {tools[:-1]}, lookup_crm]")
     v = store.add_candidate("main_line", text, fmt="yaml", actor="tester", channel="shell", root=root, version="v099",
-                            cat=replace(DEFAULT, connectors=frozenset({"lookup_crm"}))).version
-    store.publish("main_line", v, actor="tester", channel="shell", approval=None, reason="test", root=root)
+                            cat=replace(CATALOGUE, connectors=frozenset({"lookup_crm"}))).version
+    store.publish("main_line", v, actor="tester", channel="shell", approval=None, reason="test", root=root, cat=CATALOGUE)
     flow_lines.bind("main", "main_line", v, number=None, label="Main line", exposure="public", approval=None,
                     actor="tester", channel="shell", root=root)
     return root

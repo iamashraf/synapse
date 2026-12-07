@@ -14,6 +14,7 @@ from synapse.callstate.app import create_app
 from synapse.callstate.flowsnap import set_sha
 from synapse.callstate.limits import InMemoryCallLimiter
 from synapse.flow import lines, loader, store
+from seeded import CATALOGUE
 
 ORIGIN = "http://127.0.0.1:8800"
 STAFF = "stAffT0kenZ9xQ2mLpV7sWd4Yc8Zr1AbCdE"
@@ -268,7 +269,7 @@ def test_a_busy_lock_does_not_stall_calls_and_the_reload_route_says_not_verified
 def test_a_json_version_is_adopted_on_reload(tmp_path, monkeypatch):
     app, c, root, prompts = make(tmp_path, monkeypatch)
     store.add_candidate("lost_card_line", loader.load_text(EXAMPLE_V2, fmt="yaml").model_dump_json(), fmt="json", actor=ACTOR,
-                        channel=CHANNEL, now=clock, root=root, prompts_root=prompts)
+                        channel=CHANNEL, now=clock, root=root, cat=CATALOGUE)
     assert (root / "lost_card_line" / "v002.json").is_file()
     publish(root, prompts, "v002")
     bind(root, "second", "v002")
@@ -284,5 +285,5 @@ def test_a_set_that_fails_to_verify_logs_why(tmp_path, caplog):
     publish(root, prompts, "v001")
     (root / "registry.json").write_text("{")
     with caplog.at_level("WARNING", logger=flowsnap.__name__):
-        assert flowsnap.load(root, prompts) is None
+        assert flowsnap.load(root) is None
     assert any(r.message.startswith("flows/ not verified: FlowRegistryError") for r in caplog.records)

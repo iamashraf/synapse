@@ -18,12 +18,11 @@ from pydantic import ConfigDict, Field
 
 from synapse.flow import loader
 from synapse.flow.catalogue import Catalogue
-from synapse.flow.connectors import ConnectorExportError, publish_catalogue
 from synapse.flow.loader import FlowFormatError
 from synapse.flow.lock import flow_lock, locked
 from synapse.flow.model import FLOW_ID
-from synapse.flow.validate import Issue, validate
-from synapse.prompts.registry import PROMPTS_ROOT
+from synapse.flow.connectors import ConnectorExportError, publish_catalogue
+from synapse.flow.validate import Issue, validate, validate_structure
 from synapse.versioned import STATES, Transition, _Strict, no_duplicate_keys, stamp, utcnow, write_atomic
 from synapse.versioned import VERSION as _VERSION
 
@@ -302,17 +301,17 @@ def _read_checked(root: Path, flow: str, version: str, v: VersionEntry):
     return doc, raw
 
 
-def load_registry(root: Path = FLOWS_ROOT, *, prompts_root: Path = PROMPTS_ROOT) -> FlowRegistry:
-    """Every version file is checked against its recorded hashes, and every active version is validated again."""
+def load_registry(root: Path = FLOWS_ROOT) -> FlowRegistry:
+    """Every version file is checked against its recorded hashes, and every active version's structure is validated again.
+    What its agents may do is checked against the studio's agents where they are known: at publish, and at call start."""
     reg = _read_registry(root)
     for flow, entry in reg.flows.items():
         for version, v in entry.versions.items():
             doc, _ = _read_checked(root, flow, version, v)
             if v.state == "active":
-                report = validate(doc, prompts_root=prompts_root)
-                if not report.ok:
+                if issues := validate_structure(doc):
                     raise FlowRegistryError(f"{flow}/{version}: active but invalid: "
-                                            f"{', '.join(sorted({i.code for i in report.issues}))}")
+                                            f"{', '.join(sorted({i.code for i in issues}))}")
     return reg
 
 
@@ -363,10 +362,10 @@ def _commit(reg: FlowRegistry, root: Path, audit: Callable[[], None]) -> None:
 
 @locked
 def add_candidate(flow: str, text: str, *, fmt: Literal["yaml", "json"], actor: str, channel: str,
-                  now: Clock = utcnow, root: Path = FLOWS_ROOT, prompts_root: Path = PROMPTS_ROOT,
-                  version: str | None = None, cat: Catalogue | None = None) -> Change:
-    """Validate `text` and store it as the next version (or `version`, which must be new). A version that exists is
-    immutable: the same content again is a no-op, different content is refused. `cat` defaults to publish mode."""
+                  cat: Catalogue, now: Clock = utcnow, root: Path = FLOWS_ROOT, version: str | None = None) -> Change:
+    """Validate `text` against `cat` and store it as the next version (or `version`, which must be new). A version that exists
+    is immutable: the same content again is a no-op, different content is refused. `cat` is the studio's flow catalogue; one
+    in load mode (connectors None) is put in publish mode, so a new document's connector tools must be registered."""
     check_names(flow)
     _who(actor, channel)
     try:
@@ -376,10 +375,10 @@ def add_candidate(flow: str, text: str, *, fmt: Literal["yaml", "json"], actor: 
     if doc.flow != flow:
         raise PublishRefused(("flow_name_mismatch",), f"the document is for {doc.flow}, not {flow}")
     try:
-        cat = cat or publish_catalogue()
+        cat = publish_catalogue(cat) if cat.connectors is None else cat
     except ConnectorExportError as e:
         raise PublishRefused(("tools_export_unreadable",), str(e)) from e
-    report = validate(doc, cat, prompts_root=prompts_root, flows=active_docs(root))
+    report = validate(doc, cat, flows=active_docs(root))
     if not report.ok:
         raise PublishRefused(("invalid_flow",), ", ".join(sorted({i.code for i in report.issues})), report.issues)
     digest = loader.sha256(doc)
@@ -421,8 +420,8 @@ def add_candidate(flow: str, text: str, *, fmt: Literal["yaml", "json"], actor: 
 
 
 @locked
-def publish(flow: str, version: str, *, actor: str, channel: str, approval: str | None, reason: str,
-            now: Clock = utcnow, root: Path = FLOWS_ROOT, prompts_root: Path = PROMPTS_ROOT) -> Change:
+def publish(flow: str, version: str, *, actor: str, channel: str, approval: str | None, reason: str, cat: Catalogue,
+            now: Clock = utcnow, root: Path = FLOWS_ROOT) -> Change:
     from synapse.flow import gate  # gate reads through this module
 
     _who(actor, channel)
@@ -437,7 +436,7 @@ def publish(flow: str, version: str, *, actor: str, channel: str, approval: str 
     if v.state != "candidate":
         raise PublishRefused(("not_a_candidate",), f"{flow}/{version} is {v.state}")
     try:
-        result = gate.run(flow, version, root=root, prompts_root=prompts_root)
+        result = gate.run(flow, version, cat, root=root)
     except CallTargetDamaged as e:
         raise PublishRefused(("call_target_damaged",), str(e)) from e
     except FlowRegistryError as e:
@@ -477,8 +476,8 @@ def reject(flow: str, version: str, reason: str, *, actor: str, channel: str, no
 
 
 @locked
-def rollback(flow: str, reason: str, *, actor: str, channel: str, now: Clock = utcnow, root: Path = FLOWS_ROOT,
-             prompts_root: Path = PROMPTS_ROOT, rebind: Callable[..., list[str]] | None = None) -> Change:
+def rollback(flow: str, reason: str, *, actor: str, channel: str, cat: Catalogue, now: Clock = utcnow, root: Path = FLOWS_ROOT,
+             rebind: Callable[..., list[str]] | None = None) -> Change:
     """The active version becomes rejected and the previous one active again, and every line pinned to the
     rolled-back version is rebound to it (`rebind` defaults to lines.rebind; tests pass a fake). The previous version must still verify.
     Registry, entry points and audit rows change together or not at all."""
@@ -494,7 +493,7 @@ def rollback(flow: str, reason: str, *, actor: str, channel: str, now: Clock = u
         doc, _ = _read_checked(root, flow, prev, entry.versions[prev])
     except FlowRegistryError as e:
         raise PublishRefused(("rollback_target_unverified",), str(e)) from e
-    report = validate(doc, prompts_root=prompts_root)
+    report = validate(doc, cat)
     if not report.ok:
         raise PublishRefused(("rollback_target_unverified",), ", ".join(sorted({i.code for i in report.issues})),
                              tuple(report.issues))

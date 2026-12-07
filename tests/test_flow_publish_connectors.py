@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -6,8 +7,8 @@ from console_fixtures import Env, example_graph
 from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import add, publish, roots
 from synapse.flow import store
-from synapse.flow.catalogue import DEFAULT
 from synapse.flow.store import PublishRefused
+from seeded import CATALOGUE
 
 TOOLS = "tools: [list_cards, request_freeze, recall_memory]"
 
@@ -54,9 +55,9 @@ def test_publish_without_an_export_registers_nothing(tmp_path, monkeypatch):
 def test_load_registry_accepts_unregistered_name(tmp_path, monkeypatch):
     monkeypatch.delenv("TOOLS_EXPORT", raising=False)
     root, prompts = roots(tmp_path)
-    add(root, prompts, listing("ghost_tool"), cat=DEFAULT)
+    add(root, prompts, listing("ghost_tool"), cat=replace(CATALOGUE, connectors=frozenset({"ghost_tool"})))
     publish(root, prompts, "v001")
-    assert store.load_registry(root, prompts_root=prompts).flows["lost_card_line"].versions["v001"].state == "active"
+    assert store.load_registry(root).flows["lost_card_line"].versions["v001"].state == "active"
 
 
 def check(env, name):

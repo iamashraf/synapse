@@ -14,6 +14,7 @@ from synapse.workers.base import NO_SUCH_AGENT_HEAD
 from synapse.workers.escalation_lines import ESCALATION, UNAVAILABLE
 from synapse.workers.knowledge import GeneralHelp
 from synapse.workers.lines import CONTINUE, REGULATED_OFFER, transfer_line
+from seeded import CATALOGUE
 
 QM = "What are your mortgage rates?"
 MORTGAGE = ok(psg("mortgage-fixed-rate#2", text="A 2 year fix up to 75% LTV is 4.49%.", document="Fixed Rate Mortgage"))
@@ -35,8 +36,8 @@ def general_line(tmp_path):
         v002 = root / "general_line" / "v002.yaml"
         text = v002.read_text()
         v002.unlink()
-        store.add_candidate("general_line", text, fmt="yaml", actor="tester", channel="shell", root=root)
-        store.publish("general_line", "v002", actor="tester", channel="shell", approval=None, reason="test", root=root)
+        store.add_candidate("general_line", text, fmt="yaml", actor="tester", channel="shell", root=root, cat=CATALOGUE)
+        store.publish("general_line", "v002", actor="tester", channel="shell", approval=None, reason="test", root=root, cat=CATALOGUE)
     flow_lines.bind("main", "general_line", "v002", number=None, label="Main line", exposure="public", approval=None,
                     actor="tester", channel="shell", root=root)
     return root

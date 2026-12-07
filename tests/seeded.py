@@ -1,0 +1,78 @@
+"""The seed agents as tests use them. tests/fixtures/seed is a copy of seed/studio/ (test_seeded keeps the two equal), and
+CATALOGUE is the flow catalogue a studio seeded from it serves, built here without running the lifecycle (test_seeded
+checks it against a real seeded store)."""
+import os
+from dataclasses import replace
+from functools import cache
+from pathlib import Path
+
+from synapse.flow.catalogue import Catalogue
+from synapse.studio.activeset import ActiveSet, Locked, builtin_activeset
+from synapse.studio.blocks.agent import AgentDef
+from synapse.studio.blocks.common import sha256_of
+from synapse.studio.seed import seed_bodies
+
+SEED = Path(__file__).parent / "fixtures" / "seed"
+
+
+@cache
+def activeset() -> ActiveSet:
+    agents = {}
+    for name, body in seed_bodies(SEED).items():
+        a = AgentDef.model_validate(body)
+        agents[name] = (Locked(name, "v001", sha256_of(a)), a)
+    return replace(builtin_activeset(), agents=agents)
+
+
+CATALOGUE: Catalogue = activeset().to_flow_catalogue()
+
+
+async def studio_catalogue(request, who) -> Catalogue:
+    """FlowsConfig.catalogue for a console with no studio service: the seeded catalogue."""
+    return CATALOGUE
+
+
+def without(*names: str) -> Catalogue:
+    """CATALOGUE as a studio serves it once `names` are no longer active."""
+    gone = frozenset(names)
+    return replace(CATALOGUE, agents=CATALOGUE.agents - gone,
+                   tools=tuple(replace(t, agents=t.agents - gone) for t in CATALOGUE.tools))
+
+
+_template: list[Path] = []
+
+
+def _seed_into(path: str) -> None:
+    from synapse.studio import bundle, seed
+    from synapse.studio.audit import StudioAudit
+    from synapse.studio.ops import Studio
+    from synapse.studio.service import make_validators
+    from synapse.studio.store import Store
+    from test_studio_api_foundation import Chain
+    store = Store(Path(path))
+    seed.seed(Studio(store, StudioAudit(Chain()), make_validators(store), lambda: frozenset(),
+                     lambda: bundle.store_activeset(store), owner_os_user=None), root=SEED)
+    store.close()
+
+
+def seeded_db(path: Path) -> Path:
+    """A studio store at `path` that the seed (tests/fixtures/seed) released into through the real ops. The seed runs once
+    per process, in a child process so no test's patches (a tightened risk table) reach it; each caller gets a copy."""
+    import sqlite3
+    import subprocess
+    import sys
+    import tempfile
+
+    if not _template:
+        t = Path(tempfile.mkdtemp(prefix="seeded_studio_")) / "studio.db"
+        here = Path(__file__).parent
+        subprocess.run([sys.executable, "-c", f"from seeded import _seed_into; _seed_into({str(t)!r})"], cwd=here,
+                       env={**os.environ, "PYTHONPATH": f"{here}{os.pathsep}{here.parent}"}, check=True, timeout=120)
+        _template.append(t)
+    src, dst = sqlite3.connect(_template[0]), sqlite3.connect(path)
+    try:
+        src.backup(dst)
+    finally:
+        src.close()
+        dst.close()
+    return path

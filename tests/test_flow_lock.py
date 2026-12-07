@@ -10,6 +10,7 @@ from flow_registry_fixtures import ACTOR, CHANNEL, EXAMPLE_V2, add, clock, publi
 from synapse.callstate.flowsnap import load, set_sha
 from synapse.flow import lines, store
 from synapse.flow.lock import LockTimeout, flow_lock
+from seeded import CATALOGUE
 
 
 def _texts(n):
@@ -18,8 +19,7 @@ def _texts(n):
 
 
 def _add(root, prompts, text):
-    store.add_candidate("lost_card_line", text, fmt="yaml", actor=ACTOR, channel=CHANNEL, now=clock, root=root,
-                        prompts_root=prompts)
+    store.add_candidate("lost_card_line", text, fmt="yaml", actor=ACTOR, channel=CHANNEL, now=clock, root=root, cat=CATALOGUE)
 
 
 def _bind(root, i):
@@ -44,7 +44,7 @@ def _seed(tmp_path):
 
 def _check(root, prompts, n_versions):
     store.verify_audit(root)  # raises on a broken chain
-    assert sorted(store.load_registry(root, prompts_root=prompts).flows["lost_card_line"].versions) == \
+    assert sorted(store.load_registry(root).flows["lost_card_line"].versions) == \
         [f"v{i:03d}" for i in range(1, n_versions + 1)]
 
 
@@ -76,7 +76,7 @@ def test_a_reload_waits_for_the_writer_and_sees_a_consistent_pair(tmp_path):
     publish(root, prompts, "v002")
     done = {}
     with flow_lock(root):
-        t = threading.Thread(target=lambda: done.update(snap=load(root, prompts)))
+        t = threading.Thread(target=lambda: done.update(snap=load(root)))
         t.start()
         time.sleep(0.4)
         assert t.is_alive()  # blocked behind the exclusive lock

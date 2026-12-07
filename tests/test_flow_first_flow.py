@@ -20,6 +20,7 @@ from synapse.workers.common import CallStateClient
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.knowledge import GeneralHelp, ProductsLoans
 from synapse.workers.lost_card import LostCard
+from seeded import CATALOGUE
 
 FLOWS = head_flows()
 AGENT_CLASSES = {"front_door": FrontDoor, "lost_card": LostCard}
@@ -69,7 +70,7 @@ def test_audit_chain_verifies():
 
 def test_gate_passes_on_committed_data():
     for version in ("v001", "v002"):
-        result = gate.run("lost_card_line", version, root=FLOWS)
+        result = gate.run("lost_card_line", version, CATALOGUE, root=FLOWS)
         assert result.ok, (version, result.issues)
         assert result.walk.edges == result.walk.edges_covered
 
@@ -91,7 +92,7 @@ def tool_names(cls) -> set[str]:
 def test_catalogue_tools_equal_agent_tools():
     doc = store.read("main_line", "v004", FLOWS)
     for agent, cls in AGENT_CLASSES.items():
-        in_catalogue = {t.name for t in DEFAULT.tools if agent in t.agents}
+        in_catalogue = {t.name for t in CATALOGUE.tools if agent in t.agents}
         granted = {t for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == agent for t in s.tools}
         assert tool_names(cls) == in_catalogue == granted | ({"open_dispute"} if agent == "lost_card" else set()), agent  # main_line grants no dispute
 
@@ -120,7 +121,7 @@ def test_every_catalogue_line_id_resolves_in_lines_module():
 
 def test_catalogue_call_actions_equal_policy():
     for agent in (specialists.FRONT_DOOR, *specialists.names()):
-        from_tools = frozenset().union(*(t.call_actions for t in DEFAULT.tools if agent in t.agents))
+        from_tools = frozenset().union(*(t.call_actions for t in CATALOGUE.tools if agent in t.agents))
         assert from_tools == specialists.allowed_actions(agent), agent
 
 
@@ -200,7 +201,7 @@ def test_v001_stays_servable_and_unchanged():
 def test_v005_lets_the_lost_card_step_order_a_replacement_after_the_freeze():
     from synapse.flow.validate import validate
     doc = loader.load_text((FLOWS / "lost_card_line" / "v005.yaml").read_text(), fmt="yaml")
-    assert validate(doc).ok
+    assert validate(doc, CATALOGUE).ok
     step = doc.steps["lost_card"]
     assert {"request_freeze", "order_replacement_card"} <= set(step.tools)
     assert doc.steps[step.on["confirm_order_replacement_card"]].action == "order_replacement_card"

@@ -26,6 +26,7 @@ from synapse.workers.flow_direct import DirectEngine
 from synapse.workers.flow_steps import LINES, Holding
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.lost_card import LostCard
+from seeded import CATALOGUE
 
 LONG = ("Your card has been blocked while we look into it, and I can also help you with other things on this call, "
         "such as checking your recent transactions or ordering a replacement card today.")
@@ -190,7 +191,7 @@ steps:
     on: {timeout: bye, max_turns: bye}
   bye: {type: end}
 """, fmt="yaml")
-assert validate(QUIET).ok
+assert validate(QUIET, CATALOGUE).ok
 
 
 class QuietClient:
@@ -685,7 +686,7 @@ steps:
     {"lines: {timeout: " + edge_line + "}" if edge_line else ""}
   bye: {{type: end{", line: " + end_line if end_line else ""}}}
 """, fmt="yaml")
-    assert validate(doc).ok
+    assert validate(doc, CATALOGUE).ok
     return doc
 
 

@@ -13,6 +13,8 @@ from synapse.studio.catalogue import CATALOGUE_SHA, IMPLS
 from synapse.studio.blocks.guardrail import GuardrailDef
 from synapse.studio.blocks.policy import Constraint, PolicyDef, PolicyScope
 from test_studio_agent import body
+from seeded import CATALOGUE
+from seeded import activeset as seeded_activeset
 
 
 def agent(**kw):
@@ -34,9 +36,9 @@ def locked(name, d):
 
 
 def full(**kw):
-    b = A.builtin_activeset()
+    b = seeded_activeset()
     a, g, p = agent(), guardrail(), policy()
-    return replace(b, agents={"card_replacement": (locked("card_replacement", a), a)},
+    return replace(b, agents={**b.agents, "card_replacement": (locked("card_replacement", a), a)},
                    guardrails={"g_one": (locked("g_one", g), g)}, policies={"p_one": (locked("p_one", p), p)},
                    tags=frozenset({"cards"}), **kw)
 
@@ -66,14 +68,14 @@ def test_every_shipped_flow_version_checks_the_same_in_the_studio_as_in_4b():
     reg = json.loads((root / "registry.json").read_text())["flows"]
     serving = {(n, v) for n, e in reg.items() for v, x in e["versions"].items() if x["state"] == "active"}
     serving |= {(x["flow"], x["version"]) for x in json.loads((root / "entrypoints.json").read_text())["lines"].values()}
-    check, aset = flow_check(PROMPTS_ROOT), A.builtin_activeset()
+    check, aset = flow_check(PROMPTS_ROOT), seeded_activeset()
     paths = sorted(root.glob("*/v*.yaml"))
     assert len(paths) >= 16 and len(serving) >= 9
     failing = {}
     for p in paths:
         doc = loader.load_text(p.read_text(), fmt="yaml")
         got = set(check(json.loads(loader.canonical(doc)), aset))
-        assert got == set(validate(doc, DEFAULT, prompts_root=PROMPTS_ROOT).issues), p
+        assert got == set(validate(doc, CATALOGUE).issues), p
         if got:
             failing[(p.parent.name, p.stem)] = {(i.code, i.message) for i in got}
     assert failing == {}
@@ -93,7 +95,7 @@ def test_flow_catalogue_state_changing_is_derived():
 def test_directory_has_every_block_name():
     d = full().directory()
     assert set(d.tools) == {i.id for i in IMPLS} and d.guardrails == {"g_one"} and d.policies == {"p_one"}
-    assert set(d.agents) == {"card_replacement"} and d.tags == {"cards"} and d.queues is None
+    assert set(d.agents) == {"card_replacement", *seeded_activeset().agents} and d.tags == {"cards"} and d.queues is None
 
 
 @pytest.mark.parametrize("kind", ["tools", "guardrails", "policies", "agents"])
@@ -121,7 +123,7 @@ def test_lock_includes_tools_guardrail_and_policies_of_the_agent():
 
 def test_lock_unknown_agent_refused():
     with pytest.raises(ValueError):
-        full().lock(["lost_card"])
+        full().lock(["nobody_here"])
 
 
 def test_freeze_card_runs_in_an_action_step_but_never_in_a_lookup():

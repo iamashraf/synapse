@@ -38,7 +38,7 @@ def flow_check(prompts_root: Path) -> bundle.FlowCheck:
             d = loader.load_text(json.dumps(doc), fmt="json")
         except (ValueError, TypeError):  # FlowFormatError, or a document json cannot write
             return ["flow_format"]
-        return list(validate(d, aset.to_flow_catalogue(), prompts_root=prompts_root).issues)
+        return list(validate(d, aset.to_flow_catalogue()).issues)
     return run
 
 
@@ -212,6 +212,12 @@ class StudioSnapshot:
         if found[0] == "test_only" and not test:
             raise lines.LineUnavailable(lines.UNAVAILABLE)
         return found[1]
+
+    def flow_catalogue(self):
+        """The current bundle's flow catalogue, for checking a flows/ line at call start; None with no bundle or under the
+        kill switch (as pin_named pins nothing then)."""
+        idx = self.index
+        return None if idx is None or self.kill else idx.bundle.activeset.to_flow_catalogue()
 
     def pin_named(self, names) -> dict[str, dict]:
         """For a flows/ line: each named agent the current bundle holds active, pinned as a studio flow's lock pins it. A name

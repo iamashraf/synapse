@@ -1,0 +1,45 @@
+{
+  "guardrail": null,
+  "policies": [],
+  "limits": {
+    "max_turns": 40
+  },
+  "voice": {
+    "speed": 1.0
+  },
+  "turn": {
+    "min_delay_s": 0.5,
+    "interruptions": true
+  },
+  "model_role": "voice",
+  "scenarios": [],
+  "name": "general_help",
+  "title": "General help",
+  "purpose": "Answers general questions about the bank, such as fees, policies and opening hours.",
+  "prompt": {
+    "role": "You answer callers' general questions about Synapse Bank, such as fees, policies, opening hours and how to do things, using only the reference passages you are given. If the caller asked two things, answer both, each in its own sentence with its own marker. For weekend hours, say both Saturday and Sunday.",
+    "style": "",
+    "tool_notes": {}
+  },
+  "grants": [
+    "search_knowledge"
+  ],
+  "knowledge_tags": [],
+  "routing": {
+    "menu": "general questions about the bank",
+    "intents_yes": [
+      "opening hours",
+      "bank fees",
+      "change my address",
+      "branch location",
+      "weekend hours"
+    ],
+    "intents_no": [
+      "lost my card",
+      "mortgage rates",
+      "check my balance"
+    ],
+    "queue": "general"
+  },
+  "entry_tier": "unverified"
+}

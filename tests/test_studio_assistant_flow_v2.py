@@ -13,7 +13,7 @@ from synapse.studio.assistant import tools
 from synapse.studio.assistant.staging import Staging
 from synapse.studio.assistant.tools import call_tool
 from synapse.studio.ops import Studio
-from synapse.studio.activeset import builtin_activeset
+from seeded import activeset as seeded_activeset  # the built-in tools and the seed agents
 from synapse.studio.audit import StudioAudit
 from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.store import Store
@@ -30,7 +30,7 @@ class Env:
         self.store, self.chain = Store(tmp_path / "s.db", clock=self.clock), Chain()
         self.assistant = AssistantStore(self.store, clock=self.clock)
         self.studio = Studio(self.store, StudioAudit(self.chain), service.make_validators(self.store), lambda: frozenset(),
-                             builtin_activeset, owner_os_user="user", clock=lambda: NOW)
+                             seeded_activeset, owner_os_user="user", clock=lambda: NOW)
         self.staging = Staging(self.studio, self.assistant, self.chain, roles={"alice": "admin"}.get,
                                checks=service.make_draft_checks(self.store))
 
@@ -60,7 +60,7 @@ def test_chat_stages_a_schema2_flow_while_the_engine_is_off(env):
 
 
 def test_submit_still_refuses_a_graph_only_flow_while_the_engine_is_off():
-    assert [i.code for i in service._flow(v2_body(), builtin_activeset())] == ["graph_engine_off"]
+    assert [i.code for i in service._flow(v2_body(), seeded_activeset())] == ["graph_engine_off"]
 
 
 def test_a_proposal_is_compile_checked_as_the_canvas_is(env, monkeypatch):
@@ -104,7 +104,7 @@ def test_the_catalogue_shows_a_schema2_example_that_passes_the_draft_check(env):
     flow = call_tool(env.ctx(), "catalogue.read", {}).data["flow"]
     ex = flow["example_v2"]
     assert ex["schema"] == 2 and ex["state"] and any(s.get("set") or s.get("when") for s in ex["steps"].values())
-    assert service.make_draft_checks(env.store)["flow"](json.loads(json.dumps(ex)), builtin_activeset()) == []
+    assert service.make_draft_checks(env.store)["flow"](json.loads(json.dumps(ex)), seeded_activeset()) == []
     p = env.staging.propose(env.ctx(), "flow", ex["flow"], None, ex)
     assert p.status == "staged" and p.diff["walk"]["issues"] == [] and p.diff["walk"]["edges"] == p.diff["walk"]["edges_covered"]
 
@@ -144,7 +144,7 @@ def test_a_call_target_is_checked_against_the_studio_and_flows_registry(env):
 def test_submit_and_flows_read_use_the_same_resolver(env):
     ghost = data()
     with_call(target="ghost_line", carry=())(ghost)
-    assert "call_unknown_flow" in codes(env.studio.validators["flow"](ghost, builtin_activeset()))
+    assert "call_unknown_flow" in codes(env.studio.validators["flow"](ghost, seeded_activeset()))
     env.store.create_draft("flow", NAME, ghost, actor="alice")
     assert [i["code"] for i in call_tool(env.ctx(), "flows.read", {"name": NAME}).data["issues"]] == ["call_unknown_flow"]
 
@@ -156,4 +156,4 @@ def test_a_studio_call_target_that_does_not_load_is_one_issue(env):
             return type("V", (), {"body": {"schema": 1, "bogus": True}})()
     d = data()
     with_call(target="kind_target", carry=())(d)
-    assert codes(flow_block.check(d, builtin_activeset(), flow_block.targets(Broken()))[1]) == ["call_target_damaged"]
+    assert codes(flow_block.check(d, seeded_activeset(), flow_block.targets(Broken()))[1]) == ["call_target_damaged"]

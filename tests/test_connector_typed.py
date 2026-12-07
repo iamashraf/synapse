@@ -117,7 +117,9 @@ def test_a_404_is_one_fetch_then_tool_unavailable_is_said_and_the_turn_stops(tmp
 
 @pytest.mark.parametrize("body", ["not json", json.dumps({"customer": {"tier": 3, "name": "x", "visits": 1}}),
                                   json.dumps({"customer": {"tier": "gold\x1b[2J", "name": "x", "visits": 1}}),
-                                  json.dumps({"customer": {"tier": "g" * 501, "name": "x", "visits": 1}})])
+                                  json.dumps({"customer": {"tier": "g" * 501, "name": "x", "visits": 1}}),
+                                  json.dumps({"customer": {"tier": {"card": 4111111111111111}, "name": "x", "visits": 1}}),
+                                  json.dumps({"customer": {"tier": "gold", "name": ["4111"], "visits": 1}})])
 def test_a_bad_shape_body_is_tool_unavailable_audited_bad_shape(tmp_path, monkeypatch, body):
     setup(tmp_path / "a", monkeypatch, ("200 OK", body))
     h = ask(tmp_path)
@@ -450,3 +452,25 @@ def test_a_call_to_a_tool_whose_connector_fails_the_checklist_fetches_nothing(tm
     out = run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"}))
     assert out == "That tool is not available." and w.hits == []
     assert [r["reason"] for r in audit_rows(tmp_path)][-2:] == ["tool_config_invalid", "tool_inactive"]
+
+
+@pytest.mark.parametrize("body", [{"customer": {"tier": "gold", "name": "Bea", "visits": 4111111111111111}},
+                                  {"customer": {"tier": "gold", "name": "Bea", "visits": 4111111111111111.0}}])
+def test_a_customer_data_number_field_is_masked_before_the_model(tmp_path, monkeypatch, body):
+    setup(tmp_path, monkeypatch, ("200 OK", json.dumps(body)), data_class="customer_data", min_tier="strong_verified",
+          result={"tier": {"path": "customer.tier", "type": "string"}, "visits": {"path": "customer.visits", "type": "number"}})
+    out = call_and_report(connector_tools.from_env(client=OPEN))
+    assert '"tier":"gold"' in out and "[number withheld]" in out and "4111" not in out
+
+
+def test_a_public_number_field_still_reaches_the_model(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch, ("200 OK", json.dumps({"customer": {"tier": "gold", "name": "Bea", "visits": 4111}})))
+    assert '"visits":4111' in call_and_report(connector_tools.from_env(client=OPEN))
+
+
+@pytest.mark.parametrize("body", [OK, json.dumps([{"card": 4111111111111111}]), json.dumps({"k": [1, 2]})])
+def test_a_customer_data_tool_with_no_declared_result_refuses_a_json_body(tmp_path, monkeypatch, body):
+    """Keys, nested objects and arrays reach the model only through declared, typed fields."""
+    setup(tmp_path, monkeypatch, ("200 OK", body), result={}, data_class="customer_data", min_tier="strong_verified")
+    out = call_and_report(connector_tools.from_env(client=OPEN))
+    assert out == lines.TOOL_UNAVAILABLE and audit_rows(tmp_path)[-1]["reason"] == "tool_bad_shape"

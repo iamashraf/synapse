@@ -194,7 +194,7 @@ class ConnectorRuntime:
         async def attempt(_budget: float) -> bytes:
             return await self._fetch(conn, path)
 
-        parse = (lambda b: shape(spec, b)) if spec.output else text_result
+        parse = (lambda b: shape(spec, b)) if spec.output else (lambda b: text_result(b, spec.data_class == "public"))
         out, cancelled = None, False
         try:
             async with _filler(context):
@@ -213,7 +213,9 @@ class ConnectorRuntime:
                 return safe_tool_result(mask_display(out.data))
             # strings only: mask_display withholds every bare number
             masked = out.data.model_copy(update={k: mask_display(v) for k, v in out.data if isinstance(v, str)})
-            return safe_tool_result(masked.model_dump_json())
+            # customer data: the whole JSON as well, so a number field (a card or account number) is withheld too
+            text = masked.model_dump_json()
+            return safe_tool_result(mask_display(text) if spec.data_class == "customer_data" else text)
         if out.status == "refused":
             return f"Refused: {REFUSED.get(out.reason, REFUSED['tool_denied'])}. Do not retry; explain to the caller."
         return self._unavailable(name, call_id, out.reason, context)

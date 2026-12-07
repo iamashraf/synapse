@@ -378,7 +378,7 @@ class Singleton:
     """K_SINGLETON on a dedicated connection, held for the process's life. `alive()` is readiness: False while the connection is
     down; it reconnects and takes the lock again, and raises SecondProcess when another process took it meanwhile."""
     def __init__(self, connect=connect):
-        self._connect, self._mu, self._conn = connect, threading.Lock(), None
+        self._connect, self._mu, self._conn, self._closed = connect, threading.Lock(), None, False
         self._take()
 
     def _take(self) -> None:
@@ -401,6 +401,8 @@ class Singleton:
 
     def alive(self) -> bool:
         with self._mu:
+            if self._closed:  # a closed store's late statement must not take the lock back (from its successor, or in a new schema)
+                return False
             try:
                 if self._conn is None or self._conn.closed:
                     self._take()
@@ -415,6 +417,7 @@ class Singleton:
 
     def close(self) -> None:
         with self._mu:
+            self._closed = True
             if self._conn is not None:
                 self._conn.close()
                 self._conn = None

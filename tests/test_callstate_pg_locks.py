@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -74,6 +75,17 @@ def test_readiness_follows_the_singleton_connection(tmp_path):
         assert "SecondProcess" in r.stderr  # held again
     finally:
         admin.close()
+
+
+def test_a_closed_store_never_takes_k_singleton_again(tmp_path):
+    """Its late statements (a thread still running, the old store after a take-over) fail; they never re-take the lock."""
+    store = Store("unused")
+    store.close()
+    with pytest.raises(psycopg.OperationalError, match="K_SINGLETON not held"):
+        store.conn.execute("SELECT 1")
+    assert not store.ready()
+    r = py("from synapse.callstate.store import Store\nStore('unused')")
+    assert r.returncode == 0, r.stderr  # free for the next owner
 
 
 def test_a_route_answers_503_within_the_lock_timeout_and_then_recovers(tmp_path):

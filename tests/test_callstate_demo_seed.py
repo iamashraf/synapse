@@ -576,3 +576,22 @@ def test_grant_seed_consent_adds_each_enrolled_caller_once_under_the_write_lock(
     with statedb.open_db(db) as c:
         rows = c.execute("SELECT customer_id, call_id FROM voice_consent ORDER BY customer_id").fetchall()
     assert [tuple(r) for r in rows] == [("C2001", "seed"), ("C2003", "seed")]
+
+
+def test_wipe_store_drops_every_table_and_counts_read_through_the_tools_connection(tmp_path, monkeypatch):
+    from synapse.callstate import pgconn
+    from synapse.callstate.demo_seed import demo_counts, wipe_store
+    monkeypatch.delenv("STORE_BACKEND", raising=False)
+    db = str(tmp_path / "state.db")
+    c = pgconn.tool_conn(db)
+    c.execute("CREATE TABLE cards(id TEXT, customer_id TEXT, last4 TEXT, kind TEXT, status TEXT)")
+    c.execute("CREATE TABLE card_orders(order_id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id TEXT)")
+    c.execute("INSERT INTO cards VALUES('c','C2001','1111','debit','active')")
+    c.close()
+    assert demo_counts(db) == {"cards": [("C2001", "active", 1)], "card_orders": []}
+    with pytest.raises(ValueError):
+        wipe_store(db, env={})
+    wipe_store(db, env={"SYNAPSE_DEMO_SEED": "1"})
+    c = pgconn.tool_conn(db)
+    assert pgconn.tables(c) - {"sqlite_sequence"} == set()
+    c.close()

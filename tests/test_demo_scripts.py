@@ -24,7 +24,7 @@ def demo_root(tmp_path, wavs=True, key=True, store=True) -> Path:
     """A repo copy holding the two scripts, a model file, the WAVs and the demo secrets in their stack layout."""
     root = tmp_path / "repo"
     (root / "scripts").mkdir(parents=True)
-    for s in ("demo_voice_enrol.sh", "demo_reseed.sh"):
+    for s in ("demo_voice_enrol.sh", "demo_reseed.sh", "demo_store.sh"):
         shutil.copy(ROOT / "scripts" / s, root / "scripts" / s)
     (root / "models").mkdir()
     (root / "models" / "wespeaker-resnet34-lm.onnx").write_bytes(b"m")
@@ -54,7 +54,7 @@ def env_with_fakes(tmp_path, out="re-enrolled", rc=0, ps="", **extra) -> dict:
     fake(b, "podman", f'''echo "podman $*" >> "{log}"
 [ "$1" = ps ] && {{ [ "${{PS_RC:-0}}" = 0 ] || exit "$PS_RC"; printf '%s\\n' $PS_NAMES; exit 0; }}
 for a in "$@"; do case "$a" in *"/backup/state-backup-"*) n="${{a#*/backup/}}"; n="${{n%%.db*}}.db"; : > "$BACKUP_DIR/$n" ;; esac; done
-case "$*" in *synapse-reseed-*) exit 0 ;; esac
+case "$*" in *synapse-reseed-*|*synapse-wipe-*) exit 0 ;; esac
 printf '%s\\n' "$FAKE_OUT"; exit "$FAKE_RC"
 ''')
     fake(b, "openssl", f'echo "openssl $*" >> "{log}"; echo {KEY}\n')
@@ -371,7 +371,8 @@ def test_check_after_an_erasure_prints_fail_instead_of_crashing(tmp_path):
 def wipe_root(tmp_path) -> Path:
     root = tmp_path / "repo"
     (root / "scripts").mkdir(parents=True)
-    shutil.copy(ROOT / "scripts" / "demo_wipe.sh", root / "scripts" / "demo_wipe.sh")
+    for s in ("demo_wipe.sh", "demo_store.sh"):
+        shutil.copy(ROOT / "scripts" / s, root / "scripts" / s)
     mem = root / "results" / "stack" / "memory"
     (mem / "mem0").mkdir(parents=True)
     for f in ("memory.db", "audit.jsonl", "mem0/x"):
@@ -417,3 +418,80 @@ def test_the_demo_caller_defaults_to_am_echo_never_an_agent_voice(path, pattern)
     m = re.search(pattern, (ROOT / path).read_text())
     voice = next(g for g in m.groups() if g)
     assert voice == "am_echo" and voice not in fixed_audio.VOICES  # C2001 is enrolled from am_echo; an agent's voice would confuse the speakers
+
+
+# --- STORE_BACKEND=postgres ---
+
+PG_PS = "synapse-callstate-postgres-1 synapse-langfuse-tls-1"
+PG_PASSWORD = "pg-stand-in-value"  # mounted, never read or passed
+
+
+def pg_files(root, tmp_path, dump_rc=0):
+    (root / ".secrets" / "callstate").mkdir(parents=True)
+    (root / ".secrets" / "callstate" / "pg_password").write_text(PG_PASSWORD)
+    (root / ".pki" / "live" / "callstate-client").mkdir(parents=True)
+    fake(root / "scripts", "callstate_pg.sh", f'echo "pg $*" >> "{tmp_path}/calls.log"; exit {dump_rc}\n')
+
+
+def assert_pg_wiring(run, root):
+    assert "--network synapse_csdb " in run and "--network none" not in run and "synapse_callstate_state" not in run
+    for e in ("STORE_BACKEND=postgres", "CALLSTATE_PG_HOST=db.callstate", "CALLSTATE_PG_DBNAME=callstate", "CALLSTATE_PG_USER=callstate",
+              "CALLSTATE_PG_PASSWORD_FILE=/run/secrets/callstate_pg_password", "CALLSTATE_PG_SSLMODE=verify-full"):
+        assert f"-e {e} " in run
+    assert f"-v {root}/.secrets/callstate/pg_password:/run/secrets/callstate_pg_password:ro " in run
+    assert f"-v {root}/.pki/live/callstate-client:/run/synapse/tls/client:ro " in run
+    assert PG_PASSWORD not in run
+
+
+def test_reseed_on_postgres_dumps_first_writes_through_the_server_and_restarts_callstate(tmp_path):
+    root = demo_root(tmp_path)
+    stub_scripts(root, tmp_path)
+    pg_files(root, tmp_path)
+    r = reseed(root, env_with_fakes(tmp_path, ps=PG_PS), STORE_BACKEND="postgres")
+    assert r.returncode == 0, r.stderr
+    log = calls(tmp_path)
+    dump = next(i for i, c in enumerate(log) if c.startswith("pg dump "))
+    runs = [c for c in log if c.startswith("podman run")]
+    assert [c.split("synapse-reseed-")[1].split("-")[0] for c in runs] == ["oneshot", "consent", "verify"]
+    assert dump < log.index(runs[0])
+    for c in runs:
+        assert_pg_wiring(c, root)
+    assert runs[2].endswith("python -m synapse.callstate demo-counts")
+    # stack.sh does not layer the Postgres overlay: its recreate would put call-state back on SQLite
+    assert not [c for c in log if c.startswith("stack")] and "podman restart synapse-callstate-1" in log
+
+
+@pytest.mark.parametrize("backend,ps", [("sqlite", PG_PS), ("postgres", "synapse-callstate-1")])
+def test_a_backend_the_running_stack_does_not_use_changes_nothing(tmp_path, backend, ps):
+    root = demo_root(tmp_path)
+    stub_scripts(root, tmp_path)
+    pg_files(root, tmp_path)
+    before = snapshot(root)
+    refused_before_any_change(root, tmp_path, reseed(root, env_with_fakes(tmp_path, ps=ps), STORE_BACKEND=backend), before)
+    w = wipe_root(tmp_path / "w")
+    pg_files(w, tmp_path)
+    r = wipe(w, env_with_fakes(tmp_path, ps=ps.replace("synapse-callstate-1", "x")), DEMO_WIPE_CONFIRM="1",
+             STORE_BACKEND=backend if backend == "sqlite" else "postgres")
+    assert r.returncode == 1 and "nothing was changed" in r.stderr
+    assert (w / "results" / "stack" / "memory" / "memory.db").exists()
+
+
+def test_wipe_on_postgres_runs_beside_its_server_dumps_first_and_drops_through_the_store(tmp_path):
+    root = wipe_root(tmp_path)
+    pg_files(root, tmp_path)
+    r = wipe(root, env_with_fakes(tmp_path, ps=PG_PS), DEMO_WIPE_CONFIRM="1", STORE_BACKEND="postgres")
+    assert r.returncode == 0, r.stderr
+    log = calls(tmp_path)
+    [run] = [c for c in log if c.startswith("podman run")]
+    assert log.index(next(c for c in log if c.startswith("pg dump "))) < log.index(run)
+    assert_pg_wiring(run, root)
+    assert "-e SYNAPSE_DEMO_SEED=1 " in run and run.endswith("python -m synapse.callstate wipe-store")
+    assert not (root / "results" / "stack" / "memory" / "memory.db").exists()
+
+
+def test_wipe_on_postgres_stops_at_a_failed_dump(tmp_path):
+    root = wipe_root(tmp_path)
+    pg_files(root, tmp_path, dump_rc=1)
+    r = wipe(root, env_with_fakes(tmp_path, ps=PG_PS), DEMO_WIPE_CONFIRM="1", STORE_BACKEND="postgres")
+    assert r.returncode != 0 and not [c for c in calls(tmp_path) if c.startswith("podman run")]
+    assert (root / "results" / "stack" / "memory" / "memory.db").exists()

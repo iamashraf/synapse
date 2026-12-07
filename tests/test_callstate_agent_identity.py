@@ -41,6 +41,16 @@ W = "agent"  # the worker's one certificate; the agent it acts as is the X-Synap
     (W, "front_door", "call.caller_joined", "lost_card", None, None, True),
     (W, "front_door", "call.transcript_write", "lost_card", None, None, False),
     (W, "front_door", "call.voice_verify", "lost_card", None, None, False),
+    # fail-safe routes (a person, a lock, a hang-up) also take the start claim and the pending agent: nothing strands the call
+    (W, "front_door", "escalation.raise", "lost_card", None, None, True),   # ResumeFailed: the record was never read
+    (W, "front_door", "escalation.read", "lost_card", None, None, True),
+    (W, "front_door", "call.guard_flag", "lost_card", None, None, True),
+    (W, "front_door", "call.closed", "lost_card", None, None, True),
+    (W, "products_loans", "escalation.raise", "lost_card", "products_loans", None, True),  # a fault in the swap window
+    (W, "products_loans", "call.guard_flag", "lost_card", "products_loans", None, True),
+    (W, "products_loans", "call.closed", "lost_card", "products_loans", None, True),
+    (W, "general_help", "escalation.raise", "lost_card", "products_loans", None, False),  # any other claim still refused
+    (W, None, "call.closed", "lost_card", None, None, False),
 ])
 def test_matrix(peer, claim, action, active, pending, incoming, ok):
     assert (ai.mismatch(peer, claim, action, active, pending, incoming=incoming) is None) is ok
@@ -263,10 +273,44 @@ def test_chat_inbound_secret_is_not_given_to_a_non_active_agent(stack):
 
 def test_pending_target_is_limited_to_what_the_swap_window_needs():
     for action in ("call.dob_verify", "call.forget_me", "call.voice_enrol", "call.voice_verify", "call.reset_verification",
-                   "call.forget_voiceprint", "call.chat_verify_start", "call.chat_verify_code", "call.guard_flag", "call.chat_expect"):
+                   "call.forget_voiceprint", "call.chat_verify_start", "call.chat_verify_code", "call.chat_expect", "call.handoff",
+                   "bank.list_cards", "tool.connector_call"):
         assert ai.mismatch(W, "lost_card", action, "front_door", "lost_card") == "front_door", action
-    for action in ("call.read_record", "call.transcript_write", "call.flow_turn", "call.chat_ack"):
+    for action in ("call.read_record", "call.transcript_write", "call.flow_turn", "call.chat_ack",
+                   "call.guard_flag", "call.closed", "escalation.read", "escalation.raise"):
         assert ai.mismatch(W, "lost_card", action, "front_door", "lost_card") is None, action
+
+
+def fail_safe(w, call, label):
+    """The guard lock, the person read and raise, and the hang-up report, each claiming `label`: the identity refusals."""
+    cid, h = call["call_id"], as_(call, label)
+    rs = [w.post(f"/calls/{cid}/guard_flag", json={"kind": "other"}, headers=h),
+          w.get(f"/calls/{cid}/directives", params={"after": 0, "wait": 0}, headers=h),
+          w.post(f"/calls/{cid}/escalate", json={"trigger": "ai_flag", "reason": "cannot_help"}, headers=h),
+          w.post(f"/calls/{cid}/closed", json={}, headers=h)]
+    return [r.status_code for r in rs if r.status_code == 403 and r.json() == {"detail": "identity not allowed"}]
+
+
+def test_a_start_claim_still_reaches_a_person_on_a_call_whose_agent_is_another(stack, monkeypatch):
+    """Holding, ResumeFailed and escalate_without_session run before (or without) a record read: the claim is front_door."""
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    w, sw, call, chain, _ = stack("strict")
+    assert hand_to_lost_card(w, call).status_code == 200
+    assert act(w, call, "front_door") == 403  # the start claim still cannot act
+    r = w.post(f"/calls/{call['call_id']}/escalate", json={"trigger": "ai_flag", "reason": "cannot_help"}, headers=as_(call, "front_door"))
+    assert r.status_code == 200 and r.json()["eid"], r.text
+    assert fail_safe(w, call, "front_door") == []
+
+
+def test_the_swap_window_keeps_the_guard_lock_the_hang_up_and_a_person(stack, monkeypatch):
+    """The incoming agent's on_enter moves the shared clients' claim before `joined`: the fail-safe routes still land."""
+    monkeypatch.setenv("ESCALATION_HUMANS", "1")
+    w, sw, call, chain, _ = stack("strict")
+    cid = call["call_id"]
+    assert w.post(f"/calls/{cid}/handoff", json={"to": "lost_card"}, headers=as_(call, "front_door")).status_code == 200
+    assert act(w, call, "lost_card") == 403  # the pending agent cannot act early
+    assert fail_safe(w, call, "lost_card") == []
+    assert fail_safe(w, call, "products_loans") == [403, 403, 403, 403]
 
 
 def test_repeated_mismatches_fold(stack):

@@ -11,7 +11,10 @@ What a worker request may claim, by action (anything from another peer is left t
 - every other worker route (state, flow, transcript, verification, end, ...): the active agent, or the agent a handoff
   is pending for (its on_enter retargets the clients before it sends `joined`, and the session's own posts follow).
 - PRE_SESSION routes also take front_door: a resumed or re-dispatched worker builds its clients as front_door and
-  only on_enter's set_agent moves them to the stored active agent, after it has read the record and reported the caller.
+  moves them to the record's active agent once it has read the record.
+- FAIL_SAFE routes take the active agent, the pending one and front_door: they only lock the call, report its end, or hand
+  it to a person, so a worker that never read the record (ResumeFailed) or is mid-swap still reaches a person. The
+  escalation names the server-held active agent, never the claim.
 """
 import os
 
@@ -26,6 +29,7 @@ PRE_SESSION = frozenset({"call.read_state", "call.read_record", "call.flow_read"
 PENDING_OK = frozenset({"call.read_state", "call.read_record", "call.flow_read", "call.flow_graph_read", "call.flow_event",
                         "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.transcript_live",
                         "call.summary_write", "call.chat_read", "call.chat_ack"})
+FAIL_SAFE = frozenset({"call.guard_flag", "call.closed", "escalation.raise", "escalation.read"})
 REDACTED = "call.chat_read"  # returns the caller's typed secret text: another agent than the active one gets the placeholder only
 
 
@@ -47,8 +51,8 @@ def mismatch(peer: str | None, claim: str | None, action: str, active: str, pend
     elif action in ("call.handoff", "tool.connector_call", "tool.connector_result") or action.startswith("bank."):
         want = {active}
     else:
-        want = {active, pending if action in PENDING_OK else None}
-        if action in PRE_SESSION:
+        want = {active, pending if action in PENDING_OK | FAIL_SAFE else None}
+        if action in PRE_SESSION | FAIL_SAFE:
             want.add(FRONT_DOOR)
     want.discard(None)
     if claim and claim in want:

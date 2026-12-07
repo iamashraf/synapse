@@ -126,3 +126,26 @@ def test_a_studio_agent_gets_no_connector_tool_even_on_a_step_that_lists_it(tmp_
     agent = Agent(step=_lost_step(TOOL))
     asyncio.run(agent._offer_connector_tools("c1"))
     assert TOOL not in {t.id for t in agent.tools}
+
+
+def test_a_gate_whose_change_does_not_commit_frees_its_grant_and_probe_slot(tmp_path, monkeypatch):
+    """review-merged item 4: the breaker's grant (and a half-open probe slot) is taken inside mutate; a commit that fails
+    answers 503, the worker never reports, so the slot must be freed at once, not after open_for."""
+    import sqlite3
+    import psycopg
+    h = on_flow(tmp_path, monkeypatch)
+    br, key = h.app.state.breaker, "connector:crm"
+    from synapse.callstate.breaker import _Key
+    br._keys[key] = _Key(opened_at=br.clock() - br.open_for - 1)  # half open: the next gate is the probe
+    real = h.app.state.store.save_call
+
+    def failing(*a, **k):
+        raise sqlite3.OperationalError("disk gone") if h.app.state.store.backend == "sqlite" else psycopg.OperationalError("gone")
+    monkeypatch.setattr(h.app.state.store, "save_call", failing)
+    import httpx
+    import pytest
+    with pytest.raises(httpx.HTTPStatusError, match="503"):
+        gate(h)
+    assert br._keys[key].probe is None and not br._grants
+    monkeypatch.setattr(h.app.state.store, "save_call", real)
+    assert gate(h) == {"ok": True} and br._keys[key].probe is not None  # the slot was free for the next gate

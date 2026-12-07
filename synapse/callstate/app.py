@@ -15,7 +15,7 @@ import signal
 import sqlite3
 import threading
 import time
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -44,6 +44,7 @@ from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.bodylimit import BodyLimit
 from synapse.callstate.actions import read_actions
 from synapse.callstate.breaker import Breaker
+from synapse.callstate import graphexec, graphhost
 from synapse.callstate.explain import read_call_explain
 from synapse.callstate.refusals import read_call_refusals, read_refusals
 from synapse.callstate.health_calls import read_call_health
@@ -1067,6 +1068,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return await call_next(request)
 
     store = Store(state_db or os.environ.get("STATE_DB", "results/state.db"))
+    flow_exec = os.environ.get("FLOW_EXEC")
+    if flow_exec == "graph" and store.backend != "postgres":
+        store.close()
+        raise RuntimeError("FLOW_EXEC=graph needs STORE_BACKEND=postgres: the graph engine keeps its checkpoints in the "
+                           "store's own transaction, and SQLite has no saver that can join it")
+    # the graph engine: one compiled graph per (flow, sha256), shared by every call; None while FLOW_EXEC is not graph
+    graphs = app.state.graphs = graphhost.GraphCache(hosted=True) if flow_exec == "graph" else None
     lock = store._tx  # one RLock for the one shared connection: writes that take only store.tx() (signals, interventions) serialise with the routes too
     bank = store.conn
     with store.migrating():  # Postgres: one startup at a time across processes (K_MIGRATE); each step is its own K_WRITE transaction
@@ -1239,6 +1247,44 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             else:
                 audit(c, "flow", "refused", "stored flow failed verification")
                 c["flow"] = None  # no flow: every action is refused
+    if graphs is not None:  # compile every published flow and every flow a live call is pinned to, before the first move
+        pinned = [(flowstate.doc_of(c["flow"]), c["flow"]["sha256"]) for c in calls.values()
+                  if c.get("flow") is not None and c["flow"].get("exec") == "graph"]
+        published = [(d, sha) for _, sha, d in (flows.snapshot.active.values() if flows.snapshot else ())]
+        for refused in graphs.warm_all([*published, *pinned]):
+            log.error("flow graph not compiled at boot: %s", refused.reason)
+
+    def graph_host(call_id):
+        return graphexec.Host(call_id, graphexec.PgBinder(store.conn), graphs, flows.active)
+
+    def hosting(call_id):
+        """The graph engine's context for one transaction of one call; nothing while FLOW_EXEC is not graph."""
+        return graphexec.hosting(graph_host(call_id)) if graphs is not None else nullcontext(None)
+
+    def delta_rows(call, host):
+        """One `call.delta` event row per graph node run (and per thread start or rebuild), in the move's transaction."""
+        at = iso_z(time.time())
+        return [{"call_id": call["id"], "trace_id": call.get("trace_id"), "at": at, "kind": "call.delta", "data": r}
+                for r in (host.rows if host is not None else ())]
+
+    def emit_node_spans(call_id, host):
+        for attrs in (host.spans if host is not None else ()):
+            emit_span("flow.node", attrs, call_id)
+
+    def graph_fault(call, fault):
+        """A graph move failed and its whole transaction rolled back: the call goes to a person (errors never end a call).
+        The escalation is the one the worker raises for a fault (trigger ai_flag, reason cannot_help); without the
+        humans engine the worker's own fault handoff takes the 503."""
+        log.error("call %s: flow graph fault: %s", call["id"], fault.reason)
+        audit(call, "flow", "refused", "graph_failed")
+        if (eng := getattr(app.state, "escalation", None)) is not None:
+            try:
+                m = eng.trigger(call["id"], call["record"].active, "ai_flag", "cannot_help", kind=escalation_kind(call["id"]),
+                                admit=lambda: limiter.admit_escalation(call["id"], clock()) is None)
+                if m.eid is None:
+                    capped_row(call["id"])
+            except Exception as e:
+                log.error("call %s: the fault escalation failed: %s", call["id"], type(e).__name__)
 
     def flow_audit(call, quiet=False):
         """Where a move is audited. `quiet`: the move belongs to an action, whose own row says where it went."""
@@ -1737,10 +1783,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 before = resolve_suspect(call_id, before)
             if (auth := (WORKER_AUTH.get() or {}).get(call_id)) is not None:
                 still_worker(before, auth)  # before any change: a fenced worker's request changes nothing
-            work, deferred, refusal = copy.deepcopy(before), [], None
+            work, deferred, refusal, fault = copy.deepcopy(before), [], None, None
             moved.clear()
             try:
-                with store.tx():
+                with store.tx(), hosting(call_id) as host:
                     ver = store.claim(call_id, vers[call_id])  # first: a stale cache stops here, before the handler runs
                     try:
                         yield work
@@ -1751,10 +1797,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         wall = time.time()
                         store.add_events([{"call_id": call_id, "trace_id": work.get("trace_id"), "at": iso_z(wall),
                                            "kind": k, "data": {"channel": work.get("channel", "voice"), **d}, **({"replaces": "seq"} if k == "call.transcript_update" else {})}
-                                          for k, d in new_events(before, work)])
+                                          for k, d in new_events(before, work)] + delta_rows(work, host))
                         store.save_call(work, ver)
                         if work["state"] == "ended" and before["state"] != "ended":
                             store.drop_partials(call_id)  # a live line with no final yet is gone with the call
+            except graphexec.GraphFault as e:  # the transaction rolled back, graph writes and all: nothing of the move stays
+                fault = e
             except StaleCall:
                 log.error("call %s: its row changed outside this process's cache (another writer?): refused", call_id)
                 set_outcome("refused", "state unavailable")
@@ -1770,8 +1818,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             finally:
                 rows, deferred = deferred, None
                 moved.clear()  # a step no row took must not ride on the next outside row
+            if fault is not None:
+                graph_fault(before, fault)
+                raise HTTPException(503, "flow fault")
             calls[call_id], vers[call_id] = work, ver
             write_rows(rows)
+            emit_node_spans(call_id, host)
             if refusal:
                 raise refusal
 
@@ -1929,6 +1981,11 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             flow = flowstate.new(resolved, clock(), time.time())
             if not flowstate.verified(flow):  # the pin is checked again, whatever the snapshot says
                 raise LineUnavailable("flow does not validate")
+            # the engine is pinned for the life of the call; a graph-only flow never runs without its state
+            engine = graphhost.engine_for(resolved.doc, flow_exec)
+        except graphhost.HostRefused:
+            audit({"id": None, "customer_id": None}, "flow", "refused", "line unavailable")
+            raise HTTPException(503, "line unavailable") from None
         except LineUnavailable:
             audit({"id": None, "customer_id": None}, "flow", "refused", "line unavailable")
             raise HTTPException(503, "line unavailable") from None
@@ -1947,13 +2004,20 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "client": client, "created_at": time.time(),
                 "channel": body.channel if body else "voice", "chat_consumed": 0, "chat_ok": clock(),  # a chat's idle clock starts when it opens
                 "transcript": [], "trace_id": trace_id, "trace_span": trace_span, "ended_reason": None, "ended_at": None}  # the last two are memory only
+        host = None
         try:  # save first: a crash after the dispatch must not leave a worker for a call nobody stored
-            with lock, store.tx():
+            with lock, store.tx(), hosting(cid) as host:
+                if engine == "graph":  # the call's first thread runs to the start step's wait, in this same transaction
+                    graphexec.start(flow, clock(), time.time(), lambda outcome, reason: None)  # the trace and the delta rows say it
                 store.add_events([{"call_id": cid, "trace_id": call["trace_id"], "at": iso_z(call["created_at"]),
                                    "kind": "call.started", "data": {"channel": call["channel"], "line": flow["line"], "flow": flow["name"],
-                                                                     "version": flow["version"]}}])
+                                                                     "version": flow["version"]}}] + delta_rows(call, host))
                 store.save_call(call)  # no version: a new row
                 vers[cid] = 0
+        except graphexec.GraphFault as e:  # nothing was stored: no call to hand over, the line refuses this start
+            log.error("call %s: the flow graph could not start: %s", cid, e.reason)
+            audit({"id": None, "customer_id": None}, "flow", "refused", "line unavailable")
+            raise HTTPException(503, "line unavailable") from None
         except DB_ERRORS as e:
             if isinstance(e, pgconn.CommitUnknown):  # the row may exist: remove it if the database is back, else the reaper ends it
                 try:
@@ -2929,6 +2993,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         subject = worker_subject(request, call_id, authorization, action)
         customer = get_call(call_id)["customer_id"]
         ref = tool_ref(body.tool)
+        taken = []  # the breaker key whose grant (or probe slot) this gate took: freed when the change does not commit
+        try:
+            return connector_gate(call_id, body, request, subject, action, customer, ref, x_caller_sid, taken)
+        except HTTPException as e:
+            if taken and e.status_code >= 500:  # the worker gets no grant and never reports: release the slot now
+                breaker.record(taken[0], call_id, False, cancelled=True, req=body.req)
+            raise
+
+    def connector_gate(call_id, body, request, subject, action, customer, ref, x_caller_sid, taken):
         with recorded(request, subject, action, call_id, customer, ref) as armed, mutate(call_id) as call:
             check_caller(call, x_caller_sid, chat_ok=True)
             identity_gate(request, subject, action, call_id, call)
@@ -2962,6 +3035,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if slot is None:  # not counted: an open breaker's refusal is not a fetch outcome
                 audit(call, action, "refused", "breaker open")
                 raise HTTPException(403, "breaker open")
+            if key:
+                taken.append(key)
             if slot == "probe":
                 audit(call, "tool.breaker", "changed", "breaker half open")
             call["connector_calls"] = call.get("connector_calls", 0) + 1

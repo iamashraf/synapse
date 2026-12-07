@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from synapse.flow import lines, store
+from synapse.flow import lines, loader, store
 from synapse.flow.lock import TIMEOUT, LockTimeout, flow_lock
 from synapse.flow.lines import LineUnavailable, Resolved
 from synapse.prompts.registry import PROMPTS_ROOT
@@ -28,6 +28,7 @@ class Snapshot:
     default: str
     lines: dict[str, tuple[str, Resolved]]  # line id -> (exposure, its pinned version, validated)
     numbers: dict[str, str] = field(default_factory=dict)  # dialed number -> line id, public lines only
+    active: dict[str, tuple[str, str, object]] = field(default_factory=dict)  # flow -> (version, sha256, doc): call targets
 
 
 def load(root: Path, prompts_root: Path = PROMPTS_ROOT) -> Snapshot | None:
@@ -36,11 +37,17 @@ def load(root: Path, prompts_root: Path = PROMPTS_ROOT) -> Snapshot | None:
     try:
         with flow_lock(root, shared=True):
             head = store.verify_audit(root)
-            store.load_registry(root, prompts_root=prompts_root)  # hash-checks every version, re-validates every active one
+            reg = store.load_registry(root, prompts_root=prompts_root)  # hash-checks every version, re-validates every active one
             ep = lines._read_entrypoints(root)
             found = {k: (v.exposure, lines.resolve_line(k, test=True, root=root, prompts_root=prompts_root))
                      for k, v in ep.lines.items()}
-            return Snapshot(head, ep.default, found, {lines.norm(v.number): k for k, v in ep.lines.items() if v.number and v.exposure == "public"})
+            active = {}
+            for flow, entry in reg.flows.items():
+                if (ver := store._active(entry)) is not None:
+                    doc = store._read_checked(root, flow, ver, entry.versions[ver])[0]
+                    active[flow] = (ver, loader.sha256(doc), doc)
+            return Snapshot(head, ep.default, found, {lines.norm(v.number): k for k, v in ep.lines.items() if v.number and v.exposure == "public"},
+                            active)
     except Exception as e:  # any fault in the files means "not verified"; the log says which
         log.warning("flows/ not verified: %s: %s", type(e).__name__, str(e)[:200])
         return None
@@ -147,6 +154,11 @@ class Flows:
         """The public line a dialed number belongs to, from memory; None for unknown, unbound and test-only alike."""
         snap = self.snapshot
         return snap.numbers.get(lines.norm(number)) if snap else None
+
+    def active(self, flow: str):
+        """(version, sha256, doc) of the flow's active version in the verified set, or None: a call step's target."""
+        snap = self.snapshot
+        return snap.active.get(flow) if snap else None
 
     def resolve(self, line_id: str | None, test: bool) -> Resolved:
         """The same answer as lines.resolve_line, from memory. One message for unknown, unbound and test-only."""

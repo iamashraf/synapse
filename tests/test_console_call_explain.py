@@ -399,3 +399,19 @@ def test_staff_review_decisions_carry_the_code_and_a_masked_note(tmp_path):
         {"at": "2026-12-01T10:00:41Z", "tool": "open_dispute", "outcome": "rejected", "reason": "made_up"}]
     got = get(env)["reviews"]
     assert len(got) == 1 and got[0]["reason"] == "not_eligible" and CARD not in got[0]["note"] and "extra" not in got[0]
+
+
+def test_a_graph_call_turn_with_no_pinned_decision_takes_the_prompt_from_the_graph_node_row(tmp_path):
+    """A front-door turn of a graph call writes no decision row with a pin: the agent node row's prompt names the version."""
+    rows = [{"at": "2026-12-01T10:00:01Z", "thread": CALL, "flow": "graph_line", "version": "v001", "node": "__init__", "step": "front",
+             "by": {"kind": "call-state"}, "delta": {}, "state": {}},
+            {"at": "2026-12-01T10:00:02Z", "thread": CALL, "flow": "graph_line", "version": "v001", "node": "front__enter", "step": "front",
+             "agent": "front_door", "prompt": {"prompt_id": "front_door", "prompt_version": "v007", "prompt_sha256": "a" * 64},
+             "by": {"kind": "call-state"}, "delta": {}, "state": {}}]
+    env = env_with(tmp_path, decisions=[DECISIONS[2]])
+    env.cs.explain_map[CALL] = {"items": [DECISIONS[2]], "truncated": False, "graph": rows}
+    turns = get(env)["turns"]
+    assert [(t["seq"], t["prompt"]["agent"], t["prompt"]["version"], t["prompt"]["flow"]) for t in turns] == [
+        (1, "front_door", "v007", "graph_line@v001"), (3, "front_door", "v007", "graph_line@v001")]
+    env.cs.explain_map[CALL] = {"items": DECISIONS, "truncated": False, "graph": rows}  # a pinned decision row still wins
+    assert get(env)["turns"][0]["prompt"]["version"] == "v006"

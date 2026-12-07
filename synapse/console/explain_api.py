@@ -256,6 +256,16 @@ def _pin(row: dict) -> dict | None:
     return {"agent": row.get("acting_agent"), "version": row["prompt_version"], "sha256": row.get("prompt_sha256"), "flow": row.get("flow_version")}
 
 
+def _graph_pin(row) -> dict | None:
+    """The pin of a graph node row an agent step ran (call-state's registry pin), in _pin's shape. Graph calls write a
+    decision row only when the worker asks call-state for something, so a front-door turn may have none."""
+    p = row.get("prompt") if isinstance(row, dict) else None
+    if not isinstance(p, dict) or not isinstance(p.get("prompt_version"), str) or not isinstance(row.get("agent"), str):
+        return None
+    flow = f"{row['flow']}@{row['version']}" if isinstance(row.get("flow"), str) and isinstance(row.get("version"), str) else None
+    return {"agent": row["agent"], "version": p["prompt_version"], "sha256": p.get("prompt_sha256"), "flow": flow}
+
+
 def releases(db: Path | None, pins: set[tuple[str, str]], prompts_root: Path | None = None) -> dict[tuple[str, str], dict]:
     """(agent, version) -> who released that version from the console, when, and who approved a two-person release. Blocking.
     A version released outside the console (the CLI) has no row: nobody is named. A read failure names nobody."""
@@ -378,6 +388,8 @@ def assemble(call_id: str, src: dict) -> dict:
     ends = [t["at"] for t in answers]
     rows = [r for r in (found or {}).get("items") or [] if isinstance(r, dict) and r.get("action") in EXPLAIN_ACTIONS]
     by_turn, steps, done = _group(rows, ends), _group(call.get("path") or [], ends), _group(worker["items"], ends)
+    graph = (found or {}).get("graph")
+    nodes = _group([r for r in graph if _graph_pin(r)] if isinstance(graph, list) else [], ends)
     observers, covered, review, due = observer_view(call, found)
     seqs = [a["seq"] for a in answers]
     per_turn: list[list[dict]] = [[] for _ in range(len(answers) + 1)]
@@ -392,6 +404,8 @@ def assemble(call_id: str, src: dict) -> dict:
             continue
         for r in group:
             pin = _pin(r) if (r["action"], r.get("outcome")) == ("joined", "allowed") else _pin(r) or pin
+        if nodes[i] and not any(_pin(r) or (r["action"], r.get("outcome")) == ("joined", "allowed") for r in group):
+            pin = _graph_pin(nodes[i][-1])
         if pin is not None:
             pin = {**pin, **src.get("releases", {}).get((pin["agent"], pin["version"]), {})}
         turns.append({"seq": seq, "at": answers[i]["at"] if seq is not None else None, "prompt": pin, "steps": steps[i],
@@ -427,6 +441,8 @@ def build_router(calls: CallsConfig, watcher: Watcher, tools: ToolsConfig = Tool
                                                        asyncio.to_thread(_cost, call_id))
         pins = {(r.get("acting_agent"), r["prompt_version"]) for r in (decisions or {}).get("items") or []
                 if isinstance(r, dict) and isinstance(r.get("acting_agent"), str) and isinstance(r.get("prompt_version"), str)}
+        graph = (decisions or {}).get("graph")
+        pins |= {(p["agent"], p["version"]) for r in (graph if isinstance(graph, list) else []) if (p := _graph_pin(r))}
         rel = await asyncio.to_thread(releases, db, pins, prompts_root) if prompts else {}  # the release record is the Prompts screen's to show
         return {"call": call, "decisions": decisions, "worker": worker, "cost": cost, "releases": rel}
 

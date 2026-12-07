@@ -414,3 +414,49 @@ def test_trimmed_keeps_the_current_step_goal_once():
     out, dropped = trimmed(ctx, llm.ChatMessage(role="system", content=["note"], extra={"tier": "verified"}), turns=2)
     assert [i.text_content for i in out.items] == ["prompt", "note", "Step goal: g", "q4", "a4", "q5", "a5"]
     assert dropped == 8
+
+
+def over_budget_call(tmp_path, monkeypatch, escalate):
+    h = long_call(tmp_path, monkeypatch, turns=2)
+    h.compactor.budget = 10_000  # no compaction: only the spend check
+    h.deps.client.escalate = escalate
+    monkeypatch.setattr(h.evidence.ledger, "over_budget", lambda budget=None: True)
+    return h
+
+
+def test_a_call_past_its_spend_budget_goes_to_a_person_once_and_is_never_ended(tmp_path, monkeypatch):
+    asked = []
+
+    async def escalate(trigger, reason, attachment):
+        asked.append((trigger, reason))
+        return {"mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}
+    h = over_budget_call(tmp_path, monkeypatch, escalate)
+    talk(h, LINE.format(n=3))
+    talk(h, LINE.format(n=4))
+    assert asked == [("ai_flag", "cannot_help")]
+    assert h.events.count(("turn.cost", "error", "cost_limit")) == 1
+    assert h.deps.mode == "waiting" and not h.deps.end_reason
+
+
+def test_past_the_budget_with_nobody_to_take_it_the_call_goes_on(tmp_path, monkeypatch):
+    asked = []
+
+    async def nobody(trigger, reason, attachment):
+        asked.append(reason)
+        return {"mode": "active", "directives": []}
+    h = over_budget_call(tmp_path, monkeypatch, nobody)
+    for n in range(3, 6):
+        talk(h, LINE.format(n=n))
+    assert asked == ["cannot_help"] and not h.deps.end_reason
+    assert len(h.fake.requests) >= 5  # the model still answers
+
+
+def test_a_call_inside_its_budget_is_not_handed_over(tmp_path, monkeypatch):
+    asked = []
+
+    async def escalate(trigger, reason, attachment):
+        asked.append(reason)
+        return {}
+    h = long_call(tmp_path, monkeypatch, turns=4)
+    h.deps.client.escalate = escalate
+    assert asked == [] and ("turn.cost", "error", "cost_limit") not in h.events

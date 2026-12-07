@@ -1,0 +1,20 @@
+{
+  "id": "30-general_help",
+  "behaviour": null,
+  "turns": [
+    "How do I set up power of attorney on an account?"
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "general_help"
+    }
+  },
+  "text_before_call": "none"
+}

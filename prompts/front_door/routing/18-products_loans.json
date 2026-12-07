@@ -1,0 +1,20 @@
+{
+  "id": "18-products_loans",
+  "behaviour": null,
+  "turns": [
+    "What overdraft options do you offer?"
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "products_loans"
+    }
+  },
+  "text_before_call": "none"
+}

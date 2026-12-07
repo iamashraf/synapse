@@ -1,0 +1,20 @@
+{
+  "id": "01-lost_card",
+  "behaviour": null,
+  "turns": [
+    "I've lost my debit card."
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "lost_card"
+    }
+  },
+  "text_before_call": "none"
+}

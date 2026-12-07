@@ -277,3 +277,12 @@ def test_two_writers_rotating_at_once_lose_no_line(tmp_path, monkeypatch):
     lines = [ln for p in (f, tmp_path / "usage.jsonl.1") if p.exists() for ln in p.read_text().splitlines()]
     assert {f"old{i}" for i in range(20)} <= {ln.strip() for ln in lines}
     assert sorted(json.loads(ln)["call_id"] for ln in lines if ln.startswith("{")) == ["A", "B"]
+
+
+def test_over_budget_only_on_a_priced_cost_past_the_budget(monkeypatch):
+    u = UsageLedger()
+    assert not u.over_budget(0.01)
+    u.record("voice", input=1_000_000, model="claude-haiku-5-5")
+    assert u.over_budget(0.01) and not u.over_budget(1000.0)
+    u.record("voice", input=10, model="no-such-model")
+    assert u.summary(0.01)["exceeded"] and not u.over_budget(0.01)  # unpriced: the summary flags it, enforcement does not

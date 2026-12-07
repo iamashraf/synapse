@@ -1,0 +1,52 @@
+"""A handoff runs only on a whole call record: the goal (intent), the verified facts and tier, the decisions (done) and
+the open questions (pending) must be present with their types. Empty is fine; missing is not. A record that fails is
+never filled with defaults: the new agent is not started and the caller goes to a person. Scripted model, no Claude."""
+from fake_llm import call
+from session_harness import harness
+
+from synapse.workers import base, lines
+from synapse.workers.handoff import handoff_gaps
+
+WHOLE = {"intent": "", "facts": {}, "done": [], "pending": [], "tier": "voice_verified"}
+
+
+def test_only_a_missing_or_mistyped_field_is_a_gap():
+    assert handoff_gaps(WHOLE) == [] and handoff_gaps({**WHOLE, "summary": "x", "hops": 2}) == []
+    assert handoff_gaps({"tier": "unverified"}) == ["intent", "facts", "done", "pending"]
+    assert handoff_gaps({**WHOLE, "pending": "card"}) == ["pending"]
+
+
+def thin_record(tmp_path, monkeypatch, escalate):
+    h = harness(tmp_path, responses=[call("I lost my card", "transfer", target="lost_card", reason="caller_need")], verified=True)
+    h.rows = []
+    monkeypatch.setattr(base, "audit_rows", lambda call_id, agent, rows: h.rows.extend(rows))
+    client = h.deps.client
+    real = client.get_record
+
+    async def thin():
+        return {"tier": (await real())["tier"]}  # facts, done, pending and intent are missing
+    client.get_record = thin
+    client.escalate = escalate
+    h.run("I lost my card")
+    return h
+
+
+def test_a_record_with_missing_fields_goes_to_a_person_and_no_agent_starts(tmp_path, monkeypatch):
+    asked = []
+
+    async def escalate(trigger, reason, attachment):
+        asked.append((trigger, reason))
+        return {"mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}
+    h = thin_record(tmp_path, monkeypatch, escalate)
+    assert type(h.session.current_agent).__name__ == "FrontDoor"
+    assert asked == [("ai_flag", "cannot_help")]
+    assert h.rows == [("route.caller_need", "error", "route_record_invalid")]
+    assert h.deps.mode == "waiting" and not h.deps.end_reason
+
+
+def test_with_nobody_to_take_it_the_caller_hears_the_transfer_did_not_happen(tmp_path, monkeypatch):
+    async def nobody(trigger, reason, attachment):
+        raise RuntimeError("no route")
+    h = thin_record(tmp_path, monkeypatch, nobody)
+    assert type(h.session.current_agent).__name__ == "FrontDoor"
+    assert lines.TRANSFER_DID_NOT_HAPPEN in h.assistant_texts() and not h.deps.end_reason

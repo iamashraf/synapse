@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 import functools
 import importlib
+import json
 import logging
 import os
 import time
@@ -15,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm
+from livekit.agents.telemetry import tracer
 
 from synapse import specialists
 from synapse.errlog import task_failed, warn_limited
@@ -29,10 +31,10 @@ from synapse.tracing import emit_span
 from synapse.workers import lines, pace
 from synapse.workers.backchannel import hold_backchannels
 from synapse.workers.closing import can_close, enabled as closing_enabled, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye
-from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, guard_kind, guard_rules, guard_turn,
+from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, audit_rows, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query, record_dropped)
-from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
-from synapse.workers.human import fault_line, fault_turn, make_request_human_tool, start_fault_handoff
+from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
+from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff
 from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
 from synapse.workers.providers_wiring import provider_ok
 from synapse.workers.waiting import gate
@@ -157,6 +159,26 @@ async def settle_expect(deps: CallDeps) -> None:
         await expect_input(deps, "")
 
 
+ROUTE_REASONS = ("caller_asked", "caller_need", "out_of_scope", "task_done")  # transfer's reason; anything else is audited as other
+REPEAT_LIMIT = 4  # above call-state's MAX_VOICE_ATTEMPTS (3), so a caller's verify retries never trip it
+
+
+def _same_args(raw: str) -> str:
+    try:
+        return json.dumps(json.loads(raw), sort_keys=True)
+    except ValueError:
+        return raw
+
+
+def repeated_tool(items, limit: int = REPEAT_LIMIT) -> str | None:
+    """The tool's name when the last `limit` tool calls in the context are one tool with the same arguments, whatever was
+    said between them; otherwise None."""
+    calls = [i for i in items if i.type == "function_call"][-limit:]
+    if len(calls) < limit or len({(c.name, _same_args(c.arguments)) for c in calls}) > 1:
+        return None
+    return calls[0].name
+
+
 PAD_POLL, PAD_WATCH = 2.0, 300.0  # seconds between reads of the tier while the pad is open, and the most it is watched
 
 
@@ -278,6 +300,7 @@ def assert_strict_schemas(tools: list) -> None:
 
 class SynapseAgent(Agent):
     label: ClassVar[str] = specialists.FRONT_DOOR
+    _agent_span = None  # this agent's stay on the call: on_enter to on_exit
     closes_calls: ClassVar[bool] = True  # holds end_call; an agent whose caller turns code answers first sets False
 
     def __init__(self, *, chat_ctx: llm.ChatContext | None = None, by_handoff: bool = False,
@@ -372,6 +395,12 @@ class SynapseAgent(Agent):
         deps = self.session.userdata
         if getattr(deps, "fault", None) is not None:
             return
+        if not getattr(deps, "repeat_handed", False) and repeated_tool(chat_ctx.items) is not None:
+            deps.repeat_handed = True  # once a call: with nobody to take it the model goes on as before
+            log.warning("call %s: one tool called %d times in a row with the same arguments", deps.call_id, REPEAT_LIMIT)
+            audit_rows(deps.call_id, self.label, [("turn.loop", "error", "repeat_limit")])
+            if await hand_to_person(deps, self.session, "cannot_help", trigger="ai_flag"):
+                return
         failures: LlmFailures = deps.failures
         system = chat_ctx.get_by_id(INSTRUCTIONS_ID)
         log.info("call %s: model request, verification in the system text: %s", self.session.userdata.call_id,
@@ -634,7 +663,19 @@ class SynapseAgent(Agent):
             log.warning("call %s: could not re-read the tier: %s", deps.call_id, type(e).__name__)
             return self._tier
 
+    def end_agent_span(self) -> None:
+        span, self._agent_span = self._agent_span, None
+        if span is not None:
+            span.end()
+
+    async def on_exit(self) -> None:
+        self.end_agent_span()
+        await super().on_exit()
+
     async def on_enter(self) -> None:
+        # names only (allow-listed keys); no usage here: the model requests below are the priced generations
+        self._agent_span = tracer.start_span(f"invoke_agent {self.label}", attributes={
+            "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": self.label})
         deps: CallDeps = self.session.userdata
         from synapse.workers import connector_tools
         self._connectors = connector_tools.runtime(deps.call_id, deps.client)
@@ -725,46 +766,70 @@ class SynapseAgent(Agent):
 
     @function_tool
     @timed_tool
-    async def transfer(self, context: RunContext[CallDeps], target: str) -> str | Agent:
+    async def transfer(self, context: RunContext[CallDeps], target: str, reason: str = "") -> str | Agent:
         """Hand the caller to another team: a team name from your Tools section, or front_door for the main menu.
 
         Args:
             target: the team name, for example lost_card
+            reason: one of caller_asked (the caller named the team), caller_need (their request is that team's job), out_of_scope (it is not your job), task_done (your task is finished)
         """
-        if target == self.label or not (target in specialists.names() | {specialists.FRONT_DOOR} or _studio_known(target)) \
-                or (self._step is not None and f"handoff_{target}" not in self._step.on):
+        # a plain string, closed here: an enum with a default is a nullable enum, which strict tool schemas refuse
+        why = reason if reason in ROUTE_REASONS else "other" if reason else "none"
+        known = target in specialists.names() | {specialists.FRONT_DOOR} or _studio_known(target)
+
+        def route(outcome: str, code: str) -> None:
+            """One worker audit row per decision; the target only when it is a known agent, never the model's text."""
+            audit_rows(context.userdata.call_id, target if known else "", [(f"route.{why}", outcome, code)])
+        if target == self.label or not known or (self._step is not None and f"handoff_{target}" not in self._step.on):
+            route("refused", "route_not_in_step" if known else "route_unknown_target")
             return NO_SUCH_AGENT if self._step is None else no_such_agent(e.removeprefix("handoff_") for e in self._step.on if e.startswith("handoff_"))
         if self._claim == "transfer":
+            route("refused", "route_busy")
             raise StopResponse()
         if not self._claim_turn("transfer"):
+            route("refused", "route_finish_first")
             context.session.say(lines.FINISH_FIRST)
             raise StopResponse()
         if not provider_ok(context.userdata.provider_report, target):
+            route("refused", "route_provider_down")
             context.session.say(lines.TRANSFER_NOT_POSSIBLE)
             raise StopResponse()
         client, line = context.userdata.client, lines.TRANSFER_DID_NOT_HAPPEN
         if self._step is None and (here := await self._no_edge(context.userdata, target)) is not None:  # after the claim: the await must not let a bank request in first
             self._claim = None
+            route("refused", "route_no_edge")
             return no_such_agent(here)
         if await self._verify_before(context.userdata, target):
             self._claim = None
+            route("refused", "route_verify_first")
             return self._verify_hint(target)
         try:
             r = await client.request_handoff(target)
             if "refused" in r:
                 if r["refused"].startswith("tier too low"):
                     self._claim = None
+                    route("refused", "route_verify_first")
                     return self._verify_hint(target)
+                route("refused", "route_refused")
                 line = lines.refusal_line(r["refused"])
+            elif gaps := handoff_gaps(raw := await client.get_record()):  # a required field is never defaulted: a person instead
+                log.warning("call %s: handoff to %s refused, the record lacks %s", context.userdata.call_id, target, ",".join(gaps))
+                route("error", "route_record_invalid")
+                if await hand_to_person(context.userdata, context.session, "cannot_help", trigger="ai_flag"):
+                    line = None  # call-state's lines were said; nobody coming: the caller hears the transfer did not happen
             else:
-                record = {**CallMemory().model_dump(), **await client.get_record()}
+                record = {**CallMemory().model_dump(), **raw}  # only the optional fields (summary, recall) take defaults
                 if not context.speech_handle.interrupted:
                     ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target), target, notes=context.userdata.lines)
                     engine = getattr(context.userdata, "engine", None)
                     step = engine.agent_step(self._step.on[f"handoff_{target}"]) if engine and self._step else None
+                    route("success", "route_handed")
                     return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()),
                                                  tier=record["tier"], humans=self._humans, **({"step": step} if step else {}))
+                route("error", "route_interrupted")
         except Exception as e:
             log.warning("call %s: handoff to %s failed: %s", context.userdata.call_id, target, type(e).__name__)
-        context.session.say(line)
+            route("error", "route_failed")
+        if line:
+            context.session.say(line)
         raise StopResponse()

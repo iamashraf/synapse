@@ -1,0 +1,20 @@
+{
+  "id": "26-general_help",
+  "behaviour": null,
+  "turns": [
+    "What's your sort code?"
+  ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "general_help"
+    }
+  },
+  "text_before_call": "none"
+}

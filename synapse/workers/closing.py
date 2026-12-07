@@ -10,6 +10,7 @@ import re
 from livekit.agents import AgentTask, RunContext, StopResponse, function_tool
 
 from synapse.workers import lines
+from synapse.workers.common import audit_rows
 
 log = logging.getLogger(__name__)
 
@@ -101,11 +102,13 @@ def make_end_call_tool():
     @function_tool(name="end_call", description=DESCRIPTION)
     async def end_call(context: RunContext) -> str:
         deps, session = context.userdata, context.session
-        if not can_close(deps, session):
-            return REFUSED
         agent = session.current_agent
+        if not can_close(deps, session):
+            audit_rows(deps.call_id, agent.label, [("tools.call", "refused", "tool_denied")], resource="tool:end_call")
+            return REFUSED
         if agent._claim == "end" or not agent._claim_turn("end"):
             raise StopResponse()
+        audit_rows(deps.call_id, agent.label, [("tools.call", "success", "tool_ok")], resource="tool:end_call")
         close(session, deps)
         raise StopResponse()
     return end_call

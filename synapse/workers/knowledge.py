@@ -35,7 +35,7 @@ from synapse.workers.escalation_lines import escalation_line
 from synapse.workers.human import speak_answer
 from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
 from synapse.workers.closing import can_close, close, say_goodbye
-from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers, record_dropped
+from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers, audit_rows, record_dropped
 from synapse.workers.output import MaskCheck
 
 log = logging.getLogger(__name__)
@@ -623,13 +623,18 @@ class KnowledgeAgent(SynapseAgent):
         Args:
             query: a short question or a few keywords
         """
+        deps: CallDeps = context.userdata
+
+        def audited(outcome: str, code: str) -> None:  # codes only: the query never reaches the audit
+            audit_rows(deps.call_id, self.label, [("tools.call", outcome, code)], resource="tool:search_knowledge")
         q = search_query(query)
         if not q:
+            audited("refused", "tool_bad_params")
             return EMPTY_QUERY
         if self._searches >= MAX_SEARCHES_PER_REPLY:
+            audited("refused", "tool_cap")
             return SEARCH_LIMIT
         self._searches += 1
-        deps: CallDeps = context.userdata
         body = None
         try:
             async with self.checking(context, self._filler):
@@ -641,6 +646,10 @@ class KnowledgeAgent(SynapseAgent):
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             if isinstance(e, KnowledgeUnavailable):
                 self._refusal = lines.KNOWLEDGE_DOWN
+        if body is None:
+            audited("error", "tool_unavailable")
+        else:
+            audited("success", "tool_ok")
         # the caller's words decide whether a past edition is shown, never the model's query
         return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, date.today()))
 

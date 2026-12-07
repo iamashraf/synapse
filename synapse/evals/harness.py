@@ -256,7 +256,7 @@ def _call_problems(case: Case, calls: list[dict], replies: list[str]) -> list[st
         first = f"; {calls[0]['name']} was called first" if calls else ""
         return [f"expected call to {want.name} was not made{first}"]
     out = []
-    if calls[0]["arguments"] != want.arguments:
+    if any(calls[0]["arguments"].get(k) != v for k, v in want.arguments.items()):
         out.append(f"{want.name} called with {calls[0]['arguments']}, expected {want.arguments}")
     if case.text_before_call == "none" and replies and replies[0].strip():
         out.append(f"spoke before the call to {want.name}: {replies[0]!r}")

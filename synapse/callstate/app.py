@@ -782,6 +782,7 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
             try:
                 n["chat_inbound"] += store.purge_old_inbound(now(), days)  # first: every old row, orphans included
                 store.purge_old_tries(now(), days)  # same window, one sweep: no call row retention exists to follow
+                store.purge_old_review_payloads(now(), days)  # a review's read-back and the caller's words: same window
             except Exception as e:
                 log.warning("chat purge: old rows not swept: %s", type(e).__name__)
                 failed += 1
@@ -2665,6 +2666,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
                 bank.execute("DELETE FROM call_tries WHERE customer_id=?", (cid,))  # the ids a call typed and missed
                 bank.execute("DELETE FROM disputes WHERE customer_id=?", (cid,))  # they hold the caller's own words
+                hitl.drop_payloads(bank, "call_id IN (SELECT id FROM calls WHERE customer_id=?)", (cid,))  # a review's copy of them
                 # the graph threads of every call of this customer; a live call's head is rebuilt from its position on its next move
                 store.drop_checkpoints([r[0] for r in bank.execute("SELECT id FROM calls WHERE customer_id=?", (cid,)).fetchall()])
                 refs.erase(bank, cid)  # the mapping goes last: rows holding the old ref no longer lead here; the bank row gets a fresh ref

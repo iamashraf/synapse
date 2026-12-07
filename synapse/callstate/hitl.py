@@ -250,6 +250,17 @@ def usable(rev: dict | None, card_id: str | None) -> bool:
     return rev is not None and rev["state"] in ("approved", "edited") and rev["consumed_at"] is None and rev["card_id"] == card_id
 
 
+def drop_payloads(conn, where: str, params: tuple) -> int:
+    """Erase the payload (the read-back and the caller's own words) of the action reviews `where` selects; the decision, the
+    reviewer's feedback and the row stay. Returns how many rows changed."""
+    n = 0
+    for rid, raw in conn.execute(f"SELECT id, args FROM hitl_reviews WHERE kind='action' AND {where}", params).fetchall():
+        args = json.loads(raw)
+        if args.pop("payload", None) is not None:
+            n += conn.execute("UPDATE hitl_reviews SET args=? WHERE id=?", (json.dumps(args), rid)).rowcount
+    return n
+
+
 def feedback(conn, call_id: str) -> list[dict]:
     """The decided reviews of a call that carry a reviewer's reason or note, oldest first, for Explain."""
     rows = conn.execute(f"SELECT {', '.join(_COLS)} FROM hitl_reviews WHERE call_id=? AND kind='action' AND state IN "

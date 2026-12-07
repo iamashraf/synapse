@@ -19,7 +19,7 @@ from pathlib import Path
 import psycopg
 
 from synapse.callmemory import CallMemory
-from synapse.callstate import observer_routes, pgconn
+from synapse.callstate import hitl, observer_routes, pgconn
 from synapse.callstate.transcript import MAX_TEXT, mask
 
 log = logging.getLogger("synapse.callstate")
@@ -245,6 +245,7 @@ class Store:
         # An unknown id is never stored; nothing but that guard reads it. It goes with its call, the customer's forget and retention
         self.conn.execute("CREATE TABLE IF NOT EXISTS call_tries(call_id TEXT, customer_id TEXT, PRIMARY KEY(call_id, customer_id))")
         observer_routes.init(self.conn)
+        self.conn.execute(hitl.REVIEWS)  # the retention sweep reads it (hitl.init adds its indexes in create_app)
 
     def close(self) -> None:
         _open.discard(self)
@@ -510,6 +511,13 @@ class Store:
         with self.tx():
             return self.conn.execute("DELETE FROM call_tries WHERE call_id NOT IN (SELECT id FROM calls WHERE created_at >= ?)",
                                      ((now - timedelta(days=days)).timestamp(),)).rowcount
+
+    def purge_old_review_payloads(self, now: datetime, days: int = 30) -> int:
+        """Retention for a staff review's payload (the read-back and the caller's own words): erased once the review was opened
+        before the cutoff; the decision stays."""
+        self._secure_delete()
+        with self.tx():
+            return hitl.drop_payloads(self.conn, "opened_at < ?", ((now - timedelta(days=days)).timestamp(),))
 
     def purge_chat_text(self, now: datetime, days: int = 30, call_ids: list[str] | None = None) -> dict:
         """Retention: text older than `days` goes from chat_inbound (row deleted), calls.transcript lines and the data of

@@ -219,6 +219,49 @@ def test_forget_me_erases_the_callers_disputes_and_their_words(app_c):
     assert disputes(app) == []
 
 
+def reviewed(app, c):
+    """A dispute a person approved and the call opened: the review row's payload holds the caller's own words."""
+    call = at_help(app, c)
+    listed(app, c, call)
+    rid = act(c, call, "request_dispute", reason="not mine at all").json()["review"]["id"]
+    con = peer_client(app, "console")
+    con.headers.update({**H, "X-Staff-User": "ann", "X-Staff-Role": "agent"})
+    [a] = con.get("/staff/approvals").json()["approvals"]
+    a = con.post(f"/staff/approvals/{rid}/claim", json={"version": a["version"]}).json()
+    assert con.post(f"/staff/approvals/{rid}/decide", json={"outcome": "approve", "version": a["version"]}).json()["state"] == "approved"
+    assert act(c, call, "confirm_dispute").status_code == 200 and act(c, call, "open_dispute").status_code == 200
+    assert "not mine at all" in review_args(app)
+    return call
+
+
+def review_args(app):
+    return " ".join(r[0] for r in app.state.bank.execute("SELECT args FROM hitl_reviews").fetchall())
+
+
+def test_forget_me_erases_a_reviews_copy_of_the_callers_words(app_c):
+    app, c = app_c(RULES, memory_delete=lambda customer_id: 0)
+    call = reviewed(app, c)
+    cid = call["call_id"]
+    assert c.post(f"/calls/{cid}/forget/confirm", json={"scope": "everything"}, headers=w(call)).status_code == 200
+    assert c.post(f"/calls/{cid}/forget", headers=w(call)).json() == {"done": True}
+    assert "not mine" not in review_args(app) and "payload" not in review_args(app)
+    assert [r[0] for r in app.state.bank.execute("SELECT state FROM hitl_reviews")] == ["approved"]  # the decision stays
+
+
+def test_the_retention_purge_erases_a_reviews_payload_once_it_is_past_the_window(app_c, monkeypatch):
+    import time
+    from datetime import datetime, timezone
+
+    from test_callstate_chat_purge import run_once
+    monkeypatch.setenv("CHAT_RETENTION_DAYS", "30")
+    app, c = app_c(RULES)
+    reviewed(app, c)
+    run_once(app.state.store, {}, now=datetime.fromtimestamp(time.time() + 29 * 86400, timezone.utc))
+    assert "not mine at all" in review_args(app)  # inside the window: kept
+    run_once(app.state.store, {}, now=datetime.fromtimestamp(time.time() + 31 * 86400, timezone.utc))
+    assert "not mine" not in review_args(app) and "payload" not in review_args(app)
+
+
 def test_on_the_graph_engine_a_dispute_waits_for_a_person_who_approves_with_a_note(app_c, monkeypatch):
     """Postgres and FLOW_EXEC=graph: the same dispute line runs through its compiled graph; the review rule holds the yes,
     the person approves with a note (kept masked on the staff side, never relayed), then one dispute opens."""

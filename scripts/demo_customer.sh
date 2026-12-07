@@ -2,6 +2,7 @@
 # A throwaway demo customer on the live demo bank, in throwaway containers only. Credentials go to the seed file, never to the terminal.
 # Usage: DEMO_CUSTOMER_CONFIRM=1 scripts/demo_customer.sh add "Lena Demo"     prints the new id; one debit card, a made-up contact
 #        DEMO_CUSTOMER_CONFIRM=1 scripts/demo_customer.sh remove C3005        only a customer `add` made (call-state refuses any other)
+# STORE_BACKEND=postgres (shell or .env; scripts/demo_store.sh): the same commands against call-state's Postgres.
 # env: APP_IMAGE, STATE_VOLUME, AUDIT_VOLUME, STACK_NETWORK, SECRETS_DIR. The image must hold remove-customer.
 # A spec takes the customer with DEMO_PERSONA="Lena Demo". More: demos/reseed-demo-callers.md, Throwaway customers.
 set -eu
@@ -17,19 +18,32 @@ SEED="$SECRETS/seed-callers.env"
 umask 077
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 cp "$SEED" "$T/seed.env"  # mount the directory: the seed file is replaced by rename, which fails on a single mounted file
-run() { command podman run --rm --name "synapse-demo-customer-$$" --read-only --tmpfs /tmp --user app --cap-drop all \
-  --security-opt no-new-privileges -e SYNAPSE_DEMO_SEED=1 -v "$VOL":/state -v "$T":/out "$@"; }
+. "$ROOT/scripts/demo_store.sh"
+names="$(command podman ps --format '{{.Names}}')" || { echo "podman ps failed: nothing was changed" >&2; exit 1; }
+store_check "$names"
+# run NETWORK [podman run arguments...]: on Postgres also callstate-postgres's network, and no state volume
+run() {
+  net="$1"; shift
+  set -- --cap-drop all --security-opt no-new-privileges -e SYNAPSE_DEMO_SEED=1 -v "$T":/out "$@"
+  if [ "$STORE" = postgres ]; then
+    [ "$net" = none ] || set -- --network "$net" "$@"
+    pg_run "synapse-demo-customer-$$" "$@"
+  else
+    command podman run --rm --name "synapse-demo-customer-$$" --network "$net" --read-only --tmpfs /tmp --user app -v "$VOL":/state "$@"
+  fi
+}
 
 rc=0
 if [ "$1" = add ]; then
-  run --network none -e DOB_PEPPER_FILE=/run/demo/dob_pepper -v "$SECRETS/dob_pepper:/run/demo/dob_pepper:ro" "$IMG" \
+  run none -e DOB_PEPPER_FILE=/run/demo/dob_pepper -v "$SECRETS/dob_pepper:/run/demo/dob_pepper:ro" "$IMG" \
     python -m synapse.callstate add-customer --db /state/state.db --out /out/seed.env --name "$2" || rc=$?
 else
   # call-state's own settings: memory's erase (staff token, and its client certificate on an mTLS stack), the voiceprint
   # store, and the audit volume (the removal writes /audit/demo-admin; call-state's own chain is not touched)
-  names="$(command podman ps --format '{{.Names}}')" || { echo "podman ps failed: nothing was changed" >&2; exit 1; }
   if printf '%s\n' "$names" | grep -qx 'synapse-langfuse-tls-1'; then
-    set -- "$@" -e MEMORY_URL=https://memory:8801 -e TLS_CLIENT_DIR=/run/synapse/tls/client -v "$ROOT/.pki/live/callstate-client:/run/synapse/tls/client:ro"
+    set -- "$@" -e MEMORY_URL=https://memory:8801 -e TLS_CLIENT_DIR=/run/synapse/tls/client
+    # on Postgres pg_run mounts that folder already
+    [ "$STORE" = postgres ] || set -- "$@" -v "$ROOT/.pki/live/callstate-client:/run/synapse/tls/client:ro"
   else
     set -- "$@" -e MEMORY_URL=http://memory:8801
   fi
@@ -38,7 +52,7 @@ else
     set -- "$@" -e VOICEPRINT_SEED=/run/demo/voiceprint/voiceprints.sealed -e VOICEPRINT_KEY_FILE=/run/demo/voiceprint-key/key \
       -v "$SECRETS/voiceprint:/run/demo/voiceprint" -v "$SECRETS/voiceprint-key:/run/demo/voiceprint-key:ro"
   fi
-  run --network "${STACK_NETWORK:-synapse_offline}" "$@" \
+  run "${STACK_NETWORK:-synapse_offline}" "$@" \
     -e STAFF_TOKEN_FILE=/run/secrets/staff_token -v "$ROOT/results/stack/staff_token:/run/secrets/staff_token:ro" \
     -e AUDIT_DIR=/audit -e AUDIT_KEY_DIR=/run/audit-keys -v "${AUDIT_VOLUME:-synapse_callstate-audit}":/audit \
     -v "$ROOT/.secrets/audit/callstate:/run/audit-keys:ro" "$IMG" \

@@ -6,7 +6,9 @@ changes nothing, so it can run again after the masker is narrowed.
   remask_stored.py --state-db P --memory-db P                       dry run: counts only, never values or ids
   remask_stored.py --state-db P --memory-db P --apply --backup-dir D  0600 backups (inside each db's lock), then one transaction per db; refused while call-state or memory runs
 
-SQLite only: with STORE_BACKEND=postgres it refuses --state-db (the live rows are not in that file).
+When the store is Postgres (STORE_BACKEND in the shell or in .env) the state rows are masked there, in one transaction through
+call-state's own store, refused while call-state runs; --state-db then only asks for the state side. The server is not published,
+so run scripts/remask_pg.sh, which dumps first. Old row versions and WAL can keep the clear text.
 
 Not covered (also printed after --apply): escalations.attachment (counted, not rewritten), facts keys, `who`, other
 event kinds (call.signal, call.speaking, call.step, call.moved: agent or flow values, not caller text).
@@ -33,6 +35,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script
 from synapse.callmemory import MAX_VALUE  # noqa: E402
+from synapse.callstate import pgconn  # noqa: E402
+from synapse.callstate.store import Store  # noqa: E402
 from synapse.callstate.transcript import MAX_TEXT  # noqa: E402
 from synapse.guard import mask_display  # noqa: E402
 
@@ -132,10 +136,35 @@ def memory_jobs(db, tally):
 
 def attachments(db):
     """Counted only: nothing in the tree writes a non-null attachment yet, and its keys are not known."""
-    try:
-        return db.execute("SELECT COUNT(*) FROM escalations WHERE attachment IS NOT NULL").fetchone()[0]
-    except sqlite3.OperationalError:
+    if "escalations" not in pgconn.tables(db):  # asked first: a failed statement would abort a Postgres transaction
         return 0
+    return db.execute("SELECT COUNT(*) FROM escalations WHERE attachment IS NOT NULL").fetchone()[0]
+
+
+def on_postgres(env_file=None) -> bool:
+    """The shell or the persisted choice says so; either one is enough, since masking the old file would report success."""
+    path = env_file or Path(__file__).resolve().parent.parent / ".env"
+    lines = path.read_text().splitlines() if path.is_file() else []
+    persisted = next((x.split("=", 1)[1].strip("\"'") for x in lines if x.startswith("STORE_BACKEND=")), "")
+    return "postgres" in (persisted, os.environ.get("STORE_BACKEND"))
+
+
+def remask_postgres(tally, apply):
+    """(rows to change, attachments). Opening the store takes call-state's singleton, so it refuses while call-state runs.
+    shortcut: one transaction under the store's session limits (30 s); a store too big for that writes nothing, batch it then."""
+    try:
+        store = Store("unused", backend="postgres")
+    except pgconn.SecondProcess as e:
+        raise SystemExit(f"REFUSED: {e}. Stop call-state first; nothing was written.") from None
+    try:
+        with store.tx():
+            todo = state_jobs(store.conn, tally)
+            untouched = attachments(store.conn)
+            for sql, params in todo if apply else ():
+                store.conn.execute(sql, params)
+        return len(todo), untouched
+    finally:
+        store.close()
 
 
 def connect(path, mode):
@@ -189,21 +218,26 @@ def check_exists(*paths):
 
 def run(state_db, memory_db, apply=False, backup_dir=None, service_urls=None):
     """Returns {"state": tally, "memory": tally, "rows_changed": n, "attachments_not_touched": n}."""
-    # on Postgres the state file is the archived copy: masking it would report success while the live rows stay clear
-    if state_db and os.environ.get("STORE_BACKEND") == "postgres":
-        raise SystemExit("REFUSED: STORE_BACKEND=postgres, and this script reads only the SQLite file; nothing was written. "
-                         "For --memory-db, run it without --state-db.")
+    pg = bool(state_db) and on_postgres()
+    if pg and not os.environ.get("CALLSTATE_PG_HOST"):  # on the host: the server is not reachable from here
+        raise SystemExit("REFUSED: the store is Postgres, so the state file is the old copy; nothing was written. "
+                         "Run scripts/remask_pg.sh (for --memory-db alone, run without --state-db).")
     report = {"rows_changed": 0, "attachments_not_touched": 0}
     stores = ((state_db, "state", state_jobs), (memory_db, "memory", memory_jobs))
     if apply:
         if not backup_dir:
             raise SystemExit("--apply needs --backup-dir")
-        check_exists(state_db, memory_db)
+        check_exists(None if pg else state_db, memory_db)
         refuse_if_live(service_urls_default() if service_urls is None else service_urls)
     for path, name, jobs in stores:
         if not path:
             continue
         tally = Tally()
+        if pg and name == "state":
+            n, report["attachments_not_touched"] = remask_postgres(tally, apply)
+            report[name] = dict(tally)
+            report["rows_changed"] += n
+            continue
         db = connect(path, "rw" if apply else "ro")
         try:
             if apply:

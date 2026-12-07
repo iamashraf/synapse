@@ -393,11 +393,34 @@ def test_a_masked_feedback_comment_is_cut_to_500(dbs, tmp_path):
     assert len(c) <= 500 and "482" not in c
 
 
-@pytest.mark.parametrize("apply", [False, True])
-def test_a_postgres_store_is_never_reported_as_remasked_from_its_old_file(tmp_path, monkeypatch, apply):
-    monkeypatch.setenv("STORE_BACKEND", "postgres")
+@pytest.mark.parametrize("how", ["shell", "persisted"])
+def test_a_postgres_store_is_never_reported_as_remasked_from_its_old_file(tmp_path, monkeypatch, how):
+    if how == "shell":
+        monkeypatch.setenv("STORE_BACKEND", "postgres")
+    else:
+        monkeypatch.delenv("STORE_BACKEND", raising=False)
+        env_file = tmp_path / ".env"
+        env_file.write_text("STORE_BACKEND=postgres\n")
+        real = remask.on_postgres
+        monkeypatch.setattr(remask, "on_postgres", lambda: real(env_file))
+    monkeypatch.delenv("CALLSTATE_PG_HOST", raising=False)
     db = tmp_path / "state.db"
     db.write_bytes(b"archived")
-    with pytest.raises(SystemExit, match="STORE_BACKEND=postgres"):
-        remask.run(str(db), None, apply, str(tmp_path / "bk"), service_urls=[])
+    with pytest.raises(SystemExit, match="remask_pg.sh"):
+        remask.run(str(db), None, True, str(tmp_path / "bk"), service_urls=[])
     assert db.read_bytes() == b"archived" and not (tmp_path / "bk").exists()
+
+
+def test_on_postgres_the_state_rows_are_masked_through_the_store(dbs, tmp_path, monkeypatch):
+    """The Postgres path with the store on SQLite: the same tx, jobs and attachment count."""
+    from synapse.callstate.store import Store
+    state, _ = dbs
+    before = read(state, "SELECT transcript FROM calls")
+    monkeypatch.setenv("STORE_BACKEND", "postgres")
+    monkeypatch.setenv("CALLSTATE_PG_HOST", "db.callstate")
+    monkeypatch.setattr(remask, "Store", lambda path, backend: Store(str(state), backend="sqlite"))
+    dry = remask.run("postgres", None)
+    assert dry["rows_changed"] > 0 and read(state, "SELECT transcript FROM calls") == before
+    done = remask.run("postgres", None, True, str(tmp_path / "bk"), service_urls=[])
+    assert done["rows_changed"] == dry["rows_changed"] and read(state, "SELECT transcript FROM calls") != before
+    assert remask.run("postgres", None)["rows_changed"] == 0

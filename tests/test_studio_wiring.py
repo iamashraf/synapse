@@ -464,3 +464,14 @@ def test_adoption_and_configuration_are_logged_without_secrets(w, caplog):
     w.live_binding()
     w.callstate()
     assert "studio bundle loaded: seq" in caplog.text and str(w.keys) not in caplog.text
+
+
+def test_a_binding_whose_line_is_not_its_name_is_refused_at_submit_not_dropped_by_the_reader(w):
+    w.live_flow()
+    e = w.env
+    assert e.draft("binding", "line_x", binding(line=LINE)).status_code == 201
+    t = e.call("POST", "/internal/studio/v1/blocks/binding/line_x/draft/test")
+    assert t.status_code == 200 and [i["code"] for i in t.json()["issues"]] == ["line_mismatch"]
+    r = e.publish("binding", "line_x")
+    assert r.status_code == 400 and r.json()["error"]["code"] == "validation_failed", r.text
+    assert e.store.list_versions("binding", "line_x", after=None, limit=10).items == ()

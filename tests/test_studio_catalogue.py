@@ -61,7 +61,8 @@ def test_policy_rows_exist_in_policy_library():
 
 
 def test_planned_ids_not_grantable():
-    assert cat.PLANNED == {"open_dispute"}
+    assert cat.PLANNED == set()
+    assert cat.get("open_dispute") is not None and "open_dispute" in cat.ALL_TOOL_NAMES
     assert all(cat.get(p) is None for p in cat.PLANNED)
     assert not cat.PLANNED & cat.ALL_TOOL_NAMES
 

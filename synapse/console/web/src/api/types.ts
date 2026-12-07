@@ -123,9 +123,12 @@ export type Presence = PresenceAck['presence'];
 export type Offer = Infer<typeof parseOffer>;
 export type OfferList = Infer<typeof parseOfferList>;
 export type Approval = Infer<typeof parseApproval>;
-/** POST /api/approvals/{rid}/decide. `card` goes only with `edit`, and is one of the approval's `options`. */
+/** The closed reject reasons (synapse/interventions.py REJECT_REASONS): the caller hears a fixed line for each. */
+export type RejectReason = 'checks_needed' | 'not_eligible' | 'team_will_call';
+/** POST /api/approvals/{rid}/decide. `card` goes only with `edit`, and is one of the approval's `options`. `reason` and `note` go only with `reject`. */
 export type DecideBody =
-  | { readonly outcome: 'approve' | 'reject'; readonly version: number }
+  | { readonly outcome: 'approve'; readonly version: number }
+  | { readonly outcome: 'reject'; readonly version: number; readonly reason?: RejectReason; readonly note?: string }
   | { readonly outcome: 'edit'; readonly version: number; readonly card: string };
 /** The fixed coach notes (synapse/interventions.py COACH_NOTES). No free text reaches the assistant. */
 export type CoachCode = 'apologise_then_answer' | 'calm_and_brief' | 'check_in';

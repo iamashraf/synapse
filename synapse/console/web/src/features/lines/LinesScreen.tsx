@@ -6,6 +6,7 @@ import { Button, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, PageHeade
 import { BindDialog } from './BindDialog';
 import { messages } from './messages';
 import { ShadowedLines } from './ShadowedLines';
+import { StudioLines } from './StudioLines';
 import { useFlowVersions, useLines } from './queries';
 import './LinesScreen.css';
 
@@ -16,6 +17,9 @@ export default function LinesScreen({ scenario }: { readonly scenario?: Scenario
       <PageHeader title={messages.title}>{messages.intro}</PageHeader>
       <PanelErrorBoundary what="phone numbers">
         <LinesPanel {...(scenario === undefined ? {} : { scenario })} />
+      </PanelErrorBoundary>
+      <PanelErrorBoundary what="the studio lines">
+        <StudioLines />
       </PanelErrorBoundary>
       <PanelErrorBoundary what="the shadowed studio lines">
         <ShadowedLines />

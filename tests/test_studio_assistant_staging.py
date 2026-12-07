@@ -99,6 +99,13 @@ def test_propose_invalid_returns_issues_and_stages_nothing(env):
     assert env.rows("assistant_proposals", "status='staged'") == 0
 
 
+def test_propose_of_a_binding_naming_another_line_is_invalid(env):
+    body = {"line": "other_line", "label": "L", "number": None, "flow": "f_one", "version": "v001", "exposure": "test_only"}
+    p = env.staging.propose(env.ctx(), "binding", "my_line", None, body)
+    assert p.status == "invalid" and "line_mismatch" in [i.code for i in p.issues]
+    assert env.staging.propose(env.ctx(), "binding", "my_line", None, {**body, "line": "my_line"}).status == "staged"
+
+
 def test_propose_new_grant_marks_risk_raising_class_r1(env):
     env.active("agent", "card_agent", BODY)
     p = env.staging.propose(env.ctx(), "agent", "card_agent", None, {**BODY, "grants": ["list_cards", "request_freeze"]})
@@ -390,9 +397,9 @@ def test_fix_round_limit_holds_under_concurrent_proposals(env):
     ctx, bar, errors = env.ctx(), threading.Barrier(5), []
     real = env.staging._validate
 
-    def slow(kind, body):
+    def slow(kind, name, body):
         bar.wait(timeout=10)
-        return real(kind, body)
+        return real(kind, name, body)
 
     env.staging._validate = slow
 
@@ -504,9 +511,9 @@ def test_concurrent_accept_writes_once_and_the_guard_is_in_the_transaction(env, 
     bar, out, writes = threading.Barrier(2), [], []
     real_validate, real_create = env.staging._validate, env.store.create_draft
 
-    def validate(kind, body):
+    def validate(kind, name, body):
         bar.wait(timeout=10)
-        return real_validate(kind, body)
+        return real_validate(kind, name, body)
 
     def create(*a, **k):
         writes.append(1)
@@ -534,9 +541,9 @@ def test_session_closed_after_the_early_checks_still_stops_accept(env):
     p = env.staging.propose(ctx, "template", "t_one", None, {"title": "y"})
     real = env.staging._validate
 
-    def validate(kind, body):
+    def validate(kind, name, body):
         env.assistant.set_status(ctx.session.id, "closed")
-        return real(kind, body)
+        return real(kind, name, body)
 
     env.staging._validate = validate
     with pytest.raises(ApiError) as e:

@@ -69,6 +69,12 @@ IMPLS: tuple[Impl, ...] = (
          ("bank.request_order_card", "bank.confirm_order_card", "bank.order_card"), T("request_order_card"), 2, F({"list_cards"}), "readback",
          ("verify_via_keypad", "go_by_tool_result"), F({"confirmation", "output_mask", "policy_ownership"}),
          "synapse.workers.tools.order:make_order_replacement_card", F(), "request_order_card"),
+    # as order_replacement_card, per transaction: the call's own txn handle, the caller's yes recorded, then open_dispute runs once
+    Impl("open_dispute", "bank_action", "Open a dispute on a transaction",
+         F({"request_dispute", "confirm_dispute", "open_dispute"}),
+         ("bank.request_dispute", "bank.confirm_dispute", "bank.open_dispute"), T("request_dispute"), 2, F({"list_transactions"}),
+         "readback", ("verify_via_keypad", "go_by_tool_result"), F({"confirmation", "output_mask", "policy_ownership"}),
+         "synapse.workers.tools.dispute:make_open_dispute", F(), "request_dispute"),
 )
 # The front_door tools: code on the FrontDoor host, catalogued so the studio's flow catalogue and CATALOGUE_SHA come from
 # here, but never grantable. get(), ALL_TOOL_NAMES and the built-in ToolDefs cover IMPLS only, so no tool block can
@@ -83,9 +89,8 @@ FRONT_DOOR: tuple[Impl, ...] = (
          F({"confirmation", "policy_tier"}), "synapse.workers.front_door:forget_me", F(), None),
 )
 FRONT_DOOR_NAMES: frozenset[str] = F(i.id for i in FRONT_DOOR)  # reserved: no block or console tool may take one
-# built-in tools with no studio Impl yet: no studio agent can grant one. shortcut: open_dispute runs for the built-in lost_card
-# agent only; its Impl moves CATALOGUE_SHA (pinned), so it waits for a planned catalogue bump that re-pins studio agents
-PLANNED: frozenset[str] = F({"open_dispute"})
+# built-in tools with no studio Impl yet: no studio agent can grant one
+PLANNED: frozenset[str] = F()
 ALL_TOOL_NAMES: frozenset[str] = F(i.id for i in IMPLS)
 
 

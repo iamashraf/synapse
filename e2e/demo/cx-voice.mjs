@@ -1,4 +1,4 @@
-// Shared by the CX voice demo specs (lost-card-by-voice, pin-on-the-keypad, quiet-caller): the page cover, the test-device relabel, the console id mask,
+// Shared by the CX voice demo specs: the page cover, the test-device relabel, the console id mask,
 // the quiet-window gate for narration during a call, and the transcript reads through the console API as supervisor.
 import { waitAgentTurn } from './audio-mixer.mjs';
 import { expect, CONSOLE } from './lib.mjs';
@@ -41,7 +41,7 @@ export const together = (...locs) => ({
 export const fact = (s, label) => { const dt = s.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }); return { dt, dd: dt.locator('xpath=following-sibling::dd[1]') }; };
 
 // The call's record through the console API (supervisor), and narration that waits for a quiet window in the call.
-// idleMs: a narrated line starts only if it ends before that much quiet (as chat-becomes-a-call; the idle prompt there is a spec constant, not in source).
+// idleMs: a narrated line starts only if it ends before that much quiet (the idle prompt there is a spec constant, not in source).
 export function voiceCall(page, apiCtx, nc, dur, { idleMs = 25000 } = {}) {
   const c = { id: '' };
   const room = (id, extra = 1800) => page.waitForFunction(([needMs, idle]) => { const q = window.__mix.quietMs(); return q === -1 || (q >= 1500 && (q + needMs <= idle || q > idle + 5000 || needMs > idle - 1500)); }, [dur[id] * 1000 + extra, idleMs], { polling: 150, timeout: 180000 });

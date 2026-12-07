@@ -1,8 +1,0 @@
-[
-  {"id": "title", "text": "This is the ground check on the Tools page. It reads a proposed tool against policy text.", "caption": "Ground check"},
-  {"id": "fill", "text": "We name a tool, and write one policy rule that denies it.", "caption": "A tool, and a rule that denies it"},
-  {"id": "fail", "text": "The check fails, and says why: the policy denies this tool.", "caption": "Failed: the policy denies this tool"},
-  {"id": "change", "text": "Now the rule names a different tool.", "caption": "A rule about another tool"},
-  {"id": "pass", "text": "The check passes. A pass is not an approval, and nothing was activated.", "caption": "Passed. Not an approval"},
-  {"id": "trail", "text": "Both checks are listed here. The tool list did not change.", "caption": "Both checks are recorded"}
-]

@@ -19,8 +19,8 @@ try {
 const page0 = pathToFileURL(resolve(process.env.PLAYER_PAGE ?? resolve(import.meta.dirname, '../../index.html'))).href;
 const shots = process.argv[2] ? resolve(process.argv[2]) : null;
 if (shots) mkdirSync(shots, { recursive: true });
-const A = 'transfer-and-coach';
-const B = 'supervisor-shift';
+const A = 'build-it-by-voice';
+const B = 'run-and-explain-it';
 const fails = [];
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
 
@@ -96,7 +96,7 @@ await playChecks(A);
 check(!(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), 'no horizontal scroll at 390 px (player)');
 await shot('player-390-captions');
 
-await page.goto(`${page0}#/demo/freeze-a-card-in-chat`);
+await page.goto(`${page0}#/demo/run-and-explain-it`);
 check(await page.getByText('Not recorded yet.').count() === 1, 'a demo with no video says so and links the guide');
 
 check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);

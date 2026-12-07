@@ -49,6 +49,7 @@ The spec asserts that the saved version's state and the freeze step's set equal 
 | 4 Who approved the active prompt | BLOCKER B-APPROVER | `GET /api/prompts/<agent>` returns `releases` for console releases only, and `approval` for candidates only. The registry's current active versions came from `gate promote` or a seed |
 | 7 Test chat on the graph | B2b | The call record, path and Explain for a graph-hosted call |
 | 7 Prompt per graph node, engine | BLOCKER B-PROMPT-NODE, B-ENGINE | Explain's prompt pin comes from decision rows; "Flow engine" reads the worker's `FLOW_ENGINE`, not `FLOW_EXEC` |
+| Design a `follow_up` human step (unrecognised debit case) | FOLLOWUP lane, not built | The editor has no such step type. Design: `lane-followup-brief.md` |
 | 5 Publish | Deploy flag `FLOW_EXEC=graph` (set at the B2b redeploy) | Without it a schema 2 flow is refused with `graph_engine_off` (`synapse/flow/gate.py`) |
 
 ## Not scripted: changing a prompt

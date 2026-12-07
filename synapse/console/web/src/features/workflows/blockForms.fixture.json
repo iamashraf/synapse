@@ -1,0 +1,1002 @@
+{
+ "tool": {
+  "schema": {
+   "$defs": {
+    "ToolConfig": {
+     "additionalProperties": false,
+     "properties": {
+      "min_tier": {
+       "enum": [
+        "unverified",
+        "voice_verified",
+        "strong_verified"
+       ],
+       "title": "Min Tier",
+       "type": "string"
+      },
+      "max_calls": {
+       "maximum": 20,
+       "minimum": 1,
+       "title": "Max Calls",
+       "type": "integer"
+      },
+      "tags": {
+       "default": [],
+       "items": {
+        "pattern": "[a-z][a-z_]{0,31}",
+        "type": "string"
+       },
+       "maxItems": 8,
+       "title": "Tags",
+       "type": "array"
+      }
+     },
+     "required": [
+      "min_tier",
+      "max_calls"
+     ],
+     "title": "ToolConfig",
+     "type": "object"
+    }
+   },
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "maxLength": 32,
+     "title": "Name",
+     "type": "string"
+    },
+    "impl": {
+     "maxLength": 32,
+     "title": "Impl",
+     "type": "string"
+    },
+    "title": {
+     "maxLength": 60,
+     "title": "Title",
+     "type": "string"
+    },
+    "note": {
+     "default": "",
+     "maxLength": 300,
+     "title": "Note",
+     "type": "string"
+    },
+    "config": {
+     "$ref": "#/$defs/ToolConfig"
+    }
+   },
+   "required": [
+    "name",
+    "impl",
+    "title",
+    "config"
+   ],
+   "title": "ToolDef",
+   "type": "object"
+  },
+  "choices": {
+   "impl": [
+    {
+     "value": "check_verification",
+     "label": "Check keypad verification"
+    },
+    {
+     "value": "list_cards",
+     "label": "List the caller's cards"
+    },
+    {
+     "value": "recall_memory",
+     "label": "Recall remembered facts"
+    },
+    {
+     "value": "search_knowledge",
+     "label": "Search the bank's reference documents"
+    },
+    {
+     "value": "check_balance",
+     "label": "Check the account balance"
+    },
+    {
+     "value": "list_transactions",
+     "label": "List recent transactions"
+    },
+    {
+     "value": "request_freeze",
+     "label": "Freeze a lost card"
+    },
+    {
+     "value": "order_replacement_card",
+     "label": "Order a replacement card"
+    },
+    {
+     "value": "open_dispute",
+     "label": "Open a dispute on a transaction"
+    },
+    {
+     "value": "verify_caller",
+     "label": "Verify the caller by voice, or voice and date of birth"
+    },
+    {
+     "value": "forget_me",
+     "label": "Delete the caller's saved data or voice profile"
+    }
+   ]
+  },
+  "template": {
+   "name": "new_tool"
+  }
+ },
+ "guardrail": {
+  "schema": {
+   "$defs": {
+    "KnowledgeAnswers": {
+     "additionalProperties": false,
+     "properties": {
+      "citations": {
+       "const": "required",
+       "title": "Citations",
+       "type": "string"
+      },
+      "max_passages": {
+       "maximum": 6,
+       "minimum": 1,
+       "title": "Max Passages",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "citations",
+      "max_passages"
+     ],
+     "title": "KnowledgeAnswers",
+     "type": "object"
+    }
+   },
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "maxLength": 32,
+     "title": "Name",
+     "type": "string"
+    },
+    "title": {
+     "maxLength": 60,
+     "title": "Title",
+     "type": "string"
+    },
+    "screen": {
+     "enum": [
+      "standard",
+      "strict"
+     ],
+     "title": "Screen",
+     "type": "string"
+    },
+    "verdict_gate": {
+     "enum": [
+      "state_changing",
+      "all_actions",
+      "every_turn"
+     ],
+     "title": "Verdict Gate",
+     "type": "string"
+    },
+    "extra_masks": {
+     "items": {
+      "maxLength": 32,
+      "type": "string"
+     },
+     "maxItems": 4,
+     "title": "Extra Masks",
+     "type": "array"
+    },
+    "blocked_topics": {
+     "items": {
+      "maxLength": 32,
+      "type": "string"
+     },
+     "maxItems": 4,
+     "title": "Blocked Topics",
+     "type": "array"
+    },
+    "refusal": {
+     "maxLength": 32,
+     "title": "Refusal",
+     "type": "string"
+    },
+    "max_reply_sentences": {
+     "maximum": 3,
+     "minimum": 1,
+     "title": "Max Reply Sentences",
+     "type": "integer"
+    },
+    "escalate_on": {
+     "items": {
+      "maxLength": 32,
+      "type": "string"
+     },
+     "maxItems": 4,
+     "title": "Escalate On",
+     "type": "array"
+    },
+    "knowledge": {
+     "$ref": "#/$defs/KnowledgeAnswers"
+    }
+   },
+   "required": [
+    "name",
+    "title",
+    "screen",
+    "verdict_gate",
+    "extra_masks",
+    "blocked_topics",
+    "refusal",
+    "max_reply_sentences",
+    "escalate_on",
+    "knowledge"
+   ],
+   "title": "GuardrailDef",
+   "type": "object"
+  },
+  "choices": {
+   "extra_masks": [
+    {
+     "value": "email"
+    },
+    {
+     "value": "ni_number"
+    },
+    {
+     "value": "phone"
+    },
+    {
+     "value": "sort_code"
+    }
+   ],
+   "blocked_topics": [
+    {
+     "value": "investment_advice"
+    },
+    {
+     "value": "legal_advice"
+    },
+    {
+     "value": "medical_advice"
+    },
+    {
+     "value": "tax_advice"
+    }
+   ],
+   "refusal": [
+    {
+     "value": "cannot_advise"
+    },
+    {
+     "value": "out_of_scope"
+    },
+    {
+     "value": "out_of_scope_cards"
+    }
+   ],
+   "escalate_on": [
+    {
+     "value": "caller_asks_for_person"
+    },
+    {
+     "value": "prompt_injection"
+    },
+    {
+     "value": "sentiment_negative_twice"
+    },
+    {
+     "value": "tool_refused_twice"
+    }
+   ]
+  },
+  "template": {
+   "name": "new_guardrail",
+   "extra_masks": [],
+   "blocked_topics": [],
+   "escalate_on": [],
+   "knowledge": {
+    "citations": "required"
+   }
+  }
+ },
+ "policy": {
+  "schema": {
+   "$defs": {
+    "Constraint": {
+     "additionalProperties": false,
+     "properties": {
+      "kind": {
+       "enum": [
+        "min_tier",
+        "max_calls",
+        "deny",
+        "window"
+       ],
+       "title": "Kind",
+       "type": "string"
+      },
+      "action": {
+       "title": "Action",
+       "type": "string"
+      },
+      "tier": {
+       "anyOf": [
+        {
+         "enum": [
+          "unverified",
+          "voice_verified",
+          "strong_verified"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Tier"
+      },
+      "n": {
+       "anyOf": [
+        {
+         "maximum": 20,
+         "minimum": 0,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "N"
+      },
+      "start": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Start"
+      },
+      "end": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "End"
+      }
+     },
+     "required": [
+      "kind",
+      "action"
+     ],
+     "title": "Constraint",
+     "type": "object"
+    },
+    "PolicyScope": {
+     "additionalProperties": false,
+     "properties": {
+      "agents": {
+       "default": [],
+       "items": {
+        "maxLength": 32,
+        "type": "string"
+       },
+       "maxItems": 8,
+       "title": "Agents",
+       "type": "array"
+      },
+      "flows": {
+       "default": [],
+       "items": {
+        "maxLength": 32,
+        "type": "string"
+       },
+       "maxItems": 8,
+       "title": "Flows",
+       "type": "array"
+      }
+     },
+     "title": "PolicyScope",
+     "type": "object"
+    }
+   },
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "maxLength": 32,
+     "title": "Name",
+     "type": "string"
+    },
+    "title": {
+     "maxLength": 60,
+     "title": "Title",
+     "type": "string"
+    },
+    "scope": {
+     "$ref": "#/$defs/PolicyScope"
+    },
+    "constraints": {
+     "items": {
+      "$ref": "#/$defs/Constraint"
+     },
+     "maxItems": 16,
+     "minItems": 1,
+     "title": "Constraints",
+     "type": "array"
+    }
+   },
+   "required": [
+    "name",
+    "title",
+    "scope",
+    "constraints"
+   ],
+   "title": "PolicyDef",
+   "type": "object"
+  },
+  "choices": {
+   "constraints.action": [
+    {
+     "value": "bank.confirm_dispute"
+    },
+    {
+     "value": "bank.confirm_freeze"
+    },
+    {
+     "value": "bank.confirm_order_card"
+    },
+    {
+     "value": "bank.freeze_card"
+    },
+    {
+     "value": "bank.get_balance"
+    },
+    {
+     "value": "bank.list_cards"
+    },
+    {
+     "value": "bank.list_transactions"
+    },
+    {
+     "value": "bank.open_dispute"
+    },
+    {
+     "value": "bank.order_card"
+    },
+    {
+     "value": "bank.request_dispute"
+    },
+    {
+     "value": "bank.request_freeze"
+    },
+    {
+     "value": "bank.request_order_card"
+    },
+    {
+     "value": "knowledge.answers_read"
+    },
+    {
+     "value": "knowledge.answers_review"
+    },
+    {
+     "value": "knowledge.documents_read"
+    },
+    {
+     "value": "knowledge.documents_write"
+    },
+    {
+     "value": "knowledge.search"
+    },
+    {
+     "value": "memory.forget"
+    },
+    {
+     "value": "memory.recall"
+    },
+    {
+     "value": "memory.save"
+    }
+   ],
+   "scope.agents": []
+  },
+  "template": {
+   "name": "new_policy",
+   "scope": {
+    "agents": [],
+    "flows": []
+   },
+   "constraints": []
+  }
+ },
+ "template": {
+  "schema": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "maxLength": 32,
+     "title": "Name",
+     "type": "string"
+    },
+    "title": {
+     "maxLength": 60,
+     "title": "Title",
+     "type": "string"
+    },
+    "kind": {
+     "enum": [
+      "choice_menu",
+      "confirmed_action",
+      "say_then",
+      "end_call",
+      "lookup_then"
+     ],
+     "title": "Kind",
+     "type": "string"
+    },
+    "params": {
+     "additionalProperties": true,
+     "title": "Params",
+     "type": "object"
+    }
+   },
+   "required": [
+    "name",
+    "title",
+    "kind",
+    "params"
+   ],
+   "title": "TemplateDef",
+   "type": "object"
+  },
+  "choices": {},
+  "template": {
+   "name": "new_template"
+  }
+ },
+ "agent": {
+  "schema": {
+   "$defs": {
+    "AgentPrompt": {
+     "additionalProperties": false,
+     "properties": {
+      "role": {
+       "maxLength": 800,
+       "title": "Role",
+       "type": "string"
+      },
+      "style": {
+       "default": "",
+       "maxLength": 600,
+       "title": "Style",
+       "type": "string"
+      },
+      "tool_notes": {
+       "additionalProperties": {
+        "maxLength": 300,
+        "type": "string"
+       },
+       "default": {},
+       "maxProperties": 8,
+       "propertyNames": {
+        "maxLength": 32
+       },
+       "title": "Tool Notes",
+       "type": "object"
+      }
+     },
+     "required": [
+      "role"
+     ],
+     "title": "AgentPrompt",
+     "type": "object"
+    },
+    "Limits": {
+     "additionalProperties": false,
+     "properties": {
+      "max_turns": {
+       "maximum": 40,
+       "minimum": 6,
+       "title": "Max Turns",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "max_turns"
+     ],
+     "title": "Limits",
+     "type": "object"
+    },
+    "Routing": {
+     "additionalProperties": false,
+     "properties": {
+      "menu": {
+       "pattern": "^[a-z][a-z, ]{2,59}$",
+       "title": "Menu",
+       "type": "string"
+      },
+      "intents_yes": {
+       "items": {
+        "maxLength": 40,
+        "type": "string"
+       },
+       "maxItems": 12,
+       "minItems": 5,
+       "title": "Intents Yes",
+       "type": "array"
+      },
+      "intents_no": {
+       "items": {
+        "maxLength": 40,
+        "type": "string"
+       },
+       "maxItems": 12,
+       "minItems": 3,
+       "title": "Intents No",
+       "type": "array"
+      },
+      "queue": {
+       "maxLength": 32,
+       "title": "Queue",
+       "type": "string"
+      }
+     },
+     "required": [
+      "menu",
+      "intents_yes",
+      "intents_no",
+      "queue"
+     ],
+     "title": "Routing",
+     "type": "object"
+    },
+    "Scenario": {
+     "additionalProperties": false,
+     "properties": {
+      "id": {
+       "maxLength": 32,
+       "title": "Id",
+       "type": "string"
+      },
+      "turns": {
+       "items": {
+        "maxLength": 200,
+        "type": "string"
+       },
+       "maxItems": 3,
+       "minItems": 1,
+       "title": "Turns",
+       "type": "array"
+      },
+      "expect": {
+       "maxLength": 200,
+       "title": "Expect",
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "turns",
+      "expect"
+     ],
+     "title": "Scenario",
+     "type": "object"
+    },
+    "Turn": {
+     "additionalProperties": false,
+     "properties": {
+      "min_delay_s": {
+       "maximum": 1.0,
+       "minimum": 0.2,
+       "title": "Min Delay S",
+       "type": "number"
+      },
+      "interruptions": {
+       "title": "Interruptions",
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "min_delay_s",
+      "interruptions"
+     ],
+     "title": "Turn",
+     "type": "object"
+    },
+    "Voice": {
+     "additionalProperties": false,
+     "properties": {
+      "speed": {
+       "maximum": 1.1,
+       "minimum": 0.9,
+       "title": "Speed",
+       "type": "number"
+      }
+     },
+     "required": [
+      "speed"
+     ],
+     "title": "Voice",
+     "type": "object"
+    }
+   },
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "maxLength": 32,
+     "title": "Name",
+     "type": "string"
+    },
+    "title": {
+     "maxLength": 60,
+     "title": "Title",
+     "type": "string"
+    },
+    "purpose": {
+     "maxLength": 240,
+     "title": "Purpose",
+     "type": "string"
+    },
+    "prompt": {
+     "$ref": "#/$defs/AgentPrompt"
+    },
+    "grants": {
+     "items": {
+      "maxLength": 32,
+      "type": "string"
+     },
+     "maxItems": 8,
+     "title": "Grants",
+     "type": "array"
+    },
+    "guardrail": {
+     "anyOf": [
+      {
+       "maxLength": 32,
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Guardrail"
+    },
+    "policies": {
+     "default": [],
+     "items": {
+      "maxLength": 32,
+      "type": "string"
+     },
+     "maxItems": 4,
+     "title": "Policies",
+     "type": "array"
+    },
+    "knowledge_tags": {
+     "default": [],
+     "items": {
+      "maxLength": 32,
+      "type": "string"
+     },
+     "maxItems": 8,
+     "title": "Knowledge Tags",
+     "type": "array"
+    },
+    "routing": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Routing"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "entry_tier": {
+     "enum": [
+      "unverified",
+      "voice_verified",
+      "strong_verified"
+     ],
+     "title": "Entry Tier",
+     "type": "string"
+    },
+    "limits": {
+     "$ref": "#/$defs/Limits"
+    },
+    "voice": {
+     "$ref": "#/$defs/Voice"
+    },
+    "turn": {
+     "$ref": "#/$defs/Turn"
+    },
+    "model_role": {
+     "title": "Model Role",
+     "type": "string"
+    },
+    "scenarios": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/Scenario"
+     },
+     "maxItems": 30,
+     "title": "Scenarios",
+     "type": "array"
+    }
+   },
+   "required": [
+    "name",
+    "title",
+    "purpose",
+    "prompt",
+    "grants",
+    "entry_tier",
+    "limits",
+    "voice",
+    "turn",
+    "model_role"
+   ],
+   "title": "AgentDef",
+   "type": "object"
+  },
+  "choices": {
+   "grants": [
+    {
+     "value": "check_balance",
+     "label": "Check the account balance",
+     "tier": "strong_verified",
+     "state_changing": false
+    },
+    {
+     "value": "check_verification",
+     "label": "Check keypad verification",
+     "tier": "unverified",
+     "state_changing": false
+    },
+    {
+     "value": "forget_me",
+     "label": "Delete the caller's saved data or voice profile",
+     "tier": "strong_verified",
+     "state_changing": false
+    },
+    {
+     "value": "list_cards",
+     "label": "List the caller's cards",
+     "tier": "voice_verified",
+     "state_changing": false
+    },
+    {
+     "value": "list_transactions",
+     "label": "List recent transactions",
+     "tier": "strong_verified",
+     "state_changing": false
+    },
+    {
+     "value": "open_dispute",
+     "label": "Open a dispute on a transaction",
+     "tier": "strong_verified",
+     "state_changing": true
+    },
+    {
+     "value": "order_replacement_card",
+     "label": "Order a replacement card",
+     "tier": "strong_verified",
+     "state_changing": true
+    },
+    {
+     "value": "recall_memory",
+     "label": "Recall remembered facts",
+     "tier": "strong_verified",
+     "state_changing": false
+    },
+    {
+     "value": "request_freeze",
+     "label": "Freeze a lost card",
+     "tier": "strong_verified",
+     "state_changing": true
+    },
+    {
+     "value": "search_knowledge",
+     "label": "Search the bank's reference documents",
+     "tier": "unverified",
+     "state_changing": false
+    },
+    {
+     "value": "verify_caller",
+     "label": "Verify the caller by voice, or voice and date of birth",
+     "tier": "unverified",
+     "state_changing": false
+    }
+   ],
+   "knowledge_tags": [
+    {
+     "value": "accounts"
+    },
+    {
+     "value": "cards"
+    },
+    {
+     "value": "fees"
+    },
+    {
+     "value": "international"
+    },
+    {
+     "value": "lending"
+    },
+    {
+     "value": "mortgages"
+    },
+    {
+     "value": "offers"
+    },
+    {
+     "value": "payments"
+    },
+    {
+     "value": "savings"
+    },
+    {
+     "value": "service"
+    }
+   ],
+   "guardrail": [],
+   "policies": [],
+   "model_role": [
+    {
+     "value": "voice"
+    },
+    {
+     "value": "voice.new_agent"
+    }
+   ]
+  },
+  "template": {
+   "name": "new_agent",
+   "title": "",
+   "purpose": "",
+   "prompt": {
+    "role": "",
+    "style": "",
+    "tool_notes": {}
+   },
+   "grants": [],
+   "policies": [],
+   "knowledge_tags": [],
+   "entry_tier": "strong_verified",
+   "limits": {
+    "max_turns": 20
+   },
+   "routing": {
+    "menu": "",
+    "intents_yes": [],
+    "intents_no": [],
+    "queue": ""
+   },
+   "voice": {
+    "speed": 1.0
+   },
+   "turn": {
+    "min_delay_s": 0.4,
+    "interruptions": true
+   },
+   "model_role": "voice",
+   "scenarios": []
+  }
+ }
+}

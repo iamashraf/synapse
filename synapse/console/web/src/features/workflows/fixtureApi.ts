@@ -8,7 +8,7 @@ import type { FixtureLayer, TransportRequest } from '@/api';
 import { getFixtureUser } from '@/api/fixtures/control';
 import { fixtureUsers } from '@/api/fixtures/data';
 import { fixtureStepUps } from '@/api/fixtures/stepUp';
-import agentForm from './agentForm.fixture.json';
+import blockForms from './blockForms.fixture.json';
 import { REASONS } from './queries';
 
 export type WorkflowsScenario = 'ok' | 'empty' | 'error' | 'forbidden' | 'slow' | 'kill_on';
@@ -35,6 +35,7 @@ interface FObject {
 }
 export interface FixtureCall { readonly method: string; readonly url: string; readonly headers: Readonly<Record<string, string>>; readonly body: unknown }
 
+const agentForm = blockForms.agent;
 const AT = '2026-11-27T09:30:00Z';
 const ME = 'ari';
 /** 64 hex characters from a seed, so a sha is stable across reloads. */
@@ -172,7 +173,7 @@ const problems = (o: FObject): FIssue[] => (o.kind === 'agent' && o.body['title'
 
 const formOf = (kind: string, name: string) => (kind === 'agent'
   ? { ...agentForm, template: { ...agentForm.template, name }, choices: { ...agentForm.choices, model_role: [{ value: 'voice' }, { value: `voice.${name}` }] } }
-  : { schema: { type: 'object', properties: { name: { type: 'string' }, title: { type: 'string', maxLength: 60 } }, required: ['name', 'title'] }, choices: {}, template: { name } });
+  : { ...blockForms[kind as keyof typeof blockForms], template: { ...blockForms[kind as keyof typeof blockForms].template, name } });
 
 type Handler = (o: FObject, r: TransportRequest, body: Record<string, unknown>, v: FVersion | undefined) => Response;
 const NEEDS = { read: 'studio.read', build: 'studio.build', promote: 'studio.promote', disable: 'studio.disable' } as const;

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { apiQuery, request, arrayOf, bool, field, isApiError, nullable, num, object, optional, str, studioBlocks, studioSummaryFields, type Endpoint, type StudioSummary, type JsonValue, type Body, type Parser } from '@/api';
+import { addFixtureLayer, apiQuery, request, arrayOf, bool, field, isApiError, nullable, num, object, optional, str, studioBlocks, studioSummaryFields, type Endpoint, type StudioSummary, type JsonValue, type Body, type Parser } from '@/api';
 
 /** The studio's object kinds (synapse/studio/store.py KINDS). */
 export const KINDS = ['tool', 'guardrail', 'policy', 'template', 'agent', 'flow', 'binding'] as const;
@@ -89,6 +89,8 @@ const q = (value: string) => encodeURIComponent(value);
 const diffEndpoint = (from: string, to: string) => ep<`${typeof B}/diff`, never, Diff>('studioDiff', 'GET', `${B}/diff`, diff, `from=${q(from)}&to=${q(to)}`);
 const impactEndpoint = (v: string) =>
   ep<'/api/studio/blocks/agent/{name}/impact', never, ReturnType<typeof impact>>('studioImpact', 'GET', '/api/studio/blocks/agent/{name}/impact', impact, `version=${q(v)}`);
+
+if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).workflowsLayer(r));
 
 export const useBlocks = () => useQuery(apiQuery(studioEndpoints.blocks));
 export const useBlock = (kind: string, name: string) => useQuery(apiQuery(studioEndpoints.block, { params: { kind, name } }));

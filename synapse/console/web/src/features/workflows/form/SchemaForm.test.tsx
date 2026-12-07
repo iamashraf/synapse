@@ -2,11 +2,12 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
-import agentForm from '../agentForm.fixture.json';
+import blockForms from '../blockForms.fixture.json';
 import { SchemaForm } from './SchemaForm';
 import { prune, type FormSpec } from './schema';
 
-const spec = agentForm as unknown as FormSpec;
+const spec = blockForms.agent as unknown as FormSpec;
+const kind = (k: keyof typeof blockForms) => blockForms[k] as unknown as FormSpec;
 let latest: Record<string, unknown> = {};
 function Harness({ form = spec, issues = [] }: { readonly form?: FormSpec; readonly issues?: readonly { code: string; path: string; message: string }[] }) {
   const [value, setValue] = useState<Record<string, unknown>>(form.template);
@@ -55,6 +56,24 @@ describe('the schema form on the real agent schema', () => {
     await user.tab();
     expect(screen.getByLabelText('Title').getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('Required.')).toBeTruthy();
+  });
+
+  it('renders the real tool, guardrail, policy and template schemas', async () => {
+    const user = userEvent.setup();
+    const first = render(<Harness form={kind('tool')} />);
+    expect(screen.getByRole('combobox', { name: 'Impl' })).toBeTruthy();
+    first.unmount();
+    const guard = render(<Harness form={kind('guardrail')} />);
+    expect(screen.getByRole('group', { name: 'Extra masks' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Citations' })).toBeTruthy();
+    guard.unmount();
+    const policy = render(<Harness form={kind('policy')} />);
+    await user.click(screen.getByRole('button', { name: 'Add constraint' }));
+    expect(screen.getByRole('combobox', { name: 'Action' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Tier' })).toBeTruthy();
+    policy.unmount();
+    render(<Harness form={kind('template')} />);
+    expect(screen.getByLabelText('Params').tagName).toBe('TEXTAREA');
   });
 
   it('falls back to JSON for a free-form object, so any kind can be edited', async () => {

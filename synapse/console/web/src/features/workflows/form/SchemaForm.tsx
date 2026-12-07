@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Button, Field, Input, Pill, Select } from '@/ui';
+import { Button, Field, Input, Pill, Select, isVerifiedTier, tierLabel } from '@/ui';
 import { formMessages as m } from './messages';
 import { blank, normalise, resolve, type Choice, type FieldIssue, type FormSpec, type Schema } from './schema';
 import './form.css';
@@ -127,7 +127,7 @@ function Node(props: NodeProps) {
     );
   }
   const fixed = schema.const !== undefined ? [schema.const] : schema.enum;
-  const options = choices ?? fixed?.map((v): Choice => ({ value: v, ...(m.tiers[v] === undefined ? {} : { label: m.tiers[v] }) }));
+  const options = choices ?? fixed?.map((v): Choice => ({ value: v, ...(v === 'unverified' || isVerifiedTier(v) ? { label: tierLabel(v) } : {}) }));
   if (options !== undefined) {
     const NONE = '';
     return (
@@ -191,7 +191,7 @@ function ListNode({ ctx, node: schema, path, value, onChange }: NodeProps) {
                 onChange={(e) => { onChange(e.target.checked ? [...list, c.value] : list.filter((v) => v !== c.value)); }} />
               <span className="wf-pick">
                 <span>{c.label ?? c.value}</span>
-                {c.tier !== undefined && <span className="xs muted">{m.tiers[c.tier] ?? c.tier}</span>}
+                {c.tier !== undefined && <span className="xs muted">{tierLabel(c.tier)}</span>}
                 {c.state_changing === true && <Pill tone="warning">{m.changesData}</Pill>}
               </span>
             </label>

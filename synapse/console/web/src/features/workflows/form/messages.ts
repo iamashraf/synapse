@@ -26,7 +26,6 @@ export const formMessages = {
   none: 'None',
   choose: 'Choose',
   changesData: 'Changes data',
-  tiers: { unverified: 'Not verified', voice_verified: 'Voice verified', strong_verified: 'PIN verified' } as Readonly<Record<string, string>>,
   include: (label: string) => `Add ${label.toLowerCase()}`,
   add: (label: string) => `Add ${label.toLowerCase().replace(/ies$/, 'y').replace(/s$/, '')}`,
   remove: (label: string, n: number) => `Remove ${label.toLowerCase().replace(/ies$/, 'y').replace(/s$/, '')} ${String(n)}`,

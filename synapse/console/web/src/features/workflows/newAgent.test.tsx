@@ -67,6 +67,7 @@ describe('studio specialists', () => {
     expect(screen.getByRole('button', { name: 'Publish' }).getAttribute('aria-disabled')).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
     await screen.findByText('Draft saved.');
+    expect(screen.queryByText('1 problem found')).toBeNull();
     expect(puts()[1]?.headers['If-Match']).toBe('"1"');
     expect(puts()[1]?.body).toMatchObject({ body: { name: 'card_coach', title: 'Card coach' } });
 

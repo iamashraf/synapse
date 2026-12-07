@@ -55,7 +55,8 @@ def test_the_block_list_carries_the_title(env):  # noqa: F811
     assert env.call("GET", B).json()["items"][0]["title"] == GUARD["title"]
 
 
-def test_the_console_fixture_is_the_real_agent_form():
-    """Regenerate with forms.form("agent", "new_agent", builtin_activeset()) when this fails."""
-    path = Path(__file__).parents[1] / "synapse/console/web/src/features/workflows/agentForm.fixture.json"
-    assert json.loads(path.read_text()) == json.loads(json.dumps(forms.form("agent", "new_agent", builtin_activeset())))
+def test_the_console_fixture_is_the_real_form_of_every_kind():
+    """Regenerate with {k: forms.form(k, "new_" + k, builtin_activeset()) for k in forms.MODELS} when this fails."""
+    path = Path(__file__).parents[1] / "synapse/console/web/src/features/workflows/blockForms.fixture.json"
+    real = {k: forms.form(k, "new_" + k, builtin_activeset()) for k in forms.MODELS}
+    assert json.loads(path.read_text()) == json.loads(json.dumps(real))

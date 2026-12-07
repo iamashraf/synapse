@@ -22,7 +22,9 @@ DECISIONS = [
     {"at": "2026-12-01T10:00:31Z", "action": "not_a_decision", "outcome": "allowed"},
 ]
 TIMING = {"seq": 3, "at": "2026-12-01T10:00:20Z", "end_of_turn_s": 0.6, "first_audio_s": 1.2, "stt_s": [0.3], "llm_ttft_s": [0.8],
-          "tts_ttfb_s": [0.1], "input_tokens": 40, "cache_read_tokens": 1900, "cache_creation_tokens": None, "cost_usd": 0.0042}
+          "tts_ttfb_s": [0.1], "input_tokens": 40, "cache_read_tokens": 1900, "cache_creation_tokens": None, "cost_usd": 0.0042,
+          "output_tokens": 120, "model": "claude-sonnet-4-5", "memory_reads": {"fact": 2}, "memory_sources": [{"kind": "fact", "at": "2026-11-30"}], "tools": [{"name": "lookup_crm", "s": 1.5, "attempts": 2, "args": {"cid": "withheld"}, "result": None,
+                                                  "outcome": "ok"}]}
 GROUNDING = {"seq": 3, "status": "answered", "gate_score": 0.82,
              "sources": [{"passage_id": "p-1", "document": "Card fees", "heading_path": "Cards > Lost", "effective_date": "2026-01-01"}]}
 
@@ -62,7 +64,8 @@ def test_each_agent_turn_gets_what_led_up_to_it(tmp_path):
     assert [d["action"] for d in first["decisions"]] == ["otp_verify"]  # at the answer's own second: it led to that answer
     assert [d["action"] for d in second["decisions"]] == ["handoff", "guard_flag"]
     assert [d["action"] for d in after["decisions"]] == ["freeze_card"]  # an unknown action is dropped, never a 503
-    assert first["prompt"] == {"agent": "front_door", "version": "v006", "sha256": "a" * 64, "flow": "lost_card_line@3"}
+    assert first["prompt"] == {"agent": "front_door", "version": "v006", "sha256": "a" * 64, "flow": "lost_card_line@3",
+                               "released_by": None, "released_at": None, "approved_by": None, "released_how": None}
     assert second["prompt"]["version"] == "v007" and after["prompt"]["version"] == "v007"  # the newest pin carries forward
     assert second["decisions"][1]["rules"] == ["prompt_injection"] and second["decisions"][1]["policy_sha256"] == "c" * 64
     assert second["steps"] == [{"step": "lost_card", "event": "handoff", "at": "2026-12-01T10:00:12Z"}]
@@ -83,7 +86,7 @@ def test_reasons_are_masked_and_extra_fields_never_leave(tmp_path):
     r = env.sup.get(f"/api/calls/{CALL}/explain")
     assert r.status_code == 200
     decision = r.json()["turns"][0]["decisions"][0]
-    assert set(decision) == {"at", "action", "outcome", "reason", "rules", "step", "policy_sha256"}
+    assert set(decision) == {"at", "action", "outcome", "reason", "rules", "step", "policy_sha256", "rule"}
     assert "code wrong" in decision["reason"]
     for planted in (*PLANTED, "CARD-1", "f" * 32, "p-1", "hello", "lost card"):
         assert planted not in r.text, planted  # nor the caller's or agent's words: the transcript panel shows those
@@ -337,3 +340,52 @@ def test_the_graph_engines_node_records_show_with_prompt_model_and_decider(tmp_p
 
 def test_a_machine_call_has_no_graph_section(tmp_path):
     assert get(env_with(tmp_path))["graph"] is None
+
+
+def test_bank_tool_calls_and_staff_decisions_pass_through(tmp_path):
+    rows = [{"at": "2026-12-01T10:00:04Z", "action": "get_balance", "outcome": "allowed", "rule": "P7"},
+            {"at": "2026-12-01T10:00:04Z", "action": "tool.connector_call", "outcome": "refused", "reason": "not in step"},
+            {"at": "2026-12-01T10:00:04Z", "action": "staff.escalation_decline", "outcome": "ok", "reason": "offer declined"}]
+    first = get(env_with(tmp_path, decisions=rows))["turns"][0]
+    assert [(d["action"], d["outcome"]) for d in first["decisions"]] == [("get_balance", "allowed"), ("tool.connector_call", "refused"),
+                                                                       ("staff.escalation_decline", "ok")]
+    assert first["decisions"][0]["rule"] == "P7" and first["decisions"][1]["rule"] is None
+
+
+def _release(tmp_path, agent, version, actor, approver=None):
+    from synapse.console.store import tx
+    db = tmp_path / "console" / "console.sqlite3"
+    with tx(db) as c:
+        ids = []
+        if approver:
+            ids = [c.execute("INSERT INTO prompt_approvals(agent, version, kind, version_sha, gate_sha, approver, at, stepup_at) "
+                             "VALUES(?,?,'request',?,?,?,?,?)", (agent, version, "a" * 64, "g" * 64, actor, 1.0, 1.0)).lastrowid,
+                   c.execute("INSERT INTO prompt_approvals(agent, version, kind, version_sha, gate_sha, approver, at, stepup_at) "
+                             "VALUES(?,?,'approve',?,?,?,?,?)", (agent, version, "a" * 64, "g" * 64, approver, 2.0, 2.0)).lastrowid]
+        c.execute("INSERT INTO prompt_releases(agent, action, from_version, to_version, actor, role, reason, gate_sha, approvals, at) "
+                  "VALUES(?,'promote',NULL,?,?,'admin','ok',NULL,?,?)", (agent, version, actor, json.dumps(ids), 1_764_583_200.0))
+
+
+def test_the_prompt_pin_names_who_released_and_who_approved_that_version(tmp_path):
+    env = env_with(tmp_path)
+    _release(tmp_path, "lost_card", "v007", "adm-ann", approver="adm-bob")
+    _release(tmp_path, "front_door", "v006", "adm-cy")
+    first, second, _ = get(env)["turns"]
+    assert (first["prompt"]["released_by"], first["prompt"]["approved_by"]) == ("adm-cy", None)
+    assert (second["prompt"]["released_by"], second["prompt"]["approved_by"]) == ("adm-ann", "adm-bob")
+    assert second["prompt"]["released_at"] == "2025-12-01T10:00:00Z"
+
+
+def test_a_version_never_released_from_the_console_names_nobody(tmp_path):
+    first = get(env_with(tmp_path))["turns"][0]
+    assert first["prompt"]["released_by"] is None and first["prompt"]["approved_by"] is None
+
+
+def test_a_version_the_gate_or_a_seed_promoted_says_so_with_its_time_and_names_no_person(tmp_path):
+    from synapse.prompts.registry import load_registry, promoted_how
+    env = env_with(tmp_path)
+    agents = load_registry(env.prompts, "").agents
+    agent, version, (how, at) = next((a, k, h) for a, e in agents.items() for k in e.versions if (h := promoted_how(e, k)))
+    env.cs.explain_map[CALL] = {"items": [{**DECISIONS[0], "acting_agent": agent, "prompt_version": version}], "truncated": False}
+    first = get(env)["turns"][0]
+    assert (first["prompt"]["released_by"], first["prompt"]["released_how"], first["prompt"]["released_at"]) == (None, how, at)

@@ -49,6 +49,11 @@ LIVE_FRAMES = ("call.transcript", "call.transcript_cut", "call.transcript_partia
 LIVE_RECHECK = 10.0
 SEEN_MAX = 10_000
 Seq = Annotated[int, Field(strict=True, ge=0, le=SEQ_MAX)]
+ArgName = safe(r"[a-z_]{1,32}")
+ArgValue = safe(r"(?:card|txn)-[0-9]{1,2}|withheld")
+MemoryKind = safe(r"[a-z_]{1,20}")
+Day = safe(r"\d{4}-\d\d-\d\d", lenient=True)
+ModelId = safe(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}", lenient=True)  # a configured model id, never caller text
 LenientSeq = Annotated[int | None, BeforeValidator(lambda v: v if type(v) is int and 0 <= v <= SEQ_MAX else None)]
 LenientBool = Annotated[bool | None, BeforeValidator(lambda v: v if type(v) is bool else None)]
 Can = safe(r"[a-z]+\.[a-z]+")
@@ -177,6 +182,20 @@ Seconds = Annotated[float, Field(ge=0, le=86400)]
 Tokens = Annotated[int, Field(strict=True, ge=0, le=10_000_000)]
 
 
+class ToolRun(BaseModel):
+    name: Name
+    s: Seconds
+    attempts: int | None = Field(None, ge=0, le=20)
+    args: dict[ArgName, bool | ArgValue] | None = Field(None, max_length=8)  # names, flags and the call's handles; else "withheld"
+    result: Masked | None = None  # a public tool's result, masked again; "withheld" for every other tool
+    outcome: Name = None
+
+
+class MemorySource(BaseModel):
+    kind: MemoryKind
+    at: Day = None  # the day the item was saved
+
+
 class TurnTiming(BaseModel):
     """One agent turn's timings (call-state's `turns`): seconds and token counts only."""
     seq: Seq
@@ -189,7 +208,12 @@ class TurnTiming(BaseModel):
     input_tokens: Tokens | None = None
     cache_read_tokens: Tokens | None = None
     cache_creation_tokens: Tokens | None = None
+    output_tokens: Tokens | None = None
+    model: ModelId = None  # the voice model of the turn
     cost_usd: float | None = Field(None, ge=0, le=1000)
+    tools: list[ToolRun] = Field(default_factory=list, max_length=8)  # each tool run of the turn: seconds and attempts
+    memory_sources: list[MemorySource] = Field(default_factory=list, max_length=8)  # each item memory gave the turn: kind and day
+    memory_reads: dict[MemoryKind, Annotated[int, Field(ge=0, le=8)]] | None = Field(None, max_length=8)  # items memory gave the turn, by kind
 
 
 CONTEXT_ACTION = "turn.context"

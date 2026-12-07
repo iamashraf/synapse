@@ -84,6 +84,15 @@ describe('audit page', () => {
     expect(seen.every((u) => u.includes('limit=25'))).toBe(true);
   });
 
+  it('filters by call id on the server', async () => {
+    ok([row(1)]);
+    open();
+    await screen.findByRole('table', { name: 'Audit log' });
+    await userEvent.type(screen.getByLabelText('Call id', { exact: false }), 'A'.repeat(32));
+    await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+    await waitFor(() => { expect(seen.some((u) => u.includes(`call_id=${'a'.repeat(32)}`))).toBe(true); });
+  });
+
   it('pages with the server total, and disables Previous on the first page', async () => {
     serve((url) => json({ items: [row(1)], total: 60, limit: 25, offset: Number(new URL(url, 'http://x').searchParams.get('offset')), chain: 'ok', refusals: 'ok' }));
     open();

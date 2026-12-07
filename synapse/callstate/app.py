@@ -1164,7 +1164,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         chain_write = audit_chain.write
         audit_chain.write = lambda e: chain_write(e.model_copy(update={"customer": cref(e.customer)}) if e.customer else e)
 
-    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, staff=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None, evidence=None):
+    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, staff=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None, evidence=None, rule=None):
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": cref(call["customer_id"]), "action": action, "outcome": outcome, "reason": reason}
@@ -1191,6 +1191,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["rules"] = rules
         if policy:
             row["policy_sha256"] = policy
+        if rule:  # the policy rule id that decided this act (P..), never a reason text
+            row["rule"] = rule
         if turn is not None:
             row["turn"] = turn
         if evidence:  # the signal event seqs an observer intervention cited
@@ -2982,13 +2984,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if name not in CARDLESS:
                 corrected_refusal(call, name, body.card)
 
-            undo = None
+            undo = d = None
 
             def refuse(reason):
                 if undo:
                     undo()  # a request refused after it ended a waiting confirmation leaves the position alone
                 flow_settle(call, name, "refused")  # a refused run is the action step's `refused` edge
-                audit(call, name, "refused", reason, card)
+                audit(call, name, "refused", reason, card, rule=None if d is None or d.allow else d.rule_id)
                 raise HTTPException(403, reason)
 
             cust = call["customer_id"]
@@ -3093,7 +3095,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     refuse("not available")
             if (counted := TOOL_OF_REQUEST.get(name)) is not None:  # a run that went through counts; a refusal does not
                 call.setdefault("tool_calls", {})[counted] = call["tool_calls"].get(counted, 0) + 1
-            audit(call, name, "allowed", card_id=card,
+            audit(call, name, "allowed", card_id=card, rule=d.rule_id,
                   admitted_by="voice_only" if admitted_by_flag(rec.tier, name, (agent_view(call, None) or BUILTIN_AGENTS).action_tier(rec.active, name)) else None)
             if flow and name not in READS:
                 result = {**result, "flow": flow_view(call)}
@@ -3121,7 +3123,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             d = decider.decide(request, subject, action, Resource("call", call_id, attrs={"need": owner_need(body.tool)}),
                                decider.ctx(call_facts(call, studio)), call_id=call_id, customer=customer, resource_ref=ref)
             if not d.allow:
-                audit(call, action, "refused", d.reason)
+                audit(call, action, "refused", d.reason, rule=d.rule_id)
                 raise HTTPException(403, d.reason)
             armed.on = True
             refuse_while_held(call, action)
@@ -3153,7 +3155,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if slot == "probe":
                 audit(call, "tool.breaker", "changed", "breaker half open")
             call["connector_calls"] = call.get("connector_calls", 0) + 1
-            audit(call, action, "allowed", body.tool)
+            audit(call, action, "allowed", body.tool, rule=d.rule_id)
             # a customer_data connector reads the verified caller's own record: call-state names whose, never the model
             return {"ok": True, **({"customer": call["customer_id"]} if owner_class(body.tool) == "customer_data" else {})}
 
@@ -3521,6 +3523,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     kill_code(call_id)  # a chat code no longer counts once the call has a voice leg: the call verifies by voice or keypad
                 for l in (c.get("transcript") or []) if was == "chat" else ():  # every line so far was chat; from here an untagged line is voice-era (a repeat leg stamps nothing)
                     l.setdefault("channel", "chat")
+                audit(c, "voice_leg", "allowed", was)  # the chat's story goes on as a call under the same id
                 out = {"call_id": call_id, "room": c["room"], "token": caller_jwt(c), "livekit": livekit_info()}
         except Exception as e:
             decider.outcome(request, subject, "call.voice_leg", ok=False, reason=getattr(e, "detail", ""), call_id=call_id,

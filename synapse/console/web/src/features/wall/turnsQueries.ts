@@ -1,8 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiQuery, arrayOf, field, literal, nullable, num, object, optional, str, type Endpoint } from '@/api';
+import { apiQuery, arrayOf, bool, field, literal, nullable, num, object, optional, recordOf, str, type Endpoint, type Parser } from '@/api';
 
 const secondsList = arrayOf(num);
 /** Also the timing of an Explain turn (explainQueries). Token counts are absent on a turn with no model request. */
+/** A tool argument as the server keeps it: a flag, or a string (this call's handle, or 'withheld'). */
+const argValue: Parser<string | boolean> = (value, path) => (typeof value === 'boolean' ? bool(value, path) : str(value, path));
+
 export const turnTiming = object({
   seq: num,
   at: nullable(str),
@@ -14,7 +17,13 @@ export const turnTiming = object({
   inputTokens: field('input_tokens', optional(num)),
   cacheReadTokens: field('cache_read_tokens', optional(num)),
   cacheCreationTokens: field('cache_creation_tokens', optional(num)),
+  outputTokens: field('output_tokens', optional(nullable(num))),
+  model: optional(nullable(str)), // the voice model of the turn
+  memorySources: field('memory_sources', optional(arrayOf(object({ kind: str, at: nullable(str) })))), // each item read: kind and day saved
+  memoryReads: field('memory_reads', optional(nullable(recordOf(num)))), // items memory gave the turn, by kind; never the items
   costUsd: field('cost_usd', optional(num)), // the voice model's cost of the turn; absent when unpriced or not measured
+  // each tool run: seconds, connector attempts and outcome, arguments (names, flags and handles; else 'withheld'), a public tool's result
+  tools: optional(arrayOf(object({ name: str, s: num, attempts: optional(nullable(num)), args: optional(nullable(recordOf(argValue))), result: optional(nullable(str)), outcome: optional(nullable(str)) }))),
 });
 /** The worker compacted an agent's context (audit row turn.context): summarised, or cut when the summary failed. */
 const contextEvent = object({ at: nullable(str), kind: literal('compacted', 'truncated') });

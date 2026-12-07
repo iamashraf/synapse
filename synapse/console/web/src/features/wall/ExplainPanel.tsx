@@ -2,7 +2,7 @@ import { Fragment, useId, useState, type ReactNode } from 'react';
 import { isApiError } from '@/api';
 import { Banner, Button, Dialog, DialogBody, DialogFooter, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, formatClock, formatVersion, type Column } from '@/ui';
 import { explainMessages as m } from './explainMessages';
-import { useCallExplain, type CallExplain, type Decision, type ExplainTurn, type Observed, type ObserverSummary, type PostCallReview, type WorkerEvent } from './explainQueries';
+import { useCallExplain, type CallExplain, type Decision, type ExplainTurn, type GraphNode, type Observed, type ObserverSummary, type PostCallReview, type WorkerEvent } from './explainQueries';
 
 /** snake_case and kebab-case codes from the server, in plain words: front_door is "Front door". */
 const plain = (code: string): string => {
@@ -38,7 +38,7 @@ const NotRecorded = () => <p className="sm muted">{m.notRecorded}</p>;
 function badge(d: Decision): { text: string; warn: boolean } | null {
   if (d.action === 'guard_flag') return { text: (d.reason === null ? undefined : m.guard[d.reason]) ?? m.guardOther, warn: true };
   if (d.outcome === null) return null;
-  return { text: m.outcomes[d.outcome] ?? plain(d.outcome), warn: d.outcome !== 'allowed' };
+  return { text: m.outcomes[d.outcome] ?? plain(d.outcome), warn: !['allowed', 'ok', 'changed'].includes(d.outcome) };
 }
 
 function DecisionItem({ d }: { readonly d: Decision }) {
@@ -51,6 +51,7 @@ function DecisionItem({ d }: { readonly d: Decision }) {
       {d.step !== null && <span className="sm muted">{m.moved(plain(d.step), null)}</span>}
       {d.reason !== null && <span className="sm">{m.reason}: {plain(d.reason)}</span>}
       {d.rules.length > 0 && <span className="sm">{m.rules}: {d.rules.map(plain).join(', ')}</span>}
+      {d.rule != null && <span className="xs muted">{m.rule} <span className="mono">{d.rule}</span></span>}
       {d.policySha256 !== null && <span className="xs muted">{m.policy} <span className="mono" title={d.policySha256}>{d.policySha256.slice(0, 12)}</span></span>}
     </li>
   );
@@ -166,6 +167,11 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
             <span>{promptText(turn)}</span>
             {prompt.flow !== null && <span className="sm muted">{m.flow(prompt.flow)}</span>}
             {prompt.sha256 !== null && <span className="xs mono muted" title={prompt.sha256}>{prompt.sha256.slice(0, 12)}</span>}
+            {prompt.releasedBy != null ? (
+              <span className="sm" data-testid="explain-release">{m.released(prompt.releasedBy, prompt.releasedAt == null ? null : formatClock(prompt.releasedAt), prompt.approvedBy ?? null)}</span>
+            ) : (prompt.releasedHow === 'gate' || prompt.releasedHow === 'seed') && (
+              <span className="sm" data-testid="explain-release">{m.promotedBy[prompt.releasedHow](prompt.releasedAt == null ? null : formatClock(prompt.releasedAt))}</span>
+            )}
             <span className="xs muted">{m.promptHint}</span>
           </div>
         )}
@@ -216,7 +222,22 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
             {([[m.timings.endOfTurn, timing.endOfTurnS === null ? [] : [timing.endOfTurnS]], [m.timings.firstAudio, timing.firstAudioS === null ? [] : [timing.firstAudioS]], [m.timings.stt, timing.sttS], [m.timings.llm, timing.llmTtftS], [m.timings.tts, timing.ttsTtfbS]] as const).map(([label, values]) => (
               <Fragment key={label}><dt>{label}</dt><dd className="mono">{values.length === 0 ? '-' : m.timings.seconds(secs(values))}</dd></Fragment>
             ))}
+            {timing.model != null && <><dt>{m.timings.model}</dt><dd className="mono" data-testid="explain-model">{timing.model}</dd></>}
+            {timing.inputTokens != null && (
+              <><dt>{m.timings.tokens}</dt><dd className="mono" data-testid="explain-tokens">{m.timings.tokenCounts(timing.inputTokens, (timing.cacheReadTokens ?? 0) + (timing.cacheCreationTokens ?? 0), timing.outputTokens ?? null)}</dd></>
+            )}
             <dt>{m.timings.cost}</dt><dd className="mono">{timing.costUsd === undefined ? '-' : usd(timing.costUsd)}</dd>
+            {timing.memoryReads != null && Object.keys(timing.memoryReads).length > 0 && (
+              <><dt>{m.timings.memory}</dt><dd className="mono" data-testid="explain-memory-reads">{m.timings.memoryReads(timing.memoryReads)}{(timing.memorySources ?? []).length > 0 && <span className="xs muted" data-testid="explain-memory-sources"> ({m.timings.memorySources(timing.memorySources ?? [])})</span>}</dd></>
+            )}
+            {timing.tools !== undefined && timing.tools.length > 0 && (
+              <><dt>{m.timings.tools}</dt><dd className="mono" data-testid="explain-tool-runs">{timing.tools.map((r) => [
+                m.timings.toolRun(r.name, r.s.toFixed(2), r.attempts),
+                r.args == null || Object.keys(r.args).length === 0 ? null : `(${m.timings.toolArgs(r.args)})`,
+                r.outcome == null ? null : m.timings.toolOutcome(r.outcome),
+                r.result == null ? null : m.timings.toolResult(r.result),
+              ].filter((x) => x !== null).join(' ')).join('; ')}</dd></>
+            )}
           </dl>
         )}
       </Section>
@@ -227,6 +248,27 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
         </p>
       </Section>
     </>
+  );
+}
+
+/** The graph engine's node runs, oldest first: who decided each move, and the prompt version and model a node ran on. */
+function GraphSection({ nodes }: { readonly nodes: readonly GraphNode[] }) {
+  const g = m.graph;
+  const dash = (v: string | null | undefined) => v ?? '-';
+  const columns: Column<GraphNode>[] = [
+    { id: 'time', header: g.columns.time, cell: (n) => <span className="mono">{n.at === null ? m.unknownTime : formatClock(n.at)}</span> },
+    { id: 'node', header: g.columns.node, cell: (n) => <span>{plain(n.step ?? n.node.replace(/__(enter|wait)$/, ''))}{n.event != null && <span className="sm muted"> ({plain(n.event)})</span>}</span> },
+    { id: 'status', header: g.columns.status, cell: (n) => <Pill tone={n.status === 'failed' ? 'warning' : 'verified'}>{g.status[n.status ?? 'done'] ?? plain(n.status ?? 'done')}</Pill> },
+    { id: 'by', header: g.columns.by, cell: (n) => (n.by == null ? '-' : n.by.who == null ? (g.by[n.by.kind] ?? plain(n.by.kind)) : g.byWho(g.by[n.by.kind] ?? plain(n.by.kind), n.by.who)) },
+    { id: 'prompt', header: g.columns.prompt, cell: (n) => <span className="mono">{n.prompt?.promptVersion == null ? dash(n.agent) : `${plain(n.prompt.promptId ?? n.agent ?? '')} ${formatVersion(n.prompt.promptVersion)}`}</span> },
+    { id: 'model', header: g.columns.model, cell: (n) => <span className="mono">{dash(n.model)}</span> },
+    { id: 'took', header: g.columns.took, align: 'end', cell: (n) => <span className="mono">{n.durationMs == null ? '-' : g.ms(n.durationMs)}</span> },
+  ];
+  return (
+    <section className="col" data-testid="explain-graph">
+      <h4 className="sm">{g.title}</h4>
+      <Table label={g.label} columns={columns} rows={nodes} getRowId={(n) => `${String(nodes.indexOf(n))}-${n.node}`} />
+    </section>
   );
 }
 
@@ -260,6 +302,7 @@ export function ExplainPanel({ callId, live = false }: { readonly callId: string
             {q.data.engine !== undefined && <p className="sm muted" data-testid="explain-engine">{m.engine(m.engines[q.data.engine])}</p>}
             {q.data.observers !== undefined && <ObserversSection observers={q.data.observers} />}
             {q.data.review !== undefined && <ReviewSection review={q.data.review} />}
+            {q.data.graph != null && q.data.graph.length > 0 && <GraphSection nodes={q.data.graph} />}
             {q.data.turns.length === 0 ? (
               <p className="sm muted" data-testid="call-explain-empty">{m.empty}</p>
             ) : (

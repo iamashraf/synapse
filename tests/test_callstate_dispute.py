@@ -70,12 +70,12 @@ def app_c(tmp_path, monkeypatch):
     monkeypatch.setenv("STAFF_TOKEN_FILE", str(f))
     monkeypatch.delenv("REVIEW_RULES_FILE", raising=False)
 
-    def make(rules=None):
+    def make(rules=None, **kw):
         if rules is not None:
             (tmp_path / "rules.json").write_text(json.dumps(rules))
             monkeypatch.setenv("REVIEW_RULES_FILE", str(tmp_path / "rules.json"))
         app = create_app(dispatcher=Room(), audit_path=str(tmp_path / "audit.jsonl"), clock=Clock(),
-                         flows_root=flows_with_dispute(tmp_path / "f"))
+                         flows_root=flows_with_dispute(tmp_path / "f"), **kw)
         return app, TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
     return make
 
@@ -185,3 +185,34 @@ def test_a_rule_cannot_offer_a_card_edit_on_a_dispute(tmp_path):
     p.write_text(json.dumps({"schema": 1, "rules": [{"tool": "open_dispute", "approvers": ["agent"], "edit": ["card"]}]}))
     with pytest.raises(ConfigError):
         review_rules.load(str(p))
+
+
+def opened(app, c):
+    call = at_help(app, c)
+    listed(app, c, call)
+    assert act(c, call, "request_dispute", reason="not mine").status_code == 200
+    assert act(c, call, "confirm_dispute").status_code == 200
+    assert act(c, call, "open_dispute").status_code == 200
+    return call
+
+
+def test_the_database_holds_one_dispute_per_transaction_even_past_the_route(app_c):
+    import psycopg
+    app, c = app_c()
+    opened(app, c)
+    [(txn_id, cust, _)] = disputes(app)
+    if app.state.store.backend != "postgres":
+        pytest.skip("SQLite relies on its file lock (pgconn.add_unique), as card_orders does")
+    with pytest.raises(psycopg.errors.UniqueViolation), app.state.lock, app.state.store.tx():
+        app.state.bank.execute("INSERT INTO disputes(txn_id, customer_id, reason) VALUES(?,?,?)", (txn_id, cust, "again"))
+    assert len(disputes(app)) == 1
+
+
+def test_forget_me_erases_the_callers_disputes_and_their_words(app_c):
+    app, c = app_c(memory_delete=lambda customer_id: 0)
+    call = opened(app, c)
+    assert len(disputes(app)) == 1
+    cid = call["call_id"]
+    assert c.post(f"/calls/{cid}/forget/confirm", json={"scope": "everything"}, headers=w(call)).status_code == 200
+    assert c.post(f"/calls/{cid}/forget", headers=w(call)).json() == {"done": True}
+    assert disputes(app) == []

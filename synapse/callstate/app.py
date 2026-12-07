@@ -362,6 +362,7 @@ def _bank_tables(db: sqlite3.Connection) -> None:
     for ddl in ACCOUNT_TABLES:
         db.execute(ddl)
     pgconn.add_unique(db, "card_orders_one_per_card", "card_orders", "card_id")  # "open" is "a row exists" (I5)
+    pgconn.add_unique(db, "disputes_one_per_txn", "disputes", "txn_id")  # one dispute per transaction, past the route's check too
 
 
 def _seed(db: sqlite3.Connection):
@@ -2609,6 +2610,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
                 bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
                 bank.execute("DELETE FROM call_tries WHERE customer_id=?", (cid,))  # the ids a call typed and missed
+                bank.execute("DELETE FROM disputes WHERE customer_id=?", (cid,))  # they hold the caller's own words
                 # the graph threads of every call of this customer; a live call's head is rebuilt from its position on its next move
                 store.drop_checkpoints([r[0] for r in bank.execute("SELECT id FROM calls WHERE customer_id=?", (cid,)).fetchall()])
                 refs.erase(bank, cid)  # the mapping goes last: rows holding the old ref no longer lead here; the bank row gets a fresh ref

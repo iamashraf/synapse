@@ -24,7 +24,7 @@ from synapse.providers.secrets import check_secret_env, secret_from_env
 from synapse.usage import log_usage_summary
 from synapse.tls.clients import openai_client
 from synapse.tracing import emit_span, make_provider
-from synapse.workers import fixed_audio, lines, pace, studio_agent
+from synapse.workers import defined_agent, fixed_audio, lines, pace
 from synapse.workers.away import watch_away
 from synapse.workers.base import RECORD_WAIT, CallDeps, expect_input, resolve, settle_expect
 from synapse.workers.chat_inbound import ChatReader
@@ -615,7 +615,7 @@ async def entrypoint(ctx: JobContext):
             s = asyncio.create_task(settle_expect(deps))
             background.add(s)
             s.add_done_callback(background.discard)
-        if item.type == "agent_handoff" and (item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR} or studio_agent.known(item.new_agent_id)):
+        if item.type == "agent_handoff" and (item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR} or defined_agent.known(item.new_agent_id)):
             emit_span("handoff", {"synapse.handoff.from": getattr(item, "old_agent_id", None) or "none", "synapse.handoff.to": item.new_agent_id}, call_id)
             t = asyncio.create_task(_set_attribute(ctx, item.new_agent_id))
             e = asyncio.create_task(expect_input(deps, ""))

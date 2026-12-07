@@ -34,7 +34,7 @@ def agent_classes():
     for m in pkgutil.walk_packages(synapse.__path__, "synapse."):
         if not m.name.endswith(".__main__"):
             importlib.import_module(m.name)
-    shipped = {c for c in _all_subclasses(SynapseAgent) if c.__module__.startswith("synapse.") and c.__name__ not in ("KnowledgeAgent", "StudioAgent")}
+    shipped = {c for c in _all_subclasses(SynapseAgent) if c.__module__.startswith("synapse.") and c.__name__ not in ("KnowledgeAgent", "DefinedAgent")}
     assert shipped <= set(found), f"agent classes missing from the registry: {shipped - set(found)}"
     return found
 

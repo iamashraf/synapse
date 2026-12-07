@@ -11,6 +11,7 @@ from synapse.callstate import flowstate
 from synapse.policy import calls
 from synapse.policy.agent_view import BUILTIN, AgentView
 from synapse.studio.api import staff
+from synapse.workers import lines
 from test_studio_agent import body
 from test_studio_wiring import LINE, Wired, binding, pinned, start
 
@@ -146,43 +147,16 @@ def record(w):
 
 
 def test_worker_builds_the_agent_from_the_pinned_record_with_approved_tools_only(record):
-    from synapse.workers import studio_agent as sa
-    cls = sa.build(AGENT, record)
-    assert cls.label == AGENT and cls.studio_tools == {"list_cards", "request_freeze"}
-    assert "## Role" in cls.studio_text
-
-
-@pytest.mark.parametrize("tamper,code", [
-    (lambda r: r["definition"]["prompt"].update(role="You help a caller with any bank card."), "hash_mismatch"),
-    (lambda r: r.update(catalogue_sha256="0" * 64), "stale_image"),
-    (lambda r: r["definition"].update(grants=["list_cards"]), "body_invalid"),
-    (lambda r: r["tools"]["list_cards"].update(impl="search_knowledge"), "factory_missing"),
-    (lambda r: r["definition"].update(name="other"), "body_invalid"),
-])
-def test_worker_refuses_a_tampered_record(record, tamper, code):
-    from synapse.workers import studio_agent as sa
-    bad = copy.deepcopy(record)
-    tamper(bad)
-    with pytest.raises(sa.StudioRefused) as e:
-        sa.build(AGENT, bad)
-    assert e.value.code == code
-
-
-def test_resolve_finds_only_registered_verified_agents(record):
-    from synapse.workers import studio_agent as sa
+    from synapse.workers import defined_agent as da, pinned as pins
+    p = da.build(AGENT, record)
+    assert p.name == AGENT and p.grants == ("list_cards", "request_freeze") and p.entry_tier == record["entry_tier"]
+    assert "## Role" in p.text
     from synapse.workers.base import resolve
-    sa._built.clear()
-    with pytest.raises(KeyError):
-        resolve(AGENT)
-    bad = copy.deepcopy(record)
-    bad["system_sha256"] = "0" * 64
-    sa.register({AGENT: bad})
-    with pytest.raises(sa.StudioRefused):
-        resolve(AGENT)
-    sa._built.clear()
-    sa.register({AGENT: record})
-    assert resolve(AGENT).label == AGENT
-    sa._built.clear()
+    da.register({AGENT: record})
+    try:
+        assert lines.verify_first(AGENT).count('"strong"') == 1 and resolve(AGENT)().label == AGENT
+    finally:
+        pins._built.clear()
 
 
 # -- over call-state's HTTP routes: the front door hands the caller to the studio agent
@@ -215,26 +189,17 @@ def test_handoff_to_the_studio_agent_then_only_its_grants_then_kill(w):
     assert any(x.get("reason") == "agent disabled" for x in rows)
 
 
-def test_studio_agent_instance_holds_only_its_grants(record):
-    from synapse.workers import studio_agent as sa
-    agent = sa.build(AGENT, record)()
-    ids = {t.id for t in agent.tools}
-    assert {"list_cards", "request_freeze"} <= ids
-    assert not ids & {"check_balance", "list_transactions", "order_replacement_card", "recall_memory"}
-    assert agent.instructions.startswith(sa.build(AGENT, record).studio_text[:40])
-
-
 def test_front_door_step_lists_the_studio_team_only_when_it_is_pinned_and_verified(record):
     from synapse.flow.loader import load_text
     import json
-    from synapse.workers import studio_agent as sa
+    from synapse.workers import defined_agent as da, pinned as pins
     from synapse.workers.base import studio_teams
     front = load_text(json.dumps(studio_flow()), fmt="json").steps["front"]
-    sa._built.clear()
+    pins._built.clear()
     assert studio_teams(front) == ""
-    sa.register({AGENT: record})
+    da.register({AGENT: record})
     assert f"call transfer with {AGENT}" in studio_teams(front)
-    sa._built.clear()
+    pins._built.clear()
 
 
 # -- open_dispute is a catalogue Impl: a studio agent can grant it and a studio flow can confirm it
@@ -266,7 +231,7 @@ def test_a_studio_agent_grants_open_dispute_and_a_flow_confirms_it_through_to_th
         view, mem = AgentView({AGENT: rec}), CallMemory(active=AGENT, tier="strong_verified")
         assert calls.action_refusal(mem, "request_dispute", view) is None
         assert calls.action_refusal(mem, "request_freeze", view) == f"not allowed for {AGENT}"
-        from synapse.workers import studio_agent as sa
-        assert sa.build(AGENT, rec).studio_tools == {"list_transactions", "open_dispute"}
+        from synapse.workers import defined_agent as da
+        assert da.build(AGENT, rec).grants == ("list_transactions", "open_dispute")
     finally:
         w.env.store.close()

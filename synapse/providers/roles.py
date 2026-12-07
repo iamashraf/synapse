@@ -51,6 +51,11 @@ def role_names_valid(name: str) -> bool:
     return head == "observer" and tail in OBSERVERS
 
 
+def agent_model_roles(agent: str) -> frozenset[str]:
+    """The roles an agent definition may name: the voice role, or its own voice.<agent> entry (subject_for falls back to voice)."""
+    return frozenset({"voice", f"voice.{agent}"})
+
+
 def role_def(name: str) -> Role:
     """The role itself, or its parent for voice.<agent> and observer.<name>."""
     return ROLES[name] if name in ROLES else ROLES[parent_role(name)]

@@ -5,7 +5,7 @@ import sys
 import pytest
 from pydantic import ValidationError
 
-from synapse.studio.catalogue import FRONT_DOOR, IMPLS
+from synapse.studio.catalogue import IMPLS
 from synapse.tools.spec import CONTROL, TIMEOUTS, BadShape, ToolSpec, builtin_specs, check_params, connector_spec, shape
 
 
@@ -16,7 +16,7 @@ def spec(**kw):
 
 
 def test_every_impl_maps_to_a_spec():
-    assert set(builtin_specs()) == {i.id for i in IMPLS + FRONT_DOOR} | CONTROL
+    assert set(builtin_specs()) == {i.id for i in IMPLS} | CONTROL
 
 
 def test_side_effect_from_actions_with_overrides():

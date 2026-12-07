@@ -24,6 +24,7 @@ from pydantic import ValidationError
 from synapse.audit.keys import KeyRing
 from synapse.flow import lines
 from synapse.guard.floor import FLOOR_SHA256
+from synapse.knowledge.passages import DOMAIN_TAGS
 from synapse.studio.activeset import ActiveSet, Locked, builtin_activeset
 from synapse.studio.blocks.agent import AgentDef, Directory, validate_agent
 from synapse.studio.blocks.common import VERSION, canonical_json, version_sha
@@ -501,16 +502,13 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
     gone = {k[1] for k in bad if k[0] == "tool" and k in active}
     tools = {**{n: t for n, t in base.tools.items() if n not in gone}, **pick["tool"]}
     agents = pick["agent"]
-    # Tags and queues are not blocks and the manifest does not carry them, so the agents' own
-    # references define the set at read time (tag_unknown and queue_unknown cannot fire here; the console checks them).
+    # Tags are the closed set in code. Queues live in call-state, which escalates to the default queue for an unknown one.
     d = Directory(tools={n: td for n, (_, td) in tools.items()}, guardrails=set(pick["guardrail"]), policies=set(pick["policy"]),
-                  agents={n: a for n, (_, a) in agents.items()},
-                  tags={t for _, a in agents.values() for t in a.knowledge_tags},
-                  queues={a.routing.queue for _, a in agents.values() if a.routing})
+                  agents={n: a for n, (_, a) in agents.items()}, tags=DOMAIN_TAGS, queues=None)
     keep("agent", lambda a: validate_agent(a, d))  # one pass: an agent names other agents only for intent overlap
     aset = ActiveSet(tools=tools, guardrails=pick["guardrail"], policies=pick["policy"], agents=pick["agent"],
                      templates=pick["template"], catalogue_sha256=m.catalogue_sha256, floor_sha256=m.floor_sha256,
-                     packs_sha256=m.packs_sha256, tags=frozenset(d.tags), queues=frozenset(d.queues))
+                     packs_sha256=m.packs_sha256)
     cat = aset.to_flow_catalogue()
     keep("template", lambda t: validate_template(t, cat))
     aset = replace(aset, templates=pick["template"])

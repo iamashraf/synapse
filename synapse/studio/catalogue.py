@@ -51,7 +51,7 @@ IMPLS: tuple[Impl, ...] = (
          ("use_memory",), F({"memory_gate"}), "synapse.workers.tools.memory:make_recall_memory", F(), None),
     # read-only: no call-state action; the knowledge service is reached through the knowledge.search row
     Impl("search_knowledge", "knowledge", "Search the bank's reference documents", F(), ("knowledge.search",), "unverified", 6,
-         F(), None, ("go_by_tool_result",), F({"citation_gate", "quote_and_screen"}),
+         F(), None, ("go_by_tool_result", "cite_passages"), F({"citation_gate", "quote_and_screen"}),
          "synapse.workers.tools.knowledge:make_search_knowledge", F(), None),
     Impl("check_balance", "lookup", "Check the account balance", F({"get_balance"}), ("bank.get_balance",), T("get_balance"), 6, F(),
          None, ("verify_via_keypad", "go_by_tool_result"), F({"screen_tool_result", "policy_tier"}),
@@ -75,6 +75,13 @@ IMPLS: tuple[Impl, ...] = (
          ("bank.request_dispute", "bank.confirm_dispute", "bank.open_dispute"), T("request_dispute"), 2, F({"list_transactions"}),
          "readback", ("verify_via_keypad", "go_by_tool_result"), F({"confirmation", "output_mask", "policy_ownership"}),
          "synapse.workers.tools.dispute:make_open_dispute", F(), "request_dispute"),
+    # no call action marks these state-changing; call-state tiers their routes by action (MIN_TIER) at call time
+    Impl("verify_caller", "session", "Verify the caller by voice, or voice and date of birth", F(),
+         ("call.voice_verify", "call.dob_verify"), "unverified", 3, F(), None, ("keypad_entry",),
+         F({"voice_auth", "dob_diverted", "policy_tier"}), "synapse.workers.tools.verify:make_verify_caller", F(), None),
+    Impl("forget_me", "memory", "Delete the caller's saved data or voice profile", F(),
+         ("call.forget_me", "call.forget_voiceprint", "memory.forget"), T("forget_me"), 2, F(), "readback", ("untrusted_data",),
+         F({"confirmation", "policy_tier"}), "synapse.workers.tools.forget:make_forget_me", F(), None),
 )
 # the only actions known not to change bank state: what the lookups run. Anything else is state-changing.
 READ_ONLY: frozenset[str] = F(a for i in IMPLS if i.kind == "lookup" for a in i.call_actions)
@@ -84,19 +91,6 @@ def state_changing(action: str) -> bool:
     return action not in READ_ONLY
 
 
-# The front_door tools: code on the FrontDoor host, catalogued so the studio's flow catalogue and CATALOGUE_SHA come from
-# here, but never grantable. get(), ALL_TOOL_NAMES and the built-in ToolDefs cover IMPLS only, so no tool block can
-# use one as its impl or take its name, and no agent can grant one. Their max_calls and frozen_blocks only describe them for
-# the hash: the FrontDoor host's own code caps and prompts them, never the studio composer.
-FRONT_DOOR: tuple[Impl, ...] = (
-    Impl("verify_caller", "session", "Verify the caller by voice, or voice and date of birth", F(),
-         ("call.voice_verify", "call.dob_verify"), "unverified", 3, F(), None, ("verify_via_keypad",),
-         F({"voice_auth", "dob_diverted", "policy_tier"}), "synapse.workers.front_door:verify_caller", F(), None),
-    Impl("forget_me", "memory", "Delete the caller's saved data or voice profile", F(),
-         ("call.forget_me", "call.forget_voiceprint", "memory.forget"), T("forget_me"), 2, F(), "readback", ("untrusted_data",),
-         F({"confirmation", "policy_tier"}), "synapse.workers.front_door:forget_me", F(), None),
-)
-FRONT_DOOR_NAMES: frozenset[str] = F(i.id for i in FRONT_DOOR)  # reserved: no block or console tool may take one
 # built-in tools with no studio Impl yet: no studio agent can grant one
 PLANNED: frozenset[str] = F()
 ALL_TOOL_NAMES: frozenset[str] = F(i.id for i in IMPLS)
@@ -133,6 +127,6 @@ def catalogue_sha(impls: Iterable[Impl]) -> str:
     return hashlib.sha256(canonical_json({"impls": rows})).hexdigest()
 
 
-CATALOGUE_SHA = catalogue_sha(IMPLS + FRONT_DOOR)
-assert not check_complete(IMPLS + FRONT_DOOR), check_complete(IMPLS + FRONT_DOOR)
+CATALOGUE_SHA = catalogue_sha(IMPLS)
+assert not check_complete(IMPLS), check_complete(IMPLS)
 register_tool_names(ALL_TOOL_NAMES)

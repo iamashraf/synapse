@@ -3,9 +3,9 @@ import hashlib
 from dataclasses import dataclass, field
 from typing import Iterable, Mapping
 
-from synapse import specialists
 from synapse.flow.catalogue import DEFAULT, Catalogue, Tool
 from synapse.guard.floor import FLOOR_SHA256
+from synapse.knowledge.passages import DOMAIN_TAGS
 from synapse.studio import catalogue
 from synapse.studio.blocks.agent import AgentDef, Directory
 from synapse.studio.blocks.common import canonical_json, sha256_of
@@ -33,22 +33,21 @@ class ActiveSet:
     catalogue_sha256: str
     floor_sha256: str
     packs_sha256: str
-    # Names that are not blocks (knowledge tags, queues): the set that validates an agent's references.
-    tags: frozenset[str] = field(default=frozenset())
-    queues: frozenset[str] = field(default=frozenset())
+    # Knowledge tags are not blocks: the closed set in code validates an agent's references.
+    tags: frozenset[str] = field(default=DOMAIN_TAGS)
 
     @property
     def sha256(self) -> str:
         kinds = ("tools", "guardrails", "policies", "agents", "templates")
         body = {k: {n: [lk.name, lk.version, lk.sha256] for n, (lk, _) in sorted(getattr(self, k).items())} for k in kinds}
         body |= {"catalogue": self.catalogue_sha256, "floor": self.floor_sha256, "packs": self.packs_sha256,
-                 "tags": sorted(self.tags), "queues": sorted(self.queues)}
+                 "tags": sorted(self.tags)}
         return hashlib.sha256(canonical_json(body)).hexdigest()
 
     def directory(self) -> Directory:
         return Directory(tools={n: td for n, (_, td) in self.tools.items()}, guardrails=set(self.guardrails),
                          policies=set(self.policies), agents={n: a for n, (_, a) in self.agents.items()},
-                         tags=set(self.tags), queues=set(self.queues))
+                         tags=set(self.tags), queues=None)
 
     def to_flow_catalogue(self) -> Catalogue:
         tools = []
@@ -57,7 +56,6 @@ class ActiveSet:
             builtin = DEFAULT.tool(name) if td.impl == name else None
             granting = {n for n, (_, a) in self.agents.items() if name in a.grants}
             tools.append(Tool(name, frozenset(granting | (builtin.agents if builtin else set())), impl.call_actions))
-        tools += [Tool(i.id, frozenset({specialists.FRONT_DOOR}), i.call_actions) for i in catalogue.FRONT_DOOR]
         runnable = frozenset().union(*(catalogue.get(td.impl).call_actions for _, td in self.tools.values()
                                        if catalogue.get(td.impl).kind == "lookup")) & DEFAULT.runnable_actions
         # State-changing step actions (freeze_card): flow validate still demands a confirmed yes before the step,

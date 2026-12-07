@@ -1,9 +1,7 @@
-import glob
-from pathlib import Path
 
 import pytest
 
-from synapse.prompts.registry import PROMPTS_ROOT, read_shared, sha256_hex
+from synapse.prompts.registry import read_shared, sha256_hex
 from synapse.prompts.render import frozen_sections, render
 from synapse.studio import catalogue
 from synapse.studio import compose as c
@@ -65,6 +63,7 @@ def test_frozen_ids_equal_union_of_impl_blocks_and_closing():
     for grants in (["list_cards"], ["list_cards", "request_freeze", "recall_memory"], ["check_verification"]):
         out = c.compose_studio(mk(grants=grants, prompt={"role": "r", "tool_notes": {}}), TOOLS)
         want = {b for g in grants for b in catalogue.get(g).frozen_blocks} | set(c.CLOSING)
+        want |= set() if {catalogue.get(g).kind for g in grants} & {"lookup", "bank_action", "knowledge"} else {c.NO_BANK}
         assert set(out.frozen_ids) == want and len(out.frozen_ids) == len(want)
     assert {b for i in catalogue.IMPLS for b in i.frozen_blocks} <= set(c.FROZEN_LIBRARY)
 
@@ -96,9 +95,22 @@ def test_countermand_lint_warns_not_errors():
     assert out.warnings
 
 
-def test_every_frozen_block_text_exists_in_a_registry_version():
-    seen = {s for f in glob.glob(str(PROMPTS_ROOT / "*" / "v*.md")) for s in frozen_sections(Path(f).read_text())}
-    assert set(c.FROZEN_LIBRARY.values()) <= seen
+def test_the_frozen_library_is_pinned():
+    """The safety text is code: any change to a frozen block is a deliberate re-pin."""
+    import hashlib
+    from synapse.studio.blocks.common import canonical_json
+    assert hashlib.sha256(canonical_json(dict(c.FROZEN_LIBRARY))).hexdigest() == "36530034873658fdde27c40d7c504ef68907778bb9661b9c0ca1b03878379641"
+
+
+def test_no_bank_tools_only_when_nothing_reaches_the_bank_or_the_knowledge():
+    entry = mk(grants=["verify_caller", "forget_me"], prompt={"role": "Greet the caller.", "tool_notes": {}}, entry_tier="unverified")
+    assert c.FROZEN_LIBRARY["no_bank_tools"] in frozen_sections(c.compose_studio(entry, TOOLS).raw)
+    assert c.FROZEN_LIBRARY["keypad_entry"] in frozen_sections(c.compose_studio(entry, TOOLS).raw)
+    for grants in (["list_cards", "request_freeze"], ["search_knowledge"]):
+        a = mk(grants=grants, prompt={"role": "r", "tool_notes": {}})
+        assert c.FROZEN_LIBRARY["no_bank_tools"] not in frozen_sections(c.compose_studio(a, TOOLS).raw)
+    know = mk(grants=["search_knowledge"], prompt={"role": "r", "tool_notes": {}}, entry_tier="unverified")
+    assert c.FROZEN_LIBRARY["cite_passages"] in frozen_sections(c.compose_studio(know, TOOLS).raw)
 
 
 def test_shared_md_missing_refuses(tmp_path):

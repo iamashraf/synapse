@@ -38,7 +38,7 @@ def full(**kw):
     a, g, p = agent(), guardrail(), policy()
     return replace(b, agents={"card_replacement": (locked("card_replacement", a), a)},
                    guardrails={"g_one": (locked("g_one", g), g)}, policies={"p_one": (locked("p_one", p), p)},
-                   tags=frozenset({"cards"}), queues=frozenset({"cards_q"}), **kw)
+                   tags=frozenset({"cards"}), **kw)
 
 
 def test_builtin_activeset_has_one_tooldef_per_impl():
@@ -93,7 +93,7 @@ def test_flow_catalogue_state_changing_is_derived():
 def test_directory_has_every_block_name():
     d = full().directory()
     assert set(d.tools) == {i.id for i in IMPLS} and d.guardrails == {"g_one"} and d.policies == {"p_one"}
-    assert set(d.agents) == {"card_replacement"} and d.tags == {"cards"} and d.queues == {"cards_q"}
+    assert set(d.agents) == {"card_replacement"} and d.tags == {"cards"} and d.queues is None
 
 
 @pytest.mark.parametrize("kind", ["tools", "guardrails", "policies", "agents"])

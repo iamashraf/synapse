@@ -135,7 +135,7 @@ CHAT_VOICE_RATE = 16000  # a spoken chat answer: 16 kHz mono PCM16, from 0.5 s t
 CHAT_VOICE_MIN, CHAT_VOICE_MAX = CHAT_VOICE_RATE, 8 * 2 * CHAT_VOICE_RATE
 CHAT_VOICE_MAX_BODY = CHAT_VOICE_MAX * 4 // 3 + 64  # base64 of the longest clip plus the JSON around it
 TRANSCRIPT_MAX_BODY = 12288  # a transcript line is up to 2000 characters, 4 bytes each in UTF-8, plus the JSON around it
-FORGET_TOOL = "forget_me"  # the catalogue tool the forget routes run (studio.catalogue FRONT_DOOR); rules may hold it
+FORGET_TOOL = "forget_me"  # the catalogue tool the forget routes run (studio.catalogue IMPLS); rules may hold it
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
 BUILTIN_SPECS = builtin_specs()
 # the call-state action a model's built-in tool call starts with (its only action, or its request_ one), from the catalogue,

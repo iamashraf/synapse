@@ -17,7 +17,7 @@ def body(**kw):
                                                                   "card was taken", "cannot find my card"],
                  "intents_no": ["open an account", "check balance", "change address"], "queue": "cards_q"},
         entry_tier="strong_verified", limits={"max_turns": 20}, voice={"speed": 1.0},
-        turn={"min_delay_s": 0.5, "interruptions": True}, model_role="voice.studio", scenarios=[])
+        turn={"min_delay_s": 0.5, "interruptions": True}, model_role="voice", scenarios=[])
     return {**d, **kw}
 
 
@@ -38,7 +38,7 @@ def test_valid_card_replacement_agent():
     assert ag.validate_agent(mk(), directory()) == []
 
 
-@pytest.mark.parametrize("name", ["front_door", "lost_card", "verify_caller", "forget_me"])
+@pytest.mark.parametrize("name", ["front_door", "lost_card", "verify_caller", "forget_me", "human"])
 def test_name_reserved_front_door_builtin_and_clash(name):
     assert "name_reserved" in codes(mk(name=name))
     assert "name_reserved" in codes(mk(name="list_cards"))
@@ -124,6 +124,33 @@ def test_menu_charset_and_tool_name():
 
 def test_model_role_must_be_a_studio_role():
     assert "model_role_not_allowed" in codes(mk(model_role="voice.front_door"))
+    assert "model_role_not_allowed" in codes(mk(model_role="summariser"))
+    assert "model_role_not_allowed" not in codes(mk(model_role="voice.card_replacement"))
+
+
+def test_grounding_cannot_mix_with_bank_tools():
+    mixed = mk(grants=["search_knowledge", "list_cards"], prompt={"role": "r", "tool_notes": {}}, knowledge_tags=[])
+    assert "grounding_mixed" in codes(mixed)
+    alone = mk(grants=["search_knowledge"], prompt={"role": "r", "tool_notes": {}}, entry_tier="unverified", knowledge_tags=[])
+    assert codes(alone) == set()
+
+
+def test_an_unverified_agent_may_grant_forget_and_verify_but_not_a_bank_action():
+    """forget_me stays tiered at call time by action (test_forget_me::test_unverified_or_voice_only_caller_refused)."""
+    entry = mk(grants=["verify_caller", "forget_me", "check_verification"], prompt={"role": "r", "tool_notes": {}},
+               entry_tier="unverified")
+    assert codes(entry) == set()
+    assert {"entry_tier_below_grants", "grant_entry_tier_below_tool"} <= codes(mk(entry_tier="unverified"))
+
+
+def test_a_new_tag_or_queue_validates_with_no_agent_using_it():
+    from synapse.knowledge.passages import DOMAIN_TAGS
+    from synapse.studio.activeset import builtin_activeset
+    d = builtin_activeset().directory()
+    assert set(d.tags) == DOMAIN_TAGS and not d.agents
+    a = mk(grants=["search_knowledge"], prompt={"role": "r", "tool_notes": {}}, entry_tier="unverified", guardrail=None,
+           policies=[], knowledge_tags=["mortgages"], routing={**body()["routing"], "queue": "brand_new"})
+    assert ag.validate_agent(a, d) == []
 
 
 @pytest.mark.parametrize("kw", [{"voice": {"speed": 0.89}}, {"voice": {"speed": 1.11}},

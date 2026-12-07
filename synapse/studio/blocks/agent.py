@@ -7,11 +7,13 @@ from pydantic import Field, StringConstraints
 
 from synapse import specialists
 from synapse.flow.model import Name, Phrase
+from synapse.providers.roles import agent_model_roles
 from synapse.studio import catalogue
 from synapse.studio.blocks.common import BlockIssue, Strict, Text, Tier, check_text, tier_at_least
 from synapse.studio.blocks.tool import ToolDef, check_grants
 
-STUDIO_ROLES = frozenset({"voice.studio"})
+RESERVED = frozenset({"human"})  # a handoff target that is not an agent
+_BANK_KINDS = frozenset({"lookup", "bank_action"})
 _MENU = re.compile(r"[a-z][a-z, ]{2,59}")
 _MENU_CHARS = re.compile(r"[a-z, ]*")
 
@@ -74,7 +76,7 @@ class Directory:
     policies: Set[str]
     agents: Mapping[str, AgentDef]
     tags: Set[str]
-    queues: Set[str]
+    queues: Set[str] | None  # None: the studio cannot see call-state's queues; an unknown one escalates to the default queue
 
 
 _MSG = {
@@ -85,10 +87,11 @@ _MSG = {
     "policy_unknown": "policy is not defined",
     "tag_unknown": "knowledge tag is not defined",
     "queue_unknown": "queue is not defined",
-    "entry_tier_below_grants": "entry tier is below a granted tool's tier",
+    "entry_tier_below_grants": "entry tier is below a granted state-changing tool's tier",
+    "grounding_mixed": "an agent that searches the knowledge may not also grant a bank lookup or bank action",
     "intent_overlap": "an intent phrase is also another agent's or this agent's own opposite",
     "intent_duplicate": "an intent list repeats a phrase",
-    "model_role_not_allowed": "model role is not a studio role",
+    "model_role_not_allowed": "model role is not the voice role or this agent's own voice role",
     "menu_charset": "menu may only use lowercase letters, commas and spaces",
     "menu_names_a_tool": "menu names a tool",
 }
@@ -115,21 +118,25 @@ def validate_agent(a: AgentDef, d: Directory) -> list[BlockIssue]:
 
 def _checks(a: AgentDef, d: Directory) -> list[tuple[str, str]]:
     f: list[tuple[str, str]] = []
-    if a.name in (specialists.FRONT_DOOR, *specialists.names(), *catalogue.FRONT_DOOR_NAMES, *d.tools, *d.guardrails, *d.policies):
+    if a.name in (specialists.FRONT_DOOR, *specialists.names(), *RESERVED, *catalogue.ALL_TOOL_NAMES, *d.tools, *d.guardrails, *d.policies):
         f.append(("name_reserved", "name"))
     f += [("tool_note_not_granted", f"prompt.tool_notes.{k}") for k in a.prompt.tool_notes if k not in a.grants]
     if a.guardrail is not None and a.guardrail not in d.guardrails:
         f.append(("guardrail_unknown", "guardrail"))
     f += [("policy_unknown", f"policies[{i}]") for i, p in enumerate(a.policies) if p not in d.policies]
     f += [("tag_unknown", f"knowledge_tags[{i}]") for i, t in enumerate(a.knowledge_tags) if t not in d.tags]
-    tiers = [d.tools[g].config.min_tier for g in a.grants if g in d.tools]
-    if any(not tier_at_least(a.entry_tier, t) for t in tiers):
+    impls = [(td, i) for g in a.grants if (td := d.tools.get(g)) and (i := catalogue.get(td.impl))]
+    # only state-changing grants bind the entry: the others are tiered by action at call time
+    if any(i.state_changing and not tier_at_least(a.entry_tier, td.config.min_tier) for td, i in impls):
         f.append(("entry_tier_below_grants", "entry_tier"))
-    if a.model_role not in STUDIO_ROLES:
+    kinds = {i.kind for _, i in impls}
+    if "knowledge" in kinds and kinds & _BANK_KINDS:
+        f.append(("grounding_mixed", "grants"))
+    if a.model_role not in agent_model_roles(a.name):
         f.append(("model_role_not_allowed", "model_role"))
     r = a.routing
     if r is not None:
-        if r.queue not in d.queues:
+        if d.queues is not None and r.queue not in d.queues:
             f.append(("queue_unknown", "routing.queue"))
         if not _MENU_CHARS.fullmatch(r.menu):
             f.append(("menu_charset", "routing.menu"))

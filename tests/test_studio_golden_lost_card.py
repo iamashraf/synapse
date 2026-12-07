@@ -1,5 +1,3 @@
-from dataclasses import replace
-
 from test_studio_agent import body
 
 from synapse import specialists
@@ -38,7 +36,7 @@ def test_lost_card_composed_text_contains_every_v005_frozen_section():
 
 
 def test_lost_card_definition_validates_with_no_issue():
-    assert validate_agent(LOST_CARD, replace(SET, queues=frozenset({"cards_q"})).directory()) == []
+    assert validate_agent(LOST_CARD, SET.directory()) == []
 
 
 def test_front_door_is_not_defineable():

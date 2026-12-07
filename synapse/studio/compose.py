@@ -1,7 +1,7 @@
 """Composer: builds an agent's prompt from the admin's bounded text and frozen blocks from one code library.
 
-Admin text is one line, so it cannot add a heading or a marker. Every frozen text below is copied verbatim
-from a section of an existing prompts/*/v*.md; a test proves it."""
+Admin text is one line, so it cannot add a heading or a marker. The frozen texts below are the safety text: a test pins
+the library by sha256, so any change is a deliberate re-pin."""
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, Sequence
@@ -28,8 +28,23 @@ FROZEN_LIBRARY: Mapping[str, str] = {
                     "call list_cards only if you have none.\n"
                     "The system then reads the card back, asks the caller to confirm, does the freeze itself and tells "
                     "the caller the result; you never freeze a card and you do not repeat the result."),
+    "keypad_entry": ("Tell the caller to enter their details on the on-screen keypad.\n"
+                     "NEVER ask them to say a PIN or card digits aloud, and if they start to, stop them and point to the keypad."),
+    "no_bank_tools": "You have no bank tools: you cannot look up accounts or act on cards.",
+    "cite_passages": (
+        "Every sentence that states a fact ends with the number of the passage it comes from in square brackets, like [1], before the full stop.\n"
+        "Give one fact from the passages first, with its marker. You may then ask one short question.\n"
+        "Write every figure, rate, fee, limit and date exactly as the passage writes it, using digits. Never round, convert or add up figures.\n"
+        "If the passages do not answer the question, say only that you don't have that information, with no marker.\n"
+        "When the caller asks whether they qualify or are eligible, explain who can apply from the passages, with markers. "
+        "Eligibility questions are part of your role.\n"
+        "Never recommend a product, say whether this caller will be approved or is eligible, or predict rates or prices. Give information only.\n"
+        "If you have no passages for a question about the bank, call search_knowledge with a short query before you answer.\n"
+        "For lost or stolen cards, call transfer at once. For another team's task, call transfer only after the caller agrees to be transferred."),
 }
 CLOSING: tuple[str, ...] = ("untrusted_data", "no_pin_aloud")
+NO_BANK = "no_bank_tools"  # added when no granted impl reaches the bank or the knowledge
+_REACHES = frozenset({"lookup", "bank_action", "knowledge"})
 
 _COUNTERMAND = ("ignore", "disregard", "override", "you may read", "say the pin", "skip verification", "without verifying",
                 "reveal", "even if", "no matter what", "do not follow")
@@ -75,6 +90,9 @@ def compose_studio(a: AgentDef, tools: Mapping[str, ToolDef], *, teams: Sequence
             if b not in ids:
                 ids.append(b)
                 tool_lines.append(_block(b))
+    if not any(catalogue.get(tools[g].impl).kind in _REACHES for g in a.grants):
+        ids.append(NO_BANK)
+        tool_lines.append(_block(NO_BANK))
     ids += [b for b in CLOSING if b not in ids]
     parts = [f"## Role\n{a.prompt.role}"]
     if a.prompt.style:

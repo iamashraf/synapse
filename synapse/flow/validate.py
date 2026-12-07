@@ -14,11 +14,11 @@ from synapse.flow.model import (INT_CAP, MAX_EVENTS, SYSTEM_KEYS, ActionStep, Ag
                                 ReviewStep, StateVar, Step, graph_only)
 from synapse.prompts.registry import PROMPTS_ROOT, load_active
 from synapse.studio.blocks.common import check_text
-from synapse.studio.catalogue import FRONT_DOOR_NAMES, PLANNED
+from synapse.studio.catalogue import ALL_TOOL_NAMES, PLANNED
 
 # Names a step may never list as a connector tool, even in load mode: built-ins (a studio catalogue may leave one out),
-# front-door tools, the planned open_dispute and the control names.
-NOT_CONNECTORS: frozenset[str] = frozenset(t.name for t in DEFAULT.tools) | FRONT_DOOR_NAMES | PLANNED | RESERVED
+# every catalogue impl, the planned ones and the control names.
+NOT_CONNECTORS: frozenset[str] = frozenset(t.name for t in DEFAULT.tools) | ALL_TOOL_NAMES | PLANNED | RESERVED
 
 # The events each step type must have a target for. Optional families are in PREFIXES_BY_TYPE.
 EVENTS_BY_TYPE: dict[str, frozenset[str]] = {

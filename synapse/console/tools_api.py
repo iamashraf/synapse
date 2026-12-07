@@ -322,8 +322,7 @@ def build_router(cfg: ToolsConfig, db: Path, clock=time.time, callstate=None) ->
     @r.post("/tools", status_code=201)
     def create_tool(body: ToolIn, request: Request, who: Subject = Depends(require("tools.draft"))):
         ctx, res = request.app.state.ctx, f"tool:{body.name}"
-        if not NAME_ID.fullmatch(body.name) or "_" not in body.name or body.name in RESERVED or catalogue.get(body.name) \
-                or body.name in catalogue.FRONT_DOOR_NAMES:
+        if not NAME_ID.fullmatch(body.name) or "_" not in body.name or body.name in RESERVED or catalogue.get(body.name):
             raise ApiError(422, "invalid_name", "Use a new name of lower-case words joined by underscores (like branch_hours), at most 32 characters.")
         if body.connector is not None and body.connector not in cfg.connectors:
             audit(ctx, who.user.id, "tools.create", res, "refused", "egress_refused")

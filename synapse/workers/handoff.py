@@ -22,6 +22,16 @@ SUMMARY_TOKENS = 320
 log = logging.getLogger(__name__)
 
 
+# What a handoff carries, by the record's own names: the goal (intent), the verified facts and tier (the constraints), the
+# decisions (done) and the open questions (pending). Empty is fine; missing or mistyped is not.
+HANDOFF_FIELDS = {"intent": str, "facts": dict, "done": list, "pending": list, "tier": str}
+
+
+def handoff_gaps(record: dict) -> list[str]:
+    """The required fields the record lacks or holds with the wrong type, in HANDOFF_FIELDS order."""
+    return [k for k, t in HANDOFF_FIELDS.items() if not isinstance(record.get(k), t)]
+
+
 def handoff_reason(src: str, dst: str) -> str:
     if dst == specialists.FRONT_DOOR:
         return f"{src} sent the caller back to the main menu"

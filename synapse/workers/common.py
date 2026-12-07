@@ -18,6 +18,7 @@ from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import cue_state, mask_display, quote_untrusted, screen
+from synapse.callmemory import CallMemory
 from synapse.errlog import warn_limited
 from synapse.evals.client import MODEL
 from synapse.tracing import emit_span
@@ -566,12 +567,13 @@ class CallStateClient:
             self._line_seq = 0
 
     async def get_record(self):
+        """A read refused for a stale sid answers an empty record (unverified, nothing known), never a partial one."""
         try:
-            return await self._read("record", {"tier": "unverified"})
+            return await self._read("record", CallMemory().model_dump())
         except httpx.HTTPStatusError as e:
             if e.response.status_code != 409 or not e.response.json().get("reverify"):
                 raise
-            return await self._read("record", {"tier": "unverified"})
+            return await self._read("record", CallMemory().model_dump())
 
     async def save_recall(self, items: list[str]):
         r = await self._http.put(f"/calls/{self.call_id}/recall", json={"items": items[:12]}, headers=self._sid())

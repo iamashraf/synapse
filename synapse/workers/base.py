@@ -32,7 +32,7 @@ from synapse.workers.backchannel import hold_backchannels
 from synapse.workers.closing import can_close, enabled as closing_enabled, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, audit_rows, guard_kind, guard_rules, guard_turn,
                                     load_recall, recall_query, record_dropped)
-from synapse.workers.handoff import handoff_context, handoff_reason, recall_note
+from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
 from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff
 from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
 from synapse.workers.providers_wiring import provider_ok
@@ -795,8 +795,13 @@ class SynapseAgent(Agent):
                     return self._verify_hint(target)
                 route("refused", "route_refused")
                 line = lines.refusal_line(r["refused"])
+            elif gaps := handoff_gaps(raw := await client.get_record()):  # a required field is never defaulted: a person instead
+                log.warning("call %s: handoff to %s refused, the record lacks %s", context.userdata.call_id, target, ",".join(gaps))
+                route("error", "route_record_invalid")
+                if await hand_to_person(context.userdata, context.session, "cannot_help", trigger="ai_flag"):
+                    line = None  # call-state's lines were said; nobody coming: the caller hears the transfer did not happen
             else:
-                record = {**CallMemory().model_dump(), **await client.get_record()}
+                record = {**CallMemory().model_dump(), **raw}  # only the optional fields (summary, recall) take defaults
                 if not context.speech_handle.interrupted:
                     ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target), target, notes=context.userdata.lines)
                     engine = getattr(context.userdata, "engine", None)
@@ -808,5 +813,6 @@ class SynapseAgent(Agent):
         except Exception as e:
             log.warning("call %s: handoff to %s failed: %s", context.userdata.call_id, target, type(e).__name__)
             route("error", "route_failed")
-        context.session.say(line)
+        if line:
+            context.session.say(line)
         raise StopResponse()

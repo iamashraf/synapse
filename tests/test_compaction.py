@@ -443,7 +443,7 @@ def test_past_the_budget_with_nobody_to_take_it_the_call_goes_on(tmp_path, monke
 
     async def nobody(trigger, reason, attachment):
         asked.append(reason)
-        return {"mode": "active", "directives": []}
+        raise RuntimeError("no route")
     h = over_budget_call(tmp_path, monkeypatch, nobody)
     for n in range(3, 6):
         talk(h, LINE.format(n=n))

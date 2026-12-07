@@ -54,11 +54,11 @@ def test_with_nobody_to_take_it_the_model_answers_as_before(tmp_path, monkeypatc
 
     async def nobody(trigger, reason, attachment):
         asked.append(reason)
-        return {"mode": "active", "directives": []}
+        raise RuntimeError("no route")
     h = loop_call(tmp_path, monkeypatch, nobody)
     assert asked == ["cannot_help"] and h.rows == [("turn.loop", "error", "repeat_limit")]
     assert not h.deps.end_reason
-    assert [i.text_content for i in h.session.history.items if i.type == "message" and i.role == "assistant"][-1] == "Not yet."
+    assert h.assistant_texts().count("Not yet.") == REPEAT_LIMIT + 1  # every turn answered
 
 
 def test_three_in_a_row_is_not_a_loop(tmp_path, monkeypatch):

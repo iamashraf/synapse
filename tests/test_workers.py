@@ -9,6 +9,7 @@ import pytest
 from fake_llm import call, say
 from session_harness import fake_job_ctx, lost_card_harness, run_entry, run_shutdown
 
+from synapse.callmemory import CallMemory
 from synapse.callstate.app import create_app
 from synapse.workers import agent, lines
 from synapse.workers.common import (WITHHELD, CallStateClient, format_memory, guard_turn, parse_metadata,
@@ -773,7 +774,7 @@ def test_the_first_report_retry_switches_to_the_newest_participant(monkeypatch):
 def test_a_stale_sid_read_refusal_reads_as_unverified_never_verified():
     import httpx
     c, _ = _recording_client(403, {"detail": "caller sid mismatch"})
-    assert asyncio.run(c.get_record()) == {"tier": "unverified"}
+    assert asyncio.run(c.get_record()) == CallMemory().model_dump()  # whole and empty: tier unverified, nothing known
     assert asyncio.run(c.get_state()) == {"state": "unverified"}
     c, _ = _recording_client(403, {"detail": "caller sid required"})  # any other refusal is still an error
     with pytest.raises(httpx.HTTPStatusError):

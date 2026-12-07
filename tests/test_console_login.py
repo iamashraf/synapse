@@ -474,7 +474,7 @@ def test_reason_is_a_closed_set():
                             "too large", "too many pages", "archive too large", "encrypted", "corrupt", "invalid document", "already exists", "not found",
                             "own_call_unlock", "own_call_score",
                             "context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld",
-                            "cost_limit", "repeat_limit", "route_unknown_target", "route_not_in_step", "route_busy", "route_finish_first", "route_provider_down", "route_no_edge", "route_verify_first", "route_refused", "route_handed", "route_interrupted", "route_failed",
+                            "cost_limit", "repeat_limit", "route_unknown_target", "route_not_in_step", "route_busy", "route_finish_first", "route_provider_down", "route_no_edge", "route_verify_first", "route_refused", "route_handed", "route_interrupted", "route_failed", "route_record_invalid",
                             "engine_direct", "engine_langgraph", "graph_mismatch", "graph_failed",
                      "200", "201", "202", "400", "401", "403", "404", "409", "412", "413", "415", "422", "428", "429", "500", "502", "503"}
 

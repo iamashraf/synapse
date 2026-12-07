@@ -91,7 +91,7 @@ CONTEXT_REASONS = ("context_budget", "context_overflow", "context_limit", "summa
 WORKER_ROWS = [*(("turn.context", r) for r in CONTEXT_REASONS), ("flow.engine", "engine_direct"), ("flow.engine", "engine_langgraph"),
                ("flow.graph", "graph_mismatch"), ("flow.graph", "graph_failed"), ("turn.cost", "cost_limit"), ("turn.loop", "repeat_limit"),
                *(("route.caller_need", f"route_{c}") for c in ("unknown_target", "not_in_step", "busy", "finish_first", "provider_down",
-                                                             "no_edge", "verify_first", "refused", "handed", "interrupted", "failed"))]
+                                                             "no_edge", "verify_first", "refused", "handed", "interrupted", "failed", "record_invalid"))]
 
 
 def test_every_worker_reason_is_written_by_the_jsonl_sink(jsonl):

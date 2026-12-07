@@ -24,7 +24,7 @@ REASONS = frozenset({"sign_in_failed", "live_view", "rate_limit", "locked", "sha
                      "tool_unavailable", "tool_breaker_open", "tool_bad_shape", "tool_gate_unavailable",
                      "output_filtered", "first_token_deadline", "model_failed",
                      "context_budget", "context_overflow", "context_limit", "summary_failed", "summary_withheld", "cost_limit", "repeat_limit",
-                     "route_unknown_target", "route_not_in_step", "route_busy", "route_finish_first", "route_provider_down", "route_no_edge", "route_verify_first", "route_refused", "route_handed", "route_interrupted", "route_failed",
+                     "route_unknown_target", "route_not_in_step", "route_busy", "route_finish_first", "route_provider_down", "route_no_edge", "route_verify_first", "route_refused", "route_handed", "route_interrupted", "route_failed", "route_record_invalid",
                      "engine_direct", "engine_langgraph", "graph_mismatch", "graph_failed",
                      "transferred",
                      "forgotten", "partial_memory", "partial_voiceprint", "refused", "call_state_unavailable",

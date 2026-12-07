@@ -86,10 +86,12 @@ test(`${ID} agents, tools and typed state: compile, prompt versions, publish, po
       await expect(noProblems(page)).toBeVisible({ timeout: 15000 });
       await selectStep(page, 'lost_card');
       await stepTab(page, 'Parameters'); // tools are a checklist on Parameters; the panel has no Tools tab
-      await expect(inspector(page).locator('.flows-tools input:checked'), 'list_cards and request_freeze are ticked').toHaveCount(2);
+      await expect(inspector(page).locator('.flows-tools input:checked'), 'list_cards, request_freeze and order_replacement_card are ticked').toHaveCount(3);
       await n.point('agent-tools', inspector(page), { hold: 2500 });
-      await selectStep(page, 'freeze_review');
+      await selectStep(page, 'order_review');
       await n.point('review', inspector(page), { hold: 2000 });
+      await selectStep(page, 'order_confirm');
+      await n.point('order-confirm', inspector(page), { hold: 2000 });
       await selectStep(page, 'to_general');
       await stepTab(page, 'Parameters');
       const toFlow = inspector(page).getByRole('combobox', { name: 'Flow to call', exact: true });
@@ -157,9 +159,10 @@ test(`${ID} agents, tools and typed state: compile, prompt versions, publish, po
 
     await test.step('4 prompt versions', async () => {
       await chapterCard(page, n, { num: 4, title: 'Which prompt each agent runs' });
-      await nav(page, 'Prompts');
+      await goTo('/prompts');
       const list = page.getByRole('table', { name: 'Prompt agents' });
       await expect(list).toBeVisible({ timeout: 30000 });
+      await demoTag(page);
       await n.point('prompts-list', list, { hold: 2500 });
       for (const agent of ['front_door', 'lost_card', 'general_help']) {
         const r = await a.get(`/api/prompts/${agent}`);
@@ -253,10 +256,6 @@ test(`${ID} agents, tools and typed state: compile, prompt versions, publish, po
       await n.point('reply', page.getByRole('log', { name: 'Your chat' }), { hold: 2500 });
       const end = page.getByRole('button', { name: 'End chat' });
       await n.show('end-chat', end, async () => { await end.click(); chatOpen = false; }, { actAt: 900 });
-    });
-
-    await test.step('8 what the test left behind', async () => {
-      await chapterCard(page, n, { num: 8, title: 'See what ran' });
       await goTo(`/wall/${callId}`);
       const flowFact = page.getByRole('definition').filter({ hasText: `${FLOW}@${edited.version}` });
       await expect(flowFact).toBeVisible({ timeout: 30000 });
@@ -265,9 +264,9 @@ test(`${ID} agents, tools and typed state: compile, prompt versions, publish, po
       const path = page.getByRole('list', { name: 'Path taken' });
       await expect(path.getByText('front', { exact: true }).first()).toBeVisible(); // B2b: the graph's steps
       await n.point('path', path, { hold: 2500 });
-      const ex = (await a.get(`/api/calls/${callId}/explain`)).json;
-      expect.soft(ex?.turns?.some((t) => t.prompt?.agent === 'front_door' && t.prompt.version), 'Explain names the front_door prompt version').toBe(true); // B2b for graph moves
-      expect.soft(ex?.turns?.some((t) => t.steps.some((x) => x.step === 'front')), 'Explain lists the front step').toBe(true); // B2b
+      const turnsHave = (f) => async () => !!(await a.get(`/api/calls/${callId}/explain`)).json?.turns?.some(f);
+      await expect.soft.poll(turnsHave((t) => t.prompt?.agent === 'front_door' && t.prompt.version), { message: 'Explain names the front_door prompt version' }).toBe(true); // B2b for graph moves
+      await expect.soft.poll(turnsHave((t) => t.steps.some((x) => x.step === 'front')), { message: 'Explain lists the front step' }).toBe(true); // B2b
       const turns = page.getByRole('table', { name: 'Turns to explain' });
       await expect(turns).toBeVisible({ timeout: 30000 });
       await n.point('explain-table', turns, { hold: 2000 });
@@ -280,7 +279,7 @@ test(`${ID} agents, tools and typed state: compile, prompt versions, publish, po
       await n.point('cost', page.getByTestId('explain-cost'), { hold: 2000 });
     });
 
-    await card(page, { title: 'Designed, checked, published', subtitle: 'Next: run it and explain it', tag: 'Demo data' }, { n, say: 'close', keep: true });
+    await card(page, { title: 'Built, tested, explained', subtitle: 'Next: run it with a caller', tag: 'Demo data' }, { n, say: 'close', keep: true });
   } finally {
     n.write();
     writeFileSync(`${kase.dir}/blockers.json`, JSON.stringify(BLOCKERS, null, 2));

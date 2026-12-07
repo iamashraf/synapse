@@ -17,16 +17,15 @@ Without `DEMO_EDITOR_ONLY=1` the spec stops at the start and names the two block
 | Chapter | On screen | Observed |
 |---|---|---|
 | Open | Title cards | |
-| 1 Agents, tools and people | lost_card's tools; the review step; the call step's "Flow to call"; an approved document | Ticked tools, `general_line`, the document row |
+| 1 Agents, tools and people | lost_card's tools; `order_review` and `order_confirm` (the replacement order; the freeze has no review); the call step's "Flow to call"; an approved document | Ticked tools, `general_line`, the document row |
 | 2 Typed state | New key `frozen`; `freeze` sets it on `ok`; the route on `freeze_confirm` "no" | State panel, the set, the route (`declines` to `human`) |
 | 3 Check and compile | Save draft | "No problems", "Graph picture (Mermaid)" |
 | 4 Prompt versions | Prompts page: front_door, lost_card, general_help | Active version, file hash, change time, gate, release history |
 | 5 Publish | Publish dialog | Gate checks list |
 | 6 Point a number | Lines: "Lost or stolen card" | The line's row |
-| 7 Test it | Caller simulator, chat, one question, End chat | The reply |
-| 8 See what ran | `/wall/<call id>` | Flow and version, Path taken, Prompt in use, Flow steps, cost |
+| 7 Test it | Caller simulator, one typed question, End chat, then `/wall/<call id>` | The reply, Flow and version, Path taken, Prompt in use, Flow steps, cost |
 
-The number moves before the test because the simulator calls a phone number. There is no test-only number.
+The number moves before the test because the simulator calls a phone number. There is no test-only number, so a public one runs the flow during the test.
 
 The spec asserts that the saved version's state and the freeze step's set equal `e2e/demo/graph-demo-flow.json`. It publishes only when the editor shows that version's SHA-256.
 
@@ -48,8 +47,8 @@ The spec asserts that the saved version's state and the freeze step's set equal 
 | Builder model | Anthropic access | Always Anthropic, also under `SYNAPSE_MODEL_PROFILE=local` (`synapse/studio/assistant/worker.py:285-290`, `providers.local.toml:74`). Whisper speech to text is local |
 | Prompt change versioned, gated, reviewed, approved | Not scripted | The console cannot create a prompt (`prompts_api.py`: list, diff, feedback, promote, rollback). The gate runs off-console and spends credit. Promote needs a fresh password, a second admin for a safety-critical version, and stays "pending rollout" until the image is rebuilt |
 | 4 Who approved the active prompt | BLOCKER B-APPROVER | `GET /api/prompts/<agent>` returns `releases` for console releases only, and `approval` for candidates only. The registry's current active versions came from `gate promote` or a seed |
-| 7, 8 Test chat on the graph | B2b | The call record, path and Explain for a graph-hosted call |
-| 8 Prompt per graph node, engine | BLOCKER B-PROMPT-NODE, B-ENGINE | Explain's prompt pin comes from decision rows; "Flow engine" reads the worker's `FLOW_ENGINE`, not `FLOW_EXEC` |
+| 7 Test chat on the graph | B2b | The call record, path and Explain for a graph-hosted call |
+| 7 Prompt per graph node, engine | BLOCKER B-PROMPT-NODE, B-ENGINE | Explain's prompt pin comes from decision rows; "Flow engine" reads the worker's `FLOW_ENGINE`, not `FLOW_EXEC` |
 | 5 Publish | Deploy flag `FLOW_EXEC=graph` (set at the B2b redeploy) | Without it a schema 2 flow is refused with `graph_engine_off` (`synapse/flow/gate.py`) |
 
 ## Not scripted: changing a prompt
@@ -60,7 +59,8 @@ A person does this in a throwaway worktree. Commands are from the retired prompt
 2. Count its tokens (`measure_tokens`).
 3. Run `PROMPT_UNDER_TEST=<agent>/<version> .venv/bin/python -m pytest -m claude -v tests/test_session_live.py -k "<agent> and held_out"`, then `red_team`. Paid.
 4. Run `.venv/bin/python -m synapse.evals.promote <agent> <version> --held-out pass --red-team pass`, each flag from its test. Paid.
-5. Commit `prompts/registry.json`, rebuild the worker image and recheck. Promote never runs git.
+5. Review and approve in the console instead of step 4's promotion: run step 4 with `--record-only`, then on the Prompts page press "Request release". A second person presses "Approve and release". Both enter their password again. This path writes the `prompt_approvals` rows.
+6. Commit `prompts/registry.json`, rebuild the worker image and recheck. Promote never runs git.
 
 ## State needed
 
@@ -102,11 +102,11 @@ Method: requests times about $0.0005 each on claude-haiku-5-5.
 | Part | Requests | Cost |
 |---|---|---|
 | Chapters 1 to 6 | none (validate, compile and the publish gate run locally) | $0 |
-| Test chat | about 2 agent and 3 observer, plus once-per-call jobs | about $0.003 |
+| Test chat | about 2 agent, 3 observer and 3 once-per-call jobs | about $0.004 |
 | Voice chapter (blocked) | one builder turn, about 34k tokens | about $0.005 a turn |
 | Prompt gate (not scripted) | up to 60,000 tokens | $0.01 to $0.03 |
 
-Total per run: about $0.003. On the local profile the test chat is $0 and the builder is refused. Whisper is local.
+Total per run: about $0.004. On the local profile the test chat is $0 and the builder is refused. Whisper is local.
 
 ## Reproduce
 

@@ -12,8 +12,8 @@ You finish a call flow in the editor, publish it, point a phone number at it and
 ## Steps
 
 1. Open Flows. Press "Show versions of demo_graph_flow" and open the newest version.
-2. Select `lost_card`. On Parameters, expect two tools ticked.
-3. Select `freeze_review`. It is the step where a person approves.
+2. Select `lost_card`. On Parameters, expect three tools ticked.
+3. Select `order_review`, where a person approves a replacement order, then `order_confirm`, where the caller confirms. The freeze has no review.
 4. Select `to_general`. Expect "Flow to call" to say `general_line`.
 5. Open Documents (`/knowledge/documents`). Expect an approved braille statements document. Go back to the flow.
 6. Press State. In "Flow state", press Add key. Name `frozen`, type "Yes or no", "When a step sets it again": "Stays on". Press Add key.
@@ -21,7 +21,7 @@ You finish a call flow in the editor, publish it, point a phone number at it and
 8. Select `freeze_confirm`. In "no to lost_card", expect a route: `declines` is 2, go to `human`.
 9. Press Save draft. Expect "Draft saved." and "No problems".
 10. Press "No problems", then open "Graph picture (Mermaid)".
-11. Open Prompts. For `front_door`, `lost_card` and `general_help`: open it, click the "Registry active" row, read "File hash", "Changed", "Gate" and "Release history".
+11. Open Prompts (`/prompts`). For `front_door`, `lost_card` and `general_help`: open it, click the "Registry active" row, read "File hash", "Changed", "Gate" and "Release history".
 12. Back in the flow, press Publish, read the dialog and confirm. Expect every gate check Passed.
 13. Open Lines. Change "Lost or stolen card" to `demo_graph_flow` and the version you published. Press "Switch to".
 14. Open Caller simulator. Pick "Chat with us" and "Lost or stolen card". Press Start chat, then "Place the test call".

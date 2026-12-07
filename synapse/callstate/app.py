@@ -1306,7 +1306,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def delta_rows(call, host):
         """One `call.delta` event row per graph node run (and per thread start or rebuild), in the move's transaction."""
         at = iso_z(time.time())
-        return [{"call_id": call["id"], "trace_id": call.get("trace_id"), "at": at, "kind": "call.delta", "data": r}
+        return [{"call_id": call["id"], "trace_id": call.get("trace_id"), "at": at, "kind": "call.delta",
+                 "data": {"channel": call.get("channel", "voice"), **r}}  # every event row carries its call's channel
                 for r in (host.rows if host is not None else ())]
 
     def graph_timeline(call_id):
@@ -3018,7 +3019,6 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 if used.get(counted, 0) >= BUILTIN_SPECS[counted].max_calls:
                     capped.append(counted)
                     refuse("call cap reached")
-                used[counted] = used.get(counted, 0) + 1
             tool, rid = REVIEW_TOOL.get(name), (call.get("pending") or {}).get("review")
             if tool and name != REVIEWABLE[tool][0] and (rid or review_need(call, tool)) \
                     and not hitl.usable(hitl.get(bank, rid) if rid else None, real):
@@ -3091,6 +3091,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     flow_settle(call, name, "ok")
                 else:  # an action with no branch of its own (open_dispute): never a catch-all write
                     refuse("not available")
+            if (counted := TOOL_OF_REQUEST.get(name)) is not None:  # a run that went through counts; a refusal does not
+                call.setdefault("tool_calls", {})[counted] = call["tool_calls"].get(counted, 0) + 1
             audit(call, name, "allowed", card_id=card,
                   admitted_by="voice_only" if admitted_by_flag(rec.tier, name, (agent_view(call, None) or BUILTIN_AGENTS).action_tier(rec.active, name)) else None)
             if flow and name not in READS:

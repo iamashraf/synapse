@@ -8,6 +8,7 @@ from synapse.callstate.breaker import Breaker
 from test_callstate_connector_gate import REQ, call, gate, on_flow
 
 K = "connector:crm"
+GRANT = {"ok": True, "customer": "C1001"}  # a customer_data connector's grant names the verified caller
 
 
 class Clock:
@@ -192,7 +193,7 @@ def trip(h):
     b.allow(K, "other")
     b.record(K, "other", False)
     for _ in range(4):
-        assert gate(h) == {"ok": True}
+        assert gate(h) == GRANT
         assert post_result(h, "unavailable").status_code == 200
 
 
@@ -207,7 +208,7 @@ def test_five_unavailable_reports_open_it_and_the_gate_refuses_without_spending_
 def test_the_probe_is_audited_and_its_ok_closes_it(h):
     trip(h)
     h.app.state.breaker.clock = lambda t=h.app.state.breaker.clock(): t + 31
-    assert gate(h) == {"ok": True} and h.app.state.breaker.allow(K, "another") is None  # one probe (this call's cap is now spent)
+    assert gate(h) == GRANT and h.app.state.breaker.allow(K, "another") is None  # one probe (this call's cap is now spent)
     assert post_result(h, "ok").status_code == 200
     assert breaker_rows(h) == ["breaker opened", "breaker half open", "breaker closed"] and h.app.state.breaker.state(K) == "closed"
 
@@ -243,7 +244,7 @@ def test_a_cancelled_report_is_accepted_and_moves_nothing(h):
     b.allow(K, "other")
     b.record(K, "other", False)
     for outcome in ("unavailable", "unavailable", "unavailable", "cancelled", "cancelled"):  # 4 failures in all: one more would open it
-        assert gate(h) == {"ok": True} and post_result(h, outcome).status_code == 200
+        assert gate(h) == GRANT and post_result(h, outcome).status_code == 200
     assert b.state(K) == "closed" and breaker_rows(h) == []
 
 
@@ -253,7 +254,7 @@ def test_the_cap_is_checked_before_the_probe_slot_is_taken(h, monkeypatch):
     call(h)["connector_calls"] = 5
     assert gate(h) == {"refused": "call cap reached"}
     call(h)["connector_calls"] = 0
-    assert gate(h) == {"ok": True}  # the slot was not burnt by the capped call
+    assert gate(h) == GRANT  # the slot was not burnt by the capped call
 
 
 def test_the_staff_read_lists_each_breaker_and_needs_the_staff_token(tmp_path, monkeypatch):
@@ -353,7 +354,7 @@ def test_a_cancel_at_each_await_point_leaves_no_grant_and_frees_the_probe(h, poi
         rt.client = Client()
         if point == "during_the_fetch":
             rt._fetch = fetch
-        t = asyncio.ensure_future(rt.call("lookup_crm", h.call_id, {"cid": "C1001"}))
+        t = asyncio.ensure_future(rt.call("lookup_crm", h.call_id, {}))  # customer_data: call-state names whose record
         await reached.wait()
         t.cancel()
         with pytest.raises(asyncio.CancelledError):

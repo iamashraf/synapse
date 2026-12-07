@@ -347,7 +347,8 @@ class Store:
 
     def events_after(self, seq: int, limit: int = 200) -> tuple[list[dict], int, bool]:
         limit = max(1, min(limit, 1000))
-        rows = self.conn.execute("SELECT seq, call_id, trace_id, at, kind, data FROM call_events WHERE seq > ? "
+        # the graph engine's per-node rows are read through Explain (graphexec.timeline), never by the staff feed's readers
+        rows = self.conn.execute("SELECT seq, call_id, trace_id, at, kind, data FROM call_events WHERE seq > ? AND kind != 'call.delta' "
                                  "ORDER BY seq LIMIT ?", (seq, limit)).fetchall()
         oldest = self.conn.execute("SELECT MIN(seq) FROM call_events").fetchone()[0]
         gap = seq > 0 and oldest is not None and seq < oldest - 1

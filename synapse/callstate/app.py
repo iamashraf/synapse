@@ -2604,13 +2604,19 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             audit(call, "forget_voiceprint", "allowed")
         return {"deleted": deleted}
 
+    def forget_approved(rid, scope) -> bool:
+        """An unused approval of this forget scope, decided at most CONFIRM_TTL ago: a stale one never runs a forget (a new yes
+        asks a person again, and the invariant voids the old one)."""
+        rev = hitl.get(bank, rid) if rid else None
+        return hitl.usable(rev, scope) and 0 <= time.time() - rev["decided_at"] <= CONFIRM_TTL
+
     def spend_forget_yes(call, scope, action):
         """A forget destroys data: it runs only on the caller's spoken yes that worker code recorded here for this scope
         (POST /forget/confirm), at most CONFIRM_TTL old, once. Memory only: a yes never survives a restart (ruling 2).
         With a review rule, also only on a person's approval of this scope, spent with it."""
         p = call.get("pending") or {}
         rid = p.get("review") if p.get("action") == FORGET_TOOL else None
-        if review_need(call, FORGET_TOOL) and not hitl.usable(hitl.get(bank, rid) if rid else None, scope):
+        if review_need(call, FORGET_TOOL) and not forget_approved(rid, scope):
             audit(call, action, "refused", "review pending")
             raise HTTPException(403, "review pending")
         yes = call.pop("forget_yes", None)
@@ -2637,7 +2643,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             out = {"confirmed": True}
             p = call.get("pending") or {}
             if review_need(call, FORGET_TOOL) and not (p.get("action") == FORGET_TOOL and p.get("card_id") == body.scope
-                                                         and hitl.usable(hitl.get(bank, p.get("review")) if p.get("review") else None, body.scope)):
+                                                         and forget_approved(p.get("review"), body.scope)):
                 if p and p.get("action") != FORGET_TOOL:
                     release(call, "rejected")  # another action waited on the caller or a person: it is over, as a new request ends it
                 call["pending"] = {"action": FORGET_TOOL, "card_id": body.scope, "confirmed_at": None}  # what the review holds

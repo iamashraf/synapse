@@ -81,6 +81,21 @@ def test_a_rejected_forget_never_runs_and_a_new_yes_opens_a_new_review(env):
     assert again != rid
 
 
+def test_an_approval_not_used_within_the_confirm_window_is_void_and_a_new_yes_asks_a_person_again(env, monkeypatch):
+    import time
+
+    from synapse.callstate.app import CONFIRM_TTL
+    e = env
+    rid = yes(e).json()["review"]["id"]
+    decide(e, "approve")
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + CONFIRM_TTL + 1)
+    assert (forget(e).status_code, forget(e).json()["detail"]) == (403, "review pending")  # the approval is stale
+    again = yes(e).json()["review"]["id"]
+    assert again != rid and forget(e).json()["detail"] == "review pending"
+    assert e.c.get(f"/calls/{e.id}/review", params={"id": rid}, headers=e.auth).json()["state"] == "approved"
+
+
 def test_a_review_for_one_scope_never_lets_the_other_scope_run(env):
     e = env
     yes(e, "voice")

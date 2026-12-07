@@ -122,7 +122,7 @@ def test_callstate_gets_dsn_keys_and_a_password_file_never_a_password():
     assert not [k for k in env if "PASSWORD" in k and not k.endswith("_FILE")] and "DSN" not in " ".join(env)
     assert cs["depends_on"][SVC] == {"condition": "service_healthy"}
     assert "callstate_pg_admin_password" not in cs["secrets"]  # the superuser's never leaves the database container
-    assert set(doc(PG)["services"]) == {"callstate"}  # the overlay adds no service; the database is in the base file
+    assert set(doc(PG)["services"]) <= set(doc(BASE)["services"])  # the overlay adds no service; the database is in the base file
 
 
 def test_callstate_keeps_its_base_secrets_when_the_overlay_adds_one():
@@ -306,3 +306,14 @@ def test_certificate_renewal_reloads_the_database_without_a_restart():
     hook = (ROOT / "scripts" / "restart_langfuse.sh").read_text()
     assert "podman container exists synapse-callstate-postgres-1" in hook
     assert "podman kill --signal HUP synapse-callstate-postgres-1" in hook
+
+
+def test_the_graph_engine_is_on_only_with_postgres_and_the_publish_gates_agree():
+    """FLOW_EXEC=graph needs the Postgres store (call-state refuses it on SQLite at start), so only the overlay sets it, for
+    call-state and for both publish gates (console, studio)."""
+    for name, s in doc(BASE)["services"].items():
+        assert "FLOW_EXEC" not in (s.get("environment") or {}), name
+    over = doc(PG)["services"]
+    assert over["callstate"]["environment"]["STORE_BACKEND"] == "postgres"
+    for name in ("callstate", "console", "studio"):
+        assert over[name]["environment"]["FLOW_EXEC"] == "graph", name

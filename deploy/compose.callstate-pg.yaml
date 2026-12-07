@@ -13,6 +13,15 @@ services:
       CALLSTATE_PG_USER: callstate
       CALLSTATE_PG_PASSWORD_FILE: /run/secrets/callstate_pg_password
       STORE_BACKEND: postgres  # the store reads these keys only with this (synapse/callstate/store.py)
+      FLOW_EXEC: graph  # flows run on their compiled LangGraph graph, checkpointed in this database (needs Postgres)
     secrets: [staff_token, livekit_api_secret, langfuse_secret_key, callstate_pg_password]  # the base three plus the role's password
     depends_on:
       callstate-postgres: {condition: service_healthy}
+  # the publish gates read the same switch: a flow that uses state, set, when or a call step can be published only while
+  # call-state can run it
+  console:
+    environment:
+      FLOW_EXEC: graph
+  studio:
+    environment:
+      FLOW_EXEC: graph

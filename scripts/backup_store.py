@@ -165,6 +165,52 @@ def voice_rows(state_db: Path) -> tuple[set, set]:
         c.close()
 
 
+PG_VOICE = Path("callstate-pg") / "voice.json"  # written beside the dump (callstate_pg.sh voice): the dump itself is not readable here
+
+
+def pg_voice_rows(path: Path) -> tuple[set, set]:
+    got = json.loads(path.read_text())
+    return {tuple(r) for r in got["consent"]}, {tuple(r) for r in got["optout"]}
+
+
+def backup_voice(d: Path) -> tuple[set, set]:
+    """The live voice rows when the backup was taken. On a Postgres stack state.db is the stale copy, so voice.json wins."""
+    return pg_voice_rows(d / PG_VOICE) if (d / PG_VOICE).is_file() else voice_rows(d / "callstate-state" / "state.db")
+
+
+def literal(v) -> str:
+    return "NULL" if v is None else "'" + v.replace("'", "''") + "'" if isinstance(v, str) else repr(float(v))
+
+
+def reapply_voice_pg(folder: Path, staff: dict[str, datetime], newer: list[Path]) -> int:
+    """The same erasures for a Postgres dump: run reapply_voice over a scratch copy of its voice rows and write what changed
+    as reapply.sql, which callstate_pg.sh restore runs in the restored database. Returns the consent rows removed."""
+    consent, optout = pg_voice_rows(folder / "voice.json")
+    scratch = folder / "voice.scratch.db"
+    c = sqlite3.connect(scratch)
+    c.execute("CREATE TABLE voice_consent(customer_id TEXT, call_id TEXT, granted_at REAL)")
+    c.execute("CREATE TABLE voice_optout(customer_id TEXT PRIMARY KEY, status TEXT, at REAL)")
+    c.executemany("INSERT INTO voice_consent VALUES(?,?,?)", consent)
+    c.executemany("INSERT INTO voice_optout VALUES(?,?,?)", optout)
+    c.commit()
+    c.close()
+    removed = reapply_voice(scratch, staff, newer)
+    left, tombs = voice_rows(scratch)
+    scratch.unlink()
+    sql = [f"DELETE FROM voice_consent WHERE customer_id={literal(cid)} AND call_id IS NOT DISTINCT FROM {literal(call)} "
+           f"AND granted_at={literal(at)};" for cid, call, at in sorted(consent - left, key=repr)]
+    sql += [f"DELETE FROM voice_optout WHERE customer_id={literal(cid)};"
+            for cid in sorted({r[0] for r in optout} - {r[0] for r in tombs})]
+    sql += [f"INSERT INTO voice_optout(customer_id, status, at) VALUES({', '.join(map(literal, row))}) ON CONFLICT(customer_id) "
+            "DO UPDATE SET status=excluded.status, at=excluded.at;" for row in sorted(tombs - optout, key=repr)]
+    sql += [f"DELETE FROM call_tries WHERE customer_id={literal(cid)} AND call_id NOT IN (SELECT id FROM calls WHERE created_at > "
+            f"{literal(t.timestamp())});" for cid, t in sorted(staff.items())]
+    out = folder / "reapply.sql"
+    out.write_text("".join(line + "\n" for line in sql))
+    out.chmod(0o600)
+    return removed
+
+
 def stamp_of(d: Path) -> datetime:
     return datetime.strptime(d.name, "%Y%m%d-%H%M%S").replace(tzinfo=timezone.utc)  # backup.sh names a folder by its start, UTC
 
@@ -176,7 +222,7 @@ def reapply_voice(st: Path, staff: dict[str, datetime], newer: list[Path]) -> in
       A row of that customer is removed only when the first backup taken after the forget no longer holds it. A
       memory-only forget (the call route, or the retention peer on the staff route) leaves the rows in that backup, so they stay.
     Returns the consent rows removed."""
-    snaps = [(stamp_of(d), *voice_rows(d / "callstate-state" / "state.db")) for d in newer]
+    snaps = [(stamp_of(d), *backup_voice(d)) for d in newer]
     c = open_rw(st)
     removed = 0
     for _, _, optout in snaps:
@@ -271,6 +317,9 @@ def restore(backup: Path, staging: Path, ledgers: list[Path] = (), no_newer_sour
     final, staging = staging, staging.with_name(staging.name + ".partial")  # renamed only once every step passed
     if staging.exists():
         refuse(f"{staging} is left from a failed restore; delete it first")
+    dumped = any((backup / "callstate-pg").glob("*.dump"))
+    if dumped and not (backup / PG_VOICE).is_file():
+        refuse(f"{backup} has a Postgres dump but no {PG_VOICE}: later voice erasures could not be re-applied to it")
     lines, forgets, staff = [], {}, {}
     for f in [*(d / "memory" / name for d in (backup, *newer) for name in ("audit.jsonl", MEMORY_DB)), *ledgers]:
         if f.is_file():
@@ -280,7 +329,7 @@ def restore(backup: Path, staging: Path, ledgers: list[Path] = (), no_newer_sour
                 for cid, t in part.items():
                     into[cid] = max(t, into.get(cid, t))
     newer_state = sorted(p for p in backup.parent.iterdir() if p.is_dir() and p.name > backup.name and (p / "manifest.json").is_file()
-                         and (p / "callstate-state" / "state.db").is_file())
+                         and ((p / "callstate-state" / "state.db").is_file() or (p / PG_VOICE).is_file()))
 
     shutil.copytree(backup, staging, dirs_exist_ok=True)
     staging.chmod(0o700)
@@ -291,6 +340,8 @@ def restore(backup: Path, staging: Path, ledgers: list[Path] = (), no_newer_sour
     st = staging / "callstate-state" / "state.db"
     if st.is_file():
         n["consent_rows_removed"] = reapply_voice(st, staff, newer_state)
+    if dumped:
+        n["postgres_consent_rows_removed"] = reapply_voice_pg(staging / "callstate-pg", staff, newer_state)
     if lines:  # the restored ledger is the union, so a later restore of this one re-applies the newer forgets too
         led = staging / "memory" / "audit.jsonl"
         led.parent.mkdir(mode=0o700, exist_ok=True)

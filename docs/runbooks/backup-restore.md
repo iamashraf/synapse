@@ -38,6 +38,8 @@ Check it ran: the newest `results/backups/<stamp>/manifest.json` shows `"status"
 
 ## Restore
 
+On a Postgres store, give `scripts/callstate_pg.sh restore` the dump in the staging folder, not the one in the backup. The staging folder holds `callstate-pg/reapply.sql`, which re-applies voice erasures made since the backup.
+
 The restore script writes a staging folder only. Steps 3 to 5 change the live stack. They are MANUAL steps: the owner approves each one first, and no script runs them. The podman machine is shared, so the additive-only rule applies.
 
 1. Take a fresh backup of what is left: `scripts/backup.sh`. It carries the newest ledger and voice erasures, even if some stores failed.

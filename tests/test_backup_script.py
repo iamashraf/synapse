@@ -199,10 +199,12 @@ def test_callstate_postgres_is_dumped_only_when_asked(tmp_path):
     assert json.loads((only(tmp_path) / "manifest.json").read_text())["callstate_pg"] == "skipped"
     shutil.rmtree(tmp_path / "backups")
     assert run(root, env, BACKUP_CALLSTATE_PG="1").returncode == 0
-    (ex,) = [c for c in calls(tmp_path) if c.startswith("exec")]
+    ex, voice = [c for c in calls(tmp_path) if c.startswith("exec")]
     assert ex == "exec synapse-callstate-postgres-1 pg_dump -h /tmp -U postgres --format=custom callstate"
+    assert voice.startswith("exec synapse-callstate-postgres-1 psql ") and "voice_optout" in voice
     b = only(tmp_path)
-    (dump,) = (b / "callstate-pg").iterdir()
+    assert (b / "callstate-pg" / "voice.json").stat().st_mode & 0o777 == 0o600
+    (dump,) = (b / "callstate-pg").glob("*.dump")
     assert json.loads((b / "manifest.json").read_text())["callstate_pg"] == "ok" and dump.read_text() == "PGDUMP\n"
     shutil.rmtree(tmp_path / "backups")
     assert run(root, env, BACKUP_CALLSTATE_PG="1", PGDUMP_RC="1").returncode != 0  # a failed dump fails the backup

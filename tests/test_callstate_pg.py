@@ -368,3 +368,15 @@ def test_a_reconnected_store_connection_refuses_statements_until_the_singleton_i
     opened[-1].closed = True
     w.execute("SELECT 2")
     assert ran == ["SELECT 1", "SELECT 2"]
+
+
+def test_restore_reapplies_later_erasures_and_refuses_a_backup_folder_itself(tmp_path):
+    f = tmp_path / "x.dump"
+    f.write_bytes(b"PGDMP")
+    (tmp_path / "voice.json").write_text("{}")
+    r, calls = run_ops(tmp_path, "restore", str(f), "callstate_restore")
+    assert r.returncode == 2 and calls == [] and "backup_store.py restore" in r.stderr
+    (tmp_path / "reapply.sql").write_text("DELETE FROM voice_consent;\n")
+    r, calls = run_ops(tmp_path, "restore", str(f), "callstate_restore")
+    assert r.returncode == 0, r.stderr
+    assert calls[-1] == "exec -i c1 psql -h /tmp -U postgres -d callstate_restore -v ON_ERROR_STOP=1 -1 -q"

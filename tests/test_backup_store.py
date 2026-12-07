@@ -415,3 +415,68 @@ def test_restore_erases_the_call_tries_of_a_forgotten_customer_up_to_the_forget(
     backup_store.restore(old, tmp_path / "staging", ledgers=[mem / "audit.jsonl"])
     s = sqlite3.connect(tmp_path / "staging" / "callstate-state" / "state.db")
     assert sorted(s.execute("SELECT call_id, customer_id FROM call_tries").fetchall()) == [("early", "C1002"), ("late", "C1001")]
+
+
+# --- a Postgres store: voice rows travel beside the dump, and the erasures become SQL for the restored database ---
+
+
+def take_pg(root: Path, name: str, mem: Path, st: Path, consent, optout=()) -> Path:
+    """A backup of a Postgres stack: state.db is the stale copy from before the cutover, voice.json holds the live rows."""
+    b = take(root, name, mem, st)
+    (b / "callstate-pg").mkdir()
+    (b / "callstate-pg" / "callstate-x.dump").write_bytes(b"PGDMP")
+    (b / "callstate-pg" / "voice.json").write_text(json.dumps({"consent": consent, "optout": list(optout)}))
+    return b
+
+
+def restored_pg(staging: Path, consent, tries=()) -> sqlite3.Connection:
+    """The restored database as the dump held it (SQLite reads the same SQL), after reapply.sql."""
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE voice_consent(customer_id TEXT, call_id TEXT, granted_at REAL, revoked_at REAL)")
+    db.execute("CREATE TABLE voice_optout(customer_id TEXT PRIMARY KEY, status TEXT, at REAL)")
+    db.execute("CREATE TABLE calls(id TEXT, created_at REAL)")
+    db.execute("CREATE TABLE call_tries(call_id TEXT, customer_id TEXT)")
+    db.executemany("INSERT INTO voice_consent VALUES (?,?,?,?)", [(*r, 7.0) for r in consent])
+    db.executemany("INSERT INTO call_tries VALUES (?,?)", tries)
+    db.executescript((staging / "callstate-pg" / "reapply.sql").read_text())
+    return db
+
+
+def test_a_voice_erase_after_a_postgres_backup_is_reapplied_to_the_dump(tmp_path, live):
+    c, clock, mem, st = live
+    t = clock().timestamp()
+    rows = [["C1001", "k", t], ["O'Hara", None, t]]
+    backups = tmp_path / "backups"
+    old = take_pg(backups, "20261101-000000", mem, st, rows)
+    take_pg(backups, "20261102-000000", mem, st, [rows[1]], [["C1001", "erased", t + 5]])
+    got = backup_store.restore(old, tmp_path / "staging")
+    assert got["postgres_consent_rows_removed"] == 1
+    db = restored_pg(tmp_path / "staging", rows)
+    assert db.execute("SELECT customer_id, revoked_at FROM voice_consent").fetchall() == [("O'Hara", 7.0)]
+    assert db.execute("SELECT * FROM voice_optout").fetchall() == [("C1001", "erased", t + 5)]
+
+
+def test_a_full_forget_reaches_the_dump_though_the_newer_state_db_is_stale(tmp_path, live):
+    c, clock, mem, st = live
+    plant(c)
+    t = clock().timestamp()
+    rows = [["C1001", "k", t], ["C1002", "k", t]]
+    backups = tmp_path / "backups"
+    old = take_pg(backups, "20261101-000000", mem, st, rows, [["C1001", "declined", t]])
+    clock.t += timedelta(days=1)
+    c.delete("/customers/C1001/memory", headers=STAFF)
+    take_pg(backups, "20261102-000000", mem, st, rows[1:])  # its state.db still holds C1001: voice.json wins
+    backup_store.restore(old, tmp_path / "staging")
+    db = restored_pg(tmp_path / "staging", rows, tries=[("a", "C1001"), ("b", "C1002")])
+    assert db.execute("SELECT customer_id FROM voice_consent").fetchall() == [("C1002",)]
+    assert db.execute("SELECT * FROM voice_optout").fetchall() == []
+    assert db.execute("SELECT customer_id FROM call_tries").fetchall() == [("C1002",)]
+
+
+def test_a_dump_without_its_voice_rows_cannot_be_restored(tmp_path, live):
+    c, clock, mem, st = live
+    old = take_pg(tmp_path / "backups", "20261101-000000", mem, st, [])
+    (old / "callstate-pg" / "voice.json").unlink()
+    with pytest.raises(SystemExit, match="voice.json"):
+        backup_store.restore(old, tmp_path / "staging", no_newer_source=True)
+    assert not (tmp_path / "staging").exists()

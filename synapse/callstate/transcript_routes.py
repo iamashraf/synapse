@@ -63,6 +63,12 @@ class ToolRun(BaseModel):
     outcome: str | None = Field(None, pattern=r"^[a-z_]{1,32}$")
 
 
+class MemorySource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: str = Field(pattern=r"^[a-z_]{1,20}$")
+    at: str | None = Field(None, pattern=r"^\d{4}-\d\d-\d\d$")  # the day the item was saved
+
+
 class Timings(BaseModel):
     """One agent turn's timings (workers/common.py turn_timings): numbers only, so nothing here needs masking."""
     model_config = ConfigDict(extra="forbid")
@@ -79,6 +85,7 @@ class Timings(BaseModel):
     model: str | None = Field(None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}$")  # the voice model id (config, never text)
     cost_usd: Annotated[float, Field(ge=0, le=1000)] | None = None  # the voice model's cost of the turn (absent: unpriced)
     tools: list[ToolRun] = Field(default_factory=list, max_length=8)
+    memory_sources: list[MemorySource] = Field(default_factory=list, max_length=8)  # each item memory gave the turn, never its text
     memory_reads: dict[Annotated[str, Field(pattern=r"^[a-z_]{1,20}$")], Annotated[int, Field(ge=0, le=8, strict=True)]] | None = Field(None, max_length=8)
 
 

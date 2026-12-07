@@ -174,3 +174,19 @@ def test_the_console_masks_a_public_result_again_and_keeps_closed_arguments():
                                    "tools": [{"name": "search_knowledge", "s": 0.4, "args": {"query": "withheld"}, "result": "call 4111111111111111"}]})
     run = t.model_dump()["tools"][0]
     assert run["args"] == {"query": "withheld"} and "4111111111111111" not in run["result"]
+
+
+def test_a_turn_names_the_kind_and_date_of_each_memory_item_it_read_never_its_text():
+    from synapse.callstate.transcript import turns
+    from synapse.callstate.transcript_routes import Timings
+    from synapse.console.calls_api import TurnTiming
+    from synapse.workers.common import TurnEvidence, turn_timings
+    ev = TurnEvidence()
+    ev.memory("fact", [{"id": "f1", "ts": "2026-11-30T10:00:00Z", "text": "prefers email, John"}])
+    ev.memory("episode", [{"ts": "2026-11-28T09:00:00Z", "summary": "lost card"}])  # an episode has no id: still a source
+    out = turn_timings(ev.take(None))
+    assert out["memory_sources"] == [{"kind": "fact", "at": "2026-11-30"}, {"kind": "episode", "at": "2026-11-28"}]
+    assert out["memory_reads"] == {"fact": 1, "episode": 1} and "John" not in json.dumps(out)
+    Timings.model_validate(out)
+    got = turns([{"seq": 3, "at": "x", "who": "agent", "timings": {"stt_s": [], "memory_sources": out["memory_sources"]}}])
+    assert TurnTiming.model_validate(got[0]).model_dump()["memory_sources"] == out["memory_sources"]

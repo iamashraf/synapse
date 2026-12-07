@@ -100,6 +100,7 @@ async def _trace_headers(request: httpx.Request) -> None:
 
 _SERVICE_ROUTE = re.compile(r"[a-z_]{1,32}")
 _MEMORY_KIND = re.compile(r"[a-z_]{1,20}")
+_DAY = re.compile(r"\d{4}-\d\d-\d\d")
 
 
 class TurnEvidence:
@@ -133,6 +134,7 @@ class TurnEvidence:
         self.turn_ended_at: float | None = None
         self.end_of_turn: float | None = None
         self.memory_ids: list[str] = []  # "<kind>:<id>": opaque ids, never text
+        self.memory_sources: list[dict] = []  # each item read: its kind and the day it was saved, never text
 
     def attach(self, session) -> None:
         """Listen to the library's per-request metrics of the session's model, voice and transcription."""
@@ -194,6 +196,8 @@ class TurnEvidence:
         kind = kind if _MEMORY_KIND.fullmatch(kind or "") else "other"
         ids = [f"{kind}:{i}"[:80] for x in items if (i := x.get("id")) is not None]
         self.memory_ids += ids[:self.MAX - len(self.memory_ids)]
+        days = [d[:10] if isinstance(d := x.get("ts"), str) and _DAY.match(d) else None for x in items if isinstance(x, dict)]
+        self.memory_sources += [{"kind": kind, "at": d} for d in days][:self.MAX - len(self.memory_sources)]
 
     def turn_ended(self, message=None) -> None:
         """The caller's turn was accepted: the first audio of its answer is timed from here. `message` is the turn's own."""
@@ -208,7 +212,8 @@ class TurnEvidence:
                "model_cancelled": self.model_cancelled, "input_tokens": self.model_tokens[0],
                "cache_read_tokens": self.model_tokens[1], "cache_creation_tokens": self.model_tokens[2],
                "output_tokens": self.model_tokens[3], "model": self.model, "tts_ttfb_s": self.tts_ttfb, "stt_s": self.stt_seconds,
-               "tool_s": self.tools, "tool_runs": self.tool_runs, "call_s": self.calls, "memory_ids": self.memory_ids}
+               "tool_s": self.tools, "tool_runs": self.tool_runs, "call_s": self.calls, "memory_ids": self.memory_ids,
+               "memory_sources": self.memory_sources}
         if isinstance(started, int | float) and self.turn_ended_at is not None:
             out["first_audio_s"] = round(started - self.turn_ended_at, 3)
         if self.end_of_turn is not None:
@@ -223,7 +228,7 @@ TIMING_MAX_S = 86400.0  # call-state's bound on one timing
 TOKENS_MAX = 10_000_000  # call-state's bound on one turn's token count
 COST_MAX_USD = 1000.0  # call-state's bound on one turn's cost
 TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens", "output_tokens")
-NEWER_TIMING_KEYS = ("cost_usd", "tools", "output_tokens", "model", "memory_reads")  # what an older call-state refuses: the line is sent again without them
+NEWER_TIMING_KEYS = ("cost_usd", "tools", "output_tokens", "model", "memory_reads", "memory_sources")  # what an older call-state refuses: the line is sent again without them
 _TOOL_NAME = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 HANDLE = re.compile(r"(?:card|txn)-[0-9]{1,2}")  # this call's own handles: never a bank id or a card number
 _ARG_KEY = re.compile(r"[a-z_]{1,32}")
@@ -271,7 +276,11 @@ def turn_timings(evidence: dict) -> dict:
             out[key] = gap
     if runs := [r for r in evidence.get("tool_runs") or [] if _tool_run(r)][:TurnEvidence.MAX]:
         out["tools"] = runs
-    kinds = [i.split(":", 1)[0] for i in evidence.get("memory_ids") or [] if isinstance(i, str)]
+    sources = [s for s in evidence.get("memory_sources") or [] if isinstance(s, dict) and _MEMORY_KIND.fullmatch(str(s.get("kind")))
+               and (s.get("at") is None or isinstance(s["at"], str) and _DAY.fullmatch(s["at"]))][:TurnEvidence.MAX]
+    if sources:
+        out["memory_sources"] = sources
+    kinds = [s["kind"] for s in sources] or [i.split(":", 1)[0] for i in evidence.get("memory_ids") or [] if isinstance(i, str)]
     if reads := {k: kinds.count(k) for k in dict.fromkeys(kinds) if _MEMORY_KIND.fullmatch(k)}:  # counts by kind, never the ids
         out["memory_reads"] = reads
     if evidence.get("model_requests"):
@@ -758,6 +767,7 @@ class MemoryClient:
         r.raise_for_status()
         pack = r.json()
         if self._evidence is not None:
+            self._evidence.memory("episode", pack.get("episodes", []))
             self._evidence.memory("fact", pack.get("facts", []))
         return pack
 

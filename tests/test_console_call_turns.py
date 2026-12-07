@@ -5,7 +5,7 @@ from console_fixtures import CALL, PW, calls_env
 from synapse.console.routes_table import ROUTES
 from synapse.console.tools_api import ToolsConfig
 
-NEWER = {"tools": [], "output_tokens": None, "model": None, "memory_reads": None}  # served for a turn that sent none of them
+NEWER = {"tools": [], "output_tokens": None, "model": None, "memory_reads": None, "memory_sources": []}  # served for a turn that sent none of them
 TURNS = [{"seq": 1, "at": "2026-12-01T10:00:02Z", "end_of_turn_s": 0.71, "first_audio_s": 1.25, "stt_s": [0.31], "llm_ttft_s": [0.8, 0.4], "tts_ttfb_s": [0.12]},
          {"seq": 3, "at": "2026-12-01T10:00:09Z", "end_of_turn_s": None, "first_audio_s": None, "stt_s": [], "llm_ttft_s": [0.5], "tts_ttfb_s": []}]
 

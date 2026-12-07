@@ -138,6 +138,8 @@ export const explainMessages = {
     model: 'Model',
     memory: 'Memory read',
     memoryReads: (reads: Readonly<Record<string, number>>) => Object.entries(reads).map(([kind, n]) => `${String(n)} ${kind}`).join(', '),
+    memorySources: (sources: readonly { readonly kind: string; readonly at: string | null }[]) =>
+      sources.map((s) => (s.at === null ? s.kind : `${s.kind} saved ${s.at}`)).join(', '),
     tokens: 'Tokens',
     tokenCounts: (input: number, cached: number, output: number | null) =>
       `${String(input)} in${cached > 0 ? ` (+${String(cached)} cached)` : ''}, ${output === null ? 'output not recorded' : `${String(output)} out`}`,

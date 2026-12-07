@@ -226,7 +226,7 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
             )}
             <dt>{m.timings.cost}</dt><dd className="mono">{timing.costUsd === undefined ? '-' : usd(timing.costUsd)}</dd>
             {timing.memoryReads != null && Object.keys(timing.memoryReads).length > 0 && (
-              <><dt>{m.timings.memory}</dt><dd className="mono" data-testid="explain-memory-reads">{m.timings.memoryReads(timing.memoryReads)}</dd></>
+              <><dt>{m.timings.memory}</dt><dd className="mono" data-testid="explain-memory-reads">{m.timings.memoryReads(timing.memoryReads)}{(timing.memorySources ?? []).length > 0 && <span className="xs muted" data-testid="explain-memory-sources"> ({m.timings.memorySources(timing.memorySources ?? [])})</span>}</dd></>
             )}
             {timing.tools !== undefined && timing.tools.length > 0 && (
               <><dt>{m.timings.tools}</dt><dd className="mono" data-testid="explain-tool-runs">{timing.tools.map((r) => [

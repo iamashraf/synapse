@@ -19,6 +19,7 @@ export const turnTiming = object({
   cacheCreationTokens: field('cache_creation_tokens', optional(num)),
   outputTokens: field('output_tokens', optional(nullable(num))),
   model: optional(nullable(str)), // the voice model of the turn
+  memorySources: field('memory_sources', optional(arrayOf(object({ kind: str, at: nullable(str) })))), // each item read: kind and day saved
   memoryReads: field('memory_reads', optional(nullable(recordOf(num)))), // items memory gave the turn, by kind; never the items
   costUsd: field('cost_usd', optional(num)), // the voice model's cost of the turn; absent when unpriced or not measured
   // each tool run: seconds, connector attempts and outcome, arguments (names, flags and handles; else 'withheld'), a public tool's result

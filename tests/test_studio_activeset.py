@@ -54,9 +54,8 @@ def test_builtin_catalogue_equals_the_4b_default():
 
 
 def test_every_shipped_flow_version_checks_the_same_in_the_studio_as_in_4b():
-    """Call-state's studio check gives every committed flow version the issues 4b's default gives it, and passes every
-    active or bound one. One version fails: retired, unbound main_line v002 names open_dispute, a tool 4b never had. It is
-    not exempt: bound, the studio's binding check refuses it and the reader would drop its line."""
+    """Call-state's studio check gives every committed flow version the issues 4b's default gives it, and passes every one,
+    retired main_line v002 too: it names open_dispute, which the studio catalogue now carries."""
     import json
     from flow_registry_fixtures import head_flows
     from synapse.callstate.studiosnap import flow_check
@@ -77,8 +76,7 @@ def test_every_shipped_flow_version_checks_the_same_in_the_studio_as_in_4b():
         assert got == set(validate(doc, DEFAULT, prompts_root=PROMPTS_ROOT).issues), p
         if got:
             failing[(p.parent.name, p.stem)] = {(i.code, i.message) for i in got}
-    assert failing == {("main_line", "v002"): {("unknown_tool", "tool open_dispute is not in the catalogue")}}
-    assert reg["main_line"]["versions"]["v002"]["state"] == "retired" and ("main_line", "v002") not in serving
+    assert failing == {}
 
 def test_flow_catalogue_accepted_by_unchanged_4b_validate_policy():
     s = full()

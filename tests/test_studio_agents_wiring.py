@@ -235,3 +235,38 @@ def test_front_door_step_lists_the_studio_team_only_when_it_is_pinned_and_verifi
     sa.register({AGENT: record})
     assert f"call transfer with {AGENT}" in studio_teams(front)
     sa._built.clear()
+
+
+# -- open_dispute is a catalogue Impl: a studio agent can grant it and a studio flow can confirm it
+
+def dispute_flow():
+    d = studio_flow()
+    d["steps"]["helper"] = {**d["steps"]["helper"], "tools": ["list_transactions", "open_dispute"],
+                            "on": {"handoff_front_door": "front", "confirm_open_dispute": "dispute_confirm", "timeout": "bye", "max_turns": "bye"}}
+    del d["steps"]["freeze_confirm"]
+    d["steps"]["dispute_confirm"] = {"type": "confirm", "action": "open_dispute", "timeout_s": 120,
+                                     "on": {k: "helper" for k in ("yes", "no", "unclear", "failed", "timeout")}}
+    return d
+
+
+def test_a_studio_agent_grants_open_dispute_and_a_flow_confirms_it_through_to_the_worker(tmp_path, monkeypatch):
+    monkeypatch.setattr(staff, "TEST_ENABLED", True)
+    monkeypatch.setenv("CALL_ALLOW_TEST_LINES", "1")
+    w = AgentWired(tmp_path)
+    try:
+        w.live("agent", AGENT, agent_body(grants=["list_transactions", "open_dispute"], prompt={
+            "role": "You help a caller dispute a charge.", "style": "Calm and brief.", "tool_notes": {}}))
+        from synapse.studio import bundle
+        w.env.s.activeset = lambda: bundle.store_activeset(w.env.store)
+        w.live_flow(dispute_flow())
+        w.live_binding()
+        assert set(w.env.store.active_version("flow", "demo_flow").locks) == {f"agent:{AGENT}", "tool:list_transactions", "tool:open_dispute"}
+        rec = pinned(w, start(w.callstate(), line=LINE, test=True))["studio"]["agents"][AGENT]
+        assert set(rec["action_tiers"]) == {"list_transactions", "request_dispute", "confirm_dispute", "open_dispute"}
+        view, mem = AgentView({AGENT: rec}), CallMemory(active=AGENT, tier="strong_verified")
+        assert calls.action_refusal(mem, "request_dispute", view) is None
+        assert calls.action_refusal(mem, "request_freeze", view) == f"not allowed for {AGENT}"
+        from synapse.workers import studio_agent as sa
+        assert sa.build(AGENT, rec).studio_tools == {"list_transactions", "open_dispute"}
+    finally:
+        w.env.store.close()

@@ -4,6 +4,10 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.usefixtures("operator_shell")  # runs the operator scripts
+
 STACK = Path(__file__).resolve().parents[1] / "scripts" / "stack.sh"
 TEXT = STACK.read_text()
 DESTRUCTIVE = re.compile(r"\b(compose\s+(down|rm|stop|kill)|podman\s+(rm|stop|kill|container\s+rm)|volume\s+rm)\b")

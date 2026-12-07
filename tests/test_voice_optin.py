@@ -8,6 +8,7 @@ import pytest
 from test_voice_callstate import (yes, STAFF, audit, keypad, make_env, new_call, record, second_call, staff_file, unit, voice)  # noqa: F401
 from test_voice_enrol import KEY, SAMPLES, consent_rows, enrol, on, store, strong  # noqa: F401
 
+from statedb import rows_text
 from synapse.callstate.voiceprints import VoicePrints
 
 
@@ -117,7 +118,7 @@ def test_nothing_biometric_reaches_logs_traces_audit_or_the_bank_file(tmp_path, 
         yes(env)
         env.c.delete(f"/calls/{env.id}/voiceprint", headers=env.auth)
     spans = "\n".join(f"{sp.name} {dict(sp.attributes or {})!r} {[(e.name, dict(e.attributes or {})) for e in sp.events]!r}" for sp in exporter.get_finished_spans())
-    haystacks = (env.audit_path.read_text(), caplog.text, "\n".join(env.app.state.bank.iterdump()), spans)
+    haystacks = (env.audit_path.read_text(), caplog.text, rows_text(env.app.state.bank), spans)
     assert spans and all(d not in h for d in digits for h in haystacks)
 
 

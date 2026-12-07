@@ -328,16 +328,21 @@ def test_load_set_refuses_an_upper_case_name_and_a_link(standin, tmp_path, monke
 
 def test_an_entry_that_cannot_be_stat_ed_fails_the_scan_closed(standin, tmp_path):
     from synapse.evals.answer_set import is_protected
-    for name in ("answers_aaa", "answers_mmm", "answers_zzz"):
-        (standin / name).symlink_to(standin / "nowhere")
-    tune = standin / "answers_tune.jsonl"
-    assert is_protected(tmp_path / "innocent.txt", standin, tune)
-    fd = _REAL_OS_OPEN(standin / ("answers_" + "heldout.jsonl"), os.O_RDONLY)
+    links = [standin / name for name in ("answers_aaa", "answers_mmm", "answers_zzz")]
+    for link in links:
+        link.symlink_to(standin / "nowhere")
     try:
-        assert is_protected(fd, standin, tune)
-    finally:
-        os.close(fd)
-    assert is_protected(tune, standin, tune)
+        tune = standin / "answers_tune.jsonl"
+        assert is_protected(tmp_path / "innocent.txt", standin, tune)
+        fd = _REAL_OS_OPEN(standin / ("answers_" + "heldout.jsonl"), os.O_RDONLY)
+        try:
+            assert is_protected(fd, standin, tune)
+        finally:
+            os.close(fd)
+        assert is_protected(tune, standin, tune)
+    finally:  # closed, the guard refuses every open; fixture teardown (the Postgres schema drop reads its password file) comes after
+        for link in links:
+            link.unlink()
 
 
 def test_a_copy_under_another_name_is_refused_by_content_and_a_same_size_other_file_is_not(standin, tmp_path):

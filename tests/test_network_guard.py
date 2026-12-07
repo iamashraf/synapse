@@ -1,3 +1,4 @@
+import os
 import socket
 import subprocess
 import sys
@@ -86,6 +87,7 @@ def test_network_marker_opts_out(tmp_path):
     (tmp_path / "conftest.py").write_text(open(__file__.replace("test_network_guard", "conftest")).read())
     (tmp_path / "pytest.ini").write_text("[pytest]\nmarkers =\n    network: x\n    claude: x\n")
     r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(tmp_path)],
-                       capture_output=True, text=True, timeout=60, cwd=tmp_path)
+                       capture_output=True, text=True, timeout=60, cwd=tmp_path,
+                       env={k: v for k, v in os.environ.items() if k != "STORE_BACKENDS"})  # one run of each: this tests the marker, not a store
     assert r.returncode == 0, r.stdout + r.stderr
     assert "2 passed" in r.stdout

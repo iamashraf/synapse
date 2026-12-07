@@ -41,7 +41,8 @@ def test_enrolled(env):
 
 
 def test_status_is_read_from_the_call_customer_not_another_customers(env):
-    env.app.state.bank.execute("INSERT INTO voice_optout(customer_id, status, at) VALUES ('C1002','declined',1.0)")  # another customer, opted out
+    with env.app.state.store.tx():
+        env.app.state.bank.execute("INSERT INTO voice_optout(customer_id, status, at) VALUES ('C1002','declined',1.0)")  # another customer, opted out
     f, text = frame(env, chat(env))
     assert f["voice_status"] == "enrolled" and "C1002" not in text and "unit" not in text
 
@@ -49,8 +50,10 @@ def test_status_is_read_from_the_call_customer_not_another_customers(env):
 @pytest.mark.parametrize("tomb", ["declined", "erased"])
 def test_declined_and_erased_both_read_opted_out(env, tomb):
     env.vp._t.pop("C1001")
-    env.app.state.bank.execute("DELETE FROM voice_consent WHERE customer_id='C1001'")
-    env.app.state.bank.execute("INSERT OR REPLACE INTO voice_optout(customer_id, status, at) VALUES ('C1001',?,1.0)", (tomb,))
+    with env.app.state.store.tx():
+        env.app.state.bank.execute("DELETE FROM voice_consent WHERE customer_id='C1001'")
+        env.app.state.bank.execute("INSERT INTO voice_optout(customer_id, status, at) VALUES ('C1001',?,1.0) "
+                                   "ON CONFLICT(customer_id) DO UPDATE SET status=excluded.status, at=excluded.at", (tomb,))
     assert frame(env, chat(env))[0]["voice_status"] == "opted_out"
 
 
@@ -84,7 +87,9 @@ def test_the_frame_holds_only_the_one_new_field(env):
 
 def test_another_call_of_another_customer_does_not_see_this_ones_status(env):
     a, b = chat(env), chat(env, verify=False)
-    env.app.state.bank.execute("INSERT OR REPLACE INTO voice_optout(customer_id, status, at) VALUES ('C1001','erased',1.0)")
+    with env.app.state.store.tx():
+        env.app.state.bank.execute("INSERT INTO voice_optout(customer_id, status, at) VALUES ('C1001','erased',1.0) "
+                                   "ON CONFLICT(customer_id) DO UPDATE SET status=excluded.status, at=excluded.at")
     assert "voice_status" not in frame(env, b)[0] and frame(env, a)[0]["voice_status"] == "enrolled"  # enrolled: template+consent still there
 
 

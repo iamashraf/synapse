@@ -13,6 +13,8 @@ import yaml
 
 from synapse.egress.proxy import Policy
 
+pytestmark = pytest.mark.usefixtures("operator_shell")  # runs the operator scripts
+
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
 OVERLAY = DEPLOY / "compose.local-models.yaml"

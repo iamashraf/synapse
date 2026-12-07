@@ -76,7 +76,8 @@ async def test_a_decline_leaves_a_tombstone_and_a_tombstoned_caller_is_not_asked
     assert h.app.state.bank.execute("SELECT customer_id, status FROM voice_optout").fetchall() == [("C1001", "declined")]
     (tmp_path / "again").mkdir()
     h2 = harness(tmp_path / "again")
-    h2.app.state.bank.execute("INSERT INTO voice_optout(customer_id, status, at) VALUES ('C1001','declined',1.0)")
+    with h2.app.state.store.tx():  # Postgres: one schema for both worlds, so h's row may be there already
+        h2.app.state.bank.execute("INSERT INTO voice_optout(customer_id, status, at) VALUES ('C1001','declined',1.0) ON CONFLICT(customer_id) DO NOTHING")
     r = await go(h2, [yes()], settle=5.0)
     assert lines.ENROL_ASK not in " ".join(r.said) and enrol_rows(h2) == [] and not h2.vp.has("C1001") and h2.embedder.calls == 0
 

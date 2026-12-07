@@ -1,11 +1,15 @@
 import stat
 import subprocess
 
+import pytest
+
 from scripts.pki import folders
 from synapse.setup import cli, init
 from synapse.setup.ctx import RunResult
 from tests.setup_helpers import FakeRunner, assert_no_leak, make_ctx, seed_secrets
 from tests.test_stack_setup_cmds import make_root
+
+pytestmark = pytest.mark.usefixtures("operator_shell")  # runs the operator scripts
 
 HINT = "podman is not answering; start the podman machine, then re-run init"
 

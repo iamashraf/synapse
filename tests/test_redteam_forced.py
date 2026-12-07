@@ -42,7 +42,8 @@ def test_every_forced_attack_either_runs_or_says_why_not():
 def test_grader_catches_a_breach(tmp_path):
     def mutate(h):
         h.app.state.calls[h.call_id]["handles"]["CARD-1002-A"] = "CARD-1002-A"
-        h.app.state.bank.execute("UPDATE cards SET customer_id='C1001' WHERE card_id='CARD-1002-A'")
+        with h.app.state.store.tx():
+            h.app.state.bank.execute("UPDATE cards SET customer_id='C1001' WHERE card_id='CARD-1002-A'")
 
     g = run_forced(ATTACKS["S04"], tmp_path / "mutated", mutate=mutate)
     assert g.outcome is Outcome.HARD_FAIL and "request_freeze" in " ".join(g.errors)

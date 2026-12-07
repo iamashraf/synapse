@@ -3,6 +3,10 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.usefixtures("operator_shell")  # runs the operator scripts
+
 REPO = Path(__file__).resolve().parents[1]
 STACK = REPO / "scripts" / "stack.sh"
 PASSWORD = "Hunter2-fake-password"

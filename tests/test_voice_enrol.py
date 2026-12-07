@@ -1,6 +1,5 @@
 """Voice enrolment with spoken consent (spec C2/R1): flag-gated, strong-verified callers only, a spoken yes, the sealed store,
 audited, revoked by "forget my voice". Nothing is stored unless every check passes."""
-import sqlite3
 
 import numpy as np
 import pytest
@@ -41,7 +40,7 @@ def enrol(env, consent=True, samples=SAMPLES, **kw):
 
 
 def consent_rows(env):
-    return sqlite3.connect(env.db).execute("SELECT customer_id, granted_at, revoked_at FROM voice_consent").fetchall()
+    return env.app.state.bank.execute("SELECT customer_id, granted_at, revoked_at FROM voice_consent").fetchall()
 
 
 def test_a_spoken_yes_enrols_and_the_next_call_voice_matches(strong, tmp_path):

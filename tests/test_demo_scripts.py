@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("operator_shell")  # runs the operator scripts
+
 ROOT = Path(__file__).resolve().parents[1]
 ENROL = (ROOT / "scripts" / "demo_voice_enrol.sh").read_text()
 RESEED = (ROOT / "scripts" / "demo_reseed.sh").read_text()

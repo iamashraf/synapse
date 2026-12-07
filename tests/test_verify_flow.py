@@ -272,7 +272,8 @@ async def test_date_said_in_the_voice_turn_is_in_no_events_or_spans(tmp_path):
 async def test_a_locked_customer_is_not_asked_for_the_date(tmp_path):
     h = good(tmp_path, tier="voice_verified")
     await h._ready()
-    h.app.state.bank.execute("UPDATE customers SET dob_locked_at=1 WHERE id='C1001'")
+    with h.app.state.store.tx():
+        h.app.state.bank.execute("UPDATE customers SET dob_locked_at=1 WHERE id='C1001'")
     r = await h.run(DateOfBirthTask(h.deps), dob_turns(DOB1))
     assert heard(r) == heard_of(lines.DOB_FAILED) and h.spy.dob_calls == [] and h.result.status == "failed"
 

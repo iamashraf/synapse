@@ -92,6 +92,7 @@ def test_the_tier_change_loads_recall_through_the_real_route_and_the_next_turn_q
     assert h.app.state.calls[h.call_id]["record"].recall == []
     h.verify()
     h.run("two")
+    assert h.deps.recall_task is not None and h.runner.run(h.deps.recall_task) is True  # fetched in the background: Postgres may land it after the turn
     assert h.app.state.calls[h.call_id]["record"].recall == ["Fact: Prefers email"]
     h.run("three")
     sent = [i.text_content or "" for i in h.llm.requests[-1].items if i.type == "message"]

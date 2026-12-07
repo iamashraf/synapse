@@ -217,11 +217,14 @@ def test_coach_notes_are_capped_and_spaced_and_the_limit_survives_a_restart(worl
     r = backed(c, call, obs, "coach", 2, code="calm_and_brief")
     assert r.status_code == 409 and r.json()["detail"] == "coach too soon"
     conn = app.state.store.conn
-    conn.execute("UPDATE hitl_interventions SET at = at - 30")  # 30 s later
+    with app.state.store.tx():
+        conn.execute("UPDATE hitl_interventions SET at = at - 30")  # 30 s later
     assert backed(c, call, obs, "coach", 3, code="calm_and_brief").status_code == 204
-    conn.execute("UPDATE hitl_interventions SET at = at - 30")
+    with app.state.store.tx():
+        conn.execute("UPDATE hitl_interventions SET at = at - 30")
     assert backed(c, call, obs, "coach", 4, code="check_in").status_code == 204
-    conn.execute("UPDATE hitl_interventions SET at = at - 30")
+    with app.state.store.tx():
+        conn.execute("UPDATE hitl_interventions SET at = at - 30")
     app2, c2, _ = build(tmp_path, monkeypatch, dispatcher=Room())  # a restart on the same file
     r = backed(c2, call, peer_client(app2, "observer"), "coach", 5, code=CODE)
     assert r.status_code == 409 and r.json()["detail"] == "coach limit"
@@ -269,7 +272,8 @@ def test_a_coach_note_is_refused_while_a_review_holds_the_call(world):
     line(c, call, 1)
     ev = [sig(obs, cid, 1, "sentiment", "angry")]
     # written straight to the table: through mutate, the invariant would close a review no pending action names
-    hitl.open_review(app.state.store.conn, cid, "order_replacement_card", None, {}, ["agent"], [], 0.0, 1e12, 30)
+    with app.state.store.tx():
+        hitl.open_review(app.state.store.conn, cid, "order_replacement_card", None, {}, ["agent"], [], 0.0, 1e12, 30)
     r = iv(obs, cid, "coach", 1, ev, code=CODE)
     assert r.status_code == 409 and r.json()["detail"] == "review open"
 

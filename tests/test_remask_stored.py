@@ -14,6 +14,8 @@ import pytest
 from synapse.callstate.store import CALLS, EVENTS
 from synapse.guard import mask_display
 
+pytestmark = pytest.mark.usefixtures("operator_shell")  # an operator script, run in-process
+
 spec = importlib.util.spec_from_file_location("remask_stored", Path(__file__).resolve().parent.parent / "scripts" / "remask_stored.py")
 remask = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(remask)
@@ -424,3 +426,33 @@ def test_on_postgres_the_state_rows_are_masked_through_the_store(dbs, tmp_path, 
     done = remask.run("postgres", None, True, str(tmp_path / "bk"), service_urls=[])
     assert done["rows_changed"] == dry["rows_changed"] and read(state, "SELECT transcript FROM calls") != before
     assert remask.run("postgres", None)["rows_changed"] == 0
+
+
+def test_a_real_postgres_store_is_masked_in_place(tmp_path, monkeypatch):
+    """The Postgres path against the test's own Postgres schema: the rows call-state wrote, masked in one transaction."""
+    if not os.environ.get("CALLSTATE_PG_SCHEMA"):
+        pytest.skip("needs the postgres store backend (STORE_BACKENDS=postgres)")
+    from synapse.callstate.store import Store
+    monkeypatch.setenv("STORE_BACKEND", "postgres")  # the operator's shell on a Postgres stack
+    tr = json.dumps([{"seq": 1, "at": "t", "who": "caller", "text": CLEAR}, {"seq": 2, "at": "t", "who": "agent", "text": "thanks"}])
+    store = Store("unused", backend="postgres")
+    try:
+        with store.tx():
+            store.conn.execute("INSERT INTO calls(id, room, state, transcript, record, worker_hash, keypad_hash) VALUES(?,?,?,?,?,?,?)",
+                               (ID, "room", "ended", tr, memory_json(summary=CLEAR, facts={"k": CLEAR}), "wh", "kh"))
+            store.conn.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES(?,?,?,?)",
+                               (ID, "t", "call.transcript", json.dumps({"who": "caller", "text": CLEAR})))
+            store.conn.execute("INSERT INTO chat_inbound(call_id, text, ts) VALUES(?,?,?)", (ID, CLEAR, "t"))
+    finally:
+        store.close()
+    dry = remask.run("postgres", None)
+    assert dry["rows_changed"] == 3
+    done = remask.run("postgres", None, True, str(tmp_path / "bk"), service_urls=[])
+    assert done["rows_changed"] == 3 and remask.run("postgres", None)["rows_changed"] == 0
+    store = Store("unused", backend="postgres")
+    try:
+        text = repr([store.conn.execute(q).fetchall() for q in ("SELECT transcript, record FROM calls", "SELECT data FROM call_events",
+                                                                 "SELECT text FROM chat_inbound")])
+    finally:
+        store.close()
+    assert "482" not in text and "thanks" in text

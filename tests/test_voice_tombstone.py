@@ -7,6 +7,8 @@ from peer import Peer
 from test_voice_callstate import yes, ORIGIN, STAFF, staff_file, audit, keypad, make_env, record, second_call, unit, voice  # noqa: F401
 from test_voice_enrol import SAMPLES, consent_rows, enrol, on, store, strong  # noqa: F401
 
+from statedb import rows_text
+from synapse.callstate import pgconn
 from synapse.callstate.voiceprints import VoicePrints
 
 
@@ -104,7 +106,7 @@ def test_a_failed_enrol_after_a_fresh_yes_keeps_the_tombstone(strong, monkeypatc
 
 def test_the_tombstone_table_holds_no_biometric_column_or_value(strong):
     enrol(strong, consent=False)
-    cols = [r[1] for r in strong.app.state.bank.execute("PRAGMA table_info(voice_optout)")]
+    cols = pgconn.columns(strong.app.state.bank, "voice_optout")
     assert sorted(cols) == ["at", "customer_id", "status"]
     assert all(str(unit(0)[0]) != c for c in cols)
 
@@ -119,7 +121,8 @@ def test_admin_summary_is_counts_only_and_needs_the_staff_token(tmp_path, on, st
     enrol(e, consent=False)
     r = e.c.get(url, headers=STAFF)
     assert r.json() == {"enrolled": 1, "opted_out": 1, "erased": 0} and "C100" not in r.text
-    e.app.state.bank.execute("UPDATE voice_optout SET status='erased'")
+    with e.app.state.store.tx():
+        e.app.state.bank.execute("UPDATE voice_optout SET status='erased'")
     assert e.c.get(url, headers=STAFF).json() == {"enrolled": 1, "opted_out": 0, "erased": 1}
 
 
@@ -129,5 +132,5 @@ def test_no_biometric_value_reaches_the_audit_or_db_with_a_tombstone(strong):
     digits = [repr(samples[0][i])[:10] for i in (3, 9, 100)]
     enrol(strong, samples=samples)
     strong.c.delete(f"/calls/{strong.id}/voiceprint", headers=strong.auth)
-    dump = "\n".join(strong.app.state.bank.iterdump()) + strong.audit_path.read_text()
+    dump = rows_text(strong.app.state.bank) + strong.audit_path.read_text()
     assert all(d not in dump for d in digits)

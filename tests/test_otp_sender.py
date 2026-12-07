@@ -225,7 +225,8 @@ def test_the_demo_outbox_is_bounded_oldest_first():
 def test_a_customer_with_a_real_number_is_never_sent_a_code(tmp_path, monkeypatch):
     monkeypatch.setenv("OTP_SENDER", "demo_phone")
     e = make_env(tmp_path)
-    e.app.state.bank.execute("UPDATE customers SET contact='+44 20 7946 0000' WHERE id='C1001'")
+    with e.app.state.store.tx():
+        e.app.state.bank.execute("UPDATE customers SET contact='+44 20 7946 0000' WHERE id='C1001'")
     assert start(e).json() == {"sent": False, "unavailable": True}
     assert live_rows(e) == 0 and e.app.state.otp_outbox == {}
 
@@ -239,7 +240,8 @@ def test_unknown_known_wrong_date_and_no_date_on_file_do_the_same_scrypt_work(tm
     out = {}
     for name, cid, dob in (("unknown", "C9999", DOB), ("wrong", "C1001", WRONG_DOB), ("nodob", "C1002", DOB)):
         e = make_env(tmp_path, name=name, otp_sender=Counting())
-        e.app.state.bank.execute("UPDATE customers SET dob_hash=NULL WHERE id='C1002'")
+        with e.app.state.store.tx():
+            e.app.state.bank.execute("UPDATE customers SET dob_hash=NULL WHERE id='C1002'")
         n.clear()
         out[name] = (start(e, cid, dob).json(), len(n))
     assert out["unknown"] == out["wrong"] == out["nodob"] == ({"verified": False, "attempts_left": 2}, 1)

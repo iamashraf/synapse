@@ -18,7 +18,8 @@ def w(tmp_path, monkeypatch):
 
 
 def lapse(w):
-    w.app.state.store.conn.execute("UPDATE hitl_reviews SET lease_until = 0 WHERE kind='takeover'")
+    with w.app.state.store.tx():
+        w.app.state.store.conn.execute("UPDATE hitl_reviews SET lease_until = 0 WHERE kind='takeover'")
 
 
 def handled(w, cid):
@@ -101,7 +102,8 @@ def verified_call_taken_by(w, user):
 
 
 def lock_pin(w, cid="C1001"):
-    w.app.state.store.conn.execute("UPDATE customers SET failures=3, pin_failure_at=? WHERE id=?", (w.t, cid))
+    with w.app.state.store.tx():
+        w.app.state.store.conn.execute("UPDATE customers SET failures=3, pin_failure_at=? WHERE id=?", (w.t, cid))
 
 
 def test_a_supervisor_cannot_unlock_a_customer_whose_call_they_handled(w):
@@ -212,7 +214,8 @@ def test_a_call_that_typed_a_known_id_records_it_once(w):
 def test_the_rows_current_owner_counts_without_its_history(w):
     """A call handled before the owners table: only the escalation row's owner names the supervisor."""
     call = verified_call_taken_by(w, "sue")
-    w.app.state.store.conn.execute("DELETE FROM escalation_owners WHERE call_id=?", (call["call_id"],))
+    with w.app.state.store.tx():
+        w.app.state.store.conn.execute("DELETE FROM escalation_owners WHERE call_id=?", (call["call_id"],))
     lock_pin(w)
     assert unlock(w, "sue").json()["error"]["code"] == "separation_of_duties"
 

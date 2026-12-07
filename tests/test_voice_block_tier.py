@@ -59,7 +59,8 @@ def test_a_template_with_no_consent_or_a_revoked_one_grants_no_block_authority(t
     env = make_env(tmp_path, consent=False)  # a template enrolled before consent was recorded
     assert voice(env, "C1001", unit(0)).json()["verified"] is False and record(env)["tier"] == "unverified"
     env = make_env(tmp_path, name="b")
-    env.app.state.bank.execute("UPDATE voice_consent SET revoked_at=2.0 WHERE customer_id='C1001'")
+    with env.app.state.store.tx():
+        env.app.state.bank.execute("UPDATE voice_consent SET revoked_at=2.0 WHERE customer_id='C1001'")
     assert voice(env, "C1001", unit(0)).json()["verified"] is False and record(env)["tier"] == "unverified"
     env = make_env(tmp_path, name="c")  # consent on record: the same probe verifies
     assert voice(env, "C1001", unit(0)).json() == {"verified": True}
@@ -204,7 +205,8 @@ def test_a_probe_for_a_customer_with_no_template_or_no_consent_does_not_count_to
 
 def test_the_consent_of_another_customer_grants_no_voice_authority(tmp_path, on):
     env = make_env(tmp_path, consent=False)  # C1001 has a template and no consent
-    env.app.state.bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES ('C1002','x',1.0)")
+    with env.app.state.store.tx():
+        env.app.state.bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES ('C1002','x',1.0)")
     assert voice(env, "C1001", unit(0)).json()["verified"] is False and record(env)["tier"] == "unverified"
 
 

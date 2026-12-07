@@ -94,10 +94,10 @@ def test_lock_moment_answers_like_an_unknown_id(tmp_path):
     """The 5th miss in a day locks a known id silently: the caller sees the unknown id's sequence, at the lock and after."""
     (tmp_path / "a").mkdir(); (tmp_path / "b").mkdir()
     known_env, known = _five_misses_then_right(tmp_path / "a", "C1001")
-    _, unknown = _five_misses_then_right(tmp_path / "b", "C9999")
-    assert known == unknown == [{"verified": False, "attempts_left": n} for n in (2, 1, 2, 1, 2, 2)]
     assert known_env.app.state.bank.execute("SELECT dob_locked_at FROM customers WHERE id='C1001'").fetchone()[0]
     assert known_env.id not in known_env.app.state.otp_outbox  # locked: the right date sends no code
+    _, unknown = _five_misses_then_right(tmp_path / "b", "C9999")  # read known_env first: on Postgres this world takes over the store
+    assert known == unknown == [{"verified": False, "attempts_left": n} for n in (2, 1, 2, 1, 2, 2)]
 
 
 def test_unknown_typed_id_is_not_stored(tmp_path):

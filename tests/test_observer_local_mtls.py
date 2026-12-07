@@ -6,11 +6,11 @@ import asyncio
 import json
 import os
 import socket
-import sqlite3
 
 import httpx
 import pytest
 
+import statedb
 from fake_openai_server import FakeOpenAI, Text
 from synapse.callstate import __main__ as callstate_main
 from synapse.callstate.app import create_app
@@ -134,7 +134,7 @@ def test_local_observers_score_a_turn_and_show_running_under_mtls(stack, monkeyp
     names = {r["response_format"]["json_schema"]["name"] for r in model.requests if "response_format" in r}
     assert {"SentimentOut", "GuardOut", "QualityOut"} <= names  # the local entry was called, once per observer at least
     assert all(r["model"] == "llama3.1:8b" for r in model.requests)
-    with sqlite3.connect(tmp_path / "s.db") as db:  # the signal write landed: the sentiment model's label, on the caller's line
+    with statedb.open_db(tmp_path / "s.db") as db:  # the signal write landed: the sentiment model's label, on the caller's line
         signals = [json.loads(d) for (d,) in db.execute("SELECT data FROM call_events WHERE kind = 'call.signal'")]
     assert {(x["name"], x["value"], x["turn"]) for x in signals} >= {("sentiment", "angry", 1)}, signals
 

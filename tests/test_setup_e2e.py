@@ -14,6 +14,8 @@ from synapse.setup.paths import Paths
 from tests.setup_helpers import assert_no_leak
 from tests.test_stack_setup_cmds import REPO, make_root
 
+pytestmark = pytest.mark.usefixtures("operator_shell")  # runs the operator scripts
+
 NAMES = (".pki", ".secrets", ".env")
 GUARDED = [(REPO / n) for n in NAMES]
 if os.environ.get("SYNAPSE_E2E_LIVE_ROOT"):

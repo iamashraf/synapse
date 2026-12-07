@@ -58,7 +58,8 @@ def test_every_turn_keeps_its_own_row_and_reason(world):
 def test_a_forgotten_call_takes_its_signal_history_with_it(world):
     app, cid, obs, _ = world
     sig(obs, cid, reason="shouting")
-    app.state.store.delete_call(cid)
+    with app.state.store.tx():
+        app.state.store.delete_call(cid)
     assert not [e for e in app.state.store.events_after(0)[0] if e["kind"] == "call.signal"]
 
 

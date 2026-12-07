@@ -177,6 +177,13 @@ def state_db(request, monkeypatch, tmp_path):
 
 
 @pytest.fixture
+def operator_shell(state_db, monkeypatch):
+    """For tests that run the operator scripts: an operator's shell has no STORE_BACKEND (.env holds the choice), so the
+    backend state_db set for in-process code must not reach them. A test that wants a shell value passes it itself."""
+    monkeypatch.delenv("STORE_BACKEND", raising=False)
+
+
+@pytest.fixture
 def mem():
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor

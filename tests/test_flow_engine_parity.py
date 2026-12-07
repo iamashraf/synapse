@@ -7,6 +7,8 @@ import pytest
 
 pytest.importorskip("langgraph")
 from fake_llm import call, say
+import session_harness
+import statedb
 from session_harness import harness, lost_card_harness
 from test_worker_flow import events, flow_now, flows_for, settle_posts
 from test_worker_flow_turns import LONG, freezer
@@ -96,6 +98,8 @@ def run_on(tmp_path, monkeypatch):
         monkeypatch.setenv("FLOW_ENGINE", kind)
         (tmp_path / name / kind).mkdir(parents=True, exist_ok=True)
         monkeypatch.setenv("STATE_DB", str(tmp_path / name / kind / "state.db"))
+        session_harness.close_all()  # the last world is done: its record is taken
+        statedb.fresh()  # Postgres has one schema per test: each world starts from a new bank, as each SQLite file does
         h = SCENARIOS[name](tmp_path / name / kind)
         settle_posts(h)
         h.runner.run(asyncio.sleep(0.3))

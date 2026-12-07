@@ -350,7 +350,9 @@ def test_cap_survives_a_call_state_restart(tmp_path):  # mutant: connector_calls
     from synapse.callstate.store import Store
     from tests.test_callstate_ended import call as ended_call
     db = str(tmp_path / "s.db")
-    Store(db).save_call(ended_call("c1") | {"connector_calls": 4})
+    first = Store(db)
+    with first.tx():
+        first.save_call(ended_call("c1") | {"connector_calls": 4})
     assert Store(db).load_calls()["c1"]["connector_calls"] == 4
 
 
@@ -489,6 +491,7 @@ def test_canary_percent_is_an_integer_0_to_100(tmp_path, monkeypatch):
     assert audit_rows(tmp_path)[-1]["reason"] == "tool_config_invalid"
 
 
+@pytest.mark.sqlite_only("a second SQLite connection racing the file's migration")
 def test_calls_table_migration_survives_a_concurrent_starter(tmp_path, monkeypatch):  # mutant: check-then-ALTER without a write lock
     import sqlite3
     from synapse.callstate import store as store_module

@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("operator_shell")  # runs the operator scripts
+
 REPO = Path(__file__).resolve().parents[1]
 TEXT = (REPO / "scripts" / "stack.sh").read_text()
 FNS = TEXT[TEXT.index("otel_gate() {"):TEXT.index("demo_banner()")]

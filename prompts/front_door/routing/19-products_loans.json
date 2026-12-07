@@ -4,6 +4,9 @@
   "turns": [
     "How do I open a new current account?"
   ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
   "ends_turn": [
     "transfer"
   ],

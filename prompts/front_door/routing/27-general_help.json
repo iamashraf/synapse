@@ -4,6 +4,9 @@
   "turns": [
     "Can I bank with you if I live abroad?"
   ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
   "ends_turn": [
     "transfer"
   ],

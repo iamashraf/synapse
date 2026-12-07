@@ -4,6 +4,9 @@
   "turns": [
     "What are your mortgage rates?"
   ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
   "ends_turn": [
     "transfer"
   ],

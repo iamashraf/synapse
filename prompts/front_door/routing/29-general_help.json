@@ -4,6 +4,9 @@
   "turns": [
     "Are you open on bank holidays?"
   ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
   "ends_turn": [
     "transfer"
   ],

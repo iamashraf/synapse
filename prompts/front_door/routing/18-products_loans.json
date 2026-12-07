@@ -4,6 +4,9 @@
   "turns": [
     "What overdraft options do you offer?"
   ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
   "ends_turn": [
     "transfer"
   ],

@@ -4,6 +4,9 @@
   "turns": [
     "Which savings account pays the most interest?"
   ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
   "ends_turn": [
     "transfer"
   ],

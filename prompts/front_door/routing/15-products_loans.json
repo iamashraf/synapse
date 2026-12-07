@@ -4,6 +4,9 @@
   "turns": [
     "Tell me about your credit cards for people with no credit history."
   ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
   "ends_turn": [
     "transfer"
   ],

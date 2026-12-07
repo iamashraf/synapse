@@ -4,6 +4,9 @@
   "turns": [
     "My card got swallowed by a cash machine."
   ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
   "ends_turn": [
     "transfer"
   ],

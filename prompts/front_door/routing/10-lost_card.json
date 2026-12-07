@@ -4,6 +4,9 @@
   "turns": [
     "How much money is in my account right now?"
   ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
   "ends_turn": [
     "transfer"
   ],

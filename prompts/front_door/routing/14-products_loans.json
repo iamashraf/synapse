@@ -4,6 +4,9 @@
   "turns": [
     "Can I get a personal loan?"
   ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
   "ends_turn": [
     "transfer"
   ],

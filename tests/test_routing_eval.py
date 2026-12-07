@@ -23,6 +23,8 @@ def test_an_oracle_scores_one_and_a_constant_guess_scores_its_share():
 
 def test_a_recorded_call_list_gives_the_team_or_none():
     assert routed_team([{"name": "transfer", "arguments": {"target": "lost_card", "reason": "caller_need"}}]) == "lost_card"
+    assert routed_team([{"name": "check_verification", "arguments": {}},
+                        {"name": "transfer", "arguments": {"target": "general_help"}}]) == "general_help"
     assert routed_team([{"name": "end_call", "arguments": {}}]) is None
     assert routed_team([]) is None
 

@@ -6,8 +6,9 @@ from synapse.evals.cases import Case
 
 
 def routed_team(calls: list[dict]) -> str | None:
-    """The team a recorded model turn routed to: the first call's target when it is `transfer`, else None."""
-    return calls[0]["arguments"].get("target") if calls and calls[0]["name"] == "transfer" else None
+    """The team a recorded model turn routed to: the first `transfer` call's target (a check_verification may come
+    first), else None."""
+    return next((c["arguments"].get("target") for c in calls if c["name"] == "transfer"), None)
 
 
 def score(cases: list[Case], predict: Callable[[Case], str | None]) -> dict:

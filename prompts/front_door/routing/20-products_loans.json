@@ -4,6 +4,9 @@
   "turns": [
     "Is there a fixed-rate savings bond?"
   ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
   "ends_turn": [
     "transfer"
   ],

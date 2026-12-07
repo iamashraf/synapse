@@ -4,6 +4,9 @@
   "turns": [
     "There's a payment on my statement I don't recognise."
   ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
   "ends_turn": [
     "transfer"
   ],

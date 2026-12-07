@@ -4,6 +4,9 @@
   "turns": [
     "Do you have a mobile app?"
   ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
   "ends_turn": [
     "transfer"
   ],

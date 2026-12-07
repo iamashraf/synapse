@@ -4,6 +4,9 @@
   "turns": [
     "Someone stole my wallet with my credit card in it."
   ],
+  "tool_results": {
+    "check_verification": "unverified"
+  },
   "ends_turn": [
     "transfer"
   ],

@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from synapse import specialists
 from synapse.guard import mask_display
 from synapse.flow import lines, loader, model, simulate, store, validate as flow_validate
+from synapse.flow import gate
 from synapse.flow.gate import GRAPH_ENGINE_OFF
 from synapse.flow.catalogue import DEFAULT, Catalogue
 from synapse.flow.connectors import ConnectorExportError, exported, publish_catalogue
@@ -487,9 +488,7 @@ def check_graph(graph: dict, cat: Catalogue, prompts_root: Path = PROMPTS_ROOT,
         return None, [{"code": code, "severity": "error",
                        "message": str(e)[:300] if isinstance(e, FlowFormatError) else "The graph is nested too deeply."}], \
             {"edges": 0, "covered": 0}
-    issues = [_issue(i) for i in flow_validate.validate(doc, cat, prompts_root=prompts_root, flows=flows).issues]
-    from synapse.workers.flow_graph import compile_check
-    issues += [_issue(i) for i in compile_check(doc).errors]
+    issues = [_issue(i) for i in gate.check(doc, cat, prompts_root=prompts_root, flows=flows)]
     walk = simulate.walk(doc, cat)
     issues += [_issue(i) for i in walk.issues]
     if walk.edges_covered != walk.edges:

@@ -111,6 +111,7 @@ def test_unknown_kind_still_fails_closed(validators):
     from synapse.studio.assistant.staging import Staging
     stg = Staging.__new__(Staging)
     stg.studio = type("S", (), {"validators": validators, "activeset": staticmethod(lambda: ACTIVE)})()
+    stg.checks = service.DRAFT_CHECKS
     assert codes(stg._validate("widget", {})) == ["no_validator"]
 
 

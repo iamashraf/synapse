@@ -37,15 +37,23 @@ def reasons_for(issues: Iterable[Issue]) -> tuple[str, ...]:
     return tuple(name for name, hit in named if hit) or ("validation_failed",)
 
 
+def check(doc, cat=DEFAULT, *, prompts_root: Path = PROMPTS_ROOT, flows=None) -> list[Issue]:
+    """The one document check every flow editor and this gate run: the validator, then for a schema-2 document the LangGraph
+    compile check. `flows` resolves call targets (validate). Langgraph is imported only for a schema-2 document, as call-state
+    imports this package."""
+    issues = list(validate(doc, cat, prompts_root=prompts_root, flows=flows).issues)
+    if graph_only(doc):
+        from synapse.workers.flow_graph import compile_check
+        issues.extend(compile_check(doc).errors)
+    return issues
+
+
 def run(flow: str, version: str, *, root: Path = store.FLOWS_ROOT, prompts_root: Path = PROMPTS_ROOT) -> GateResult:
     """Raises FlowRegistryError when the version file is not what the registry recorded."""
     doc = store.read(flow, version, root)
-    issues = list(validate(doc, DEFAULT, prompts_root=prompts_root, flows=store.active_docs(root)).issues)
-    if graph_only(doc):  # the machine and the worker mirror cannot run set, when or call: graph engine only
-        from synapse.workers.flow_graph import compile_check  # langgraph only here: call-state imports this package
-        issues.extend(compile_check(doc).errors)
-        if not graph_engine_on():
-            issues.append(Issue("graph_engine_off", None, GRAPH_ENGINE_OFF))
+    issues = check(doc, prompts_root=prompts_root, flows=store.active_docs(root))
+    if graph_only(doc) and not graph_engine_on():  # the machine and the worker mirror cannot run set, when or call
+        issues.append(Issue("graph_engine_off", None, GRAPH_ENGINE_OFF))
     agents: list[dict] = []
     for name in sorted({s.agent for s in doc.steps.values() if isinstance(s, AgentStep)}):
         try:

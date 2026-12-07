@@ -3,7 +3,7 @@ validators and the same revision check a human save uses. A gate request is stag
 Risk comes from lifecycle.risk_of over the bodies, never from anything the assistant says."""
 import json
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime, timedelta
 from collections.abc import Sequence
@@ -103,9 +103,12 @@ def _issues_json(issues) -> str:
 
 
 class Staging:
-    def __init__(self, studio: Studio, assistant: AssistantStore, chain, *, roles: Callable[[str], str | None]):
-        """`roles` gives a user's role now (the staff directory); None when the user is no longer staff."""
+    def __init__(self, studio: Studio, assistant: AssistantStore, chain, *, roles: Callable[[str], str | None],
+                 checks: Mapping[str, Callable] | None = None):
+        """`roles` gives a user's role now (the staff directory); None when the user is no longer staff. `checks` replaces the
+        studio's submit validator for a kind whose draft check differs (a flow: the draft check, without the engine rule)."""
         self.studio, self.assistant, self.chain, self.roles = studio, assistant, chain, roles
+        self.checks = checks or {}
         self.store = studio.store
 
 
@@ -122,7 +125,7 @@ class Staging:
         return (v.body, v.sha256) if v else ({}, "none")
 
     def _validate(self, kind: str, body: dict) -> list[BlockIssue]:
-        check = self.studio.validators.get(kind)
+        check = self.checks.get(kind) or self.studio.validators.get(kind)
         if check is None:
             return [BlockIssue("no_validator", "", "no validator for this kind")]  # fail closed
         return check(body, self.studio.activeset())

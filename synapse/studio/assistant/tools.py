@@ -16,15 +16,12 @@ from synapse.errlog import warn_limited
 from synapse import specialists
 from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.flow import validate as flow_validate
-from synapse.flow.catalogue import DEFAULT
-from synapse.flow.connectors import ConnectorExportError, publish_catalogue
-from synapse.flow.graphview import graph_view
-from synapse.flow.loader import FlowFormatError, load_text
 from synapse.guard import floor
 from synapse.policy.model import Context, Resource, Subject
 from synapse.studio import catalogue, policy_rows
-from synapse.studio.assistant.quoting import unquote_definition
+from synapse.studio.assistant.quoting import TRUNCATED, render_tool_result, unquote_definition
 from synapse.studio.assistant.store import AssistantStore, Session
+from synapse.studio.blocks import flow as flow_block
 from synapse.studio.blocks.common import NAME, VERSION, Strict
 from synapse.studio.ops import Studio
 from synapse.studio.store import KINDS, StoreError
@@ -103,7 +100,7 @@ _DOC = {
     "catalogue.read": ("Read the tools, limits and guardrail floor you may build with, the names of every block, and the flow "
                        "agents, lines, step types and an example flow. It is read for you at the start of each turn."),
     "blocks.read": "Read the active blocks of one kind and your own drafts.",
-    "flows.read": "Read a flow as a graph with its validator issues.",
+    "flows.read": "Read a flow's body, in the shape draft.propose takes, with its check issues.",
     "bindings.read": "Read the lines, numbers and exposure.",
     "tags.read": "Read knowledge tags and at most three short excerpts.",
     "draft.propose": "Stage one complete body for the admin to accept. It writes nothing.",
@@ -265,7 +262,21 @@ FLOW_EXAMPLE = {"schema": 1, "flow": "example_line", "description": "", "start":
     "bye": {"type": "end"}}}
 FLOW_NOTE = ("Any name in agents can go in an agent step as is; it needs no agent block. An agent step's handoff_human edge to "
              "an escalate step hands the caller to a person. An agent step's max_turns counts the caller's turns on that step; when the count is "
-             "reached the flow follows the step's max_turns edge, so \"hand over after N turns\" is max_turns N with that edge pointing at an escalate step.")
+             "reached the flow follows the step's max_turns edge, so \"hand over after N turns\" is max_turns N with that edge pointing at an escalate step. "
+             "example_v2 is schema 2: state declares typed keys (bool, int, str, enum; reducer last, add or latch); a step's set "
+             "writes keys when it leaves on that event; its when routes are tried in order before on, taken when key equals eq "
+             "(or a bool key is true); a call step hands the call to another flow, carrying keys. Keep schema, state, set, when "
+             "and call steps when you change such a flow.")
+# The schema-2 example: the second time the turns run out, the caller goes to a person instead of starting again.
+FLOW_EXAMPLE_V2 = {"schema": 2, "flow": "example_state_line", "description": "", "start": "help",
+                   "state": {"tries": {"type": "int", "default": 0, "reducer": "add"}},
+                   "steps": {
+                       "help": {"type": "agent", "agent": "general_help", "tools": [], "max_turns": 200, "timeout_s": 1800,
+                                "on": {"timeout": "bye", "max_turns": "help", "handoff_human": "person"},
+                                "set": {"max_turns": {"tries": 1}},
+                                "when": {"max_turns": [{"key": "tries", "eq": 2, "to": "person"}]}},
+                       "person": {"type": "escalate", "queue": "general"},
+                       "bye": {"type": "end"}}}
 
 
 def _step_types() -> dict:
@@ -300,7 +311,7 @@ def _flow_context(ctx: ToolContext) -> dict:
     fc = ctx.studio.activeset().to_flow_catalogue()
     agents = {specialists.FRONT_DOOR} | specialists.names() | fc.agents
     return {"agents": sorted(agents), "agent_tools": {t.name: sorted(t.agents) for t in fc.tools},
-            "lines": sorted(fc.line_ids), "example": FLOW_EXAMPLE, "step_types": STEP_TYPES, "note": FLOW_NOTE}
+            "lines": sorted(fc.line_ids), "example": FLOW_EXAMPLE, "example_v2": FLOW_EXAMPLE_V2, "step_types": STEP_TYPES, "note": FLOW_NOTE}
 
 
 def _blocks(ctx: ToolContext, a: _BlocksRead) -> dict:
@@ -321,19 +332,15 @@ def _flow_body(ctx: ToolContext, name: str) -> dict | None:
 
 
 def _flows(ctx: ToolContext, a: _Named) -> dict:
+    """The stored body as is, so an edit proposes it back with only the change; the issues are the proposal's own check."""
     body = _flow_body(ctx, a.name)
     if body is None:
         raise StoreError("not_found", "flow")
-    try:
-        doc = load_text(json.dumps(body), fmt="json")
-    except FlowFormatError:
-        return {"issues": ["flow_format"]}
-    try:  # a draft check: publish mode when the export is readable, else load mode
-        cat = publish_catalogue(required=False)
-    except ConnectorExportError:
-        cat = DEFAULT
-    report = flow_validate.validate(doc, cat)
-    return {"graph": graph_view(doc), "issues": [{"code": i.code, "step": i.step} for i in report.issues]}
+    _, issues = flow_block.check(body, ctx.studio.activeset())
+    out = {"body": body, "issues": [{"code": i.code, "path": i.path, "message": i.message} for i in issues]}
+    if render_tool_result("flows.read", out).endswith(TRUNCATED):  # a cut body proposed back would drop its tail steps
+        raise StoreError("limit", "flow too large to read whole")
+    return out
 
 
 def _bindings(ctx: ToolContext, a: _Empty) -> dict:

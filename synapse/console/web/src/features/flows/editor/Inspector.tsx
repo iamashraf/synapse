@@ -16,6 +16,7 @@ const m = messages.editor.inspector;
 /** Everything the inspector may change. Absent in a read-only view, so there is no mutate path. */
 export interface InspectorEdit {
   readonly updateNode: (id: string, patch: Readonly<Record<string, JsonValue>>) => void;
+  readonly editGraph: (graph: FlowGraph, notice: string | null) => void;
   readonly updateEdge: (id: string, patch: EdgePatch) => void;
   readonly setStart: (id: string) => void;
   readonly remove: () => void;

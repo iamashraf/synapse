@@ -50,7 +50,7 @@ interface HarnessProps { readonly graph?: FlowGraph; readonly catalogue?: Catalo
 function Harness({ graph = cardLost, catalogue = fixtureCatalogue, reason, start }: HarnessProps) {
   const ed = useFlowEditor({ graph, layout: null, key: 'k' }, catalogue);
   const [tab, setTab] = useState<InspectorTab>('parameters');
-  const edit: InspectorEdit | undefined = reason === undefined ? { updateNode: ed.updateNode, updateEdge: ed.updateEdge, setStart: ed.setStart, remove: ed.remove, removeEdge: ed.removeEdge } : undefined;
+  const edit: InspectorEdit | undefined = reason === undefined ? { updateNode: ed.updateNode, editGraph: ed.editGraph, updateEdge: ed.updateEdge, setStart: ed.setStart, remove: ed.remove, removeEdge: ed.removeEdge } : undefined;
   const selection = ed.state.selection.kind === null && start ? start : ed.state.selection;
   return (
     <>
@@ -483,7 +483,7 @@ describe('Inspector connections', () => {
 
   it('marks the row of an edge that has an issue, with a word', () => {
     const issues = { 'greet:ok:bye': [{ severity: 'error' as const, code: 'x', message: 'Nothing follows.' }] };
-    const ed = { updateNode: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
+    const ed = { updateNode: () => undefined, editGraph: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
     const g = sayGraph();
     render(<Inspector graph={g} catalogue={real} selection={{ kind: 'node', id: 'greet' }} select={() => undefined} edit={ed} reason={undefined} tab="connections" onTab={() => undefined} issues={issues} />);
     const row = within(screen.getByRole('group', { name: 'ok to bye' }));
@@ -494,7 +494,7 @@ describe('Inspector connections', () => {
 
   it('refuses a 13th outcome in the form, with the limit and what to do', async () => {
     const connect = vi.fn();
-    const ed = { updateNode: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
+    const ed = { updateNode: () => undefined, editGraph: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
     const g = sayGraph();
     const many = { ...g, edges: [...g.edges.filter((e) => e.from !== 'greet'), ...Array.from({ length: 12 }, (_, i) => ({ from: 'greet', event: `choice_${String(i)}`, to: 'bye' }))] };
     render(<Inspector graph={many} catalogue={real} selection={{ kind: 'node', id: 'greet' }} select={() => undefined} edit={ed} reason={undefined} tab="connections" onTab={() => undefined} connect={connect} />);
@@ -507,7 +507,7 @@ describe('Inspector connections', () => {
 
   it('adds a connection with a named event, from a form with Target step and Event', async () => {
     const connect = vi.fn();
-    const ed = { updateNode: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
+    const ed = { updateNode: () => undefined, editGraph: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
     render(<Inspector graph={sayGraph()} catalogue={real} selection={{ kind: 'node', id: 'greet' }} select={() => undefined} edit={ed} reason={undefined} tab="connections" onTab={() => undefined} connect={connect} />);
     await userEvent.click(screen.getByRole('button', { name: 'Add connection' }));
     const form = screen.getByRole('form', { name: 'Connect this step' });
@@ -519,7 +519,7 @@ describe('Inspector connections', () => {
   });
 
   it('shows the friendly event with its raw key beside it, and gives each blocked add its own reason', async () => {
-    const ed = { updateNode: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
+    const ed = { updateNode: () => undefined, editGraph: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
     render(<Inspector graph={sayGraph()} catalogue={real} selection={{ kind: 'node', id: 'greet' }} select={() => undefined} edit={ed} reason={undefined} tab="connections" onTab={() => undefined} connect={() => undefined} />);
     await userEvent.click(screen.getByRole('button', { name: 'Add connection' }));
     const form = within(screen.getByRole('form', { name: 'Connect this step' }));
@@ -532,7 +532,7 @@ describe('Inspector connections', () => {
   it('says every event is used when a step with no prefixes has none left', async () => {
     const g: FlowGraph = { ...sayGraph(), nodes: [{ id: 'greet', type: 'say', line: 'HELLO', timeout_s: 20 }, { id: 'bye', type: 'end', outcome: 'resolved' }], edges: [] };
     const cat: Catalogue = { ...real, stepTypes: real.stepTypes.map((t) => (t.type === 'say' ? { ...t, events: { fixed: [], prefixes: [] } } : t)) };
-    const ed = { updateNode: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
+    const ed = { updateNode: () => undefined, editGraph: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
     render(<Inspector graph={g} catalogue={cat} selection={{ kind: 'node', id: 'greet' }} select={() => undefined} edit={ed} reason={undefined} tab="connections" onTab={() => undefined} connect={() => undefined} />);
     await userEvent.click(screen.getByRole('button', { name: 'Add connection' }));
     expect(screen.getByText('Every event of this step already has an edge.')).toBeTruthy();
@@ -549,7 +549,7 @@ describe('Inspector connections', () => {
   });
 
   it('opens the form on the dragged target with focus on Event', () => {
-    const ed = { updateNode: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
+    const ed = { updateNode: () => undefined, editGraph: () => undefined, updateEdge: () => undefined, setStart: () => undefined, remove: () => undefined, removeEdge: () => undefined };
     render(<Inspector graph={sayGraph()} catalogue={real} selection={{ kind: 'node', id: 'greet' }} select={() => undefined} edit={ed} reason={undefined} tab="connections" onTab={() => undefined} connect={() => undefined} pendingTarget="bye" />);
     const form = screen.getByRole('form', { name: 'Connect this step' });
     expect(within(form).getByRole('combobox', { name: 'Target step' }).textContent).toBe('bye');

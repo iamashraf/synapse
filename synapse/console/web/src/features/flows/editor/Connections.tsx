@@ -72,7 +72,7 @@ export function Connections({ node, graph, catalogue, edit, connect, reason, iss
           onPatch={(patch) => { edit?.updateEdge(id, patch); }}
           onDelete={() => { refocus.current = true; setDeleted((n) => n + 1); edit?.removeEdge(id, node.id); }}
           extra={(typed || e.event in setsOf(node) || e.event in routesOf(node)) && (
-            <SetWhen node={node} event={e.event} target={e.to} graph={graph} disabled={edit === undefined || reason !== undefined} issues={stepIssues} onPatch={(patch) => { edit?.updateNode(node.id, patch); }} />
+            <SetWhen node={node} event={e.event} target={e.to} graph={graph} disabled={edit === undefined || reason !== undefined} issues={stepIssues} onPatch={(patch) => { edit?.updateNode(node.id, patch); }} onDeclare={(next, notice) => { edit?.editGraph(next, notice); }} />
           )}
         />
       ))}

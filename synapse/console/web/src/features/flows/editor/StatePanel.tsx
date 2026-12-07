@@ -281,8 +281,17 @@ function KeyEditor({ id, graph, name, v, taken, edit, issues, onRenamed, onClose
   );
 }
 
-/** The New key form: name, type, values, starts as and reducer, then Add key. */
-function NewKey({ taken, full, onAdd, onCancel }: { readonly taken: ReadonlySet<string>; readonly full: boolean; readonly onAdd: (name: string, v: StateVar) => void; readonly onCancel: () => void }) {
+interface NewKeyProps {
+  readonly taken: ReadonlySet<string>;
+  readonly full: boolean;
+  readonly onAdd: (name: string, v: StateVar) => void;
+  readonly onCancel: () => void;
+  readonly submitLabel?: string;
+  readonly cancelLabel?: string;
+}
+
+/** The New key form: name, type, values, starts as and reducer. A key picker shows it too. */
+export function NewKey({ taken, full, onAdd, onCancel, submitLabel = m.addKey, cancelLabel = m.cancel }: NewKeyProps) {
   const titleId = useId();
   const nameId = useId();
   const errId = useId();
@@ -323,8 +332,8 @@ function NewKey({ taken, full, onAdd, onCancel }: { readonly taken: ReadonlySet<
       <details className="st-reserved"><summary>{m.reserved(SYSTEM_KEYS.length)}</summary>{SYSTEM_KEYS.map((k) => <code key={k}>{k}</code>)}</details>
       <KeyFields v={v} path="state.new" disabled={false} onVar={(next) => { setV(next); setError(undefined); }} />
       <div className="st-actions">
-        <Button type="submit" size="sm" variant="primary">{m.addKey}</Button>
-        <Button size="sm" variant="quiet" onClick={onCancel}>{m.cancel}</Button>
+        <Button type="submit" size="sm" variant="primary">{submitLabel}</Button>
+        <Button size="sm" variant="quiet" onClick={onCancel}>{cancelLabel}</Button>
       </div>
     </form>
   );

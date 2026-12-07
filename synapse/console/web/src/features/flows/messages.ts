@@ -239,6 +239,12 @@ export const messages = {
       removed: (name: string) => `Key ${name} deleted. Undo puts it back.`,
       changed: (name: string) => `Key ${name} changed.`,
       retyped: (name: string) => `Type changed, so ${name} starts again at the type's empty value.`,
+      firstKey: {
+        title: 'This flow will need the graph engine.',
+        body: 'Flow state, set, routes and call steps only run on the graph engine. You can save and check this flow, but Publish is refused while the graph engine is off.',
+        keep: 'Got it',
+        undo: 'Undo',
+      },
       graphOnly: 'Needs the graph engine',
       graphOnlyWhy: 'This flow uses flow state, set, routes or a call step. Only the graph engine runs it.',
       rules: {
@@ -266,6 +272,9 @@ export const messages = {
       setTo: 'set to',
       removeSet: (key: string) => `Remove set ${key}`,
       noKeys: 'Declare a key in Flow state first.',
+      declare: 'Declare a new key…',
+      declareUse: 'Declare and use',
+      backToKeys: 'Back to keys',
       title: 'Routes',
       hint: 'Checked in order. The first that matches wins.',
       if: 'If',

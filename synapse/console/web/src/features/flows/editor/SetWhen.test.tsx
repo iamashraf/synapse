@@ -15,7 +15,7 @@ function Harness({ graph = cardStateV1, step = 'lost_card', event = 'timeout', i
   const node = state.graph.nodes.find((n) => n.id === step);
   if (!node) throw new Error('no step');
   const patch = (p: Readonly<Record<string, JsonValue>>) => { const next = reduce(state, { type: 'updateNode', id: step, patch: p }); latest = next.graph; setState(next); };
-  return <SetWhen node={node} event={event} target="bye" graph={state.graph} disabled={false} issues={issues} onPatch={patch} />;
+  return <SetWhen node={node} event={event} target="bye" graph={state.graph} disabled={false} issues={issues} onPatch={patch} onDeclare={(g) => { const next = reduce(state, { type: 'editGraph', graph: g, notice: null }); latest = next.graph; setState(next); }} />;
 }
 const nodeOf = (id: string) => latest.nodes.find((n) => n.id === id);
 
@@ -82,6 +82,44 @@ describe('set and routes on a connection', () => {
     expect((nodeOf('lost_card')?.['set'] as Record<string, unknown>)['done']).toEqual({ card_kind: 'debit' });
     await user.click(screen.getByRole('combobox', { name: 'Set a key' }));
     expect((await screen.findByRole('listbox')).querySelector('[data-value="card_kind"]')?.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  const declare = async (user: ReturnType<typeof userEvent.setup>, picker: string, name: string) => {
+    await user.click(screen.getByRole('combobox', { name: picker }));
+    await user.click((await screen.findByRole('listbox')).querySelector<HTMLElement>('[data-value="+new"]') ?? document.body);
+    const form = await screen.findByRole('form', { name: 'New key' });
+    await new Promise((done) => { window.setTimeout(done, 10); });
+    expect(document.activeElement).toBe(within(form).getByLabelText('Name'));
+    await user.type(within(form).getByLabelText('Name'), name);
+    await user.click(within(form).getByRole('button', { name: 'Declare and use' }));
+  };
+
+  it('declares a new key from the set picker and sets it', async () => {
+    const user = userEvent.setup();
+    render(<Harness event="done" />);
+    await declare(user, 'Set a key', 'greeted');
+    expect(latest.state?.['greeted']).toMatchObject({ type: 'bool' });
+    expect((nodeOf('lost_card')?.['set'] as Record<string, unknown>)['done']).toEqual({ greeted: true });
+    expect(screen.queryByRole('form', { name: 'New key' })).toBeNull();
+  });
+
+  it('declares a new key from a route key picker and routes on it', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await declare(user, 'Route 2, key', 'greeted');
+    expect((nodeOf('lost_card')?.['when'] as Record<string, unknown[]>)['timeout']?.[1]).toEqual({ key: 'greeted', to: 'handover' });
+  });
+
+  it('Back to keys closes the form and changes nothing', async () => {
+    const user = userEvent.setup();
+    render(<Harness event="done" />);
+    await user.click(screen.getByRole('combobox', { name: 'Set a key' }));
+    await user.click((await screen.findByRole('listbox')).querySelector<HTMLElement>('[data-value="+new"]') ?? document.body);
+    await user.click(await screen.findByRole('button', { name: 'Back to keys' }));
+    expect(screen.queryByRole('form', { name: 'New key' })).toBeNull();
+    expect(latest).toBe(cardStateV1);
+    await new Promise((done) => { window.setTimeout(done, 10); });
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Set a key');
   });
 
   it('a number that adds up says add; removing the last set removes the field for that event', async () => {

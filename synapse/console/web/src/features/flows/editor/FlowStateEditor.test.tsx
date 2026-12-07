@@ -52,6 +52,35 @@ describe('flow state in the editor', () => {
     expect(screen.queryByText('Unsaved changes')).toBeNull();
   });
 
+  it('the first key says the flow will need the graph engine, once', async () => {
+    await open('/flows/card-lost?version=v003');
+    const notice = () => screen.queryByText('This flow will need the graph engine.');
+    const declare = async (name: string) => {
+      await userEvent.click(screen.getByRole('button', { name: 'Add key' }));
+      await userEvent.type(screen.getByLabelText('Name'), name);
+      await userEvent.click(within(screen.getByRole('form', { name: 'New key' })).getByRole('button', { name: 'Add key' }));
+    };
+    await userEvent.click(stateButton());
+    expect(notice()).toBeNull();
+    await declare('asked');
+    expect(notice()).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Got it' }));
+    expect(notice()).toBeNull();
+    await declare('again');
+    expect(notice()).toBeNull();
+  });
+
+  it('Undo on the first-key notice takes the key back; a flow that already has state shows none', async () => {
+    await open('/flows/card-lost?version=v003');
+    await userEvent.click(stateButton());
+    await userEvent.click(screen.getByRole('button', { name: 'Add key' }));
+    await userEvent.type(screen.getByLabelText('Name'), 'asked');
+    await userEvent.click(within(screen.getByRole('form', { name: 'New key' })).getByRole('button', { name: 'Add key' }));
+    await userEvent.click(within(screen.getByText('This flow will need the graph engine.').closest<HTMLElement>('[role="status"]') ?? document.body).getByRole('button', { name: 'Undo' }));
+    expect(screen.queryByText('This flow will need the graph engine.')).toBeNull();
+    expect(screen.getByText('0 of 16 keys')).toBeTruthy();
+  });
+
   it('the state section is read only on a version that cannot be edited', async () => {
     await open('/flows/card_state?version=v001', 'supervisor');
     await userEvent.click(stateButton());

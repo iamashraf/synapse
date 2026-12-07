@@ -2,12 +2,15 @@ import { useId, useState } from 'react';
 import type { FlowGraph, JsonValue } from '@/api';
 import { Button, IconButton, Select } from '@/ui';
 import { messages } from '../messages';
-import { MAX_ROUTES, routesOf, routesPatch, setPatch, setsOf, stateOf, type Route, type StateValue as Value, type StateVar } from './flowState';
+import { MAX_ROUTES, MAX_STATE_KEYS, putKey, routesOf, routesPatch, setPatch, setsOf, stateOf, type Route, type StateValue as Value, type StateVar } from './flowState';
 import { issueSentence, type PathIssue } from './issueText';
+import { NewKey } from './StatePanel';
 import { StateValue } from './StateValue';
 import './FlowState.css';
 
 const r = messages.editor.routes;
+/** The picker entry that declares a key. A key name cannot hold "+". */
+const NEW = '+new';
 type Node = FlowGraph['nodes'][number];
 
 interface Props {
@@ -20,16 +23,22 @@ interface Props {
   /** This step's current issues: a row with one on its path shows the plain sentence. */
   readonly issues: readonly PathIssue[];
   readonly onPatch: (patch: Readonly<Record<string, JsonValue>>) => void;
+  /** A key declared from a picker and its first use, as one edit. */
+  readonly onDeclare: (graph: FlowGraph, notice: string) => void;
 }
 
 /** A route reads a bool as "is yes" (stored bare) or "is no" (eq: false); any other type compares with `eq`. */
 const fresh = (key: string, v: StateVar, to: string): Route => (v.type === 'bool' ? { key, to } : { key, eq: v.default, to });
 
+const setValue = (v: StateVar): Value => (v.type === 'int' && v.reducer === 'add' ? 1 : v.type === 'bool' ? true : v.default);
+
 /** What a connection writes on its way out (`set`) and its ordered routes (`when`), as typed controls. Routes read declared keys only. */
-export function SetWhen({ node, event, target, graph, disabled, issues, onPatch }: Props) {
+export function SetWhen({ node, event, target, graph, disabled, issues, onPatch, onDeclare }: Props) {
   const setTitle = useId();
   const routesTitle = useId();
   const [said, setSaid] = useState('');
+  /** Which picker asked for a new key: the set picker, or a route by position. */
+  const [declaring, setDeclaring] = useState<'set' | number | null>(null);
   const state = stateOf(graph);
   const keys = Object.keys(state);
   const writes = setsOf(node)[event] ?? {};
@@ -49,6 +58,21 @@ export function SetWhen({ node, event, target, graph, disabled, issues, onPatch 
     window.setTimeout(() => { document.querySelector<HTMLElement>(`[data-path="${base}.when.${event}.${String(to)}"] [aria-label="${(to < from ? r.up : r.down)(to + 1)}"]`)?.focus(); }, 0);
   };
   const noKeys = keys.length === 0;
+  const declareOption = { value: NEW, label: r.declare, disabled: keys.length >= MAX_STATE_KEYS };
+  const closeDeclare = () => {
+    const [path, label] = declaring === 'set' ? [`${base}.set.${event}`, r.setKey] : [`${base}.when.${event}.${String(declaring)}`, r.key(Number(declaring) + 1)];
+    setDeclaring(null);
+    window.setTimeout(() => { document.querySelector<HTMLElement>(`[data-path="${path}"] [aria-label="${label}"]`)?.focus(); }, 0);
+  };
+  const declare = (name: string, v: StateVar) => {
+    const patch = declaring === 'set'
+      ? setPatch(node, event, { ...writes, [name]: setValue(v) })
+      : routesPatch(node, event, routes.map((o, i) => (i === declaring ? fresh(name, v, o.to) : o)));
+    const declared = putKey(graph, null, name, v);
+    onDeclare({ ...declared, nodes: declared.nodes.map((n) => (n.id === node.id ? { ...n, ...patch } : n)) }, messages.editor.flowState.added(name, keys.length + 1, MAX_STATE_KEYS));
+    closeDeclare();
+  };
+  const newKey = <NewKey taken={new Set(keys)} full={keys.length >= MAX_STATE_KEYS} submitLabel={r.declareUse} cancelLabel={r.backToKeys} onAdd={declare} onCancel={closeDeclare} />;
   const routeReason = disabled ? undefined : noKeys ? r.noKeys : routes.length >= MAX_ROUTES ? r.full(MAX_ROUTES) : undefined;
 
   return (
@@ -74,16 +98,15 @@ export function SetWhen({ node, event, target, graph, disabled, issues, onPatch 
             })}
           </ul>
         )}
-        {!disabled && (noKeys
-          ? <span className="hint">{r.noKeys}</span>
-          : (
-            <Select
-              aria-label={r.setKey}
-              value=""
-              options={[{ value: '', label: r.setKey }, ...keys.map((key) => ({ value: key, label: key in writes ? r.setAlready(key) : key, disabled: key in writes }))]}
-              onValueChange={(key) => { const v = state[key]; if (v && !(key in writes)) onPatch(setPatch(node, event, { ...writes, [key]: v.type === 'int' && v.reducer === 'add' ? 1 : v.type === 'bool' ? true : v.default })); }}
-            />
-          ))}
+        {!disabled && (
+          <Select
+            aria-label={r.setKey}
+            value=""
+            options={[{ value: '', label: r.setKey }, ...keys.map((key) => ({ value: key, label: key in writes ? r.setAlready(key) : key, disabled: key in writes })), declareOption]}
+            onValueChange={(key) => { const v = state[key]; if (key === NEW) setDeclaring('set'); else if (v && !(key in writes)) onPatch(setPatch(node, event, { ...writes, [key]: setValue(v) })); }}
+          />
+        )}
+        {declaring === 'set' && newKey}
       </div>
       <div className="rt" role="group" aria-labelledby={routesTitle} data-path={`${base}.when.${event}`}>
         <div className="rt-title" id={routesTitle}>{r.title}<span className="flows-key mono" aria-hidden="true">when</span></div>
@@ -106,8 +129,8 @@ export function SetWhen({ node, event, target, graph, disabled, issues, onPatch 
                         aria-label={r.key(n + 1)}
                         {...(disabled ? { 'aria-disabled': true as const } : {})}
                         value={route.key}
-                        options={[...(v ? [] : [{ value: route.key, label: route.key }]), ...keys.map((k) => ({ value: k, label: k }))]}
-                        onValueChange={(k) => { const nv = state[k]; if (!disabled && nv && k !== route.key) putRoutes(routes.map((o, i) => (i === n ? fresh(k, nv, o.to) : o))); }}
+                        options={[...(v ? [] : [{ value: route.key, label: route.key }]), ...keys.map((k) => ({ value: k, label: k })), declareOption]}
+                        onValueChange={(k) => { const nv = state[k]; if (k === NEW) setDeclaring(n); else if (!disabled && nv && k !== route.key) putRoutes(routes.map((o, i) => (i === n ? fresh(k, nv, o.to) : o))); }}
                       />
                     </span>
                     {v && <>{r.is}<span data-path={`${at}.eq`}>
@@ -145,6 +168,7 @@ export function SetWhen({ node, event, target, graph, disabled, issues, onPatch 
             })}
           </ol>
         )}
+        {typeof declaring === 'number' && newKey}
         <div className="rt-else">{r.otherwise} <b className="mono">{target}</b></div>
         {!disabled && (
           <div className="rt-foot">

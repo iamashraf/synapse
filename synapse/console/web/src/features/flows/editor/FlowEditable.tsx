@@ -195,6 +195,8 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
   /** The Flow state section of the dock, opened from the bar's State button (Alt+S). */
   const [stateOpen, setStateOpen] = useState(false);
   const [openKey, setOpenKey] = useState<string | null>(null);
+  // Said once, when a plain flow first gets a typed field (a key or a call step).
+  const [engineSeen, setEngineSeen] = useState(false);
   /** An issue path Go to field is on its way to: focused once the dock shows its control. */
   const [goal, setGoal] = useState<string | null>(null);
   /** A canvas drag ended on `to`: the form on Connections takes it as the target, once. */
@@ -353,7 +355,7 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
       {!one && listButton}
     </>
   );
-  const edit = readOnly ? undefined : { updateNode: editor.updateNode, updateEdge: editor.updateEdge, setStart: editor.setStart, remove, removeEdge: editor.removeEdge };
+  const edit = readOnly ? undefined : { updateNode: editor.updateNode, editGraph: editor.editGraph, updateEdge: editor.updateEdge, setStart: editor.setStart, remove, removeEdge: editor.removeEdge };
   const addFromFlyout = (type: string) => { guarded(() => { editor.addStep(type); closeFlyout(); }); };
   const connectFrom = (from: string, to: string) => { select({ kind: 'node', id: from }); setTab('connections'); setPending({ from, to }); };
   // The bar shows one status: the Unsaved pill or the check text. The Save reason is a tooltip on the button. Quiet check text is announced, not shown.
@@ -488,6 +490,20 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
                 }
               >
                 {sv.conflict.title(formatVersion(conflict.version), conflict.by, timeMs(conflict.createdAt) === null ? '' : new Date(conflict.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}
+              </Strip>
+            )}
+            {!readOnly && !inChanges && !engineSeen && graphOnly(state.graph) && !graphOnly(state.baseline) && (
+              <Strip
+                tone="warning"
+                icon="alert"
+                actions={
+                  <>
+                    <Button size="sm" onClick={() => { setEngineSeen(true); }}>{messages.editor.flowState.firstKey.keep}</Button>
+                    <Button size="sm" variant="quiet" onClick={undoAsk}>{messages.editor.flowState.firstKey.undo}</Button>
+                  </>
+                }
+              >
+                <b>{messages.editor.flowState.firstKey.title}</b> {messages.editor.flowState.firstKey.body}
               </Strip>
             )}
             {typeof shell?.strips === 'function' ? shell.strips({ save, saving }) : shell?.strips}

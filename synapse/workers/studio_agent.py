@@ -19,7 +19,7 @@ log = logging.getLogger(__name__)
 # catalogue impl id -> the host's tool name
 FACTORIES: dict[str, str] = {"list_cards": "list_cards", "request_freeze": "request_freeze", "recall_memory": "recall_memory",
                              "order_replacement_card": "order_replacement_card", "check_balance": "check_balance",
-                             "list_transactions": "list_transactions"}
+                             "list_transactions": "list_transactions", "open_dispute": "open_dispute"}
 ALWAYS = frozenset({"transfer", "request_human", "end_call"})
 
 

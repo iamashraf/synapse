@@ -7,6 +7,7 @@ export { fixtureMode } from './mode';
 export { citedSources, lenientSeq, parseCall, parseCallDetail, seqNum, speaker } from './schemas';
 export { arrayOf, bool, droppedOf, field, literal, nullable, num, object, optional, recordOf, rowsOf, str, ShapeError, type JsonValue, type Parser } from './validate';
 export type { Scenario, Transport, TransportRequest } from './transport';
+export { saveBindingDraft, studioBlocks, studioSummaryFields, type BindingBody, type StudioSummary } from './studio';
 export type {
   AcceptBody,
   AcceptHandoff,
@@ -20,6 +21,7 @@ export type {
   HandBackMood,
   HandBackTopic,
   DecideBody,
+  RejectReason,
   Heartbeat,
   AcceptResult,
   BindBody,

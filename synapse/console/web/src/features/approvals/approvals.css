@@ -13,6 +13,9 @@
 .appr-actions { grid-area: actions; padding-top: var(--s-3); border-top: var(--bw) solid var(--line); }
 .appr-pick { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--s-1); }
 .appr-pick legend { padding: 0; margin-bottom: var(--s-1); color: var(--text-2); }
+.appr-reject { gap: var(--s-2); max-width: 560px; }
+.appr-label { color: var(--text-2); }
+.appr-note { resize: vertical; }
 .appr-option { display: inline-flex; align-items: center; gap: var(--s-2); min-height: var(--target-min); }
 .appr-notice:not(:empty) { margin-bottom: var(--s-3); max-width: 960px; }
 @media (max-width: 480px) {

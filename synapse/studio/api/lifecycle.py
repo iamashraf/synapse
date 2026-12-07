@@ -330,10 +330,10 @@ def lc_draft_test(call):
     call.authorize({"created_by": _draft_owner(call, d), "origin": "builtin" if _builtin(kind, name) else "admin"})
     if d is None:
         raise _none()
-    check, active = studio.validators.get(kind), studio.activeset()
-    if check is None:
+    active = studio.activeset()
+    issues = studio.check(kind, name, d.body, active)
+    if issues is None:
         raise ApiError(409, "state_conflict", refusal="invalid")  # fail closed: no validator
-    issues = list(check(d.body, active))
     store.set_validation(kind, name, d.rev, {"ok": not issues, "issues": [
         {"code": i.code, "path": i.path, "message": i.message} for i in issues]})
     out = {"ok": not issues, "issues": _issues(issues), "rev": d.rev}

@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiQuery, endpoints, isApiError, request, type Approval, type DecideBody } from '@/api';
+import { apiQuery, endpoints, isApiError, request, type Approval, type DecideBody, type RejectReason } from '@/api';
 import { useMe } from '@/auth';
 import {
-  Banner, Button, DroppedNote, EmptyState, ErrorState, ForbiddenState, Icon, PageHeader, Pill, SkeletonRows, UntrustedText, cx, formatDuration, useNow,
+  Banner, Button, DroppedNote, EmptyState, ErrorState, Field, ForbiddenState, Icon, PageHeader, Pill, RadioGroup, SkeletonRows, UntrustedText, cx, formatDuration, useNow,
 } from '@/ui';
 import { messages as m } from './messages';
 import { approvalsTestIds } from './testIds';
@@ -13,8 +13,13 @@ export const APPROVALS_POLL_MS = 2000;
 /** The server's lease is 30 s; the claim is renewed once less than this is left. */
 export const RENEW_BELOW_S = 10;
 const URGENT_BELOW_S = 15;
+/** synapse/interventions.py NOTE_MAX: the server refuses a longer note. */
+const NOTE_MAX = 200;
+const reasons = Object.keys(m.reasons) as RejectReason[];
 
 type Outcome = 'approve' | 'reject' | 'edit';
+/** What goes with the outcome: the card for an edit, the closed reason and an optional staff note for a reject. */
+interface Detail { readonly card?: string; readonly reason?: RejectReason; readonly note?: string }
 interface Notice { readonly tone: 'verified' | 'warning'; readonly text: string }
 
 const cardText = (card: Approval['card']) => (card === null ? m.noCard : m.card(m.kinds[card.kind], card.status));
@@ -26,13 +31,17 @@ interface CardProps {
   readonly decided: Outcome | undefined;
   readonly busy: boolean;
   readonly onClaim: () => void;
-  readonly onDecide: (outcome: Outcome, card?: string) => void;
+  readonly onDecide: (outcome: Outcome, detail?: Detail) => void;
 }
 
 function ApprovalCard({ approval: a, user, elapsed, decided, busy, onClaim, onDecide }: CardProps) {
-  const [editing, setEditing] = useState(false);
+  const [mode, setMode] = useState<'edit' | 'reject'>();
   const [pick, setPick] = useState<string>();
+  const [reason, setReason] = useState<RejectReason | null>(null);
+  const [note, setNote] = useState('');
   const radioName = useId();
+  const reasonLabel = useId();
+  const noteCount = useId();
   // Whole seconds, rounded up like the offer countdown: 0 only once the time has really run out.
   const left = Math.max(0, Math.ceil(a.deadlineIn - elapsed));
   const expired = left <= 0;
@@ -52,7 +61,7 @@ function ApprovalCard({ approval: a, user, elapsed, decided, busy, onClaim, onDe
   } else if (holder !== 'you') {
     const reason = expired ? m.expired : holder === 'other' ? m.heldBy(a.claimedBy ?? '') : undefined;
     actions = <Button icon="flag" loading={busy} {...(reason === undefined ? {} : { disabledReason: reason })} onClick={onClaim}>{m.claim}</Button>;
-  } else if (editing) {
+  } else if (mode === 'edit') {
     actions = (
       <div className="col">
         <fieldset className="appr-pick">
@@ -66,8 +75,25 @@ function ApprovalCard({ approval: a, user, elapsed, decided, busy, onClaim, onDe
         </fieldset>
         <div className="row wrap">
           <Button variant="primary" icon="check" loading={busy} {...(expired ? { disabledReason: m.expired } : pick === undefined ? { disabledReason: m.pickFirst } : {})}
-            onClick={() => { if (pick !== undefined) onDecide('edit', pick); }}>{m.approveWith}</Button>
-          <Button variant="quiet" onClick={() => { setEditing(false); setPick(undefined); }}>{m.keepCard}</Button>
+            onClick={() => { if (pick !== undefined) onDecide('edit', { card: pick }); }}>{m.approveWith}</Button>
+          <Button variant="quiet" onClick={() => { setMode(undefined); setPick(undefined); }}>{m.keepCard}</Button>
+        </div>
+      </div>
+    );
+  } else if (mode === 'reject') {
+    const trimmed = note.trim();
+    actions = (
+      <div className="col appr-reject">
+        <span className="sm appr-label" id={reasonLabel}>{m.reasonLegend}</span>
+        <RadioGroup labelledBy={reasonLabel} value={reason} options={reasons.map((r) => ({ value: r, label: m.reasons[r] }))} onChange={setReason} />
+        <Field label={m.noteLabel} hint={m.noteHint}>
+          {(c) => <textarea {...c} aria-describedby={`${c['aria-describedby'] ?? ''} ${noteCount}`.trim()} className="in appr-note" rows={2} value={note} maxLength={NOTE_MAX} autoComplete="off" onChange={(e) => { setNote(e.target.value); }} />}
+        </Field>
+        <span className="xs muted" id={noteCount}>{m.noteCount(trimmed.length, NOTE_MAX)}</span>
+        <div className="row wrap">
+          <Button variant="danger" icon="x" loading={busy} {...(expired ? { disabledReason: m.expired } : reason === null ? { disabledReason: m.reasonFirst } : {})}
+            onClick={() => { if (reason !== null) onDecide('reject', trimmed === '' ? { reason } : { reason, note: trimmed }); }}>{m.rejectWith}</Button>
+          <Button variant="quiet" onClick={() => { setMode(undefined); setReason(null); setNote(''); }}>{m.back}</Button>
         </div>
       </div>
     );
@@ -76,8 +102,8 @@ function ApprovalCard({ approval: a, user, elapsed, decided, busy, onClaim, onDe
     actions = (
       <div className="row wrap">
         <Button variant="primary" icon="check" loading={busy} {...blocked} onClick={() => { onDecide('approve'); }}>{m.approve}</Button>
-        <Button variant="danger" icon="x" {...(busy ? { loading: true } : blocked)} onClick={() => { onDecide('reject'); }}>{m.reject}</Button>
-        {canEdit && <Button variant="quiet" icon="card" onClick={() => { setEditing(true); }}>{m.changeCard}</Button>}
+        <Button variant="danger" icon="x" {...(busy ? { loading: true } : blocked)} onClick={() => { setMode('reject'); }}>{m.reject}</Button>
+        {canEdit && <Button variant="quiet" icon="card" onClick={() => { setMode('edit'); }}>{m.changeCard}</Button>}
       </div>
     );
   }
@@ -138,10 +164,13 @@ export default function ApprovalsScreen() {
     work().catch(failed).finally(() => { setBusy(undefined); void refresh(); });
   };
 
-  const onDecide = (a: Approval, outcome: Outcome, card?: string) => {
+  const onDecide = (a: Approval, outcome: Outcome, detail: Detail = {}) => {
     run(a, async () => {
       const version = versionOf(a);
-      const body: DecideBody = outcome === 'edit' ? { outcome, version, card: card ?? '' } : { outcome, version };
+      const { card = '', reason, note } = detail;
+      const body: DecideBody = outcome === 'edit' ? { outcome, version, card }
+        : outcome === 'reject' ? { outcome, version, ...(reason === undefined ? {} : { reason }), ...(note === undefined ? {} : { note }) }
+        : { outcome, version };
       await request(endpoints.approvalDecide, { params: { rid: a.id }, body });
       setDecided((before) => new Map(before).set(a.id, outcome));
       setNotice({ tone: 'verified', text: m.done[outcome] });
@@ -174,7 +203,7 @@ export default function ApprovalsScreen() {
             decided={decided.get(a.id)}
             busy={busy === a.id}
             onClaim={() => { run(a, () => claim(a)); }}
-            onDecide={(outcome, card) => { onDecide(a, outcome, card); }}
+            onDecide={(outcome, detail) => { onDecide(a, outcome, detail); }}
           />
         ))}
       </ul>

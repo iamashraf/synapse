@@ -164,8 +164,8 @@ def test_a_guardrail_policy_or_template_that_fails_its_check_drops_with_the_flow
     monkeypatch.setattr(B, "validate_policy_def", lambda p: ["bad"] if p.name == "p_two" else [])
     bodies = {"guardrail": dump(guardrail().model_copy(update={"name": "g_two"})),
               "policy": dump(policy().model_copy(update={"name": "p_two"})),
-              "template": {"name": "t_two", "title": "A block", "kind": "confirmed_action", "params": {  # a tool 4b never had
-                  "agent": "lost_card", "tool": "open_dispute", "entry_line": "GREETING", "max_turns": 50, "timeout_s": 600}}}
+              "template": {"name": "t_two", "title": "A block", "kind": "confirmed_action", "params": {  # a tool no catalogue has
+                  "agent": "lost_card", "tool": "close_account", "entry_line": "GREETING", "max_turns": 50, "timeout_s": 600}}}
     name = {"guardrail": "g_two", "policy": "p_two", "template": "t_two"}[kind]
     v = env.put(kind, name, bodies[kind])
     env.put("flow", "f_one", {"nodes": []}, locks=locks_for(v, f"{kind}:{name}"))

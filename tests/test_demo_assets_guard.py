@@ -54,6 +54,13 @@ def test_cap_table_is_sized_for_opus_64k():
     assert DEFAULT_CAP == 4_000_000
 
 
+LOCK = json.loads((ROOT / "demos" / "narration.lock.json").read_text())
+MP4 = "demos/x/x-demo.mp4"
+
+
+TAG = "narration-lock encode libopus 64k audio 48000 1"
+
+
 def test_media_check_wants_the_lock_codec_encode_tag_and_loudness():
     have = lambda tool: "/usr/bin/" + tool  # noqa: E731
     assert encode_tag(LOCK["encode"]) == TAG

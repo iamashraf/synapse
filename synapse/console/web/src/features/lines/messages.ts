@@ -41,7 +41,7 @@ export const messages = {
   done: (label: string, to: string) => ({ title: `${label} updated.`, body: `It now runs ${to}.` }),
   studioLines: {
     title: 'Studio lines',
-    intro: 'Lines the studio puts on a number for a studio flow. Each one is released through the studio gate: publish, gate, test, a second person\'s approval, then live.',
+    intro: 'Lines the studio puts on a number for a studio flow. Each one is released through the studio gate: publish, gate, test, then live with your password, and a second admin\'s approval when the risk table asks for one.',
     empty: 'No studio lines yet',
     columns: { name: 'Name', test: 'Test', live: 'Live' },
     open: (name: string) => `Open ${name} in Workflows`,
@@ -74,7 +74,7 @@ export const messages = {
         `${update ? 'This updates the draft of' : 'This saves a draft of'} studio line ${line}, running ${flow} ${version}. Nothing changes for callers until it passes the studio gate. Workflows opens next.`,
       confirm: 'Save as a draft',
       noFlows: 'No studio flow is live yet. Release one through the studio gate first.',
-      done: (line: string) => ({ title: `Draft saved for ${line}.`, body: 'Publish it, run the gate, test it and get a second approval in Workflows.' }),
+      done: (line: string) => ({ title: `Draft saved for ${line}.`, body: 'Publish it, run the gate, test it and promote it live in Workflows.' }),
       problem: {
         title: 'Not saved.',
         stale: 'Someone changed this studio line first. Close this and try again.',

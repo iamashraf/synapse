@@ -5,7 +5,7 @@ export const messages = {
   listLabel: 'Call flows',
   studio: {
     title: 'Built in the studio',
-    intro: 'Flows made with the studio assistant, by voice or chat, or in Workflows. They are released through the studio gate, never from this list: open one to publish, gate, test and approve it.',
+    intro: 'Flows made with the studio assistant, by voice or chat, or in Workflows. They are released through the studio gate, never from this list: open one to publish, gate, test and promote it.',
     empty: 'No studio flows yet',
     columns: { name: 'Name', test: 'Test', live: 'Live' },
     open: (name: string) => `Open ${name} in Workflows`,

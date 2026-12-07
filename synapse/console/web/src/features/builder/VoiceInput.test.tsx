@@ -164,6 +164,21 @@ describe('builder voice input', () => {
     expect(invalid && within(invalid).getByText('Not valid')).toBeTruthy();
   });
 
+  // a proposal is a whole body: a typed key the model left out comes back as a removal, which must not be saved unseen
+  it('leaves a proposal that removes typed flow content (state, set, when, a call step) for a click', async () => {
+    const seen: string[] = [];
+    setTransport((req) => { if (req.method === 'POST') seen.push(req.url.replace(/\?.*/, '')); return fixtureTransport(req); });
+    await start();
+    await speak('lower the turns but drop state');
+    await within(await log()).findByText('lower the turns but drop state');
+    await speak('next change');
+    await within(await log()).findByText('next change', {}, { timeout: 8000 });
+    expect(seen).toContain('/api/studio/chat/sessions/s1/proposals/p1/accept');
+    expect(seen).not.toContain('/api/studio/chat/sessions/s1/proposals/p5/accept');
+    const typed = screen.getAllByRole('article').find((a) => within(a).queryByText('card_kind_line') !== null);
+    expect(typed && within(typed).getByText('Waiting for you')).toBeTruthy();
+  }, 20000);
+
   it('offers undo on a saved change, as a normal chat turn', async () => {
     await start();
     await speak('add a step to check the balance');

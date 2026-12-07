@@ -35,6 +35,15 @@ export const fixtureNoValidatorProposal: Proposal = {
   issues: [{ code: 'no_validator', path: '', message: 'no validator for this kind' }],
 };
 
+/** A whole-body proposal that left out a schema-2 flow's typed state: the differ shows it as a removal. */
+export const fixtureDropsStateProposal: Proposal = {
+  id: 'p5', kind: 'flow', name: 'card_kind_line', base_rev: 2, risk: 'R0', class: 'R0', risk_raising: false, status: 'staged', issues: [],
+  diff: { changes: [
+    { id: 'c0', path: ['state'], op: 'remove', before: { tries: { type: 'int', default: 0, reducer: 'add' } }, after: null },
+    { id: 'c1', path: ['steps', 'help', 'max_turns'], op: 'replace', before: 200, after: 50 },
+  ] },
+};
+
 export type AssistantMode = 'ok' | 'down' | 'unconfigured' | 'forbidden';
 let mode: AssistantMode = 'ok';
 let session: { id: string; status: string; turns: number; tokens: number } | null = null;
@@ -130,6 +139,7 @@ export const assistantFixture = {
     if (refused === null && !proposals.some((p) => p.status === 'staged')) proposals = [...proposals, { ...fixtureProposal, id: proposals.some((p) => p.id === 'p1') ? `p1-${String(proposals.length)}` : 'p1' }];
     if (/invalid/i.test(text) && !proposals.some((p) => p.id === 'p2')) proposals = [...proposals, { ...fixtureInvalidProposal }];
     if (/validator/i.test(text) && !proposals.some((p) => p.id === 'p3')) proposals = [...proposals, { ...fixtureNoValidatorProposal }];
+    if (/drop state/i.test(text) && !proposals.some((p) => p.id === 'p5')) proposals = [...proposals, { ...fixtureDropsStateProposal }];
     if (/two drafts/i.test(text)) proposals = [...proposals, { ...fixtureProposal, id: 'p4', name: 'branch-hours' }];
     session = { ...session, turns: session.turns + 1 };
     return ok({ message_id: id }, 202);

@@ -2,6 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import type { Proposal } from '@/api';
 import { isDown, isUnconfigured, useAutoSave, type useMessages, type useProposals } from './queries';
 
+const typedStep = (before: unknown): boolean =>
+  typeof before === 'object' && before !== null && ((before as { type?: unknown }).type === 'call' || 'set' in before || 'when' in before);
+
+/** True when a flow proposal removes or rewrites schema-2 content: the schema, state, a step's set or when, or a call step.
+ * A proposal is a whole body, so a typed key the model left out arrives as a removal; it waits for a click, never saved unseen. */
+export const dropsTyped = (p: Proposal): boolean => p.kind === 'flow' && p.diff.changes.some((c) => {
+  if (c.op === 'add' || c.path === undefined) return false;
+  const [top, , field] = c.path.split('.');
+  return top === 'schema' || top === 'state' || (top === 'steps' && (field === 'set' || field === 'when' || (field === undefined && typedStep(c.before))));
+});
+
 /**
  * Voice mode: a valid proposal that shows up while voice is on is saved into the draft, one at a time, through the same accept
  * route as the button. A failed save is skipped (it waits for a click), so the spoken queue never freezes on it.
@@ -25,7 +36,7 @@ export function useVoiceAutoSave(
     setVoice(on);
     if (on) setSkip(new Set(proposals.data?.items.map((p) => p.id)));
   };
-  const candidates = voice ? (proposals.data?.items ?? []).filter((p) => (filter?.(p) ?? true) && p.status === 'staged' && p.issues.length === 0 && !skip.has(p.id)) : [];
+  const candidates = voice ? (proposals.data?.items ?? []).filter((p) => (filter?.(p) ?? true) && p.status === 'staged' && p.issues.length === 0 && !dropsTyped(p) && !skip.has(p.id)) : [];
   // only the newest proposal for one draft is saved; an older one would land on the same revision and lose the race
   const toSave = candidates.filter((p, i) => !candidates.slice(i + 1).some((q) => q.kind === p.kind && q.name === p.name));
   // Spoken text waits until the proposals were read after the latest turn and every save is done: the next turn builds on the saved draft.

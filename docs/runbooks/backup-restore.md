@@ -9,12 +9,12 @@ scripts/backup.sh                      # all stores, into results/backups/<UTC s
 BACKUP_LANGFUSE=1 scripts/backup.sh    # also pg_dump Langfuse (shared with sibling project: tell them first)
 ```
 
-It prints one line per store (`ok`, `missing`, `failed` or `absent` for a demo-only volume) and exits 1 if any store failed or an audit chain is `broken` or `missing` (the backup is still kept). A second run while one is going exits 3. After a crash, remove `results/backups/.lock` once no run is going.
+It prints one line per store (`ok`, `missing`, `failed` or `absent` for a demo-only volume) and exits 1 if any store failed or an audit chain is `broken`, `missing` or `no_keys` (the backup is still kept). A second run while one is going exits 3. After a crash, remove `results/backups/.lock` once no run is going.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `BACKUP_ROOT` | `results/backups` | where backups go (0700) |
-| `BACKUP_KEEP` | `7` | good backups kept, plus any failed run newer than them; erased data stays in these until they are pruned |
+| `BACKUP_KEEP` | `7` | good backups kept, plus at most as many failed runs newer than the oldest of them; erased data stays in these until they are pruned |
 | `BACKUP_LANGFUSE` | `0` | `1` adds `langfuse/postgres.dump` |
 | `APP_IMAGE` | `localhost/synapse-app:latest` | the image the throwaway snapshot containers run |
 

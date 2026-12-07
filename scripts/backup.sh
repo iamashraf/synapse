@@ -64,20 +64,21 @@ done <<EOF
 $STORES
 EOF
 
-# the chain copies are verified with the keys read in place; the manifest records ok, set_aside, broken, no_keys or missing
-# (decision 0120); broken or missing fails the run, and the backup is still kept. Fields: key name, log dir in the backup, chain that must be there (- for any). call-state writes callstate/,
+# the chain copies are verified with the keys read in place; the manifest records ok, set_aside, unused, broken, no_keys or missing
+# (decision 0120); broken, no_keys or missing fails the run, and the backup is still kept. Fields: key name, log dir in the backup, chain that must be there (- for any). call-state writes callstate/,
 # the studio the volume root, each tools worker chain/w-<pid>-<hex> (demo only: an absent volume is not listed)
 audit=""
 while read -r c dir expect; do
   if [ "$c" = tools ] && [ ! -d "$WORK/tools-audit" ]; then continue; fi
   if [ "$expect" = - ]; then expect=; fi
-  if [ ! -d "$WORK/$dir" ]; then r=missing
+  if [ "$c" = tools ] && [ -z "$(find "$WORK/tools-audit" -type f)" ]; then r=unused  # never written
+  elif [ ! -d "$WORK/$dir" ]; then r=missing
   elif [ ! -d "$SECRETS_DIR/audit/$c" ]; then r=no_keys
   else
     set +e; "$PY" "$ROOT/scripts/audit_verify.py" verify --log-dir "$WORK/$dir" ${expect:+--expect "$expect"} --key-dir "$SECRETS_DIR/audit/$c" </dev/null >/dev/null 2>&1; v=$?; set -e
     case "$v" in 0) r=ok ;; 2) r=set_aside ;; *) r=broken ;; esac
   fi
-  case "$r" in broken | missing) rc=1 ;; esac
+  case "$r" in broken | no_keys | missing) rc=1 ;; esac
   audit="$audit${audit:+,}\"$c\":\"$r\""; echo "audit $c $r"
 done <<EOF
 callstate callstate-audit callstate
@@ -110,12 +111,16 @@ chmod 600 "$WORK/manifest.json"
 mv "$WORK" "$BR/$TS"
 echo "backup $status: $BR/$TS"
 
-# keep the newest BACKUP_KEEP good backups and any failed one newer than the oldest of them; delete the rest and every
-# .partial left by a crashed run. Each deleted one held erased text until now (decision 0120). Failed runs never push out good ones.
+# keep the newest BACKUP_KEEP good backups and at most BACKUP_KEEP failed ones newer than the oldest of those; delete the rest
+# and every .partial left by a crashed run. Each deleted one held erased text until now (decision 0120). Good and failed are
+# counted apart, so failed runs never push out good ones.
 n=0
+f=0
 ls -1 "$BR" | grep -E '^[0-9]{8}-[0-9]{6}$' | sort -r | while read -r d; do
   if [ "$n" -ge "$KEEP" ]; then rm -rf "${BR:?}/$d"; echo "pruned $d"; continue; fi
-  if grep -q '"status":"ok"' "$BR/$d/manifest.json" 2>/dev/null; then n=$((n + 1)); fi  # an if: a false && would end set -e here
+  if grep -q '"status":"ok"' "$BR/$d/manifest.json" 2>/dev/null; then n=$((n + 1))  # an if: a false && would end set -e here
+  elif [ "$f" -ge "$KEEP" ]; then rm -rf "${BR:?}/$d"; echo "pruned $d"
+  else f=$((f + 1)); fi
 done
 ls -1 "$BR" | grep -E '^[0-9]{8}-[0-9]{6}[.]partial$' | while read -r d; do rm -rf "${BR:?}/$d"; echo "pruned $d"; done
 exit "$rc"

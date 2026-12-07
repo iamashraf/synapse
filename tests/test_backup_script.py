@@ -66,6 +66,9 @@ esac
 exit 99
 ''')
     fake.chmod(0o755)
+    for name, log in (("callstate", "synapse_callstate-audit/callstate"), ("studio", "synapse_studio-audit")):
+        if (vols / log.split("/")[0]).is_dir():
+            chain(root, name, vols / log)
     env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "PYTHON": sys.executable, "BACKUP_ROOT": str(tmp_path / "backups")}
     return root, env
 
@@ -225,13 +228,10 @@ def test_a_persisted_postgres_store_is_dumped_without_being_asked(tmp_path):
 
 def test_a_broken_audit_chain_is_recorded(tmp_path):
     root, env = repo(tmp_path)
-    keys = root / ".secrets" / "audit" / "callstate"
-    subprocess.run([sys.executable, str(root / "scripts" / "audit_verify.py"), "keygen", "--key-dir", str(keys)], check=True,
-                   capture_output=True, timeout=30)
     (tmp_path / "volumes" / "synapse_callstate-audit" / "audit-000001.jsonl").write_text('{"not": "a chain row"}\n')
     r = run(root, env)
     m = json.loads((only(tmp_path) / "manifest.json").read_text())
-    assert m["audit"] == {"callstate": "broken", "studio": "no_keys"}, r.stdout
+    assert m["audit"] == {"callstate": "broken", "studio": "ok"}, r.stdout
 
 
 def chain(root: Path, name: str, log_dir: Path):
@@ -253,9 +253,8 @@ def services(root, vols):
     the studio at the volume root, each tools worker under chain/w-<pid>-<hex>."""
     env = {"AUDIT_DIR": str(vols / "synapse_callstate-audit")}
     own_audit_dir(env)
-    chain(root, "callstate", Path(env["AUDIT_DIR"]))
+    assert (Path(env["AUDIT_DIR"]) / "chain.head").is_file()  # repo() wrote it where the service does
     chain(root, "callstate", vols / "synapse_callstate-audit" / "demo-admin")
-    chain(root, "studio", vols / "synapse_studio-audit")
     chain(root, "tools", vols / "synapse_tools-audit" / "chain" / "w-1-ab")
 
 
@@ -278,8 +277,7 @@ def test_a_tampered_chain_is_found_where_its_service_writes_it(tmp_path, where, 
     assert audit_of(tmp_path, root, env) == {**clean, name: "broken"}
 
 
-@pytest.mark.parametrize("gone,name", [("synapse_callstate-audit/callstate", "callstate"), ("synapse_studio-audit", "studio"),
-                                       ("synapse_tools-audit/chain/w-1-ab", "tools")])
+@pytest.mark.parametrize("gone,name", [("synapse_callstate-audit/callstate", "callstate"), ("synapse_studio-audit", "studio")])
 def test_an_expected_chain_with_no_rows_is_not_ok(tmp_path, gone, name):
     root, env = repo(tmp_path, {**VOLUMES, "synapse_tools-audit": None})
     services(root, tmp_path / "volumes")
@@ -306,9 +304,35 @@ def test_a_bad_audit_chain_fails_the_run_and_keeps_the_backup(tmp_path, break_it
     assert (b / "studio" / "studio.db").is_file() and (b / "callstate-audit").is_dir()
 
 
-def test_a_tools_volume_without_its_chain_fails_the_run(tmp_path):
+@pytest.mark.parametrize("content,want,rc", [((), "unused", 0), (("chain/w-1-ab/",), "unused", 0),
+                                             (("tools-audit.jsonl",), "missing", 1), (("chain/stray",), "broken", 1)])
+def test_a_tools_volume_is_unused_only_while_it_holds_no_file(tmp_path, content, want, rc):
     root, env = repo(tmp_path, {**VOLUMES, "synapse_tools-audit": None})
-    services(root, tmp_path / "volumes")
-    shutil.rmtree(tmp_path / "volumes" / "synapse_tools-audit" / "chain")
+    keygen(root / ".secrets" / "audit" / "tools")
+    for c in content:
+        p = tmp_path / "volumes" / "synapse_tools-audit" / c
+        (p if c.endswith("/") else p.parent).mkdir(parents=True, exist_ok=True)
+        if not c.endswith("/"):
+            p.write_text("{}\n")
     r = run(root, env)
-    assert r.returncode == 1 and json.loads((only(tmp_path) / "manifest.json").read_text())["audit"]["tools"] == "missing", r.stdout
+    assert r.returncode == rc and json.loads((only(tmp_path) / "manifest.json").read_text())["audit"]["tools"] == want, r.stdout
+
+
+def test_a_chain_with_no_key_folder_fails_the_run(tmp_path):
+    root, env = repo(tmp_path)
+    shutil.rmtree(root / ".secrets" / "audit" / "studio")
+    r = run(root, env)
+    m = json.loads((only(tmp_path) / "manifest.json").read_text())
+    assert r.returncode == 1 and m["status"] == "failed" and m["audit"]["studio"] == "no_keys", r.stdout
+
+
+def test_failed_backups_are_capped_and_the_newest_good_one_stays(tmp_path):
+    root, env = repo(tmp_path)
+    br = tmp_path / "backups"
+    for day, status in enumerate(("ok", "failed", "failed", "failed"), 1):
+        (br / f"2025010{day}-000000").mkdir(parents=True)
+        (br / f"2025010{day}-000000" / "manifest.json").write_text(f'{{"status":"{status}"}}')
+    shutil.rmtree(root / ".secrets" / "audit" / "studio")  # this run fails too
+    assert run(root, env, BACKUP_KEEP="2").returncode == 1
+    old = sorted(p.name for p in br.iterdir())[:-1]
+    assert old == ["20250101-000000", "20250104-000000"]

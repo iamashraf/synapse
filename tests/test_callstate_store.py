@@ -74,6 +74,28 @@ def status(app, card):
     return app.state.bank.execute("SELECT status FROM cards WHERE card_id=?", (card,)).fetchone()[0]
 
 
+def test_delta_rows_have_their_own_cap_and_never_crowd_other_history(tmp_path, monkeypatch):
+    """call.delta rows (about 3 per graph move) are trimmed against DELTA_CAP only; every other kind keeps EVENT_CAP rows
+    of its own, and the feed's gap check ignores the deltas."""
+    from synapse.callstate import store as store_mod
+    monkeypatch.setattr(store_mod, "EVENT_CAP", 5)
+    monkeypatch.setattr(store_mod, "DELTA_CAP", 3)
+    s = Store(str(tmp_path / "state.db"))
+
+    def row(kind, i):
+        return {"call_id": "c1", "trace_id": None, "at": "2026-12-06T00:00:00Z", "kind": kind, "data": {"i": i}}
+    with s.tx():
+        s.add_events([row("call.step", i) for i in range(5)])
+        s.add_events([row("call.delta", i) for i in range(50)])
+    kinds = [k for (k,) in s.conn.execute("SELECT kind FROM call_events ORDER BY seq").fetchall()]
+    assert kinds.count("call.step") == 5 and kinds.count("call.delta") == 3
+    items, _, gap = s.events_after(1)  # the first step row was never trimmed: no gap, though older deltas are gone
+    assert [i["data"]["i"] for i in items] == [1, 2, 3, 4] and gap is False
+    with s.tx():
+        s.add_events([row("call.step", 5), row("call.step", 6)])  # trims steps 0 and 1: a cursor at seq 1 missed step 1
+    assert s.events_after(1)[2] is True and [i["data"]["i"] for i in s.events_after(0)[0]] == [2, 3, 4, 5, 6]
+
+
 def test_restart_keeps_calls(tmp_path):
     a = make_app(tmp_path); call = mk(a); verify(a, call)
     b = make_app(tmp_path)

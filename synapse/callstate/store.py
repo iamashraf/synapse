@@ -67,7 +67,8 @@ EVENT_KEYS = {"call_id", "trace_id", "at", "kind", "data"}
 # SQLite's json_extract keeps the JSON type, the Postgres one (PG_FUNCTIONS) returns text
 REPLACES = {k: f"DELETE FROM call_events WHERE call_id=? AND kind=? AND CAST(json_extract(data, '$.{k}') AS TEXT)=CAST(? AS TEXT)"
             for k in ("seq", "who", "name")}
-EVENT_CAP = 20000  # newest rows kept
+EVENT_CAP = 20000  # newest rows kept, every kind but call.delta
+DELTA_CAP = 60000  # newest call.delta rows kept: about 3 per graph move, so they get their own cap and never trim other history
 # calls columns added after the first release; on Postgres ADD COLUMN IF NOT EXISTS, so the same list builds a new table there
 ADDED_CALL_COLUMNS = (("caller_sid", "TEXT"), ("flow", "TEXT"), ("transcript", "TEXT NOT NULL DEFAULT '[]'"), ("trace_id", "TEXT"),
                       ("ended_reason", "TEXT"), ("ended_at", "REAL"), ("client", "TEXT"),
@@ -231,6 +232,9 @@ class Store:
         self.conn.execute(CHAT_INBOUND)
         self.conn.execute("CREATE INDEX IF NOT EXISTS chat_inbound_call ON chat_inbound(call_id, id)")
         self.conn.execute("CREATE INDEX IF NOT EXISTS call_events_call ON call_events(call_id, kind)")  # replaces and live rows read by call
+        # the two trims of add_events each find their cap's boundary row without walking the other kind's rows
+        self.conn.execute("CREATE INDEX IF NOT EXISTS call_events_delta ON call_events(seq) WHERE kind = 'call.delta'")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS call_events_rest ON call_events(seq) WHERE kind != 'call.delta'")
         self.conn.execute("CREATE INDEX IF NOT EXISTS chat_inbound_ts ON chat_inbound(ts)")  # the retention purge reads by age
         # an existing customer id a call typed and missed (or met locked): the separation of duties binds the call's person to it.
         # An unknown id is never stored; nothing but that guard reads it. It goes with its call, the customer's forget and retention
@@ -321,8 +325,10 @@ class Store:
                     self.conn.execute(REPLACES[key], (r["call_id"], r["kind"], r["data"][key]))
                 seqs.append(self.conn.execute("INSERT INTO call_events(call_id, trace_id, at, kind, data) VALUES(?,?,?,?,?) RETURNING seq",
                                               (r["call_id"], r["trace_id"], r["at"], r["kind"], json.dumps(r["data"]))).fetchone()[0])
-            self.conn.execute("DELETE FROM call_events WHERE seq <= "
-                              "(SELECT seq FROM call_events ORDER BY seq DESC LIMIT 1 OFFSET ?)", (EVENT_CAP,))
+            self.conn.execute("DELETE FROM call_events WHERE kind != 'call.delta' AND seq <= (SELECT seq FROM call_events "
+                              "WHERE kind != 'call.delta' ORDER BY seq DESC LIMIT 1 OFFSET ?)", (EVENT_CAP,))
+            self.conn.execute("DELETE FROM call_events WHERE kind = 'call.delta' AND seq <= (SELECT seq FROM call_events "
+                              "WHERE kind = 'call.delta' ORDER BY seq DESC LIMIT 1 OFFSET ?)", (DELTA_CAP,))
             self.wake_events({r["call_id"] for r in rows})
         if self.conn.in_transaction:
             write()
@@ -351,7 +357,7 @@ class Store:
         # the graph engine's per-node rows are read through Explain (graphexec.timeline), never by the staff feed's readers
         rows = self.conn.execute("SELECT seq, call_id, trace_id, at, kind, data FROM call_events WHERE seq > ? AND kind != 'call.delta' "
                                  "ORDER BY seq LIMIT ?", (seq, limit)).fetchall()
-        oldest = self.conn.execute("SELECT MIN(seq) FROM call_events").fetchone()[0]
+        oldest = self.conn.execute("SELECT MIN(seq) FROM call_events WHERE kind != 'call.delta'").fetchone()[0]  # deltas have their own cap
         gap = seq > 0 and oldest is not None and seq < oldest - 1
         items = [{"seq": a, "call_id": b, "trace_id": c, "at": d, "kind": e, "data": json.loads(f)}
                  for a, b, c, d, e, f in rows]

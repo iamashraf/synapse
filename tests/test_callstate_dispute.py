@@ -216,3 +216,33 @@ def test_forget_me_erases_the_callers_disputes_and_their_words(app_c):
     assert c.post(f"/calls/{cid}/forget/confirm", json={"scope": "everything"}, headers=w(call)).status_code == 200
     assert c.post(f"/calls/{cid}/forget", headers=w(call)).json() == {"done": True}
     assert disputes(app) == []
+
+
+def test_on_the_graph_engine_a_dispute_waits_for_a_person_who_approves_with_a_note(app_c, monkeypatch):
+    """Postgres and FLOW_EXEC=graph: the same dispute line runs through its compiled graph; the review rule holds the yes,
+    the person approves with a note (kept masked on the staff side, never relayed), then one dispute opens."""
+    if os.environ.get("STORE_BACKEND") != "postgres":
+        pytest.skip("the graph engine runs on Postgres only")
+    pytest.importorskip("langgraph.checkpoint.postgres")
+    from synapse.callstate import graphexec, hitl
+    monkeypatch.setenv("FLOW_EXEC", "graph")
+    app, c = app_c(RULES)
+    call = at_help(app, c)
+    assert app.state.calls[call["call_id"]]["flow"]["exec"] == "graph"
+    listed(app, c, call)
+    rid = act(c, call, "request_dispute", reason="not mine").json()["review"]["id"]
+    assert refused(act(c, call, "confirm_dispute"), "review pending")
+    con = peer_client(app, "console")
+    con.headers.update({**H, "X-Staff-User": "ann", "X-Staff-Role": "agent"})
+    [a] = con.get("/staff/approvals").json()["approvals"]
+    a = con.post(f"/staff/approvals/{rid}/claim", json={"version": a["version"]}).json()
+    note = "checked with the merchant, card 4111111111111111"
+    assert con.post(f"/staff/approvals/{rid}/decide", json={"outcome": "approve", "version": a["version"], "note": note}).json()["state"] == "approved"
+    got = c.get(f"/calls/{call['call_id']}/review", params={"id": rid}, headers=w(call)).json()
+    assert "note" not in json.dumps(got) and "merchant" not in json.dumps(got)  # the worker never gets the note
+    assert act(c, call, "confirm_dispute").status_code == 200
+    assert act(c, call, "open_dispute").status_code == 200 and len(disputes(app)) == 1
+    [fb] = hitl.feedback(app.state.bank, call["call_id"])
+    assert (fb["tool"], fb["outcome"]) == ("open_dispute", "approved") and "merchant" in fb["note"] and "4111111111111111" not in fb["note"]
+    nodes = [t["node"] for t in graphexec.timeline(app.state.store.conn, call["call_id"])]
+    assert "dispute_confirm__enter" in nodes and nodes.count("help__enter") >= 2  # through the graph, to the confirm and back

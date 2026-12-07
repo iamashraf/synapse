@@ -31,4 +31,4 @@ You finish a call flow in the editor, publish it, point a phone number at it and
 
 ## Reset
 
-After [ai-agent-handles-a-call](../ai-agent-handles-a-call/GUIDE.md), set "Lost or stolen card" back to the flow and version you noted. The flow versions stay.
+After all four demos ([run order](../demo.md#run-order)), set "Lost or stolen card" back to the flow and version you noted. The flow versions stay.

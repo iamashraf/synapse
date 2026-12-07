@@ -91,7 +91,7 @@ The spec writes the blockers to `<case dir>/blockers.json` and never narrates th
 
 1. Run `build-a-graph-flow` and `ai-agent-handles-a-call` first ([run order](../demo.md#run-order)).
 2. Run this demo. It prints how to put "Lost or stolen card" back.
-3. After `explain-and-operate`, put the number back, erase C2001 and reseed.
+3. After `explain-and-operate`, do steps 5 and 6 of the [run order](../demo.md#run-order).
 
 ## State it changes and cleanup
 

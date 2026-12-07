@@ -82,7 +82,7 @@ None. No call is made.
 1. Run demos 1 to 3 ([run order](../demo.md#run-order)). This one reads call 1 of `ai-agent-handles-a-call`.
 2. Run `scripts/backup.sh`.
 3. Run this demo.
-4. Put "Lost or stolen card" back and reseed.
+4. Do steps 5 and 6 of the [run order](../demo.md#run-order).
 
 ## State it changes and cleanup
 

@@ -102,7 +102,7 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
   };
   try {
     // ---- seat 1: the customer drives all of call 1
-    cust = await kase.open('customer', { initScript: MIXER_INIT + COVER + RELABEL + BLUR_CODE });
+    cust = await kase.open('customer', { initScript: MIXER_INIT + RELABEL + BLUR_CODE });
     const page = cust.page;
     page.setDefaultTimeout(30000);
     await page.goto(CALLER);
@@ -280,7 +280,7 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
     });
 
     // ---- seat 3: the second chat
-    const c2 = await kase.open('customer2', { initScript: COVER + BLUR_CODE });
+    const c2 = await kase.open('customer2', { initScript: BLUR_CODE });
     const p2 = c2.page;
     p2.setDefaultTimeout(30000);
     await p2.goto(CALLER);

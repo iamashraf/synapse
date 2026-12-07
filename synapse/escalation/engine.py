@@ -718,7 +718,7 @@ class EscalationEngine:
                 return self.store.add_directive(e.call_id, eid, "person_say", self.clock(), text, author=user)
 
     def purge_text(self, older_than) -> int:
-        with self.lock:
+        with self.lock, self.store.tx():
             return self.store.purge_directive_text(older_than)
 
     def facts(self, call_id) -> Facts:

@@ -451,6 +451,16 @@ def test_ticker_survives_a_tick_exception_and_stops(w, caplog):
     assert "RuntimeError" in caplog.text and "4111" not in caplog.text
 
 
+def test_startup_and_the_first_purge_write_only_inside_a_transaction(w, caplog):
+    """Postgres only can fail: the guard logs (and in strict mode raises) on a bare write; the ticker would swallow the raise."""
+    from synapse.callstate.pgconn import PgConn
+    caplog.set_level("INFO")
+    before = PgConn.bare_writes
+    with TestClient(w.app, base_url=ORIGIN):
+        assert _wait(lambda: "chat text purge blanked" in caplog.text or "escalation tick failed" in caplog.text)
+    assert PgConn.bare_writes == before and "outside a transaction" not in caplog.text
+
+
 def test_app_starts_the_ticker_at_startup_and_stops_it_at_shutdown(w):
     assert not hasattr(w.app.state, "stop_ticker")
     with TestClient(w.app, base_url=ORIGIN):

@@ -176,10 +176,10 @@ def test_voice_below_the_floor_a_search_that_finds_passages_is_checked_as_usual(
 
 
 def test_the_search_uses_the_agents_domain_tags_as_the_worker_does():
-    from synapse.workers.knowledge import PRODUCTS_LOANS_TAGS
+    import seeded
     s = FakeSearch({})
     answer_question(fake_client([]), Q("a030", "basic", "what is the two year mortgage rate", ("mortgage-fixed-rate",)), s, TODAY)
-    assert s.tags == PRODUCTS_LOANS_TAGS
+    assert s.tags == tuple(seeded.activeset().agents["products_loans"][1].knowledge_tags)
     answer_question(fake_client([]), Q_FOOTBALL, s, TODAY)
     assert s.tags == ()
 

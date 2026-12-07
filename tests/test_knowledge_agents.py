@@ -3,6 +3,7 @@
 A text-only session with the real call-state app, a scripted model and a scripted knowledge service (a mock transport
 under the real KnowledgeClient, so the request body, headers and failure mapping are the real ones)."""
 import asyncio
+import dataclasses
 import functools
 import hmac
 import json
@@ -25,11 +26,19 @@ from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
 from synapse.knowledge.quote import format_passages
 from synapse.workers import knowledge
+from synapse.workers.defined_agent import DefinedAgent
 from synapse.workers.base import INSTRUCTIONS_ID
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.knowledge import KnowledgeClient, KnowledgeUnavailable, ProductsLoans
+from synapse.workers.knowledge import KnowledgeClient, KnowledgeUnavailable
 from synapse.workers.lines import (ACK_LINE, ADVICE_DISCLOSURE, CONTINUE, ESCALATION_FAILED, ESCALATION_NOTED, HUMAN_OFFER,
                                    KNOWLEDGE_DOWN, REGULATED_OFFER, UNAVAILABLE, ESCALATION, knowledge_refusal)
+
+ProductsLoans = load_agent("products_loans")
+
+
+def tagged(*tags):
+    return lambda **kw: DefinedAgent(dataclasses.replace(ProductsLoans.args[0], tags=tags), **kw)
+
 
 NOT_IN_CONTEXT = {"status": "not_in_context", "gate_score": 0.1, "passages": []}
 SWIFT_P = psg("fees-international-payments#2", text="A SWIFT payment costs £15.", document="International payment fees")
@@ -475,7 +484,7 @@ def test_record_carries_low_confidence_and_the_agents_search_tags(tmp_path):
     h.close()
     cited, refused = h.knowledge.records[:2]
     assert cited["low_confidence"] is True and refused["low_confidence"] is False
-    assert refused["status"] == "refused_in_code" and refused["tags"] == [] and refused["searched_tags"] == list(ProductsLoans.tags)
+    assert refused["status"] == "refused_in_code" and refused["tags"] == [] and refused["searched_tags"] == list(ProductsLoans.args[0].tags)
 
 
 def test_failed_check_is_recorded(tmp_path):
@@ -1033,9 +1042,7 @@ def test_the_search_filler_is_spoken_on_voice_and_never_in_chat(tmp_path, monkey
 
 
 def test_a_specialist_with_a_tag_sends_it_on_every_search_and_one_without_sends_none(tmp_path):
-    class Cards(ProductsLoans):
-        tags = ("cards",)
-    for start, want in ((Cards, ["cards"]), (ProductsLoans, ["accounts", "lending", "mortgages", "savings", "cards"]), (load_agent("general_help"), None)):
+    for start, want in ((tagged("cards"), ["cards"]), (ProductsLoans, ["accounts", "lending", "mortgages", "savings", "cards"]), (load_agent("general_help"), None)):
         h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[call(Q, "search_knowledge", query=Q), say(tool_out(SWIFT_P), "A SWIFT payment costs £15 [1].")], start=start)
         knowledge.PLACEMENT, was = "llm_node", knowledge.PLACEMENT
         try:
@@ -1047,10 +1054,8 @@ def test_a_specialist_with_a_tag_sends_it_on_every_search_and_one_without_sends_
 
 
 def test_an_unknown_tag_on_a_specialist_is_refused_at_construction():
-    class Bad(ProductsLoans):
-        tags = ("cards", "products_loans")
     with pytest.raises(ValueError, match="unknown tag"):
-        Bad()
+        tagged("cards", "products_loans")()
 
 
 
@@ -1295,12 +1300,3 @@ def test_a_follow_up_that_finds_passages_alone_is_searched_once(tmp_path):
                                                                      say(Q2, "Card use abroad costs 2.75% [2].")])
     h.run(Q); h.run(Q2)
     assert [c for c, _ in h.knowledge.calls] == [Q, Q2]
-
-
-def test_products_loans_v002_explains_eligibility_and_transfers_only_on_a_yes():
-    from synapse.prompts.registry import system_prompt
-    old, new = system_prompt("products_loans", "v001").text, system_prompt("products_loans", "v002").text
-    assert "anything outside your role, call transfer." in old  # what sent eligibility questions to transfer
-    assert "explain who can apply from the passages" in new and "Eligibility questions are part of your role" in new
-    assert "call transfer only after they say yes" in new and "anything outside your role, call transfer" not in new
-    assert "say whether this caller will be approved or is eligible" in new

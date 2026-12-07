@@ -19,7 +19,6 @@ from synapse.workers.base import resolve
 from synapse.workers.common import CallStateClient
 from synapse.workers.front_door import FrontDoor
 from synapse.studio.load_agent import load_agent
-from synapse.workers.knowledge import ProductsLoans
 from synapse.workers.lost_card import LostCard
 from seeded import CATALOGUE
 
@@ -83,7 +82,7 @@ def test_every_edge_of_the_flow_has_a_witness_path():
 
 
 
-AGENT_CLASSES |= {"products_loans": ProductsLoans, "general_help": load_agent("general_help")}
+AGENT_CLASSES |= {"products_loans": load_agent("products_loans"), "general_help": load_agent("general_help")}
 
 
 def tool_names(cls) -> set[str]:
@@ -101,7 +100,7 @@ def test_catalogue_tools_equal_agent_tools():
 def test_handoffs_equal_specialist_registry():
     doc = store.read("main_line", "v004", FLOWS)
     front = next(s for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == specialists.FRONT_DOOR)
-    assert {e.removeprefix("handoff_") for e in front.on if e.startswith("handoff_")} == specialists.names() | {"general_help"}  # a seed definition
+    assert {e.removeprefix("handoff_") for e in front.on if e.startswith("handoff_")} == specialists.names() | {"products_loans", "general_help"}  # seed definitions
     for name in specialists.names():
         step = next(s for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == name)
         assert f"handoff_{specialists.FRONT_DOOR}" in step.on

@@ -34,7 +34,7 @@ from synapse.tracing import AGENT_HEADER
 from synapse.workers import lines, pace
 from synapse.workers.escalation_lines import escalation_line
 from synapse.workers.human import speak_answer
-from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
+from synapse.workers.base import CallDeps, timed_tool
 from synapse.workers.closing import can_close, close, say_goodbye
 from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers, audit_rows, record_dropped
 from synapse.workers.output import MaskCheck
@@ -714,17 +714,3 @@ class Grounding:
             audited("success", "tool_ok")
         # the caller's words decide whether a past edition is shown, never the model's query
         return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, date.today()))
-
-
-class KnowledgeAgent(SynapseAgent):
-    tags: tuple[str, ...] = ()   # knowledge domain tags: searches look only inside them; empty searches everything
-    GRANTED = ("search_knowledge",)
-
-
-PRODUCTS_LOANS_TAGS = ("accounts", "lending", "mortgages", "savings", "cards")
-
-
-class ProductsLoans(KnowledgeAgent):
-    label = "products_loans"
-    tags = PRODUCTS_LOANS_TAGS
-

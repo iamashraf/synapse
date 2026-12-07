@@ -17,6 +17,7 @@ from voice_session import Speech
 from voiceprint_fakes import FakeEmbedder, unit
 
 from livekit import rtc
+from synapse.studio.load_agent import load_agent
 from synapse import specialists
 from synapse.demo_secrets import DEMO_DOBS, dob_patterns, scan
 from synapse.workers import lines
@@ -430,6 +431,7 @@ def test_hints_for_an_agent_without_verify_caller_never_name_it():
 
 
 def test_verify_first_level_comes_from_the_target_tier():
+    load_agent("products_loans")
     assert 'level "strong"' in lines.verify_first("lost_card")
     assert 'level "voice"' in lines.verify_first("products_loans")
 

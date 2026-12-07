@@ -3,13 +3,13 @@ import re
 
 import pytest
 
+import seeded
 from synapse import tiers
 from synapse.flow.catalogue import DEFAULT
 from synapse.policy.rules import ACTIONS
 from synapse.studio import catalogue as cat
 from synapse.studio.blocks import common
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.knowledge import KnowledgeAgent
 from synapse.workers.lost_card import LostCard
 
 
@@ -45,7 +45,7 @@ NOT_OFFERED: set[str] = set()
 
 
 def test_catalogue_equals_agent_tools():
-    assert _tools(FrontDoor) | _tools(LostCard) | _tools(KnowledgeAgent) == {i.id for i in cat.IMPLS} | (cat.PLANNED - NOT_OFFERED)
+    assert _tools(FrontDoor) | _tools(LostCard) | set(seeded.activeset().agents["products_loans"][1].grants) == {i.id for i in cat.IMPLS} | (cat.PLANNED - NOT_OFFERED)
 
 
 def test_catalogue_actions_equal_4b_catalogue():

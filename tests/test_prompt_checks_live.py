@@ -27,7 +27,7 @@ def write_results(reports: list[RunReport], budget: int) -> None:
 
 def test_prompt_checks_live():
     client = ClaudeClient(LIVE_BUDGET_TOKENS)
-    reports = [run_prompt_checks(client, a) for a in ("front_door", "lost_card", "products_loans")]
+    reports = [run_prompt_checks(client, a) for a in ("front_door", "lost_card")]
     write_results(reports, LIVE_BUDGET_TOKENS)
     assert all(r.stopped is None for r in reports)
     assert client.used <= LIVE_BUDGET_TOKENS

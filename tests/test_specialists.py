@@ -14,7 +14,7 @@ def test_registry_lists_lost_card():
                                                    "list_transactions", "request_dispute", "confirm_dispute", "open_dispute", "request_order_card",
                                                    "confirm_order_card", "order_card"}
     assert allowed_actions(FRONT_DOOR) == frozenset()
-    assert names() == {"lost_card", "products_loans"}
+    assert names() == {"lost_card"}
     with pytest.raises(KeyError):
         get("nope")
 
@@ -49,15 +49,6 @@ def test_readback_refuses_a_kind_that_is_not_a_known_one(kind):
 
 def test_readback_speaks_each_known_kind():
     assert readback("credit", "2222") == "I'll freeze your credit card ending two two two two. Shall I go ahead?"
-
-
-def test_registry_lists_the_knowledge_specialists():
-    from synapse.workers.base import resolve
-    from synapse.workers.knowledge import KnowledgeAgent
-    for name, menu in (("products_loans", "products and loans"),):
-        s = get(name)
-        assert s.tier == "unverified" and s.actions == frozenset() and s.menu == menu
-        assert allowed_actions(name) == frozenset() and issubclass(resolve(name), KnowledgeAgent)
 
 
 def test_account_reads_are_read_only_and_writes_are_state_changing():

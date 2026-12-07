@@ -38,7 +38,7 @@ def test_main_line_validates_and_is_published():
 def test_every_specialist_is_a_step_of_main_line():
     doc = store.read("main_line", "v004", FLOWS)
     agents = {s.agent for s in doc.steps.values() if isinstance(s, AgentStep)}
-    assert agents - {specialists.FRONT_DOOR} == specialists.names() | {"general_help"}  # general_help is a seed definition
+    assert agents - {specialists.FRONT_DOOR} == specialists.names() | {"products_loans", "general_help"}  # the seed definitions
 
 
 def test_handoff_to_each_specialist_allowed_on_main_line(tmp_path):
@@ -60,7 +60,7 @@ def test_real_main_line_is_bound_to_main_line_v004():
 def test_undeclared_handoff_target_is_still_refused_on_a_pinned_call(tmp_path):
     h = harness(tmp_path, verified=True, flows_root=_pinned(tmp_path / "pinned", "lost_card_line"))
     before = h.record()["hops"]
-    assert run(h, h._real_client.request_handoff("products_loans")) == {"refused": "not in this step"}
+    assert run(h, h._real_client.request_handoff("products_loans")) == {"refused": "unknown target"}  # this line names no such agent, so none is pinned
     assert h.app.state.calls[h.call_id]["pending_handoff"] is None and h.record()["hops"] == before
     root = _pinned(tmp_path / "narrow", "main_line")
     text = (FLOWS / "main_line" / "v001.yaml").read_text()

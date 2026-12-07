@@ -108,4 +108,4 @@ def test_a_team_the_tier_reaches_goes_straight_to_call_state(tmp_path):
     h = harness(tmp_path, responses=[call("a loan please", "transfer", target="products_loans"),
                                      say(lines.CONTINUE, "Happy to help with loans.")])
     h.run("a loan please")
-    assert type(h.session.current_agent).__name__ == "ProductsLoans" and refused(h) == []
+    assert h.session.current_agent.label == "products_loans" and refused(h) == []

@@ -42,7 +42,7 @@ def _spec(name: str, dns: tuple[str, ...] = (), *, ip: bool = False, server: boo
 # one client identity per AI agent (dashes: identity names allow no underscore): front_door -> agent-front-door
 # shortcut: a seed agent that left SPECIALISTS keeps its certificate, so identities-on calls still reach it; the one
 # worker identity (agents-as-data P1) removes this list.
-AGENT_IDENTITIES = tuple("agent-" + n.replace("_", "-") for n in (FRONT_DOOR, *(s.name for s in SPECIALISTS), "general_help"))
+AGENT_IDENTITIES = tuple("agent-" + n.replace("_", "-") for n in (FRONT_DOOR, *(s.name for s in SPECIALISTS), "products_loans", "general_help"))
 AGENTS = frozenset({"agent", *AGENT_IDENTITIES})
 
 IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (

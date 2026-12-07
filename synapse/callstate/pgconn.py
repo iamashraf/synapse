@@ -298,8 +298,9 @@ class PgConn:
             mine = self._owner == threading.get_ident()
             try:
                 conn = self._live(mine)
+                text = translate(sql)
                 with conn.cursor() as cur, watchdog.guard(conn, self._deadline):
-                    cur.executemany(translate(sql), [tuple(p) for p in seq])
+                    cur.executemany(text, [tuple(p) for p in seq])
             finally:
                 self._settle(mine)
 

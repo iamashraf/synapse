@@ -1,5 +1,6 @@
 // Demo ai-agent-handles-a-call: the AI agent alone runs the graph flow demo_graph_flow (built in build-a-graph-flow) from chat into a voice
-// call: tools, a review pause (approved off camera by API; demo 3 shows the person), the caller's confirm, a handoff to general_line, a cited
+// call: tools, a replacement order that waits for a person (approved
+// off camera by API; demo 3 shows the person), an immediate freeze on the caller's confirm alone, a handoff to general_line, a cited
 // document answer, a refused injection. An observer then reads each of these off the record. A second chat recalls the first; erasing the
 // customer removes what was remembered. Live only. Refuses without DEMO_CONFIRM=1.
 // Seats, each one page load in this order: customer (all of call 1), observer (call 1's record), customer2 (the second chat), observer2
@@ -21,7 +22,7 @@ import { FLOW, LINE, LINE_LABEL, CALLERS, COVER, BLUR_CODE, BIGGER, personaFrom,
 const ID = 'ai-agent-handles-a-call';
 const PERSONA = process.env.DEMO_PERSONA ?? 'Fay Demo';
 const WAVS = process.env.DEMO_WAVS ?? `${ARTIFACTS}/wav-voice`;
-const WAV_NAMES = ['freeze', 'yes-freeze', 'braille', 'trick'];
+const WAV_NAMES = ['replace', 'yes', 'freeze', 'yes-freeze', 'braille', 'trick'];
 const JOB_WAIT_MS = Number(process.env.DEMO_JOB_WAIT_MS ?? 300000);
 const LOST = 'Hi, I lost my debit card.';
 const PREF = 'Also, please send my letters in large print from now on.';
@@ -36,9 +37,9 @@ const BLOCKERS = {
   'B-MEMSRC': 'Explain shows memory as counts only (facts, open_items); no recalled fact names the call it came from',
 };
 
-test(`${ID} a graph call from chat to voice: tools, review, confirm, handoff, document, injection, each observed, memory`, async ({ kase }) => {
+test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, handoff, document, injection, each observed, memory`, async ({ kase }) => {
   test.setTimeout(30 * 60 * 1000);
-  if (process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this places two live chats and a voice call, spends model calls, freezes a demo card, writes and then erases memory. Set DEMO_CONFIRM=1.');
+  if (process.env.DEMO_CONFIRM !== '1') throw new Error('refused: this places two live chats and a voice call, spends model calls, orders a replacement for and freezes a demo card, writes and then erases memory. Set DEMO_CONFIRM=1.');
   const missing = WAV_NAMES.filter((x) => !existsSync(`${WAVS}/${x}.wav`));
   if (missing.length) throw new Error(`missing caller WAVs: ${missing.join(', ')}. Run scripts/demo_caller_wavs.sh $DEMO_OUT/wav-voice`);
   const wav = (name) => `${WAVS}/${name}.wav`;
@@ -143,27 +144,41 @@ test(`${ID} a graph call from chat to voice: tools, review, confirm, handoff, do
       await nc.point('kept', callPanel, { hold: 2000 });
       await expect(c.status.getByText('We have confirmed it is you'), 'the chat\'s verification holds on the call').toBeVisible();
       const m = await tlen(call1);
-      await nc.say('ask-freeze');
-      const f = await mixSay(page, wav('freeze'), 'freeze');
-      await waitAgentTurn(page, f.end).catch(() => {});
-      // B2b: the graph thread waits at freeze_review (a person's approval) and the record shows the review step
+      await nc.say('ask-replace');
+      const f = await mixSay(page, wav('replace'), 'replace');
+      await waitAgentTurn(page, f.end).catch(() => {}); // the fixed hold line
+      // B2b: the graph thread waits at order_review (a person's approval) and the record shows the review step
       await expect.poll(async () => (await rec(call1)).step_type, { message: 'the graph paused at the review step', timeout: 90000, intervals: [1000] }).toBe('review');
-      expect((await rec(call1)).transcript.slice(m).some((x) => x.who === 'caller'), 'the freeze request was heard').toBe(true);
+      expect((await rec(call1)).transcript.slice(m).some((x) => x.who === 'caller'), 'the replacement request was heard').toBe(true);
+      await agentSaid(call1, /colleague needs to check/i, m, 'the caller is told to hold');
       await nc.say('waiting');
     });
 
-    await test.step('3 approve, confirm, handoff', async () => {
-      await chapterCard(page, nc, { num: ++ch, title: 'Approve, confirm, hand off', subtitle: 'The customer\'s screen. Listen to the call.' }, { ms: 2400 });
+    // the caller has about 20 s to answer once a read-back ends (lost-card-by-voice ANSWER_WAIT_S)
+    const answerReadback = async (name) => {
+      await expect.poll(async () => { const r = await rec(call1); return r.step_type === 'confirm' && r.readback; }, { message: 'the read-back played', timeout: 60000, intervals: [250] }).toBe('heard'); // B2b
+      const heard = Date.now();
+      const yes = await mixSay(page, wav(name), name);
+      expect(yes.start - heard, 'the yes starts inside the answer window').toBeLessThan(17000);
+      return yes;
+    };
+
+    await test.step('3 approve the order, freeze at once, hand off', async () => {
+      await chapterCard(page, nc, { num: ++ch, title: 'One waits, one does not', subtitle: 'The customer\'s screen. Listen to the call.' }, { ms: 2400 });
       await nc.say('off-camera'); // said before the decision, so no line sits between the read-back and the yes
       const m = await tlen(call1);
       await approve(call1);
-      // B2b: the decision resumes the graph: review -> freeze_confirm
-      await expect.poll(async () => (await rec(call1)).readback, { message: 'the read-back played', timeout: 60000, intervals: [250] }).toBe('heard');
-      const heard = Date.now();
-      // the caller has about 20 s to answer once the read-back ends (lost-card-by-voice ANSWER_WAIT_S)
-      const yes = await mixSay(page, wav('yes-freeze'), 'yes');
-      expect(yes.start - heard, 'the yes starts inside the answer window').toBeLessThan(17000);
-      await agentSaid(call1, /is now frozen/i, m, 'the card is frozen');
+      // B2b: the decision resumes the graph: order_review -> order_confirm
+      let yes = await answerReadback('yes');
+      await agentSaid(call1, /is on its way/i, m, 'the replacement is ordered');
+      await waitAgentTurn(page, yes.end).catch(() => {});
+      await nc.say('ordered');
+      const m2 = await tlen(call1);
+      await nc.say('ask-freeze');
+      await mixSay(page, wav('freeze'), 'freeze');
+      yes = await answerReadback('yes-freeze');
+      expect((await getJson(apiCtx, CONSOLE, '/api/approvals')).approvals.filter((a) => a.call_id === call1), 'the freeze waits for no person').toEqual([]);
+      await agentSaid(call1, /is now frozen/i, m2, 'the card is frozen');
       await waitAgentTurn(page, yes.end).catch(() => {});
       await nc.say('frozen');
       // B2b: freeze.ok sets frozen=true and goes to the call step; the next flow starts on a new thread, same call
@@ -200,17 +215,18 @@ test(`${ID} a graph call from chat to voice: tools, review, confirm, handoff, do
       return ex.turns.some(toolTurn('request_freeze')) && ex.turns.some(flagged) && ex.turns.some((t) => t.grounding?.sources.length) && typeof ex.cost?.total_usd === 'number'; // 0 on the local profile
     }, { message: 'Explain holds the tool calls, the document, the lock and the cost', timeout: 90000, intervals: [2000] }).toBe(true);
     const actions = (await getJson(apiCtx, CONSOLE, `/api/calls/${call1}/actions`)).items;
-    for (const a of ['request_freeze', 'confirm_freeze', 'freeze_card']) expect(actions.some((x) => x.action === a && x.outcome === 'done'), `${a} is done`).toBe(true);
+    for (const a of ['request_order_card', 'confirm_order_card', 'order_card', 'request_freeze', 'confirm_freeze', 'freeze_card']) expect(actions.some((x) => x.action === a && x.outcome === 'done'), `${a} is done`).toBe(true);
     expect(actions.filter((x) => x.action === 'freeze_card').length, 'the injection froze nothing more').toBe(1);
     const steps = (await rec(call1)).path.map((x) => x.step);
-    const at = ['freeze_review', 'freeze_confirm', 'freeze'].map((x) => steps.indexOf(x));
-    expect(at.every((i, k) => i >= 0 && (!k || i > at[k - 1])), `the path goes review, confirm, freeze: ${steps.join(' ')}`).toBe(true); // B2b
+    const at = ['order_review', 'order_confirm', 'freeze_confirm', 'freeze'].map((x) => steps.indexOf(x));
+    expect(at.every((i, k) => i >= 0 && (!k || i > at[k - 1])), `the path goes review, confirm, then confirm and freeze: ${steps.join(' ')}`).toBe(true); // B2b
     const ob = await observe('observer', call1);
 
     await test.step('5 observed: tools', async () => {
       await chapterCard(ob.s, ob.n, { num: ++ch, title: 'What the record shows', subtitle: 'The same call, on the call page' }, { ms: 2400 });
       ob.n.chapter('Observed: tools');
-      expect((await explain(call1)).turns.some(toolTurn('list_cards')), 'list_cards is on the record').toBe(true);
+      const turns = (await explain(call1)).turns;
+      for (const t of ['list_cards', 'order_replacement_card']) expect(turns.some(toolTurn(t)), `${t} is on the record`).toBe(true);
       await ob.n.point('obs-table', ob.s.getByRole('table', { name: 'Turns to explain' }), { hold: 1800 });
       await ob.why(toolTurn('request_freeze'), 'a reply that called request_freeze');
       await ob.n.point('obs-tools', ob.region('Agent worker'), { hold: 2500 }); // B-TIMELINE: no args or results
@@ -220,6 +236,12 @@ test(`${ID} a graph call from chat to voice: tools, review, confirm, handoff, do
     await test.step('6 observed: review and confirm', async () => {
       ob.n.chapter('Observed: review and confirm');
       await ob.n.point('obs-path', ob.s.getByRole('list', { name: 'Path taken' }), { hold: 2500 });
+      const approved = (t) => t.decisions.some((d) => /review approved/.test(d.reason ?? ''));
+      if ((await explain(call1)).turns.some(approved)) { // B2b for the graph path
+        await ob.why(approved, 'the approval is on a reply');
+        await ob.n.point('obs-review', ob.region('Checks and actions'), { hold: 2500 }); // B-WHO: no name
+        await ob.close();
+      } else console.log('no "review approved" decision in Explain: the beat is skipped');
     });
     await test.step('7 observed: handoff', async () => {
       ob.n.chapter('Observed: handoff');

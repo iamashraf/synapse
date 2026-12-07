@@ -14,7 +14,8 @@ from test_callstate_staff_wiring import H, build, new, w
 TIMINGS = {"end_of_turn_s": 0.7, "first_audio_s": 1.25, "stt_s": [0.31], "llm_ttft_s": [0.8, 0.4], "tts_ttfb_s": [0.12]}
 TOKENS = {"input_tokens": 9, "cache_read_tokens": 4, "cache_creation_tokens": 0}
 COST = {"cost_usd": 0.004213}
-NO_TOKENS = dict.fromkeys([*TOKENS, *COST])
+NEWER = {"tools": []}  # what call-state serves for a turn that sent none of them
+NO_TOKENS = {**dict.fromkeys([*TOKENS, *COST]), **NEWER}
 
 
 # ---------- worker: the wire shape
@@ -156,7 +157,7 @@ def test_the_route_stores_timings_and_the_staff_detail_serves_them_apart_from_th
     assert _post(c, call, {"who": "caller", "text": "my card 4111 1111 1111 1111", "seq": 0}).status_code == 204
     assert _post(c, call, {"who": "agent", "text": "Let me check.", "seq": 1, "timings": {**TIMINGS, **TOKENS, **COST}}).status_code == 204
     d = c.get(f"/staff/calls/{call['call_id']}", headers=H).json()
-    assert [{k: v for k, v in t.items() if k != "at"} for t in d["turns"]] == [{"seq": 1, **TIMINGS, **TOKENS, **COST}]
+    assert [{k: v for k, v in t.items() if k != "at"} for t in d["turns"]] == [{"seq": 1, **TIMINGS, **TOKENS, **COST, **NEWER}]
     assert all("timings" not in l for l in d["transcript"])  # the transcript view stays words only
     assert "4111" not in json.dumps(d["turns"])
 

@@ -177,6 +177,12 @@ Seconds = Annotated[float, Field(ge=0, le=86400)]
 Tokens = Annotated[int, Field(strict=True, ge=0, le=10_000_000)]
 
 
+class ToolRun(BaseModel):
+    name: Name
+    s: Seconds
+    attempts: int | None = Field(None, ge=0, le=20)
+
+
 class TurnTiming(BaseModel):
     """One agent turn's timings (call-state's `turns`): seconds and token counts only."""
     seq: Seq
@@ -190,6 +196,7 @@ class TurnTiming(BaseModel):
     cache_read_tokens: Tokens | None = None
     cache_creation_tokens: Tokens | None = None
     cost_usd: float | None = Field(None, ge=0, le=1000)
+    tools: list[ToolRun] = Field(default_factory=list, max_length=8)  # each tool run of the turn: seconds and attempts
 
 
 CONTEXT_ACTION = "turn.context"

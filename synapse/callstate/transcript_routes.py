@@ -51,6 +51,14 @@ Timed = Field(default_factory=list, max_length=8)  # TurnEvidence.MAX: the worke
 Tokens = Annotated[int, Field(ge=0, le=10_000_000, strict=True)]  # workers/common.py TOKENS_MAX
 
 
+class ToolRun(BaseModel):
+    """One tool run of the turn (workers/common.py _tool_run): its name, seconds and, for a connector tool, its attempts."""
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    s: Seconds
+    attempts: int | None = Field(None, ge=0, le=20, strict=True)
+
+
 class Timings(BaseModel):
     """One agent turn's timings (workers/common.py turn_timings): numbers only, so nothing here needs masking."""
     model_config = ConfigDict(extra="forbid")
@@ -64,6 +72,7 @@ class Timings(BaseModel):
     cache_read_tokens: Tokens | None = None
     cache_creation_tokens: Tokens | None = None
     cost_usd: Annotated[float, Field(ge=0, le=1000)] | None = None  # the voice model's cost of the turn (absent: unpriced)
+    tools: list[ToolRun] = Field(default_factory=list, max_length=8)
 
 
 class LineBody(BaseModel):

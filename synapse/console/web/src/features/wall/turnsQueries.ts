@@ -15,6 +15,7 @@ export const turnTiming = object({
   cacheReadTokens: field('cache_read_tokens', optional(num)),
   cacheCreationTokens: field('cache_creation_tokens', optional(num)),
   costUsd: field('cost_usd', optional(num)), // the voice model's cost of the turn; absent when unpriced or not measured
+  tools: optional(arrayOf(object({ name: str, s: num, attempts: optional(nullable(num)) }))), // each tool run: seconds, connector attempts
 });
 /** The worker compacted an agent's context (audit row turn.context): summarised, or cut when the summary failed. */
 const contextEvent = object({ at: nullable(str), kind: literal('compacted', 'truncated') });

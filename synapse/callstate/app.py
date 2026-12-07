@@ -1115,7 +1115,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         chain_write = audit_chain.write
         audit_chain.write = lambda e: chain_write(e.model_copy(update={"customer": cref(e.customer)}) if e.customer else e)
 
-    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, staff=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None, evidence=None):
+    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, staff=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None, evidence=None, rule=None):
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": cref(call["customer_id"]), "action": action, "outcome": outcome, "reason": reason}
@@ -1142,6 +1142,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["rules"] = rules
         if policy:
             row["policy_sha256"] = policy
+        if rule:  # the policy rule id that decided this act (P..), never a reason text
+            row["rule"] = rule
         if turn is not None:
             row["turn"] = turn
         if evidence:  # the signal event seqs an observer intervention cited
@@ -2814,13 +2816,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if name not in CARDLESS:
                 corrected_refusal(call, name, body.card)
 
-            undo = None
+            undo = d = None
 
             def refuse(reason):
                 if undo:
                     undo()  # a request refused after it ended a waiting confirmation leaves the position alone
                 flow_settle(call, name, "refused")  # a refused run is the action step's `refused` edge
-                audit(call, name, "refused", reason, card)
+                audit(call, name, "refused", reason, card, rule=None if d is None or d.allow else d.rule_id)
                 raise HTTPException(403, reason)
 
             cust = call["customer_id"]
@@ -2916,7 +2918,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     rec.finish_pending(f"freeze {kind} card", f"froze {kind} card")
                     result = {"card": body.card, "status": "frozen"}
                     flow_settle(call, name, "ok")
-            audit(call, name, "allowed", card_id=card,
+            audit(call, name, "allowed", card_id=card, rule=d.rule_id,
                   admitted_by="voice_only" if admitted_by_flag(rec.tier, name, (agent_view(call, None) or BUILTIN_AGENTS).action_tier(rec.active, name)) else None)
             if flow and name not in READS:
                 result = {**result, "flow": flow_view(call)}
@@ -2935,7 +2937,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             d = decider.decide(request, subject, action, Resource("call", call_id, attrs={"need": owner_need(body.tool)}),
                                decider.ctx(call_facts(call, studio)), call_id=call_id, customer=customer, resource_ref=ref)
             if not d.allow:
-                audit(call, action, "refused", d.reason)
+                audit(call, action, "refused", d.reason, rule=d.rule_id)
                 raise HTTPException(403, d.reason)
             armed.on = True
             refuse_while_held(call, action)
@@ -2965,7 +2967,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if slot == "probe":
                 audit(call, "tool.breaker", "changed", "breaker half open")
             call["connector_calls"] = call.get("connector_calls", 0) + 1
-            audit(call, action, "allowed", body.tool)
+            audit(call, action, "allowed", body.tool, rule=d.rule_id)
             return {"ok": True}
 
     @app.post("/calls/{call_id}/action/connector_result")

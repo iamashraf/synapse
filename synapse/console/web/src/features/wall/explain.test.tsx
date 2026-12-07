@@ -148,6 +148,18 @@ describe('explain panel', () => {
     expect(within(dialog).getByText('Done').className).toContain('tone-verified');
   });
 
+  it('shows the policy rule of a tool call and each tool run with its latency and attempts', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], timing: { ...timing, tools: [{ name: 'get_balance', s: 0.21 }, { name: 'lookup_crm', s: 1.5, attempts: 2 }] },
+      decisions: [{ at: '2026-12-01T10:00:15Z', action: 'get_balance', outcome: 'allowed', reason: null, rules: [], step: null, policy_sha256: null, rule: 'P7' }] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('P7')).toBeTruthy();
+    expect(within(dialog).getByTestId('explain-tool-runs').textContent).toBe('get_balance 0.21 s; lookup_crm 1.50 s, 2 attempts');
+  });
+
   it('warns when call-state could not give the checks, and when cost is unavailable', async () => {
     answer(body({ decisions: 'unavailable', cost: null, memory: null }));
     renderWithProviders(<ExplainPanel callId={ID} />);

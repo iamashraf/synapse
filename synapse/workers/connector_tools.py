@@ -167,8 +167,11 @@ class ConnectorRuntime:
             span.update({"synapse.tool.outcome": "error", "synapse.tool.reason": e.reason})
             return self._unavailable(name, call_id, e.reason, context)
         finally:
+            seconds = round(time.perf_counter() - t0, 3)
             emit_span("tool.call", {"synapse.tool.name": name, "synapse.tool.kind": "connector", **span,
-                                    "synapse.tool.latency_s": round(time.perf_counter() - t0, 3)}, call_id)
+                                    "synapse.tool.latency_s": seconds}, call_id)
+            if (ev := getattr(getattr(context, "userdata", None), "evidence", None)) is not None:  # the turn's Explain timing
+                ev.tool(name, seconds, span.get("synapse.tool.attempts"))
 
     async def _run(self, name: str, call_id: str, conn: Connector, args, context: RunContext | None, span: dict) -> str:
         spec = connector_spec(name, conn)

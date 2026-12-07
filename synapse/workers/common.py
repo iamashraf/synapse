@@ -127,6 +127,7 @@ class TurnEvidence:
         self.tts_ttfb: list[float] = []
         self.stt_seconds: list[float] = []
         self.tools: dict[str, list[float]] = {}
+        self.tool_runs: list[dict] = []  # each run in order: name, seconds and, for a connector tool, its attempts
         self.calls: dict[str, list[float]] = {}
         self.more = 0
         self.turn_ended_at: float | None = None
@@ -175,8 +176,10 @@ class TurnEvidence:
         else:
             self.more += 1
 
-    def tool(self, name: str, seconds: float) -> None:
+    def tool(self, name: str, seconds: float, attempts: int | None = None) -> None:
         self._add(self.tools.setdefault(name, []), seconds)
+        if len(self.tool_runs) < self.MAX:
+            self.tool_runs.append({"name": name, "s": round(float(seconds), 3), **({"attempts": attempts} if attempts is not None else {})})
 
     def call(self, route: str, seconds: float) -> None:
         self._add(self.calls.setdefault(route if _SERVICE_ROUTE.fullmatch(route) else "other", []), seconds)
@@ -199,7 +202,7 @@ class TurnEvidence:
         out = {"model_requests": len(self.model_ttft) + self.more, "model_ttft": self.model_ttft,
                "model_cancelled": self.model_cancelled, "input_tokens": self.model_tokens[0],
                "cache_read_tokens": self.model_tokens[1], "cache_creation_tokens": self.model_tokens[2], "tts_ttfb_s": self.tts_ttfb, "stt_s": self.stt_seconds,
-               "tool_s": self.tools, "call_s": self.calls, "memory_ids": self.memory_ids}
+               "tool_s": self.tools, "tool_runs": self.tool_runs, "call_s": self.calls, "memory_ids": self.memory_ids}
         if isinstance(started, int | float) and self.turn_ended_at is not None:
             out["first_audio_s"] = round(started - self.turn_ended_at, 3)
         if self.end_of_turn is not None:
@@ -214,6 +217,14 @@ TIMING_MAX_S = 86400.0  # call-state's bound on one timing
 TOKENS_MAX = 10_000_000  # call-state's bound on one turn's token count
 COST_MAX_USD = 1000.0  # call-state's bound on one turn's cost
 TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens")
+NEWER_TIMING_KEYS = ("cost_usd", "tools")  # what an older call-state refuses: the line is sent again without them
+_TOOL_NAME = re.compile(r"[a-z][a-z0-9_-]{0,63}")
+ATTEMPTS_MAX = 20  # call-state's bound on one tool run's attempts
+
+
+def _tool_run(r) -> bool:
+    return isinstance(r, dict) and isinstance(r.get("name"), str) and bool(_TOOL_NAME.fullmatch(r["name"])) and _seconds(r.get("s")) \
+        and ("attempts" not in r or (type(r["attempts"]) is int and 0 <= r["attempts"] <= ATTEMPTS_MAX))
 
 
 def _seconds(v) -> bool:
@@ -229,6 +240,8 @@ def turn_timings(evidence: dict) -> dict:
     for key in ("first_audio_s", "end_of_turn_s"):
         if _seconds(gap := evidence.get(key)):
             out[key] = gap
+    if runs := [r for r in evidence.get("tool_runs") or [] if _tool_run(r)][:TurnEvidence.MAX]:
+        out["tools"] = runs
     if evidence.get("model_requests"):
         out.update({k: v for k in TOKEN_KEYS if type(v := evidence.get(k)) is int and 0 <= v <= TOKENS_MAX})
         if isinstance(cost := evidence.get("cost_usd"), float) and math.isfinite(cost) and 0 <= cost <= COST_MAX_USD:
@@ -415,7 +428,7 @@ class CallStateClient:
                 **({"grounding": grounding} if grounding else {}), **({"timings": timings} if timings else {})}
         live = {**({"seg": seg} if seg else {}), **({"truncated": True} if truncated else {}), **({"cue": True} if cue else {})}
         older = {**body, **({"grounding": {k: v for k, v in grounding.items() if k != "checks"}} if grounding and "checks" in grounding else {}),
-                 **({"timings": {k: v for k, v in timings.items() if k != "cost_usd"}} if timings and "cost_usd" in timings else {})}
+                 **({"timings": {k: v for k, v in timings.items() if k not in NEWER_TIMING_KEYS}} if timings and set(timings) & set(NEWER_TIMING_KEYS) else {})}
         try:
             r = await self._http.post(f"/calls/{self.call_id}/transcript", json={**body, **live}, headers=self._sid())
             if r.status_code == 422 and (live or older != body):

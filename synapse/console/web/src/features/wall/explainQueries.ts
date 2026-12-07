@@ -10,6 +10,7 @@ const decision = object({
   rules: arrayOf(str),
   step: nullable(str),
   policySha256: field('policy_sha256', nullable(str)),
+  rule: optional(nullable(str)), // the policy rule id that decided the act; absent from an older console
 });
 const prompt = object({ agent: nullable(str), version: nullable(str), sha256: nullable(str), flow: nullable(str) });
 const source = object({ document: str, headingPath: field('heading_path', str), effectiveDate: field('effective_date', nullable(str)) });

@@ -58,6 +58,7 @@ export const explainMessages = {
   reason: 'Reason',
   rules: 'Guard rules',
   policy: 'Policy',
+  rule: 'Policy rule',
   outcomes: { allowed: 'Allowed', ok: 'Done', changed: 'Changed', refused: 'Refused', error: 'Failed', hold: 'On hold', away: 'Caller away' } as Readonly<Record<string, string>>,
   /** The guard's row is audited as allowed (the lock is call-state's own act): its badge names what happened instead. */
   guard: { 'guard lock engaged': 'Locked', 'guard escalation requested': 'Escalated', 'guard escalation not queued': 'Escalation not queued' } as Readonly<Record<string, string>>,
@@ -119,6 +120,9 @@ export const explainMessages = {
     llm: 'Model first token',
     tts: 'Voice first audio',
     cost: 'Voice model cost',
+    tools: 'Tool runs',
+    toolRun: (name: string, s: string, attempts: number | null | undefined) =>
+      attempts == null ? `${name} ${s} s` : `${name} ${s} s, ${String(attempts)} ${attempts === 1 ? 'attempt' : 'attempts'}`,
     seconds: (values: string) => `${values} s`,
   },
   memory: (facts: number, open: number) => `Memory gave ${count(facts, 'fact', 'facts')} and ${count(open, 'open item', 'open items')}.`,

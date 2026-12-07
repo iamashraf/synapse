@@ -105,5 +105,6 @@ def turns(lines: list[dict]) -> list[dict]:
     Numbers only, never the line's text."""
     return [{"seq": l["seq"], "at": l["at"], "end_of_turn_s": l["timings"].get("end_of_turn_s"),
              "first_audio_s": l["timings"].get("first_audio_s"), "cost_usd": l["timings"].get("cost_usd"),
-             **{k: l["timings"].get(k, []) for k in TIMING_KEYS}, **{k: l["timings"].get(k) for k in TOKEN_KEYS}}
+             **{k: l["timings"].get(k, []) for k in TIMING_KEYS}, **{k: l["timings"].get(k) for k in TOKEN_KEYS},
+             "tools": l["timings"].get("tools", [])}
             for l in lines if l.get("timings")]

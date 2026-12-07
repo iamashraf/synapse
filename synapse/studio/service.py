@@ -20,11 +20,8 @@ from pydantic import ValidationError
 from synapse.audit.chain import AuditUnavailable, Chain
 from synapse.audit.keys import KeyRing
 from synapse.flow import lines
-from synapse.flow.connectors import ConnectorExportError, publish_catalogue
-from synapse.flow.loader import FlowFormatError, load_text
 from synapse.flow.gate import GRAPH_ENGINE_OFF, graph_engine_on
 from synapse.flow.model import graph_only
-from synapse.flow.validate import validate as flow_validate
 from synapse.providers.secrets import read_secret_file
 from synapse.studio import bundle, routes
 from synapse.studio.activeset import ActiveSet
@@ -35,6 +32,7 @@ from synapse.studio.assistant.store import AssistantStore
 from synapse.studio.assistant.worker import LocalPort
 from synapse.studio.audit import StudioAudit
 from synapse.studio.blocks.agent import AgentDef, validate_agent
+from synapse.studio.blocks import flow as flow_block
 from synapse.studio.blocks.common import BlockIssue
 from synapse.studio.blocks.guardrail import GuardrailDef, validate_guardrail
 from synapse.studio.blocks.policy import PolicyDef, validate_policy_def
@@ -59,19 +57,15 @@ def _validator(model, check, arg=None):
 
 
 def _flow(body: dict, active: ActiveSet) -> list[BlockIssue]:
-    """The flow loader and validator on the draft, against the catalogue the active tools make. Reads only."""
-    try:
-        doc = load_text(json.dumps(body), fmt="json")
-    except (FlowFormatError, ValueError, RecursionError):
-        return [BlockIssue("flow_format", "", "the flow does not load")]  # no parser text: it may quote the draft
-    try:  # publish mode: a connector tool must be registered in TOOLS_EXPORT
-        cat = publish_catalogue(active.to_flow_catalogue())
-    except ConnectorExportError:
-        return [BlockIssue("tools_export_unreadable", "", "the tools export cannot be read, so connector tools cannot be checked")]
-    issues = [BlockIssue(i.code, i.step or "", i.message) for i in flow_validate(doc, cat).issues]
-    if graph_only(doc) and not graph_engine_on():  # set, when and call run on the graph engine only (as flows/ publish)
+    """The draft check, and a graph-only flow is refused while the graph engine is off: submit, bind and publish use this."""
+    doc, issues = flow_block.check(body, active)
+    if doc is not None and graph_only(doc) and not graph_engine_on():  # set, when and call run on the graph engine only (as flows/ publish)
         issues.append(BlockIssue("graph_engine_off", "", GRAPH_ENGINE_OFF))
     return issues
+
+
+# What a proposal and its accept are checked with: a draft is not run, so the engine rule waits for submit, as on the canvas.
+DRAFT_CHECKS = {"flow": flow_block.draft_issues}
 
 
 def _binding(store: Store) -> Callable[[dict, ActiveSet], list[BlockIssue]]:
@@ -223,7 +217,7 @@ def build_service(env=os.environ, *, chain=None, staff: StaffContext | None = No
     # the active studio agents and tools, so a flow can name a studio agent; built-ins only on a stored fault
     studio = Studio(store, StudioAudit(chain), make_validators(store), lambda: frozenset(), lambda: bundle.store_activeset(store),
                     owner_os_user=env.get("STUDIO_OWNER_OS_USER") or None, on_change=publisher.run if publisher else None)
-    staging = Staging(studio, assistant, chain, roles=roles)
+    staging = Staging(studio, assistant, chain, roles=roles, checks=DRAFT_CHECKS)
     svc = AssistantServices(assistant, staging, LocalPort(studio, assistant, chain, staging, roles=roles),
                             JobStore(store, chain), roles)
     app = routes.build_app(studio, None, staff, decider=routes.studio_decider(chain), ports={port: "internal"},

@@ -133,11 +133,13 @@ langgraph = [
     "langchain-protocol==0.0.20",
     "langgraph==1.2.18",
     "langgraph-checkpoint==4.3.1",
+    "langgraph-checkpoint-postgres==3.2.1",  # call-state's graph engine: the stock sync saver on its own connection (W)
     "langgraph-prebuilt==1.1.1",
     "langgraph-sdk==0.4.10",
     "langsmith==0.14.16",
     "orjson==3.13.0",
     "ormsgpack==1.13.0",
+    "psycopg-pool==3.3.3",  # required by langgraph-checkpoint-postgres; call-state opens no pool (one connection, W)
     "requests-toolbelt==1.0.0",
     "tenacity==9.2.1",
     "uuid-utils==0.19.0",

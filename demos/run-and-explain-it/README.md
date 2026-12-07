@@ -13,7 +13,7 @@ A customer runs the graph flow from [build-it-by-voice](../build-it-by-voice/REA
 | customer2 | Caller page, a fresh browser | `customer2.webm` |
 | privacy | `/admin/privacy`, superuser | `privacy.webm` |
 
-The customer page stays open off camera while the supervisor seat plays. Its WAVs drive the rest of the call.
+The customer page stays open off camera while the supervisor seat plays. Its WAVs drive the rest of the call. The yes plays as soon as the read-back is heard, inside the answer window of about 20 seconds.
 
 ## Chapters (planned)
 
@@ -23,8 +23,8 @@ The customer page stays open off camera while the supervisor seat plays. Its WAV
 | 1 Start in chat | customer | "Lost or stolen card", lost card, ID, date of birth, one-time code, a large print preference |
 | 2 Move to a call | customer | Call instead, chat kept, freeze asked by voice, the graph waits |
 | 3 A person approves | supervisor | Approvals: Claim, Approve |
-| 4 Watch the rest | supervisor | Listen in, caller says yes, card frozen, handoff to `general_line`, cited braille answer, injection locks the call |
-| 5 Take over | supervisor | Take over, join audio, wrap-up |
+| 4 Watch the rest | supervisor | Listen in, the caller's yes in the transcript, card frozen, handoff to `general_line`, cited braille answer, injection locks the call |
+| 5 Take over | supervisor | Stop monitoring, take over, join audio, wrap-up |
 | 6 Explain | supervisor | One row per reply: flow steps, checks and who decided, tools, timings, cost |
 | 7 The next chat remembers | customer2 | "large print" recalled |
 | 8 Forget | privacy | Erase customer; the fact is gone |

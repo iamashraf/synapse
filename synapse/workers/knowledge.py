@@ -3,6 +3,7 @@
 Passages are untrusted data. They reach the model only through format_passages (screened and quoted), as a user
 message or a tool result, and live for one reply. The model never decides whether a fixed line is spoken: code does."""
 import asyncio
+import functools
 import importlib
 import json
 import logging
@@ -184,8 +185,14 @@ _YES = {"yes", "yeah", "yep", "yes please", "yeah please", "yes pass it on", "pa
         "okay yes", "ok yes", "yes okay", "yes ok"}
 
 
+# "yes, pass the question", "go ahead please": a yes that names only the offer itself, never another request
+_YES_PASS = re.compile(r"(?:(?:yes|yeah|yep|sure|ok|okay|please) )*(?:(?:pass|send|give) (?:it|that|the question|my question)"
+                       r"(?: on| over| along)?(?: to (?:them|the team|your team))?|go ahead|do that)(?: please)?")
+
+
 def _is_yes(text: str) -> bool:
-    return " ".join(re.findall(r"[a-z]+", text.lower().replace("\u2019", "'"))) in _YES
+    words = " ".join(re.findall(r"[a-z]+", text.lower().replace("\u2019", "'")))
+    return words in _YES or _YES_PASS.fullmatch(words) is not None
 
 
 _NO = {"no", "no thanks", "no thank you", "nope", "not now", "no please"}
@@ -226,6 +233,8 @@ class KnowledgeAgent(SynapseAgent):
         self._escalation_note: str | None = None
         self._answering = False
         self._below_floor = False
+        self._last_q, self._last_status = "", ""  # the caller's last question, masked, and its reply's status: for an escalation
+        self._topic = ""  # the last answered question, masked: a follow-up below the floor is searched again with it
 
     def _metric(self, ev) -> None:
         if getattr(ev, "type", "") != "llm_metrics":
@@ -293,8 +302,17 @@ class KnowledgeAgent(SynapseAgent):
         self._low = self._low or body.get("low_confidence") is True
 
     def _can_escalate(self) -> bool:
-        """Offer a human only when this call's client can hand one the call and the offer can be armed."""
-        return _speech_var() is not None and callable(getattr(self.session.userdata.client, "escalate", None))
+        """Offer a human only when this call's client can hand one the call, the offer can be armed, and no escalation on
+        this call has already found nobody free."""
+        deps = self.session.userdata
+        return _speech_var() is not None and callable(getattr(deps.client, "escalate", None)) and not getattr(deps, "unstaffed", False)
+
+    def escalation_attachment(self) -> dict | None:
+        """The caller's last question (already masked) for an escalation the model asked for; None before any question."""
+        if not self._last_q:
+            return None
+        return KnowledgeAttachment(question=self._last_q, agent=self.label, status=self._last_status, gate_score=None,
+                                   passages=[], cited=[]).model_dump()
 
     def _refusal_line(self) -> str:
         """The refusal with the human offer after it; the service-down line, or a call that cannot escalate, gets no offer."""
@@ -348,6 +366,8 @@ class KnowledgeAgent(SynapseAgent):
         else:
             if state != "unstaffed":
                 log.warning("call %s: escalation answered with state %s", deps.call_id, state)
+            else:
+                deps.unstaffed = True
             if self._open is not None and self._open["answer_id"] == aid:
                 self._open["escalation_eid"] = eid
             status, line = "noted", None
@@ -389,7 +409,11 @@ class KnowledgeAgent(SynapseAgent):
         try:
             if deps.knowledge is None:
                 return UNAVAILABLE
-            body = await deps.knowledge.search(search_query(mask_display(text)), tags=self.tags)  # leaves the process: masked
+            masked = mask_display(text)  # leaves the process: masked
+            body = await deps.knowledge.search(search_query(masked), tags=self.tags)
+            if body["status"] == NOT_IN_CONTEXT and self._topic:  # a follow-up ("am I qualified for it") names no topic itself
+                self._observe(body)
+                body = await deps.knowledge.search(search_query(f"{masked} {self._topic}"), tags=self.tags)
         except Exception as e:
             log.warning("call %s: knowledge search failed: %s", deps.call_id, type(e).__name__)
             return UNAVAILABLE
@@ -559,7 +583,31 @@ class KnowledgeAgent(SynapseAgent):
                 self._speech = self.session.say(line)
             self._record("refused_in_code", spoken=line)
         elif o.status != "tool_step":
+            speech = _reply_speech()
             self._record(o.status, o.cited, o.documents, o.failures, spoken=o.spoken, shown=list(self.sources.reply.values()))
+            if speech is not None and o.spoken.strip():
+                speech.add_done_callback(functools.partial(self._heard_or_told, self._open["answer_id"]))
+
+    def _heard_or_told(self, aid: str, speech) -> None:
+        """A written answer cut before any of it played is not lost in silence: its record says not_spoken and the caller is
+        told, unless code stopped it on purpose (a person took over, the call is ending)."""
+        if not speech.interrupted or any(i.type == "message" and i.role == "assistant" and (i.text_content or "").strip()
+                                         for i in speech.chat_items):
+            return
+        deps: CallDeps = self.session.userdata
+        source = getattr(speech, "_interrupt_source", None)  # the library's private cause; None if a release renames it
+        if self._open is not None and self._open["answer_id"] == aid:
+            self._open["status"] = "not_spoken"
+            deps.grounding = None  # it belongs to no line the caller heard
+        else:
+            log.warning("call %s: an unheard answer's record was already posted as spoken", deps.call_id)
+        log.info(json.dumps({"event": "knowledge_not_spoken", "call_id": deps.call_id, "agent": self.label, "source": source}))
+        if source == "programmatic" or deps.mode != "active" or deps.end_reason or deps.fault is not None:
+            return
+        try:
+            self.session.say(deps.lines.ANSWER_LOST)
+        except RuntimeError as e:  # the session is closing
+            log.warning("call %s: the lost-answer line was not said: %s", deps.call_id, type(e).__name__)
 
     def _sampling(self) -> dict:
         """The temperature or top_p sent with the model call: none to a model that refuses them."""
@@ -592,9 +640,14 @@ class KnowledgeAgent(SynapseAgent):
         past = asks_about_past(self._asked, date.today())
         shown = list(shown)[:6] if modelled else []
         checks = checks_for(status, failures, shown, past)
+        question = mask_display(self._asked)[:300]
+        if status not in ("ack", UNAVAILABLE) and question.strip() and not (_is_yes(self._asked) or _is_no(self._asked)):
+            self._last_q, self._last_status = question, status
+            if status in ("cited", "partial"):
+                self._topic = question
         self._open = {
             "answer_id": aid, "call_id": deps.call_id, "trace_id": trace_id, "agent": self.label,
-            "question": mask_display(self._asked)[:300],
+            "question": question,
             "passages": [{k: p[k] for k in ("passage_id", "n", "document", "effective_date", "superseded_by")} for p in shown],
             "cited": list(passages)[:6], "spoken": mask_display(spoken)[:2000], "status": status, "failures": list(failures)[:10],
             "checks": checks, "model_calls": self._model_calls, "tokens": self._tokens,

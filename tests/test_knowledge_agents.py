@@ -1240,3 +1240,65 @@ def test_a_turn_the_hook_stops_still_reaches_the_transcript_but_no_model_history
     assert [i.text_content for i in seen if i.type == "message" and i.role == "user"] == [text]
     if placement == "prefetch":
         assert text not in user_texts(h.session.history) and text not in user_texts(h.session.current_agent.chat_ctx)
+
+
+# --- the owner's test call: after "nobody free", the question, the follow-up search
+
+U2 = "Do you sell travel insurance"
+
+
+@pytest.mark.parametrize("said", ["yes, pass the question", "Yes pass the question on", "yes please pass my question to the team",
+                                  "pass it to them", "yes go ahead", "go ahead please"])
+def test_a_natural_yes_to_the_offer_escalates(tmp_path, said):
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT}); h.run(U); h.run(said)
+    assert len(h.escalations()) == 1 and h.escalations()[0]["attachment"]["question"] == U
+
+
+def test_no_second_offer_in_the_call_once_nobody_was_free(tmp_path, placement):
+    h = kharness(tmp_path, knowledge={U: NOT_IN_CONTEXT, U2: NOT_IN_CONTEXT}); h.run(U); h.run("yes")
+    assert h.assistant_texts()[-1] == ESCALATION_NOTED and h.deps.unstaffed
+    h.run(U2)
+    assert h.assistant_texts()[-1] == knowledge_refusal() and HUMAN_OFFER not in h.assistant_texts()[-1]
+    h.run("yes")
+    assert len(h.escalations()) == 1
+
+
+def test_the_model_asking_for_a_person_carries_the_masked_question_and_stops_the_offers(tmp_path, placement):
+    """The live call: the caller's yes was missed, the model asked for a person, and the team saw no question."""
+    q = "How much is a SWIFT payment from account 40118823"
+    h = kharness(tmp_path, knowledge={mask_display(q): SWIFT, U: NOT_IN_CONTEXT}, start=functools.partial(ProductsLoans, humans=True),
+                 responses=[say(mask_display(q), "A SWIFT payment costs £15 [1]."), call(PERSON, "request_human", reason="asked_for_person")])
+    h.run(q); h.run(PERSON)
+    a = h.escalations()[0]["attachment"]
+    assert a["question"] == mask_display(q) and "40118823" not in json.dumps(a) and a["agent"] == "products_loans"
+    assert h.deps.unstaffed
+    h.run(U)
+    assert HUMAN_OFFER not in h.assistant_texts()[-1]
+
+
+def test_a_follow_up_search_carries_the_last_topic(tmp_path):
+    """"can i check am i qualified for it" alone is below the floor; with the topic before it, it finds the passage."""
+    q = "How much is a SWIFT payment from account 40118823"
+    follow = "can i check how much it is for me"
+    both = f"{follow} {mask_display(q)}"
+    h = kharness(tmp_path, knowledge={mask_display(q): SWIFT, follow: NOT_IN_CONTEXT, both: SWIFT},
+                 responses=[say(mask_display(q), "A SWIFT payment costs £15 [1]."), say(follow, "A SWIFT payment costs £15 [2].")])
+    h.run(q); h.run(follow)
+    assert [c for c, _ in h.knowledge.calls] == [mask_display(q), follow, both] and "40118823" not in both
+    assert h.knowledge_log()[-1]["status"] == "cited"
+
+
+def test_a_follow_up_that_finds_passages_alone_is_searched_once(tmp_path):
+    h = kharness(tmp_path, knowledge={Q: SWIFT, Q2: CARDS}, responses=[say(Q, "A SWIFT payment costs £15 [1]."),
+                                                                     say(Q2, "Card use abroad costs 2.75% [2].")])
+    h.run(Q); h.run(Q2)
+    assert [c for c, _ in h.knowledge.calls] == [Q, Q2]
+
+
+def test_products_loans_v002_explains_eligibility_and_transfers_only_on_a_yes():
+    from synapse.prompts.registry import system_prompt
+    old, new = system_prompt("products_loans", "v001").text, system_prompt("products_loans", "v002").text
+    assert "anything outside your role, call transfer." in old  # what sent eligibility questions to transfer
+    assert "explain who can apply from the passages" in new and "Eligibility questions are part of your role" in new
+    assert "call transfer only after they say yes" in new and "anything outside your role, call transfer" not in new
+    assert "say whether this caller will be approved or is eligible" in new

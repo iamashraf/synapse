@@ -58,6 +58,7 @@ ENTRY_ASK = "What would you like to know?"
 ACK_LINE = "You're welcome. Let me know if there's anything else."
 ADVICE_DISCLOSURE = "I can tell you about our products, but I can't give advice or say what's right for you."
 PARTIAL_LINE = "I can't confirm the rest of that from our information."
+ANSWER_LOST = "Sorry, my answer was cut off before you heard it. Please ask me again if you still need it."
 HUMAN_OFFER = "Would you like me to pass your question to our team?"
 REGULATED_OFFER = "Our team can help with this directly. Would you like me to pass your question to them?"
 ESCALATION_NOTED = "I've passed your question to our team. There's no one free to talk right now, so I'll keep helping you myself."
@@ -319,7 +320,7 @@ def fixed_lines() -> tuple[str, ...]:
             FREEZE_OTHER_DROPPED, FREEZE_DONE_LATE, FREEZE_ALREADY, ORDER_ALREADY, ORDER_OTHER_DROPPED, FREEZE_UNKNOWN, MODEL_TROUBLE, MODEL_CLOSING, RESUME_LINE, STT_DOWN_TEXT, LAPSE, TURN_LIMIT, STILL_THERE, FEEDBACK_ASK, GOODBYE,
             FILTER_APOLOGY, SYSTEMS_DOWN, ASK_CUSTOMER_ID, REASK_ID, VOICE_RETRY, VOICE_OK, VOICE_OK_AS_STRONG,
             VOICE_FAILED, ENROL_ASK, ENROL_ASK_AGAIN, ENROL_SPEAK, ENROL_NEXT, ENROL_MORE, ENROL_CAPTURED, ENROL_OK, ENROL_FAILED, ASK_DOB, DOB_REASK, DOB_RETRY, DOB_FAILED, DOB_OK, FORGET_READBACK, FORGET_VOICE_READBACK, FORGET_VOICE_OK, FORGET_OK, FORGET_PARTIAL, FORGET_REFUSED, FORGET_ASK_AGAIN, KNOWLEDGE_DOWN, TOOL_UNAVAILABLE, BANK_DOWN, WAITING_NOTICE, ACK_LINE,
-            ADVICE_DISCLOSURE, PARTIAL_LINE, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, FAULT_HANDOFF, FAULT_RETRY, FAULT_GAVE_UP, FAULT_NO_TEAM, ENTRY_ASK, *(t for t in ESCALATION.values() if "{" not in t), *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))
+            ADVICE_DISCLOSURE, PARTIAL_LINE, ANSWER_LOST, knowledge_refusal(), HUMAN_OFFER, REGULATED_OFFER, ESCALATION_NOTED, ESCALATION_FAILED, UNAVAILABLE, FAULT_HANDOFF, FAULT_RETRY, FAULT_GAVE_UP, FAULT_NO_TEAM, ENTRY_ASK, *(t for t in ESCALATION.values() if "{" not in t), *FILLER, *FILLER_FIRST, *sorted(DIGIT_PROMPTS))
 
 
 # The written-text set for channel "chat": the same names as this module, so `deps.lines.X` gives the voice or chat wording.

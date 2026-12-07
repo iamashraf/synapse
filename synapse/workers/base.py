@@ -104,6 +104,7 @@ class CallDeps:
     fault: Any = None  # human.FaultHandoff once a fault handed the call to a person: the assistant acts no more on this call
     fault_tries: int = 0  # a hand-back clears `fault`, not this
     fault_hold: bool = False  # the job is starting: a fault's handoff waits for staff and the pump
+    unstaffed: bool = False  # an escalation found nobody free: no code offers a person again on this call
     gave_up: Any = None
     lost_chat_line: Any = None
     lines: Any = field(init=False)

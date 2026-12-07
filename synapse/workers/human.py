@@ -129,6 +129,8 @@ def speak_answer(deps, session, answer, only=False) -> bool:
     """Say call-state's escalation answer: its directive lines, then follow its mode. True when nobody can come and `only` says to end."""
     pump = getattr(deps, "pump", None)
     gone = False
+    if answer.get("state") == "unstaffed" or any(d.get("key") in DEAD_ENDS for d in answer.get("directives") or []):
+        deps.unstaffed = True
     for d in answer.get("directives") or []:
         if pump is not None and d["seq"] <= pump.after:
             continue
@@ -178,8 +180,9 @@ async def ask_for_person(deps, session, reason: str) -> None:
     def apply(answer):
         return speak_answer(deps, session, answer, only)
     gone = False
+    attach = getattr(session.current_agent, "escalation_attachment", None)  # the caller's question, when the agent holds one
     try:
-        gone = apply(await deps.client.escalate("caller_request", reason, None))
+        gone = apply(await deps.client.escalate("caller_request", reason, attach() if attach else None))
     except Exception as e:
         code = status_of(e)
         log.warning("request_human failed: %s %s", type(e).__name__, code)

@@ -54,5 +54,11 @@ class ExtraMaskCheck:
         return []
 
 
+def output_checks(profile: Profile) -> list:
+    """The checks a guardrail adds to each spoken sentence, from its effective profile (never looser than the floor)."""
+    eff = effective(FLOOR, profile)
+    return [ExtraMaskCheck(sorted(eff.extra_masks)), MaxSentencesCheck(eff.max_reply_sentences)]
+
+
 # What call-state runs with: the floor plus the escalations the platform always applies. Call-state consumes `escalate_on` of this.
 RUNTIME = effective(FLOOR, replace(FLOOR, escalate_on=frozenset({"prompt_injection"})))

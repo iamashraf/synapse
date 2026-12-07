@@ -73,6 +73,7 @@ from .limits import HOST, ORIGIN, CallLimiter, InMemoryCallLimiter, env_list, en
 from . import customer_refs as refs
 from . import flowstate, pgconn
 from .flowsnap import Flows
+from .narrowing import narrow_pinned
 from .studiosnap import StudioSnapshot
 from synapse.policy.agent_view import BUILTIN as BUILTIN_AGENTS, AgentView
 from .otp_sender import DEMO_CONTACTS, CodeSender, sender_from_env
@@ -707,7 +708,8 @@ class ConnectorBody(BaseModel):
 
 def call_facts(call: dict, studio: "StudioSnapshot | None" = None) -> CallFacts:
     return CallFacts(call["state"], call["customer_id"], call["pending_handoff"], call["pending"], call["handles"], call["record"],
-                     bool(call.get("guard_locked")), agents=agent_view(call, studio))
+                     bool(call.get("guard_locked")), agents=agent_view(call, studio), flow=(call.get("flow") or {}).get("name"),
+                     calls_by_action=call.get("tool_calls") or {})
 
 
 def agent_view(call: dict, studio: "StudioSnapshot | None") -> AgentView | None:
@@ -1052,7 +1054,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             audit_chain.open()  # refuses a second writer of the directory
         except (AuditUnavailable, OSError):
             raise ValueError("AUDIT_DIR cannot be locked or opened (another writer, or no write access)") from None
-    decider = Decider("callstate", chain=audit_chain, strict_identity=strict_identity)
+    decider = Decider("callstate", chain=audit_chain, strict_identity=strict_identity, narrow=narrow_pinned)
     id_mode, id_legacy_ok = agent_identity.settings()  # off | log | strict, read once: a bad value stops startup
     observer_kinds = interventions.allowed_kinds(os.environ.get("OBSERVER_INTERVENTIONS", ""))  # read once; a bad list stops startup
 
@@ -3230,6 +3232,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     refuse("not available")
             if (counted := TOOL_OF_REQUEST.get(name)) is not None:  # a run that went through counts; a refusal does not
                 call.setdefault("tool_calls", {})[counted] = call["tool_calls"].get(counted, 0) + 1
+            # per action too ("bank.<name>", never a tool name), persisted with tool_calls: a policy block's max_calls
+            call.setdefault("tool_calls", {})[action] = call["tool_calls"].get(action, 0) + 1
             audit(call, name, "allowed", card_id=card, rule=d.rule_id,
                   admitted_by="voice_only" if admitted_by_flag(rec.tier, name, (agent_view(call, None) or BUILTIN_AGENTS).action_tier(rec.active, name)) else None)
             if flow and name not in READS:

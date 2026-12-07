@@ -7,8 +7,10 @@ must be one of FACTORIES: a tool method of the vetted LostCard host. Anything el
 import logging
 from typing import ClassVar
 
-from synapse.guard.floor import FLOOR_SHA256
+from synapse.guard.floor import FLOOR_SHA256, Profile
+from synapse.guard.profile import output_checks
 from synapse.studio.blocks.agent import AgentDef
+from synapse.studio.blocks.guardrail import GuardrailDef, to_profile, validate_guardrail
 from synapse.studio.blocks.tool import ToolDef
 from synapse.studio.catalogue import CATALOGUE_SHA
 from synapse.studio.compose import compose_studio
@@ -36,6 +38,7 @@ class StudioAgent(LostCard):
     studio_text: ClassVar[str] = ""
     studio_tools: ClassVar[frozenset[str]] = frozenset()
     studio_menu: ClassVar[str] = ""
+    studio_guard: ClassVar[Profile | None] = None  # the pinned guardrail; None adds nothing to the base checks
 
     def __init__(self, **kw):
         kw["instructions"] = self.studio_text
@@ -44,6 +47,9 @@ class StudioAgent(LostCard):
         self._all_tools = [t for t in self._all_tools if getattr(t, "id", None) in keep]
         self._tools = self._step_tools(self._step) if self._step is not None else list(self._all_tools)
         self._chat_ctx = self._chat_ctx.copy(tools=self._tools)
+
+    def make_checks(self):
+        return [*super().make_checks(), *(output_checks(self.studio_guard) if self.studio_guard else ())]
 
     async def _offer_connector_tools(self, call_id, turn_ctx=None) -> None:
         """None: a connector needs a grant from both the step and the agent, and a studio agent has none."""
@@ -59,9 +65,12 @@ def build(name: str, rec: dict) -> type[StudioAgent]:
     try:
         a = AgentDef.model_validate(rec["definition"])
         tools = {g: ToolDef.model_validate(b) for g, b in rec["tools"].items()}
+        guard = GuardrailDef.model_validate(rec["guardrail"]) if rec.get("guardrail") is not None else None
     except (KeyError, TypeError, ValueError):
         raise StudioRefused("body_invalid") from None
     if a.name != name or set(tools) != set(a.grants):
+        raise StudioRefused("body_invalid")
+    if (guard.name if guard else None) != a.guardrail or (guard and validate_guardrail(guard)):
         raise StudioRefused("body_invalid")
     if any(td.impl not in FACTORIES for td in tools.values()):
         raise StudioRefused("factory_missing")
@@ -73,7 +82,9 @@ def build(name: str, rec: dict) -> type[StudioAgent]:
         raise StudioRefused("hash_mismatch")
     return type(f"Studio_{name}", (StudioAgent,), {"label": name, "studio_text": composed.text,
                                                     "studio_tools": frozenset(FACTORIES[td.impl] for td in tools.values()),
-                                                    "studio_menu": a.routing.menu if a.routing else a.title})
+                                                    "studio_menu": a.routing.menu if a.routing else a.title,
+                                                    "studio_guard": to_profile(guard) if guard else None,
+                                                    "screen_level": guard.screen if guard else "standard"})
 
 
 # One job per process: the registry holds only this call's pinned agents.

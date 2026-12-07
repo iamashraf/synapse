@@ -301,6 +301,7 @@ def assert_strict_schemas(tools: list) -> None:
 
 class SynapseAgent(Agent):
     label: ClassVar[str] = specialists.FRONT_DOOR
+    screen_level: ClassVar[str] = "standard"  # the caller-turn screen; a studio guardrail may raise it to strict
     _agent_span = None  # this agent's stay on the call: on_enter to on_exit
     closes_calls: ClassVar[bool] = True  # holds end_call; an agent whose caller turns code answers first sets False
 
@@ -499,7 +500,7 @@ class SynapseAgent(Agent):
             call_id = getattr(self.session.userdata, "call_id", None)
         except RuntimeError:
             call_id = None
-        flagged = guard_turn(new_message, call_id)
+        flagged = guard_turn(new_message, call_id, self.screen_level)
         try:
             deps = self.session.userdata
         except RuntimeError:

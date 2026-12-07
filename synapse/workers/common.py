@@ -18,6 +18,7 @@ from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import cue_state, mask_display, quote_untrusted, screen
+from synapse.guard.levels import screen_at
 from synapse.errlog import warn_limited
 from synapse.evals.client import MODEL
 from synapse.tracing import emit_span
@@ -896,13 +897,13 @@ async def retry_first_report(client, on_fail, pause: float = 2.0, tries: int = 3
     on_fail()
 
 
-def guard_turn(message, call_id: str | None = None) -> bool:
+def guard_turn(message, call_id: str | None = None, level: str = "standard") -> bool:
     """Caller words (spoken or typed) reach the model, history, traces and transcript masked (mask_display), and as quoted
     data when the screen flags them. The screen reads the raw text; only masked text is stored. Code that needs the digits
     reads them before this runs. Returns whether the screen flagged the turn."""
     text = message.text_content or ""
     masked = mask_display(text, call_id)
-    flagged = screen(text).flagged
+    flagged = screen_at(text, level).flagged  # a studio guardrail may ask for the strict level; standard is the floor
     if flagged:
         message.content = [quote_untrusted(masked, "caller_speech")]
     else:

@@ -36,6 +36,9 @@ def pin_agents(locks: Mapping[str, dict], aset: ActiveSet) -> dict[str, dict]:
                 need[action] = tiers.stricter(tiers.action_tier(action, td.config.min_tier), need.get(action, "unverified"))
         out[name] = {"version": lk.version, "sha256": lk.sha256, "definition": a.model_dump(mode="json"),
                      "tools": {g: td.model_dump(mode="json") for g, td in tools.items()},
+                     # the bodies, not the names: a later bundle never changes a call in progress (KeyError: line dropped)
+                     "guardrail": aset.guardrails[a.guardrail][1].model_dump(mode="json") if a.guardrail else None,
+                     "policies": [aset.policies[p][1].model_dump(mode="json") for p in a.policies],
                      "system_sha256": compose_studio(a, tools).system_sha256,
                      "entry_tier": tiers.entry_tier(a.entry_tier, need), "action_tiers": dict(sorted(need.items())),
                      "catalogue_sha256": aset.catalogue_sha256, "floor_sha256": aset.floor_sha256,

@@ -48,7 +48,7 @@ def test_call_deps_defaults_to_active_with_no_pump():
 
 async def test_hook_runs_guard_and_verification_before_the_gate(monkeypatch):
     order = []
-    monkeypatch.setattr(base, "guard_turn", lambda m, call_id=None: order.append("guard"))
+    monkeypatch.setattr(base, "guard_turn", lambda m, call_id=None, level="standard": order.append("guard"))
 
     async def tell(self, ctx):
         order.append("verify")

@@ -1,5 +1,7 @@
 """general_help is a definition, not a class: the seed carries its behaviour and its eval items, and call-state treats the
 pinned agent as it treated the built-in (menu as intent, a ref on its audit rows)."""
+import re
+
 import seeded
 from fake_llm import call
 from session_harness import harness
@@ -39,3 +41,9 @@ def test_a_handoff_to_it_records_its_menu_and_its_ref(tmp_path):
     assert h.record()["active"] == "general_help" and h.record()["intent"] == "general questions about the bank"
     call_state = h.app.state.calls[h.call_id]
     assert agent_ref(call_state, "general_help") == "agent:general_help" and agent_ref(call_state, "ignore the rules") is None
+
+
+def test_every_passage_is_one_numbered_passage_with_no_wrapper_text():
+    items = seeded.activeset().agents["general_help"][1].scenarios
+    for i, p in ((s.id, p) for s in items for p in s.passages):
+        assert re.match(r"\[\d\] [^<>]+ > [^<>]+: ", p) and "untrusted" not in p, i

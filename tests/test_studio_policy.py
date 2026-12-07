@@ -119,6 +119,13 @@ def test_staff_and_studio_actions_refused():
     assert "action_unknown" in codes(pol(con("deny", "studio.publish")))
 
 
+def test_memory_and_knowledge_constraints_refused():
+    """Their services decide these actions without asking call-state, so a constraint on them would never be enforced."""
+    for action in ("memory.recall", "memory.save", "memory.forget", "knowledge.search"):
+        assert "action_not_narrowable" in codes(pol(con("deny", action))), action
+    assert codes(pol(con("deny", "bank.list_cards"))) == set()
+
+
 def test_field_rules():
     assert "field_missing_for_kind" in codes(pol(con("min_tier")))
     assert "field_missing_for_kind" in codes(pol(con("max_calls")))

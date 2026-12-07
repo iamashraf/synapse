@@ -382,15 +382,15 @@ def test_restore_reapplies_later_erasures_and_refuses_a_backup_folder_itself(tmp
     assert calls[-1] == "exec -i c1 psql -h /tmp -U postgres -d callstate_restore -v ON_ERROR_STOP=1 -1 -q"
 
 
-def test_the_graph_engine_is_on_only_with_postgres_and_the_publish_gates_agree():
-    """FLOW_EXEC=graph needs the Postgres store (call-state refuses it on SQLite at start), so only the overlay sets it, for
-    call-state and for both publish gates (console, studio)."""
-    for name, s in doc(BASE)["services"].items():
-        assert "FLOW_EXEC" not in (s.get("environment") or {}), name
+def test_the_graph_engine_is_the_env_choice_and_the_publish_gates_agree():
+    """FLOW_EXEC is the .env line stack.sh keeps (it refuses graph without Postgres): no file forces it, and call-state and
+    both publish gates (console, studio) read the same one."""
+    base = doc(BASE)["services"]
+    for name in ("callstate", "console", "studio"):
+        assert base[name]["environment"]["FLOW_EXEC"] == "${FLOW_EXEC:-}", name
     over = doc(PG)["services"]
     assert over["callstate"]["environment"]["STORE_BACKEND"] == "postgres"
-    for name in ("callstate", "console", "studio"):
-        assert over[name]["environment"]["FLOW_EXEC"] == "graph", name
+    assert not [n for n, s in over.items() if "FLOW_EXEC" in (s.get("environment") or {})]
 
 
 def test_the_deployed_review_rules_hold_a_replacement_order_for_a_person_and_never_a_freeze():

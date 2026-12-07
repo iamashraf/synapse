@@ -449,7 +449,6 @@
 "tests/test_tracing_cue.py": 0.0,
 "tests/test_transcript_post.py": 0.4,
 "tests/test_transfer_speech.py": 0.0,
-"tests/test_ttft.py": 0.7,
 "tests/test_tts_server.py": 13.1,
 "tests/test_turn_evidence.py": 2.3,
 "tests/test_usage.py": 0.0,

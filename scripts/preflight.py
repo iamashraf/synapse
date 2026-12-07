@@ -144,7 +144,8 @@ def wait_ready(base: str, seconds: float = 15, path: str = "/") -> bool:
 
 
 def start(args: list[str], env: dict) -> subprocess.Popen:
-    return subprocess.Popen(args, env={**os.environ, **env}, cwd=REPO, stdin=subprocess.DEVNULL,
+    # preflight's services are throwaways on their own files (unpin edits one): never the caller's Postgres store
+    return subprocess.Popen(args, env={**os.environ, "STORE_BACKEND": "sqlite", **env}, cwd=REPO, stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

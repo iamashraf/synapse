@@ -668,3 +668,11 @@ def test_publish_and_bind_fails_clearly_when_main_is_not_in_the_lines_api(tmp_pa
     rep = preflight.Report()
     pp.publish_and_bind(f.gw, {}, f.cs, "http://cs", {}, f.handoff, f.flows, rep)
     assert [v for _, v, _ in rep.rows] == ["FAIL"] and "line main" in rep.rows[0][2] and "GET /api/lines" in rep.rows[0][2]
+
+
+def test_preflights_own_services_never_inherit_a_postgres_store(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setenv("STORE_BACKEND", "postgres")
+    monkeypatch.setattr(preflight.subprocess, "Popen", lambda args, env, **kw: seen.update(env))
+    preflight.start(["x"], {"STATE_DB": str(tmp_path / "s.db")})
+    assert seen["STORE_BACKEND"] == "sqlite"

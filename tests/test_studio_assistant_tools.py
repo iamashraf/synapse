@@ -167,7 +167,7 @@ def test_catalogue_read_carries_the_block_index_and_a_loadable_flow_example(env)
     data = call_tool(env.ctx(), "catalogue.read", {}).data
     assert data["blocks"]["agent"] == [{"name": "mine", "draft_rev": 1}]
     assert set(data["blocks"]) == set(KINDS) and "x" not in json.dumps(data["blocks"])
-    assert set(data["flow"]) == {"agents", "agent_tools", "lines", "example", "step_types", "note"} and "general_help" in data["flow"]["agents"]
+    assert set(data["flow"]) == {"agents", "agent_tools", "lines", "example", "example_v2", "step_types", "note"} and "general_help" in data["flow"]["agents"]
     load_text(json.dumps(data["flow"]["example"]), fmt="json")
     assert "max_turns" in data["flow"]["note"] and "after N turns" in data["flow"]["note"]
 

@@ -1,0 +1,109 @@
+"""The builder chat (typed or spoken) on a schema-2 flow: it stages, checks and keeps typed state, set, when and call steps
+with the same draft check as the canvas (loader, validator, LangGraph compile check). Only submit refuses a graph-only flow
+while the graph engine is off. No model call: the tests play the model's tool calls."""
+import copy
+import json
+
+import pytest
+
+pytest.importorskip("langgraph")
+
+from synapse.studio import service
+from synapse.studio.assistant import tools
+from synapse.studio.assistant.staging import Staging
+from synapse.studio.assistant.tools import call_tool
+from synapse.studio.ops import Studio
+from synapse.studio.activeset import builtin_activeset
+from synapse.studio.audit import StudioAudit
+from synapse.studio.assistant.store import AssistantStore
+from synapse.studio.store import Store
+from test_flowdoc_v2 import data, with_call
+from test_studio_assistant_staging import ALICE, NOW, Chain, Clock
+from registry_fixture import _tightened_risk_table  # noqa: F401 (autouse fixture)
+
+NAME = "card_kind_line"
+
+
+class Env:
+    def __init__(self, tmp_path):
+        self.clock = Clock()
+        self.store, self.chain = Store(tmp_path / "s.db", clock=self.clock), Chain()
+        self.assistant = AssistantStore(self.store, clock=self.clock)
+        self.studio = Studio(self.store, StudioAudit(self.chain), service.make_validators(self.store), lambda: frozenset(),
+                             builtin_activeset, owner_os_user="user", clock=lambda: NOW)
+        self.staging = Staging(self.studio, self.assistant, self.chain, roles={"alice": "admin"}.get,
+                               checks=service.DRAFT_CHECKS)
+
+    def ctx(self):
+        s = self.assistant.create_session("alice", "admin")
+        return tools.ToolContext(s, ALICE, self.studio, self.assistant, self.chain, stager=self.staging)
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.delenv("FLOW_EXEC", raising=False)  # the graph engine is off, as compose runs the studio today
+    e = Env(tmp_path)
+    yield e
+    e.store.close()
+
+
+def v2_body():
+    d = data()
+    with_call()(d)
+    d["flow"] = NAME
+    return d
+
+
+def test_chat_stages_a_schema2_flow_while_the_engine_is_off(env):
+    p = env.staging.propose(env.ctx(), "flow", NAME, None, v2_body())
+    assert p.status == "staged" and p.issues == (), p.issues
+
+
+def test_submit_still_refuses_a_graph_only_flow_while_the_engine_is_off():
+    assert [i.code for i in service._flow(v2_body(), builtin_activeset())] == ["graph_engine_off"]
+
+
+def test_a_proposal_is_compile_checked_as_the_canvas_is(env, monkeypatch):
+    from synapse.flow.validate import Issue
+    from synapse.workers import flow_graph
+    monkeypatch.setattr(flow_graph, "compile_check",
+                        lambda d: flow_graph.CompileResult([Issue("compile_failed", None, "no")], ""))
+    p = env.staging.propose(env.ctx(), "flow", NAME, None, v2_body())
+    assert p.status == "invalid" and [i.code for i in p.issues] == ["compile_failed"]
+
+
+def test_an_edit_by_chat_keeps_state_set_when_and_the_call_step(env):
+    """The model reads the flow, changes one field, and proposes what it read: nothing typed is dropped."""
+    saved = env.store.create_draft("flow", NAME, v2_body(), actor="alice")
+    ctx = env.ctx()
+    read = call_tool(ctx, "flows.read", {"name": NAME})
+    assert read.ok and read.data["issues"] == []
+    body = copy.deepcopy(read.data["body"])
+    assert body == saved.body
+    body["steps"]["lost_card"]["max_turns"] = 50
+    out = call_tool(ctx, "draft.propose", {"kind": "flow", "name": NAME, "base_rev": saved.rev, "body": body})
+    assert out.ok and out.data["status"] == "staged", out.data
+    changes = out.data["diff"]["changes"]
+    assert [c["path"] for c in changes] == [["steps", "lost_card", "max_turns"]]
+    d = env.staging.accept(ALICE, out.data["id"], [c["id"] for c in changes], if_match_rev=saved.rev)
+    want = copy.deepcopy(saved.body)
+    want["steps"]["lost_card"]["max_turns"] = 50
+    assert d.body == want and d.body["state"] and d.body["steps"]["handover"]["type"] == "call"
+
+
+def test_flows_read_names_each_issue_with_its_path(env):
+    bad = v2_body()
+    bad["steps"]["front"]["set"]["handoff_lost_card"]["nope"] = 1
+    env.store.create_draft("flow", NAME, bad, actor="alice")
+    issues = call_tool(env.ctx(), "flows.read", {"name": NAME}).data["issues"]
+    found = [i for i in issues if i["code"] == "state_key_undeclared"]
+    assert found and found[0]["path"] == "steps.front.set.handoff_lost_card.nope" and found[0]["message"]
+
+
+def test_the_catalogue_shows_a_schema2_example_that_passes_the_draft_check(env):
+    flow = call_tool(env.ctx(), "catalogue.read", {}).data["flow"]
+    ex = flow["example_v2"]
+    assert ex["schema"] == 2 and ex["state"] and any(s.get("set") or s.get("when") for s in ex["steps"].values())
+    assert service.DRAFT_CHECKS["flow"](json.loads(json.dumps(ex)), builtin_activeset()) == []
+    p = env.staging.propose(env.ctx(), "flow", ex["flow"], None, ex)
+    assert p.status == "staged" and p.diff["walk"]["issues"] == [] and p.diff["walk"]["edges"] == p.diff["walk"]["edges_covered"]

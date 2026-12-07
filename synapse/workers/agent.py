@@ -41,7 +41,7 @@ from synapse.workers.front_door import FrontDoor
 from synapse.livekit_grants import AGENT_PREFIX
 from synapse.workers.human import (StaffOnCall, end_call_no_colleague, escalate_without_session, fault_again, person_may_come,
                                    relay_staff_media, release_faults, staff_audio_identity, start_fault_handoff)
-from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
+from synapse.workers.knowledge import KnowledgeClient
 from synapse.workers.live_transcript import CallerInterim, PartialPoster, install as install_live
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable
 from synapse.workers.compaction import Compactor
@@ -291,8 +291,8 @@ async def entrypoint(ctx: JobContext):
             agent = session.current_agent
         except (AttributeError, RuntimeError):
             return
-        if isinstance(agent, KnowledgeAgent):
-            await agent.flush_answer()
+        if grounding := getattr(agent, "grounding", None):
+            await grounding.flush_answer()
 
     def end_agent_span() -> None:
         with suppress(AttributeError, RuntimeError):

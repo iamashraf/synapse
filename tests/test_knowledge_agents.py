@@ -845,7 +845,7 @@ def test_model_text_alone_never_escalates(tmp_path, placement):
     said = "A SWIFT payment costs £15 [1]. I will escalate this and pass this to our team. " + HUMAN_OFFER
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, said)])
     h.run(Q)
-    assert h.session.current_agent._pending is None
+    assert h.session.current_agent.grounding._pending is None
     h.run("yes")
     assert h.escalations() == []
 
@@ -855,7 +855,7 @@ def test_an_oversized_attachment_is_sent_without_its_passages(tmp_path):
     pass each passage's own cap and break the shared 12 KB cap. The human still gets the question and the ids."""
     from types import SimpleNamespace
     h = kharness(tmp_path)
-    agent = h.session.current_agent
+    agent = h.session.current_agent.grounding
     agent._asked, agent._low, agent._gate = Q, True, 0.9
     agent._speech = SimpleNamespace(add_done_callback=lambda cb: None)
     shown = [{"passage_id": f"fees-x#{i}", "document": "Fees", "heading_path": "Fees > X", "effective_date": "2026-01-01", "text": "£" * 1200}
@@ -948,7 +948,7 @@ def test_an_interrupted_offer_is_disarmed(tmp_path):
 
 def test_no_speech_handle_arms_nothing(tmp_path):
     h = kharness(tmp_path)
-    agent = h.session.current_agent
+    agent = h.session.current_agent.grounding
     agent._asked, agent._low, agent._speech = U, False, None
     assert agent._arm_offer("a" * 32, "refused_in_code", [], [], knowledge_refusal() + " " + HUMAN_OFFER) is None and agent._pending is None
 
@@ -969,7 +969,7 @@ def test_a_missing_speech_handle_symbol_arms_no_offer_and_the_reply_completes(tm
         h = kharness(tmp_path, knowledge={Q: LOW}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
         h.run(Q)
         assert "A SWIFT payment costs £15." in h.assistant_texts()[-1]
-        assert h.session.current_agent._pending is None
+        assert h.session.current_agent.grounding._pending is None
         h.run("yes")
     finally:
         knowledge.PLACEMENT = was
@@ -993,8 +993,8 @@ def test_when_the_speech_handle_symbol_is_missing_the_refusal_offers_no_human(tm
 @pytest.mark.parametrize("seen,want", [([0.8], 0.8), ([1.0000001], 1.0), ([-0.2], 0.0), ([float("nan")], 0.0), ([float("inf")], 0.0), ([0.4, 0.9, 0.5], 0.9),
                                       ([0.4111111111111111], 0.411), ([0.5555555555554444], 0.556), ([4.111111111111111e-05], 0.0)])
 def test_the_observed_gate_score_is_clamped_into_the_attachments_bounds(seen, want):
-    from synapse.workers.knowledge import KnowledgeAgent
-    a = object.__new__(KnowledgeAgent); a._gate, a._low = None, False
+    from synapse.workers.knowledge import Grounding
+    a = object.__new__(Grounding); a._gate, a._low = None, False
     for g in seen:
         a._observe({"gate_score": g})
     assert a._gate == want
@@ -1026,7 +1026,7 @@ def test_the_search_filler_is_spoken_on_voice_and_never_in_chat(tmp_path, monkey
     h = kharness(tmp_path, knowledge={}, channel=channel)
     said = []
     h.session.say = lambda text, **kw: said.append(text)
-    h.runner.run(h.session.current_agent._filler_after_delay())
+    h.runner.run(h.session.current_agent.grounding._filler_after_delay())
     assert bool(said) is spoken
 
 
@@ -1112,7 +1112,7 @@ def test_carried_question_is_the_one_recorded(tmp_path):
 
 def test_prefetch_masks_raw_pii_before_it_leaves_the_process(tmp_path):
     h = kharness(tmp_path)
-    h.runner.run(h.session.current_agent.prefetch("my card 4111 1111 1111 1111 pin 4821 was stolen"))
+    h.runner.run(h.session.current_agent.grounding.prefetch("my card 4111 1111 1111 1111 pin 4821 was stolen"))
     sent = h.knowledge.calls[0][0]
     assert "[number withheld]" in sent and "4111" not in sent and "4821" not in sent
 
@@ -1161,7 +1161,7 @@ def test_human_request_skips_the_gate_arms_no_offer_and_reaches_request_human(tm
     assert h.knowledge.calls == [] and len(h.llm.requests) == 1
     assert [e["status"] for e in h.knowledge_log()] != ["refused_in_code"] and HUMAN_OFFER not in " ".join(h.assistant_texts())
     assert [(e["trigger"], e["reason"]) for e in h.escalations()] == [("caller_request", "asked_for_person")]
-    assert h.session.current_agent._pending is None and "escalation" not in (h.knowledge_log()[-1] if h.knowledge_log() else {})
+    assert h.session.current_agent.grounding._pending is None and "escalation" not in (h.knowledge_log()[-1] if h.knowledge_log() else {})
 
 
 def test_a_document_question_with_the_same_gate_is_still_refused_with_the_offer(tmp_path, placement):
@@ -1204,7 +1204,7 @@ def parked_answer(stored):
         async def record(self, rec):
             await go.wait()
             stored.append(rec["answer_id"])
-    a = knowledge.KnowledgeAgent.__new__(knowledge.KnowledgeAgent)
+    a = knowledge.Grounding.__new__(knowledge.Grounding)
     a._open, a._flushing, a._tokens = {"answer_id": "a1", "call_id": "c1"}, set(), knowledge._no_tokens()
     a._deps = SimpleNamespace(knowledge=Client())
     return a, go

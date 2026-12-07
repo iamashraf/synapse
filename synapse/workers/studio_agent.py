@@ -3,11 +3,12 @@
 The worker builds a studio agent only from the record call-state pinned on the call, delivered with the flow view. It
 never runs code from the bundle: the definition and tool bodies are re-parsed with the worker's own models, the catalogue,
 floor and pack hashes must equal the worker's, the composer must give the pinned prompt sha256, and every granted tool
-must be one of FACTORIES: a tool method of the vetted LostCard host. Anything else refuses the agent."""
+must be a catalogue impl the vetted LostCard host can run. Anything else refuses the agent."""
 import logging
 from typing import ClassVar
 
 from synapse.guard.floor import FLOOR_SHA256
+from synapse.studio import catalogue
 from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.blocks.tool import ToolDef
 from synapse.studio.catalogue import CATALOGUE_SHA
@@ -16,11 +17,8 @@ from synapse.studio.packs import PACKS_SHA256
 from synapse.workers.lost_card import LostCard
 
 log = logging.getLogger(__name__)
-# catalogue impl id -> the host's tool name
-FACTORIES: dict[str, str] = {"list_cards": "list_cards", "request_freeze": "request_freeze", "recall_memory": "recall_memory",
-                             "order_replacement_card": "order_replacement_card", "check_balance": "check_balance",
-                             "list_transactions": "list_transactions", "open_dispute": "open_dispute"}
-ALWAYS = frozenset({"transfer", "request_human", "end_call"})
+# hooks or entry abilities the LostCard host never ran
+UNHOSTED = frozenset({"search_knowledge", "verify_caller", "check_verification", "forget_me"})
 
 
 class StudioRefused(Exception):
@@ -40,16 +38,12 @@ class StudioAgent(LostCard):
     def __init__(self, **kw):
         kw["instructions"] = self.studio_text
         super().__init__(**kw)
-        keep = self.studio_tools | ALWAYS
-        self._all_tools = [t for t in self._all_tools if getattr(t, "id", None) in keep]
-        self._tools = self._step_tools(self._step) if self._step is not None else list(self._all_tools)
-        self._chat_ctx = self._chat_ctx.copy(tools=self._tools)
+
+    def granted(self) -> tuple[str, ...]:
+        return tuple(sorted(self.studio_tools))
 
     async def _offer_connector_tools(self, call_id, turn_ctx=None) -> None:
         """None: a connector needs a grant from both the step and the agent, and a studio agent has none."""
-
-    async def _facts(self, tier: str) -> str:
-        return await super()._facts(tier) if "list_cards" in self.studio_tools else ""
 
 
 def build(name: str, rec: dict) -> type[StudioAgent]:
@@ -63,7 +57,7 @@ def build(name: str, rec: dict) -> type[StudioAgent]:
         raise StudioRefused("body_invalid") from None
     if a.name != name or set(tools) != set(a.grants):
         raise StudioRefused("body_invalid")
-    if any(td.impl not in FACTORIES for td in tools.values()):
+    if any(td.impl in UNHOSTED or catalogue.get(td.impl) is None for td in tools.values()):
         raise StudioRefused("factory_missing")
     try:
         composed = compose_studio(a, tools)
@@ -72,7 +66,7 @@ def build(name: str, rec: dict) -> type[StudioAgent]:
     if composed.system_sha256 != rec.get("system_sha256"):
         raise StudioRefused("hash_mismatch")
     return type(f"Studio_{name}", (StudioAgent,), {"label": name, "studio_text": composed.text,
-                                                    "studio_tools": frozenset(FACTORIES[td.impl] for td in tools.values()),
+                                                    "studio_tools": frozenset(td.impl for td in tools.values()),
                                                     "studio_menu": a.routing.menu if a.routing else a.title})
 
 

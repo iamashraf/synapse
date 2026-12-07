@@ -493,7 +493,7 @@ class MovesTo:
 @pytest.mark.parametrize("step_type, heard", [("escalate", False), ("agent", True)])
 def test_a_declined_confirmation_that_routes_to_a_person_does_not_say_the_not_confirmed_line(step_type, heard):
     """declines == 2 sends freeze_confirm's `no` to the person step: the caller is not told 'What would you like to do?'."""
-    from synapse.workers.lost_card import not_confirmed
+    from synapse.workers.tools.freeze import not_confirmed
     session = FakeSession()
     engine = MovesTo(step_type, session.said)
     ctx = SimpleNamespace(userdata=SimpleNamespace(client=None, engine=engine), session=session)

@@ -633,17 +633,15 @@ NO_SUCH = "No such agent. Use a name from your Tools section."
 
 
 def test_shutdown_flushes_the_last_answer_record_before_the_trace_flush(monkeypatch):
-    from synapse.workers.knowledge import KnowledgeAgent
+    from types import SimpleNamespace
     ctx = fake_job_ctx(monkeypatch)
 
     async def go():
         await agent.entrypoint(ctx)
-        current = object.__new__(KnowledgeAgent)
 
         async def flush_answer():
             ctx.events.append("answer_flush")
-        current.flush_answer = flush_answer
-        ctx.session.current_agent = current
+        ctx.session.current_agent = SimpleNamespace(grounding=SimpleNamespace(flush_answer=flush_answer))
         await run_shutdown(ctx)
     asyncio.run(go())
     assert ctx.events.index("answer_flush") < ctx.events.index("flush_job")

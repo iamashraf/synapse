@@ -1,9 +1,7 @@
 import dataclasses
-import inspect
 import re
 
 import pytest
-from livekit.agents.llm import is_function_tool
 
 from synapse import tiers
 from synapse.flow.catalogue import DEFAULT
@@ -40,7 +38,7 @@ def test_state_changing_is_derived_not_set(monkeypatch):
 
 
 def _tools(cls):
-    return {n for n, _ in inspect.getmembers(cls, is_function_tool)} - {"transfer"}
+    return set(cls.GRANTED)
 
 
 NOT_OFFERED: set[str] = set()

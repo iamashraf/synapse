@@ -16,10 +16,11 @@ from synapse.prompts.registry import (compose, load_registry, raw_sha256, read_r
                                       system_sha256)
 from synapse.prompts.states import add_candidate, add_candidate_with_frozen_change, change_state, record_measurement, token_input_sha256
 from synapse.workers.lost_card import LostCard
+from synapse.workers.tools.account import refusal
 
 PRODUCTION = {
     "front_door": {"check_verification": "unverified"},
-    "lost_card": {"list_cards": LostCard()._refusal({"refused": "state is unverified"}),
+    "lost_card": {"list_cards": refusal(LostCard(), {"refused": "state is unverified"}),
                   "recall_memory": "No earlier calls found."},
 }
 

@@ -7,6 +7,7 @@ import pytest
 from livekit.agents import StopResponse
 
 from synapse.workers import lost_card, lines
+from synapse.workers.tools import account, dispute, order
 from synapse.workers.confirm import ActionOutcome
 
 CARDS = {"cards": [{"card": "card-1", "kind": "debit", "last4": "1111", "status": "active"}]}
@@ -69,7 +70,8 @@ def agent():
 
 
 def call(a, name, c, *args):
-    return asyncio.run(getattr(lost_card.LostCard, name)._func(a, c, *args))
+    tool = next(t for m in (account, order, dispute) if (t := getattr(m, name, None)))
+    return asyncio.run(tool._func(a, c, *args))
 
 
 def yes(monkeypatch, outcome=None):
@@ -86,7 +88,8 @@ def yes(monkeypatch, outcome=None):
                 r = await self.confirm()
                 return ActionOutcome(True, r if "refused" in r else await self.act(), True)
             return go().__await__()
-    monkeypatch.setattr(lost_card, "ConfirmedAction", Fake)
+    for m in (order, dispute):
+        monkeypatch.setattr(m, "ConfirmedAction", Fake)
     return seen
 
 
@@ -97,7 +100,8 @@ def test_balance_and_transactions(agent):
 
 
 def test_the_model_is_offered_open_dispute_but_not_its_confirm_or_run(agent):
-    assert hasattr(agent, "open_dispute") and not hasattr(agent, "request_dispute") and not hasattr(agent, "confirm_dispute")
+    offered = {t.id for t in lost_card.LostCard().tools}
+    assert "open_dispute" in offered and "request_dispute" not in offered and "confirm_dispute" not in offered
 
 
 def test_order_replacement_card_reads_back_the_card_then_orders_it(agent, monkeypatch):
@@ -126,7 +130,7 @@ def test_the_same_card_ordered_twice_in_one_turn_is_asked_once_even_after_a_no(a
     yes(monkeypatch, ActionOutcome(False, None, True))
 
     async def both():
-        f = lost_card.LostCard.order_replacement_card._func
+        f = order.order_replacement_card._func
         return await asyncio.gather(f(agent, c, "card-1"), f(agent, c, "card-1"), return_exceptions=True)
     assert all(isinstance(r, StopResponse) for r in asyncio.run(both()))
     assert client.did == [("ask", "card-1")] and said == [lines.action_not_confirmed()]
@@ -138,7 +142,7 @@ def test_an_unanswered_order_drops_the_turns_other_orders_and_says_so_once(agent
     yes(monkeypatch, ActionOutcome(False, None, False))
 
     async def three():
-        f = lost_card.LostCard.order_replacement_card._func
+        f = order.order_replacement_card._func
         return await asyncio.gather(f(agent, c, "card-1"), f(agent, c, "card-2"), f(agent, c, "card-3"), return_exceptions=True)
     asyncio.run(three())
     assert client.did == [("ask", "card-1")] and said == [lines.action_not_confirmed(), lines.ORDER_OTHER_DROPPED] and lines.ORDER_OTHER_DROPPED in lines.fixed_lines()

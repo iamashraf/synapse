@@ -775,8 +775,8 @@ def test_after_an_unknown_freeze_outcome_the_cards_are_fetched_again_for_the_nex
 
 
 def test_the_status_read_is_bounded(tmp_path, monkeypatch):
-    from synapse.workers import lost_card
-    monkeypatch.setattr(lost_card, "STATUS_WAIT", 0.05)
+    from synapse.workers.tools import freeze
+    monkeypatch.setattr(freeze, "STATUS_WAIT", 0.05)
     h = freezer(tmp_path)
     slow_freeze(h, True)
 

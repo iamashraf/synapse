@@ -202,10 +202,19 @@ def _is_no(text: str) -> bool:
     return " ".join(re.findall(r"[a-z]+", text.lower().replace("\u2019", "'"))) in _NO
 
 
-class KnowledgeAgent(SynapseAgent):
-    tags: tuple[str, ...] = ()   # knowledge domain tags: searches look only inside them; empty searches everything
-    def __init__(self, **kw):
-        super().__init__(**kw)
+class Grounding:
+    """One agent's grounding state: the search tool, and the hooks that look up, check and record every reply."""
+    # the host's, read through so a handoff or a new session is seen
+    session = property(lambda self: self.agent.session)
+    label = property(lambda self: self.agent.label)
+    tags = property(lambda self: self.agent.tags)
+    checking = property(lambda self: self.agent.checking)
+    _closes = property(lambda self: self.agent._closes)
+    _by_handoff = property(lambda self: self.agent._by_handoff)
+    _model_stream = property(lambda self: self.agent._model_stream)
+
+    def __init__(self, agent):
+        self.agent = agent
         if bad := [t for t in self.tags if t not in DOMAIN_TAGS]:
             raise ValueError(f"unknown tag: {bad!r}; allowed: {sorted(DOMAIN_TAGS)}")
         self.sources = Sources()
@@ -251,14 +260,12 @@ class KnowledgeAgent(SynapseAgent):
         if hasattr(model, "on"):
             model.on("metrics_collected", self._metric)
             self._metrics_from = model
-        await super().on_enter()
 
     async def on_exit(self) -> None:
         if self._metrics_from is not None:
             self._metrics_from.off("metrics_collected", self._metric)
             self._metrics_from = None
         await self.flush_answer()
-        await super().on_exit()
 
     def _take(self) -> dict | None:
         rec, self._open = self._open, None
@@ -445,16 +452,18 @@ class KnowledgeAgent(SynapseAgent):
         the same refusal."""
         return result == NOT_IN_CONTEXT and self._closes and can_close(self.session.userdata, self.session)
 
-    async def on_user_turn_completed(self, turn_ctx, new_message):
+    def turn_start(self, new_message) -> None:
         raw = new_message.text_content or ""
         self._began, self._first, self._asked = time.monotonic(), None, raw
         try:
             answering = self._closes and self.session.userdata.closing == "asked"  # read before the base hook marks it answered
         except RuntimeError:
             answering = False
-        await super().on_user_turn_completed(turn_ctx, new_message)
+        self._heard = raw, answering
+
+    async def before_turn(self, turn_ctx, new_message) -> None:
         try:
-            await self._turn(turn_ctx, new_message, raw, answering)
+            await self._turn(turn_ctx, new_message, *self._heard)
         except StopResponse:
             record_dropped(self.session, new_message)
             raise
@@ -705,6 +714,11 @@ class KnowledgeAgent(SynapseAgent):
             audited("success", "tool_ok")
         # the caller's words decide whether a past edition is shown, never the model's query
         return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, date.today()))
+
+
+class KnowledgeAgent(SynapseAgent):
+    tags: tuple[str, ...] = ()   # knowledge domain tags: searches look only inside them; empty searches everything
+    GRANTED = ("search_knowledge",)
 
 
 PRODUCTS_LOANS_TAGS = ("accounts", "lending", "mortgages", "savings", "cards")

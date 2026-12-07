@@ -15,6 +15,7 @@ from session_harness import Down, lost_card_harness
 
 from synapse.flow import store
 from synapse.workers import front_door, lines, lost_card
+from synapse.workers.tools import memory as memory_tool, session
 from synapse.workers.common import CallStateClient, MemoryClient
 from synapse.workers.escalation_lines import UNAVAILABLE, escalation_line
 from synapse.workers.human import make_request_human_tool
@@ -366,7 +367,7 @@ def recall(memory, guard_unsent=False):
                            client=SimpleNamespace(guard_unsent=guard_unsent))
     ctx = SimpleNamespace(userdata=deps, session=SimpleNamespace(say=said.append, userdata=deps),
                           with_filler=lambda *a, **k: contextlib.nullcontext())
-    return asyncio.run(lost_card.LostCard.recall_memory._func(a, ctx, "last time")), said
+    return asyncio.run(memory_tool.recall_memory._func(a, ctx, "last time")), said
 
 
 def status_error(code, text=""):
@@ -418,5 +419,5 @@ def test_D_front_door_has_no_recall_and_its_only_call_state_read_says_the_fixed_
         mp.setattr(front_door.FrontDoor, "session", property(lambda self: SimpleNamespace(userdata=deps, say=said.append)))
         with pytest.raises(StopResponse):
             ctx = SimpleNamespace(session=SimpleNamespace(userdata=deps), with_filler=lambda *a, **k: contextlib.nullcontext())
-            asyncio.run(front_door.FrontDoor.check_verification._func(a, ctx))
+            asyncio.run(session.check_verification._func(a, ctx))
     assert said == [lines.BANK_DOWN]

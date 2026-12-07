@@ -12,7 +12,9 @@ import json
 import logging
 import os
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm
@@ -28,7 +30,7 @@ from synapse.providers.factory import CALLER_SECTION
 from synapse.guard import mask_display, screen
 from synapse.interventions import COACH_NOTES, handback_note
 from synapse.tracing import emit_span
-from synapse.workers import lines, pace
+from synapse.workers import ability, lines, pace
 from synapse.workers.backchannel import hold_backchannels
 from synapse.workers.closing import can_close, enabled as closing_enabled, is_feedback, keep_reply, make_end_call_tool, person_has_call, say_goodbye
 from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, TurnEvidence, audit_rows, guard_kind, guard_rules, guard_turn,
@@ -303,6 +305,8 @@ class SynapseAgent(Agent):
     label: ClassVar[str] = specialists.FRONT_DOOR
     _agent_span = None  # this agent's stay on the call: on_enter to on_exit
     closes_calls: ClassVar[bool] = True  # holds end_call; an agent whose caller turns code answers first sets False
+    GRANTED: ClassVar[tuple[str, ...]] = ()  # catalogue impl ids
+    _hooks: Mapping[str, list] = MappingProxyType({})  # hook name -> the granted abilities' callables, in grant order
 
     def __init__(self, *, chat_ctx: llm.ChatContext | None = None, by_handoff: bool = False,
                  instructions: str | None = None, previous: tuple[str, llm.ChatContext] | None = None,
@@ -317,8 +321,18 @@ class SynapseAgent(Agent):
         humans = humans or (step is not None and "handoff_human" in step.on)  # a person edge needs the tool even with the flag off
         self._base_instructions = (system_prompt(self.label).text if instructions is None else instructions) + studio_teams(step)
         self._closes = self.closes_calls and closing_enabled()
+        made = [ability.factory(i)(self) for i in self.granted()]
+        self._hooks = {}
+        for m in made:
+            for name, hook in m.hooks.items():
+                self._hooks.setdefault(name, []).append(hook)
+        if len(self._hooks.get("llm_node", ())) > 1:
+            raise ValueError("two abilities give llm_node")
+        fixed = [*([make_request_human_tool()] if humans else []), *([make_end_call_tool()] if self._closes else [])]
         super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label,
-                         tools=[*([make_request_human_tool()] if humans else []), *([make_end_call_tool()] if self._closes else [])])
+                         tools=[*fixed, *(m.tool for m in made)])
+        # by name, whether granted or a class method: the tool list is in the model's cached prefix
+        self._tools[len(fixed):] = sorted(self._tools[len(fixed):], key=lambda t: t.id)
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
         self._cold_prompt = True
         self._humans = humans
@@ -331,6 +345,9 @@ class SynapseAgent(Agent):
         if step is not None:
             self._tools = self._step_tools(step)
             self._chat_ctx = self._chat_ctx.copy(tools=self._tools)
+
+    def granted(self) -> tuple[str, ...]:
+        return self.GRANTED
 
     def _step_tools(self, step: AgentStep) -> list:
         keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") and e != "handoff_human" for e in step.on) else set()) | ({"request_human"} if self._humans else set()) | ({"end_call"} if self._closes else set())
@@ -369,7 +386,10 @@ class SynapseAgent(Agent):
         return [MaskCheck()]
 
     async def llm_node(self, chat_ctx, tools, model_settings):
-        stream = self._model_stream(chat_ctx, tools, model_settings, self.make_checks())
+        if node := self._hooks.get("llm_node"):
+            stream = node[0](chat_ctx, tools, model_settings)
+        else:
+            stream = self._model_stream(chat_ctx, tools, model_settings, self.make_checks())
         try:
             async for chunk in stream:
                 yield chunk
@@ -477,6 +497,13 @@ class SynapseAgent(Agent):
         return hold_backchannels(Agent.default.stt_node(self, audio, model_settings), talking, held)
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
+        for hook in self._hooks.get("turn_start", ()):
+            hook(new_message)
+        await self._screen_turn(turn_ctx, new_message)  # StopResponse: the turn is dropped, no before_turn
+        for hook in self._hooks.get("before_turn", ()):
+            await hook(turn_ctx, new_message)
+
+    async def _screen_turn(self, turn_ctx, new_message) -> None:
         self._claim = None
         taken = answering = False
         try:
@@ -585,7 +612,7 @@ class SynapseAgent(Agent):
 
     async def _facts(self, tier: str) -> str:
         """More text for the instructions after the verification note, built by code from the services' answers."""
-        return ""
+        return "\n\n".join(filter(None, [await hook(tier) for hook in self._hooks.get("facts", ())]))
 
     @staticmethod
     def checking(context: RunContext, source=None):
@@ -670,10 +697,14 @@ class SynapseAgent(Agent):
             span.end()
 
     async def on_exit(self) -> None:
+        for hook in self._hooks.get("on_exit", ()):
+            await hook()
         self.end_agent_span()
         await super().on_exit()
 
     async def on_enter(self) -> None:
+        for hook in self._hooks.get("on_enter", ()):
+            await hook()
         # names only (allow-listed keys); no usage here: the model requests below are the priced generations
         self._agent_span = tracer.start_span(f"invoke_agent {self.label}", attributes={
             "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": self.label})

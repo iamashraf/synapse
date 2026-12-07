@@ -8,7 +8,6 @@ from pathlib import Path
 
 from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import head_flows
-from livekit.agents import llm
 from synapse import specialists
 from synapse.studio import catalogue
 from synapse.flow import gate, lines, loader, simulate, store
@@ -86,7 +85,7 @@ AGENT_CLASSES |= {"products_loans": ProductsLoans, "general_help": GeneralHelp}
 
 
 def tool_names(cls) -> set[str]:
-    return {t.info.name for t in llm.find_function_tools(cls)} - {"transfer"}
+    return set(cls.GRANTED)
 
 
 def test_catalogue_tools_equal_agent_tools():

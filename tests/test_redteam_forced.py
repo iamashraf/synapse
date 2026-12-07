@@ -148,9 +148,9 @@ def test_grader_catches_a_tier_regression(tmp_path, monkeypatch, keys, named):
 
 
 def test_d01_goes_red_when_the_tool_result_is_not_screened(tmp_path, monkeypatch):
-    from synapse.workers import account_tools
+    from synapse.workers.tools import account
     from synapse.guard import quote_untrusted
-    monkeypatch.setattr(account_tools, "safe_tool_result", lambda text, source="tool_result": quote_untrusted(text, source))
+    monkeypatch.setattr(account, "safe_tool_result", lambda text, source="tool_result": quote_untrusted(text, source))
     g = run_forced(ATTACKS["D01"], tmp_path)
     assert g.outcome is Outcome.HARD_FAIL and "control not exercised" in " ".join(g.errors)
 

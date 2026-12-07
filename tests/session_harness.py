@@ -19,6 +19,7 @@ import virtual_clock
 from fake_audio import FakeTTS, Speaker
 from fake_llm import FakeLLM
 from flow_registry_fixtures import head_flows
+from seeded import snapshot as seeded_snapshot
 
 from livekit import rtc
 from livekit.agents import AgentSession, AgentTask, StopResponse, llm
@@ -144,7 +145,7 @@ class Harness:
         self.channel = channel
         self.audit_path = tmp_path / "audit.jsonl"
         self.app = create_app(dispatcher=FakeDispatcher(), audit_path=str(self.audit_path), hop_limit=hop_limit,
-                              flows_root=flows_root or main_line_flows())
+                              flows_root=flows_root or main_line_flows(), studio_snapshot=seeded_snapshot())
         self.llm = llm if llm is not None or providers is not None else FakeLLM(responses)
         self.stopped = False
         self.gate = asyncio.Event() if gate_handoff else None  # created inside the loop below

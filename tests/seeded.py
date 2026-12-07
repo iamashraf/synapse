@@ -76,3 +76,28 @@ def seeded_db(path: Path) -> Path:
         src.close()
         dst.close()
     return path
+
+
+@cache
+def snapshot():
+    """The seeded studio's published bundle as call-state reads it, written once per process and shared: nobody publishes
+    to it again, so tests only read it."""
+    import tempfile
+    from datetime import UTC, datetime
+
+    from synapse.audit.keys import KeyRing, keygen
+    from synapse.callstate.studiosnap import StudioSnapshot
+    from synapse.prompts.registry import PROMPTS_ROOT
+    from synapse.studio import bundle
+    from synapse.studio.store import Store
+
+    d = Path(tempfile.mkdtemp(prefix="seeded_bundle_"))
+    keygen(d / "keys")
+    store = Store(seeded_db(d / "studio.db"))
+    try:
+        bundle.write_bundle(store, d / "published", KeyRing(d / "keys"), now=datetime.now(UTC))
+    finally:
+        store.close()
+    snap = StudioSnapshot(d / "published", d / "keys", prompts_root=PROMPTS_ROOT, audit=lambda *row: None)
+    assert snap.index is not None and not snap.index.dropped, "the seeded bundle did not load"
+    return snap

@@ -8,7 +8,7 @@ import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
 import { messages as m } from './messages';
 
-const { replacement, freezeHeld } = fixtureApprovalRows;
+const { replacement, freezeHeld, dispute, forget } = fixtureApprovalRows;
 const user = () => userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
 
 let spy = vi.fn(fixtureTransport);
@@ -52,6 +52,20 @@ describe('approvals screen', () => {
     expect(within(c).queryByRole('button', { name: m.approve })).toBeNull();
     await tick(3000);
     expect(within(c).getByText('01:47')).toBeTruthy();
+  });
+
+  it('names a dispute and a forget and shows the exact request each will run with, never a blank action', async () => {
+    await open([dispute, forget]);
+    const d = card(/Open a dispute on a payment, Call ref 9W3H/);
+    const lines = within(d).getByTestId('approval-payload');
+    for (const text of ['Payment', 'txn-2', 'Amount', '-189.99', 'Merchant', 'Northwind Electronics', 'Posted', '2026-11-11', 'In the caller’s words', 'I never bought this']) {
+      expect(within(lines).getByText(text)).toBeTruthy();
+    }
+    expect(within(d).queryByText(m.noCard)).toBeNull();
+    const f = card(/Delete the caller's saved data, Call ref 2P6X/);
+    expect(within(f).getByText('What is deleted')).toBeTruthy();
+    expect(within(f).getByText('Saved data and voice profile')).toBeTruthy();
+    expect(screen.queryByText(/dropped/i)).toBeNull();  // both rows parse: none is set aside as malformed
   });
 
   it('claims, then approves, confirms in the live region and drops the card on the next poll', async () => {

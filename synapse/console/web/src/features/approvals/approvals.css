@@ -9,6 +9,9 @@
 .appr-main { grid-area: main; display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
 .appr-head { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
 .appr-cardline { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--text-2); }
+.appr-payload { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-1) var(--s-3); }
+.appr-payload-row { display: contents; }
+.appr-payload dd { margin: 0; overflow-wrap: anywhere; }
 .appr-clock { grid-area: clock; display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-1); }
 .appr-actions { grid-area: actions; padding-top: var(--s-3); border-top: var(--bw) solid var(--line); }
 .appr-pick { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--s-1); }

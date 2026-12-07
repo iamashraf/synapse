@@ -345,9 +345,11 @@ export const parseApproval = object({
   callId: field('call_id', str),
   callerLabel: field('caller_label', str),
   line: str,
-  tool: literal('order_replacement_card', 'request_freeze'),
+  tool: literal('order_replacement_card', 'request_freeze', 'open_dispute', 'forget_me'),
   state: literal('open', 'claimed'),
   card: nullable(parseApprovalCard),
+  /** The exact request the run will use, as the review row keeps it: handles, amounts and the caller's masked words; never digits of a card. */
+  payload: optional(nullable(recordOf(str))),
   options: arrayOf(parseApprovalCard),
   approvers: arrayOf(str),
   editable: arrayOf(str),

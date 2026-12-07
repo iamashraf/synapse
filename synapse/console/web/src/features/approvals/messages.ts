@@ -8,7 +8,19 @@ export const messages = {
   tools: {
     order_replacement_card: 'Order a replacement card',
     request_freeze: 'Freeze a card',
+    open_dispute: 'Open a dispute on a payment',
+    forget_me: "Delete the caller's saved data",
   },
+  /** The request the action will run with, one line per field; a field the screen does not know shows its own name. */
+  payload: {
+    txn: 'Payment',
+    amount: 'Amount',
+    description: 'Merchant',
+    posted: 'Posted',
+    reason: 'In the caller’s words',
+    scope: 'What is deleted',
+  } as Readonly<Record<string, string>>,
+  scopes: { everything: 'Saved data and voice profile', voice: 'Voice profile only' } as Readonly<Record<string, string>>,
   kinds: { debit: 'Debit card', credit: 'Credit card' },
   card: (kind: string, status: string) => `${kind} · ${status}`,
   noCard: 'No card picked yet',

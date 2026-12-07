@@ -13,6 +13,7 @@ export interface FixtureApproval {
   readonly line: string;
   readonly tool: string;
   readonly card: { card: string; kind: string; status: string } | null;
+  readonly payload?: Readonly<Record<string, string>> | null;
   readonly options: readonly { card: string; kind: string; status: string }[];
   readonly editable: readonly string[];
   readonly deadline_in: number;
@@ -39,6 +40,15 @@ export const fixtureApprovalRows = {
   freezeHeld: {
     id: 'b2c3d4e5f6071829', call_id: 'd'.repeat(28) + '4m8t', caller_label: 'Call ref 4M8T', line: 'Cards line', tool: 'request_freeze',
     card: { card: 'card-1', kind: 'credit', status: 'active' }, options: [], editable: [], deadline_in: 75, claimed_by: 'sam', lease_in: 24,
+  },
+  dispute: {
+    id: 'c3d4e5f607182930', call_id: 'e'.repeat(28) + '9w3h', caller_label: 'Call ref 9W3H', line: 'Disputes line', tool: 'open_dispute',
+    card: null, options: [], editable: [], deadline_in: 90,
+    payload: { txn: 'txn-2', amount: '-189.99', description: 'Northwind Electronics', posted: '2026-11-11', reason: 'I never bought this' },
+  },
+  forget: {
+    id: 'd4e5f60718293a4b', call_id: 'f'.repeat(28) + '2p6x', caller_label: 'Call ref 2P6X', line: 'Main line', tool: 'forget_me',
+    card: null, options: [], editable: [], deadline_in: 90, payload: { scope: 'everything' },
   },
 } as const satisfies Record<string, FixtureApproval>;
 
@@ -67,9 +77,9 @@ export function resetFixtureApprovals(): void {
 
 function view(row: Row, now: number) {
   const lease = row.claimedBy !== null && row.leaseUntil > now ? row.leaseUntil - now : null;
-  const { id, call_id, caller_label, line, tool, card, editable } = row.base;
+  const { id, call_id, caller_label, line, tool, card, editable, payload } = row.base;
   return {
-    id, call_id, caller_label, line, tool, card, editable,
+    id, call_id, caller_label, line, tool, card, editable, payload: payload ?? null,
     options: row.base.editable.includes('card') ? row.base.options : [],
     state: row.claimedBy === null ? 'open' : 'claimed',
     approvers: ['agent', 'supervisor'],

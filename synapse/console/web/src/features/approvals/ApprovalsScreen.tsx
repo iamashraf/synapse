@@ -19,6 +19,20 @@ interface Notice { readonly tone: 'verified' | 'warning'; readonly text: string 
 
 const cardText = (card: Approval['card']) => (card === null ? m.noCard : m.card(m.kinds[card.kind], card.status));
 
+/** What a cardless action will run with (a dispute's payment, a forget's scope), exactly as the review row holds it. */
+function PayloadLines({ payload }: { readonly payload: Readonly<Record<string, string>> }) {
+  return (
+    <dl className="sm appr-payload" data-testid={approvalsTestIds.payload}>
+      {Object.entries(payload).map(([k, v]) => (
+        <div key={k} className="appr-payload-row">
+          <dt className="muted">{m.payload[k] ?? k}</dt>
+          <dd><UntrustedText text={k === 'scope' ? m.scopes[v] ?? v : v} /></dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 interface CardProps {
   readonly approval: Approval;
   readonly user: string;
@@ -91,7 +105,7 @@ function ApprovalCard({ approval: a, user, elapsed, decided, busy, onClaim, onDe
           {holderPill}
         </div>
         <span className="sm muted"><UntrustedText text={a.callerLabel} /> · <UntrustedText text={a.line} /></span>
-        <span className="sm appr-cardline"><Icon name="card" size="sm" /> {cardText(a.card)}</span>
+        {a.card === null && a.payload ? <PayloadLines payload={a.payload} /> : <span className="sm appr-cardline"><Icon name="card" size="sm" /> {cardText(a.card)}</span>}
       </div>
       <div className="appr-clock">
         <span className="xs muted">{m.answerWithin}</span>

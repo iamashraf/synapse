@@ -75,13 +75,13 @@ async def not_confirmed(context, over: str, line: str) -> None:
     """A confirmation ended without a yes: call-state hears it first, then the caller hears `line`, unless that move took
     the call to an escalate step, whose realiser tells the caller a person is coming."""
     client, engine = context.userdata.client, context.userdata.engine
-    if engine is None:
+    if engine is None:  # no flow: no escalate step to reach, so the line goes first
+        context.session.say(line)
         await confirm_over_without_engine(client, over)
-    else:
-        await engine.confirm_over(over)
-        if engine.view is not None and engine.view.type == "escalate":
-            return
-    context.session.say(line)
+        return
+    await engine.confirm_over(over)
+    if engine.view is None or engine.view.type != "escalate":
+        context.session.say(line)
 
 
 async def _release_confirm(client, engine) -> None:

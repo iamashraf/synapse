@@ -194,6 +194,17 @@ def test_the_knowledge_workers_triggers_and_reasons_are_accepted(w, trigger, rea
     assert esc(w, cid, h, trigger=trigger, reason=reason).status_code == 200
 
 
+def test_a_flow_route_to_an_escalate_step_queues_the_caller(w):
+    """The worker's realiser sends flow_step/flow when a flow route (not handoff_human) reaches an escalate step."""
+    cid, h = call_of(w)
+    r = esc(w, cid, h, trigger="flow_step", reason="flow")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["eid"] and body["mode"] == "waiting" and [d["key"] for d in body["directives"]][:1] == ["queued"]
+    w.app.state.escalation.tick()
+    assert w.c.get("/staff/escalations/offers", headers=w.h()).json()["offers"][0]["summary"] == "The call was passed to a person."
+
+
 def test_every_string_in_the_attachment_is_masked_before_it_is_stored(w):
     cid, _ = call_of(w)
     a = {"question": "my pin is 4321", "summary": "card 4111 1111 1111 1111", "passages": [{"text": "pin four three two one"}],

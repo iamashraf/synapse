@@ -412,7 +412,7 @@ def test_reset_clears_stale_c200x_state_only(world):
     with statedb.open_db(db) as c:
         for t, cols in stale.items():
             for cid in ("C2002", "C1001"):
-                c.execute(f"INSERT INTO {t}{cols} VALUES(?,?,?)", (cid, "x", 1.0))
+                c.execute(f"INSERT INTO {t}{cols} VALUES(?,?,?)", (cid, f"x-{cid}", 1.0))  # a call per customer: one live code per call
         c.executemany("INSERT INTO call_tries(customer_id, call_id) VALUES(?, 'x')", [("C2002",), ("C1001",)])
     real_run(db, out, reset=True)
     for t in (*stale, "call_tries"):

@@ -133,6 +133,18 @@ def podman(*args):
     subprocess.run(["podman", *args, CONTAINER], check=True, capture_output=True, timeout=60)
 
 
+def wait_ready(seconds=60):
+    """Until the restarted server accepts connections (after its crash recovery), bounded."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            pgconn.connect().close()
+            return
+        except pgconn.psycopg.OperationalError:
+            time.sleep(0.5)
+    raise AssertionError("the server did not come back")
+
+
 @pytest.mark.skipif(not CONTAINER, reason="needs CALLSTATE_PG_TEST_CONTAINER (the throwaway server)")
 def test_a_black_holed_server_fails_within_the_socket_bound_and_recovers(tmp_path):
     app = create_app(dispatcher=Disp(), audit_path=str(tmp_path / "a.jsonl"), watch=False)
@@ -189,6 +201,7 @@ def test_a_database_restart_under_load_gives_only_503s_and_everything_works_afte
     def restart():
         time.sleep(1.0)
         podman("restart")
+        wait_ready()
         restarted.set()
 
     async def run():
@@ -208,7 +221,13 @@ def test_a_database_restart_under_load_gives_only_503s_and_everything_works_afte
         if c.get("/healthz").status_code == 200:
             break
     assert c.get("/healthz").status_code == 200
-    cid, w = chat_call(app, c)
+    live = [k for k, v in app.state.calls.items() if v["state"] != "ended"]  # hang-ups that met a 503 left these live: the cap is full
+    assert live
+    for cid in live:  # every call the outage left behind still answers and still ends
+        w = {"Authorization": f"Bearer {app.state.calls[cid]['worker_token']}"}
+        assert c.get(f"/calls/{cid}/state", headers=w).status_code == 200
+        assert c.post(f"/calls/{cid}/closed", headers=w, json={"reason": "closed"}).status_code in (200, 204)
+    cid, w = chat_call(app, c)  # a slot is free again
     assert c.post(f"/calls/{cid}/caller_joined", headers=w, json={"sid": "PA_9"}).status_code == 200
     admin = pgconn.connect()
     try:

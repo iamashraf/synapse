@@ -1974,6 +1974,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 except DB_ERRORS:
                     pass  # the row stays and the reaper ends it after token_ttl
             service.starts.dispatch_failed()  # the row is gone, so only this counts the start that got no agent
+            if isinstance(e, HTTPException) and e.status_code == 503:  # the store, not the dispatcher: say so
+                raise HTTPException(503, "state unavailable") from None
             raise HTTPException(502, "dispatch failed") from e
         set_call(cid)
         # worker_token stays server-side; workers get it only in dispatch metadata

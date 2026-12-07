@@ -52,7 +52,7 @@ def give_history(db, cid, call_id, state="ended"):
         c.execute("INSERT INTO call_events(call_id, at, kind, data) VALUES(?,?,?,'{}')", (call_id, "t", "call.started"))
         c.execute("INSERT INTO chat_inbound(call_id, text, ts) VALUES(?,?,?)", (call_id, "I lost my debit card.", "t"))
         c.execute("INSERT INTO otp(call_id, customer_id) VALUES(?,?)", (call_id, cid))
-        c.execute("INSERT INTO card_orders(card_id, customer_id) VALUES(?,?)", ("CARD-x", cid))
+        c.execute("INSERT INTO card_orders(card_id, customer_id) VALUES(?,?)", (f"CARD-x-{call_id}", cid))  # one order per card
         c.execute("INSERT INTO voice_consent(customer_id, call_id) VALUES(?,?)", (cid, call_id))
         c.execute("INSERT INTO dob_failure_log(customer_id, call_id) VALUES(?,?)", (cid, call_id))
 
@@ -232,7 +232,7 @@ def test_rows_of_another_customer_logged_under_the_removed_customers_call_stay(w
     give_history(db, cid, call)
     with statedb.open_db(db) as c:  # the call typed C2001's id: its failures and tries belong to C2001's lockout
         c.execute("INSERT INTO dob_failure_log(customer_id, call_id) VALUES('C2001',?)", (call,))
-        c.execute("INSERT INTO otp(call_id, customer_id) VALUES(?,'C2001')", (call,))
+        c.execute("INSERT INTO otp(call_id, customer_id, used) VALUES(?,'C2001',1)", (call,))  # used: one live code per call
         c.execute("INSERT INTO call_tries(call_id, customer_id) VALUES(?,'C2001')", (call,))
         c.execute("INSERT INTO dob_failure_log(customer_id, call_id) VALUES(NULL,?)", (call,))  # an unknown typed id: nobody's
     remove(db, out, cid, chain)

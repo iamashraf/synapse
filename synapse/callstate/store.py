@@ -199,10 +199,14 @@ class Store:
         if self.backend == "postgres":
             self.conn = pgconn.PgConn(pgconn.connect, self._tx, strict=os.environ.get("CALLSTATE_STRICT_TX") == "1")
             self._singleton = _take_singleton(self)  # before any DDL: a second process stops here (SecondProcess)
-            with self.migrating(), self.tx():  # K_MIGRATE orders whole startups; K_WRITE makes this one atomic
-                for ddl in (*PG_FUNCTIONS, CALLS, *(f"ALTER TABLE calls ADD COLUMN {c} {d}" for c, d in ADDED_CALL_COLUMNS)):
-                    self.conn.execute(ddl)
-                self._tables()
+            with self.migrating() as admin:  # K_MIGRATE orders whole startups
+                with self.tx():  # K_WRITE makes this one atomic
+                    for ddl in (*PG_FUNCTIONS, CALLS, *(f"ALTER TABLE calls ADD COLUMN {c} {d}" for c, d in ADDED_CALL_COLUMNS)):
+                        self.conn.execute(ddl)
+                    self._tables()
+                if os.environ.get("FLOW_EXEC") == "graph":  # the graph engine's checkpoint tables, at startup only
+                    from synapse.callstate import graphexec
+                    graphexec.setup(admin)
             return
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)

@@ -210,6 +210,13 @@ class PgConn:
     def in_transaction(self) -> bool:
         return self._owner == threading.get_ident()
 
+    def raw(self):
+        """The live psycopg connection of this thread's open transaction, lent to LangGraph's saver for one move: the saver's
+        statements then commit or roll back with the transaction. Never kept past it: a reconnect replaces the connection."""
+        if not self.in_transaction:
+            raise psycopg.ProgrammingError("the raw connection is lent only inside this thread's own transaction")
+        return self._conn
+
     def _live(self, mine: bool):
         if self._conn is None or self._conn.closed:
             if mine:  # unreachable: _settle frees a lost transaction; kept so a lost one never reconnects into "the same" tx
@@ -336,12 +343,18 @@ def add_rowid(conn, table: str) -> None:
 def migrating(connect=connect, wait_s: int = 60):
     """K_MIGRATE for the length of the block, on its own autocommit connection: startup DDL and seed run once across processes.
     The block's statements still run in K_WRITE transactions on W; this lock only orders whole startups. Session-scoped, so a
-    crash frees it with the socket."""
-    admin = connect(limits={"lock_timeout": f"{wait_s}s"})
+    crash frees it with the socket. Yields that connection, for DDL that cannot run in a transaction (the saver's setup).
+
+    The waiter polls with pg_try_advisory_lock instead of blocking: a blocked lock call is an open transaction, and the
+    holder's CREATE INDEX CONCURRENTLY waits for every open transaction, so two starters would deadlock."""
+    admin = connect()
     try:
-        with watchdog.guard(admin, wait_s + DEADLINE_S):
-            admin.execute("SELECT pg_advisory_lock(%s, %s)", (KEY_CLASS, K_MIGRATE))
-        yield
+        until = time.monotonic() + wait_s
+        while not admin.execute("SELECT pg_try_advisory_lock(%s, %s)", (KEY_CLASS, K_MIGRATE)).fetchone()[0]:
+            if time.monotonic() >= until:
+                raise psycopg.errors.LockNotAvailable(f"K_MIGRATE still held after {wait_s} s: another startup is migrating")
+            time.sleep(0.1)
+        yield admin
         admin.execute("SELECT pg_advisory_unlock(%s, %s)", (KEY_CLASS, K_MIGRATE))
     finally:
         admin.close()

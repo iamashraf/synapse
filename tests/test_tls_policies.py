@@ -22,7 +22,7 @@ CALLSTATE = {
     "POST /calls/{call_id}/action/request_freeze": A,
     "POST /calls/{call_id}/action/confirm_freeze": A,
     "POST /calls/{call_id}/action/freeze_card": A,
-    **{f"POST /calls/{{call_id}}/action/{n}": A for n in ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card")},
+    **{f"POST /calls/{{call_id}}/action/{n}": A for n in ("get_balance", "list_transactions", "request_dispute", "confirm_dispute", "open_dispute", "request_order_card", "confirm_order_card", "order_card")},
     "GET /calls/{call_id}/flow": A,
     "GET /calls/{call_id}/flow/graph": A,
     "POST /calls/{call_id}/flow/event": A,

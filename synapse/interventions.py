@@ -91,3 +91,7 @@ def handback_note(summary: dict) -> str | None:
     if not checked:
         parts.append("Your colleague did not check who the caller is.")
     return " ".join(parts)
+
+# a reviewer's reason for rejecting a pending action: a closed code the caller hears as a fixed line (workers.lines.review_rejected)
+REJECT_REASONS = ("checks_needed", "not_eligible", "team_will_call")
+NOTE_MAX = 200  # a reviewer's note: staff text, masked, kept for Explain; never said to the caller nor shown to the model

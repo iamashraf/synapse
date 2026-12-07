@@ -114,7 +114,7 @@ def test_A_the_second_order_is_answered_by_a_fixed_line_not_model_text(tmp_path)
 
 
 def test_A_open_dispute_is_refused_by_callstate_even_if_a_worker_calls_it(tmp_path):
-    """The model has no dispute tool and call-state refuses open_dispute for everyone (policy OFF)."""
+    """A worker that skips the ask and the caller's yes opens nothing: call-state runs open_dispute only on a recorded yes."""
     h = lost_card_harness(tmp_path, responses=[])
     c = h.deps.client
     h.runner.run(c.list_transactions())

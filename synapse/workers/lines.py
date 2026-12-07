@@ -196,6 +196,14 @@ def dispute_readback(amount: str, description: str, posted: str) -> str:
     return f"I'll open a dispute for the {amount} payment {'to ' + description + ' ' if plain else ''}on {posted}. Shall I go ahead?"
 
 
+def dispute_done() -> str:
+    return "Done. The dispute is open, and the team will look into that payment."
+
+
+def dispute_unknown() -> str:
+    return "I can't tell whether the dispute was opened. Please ask me again in a moment, and I'll check."
+
+
 def order_readback(kind: str, last4: str) -> str:
     return f"I'll order a replacement for your {_card_words(kind, last4)}. Shall I go ahead?"
 
@@ -216,8 +224,17 @@ def review_reassure() -> str:
     return "Thanks for waiting. My colleague is still checking."
 
 
-def review_rejected() -> str:
-    return "My colleague couldn't approve that, so I haven't done it and nothing has changed. What would you like to do?"
+REVIEW_REJECTED_WHY = {  # a reviewer's closed reason code (callstate.hitl.REJECT_REASONS) -> what the caller hears
+    "checks_needed": "My colleague needs to look into this further before it can be done.",
+    "not_eligible": "My colleague found this can't be done on your account at the moment.",
+    "team_will_call": "My colleague will arrange for the team to call you back about it.",
+}
+
+
+def review_rejected(reason: str | None = None) -> str:
+    why = REVIEW_REJECTED_WHY.get(reason or "")
+    return (f"{why} So I haven't done it, and nothing has changed. What would you like to do?" if why else
+            "My colleague couldn't approve that, so I haven't done it and nothing has changed. What would you like to do?")
 
 
 def review_timeout() -> str:

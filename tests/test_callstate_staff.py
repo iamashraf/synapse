@@ -135,7 +135,7 @@ def test_call_explain_route(tmp_path, monkeypatch):
     c, audits = build(tmp_path, CALLS(), monkeypatch=monkeypatch,
                       call_explain=lambda cid: seen.append(cid) or {"items": [], "truncated": False})
     c.headers["X-Staff-Token"] = STAFF
-    assert c.get("/staff/calls/c1/explain").json() == {"items": [], "truncated": False} and seen == ["c1"]
+    assert c.get("/staff/calls/c1/explain").json() == {"items": [], "truncated": False, "reviews": []} and seen == ["c1"]
     assert c.get("/staff/calls/nope/explain").status_code == 404 and seen == ["c1"]
     c, _ = build(tmp_path, CALLS(), monkeypatch=monkeypatch, call_explain=None)
     assert c.get("/staff/calls/c1/explain", headers={"X-Staff-Token": STAFF}).status_code == 503

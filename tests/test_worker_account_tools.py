@@ -1,4 +1,4 @@
-"""The account tools and order_replacement_card: reads, a dispute that is refused, and an order that runs only after a spoken yes."""
+"""The account tools, open_dispute and order_replacement_card: reads, then a dispute or an order that runs only after a spoken yes."""
 import asyncio
 import contextlib
 from types import SimpleNamespace
@@ -26,9 +26,18 @@ class Client:
     async def list_cards(self):
         return CARDS
 
+    async def request_dispute(self, txn, reason):
+        self.did.append(("ask", txn, reason))
+        return ({"txn": txn, "amount": "189.99", "description": "Northwind Electronics", "posted": "2026-11-11"}
+                if txn == "txn-1" else {"refused": "unknown transaction"})
+
+    async def confirm_dispute(self, txn):
+        self.did.append(("yes", txn))
+        return {"confirmed": True}
+
     async def open_dispute(self, txn, reason=""):
-        self.did.append(("dispute", txn, reason))
-        return {"disputed": txn}
+        self.did.append(("dispute", txn))
+        return {"txn": txn, "opened": True}
 
     async def request_order_card(self, card):
         self.did.append(("ask", card))
@@ -87,8 +96,8 @@ def test_balance_and_transactions(agent):
     assert "txn-1: 2026-11-11, -189.99, Northwind Electronics" in call(agent, "list_transactions", c)
 
 
-def test_the_model_is_not_offered_open_dispute(agent):
-    assert not hasattr(agent, "open_dispute")
+def test_the_model_is_offered_open_dispute_but_not_its_confirm_or_run(agent):
+    assert hasattr(agent, "open_dispute") and not hasattr(agent, "request_dispute") and not hasattr(agent, "confirm_dispute")
 
 
 def test_order_replacement_card_reads_back_the_card_then_orders_it(agent, monkeypatch):
@@ -168,3 +177,24 @@ def test_an_order_that_times_out_after_the_yes_says_what_the_bank_says(agent, mo
     with contextlib.suppress(StopResponse):
         call(agent, "order_replacement_card", c, "card-1")
     assert said == [line]
+
+
+def test_open_dispute_reads_back_the_payment_then_opens_it(agent, monkeypatch):
+    client = Client()
+    c, said = ctx(client)
+    seen = yes(monkeypatch)
+    out = call(agent, "open_dispute", c, "txn-1", "not me")
+    assert client.did == [("ask", "txn-1", "not me"), ("yes", "txn-1"), ("dispute", "txn-1")]
+    assert seen["readback"] == lines.dispute_readback("189.99", "Northwind Electronics", "2026-11-11")
+    assert said == [lines.dispute_done()] and "already told the caller" in out.output
+
+
+def test_open_dispute_refuses_an_unknown_handle_and_a_no_opens_nothing(agent, monkeypatch):
+    client = Client()
+    c, said = ctx(client)
+    assert "unknown transaction" in call(agent, "open_dispute", c, "txn-9", "x")
+    yes(monkeypatch, ActionOutcome(False, None, True))
+    agent._claim = None
+    with pytest.raises(StopResponse):
+        call(agent, "open_dispute", c, "txn-1", "x")
+    assert [d[0] for d in client.did] == ["ask", "ask"] and said == [lines.action_not_confirmed()]

@@ -734,6 +734,14 @@
               }
             ]
           },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewFeedback"
+            },
+            "maxItems": 50,
+            "title": "Reviews",
+            "type": "array"
+          },
           "turns": {
             "items": {
               "$ref": "#/components/schemas/ExplainTurn"
@@ -1433,6 +1441,18 @@
             ],
             "title": "Card"
           },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "outcome": {
             "enum": [
               "approve",
@@ -1441,6 +1461,22 @@
             ],
             "title": "Outcome",
             "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "checks_needed",
+                  "not_eligible",
+                  "team_will_call"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "version": {
             "minimum": 1.0,
@@ -1475,6 +1511,10 @@
               "request_order_card",
               "confirm_order_card",
               "order_card",
+              "request_dispute",
+              "confirm_dispute",
+              "open_dispute",
+              "review_decide",
               "take_over",
               "flow",
               "get_balance",
@@ -3794,6 +3834,74 @@
           "status"
         ],
         "title": "ResolveOut",
+        "type": "object"
+      },
+      "ReviewFeedback": {
+        "description": "A reviewer's decision on a pending action, with the closed reason code and the reviewer's note (masked).",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "outcome": {
+            "enum": [
+              "approved",
+              "edited",
+              "rejected"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "checks_needed",
+                  "not_eligible",
+                  "team_will_call"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "ReviewFeedback",
         "type": "object"
       },
       "ReviewIn": {

@@ -685,8 +685,14 @@ class CallStateClient:
     async def list_transactions(self):
         return await self._action("list_transactions")
 
-    async def open_dispute(self, txn, reason=""):  # worker code only, after a spoken yes
-        return await self._action("open_dispute", txn=txn, reason=reason)
+    async def request_dispute(self, txn, reason, flow=False):
+        return await self._action("request_dispute", txn=txn, reason=reason, flow=flow)
+
+    async def confirm_dispute(self, txn, flow=False):  # worker code only, after a spoken yes; no model tool calls this
+        return await self._action("confirm_dispute", txn=txn, flow=flow)
+
+    async def open_dispute(self, txn, reason="", flow=False):  # call-state runs it only on the recorded yes, once
+        return await self._action("open_dispute", txn=txn, reason=reason, flow=flow)
 
     async def request_order_card(self, card, flow=False):
         return await self._action("request_order_card", card=card, flow=flow)

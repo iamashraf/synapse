@@ -19,6 +19,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from synapse.flow.catalogue import DEFAULT, Catalogue
+from synapse.policy.conditions import CARDLESS
 from synapse.providers.config import ConfigError
 
 DEADLINE_S, LEASE_S = 90, 30
@@ -99,6 +100,8 @@ def parse(text: str, source: str = "REVIEW_RULES_FILE") -> Rules:
     for r in f.rules:
         if r.tool not in known:
             raise ConfigError(f"{source}: rules: not a reviewable tool")
+        if r.edit and set(known[r.tool]) <= CARDLESS:
+            raise ConfigError(f"{source}: rules: this tool has no card to edit")
     return Rules(f.deadline_s, f.lease_s, tuple((r.tool, tuple(dict.fromkeys(r.approvers)), tuple(r.edit)) for r in f.rules))
 
 

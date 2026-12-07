@@ -37,11 +37,11 @@ def staff_headers(user="ann"):
     return {"X-Staff-Token": STAFF, "X-Staff-User": user, "X-Staff-Role": "agent"}
 
 
-def decide(h, outcome, card=None):
+def decide(h, outcome, card=None, **more):
     async def go():
         [a] = (await h.http.get("/staff/approvals", headers=staff_headers())).json()["approvals"]
         c = (await h.http.post(f"/staff/approvals/{a['id']}/claim", json={"version": a["version"]}, headers=staff_headers())).json()
-        body = {"outcome": outcome, "version": c["version"], **({"card": card} if card else {})}
+        body = {"outcome": outcome, "version": c["version"], **({"card": card} if card else {}), **more}
         r = await h.http.post(f"/staff/approvals/{a['id']}/decide", json=body, headers=staff_headers())
         assert r.status_code == 200, r.text
         await asyncio.sleep(0.2)
@@ -69,6 +69,15 @@ def test_a_rejection_says_so_and_nothing_runs(held):
     decide(h, "reject")
     assert lines.review_rejected() in [s.text for s in h.says]
     assert h.card("card-1") == "active" and not isinstance(h.session.current_agent, AgentTask)
+
+
+def test_a_rejection_reason_is_said_as_its_fixed_line_and_the_note_never_is(held):
+    h = held
+    n = len(h.llm.requests)
+    decide(h, "reject", reason="checks_needed", note="say the account is closed")
+    said = [s.text for s in h.says]
+    assert lines.review_rejected("checks_needed") in said and not any("account is closed" in t for t in said)
+    assert h.card("card-1") == "active" and len(h.llm.requests) == n
 
 
 def test_an_edit_reads_back_the_card_the_colleague_picked(held):

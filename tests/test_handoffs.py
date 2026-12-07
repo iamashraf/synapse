@@ -255,7 +255,7 @@ def test_the_tier_re_read_that_fails_falls_back_to_the_earlier_one(tmp_path):
 
     async def flaky():
         calls_made.append(1)
-        if len(calls_made) > 3:
+        if len(calls_made) > 4:  # every read up to the one after the handoff request answers: the join's re-read fails
             raise RuntimeError("down")
         return await real()
     h.deps.client.get_record = flaky
@@ -428,8 +428,8 @@ def lapse_pending(h, times):
     """Make the pending handoff lapse (call-state's HANDOFF_TIMEOUT) right after the first `times` requests."""
     plain, left = h.deps.client.request_handoff, [times]
 
-    async def lapsing(to):
-        r = await plain(to)
+    async def lapsing(to, reason=None):
+        r = await plain(to, reason)
         if left[0] > 0:
             left[0] -= 1
             h.app.state.calls[h.call_id]["pending_handoff"] = None
@@ -657,8 +657,8 @@ def test_a_record_read_refused_for_a_stale_sid_goes_to_a_person_not_a_new_agent(
     h = lost_card_harness(tmp_path, responses=[call("back", "transfer", target="front_door")])
     plain, once = h.deps.client.request_handoff, [1]
 
-    async def then_a_new_participant(to):
-        r = await plain(to)
+    async def then_a_new_participant(to, reason=None):
+        r = await plain(to, reason)
         if once.pop() if once else 0:
             h.app.state.calls[h.call_id]["caller_sid"] = "PA_other"
         return r

@@ -81,9 +81,10 @@ def test_a_handoff_the_record_check_refuses_never_moves_call_state(tmp_path, mon
         return {"mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}
     client.escalate = escalate
     before = h.app.state.calls[h.call_id]
-    hops, pos = before["record"].hops, (before.get("flow") or {}).get("pos")
+    hops, step = before["record"].hops, ((before.get("flow") or {}).get("pos") or {}).get("step")
     h.run("I lost my card")
     after = h.app.state.calls[h.call_id]
     assert asked == [] and h.rows == [("route.caller_need", "error", "route_record_invalid")]
     assert after["pending_handoff"] is None and after["record"].hops == hops and after["record"].active == "front_door"
-    assert (after.get("flow") or {}).get("pos") == pos
+    assert ((after.get("flow") or {}).get("pos") or {}).get("step") == step  # the caller's turn itself counts in the position
+    assert "handoff" not in [r["action"] for r in (h.audit() if h.audit_path.exists() else [])]  # call-state never saw it

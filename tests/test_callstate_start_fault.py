@@ -15,6 +15,7 @@ def test_a_start_fault_call_is_queued_for_a_person_when_the_worker_escalates(tmp
     assert call["flow"] is None and call["start_fault"] is True
     auth = {"Authorization": f"Bearer {call['worker_token']}", "X-Caller-Sid": "PA_first"}
     assert w.c.post(f"/calls/{cid}/caller_joined", json={"sid": "PA_first"}, headers=auth).status_code == 200
+    w.ready()  # a person signed in: with nobody the escalation is unstaffed and the call stays with the AI
     r = w.c.post(f"/calls/{cid}/escalate", json={"trigger": "ai_flag", "reason": "cannot_help", "attachment": None}, headers=auth)
     assert r.status_code == 200, r.text
     assert r.json()["mode"] == "waiting"

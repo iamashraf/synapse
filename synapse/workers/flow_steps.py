@@ -46,9 +46,15 @@ class Holding(Agent):
         raise StopResponse()
 
 
+TASK_POLL = 0.1  # seconds between looks at whether a task (a read-back, a review hold) still has the session
+
+
 class StepRealiser:
-    def __init__(self, client):
+    def __init__(self, client, humans: bool = False):
+        """humans: the request_human tool on every agent this builds (ESCALATION_HUMANS), whatever the step's edges."""
         self.client = client
+        self.humans = humans
+        self._task_wait = False  # a waiter for the end of the task that has the session is running
         self.engine = None  # set by the engine
         self.first_agent: SynapseAgent | None = None
         self.background: set[asyncio.Task] = set()
@@ -103,7 +109,7 @@ class StepRealiser:
         if view is not None:
             await self.enter(view, session)
 
-    async def _agent(self, view: PositionView, session, first: bool) -> None:
+    async def _agent(self, view: PositionView, session, first: bool, *, post: bool = True) -> None:
         from synapse.workers.studio_agent import StudioRefused
         try:
             resolve(view.agent)
@@ -114,11 +120,11 @@ class StepRealiser:
             return
         step = self.engine.agent_step(view.step)
         if first:
-            self.first_agent = resolve(view.agent)(step=step)
+            self.first_agent = resolve(view.agent)(step=step, humans=self.humans)
             return
         cur = session.current_agent
         if isinstance(cur, AgentTask):
-            pass
+            self._after_task(session)
         elif isinstance(cur, SynapseAgent) and cur.label == view.agent:
             if step is not None and cur._step != step:
                 await cur.use_step(step)
@@ -126,10 +132,28 @@ class StepRealiser:
             await self.engine.hold("agent_mismatch")
             return
         else:
-            session.update_agent(resolve(view.agent)(step=step, chat_ctx=cur.chat_ctx.copy()))
+            session.update_agent(resolve(view.agent)(step=step, chat_ctx=cur.chat_ctx.copy(), humans=self.humans))
             return
-        if not view.effects_done:
+        if post and not view.effects_done:
             self.spawn(self.entered(view.step))
+
+    def _after_task(self, session) -> None:
+        """A task has the session, so the agent under it cannot be replaced now. The position may have moved to another
+        agent's step meanwhile (a freeze whose run routes to another flow): it is realised once the task is over, so that
+        agent never stays on a step it does not serve. One waiter at a time."""
+        if not self._task_wait:
+            self._task_wait = True
+            self.spawn(self._realign(session))
+
+    async def _realign(self, session) -> None:
+        try:
+            while isinstance(session.current_agent, AgentTask):
+                await asyncio.sleep(TASK_POLL)
+        finally:
+            self._task_wait = False
+        view = self.engine.view
+        if view.type == "agent" and not getattr(self.engine, "_stopped", False):
+            await self._agent(view, session, False, post=False)
 
     async def entry(self, view: PositionView, session) -> None:
         """The agent just entered: its entry line, said only when the call starts at this step."""

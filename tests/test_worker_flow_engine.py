@@ -119,6 +119,40 @@ def test_running_confirmation_is_not_replaced(tmp_path):
     assert updated == []
 
 
+def test_a_position_on_another_agent_taken_during_a_task_is_realised_when_the_task_ends(tmp_path):
+    """Call 892746ef: the freeze read-back had the session when its run moved the call to another agent's step. Once the
+    read-back ends, the agent under it is replaced by that step's agent: it never stays on with its old step."""
+    h = lost_card_harness(tmp_path, start=lambda **k: LostCard(step=DOC.steps["lost_card"], **k))
+    live, task = h.session.current_agent, AgentTask.__new__(AgentTask)
+    now = {"agent": task}
+    h.session.__class__ = type("S", (h.session.__class__,), {"current_agent": property(lambda s: now["agent"])})
+    r = realiser()
+    updated = []
+    h.session.update_agent = updated.append
+    view = pv("front", seq=7, effects_done=True)
+    r.engine.view = view
+    enter(h, r, view)
+    assert updated == []
+    now["agent"] = live
+    settle(h, 30)
+    assert len(updated) == 1 and isinstance(updated[0], FrontDoor) and updated[0]._step == DOC.steps["front"]
+
+
+@pytest.mark.parametrize("humans", [True, False])
+def test_agents_the_realiser_builds_hold_request_human_when_the_flag_is_on(tmp_path, humans):
+    """main_line v004 has no handoff_human edge: with ESCALATION_HUMANS on, a caller can still ask for a person."""
+    v004 = loader.load_file(Path(__file__).parent.parent / "flows" / "main_line" / "v004.yaml")[0]
+    graph = graph_view(v004)
+    assert all("handoff_human" not in s.on for s in v004.steps.values() if s.type == "agent")
+    h = harness(tmp_path, start=lambda **k: FrontDoor(step=v004.steps["front"], **k))
+    r = StepRealiser(Posts(), humans=humans)
+    r.engine = StubEngine(v004)
+    h.runner.run(r.enter(pv("front", graph, flow="main_line", version="v004", seq=0), h.session, first=True))
+    enter(h, r, pv("general_help", graph, flow="main_line", version="v004", seq=2, effects_done=True))
+    for agent in (r.first_agent, h.session.current_agent):
+        assert ("request_human" in {t.id for t in agent.tools}) is humans
+
+
 
 def test_entry_line_is_said_once_at_the_start_and_entered_is_posted_after_it(tmp_path):
     h = harness(tmp_path, start=lambda **k: FrontDoor(step=DOC.steps["front"], **k))

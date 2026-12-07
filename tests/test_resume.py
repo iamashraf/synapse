@@ -379,6 +379,24 @@ def test_memory_client_checkpoint_calls():
     assert json.loads(seen[2][2]) == {"text": "body"}
 
 
+def test_memory_client_checkpoint_carries_the_callers_sid():
+    """Call 892746ef: without the sid, call-state refused memory's state read once a caller had joined (403), so no
+    checkpoint was written and a resumed call lost what was said before."""
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers.get("X-Caller-Sid"))
+        return httpx.Response(200, json={"text": "T", "saved": True})
+    m = MemoryClient("c1", "t", agent="front_door", base_url=BASE, transport=httpx.MockTransport(handler),
+                     caller_sid=lambda: "PA_caller")
+
+    async def go():
+        await m.checkpoint("body")
+        await m.get_checkpoint()
+    asyncio.run(go())
+    assert seen == ["PA_caller", "PA_caller"]
+
+
 
 def lister_rig(tmp_path):
     rig = Rig(tmp_path)

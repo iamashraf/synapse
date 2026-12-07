@@ -814,8 +814,14 @@ class SynapseAgent(Agent):
                     self._claim = None
                     route("refused", "route_verify_first")
                     return self._verify_hint(target)
-                route("refused", "route_refused")
-                line = lines.refusal_line(r["refused"])
+                if r["refused"] == "not in this step" and self._step is not None:
+                    # this agent's step has the edge and call-state's position has not: the two disagree, so a person
+                    route("error", "route_refused")
+                    start_fault_handoff(context.userdata, context.session)
+                    line = None
+                else:
+                    route("refused", "route_refused")
+                    line = lines.refusal_line(r["refused"])
             elif gaps:  # a required field is never defaulted: a person instead
                 log.warning("call %s: handoff to %s refused, the record lacks %s", context.userdata.call_id, target, ",".join(gaps))
                 route("error", "route_record_invalid")

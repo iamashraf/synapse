@@ -393,8 +393,9 @@ async def entrypoint(ctx: JobContext):
         for p in list(ctx.room.remote_participants.values()):
             joined(p)
 
+    humans = humans_enabled(os.environ)
     if await _has_flow(client):
-        deps.engine = make_engine(os.environ.get("FLOW_ENGINE"), client=client, realiser=StepRealiser(client))
+        deps.engine = make_engine(os.environ.get("FLOW_ENGINE"), client=client, realiser=StepRealiser(client, humans=humans))
         try:
             await deps.engine.start()
         except Exception as e:
@@ -405,7 +406,6 @@ async def entrypoint(ctx: JobContext):
             ctx.proc.userdata["synapse_flow_engine"] = deps.engine.name
             audit_rows(call_id, "", [("flow.engine", "success", f"engine_{deps.engine.name}")])
 
-    humans = humans_enabled(os.environ)
     kw = {"humans": True} if humans else {}
     first = FrontDoor(**kw)
     if deps.engine is not None:

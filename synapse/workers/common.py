@@ -799,11 +799,11 @@ class MemoryClient:
         return pack
 
     async def checkpoint(self, text: str) -> None:
-        r = await self._http.put(f"/calls/{self.call_id}/checkpoint", json={"text": text})
+        r = await self._http.put(f"/calls/{self.call_id}/checkpoint", json={"text": text}, headers=self._sid_header())
         r.raise_for_status()
 
     async def get_checkpoint(self) -> str | None:
-        r = await self._http.get(f"/calls/{self.call_id}/checkpoint")
+        r = await self._http.get(f"/calls/{self.call_id}/checkpoint", headers=self._sid_header())
         if r.status_code == 404:
             return None
         r.raise_for_status()

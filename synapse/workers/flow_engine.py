@@ -71,6 +71,7 @@ class PositionView:
     options: tuple[tuple[str, tuple[str, ...]], ...] = ()  # collect: label -> phrases
     goal: str = ""
     path: tuple[tuple[str, str], ...] = field(default=(), compare=False)  # the moves so far, oldest first: (destination step, event)
+    exec: str = "machine"  # "graph": call-state runs the flow's compiled graph and the worker only follows its position
 
     @classmethod
     def from_view(cls, d: Mapping, graph: Mapping | None = None) -> PositionView:
@@ -91,7 +92,7 @@ class PositionView:
             "lines": tuple((e["event"], e["line"]) for e in edges if "line" in e)}
         return cls(flow=d["flow"], version=d["version"], sha256=d["sha256"], step=d["step"], type=d["type"],
                    deadline_in=None if deadline is None else float(deadline), turns=d["turns"],
-                   effects_done=bool(d["effects_done"]), seq=d["seq"], **body,
+                   effects_done=bool(d["effects_done"]), seq=d["seq"], **body, exec=d.get("exec", "machine"),
                    path=tuple((t["step"], t["event"]) for t in d.get("path") or () if t["event"] not in ("spoken", "start")))
 
     @property

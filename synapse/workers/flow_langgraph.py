@@ -61,6 +61,9 @@ class LangGraphEngine(DirectEngine):
         return GraphLLM(inner, lambda: self.view)
 
     async def _first(self, view: PositionView) -> None:
+        if view.exec == "graph":  # call-state runs this call's graph: follow its position, never replay a second graph
+            log.info("call %s: call-state runs the graph; the worker follows its position", self.client.call_id)
+            return await DirectEngine._first(self, view)
         try:
             self._doc = from_graph_view(self._graph)
         except FlowFormatError:
@@ -74,6 +77,8 @@ class LangGraphEngine(DirectEngine):
 
     async def _enter(self, view: PositionView, first: bool = False) -> None:
         """Hand the position to the driver and wait for it. A caller cancelled meanwhile leaves the run going."""
+        if self._jobs is None:  # no worker graph: call-state hosts it (see _first)
+            return await DirectEngine._enter(self, view)
         done = asyncio.get_running_loop().create_future()
         self._jobs.put_nowait((view, first, done))
         await done

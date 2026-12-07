@@ -52,6 +52,7 @@ class DirectEngine:
         self.view: PositionView | None = None
         self.holds = 0
         self._graph: Mapping | None = None
+        self._sha: str | None = None  # the pinned flow the graph belongs to
         self._timer: asyncio.Task | None = None
         self._queue: asyncio.Queue[Callable[[], Awaitable]] | None = None
         self._worker: asyncio.Task | None = None
@@ -84,15 +85,30 @@ class DirectEngine:
     def _view(self, d) -> PositionView:
         return d if isinstance(d, PositionView) else PositionView.from_view(d, self._graph)
 
+    async def _pinned(self, d) -> None:
+        """A view of another pinned flow (call-state's graph engine handed the call on through a call step): the step
+        bodies come from that flow's graph, read again. A failed read keeps the old graph; the next view tries again."""
+        if not isinstance(d, Mapping) or not d.get("sha256") or d["sha256"] == self._sha:
+            return
+        try:
+            graph = await self.client.get_flow_graph()
+        except Exception as e:
+            log.warning("call %s: the next flow's graph was not read: %s", self.client.call_id, type(e).__name__)
+            return
+        pinned = graph.get("graph") if isinstance(graph, Mapping) else None
+        if "refused" not in graph and _graph_ok(pinned) and (graph.get("position") or {}).get("sha256") == d["sha256"]:
+            self._graph, self._sha = pinned, d["sha256"]
+
     async def start(self) -> PositionView:
         graph = await self.client.get_flow_graph()
         pinned = graph.get("graph") if isinstance(graph, Mapping) else None
         if "refused" in graph or not _graph_ok(pinned):
             raise FlowRefused("flow_unavailable")
-        self._graph = pinned
+        self._graph, self._sha = pinned, (graph.get("position") or {}).get("sha256")
         d = await self.client.get_flow()
         if "refused" in d:
             raise FlowRefused("flow_unavailable")
+        await self._pinned(d)
         self.view = self._view(d)
         self._arm(self.view)
         self._trace("start", "start")
@@ -147,6 +163,7 @@ class DirectEngine:
                 return self.view
         if "refused" in r:
             raise FlowRefused("refused")
+        await self._pinned(r)
         new = self._view(r)
         if new.seq <= self.view.seq:
             return self.view
@@ -173,6 +190,7 @@ class DirectEngine:
         held does nothing."""
         if self._stopped:
             return
+        await self._pinned(view)
         new = self._view(view)
         old = self.view
         if new.seq < old.seq or (new.step, new.seq) == (old.step, old.seq):
@@ -199,6 +217,7 @@ class DirectEngine:
         d = await self.client.get_flow()
         if "refused" in d:
             return
+        await self._pinned(d)
         new, old = self._view(d), self.view
         if (new.step, new.seq) != (old.step, old.seq) and new.seq >= old.seq:
             self._trace("reread", "moved", new)
@@ -228,6 +247,7 @@ class DirectEngine:
             log.warning("call %s: flow not resumed after a hand-back: %s", self.client.call_id, type(e).__name__)
             start_fault_handoff(self.session.userdata, self.session)
             return
+        await self._pinned(d)
         new = self._view(d)
         self._trace("resume", "resume", new)
         await self._take(new)
@@ -357,6 +377,7 @@ class DirectEngine:
         if r.get("status") == 403:
             return await self._stop()
         if "refused" not in r:
+            await self._pinned(r)
             old, new = self.view, self._view(r)
             await self.observed(r)
             if (new.step, new.seq) == (old.step, old.seq) and not self._stopped:

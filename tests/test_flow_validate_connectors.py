@@ -40,7 +40,7 @@ def test_load_mode_refuses_reserved_and_front_door():
 
 
 def test_load_mode_refuses_a_builtin_or_planned_name_missing_from_the_catalogue():
-    cat = replace(DEFAULT, tools=tuple(t for t in DEFAULT.tools if t.name != "check_balance"))
+    cat = replace(DEFAULT, tools=tuple(t for t in DEFAULT.tools if t.name not in ("check_balance", "open_dispute")))
     assert issues(listing("check_balance", "open_dispute"), cat) == [("unknown_tool", "lost_card")] * 2
 
 

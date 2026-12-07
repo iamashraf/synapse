@@ -237,7 +237,7 @@ def test_every_action_outside_state_changing_is_read_only():
         for action in tool.call_actions & specialists.READ_ONLY:
             assert action in {"list_cards", "get_balance", "list_transactions"}, (tool.name, action)
     assert not {f.name for f in dataclasses.fields(Tool)} & {"read_only", "state_changing"}
-    assert [t.name for t in DEFAULT.tools if t.state_changing] == ["order_replacement_card", "request_freeze"]
+    assert [t.name for t in DEFAULT.tools if t.state_changing] == ["order_replacement_card", "request_freeze", "open_dispute"]
 
 
 def test_state_changing_matches_what_call_state_may_run():

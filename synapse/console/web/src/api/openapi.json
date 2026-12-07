@@ -1475,6 +1475,9 @@
               "request_order_card",
               "confirm_order_card",
               "order_card",
+              "request_dispute",
+              "confirm_dispute",
+              "open_dispute",
               "take_over",
               "flow"
             ],

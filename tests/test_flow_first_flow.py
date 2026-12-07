@@ -93,7 +93,7 @@ def test_catalogue_tools_equal_agent_tools():
     for agent, cls in AGENT_CLASSES.items():
         in_catalogue = {t.name for t in DEFAULT.tools if agent in t.agents}
         granted = {t for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == agent for t in s.tools}
-        assert tool_names(cls) == in_catalogue == granted, agent
+        assert tool_names(cls) == in_catalogue == granted | ({"open_dispute"} if agent == "lost_card" else set()), agent  # main_line grants no dispute
 
 
 def test_handoffs_equal_specialist_registry():
@@ -121,14 +121,15 @@ def test_every_catalogue_line_id_resolves_in_lines_module():
 def test_catalogue_call_actions_equal_policy():
     for agent in (specialists.FRONT_DOOR, *specialists.names()):
         from_tools = frozenset().union(*(t.call_actions for t in DEFAULT.tools if agent in t.agents))
-        assert from_tools == specialists.allowed_actions(agent) - {"open_dispute"}, agent
+        assert from_tools == specialists.allowed_actions(agent), agent
 
 
 def test_state_changing_set_matches_catalogue():
     every = frozenset().union(*(t.call_actions for t in DEFAULT.tools))
     assert every - specialists.READ_ONLY == {"request_freeze", "confirm_freeze", "freeze_card",
-                                                    "request_order_card", "confirm_order_card", "order_card"}
-    assert {t.name for t in DEFAULT.tools if t.state_changing} == {"request_freeze", "order_replacement_card"}
+                                                    "request_order_card", "confirm_order_card", "order_card",
+                                                    "request_dispute", "confirm_dispute", "open_dispute"}
+    assert {t.name for t in DEFAULT.tools if t.state_changing} == {"request_freeze", "order_replacement_card", "open_dispute"}
     assert DEFAULT.runnable_actions <= frozenset().union(*(t.call_actions for t in DEFAULT.tools))
 
 

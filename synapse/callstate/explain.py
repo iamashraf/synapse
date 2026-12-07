@@ -11,7 +11,7 @@ from synapse.callstate.actions import _utc_z
 # the verification checks, hand-offs, guard and worker refusals and card acts; the console's copy is pinned equal by a test
 EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "joined", "guard_flag",
                    "tool_refused", "request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card",
-                   "order_card", "take_over", "flow")
+                   "order_card", "request_dispute", "confirm_dispute", "open_dispute", "take_over", "flow")
 # of the flow rows only holds and the caller-away end: every move writes an `enter` row (the steps section shows moves), and
 # normal races (stale position, not_due) are not refusals the drawer should count
 FLOW_SHOWN = ("hold", "away")

@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 
 EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "joined", "guard_flag",
                    "tool_refused", "request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card",
-                   "order_card", "take_over", "flow")
+                   "order_card", "request_dispute", "confirm_dispute", "open_dispute", "take_over", "flow")
 Action = Literal[EXPLAIN_ACTIONS]
 LenientSha = safe(r"[0-9a-f]{64}", lenient=True)
 FlowPin = safe(r"[A-Za-z0-9_.-]{1,64}@[A-Za-z0-9_.-]{1,32}", lenient=True)

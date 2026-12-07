@@ -43,7 +43,7 @@ def _tools(cls):
     return {n for n, _ in inspect.getmembers(cls, is_function_tool)} - {"transfer"}
 
 
-NOT_OFFERED = {"open_dispute"}
+NOT_OFFERED: set[str] = set()
 
 
 def test_catalogue_equals_agent_tools():

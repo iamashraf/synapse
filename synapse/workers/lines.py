@@ -196,6 +196,14 @@ def dispute_readback(amount: str, description: str, posted: str) -> str:
     return f"I'll open a dispute for the {amount} payment {'to ' + description + ' ' if plain else ''}on {posted}. Shall I go ahead?"
 
 
+def dispute_done() -> str:
+    return "Done. The dispute is open, and the team will look into that payment."
+
+
+def dispute_unknown() -> str:
+    return "I can't tell whether the dispute was opened. Please ask me again in a moment, and I'll check."
+
+
 def order_readback(kind: str, last4: str) -> str:
     return f"I'll order a replacement for your {_card_words(kind, last4)}. Shall I go ahead?"
 

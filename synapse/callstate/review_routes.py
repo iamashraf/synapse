@@ -115,7 +115,8 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
             call = ctx.fresh(call_id)
             handle = next((h for h, c in call["handles"].items() if c == rev["card_id"]), None)
             row = bank.execute("SELECT kind, last4 FROM cards WHERE card_id=?", (rev["card_id"],)).fetchone()
-            out |= {"card": handle, "kind": row[0], "last4": shown(call, row[1])}  # the read-back names the card the person approved
+            if row is not None:  # a card action; a dispute's review names a transaction, read back from its request
+                out |= {"card": handle, "kind": row[0], "last4": shown(call, row[1])}  # the read-back names the card the person approved
         return out
 
     @r.post("/calls/{call_id}/review/cancel")

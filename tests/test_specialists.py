@@ -10,7 +10,7 @@ def test_registry_lists_lost_card():
     s = get("lost_card")
     assert s.tier == "strong_verified" and s.agent == "synapse.workers.lost_card:LostCard"
     assert allowed_actions("lost_card") == {"list_cards", "request_freeze", "confirm_freeze", "freeze_card", "get_balance",
-                                                   "list_transactions", "open_dispute", "request_order_card",
+                                                   "list_transactions", "request_dispute", "confirm_dispute", "open_dispute", "request_order_card",
                                                    "confirm_order_card", "order_card"}
     assert allowed_actions(FRONT_DOOR) == frozenset()
     assert names() == {"lost_card", "products_loans", "general_help"}

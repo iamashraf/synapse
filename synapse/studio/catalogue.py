@@ -83,7 +83,9 @@ FRONT_DOOR: tuple[Impl, ...] = (
          F({"confirmation", "policy_tier"}), "synapse.workers.front_door:forget_me", F(), None),
 )
 FRONT_DOOR_NAMES: frozenset[str] = F(i.id for i in FRONT_DOOR)  # reserved: no block or console tool may take one
-PLANNED: frozenset[str] = F({"open_dispute"})  # call-state refuses it for every caller: no Impl until it has a confirmation of its own
+# built-in tools with no studio Impl yet: no studio agent can grant one. shortcut: open_dispute runs for the built-in lost_card
+# agent only; its Impl moves CATALOGUE_SHA (pinned), so it waits for a planned catalogue bump that re-pins studio agents
+PLANNED: frozenset[str] = F({"open_dispute"})
 ALL_TOOL_NAMES: frozenset[str] = F(i.id for i in IMPLS)
 
 

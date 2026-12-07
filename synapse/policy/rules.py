@@ -13,11 +13,12 @@ from .rules_escalation import RULES as ESCALATION_RULES
 F = frozenset
 BANK = {"bank." + a for s in SPECIALISTS for a in s.actions}
 CONFIRM, FREEZE = "bank.confirm_freeze", "bank.freeze_card"
-CONFIRMS, RUNS = F({CONFIRM, "bank.confirm_order_card"}), F({FREEZE, "bank.order_card"})  # one pending record, asked then confirmed
+CONFIRMS = F({CONFIRM, "bank.confirm_order_card", "bank.confirm_dispute"})
+RUNS = F({FREEZE, "bank.order_card", "bank.open_dispute"})  # one pending record, asked then confirmed
 INTERNAL, PUBLIC = F({"internal"}), F({"public"})
 AGENT, CAP = AGENTS, F({"capability"})
 SUBJECT_READERS = F({"memory", "knowledge"})
-P6_CONDITIONS = ("bound_to_call", "call_verified", "guard_unlocked", "action_allowed", "card_known", "card_owned")
+P6_CONDITIONS = ("bound_to_call", "call_verified", "guard_unlocked", "action_allowed", "card_known", "card_owned", "txn_known")
 VERIFIED_CALLER = ("bound_to_call", "caller_verified")
 STRONG_CALLER = ("bound_to_call", "caller_strong", "guard_unlocked")  # recall returns earlier calls: a voice match alone is not enough
 KNOWLEDGE_ACTIONS = F({"knowledge.search"})

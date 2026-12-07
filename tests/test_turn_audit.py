@@ -154,3 +154,8 @@ def test_a_worker_audit_write_never_blocks_the_event_loop(monkeypatch):
         await asyncio.get_running_loop().run_in_executor(connector_tools.audit_pool(), lambda: None)
     asyncio.run(go())
     assert seen == [("graph_mismatch", True), ("graph_failed", True)]
+
+
+def test_a_builtin_tool_row_names_the_tool_as_its_resource(jsonl):
+    audit_rows(CALL, "front_door", [("tools.call", "success", "tool_ok")], resource="tool:end_call")
+    assert [(r["action"], r["resource"], r["reason"]) for r in rows(jsonl)] == [("tools.call", "tool:end_call", "tool_ok")]

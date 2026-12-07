@@ -1152,15 +1152,15 @@ def audit_turn(call_id: str, agent: str, failures: dict) -> None:
         audit_rows(call_id, agent, faults)
 
 
-def audit_rows(call_id: str, agent: str, rows: list[tuple[str, str, str]]) -> None:
+def audit_rows(call_id: str, agent: str, rows: list[tuple[str, str, str]], resource: str | None = None) -> None:
     """(action, outcome, reason) rows on the worker's audit sink, closed codes only. Best effort. With an event loop running,
-    the rows are written on the audit thread, in order, after this returns."""
+    the rows are written on the audit thread, in order, after this returns. `resource` (a tool:<name>) replaces the agent."""
     from synapse.workers.connector_tools import audit_pool, audit_sink
 
     def write():
         try:
             for action, outcome, reason in rows:
-                sink.write("worker", action, f"agent:{agent}" if _AGENT.fullmatch(agent) else None, outcome,
+                sink.write("worker", action, resource or (f"agent:{agent}" if _AGENT.fullmatch(agent) else None), outcome,
                            call_id=call_id, reason=reason)
         except Exception as e:
             log.warning("turn audit unavailable: %s", type(e).__name__)

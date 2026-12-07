@@ -225,3 +225,22 @@ def test_breaker_is_unknown_when_call_state_cannot_answer(tmp_path):
         (tmp_path / str(id(client))).mkdir()
         items = with_callstate(tmp_path / str(id(client)), client)
         assert items["lookup_crm"]["breaker"] == "unknown"
+
+
+def test_the_tools_list_reads_sqlite_off_the_event_loop(env, monkeypatch):
+    """BEGIN IMMEDIATE waits up to 5 s for the write lock: on the event loop it would stall every console request."""
+    import asyncio
+
+    from synapse.console import tools_api
+    real, on_loop = tools_api.store.tx, []
+
+    def tx(path):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            pass
+        return real(path)
+    mk(env.admin)
+    monkeypatch.setattr(tools_api.store, "tx", tx)
+    assert env.admin.get("/api/tools").status_code == 200 and on_loop == []

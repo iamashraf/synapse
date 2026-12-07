@@ -306,3 +306,20 @@ def test_certificate_renewal_reloads_the_database_without_a_restart():
     hook = (ROOT / "scripts" / "restart_langfuse.sh").read_text()
     assert "podman container exists synapse-callstate-postgres-1" in hook
     assert "podman kill --signal HUP synapse-callstate-postgres-1" in hook
+
+
+def test_the_deadline_watchdog_cuts_a_late_statement_while_its_guard_cannot_end(monkeypatch):
+    """Cut outside the lock, a statement ending at its deadline frees the connection first and the next statement is cut."""
+    import threading
+    import time
+
+    from synapse.callstate import pgconn
+    wd, seen, done = pgconn._Watchdog(), [], threading.Event()
+
+    def sever(conn):
+        seen.append(wd._mu.locked())
+        done.set()
+    monkeypatch.setattr(pgconn, "_sever", sever)
+    with wd.guard(object(), 0):
+        assert done.wait(2)
+    assert seen == [True]

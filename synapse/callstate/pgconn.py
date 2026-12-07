@@ -95,11 +95,10 @@ class _Watchdog:
         while True:
             time.sleep(0.25)
             now = time.monotonic()
-            with self._mu:
+            with self._mu:  # cut under the lock: a guard that ends meanwhile waits, so no later statement starts before the cut
                 late = [k for k, (_, due) in self._due.items() if due <= now]
-                conns = [self._due.pop(k)[0] for k in late]
-            for conn in conns:
-                _sever(conn)
+                for k in late:
+                    _sever(self._due.pop(k)[0])
 
 
 watchdog = _Watchdog()

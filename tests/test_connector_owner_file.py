@@ -14,7 +14,7 @@ WEATHER = {"id": "weather", "host": "api.open-meteo.com", "port": 443, "data_cla
            "result": {"temperature_c": {"path": "current.temperature_2m", "type": "number"},
                       "wind_kmh": {"path": "current.wind_speed_10m", "type": "number"}},
            "timeout": 3.0, "retries": 1}
-PLAIN = {"id": "crm", "host": "crm.example.com", "port": 443, "path": "/customers/{cid}", "params": {"cid": {"pattern": "C[0-9]{4}"}}, "timeout": 2}
+PLAIN = {"id": "crm", "host": "crm.example.com", "port": 443, "path": "/customers/{customer}/{section}", "params": {"section": {"pattern": "[a-z]+"}}, "timeout": 2}
 
 
 def load(tmp_path, *entries):
@@ -67,14 +67,14 @@ def test_bad_typed_entry_stops_start_up(tmp_path, change):
 
 def test_a_minimal_entry_takes_the_defaults(tmp_path):
     c = load(tmp_path, PLAIN)["crm"]
-    assert c == Connector("crm", "crm.example.com", 443, "/customers/{cid}", (("cid", "C[0-9]{4}"),), timeout=2.0,
-                          typed=(("cid", Param("C[0-9]{4}")),))
+    assert c == Connector("crm", "crm.example.com", 443, "/customers/{customer}/{section}", (("section", "[a-z]+"),), timeout=2.0,
+                          typed=(("section", Param("[a-z]+")),))
     assert c.retries == 1 and c.result == () and c.description == "" and c.data_class == "customer_data"
 
 
 def test_a_bare_regex_param_stops_start_up(tmp_path):
     with pytest.raises(ValueError):
-        load(tmp_path, {**PLAIN, "params": {"cid": "C[0-9]{4}"}})
+        load(tmp_path, {**PLAIN, "params": {"section": "[a-z]+"}})
 
 
 def test_unknown_keys_are_ignored(tmp_path):
@@ -91,4 +91,4 @@ def test_retries_default_to_one(tmp_path):
 @pytest.mark.parametrize("name", ["model_config", "model_dump", "json", "copy", "_x", "Lat", "x-y"])
 def test_param_names_are_plain_names_a_model_can_hold(tmp_path, name):
     with pytest.raises(ValueError):
-        load(tmp_path, {**PLAIN, "path": f"/c/{{{name}}}", "params": {name: {"pattern": "[0-9]+", "type": "integer"}}})
+        load(tmp_path, {**PLAIN, "path": f"/c/{{customer}}/{{{name}}}", "params": {name: {"pattern": "[0-9]+", "type": "integer"}}})

@@ -176,19 +176,26 @@ class ConnectorRuntime:
             await self._audited("refused", "tool_bad_params", call_id, name)
             span.update({"synapse.tool.outcome": "refused", "synapse.tool.reason": "tool_bad_params"})
             return BAD_PARAMS
-        path = conn.path.format(**{k: quote(v, safe="") for k, v in params.items()})
+        filled = {k: quote(v, safe="") for k, v in params.items()}
+        path = None
 
-        granted = asking = False
+        granted = asking = denied = False
         req = uuid.uuid4().hex
 
         async def gate() -> str | None:
-            nonlocal granted, asking
+            nonlocal granted, asking, path, denied
             asking = True  # a cancel or a lost answer from here on may leave a grant in call-state that only this call can release
             g = await self.client.connector_call(name, conn.min_tier, req)
             asking = False
             if "refused" in g:
                 return GATE_REASONS.get(g["refused"], "tool_denied")
             granted = True
+            # whose record: the verified caller call-state named in the grant, never an id the model typed
+            who = g.get("customer") if conn.data_class == "customer_data" else None
+            if conn.data_class == "customer_data" and not (isinstance(who, str) and who):
+                denied = True  # nothing fetched: the grant is handed back as cancelled, never counted
+                return "tool_denied"
+            path = conn.path.format(**filled, **({"customer": quote(who, safe="")} if who else {}))
             return None
 
         async def attempt(_budget: float) -> bytes:
@@ -204,7 +211,7 @@ class ConnectorRuntime:
             raise
         finally:
             if granted or asking:
-                self._report(name, req, "cancelled" if cancelled or not granted else
+                self._report(name, req, "cancelled" if cancelled or not granted or denied else
                              "unavailable" if out is None or out.reason == "tool_unavailable" else "ok")
         await self._audited(_AUDIT_OUTCOME[out.status], out.reason, call_id, name)
         span.update({"synapse.tool.outcome": out.status, "synapse.tool.reason": out.reason, "synapse.tool.attempts": out.attempts})

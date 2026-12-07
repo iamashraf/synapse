@@ -127,7 +127,7 @@ SPAN_KEYS = frozenset({
     "synapse.cost.turn_usd", "synapse.cost.call_usd", "synapse.tool.name", "synapse.tool.outcome", "synapse.tool.latency_s",
     "synapse.tool.kind", "synapse.tool.reason", "synapse.tool.attempts", "synapse.prompt.id", "synapse.prompt.version", "synapse.prompt.sha", "synapse.flow",
     "synapse.flow.engine", "synapse.flow.graph", "synapse.flow.node", "synapse.flow.node_status", "synapse.flow.node_ms",
-    "synapse.flow.lg_step", "synapse.flow.agent", "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.context.reason",
+    "synapse.flow.lg_step", "synapse.flow.agent", "synapse.flow.model", "synapse.context.before_tokens", "synapse.context.dropped_lines", "synapse.context.reason",
     "synapse.guard.verdict", "synapse.guard.check"})
 STRICT_PREFIXES = ("synapse.esc.", "synapse.handoff.", "synapse.filler.", "synapse.cost.", "synapse.tool.", "synapse.prompt.", "synapse.context.",
                    "synapse.guard.")
@@ -145,6 +145,7 @@ _SHAPE = {"synapse.esc.id": re.compile(r"[0-9a-f]{12}"), "synapse.esc.event": _N
           # one graph node run (callstate.graphhost.NodeRecord): the node of a flow step, never its state delta
           "synapse.flow.node": re.compile(r"[a-z][a-z0-9_]{0,23}__(?:enter|wait)"),
           "synapse.flow.node_status": re.compile(r"done|waiting|failed"), "synapse.flow.agent": re.compile(r"[a-z][a-z_]{0,31}"),
+          "synapse.flow.model": re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}"),  # the model id the worker ran the step on
           "synapse.guard.verdict": re.compile(r"allow|lock|escalate"),
           "synapse.guard.check": re.compile("|".join(sorted({"screen", "injection", "other", *RULE_IDS})))}
 _NUMERIC = frozenset({"synapse.esc.routing_mode", "synapse.filler.step", "synapse.filler.delay_s", "synapse.cost.turn_usd",

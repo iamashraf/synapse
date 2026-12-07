@@ -313,3 +313,27 @@ def test_the_post_call_review_shows_masked(tmp_path):
 def test_a_live_call_has_no_reviewer_due_yet(tmp_path):
     body = observers(tmp_path, [], state="active")
     assert {x["observer"]: x["state"] for x in body["observers"]}["reviewer"] == "idle"
+
+
+def test_the_graph_engines_node_records_show_with_prompt_model_and_decider(tmp_path):
+    rows = [
+        {"at": "2026-12-01T10:00:01Z", "thread": CALL, "flow": "graph_line", "version": "v001", "node": "__init__", "step": "front",
+         "by": {"kind": "call-state"}, "delta": {"step": "front", "seq": 0, "v__tries": 0}, "state": {"step": "front", "seq": 0, "v__tries": 0}},
+        {"at": "2026-12-01T10:00:12Z", "thread": CALL, "flow": "graph_line", "version": "v001", "node": "front__wait", "step": "front",
+         "event": "handoff_lost_card", "status": "done", "duration_ms": 0.4, "agent": "front_door", "model": "claude-haiku-5-5",
+         "by": {"kind": "assistant"}, "prompt": {"prompt_id": "front_door", "prompt_version": "v003", "prompt_sha256": "a" * 64},
+         "delta": {"event": "handoff_lost_card", "v__tries": 1}, "state": {"step": "front", "v__tries": 1}},
+        {"at": "2026-12-01T10:00:20Z", "thread": CALL + "/1", "node": "order_review__wait", "step": "order_review",
+         "event": "approved", "by": {"kind": "staff", "who": "ann"}, "delta": {}, "state": {}},
+        {"thread": "not a thread", "node": "x"},  # one bad row is dropped, never the drawer
+    ]
+    env = env_with(tmp_path)
+    env.cs.explain_map[CALL] = {"items": DECISIONS, "truncated": False, "graph": rows}
+    g = get(env)["graph"]
+    assert [n["node"] for n in g] == ["__init__", "front__wait", "order_review__wait"]
+    assert g[1]["prompt"]["prompt_version"] == "v003" and g[1]["model"] == "claude-haiku-5-5" and g[1]["state"]["v__tries"] == 1
+    assert g[2]["by"] == {"kind": "staff", "who": "ann"}
+
+
+def test_a_machine_call_has_no_graph_section(tmp_path):
+    assert get(env_with(tmp_path))["graph"] is None

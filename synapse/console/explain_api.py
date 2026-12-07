@@ -143,6 +143,58 @@ class ExplainTurn(BaseModel):
     observed: list[Observed] = Field(default_factory=list)
 
 
+Thread = safe(r"[0-9a-f]{32}(/[0-9]{1,2})?")
+NodeName = safe(r"__init__|__resync__|[a-z][a-z0-9_]{0,23}__(enter|wait)")
+Value = bool | int | Name
+
+
+class GraphDecider(BaseModel):
+    kind: Literal["staff", "clock", "caller", "escalation", "call-state", "assistant"]
+    who: Name = None  # a staff sign-in name, only when a person decided
+
+
+class GraphPrompt(BaseModel):
+    prompt_id: Name = None
+    prompt_version: Name = None
+    prompt_sha256: LenientSha = None
+    system_sha256: LenientSha = None
+    studio_version_sha: LenientSha = None
+
+
+class GraphNode(BaseModel):
+    """One node run of the call's flow graph (call-state's call.delta row): ids, codes, numbers and the flow keys only."""
+    at: Stamp = None
+    thread: Thread
+    flow: Name = None
+    version: Name = None
+    node: NodeName
+    step: Name = None
+    event: Name = None
+    status: Literal["done", "waiting", "failed"] = "done"
+    duration_ms: float | None = Field(None, ge=0)
+    agent: Name = None
+    tool: Name = None
+    cost: float | None = Field(None, ge=0)
+    by: GraphDecider | None = None
+    prompt: GraphPrompt | None = None
+    model: Name = None
+    delta: dict[Name, Value | None] = Field(default_factory=dict, max_length=24)
+    state: dict[Name, Value | None] = Field(default_factory=dict, max_length=24)
+
+
+def graph_nodes(rows, call_id: str) -> list[dict] | None:
+    """The rows that validate; one that does not is dropped (and logged by class), never the whole drawer."""
+    if not isinstance(rows, list):
+        return None
+    out = []
+    for r in rows[:1000]:
+        try:
+            out.append(GraphNode.model_validate(r, context={"call_id": call_id}).model_dump())
+        except (ValueError, TypeError) as e:
+            log.warning(json.dumps({"event": "graph_node_skipped", "error_type": type(e).__name__}))
+    return out
+
+
 class CallExplain(BaseModel):
     call_id: Id
     turns: list[ExplainTurn]
@@ -153,6 +205,7 @@ class CallExplain(BaseModel):
     cost: CostReport | None = None
     observers: list[ObserverSummary] | None = None
     review: PostCallReview | None = None
+    graph: list[GraphNode] | None = None  # the graph engine's node records, oldest first; None on the machine
 
 
 masking.check_models([CallExplain])  # at import: a free-text field nobody marked stops the gateway from starting
@@ -276,7 +329,8 @@ def assemble(call_id: str, src: dict) -> dict:
     state = "unavailable" if found is None else "truncated" if found.get("truncated") is True else "ok"
     return CallExplain.model_validate({"call_id": call_id, "turns": turns, "decisions": state, "worker": worker["state"],
                                        "engine": worker["engine"], "memory": call.get("memory"), "cost": src["cost"],
-                                       "observers": observers, "review": review},
+                                       "observers": observers, "review": review,
+                                       "graph": graph_nodes((found or {}).get("graph"), call_id)},
                                       context={"call_id": call_id}).model_dump()
 
 

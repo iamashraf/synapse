@@ -86,7 +86,8 @@ def test_an_edit_reads_back_the_card_the_colleague_picked(held):
 
 def test_a_missed_deadline_says_the_callback_line_and_nothing_runs(held):
     h = held
-    h.app.state.store.conn.execute("UPDATE hitl_reviews SET deadline = 0")
+    with h.app.state.store.tx():  # a test write: inside a transaction, as on Postgres every write must be
+        h.app.state.store.conn.execute("UPDATE hitl_reviews SET deadline = 0")
     settle(h)
     assert lines.review_timeout() in [s.text for s in h.says]
     assert h.card("card-1") == "active"

@@ -44,6 +44,7 @@ from synapse.audit.row import AuditEvent, SubjectRef
 from synapse.bodylimit import BodyLimit
 from synapse.callstate.actions import read_actions
 from synapse.callstate.breaker import Breaker
+from synapse.tools.spec import builtin_specs
 from synapse.callstate import graphexec, graphhost
 from synapse.callstate.explain import read_call_explain
 from synapse.callstate.refusals import read_call_refusals, read_refusals
@@ -104,6 +105,9 @@ from synapse.specialists import FRONT_DOOR, voice_as_strong, admitted_by_flag, g
 from synapse.tracing import CALL_AUTHED, emit_span, make_provider, set_call, set_outcome, trace_requests, use_moments
 
 log = logging.getLogger("synapse.callstate")
+LOCK_WAIT_S = 10.0  # lock-design D6: the longest a request waits for the app lock at mutate entry and the gates
+MODEL_HEADER = "X-Synapse-Model"
+MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}")
 # closed list of refusals the worker may report: wire code -> (audit action, audit reason). verify_first is a hand-off the
 # worker answered "verify first" without asking call-state: a hand-off row, not a policy denial
 WORKER_REFUSALS = {"call_locked": ("tool_refused", "call locked"), "step_refused": ("tool_refused", "tool_not_in_step"),
@@ -130,6 +134,11 @@ CHAT_VOICE_MIN, CHAT_VOICE_MAX = CHAT_VOICE_RATE, 8 * 2 * CHAT_VOICE_RATE
 CHAT_VOICE_MAX_BODY = CHAT_VOICE_MAX * 4 // 3 + 64  # base64 of the longest clip plus the JSON around it
 TRANSCRIPT_MAX_BODY = 12288  # a transcript line is up to 2000 characters, 4 bytes each in UTF-8, plus the JSON around it
 CONFIRM_TTL = 120  # seconds a confirmed freeze stays usable
+BUILTIN_SPECS = builtin_specs()
+# the call-state action a model's built-in tool call starts with (its only action, or its request_ one), from the catalogue,
+# for the tool's per-call cap: the yes and the run that follow it are not counted again
+TOOL_OF_REQUEST = {a: t.name for t in FLOW_CATALOGUE.tools if t.name in BUILTIN_SPECS
+                   for a in t.call_actions if len(t.call_actions) == 1 or a.startswith("request_")}
 REVIEWABLE = review_rules.reviewable(FLOW_CATALOGUE)  # tool -> (request, confirm, run): what a staff review can hold
 REVIEW_TOOL = {a: t for t, acts in REVIEWABLE.items() for a in acts}  # action -> its tool
 INTERNAL_ROUTES = ("/calls/{call_id}/record",)  # internal: synapse/tls/policies.py names who may call them
@@ -607,7 +616,13 @@ class FlowSpokenBody(FlowStepBody):
 READS = {"list_cards", "get_balance", "list_transactions"}  # actions that return data and move no flow
 
 
+class ForgetConfirmBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scope: Literal["voice", "everything"]
+
+
 class ActionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # an unknown key is a 422, never silently dropped
     # a per-call handle ("card-1"), checked against the call's own map, never the bank's card id; "" for list_cards
     card: str = Field("", max_length=64)  # wide enough that a probe is audited as an unknown card, not a 422
     txn: str = Field("", max_length=64)  # open_dispute: a "txn-N" handle from this call's list_transactions
@@ -642,6 +657,17 @@ def owner_need(tool: str) -> str:
         return load_connectors(file)[row["connector"]].min_tier
     except (OSError, ValueError, KeyError, TypeError, StopIteration):  # unset env, unreadable export or file, unknown tool or connector
         return ""
+
+
+def owner_class(tool: str) -> str:
+    """The owner's data_class for a registered tool, by owner_need's rule; anything missing or unreadable is customer_data."""
+    try:
+        from synapse.console.tools_api import load_connectors
+        d = json.loads(Path(os.environ["TOOLS_EXPORT"]).read_text())
+        row = next(t for t in d["tools"] if t["name"] == tool)
+        return load_connectors(os.environ.get("CONSOLE_CONNECTORS_FILE"))[row["connector"]].data_class
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        return "customer_data"
 
 
 def tool_connector(tool: str) -> str | None:
@@ -732,6 +758,10 @@ async def purge_loop(store: Store, lock, audit, calls: dict, now=lambda: datetim
                     log.warning("chat purge: batch failed: %s", type(e).__name__)
                     return None
                 malformed += got.pop("malformed")
+                try:  # retention: an ended call's graph threads (its replay history) go once it is past the window
+                    store.drop_checkpoints(store.ended_ids(ids, now().timestamp() - days * 86400))
+                except Exception as e:
+                    log.warning("chat purge: checkpoints not dropped: %s", type(e).__name__)
                 for k, v in got.items():  # the DB step committed: count it whatever the cache step does
                     n[k] += v
                 bad = 0
@@ -1060,6 +1090,17 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return JSONResponse({"detail": "reverify", "reverify": True}, status_code=409)
 
     @app.middleware("http")
+    async def reported_model(request: Request, call_next):
+        """The model id the worker runs its agents on (X-Synapse-Model, a checked shape): a label on the graph engine's
+        call.delta rows and node spans only. It grants nothing and is never stored anywhere else."""
+        m = request.headers.get(MODEL_HEADER, "")
+        token = graphexec.MODEL.set(m if MODEL_ID.fullmatch(m) else None)
+        try:
+            return await call_next(request)
+        finally:
+            graphexec.MODEL.reset(token)
+
+    @app.middleware("http")
     async def only_known_hosts(request: Request, call_next):
         # stops DNS rebinding: a rebound name reaches this service with its own Host. Starlette's TrustedHostMiddleware
         # drops the port before comparing, so it cannot check the port; this compares the whole header.
@@ -1255,7 +1296,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             log.error("flow graph not compiled at boot: %s", refused.reason)
 
     def graph_host(call_id):
-        return graphexec.Host(call_id, graphexec.PgBinder(store.conn), graphs, flows.active)
+        return graphexec.Host(call_id, graphexec.PgBinder(store.conn), graphs, flows.active,
+                              lambda agent: prompt_pin(agent, Path(prompts_root or PROMPTS_ROOT)))
 
     def hosting(call_id):
         """The graph engine's context for one transaction of one call; nothing while FLOW_EXEC is not graph."""
@@ -1267,16 +1309,29 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return [{"call_id": call["id"], "trace_id": call.get("trace_id"), "at": at, "kind": "call.delta", "data": r}
                 for r in (host.rows if host is not None else ())]
 
+    def graph_timeline(call_id):
+        """The graph engine's node records for Explain; None for a call that never ran on the graph or a store that failed."""
+        try:
+            with lock:
+                return graphexec.timeline(store.conn, call_id) or None
+        except DB_ERRORS:
+            return None
+
     def emit_node_spans(call_id, host):
         for attrs in (host.spans if host is not None else ()):
             emit_span("flow.node", attrs, call_id)
 
     def graph_fault(call, fault):
         """A graph move failed and its whole transaction rolled back: the call goes to a person (errors never end a call).
-        The escalation is the one the worker raises for a fault (trigger ai_flag, reason cannot_help); without the
-        humans engine the worker's own fault handoff takes the 503."""
+        Without the humans engine the worker's own fault handoff takes the 503."""
         log.error("call %s: flow graph fault: %s", call["id"], fault.reason)
         audit(call, "flow", "refused", "graph_failed")
+        to_person(call, "graph_failed")
+
+    def to_person(call, why):
+        """The escalation the worker raises for a fault (trigger ai_flag, reason cannot_help), raised by call-state itself
+        after the refusing change is done. Never fails the original answer."""
+        log.warning("call %s: handed to a person: %s", call["id"], why)
         if (eng := getattr(app.state, "escalation", None)) is not None:
             try:
                 m = eng.trigger(call["id"], call["record"].active, "ai_flag", "cannot_help", kind=escalation_kind(call["id"]),
@@ -1705,7 +1760,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 reap()
             customer = call["customer_id"]
             with recorded(request, subject, action, call_id, customer) as armed:
-                with lock:
+                with bounded():  # lock-design D6: a gate waits at most LOCK_WAIT_S, and a refusal here changes nothing
                     identity_gate(request, subject, action, call_id, call)
                     d = decider.decide(request, subject, action, Resource("call", call_id, attrs=attrs(call_id) if attrs else {}),
                                        decider.ctx(call_facts(call, studio)), call_id=call_id, customer=customer)
@@ -1734,7 +1789,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call["state"] == "ended" and (end is None or time.time() - end > _ended_ttl()):  # no end time (an older row): closed, not open for ever
                 audience = None  # the keypad token of an ended call stops working a while after the end
             subject = subject_of(request, audience, call_id)
-            with lock:
+            with bounded():
                 d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call, studio)),
                                    call_id=call_id, customer=call["customer_id"])
             if not d.allow:
@@ -1771,13 +1826,26 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return before
 
     @contextmanager
+    def bounded():
+        """The app lock with a bounded wait (lock-design D6): a holder stuck past LOCK_WAIT_S turns the waiting request into a
+        503 that changed nothing, instead of a request that hangs. The same thread re-enters at once (RLock)."""
+        if not lock.acquire(timeout=LOCK_WAIT_S):
+            log.error("the app lock was not free within %ss: refused before any change", LOCK_WAIT_S)
+            set_outcome("refused", "lock busy")
+            raise HTTPException(503, "lock busy")
+        try:
+            yield
+        finally:
+            lock.release()
+
+    @contextmanager
     def mutate(call_id):
         """Change a call and the bank in one transaction. The body works on a copy; the cache takes it only after the commit.
 
         A deliberate refusal (HTTPException) keeps the changes made before it, as the in-memory service did (a failed PIN
         counts, an expired handoff lapses). Any other error rolls everything back; a database error answers 503."""
         nonlocal deferred
-        with lock:
+        with bounded():  # D6: at mutate entry only (nothing has changed yet); never at a post-commit site
             before = get_call(call_id)  # 404 for a call dropped since the route looked it up
             if call_id in suspect:
                 before = resolve_suspect(call_id, before)
@@ -2452,6 +2520,28 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             audit(call, "forget_voiceprint", "allowed")
         return {"deleted": deleted}
 
+    def spend_forget_yes(call, scope, action):
+        """A forget destroys data: it runs only on the caller's spoken yes that worker code recorded here for this scope
+        (POST /forget/confirm), at most CONFIRM_TTL old, once. Memory only: a yes never survives a restart (ruling 2)."""
+        yes = call.pop("forget_yes", None)
+        if not yes or yes["scope"] != scope or not 0 <= clock() - yes["at"] <= CONFIRM_TTL:
+            audit(call, action, "refused", "not confirmed")
+            raise HTTPException(403, "not confirmed")
+
+    @app.post("/calls/{call_id}/forget/confirm")
+    def forget_confirm(call_id: str, body: ForgetConfirmBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.forget_me")):
+        """Worker code matched the caller's spoken yes to the forget read-back: the next forget of that scope may run."""
+        action = "forget_me" if body.scope == "everything" else "forget_voiceprint"
+        with mutate(call_id) as call:
+            if call["state"] == "ended":
+                raise HTTPException(409, REASON_CALL_ENDED)
+            check_caller(call, x_caller_sid)
+            if not call["customer_id"] or not tier_ok(call["record"].tier, action):
+                audit(call, action, "refused", REASON_TIER_TOO_LOW)
+                raise HTTPException(403, REASON_TIER_TOO_LOW)
+            call["forget_yes"] = {"scope": body.scope, "at": clock()}
+        return {"confirmed": True}
+
     @app.delete("/calls/{call_id}/voiceprint")
     def forget_voiceprint(call_id: str, x_caller_sid: str = Header(""), _gate=worker_gate("call.forget_voiceprint")):
         with mutate(call_id) as call:
@@ -2461,6 +2551,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if not call["customer_id"] or not tier_ok(call["record"].tier, "forget_voiceprint"):
                 audit(call, "forget_voiceprint", "refused", REASON_TIER_TOO_LOW)
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
+            spend_forget_yes(call, "voice", "forget_voiceprint")
             deleted = erase_voice(call["customer_id"], call)
             audit(call, "forget_voiceprint", "allowed")
         return {"deleted": deleted}
@@ -2491,6 +2582,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 revoke_consent(cid)  # after the template is gone; the admin route's own audit row covers it
                 bank.execute("DELETE FROM voice_optout WHERE customer_id=?", (cid,))  # a full erase keeps nothing of the caller
                 bank.execute("DELETE FROM call_tries WHERE customer_id=?", (cid,))  # the ids a call typed and missed
+                # the graph threads of every call of this customer; a live call's head is rebuilt from its position on its next move
+                store.drop_checkpoints([r[0] for r in bank.execute("SELECT id FROM calls WHERE customer_id=?", (cid,)).fetchall()])
                 refs.erase(bank, cid)  # the mapping goes last: rows holding the old ref no longer lead here; the bank row gets a fresh ref
         held = " and ".join(n for n, had in (("memory", deleted), ("voiceprint", had_voiceprint)) if had) or "nothing held"
         return {"done": True}, f"forgotten: {held}"  # what was held, never a count: a registered reason has no digit
@@ -2504,6 +2597,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if not call["customer_id"] or not tier_ok(call["record"].tier, "forget_me"):
                 audit(call, "forget_me", "refused", REASON_TIER_TOO_LOW)  # it destroys data: a voice match alone is not enough
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
+            spend_forget_yes(call, "everything", "forget_me")
             cid, snapshot = call["customer_id"], {"id": call["id"], "customer_id": cref(call["customer_id"])}  # the row keeps the erased ref
         result, reason = forget_customer(cid)  # outside the lock: it waits on another service
         audit(snapshot, "forget_me", "allowed" if result["done"] else "refused", reason)
@@ -2860,6 +2954,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return {**rec.model_dump(), "flow": flow_view(call)} if flow else rec.model_dump()
 
     def run_action(call_id, name, body, authorization, request, caller_sid, flow=False):
+        capped = []  # set when this request met its tool's per-call cap: the call then goes to a person
+        try:
+            return run_counted(call_id, name, body, authorization, request, caller_sid, flow, capped)
+        except HTTPException:
+            if capped:
+                to_person(get_call(call_id), "call cap reached")
+            raise
+
+    def run_counted(call_id, name, body, authorization, request, caller_sid, flow, capped):
         if read_delay and name in READS:
             time.sleep(read_delay)  # a sync route on a worker thread: the delay holds no lock
         action = "bank." + name
@@ -2910,6 +3013,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 info = flowstate.step_info(call.get("flow"))
             if reason := flow_refusal(info, name, FLOW_CATALOGUE):  # extra, never instead of the library's decision
                 refuse(reason)
+            if (counted := TOOL_OF_REQUEST.get(name)) is not None:  # the built-in tool's own per-call cap (ToolSpec.max_calls)
+                used = call.setdefault("tool_calls", {})
+                if used.get(counted, 0) >= BUILTIN_SPECS[counted].max_calls:
+                    capped.append(counted)
+                    refuse("call cap reached")
+                used[counted] = used.get(counted, 0) + 1
             tool, rid = REVIEW_TOOL.get(name), (call.get("pending") or {}).get("review")
             if tool and name != REVIEWABLE[tool][0] and (rid or review_need(call, tool)) \
                     and not hitl.usable(hitl.get(bank, rid) if rid else None, real):
@@ -2972,7 +3081,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     call["pending"]["confirmed_at"] = time.monotonic()
                     consume_fix(call)
                     result = {"confirmed": True}
-                else:  # freeze_card runs only on a confirmation that worker code recorded, once (P7a checked it)
+                elif name == "freeze_card":  # runs only on a confirmation that worker code recorded, once (P7a checked it)
                     call["pending"] = None
                     if rid:
                         hitl.consume(bank, rid, time.time())
@@ -2980,6 +3089,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     rec.finish_pending(f"freeze {kind} card", f"froze {kind} card")
                     result = {"card": body.card, "status": "frozen"}
                     flow_settle(call, name, "ok")
+                else:  # an action with no branch of its own (open_dispute): never a catch-all write
+                    refuse("not available")
             audit(call, name, "allowed", card_id=card,
                   admitted_by="voice_only" if admitted_by_flag(rec.tier, name, (agent_view(call, None) or BUILTIN_AGENTS).action_tier(rec.active, name)) else None)
             if flow and name not in READS:
@@ -3041,7 +3152,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, "tool.breaker", "changed", "breaker half open")
             call["connector_calls"] = call.get("connector_calls", 0) + 1
             audit(call, action, "allowed", body.tool)
-            return {"ok": True}
+            # a customer_data connector reads the verified caller's own record: call-state names whose, never the model
+            return {"ok": True, **({"customer": call["customer_id"]} if owner_class(body.tool) == "customer_data" else {})}
 
     @app.post("/calls/{call_id}/action/connector_result")
     def connector_result(call_id: str, body: ResultBody, request: Request, authorization: str = Header("")):
@@ -3589,7 +3701,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit, caller_gate=caller_gate,
               wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock, lock=lock,
               voice_status=voice_status if voice_enrol else None, call_actions=lambda cid: read_actions(audit_path, cid),
-              call_refusals=lambda cid: read_call_refusals(audit_path, cid), call_explain=lambda cid: {**read_call_explain(audit_path, cid), "observers": observer_routes.read(store.conn, cid)}, refusals=lambda n: read_refusals(audit_path, n),
+              call_refusals=lambda cid: read_call_refusals(audit_path, cid), call_explain=lambda cid: {**read_call_explain(audit_path, cid), "observers": observer_routes.read(store.conn, cid), "graph": graph_timeline(cid)}, refusals=lambda n: read_refusals(audit_path, n),
               prompt_usage=lambda cid=None: read_prompt_usage(audit_path, Path(prompts_root or PROMPTS_ROOT), lambda cid: (calls.get(cid) or store.get_ended(cid) or {}).get("ended_reason"), lambda c: bool(ctx.call_handlers(c)), cid),
               call_health=lambda: read_call_health(audit_path, fresh_all()),
               call_owner=lambda cid: e.store.owner_of_call(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,

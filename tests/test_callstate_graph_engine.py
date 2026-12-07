@@ -44,7 +44,8 @@ def env(tmp_path, monkeypatch):
     clk = Clock()
 
     def boot():
-        app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), clock=clk, flows_root=root)
+        app = create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "audit.jsonl"), clock=clk, flows_root=root,
+                         memory_delete=lambda customer_id: 0)
         return TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
     return boot, clk, tmp_path
 
@@ -232,3 +233,135 @@ def test_sqlite_refuses_the_graph_engine_at_start(tmp_path, monkeypatch):
     monkeypatch.setenv("STORE_BACKEND", "sqlite")
     with pytest.raises(RuntimeError, match="STORE_BACKEND=postgres"):
         create_app(dispatcher=Dispatcher(), audit_path=str(tmp_path / "a.jsonl"), flows_root=graph_flows(tmp_path))
+
+
+# ---- B2.3: erasure, prune, backup
+
+
+def handed_on(boot, clk):
+    """A call that went through the call step: checkpoints on two threads, <call> and <call>/1."""
+    c = boot()
+    call = new(c)
+    to_lost_card(c, call)
+    c.post(url(call, "/action/request_freeze?flow=true"), json={"card": "card-1"}, headers=w(call))
+    event(c, call, "no")
+    clk.t += 4000
+    assert pos(c, call)["flow"] == "graph_target"
+    with open_db() as db:
+        threads = {r[0] for r in db.execute("SELECT DISTINCT thread_id FROM checkpoints WHERE thread_id LIKE ?",
+                                            (call["call_id"] + "%",)).fetchall()}
+    assert threads == {call["call_id"], call["call_id"] + "/1"}
+    return c, call
+
+
+def test_an_ended_call_keeps_its_threads_until_retention_then_every_hop_thread_goes(env):
+    """Replay and rollback need the history: an ended call keeps its checkpoints; the retention sweep removes them, every
+    hop thread included, once the call is past the window."""
+    boot, clk, _ = env
+    c, call = handed_on(boot, clk)
+    assert c.post(url(call, "/end"), headers={"X-Keypad-Token": call["keypad_token"]}).status_code == 200
+    kept = checkpoints(call["call_id"])
+    assert kept > 0
+    store = c.app.state.store
+    with c.app.state.lock:
+        assert store.ended_ids(store.call_ids(), before=0) == []  # inside the window: nothing is dropped
+        store.drop_checkpoints(store.ended_ids(store.call_ids(), before=10**12))
+    assert checkpoints(call["call_id"]) == 0
+    with open_db() as db:
+        for t in ("checkpoint_writes", "checkpoint_blobs"):
+            assert db.execute(f"SELECT count(*) FROM {t} WHERE thread_id LIKE ?", (call["call_id"] + "%",)).fetchone()[0] == 0
+    assert [r["node"] for r in deltas(call["call_id"])][:1] == ["__init__"]  # the timeline stays: it is the call's record
+
+
+def test_a_deleted_call_takes_its_checkpoints(env):
+    boot, clk, _ = env
+    c, call = handed_on(boot, clk)
+    store = c.app.state.store
+    with c.app.state.lock, store.tx():
+        store.delete_call(call["call_id"])
+    assert checkpoints(call["call_id"]) == 0
+
+
+def test_forget_erases_the_customers_checkpoints_and_a_live_call_goes_on(env, tmp_path):
+    boot, clk, _ = env
+    c, call = handed_on(boot, clk)
+    other = new(c)  # another live call of the same customer, still on graph_line
+    assert checkpoints(other["call_id"]) > 0
+    assert c.post(url(other, "/forget/confirm"), json={"scope": "everything"}, headers=w(other)).status_code == 200
+    r = c.post(url(other, "/forget"), headers=w(other))
+    assert r.status_code == 200 and r.json()["done"] is True, r.text
+    assert checkpoints(call["call_id"]) == checkpoints(other["call_id"]) == 0
+    to_lost_card(c, other)  # the head is rebuilt from the call's own position on its next move
+    assert pos(c, other)["step"] == "lost_card" and "__resync__" in [d["node"] for d in deltas(other["call_id"])]
+
+
+# ---- B2.2: the timeline names the prompt, the model and who decided
+
+
+def test_an_agent_steps_rows_and_spans_carry_the_prompt_pin_and_the_reported_model(env, monkeypatch):
+    from synapse.callstate import app as app_mod
+    from synapse.prompts.registry import prompt_pin
+    spans = []
+    monkeypatch.setattr(app_mod, "emit_span", lambda name, attrs, call_id="": spans.append((name, attrs)))
+    boot, _, _ = env
+    c = boot()
+    call = new(c)
+    h = {**w(call), "X-Synapse-Model": "claude-haiku-5-5"}
+    assert c.post(url(call, "/handoff"), json={"to": "lost_card"}, headers=h).status_code == 200
+    assert c.post(url(call, "/joined?flow=true"), json={"agent": "lost_card"}, headers=h).status_code == 200
+    row = next(r for r in deltas(call["call_id"]) if r["node"] == "front__wait" and r["status"] == "done")
+    pin = prompt_pin("front_door")
+    assert row["agent"] == "front_door" and row["model"] == "claude-haiku-5-5"
+    assert row["prompt"] == {k: pin[k] for k in ("prompt_id", "prompt_version", "prompt_sha256", "system_sha256")}
+    assert row["by"] == {"kind": "assistant"} and row["event"] == "handoff_lost_card"
+    node = [a for n, a in spans if n == "flow.node" and a.get("synapse.flow.node") == "front__wait"][-1]
+    assert node["synapse.prompt.version"] == pin["prompt_version"] and node["synapse.flow.model"] == "claude-haiku-5-5"
+    assert not any("delta" in k or "v__" in str(v) for k, v in node.items())  # never the state delta in a span
+    bad = {**w(call), "X-Synapse-Model": "x" * 200}
+    c.get(url(call, "/flow"), headers=bad)  # an over-long label is dropped, never stored
+
+
+def test_the_explain_timeline_folds_the_rows_into_the_state_after_each_node(env):
+    boot, clk, _ = env
+    c, call = handed_on(boot, clk)
+    tl = graphexec.timeline(c.app.state.store.conn, call["call_id"])
+    assert tl[0]["node"] == "__init__" and tl[0]["state"]["v__tries"] == 0
+    states = [(t["thread"], t["node"], t["state"].get("v__tries"), t["state"].get("v__card_kind")) for t in tl]
+    assert (call["call_id"], "freeze_confirm__wait", 2, "credit") in states  # tries 1 + 1 by the add reducer, not 1
+    assert states[-1][0] == call["call_id"] + "/1" and states[-1][2:] == (2, "credit")  # carried into the next thread
+    assert all(set(t["delta"]) <= {"step", "event", "seq"} | {k for k in t["delta"] if k.startswith("v__")} for t in tl)
+
+
+# ---- deviation audit: human-in-the-loop paths the graph must not bypass
+
+
+def test_an_undone_abandon_leaves_the_confirm_waiting_and_the_next_yes_goes_through_the_graph(env):
+    """Audit item 4: a request refused after it abandoned a waiting confirmation puts the position back in memory while
+    the checkpoint already moved in the same (committed) transaction; the next move rebuilds the head at the confirm."""
+    boot, _, _ = env
+    c = boot()
+    call = new(c)
+    to_lost_card(c, call)
+    c.post(url(call, "/action/request_freeze?flow=true"), json={"card": "card-1"}, headers=w(call))
+    r = c.post(url(call, "/action/request_order_card"), json={"card": "card-1"}, headers=w(call))
+    assert r.status_code == 403 and pos(c, call)["step"] == "freeze_confirm"
+    r = c.post(url(call, "/action/confirm_freeze?flow=true"), json={"card": "card-1"}, headers=w(call))
+    assert r.status_code == 200 and r.json()["flow"]["step"] == "freeze", r.text
+    assert "__resync__" in [d["node"] for d in deltas(call["call_id"])]
+
+
+def test_a_call_step_whose_target_cannot_start_takes_its_error_edge(env, monkeypatch):
+    """Audit item 7: a handoff that cannot start (no active target) is the call step's `error` edge, decided inside the
+    graph, here to a person (the escalate step); the call is never dropped from its flow and never ended."""
+    boot, clk, _ = env
+    c = boot()
+    monkeypatch.setattr(c.app.state.flows, "active", lambda flow: None)
+    call = new(c)
+    to_lost_card(c, call)
+    c.post(url(call, "/action/request_freeze?flow=true"), json={"card": "card-1"}, headers=w(call))
+    event(c, call, "no")
+    clk.t += 4000
+    p = pos(c, call)
+    assert (p["flow"], p["step"]) == ("graph_line", "human")
+    assert [t["step"] for t in part(c, call)["trace"]][-2:] == ["handover", "human"]
+    assert part(c, call)["lg"]["hops"] == []

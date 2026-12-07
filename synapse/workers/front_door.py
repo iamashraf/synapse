@@ -116,11 +116,11 @@ class FrontDoor(SynapseAgent):
             context.session.say(lines.FORGET_REFUSED)
             return ToolResult("not verified enough", reply_required=False)
 
-        async def nothing() -> dict:
-            return {}
+        async def confirmed() -> dict:  # call-state records the yes; its forget routes refuse without it
+            return await deps.client.forget_confirm(scope)
         if scope == "voice":
             try:
-                outcome = await ConfirmedAction(lines.FORGET_VOICE_READBACK, nothing, deps.client.forget_voiceprint,
+                outcome = await ConfirmedAction(lines.FORGET_VOICE_READBACK, confirmed, deps.client.forget_voiceprint,
                                                 decide=lambda text: answer(text, "", ""), ask_again=lines.FORGET_ASK_AGAIN)
             except Exception as e:
                 log.warning("call %s: forget voiceprint failed: %s", deps.call_id, type(e).__name__)
@@ -135,7 +135,7 @@ class FrontDoor(SynapseAgent):
             context.session.say(lines.FORGET_REFUSED if result.get("refused") == "tier too low" else lines.FORGET_PARTIAL)
             return ToolResult("not done", reply_required=False)
         try:
-            outcome = await ConfirmedAction(lines.FORGET_READBACK, nothing, deps.client.forget_me,
+            outcome = await ConfirmedAction(lines.FORGET_READBACK, confirmed, deps.client.forget_me,
                                             decide=lambda text: answer(text, "", ""), ask_again=lines.FORGET_ASK_AGAIN)
         except Exception as e:
             log.warning("call %s: forget failed: %s", deps.call_id, type(e).__name__)

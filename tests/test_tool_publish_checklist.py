@@ -8,10 +8,10 @@ from console_fixtures import Env
 from synapse.console.tools_api import ToolsConfig, load_connectors
 from synapse.tools.spec import STRING_MAX, check_params, connector_spec, publish_problems
 
-GOOD = {"id": "crm", "host": "crm.example.com", "port": 443, "path": "/branch/{code}",
+GOOD = {"id": "crm", "host": "crm.example.com", "port": 443, "path": "/branch/{code}", "data_class": "public", "min_tier": "unverified",
         "description": "A bank branch's name, opening hours and phone number, by its branch code.",
         "params": {"code": {"pattern": "[A-Z]{3}", "description": "The three-letter branch code, in capitals."}}}
-VAGUE = {"id": "vague", "host": "crm.example.com", "port": 443, "path": "/x/{n}", "description": "Lookup.",
+VAGUE = {"id": "vague", "host": "crm.example.com", "port": 443, "path": "/x/{n}", "data_class": "public", "min_tier": "unverified", "description": "Lookup.",
          "params": {"n": {"pattern": "[0-9]+", "type": "integer"}}}
 
 

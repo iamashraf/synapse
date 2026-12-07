@@ -52,7 +52,8 @@ steps:
     type: call
     flow: graph_target
     carry: [card_kind, tries]
-    on: {error: bye}
+    on: {error: human}
+  human: {type: escalate, queue: general}
   bye: {type: end}
 """
 

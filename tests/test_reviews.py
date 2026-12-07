@@ -162,7 +162,8 @@ def test_a_lapsed_lease_lets_another_person_claim_and_the_first_cannot_decide(tm
     _, rid = requested(app, c)
     ann, bob = staff(app, "ann"), staff(app, "bob")
     a = claimed(app, ann, rid)
-    app.state.store.conn.execute("UPDATE hitl_reviews SET lease_until = 0")
+    with app.state.store.tx():  # a test write: inside a transaction, as on Postgres every write must be
+        app.state.store.conn.execute("UPDATE hitl_reviews SET lease_until = 0")
     [b] = listed(bob)
     assert b["claimed_by"] is None
     assert bob.post(f"/staff/approvals/{rid}/claim", json={"version": b["version"]}).status_code == 200
@@ -212,7 +213,8 @@ def test_edit_picks_another_of_the_callers_cards_and_the_run_names_it(tmp_path, 
 def test_a_missed_deadline_times_out_closed_and_records_a_callback(tmp_path, monkeypatch):
     app, c = make(tmp_path, monkeypatch)
     call, rid = requested(app, c)
-    app.state.store.conn.execute("UPDATE hitl_reviews SET deadline = 0")
+    with app.state.store.tx():  # a test write: inside a transaction, as on Postgres every write must be
+        app.state.store.conn.execute("UPDATE hitl_reviews SET deadline = 0")
     assert review(c, call, rid)["state"] == "timeout"
     assert app.state.calls[call["call_id"]]["pending"] is None and step(app, call) == "replace"
     assert act(c, call, "order_card").status_code == 403 and ordered(app) == 0
@@ -224,7 +226,8 @@ def test_a_missed_deadline_times_out_closed_and_records_a_callback(tmp_path, mon
 def test_the_desk_list_closes_a_lapsed_review_even_when_no_worker_asks(tmp_path, monkeypatch):
     app, c = make(tmp_path, monkeypatch)
     call, rid = requested(app, c)
-    app.state.store.conn.execute("UPDATE hitl_reviews SET deadline = 0")
+    with app.state.store.tx():  # a test write: inside a transaction, as on Postgres every write must be
+        app.state.store.conn.execute("UPDATE hitl_reviews SET deadline = 0")
     assert listed(staff(app)) == []
     assert app.state.store.conn.execute("SELECT state FROM hitl_reviews").fetchone()[0] == "timeout"
 

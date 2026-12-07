@@ -24,7 +24,8 @@ def setup(admin) -> None:
 
 def prune(admin, threads) -> None:
     """Keeps each thread's latest checkpoint (still resumable) and deletes the rest. On its own connection: the saver's
-    prune opens one transaction per thread with its own isolation level, which cannot nest inside W's transaction."""
+    prune opens one transaction per thread with its own isolation level, which cannot nest inside W's transaction.
+    Nothing schedules it: replay and rollback need a call's history, so threads go whole at retention, forget or delete."""
     from langgraph.checkpoint.postgres import PostgresSaver
     PostgresSaver(admin).prune(list(threads), strategy="keep_latest")
 
@@ -72,11 +73,34 @@ class Host:
     binder: PgBinder
     cache: Any  # graphhost.GraphCache(hosted=True)
     resolve: Callable[[str], tuple[str, str, Any] | None]  # flow id -> (version, sha256, doc) of its active version
+    pin: Callable[[str], dict | None] = lambda agent: None  # agent -> the prompt pin it runs on (prompts.registry.prompt_pin)
     rows: list = field(default_factory=list)
     spans: list = field(default_factory=list)
 
 
 HOST: contextvars.ContextVar[Host | None] = contextvars.ContextVar("graph_host", default=None)
+# the model id the calling worker runs its agents on (its X-Synapse-Model header, from an authenticated agent peer only)
+MODEL: contextvars.ContextVar[str | None] = contextvars.ContextVar("graph_model", default=None)
+# who decided the move being made: set by a route where a person decides (a staff review); else taken from the event
+DECIDER: contextvars.ContextVar[dict | None] = contextvars.ContextVar("graph_decider", default=None)
+_BY_EVENT = {"approved": "staff", "edited": "staff", "rejected": "staff", "timeout": "clock", "yes": "caller",
+             "handoff_human": "escalation", "start": "call-state", "handoff": "call-state"}
+
+
+@contextlib.contextmanager
+def decided_by(kind: str, who: str | None = None):
+    """Names the decider of the graph moves made inside the block, for the call.delta timeline (a staff id, never a
+    customer's)."""
+    token = DECIDER.set({"kind": kind, **({"who": who} if who else {})})
+    try:
+        yield
+    finally:
+        DECIDER.reset(token)
+
+
+def _by(event: str) -> dict:
+    """The decider of a move: the one a route named, else the event's class (the assistant's own events otherwise)."""
+    return DECIDER.get() or {"kind": _BY_EVENT.get(event, "assistant")}
 
 
 @contextlib.contextmanager
@@ -100,6 +124,12 @@ def _vars(doc, values: dict) -> dict:
     return {k: values[channel(k)] for k in doc.state if channel(k) in values}
 
 
+def _reducers(doc) -> dict:
+    """The reducing author channels of a document, kept on its thread's __init__ row so the timeline can fold the deltas."""
+    from synapse.workers.flow_graph import channel
+    return {channel(k): v.reducer for k, v in doc.state.items() if v.reducer in ("add", "latch")}
+
+
 def _wanted(doc, part: dict, pos) -> dict:
     from synapse.workers.flow_graph import channel
     return {"step": pos.step, "seq": pos.transitions + 1, **{channel(k): v for k, v in (part.get("vars") or {}).items()}}
@@ -110,11 +140,27 @@ def _row(host: Host, part: dict, node: str, delta: dict, **more) -> None:
                       "step": more.pop("step", None), "delta": delta, "status": more.pop("status", "done"), **more})
 
 
-def _record_rows(host: Host, part: dict, move) -> None:
+def _prompt(host: Host, part: dict, agent: str | None) -> dict:
+    """The prompt and model an agent step ran on: the registry pin (id, version, file and system hashes, never text) or, for
+    a studio-pinned agent, the studio version it was pinned from; the model id the worker reported."""
+    if agent is None:
+        return {}
+    pin = host.pin(agent)
+    out = {"prompt": {k: pin[k] for k in ("prompt_id", "prompt_version", "prompt_sha256", "system_sha256") if k in pin}} if pin else (
+        {"prompt": {"studio_version_sha": part["studio"]["version_sha"]}} if (part.get("studio") or {}).get("version_sha") else {})
+    return out | ({"model": m} if (m := MODEL.get()) else {})
+
+
+def _record_rows(host: Host, part: dict, move, event: str) -> None:
+    by = _by(event)
     for r in move.records:
+        used = _prompt(host, part, r.agent)
         _row(host, part, r.node, r.delta, step=r.step, status=r.status, ns=r.ns, lg_step=r.lg_step, started=r.started,
-             ended=r.ended, duration_ms=r.duration_ms, agent=r.agent, tool=r.tool, cost=r.cost)
-        host.spans.append(r.span_attributes())
+             ended=r.ended, duration_ms=r.duration_ms, agent=r.agent, tool=r.tool, cost=r.cost, event=event, by=by, **used)
+        p = used.get("prompt") or {}
+        host.spans.append(r.span_attributes() | ({"synapse.flow.model": used["model"]} if "model" in used else {}) | (
+            {"synapse.prompt.id": p["prompt_id"], "synapse.prompt.version": p["prompt_version"],
+             "synapse.prompt.sha": p["prompt_sha256"]} if "prompt_id" in p else {}))
 
 
 def _can_hop(host: Host, part: dict, step) -> bool:
@@ -177,7 +223,7 @@ def _apply(host: Host, part: dict, move, event: str, now: float, wall: float, au
     from synapse.callstate import flowstate
     from synapse.flow import machine
     from synapse.workers.flow_graph import HANDOFF
-    _record_rows(host, part, move)
+    _record_rows(host, part, move, event)
     doc, before, led = flowstate.doc_of(part), flowstate.position(part), event
     for r in move.records:
         if r.ns or not r.node.endswith("__enter") or r.step is None:
@@ -216,7 +262,7 @@ def _hop(host: Host, part: dict, step, values: dict, now: float, wall: float, au
                            0, seq, False)
     flowstate._record(part, pos, HANDOFF, hop["step"], seq - 1, wall)
     audit("enter", target.start)
-    _row(host, part, "__init__", initial, step=target.start)
+    _row(host, part, "__init__", initial, step=target.start, by={"kind": "call-state"}, reducers=_reducers(target))
     g = _run(host, lambda: host.cache.get(target, sha))
     move = _run(host, lambda: gh.start(g, host.binder, part["lg"]["thread"], initial, _ctx(host, part, target),
                                        durability=DURABILITY))
@@ -231,7 +277,7 @@ def start(part: dict, now: float, wall: float, audit) -> None:
     doc = flowstate.doc_of(part)
     part.update(exec="graph", lg={"thread": host.call_id, "hops": []}, vars={k: v.default for k, v in doc.state.items()})
     initial = initial_state(doc)
-    _row(host, part, "__init__", initial, step=doc.start)
+    _row(host, part, "__init__", initial, step=doc.start, by={"kind": "call-state"}, reducers=_reducers(doc))
     g = _run(host, lambda: host.cache.get(doc, part["sha256"]))
     move = _run(host, lambda: gh.start(g, host.binder, host.call_id, initial, _ctx(host, part, doc), durability=DURABILITY))
     _apply(host, part, move, "start", now, wall, audit, fresh=True)
@@ -262,7 +308,7 @@ def enter(part: dict, event: str, now: float, wall: float, audit) -> None:
             # the position moved without the graph (an escalation's resume, unconfirm after a restart, an undone
             # move) or the thread is gone: call-state's position is the truth, the head is rebuilt there
             gh.resync(g, host.binder, thread, {"event": None, **want}, as_node=f"{pos.step}__enter")
-            _row(host, part, "__resync__", want, step=pos.step)
+            _row(host, part, "__resync__", want, step=pos.step, by={"kind": "call-state"})
         return gh.dispatch(g, host.binder, thread, event, _ctx(host, part, doc), durability=DURABILITY)
     _apply(host, part, _run(host, move), event, now, wall, audit)
 
@@ -274,3 +320,38 @@ def delete_threads(conn, call_id: str) -> None:
         return
     for table in TABLES:
         conn.execute(f"DELETE FROM {table} WHERE thread_id = ? OR thread_id LIKE ?", (call_id, call_id + "/%"))
+
+
+_SHOWN = ("thread", "flow", "version", "node", "step", "event", "status", "started", "duration_ms", "agent", "tool", "cost", "by",
+          "prompt", "model")
+
+
+def _flow_key(k: str) -> bool:
+    return k in ("step", "event", "seq") or k.startswith("v__")
+
+
+def timeline(conn, call_id: str, limit: int = 1000) -> list[dict]:
+    """The call's call.delta rows in order, each with the state after it: the fold starts from each thread's __init__ row
+    and re-applies the document's reducers (a delta holds a node's write before its reducer: `add` an increment, `latch`
+    the bool written). A __resync__ row overwrites. Only flow keys are shown (step, event, seq and author keys): any other
+    key is hidden, as is anything that is not an id, a bool or a number."""
+    import json
+    from synapse.workers.flow_graph import capped_add
+    rows = conn.execute("SELECT at, data FROM call_events WHERE call_id = ? AND kind = 'call.delta' ORDER BY seq LIMIT ?",
+                        (call_id, limit)).fetchall()
+    out, values, reducers = [], {}, {}
+    for at, data in rows:
+        d = json.loads(data) if isinstance(data, str) else data
+        th = d.get("thread")
+        delta = {k: v for k, v in (d.get("delta") or {}).items() if _flow_key(k) and isinstance(v, bool | int | str | None)}
+        v = values.setdefault(th, {})
+        if d.get("node") in ("__init__", "__resync__"):
+            if d.get("node") == "__init__":
+                reducers[th] = d.get("reducers") or {}
+            v.update(delta)
+        else:
+            for k, x in delta.items():
+                r = reducers.get(th, {}).get(k)
+                v[k] = capped_add(v.get(k) or 0, x) if r == "add" else (bool(v.get(k)) or bool(x)) if r == "latch" else x
+        out.append({"at": at, **{k: d[k] for k in _SHOWN if d.get(k) is not None}, "delta": delta, "state": dict(v)})
+    return out

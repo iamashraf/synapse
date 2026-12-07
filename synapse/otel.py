@@ -41,7 +41,10 @@ SPAN_KEYS = frozenset({
     "gen_ai.response.time_to_first_chunk", "lk.agent_name", "lk.generation_count", "lk.e2e_latency", "lk.response.ttft",
     "lk.retry_count", "lk.interrupted", "synapse.outcome", "synapse.refusal_reason", "synapse.llm_fallback",
     "synapse.flow", "synapse.flow.engine", "synapse.flow.step", "synapse.flow.event", "synapse.tool.name", "synapse.tool.outcome",
-    "synapse.tool.latency_s", "synapse.tool.kind", "synapse.tool.reason", "synapse.tool.attempts", "synapse.handoff.from", "synapse.handoff.to"})
+    "synapse.tool.latency_s", "synapse.tool.kind", "synapse.tool.reason", "synapse.tool.attempts", "synapse.handoff.from", "synapse.handoff.to",
+    # one graph node run in call-state (graphhost.NodeRecord.span_attributes): ids, codes and timings, never the state delta
+    "synapse.flow.node", "synapse.flow.node_status", "synapse.flow.node_ms", "synapse.flow.lg_step", "synapse.flow.agent",
+    "synapse.flow.model", "synapse.prompt.id", "synapse.prompt.version", "synapse.prompt.sha"})
 SPAN_PREFIXES = ("gen_ai.usage.", "synapse.turn.")
 # keys matched by prefix take numbers only, except the turn's role, from livekit's closed set. Tool names: a short lower-case code.
 TURN_ROLES = frozenset({"user", "assistant", "system", "developer"})

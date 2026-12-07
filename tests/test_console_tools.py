@@ -8,7 +8,7 @@ from synapse.console.tools_api import ToolsConfig, load_connectors
 
 
 # a connector that passes the tool checklist (synapse.tools.spec.publish_problems), so tools on it can be published
-CRM = {"id": "crm", "host": "crm.example.com", "port": 443, "description": "A customer's CRM record summary, by the customer's id."}
+CRM = {"id": "crm", "host": "crm.example.com", "port": 443, "path": "/customers/{customer}", "description": "A customer's CRM record summary, by the customer's id."}
 
 
 @pytest.fixture
@@ -39,7 +39,7 @@ def test_registry_loaded_from_owner_file_and_listed(env):
 
 def test_bad_owner_file_stops_load(tmp_path):
     f = tmp_path / "c.json"
-    f.write_text(json.dumps({"connectors": [{"id": "x", "host": "127.0.0.1", "port": 80}]}))
+    f.write_text(json.dumps({"connectors": [{"id": "x", "host": "127.0.0.1", "port": 80, "path": "/x/{customer}"}]}))
     with pytest.raises(ValueError):
         load_connectors(f)
 
@@ -203,7 +203,7 @@ class Breakers:
 def with_callstate(tmp_path, client):
     from synapse.console.calls_api import CallsConfig
     f = tmp_path / "connectors.json"
-    f.write_text(json.dumps({"connectors": [CRM, {"id": "maps", "host": "maps.example.com", "port": 443,
+    f.write_text(json.dumps({"connectors": [CRM, {"id": "maps", "host": "maps.example.com", "port": 443, "data_class": "public", "min_tier": "unverified",
                                                    "description": "A place's address and opening hours, by its name."}]}))
     env = Env(tmp_path, tools=ToolsConfig(load_connectors(f)), calls=CallsConfig(client=client))
     mk(env.admin)

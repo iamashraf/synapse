@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from synapse.ids import HEX32 as CALL_ID
-from synapse.callstate import hitl
+from synapse.callstate import graphexec, hitl
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 
@@ -191,7 +191,8 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
             if (call.get("pending") or {}).get("review") != rid or not hitl.decide(bank, rev, user, outcome, body.version, now, card_id):
                 audit_as(call, "review_decide", "refused", "review stale", user)
                 raise HTTPException(409, "review stale")
-            decided(call, hitl.get(bank, rid), outcome, card_id)
+            with graphexec.decided_by("staff", user):  # a graph-engine call's timeline names the person who decided
+                decided(call, hitl.get(bank, rid), outcome, card_id)
             audit_as(call, "review_decide", "allowed", hitl.REASON[outcome], user)
         return {"id": rid, "state": outcome}
 

@@ -438,7 +438,31 @@ class Store:
                 if not w:
                     del self._waiters[call_id]
 
+    def drop_checkpoints(self, call_ids) -> None:
+        """Erasure of the graph engine's checkpoints of these calls, every hop thread included. Joins an open tx."""
+        from synapse.callstate import graphexec
+        if self.backend != "postgres":
+            return
+        def run():
+            for cid in call_ids:
+                graphexec.delete_threads(self.conn, cid)
+        if self.conn.in_transaction:
+            run()
+        else:
+            with self.tx():
+                run()
+
+    def ended_ids(self, call_ids, before: float) -> list[str]:
+        """The calls of `call_ids` that ended before `before` (epoch seconds): past retention."""
+        out = []
+        for cid in call_ids:
+            r = self.conn.execute("SELECT state, ended_at FROM calls WHERE id=?", (cid,)).fetchone()
+            if r and r[0] == "ended" and r[1] is not None and float(r[1]) < before:
+                out.append(cid)
+        return out
+
     def delete_call(self, call_id: str) -> None:
+        self.drop_checkpoints([call_id])
         self.conn.execute("DELETE FROM call_events WHERE call_id=?", (call_id,))
         self.conn.execute("DELETE FROM chat_inbound WHERE call_id=?", (call_id,))
         self.conn.execute("DELETE FROM call_tries WHERE call_id=?", (call_id,))

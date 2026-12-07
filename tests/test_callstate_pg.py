@@ -317,3 +317,13 @@ def test_the_graph_engine_is_on_only_with_postgres_and_the_publish_gates_agree()
     assert over["callstate"]["environment"]["STORE_BACKEND"] == "postgres"
     for name in ("callstate", "console", "studio"):
         assert over[name]["environment"]["FLOW_EXEC"] == "graph", name
+
+
+def test_the_deployed_review_rules_hold_a_replacement_order_for_a_person_and_never_a_freeze():
+    from synapse.callstate import review_rules
+    cs = doc(BASE)["services"]["callstate"]
+    assert cs["environment"]["REVIEW_RULES_FILE"] == "/run/review-rules.json"
+    assert "./review-rules.json:/run/review-rules.json:ro" in cs["volumes"]
+    rules = review_rules.parse((DEPLOY / "review-rules.json").read_text())
+    assert rules.need("order_replacement_card", None) is not None
+    assert rules.need("request_freeze", None) is None  # an urgent protective action stays immediate

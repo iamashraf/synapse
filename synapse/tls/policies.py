@@ -99,6 +99,7 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/voice/enrol": AGENTS,
     "DELETE /calls/{call_id}/voiceprint": AGENTS,
     "POST /calls/{call_id}/forget": AGENTS,
+    "POST /calls/{call_id}/forget/confirm": AGENTS,
     "POST /calls/{call_id}/chat/verify/start": AGENTS,
     "POST /calls/{call_id}/chat/verify/code": AGENTS,
     "GET /staff/simulator/phone/{call_id}": {"console"},

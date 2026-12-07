@@ -84,7 +84,8 @@ def test_two_supervisors_at_once_the_first_wins_for_the_lease(cs):
     assert eng.store.open_escalation_of(cid).owner == "sue"
     assert eng.store.presence("tom").state not in ("on_call",) if eng.store.presence("tom") else True  # nothing of tom's stays
     # after the lease a deliberate second take-over (R14) is the existing supervisor move
-    app.state.store.conn.execute("UPDATE hitl_reviews SET lease_until = 0 WHERE kind='takeover'")
+    with app.state.store.tx():  # a test write: inside a transaction, as on Postgres every write must be
+        app.state.store.conn.execute("UPDATE hitl_reviews SET lease_until = 0 WHERE kind='takeover'")
     assert take(app, cid, "tom").status_code == 200
     assert eng.store.open_escalation_of(cid).owner == "tom"
     assert [r["state"] for r in [dict(zip(("state", "claimed_by"), x)) for x in app.state.store.conn.execute(

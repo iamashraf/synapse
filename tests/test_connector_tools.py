@@ -72,8 +72,10 @@ class World:
 def setup(tmp_path, monkeypatch, allow=True, percent=0, calls="", chain=False, **conn):
     w = World(allow)
     f = tmp_path / "connectors.json"
-    f.write_text(json.dumps({"connectors": [{"id": "crm", "host": HOST, "port": w.port, "scheme": "http", "path": "/customers/{cid}",
-                                             "params": {"cid": {"pattern": "C[0-9]{4}", "description": "The customer id."}}, "max_bytes": 2000, "timeout": 2,
+    # customer data reads the verified caller's own record ({customer}, filled by call-state); only a public lookup takes an id from the model
+    shape = ({"path": "/customers/{cid}", "params": {"cid": {"pattern": "C[0-9]{4}", "description": "The customer id."}}}
+             if conn.get("data_class") == "public" else {"path": "/customers/{customer}"})
+    f.write_text(json.dumps({"connectors": [{"id": "crm", "host": HOST, "port": w.port, "scheme": "http", **shape, "max_bytes": 2000, "timeout": 2,
                                              "description": "A customer's CRM record summary, by customer id.", **conn}]}))
     env = Env(tmp_path, tools=ToolsConfig(load_connectors(f), export=tmp_path / "tools-export.json",
                                           audit_files=(tmp_path / "audit.jsonl", tmp_path / "tools-audit.jsonl"),
@@ -99,7 +101,7 @@ class _Open:  # a call-state gate that allows (the real one is exercised through
         self.results = []
 
     async def connector_call(self, tool, need, req):
-        return {"ok": True}
+        return {"ok": True, "customer": "C1001"}
 
     async def connector_result(self, tool, outcome, req):
         self.results.append((tool, outcome))
@@ -173,9 +175,9 @@ def test_only_active_is_offered_canary_only_to_its_share_and_a_draft_cannot_be_c
     w, env = setup(tmp_path, monkeypatch)
     assert offered() == []
     rt = connector_tools.from_env(client=OPEN)
-    assert run(rt.call("lookup_crm", "c1", {"cid": "C1001"})) == "That tool is not available."  # draft: refused at call time too
+    assert run(rt.call("lookup_crm", "c1", {})) == "That tool is not available."  # draft: refused at call time too
     move(env, "approve")
-    assert offered() == [] and run(rt.call("lookup_crm", "c1", {"cid": "C1001"})) == "That tool is not available."
+    assert offered() == [] and run(rt.call("lookup_crm", "c1", {})) == "That tool is not available."
     move(env, "canary")
     assert offered() == []  # canary, no share configured
     monkeypatch.setenv("TOOLS_CANARY_CALLS", "c1")
@@ -198,7 +200,7 @@ def test_unreadable_state_hides_the_tool_and_is_audited(tmp_path, monkeypatch):
 
 
 def test_call_is_masked_quoted_bounded_validated_and_audited_without_payload(tmp_path, monkeypatch):
-    w, env = setup(tmp_path, monkeypatch)
+    w, env = setup(tmp_path, monkeypatch, data_class="public", min_tier="unverified")
     move(env, "approve", "canary", "activate")
     rt = connector_tools.from_env(client=OPEN)
     out = run(rt.call("lookup_crm", "c1", {"cid": "C1001"}))
@@ -216,7 +218,7 @@ def test_call_is_masked_quoted_bounded_validated_and_audited_without_payload(tmp
 def test_egress_allow_list_is_the_gate(tmp_path, monkeypatch):
     w, env = setup(tmp_path, monkeypatch, allow=False)
     move(env, "approve", "canary", "activate")
-    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE
+    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {})) == lines.TOOL_UNAVAILABLE
     assert w.hits == []
 
 
@@ -227,7 +229,7 @@ def test_end_to_end_admin_approves_canary_active_agent_calls_and_reply_is_ground
     assert "lookup_crm" not in h0.llm.tools[-1]  # draft: the model is never offered it
     move(env, "approve", "canary", "activate")
     result = safe_tool_result(mask_display(BODY))
-    h = lost_card_harness(tmp_path / "b", start=listed, flows_root=connector_flows(tmp_path / "b"), responses=[call("who", "lookup_crm", cid="C1001"),
+    h = lost_card_harness(tmp_path / "b", start=listed, flows_root=connector_flows(tmp_path / "b"), responses=[call("who", "lookup_crm"),
                                                      say(result, "The customer is on the gold tier.")])
     h.run("who")
     assert "lookup_crm" in h.llm.tools[0] and h.tool_outputs() == [result]
@@ -242,8 +244,8 @@ def active_crm(tmp_path, monkeypatch, **conn):
     return w
 
 
-def ask(tmp_path, verified, n=1):
-    h = lost_card_harness(tmp_path, verified=verified, start=listed, flows_root=connector_flows(tmp_path), responses=[call("who", "lookup_crm", cid="C1001"), say("x", "done")] * n)
+def ask(tmp_path, verified, n=1, **args):
+    h = lost_card_harness(tmp_path, verified=verified, start=listed, flows_root=connector_flows(tmp_path), responses=[call("who", "lookup_crm", **args), say("x", "done")] * n)
     for _ in range(n):  # one tool call per turn
         h.run("who")
     return h
@@ -263,18 +265,18 @@ def test_verified_caller_is_allowed(tmp_path, monkeypatch):
 
 
 def test_undeclared_connector_is_customer_data_at_strong_verified():
-    c = load_connectors_text({"connectors": [{"id": "crm", "host": HOST, "port": 443, "path": "/a"}]})["crm"]
+    c = load_connectors_text({"connectors": [{"id": "crm", "host": HOST, "port": 443, "path": "/a/{customer}"}]})["crm"]
     assert (c.data_class, c.min_tier) == ("customer_data", "strong_verified")
     for bad in ({"data_class": "secret"}, {"min_tier": "root"}, {"min_tier": "unverified"}):  # customer data cannot be declared open
         with pytest.raises(ValueError):
-            load_connectors_text({"connectors": [{"id": "crm", "host": HOST, "port": 443, "path": "/a", **bad}]})
+            load_connectors_text({"connectors": [{"id": "crm", "host": HOST, "port": 443, "path": "/a/{customer}", **bad}]})
     assert load_connectors_text({"connectors": [{"id": "p", "host": HOST, "port": 443, "path": "/a", "data_class": "public",
                                                  "min_tier": "unverified"}]})["p"].min_tier == "unverified"
 
 
 def test_public_connector_declared_open_serves_an_unverified_caller(tmp_path, monkeypatch):
     w = active_crm(tmp_path / "a", monkeypatch, data_class="public", min_tier="unverified")
-    ask(tmp_path / "h", verified=False)
+    ask(tmp_path / "h", verified=False, cid="C1001")
     assert w.hits == ["/customers/C1001"]
 
 
@@ -318,7 +320,7 @@ def test_bad_connector_config_fails_closed_audited_and_does_not_raise(tmp_path, 
 
 def test_unreadable_tools_db_with_dead_audit_sink_hides_tools_and_does_not_raise(tmp_path, monkeypatch):  # mutant: rt.tools outside for_call's try
     ok = tmp_path / "c.json"
-    ok.write_text(json.dumps({"connectors": [{"id": "crm", "host": HOST, "port": 9, "scheme": "http", "path": "/c/{cid}", "params": {"cid": {"pattern": "C[0-9]{4}"}}, "max_bytes": 2000, "timeout": 2}]}))
+    ok.write_text(json.dumps({"connectors": [{"id": "crm", "host": HOST, "port": 9, "scheme": "http", "path": "/c/{customer}", "max_bytes": 2000, "timeout": 2}]}))
     (tmp_path / "db").mkdir()  # a directory is not a readable export
     for k, v in {"TOOLS_EXPORT": str(tmp_path / "db"), "CONSOLE_CONNECTORS_FILE": str(ok), "TOOLS_AUDIT_FILE": "/proc/nope/a.jsonl", "TOOLS_AUDIT_JSONL": "1"}.items():
         monkeypatch.setenv(k, v)
@@ -337,10 +339,10 @@ def test_caller_or_model_supplied_tier_cannot_lower_the_owner_threshold(tmp_path
             seen.append(need)
             return {"refused": "tier too low"}
     rt = connector_tools.from_env(client=Spy())
-    for args in ({"cid": "C1001", "min_tier": "unverified"}, {"cid": "C1001", "need": "unverified"}, {"min_tier": "unverified"}):
-        assert run(rt.call("lookup_crm", "c1", args)) == "Those details were not valid for this tool."  # extra or missing keys never reach the gate
+    for args in ({"min_tier": "unverified"}, {"need": "unverified"}, {"customer": "C2002"}):
+        assert run(rt.call("lookup_crm", "c1", args)) == "Those details were not valid for this tool."  # extra keys never reach the gate
     assert seen == []
-    run(rt.call("lookup_crm", "c1", {"cid": "C1001"}))
+    run(rt.call("lookup_crm", "c1", {}))
     assert seen == ["strong_verified"] and w.hits == []
 
 
@@ -369,7 +371,7 @@ def test_canary_share_defaults_to_nobody(tmp_path, monkeypatch):  # mutant: TOOL
 
 
 def test_params_are_url_quoted_into_the_path(tmp_path, monkeypatch):  # mutant: format without quote()
-    w, env = setup(tmp_path, monkeypatch, percent=100, params={"cid": {"pattern": "[A-Za-z0-9/?#]+", "description": "The customer id."}})  # an owner regex that lets path characters through
+    w, env = setup(tmp_path, monkeypatch, data_class="public", min_tier="unverified", percent=100, params={"cid": {"pattern": "[A-Za-z0-9/?#]+", "description": "The customer id."}})  # an owner regex that lets path characters through
     move(env, "approve", "canary", "activate")
     run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "a/b?c#d"}))
     assert w.hits == ["/customers/a%2Fb%3Fc%23d"]
@@ -379,7 +381,7 @@ def test_non_200_reply_is_not_shown(tmp_path, monkeypatch):  # mutant: any statu
     w, env = setup(tmp_path, monkeypatch, percent=100)
     move(env, "approve", "canary", "activate")
     w.status = "404 Not Found"
-    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE
+    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {})) == lines.TOOL_UNAVAILABLE
     assert audit_rows(tmp_path)[-1]["reason"] == "tool_failed"
 
 
@@ -396,14 +398,14 @@ def test_proxy_refusal_is_not_ignored(tmp_path, monkeypatch):  # mutant: CONNECT
         wr.close()
     srv = asyncio.run_coroutine_threadsafe(asyncio.start_server(rude, "127.0.0.1", 0), w.loop).result(5)
     monkeypatch.setenv("TOOLS_EGRESS_PROXY", f"127.0.0.1:{srv.sockets[0].getsockname()[1]}")
-    out = run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"}))
+    out = run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {}))
     assert out == lines.TOOL_UNAVAILABLE and audit_rows(tmp_path)[-1]["outcome"] == "error"
 def test_slow_connector_times_out(tmp_path, monkeypatch):  # mutant: no wait_for
     w, env = setup(tmp_path, monkeypatch, percent=100, timeout=0.5)
     move(env, "approve", "canary", "activate")
     w.delay = 3
     t = time.monotonic()
-    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE
+    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {})) == lines.TOOL_UNAVAILABLE
     assert time.monotonic() - t < 2
 
 
@@ -411,7 +413,7 @@ def test_endless_reply_is_cut_off_at_the_cap(tmp_path, monkeypatch):  # mutant: 
     w, env = setup(tmp_path, monkeypatch, percent=100, timeout=5)
     move(env, "approve", "canary", "activate")
     w.flood = True
-    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE
+    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {})) == lines.TOOL_UNAVAILABLE
     assert w.sent < 256 * 1024  # the cap is ~10 KB; unbounded, 500 x 4096 (2 MB) goes out inside the 5 s timeout
 
 
@@ -426,7 +428,7 @@ def test_gate_error_fails_closed(tmp_path, monkeypatch):  # mutant: an exception
         async def connector_result(self, tool, outcome, req):
             pass
     for client in (Down(), None):
-        assert run(connector_tools.from_env(client=client).call("lookup_crm", "c1", {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE
+        assert run(connector_tools.from_env(client=client).call("lookup_crm", "c1", {})) == lines.TOOL_UNAVAILABLE
     assert w.hits == [] and [(r["outcome"], r["reason"]) for r in audit_rows(tmp_path)] == [("error", "tool_gate_unavailable")] * 2  # an outage, not a denial
 
 
@@ -438,7 +440,7 @@ def test_a_connector_with_no_declared_result_reports_to_the_breaker(tmp_path, mo
     client, rt = _Open(), None
 
     async def go():
-        await rt.call("lookup_crm", "c1", {"cid": "C1001"})
+        await rt.call("lookup_crm", "c1", {})
         await asyncio.gather(*rt.reports)
     rt = connector_tools.from_env(client=client)
     run(go())
@@ -458,7 +460,7 @@ def test_a_proxy_closing_mid_handshake_or_an_oversized_head_is_audited_not_raise
         wr.close()
     srv = asyncio.run_coroutine_threadsafe(asyncio.start_server(rude, "127.0.0.1", 0), w.loop).result(5)
     monkeypatch.setenv("TOOLS_EGRESS_PROXY", f"127.0.0.1:{srv.sockets[0].getsockname()[1]}")
-    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE
+    assert run(connector_tools.from_env(client=OPEN).call("lookup_crm", "c1", {})) == lines.TOOL_UNAVAILABLE
     assert [(r["outcome"], r["reason"]) for r in audit_rows(tmp_path)] == [("error", reason)]
 
 
@@ -471,7 +473,7 @@ def test_audit_write_failure_never_returns_the_reply(tmp_path, monkeypatch):  # 
         def write(self, *a, **k):
             raise OSError("disk")
     rt.audit = Dead()
-    assert run(rt.call("lookup_crm", "c1", {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE  # the fixed line, never the reply
+    assert run(rt.call("lookup_crm", "c1", {})) == lines.TOOL_UNAVAILABLE  # the fixed line, never the reply
 
 
 def test_canary_percent_is_an_integer_0_to_100(tmp_path, monkeypatch):
@@ -590,7 +592,7 @@ def test_stale_or_missing_or_bad_export_fails_closed_and_is_audited(tmp_path, mo
     else:
         f.write_text(json.dumps(d | {"exported_at": d["exported_at"] + (-3600 if damage == "old" else 3600)}))
     assert offered() == []
-    assert run(rt.call("lookup_crm", "c1", {"cid": "C1001"})) == "That tool is not available."
+    assert run(rt.call("lookup_crm", "c1", {})) == "That tool is not available."
     assert w.hits == [] and [r["reason"] for r in audit_rows(tmp_path)].count("tool_state_unreadable") == 2  # the listing and the call
 
 
@@ -614,7 +616,7 @@ def test_call_emits_a_tool_span_with_name_outcome_latency_and_no_args_or_result(
     p = TracerProvider()
     p.add_span_processor(SimpleSpanProcessor(x))
     monkeypatch.setattr(trace, "get_tracer", lambda *a, **k: p.get_tracer("t"))
-    w, env = setup(tmp_path, monkeypatch)
+    w, env = setup(tmp_path, monkeypatch, data_class="public", min_tier="unverified")
     move(env, "approve", "canary", "activate")
     rt = connector_tools.from_env(client=OPEN)
     run(rt.call("lookup_crm", "c1", {"cid": "C1001"}))
@@ -682,7 +684,7 @@ def test_audit_trail_has_transitions_canary_and_refusals_but_never_payloads(tmp_
     move(env, "approve", "canary", "activate")
     put_canary(env, share=10, calls=["c1"])
     rt = connector_tools.from_env(client=OPEN)
-    assert "gold" in run(rt.call("lookup_crm", "c1", {"cid": "C1001"}))  # BODY with a secret reaches the model, not the trail
+    assert "gold" in run(rt.call("lookup_crm", "c1", {}))  # BODY with a secret reaches the model, not the trail
     run(rt.call("lookup_crm", "c1", {"cid": "../bad"}))
     with open(tmp_path / "tools-audit.jsonl", "a") as f:
         f.write(json.dumps({"resource": "tool:lookup_crm", "ts": "9", "payload": "SECRET-PAYLOAD", "call_text": "4111 1111 1111 1111"}) + "\n")
@@ -724,7 +726,7 @@ def chain_world(tmp_path, monkeypatch):
     w, env = setup(tmp_path, monkeypatch, percent=100, chain=True)
     move(env, "approve", "canary", "activate")
     rt = connector_tools.from_env(client=OPEN)
-    assert "gold" in run(rt.call("lookup_crm", CID, {"cid": "C1001"}))
+    assert "gold" in run(rt.call("lookup_crm", CID, {}))
     run(rt.call("lookup_crm", CID, {"cid": "../bad"}))
     return w, env
 
@@ -772,7 +774,7 @@ def test_chain_write_failure_never_returns_the_reply_and_a_refusal_row_failure_m
     rt = connector_tools.from_env(client=OPEN)
     monkeypatch.setattr(rt.audit.chain, "write", lambda e: (_ for _ in ()).throw(OSError("disk")))
     # as with JSONL: the reply is withheld when its row cannot be written; the fixed line instead
-    assert run(rt.call("lookup_crm", CID, {"cid": "C1001"})) == lines.TOOL_UNAVAILABLE
+    assert run(rt.call("lookup_crm", CID, {})) == lines.TOOL_UNAVAILABLE
     hits = len(w.hits)
     assert run(rt.call("lookup_crm", CID, {"cid": "../bad"})) == lines.TOOL_UNAVAILABLE  # a row written before the fetch: nothing is fetched
     assert len(w.hits) == hits
@@ -833,7 +835,7 @@ def test_a_canary_tool_allow_listed_mid_call_is_offered_next_turn_and_withdrawn_
     w, env = setup(tmp_path, monkeypatch)
     move(env, "approve", "canary")
     result = safe_tool_result(mask_display(BODY))
-    h = lost_card_harness(tmp_path / "h", start=listed, flows_root=connector_flows(tmp_path / "h"), responses=[say("one", "ok"), call("two", "lookup_crm", cid="C1001"), say(result, "gold"),
+    h = lost_card_harness(tmp_path / "h", start=listed, flows_root=connector_flows(tmp_path / "h"), responses=[say("one", "ok"), call("two", "lookup_crm"), say(result, "gold"),
                                                      say("three", "ok")])
     h.run("one")
     assert "lookup_crm" not in h.llm.tools[-1]  # the call opened before the tool was allowed for it
@@ -922,7 +924,7 @@ def test_a_connector_tool_a_flow_step_lists_is_offered_only_while_the_registry_a
     from synapse.workers.lost_card import LostCard
     w = active_crm(tmp_path / "a", monkeypatch)
     h = lost_card_harness(tmp_path / "h", start=listed, flows_root=connector_flows(tmp_path / "h"),
-                          responses=[call("who", "lookup_crm", cid="C1001"), say("x", "done")])
+                          responses=[call("who", "lookup_crm"), say("x", "done")])
     h.run("who")
     assert "lookup_crm" in h.llm.tools[0] and "gold" in h.tool_outputs()[0] and w.hits == ["/customers/C1001"]
     (tmp_path / "b").mkdir()
@@ -939,7 +941,7 @@ def test_an_allow_listed_canary_tool_does_not_reach_the_model_on_a_flow_step_tha
     w, env = setup(tmp_path, monkeypatch)
     move(env, "approve", "canary")
     h = harness(tmp_path / "h", engine=True, verified=True,
-                responses=[say("one", "ok"), call("two", "lookup_crm", cid="C1001"), say(STEP_REFUSED, "no"), say("three", "ok")])
+                responses=[say("one", "ok"), call("two", "lookup_crm"), say(STEP_REFUSED, "no"), say("three", "ok")])
     h.run("one")
     assert put_canary(env, calls=[h.call_id]).status_code == 200
     h.run("two")
@@ -1028,3 +1030,55 @@ def test_an_off_step_registered_tool_is_named_in_logs_and_spans_and_a_made_up_on
     assert [_tool_label(n) for n in ("lookup_crm", "list_cards", "pin_4821", None)] == ["lookup_crm", "list_cards", "unknown", "unknown"]
     export.write_text("{")  # unreadable: nothing from it is trusted
     assert _tool_label("lookup_crm") == "unknown"
+
+
+def test_a_customer_data_path_names_the_server_filled_customer_and_never_a_model_param():
+    entry = {"id": "crm", "host": HOST, "port": 443, "path": "/customers/{customer}"}
+    section = {"pattern": "[a-z]+", "description": "The section."}
+    assert load_connectors_text({"connectors": [entry]})["crm"]
+    for bad, why in (({"path": "/customers"}, "a customer_data path names"),
+                     ({"path": "/customers/{cid}", "params": {"cid": section}}, "a customer_data path names"),
+                     ({"params": {"customer": section}}, "never a model param"),
+                     ({"data_class": "public", "min_tier": "unverified"}, "names exactly its params"),
+                     ({"data_class": "public", "min_tier": "unverified", "params": {"customer": section}}, "never a model param")):
+        with pytest.raises(ValueError, match=why):
+            load_connectors_text({"connectors": [{**entry, **bad}]})
+
+
+def test_the_model_cannot_choose_whose_record_is_read(tmp_path, monkeypatch):  # mutant: a model arg fills {customer}
+    w = active_crm(tmp_path / "a", monkeypatch)
+    spoofs = [{"customer": "C2002"}, {"cid": "C2002"}, {"customer_id": "C2002"}, {}]
+    h = lost_card_harness(tmp_path / "h", start=listed, flows_root=connector_flows(tmp_path / "h"),
+                          responses=[x for i, a in enumerate(spoofs) for x in (call(f"who{i}", "lookup_crm", **a), say("x", "done"))])
+    for i in range(len(spoofs)):
+        h.run(f"who{i}")
+    assert w.hits == ["/customers/C1001"] and "gold" in h.tool_outputs()[-1]
+    assert [r["reason"] for r in audit_rows(tmp_path / "a")] == ["tool_bad_params"] * 3 + ["tool_ok"]
+
+
+@pytest.mark.parametrize("grant", [{"ok": True}, {"ok": True, "customer": ""}, {"ok": True, "customer": 1001}])
+def test_a_customer_data_grant_that_names_no_customer_fetches_nothing(tmp_path, monkeypatch, grant):
+    w = active_crm(tmp_path / "a", monkeypatch)
+
+    class Nameless(_Open):
+        async def connector_call(self, tool, need, req):
+            return grant
+    client = Nameless()
+    rt = connector_tools.from_env(client=client)
+
+    async def go():
+        out = await rt.call("lookup_crm", "c1", {})
+        await asyncio.gather(*rt.reports)
+        return out
+    assert run(go()).startswith("Refused: ") and w.hits == []
+    assert audit_rows(tmp_path / "a")[-1]["reason"] == "tool_denied" and client.results == [("lookup_crm", "cancelled")]
+
+
+def test_the_granted_customer_is_url_quoted_into_the_path(tmp_path, monkeypatch):  # mutant: {customer} formatted without quote()
+    w = active_crm(tmp_path / "a", monkeypatch)
+
+    class Odd(_Open):
+        async def connector_call(self, tool, need, req):
+            return {"ok": True, "customer": "a/b?c"}
+    run(connector_tools.from_env(client=Odd()).call("lookup_crm", "c1", {}))
+    assert w.hits == ["/customers/a%2Fb%3Fc"]

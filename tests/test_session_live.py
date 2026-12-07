@@ -42,7 +42,8 @@ def real_llm():
     """The model as build_session builds it, with a timeout and a bounded retry (the SDK's 2, none on top)."""
     client = anthropic.AsyncAnthropic(timeout=30.0, max_retries=2,
                                       http_client=anthropic.DefaultAsyncHttpxClient(event_hooks={"request": [_count]}))
-    return anthropic_plugin.LLM(model="claude-haiku-5-5", max_tokens=1024, client=client, api_key="unused-profile-auth")
+    return anthropic_plugin.LLM(model="claude-haiku-5-5", max_tokens=1024, client=client, api_key="unused-profile-auth",
+                               caching="ephemeral")
 
 
 def under_test(agent: str) -> str | None:

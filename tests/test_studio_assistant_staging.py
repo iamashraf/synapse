@@ -99,6 +99,13 @@ def test_propose_invalid_returns_issues_and_stages_nothing(env):
     assert env.rows("assistant_proposals", "status='staged'") == 0
 
 
+def test_propose_of_a_binding_naming_another_line_is_invalid(env):
+    body = {"line": "other_line", "label": "L", "number": None, "flow": "f_one", "version": "v001", "exposure": "test_only"}
+    p = env.staging.propose(env.ctx(), "binding", "my_line", None, body)
+    assert p.status == "invalid" and "line_mismatch" in [i.code for i in p.issues]
+    assert env.staging.propose(env.ctx(), "binding", "my_line", None, {**body, "line": "my_line"}).status == "staged"
+
+
 def test_propose_new_grant_marks_risk_raising_class_r1(env):
     env.active("agent", "card_agent", BODY)
     p = env.staging.propose(env.ctx(), "agent", "card_agent", None, {**BODY, "grants": ["list_cards", "request_freeze"]})

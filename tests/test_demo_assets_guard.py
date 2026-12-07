@@ -50,16 +50,8 @@ def test_mp4_cap_override_only_for_named_folders(monkeypatch):
 
 
 def test_cap_table_is_sized_for_opus_64k():
-    assert MP4_CAP == {"a-person-takes-over": 2_500_000, "build-and-publish-a-flow": 5_000_000, "chat-becomes-a-call": 4_000_000,
-                       "supervisor-shift": 4_000_000, "transfer-and-coach": 4_000_000}
+    assert MP4_CAP == {}  # neither kept demo needs its own row
     assert DEFAULT_CAP == 4_000_000
-
-
-def test_each_named_demo_is_held_to_its_own_cap():
-    for d, cap in MP4_CAP.items():
-        mp4 = f"demos/{d}/{d}-demo.mp4"
-        assert problems([(mp4, cap - 100_000)]) == [], d
-        assert problems([(mp4, cap + 100_000)]), d
 
 
 LOCK = json.loads((ROOT / "demos" / "narration.lock.json").read_text())
@@ -141,5 +133,5 @@ def test_demo_player_goes_stale_when_a_guide_changes(tmp_path):
     for mp4 in (ROOT / "demos").glob("*/*-demo.mp4"):
         (demos / mp4.parent.name / mp4.name).symlink_to(mp4)
     assert player_stale(tmp_path) == []
-    (demos / "transfer-and-coach" / "GUIDE.md").write_text("changed\n")
+    (demos / "ai-agent-handles-a-call" / "GUIDE.md").write_text("changed\n")
     assert any("stale" in p for p in player_stale(tmp_path))

@@ -23,7 +23,7 @@ RATE = 16000
 TAIL_SILENCE_S = 0.2  # the silence the library waits for before it asks the detector
 QUIET = 300  # int16 level under which a sample is trailing silence (TTS tails are near zero)
 
-# (scene, text): the parts before each pause of the turn-detection demo scenes (e2e/demo/talk-like-a-person.spec.mjs,
+# (scene, text): the parts before each pause of the turn-detection scenes (DEMO_SET=turns in
 # scripts/demo_caller_wavs.sh), then finished sentences as controls
 FRAGMENTS = [
     ("TT01 pause-a", "Hi, I would like to ask about"),

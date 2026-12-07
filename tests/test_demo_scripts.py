@@ -409,7 +409,6 @@ def test_wipe_backs_up_first_then_wipes_only_our_stores(tmp_path):
 
 
 @pytest.mark.parametrize("path, pattern", [
-    ("e2e/demo/make-caller-wav.sh", r'voice="\$\{3:-(\w+)\}"'),
     ("scripts/demo_caller_wavs.sh", r'VOICE="\$\{VOICE:-(\w+)\}"'),
     ("e2e/lib/caller.mjs", r'\\"voice\\":\\"(\w+)\\"|"voice":"(\w+)"'),
 ])

@@ -21,7 +21,7 @@ describe('caption sync', () => {
 
 describe('hash routes', () => {
   it('reads slug, time and tab', () => {
-    expect(parseHash('#/demo/transfer-and-coach?t=83')).toEqual({ view: 'demo', slug: 'transfer-and-coach', t: 83, tab: null });
+    expect(parseHash('#/demo/ai-agent-handles-a-call?t=83')).toEqual({ view: 'demo', slug: 'ai-agent-handles-a-call', t: 83, tab: null });
     expect(parseHash('#/demo/x?tab=guide')).toEqual({ view: 'demo', slug: 'x', t: null, tab: 'guide' });
     expect(parseHash('#/demo/x?t=-4&tab=evil')).toEqual({ view: 'demo', slug: 'x', t: null, tab: null });
     expect(parseHash('#/demo/../etc')).toEqual({ view: 'library' });

@@ -1,4 +1,4 @@
-// Shared by the voice builder demos (build-a-flow-by-voice, edit-a-flow-by-voice, republish-a-flow-by-voice): the admin speaks to the
+// Shared by the voice builder demos: the admin speaks to the
 // builder chat (/builder). MIXER_INIT replaces getUserMedia, so a Kokoro WAV (scripts/demo_caller_wavs.sh, DEMO_SET=builder) is the
 // microphone and lands in the recording; the builder's segmenter closes each utterance on the WAV's trailing silence, the console sends
 // it to local Whisper (POST /api/studio/chat/transcribe, stt-relay), and the text goes to the assistant as a normal chat message.
@@ -18,7 +18,7 @@ const FLOW_FILE = `${ARTIFACTS}/voice-builder-flow.json`;
 export const saveFlow = (name) => writeFileSync(FLOW_FILE, JSON.stringify({ name }));
 export function loadFlow() {
   if (process.env.DEMO_BUILDER_FLOW) return process.env.DEMO_BUILDER_FLOW;
-  if (!existsSync(FLOW_FILE)) throw new Error(`no ${FLOW_FILE}: run build-a-flow-by-voice first, or set DEMO_BUILDER_FLOW`);
+  if (!existsSync(FLOW_FILE)) throw new Error(`no ${FLOW_FILE}: set DEMO_BUILDER_FLOW`);
   return JSON.parse(readFileSync(FLOW_FILE, 'utf8')).name;
 }
 // the step-up password of a roster user, typed into the password field only; never printed

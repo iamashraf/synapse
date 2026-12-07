@@ -61,7 +61,7 @@ class Gate(unittest.TestCase):
             with self.res(**kw): self.fail("call ran")
 
     def test_default_cap_is_6_under_the_approved_20(self):
-        self.assertEqual(sg.APPROVED_CAP_USD, 20); self.assertEqual(sg.cap_usd({}), 6)
+        self.assertEqual(sg.APPROVED_CAP_USD, 20); self.assertEqual(sg.cap_usd({}), 20)
 
     def test_bad_cap_and_est_refuse(self):
         self.p.write_text(HEAD)

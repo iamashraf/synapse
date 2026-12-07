@@ -71,7 +71,6 @@ B2b is the graph wiring on `feat/tr-graphwire`. It is unmerged. `FLOW_EXEC=graph
 
 - Call 1 has ended. Its memory job has run. No post-call review is expected: the reviewer prompt is only a candidate (`no_prompt`). The gap is listed under `missing`.
 - A backup taken after call 1 (`results/backups`).
-- Suspected bug: `scripts/backup.sh` verifies the `callstate-audit` volume root, while call-state writes to its `callstate/` subfolder, so its check may pass with 0 rows. The spec checks the same folder and fails unless the row count is above 0.
 - `jq` and `perl` on the host. The main checkout's `.venv` and `.secrets/audit/callstate`.
 - Langfuse is up. The console runs with the demo overlay (tool chain for Verify chain).
 

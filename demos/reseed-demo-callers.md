@@ -100,7 +100,7 @@ DEMO_CUSTOMER_CONFIRM=1 scripts/demo_customer.sh remove C3005
 | Remove takes | Memory, voiceprint, the customer's calls and their rows, bank rows, cards, seed-file credentials |
 | Remove keeps | Audit logs and chains (opaque ref only) and traces |
 | Remove refuses | C1001 to C2006, any customer without the mark (including ones added before it existed), a live call, an unwritable audit chain |
-| Audit | Its own signed chain, `/audit/demo-admin` on the audit volume. Verify that folder itself: `scripts/audit_verify.py` does not search subfolders |
+| Audit | Its own signed chain, `/audit/demo-admin` on the audit volume. `scripts/audit_verify.py verify` on the volume root checks it with the other chains |
 | Exit 3 | Removed, but the audit outcome row is missing. Do not run it again |
 
 - Operator only: there is no HTTP route.

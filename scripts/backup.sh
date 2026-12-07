@@ -64,17 +64,25 @@ done <<EOF
 $STORES
 EOF
 
-# the chain copies are verified with the keys read in place; the manifest records ok, broken or no_keys (decision 0120)
+# the chain copies are verified with the keys read in place; the manifest records ok, set_aside, broken, no_keys or missing
+# (decision 0120). Fields: key name, log dir in the backup, chain that must be there (- for any). call-state writes callstate/,
+# the studio the volume root, each tools worker chain/w-<pid>-<hex> (demo only: an absent volume is not listed)
 audit=""
-for c in callstate studio; do
-  if [ ! -d "$WORK/$c-audit" ]; then r=missing
+while read -r c dir expect; do
+  if [ "$c" = tools ] && [ ! -d "$WORK/tools-audit" ]; then continue; fi
+  if [ "$expect" = - ]; then expect=; fi
+  if [ ! -d "$WORK/$dir" ]; then r=missing
   elif [ ! -d "$SECRETS_DIR/audit/$c" ]; then r=no_keys
   else
-    set +e; "$PY" "$ROOT/scripts/audit_verify.py" verify --log-dir "$WORK/$c-audit" --key-dir "$SECRETS_DIR/audit/$c" </dev/null >/dev/null 2>&1; v=$?; set -e
+    set +e; "$PY" "$ROOT/scripts/audit_verify.py" verify --log-dir "$WORK/$dir" ${expect:+--expect "$expect"} --key-dir "$SECRETS_DIR/audit/$c" </dev/null >/dev/null 2>&1; v=$?; set -e
     case "$v" in 0) r=ok ;; 2) r=set_aside ;; *) r=broken ;; esac
   fi
   audit="$audit${audit:+,}\"$c\":\"$r\""; echo "audit $c $r"
-done
+done <<EOF
+callstate callstate-audit callstate
+studio studio-audit .
+tools tools-audit/chain -
+EOF
 
 lf=skipped
 if [ "${BACKUP_LANGFUSE:-0}" = 1 ]; then  # shared with sibling project: a read-only dump, Postgres only (ClickHouse and MinIO are not covered)

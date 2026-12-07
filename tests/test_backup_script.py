@@ -8,6 +8,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+from synapse.audit.chain import Chain
+from synapse.audit.keys import KeyRing, keygen
+from synapse.callstate.__main__ import own_audit_dir
+
 ROOT = Path(__file__).resolve().parents[1]
 SECRET = "SECRETVALUE-91be"
 VOLUMES = {"synapse_callstate_state": "state.db", "synapse_callstate-audit": None, "synapse_console_data": "console.sqlite3",
@@ -226,3 +232,56 @@ def test_a_broken_audit_chain_is_recorded(tmp_path):
     r = run(root, env)
     m = json.loads((only(tmp_path) / "manifest.json").read_text())
     assert m["audit"] == {"callstate": "broken", "studio": "no_keys"}, r.stdout
+
+
+def chain(root: Path, name: str, log_dir: Path):
+    """A real signed chain with the key folder scripts/stack.sh would make for `name`."""
+    keys = root / ".secrets" / "audit" / name
+    keygen(keys, if_absent=True)
+    c = Chain(name, log_dir, KeyRing(keys))
+    c.open()
+    c.close()
+
+
+def tamper(log_dir: Path):
+    (seg,) = log_dir.glob("audit-*.jsonl")
+    seg.write_text(seg.read_text().replace('"decision":"', '"decision":"x', 1))
+
+
+def services(root, vols):
+    """Each chain where its service writes it: call-state under $AUDIT_DIR/callstate, remove-customer under demo-admin,
+    the studio at the volume root, each tools worker under chain/w-<pid>-<hex>."""
+    env = {"AUDIT_DIR": str(vols / "synapse_callstate-audit")}
+    own_audit_dir(env)
+    chain(root, "callstate", Path(env["AUDIT_DIR"]))
+    chain(root, "callstate", vols / "synapse_callstate-audit" / "demo-admin")
+    chain(root, "studio", vols / "synapse_studio-audit")
+    chain(root, "tools", vols / "synapse_tools-audit" / "chain" / "w-1-ab")
+
+
+def audit_of(tmp_path, root, env) -> dict:
+    shutil.rmtree(tmp_path / "backups", ignore_errors=True)
+    r = run(root, env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return json.loads((only(tmp_path) / "manifest.json").read_text())["audit"]
+
+
+@pytest.mark.parametrize("where,name", [("synapse_callstate-audit/callstate", "callstate"), ("synapse_callstate-audit/demo-admin", "callstate"),
+                                        ("synapse_studio-audit", "studio"), ("synapse_tools-audit/chain/w-1-ab", "tools")])
+def test_a_tampered_chain_is_found_where_its_service_writes_it(tmp_path, where, name):
+    root, env = repo(tmp_path, {**VOLUMES, "synapse_tools-audit": None})
+    services(root, tmp_path / "volumes")
+    clean = {"callstate": "ok", "studio": "ok", "tools": "ok"}
+    assert audit_of(tmp_path, root, env) == clean
+    tamper(tmp_path / "volumes" / where)
+    assert audit_of(tmp_path, root, env) == {**clean, name: "broken"}
+
+
+@pytest.mark.parametrize("gone,name", [("synapse_callstate-audit/callstate", "callstate"), ("synapse_studio-audit", "studio"),
+                                       ("synapse_tools-audit/chain/w-1-ab", "tools")])
+def test_an_expected_chain_with_no_rows_is_not_ok(tmp_path, gone, name):
+    root, env = repo(tmp_path, {**VOLUMES, "synapse_tools-audit": None})
+    services(root, tmp_path / "volumes")
+    for f in (tmp_path / "volumes" / gone).iterdir():
+        f.unlink()
+    assert audit_of(tmp_path, root, env)[name] == "broken"

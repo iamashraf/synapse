@@ -77,10 +77,10 @@ test(`${ID} one call by one id: call page, Explain, Langfuse, audit, operate`, a
     // checked before anything is narrated, so a missing backup stops the take at once
     const chain = chainFromBackup(BACKUPS, detail.ended_at);
     if (!chain) throw new Error(`refused: no backup under ${BACKUPS} newer than call1. Run scripts/backup.sh (README, owner steps).`);
-    // what scripts/backup.sh verifies is the volume root, while call-state writes to its callstate/ subfolder
+    // call-state writes to the callstate/ subfolder; a check from the volume root must reach its rows
     const root = chain.replace(/\/callstate$/, '');
     const rootCheck = sh(`"${PY}" "${REPO}/scripts/audit_verify.py" verify --log-dir "${root}" --key-dir "$KEYS"`, { env: { KEYS } });
-    expect(rootCheck.out, `suspected bug: scripts/backup.sh verifies ${root}, but call-state writes its chain to the callstate/ subfolder, so its "audit callstate ok" checks 0 rows`).toMatch(/^ok rows=[1-9]/m);
+    expect(rootCheck.out, `no rows verified from ${root}: audit_verify.py did not reach call-state's callstate/ chain`).toMatch(/^ok rows=[1-9]/m);
     const ex = await api(`/api/calls/${callId}/explain`);
     const graph = ex.graph ?? []; // B2b: call-state's node records (no console screen renders them)
     expect.soft(graph.length, 'call-state ran the graph').toBeGreaterThan(0);

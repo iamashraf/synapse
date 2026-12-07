@@ -84,7 +84,8 @@ def snapshot(src: Path, out: Path) -> dict:
     if any(out.iterdir()):
         refuse(f"{out} is not empty")
     n = {"databases": 0, "files": 0, "skipped": 0}
-    for p in sorted(src.rglob("*")):
+    # chain.head first: a row written during the copy then leaves the log ahead of the head (accepted), never behind it
+    for p in sorted(src.rglob("*"), key=lambda p: (p.name != "chain.head", p)):
         rel = p.relative_to(src)
         if p.is_symlink() or REFUSED & set(rel.parts) or p.name in SKIP_NAMES or p.name.endswith(SKIP_SUFFIXES):
             n["skipped"] += 1

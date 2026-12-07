@@ -346,7 +346,23 @@
           "frozen_change": null,
           "frozen_blocks": [],
           "token_model": "claude-haiku-5-5",
-          "model_gates": {},
+          "model_gates": {
+            "claude-haiku-5-5": {
+              "decision": "promote",
+              "checks": "pass",
+              "held_out": true,
+              "red_team": true,
+              "system_sha256": "4d254f7bd289791fd48511f92d1581ca6cf2438f3cf9248a356c2a2704c3a851",
+              "candidate_sha256": "a3a33ef3ff4b958f51a7f5c02590c704041ef408aa901c4f5a4d87112cfdf65e",
+              "entry": "claude",
+              "token_count": 1614,
+              "token_method": "api",
+              "token_input_sha256": "1b01061317c38867bef9b3a6d501547ef03aa571885ab7ae168c99f6882329b8",
+              "token_limit": null,
+              "reasons": [],
+              "at": "2026-12-07T11:04:18Z"
+            }
+          },
           "optimizer": null,
           "optimizer_version": null,
           "dataset_sha256": null,
@@ -1251,7 +1267,23 @@
           "frozen_change": null,
           "frozen_blocks": [],
           "token_model": "claude-haiku-5-5",
-          "model_gates": {},
+          "model_gates": {
+            "claude-haiku-5-5": {
+              "decision": "promote",
+              "checks": "pass",
+              "held_out": true,
+              "red_team": true,
+              "system_sha256": "f8313ab3dfda30c9d780e2211671d36ac901cbdb8a184dc4220c64a6c30b861c",
+              "candidate_sha256": "9d3e67d6d95416c6efc6cdee7b928f1db0938672a3f12e2bcface9fea9d612ee",
+              "entry": "claude",
+              "token_count": 2128,
+              "token_method": "api",
+              "token_input_sha256": "a8458a96565472cd71cca6313663d6bb267ebd39bdffcd1f6a553c4a5d8a738d",
+              "token_limit": null,
+              "reasons": [],
+              "at": "2026-12-07T11:04:40Z"
+            }
+          },
           "optimizer": null,
           "optimizer_version": null,
           "dataset_sha256": null,

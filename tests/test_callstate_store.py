@@ -639,3 +639,70 @@ def test_a_kill_inside_the_chain_attempt_row_leaves_a_verified_chain_and_no_free
     b.state.chain.close()
     rep = verify_dir(chain, KeyRing(keys))
     assert rep.ok, rep.error
+
+
+class _Clock:
+    t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def lapsing_handoff(tmp_path, monkeypatch):
+    """A chained app and a verified call whose requested handoff lapses at the late join (`lapse`): that change defers a chain
+    row (call.handoff expired) naming the customer to the audit outbox."""
+    from synapse.audit.keys import keygen
+    keys, chain = tmp_path / "keys", tmp_path / "chain"
+    keygen(keys)
+    monkeypatch.setenv("AUDIT_DIR", str(chain))
+    monkeypatch.setenv("AUDIT_KEY_DIR", str(keys))
+    clock = _Clock()
+    a = make_app(tmp_path, clock=clock)
+    call = mk(a)
+    assert verify(a, call).status_code == 200
+    assert client(a).post(f"/calls/{call['call_id']}/handoff", json={"to": "lost_card"}, headers=worker(call)).status_code == 200
+    clock.t += 3600
+    return a, call, chain, keys
+
+
+def lapse(a, call):
+    return client(a).post(f"/calls/{call['call_id']}/joined", json={"agent": "lost_card"}, headers=worker(call))
+
+
+def lapse_rows(chain):
+    return [r for p in sorted(chain.glob("audit-*.jsonl")) for r in map(json.loads, p.read_text().splitlines())
+            if r.get("action") == "call.handoff" and r.get("reason") == "expired"]
+
+
+def test_an_outbox_chain_row_carries_the_customers_ref_never_the_bank_id(tmp_path, monkeypatch):
+    a, call, chain, _ = lapsing_handoff(tmp_path, monkeypatch)
+    put, real = [], a.state.store.outbox_put
+    monkeypatch.setattr(a.state.store, "outbox_put", lambda rows: (put.extend(rows), real(rows))[1])
+    lapse(a, call)
+    assert [r for k, r in put if k == "chain" and '"expired"' in r]
+    assert not [r for _, r in put if "C1001" in r]
+    (ref,) = a.state.bank.execute("SELECT ref FROM customer_refs WHERE customer_id='C1001'").fetchone()
+    assert [r["customer"] for r in lapse_rows(chain)] == [ref]
+
+
+def test_a_chain_row_the_drain_could_not_write_stays_for_the_next_drain(tmp_path, monkeypatch):
+    """The chain down at drain time: the row is kept (never deleted with the batch) and lands, once, on the next drain."""
+    from synapse.audit.keys import KeyRing
+    from synapse.audit.verify import verify_dir
+    a, call, chain, keys = lapsing_handoff(tmp_path, monkeypatch)
+    ch, real = a.state.chain, a.state.chain._put
+
+    def down(e):
+        if e.action == "call.handoff" and e.reason == "expired":
+            raise OSError("disk")
+        return real(e)
+    monkeypatch.setattr(ch, "_put", down)
+    lapse(a, call)  # the lapse commits; its chain row cannot be written
+    assert lapse_rows(chain) == [] and [k for _, k, _ in a.state.store.outbox_rows()][:1] == ["chain"]  # it, and the rows after it
+    monkeypatch.setattr(ch, "_put", real)
+    record(a, call)  # the next change drains it
+    assert len(lapse_rows(chain)) == 1 and a.state.store.outbox_rows() == []
+    assert [r["outcome"] for r in audit_rows(tmp_path) if r["action"] == "handoff"].count("expired") == 1
+    ch.close()
+    rep = verify_dir(chain, KeyRing(keys))
+    assert rep.ok, rep.error

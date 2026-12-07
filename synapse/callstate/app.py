@@ -1231,26 +1231,41 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     decider._degrade(e)
 
     def outbox_of(rows):
-        """A change's audit rows as outbox entries: a JSONL row as it is, a chain row as its event."""
-        return [("legacy", json.dumps(r)) if isinstance(r, dict) else ("chain", r.model_dump_json()) for r in rows]
+        """A change's audit rows as outbox entries: a JSONL row as it is, a chain row as its event with the customer's ref, never
+        the bank id (the drain's chain wrap takes a ref as it is)."""
+        return [("legacy", json.dumps(r)) if isinstance(r, dict) else
+                ("chain", (r.model_copy(update={"customer": cref(r.customer)}) if r.customer else r).model_dump_json()) for r in rows]
 
     def drain():
         """Write the committed audit rows to the JSONL file and the chain, oldest first, then delete them (lock-design D5).
-        One drainer: under the app lock. A failure leaves them for the next drain; a crash after the write and before the
-        delete writes that batch again once (rows repeat, never vanish)."""
+        One drainer: under the app lock. A failed row (the chain unavailable) and the rows after it stay for the next drain; a
+        crash after the write and before the delete writes that batch again once (rows repeat, never vanish)."""
         with lock:
             try:
                 pending = store.outbox_rows()
             except DB_ERRORS as e:
                 log.error("audit outbox unreadable: %s", type(e).__name__)
                 return
-            if not pending:
-                return
+            done = None
             try:
-                write_rows([json.loads(r) if k == "legacy" else AuditEvent.model_validate_json(r) for _, k, r in pending])
-                store.outbox_done(pending[-1][0])
+                for i, k, r in pending:  # in order: a row that fails stays, with every row after it
+                    if k == "legacy":
+                        write_rows([json.loads(r)])
+                    elif audit_chain is not None:
+                        try:
+                            audit_chain.write(AuditEvent.model_validate_json(r))
+                        except Exception as e:
+                            decider._degrade(e)
+                            if isinstance(e, AuditUnavailable):  # the chain is down now; a row it refuses would be refused forever
+                                raise
+                    done = i
             except Exception as e:  # kept: the next change or the next start drains it again
                 log.error("audit outbox not drained: %s", type(e).__name__)
+            if done is not None:
+                try:
+                    store.outbox_done(done)
+                except Exception as e:  # the next drain writes those rows again: they repeat, never vanish
+                    log.error("audit outbox not drained: %s", type(e).__name__)
 
     drain()  # a start after a crash: rows a committed change left behind
 

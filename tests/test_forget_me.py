@@ -12,7 +12,7 @@ import pytest
 from fake_llm import FakeLLM, call
 from fastapi.testclient import TestClient
 from test_memory import FakeCallState, auth, save
-from test_voice_callstate import (ORIGIN, STAFF, staff_file, dob, keypad, make_env, record, second_call, unit, voice)
+from test_voice_callstate import (yes, ORIGIN, STAFF, staff_file, dob, keypad, make_env, record, second_call, unit, voice)
 import virtual_clock
 from verify_harness import verify_harness
 from voice_session import Speech
@@ -86,24 +86,29 @@ def forget(e):
     return e.c.post(f"/calls/{e.id}/forget", headers=e.auth)
 
 
+def said_forget(e):
+    yes(e, "everything")  # the worker records the caller's spoken yes first
+    return forget(e)
+
+
 def audit(e):
     return [json.loads(line) for line in e.audit_path.read_text().splitlines()]
 
 
 def test_forget_removes_memory_and_voiceprint(env_strong, mem):
-    assert forget(env_strong).json() == {"done": True}
+    assert said_forget(env_strong).json() == {"done": True}
     assert mem.rows() == [] and mem.rows("b") != []  # only this customer's rows
     assert "C1001" not in env_strong.vp._t
 
 
 def test_voice_no_longer_matches_after_forget(env_strong):
-    forget(env_strong)
+    said_forget(env_strong)
     other = second_call(env_strong)
     assert voice(other, "C1001", unit(0)).json() == {"verified": False, "attempts_left": 2}
 
 
 def test_new_verified_call_recalls_nothing_after_forget(env_strong, mem):
-    forget(env_strong)
+    said_forget(env_strong)
     other = second_call(env_strong)
     assert keypad(other).status_code == 200 and record(other)["tier"] == "strong_verified"
     assert mem.rows() == []  # what the second call's recall returns: the memory service holds nothing for C1001
@@ -118,16 +123,24 @@ def test_unverified_or_voice_only_caller_refused(env, mem, tmp_path):
     assert forget(fresh).status_code == 403
 
 
+def test_a_worker_that_skips_the_yes_deletes_nothing(env_strong, mem):
+    r = forget(env_strong)
+    assert r.status_code == 403 and r.json()["detail"] == "not confirmed"
+    assert mem.rows() != [] and "C1001" in env_strong.vp._t
+    last = audit(env_strong)[-1]
+    assert (last["action"], last["outcome"], last["reason"]) == ("forget_me", "refused", "not confirmed")
+
+
 def test_memory_failure_leaves_everything_and_reports_partial(env_strong, mem):
     mem.down = 2  # the first try and its one retry
-    assert forget(env_strong).json() == {"done": False, "remaining": ["memory"]}
+    assert said_forget(env_strong).json() == {"done": False, "remaining": ["memory"]}
     assert "C1001" in env_strong.vp._t and mem.rows() != []  # the caller can still verify by voice to retry
     assert audit(env_strong)[-1]["outcome"] == "refused" and audit(env_strong)[-1]["reason"] == "partial: memory"
 
 
 def test_one_failed_memory_try_is_retried(env_strong, mem):
     mem.down = 1
-    assert forget(env_strong).json() == {"done": True} and mem.rows() == []
+    assert said_forget(env_strong).json() == {"done": True} and mem.rows() == []
 
 
 def test_voiceprint_failure_after_memory_success_is_reported_and_retry_finishes(env_strong, mem, monkeypatch):
@@ -139,18 +152,18 @@ def test_voiceprint_failure_after_memory_success_is_reported_and_retry_finishes(
             raise OSError("disk")
         return real(cid)
     monkeypatch.setattr(env_strong.vp, "delete", flaky)
-    assert forget(env_strong).json() == {"done": False, "remaining": ["voiceprint"]}
+    assert said_forget(env_strong).json() == {"done": False, "remaining": ["voiceprint"]}
     assert mem.rows() == []
     assert audit(env_strong)[-1]["reason"] == "partial: voiceprint"
-    assert forget(env_strong).json() == {"done": True}  # the retry repeats only what remains
+    assert said_forget(env_strong).json() == {"done": True}  # the retry repeats only what remains
 
 
 def test_forget_is_idempotent(env_strong):
-    assert forget(env_strong).json() == {"done": True} and forget(env_strong).json() == {"done": True}
+    assert said_forget(env_strong).json() == {"done": True} and said_forget(env_strong).json() == {"done": True}
 
 
 def test_audit_records_the_request_without_content(env_strong):
-    forget(env_strong)
+    said_forget(env_strong)
     row = audit(env_strong)[-1]
     assert (row["action"], row["outcome"], row["reason"]) == ("forget_me", "allowed", "forgotten: memory and voiceprint")
     from synapse.audit.reasons import registered
@@ -441,9 +454,10 @@ def chained(tmp_path, mem):
 def test_a_partial_forget_me_records_an_error_outcome_and_a_full_one_ok(tmp_path, mem):
     e, chain = chained(tmp_path, mem)
     mem.down = 2
-    assert forget(e).json()["done"] is False
-    assert forget(e).json() == {"done": True}
-    assert [(r["decision"], r["reason"]) for r in chain_rows(chain, kind="outcome", action="call.forget_me")] == [("error", "partial: memory"), ("ok", "")]
+    assert said_forget(e).json()["done"] is False
+    assert said_forget(e).json() == {"done": True}
+    assert [(r["decision"], r["reason"]) for r in chain_rows(chain, kind="outcome", action="call.forget_me")] == [  # each forget follows its recorded yes (same action)
+        ("ok", ""), ("error", "partial: memory"), ("ok", ""), ("ok", "")]
 
 
 def test_admin_forget_and_dob_unlock_write_chain_outcome_rows_without_secrets(tmp_path, mem):
@@ -535,7 +549,7 @@ def test_in_call_forget_against_a_writable_sealed_store_answers_200(tmp_path, me
     path, key = sealed
     e = seeded_env(tmp_path, mem)
     assert keypad(e).status_code == 200
-    r = forget(e)
+    r = said_forget(e)
     assert (r.status_code, r.json()) == (200, {"done": True})
     assert not VoicePrints.load(path, key).has("C1001") and path.stat().st_mode & 0o777 == 0o600
 
@@ -706,7 +720,7 @@ def test_forget_clears_the_call_summary_and_fences_later_writes(env_strong):
     e = env_strong
     put = lambda: e.c.put(f"/calls/{e.id}/summary", json={"text": "The caller asked to delete their data."}, headers=e.auth)  # noqa: E731
     assert put().status_code == 204 and record(e)["summary"]
-    assert forget(e).json() == {"done": True}
+    assert said_forget(e).json() == {"done": True}
     assert record(e)["summary"] == ""
     assert put().status_code == 409 and record(e)["summary"] == ""
 
@@ -722,7 +736,7 @@ def reopen(e, tmp_path, mem):
 
 def test_the_forget_fence_on_the_summary_survives_a_call_state_restart(env_strong, tmp_path, mem):
     e = env_strong
-    assert forget(e).json() == {"done": True}
+    assert said_forget(e).json() == {"done": True}
     c = reopen(e, tmp_path, mem)
     assert c.put(f"/calls/{e.id}/summary", json={"text": "The caller asked to delete their data."}, headers=e.auth).status_code == 409
     assert c.get(f"/calls/{e.id}/record", headers=e.auth).json()["summary"] == ""
@@ -794,7 +808,7 @@ def test_a_forget_on_a_live_call_clears_the_recall_and_leaves_no_text_in_state_d
     assert put().status_code == 204 and record(e)["recall"]
     dbs = [p for p in tmp_path.rglob("*.db") if canary.encode() in p.read_bytes()]
     assert dbs  # present before: a clean scan after means something
-    assert forget(e).json() == {"done": True}
+    assert said_forget(e).json() == {"done": True}
     assert record(e)["recall"] == [] and put().status_code == 409
     assert [p for p in dbs if canary.encode() in p.read_bytes()] == []
 

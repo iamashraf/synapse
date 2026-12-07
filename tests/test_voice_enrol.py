@@ -4,7 +4,7 @@ import sqlite3
 
 import numpy as np
 import pytest
-from test_voice_callstate import (STAFF, audit, dob, keypad, make_env, second_call, staff_file, unit, voice)  # noqa: F401
+from test_voice_callstate import (yes, STAFF, audit, dob, keypad, make_env, second_call, staff_file, unit, voice)  # noqa: F401
 
 from synapse.callstate.voiceprints import VoicePrints
 from synapse.voiceprint import EMBEDDING_DIM
@@ -98,6 +98,7 @@ def test_consent_row_has_a_time_and_forget_my_voice_erases_it(strong):
     enrol(strong)
     (cid, granted, revoked), = consent_rows(strong)
     assert cid == "C1001" and granted > 1e9 and revoked is None
+    yes(strong)
     assert strong.c.delete(f"/calls/{strong.id}/voiceprint", headers=strong.auth).json() == {"deleted": True}
     assert consent_rows(strong) == [] and not strong.vp.has("C1001")  # erased: the consent row goes with the template
     assert "voice_consent_revoked" in [r["action"] for r in audit(strong)]
@@ -110,6 +111,7 @@ def test_forget_me_erases_consent_and_deletes_the_template(tmp_path, on):
     env.db = tmp_path / "a.db"
     keypad(env)
     enrol(env)
+    yes(env, "everything")
     assert env.c.post(f"/calls/{env.id}/forget", headers=env.auth).status_code == 200
     assert consent_rows(env) == [] and not vp.has("C1001")
 

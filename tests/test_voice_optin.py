@@ -5,7 +5,7 @@ import sqlite3
 
 import numpy as np
 import pytest
-from test_voice_callstate import (STAFF, audit, keypad, make_env, new_call, record, second_call, staff_file, unit, voice)  # noqa: F401
+from test_voice_callstate import (yes, STAFF, audit, keypad, make_env, new_call, record, second_call, staff_file, unit, voice)  # noqa: F401
 from test_voice_enrol import KEY, SAMPLES, consent_rows, enrol, on, store, strong  # noqa: F401
 
 from synapse.callstate.voiceprints import VoicePrints
@@ -41,6 +41,7 @@ def test_a_template_without_consent_never_matches(tmp_path):
 
 def test_erase_removes_the_template_and_the_consent_and_the_next_call_asks_again(strong):
     enrol(strong)
+    yes(strong)
     assert strong.c.delete(f"/calls/{strong.id}/voiceprint", headers=strong.auth).json() == {"deleted": True}
     assert not strong.vp.has("C1001") and consent_rows(strong) == []
     assert not VoicePrints.load(strong.seed, strong.seed.parent / "key").has("C1001")  # gone from the sealed file too
@@ -79,6 +80,7 @@ def test_status_in_the_record_is_a_boolean_never_a_template(strong):
     enrol(strong)
     r = record(strong)
     assert r["voice_optin"] is True and "embedding" not in str(r)
+    yes(strong)
     strong.c.delete(f"/calls/{strong.id}/voiceprint", headers=strong.auth)
     assert record(strong)["voice_optin"] is False
 
@@ -112,6 +114,7 @@ def test_nothing_biometric_reaches_logs_traces_audit_or_the_bank_file(tmp_path, 
         assert enrol(env, samples=samples).json() == {"enrolled": True}
         probe = np.mean(samples, axis=0)
         voice(second_call(env), "C1001", probe)
+        yes(env)
         env.c.delete(f"/calls/{env.id}/voiceprint", headers=env.auth)
     spans = "\n".join(f"{sp.name} {dict(sp.attributes or {})!r} {[(e.name, dict(e.attributes or {})) for e in sp.events]!r}" for sp in exporter.get_finished_spans())
     haystacks = (env.audit_path.read_text(), caplog.text, "\n".join(env.app.state.bank.iterdump()), spans)
@@ -125,5 +128,6 @@ def test_admin_status_shows_booleans_only_and_follows_enrol_and_erase(strong):
     enrol(strong)
     r = strong.c.get(url, headers=STAFF)
     assert r.json() == {"enrolled": True, "consent": True} and "embedding" not in r.text
+    yes(strong)
     strong.c.delete(f"/calls/{strong.id}/voiceprint", headers=strong.auth)
     assert strong.c.get(url, headers=STAFF).json() == {"enrolled": False, "consent": False}

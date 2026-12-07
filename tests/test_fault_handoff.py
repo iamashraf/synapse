@@ -321,6 +321,29 @@ def test_a_hand_back_after_a_fault_resumes_the_flow_engine(monkeypatch):
     assert resumed == [1]
 
 
+def test_a_hand_back_of_a_call_that_could_not_start_goes_to_a_person_again(monkeypatch):
+    """A start fault leaves the caller on hold with no agent and no flow engine: a person's hand-back must not leave them with
+    nobody, so the call is queued for a person again."""
+    from session_harness import run_shutdown
+    from synapse.workers import agent
+    monkeypatch.setattr(agent, "reachable", lambda: asyncio.sleep(0, True))
+    ctx, asked = _humans_entry(monkeypatch, metadata={"call_id": "c1", "worker_token": "t", "fault": True})
+    box, built = [], agent.build_session
+    monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await asyncio.sleep(0.01)
+        assert asked == [("ai_flag", "cannot_help")]
+        ctx.session.current_agent = ctx.start_kwargs["agent"]  # the Holding agent the session runs
+        box[0].pump.on_mode("passive")
+        box[0].pump.on_mode("active")
+        await asyncio.sleep(0.01)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert asked == [("ai_flag", "cannot_help")] * 2
+
+
 def test_a_retry_left_from_a_fault_a_person_handed_back_never_acts_for_a_later_fault(monkeypatch):
     """A hand-back clears deps.fault while a retry waits: that retry is the old fault's, never the new one's."""
     gate = asyncio.Event()

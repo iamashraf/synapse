@@ -659,7 +659,7 @@ async def entrypoint(ctx: JobContext):
                     log.warning("call %s: interrupt on take-over failed: %s", call_id, type(e).__name__)
             elif deps.fault is not None and was == "passive" and deps.mode == "active":
                 deps.fault = None  # deps.fault_tries is kept, so a new fault has no fresh budget
-                if lost and channel == "chat":
+                if (lost and channel == "chat") or isinstance(getattr(session, "current_agent", None), Holding):  # nobody here can answer
                     start_fault_handoff(deps, session)
                 elif deps.engine is not None:
                     r = asyncio.create_task(deps.engine.resume())

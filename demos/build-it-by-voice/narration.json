@@ -1,0 +1,20 @@
+[
+  {"id": "cold", "text": "A call flow with agents, tools and typed state. It is checked, drawn as a graph, published and given a phone number.", "caption": "A flow compiled into a LangGraph graph"},
+  {"id": "title", "text": "This is Build it. The bank and its customers are made up.", "caption": "Demo data"},
+  {"id": "flows-page", "text": "The admin opens the newest version of the demo flow.", "caption": "Flows: demo_graph_flow"},
+  {"id": "agent-tools", "text": "The lost card step is an agent. These are the tools it may use here.", "caption": "An agent and its tools"},
+  {"id": "review", "text": "Before a freeze, a review step waits for a person.", "caption": "A person's review"},
+  {"id": "call-step", "text": "At the end, a call step hands the call to another flow, general line.", "caption": "Hand off to another flow"},
+  {"id": "state-panel", "text": "The State panel lists what the flow remembers during one call. It holds a count of declines.", "caption": "Typed flow state"},
+  {"id": "add-key", "text": "The admin adds a key, frozen. It is yes or no, and once on it stays on.", "caption": "New key: frozen, stays on"},
+  {"id": "set", "text": "On the freeze step, the way out on success sets frozen to yes.", "caption": "Set frozen on success"},
+  {"id": "save", "text": "Save draft. The draft is checked, and there are no problems.", "caption": "Saved: no problems"},
+  {"id": "picture", "text": "The compiled graph is shown as a Mermaid picture, in text.", "caption": "Graph picture (Mermaid)"},
+  {"id": "docs", "text": "This braille statements document is approved. The general help agent on general line answers from documents like it.", "caption": "An approved document"},
+  {"id": "publish", "text": "Back in the editor, the admin publishes this version.", "caption": "Publish"},
+  {"id": "impact", "text": "The dialog says what will change, and the admin confirms.", "caption": "Check and confirm"},
+  {"id": "gate", "text": "The publish gate lists its checks. All passed.", "caption": "Gate checks passed"},
+  {"id": "lines-page", "text": "On the Lines page, the admin changes what Lost or stolen card runs.", "caption": "Lines: Lost or stolen card"},
+  {"id": "switch", "text": "They switch it. Lost or stolen card now runs the new flow.", "caption": "The number runs the new flow"},
+  {"id": "close", "text": "Designed, checked, published and bound to a number. Next, run it and explain it.", "caption": "Built. Next: run it"}
+]

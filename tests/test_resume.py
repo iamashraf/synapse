@@ -38,6 +38,23 @@ def test_parse_job_meta_defaults_resume_false():
     assert parse_job_meta(ctx_meta(call_id="a", worker_token="t", resume=True)).resume is True
 
 
+def test_a_start_fault_in_the_job_meta_starts_the_worker_on_hold_for_a_person(monkeypatch):
+    """call-state stored a call whose line cannot run: the worker never greets or acts, it hands over (as a model down at start)."""
+    from synapse.workers import agent
+    from synapse.workers.flow_steps import Holding
+    assert parse_job_meta(ctx_meta(call_id="a", worker_token="t")).fault is False
+    assert parse_job_meta(ctx_meta(call_id="a", worker_token="t", fault=True)).fault is True
+    assert parse_job_meta(ctx_meta(call_id="a", worker_token="t", fault="yes")).fault is False  # only a real true counts
+    handed = []
+    monkeypatch.setattr(agent, "reachable", lambda: asyncio.sleep(0, True))
+    monkeypatch.setattr(agent, "start_fault_handoff", lambda deps, session, said=False: handed.append(deps.call_id))
+    ctx = run_entry(monkeypatch, metadata={"call_id": "c1", "worker_token": "t", "fault": True}, active="front_door")
+    assert isinstance(ctx.start_kwargs["agent"], Holding) and handed == ["c1"]
+    handed.clear()
+    ctx = run_entry(monkeypatch, metadata={"call_id": "c1", "worker_token": "t"}, active="front_door")
+    assert not isinstance(ctx.start_kwargs["agent"], Holding) and handed == []
+
+
 @pytest.mark.parametrize("meta", ['{"call_id":"a"}', '[]', '{"call_id":"a","worker_token":"t","resume":"yes"}',
                                   '{"call_id":"","worker_token":"t"}', 'x', '{"call_id":"a","worker_token":""}',
                                   '{"call_id":"%s","worker_token":"t"}' % ("a" * 65), '{"call_id":"a","worker_token":"%s"}' % ("t" * 201),

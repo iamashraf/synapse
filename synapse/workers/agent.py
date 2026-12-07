@@ -619,7 +619,7 @@ async def entrypoint(ctx: JobContext):
             background.add(t)
             t.add_done_callback(background.discard)
 
-    down = not await reachable()
+    down = meta.fault or not await reachable()  # either way: start on hold and hand the call to a person
     if down and deps.engine is not None:
         await deps.engine.aclose()
         deps.engine = None

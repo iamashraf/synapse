@@ -212,14 +212,61 @@ def test_a_position_moved_without_the_graph_is_rebuilt_before_the_next_move(env)
     assert "__resync__" in [d["node"] for d in deltas(call["call_id"])]
 
 
-def test_a_graph_only_flow_never_starts_with_the_engine_off(env, monkeypatch):
+class Recorder:
+    def __init__(self):
+        self.metas = []
+
+    def dispatch(self, agent_name, room, metadata):
+        self.metas.append(json.loads(metadata))
+
+
+def started_for_a_person(c, r, disp):
+    """A line that cannot run still gets a call: no flow, the start fault stored, and the worker told to hand over at once."""
+    assert r.status_code == 200, r.text
+    call = c.app.state.calls[r.json()["call_id"]]
+    assert call["flow"] is None and call["start_fault"] is True
+    assert disp.metas[-1]["fault"] is True and disp.metas[-1]["call_id"] == call["id"]
+    return call
+
+
+def test_a_graph_only_flow_with_the_engine_off_starts_a_call_that_goes_to_a_person(env, monkeypatch, tmp_path):
     boot, _, _ = env
     monkeypatch.delenv("FLOW_EXEC")
+    disp = Recorder()
+    app = create_app(dispatcher=disp, audit_path=str(tmp_path / "audit.jsonl"), flows_root=graph_flows(tmp_path / "f"),
+                     memory_delete=lambda customer_id: 0)
+    c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+    call = started_for_a_person(c, c.post("/calls", json={"line": "graph"}), disp)
+    rows = [json.loads(x) for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    assert ("flow", "refused", "line unavailable", call["id"]) in [(a["action"], a["outcome"], a["reason"], a["call_id"]) for a in rows]
+    ok = c.post("/calls", json={"line": "main"})  # a v1 flow still runs, on the machine
+    assert ok.status_code == 200 and "exec" not in app.state.calls[ok.json()["call_id"]]["flow"]
+    assert "fault" not in disp.metas[-1]
+    app2 = create_app(dispatcher=disp, audit_path=str(tmp_path / "audit.jsonl"), flows_root=graph_flows(tmp_path / "f"),
+                      memory_delete=lambda customer_id: 0)
+    assert app2.state.calls[call["id"]]["start_fault"] is True  # a restart (and its redispatch) still hands over
+
+
+def test_a_graph_that_fails_at_start_still_gives_the_caller_a_call_for_a_person(env, monkeypatch, tmp_path):
+    boot, _, _ = env
+    disp = Recorder()
+    app = create_app(dispatcher=disp, audit_path=str(tmp_path / "audit.jsonl"), flows_root=graph_flows(tmp_path / "f"),
+                     memory_delete=lambda customer_id: 0)
+    c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+
+    def broken(*a, **k):
+        raise graphexec.GraphFault("compile")
+    monkeypatch.setattr(graphexec, "start", broken)
+    call = started_for_a_person(c, c.post("/calls", json={"line": "graph"}), disp)
+    with open_db() as db:  # the failed start's graph writes rolled back: no thread of this call
+        assert db.execute("SELECT count(*) FROM checkpoints WHERE thread_id LIKE ?", (call["id"] + "%",)).fetchone()[0] == 0
+
+
+def test_an_unknown_line_is_still_refused_before_a_call_exists(env):
+    boot, _, _ = env
     c = boot()
-    r = c.post("/calls", json={"line": "graph"})
+    r = c.post("/calls", json={"line": "nope"})
     assert (r.status_code, r.json()["detail"]) == (503, "line unavailable")
-    call = c.post("/calls", json={"line": "main"})  # a v1 flow still runs, on the machine
-    assert call.status_code == 200 and "exec" not in c.app.state.calls[call.json()["call_id"]]["flow"]
 
 
 def test_a_graph_move_outside_a_transaction_is_refused():

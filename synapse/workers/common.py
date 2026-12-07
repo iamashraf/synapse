@@ -1047,6 +1047,7 @@ class JobMeta:
     call_id: str
     worker_token: str
     resume: bool
+    fault: bool = False  # call-state stored a call whose line cannot run: hand it to a person at once, never act
 
 
 def parse_job_meta(ctx) -> JobMeta:
@@ -1059,7 +1060,7 @@ def parse_job_meta(ctx) -> JobMeta:
     if not (isinstance(call_id, str) and 1 <= len(call_id) <= 64 and isinstance(token, str) and 1 <= len(token) <= 200
             and isinstance(resume, bool)):
         raise ValueError("job metadata has a call_id, worker_token or resume of the wrong type or length")
-    return JobMeta(call_id, token, resume)
+    return JobMeta(call_id, token, resume, meta.get("fault") is True)
 _TRACEPARENT = re.compile(r"00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-[0-9a-f]{2}")
 
 

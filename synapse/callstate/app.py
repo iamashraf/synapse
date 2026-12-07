@@ -1999,6 +1999,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             with mutate(cid) as c:
                 set_worker(c, used[-1])
             m = {"call_id": cid, "worker_token": used[-1], "resume": resume, "channel": calls[cid].get("channel", "voice")}
+            if calls[cid].get("start_fault"):  # the line could not run: the worker holds the caller and hands over at once
+                m["fault"] = True
             if (t := stored_trace(cid)) and all(t):  # the worker parents its session span here: one trace per call
                 m["traceparent"] = f"00-{t[0]}-{t[1]}-01"
             return json.dumps(m)
@@ -2053,17 +2055,20 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             # a studio binding first; a line flows/ binds stays the shell's, and any studio fault falls back to flows/ alone
             shell = flows.snapshot.lines if flows.snapshot else {}
             resolved = studio.resolve(line, test, shell) or flows.resolve(line, test)
+        except LineUnavailable:  # no such line for this caller: not a fault, and nothing to hand over
+            audit({"id": None, "customer_id": None}, "flow", "refused", "line unavailable")
+            raise HTTPException(503, "line unavailable") from None
+        # A line that exists but cannot run is a fault, and faults go to a person: the call starts with no flow and the
+        # start fault stored, so every dispatch tells the worker to hold the caller and hand over (start_fault_handoff)
+        fault = False
+        try:
             flow = flowstate.new(resolved, clock(), time.time())
             if not flowstate.verified(flow):  # the pin is checked again, whatever the snapshot says
                 raise LineUnavailable("flow does not validate")
             # the engine is pinned for the life of the call; a graph-only flow never runs without its state
             engine = graphhost.engine_for(resolved.doc, flow_exec)
-        except graphhost.HostRefused:
-            audit({"id": None, "customer_id": None}, "flow", "refused", "line unavailable")
-            raise HTTPException(503, "line unavailable") from None
-        except LineUnavailable:
-            audit({"id": None, "customer_id": None}, "flow", "refused", "line unavailable")
-            raise HTTPException(503, "line unavailable") from None
+        except (graphhost.HostRefused, LineUnavailable):
+            flow, engine, fault = None, None, True
         keypad_token = secrets.token_urlsafe(24)
         trace_id, trace_span = trace_now()
         # the plain tokens live in this process's dict only; the store keeps their hashes. Until a dispatch is attempted,
@@ -2078,21 +2083,28 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 "dispatches": 1, "voice_attempts": 0, "agent_seen": False, "caller_seen": False, "caller_joined": False,
                 "client": client, "created_at": time.time(),
                 "channel": body.channel if body else "voice", "chat_consumed": 0, "chat_ok": clock(),  # a chat's idle clock starts when it opens
-                "transcript": [], "trace_id": trace_id, "trace_span": trace_span, "ended_reason": None, "ended_at": None}  # the last two are memory only
+                "transcript": [], "trace_id": trace_id, "trace_span": trace_span, "ended_reason": None, "ended_at": None,  # the last two are memory only
+                "start_fault": fault}
         host = None
-        try:  # save first: a crash after the dispatch must not leave a worker for a call nobody stored
+
+        def save():
+            nonlocal host
             with lock, store.tx(), hosting(cid) as host:
                 if engine == "graph":  # the call's first thread runs to the start step's wait, in this same transaction
-                    graphexec.start(flow, clock(), time.time(), lambda outcome, reason: None)  # the trace and the delta rows say it
+                    graphexec.start(call["flow"], clock(), time.time(), lambda outcome, reason: None)  # the trace and the delta rows say it
+                f = call["flow"] or {}
                 store.add_events([{"call_id": cid, "trace_id": call["trace_id"], "at": iso_z(call["created_at"]),
-                                   "kind": "call.started", "data": {"channel": call["channel"], "line": flow["line"], "flow": flow["name"],
-                                                                     "version": flow["version"]}}] + delta_rows(call, host))
+                                   "kind": "call.started", "data": {"channel": call["channel"], "line": f.get("line"), "flow": f.get("name"),
+                                                                     "version": f.get("version")}}] + delta_rows(call, host))
                 store.save_call(call)  # no version: a new row
                 vers[cid] = 0
-        except graphexec.GraphFault as e:  # nothing was stored: no call to hand over, the line refuses this start
-            log.error("call %s: the flow graph could not start: %s", cid, e.reason)
-            audit({"id": None, "customer_id": None}, "flow", "refused", "line unavailable")
-            raise HTTPException(503, "line unavailable") from None
+        try:  # save first: a crash after the dispatch must not leave a worker for a call nobody stored
+            try:
+                save()
+            except graphexec.GraphFault as e:  # rolled back, graph writes and all: the call starts again for a person
+                log.error("call %s: the flow graph could not start: %s", cid, e.reason)
+                call["flow"], call["start_fault"], engine = None, True, None
+                save()
         except DB_ERRORS as e:
             if isinstance(e, pgconn.CommitUnknown):  # the row may exist: remove it if the database is back, else the reaper ends it
                 try:
@@ -2102,6 +2114,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     pass
             raise HTTPException(503, "state unavailable") from None
         calls[cid] = call
+        if call["start_fault"]:
+            audit(call, "flow", "refused", "line unavailable")  # the line refused; the call itself goes to a person
         try:
             dispatch_call(cid, False)
         except Exception as e:

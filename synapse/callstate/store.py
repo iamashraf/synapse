@@ -34,7 +34,7 @@ CALLS = """CREATE TABLE IF NOT EXISTS calls(
     ended_reason TEXT, ended_at REAL,
     client TEXT, caller_joined INT DEFAULT 0, voice_attempts INT DEFAULT 0, trace_span TEXT, channel TEXT NOT NULL DEFAULT 'voice',
     chat_consumed INT NOT NULL DEFAULT 0, connector_calls INT NOT NULL DEFAULT 0, guard_locked INT NOT NULL DEFAULT 0, keypad_misses INT NOT NULL DEFAULT 0,
-    summary_off INT NOT NULL DEFAULT 0, tool_calls TEXT NOT NULL DEFAULT '{}')"""
+    summary_off INT NOT NULL DEFAULT 0, tool_calls TEXT NOT NULL DEFAULT '{}', start_fault INT NOT NULL DEFAULT 0)"""
 CHAT_INBOUND = """CREATE TABLE IF NOT EXISTS chat_inbound(
     id INTEGER PRIMARY KEY AUTOINCREMENT, call_id TEXT NOT NULL, text TEXT NOT NULL, channel TEXT NOT NULL DEFAULT 'chat',
     ts TEXT NOT NULL)"""
@@ -43,7 +43,7 @@ EVENTS = """CREATE TABLE IF NOT EXISTS call_events(
     data TEXT NOT NULL)"""
 COLUMNS = ("id, room, state, customer_id, keypad_hash, worker_hash, record, pending, pending_handoff, dispatches, "
            "agent_seen, caller_seen, created_at, caller_sid, flow, transcript, trace_id, ended_reason, ended_at, "
-           "client, caller_joined, voice_attempts, trace_span, channel, chat_consumed, connector_calls, guard_locked, last_message_at, keypad_misses, summary_off, tool_calls")
+           "client, caller_joined, voice_attempts, trace_span, channel, chat_consumed, connector_calls, guard_locked, last_message_at, keypad_misses, summary_off, tool_calls, start_fault")
 CHANNELS = ("voice", "chat", "chat+voice")
 # Why a call ended -> who ended it: the one closed vocabulary of `ended_reason`, written once per call (app.py finish).
 END_REASONS = {
@@ -76,6 +76,7 @@ ADDED_CALL_COLUMNS = (("caller_sid", "TEXT"), ("flow", "TEXT"), ("transcript", "
                       ("channel", "TEXT NOT NULL DEFAULT 'voice'"), ("chat_consumed", "INT NOT NULL DEFAULT 0"), ("connector_calls", "INT NOT NULL DEFAULT 0"),
                       ("guard_locked", "INT NOT NULL DEFAULT 0"), ("last_message_at", "REAL"), ("keypad_misses", "INT NOT NULL DEFAULT 0"),
                       ("summary_off", "INT NOT NULL DEFAULT 0"), ("tool_calls", "TEXT NOT NULL DEFAULT '{}'"),  # per built-in tool: ToolSpec.max_calls
+                      ("start_fault", "INT NOT NULL DEFAULT 0"),  # the line could not run at start: the worker hands over at once
                       ("ver", "INT NOT NULL DEFAULT 0"))  # transactions that wrote the row: the stale-cache tripwire (claim)
 # SQLite's two JSON functions the queries use, for '$.key' paths only. json_extract returns text here (SQLite keeps the JSON type)
 PG_FUNCTIONS = (
@@ -310,7 +311,7 @@ class Store:
              json.dumps(call.get("transcript") or []), call.get("trace_id"), reason, call.get("ended_at"),
              call.get("client"), int(call.get("caller_joined", False)), call.get("voice_attempts", 0), call.get("trace_span"),
              call.get("channel", "voice"), call.get("chat_consumed", 0), call.get("connector_calls", 0), int(bool(call.get("guard_locked"))) + int(bool(call.get("guard_escalated"))), call.get("last_message_at"), call.get("keypad_misses", 0),
-             int(bool(call.get("summary_off"))), json.dumps(call.get("tool_calls") or {}))
+             int(bool(call.get("summary_off"))), json.dumps(call.get("tool_calls") or {}), int(bool(call.get("start_fault"))))
 
     def add_events(self, rows: list[dict]) -> list[int]:
         """Append events and trim to the newest EVENT_CAP; the new rows' seqs. Joins an open tx, else runs in its own."""
@@ -565,7 +566,7 @@ class Store:
         """Rows to call dicts; tail is a fixed SQL fragment from this module, never caller text."""
         out = []
         for (cid, room, state, cust, kh, wh, rec, pend, ph, disp, a, c, created, sid, flow, transcript, trace_id,
-             ended_reason, ended_at, client, joined, va, trace_span, channel, consumed, cc, gl, lma, km, so, tc) in self.conn.execute(f"SELECT {COLUMNS} FROM calls {tail}", args).fetchall():
+             ended_reason, ended_at, client, joined, va, trace_span, channel, consumed, cc, gl, lma, km, so, tc, sf) in self.conn.execute(f"SELECT {COLUMNS} FROM calls {tail}", args).fetchall():
             handles = {}
             if cust:  # same order as verify builds them
                 ids = [r[0] for r in self.conn.execute("SELECT card_id FROM cards WHERE customer_id=? ORDER BY card_id", (cust,))]
@@ -579,7 +580,7 @@ class Store:
                         "ended_reason": ended_reason, "ended_at": ended_at, "client": client or "unknown",
                         "caller_joined": bool(joined), "voice_attempts": va or 0, "trace_span": trace_span,
                         "channel": channel or "voice", "chat_consumed": consumed or 0, "connector_calls": cc or 0, "guard_locked": bool(gl), "guard_escalated": (gl or 0) >= 2, "last_message_at": lma, "keypad_misses": km or 0,
-                        "summary_off": bool(so), "tool_calls": json.loads(tc) if tc else {}})
+                        "summary_off": bool(so), "tool_calls": json.loads(tc) if tc else {}, "start_fault": bool(sf)})
         return out
 
     def load_calls(self) -> dict[str, dict]:

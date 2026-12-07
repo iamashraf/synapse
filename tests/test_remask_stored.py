@@ -391,3 +391,13 @@ def test_a_masked_feedback_comment_is_cut_to_500(dbs, tmp_path):
     remask.run(str(state), None, apply=True, backup_dir=str(tmp_path))
     c = json.loads(read(state, "SELECT data FROM call_events WHERE kind='call.feedback'")[0][0])["comment"]
     assert len(c) <= 500 and "482" not in c
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_a_postgres_store_is_never_reported_as_remasked_from_its_old_file(tmp_path, monkeypatch, apply):
+    monkeypatch.setenv("STORE_BACKEND", "postgres")
+    db = tmp_path / "state.db"
+    db.write_bytes(b"archived")
+    with pytest.raises(SystemExit, match="STORE_BACKEND=postgres"):
+        remask.run(str(db), None, apply, str(tmp_path / "bk"), service_urls=[])
+    assert db.read_bytes() == b"archived" and not (tmp_path / "bk").exists()

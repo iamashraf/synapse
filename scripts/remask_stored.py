@@ -6,6 +6,8 @@ changes nothing, so it can run again after the masker is narrowed.
   remask_stored.py --state-db P --memory-db P                       dry run: counts only, never values or ids
   remask_stored.py --state-db P --memory-db P --apply --backup-dir D  0600 backups (inside each db's lock), then one transaction per db; refused while call-state or memory runs
 
+SQLite only: with STORE_BACKEND=postgres it refuses --state-db (the live rows are not in that file).
+
 Not covered (also printed after --apply): escalations.attachment (counted, not rewritten), facts keys, `who`, other
 event kinds (call.signal, call.speaking, call.step, call.moved: agent or flow values, not caller text).
 calls.flow and calls.pending JSON columns hold no caller-typed or spoken text (flow: line, name, version, graph and a
@@ -187,6 +189,10 @@ def check_exists(*paths):
 
 def run(state_db, memory_db, apply=False, backup_dir=None, service_urls=None):
     """Returns {"state": tally, "memory": tally, "rows_changed": n, "attachments_not_touched": n}."""
+    # on Postgres the state file is the archived copy: masking it would report success while the live rows stay clear
+    if state_db and os.environ.get("STORE_BACKEND") == "postgres":
+        raise SystemExit("REFUSED: STORE_BACKEND=postgres, and this script reads only the SQLite file; nothing was written. "
+                         "For --memory-db, run it without --state-db.")
     report = {"rows_changed": 0, "attachments_not_touched": 0}
     stores = ((state_db, "state", state_jobs), (memory_db, "memory", memory_jobs))
     if apply:

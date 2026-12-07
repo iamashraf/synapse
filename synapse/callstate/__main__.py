@@ -61,6 +61,12 @@ def main(argv: list[str] | None = None) -> int | None:
     if argv and argv[0] == "remove-customer":  # one-shot, operator only: there is no HTTP route
         from .demo_remove import main as remove_main
         return remove_main(argv[1:])
+    if argv and argv[0] == "wipe-store":  # one-shot, the demo wipe on Postgres (call-state stopped)
+        from .demo_seed import wipe_main
+        return wipe_main(argv[1:])
+    if argv and argv[0] == "demo-counts":  # one-shot, read only: the reseed's verify step
+        from .demo_seed import counts_main
+        return counts_main(argv[1:])
     if argv and argv[0] == "copy-to-postgres":  # one-shot, the cutover's copy of customers and callers (call-state stopped)
         from .pg_copy import main as copy_main
         return copy_main(argv[1:])

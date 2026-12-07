@@ -26,7 +26,7 @@ def db(path: Path) -> None:
 def repo(tmp_path, volumes=VOLUMES) -> tuple[Path, dict]:
     root = tmp_path / "repo"
     (root / "scripts").mkdir(parents=True)
-    for s in ("backup.sh", "backup_store.py", "audit_verify.py"):
+    for s in ("backup.sh", "backup_store.py", "audit_verify.py", "callstate_pg.sh"):
         shutil.copy(ROOT / "scripts" / s, root / "scripts" / s)
     os.symlink(ROOT / "synapse", root / "synapse")
     db(root / "results" / "stack" / "memory" / "memory.db")
@@ -191,6 +191,21 @@ def test_langfuse_is_dumped_only_when_asked_and_with_no_password_argument(tmp_pa
     assert ex == "exec synapse-langfuse-postgres-1 pg_dump -U postgres --format=custom postgres"
     b = only(tmp_path)
     assert json.loads((b / "manifest.json").read_text())["langfuse"] == "ok" and (b / "langfuse" / "postgres.dump").read_text() == "PGDUMP\n"
+
+
+def test_callstate_postgres_is_dumped_only_when_asked(tmp_path):
+    root, env = repo(tmp_path)
+    run(root, env)
+    assert json.loads((only(tmp_path) / "manifest.json").read_text())["callstate_pg"] == "skipped"
+    shutil.rmtree(tmp_path / "backups")
+    assert run(root, env, BACKUP_CALLSTATE_PG="1").returncode == 0
+    (ex,) = [c for c in calls(tmp_path) if c.startswith("exec")]
+    assert ex == "exec synapse-callstate-postgres-1 pg_dump -h /tmp -U postgres --format=custom callstate"
+    b = only(tmp_path)
+    (dump,) = (b / "callstate-pg").iterdir()
+    assert json.loads((b / "manifest.json").read_text())["callstate_pg"] == "ok" and dump.read_text() == "PGDUMP\n"
+    shutil.rmtree(tmp_path / "backups")
+    assert run(root, env, BACKUP_CALLSTATE_PG="1", PGDUMP_RC="1").returncode != 0  # a failed dump fails the backup
 
 
 def test_a_broken_audit_chain_is_recorded(tmp_path):

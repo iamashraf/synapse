@@ -1,3 +1,4 @@
+from synapse.callstate import pgconn
 import base64
 import copy
 import sqlite3
@@ -345,8 +346,8 @@ def test_no_pin_in_plain_text_in_bank(env):
     # iterdump writes blobs as hex, so random salt bytes could spell the PIN by chance: check each stored value by type
     # (a text value must not contain the PIN; a blob must not be the PIN itself, which a 16-byte salt never is)
     bank = c.app.state.bank
-    tables = [r[0] for r in bank.execute("SELECT name FROM sqlite_master WHERE type='table'")]
-    values = [v for t in tables for row in bank.execute(f"SELECT * FROM {t}") for v in row]  # noqa: S608 (table names from sqlite_master)
+    tables = pgconn.tables(bank)
+    values = [v for t in tables for row in bank.execute(f"SELECT * FROM {t}") for v in row]  # noqa: S608 (table names from the catalog)
     assert values and not any(isinstance(v, str) and "4821" in v for v in values)
     assert not any(isinstance(v, bytes) and v in (b"4821", b"4821".hex().encode()) for v in values)
     assert not any(v == 4821 for v in values)
@@ -1457,7 +1458,7 @@ def test_a_failed_store_write_on_a_rejoin_keeps_the_old_sid_and_verification(tmp
     verify(c, call)
     real = Store.save_call
 
-    def boom(self, call):
+    def boom(self, call, *a):
         raise sqlite3.OperationalError("disk full")
     monkeypatch.setattr(Store, "save_call", boom)
     assert caller_joined(c, call, SID2).status_code == 503

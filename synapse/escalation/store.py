@@ -73,6 +73,9 @@ class EscalationStore:
                 self.conn.execute("CREATE INDEX IF NOT EXISTS esc_owner ON escalations(owner, queued_at)")
             self.conn.execute("CREATE INDEX IF NOT EXISTS esc_queued_at ON escalations(queued_at)")
             self.conn.execute("CREATE INDEX IF NOT EXISTS esc_call_id ON escalations(call_id, queued_at)")
+            # one open escalation per call (I8; a transfer closes the old row before it inserts the new one), one offer per agent
+            pgconn.add_unique(self.conn, "esc_one_open_per_call", "escalations", "call_id", "state IN ('queued','offered','connecting','live')")
+            pgconn.add_unique(self.conn, "esc_one_offer_per_agent", "escalations", "offered_to", "state = 'offered'")
             cols = pgconn.columns(self.conn, "presence")
             if "left_at" not in cols:
                 self.conn.execute("ALTER TABLE presence ADD COLUMN left_at REAL")

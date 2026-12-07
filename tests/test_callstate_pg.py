@@ -96,10 +96,12 @@ def test_settings_file_and_hba_are_mounted_read_only_and_the_command_points_at_t
 # settings the store needs
 
 def test_connection_budget_keeps_the_pool_below_max_connections():
+    from synapse.callstate import pgconn
     c, env = conf(), doc(PG)["services"]["callstate"]["environment"]
-    pool, limit = int(env["CALLSTATE_PG_POOL_MAX"]), int(re.search(r"CONNECTION LIMIT (\d+)", BOOT.read_text()).group(1))
+    limit = int(re.search(r"CONNECTION LIMIT (\d+)", BOOT.read_text()).group(1))
     usable = int(c["max_connections"]) - int(c["superuser_reserved_connections"])
-    assert 2 * pool < limit <= usable  # two call-state processes side by side during a restart, plus a migration connection
+    assert 2 * pgconn.CONNECTIONS < limit <= usable  # two call-state processes side by side during a restart, plus the tools
+    assert env["STORE_BACKEND"] == "postgres" and "CALLSTATE_PG_POOL_MAX" not in env  # no key the store does not read
 
 
 def test_timeouts_and_isolation_are_set_and_explained():

@@ -1,4 +1,5 @@
 """The staff helpers wired into the real call-state app: call fields, events, Ctx, routes, policy (build group C)."""
+import statedb
 import json
 import logging
 import os
@@ -69,7 +70,7 @@ def test_trace_id_is_the_creation_requests_own_trace_whatever_traceparent_is_sen
     call = new(c, app, traceparent=TP, Authorization="Bearer x")  # nothing authenticates a creation: the header is ignored
     got = app.state.calls[call["call_id"]]["trace_id"]
     assert len(got) == 32 and got != TP_ID
-    stored = sqlite3.connect(tmp_path / "state.db").execute("SELECT trace_id FROM calls").fetchone()[0]
+    stored = statedb.one("SELECT trace_id FROM calls", path=tmp_path / "state.db")[0]
     assert stored == got
 
 
@@ -137,8 +138,8 @@ def test_a_rolled_back_mutate_writes_no_events(tmp_path, monkeypatch):
     before = len(events(app))
     real = app.state.store.save_call
 
-    def save_then_fail(call_):
-        real(call_)
+    def save_then_fail(call_, *a):
+        real(call_, *a)
         raise sqlite3.OperationalError("disk")
     app.state.store.save_call = save_then_fail
     assert c.post(f"/calls/{call['call_id']}/closed", headers=w(call)).status_code == 503
@@ -403,7 +404,7 @@ def test_the_ended_row_holds_the_reason_and_time(tmp_path, monkeypatch):
     app, c, _ = build(tmp_path, monkeypatch)
     call = new(c, app)
     c.post(f"/calls/{call['call_id']}/end", headers={"X-Keypad-Token": call["keypad_token"]})
-    row = sqlite3.connect(tmp_path / "state.db").execute("SELECT ended_reason, ended_at FROM calls").fetchone()
+    row = statedb.one("SELECT ended_reason, ended_at FROM calls", path=tmp_path / "state.db")
     assert row[0] == "hangup" and row[1] == app.state.calls[call["call_id"]]["ended_at"] > 0
 
 
@@ -439,7 +440,8 @@ def test_only_the_200_most_recent_ended_calls_are_listed_after_a_restart(tmp_pat
         ids.append(call["call_id"])
         app.state.finish(app.state.calls[call["call_id"]], "end", "hangup")
         app.state.calls[call["call_id"]]["ended_at"] = 1000.0 + i  # distinct, increasing
-        app.state.store.save_call(app.state.calls[call["call_id"]])
+        with app.state.lock, app.state.store.tx():
+            app.state.store.save_call(app.state.calls[call["call_id"]], app.state.vers[call["call_id"]])
     app2, _, _ = build(tmp_path, monkeypatch)
     got = {x["id"] for x in app2.state.ctx.fresh_all()}
     assert got == set(ids[1:])

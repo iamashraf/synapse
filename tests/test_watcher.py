@@ -541,11 +541,11 @@ def test_a_failed_token_restore_warns_with_the_call_and_the_error_type_and_no_to
     r.d.fail, r.d.attempts = 99, 0
     real, seen = Store.save_call, []
 
-    def save(self, call):
+    def save(self, call, *a):
         if r.d.attempts >= 3:  # every dispatch attempt failed: this is the restore
             raise sqlite3.OperationalError("secret disk text")
         seen.append(1)
-        return real(self, call)
+        return real(self, call, *a)
     monkeypatch.setattr(Store, "save_call", save)
     r.lister.set(r.cid, agent=False)
     with caplog.at_level(logging.WARNING):

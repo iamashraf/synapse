@@ -40,6 +40,7 @@ def init(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS hitl_interventions_call ON hitl_interventions(call_id, kind)")
     conn.execute("CREATE INDEX IF NOT EXISTS hitl_reviews_state ON hitl_reviews(state, call_id)")
     pgconn.add_rowid(conn, "hitl_reviews")  # newest first by insertion
+    pgconn.add_unique(conn, "hitl_one_open_takeover", "hitl_reviews", "call_id", "kind = 'takeover' AND state IN ('open', 'claimed')")  # open_for's predicate
 
 
 STAFF_CODE = {400: "bad_request", 403: "forbidden", 404: "conflict", 409: "conflict", 422: "bad_request", 429: "rate_limited",

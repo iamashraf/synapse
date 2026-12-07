@@ -109,7 +109,7 @@ def router(ctx: Ctx) -> APIRouter:
         an observer can finish a line after the hang-up."""
         ctx.fresh(call_id)  # 404 for an unknown call
         now = ctx.wall()
-        with ctx.lock:
+        with ctx.lock, ctx.store.tx():  # every line's row, or none
             for i in body.items:
                 ctx.store.conn.execute("INSERT INTO observer_coverage(call_id, observer, turn, status, at) VALUES(?,?,?,?,?) "
                                        "ON CONFLICT(call_id, observer, turn) DO UPDATE SET status=excluded.status, at=excluded.at",
@@ -143,7 +143,7 @@ def router(ctx: Ctx) -> APIRouter:
                 "questions": [{"turn": q.turn, "about": clean(call, q.about)} for q in body.questions], "partial": body.partial,
                 "model": body.model, "input_tokens": body.input_tokens, "output_tokens": body.output_tokens,
                 "cost_usd": round(body.cost_usd, 6)}
-        with ctx.lock:
+        with ctx.lock, ctx.store.tx():  # the "one review per call" check and the write in one transaction
             if ctx.store.conn.execute("SELECT 1 FROM observer_reviews WHERE call_id=? AND status='ok'", (call_id,)).fetchone():
                 return Response(status_code=204)  # one review per call: a done review is never replaced
             ctx.store.conn.execute("INSERT INTO observer_reviews(call_id, status, data, at) VALUES(?,?,?,?) "

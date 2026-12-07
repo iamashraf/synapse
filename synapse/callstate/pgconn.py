@@ -2,21 +2,30 @@
 
 The keys are the ones deploy/compose.callstate-pg.yaml and compose.mtls.yaml set. There is no DSN string: the password is read from
 its file, never from the environment. Every session gets the timeouts as startup options, so no transaction can forget them."""
+import contextlib
 import functools
+import logging
 import os
 import re
+import socket
 import threading
+import time
 from pathlib import Path
 
 import psycopg
 from psycopg import pq
 from psycopg.adapt import Dumper
+from psycopg.types.string import StrDumperUnknown
 
 # The two-integer advisory key space. 1398361665 is ASCII "SYNA"; call-state has its own database, so nothing else shares it.
+log = logging.getLogger("synapse.callstate")
 KEY_CLASS = 1398361665
 K_WRITE = 1  # transaction scope: every write transaction takes it first (the port of SQLite's BEGIN IMMEDIATE)
 K_SINGLETON = 2  # session scope: the one call-state process
 K_MIGRATE = 3  # session scope: startup DDL and seed
+# connections one call-state process opens: W (every statement, under the app lock: lock-design rule 4), the singleton's, and the
+# startup migration's. No pool: P1 serialises every statement, so a second store connection would only wait (rung 0)
+CONNECTIONS = 3
 
 # Server-side limits (lock-design 2.3). lock_timeout and idle_in_transaction_session_timeout equal callstate-postgres.conf's.
 SESSION_LIMITS = {
@@ -44,6 +53,58 @@ def settings(env=os.environ, limits: dict | None = None) -> dict:
     return kw
 
 
+# The client's own bound on one statement. The server's timeouts (above) cannot fire when the server is frozen, and TCP timeouts
+# cannot either when something between still answers (a port-forward proxy; a paused container's kernel ACKs for it). Past this,
+# the socket is cut: the waiting thread gets EOF, the statement fails as a lost connection, and the app lock is released
+DEADLINE_S = 15.0  # statement_timeout 10 s plus a margin, so the server's answer comes first whenever it can answer
+
+
+def _sever(conn) -> None:
+    """Shut the connection's socket down from another thread. Not close(): libpq is in use on the waiting thread."""
+    try:
+        s = socket.socket(fileno=os.dup(conn.pgconn.socket))
+        try:
+            s.shutdown(socket.SHUT_RDWR)
+        finally:
+            s.close()
+        log.error("a statement passed its %ss client deadline: its connection was cut", DEADLINE_S)
+    except (OSError, psycopg.Error):  # already closed: nothing left to cut
+        pass
+
+
+class _Watchdog:
+    """One thread for every guarded statement of the process."""
+    def __init__(self):
+        self._mu, self._due, self._thread = threading.Lock(), {}, None
+
+    @contextlib.contextmanager
+    def guard(self, conn, seconds: float):
+        key = object()
+        with self._mu:
+            self._due[key] = (conn, time.monotonic() + seconds)
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._run, name="pg-deadline", daemon=True)
+                self._thread.start()
+        try:
+            yield
+        finally:
+            with self._mu:
+                self._due.pop(key, None)
+
+    def _run(self) -> None:
+        while True:
+            time.sleep(0.25)
+            now = time.monotonic()
+            with self._mu:
+                late = [k for k, (_, due) in self._due.items() if due <= now]
+                conns = [self._due.pop(k)[0] for k in late]
+            for conn in conns:
+                _sever(conn)
+
+
+watchdog = _Watchdog()
+
+
 class _BoolAsInt(Dumper):
     """SQLite stores a Python bool as 0 or 1, and every flag column here is an integer: keep that, not a Postgres boolean."""
     oid = psycopg.adapters.types["int8"].oid
@@ -52,10 +113,18 @@ class _BoolAsInt(Dumper):
         return b"1" if obj else b"0"
 
 
+class _NulSafeStr(StrDumperUnknown):
+    """Postgres text cannot hold NUL, which SQLite stored: caller text with one must not fail the write (a 503), so NUL is stored
+    as U+FFFD. The one place the two backends store different text."""
+    def dump(self, obj):
+        return super().dump(obj.replace("\x00", "\ufffd") if "\x00" in obj else obj)
+
+
 def connect(env=os.environ, limits: dict | None = None):
     """A new autocommit connection: with autocommit off a bare read opens a transaction and the next BEGIN becomes a savepoint."""
     conn = psycopg.connect(autocommit=True, **settings(env, {**search_path(env), **(limits or {})}))
     conn.adapters.register_dumper(bool, _BoolAsInt)
+    conn.adapters.register_dumper(str, _NulSafeStr)
     return conn
 
 
@@ -130,9 +199,12 @@ class PgConn:
     BEGIN (IMMEDIATE or not) is the port of SQLite's write lock: BEGIN, then K_WRITE as the transaction's first statement. The
     only retry anywhere is reconnecting before a BEGIN or a bare statement, when no transaction is open and no handler code ran."""
     dialect = "postgres"
+    bare_writes = 0  # rule 3: INSERT, UPDATE or DELETE that ran outside a transaction, in this process
 
-    def __init__(self, connect, lock):
-        self._connect, self._lock, self._owner, self._conn = connect, lock, None, None
+    def __init__(self, connect, lock, strict: bool = False):
+        """`strict`: a write outside a transaction raises (tests) instead of only being logged and counted."""
+        self._connect, self._lock, self._owner, self._conn, self._strict = connect, lock, None, None, strict
+        self._deadline = DEADLINE_S  # raised for one transaction by SET LOCAL statement_timeout (the purge)
 
     @property
     def in_transaction(self) -> bool:
@@ -153,7 +225,7 @@ class PgConn:
             self._lock.acquire()
             self._owner = threading.get_ident()
         elif mine and not intx:  # COMMIT, ROLLBACK, a killed session or a lost socket: the transaction is over either way
-            self._owner = None
+            self._owner, self._deadline = None, DEADLINE_S
             self._lock.release()
 
     def _begin(self, mine: bool) -> _Rows:
@@ -162,7 +234,8 @@ class PgConn:
         for attempt in (0, 1):
             conn = self._live(False)
             try:
-                conn.execute(f"BEGIN; SELECT pg_advisory_xact_lock({KEY_CLASS}, {K_WRITE})")
+                with watchdog.guard(conn, self._deadline):
+                    conn.execute(f"BEGIN; SELECT pg_advisory_xact_lock({KEY_CLASS}, {K_WRITE})")
                 break
             except psycopg.OperationalError:
                 if conn.closed and attempt == 0:  # a socket that died while idle: one fresh connection, nothing has run yet
@@ -182,22 +255,34 @@ class PgConn:
                     return self._begin(mine)
                 conn = self._live(mine)
                 try:
-                    rows = _Rows(conn.execute(translate(sql), tuple(params)))
+                    with watchdog.guard(conn, self._deadline):
+                        rows = _Rows(conn.execute(translate(sql), tuple(params)))
+                    if m := re.match(r"\s*SET LOCAL statement_timeout\s*=\s*'(\d+)s'", sql, re.I):
+                        self._deadline = int(m.group(1)) + DEADLINE_S - 10  # the same margin over the raised server bound
                 except psycopg.Error as e:
                     if word == "COMMIT" and conn.closed:
                         raise CommitUnknown(str(e)) from e
                     raise
                 if word == "COMMIT" and rows.statusmessage == "ROLLBACK":  # Postgres answers COMMIT of a failed transaction this way
                     raise psycopg.errors.InFailedSqlTransaction("COMMIT rolled back: an earlier statement failed")
+                if not mine and (rows.statusmessage or "").split(" ")[0] in ("INSERT", "UPDATE", "DELETE", "MERGE"):
+                    self._bare_write(rows.statusmessage)
                 return rows
             finally:
                 self._settle(mine)
+
+    def _bare_write(self, tag: str) -> None:
+        PgConn.bare_writes += 1
+        log.error("a write ran outside a transaction (%s): every write belongs in store.tx()", tag)
+        if self._strict:
+            raise psycopg.ProgrammingError(f"write outside a transaction: {tag}")
 
     def executemany(self, sql: str, seq) -> None:
         with self._lock:
             mine = self._owner == threading.get_ident()
             try:
-                with self._live(mine).cursor() as cur:
+                conn = self._live(mine)
+                with conn.cursor() as cur, watchdog.guard(conn, self._deadline):
                     cur.executemany(translate(sql), [tuple(p) for p in seq])
             finally:
                 self._settle(mine)
@@ -227,7 +312,96 @@ def tables(conn) -> set[str]:
     return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
 
+def add_check(conn, table: str, name: str, expr: str) -> None:
+    """A named CHECK constraint, once (Postgres has no ADD CONSTRAINT IF NOT EXISTS). SQLite: none (it cannot add one to a table)."""
+    if dialect(conn) == "postgres" and not conn.execute("SELECT 1 FROM pg_constraint WHERE conname = ? AND conrelid = to_regclass(?)",
+                                                        (name, table)).fetchone():
+        conn.execute(f"ALTER TABLE {table} ADD CONSTRAINT {name} CHECK ({expr})")
+
+
+def add_unique(conn, name: str, table: str, cols: str, where: str = "") -> None:
+    """A unique index the database enforces even if a lock rule is broken (Postgres; SQLite keeps relying on its file lock).
+    Existing duplicates make it fail, and with it the start: they need an operator, not a silent skip."""
+    if dialect(conn) == "postgres":
+        conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {name} ON {table}({cols})" + (f" WHERE {where}" if where else ""))
+
+
 def add_rowid(conn, table: str) -> None:
     """Postgres has no rowid: an identity column of that name keeps insertion order for the queries that sort by it (SQLite: none)."""
     if dialect(conn) == "postgres":
         conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS rowid BIGINT GENERATED BY DEFAULT AS IDENTITY UNIQUE")
+
+
+@contextlib.contextmanager
+def migrating(connect=connect, wait_s: int = 60):
+    """K_MIGRATE for the length of the block, on its own autocommit connection: startup DDL and seed run once across processes.
+    The block's statements still run in K_WRITE transactions on W; this lock only orders whole startups. Session-scoped, so a
+    crash frees it with the socket."""
+    admin = connect(limits={"lock_timeout": f"{wait_s}s"})
+    try:
+        with watchdog.guard(admin, wait_s + DEADLINE_S):
+            admin.execute("SELECT pg_advisory_lock(%s, %s)", (KEY_CLASS, K_MIGRATE))
+        yield
+        admin.execute("SELECT pg_advisory_unlock(%s, %s)", (KEY_CLASS, K_MIGRATE))
+    finally:
+        admin.close()
+
+
+class SecondProcess(RuntimeError):
+    """Another call-state process holds K_SINGLETON on this database."""
+
+
+class Singleton:
+    """K_SINGLETON on a dedicated connection, held for the process's life. `alive()` is readiness: False while the connection is
+    down; it reconnects and takes the lock again, and raises SecondProcess when another process took it meanwhile."""
+    def __init__(self, connect=connect):
+        self._connect, self._mu, self._conn = connect, threading.Lock(), None
+        self._take()
+
+    def _take(self) -> None:
+        conn = self._connect()
+        # a schema (CALLSTATE_PG_SCHEMA: a test, a staging copy) is its own call-state: its singleton is keyed by name, in the
+        # one-argument key space, which never meets the two-integer keys
+        schema = search_path().get("search_path")
+        sql, args = ("SELECT pg_try_advisory_lock(hashtext(%s))", ("callstate-singleton:" + schema,)) if schema else \
+            ("SELECT pg_try_advisory_lock(%s, %s)", (KEY_CLASS, K_SINGLETON))
+        with watchdog.guard(conn, DEADLINE_S):
+            took = conn.execute(sql, args).fetchone()[0]
+        if not took:
+            conn.close()
+            raise SecondProcess("another call-state process holds this database (advisory lock K_SINGLETON)")
+        self._conn = conn
+
+    @property
+    def backend_pid(self) -> int | None:
+        return None if self._conn is None or self._conn.closed else self._conn.info.backend_pid
+
+    def alive(self) -> bool:
+        with self._mu:
+            try:
+                if self._conn is None or self._conn.closed:
+                    self._take()
+                with watchdog.guard(self._conn, DEADLINE_S):
+                    self._conn.execute("SELECT 1")
+                return True
+            except psycopg.Error:
+                if self._conn is not None:
+                    self._conn.close()
+                self._conn = None
+                return False
+
+    def close(self) -> None:
+        with self._mu:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
+
+
+def tool_conn(db_path: str, env=os.environ):
+    """The connection the operator tools that write the store from outside call-state use (add-customer, seed-callers,
+    remove-customer, the reseed's consent grant). Its BEGIN IMMEDIATE is call-state's own write lock on either backend: SQLite's
+    file lock (10 s wait), or K_WRITE with the session limits call-state runs with. A tool must not hold it across slow work."""
+    if env.get("STORE_BACKEND", "sqlite") == "postgres":
+        return PgConn(lambda: connect(env), threading.RLock())
+    import sqlite3
+    return sqlite3.connect(db_path, timeout=10, isolation_level=None)

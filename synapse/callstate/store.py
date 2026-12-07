@@ -4,7 +4,9 @@
 Tokens are stored as SHA-256 hashes only. A pending freeze keeps its card but never its confirmation, so a restart asks
 the caller again (fails closed). The call dict's plain tokens, handles and clock readings are not stored: handles are
 rebuilt from the customer's cards, the clock restarts."""
+import contextlib
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -20,6 +22,7 @@ from synapse.callmemory import CallMemory
 from synapse.callstate import observer_routes, pgconn
 from synapse.callstate.transcript import MAX_TEXT, mask
 
+log = logging.getLogger("synapse.callstate")
 MAX_INBOUND = 500  # chat_inbound rows per call
 DB_ERRORS = (sqlite3.Error, psycopg.Error)  # what a route maps to 503 "state unavailable", on either backend
 BACKENDS = ("sqlite", "postgres")
@@ -58,7 +61,7 @@ END_REASONS = {
     "expired": "system",        # call-state's own end: never joined, over its length, idle chat, no agent
 }
 WORKER_END_REASONS = frozenset({"caller_left", "closed"} | {r for r, who in END_REASONS.items() if who == "agent"})
-_UPDATE_ALL = ", ".join(f"{c}=excluded.{c}" for c in COLUMNS.split(", ")[1:])
+_SET_ALL = ", ".join(f"{c}=?" for c in COLUMNS.split(", ")[1:])
 EVENT_KEYS = {"call_id", "trace_id", "at", "kind", "data"}
 # an event row may name one data key: older rows of the same call and kind with that value go. Compared as text on both sides:
 # SQLite's json_extract keeps the JSON type, the Postgres one (PG_FUNCTIONS) returns text
@@ -71,13 +74,30 @@ ADDED_CALL_COLUMNS = (("caller_sid", "TEXT"), ("flow", "TEXT"), ("transcript", "
                       ("caller_joined", "INT DEFAULT 0"), ("voice_attempts", "INT DEFAULT 0"), ("trace_span", "TEXT"),
                       ("channel", "TEXT NOT NULL DEFAULT 'voice'"), ("chat_consumed", "INT NOT NULL DEFAULT 0"), ("connector_calls", "INT NOT NULL DEFAULT 0"),
                       ("guard_locked", "INT NOT NULL DEFAULT 0"), ("last_message_at", "REAL"), ("keypad_misses", "INT NOT NULL DEFAULT 0"),
-                      ("summary_off", "INT NOT NULL DEFAULT 0"))
+                      ("summary_off", "INT NOT NULL DEFAULT 0"),
+                      ("ver", "INT NOT NULL DEFAULT 0"))  # transactions that wrote the row: the stale-cache tripwire (claim)
 # SQLite's two JSON functions the queries use, for '$.key' paths only. json_extract returns text here (SQLite keeps the JSON type)
 PG_FUNCTIONS = (
     "CREATE OR REPLACE FUNCTION json_extract(doc text, path text) RETURNS text LANGUAGE sql IMMUTABLE "
-    "AS $$ SELECT (doc::jsonb) #>> string_to_array(substr(path, 3), '.') $$",
-    "CREATE OR REPLACE FUNCTION json_valid(doc text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT pg_input_is_valid(doc, 'jsonb') $$")
+    "AS $$ SELECT (replace(doc, '\\u0000', '\\ufffd')::jsonb) #>> string_to_array(substr(path, 3), '.') $$",  # jsonb refuses \u0000
+    "CREATE OR REPLACE FUNCTION json_valid(doc text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT pg_input_is_valid(replace(doc, '\\u0000', '\\ufffd'), 'jsonb') $$")
 _open: "weakref.WeakSet[Store]" = weakref.WeakSet()  # every store this process opened: tests close them (close_all)
+
+
+_holders: dict[tuple, "weakref.ref[Store]"] = {}  # database -> the store in this process that holds K_SINGLETON
+
+
+def _take_singleton(store: "Store") -> "pgconn.Singleton":
+    """A second Store on the same database in this process (a restart in a test) takes over: the first is closed. Another
+    process holding the database is refused (pgconn.SecondProcess)."""
+    kw = pgconn.settings()
+    key = (kw["host"], kw["port"], kw["dbname"], os.environ.get("CALLSTATE_PG_SCHEMA", ""))
+    if (old := _holders.get(key)) is not None and (old := old()) is not None and old is not store:
+        log.warning("a second store in this process opened the same database: the first one is closed")
+        old.close()
+    single = pgconn.Singleton()
+    _holders[key] = weakref.ref(store)
+    return single
 
 
 def close_all() -> None:
@@ -157,21 +177,29 @@ class LockedConn:
                     self._lock.release()
 
 
+class StaleCall(Exception):
+    """The call's row does not hold the version the cache expects: another writer, or a commit whose reply was lost. Nothing ran."""
+
+
 class Store:
+    lock_factory = staticmethod(threading.RLock)  # the app's one lock; a test swaps in a timed one (tests/test_callstate_holds.py)
+
     def __init__(self, path: str, backend: str | None = None):
         """`path` is the SQLite file; on Postgres (backend or STORE_BACKEND) the CALLSTATE_PG_* keys name the database instead."""
         self.backend = backend or os.environ.get("STORE_BACKEND", "sqlite")
         if self.backend not in BACKENDS:
             raise ValueError("STORE_BACKEND must be one of " + ", ".join(BACKENDS))
         self.secrets_of = lambda call_id: ()  # create_app swaps in the call's live tokens (only the hashes are stored)
-        self._tx = threading.RLock()  # the one lock over the one connection; create_app uses it as the app's lock
+        self._tx = self.lock_factory()  # the one lock over the one connection; create_app uses it as the app's lock
         self._waiters: dict[str, set] = {}  # call id -> {(loop, asyncio.Event)} of long-polls waiting for a message
         self._wlock = threading.Lock()
         self._ev_waiters: dict[str | None, set] = {}  # call id (None: any call) -> {(loop, asyncio.Event)} waiting for an event row
         _open.add(self)
+        self._singleton = None
         if self.backend == "postgres":
-            self.conn = pgconn.PgConn(pgconn.connect, self._tx)
-            with self.tx():  # K_WRITE: a second starter waits, then finds every table
+            self.conn = pgconn.PgConn(pgconn.connect, self._tx, strict=os.environ.get("CALLSTATE_STRICT_TX") == "1")
+            self._singleton = _take_singleton(self)  # before any DDL: a second process stops here (SecondProcess)
+            with self.migrating(), self.tx():  # K_MIGRATE orders whole startups; K_WRITE makes this one atomic
                 for ddl in (*PG_FUNCTIONS, CALLS, *(f"ALTER TABLE calls ADD COLUMN {c} {d}" for c, d in ADDED_CALL_COLUMNS)):
                     self.conn.execute(ddl)
                 self._tables()
@@ -207,6 +235,16 @@ class Store:
     def close(self) -> None:
         _open.discard(self)
         self.conn.close()
+        if self._singleton is not None:
+            self._singleton.close()
+
+    def migrating(self):
+        """Startup DDL and seed: K_MIGRATE on Postgres (one startup at a time across processes). SQLite: each step's BEGIN IMMEDIATE."""
+        return pgconn.migrating() if self.backend == "postgres" else contextlib.nullcontext()
+
+    def ready(self) -> bool:
+        """Readiness: on Postgres the singleton connection is up and still holds K_SINGLETON (it reconnects and re-takes it)."""
+        return self._singleton.alive() if self._singleton is not None else True
 
     @contextmanager
     def tx(self):
@@ -221,7 +259,34 @@ class Store:
                 raise
             self.conn.execute("COMMIT")
 
-    def save_call(self, call: dict) -> None:
+    def save_call(self, call: dict, ver: int | None = None) -> None:
+        """The whole row. With `ver`: only over the version this transaction claimed (StaleCall otherwise), as every change does.
+        Without: written whole, inserted at version 0 or replacing the row's columns (a new call; a test or tool writing a row)."""
+        vals = self._values(call)
+        if ver is None:
+            self.conn.execute(f"INSERT INTO calls({COLUMNS}) VALUES({','.join('?' * len(vals))}) "
+                              f"ON CONFLICT(id) DO UPDATE SET {', '.join(f'{c}=excluded.{c}' for c in COLUMNS.split(', ')[1:])}", vals)
+            return
+        if self.conn.execute(f"UPDATE calls SET {_SET_ALL} WHERE id=? AND ver=?", (*vals[1:], vals[0], ver)).rowcount != 1:
+            raise StaleCall(call["id"])
+
+    def claim(self, call_id: str, ver: int) -> int:
+        """The first statement of a call's change: locks its row, counts this transaction on it and checks the cache's version.
+        The new version, or StaleCall (another writer, or a lost commit reply) before any handler code runs."""
+        row = self.conn.execute("UPDATE calls SET ver=ver+1 WHERE id=? RETURNING ver", (call_id,)).fetchone()
+        if row is None or row[0] != ver + 1:
+            raise StaleCall(call_id)
+        return row[0]
+
+    def vers(self) -> dict[str, int]:
+        """The version of every live call: the cache's side of the claim check (load_calls' rows)."""
+        return dict(self.conn.execute("SELECT id, ver FROM calls WHERE state != 'ended'").fetchall())
+
+    def ver_of(self, call_id: str) -> int | None:
+        row = self.conn.execute("SELECT ver FROM calls WHERE id=?", (call_id,)).fetchone()
+        return None if row is None else row[0]
+
+    def _values(self, call: dict) -> tuple:
         pending = call.get("pending")
         if pending:
             pending = {**pending, "confirmed_at": None}  # card_id and action; ruling 2: a confirmation is not durable
@@ -229,16 +294,14 @@ class Store:
         reason = call.get("ended_reason")
         if reason is not None and reason not in END_REASONS:
             raise ValueError("ended_reason must be one of " + ", ".join(END_REASONS))
-        self.conn.execute(
-            f"INSERT INTO calls({COLUMNS}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET {_UPDATE_ALL}",
-            (call["id"], call["room"], call["state"], call["customer_id"], call["keypad_hash"], call["worker_hash"],
+        return (call["id"], call["room"], call["state"], call["customer_id"], call["keypad_hash"], call["worker_hash"],
              call["record"].model_dump_json(), None if ended or not pending else json.dumps(pending),
              None if ended else call["pending_handoff"], call["dispatches"], int(call["agent_seen"]),
              int(call["caller_seen"]), call["created_at"], call.get("caller_sid"), json.dumps(call.get("flow")),
              json.dumps(call.get("transcript") or []), call.get("trace_id"), reason, call.get("ended_at"),
              call.get("client"), int(call.get("caller_joined", False)), call.get("voice_attempts", 0), call.get("trace_span"),
              call.get("channel", "voice"), call.get("chat_consumed", 0), call.get("connector_calls", 0), int(bool(call.get("guard_locked"))) + int(bool(call.get("guard_escalated"))), call.get("last_message_at"), call.get("keypad_misses", 0),
-             int(bool(call.get("summary_off")))))
+             int(bool(call.get("summary_off"))))
 
     def add_events(self, rows: list[dict]) -> list[int]:
         """Append events and trim to the newest EVENT_CAP; the new rows' seqs. Joins an open tx, else runs in its own."""
@@ -298,7 +361,7 @@ class Store:
     def latest_interventions(self) -> list[tuple[str, str, str, str]]:
         """(call_id, name, value, at) of the newest intervention event per call and name (coach, flag)."""
         return self.conn.execute("SELECT call_id, json_extract(data, '$.name'), json_extract(data, '$.value'), at FROM call_events "
-                                 "WHERE kind='call.intervention'").fetchall()
+                                 "WHERE kind='call.intervention' ORDER BY seq").fetchall()
 
     def last_seq(self) -> int:
         return self.conn.execute("SELECT COALESCE(MAX(seq), 0) FROM call_events").fetchone()[0]

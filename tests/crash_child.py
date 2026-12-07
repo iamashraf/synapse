@@ -1,6 +1,6 @@
 """A call-state process that dies on purpose, for tests/test_callstate_store.py. Not a test.
 
-usage: crash_child.py DB STOP    STOP is one of request, confirm, mid_tx, post_commit
+usage: crash_child.py DB STOP    STOP is one of request, confirm, after_claim, mid_tx, post_commit
 It runs a lost-card call up to the freeze, then kills itself (exit 9, no cleanup, as SIGKILL would) at STOP."""
 import json
 import os
@@ -42,9 +42,12 @@ if stop == "request":
 c.post(f"/calls/{cid}/action/confirm_freeze", json={"card": "card-1"}, headers=w)
 if stop == "confirm":
     die()
-if stop == "mid_tx":  # the bank row and the call row are written, the commit is not
+if stop == "after_claim":  # the write lock is held and the row claimed, nothing else written
+    real_claim = Store.claim
+    Store.claim = lambda self, *a: (real_claim(self, *a), print("dying after the claim", flush=True), die())
+elif stop == "mid_tx":  # the bank row and the call row are written, the commit is not
     real_save = Store.save_call
-    Store.save_call = lambda self, call: (real_save(self, call), print("dying mid-transaction", flush=True), die())
+    Store.save_call = lambda self, call, *a: (real_save(self, call, *a), print("dying mid-transaction", flush=True), die())
 else:  # committed, the answer never sent
     real_tx = Store.tx
 

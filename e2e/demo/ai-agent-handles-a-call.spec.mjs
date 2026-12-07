@@ -4,6 +4,7 @@
 // document answer, a refused injection. An observer then reads each of these off the record. A second chat recalls the first; erasing the
 // customer removes what was remembered. Live only. Refuses without DEMO_CONFIRM=1.
 // DEMO_STOP_BEFORE_YES=1 rehearses up to the review pause: no approval, order, freeze or memory preference.
+// DEMO_SKIP_FORGET=1 leaves out seat 5 (the erase) and shows the closing card on observer2: the customer is not erased.
 // Seats, each one page load in this order: customer (all of call 1), observer (call 1's record), customer2 (the second chat), observer2
 // (call 2's memory count), privacy (superuser: erase).
 // Writes $DEMO_OUT/graph-demo-calls.json ({call1, call2}) so explain-and-operate explains the same call without new spend.
@@ -332,6 +333,8 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
       await ob2.close();
     });
 
+    const close = (pg, n) => card(pg, { title: 'The agent acts, the record shows it', subtitle: 'Next: people in the loop', tag: 'Demo data' }, { n, say: 'close', keep: true });
+    if (process.env.DEMO_SKIP_FORGET === '1') { await close(ob2.s, ob2.n); return; } // a take that must not erase the persona: no seat 5
     // ---- seat 5: forget
     const pv = await kase.open('privacy', { initScript: COVER + MASK_IDS }); // the "Customer <id> is erased" banner is masked
     const q = pv.page;
@@ -356,7 +359,7 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
       const done = q.getByText(/is erased\./);
       await expect(done, 'the erase result is on screen').toBeVisible({ timeout: 30000 });
       await np.point('forgotten', done, { hold: 2000 });
-      await card(q, { title: 'The agent acts, the record shows it', subtitle: 'Next: people in the loop', tag: 'Demo data' }, { n: np, say: 'close', keep: true });
+      await close(q, np);
     });
   } finally {
     writeCueLog(kase.dir, log);

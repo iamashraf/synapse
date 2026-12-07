@@ -282,8 +282,8 @@ test(`${ID} agents, tools and typed state: compile, prompt versions, publish, po
       const dialog = page.getByRole('dialog');
       await n.point('why-prompt', dialog.getByRole('region', { name: 'Prompt in use' }), { hold: 2500 });
       await n.point('why-steps', dialog.getByRole('region', { name: 'Flow steps' }), { hold: 2500 }); // B2b
+      await n.point('cost', dialog.getByTestId('explain-cost'), { hold: 2000 }); // the cost is in the dialog's "For the whole call"
       await dialog.getByRole('button', { name: 'Close' }).click();
-      await n.point('cost', page.getByTestId('explain-cost'), { hold: 2000 });
     });
 
     await card(page, { title: 'Built, tested, explained', subtitle: 'Next: run it with a caller', tag: 'Demo data' }, { n, say: 'close', keep: true });

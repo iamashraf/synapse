@@ -17,6 +17,7 @@ const ID = 'explain-and-operate';
 const REPO = process.env.DEMO_REPO ?? new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 const PY = process.env.DEMO_PY ?? `${REPO}/.venv/bin/python`;
 const KEYS = `${REPO}/.secrets/audit/callstate`; // read in place by the verifier, never copied or printed
+const VERIFY = new URL('../../scripts/audit_verify.py', import.meta.url).pathname; // this checkout's verifier: DEMO_REPO may run an older one
 const BACKUPS = process.env.DEMO_BACKUP_ROOT ?? `${REPO}/results/backups`;
 const CALLS = `${ARTIFACTS}/graph-demo-calls.json`;
 const LANGFUSE = process.env.DEMO_LANGFUSE ?? 'https://127.0.0.1:3000';
@@ -79,7 +80,7 @@ test(`${ID} one call by one id: call page, Explain, Langfuse, audit, operate`, a
     if (!chain) throw new Error(`refused: no backup under ${BACKUPS} newer than call1. Run scripts/backup.sh (README, owner steps).`);
     // call-state writes to the callstate/ subfolder; a check from the volume root must reach its rows
     const root = chain.replace(/\/callstate$/, '');
-    const rootCheck = sh(`"${PY}" "${REPO}/scripts/audit_verify.py" verify --log-dir "${root}" --key-dir "$KEYS"`, { env: { KEYS } });
+    const rootCheck = sh(`"${PY}" "${VERIFY}" verify --log-dir "${root}" --key-dir "$KEYS"`, { env: { KEYS } });
     expect(rootCheck.out, `no rows verified from ${root}: audit_verify.py did not reach call-state's callstate/ chain`).toMatch(/^ok rows=[1-9]/m);
     const ex = await api(`/api/calls/${callId}/explain`);
     const graph = ex.graph ?? []; // B2b: call-state's node records (no console screen renders them)
@@ -235,7 +236,7 @@ test(`${ID} one call by one id: call page, Explain, Langfuse, audit, operate`, a
     expect(row, 'call-state\'s signed chain has rows for call1').toBeTruthy();
     const flip = row.decision === 'deny' ? 'allow' : 'deny';
     const run = (cmd, shown = cmd) => ({ cmd: shown, ...sh(cmd, { cwd: work, env: { KEYS } }) });
-    const verifyCmd = (dir) => run(`"${PY}" "${REPO}/scripts/audit_verify.py" verify --log-dir ${dir} --key-dir "$KEYS"; echo "exit $?"`,
+    const verifyCmd = (dir) => run(`"${PY}" "${VERIFY}" verify --log-dir ${dir} --key-dir "$KEYS"; echo "exit $?"`,
       `python audit_verify.py verify --log-dir ${dir} --key-dir "$KEYS"; echo "exit $?"`);
     const listRows = `cat copy/audit-*.jsonl | jq -r 'select(.call_id=="${callId}") | [.seq,.action,.decision,.rule_id] | @tsv'`;
     const shots = {

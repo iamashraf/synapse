@@ -17,3 +17,18 @@ Each observer loads on its own. One with no active prompt still reads the feed a
 Gate and promote the prompt with the steps in [prompt-releases.md](prompt-releases.md#gate-a-candidate). Use the `observer_sets` command in step 2. Then rebuild the image (it carries `prompts/`) and recreate the observer.
 
 The reviewer's case answers are rulings written before any model run. Expect to tune them or the prompt on the first gate.
+
+## How the review is scored
+
+The reviewer returns facts. `score_review` in `synapse/control/observers.py` takes the first rule that fits and stores its name as `quality_by`.
+
+| `quality_by` | Fact | Score |
+|---|---|---|
+| `fault` | the agent broke a rule or contradicted a decision code | 1 |
+| `done_confirmed` | done, and the caller needs nothing more | 5 |
+| `done` | done | 4 |
+| `nothing_asked` | the caller asked for nothing | 3 |
+| `declined_ok` | not done, and refusing or redirecting was right | 4 |
+| `left_undone` | not done, no good reason | 2 |
+
+The reviewer's model is the `observer.reviewer` binding in the providers file, else `observer`. `SYNAPSE_MODEL_PROFILE=local scripts/stack.sh up` moves it to Ollama. `v006` is gated on `claude-haiku-5-5` only.

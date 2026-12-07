@@ -14,7 +14,7 @@ from synapse.workers.base import SynapseAgent, resolve
 from synapse.workers.closing import end
 from synapse.workers.common import guard_kind, guard_rules, guard_turn, record_dropped
 from synapse.workers.common import guard_kind, screen
-from synapse.workers.human import start_fault_handoff
+from synapse.workers.human import queued_now, speak_answer, start_fault_handoff
 from synapse.workers.flow_engine import PositionView
 
 log = logging.getLogger(__name__)
@@ -93,6 +93,8 @@ class StepRealiser:
             self.spawn(self._collect(view, session))
         elif view.type == "end":
             await self._end(view, session)
+        elif view.type == "escalate":
+            self.spawn(self._escalate(view, session))
         # confirm and review are realised by request_freeze (ConfirmedAction, ReviewHold); action by call-state.
 
     async def started(self, session) -> None:
@@ -138,6 +140,23 @@ class StepRealiser:
 
     async def _end(self, view: PositionView, session) -> None:
         end(session, "flow_end", LINES.get(view.line))
+
+    async def _escalate(self, view: PositionView, session) -> None:
+        """An escalate step reached by any move but handoff_human (a `when` route, an error edge): nobody has queued the
+        caller yet, so code does and says call-state's lines. handoff_human comes after /escalate, which queued already.
+        Nobody can come, or call-state is down: the fault handoff, never an end."""
+        deps = session.userdata
+        if view.effects_done or (view.path and view.path[-1][1] == "handoff_human") or getattr(deps, "mode", "active") != "active":
+            return
+        try:
+            answer = await deps.client.escalate("flow_step", "flow", None)
+        except Exception as e:
+            log.warning("call %s: escalate step not queued: %s", self.client.call_id, type(e).__name__)
+            answer = await queued_now(deps)
+        if answer is None or speak_answer(deps, session, answer, only=True):
+            start_fault_handoff(deps, session)
+            return
+        await self.entered(view.step)
 
     async def _speak(self, session, line_id: str, *, repeat: bool = False) -> None:
         """Say a fixed line and wait for the speech. `repeat`: say it once more if the caller cut it off."""

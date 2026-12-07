@@ -71,6 +71,19 @@ def held_by_person(r) -> bool:
     return isinstance(r, dict) and r.get("refused") == "person on call"
 
 
+async def not_confirmed(context, over: str, line: str) -> None:
+    """A confirmation ended without a yes: call-state hears it first, then the caller hears `line`, unless that move took
+    the call to an escalate step, whose realiser tells the caller a person is coming."""
+    client, engine = context.userdata.client, context.userdata.engine
+    if engine is None:
+        await confirm_over_without_engine(client, over)
+    else:
+        await engine.confirm_over(over)
+        if engine.view is not None and engine.view.type == "escalate":
+            return
+    context.session.say(line)
+
+
 async def _release_confirm(client, engine) -> None:
     """A timed-out request may still have moved call-state to its confirm step: tell it the confirmation failed."""
     if engine is not None:
@@ -210,7 +223,8 @@ class LostCard(AccountTools, SynapseAgent):
                 over = "no" if outcome.decided else "unclear"
                 if getattr(context.userdata, "mode", "active") == "passive":
                     raise StopResponse()
-                context.session.say(context.userdata.lines.FREEZE_NOT_CONFIRMED)
+                ended, over = over, None
+                await not_confirmed(context, ended, context.userdata.lines.FREEZE_NOT_CONFIRMED)
                 raise StopResponse()
             if "late" in outcome.result:
                 context.session.say({"frozen": context.userdata.lines.FREEZE_DONE_LATE, "active": context.userdata.lines.FREEZE_FAILED}
@@ -304,7 +318,8 @@ class LostCard(AccountTools, SynapseAgent):
                 over = "no" if outcome.decided else "unclear"
                 if getattr(context.userdata, "mode", "active") == "passive":
                     raise StopResponse()
-                context.session.say(lines.action_not_confirmed())
+                ended, over = over, None
+                await not_confirmed(context, ended, lines.action_not_confirmed())
                 raise StopResponse()
             if held_by_person(outcome.result):
                 raise StopResponse()
@@ -446,11 +461,12 @@ class LostCard(AccountTools, SynapseAgent):
                 over = "no" if outcome.decided else "unclear"
                 if getattr(context.userdata, "mode", "active") == "passive":
                     raise StopResponse()
-                context.session.say(lines.action_not_confirmed())
+                ended, over = over, None
+                await not_confirmed(context, ended, lines.action_not_confirmed())
                 raise StopResponse()
             if held_by_person(outcome.result):
                 raise StopResponse()
-            late = outcome.result.get("late", "ran")
+            late =outcome.result.get("late", "ran")
             if late is None:
                 context.session.say(lines.order_unknown())
                 raise StopResponse()

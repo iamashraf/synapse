@@ -374,3 +374,128 @@ def test_say_and_collect_transitions_log_call_id_flow_step_event(caplog):
     spans = [s for s in exporter.get_finished_spans() if s.attributes["synapse.flow.via"] == "deliver"]
     assert [(s.attributes["synapse.flow.step"], s.attributes["synapse.flow.event"]) for s in spans] == [("pick", "ok"), ("done", "choice_freeze")]
     assert all(s.attributes["langfuse.session.id"] == CALL and s.attributes["synapse.flow"] == "say_flow@v001" for s in spans)
+
+
+# --- an escalate step reached by a route that is not handoff_human (a `when` route, an error edge)
+
+PERSON = """
+schema: 1
+flow: say_flow
+start: pick
+steps:
+  pick:
+    type: collect
+    slot: choice
+    prompt_line: KEYPAD_ENTRY
+    tries: 1
+    timeout_s: 30
+    options:
+      freeze: [freeze my card, block my card]
+      other: [something else]
+    on: {choice_freeze: done, choice_other: done, unclear: person, timeout: done}
+  person: {type: escalate, queue: general}
+  done: {type: end}
+"""
+
+
+class PathClient(FakeClient):
+    """FakeClient whose view carries the moves, as call-state's does."""
+    def __init__(self, doc):
+        super().__init__(doc)
+        self.path = []
+
+    def _view(self):
+        return super()._view() | {"path": list(self.path)}
+
+    async def flow_event(self, event, from_step, seq):
+        await super().flow_event(event, from_step, seq)
+        self.path.append({"step": self.step, "event": event})
+        return self._view()
+
+
+class Queue:
+    """call-state's escalate route: `answer` is what it returns, or an exception it raises."""
+    def __init__(self, answer):
+        self.answer, self.raised = answer, []
+
+    async def escalate(self, trigger, reason, attachment=None):
+        self.raised.append((trigger, reason, attachment))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+    async def directives(self, after, wait):
+        return {"directives": [], "mode": "active"}
+
+
+QUEUED = {"eid": "e1", "mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}
+
+
+def person_rig(answer):
+    doc = loader.load_text(PERSON, fmt="yaml")
+    assert validate(doc).ok, validate(doc).issues
+    r = Rig(doc)
+    r.client = PathClient(doc)
+    r.engine = DirectEngine(r.client, r.session)
+    r.session.userdata.client = Queue(answer)
+    return r
+
+
+def test_an_escalate_step_reached_by_a_route_queues_the_caller_and_says_so():
+    """Two unclear answers route to the person step: code queues the caller (flow_step) and says call-state's queued line."""
+    async def go():
+        r = person_rig(QUEUED)
+        await r.start()
+        await r.hear("hmm what")
+        assert r.engine.view.step == "person" and r.session.userdata.client.raised == [("flow_step", "flow", None)]
+        assert r.session.said[-1] == lines.ESCALATION["queued"] and r.session.userdata.mode == "waiting"
+        assert ("entered", "person") in r.client.calls and r.session.userdata.fault is None and not r.session.shut
+    run(go)
+
+
+def test_an_escalate_step_after_handoff_human_or_while_queued_raises_nothing_more():
+    """request_human and guard flags queue through /escalate before call-state moves to the step: no second escalation."""
+    import dataclasses
+
+    async def go():
+        r = person_rig(QUEUED)
+        await r.start()
+        at = dataclasses.replace(r.engine.view, step="person", type="escalate", seq=1, path=(("person", "handoff_human"),))
+        await r.engine.realiser.enter(at, r.session)
+        r.session.userdata.mode = "waiting"
+        await r.engine.realiser.enter(dataclasses.replace(at, path=(("person", "no"),)), r.session)
+        await r.settle()
+        assert r.session.userdata.client.raised == [] and r.session.userdata.fault is None
+    run(go)
+
+
+@pytest.mark.parametrize("answer", [OSError("call-state down"), {"eid": "e1", "mode": "active", "directives": [{"seq": 1, "key": "nobody"}]}])
+def test_an_escalate_step_nobody_can_take_goes_to_the_fault_handoff_never_an_end(answer):
+    async def go():
+        r = person_rig(answer)
+        await r.start()
+        await r.hear("hmm what")
+        assert r.engine.view.step == "person" and r.session.userdata.fault is not None
+        assert lines.ESCALATION["nobody"] not in r.session.said and not r.session.shut and r.session.userdata.end_reason == ""
+    run(go)
+
+
+class MovesTo:
+    """An engine whose confirm_over moves call-state to `step_type`, posting before anything is said."""
+    def __init__(self, step_type, said):
+        self.view, self._type, self._said, self.posted = None, step_type, said, []
+
+    async def confirm_over(self, event):
+        self.posted.append((event, len(self._said)))
+        self.view = SimpleNamespace(type=self._type)
+
+
+@pytest.mark.parametrize("step_type, heard", [("escalate", False), ("agent", True)])
+def test_a_declined_confirmation_that_routes_to_a_person_does_not_say_the_not_confirmed_line(step_type, heard):
+    """declines == 2 sends freeze_confirm's `no` to the person step: the caller is not told 'What would you like to do?'."""
+    from synapse.workers.lost_card import not_confirmed
+    session = FakeSession()
+    engine = MovesTo(step_type, session.said)
+    ctx = SimpleNamespace(userdata=SimpleNamespace(client=None, engine=engine), session=session)
+    asyncio.run(not_confirmed(ctx, "no", lines.FREEZE_NOT_CONFIRMED))
+    assert engine.posted == [("no", 0)] and (lines.FREEZE_NOT_CONFIRMED in session.said) is heard

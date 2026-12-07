@@ -35,6 +35,7 @@ G = f"{A}/blocks/guardrail/g_one"
 ROUTES = [
     ("GET", f"{A}/blocks", None, "studio.read"),
     ("GET", G, None, "studio.read"),
+    ("GET", f"{G}/schema", None, "studio.read"),
     ("GET", f"{G}/draft", None, "studio.read"),
     ("PUT", f"{G}/draft", {"body": {}}, "studio.build"),
     ("POST", f"{G}/draft/test", None, "studio.build"),
@@ -120,7 +121,7 @@ def err(r, status, code):
 def test_the_console_routes_mirror_the_studio_lifecycle_rows_one_to_one():
     console = {(m, "/internal/studio/v1" + p) for m, p, _, _ in studio_api.LIFECYCLE}
     studio = {(r.method, r.path) for r in R.ROUTES if r.handler.startswith("lc_")}
-    assert console == studio and len(ROUTES) == len(studio) == 22
+    assert console == studio and len(ROUTES) == len(studio) == 23
 
 
 def test_the_console_checks_names_and_kinds_as_the_studio_does():
@@ -241,6 +242,19 @@ def test_the_etag_comes_back_and_a_strange_one_does_not(env, alice):
     env.fake.reply = (200, {"rev": 3}, {"ETag": '"<script>"'})
     assert "etag" not in alice.get(f"{G}/draft").headers
 
+
+
+def test_the_draft_says_when_masking_changed_the_body_and_the_schema_is_not_rewritten(env, alice):
+    env.fake.reply = (200, {"rev": 1, "body": {"title": "Card coach"}}, {})
+    assert "masked" not in alice.get(f"{G}/draft").json()
+    env.fake.reply = (200, {"rev": 1, "body": {"title": f"Card {CARD}"}}, {})
+    r = alice.get(f"{G}/draft")
+    assert r.json()["masked"] is True and "4111" not in r.text
+    schema = {"properties": {"name": {"pattern": "^[a-z][a-z_]{0,31}$", "maxLength": 32}}}
+    env.fake.reply = (200, {"schema": schema, "choices": {"grants": [{"value": "list_cards", "label": f"Card {CARD}"}]},
+                            "template": {"name": "g_one"}}, {})
+    r = alice.get(f"{G}/schema")
+    assert r.json()["schema"] == schema and "4111" not in r.text
 
 
 def summary():

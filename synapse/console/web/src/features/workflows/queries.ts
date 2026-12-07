@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { addFixtureLayer, apiQuery, request, arrayOf, bool, field, isApiError, nullable, num, object, optional, str, studioBlocks, studioSummaryFields, type Endpoint, type StudioSummary, type JsonValue, type Parser } from '@/api';
+import { apiQuery, request, arrayOf, bool, field, isApiError, nullable, num, object, optional, str, studioBlocks, studioSummaryFields, type Endpoint, type StudioSummary, type JsonValue, type Body, type Parser } from '@/api';
 
 /** The studio's object kinds (synapse/studio/store.py KINDS). */
 export const KINDS = ['tool', 'guardrail', 'policy', 'template', 'agent', 'flow', 'binding'] as const;
@@ -44,6 +44,9 @@ const history = object({
 const impact = object({ agent: str, flows: arrayOf(object({ name: str, version: str, state: str })) });
 const kill = object({ on: bool, reasonCode: field('reason_code', text) });
 
+/** `masked`: the gateway hid some text, so this body must not be saved back. */
+const source = object({ body: json as Parser<Body>, masked: optional(bool) });
+export type Source = ReturnType<typeof source>;
 export type Summary = StudioSummary;
 export type Detail = ReturnType<typeof detail>;
 export type Version = ReturnType<typeof version>;
@@ -62,6 +65,8 @@ const PAGE = 'limit=100';
 
 /** Every key starts with "studio", so one refresh finds them all. */
 export const studioEndpoints = {
+  draftBody: ep<`${typeof B}/draft`, never, Source>('studioDraftBody', 'GET', `${B}/draft`, source),
+  versionBody: ep<typeof V, never, Source>('studioVersionBody', 'GET', V, source),
   blocks: studioBlocks,
   block: ep<typeof B, never, Detail>('studioBlock', 'GET', B, detail, PAGE),
   draftTest: ep<`${typeof B}/draft/test`, never, DraftTest>('studioDraftTest', 'POST', `${B}/draft/test`, draftTest),
@@ -84,8 +89,6 @@ const q = (value: string) => encodeURIComponent(value);
 const diffEndpoint = (from: string, to: string) => ep<`${typeof B}/diff`, never, Diff>('studioDiff', 'GET', `${B}/diff`, diff, `from=${q(from)}&to=${q(to)}`);
 const impactEndpoint = (v: string) =>
   ep<'/api/studio/blocks/agent/{name}/impact', never, ReturnType<typeof impact>>('studioImpact', 'GET', '/api/studio/blocks/agent/{name}/impact', impact, `version=${q(v)}`);
-
-if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await import('./fixtureApi')).workflowsLayer(r));
 
 export const useBlocks = () => useQuery(apiQuery(studioEndpoints.blocks));
 export const useBlock = (kind: string, name: string) => useQuery(apiQuery(studioEndpoints.block, { params: { kind, name } }));

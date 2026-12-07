@@ -1,0 +1,43 @@
+/** Words for the definition form. A field with no entry here is labelled from its own name, so every kind still works. */
+export const formMessages = {
+  fields: {
+    title: 'Title', purpose: 'Responsibility', 'prompt': 'Prompt', 'prompt.role': 'What it does', 'prompt.style': 'How it speaks',
+    'prompt.tool_notes': 'Notes on tools', grants: 'Tools', guardrail: 'Guardrail', policies: 'Policies', knowledge_tags: 'Knowledge tags',
+    routing: 'Handoff routing', 'routing.menu': 'Menu phrase', 'routing.intents_yes': 'Phrases that belong here',
+    'routing.intents_no': 'Phrases that do not belong here', 'routing.queue': 'Handoff queue', entry_tier: 'Identity level required',
+    'limits.max_turns': 'Longest conversation, in turns', 'voice.speed': 'Speaking speed', 'turn.min_delay_s': 'Pause before replying, in seconds',
+    'turn.interruptions': 'The caller can interrupt', model_role: 'Model role', scenarios: 'Test scenarios',
+    'scenarios.id': 'Scenario id', 'scenarios.turns': 'What the caller says', 'scenarios.expect': 'What should happen',
+  } as Readonly<Record<string, string>>,
+  hints: {
+    name: 'The id. It cannot change.',
+    'prompt.tool_notes': 'Optional. One note for each tool you pick under Tools.',
+    purpose: 'One line on what this specialist is responsible for.',
+    'prompt.role': 'One line. The safety rules are added by the system and cannot be edited.',
+    grants: 'Only these tools can be called. Each keeps its own identity check.',
+    'routing.menu': 'Lowercase words other specialists use to offer this one.',
+    'routing.queue': 'Where a handoff to a person goes. An unknown queue uses the default.',
+    entry_tier: 'How sure we must be of the caller before they reach this specialist.',
+  } as Readonly<Record<string, string>>,
+  /** A map whose keys are the values picked in another field. */
+  keysFrom: { 'prompt.tool_notes': 'grants' } as Readonly<Record<string, string>>,
+  noteFor: (key: string) => `Note for ${key}`,
+  noChoices: 'None are published yet.',
+  none: 'None',
+  choose: 'Choose',
+  changesData: 'Changes data',
+  tiers: { unverified: 'Not verified', voice_verified: 'Voice verified', strong_verified: 'PIN verified' } as Readonly<Record<string, string>>,
+  include: (label: string) => `Add ${label.toLowerCase()}`,
+  add: (label: string) => `Add ${label.toLowerCase().replace(/ies$/, 'y').replace(/s$/, '')}`,
+  remove: (label: string, n: number) => `Remove ${label.toLowerCase().replace(/ies$/, 'y').replace(/s$/, '')} ${String(n)}`,
+  entry: (label: string, n: number) => `${label.replace(/ies$/, 'y').replace(/s$/, '')} ${String(n)}`,
+  onePerLine: 'One per line.',
+  between: (min: number | undefined, max: number | undefined) =>
+    min === undefined ? (max === undefined ? '' : `At most ${String(max)}.`) : max === undefined ? `At least ${String(min)}.` : `${String(min)} to ${String(max)}.`,
+  upTo: (max: number) => `Up to ${String(max)} characters.`,
+  required: 'Required.',
+  tooLong: (max: number) => `At most ${String(max)} characters.`,
+  pattern: 'Use lowercase letters and the characters the hint allows.',
+  range: (min: number | undefined, max: number | undefined) => `Use a number from ${String(min)} to ${String(max)}.`,
+  badJson: 'This is not valid JSON. The last valid value is kept.',
+} as const;

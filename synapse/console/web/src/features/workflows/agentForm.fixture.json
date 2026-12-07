@@ -1,0 +1,431 @@
+{
+ "schema": {
+  "$defs": {
+   "AgentPrompt": {
+    "additionalProperties": false,
+    "properties": {
+     "role": {
+      "maxLength": 800,
+      "title": "Role",
+      "type": "string"
+     },
+     "style": {
+      "default": "",
+      "maxLength": 600,
+      "title": "Style",
+      "type": "string"
+     },
+     "tool_notes": {
+      "additionalProperties": {
+       "maxLength": 300,
+       "type": "string"
+      },
+      "default": {},
+      "maxProperties": 8,
+      "propertyNames": {
+       "maxLength": 32
+      },
+      "title": "Tool Notes",
+      "type": "object"
+     }
+    },
+    "required": [
+     "role"
+    ],
+    "title": "AgentPrompt",
+    "type": "object"
+   },
+   "Limits": {
+    "additionalProperties": false,
+    "properties": {
+     "max_turns": {
+      "maximum": 40,
+      "minimum": 6,
+      "title": "Max Turns",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "max_turns"
+    ],
+    "title": "Limits",
+    "type": "object"
+   },
+   "Routing": {
+    "additionalProperties": false,
+    "properties": {
+     "menu": {
+      "pattern": "^[a-z][a-z, ]{2,59}$",
+      "title": "Menu",
+      "type": "string"
+     },
+     "intents_yes": {
+      "items": {
+       "maxLength": 40,
+       "type": "string"
+      },
+      "maxItems": 12,
+      "minItems": 5,
+      "title": "Intents Yes",
+      "type": "array"
+     },
+     "intents_no": {
+      "items": {
+       "maxLength": 40,
+       "type": "string"
+      },
+      "maxItems": 12,
+      "minItems": 3,
+      "title": "Intents No",
+      "type": "array"
+     },
+     "queue": {
+      "maxLength": 32,
+      "title": "Queue",
+      "type": "string"
+     }
+    },
+    "required": [
+     "menu",
+     "intents_yes",
+     "intents_no",
+     "queue"
+    ],
+    "title": "Routing",
+    "type": "object"
+   },
+   "Scenario": {
+    "additionalProperties": false,
+    "properties": {
+     "id": {
+      "maxLength": 32,
+      "title": "Id",
+      "type": "string"
+     },
+     "turns": {
+      "items": {
+       "maxLength": 200,
+       "type": "string"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Turns",
+      "type": "array"
+     },
+     "expect": {
+      "maxLength": 200,
+      "title": "Expect",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "turns",
+     "expect"
+    ],
+    "title": "Scenario",
+    "type": "object"
+   },
+   "Turn": {
+    "additionalProperties": false,
+    "properties": {
+     "min_delay_s": {
+      "maximum": 1.0,
+      "minimum": 0.2,
+      "title": "Min Delay S",
+      "type": "number"
+     },
+     "interruptions": {
+      "title": "Interruptions",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "min_delay_s",
+     "interruptions"
+    ],
+    "title": "Turn",
+    "type": "object"
+   },
+   "Voice": {
+    "additionalProperties": false,
+    "properties": {
+     "speed": {
+      "maximum": 1.1,
+      "minimum": 0.9,
+      "title": "Speed",
+      "type": "number"
+     }
+    },
+    "required": [
+     "speed"
+    ],
+    "title": "Voice",
+    "type": "object"
+   }
+  },
+  "additionalProperties": false,
+  "properties": {
+   "name": {
+    "maxLength": 32,
+    "title": "Name",
+    "type": "string"
+   },
+   "title": {
+    "maxLength": 60,
+    "title": "Title",
+    "type": "string"
+   },
+   "purpose": {
+    "maxLength": 240,
+    "title": "Purpose",
+    "type": "string"
+   },
+   "prompt": {
+    "$ref": "#/$defs/AgentPrompt"
+   },
+   "grants": {
+    "items": {
+     "maxLength": 32,
+     "type": "string"
+    },
+    "maxItems": 8,
+    "title": "Grants",
+    "type": "array"
+   },
+   "guardrail": {
+    "anyOf": [
+     {
+      "maxLength": 32,
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Guardrail"
+   },
+   "policies": {
+    "default": [],
+    "items": {
+     "maxLength": 32,
+     "type": "string"
+    },
+    "maxItems": 4,
+    "title": "Policies",
+    "type": "array"
+   },
+   "knowledge_tags": {
+    "default": [],
+    "items": {
+     "maxLength": 32,
+     "type": "string"
+    },
+    "maxItems": 8,
+    "title": "Knowledge Tags",
+    "type": "array"
+   },
+   "routing": {
+    "anyOf": [
+     {
+      "$ref": "#/$defs/Routing"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
+   "entry_tier": {
+    "enum": [
+     "unverified",
+     "voice_verified",
+     "strong_verified"
+    ],
+    "title": "Entry Tier",
+    "type": "string"
+   },
+   "limits": {
+    "$ref": "#/$defs/Limits"
+   },
+   "voice": {
+    "$ref": "#/$defs/Voice"
+   },
+   "turn": {
+    "$ref": "#/$defs/Turn"
+   },
+   "model_role": {
+    "title": "Model Role",
+    "type": "string"
+   },
+   "scenarios": {
+    "default": [],
+    "items": {
+     "$ref": "#/$defs/Scenario"
+    },
+    "maxItems": 30,
+    "title": "Scenarios",
+    "type": "array"
+   }
+  },
+  "required": [
+   "name",
+   "title",
+   "purpose",
+   "prompt",
+   "grants",
+   "entry_tier",
+   "limits",
+   "voice",
+   "turn",
+   "model_role"
+  ],
+  "title": "AgentDef",
+  "type": "object"
+ },
+ "choices": {
+  "grants": [
+   {
+    "value": "check_balance",
+    "label": "Check the account balance",
+    "tier": "strong_verified",
+    "state_changing": false
+   },
+   {
+    "value": "check_verification",
+    "label": "Check keypad verification",
+    "tier": "unverified",
+    "state_changing": false
+   },
+   {
+    "value": "forget_me",
+    "label": "Delete the caller's saved data or voice profile",
+    "tier": "strong_verified",
+    "state_changing": false
+   },
+   {
+    "value": "list_cards",
+    "label": "List the caller's cards",
+    "tier": "voice_verified",
+    "state_changing": false
+   },
+   {
+    "value": "list_transactions",
+    "label": "List recent transactions",
+    "tier": "strong_verified",
+    "state_changing": false
+   },
+   {
+    "value": "open_dispute",
+    "label": "Open a dispute on a transaction",
+    "tier": "strong_verified",
+    "state_changing": true
+   },
+   {
+    "value": "order_replacement_card",
+    "label": "Order a replacement card",
+    "tier": "strong_verified",
+    "state_changing": true
+   },
+   {
+    "value": "recall_memory",
+    "label": "Recall remembered facts",
+    "tier": "strong_verified",
+    "state_changing": false
+   },
+   {
+    "value": "request_freeze",
+    "label": "Freeze a lost card",
+    "tier": "strong_verified",
+    "state_changing": true
+   },
+   {
+    "value": "search_knowledge",
+    "label": "Search the bank's reference documents",
+    "tier": "unverified",
+    "state_changing": false
+   },
+   {
+    "value": "verify_caller",
+    "label": "Verify the caller by voice, or voice and date of birth",
+    "tier": "unverified",
+    "state_changing": false
+   }
+  ],
+  "knowledge_tags": [
+   {
+    "value": "accounts"
+   },
+   {
+    "value": "cards"
+   },
+   {
+    "value": "fees"
+   },
+   {
+    "value": "international"
+   },
+   {
+    "value": "lending"
+   },
+   {
+    "value": "mortgages"
+   },
+   {
+    "value": "offers"
+   },
+   {
+    "value": "payments"
+   },
+   {
+    "value": "savings"
+   },
+   {
+    "value": "service"
+   }
+  ],
+  "guardrail": [],
+  "policies": [],
+  "model_role": [
+   {
+    "value": "voice"
+   },
+   {
+    "value": "voice.new_agent"
+   }
+  ]
+ },
+ "template": {
+  "name": "new_agent",
+  "title": "",
+  "purpose": "",
+  "prompt": {
+   "role": "",
+   "style": "",
+   "tool_notes": {}
+  },
+  "grants": [],
+  "policies": [],
+  "knowledge_tags": [],
+  "entry_tier": "strong_verified",
+  "limits": {
+   "max_turns": 20
+  },
+  "routing": {
+   "menu": "",
+   "intents_yes": [],
+   "intents_no": [],
+   "queue": ""
+  },
+  "voice": {
+   "speed": 1.0
+  },
+  "turn": {
+   "min_delay_s": 0.4,
+   "interruptions": true
+  },
+  "model_role": "voice",
+  "scenarios": []
+ }
+}

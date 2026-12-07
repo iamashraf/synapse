@@ -1,0 +1,10 @@
+/* One readable column: labels above controls, groups separated by a rule, no boxes inside boxes. */
+.wf-form { display: flex; flex-direction: column; gap: var(--s-4); max-inline-size: var(--field-max); min-width: 0; }
+.wf-group { display: flex; flex-direction: column; gap: var(--s-3); margin: 0; padding: var(--s-3) 0 0; border: 0; border-top: var(--bw) solid var(--line); min-inline-size: 0; }
+.wf-group > legend { float: inline-start; inline-size: 100%; padding: 0; font-weight: var(--fw-semibold); }
+.wf-group > p { margin: 0; }
+.wf-area.in { block-size: auto; padding-block: var(--s-2); resize: vertical; inline-size: 100%; box-sizing: border-box; }
+.wf-picks { display: flex; flex-direction: column; gap: var(--s-1); }
+.wf-tick { display: flex; align-items: flex-start; gap: var(--s-2); min-block-size: var(--s-6); }
+.wf-tick > input { margin: 0; margin-block-start: .2em; flex: none; }
+.wf-pick { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2); }

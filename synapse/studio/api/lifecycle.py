@@ -10,7 +10,7 @@ from synapse import specialists
 from synapse.audit.row import SubjectRef
 from synapse.flow import simulate
 from synapse.flow.loader import FlowFormatError, load_text
-from synapse.studio import lifecycle
+from synapse.studio import forms, lifecycle
 from synapse.studio.api.errors import ApiError
 from synapse.studio.api.headers import require_if_match
 from synapse.studio.api.page import page_of
@@ -129,7 +129,9 @@ def _summary(store, kind: str, name: str) -> dict:
     d, latest, t, live = (store.get_draft(kind, name), store.latest_version(kind, name), store.test_pointer(kind, name),
                           store.active_version(kind, name))
     g = store.get_gate(kind, name, latest.version) if latest else None
-    return {"kind": kind, "name": name, "draft_rev": d.rev if d else None,
+    body = (live or latest or d).body if (live or latest or d) else None
+    title = body.get("title") if isinstance(body, dict) else None
+    return {"kind": kind, "name": name, "title": title if isinstance(title, str) else None, "draft_rev": d.rev if d else None,
             "latest": {"version": latest.version, "state": latest.state} if latest else None,
             "test": {"version": t.version, "sha256": t.sha256} if t else None,
             "live": {"version": live.version, "sha256": live.sha256, "disabled": live.disabled, "regate": live.regate}
@@ -188,6 +190,15 @@ def lc_draft_get(call):
     if d is None:
         raise _none()
     return _reply(_draft_view(d) | {"body": d.body}, headers={"ETag": f'"{d.rev}"'})
+
+
+def lc_form(call):
+    call.authorize()
+    kind, name, ok = _target(call)
+    out = forms.form(kind, name, call.studio.activeset()) if ok else None
+    if out is None:
+        raise _none()
+    return _reply(out)
 
 
 def lc_versions(call):
@@ -451,6 +462,6 @@ def lc_kill_put(call):
 
 
 HANDLERS = {f.__name__: f for f in (
-    lc_blocks, lc_block, lc_draft_get, lc_draft_put, lc_draft_test, lc_publish, lc_versions, lc_version, lc_diff,
+    lc_blocks, lc_block, lc_form, lc_draft_get, lc_draft_put, lc_draft_test, lc_publish, lc_versions, lc_version, lc_diff,
     lc_gate_run, lc_gate_get, lc_promote_test, lc_promote_live, lc_approve, lc_reject, lc_rollback, lc_retire, lc_disable, lc_impact,
     lc_history, lc_kill_get, lc_kill_put, flow_catalogue)}

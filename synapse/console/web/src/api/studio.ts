@@ -1,10 +1,11 @@
 import type { Endpoint } from './endpoints';
-import { bool, droppedOf, field, nullable, num, object, rowsOf, str } from './validate';
+import { bool, droppedOf, field, nullable, num, object, optional, rowsOf, str, type Parser } from './validate';
 
 /** One studio object as GET /api/studio/blocks lists it (synapse/console/studio_api.py). Shared: Workflows, Call flows and Phone numbers read it. */
 export const studioSummaryFields = {
   kind: str,
   name: str,
+  title: optional(str),
   draftRev: field('draft_rev', nullable(num)),
   latest: nullable(object({ version: str, state: str })),
   test: nullable(object({ version: str, sha256: str })),
@@ -28,3 +29,17 @@ export const studioBlocks: Endpoint<'/api/studio/blocks', never, ReturnType<type
 /** Create (If-None-Match: *) or update (If-Match: "rev") a binding draft. A draft changes nothing live: only the studio gate releases it. */
 export const saveBindingDraft: Endpoint<'/api/studio/blocks/binding/{name}/draft', { readonly body: BindingBody }, ReturnType<typeof saved>> =
   { key: 'studioSaveDraft', method: 'PUT', path: '/api/studio/blocks/binding/{name}/draft', parse: saved };
+
+export type Body = Readonly<Record<string, unknown>>;
+const anyObject = object({});
+const record: Parser<Body> = (value, path) => {
+  anyObject(value, path);
+  return value as Body;
+};
+/** What the definition form is built from (synapse/studio/forms.py). */
+const form = object({ schema: record, choices: record, template: record });
+export const studioForm: Endpoint<'/api/studio/blocks/{kind}/{name}/schema', never, ReturnType<typeof form>> =
+  { key: 'studioForm', method: 'GET', path: '/api/studio/blocks/{kind}/{name}/schema', parse: form };
+/** Create (If-None-Match: *) or update (If-Match: "rev") any draft. A draft changes nothing live. */
+export const saveDraft: Endpoint<'/api/studio/blocks/{kind}/{name}/draft', { readonly body: Body }, ReturnType<typeof saved>> =
+  { key: 'studioSaveDraft', method: 'PUT', path: '/api/studio/blocks/{kind}/{name}/draft', parse: saved };

@@ -1,0 +1,61 @@
+"""GET /blocks/{kind}/{name}/schema: what the console's definition form is built from, and the title in the block list."""
+import json
+from pathlib import Path
+
+import pytest
+
+from synapse.studio import forms
+from synapse.studio.activeset import builtin_activeset
+from synapse.studio.blocks.agent import AgentDef, validate_agent
+from test_studio_api_lifecycle import B, GUARD, env  # noqa: F401 (fixture)
+
+
+def agent_body(name="card_coach"):
+    """As the console form sends it: the template filled in, whole numbers as JSON integers."""
+    body = forms.form("agent", name, builtin_activeset())["template"]
+    body |= {"title": "Card coach", "purpose": "Explain card controls.", "grants": ["list_cards"],
+             "prompt": {"role": "You explain card controls.", "style": "", "tool_notes": {}}}
+    body["routing"] = {"menu": "card controls", "queue": "cards", "intents_yes": [f"show my card controls {w}" for w in
+                       ("now", "please", "today", "again", "soon")], "intents_no": ["close my account", "open a loan", "branch hours"]}
+    body["voice"] = {"speed": 1}
+    return json.loads(json.dumps(body))
+
+
+def test_the_filled_template_is_a_valid_agent():
+    a = builtin_activeset()
+    assert validate_agent(AgentDef.model_validate(agent_body()), a.directory()) == []
+
+
+def test_agent_form_offers_tools_with_tier_and_state_change_and_text_limits(env):  # noqa: F811
+    r = env.call("GET", f"{B}/agent/card_coach/schema")
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got["schema"]["properties"]["title"]["maxLength"] == 60
+    tools = {c["value"]: c for c in got["choices"]["grants"]}
+    assert tools["request_freeze"]["state_changing"] and tools["request_freeze"]["tier"] == "strong_verified"
+    assert not tools["list_cards"]["state_changing"]
+    assert [c["value"] for c in got["choices"]["model_role"]] == ["voice", "voice.card_coach"]
+    assert got["choices"]["knowledge_tags"]
+    assert got["template"]["name"] == "card_coach"
+
+
+@pytest.mark.parametrize("kind", ["tool", "guardrail", "policy", "template", "agent"])
+def test_every_form_kind_has_a_schema_and_a_named_template(env, kind):  # noqa: F811
+    got = env.call("GET", f"{B}/{kind}/x_one/schema").json()
+    assert "name" in got["schema"]["properties"] and got["template"]["name"] == "x_one"
+
+
+@pytest.mark.parametrize("kind", ["flow", "binding"])
+def test_flows_and_bindings_keep_their_own_editors(env, kind):  # noqa: F811
+    assert env.call("GET", f"{B}/{kind}/x_one/schema").status_code == 404
+
+
+def test_the_block_list_carries_the_title(env):  # noqa: F811
+    assert env.draft().status_code == 201
+    assert env.call("GET", B).json()["items"][0]["title"] == GUARD["title"]
+
+
+def test_the_console_fixture_is_the_real_agent_form():
+    """Regenerate with forms.form("agent", "new_agent", builtin_activeset()) when this fails."""
+    path = Path(__file__).parents[1] / "synapse/console/web/src/features/workflows/agentForm.fixture.json"
+    assert json.loads(path.read_text()) == json.loads(json.dumps(forms.form("agent", "new_agent", builtin_activeset())))

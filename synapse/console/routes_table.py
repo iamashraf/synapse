@@ -124,6 +124,7 @@ ROUTES = (
     ("POST", "/api/studio/flow-check", "studio.build"),
     ("GET", "/api/studio/blocks", "studio.read"),
     ("GET", "/api/studio/blocks/{kind}/{name}", "studio.read"),
+    ("GET", "/api/studio/blocks/{kind}/{name}/schema", "studio.read"),
     ("GET", "/api/studio/blocks/{kind}/{name}/draft", "studio.read"),
     ("PUT", "/api/studio/blocks/{kind}/{name}/draft", "studio.build"),
     ("POST", "/api/studio/blocks/{kind}/{name}/draft/test", "studio.build"),

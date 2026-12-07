@@ -6,7 +6,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Annotated, Literal, Mapping
 
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synapse.versioned import VERSION as VERSION
 from synapse.guard import screen
@@ -84,7 +84,8 @@ def Text(max_len: int) -> type:
             raise BlockError(tuple(issues))
         return text
 
-    return Annotated[str, AfterValidator(_check)]
+    # json_schema_extra only tells the console form the limit; _check is what refuses
+    return Annotated[str, AfterValidator(_check), Field(json_schema_extra={"maxLength": max_len})]
 
 
 def tier_at_least(have: str, need: str) -> bool:

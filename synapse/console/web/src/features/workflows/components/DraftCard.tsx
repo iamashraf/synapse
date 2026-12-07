@@ -10,7 +10,7 @@ import { when } from '../format';
 const m = messages.draft;
 
 /** The working draft: test it (nothing saved but the result), then publish it as a new version that cannot change. */
-export function DraftCard({ detail, onPublished }: { readonly detail: Detail; readonly onPublished: (version: string) => void }) {
+export function DraftCard({ detail, unsaved = false, onPublished }: { readonly detail: Detail; readonly unsaved?: boolean; readonly onPublished: (version: string) => void }) {
   const guard = useGuard();
   const refresh = useRefresh();
   const { push } = useToast();
@@ -31,6 +31,7 @@ export function DraftCard({ detail, onPublished }: { readonly detail: Detail; re
   if (draft === null) {
     return <Panel title={m.title}><p className="muted">{m.none}</p></Panel>;
   }
+  const blocked = unsaved ? { disabledReason: m.saveFirst, reasonAs: 'tooltip' as const } : {};
   const last = draft.lastValidation;
   const result = test.data;
   return (
@@ -51,10 +52,10 @@ export function DraftCard({ detail, onPublished }: { readonly detail: Detail; re
         {test.isError && <Problem error={test.error} />}
         {publish.isError && <Problem error={publish.error} />}
         <Can action="studio.build">
-          <p className="sm muted">{m.publishNote}</p>
+          <p className="sm muted">{unsaved ? m.saveFirst : m.publishNote}</p>
           <div className="row g2">
-            <Button loading={test.isPending} onClick={() => { test.mutate(); }}>{test.isPending ? m.testing : m.test}</Button>
-            <Button variant="primary" loading={publish.isPending} onClick={() => { publish.mutate(draft.rev); }}>{publish.isPending ? m.publishing : m.publish}</Button>
+            <Button {...blocked} loading={test.isPending} onClick={() => { test.mutate(); }}>{test.isPending ? m.testing : m.test}</Button>
+            <Button variant={unsaved ? 'default' : 'primary'} {...blocked} loading={publish.isPending} onClick={() => { publish.mutate(draft.rev); }}>{publish.isPending ? m.publishing : m.publish}</Button>
           </div>
         </Can>
       </div>

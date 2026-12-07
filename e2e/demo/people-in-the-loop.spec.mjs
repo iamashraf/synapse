@@ -152,7 +152,12 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
       const id0 = await row.getAttribute('data-approval-id');
       const mine = s.locator(`[data-approval-id="${id0}"]`);
       await na.show(claimId, mine.getByRole('button', { name: 'Claim' }), () => mine.getByRole('button', { name: 'Claim' }).click(), { actAt: 1200 });
-      await na.show(id, mine.getByRole('button', { name: button }), () => mine.getByRole('button', { name: button }).click(), { actAt: 1500 });
+      await na.show(id, mine.getByRole('button', { name: button }), async () => {
+        await mine.getByRole('button', { name: button }).click();
+        if (button !== 'Reject') return; // a reject asks for a reason first
+        await mine.getByRole('radiogroup', { name: 'Why are you rejecting it?' }).getByRole('radio', { name: 'Needs more checks' }).check();
+        await mine.getByRole('button', { name: 'Reject with this reason' }).click();
+      }, { actAt: 1500 });
       await expect(s.getByText(notice)).toBeVisible({ timeout: 30000 });
     };
     const callPage = async (id, n) => {

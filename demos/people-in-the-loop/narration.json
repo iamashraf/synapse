@@ -10,7 +10,7 @@
   {"id": "hold", "text": "The flow stops here. The customer is told a colleague needs to check this.", "caption": "Paused for a person"},
   {"id": "review-card", "text": "On Approvals: the action, the card, the line, and the time left.", "caption": "What the reviewer sees"},
   {"id": "claim", "text": "The supervisor claims it.", "caption": "Claim"},
-  {"id": "reject", "text": "And rejects it.", "caption": "Reject"},
+  {"id": "reject", "text": "And rejects it, with a reason: needs more checks.", "caption": "Reject"},
   {"id": "told", "text": "The customer is told it was not approved, and nothing changed.", "caption": "Nothing was done"},
   {"id": "claim-2", "text": "They asked again. Claim the new request.", "caption": "A second request"},
   {"id": "approve", "text": "This time, approve.", "caption": "Approve"},

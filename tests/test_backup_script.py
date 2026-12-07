@@ -262,8 +262,9 @@ def services(root, vols):
 def audit_of(tmp_path, root, env) -> dict:
     shutil.rmtree(tmp_path / "backups", ignore_errors=True)
     r = run(root, env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    return json.loads((only(tmp_path) / "manifest.json").read_text())["audit"]
+    audit = json.loads((only(tmp_path) / "manifest.json").read_text())["audit"]
+    assert r.returncode == ("broken" in audit.values()), r.stdout + r.stderr
+    return audit
 
 
 @pytest.mark.parametrize("where,name", [("synapse_callstate-audit/callstate", "callstate"), ("synapse_callstate-audit/demo-admin", "callstate"),
@@ -285,3 +286,29 @@ def test_an_expected_chain_with_no_rows_is_not_ok(tmp_path, gone, name):
     for f in (tmp_path / "volumes" / gone).iterdir():
         f.unlink()
     assert audit_of(tmp_path, root, env)[name] == "broken"
+
+
+@pytest.mark.parametrize("break_it", ["tampered", "emptied", "removed"])
+def test_a_bad_audit_chain_fails_the_run_and_keeps_the_backup(tmp_path, break_it):
+    root, env = repo(tmp_path)
+    services(root, tmp_path / "volumes")
+    d = tmp_path / "volumes" / "synapse_callstate-audit" / "callstate"
+    if break_it == "tampered":
+        tamper(d)
+    else:
+        shutil.rmtree(d)
+        if break_it == "removed":  # nothing left at all
+            shutil.rmtree(d.parent / "demo-admin")
+    r = run(root, env)
+    b = only(tmp_path)
+    m = json.loads((b / "manifest.json").read_text())
+    assert r.returncode == 1 and m["status"] == "failed" and m["audit"]["callstate"] == "broken", r.stdout
+    assert (b / "studio" / "studio.db").is_file() and (b / "callstate-audit").is_dir()
+
+
+def test_a_tools_volume_without_its_chain_fails_the_run(tmp_path):
+    root, env = repo(tmp_path, {**VOLUMES, "synapse_tools-audit": None})
+    services(root, tmp_path / "volumes")
+    shutil.rmtree(tmp_path / "volumes" / "synapse_tools-audit" / "chain")
+    r = run(root, env)
+    assert r.returncode == 1 and json.loads((only(tmp_path) / "manifest.json").read_text())["audit"]["tools"] == "missing", r.stdout

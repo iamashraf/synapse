@@ -9,7 +9,7 @@ scripts/backup.sh                      # all stores, into results/backups/<UTC s
 BACKUP_LANGFUSE=1 scripts/backup.sh    # also pg_dump Langfuse (shared with sibling project: tell them first)
 ```
 
-It prints one line per store (`ok`, `missing`, `failed` or `absent` for a demo-only volume) and exits 1 if any store failed. A second run while one is going exits 3. After a crash, remove `results/backups/.lock` once no run is going.
+It prints one line per store (`ok`, `missing`, `failed` or `absent` for a demo-only volume) and exits 1 if any store failed or an audit chain is `broken` or `missing` (the backup is still kept). A second run while one is going exits 3. After a crash, remove `results/backups/.lock` once no run is going.
 
 | Variable | Default | Meaning |
 |---|---|---|

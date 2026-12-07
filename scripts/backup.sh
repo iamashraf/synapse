@@ -65,7 +65,7 @@ $STORES
 EOF
 
 # the chain copies are verified with the keys read in place; the manifest records ok, set_aside, broken, no_keys or missing
-# (decision 0120). Fields: key name, log dir in the backup, chain that must be there (- for any). call-state writes callstate/,
+# (decision 0120); broken or missing fails the run, and the backup is still kept. Fields: key name, log dir in the backup, chain that must be there (- for any). call-state writes callstate/,
 # the studio the volume root, each tools worker chain/w-<pid>-<hex> (demo only: an absent volume is not listed)
 audit=""
 while read -r c dir expect; do
@@ -77,6 +77,7 @@ while read -r c dir expect; do
     set +e; "$PY" "$ROOT/scripts/audit_verify.py" verify --log-dir "$WORK/$dir" ${expect:+--expect "$expect"} --key-dir "$SECRETS_DIR/audit/$c" </dev/null >/dev/null 2>&1; v=$?; set -e
     case "$v" in 0) r=ok ;; 2) r=set_aside ;; *) r=broken ;; esac
   fi
+  case "$r" in broken | missing) rc=1 ;; esac
   audit="$audit${audit:+,}\"$c\":\"$r\""; echo "audit $c $r"
 done <<EOF
 callstate callstate-audit callstate

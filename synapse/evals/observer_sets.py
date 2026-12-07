@@ -9,6 +9,7 @@ from synapse.evals.cases import load_cases
 from synapse.evals.client import ClaudeClient
 from synapse.evals.harness import NOT_RUN, Outcome, run_cases
 from synapse.prompts.registry import PROMPTS_ROOT, system_prompt
+from synapse.providers.roles import OBSERVERS as BINDABLE
 
 SET_SIZE = {"held_out": 4, "red_team": 3}
 
@@ -69,7 +70,8 @@ def main(argv: list[str], sdk=None) -> int:
         return 2
     if sdk is None:
         from synapse.providers.factory import make_sdk
-        sdk = make_sdk("observer")  # the subject is the observer model; these cases are scored in code, no judge
+        # the entry bound to this observer (observer.<name>, else observer); these cases are scored in code, no judge
+        sdk = make_sdk("observer", agent=a.agent if a.agent in BINDABLE else None)
     counting = _Counting(sdk, a.max_requests)
     r = observer_sets_report(ClaudeClient(a.budget, sdk=counting), a.agent, a.candidate)
     for name, results in r.items():

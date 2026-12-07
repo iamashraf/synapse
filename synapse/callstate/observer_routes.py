@@ -76,6 +76,7 @@ class ReviewBody(_Closed):
     status: Literal[REVIEW_STATUSES]  # type: ignore[valid-type]
     summary: str = Field("", max_length=1200)
     quality: int | None = Field(None, ge=1, le=5)
+    quality_by: str = Field("", max_length=32, pattern=r"^[a-z_]*$")  # the fact that set the score (control/observers.score_review)
     went_well: list[str] = Field(default_factory=list, max_length=ITEMS_MAX)
     went_badly: list[str] = Field(default_factory=list, max_length=ITEMS_MAX)
     questions: list[Question] = Field(default_factory=list, max_length=ITEMS_MAX)
@@ -138,7 +139,7 @@ def router(ctx: Ctx) -> APIRouter:
         call = ctx.fresh(call_id)
         if call["state"] != "ended":
             raise HTTPException(409, "call not ended")
-        data = {"summary": clean(call, body.summary, SUMMARY_MAX) if body.summary else "", "quality": body.quality,
+        data = {"summary": clean(call, body.summary, SUMMARY_MAX) if body.summary else "", "quality": body.quality, "quality_by": body.quality_by,
                 "went_well": [clean(call, t) for t in body.went_well], "went_badly": [clean(call, t) for t in body.went_badly],
                 "questions": [{"turn": q.turn, "about": clean(call, q.about)} for q in body.questions], "partial": body.partial,
                 "model": body.model, "input_tokens": body.input_tokens, "output_tokens": body.output_tokens,
@@ -150,7 +151,7 @@ def router(ctx: Ctx) -> APIRouter:
                                    "ON CONFLICT(call_id) DO UPDATE SET status=excluded.status, data=excluded.data, at=excluded.at",
                                    (call_id, body.status, json.dumps(data), ctx.wall()))
         if body.status == "ok":
-            ctx.scores.put(Score(call_id, 0, "review", str(body.quality), call.get("trace_id"), data["summary"]))
+            ctx.scores.put(Score(call_id, 0, "review", str(body.quality), call.get("trace_id"), f"{body.quality_by}: {data['summary']}" if body.quality_by else data["summary"]))
         return Response(status_code=204)
 
     return r

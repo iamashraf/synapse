@@ -370,8 +370,8 @@ def test_a_planted_pin_or_card_in_a_model_reason_never_leaves_the_engine(mem):
 
 
 
-REVIEW = tool_reply("ReviewOut", {"summary": "Card 4111 1111 1111 1111 frozen after the PIN 4821 was refused.", "quality": 4,
-                                  "went_well": ["froze the card"], "went_badly": [], "questions": [{"turn": 2, "about": "pin 4821?"}]},
+REVIEW = tool_reply("ReviewOut", {"summary": "Card 4111 1111 1111 1111 frozen after the PIN 4821 was refused.", "asked": "freeze",
+                                  "done": True, "declined_ok": False, "confirmed": False, "fault": "", "went_well": "froze the card"},
                     inp=900, out=100)
 LINES = {"lines": [{"who": "caller", "seq": 1, "text": "lost my card"}, {"who": "agent", "seq": 2, "text": "frozen"}],
          "decisions": [{"action": "freeze_card", "outcome": "allowed"}], "decisions_state": "ok"}
@@ -383,7 +383,7 @@ def test_the_reviewer_posts_a_masked_review_with_its_cost_and_a_score(mem):
     eng, posts, sink, exporter = build(mem, sdk, prompts=prompts, review=LINES)
     assert asyncio.run(eng.review("c1")) == "ok"
     [(_, body, _)] = [p for p in posts if p[0] == "review:ok"]
-    assert body["quality"] == 4 and body["input_tokens"] == 900 and body["cost_usd"] > 0 and body["partial"] is False
+    assert body["quality"] == 4 and body["quality_by"] == "done" and body["input_tokens"] == 900 and body["cost_usd"] > 0 and body["partial"] is False
     assert not any(n in json.dumps(body) for n in ("4111", "4821"))
     assert "lost my card" in json.dumps(sdk.calls[0]["messages"]) and "freeze_card" in json.dumps(sdk.calls[0]["messages"])
     assert [s.value for s in sink.scores if s.name == "observer.review.quality"] == ["4"]

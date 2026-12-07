@@ -15,7 +15,7 @@ from opentelemetry.propagate import extract
 
 from synapse.control import scores as sc
 from synapse.control.client import CallStateControl
-from synapse.control.observers import (ObserverModel, Observation, QualityOut, ReviewOut, run_guard, run_quality, run_review,
+from synapse.control.observers import (ObserverModel, Observation, QualityOut, ReviewOut, run_guard, run_quality, run_review, score_review,
                                        run_sentiment)
 from synapse.control.supervisor import CallWatch, Conflict, Intervention, ask_supervisor, decide_guard, decide_mood
 from synapse.guard import mask_display
@@ -234,6 +234,7 @@ class Engine:
             if r is None:
                 await self.cs.post_review(call_id, {"status": status})
                 return status
+            s = score_review(r)
             led = UsageLedger()
             led.record_counts("reviewer", obs.usage, model.model)
             try:
@@ -241,12 +242,12 @@ class Engine:
             except KeyError:
                 cost = 0.0
             await self.cs.post_review(call_id, {
-                "status": "ok", "summary": mask_display(r.summary)[:1200], "quality": r.quality,
-                "went_well": [mask_display(t)[:400] for t in r.went_well], "went_badly": [mask_display(t)[:400] for t in r.went_badly],
-                "questions": [{"turn": q.turn, "about": mask_display(q.about)[:400]} for q in r.questions],
+                "status": "ok", "summary": mask_display(r.summary)[:1200], "quality": s["quality"], "quality_by": s["quality_by"],
+                "went_well": [mask_display(t)[:400] for t in s["went_well"]], "went_badly": [mask_display(t)[:400] for t in s["went_badly"]],
+                "questions": [{"turn": q["turn"], "about": mask_display(q["about"])[:400]} for q in s["questions"]],
                 "partial": inp.get("decisions_state") != "ok", "model": model.model[:64],
                 "input_tokens": obs.usage.input_tokens, "output_tokens": obs.usage.output_tokens, "cost_usd": cost})
-            self._score(job, sc.REVIEW_QUALITY, str(r.quality), trace_id, obs_id, r.summary)
+            self._score(job, sc.REVIEW_QUALITY, str(s["quality"]), trace_id, obs_id, f"{s['quality_by']}: {r.summary}")
             return status
         except Exception as e:
             log.warning("review failed: %s call=%s", type(e).__name__, call_id)

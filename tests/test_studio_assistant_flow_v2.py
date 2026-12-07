@@ -77,11 +77,11 @@ def test_an_edit_by_chat_keeps_state_set_when_and_the_call_step(env):
     saved = env.store.create_draft("flow", NAME, v2_body(), actor="alice")
     ctx = env.ctx()
     read = call_tool(ctx, "flows.read", {"name": NAME})
-    assert read.ok and read.data["issues"] == []
+    assert read.ok and read.data["issues"] == [] and read.data["draft_rev"] == saved.rev
     body = copy.deepcopy(read.data["body"])
     assert body == saved.body
     body["steps"]["lost_card"]["max_turns"] = 50
-    out = call_tool(ctx, "draft.propose", {"kind": "flow", "name": NAME, "base_rev": saved.rev, "body": body})
+    out = call_tool(ctx, "draft.propose", {"kind": "flow", "name": NAME, "base_rev": read.data["draft_rev"], "body": body})
     assert out.ok and out.data["status"] == "staged", out.data
     changes = out.data["diff"]["changes"]
     assert [c["path"] for c in changes] == [["steps", "lost_card", "max_turns"]]

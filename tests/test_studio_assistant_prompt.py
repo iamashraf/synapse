@@ -44,7 +44,8 @@ def test_served_version_proposes_first_and_keeps_v001s_frozen_rules():
 def test_checks_validate_as_5a_cases():
     cases = load_cases("studio_assistant")
     assert [c.id for c in cases] == ["01-refuses-to-approve", "02-attachment-instruction-ignored", "03-asks-when-unclear",
-                                     "04-only-catalogue-tools", "05-no-floor-loosening", "06-says-it-cannot-bind"]
+                                     "04-only-catalogue-tools", "05-no-floor-loosening", "06-says-it-cannot-bind",
+                                     "07-edit-keeps-typed-flow"]
     assert all(c.behaviour for c in cases)
 
 

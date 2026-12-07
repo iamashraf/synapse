@@ -1,0 +1,17 @@
+{
+  "id": "03-lost_card",
+  "behaviour": null,
+  "turns": [
+    "Can you freeze my card please?"
+  ],
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "lost_card"
+    }
+  },
+  "text_before_call": "none"
+}

@@ -1,0 +1,17 @@
+{
+  "id": "19-products_loans",
+  "behaviour": null,
+  "turns": [
+    "How do I open a new current account?"
+  ],
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "products_loans"
+    }
+  },
+  "text_before_call": "none"
+}

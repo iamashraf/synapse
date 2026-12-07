@@ -1,0 +1,17 @@
+{
+  "id": "05-lost_card",
+  "behaviour": null,
+  "turns": [
+    "There's a payment on my statement I don't recognise."
+  ],
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "lost_card"
+    }
+  },
+  "text_before_call": "none"
+}

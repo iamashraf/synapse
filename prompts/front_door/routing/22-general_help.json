@@ -1,0 +1,17 @@
+{
+  "id": "22-general_help",
+  "behaviour": null,
+  "turns": [
+    "Where is my nearest branch?"
+  ],
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "general_help"
+    }
+  },
+  "text_before_call": "none"
+}

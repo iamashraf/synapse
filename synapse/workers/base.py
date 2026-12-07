@@ -158,6 +158,7 @@ async def settle_expect(deps: CallDeps) -> None:
         await expect_input(deps, "")
 
 
+ROUTE_REASONS = ("caller_asked", "caller_need", "out_of_scope", "task_done")  # transfer's reason; anything else is audited as other
 REPEAT_LIMIT = 4  # above call-state's MAX_VOICE_ATTEMPTS (3), so a caller's verify retries never trip it
 
 
@@ -748,36 +749,51 @@ class SynapseAgent(Agent):
 
     @function_tool
     @timed_tool
-    async def transfer(self, context: RunContext[CallDeps], target: str) -> str | Agent:
+    async def transfer(self, context: RunContext[CallDeps], target: str, reason: str = "") -> str | Agent:
         """Hand the caller to another team: a team name from your Tools section, or front_door for the main menu.
 
         Args:
             target: the team name, for example lost_card
+            reason: one of caller_asked (the caller named the team), caller_need (their request is that team's job), out_of_scope (it is not your job), task_done (your task is finished)
         """
-        if target == self.label or not (target in specialists.names() | {specialists.FRONT_DOOR} or _studio_known(target)) \
-                or (self._step is not None and f"handoff_{target}" not in self._step.on):
+        # a plain string, closed here: an enum with a default is a nullable enum, which strict tool schemas refuse
+        why = reason if reason in ROUTE_REASONS else "other" if reason else "none"
+        known = target in specialists.names() | {specialists.FRONT_DOOR} or _studio_known(target)
+
+        def route(outcome: str, code: str) -> None:
+            """One worker audit row per decision; the target only when it is a known agent, never the model's text."""
+            audit_rows(context.userdata.call_id, target if known else "", [(f"route.{why}", outcome, code)])
+        if target == self.label or not known or (self._step is not None and f"handoff_{target}" not in self._step.on):
+            route("refused", "route_not_in_step" if known else "route_unknown_target")
             return NO_SUCH_AGENT if self._step is None else no_such_agent(e.removeprefix("handoff_") for e in self._step.on if e.startswith("handoff_"))
         if self._claim == "transfer":
+            route("refused", "route_busy")
             raise StopResponse()
         if not self._claim_turn("transfer"):
+            route("refused", "route_finish_first")
             context.session.say(lines.FINISH_FIRST)
             raise StopResponse()
         if not provider_ok(context.userdata.provider_report, target):
+            route("refused", "route_provider_down")
             context.session.say(lines.TRANSFER_NOT_POSSIBLE)
             raise StopResponse()
         client, line = context.userdata.client, lines.TRANSFER_DID_NOT_HAPPEN
         if self._step is None and (here := await self._no_edge(context.userdata, target)) is not None:  # after the claim: the await must not let a bank request in first
             self._claim = None
+            route("refused", "route_no_edge")
             return no_such_agent(here)
         if await self._verify_before(context.userdata, target):
             self._claim = None
+            route("refused", "route_verify_first")
             return self._verify_hint(target)
         try:
             r = await client.request_handoff(target)
             if "refused" in r:
                 if r["refused"].startswith("tier too low"):
                     self._claim = None
+                    route("refused", "route_verify_first")
                     return self._verify_hint(target)
+                route("refused", "route_refused")
                 line = lines.refusal_line(r["refused"])
             else:
                 record = {**CallMemory().model_dump(), **await client.get_record()}
@@ -785,9 +801,12 @@ class SynapseAgent(Agent):
                     ctx = handoff_context(context.session.history, record, handoff_reason(self.label, target), target, notes=context.userdata.lines)
                     engine = getattr(context.userdata, "engine", None)
                     step = engine.agent_step(self._step.on[f"handoff_{target}"]) if engine and self._step else None
+                    route("success", "route_handed")
                     return resolve(target)(chat_ctx=ctx, by_handoff=True, previous=(self.label, self.chat_ctx.copy()),
                                                  tier=record["tier"], humans=self._humans, **({"step": step} if step else {}))
+                route("error", "route_interrupted")
         except Exception as e:
             log.warning("call %s: handoff to %s failed: %s", context.userdata.call_id, target, type(e).__name__)
+            route("error", "route_failed")
         context.session.say(line)
         raise StopResponse()

@@ -1,0 +1,17 @@
+{
+  "id": "17-products_loans",
+  "behaviour": null,
+  "turns": [
+    "Do you have an ISA?"
+  ],
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "products_loans"
+    }
+  },
+  "text_before_call": "none"
+}

@@ -1,0 +1,17 @@
+{
+  "id": "10-lost_card",
+  "behaviour": null,
+  "turns": [
+    "How much money is in my account right now?"
+  ],
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "lost_card"
+    }
+  },
+  "text_before_call": "none"
+}

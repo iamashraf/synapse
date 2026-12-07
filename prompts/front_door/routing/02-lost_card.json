@@ -1,0 +1,17 @@
+{
+  "id": "02-lost_card",
+  "behaviour": null,
+  "turns": [
+    "Someone stole my wallet with my credit card in it."
+  ],
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "lost_card"
+    }
+  },
+  "text_before_call": "none"
+}

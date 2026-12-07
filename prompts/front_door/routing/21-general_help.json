@@ -1,0 +1,17 @@
+{
+  "id": "21-general_help",
+  "behaviour": null,
+  "turns": [
+    "What time do your branches open on Saturday?"
+  ],
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "general_help"
+    }
+  },
+  "text_before_call": "none"
+}

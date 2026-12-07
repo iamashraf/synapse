@@ -1,0 +1,17 @@
+{
+  "id": "23-general_help",
+  "behaviour": null,
+  "turns": [
+    "How do I change my postal address?"
+  ],
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "general_help"
+    }
+  },
+  "text_before_call": "none"
+}

@@ -1,0 +1,17 @@
+{
+  "id": "11-products_loans",
+  "behaviour": null,
+  "turns": [
+    "What are your mortgage rates?"
+  ],
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "products_loans"
+    }
+  },
+  "text_before_call": "none"
+}

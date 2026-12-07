@@ -1,0 +1,17 @@
+{
+  "id": "13-products_loans",
+  "behaviour": null,
+  "turns": [
+    "Which savings account pays the most interest?"
+  ],
+  "ends_turn": [
+    "transfer"
+  ],
+  "expect_call": {
+    "name": "transfer",
+    "arguments": {
+      "target": "products_loans"
+    }
+  },
+  "text_before_call": "none"
+}

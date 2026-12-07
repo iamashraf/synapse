@@ -3,6 +3,7 @@
 // off camera by API; demo 3 shows the person), an immediate freeze on the caller's confirm alone, a handoff to general_line, a cited
 // document answer, a refused injection. An observer then reads each of these off the record. A second chat recalls the first; erasing the
 // customer removes what was remembered. Live only. Refuses without DEMO_CONFIRM=1.
+// DEMO_STOP_BEFORE_YES=1 rehearses up to the review pause: no approval, order, freeze or memory preference.
 // Seats, each one page load in this order: customer (all of call 1), observer (call 1's record), customer2 (the second chat), observer2
 // (call 2's memory count), privacy (superuser: erase).
 // Writes $DEMO_OUT/graph-demo-calls.json ({call1, call2}) so explain-and-operate explains the same call without new spend.
@@ -12,7 +13,8 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { request } from '@playwright/test';
 import { test, expect, signIn, CALLER, CONSOLE, ARTIFACTS } from './lib.mjs';
 import { MIXER_INIT, say as mixSay, waitAgentTurn, saveCallAudio } from './audio-mixer.mjs';
-import { narrator, loadLines, writeCueLog } from './narrate.mjs';
+import { narrator, loadLines, writeCueLog, stopBeforeYes } from './narrate.mjs';
+import { bookSpend } from './spend.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { demoTag, clearPointer } from './ui.mjs';
 import { MASK_IDS, RELABEL } from './cx-voice.mjs';
@@ -30,10 +32,10 @@ const RECALL = 'Do you have a note of how I like my letters sent?';
 const DOC_ID = /^braille-statements/; // the approved document general_help cites (approved-documents-only left it approved for good)
 const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); };
 const BLOCKERS = {
-  'B-ENGINE': 'Explain\'s "Flow engine" comes from the worker\'s FLOW_ENGINE audit row (direct|langgraph); nothing shows that call-state ran the graph (FLOW_EXEC=graph)',
-  'B-WHO': 'Explain has no review row (review_decide is not in EXPLAIN_ACTIONS) and no actor: hitl_reviews.decided_by (the off-camera approver) never reaches Explain',
-  'B-TIMELINE': 'no per-step input and output: worker rows and tool spans carry name and outcome only; graphhost NodeRecord has no reader',
-  'B-PROMPT-NODE': 'graphhost NodeRecord has no prompt version; Explain\'s prompt pin comes from decision rows, with no approver or time',
+  'B-ENGINE': 'no console screen shows that call-state ran the graph: "Flow engine" still reads the worker\'s FLOW_ENGINE (direct|langgraph); only Explain\'s API graph rows prove it',
+  'B-WHO': 'no console screen names the approver on the call: Explain\'s API graph rows do (by.who), the "Why" dialog does not render them',
+  'B-TIMELINE': 'no tool arguments or results, and no cost per node (the graph does not know it); graph rows have no screen',
+  'B-APPROVER': 'Explain names the prompt version, not who approved it or when',
   'B-MEMSRC': 'Explain shows memory as counts only (facts, open_items); no recalled fact names the call it came from',
 };
 
@@ -57,6 +59,8 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
   const lineNow = (await getJson(apiCtx, CONSOLE, '/api/lines')).items.find((l) => l.id === LINE);
   expect(lineNow?.flow, `${LINE_LABEL} runs ${FLOW} (run build-a-graph-flow first)`).toBe(FLOW);
   expect(loadBinding(), 'build-a-graph-flow recorded where the number pointed before, so it can be put back').toBeTruthy();
+
+  bookSpend(ID, stopBeforeYes() ? 0.03 : 0.10);
 
   let call1 = '', call2 = '', ch = 0, cust, audioSaved = false;
   const rec = (id) => getJson(apiCtx, CONSOLE, `/api/calls/${id}`);
@@ -129,8 +133,10 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
       saveCalls();
       expect((await rec(call1)).flow, 'the call runs the graph flow').toMatch(new RegExp(`^${FLOW}`)); // B2b: the record names the flow it runs
       await c.verify({ id: 'id', dob: 'dob', code: 'code', verified: 'verified' });
-      const p = await c.ask('ask-pref', PREF);
-      await c.reply(/./, 'a reply to the preference', p);
+      if (!stopBeforeYes()) { // the preference becomes memory, which would make the next full take refuse
+        const p = await c.ask('ask-pref', PREF);
+        await c.reply(/./, 'a reply to the preference', p);
+      }
     });
 
     await test.step('2 move to a call', async () => {
@@ -153,6 +159,8 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
       await agentSaid(call1, /colleague needs to check/i, m, 'the caller is told to hold');
       await nc.say('waiting');
     });
+
+    if (stopBeforeYes()) { console.log('rehearsal: stopped at the review pause; nothing was approved, ordered or frozen'); return; }
 
     // the caller has about 20 s to answer once a read-back ends (lost-card-by-voice ANSWER_WAIT_S)
     const answerReadback = async (name) => {
@@ -220,6 +228,12 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
     const steps = (await rec(call1)).path.map((x) => x.step);
     const at = ['order_review', 'order_confirm', 'freeze_confirm', 'freeze'].map((x) => steps.indexOf(x));
     expect(at.every((i, k) => i >= 0 && (!k || i > at[k - 1])), `the path goes review, confirm, then confirm and freeze: ${steps.join(' ')}`).toBe(true); // B2b
+    const graph = (await explain(call1)).graph ?? []; // B2b: call-state's node records (no console screen renders them)
+    expect.soft(graph.length, 'call-state ran the graph').toBeGreaterThan(0);
+    expect.soft(graph.some((x) => x.node === 'order_review__wait' && x.status === 'done' && x.event === 'approved' && x.by?.kind === 'staff' && x.by.who), 'the approval names the staff member').toBe(true);
+    const agentNodes = graph.filter((x) => x.agent);
+    expect.soft(agentNodes.length > 0 && agentNodes.every((x) => x.prompt?.prompt_version), 'every agent node carries its prompt version').toBe(true);
+    expect.soft(graph.some((x) => x.tool === 'freeze_card' && typeof x.duration_ms === 'number'), 'the freeze node has its tool and duration').toBe(true);
     const ob = await observe('observer', call1);
 
     await test.step('5 observed: tools', async () => {
@@ -268,7 +282,7 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
       await expect(trace, 'the call links to its trace').toBeVisible();
       await trace.scrollIntoViewIfNeeded();
       await ob.n.point('obs-trace', trace, { hold: 2000 });
-      console.log(`Explain engine: ${(await explain(call1)).engine} (worker FLOW_ENGINE; see BLOCKER B-ENGINE)`);
+      console.log(`Explain engine: ${(await explain(call1)).engine} (the worker\'s FLOW_ENGINE, not the graph; see BLOCKER B-ENGINE)`);
     });
 
     await test.step('the memory job for call 1 (off camera)', async () => {

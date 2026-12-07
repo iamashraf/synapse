@@ -23,10 +23,10 @@ const LANGFUSE = process.env.DEMO_LANGFUSE ?? 'https://127.0.0.1:3000';
 const LF_USER = process.env.DEMO_LANGFUSE_USER ?? 'admin@synapse.local';
 const LF_PASSWORD_FILE = process.env.DEMO_LANGFUSE_PASSWORD_FILE ?? `${REPO}/.secrets/langfuse/admin_password`;
 const BLOCKERS = {
-  'B-ENGINE': 'Explain\'s "Flow engine" reads the worker\'s FLOW_ENGINE audit row; nothing shows that call-state ran the graph (FLOW_EXEC=graph)',
-  'B-WHO': 'Explain has no review row (review_decide is not in EXPLAIN_ACTIONS) and no actor: hitl_reviews.decided_by and the take-over\'s person never reach Explain; the Audit log names who approved by review id, not by call',
-  'B-TIMELINE': 'no tool arguments or results; tool latency only on connector tools (tool.call span), none on the bank tools',
-  'B-PROMPT-NODE': 'graphhost NodeRecord has no prompt version; Explain\'s prompt pin has no approver or time',
+  'B-ENGINE': 'no console screen shows that call-state ran the graph: "Flow engine" still reads the worker\'s FLOW_ENGINE (direct|langgraph); only Explain\'s API graph rows prove it',
+  'B-WHO': 'no console screen names the approver on the call: Explain\'s API graph rows do (by.who); the Audit log names the approver by review id, not by call',
+  'B-TIMELINE': 'no tool arguments or results, no cost per node; tool latency on a screen only for connector tools (tool.call span)',
+  'B-APPROVER': 'Explain names the prompt version, not who approved it or when',
   'B-MEMSRC': 'memory is counts only (facts, open_items)',
   'B-AUDIT-ID': 'the Audit log has no call column or call filter; call-state\'s action rows (freeze_card) are not listed there; Verify chain checks the worker tools chain only',
   'B-OPTEL': 'no console screen shows operator telemetry (spans and metrics are in Jaeger and a scrape endpoint)',
@@ -77,7 +77,17 @@ test(`${ID} one call by one id: call page, Explain, Langfuse, audit, operate`, a
     // checked before anything is narrated, so a missing backup stops the take at once
     const chain = chainFromBackup(BACKUPS, detail.ended_at);
     if (!chain) throw new Error(`refused: no backup under ${BACKUPS} newer than call1. Run scripts/backup.sh (README, owner steps).`);
+    // what scripts/backup.sh verifies is the volume root, while call-state writes to its callstate/ subfolder
+    const root = chain.replace(/\/callstate$/, '');
+    const rootCheck = sh(`"${PY}" "${REPO}/scripts/audit_verify.py" verify --log-dir "${root}" --key-dir "$KEYS"`, { env: { KEYS } });
+    expect(rootCheck.out, `suspected bug: scripts/backup.sh verifies ${root}, but call-state writes its chain to the callstate/ subfolder, so its "audit callstate ok" checks 0 rows`).toMatch(/^ok rows=[1-9]/m);
     const ex = await api(`/api/calls/${callId}/explain`);
+    const graph = ex.graph ?? []; // B2b: call-state's node records (no console screen renders them)
+    expect.soft(graph.length, 'call-state ran the graph').toBeGreaterThan(0);
+    expect.soft(graph.some((x) => x.node === 'order_review__wait' && x.status === 'done' && x.by?.kind === 'staff' && x.by.who), 'the approval names the staff member').toBe(true);
+    const agentNodes = graph.filter((x) => x.agent);
+    expect.soft(agentNodes.length > 0 && agentNodes.every((x) => x.prompt?.prompt_version && typeof x.duration_ms === 'number'), 'agent nodes carry prompt version and duration').toBe(true);
+    expect.soft(graph.some((x) => x.tool === 'freeze_card'), 'the freeze node names its tool').toBe(true);
 
     await test.step('1 the call by its id', async () => {
       await card(s, { title: 'One call, one id', subtitle: 'The call from the second demo, followed through every record. Synthetic data.', tag: 'Demo data' }, { n: ns, say: ['cold', 'title'] });
@@ -118,7 +128,7 @@ test(`${ID} one call by one id: call page, Explain, Langfuse, audit, operate`, a
         await dialog.getByRole('button', { name: 'Close' }).click();
       };
       const decided = (re) => (t) => t.decisions.some((d) => re.test(`${d.action} ${d.reason ?? ''}`));
-      await why('prompt', 'Prompt in use', (t) => t.prompt?.version != null); // B2b for graph moves; B-PROMPT-NODE
+      await why('prompt', 'Prompt in use', (t) => t.prompt?.version != null); // B2b for graph moves
       await why('steps', 'Flow steps', (t) => t.steps.some((x) => x.event)); // B2b
       await why('policy', 'Checks and actions', (t) => t.decisions.some((d) => d.policy_sha256));
       await why('guard', 'Checks and actions', decided(/^guard_flag/));
@@ -130,7 +140,9 @@ test(`${ID} one call by one id: call page, Explain, Langfuse, audit, operate`, a
       await expect(cost.getByRole('table', { name: 'Cost by role' })).toBeVisible();
       await cost.evaluate((el) => { el.style.scrollMarginTop = '64px'; el.scrollIntoView({ block: 'start' }); });
       await ns.point('cost-call', cost, { hold: 2500 });
-      for (const [cue, testid] of [['observers', 'explain-observers'], ['post-review', 'explain-review']]) {
+      // the post-call reviewer has only a candidate prompt (status no_prompt): a missing review is an expected gap, never narrated
+      if (ex.review?.status !== 'ok') missing.push(`Explain: no post-call review (expected: the reviewer prompt is a candidate; status ${ex.review?.status ?? 'none'})`);
+      for (const [cue, testid] of [['observers', 'explain-observers'], ...(ex.review?.status === 'ok' ? [['post-review', 'explain-review']] : [])]) {
         const box = s.getByTestId(testid);
         if (await box.count()) { await box.scrollIntoViewIfNeeded(); await ns.point(cue, box, { hold: 2500 }); } else missing.push(`Explain: no ${testid}`);
       }

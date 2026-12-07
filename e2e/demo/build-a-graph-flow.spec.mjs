@@ -2,6 +2,7 @@
 // and a set), saves it so it is compiled, sees the graph picture, reads each agent's prompt record, publishes, points "Lost or stolen card" at it and
 // tries it in the caller simulator (the simulator calls a phone number, so the number moves first). ai-agent-handles-a-call runs it.
 // The voice half is not possible yet (voiceChapter below), so the spec refuses unless DEMO_EDITOR_ONLY=1 asks for the editor chapters alone.
+// DEMO_STOP_BEFORE_YES=1 rehearses chapters 1 to 4: nothing is published, no number moves, no model call.
 // Seat: one admin (demo-admin-sup). Live only. Refuses without DEMO_CONFIRM=1. The number is NOT put back: ai-agent-handles-a-call needs it.
 // See demos/build-a-graph-flow/README.md, "Dependencies and blockers".
 import { isDeepStrictEqual } from 'node:util';
@@ -9,6 +10,8 @@ import { test, expect, CONSOLE, FIXTURES, pickOption } from './lib.mjs';
 import { card, chapterCard } from './cards.mjs';
 import { demoTag, clearPointer, typeSlow, pointAt } from './ui.mjs';
 import { writeFileSync } from 'node:fs';
+import { stopBeforeYes } from './narrate.mjs';
+import { bookSpend } from './spend.mjs';
 import { api, writes, getFlow, newest, getVersion, getLine, changeLine, nav, noProblems, saveDraft, selectStep, stepTab, connection, inspector } from './flows-lib.mjs';
 import { guardConfirm, openAs, reload } from './bd-lib.mjs';
 import { adminApi, docRow } from './kb-lib.mjs';
@@ -22,8 +25,7 @@ const BLOCKERS = {
   'A-STORE': 'the builder chat drafts Studio flows, a different store from the flow editor',
   'A-SCHEMA2': 'the builder knows schema 1 only; Studio does not compile or draw the graph',
   'B-APPROVER': 'GET /api/prompts/<agent> names who released a version only for console releases (releases[], changed_by); prompt_approvals rows are not returned for an active version',
-  'B-PROMPT-NODE': 'graphhost NodeRecord has no prompt version; Explain\'s prompt pin comes from decision rows, with no approver or time',
-  'B-ENGINE': 'Explain\'s "Flow engine" comes from the worker\'s FLOW_ENGINE audit row; nothing shows that call-state ran the graph',
+  'B-ENGINE': 'no console screen shows that call-state ran the graph: "Flow engine" still reads the worker\'s FLOW_ENGINE (direct|langgraph); only Explain\'s API graph rows prove it',
 };
 
 // BLOCKED: A-STORE, A-SCHEMA2. Not called. The builder drafts Studio flows (another store than this editor) and knows schema 1 only.
@@ -45,6 +47,7 @@ test(`${ID} agents, tools and typed state: compile, prompt versions, publish, po
     throw new Error('refused: a typed graph flow cannot be built by voice yet. BLOCKER A-STORE: the builder chat drafts Studio flows, a different store from the flow editor. '
       + 'BLOCKER A-SCHEMA2: the builder knows schema 1 only and Studio does not compile or draw the graph. DEMO_EDITOR_ONLY=1 rehearses the editor chapters.');
   }
+  if (!stopBeforeYes()) bookSpend(ID, 0.004); // the simulator chat; a rehearsal stops before it
   const { context, page, n, csrf } = await openAs(kase, ID, 'demo-admin-sup', '/flows');
   const W = writes(kase.dir);
   const a = api(context, csrf);
@@ -186,6 +189,8 @@ test(`${ID} agents, tools and typed state: compile, prompt versions, publish, po
       }
     });
 
+    if (stopBeforeYes()) { console.log('rehearsal: stopped before publish and before moving the number'); return; }
+
     await test.step('5 publish', async () => {
       await chapterCard(page, n, { num: 5, title: 'Publish' });
       await goTo(`/flows/${FLOW}?version=${edited.version}`);
@@ -266,6 +271,9 @@ test(`${ID} agents, tools and typed state: compile, prompt versions, publish, po
       const turnsHave = (f) => async () => !!(await a.get(`/api/calls/${callId}/explain`)).json?.turns?.some(f);
       await expect.soft.poll(turnsHave((t) => t.prompt?.agent === 'front_door' && t.prompt.version), { message: 'Explain names the front_door prompt version' }).toBe(true); // B2b for graph moves
       await expect.soft.poll(turnsHave((t) => t.steps.some((x) => x.step === 'front')), { message: 'Explain lists the front step' }).toBe(true); // B2b
+      const graphHas = (f) => async () => !!(await a.get(`/api/calls/${callId}/explain`)).json?.graph?.some(f);
+      await expect.soft.poll(graphHas(() => true), { message: 'Explain returns graph rows: call-state ran the graph' }).toBe(true); // B2b
+      await expect.soft.poll(graphHas((x) => x.agent === 'front_door' && x.prompt?.prompt_version && typeof x.duration_ms === 'number'), { message: 'the front_door node carries its prompt version and duration' }).toBe(true); // B2b
       const turns = page.getByRole('table', { name: 'Turns to explain' });
       await expect(turns).toBeVisible({ timeout: 30000 });
       await n.point('explain-table', turns, { hold: 2000 });

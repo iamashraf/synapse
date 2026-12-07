@@ -17,6 +17,7 @@ import { pause, demoTag, clearPointer, typeSlow } from './ui.mjs';
 import { MASK_IDS, RELABEL } from './cx-voice.mjs';
 import { getJson, liveIds, newLiveCall } from './sv-lib.mjs';
 import { FLOW, LINE, LINE_LABEL, CALLERS, BLUR_CODE, BIGGER, personaFrom, chatSeat, loadBinding } from './graph-lib.mjs';
+import { bookSpend } from './spend.mjs';
 import { SILENT_MIC, statusButton, setStatus, openDesk, offerValue, closeDesk, quietEndChat, auditRow } from './people-in-the-loop-lib.mjs';
 
 const ID = 'people-in-the-loop';
@@ -38,14 +39,13 @@ async function followUpStaffWorksCase() { throw new Error('FOLLOWUP lane not bui
 async function followUpCallerHearsStatus() { throw new Error('FOLLOWUP lane not built'); }
 const mark = async (p) => { await p.evaluate(() => { document.body.style.paddingBottom = '64px'; }); await demoTag(p); };
 const BLOCKERS = {
-  'B-REVIEW-ROW': 'Explain\'s "Checks and actions" has no review row: review_decide is not in EXPLAIN_ACTIONS (callstate/explain.py, console/explain_api.py)',
-  'B-WHO': 'Explain decisions have no actor. The Audit log names who approved, but its approval.* and agent.* rows carry no call id (agent_api.py)',
+  'B-REVIEW-ROW': 'Explain\'s "Checks and actions" has no review row: review_decide is not in EXPLAIN_ACTIONS; the API graph rows carry the decision, no screen renders them',
+  'B-WHO': 'no console screen names the approver on the call, and who took over is in no Explain field. The Audit log names them, but its approval.* and agent.* rows carry no call id (agent_api.py)',
   'B-OFFER-AUDIT': 'a missed offer (ring ran out) and the offer itself are written only to call-state\'s audit (escalation.move), which no console screen reads',
-  'B-TAKEOVER': 'take-over (staff_escalation.py) has no flow position or thread handling; what the graph does on a take-over and a hand back is undefined',
   'B-FEEDBACK': 'the review decision is approve, reject or edit only: no reason or feedback text (console/agent_api.py Decide)',
-  'B-DISPUTE': 'no model tool opens a dispute (POST /calls/{id}/action/open_dispute is unused by any worker), so a dispute cannot be gated by a review',
-  'B-FORGET': 'forget_me has no catalogue actions, so it cannot be gated by a review (review_target_wrong)',
-  'B-ENGINE': 'Explain\'s "Flow engine" reads the worker\'s FLOW_ENGINE audit row; nothing shows that call-state ran the graph',
+  'B-DISPUTE': 'no model tool opens a dispute, and call-state now refuses open_dispute, so a dispute cannot be gated by a review',
+  'B-FORGET': 'forget_me has no catalogue actions, so it cannot be gated by a review (the caller\'s recorded yes is a confirm, not a review)',
+  'B-ENGINE': 'no console screen shows that call-state ran the graph: "Flow engine" still reads the worker\'s FLOW_ENGINE (direct|langgraph); only Explain\'s API graph rows prove it',
 };
 
 test(`${ID} a person approves, declines, coaches and takes over, and the record shows it`, async ({ kase }) => {
@@ -109,6 +109,8 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
     expect((await read('/api/approvals')).approvals, 'no open approval').toEqual([]);
     expect((await read('/api/routing/mode')).mode, 'routing is Round robin').toBe(0);
     expect((await read('/api/lines')).items.find((l) => l.id === LINE)?.flow, `${LINE_LABEL} runs ${FLOW} (run build-a-graph-flow first)`).toBe(FLOW);
+
+    bookSpend(ID, 0.08);
 
     // ---- seat customer: up to the review pause
     cust = await customerPage('customer', BLUR_CODE);
@@ -217,6 +219,12 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
       await na.point('path', s.getByRole('list', { name: 'Path taken' }), { hold: 2500 });
       const ex = await read(`/api/calls/${freezeCall}/explain`);
       expect.soft(ex.turns.flatMap((t) => t.decisions).some((d) => d.action === 'request_order_card'), 'Explain lists the order request').toBe(true);
+      const graph = ex.graph ?? []; // B2b: call-state's node records (no console screen renders them)
+      expect.soft(graph.length, 'call-state ran the graph').toBeGreaterThan(0);
+      for (const event of ['rejected', 'approved']) expect.soft(graph.some((x) => x.node === 'order_review__wait' && x.status === 'done' && x.event === event && x.by?.kind === 'staff' && x.by.who), `${event} names the staff member`).toBe(true);
+      const agentNodes = graph.filter((x) => x.agent);
+      expect.soft(agentNodes.length > 0 && agentNodes.every((x) => x.prompt?.prompt_version && typeof x.duration_ms === 'number'), 'agent nodes carry prompt version and duration').toBe(true);
+      if (!stopBeforeYes()) expect.soft(graph.some((x) => x.tool === 'freeze_card'), 'the freeze node names its tool').toBe(true);
       const table = s.getByRole('table', { name: 'Turns to explain' });
       await na.point('explain-table', table, { hold: 2000 });
       const why = table.getByRole('button', { name: /^Why the AI replied as it did at / }).last();
@@ -425,12 +433,12 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
       await nv.show('take', take, async () => { await clearPointer(v); await take.click(); }, { actAt: 1500 });
       const dialog = v.getByRole('dialog', { name: 'Take over this call' }).or(v.getByRole('alertdialog', { name: 'Take over this call' }));
       await nv.show('take-confirm', dialog, async () => { await clearPointer(v); await dialog.getByRole('button', { name: 'Take over' }).click(); }, { actAt: 2000, hold: 300 });
-      await expect(v).toHaveURL(new RegExp(`/desk/call/${voiceCall}$`), { timeout: 30000 }); // BLOCKER B-TAKEOVER: the graph thread's fate is undefined
+      await expect(v).toHaveURL(new RegExp(`/desk/call/${voiceCall}$`), { timeout: 30000 }); // B2b: no graph node runs while a person holds the call
       const join = v.getByTestId('desk-active').getByRole('button', { name: 'Join audio' });
       await nv.show('sup-join', join, async () => { await clearPointer(v); await join.click(); }, { actAt: 1500, hold: 300 });
       await expect(v.getByTestId('desk-active').getByText('You are on the call.', { exact: true })).toBeVisible({ timeout: 15000 });
       const back = v.getByRole('button', { name: 'Hand back to AI', exact: true });
-      await nv.show('hand-back', back, async () => { await clearPointer(v); await back.click(); }, { actAt: 1500 }); // B2b, B-TAKEOVER: the graph resumes
+      await nv.show('hand-back', back, async () => { await clearPointer(v); await back.click(); }, { actAt: 1500 }); // B2b: the same graph thread goes on
       const save = v.getByRole('button', { name: 'Save wrap-up' });
       await expect(save).toBeVisible({ timeout: 30000 });
       await pickOption(v, v.getByRole('combobox', { name: 'How did it end' }), 'resolved');
@@ -446,6 +454,7 @@ test(`${ID} a person approves, declines, coaches and takes over, and the record 
       await nv.point('voice-path', v.getByRole('list', { name: 'Path taken' }), { hold: 1500 });
       const ex = await read(`/api/calls/${voiceCall}/explain`);
       expect.soft(ex.turns.flatMap((t) => t.decisions).some((d) => d.action === 'take_over'), 'Explain lists the take-over').toBe(true);
+      expect.soft((ex.graph ?? []).filter((x) => x.node === '__init__' && x.thread === voiceCall).length, 'the take-over and hand back never restarted the graph thread').toBe(1); // B2b
       await nv.point('voice-explain', v.getByRole('table', { name: 'Turns to explain' }), { hold: 2000 });
       await callPage(offerCall, v);
       const trace = v.getByRole('link', { name: 'Open trace' });

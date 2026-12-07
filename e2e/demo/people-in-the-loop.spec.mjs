@@ -29,7 +29,7 @@ const DEBIT = 'My account was debited $10,000 and I don\'t know why.';
 const MISSED = 'You missed an offer. Set Ready to take calls again.';
 const NOTICE = 'Our team hasn\'t picked up yet, and I can\'t help while you wait.';
 const HOLD = /colleague needs to check/i;
-const NOT_APPROVED = /couldn't approve/i;
+const NOT_APPROVED = /haven't done it/i; // every review_rejected line (workers/lines.py), with or without a reason
 // FOLLOWUP: needs the follow_up lane (lane-followup-brief.md). Not called: the follow_up step is not built.
 // The flow opens a case (reason, facts, call id), tells the caller someone will look, and gives a reference.
 async function followUpCaseOpened() { throw new Error('FOLLOWUP lane not built'); }

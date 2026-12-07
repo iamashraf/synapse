@@ -184,6 +184,15 @@ describe('explain panel', () => {
     expect(within(await screen.findByRole('dialog')).getByText('Memory saved')).toBeTruthy();
   });
 
+  it('names who released and who approved the prompt version in use', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], prompt: { ...pin, released_by: 'adm-ann', released_at: null, approved_by: 'adm-bob' } }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    expect(within(await screen.findByRole('dialog')).getByTestId('explain-release').textContent).toBe('Released by adm-ann, approved by adm-bob');
+  });
+
   it('warns when call-state could not give the checks, and when cost is unavailable', async () => {
     answer(body({ decisions: 'unavailable', cost: null, memory: null }));
     renderWithProviders(<ExplainPanel callId={ID} />);

@@ -12,7 +12,12 @@ const decision = object({
   policySha256: field('policy_sha256', nullable(str)),
   rule: optional(nullable(str)), // the policy rule id that decided the act; absent from an older console
 });
-const prompt = object({ agent: nullable(str), version: nullable(str), sha256: nullable(str), flow: nullable(str) });
+const prompt = object({
+  agent: nullable(str), version: nullable(str), sha256: nullable(str), flow: nullable(str),
+  // who released this version from the console and who approved a two-person release; absent for viewers without prompts.read
+  releasedBy: field('released_by', optional(nullable(str))), releasedAt: field('released_at', optional(nullable(str))),
+  approvedBy: field('approved_by', optional(nullable(str))),
+});
 const source = object({ document: str, headingPath: field('heading_path', str), effectiveDate: field('effective_date', nullable(str)) });
 const verdict = literal('pass', 'fail', 'not_run');
 const checks = object({ citation: verdict, figures: verdict, advice: verdict, currency: verdict });

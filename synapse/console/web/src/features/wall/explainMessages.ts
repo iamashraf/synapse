@@ -53,6 +53,9 @@ export const explainMessages = {
   workerOutcomes: { success: 'Done', refused: 'Refused', error: 'Failed' },
   engine: (name: string) => `Flow engine: ${name}`,
   engines: { direct: 'Direct', langgraph: 'LangGraph' },
+  released: (by: string, at: string | null, approver: string | null) =>
+    `Released by ${by}${at === null ? '' : ` on ${at}`}${approver === null ? '' : `, approved by ${approver}`}`,
+  notReleasedHere: 'Not released from the console',
   promptHint: 'From the newest record the AI acted on at or before this reply.',
   flow: (flow: string) => `Flow ${flow}`,
   moved: (step: string, event: string | null) => (event === null ? `Moved to ${step}` : `Moved to ${step} (${event})`),

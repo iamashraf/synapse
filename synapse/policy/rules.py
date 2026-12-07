@@ -80,7 +80,7 @@ RULES: tuple[Rule, ...] = (
          conditions=("bound_to_call", "call_not_ended"), legacy=True),
     # voice login: the worker's routes (the route refuses an ended call or too low a tier itself)
     Rule("P5v", F({"call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
-                   "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol"}),
+                   "call.forget_me", "call.forget_confirm", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol"}),
          listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     # flow reads: a read that may write one system flow row (lazy expiry moves a position the clock owes), as /record does
     Rule("P4f", F({"call.flow_read", "call.flow_graph_read", "call.chat_read", "call.review_read"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
@@ -124,7 +124,7 @@ _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff
           "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.summary_write", "call.recall_write", "call.chat_ack", "call.chat_expect", "call.voice_leg", "call.chat_send", "call.voice_forget", "call.caller_verify_start", "call.caller_verify_code",
           "call.voice_verify", "call.dob_verify", "call.reset_verification", "call.forget_voiceprint",
           "call.chat_leg", "call.feedback", "call.token_refresh",
-          "call.forget_me", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock", "staff.pin_unlock",
+          "call.forget_me", "call.forget_confirm", "call.chat_verify_start", "call.chat_verify_code", "call.voice_enrol", "staff.customer_forget", "staff.dob_unlock", "staff.pin_unlock",
           "staff.flows_reload", "staff.signal_write", "staff.intervention_write", "staff.verdict_write", "staff.coach", "staff.approval_claim",
           "staff.approval_decide", "staff.field_fix", "call.review_cancel", "staff.presence_set", "staff.wrapup", "staff.escalation_accept", "staff.escalation_decline",
           "staff.escalation_say", "staff.escalation_hand_back", "staff.escalation_end_call", "staff.escalation_mine", "staff.routing_mode_set", "staff.monitor_start", "staff.monitor_stop", "staff.escalation_transfer", "staff.take_over"}

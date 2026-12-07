@@ -456,8 +456,12 @@ def test_a_partial_forget_me_records_an_error_outcome_and_a_full_one_ok(tmp_path
     mem.down = 2
     assert said_forget(e).json()["done"] is False
     assert said_forget(e).json() == {"done": True}
-    assert [(r["decision"], r["reason"]) for r in chain_rows(chain, kind="outcome", action="call.forget_me")] == [  # each forget follows its recorded yes (same action)
-        ("ok", ""), ("error", "partial: memory"), ("ok", ""), ("ok", "")]
+    assert [(r["decision"], r["reason"]) for r in chain_rows(chain, kind="outcome", action="call.forget_me")] == [
+        ("error", "partial: memory"), ("ok", "")]  # the forgets only: a recorded yes is its own action
+    assert [r["decision"] for r in chain_rows(chain, kind="outcome", action="call.forget_confirm")] == ["ok", "ok"]
+    assert [(r["action"], r["reason"]) for r in audit(e) if r["action"] in ("forget_confirm", "forget_me")] == [
+        ("forget_confirm", "everything"), ("forget_me", "partial: memory"), ("forget_confirm", "everything"),
+        ("forget_me", "forgotten: memory and voiceprint")]
 
 
 def test_admin_forget_and_dob_unlock_write_chain_outcome_rows_without_secrets(tmp_path, mem):

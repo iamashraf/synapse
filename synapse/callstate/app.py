@@ -2530,7 +2530,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             raise HTTPException(403, "not confirmed")
 
     @app.post("/calls/{call_id}/forget/confirm")
-    def forget_confirm(call_id: str, body: ForgetConfirmBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.forget_me")):
+    def forget_confirm(call_id: str, body: ForgetConfirmBody, x_caller_sid: str = Header(""), _gate=worker_gate("call.forget_confirm")):
         """Worker code matched the caller's spoken yes to the forget read-back: the next forget of that scope may run."""
         action = "forget_me" if body.scope == "everything" else "forget_voiceprint"
         with mutate(call_id) as call:
@@ -2541,6 +2541,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, action, "refused", REASON_TIER_TOO_LOW)
                 raise HTTPException(403, REASON_TIER_TOO_LOW)
             call["forget_yes"] = {"scope": body.scope, "at": clock()}
+            audit(call, "forget_confirm", "allowed", body.scope)  # the yes, apart from the forget that may follow it
         return {"confirmed": True}
 
     @app.delete("/calls/{call_id}/voiceprint")

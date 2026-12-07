@@ -22,6 +22,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
+from synapse.interventions import REJECT_REASONS
 from synapse.workers import lines
 
 from . import cost_api, masking
@@ -36,7 +37,7 @@ log = logging.getLogger(__name__)
 
 EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "joined", "guard_flag",
                    "tool_refused", "request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card",
-                   "order_card", "request_dispute", "confirm_dispute", "open_dispute", "take_over", "flow")
+                   "order_card", "request_dispute", "confirm_dispute", "open_dispute", "review_decide", "take_over", "flow")
 Action = Literal[EXPLAIN_ACTIONS]
 LenientSha = safe(r"[0-9a-f]{64}", lenient=True)
 FlowPin = safe(r"[A-Za-z0-9_.-]{1,64}@[A-Za-z0-9_.-]{1,32}", lenient=True)
@@ -62,6 +63,26 @@ class Decision(BaseModel):
     rules: list[Rule] = Field(default_factory=list, max_length=32)
     step: Name = None
     policy_sha256: LenientSha = None
+
+
+class ReviewFeedback(BaseModel):
+    """A reviewer's decision on a pending action, with the closed reason code and the reviewer's note (masked)."""
+    at: Stamp = None
+    tool: Name = None
+    outcome: Literal["approved", "edited", "rejected"]
+    reason: Literal[REJECT_REASONS] | None = None
+    note: Masked | None = None
+
+
+def staff_reviews(rows, call_id: str) -> list[dict]:
+    """The review rows that validate; one that does not is dropped (and logged by class), never the whole drawer."""
+    out = []
+    for r in rows[:50] if isinstance(rows, list) else []:
+        try:
+            out.append(ReviewFeedback.model_validate(r, context={"call_id": call_id}).model_dump())
+        except (ValueError, TypeError) as e:
+            log.warning(json.dumps({"event": "staff_review_skipped", "error_type": type(e).__name__}))
+    return out
 
 
 class PromptPin(BaseModel):
@@ -153,6 +174,7 @@ class CallExplain(BaseModel):
     cost: CostReport | None = None
     observers: list[ObserverSummary] | None = None
     review: PostCallReview | None = None
+    reviews: list[ReviewFeedback] = Field(default_factory=list, max_length=50)  # staff decisions with a reason or note
 
 
 masking.check_models([CallExplain])  # at import: a free-text field nobody marked stops the gateway from starting
@@ -276,7 +298,8 @@ def assemble(call_id: str, src: dict) -> dict:
     state = "unavailable" if found is None else "truncated" if found.get("truncated") is True else "ok"
     return CallExplain.model_validate({"call_id": call_id, "turns": turns, "decisions": state, "worker": worker["state"],
                                        "engine": worker["engine"], "memory": call.get("memory"), "cost": src["cost"],
-                                       "observers": observers, "review": review},
+                                       "observers": observers, "review": review,
+                                       "reviews": staff_reviews((found or {}).get("reviews"), call_id)},
                                       context={"call_id": call_id}).model_dump()
 
 

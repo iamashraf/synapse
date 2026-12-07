@@ -22,6 +22,8 @@ from synapse.ids import HEX32 as CALL_ID
 from synapse.callstate import hitl
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
+from synapse.guard import mask_display
+from synapse.interventions import NOTE_MAX, REJECT_REASONS
 
 RID = re.compile(r"[0-9a-f]{16}")
 STAFF_ID = re.compile(r"[a-z0-9._-]{1,64}")  # the audit row's Name shape, as staff_escalation keeps it
@@ -45,6 +47,8 @@ class DecideBody(BaseModel):
     outcome: Literal["approve", "reject", "edit"]
     version: StrictInt = Field(ge=1)
     card: str | None = Field(None, pattern=r"card-[0-9]{1,2}")  # edit only: a handle of the caller's own cards
+    reason: Literal[REJECT_REASONS] | None = None  # reject only: a closed code; the caller hears its fixed line
+    note: str | None = Field(None, max_length=NOTE_MAX)  # staff text: stored masked for Explain, never relayed
 
 
 class FixBody(BaseModel):
@@ -111,6 +115,8 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
         if rev is None:
             raise HTTPException(404, "not found")
         out = {"id": rev["id"], "state": rev["state"], "deadline_in": round(max(0.0, rev["deadline"] - ctx.wall()), 1)}
+        if rev["state"] == "rejected" and (code := (rev["args"].get("feedback") or {}).get("reason")):
+            out["reason"] = code  # a closed code only: the worker says its fixed line; the note never leaves call-state's staff side
         if rev["state"] in ("approved", "edited"):
             call = ctx.fresh(call_id)
             handle = next((h for h, c in call["handles"].items() if c == rev["card_id"]), None)
@@ -188,12 +194,17 @@ def router(ctx: Ctx, *, cards, decided, release, audit_as, shown, fix_view=None,
                 card_id = pick["card_id"]
             elif body.card is not None:
                 raise HTTPException(422, "edit not allowed")
+            if body.reason is not None and outcome != "rejected":
+                raise HTTPException(422, "reason only on reject")
+            note = " ".join(mask_display(body.note or "").split())[:NOTE_MAX]
+            fb = {k: v for k, v in (("reason", body.reason), ("note", note)) if v}
             # the compare-and-set comes before any other write: a refusal here leaves nothing changed
-            if (call.get("pending") or {}).get("review") != rid or not hitl.decide(bank, rev, user, outcome, body.version, now, card_id):
+            if (call.get("pending") or {}).get("review") != rid or not hitl.decide(bank, rev, user, outcome, body.version, now, card_id,
+                                                                                            {**rev["args"], "feedback": fb} if fb else None):
                 audit_as(call, "review_decide", "refused", "review stale", user)
                 raise HTTPException(409, "review stale")
             decided(call, hitl.get(bank, rid), outcome, card_id)
-            audit_as(call, "review_decide", "allowed", hitl.REASON[outcome], user)
+            audit_as(call, "review_decide", "allowed", hitl.REASON[outcome] + (f": {body.reason}" if body.reason else ""), user)
         return {"id": rid, "state": outcome}
 
     # --- a person corrects a captured field of the pending action (phase 4): kind field_fix

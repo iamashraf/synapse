@@ -82,6 +82,7 @@ export const explainMessages = {
     request_dispute: 'Dispute read back',
     confirm_dispute: 'Caller confirmed the dispute',
     open_dispute: 'Dispute opened',
+    review_decide: 'A colleague decided a review',
     take_over: 'A person took over',
     flow: 'Flow held the call',
   } as Readonly<Record<string, string>>,
@@ -141,6 +142,14 @@ export const explainMessages = {
     } as Readonly<Record<string, string>>,
     allSeen: 'saw every line',
     line: (status: string, seq: number) => `${status} (line ${String(seq)})`,
+  },
+  staffReviews: {
+    title: 'Staff review decisions',
+    line: (tool: string, outcome: string) => `${tool}: ${outcome}`,
+    unknownTool: 'Action',
+    outcomes: { approved: 'approved', edited: 'approved with a change', rejected: 'rejected' },
+    reasons: { checks_needed: 'needs more checks', not_eligible: 'not eligible', team_will_call: 'the team will call back' },
+    note: 'Note',
   },
   review: {
     title: 'Post-call review',

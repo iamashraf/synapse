@@ -313,3 +313,13 @@ def test_the_post_call_review_shows_masked(tmp_path):
 def test_a_live_call_has_no_reviewer_due_yet(tmp_path):
     body = observers(tmp_path, [], state="active")
     assert {x["observer"]: x["state"] for x in body["observers"]}["reviewer"] == "idle"
+
+
+def test_staff_review_decisions_carry_the_code_and_a_masked_note(tmp_path):
+    env = env_with(tmp_path)
+    env.cs.explain_map[CALL]["reviews"] = [
+        {"at": "2026-12-01T10:00:40Z", "tool": "open_dispute", "outcome": "rejected", "reason": "not_eligible",
+         "note": f"card {CARD} flagged", "extra": "dropped"},
+        {"at": "2026-12-01T10:00:41Z", "tool": "open_dispute", "outcome": "rejected", "reason": "made_up"}]
+    got = get(env)["reviews"]
+    assert len(got) == 1 and got[0]["reason"] == "not_eligible" and CARD not in got[0]["note"] and "extra" not in got[0]

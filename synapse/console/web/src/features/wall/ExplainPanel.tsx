@@ -2,7 +2,7 @@ import { Fragment, useId, useState, type ReactNode } from 'react';
 import { isApiError } from '@/api';
 import { Banner, Button, Dialog, DialogBody, DialogFooter, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, formatClock, formatVersion, type Column } from '@/ui';
 import { explainMessages as m } from './explainMessages';
-import { useCallExplain, type CallExplain, type Decision, type ExplainTurn, type Observed, type ObserverSummary, type PostCallReview, type WorkerEvent } from './explainQueries';
+import { useCallExplain, type CallExplain, type Decision, type ExplainTurn, type Observed, type ObserverSummary, type PostCallReview, type StaffReview, type WorkerEvent } from './explainQueries';
 
 /** snake_case and kebab-case codes from the server, in plain words: front_door is "Front door". */
 const plain = (code: string): string => {
@@ -145,6 +145,23 @@ function ReviewSection({ review }: { readonly review: PostCallReview }) {
   );
 }
 
+function StaffReviewsSection({ reviews }: { readonly reviews: readonly StaffReview[] }) {
+  return (
+    <Section title={m.staffReviews.title}>
+      <ul className="detail-list" data-testid="explain-staff-reviews">
+        {reviews.map((v, i) => (
+          <li key={i} data-outcome={v.outcome}>
+            <span className="sm">{m.staffReviews.line(v.tool === null ? m.staffReviews.unknownTool : plain(v.tool), m.staffReviews.outcomes[v.outcome])}</span>
+            {v.reason !== null && <span className="sm">{m.reason}: {m.staffReviews.reasons[v.reason]}</span>}
+            {v.note !== null && v.note !== '' && <span className="sm">{m.staffReviews.note}: {v.note}</span>}
+            {v.at !== null && <span className="xs muted">{formatClock(v.at)}</span>}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call: CallExplain }) {
   const { prompt, timing, grounding } = turn;
   const score = grounding?.gateScore == null ? null : grounding.gateScore.toFixed(2);
@@ -260,6 +277,7 @@ export function ExplainPanel({ callId, live = false }: { readonly callId: string
             {q.data.engine !== undefined && <p className="sm muted" data-testid="explain-engine">{m.engine(m.engines[q.data.engine])}</p>}
             {q.data.observers !== undefined && <ObserversSection observers={q.data.observers} />}
             {q.data.review !== undefined && <ReviewSection review={q.data.review} />}
+            {q.data.reviews !== undefined && q.data.reviews.length > 0 && <StaffReviewsSection reviews={q.data.reviews} />}
             {q.data.turns.length === 0 ? (
               <p className="sm muted" data-testid="call-explain-empty">{m.empty}</p>
             ) : (

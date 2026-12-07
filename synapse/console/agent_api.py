@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, ValidationError, field_validator
 
 from synapse.ids import HEX32 as CALL_ID
-from synapse.interventions import COACH_NOTES, HandBack, Page, Presence, RoutingMode
+from synapse.interventions import COACH_NOTES, NOTE_MAX, REJECT_REASONS, HandBack, Page, Presence, RoutingMode
 
 from . import masking
 from .auth import Subject, audit_off, require
@@ -170,6 +170,8 @@ class Decide(BaseModel):
     outcome: Literal["approve", "reject", "edit"]
     version: StrictInt = Field(ge=1)
     card: str | None = Field(None, pattern=r"^card-[0-9]{1,2}$")
+    reason: Literal[REJECT_REASONS] | None = None  # reject only: the caller hears a fixed line for the code
+    note: str | None = Field(None, max_length=NOTE_MAX)  # staff text for Explain; call-state masks it and never relays it
 
 
 class Coach(BaseModel):

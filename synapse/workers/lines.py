@@ -224,8 +224,17 @@ def review_reassure() -> str:
     return "Thanks for waiting. My colleague is still checking."
 
 
-def review_rejected() -> str:
-    return "My colleague couldn't approve that, so I haven't done it and nothing has changed. What would you like to do?"
+REVIEW_REJECTED_WHY = {  # a reviewer's closed reason code (callstate.hitl.REJECT_REASONS) -> what the caller hears
+    "checks_needed": "My colleague needs to look into this further before it can be done.",
+    "not_eligible": "My colleague found this can't be done on your account at the moment.",
+    "team_will_call": "My colleague will arrange for the team to call you back about it.",
+}
+
+
+def review_rejected(reason: str | None = None) -> str:
+    why = REVIEW_REJECTED_WHY.get(reason or "")
+    return (f"{why} So I haven't done it, and nothing has changed. What would you like to do?" if why else
+            "My colleague couldn't approve that, so I haven't done it and nothing has changed. What would you like to do?")
 
 
 def review_timeout() -> str:

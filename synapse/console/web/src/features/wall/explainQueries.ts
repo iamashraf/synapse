@@ -49,6 +49,14 @@ const review = object({
   outputTokens: field('output_tokens', optional(num)),
   costUsd: field('cost_usd', optional(num)),
 });
+/** A staff review decision with the reviewer's closed reason code and their note (masked by the server). */
+const staffReview = object({
+  at: nullable(str),
+  tool: nullable(str),
+  outcome: literal('approved', 'edited', 'rejected'),
+  reason: nullable(literal('checks_needed', 'not_eligible', 'team_will_call')),
+  note: nullable(str),
+});
 const turn = object({
   seq: nullable(num),
   at: nullable(str),
@@ -71,6 +79,7 @@ const callExplain = object({
   memory: nullable(object({ facts: num, openItems: field('open_items', num) })),
   observers: optional(arrayOf(observerSummary)), // absent: call-state too old to say, so nothing is shown
   review: optional(review),
+  reviews: optional(arrayOf(staffReview)), // absent: call-state too old to say
   cost: nullable(object({ roles: arrayOf(roleCost), totalUsd: field('total_usd', nullable(num)), unpriced: bool })),
 });
 export type CallExplain = ReturnType<typeof callExplain>;
@@ -80,6 +89,7 @@ export type WorkerEvent = ExplainTurn['worker'][number];
 export type ObserverSummary = NonNullable<CallExplain['observers']>[number];
 export type Observed = NonNullable<ExplainTurn['observed']>[number];
 export type PostCallReview = NonNullable<CallExplain['review']>;
+export type StaffReview = NonNullable<CallExplain['reviews']>[number];
 
 export const callExplainEndpoint: Endpoint<'/api/calls/{id}/explain', never, CallExplain> = {
   key: 'callExplain', method: 'GET', path: '/api/calls/{id}/explain', parse: callExplain,

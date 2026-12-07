@@ -4,6 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from synapse.versioned import iso_z
+from synapse.callstate import hitl
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 from synapse.callstate.store import CHANNELS, END_REASONS
@@ -118,7 +119,8 @@ def router(ctx: Ctx) -> APIRouter:
         ctx.fresh(call_id)  # 404 for an unknown call
         if ctx.call_explain is None:
             raise HTTPException(503, "not available")
-        return ctx.call_explain(call_id)
+        reviews = [{**r, "at": iso_z(r["at"])} for r in (hitl.feedback(ctx.store.conn, call_id) if ctx.store is not None else [])]
+        return {**ctx.call_explain(call_id), "reviews": reviews}
 
     @r.get("/staff/refusals")
     def refusals(limit: int = Query(100, ge=1, le=500)):

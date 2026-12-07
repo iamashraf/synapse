@@ -46,7 +46,7 @@ async def held_for_review(context, r: dict, card: str, kind: str, last4: str):
         return out["card"], out["kind"], out.get("last4", last4)
     if state == "superseded":
         return None
-    context.session.say({"rejected": lines.review_rejected(), "cancelled": lines.review_cancelled()}.get(state, lines.review_timeout()))
+    context.session.say({"rejected": lines.review_rejected(out.get("reason")), "cancelled": lines.review_cancelled()}.get(state, lines.review_timeout()))
     return None
 
 

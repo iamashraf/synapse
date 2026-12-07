@@ -115,8 +115,9 @@ def test_ack_is_monotonic_idempotent_clamped_and_exposed(tmp_path):
     assert ack(99).status_code == 204 and consumed() == 3  # not past the newest message
     assert c.post(path(call, "chat/inbound/ack"), json={"upto": -1}, headers=W(call)).status_code == 422
     assert c.get(path(call, "record"), headers={**W(call), "X-Caller-Sid": "s"}).status_code in (200, 409, 403)
-    app2 = make_app(tmp_path)  # restart keeps it
+    app2 = make_app(tmp_path)  # restart keeps it; on Postgres the first app's store is closed, so the new app answers from here
     assert app2.state.calls[call["call_id"]]["chat_consumed"] == 3
+    c = client(app2)
     assert c.post("/calls/nope/chat/inbound/ack", json={"upto": 1}, headers=W(call)).status_code == 404
     c.post(path(call, "end"), headers={"X-Keypad-Token": call["keypad_token"]})
     assert ack(3).status_code == 409

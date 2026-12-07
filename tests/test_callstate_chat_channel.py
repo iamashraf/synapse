@@ -137,8 +137,8 @@ def test_voice_leg_switches_a_chat_call_sets_room_metadata_and_issues_a_token(tm
     assert body["call_id"] == call["call_id"] and body["room"] == call["room"] and body["token"] and "keypad_token" not in body
     assert lk.meta == [(call["room"], {"channel": "chat+voice"})]
     assert app.state.calls[call["call_id"]]["channel"] == "chat+voice"
-    assert make_app(tmp_path).state.calls[call["call_id"]]["channel"] == "chat+voice"  # durable
     assert leg(app, call).status_code == 200  # a retry (reconnect) gets a fresh token
+    assert make_app(tmp_path).state.calls[call["call_id"]]["channel"] == "chat+voice"  # durable (a restart closes the first app's store on Postgres)
 
 
 def test_voice_leg_refuses_voice_calls_bad_tokens_ended_calls_and_livekit_failure(tmp_path):

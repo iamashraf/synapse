@@ -1,0 +1,103 @@
+# Build it by voice
+
+> Status: not recorded, no live dry run. Only the editor chapters are written (`DEMO_EDITOR_ONLY=1`). The voice build is blocked (A-STORE, A-SCHEMA2).
+
+An admin finishes a call flow with agents, tools and typed state (values the flow remembers during one call). The save compiles it into a LangGraph graph. The admin publishes it and points "Lost or stolen card" at it, ready for [run-and-explain-it](../run-and-explain-it/README.md).
+
+Without `DEMO_EDITOR_ONLY=1` the spec stops at the start and names the two blockers. The voice chapter exists as `voiceChapter` in the spec and nothing calls it.
+
+## Seats
+
+| Seat | Who | Video |
+|---|---|---|
+| admin | Console, the `demo-admin-sup` role | one video |
+
+## Chapters (planned)
+
+| Chapter | On screen |
+|---|---|
+| Open | Title cards |
+| 1 Agents, tools and people | `demo_graph_flow` newest version; lost_card's tools on Parameters; the review step; the call step to `general_line` |
+| 2 Typed state | State panel; new key `frozen` (Yes or no, Stays on); freeze step, `ok` connection, Set a key `frozen` = Yes |
+| 3 Check and compile | Save draft, "No problems", "Graph picture (Mermaid)" |
+| 4 What it can answer from | The approved braille statements document |
+| 5 Publish | Publish dialog, gate checks |
+| 6 Point a number | Lines page, "Lost or stolen card" switched to the new version |
+
+The spec asserts that the saved version's state and the freeze step's set equal `e2e/demo/graph-demo-flow.json`. It publishes only when the editor shows that version's SHA-256.
+
+## What it does not show
+
+- Building or editing the flow by voice.
+- A call on the flow. That is the next demo.
+- A drawn graph. The picture is Mermaid text.
+
+## Dependencies and blockers
+
+| Step | Needs | Evidence |
+|---|---|---|
+| Voice build reaches the editor | BLOCKER A-STORE | The builder chat drafts Studio flows, published through the signed bundle. The editor, compile check, graph picture, publish gate and Lines work on the shell registry. `synapse/flow/lines.py:60` (source `studio` vs `shell`), `synapse/console/flows_api.py` |
+| Voice build of a typed graph | BLOCKER A-SCHEMA2 | Builder guidance is schema 1 only: `synapse/studio/assistant/tools.py:261` (`FLOW_EXAMPLE`); `FLOW_NOTE` says nothing of state, set, when or call. Studio validation passes no call resolver and runs no compile check (`synapse/studio/service.py:61-75`) and returns no picture (`staging.py:135-158`) |
+| Voice input works | Not re-checked | Seen 2026-11-30: stt-relay missing (transcribe 503) and the builder hit its 8 tool call cap before `draft.propose` ([build-a-flow-by-voice](../build-a-flow-by-voice/README.md), Before recording) |
+| Builder model | Anthropic access | Always Anthropic, also under `SYNAPSE_MODEL_PROFILE=local` (`synapse/studio/assistant/worker.py:285-290`, `providers.local.toml:74`). Whisper speech to text is local |
+| 5 Publish | Deploy flag `FLOW_EXEC=graph` (set at the B2b redeploy) | Without it a schema 2 flow is refused with `graph_engine_off` (`synapse/flow/gate.py`) |
+
+## State needed
+
+- The live demo stack, its console started with `FLOW_EXEC=graph`.
+- `general_line` has a published version.
+- An approved document with "braille" in its title.
+- "Lost or stolen card" does not already run `demo_graph_flow`.
+- `DEMO_FLOWS_DIR` points at the live stack's `flows/`. The spec backs it up before the first write and refuses without it.
+
+## Caller lines
+
+None. The voice chapter would need a builder WAV, `add-frozen`, which does not exist yet.
+
+## Owner steps
+
+1. Run this before `run-and-explain-it`.
+2. After both: put the number back (see cleanup).
+
+## State it changes and cleanup
+
+| Change | Lasts | Cleanup |
+|---|---|---|
+| A seed draft of `demo_graph_flow` (the demo flow without `frozen` and its set) | For good (versions are append-only) | None |
+| A saved version, then published; the previous published version is retired | For good | None |
+| "Lost or stolen card" moved to `demo_graph_flow` | Until put back | Lines page, using `$DEMO_OUT/graph-demo-line.json`. The spec does not restore it |
+| `$DEMO_OUT/graph-demo-line.json`, the number's old binding | Until deleted | Delete after the restore. A stale file that disagrees with the number makes the spec refuse |
+
+Seed rule: unless the newest version already equals the seed, the spec saves the seed as a new draft on top. So a retake after a full take needs no manual step.
+
+## Muted audio
+
+None: there is no call. The owner's login is blurred on screen.
+
+## Model spend
+
+See the estimate in the coordinator report
+
+## Reproduce
+
+```sh
+export DEMO_OUT=$HOME/synapse-run/demo-out D=$HOME/synapse-run/demo-out/build-it-by-voice
+scripts/demo_narration.sh build-it-by-voice
+cd e2e && DEMO_CONFIRM=1 DEMO_EDITOR_ONLY=1 DEMO_FLOWS_DIR=<main repo>/flows DEMO_ROSTER=<main repo>/secrets/demo-roster.md \
+  perl -e 'alarm 900; exec @ARGV' npx playwright test -c demo/playwright.config.mjs --headed demo/build-it-by-voice.spec.mjs
+cd .. && node scripts/check_demo_gaps.mjs $D
+node scripts/demo_narrated_mux.mjs $D demos/build-it-by-voice/build-it-by-voice-demo.mp4
+python3 scripts/check_demo_assets.py
+```
+
+## Before recording
+
+- Rehearse once. No locator here has run against a live console.
+- The two demos pick the document differently. This one wants "braille" in the title. `run-and-explain-it` wants a cited id starting `braille-statements`.
+- If the server rewrites a saved graph, each take adds one more seed version. Harmless.
+
+## Takes
+
+| Run | Result |
+|---|---|
+| none | not recorded |

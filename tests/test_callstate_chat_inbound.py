@@ -132,6 +132,7 @@ def test_record_reports_chat_consumed(tmp_path):
     assert client(app).get(path(call, "record"), headers=h).json()["chat_consumed"] == 1
 
 
+@pytest.mark.sqlite_only("upgrade of a hand-built old .db file")
 def test_migration_adds_chat_consumed_and_inbound_table_with_a_ts_index_twice(tmp_path):
     db = tmp_path / "old.db"
     old = sqlite3.connect(db)

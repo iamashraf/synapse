@@ -1,4 +1,5 @@
 import inspect
+import os
 import sqlite3
 
 import pytest
@@ -19,6 +20,7 @@ def call(cid="c1", **extra):
             "agent_seen": False, "caller_seen": False, "created_at": 1.0, **extra}
 
 
+@pytest.mark.sqlite_only("upgrade of a hand-built old .db file")
 def test_old_file_migrates_once_and_old_rows_load_empty(tmp_path):
     db = tmp_path / "old.db"
     old = sqlite3.connect(db)
@@ -45,8 +47,9 @@ def test_old_file_migrates_once_and_old_rows_load_empty(tmp_path):
 
 def test_transcript_and_trace_id_round_trip(tmp_path):
     s = Store(str(tmp_path / "s.db"))
-    s.save_call(call("a"))
-    s.save_call(call("b", transcript=[{"who": "caller", "text": "hi"}], trace_id="tr-b"))
+    with s.tx():
+        s.save_call(call("a"))
+        s.save_call(call("b", transcript=[{"who": "caller", "text": "hi"}], trace_id="tr-b"))
     got = s.load_calls()
     assert got["a"]["transcript"] == [] and got["a"]["trace_id"] is None
     assert got["b"]["transcript"] == [{"who": "caller", "text": "hi"}] and got["b"]["trace_id"] == "tr-b"
@@ -74,7 +77,9 @@ def test_add_events_rolls_back_with_the_tx(tmp_path):
     with s.tx():
         s.save_call(call("c1"))
         s.add_events([ev(1)])
-    assert list(s.load_calls()) == ["c1"] and s.last_seq() == 1
+    assert list(s.load_calls()) == ["c1"] and [e["seq"] for e in s.events_after(0)[0]] == [s.last_seq()]
+    # SQLite reuses the rolled-back seq (1); a Postgres identity does not (2): a gap a cursor never waits on (lock-design 3)
+    assert s.last_seq() == (2 if os.environ.get("STORE_BACKEND") == "postgres" else 1)
 
 
 def test_add_events_validates_rows(tmp_path):
@@ -104,7 +109,8 @@ def test_paging_next_seq_and_gap(tmp_path):
     items, nxt, gap = s.events_after(10)
     assert items == [] and nxt == 10 and not gap
     assert len(s.events_after(0, limit=5000)[0]) == 10  # clamped to 1000, only 10 exist
-    s.conn.execute("DELETE FROM call_events WHERE seq <= 5")  # as the cap would
+    with s.tx():
+        s.conn.execute("DELETE FROM call_events WHERE seq <= 5")  # as the cap would
     assert s.events_after(0)[2] is False  # seq 0 never gaps
     assert s.events_after(5)[2] is False  # oldest retained is 6: nothing missed
     items, nxt, gap = s.events_after(4)
@@ -123,8 +129,9 @@ def test_seq_order_is_stable_across_reopen(tmp_path):
 
 def test_delete_call_removes_the_call_and_only_its_events(tmp_path):
     s = Store(str(tmp_path / "s.db"))
-    s.save_call(call("c1"))
-    s.save_call(call("c2"))
+    with s.tx():
+        s.save_call(call("c1"))
+        s.save_call(call("c2"))
     s.add_events([ev(1, call_id="c1"), ev(2, call_id="c2")])
     with s.tx():
         s.delete_call("c1")
@@ -134,9 +141,10 @@ def test_delete_call_removes_the_call_and_only_its_events(tmp_path):
 
 def test_delete_call_removes_only_that_calls_tries(tmp_path):
     s = Store(str(tmp_path / "s.db"))  # a bare store has the table: delete_call must not raise "no such table"
-    s.save_call(call("c1"))
-    s.save_call(call("c2"))
-    s.conn.executemany("INSERT INTO call_tries VALUES(?,?)", [("c1", "C1001"), ("c2", "C1001")])
+    with s.tx():
+        s.save_call(call("c1"))
+        s.save_call(call("c2"))
+        s.conn.executemany("INSERT INTO call_tries VALUES(?,?)", [("c1", "C1001"), ("c2", "C1001")])
     with s.tx():
         s.delete_call("c1")
     assert s.conn.execute("SELECT call_id FROM call_tries").fetchall() == [("c2",)]
@@ -146,10 +154,11 @@ def test_the_retention_sweep_drops_tries_of_old_and_missing_calls(tmp_path):
     from datetime import datetime, timezone
     now = datetime(2026, 6, 1, tzinfo=timezone.utc)
     s = Store(str(tmp_path / "s.db"))
-    s.save_call(call("old", created_at=now.timestamp() - 30 * 86400 - 1))
-    s.save_call(call("edge", created_at=now.timestamp() - 30 * 86400))  # exactly at the cutoff: kept
-    s.save_call(call("new", created_at=now.timestamp() - 86400))
-    s.conn.executemany("INSERT INTO call_tries VALUES(?,'C1001')", [("old",), ("edge",), ("new",), ("gone",)])
+    with s.tx():
+        s.save_call(call("old", created_at=now.timestamp() - 30 * 86400 - 1))
+        s.save_call(call("edge", created_at=now.timestamp() - 30 * 86400))  # exactly at the cutoff: kept
+        s.save_call(call("new", created_at=now.timestamp() - 86400))
+        s.conn.executemany("INSERT INTO call_tries VALUES(?,'C1001')", [("old",), ("edge",), ("new",), ("gone",)])
     s.purge_old_tries(now, 30)
     assert sorted(s.conn.execute("SELECT call_id FROM call_tries").fetchall()) == [("edge",), ("new",)]
 
@@ -158,9 +167,12 @@ def test_odd_ids_come_out_unchanged_and_are_not_sql(tmp_path):
     s = Store(str(tmp_path / "s.db"))
     cid = "x'); DROP TABLE calls;--é\n\"" + "z" * 5000
     tid = "t\x00'\\%_;" + "q" * 3000
-    s.save_call(call(cid, trace_id=tid))
+    with s.tx():
+        s.save_call(call(cid, trace_id=tid))
     s.add_events([ev(1, call_id=cid, trace_id=tid, kind="k'--", data={"s": cid})])
     item = s.events_after(0)[0][0]
+    if os.environ.get("STORE_BACKEND") == "postgres":  # Postgres text cannot hold NUL: it is stored as U+FFFD (pgconn._NulSafeStr)
+        tid = tid.replace("\x00", "\ufffd")
     assert (item["call_id"], item["trace_id"], item["kind"], item["data"]) == (cid, tid, "k'--", {"s": cid})
     assert s.load_calls()[cid]["trace_id"] == tid
     with s.tx():

@@ -2,7 +2,7 @@
 import asyncio
 import re
 
-from synapse.callstate import staff_monitor
+from synapse.callstate import pgconn, staff_monitor
 from synapse.console.monitor_api import AlertView
 
 from test_staff_escalation import CALL, World, err, w  # noqa: F401 (w is the fixture)
@@ -96,7 +96,8 @@ def esc(w, n, **kw):
     base = store.open_escalation_of(CALL)
     if base is None:
         base = queue_one(w)
-        store.put(replace(base, state="returned", queued_at=0.0))  # the template row itself lies outside every window
+        with w.app.state.lock, w.app.state.escalation.store.tx():
+            store.put(replace(base, state="returned", queued_at=0.0))  # the template row itself lies outside every window
     q = w.t - kw.pop("ago")
     at = {k: (None if v is None else q + v) for k, v in kw.items() if k in ("accepted", "live", "ended")}
     return replace(base, eid=f"e{n}", call_id=f"{n:032x}", state=kw.get("state", "closed"), queued_at=q,
@@ -117,8 +118,9 @@ def test_windows_count_service_level_speed_handle_time_and_returns(w):
             esc(w, 5, ago=60, state="queued"),                             # this hour, still waiting, past target: a miss
             esc(w, 6, ago=25, state="queued"),                             # this hour, waiting, under target: not counted yet
             esc(w, 7, ago=11 * 3600)]                                      # yesterday: in neither window
-    for r in rows:
-        w.app.state.escalation.store.put(r)
+    with w.app.state.lock, w.app.state.escalation.store.tx():
+        for r in rows:
+            w.app.state.escalation.store.put(r)
     hour, today = mon(w)["metrics"]["hour"], mon(w)["metrics"]["today"]
     assert hour["service_level"] == round(1 / 3, 4) and hour["asa_seconds"] == 20  # rows 3, 4, 5; only 4 answered
     assert today["service_level"] == 0.4 and today["asa_seconds"] == 27  # rows 1..5: 1 and 4 in target; ASA (10+50+20)/3
@@ -130,14 +132,21 @@ def test_windows_count_service_level_speed_handle_time_and_returns(w):
 
 def test_a_window_with_offers_but_no_answer_has_no_speed(w):
     w.t += 7200
-    w.app.state.escalation.store.put(esc(w, 8, ago=100, state="returned"))
+    row = esc(w, 8, ago=100, state="returned")  # before the lock: esc may call a route, which takes it on a worker thread
+    with w.app.state.lock, w.app.state.escalation.store.tx():
+        w.app.state.escalation.store.put(row)
     hour = mon(w)["metrics"]["hour"]
     assert hour["service_level"] == 0.0 and hour["asa_seconds"] is None  # 0 of 1 is a real 0; no answer is no ASA
 
 
 def test_the_window_read_is_bounded_by_time(w):
     store = w.app.state.escalation.store
-    plan = " ".join(str(r[3]) for r in store.conn.execute("EXPLAIN QUERY PLAN SELECT * FROM escalations WHERE queued_at >= 0"))
+    query = "SELECT * FROM escalations WHERE queued_at >= 0"
+    if pgconn.dialect(store.conn) == "postgres":
+        store.conn.execute("SET enable_seqscan = off")  # an empty table is scanned whole: ask whether the index can serve it
+        plan = " ".join(r[0] for r in store.conn.execute("EXPLAIN " + query))
+    else:
+        plan = " ".join(str(r[3]) for r in store.conn.execute("EXPLAIN QUERY PLAN " + query))
     assert "esc_queued_at" in plan and isinstance(store, EscalationStore)
 
 

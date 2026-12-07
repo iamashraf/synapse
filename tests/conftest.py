@@ -150,20 +150,30 @@ def state_db(request, monkeypatch, tmp_path):
     monkeypatch.setenv("STATE_DB", str(tmp_path / "state.db"))
     backend = getattr(request, "param", STORE_BACKENDS[0])
     monkeypatch.setenv("STORE_BACKEND", backend)
+    marker = request.node.get_closest_marker("sqlite_only")
+    if marker and backend == "postgres":
+        pytest.skip(f"SQLite file mechanics: {marker.args[0]}")
     if backend != "postgres":
         yield
         return
     from synapse.callstate import pgconn, store
     schema = "t_" + uuid.uuid4().hex
     monkeypatch.setenv("CALLSTATE_PG_SCHEMA", schema)
-    admin = pgconn.connect(env={k: v for k, v in os.environ.items() if k != "CALLSTATE_PG_SCHEMA"})
+    monkeypatch.setenv("CALLSTATE_STRICT_TX", "1")  # rule 3: a write outside a transaction fails the test
+    plain = {k: v for k, v in os.environ.items() if k != "CALLSTATE_PG_SCHEMA"}
+
+    def admin(sql):  # a fresh connection each time: a test may restart the server in between
+        conn = pgconn.connect(env=plain)
+        try:
+            conn.execute(sql)
+        finally:
+            conn.close()
+    admin(f"CREATE SCHEMA {schema}")
     try:
-        admin.execute(f"CREATE SCHEMA {schema}")
         yield
     finally:
         store.close_all()  # the test's apps never close their stores: their connections would hold the schema
-        admin.execute(f"DROP SCHEMA {schema} CASCADE")
-        admin.close()
+        admin(f"DROP SCHEMA {schema} CASCADE")
 
 
 @pytest.fixture

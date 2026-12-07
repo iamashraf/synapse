@@ -1,7 +1,7 @@
 """Streaming transcripts (v1.6f): final flag, PATCH updates, speaking, replace-in-feed, rate limits, client."""
+import statedb
 import asyncio
 import json
-import sqlite3
 
 import httpx
 import pytest
@@ -33,9 +33,9 @@ def live(tmp_path, monkeypatch):
 
 def raw_everything(app, c, call):
     """Every byte the call could have leaked into: the raw transcript column, S2, the feed rows."""
-    db = sqlite3.connect(app.state.ctx.store.conn.execute("PRAGMA database_list").fetchone()[2])
-    stored = db.execute("SELECT transcript FROM calls WHERE id=?", (call["call_id"],)).fetchone()[0]
-    events = json.dumps(db.execute("SELECT kind, data FROM call_events").fetchall())
+    with statedb.open_db() as db:
+        stored = db.execute("SELECT transcript FROM calls WHERE id=?", (call["call_id"],)).fetchone()[0]
+        events = json.dumps(db.execute("SELECT kind, data FROM call_events").fetchall())
     s2 = c.get(f"/staff/calls/{call['call_id']}", headers=H).text
     return stored + events + s2 + json.dumps(feed(c))
 

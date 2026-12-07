@@ -453,10 +453,12 @@ def test_admin_forget_and_dob_unlock_write_chain_outcome_rows_without_secrets(tm
     c.post("/admin/customers/C1001/forget", headers=STAFF)
     c.post("/admin/customers/C1001/forget", headers=STAFF)
     c.post("/admin/customers/C1001/dob_unlock", headers=STAFF)  # not locked: refused
-    e.app.state.bank.execute("UPDATE customers SET dob_locked_at=1 WHERE id='C1001'")
+    with e.app.state.store.tx():
+        e.app.state.bank.execute("UPDATE customers SET dob_locked_at=1 WHERE id='C1001'")
     c.post("/admin/customers/C1001/dob_unlock", headers=STAFF)
     c.post("/admin/customers/C1001/pin_unlock", headers=STAFF)  # not locked: refused
-    e.app.state.bank.execute("UPDATE customers SET failures=3, pin_failure_at=? WHERE id='C1001'", (time.time(),))
+    with e.app.state.store.tx():
+        e.app.state.bank.execute("UPDATE customers SET failures=3, pin_failure_at=? WHERE id='C1001'", (time.time(),))
     c.post("/admin/customers/C1001/pin_unlock", headers=STAFF)
     for act in ("forget", "dob_unlock", "pin_unlock"):  # an id no customer has
         c.post(f"/admin/customers/C9999/{act}", headers=STAFF)
@@ -482,7 +484,8 @@ def test_admin_forget_and_dob_unlock_write_chain_outcome_rows_without_secrets(tm
 
 def test_unlock_of_a_customer_who_is_not_locked_changes_nothing(env_strong):
     bank = env_strong.app.state.bank
-    bank.execute("INSERT INTO dob_failure_log VALUES('C1001','x',?)", (time.time(),))
+    with env_strong.app.state.store.tx():
+        bank.execute("INSERT INTO dob_failure_log VALUES('C1001','x',?)", (time.time(),))
     c = TestClient(as_peer(env_strong.app, CALLSTATE, "retention"), base_url=ORIGIN, headers={"Origin": ORIGIN})
     assert c.post("/admin/customers/C1001/dob_unlock", headers=STAFF).json() == {"unlocked": False}
     assert bank.execute("SELECT COUNT(*) FROM dob_failure_log WHERE customer_id='C1001'").fetchone()[0] == 1
@@ -782,6 +785,7 @@ def test_a_staff_read_during_another_route_s_write_never_errors(tmp_path, mem, s
     assert errors == []
 
 
+@pytest.mark.sqlite_only("a byte scan of the SQLite file: the Postgres erasure contract is erasure-contract-note.md")
 def test_a_forget_on_a_live_call_clears_the_recall_and_leaves_no_text_in_state_db(env_strong, tmp_path):
     """record.recall follows the summary's fence, and its bytes leave state.db with the forget."""
     e = env_strong
@@ -803,6 +807,7 @@ def test_a_staff_forget_clears_the_recall_of_a_live_call(env_strong, tmp_path, m
     assert record(e)["recall"] == [] and put().status_code == 409
 
 
+@pytest.mark.sqlite_only("a byte scan of the SQLite file: the Postgres erasure contract is erasure-contract-note.md")
 def test_a_forget_erases_the_customers_call_tries_from_every_file(tmp_path, mem):
     """call_tries names a customer a call typed and missed: the forget takes those rows, another customer's stay.
     The customer row and the call's own customer_id remain by design, so the canary is the stored (call id, customer id) pair."""

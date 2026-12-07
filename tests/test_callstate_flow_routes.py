@@ -1,6 +1,6 @@
 """Call-state flow routes, side effects and policy, on the committed lost_card_line v002 (Task 7b)."""
+import statedb
 import json
-import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -599,7 +599,7 @@ def test_a_stored_flow_that_no_longer_verifies_is_dropped_and_refuses_everything
     tamper(app, call, lambda s: s["front"].update(max_turns=3))  # edited without its hash
     c.post(url(call, "/verify"), json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"},
            headers={"X-Keypad-Token": call["keypad_token"]})  # any change saves the call
-    stored = sqlite3.connect(tmp / "state.db").execute("SELECT flow FROM calls").fetchone()[0]
+    stored = statedb.one("SELECT flow FROM calls", path=tmp / "state.db")[0]
     assert '"max_turns": 3' in stored or '"max_turns":3' in stored
     _, c2 = restart(tmp)
     assert c2.get(url(call, "/flow"), headers=w(call)).status_code == 404

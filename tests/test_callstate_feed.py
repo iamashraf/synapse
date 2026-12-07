@@ -65,8 +65,8 @@ def test_paging_next_and_item_shape(cs):
 def test_gap(cs):
     c, s = cs
     s.add_events([ev(i) for i in range(1, 6)])
-    s.conn.execute("DELETE FROM call_events WHERE seq < 4")
-    s.conn.commit()
+    with s.tx():
+        s.conn.execute("DELETE FROM call_events WHERE seq < 4")
     assert c.get("/staff/events?after=0", headers=H).json()["gap"] is False
     assert c.get("/staff/events?after=3", headers=H).json()["gap"] is False
     b = c.get("/staff/events?after=1", headers=H).json()

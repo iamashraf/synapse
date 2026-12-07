@@ -229,10 +229,12 @@ def test_span_id_survives_a_restart(tmp_path):
     db = str(tmp_path / "s.db")
     s = Store(db)
     from tests.test_callstate_ended import call
-    s.save_call(call("c1") | {"trace_id": "a" * 32, "trace_span": "b" * 16})
+    with s.tx():
+        s.save_call(call("c1") | {"trace_id": "a" * 32, "trace_span": "b" * 16})
     assert Store(db).load_calls()["c1"]["trace_span"] == "b" * 16
 
 
+@pytest.mark.sqlite_only("upgrade of a hand-built old .db file")
 def test_old_schema_gains_trace_span(tmp_path):
     db = tmp_path / "old.db"
     old = sqlite3.connect(db)

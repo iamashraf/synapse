@@ -1,3 +1,5 @@
+from synapse.callstate import pgconn
+import statedb
 import json
 import logging
 import os
@@ -53,8 +55,9 @@ def make_env(tmp_path, voiceprints="default", threshold=0.5, pepper=PEPPER, cloc
                      state_db=str(tmp_path / f"{name}.db"),
                      limiter=InMemoryCallLimiter(1000, 60, 1000, 1800, 10000, 1000, 600), **kw)
     c = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
-    for cid in (voiceprints._t if consent and voiceprints is not None else ()) or ("C1001",) * (consent and voiceprints is None):  # as the enrolment that stored each template left it
-        app.state.bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES (?,?,1.0)", (cid, "x"))
+    with app.state.lock, app.state.store.tx():
+        for cid in (voiceprints._t if consent and voiceprints is not None else ()) or ("C1001",) * (consent and voiceprints is None):  # as the enrolment that stored each template left it
+            app.state.bank.execute("INSERT INTO voice_consent(customer_id, call_id, granted_at) VALUES (?,?,1.0)", (cid, "x"))
     return new_call(SimpleNamespace(c=c, app=app, audit_path=tmp_path / f"{name}.jsonl", vp=voiceprints))
 
 
@@ -285,7 +288,7 @@ def test_call_ended_refuses_voice(env):
 def test_voiceprint_not_in_bank_db(tmp_path):
     t = np.random.default_rng(3).normal(size=EMBEDDING_DIM)
     env = make_env(tmp_path, VoicePrints({"C1001": t}))
-    dump = "\n".join(env.app.state.bank.iterdump())
+    dump = statedb.rows_text(env.app.state.bank)
     assert str(float(t[0]))[:7] not in dump and str(float(t[1] / np.linalg.norm(t)))[:7] not in dump
 
 
@@ -388,7 +391,8 @@ def test_wrong_dates_older_than_24_hours_do_not_count(tmp_path):
     voice(env, "C1001", unit(0))
     for _ in range(3):
         dob(env, WRONG_DOB)
-    env.app.state.bank.execute("UPDATE dob_failure_log SET at = at - 90000")  # a day and an hour ago
+    with env.app.state.lock, env.app.state.store.tx():
+        env.app.state.bank.execute("UPDATE dob_failure_log SET at = at - 90000")  # a day and an hour ago
     other = second_call(env)
     voice(other, "C1001", unit(0))
     assert dob(other, WRONG_DOB).json() == {"verified": False, "attempts_left": 2}
@@ -409,7 +413,7 @@ def test_staff_unlock_clears_the_lock_and_is_audited(tmp_path):
 
 
 def test_no_dob_in_plain_text_in_bank(env):
-    dump = "\n".join(env.app.state.bank.iterdump())
+    dump = statedb.rows_text(env.app.state.bank)
     assert scan({"bank": dump}, dob_patterns(DEMO_DOBS["C1001"])) == {}
     assert env.app.state.bank.execute("SELECT dob_hash FROM customers WHERE id='C1001'").fetchone()[0] is not None
 
@@ -452,6 +456,7 @@ OLD_SCHEMA = [
 ]
 
 
+@pytest.mark.sqlite_only("upgrade of a hand-built old .db file")
 def test_old_schema_file_is_migrated_once(tmp_path):
     db = tmp_path / "old.db"
     con = sqlite3.connect(db)
@@ -786,9 +791,10 @@ def test_a_lock_from_before_the_column_stays_then_ends_24_h_after_the_migration(
     env, w = pin_env(tmp_path)
     bank = env.app.state.bank
     bank.execute("ALTER TABLE customers DROP COLUMN pin_failure_at") if "pin_failure_at" in {
-        r[1] for r in bank.execute("PRAGMA table_info(customers)")} else None
-    bank.execute("UPDATE customers SET failures=3 WHERE id='C1001'")
-    bank.execute("UPDATE customers SET failures=1 WHERE id='C1002'")
+        *pgconn.columns(bank, "customers")} else None
+    with env.app.state.lock, env.app.state.store.tx():
+        bank.execute("UPDATE customers SET failures=3 WHERE id='C1001'")
+        bank.execute("UPDATE customers SET failures=1 WHERE id='C1002'")
     w.t += 5000  # the deploy
     again = make_env(tmp_path, wall_clock=w)  # a restart on the same bank file runs the migration
     assert again.app.state.bank.execute("SELECT id, failures, pin_failure_at FROM customers WHERE failures>0 ORDER BY id").fetchall() == [
@@ -842,8 +848,9 @@ def test_pin_unlock_touches_only_the_pin_lock_and_dob_unlock_only_the_dob_lock(t
     for _ in range(3):
         pin(env, "0000")
     bank = env.app.state.bank
-    bank.execute("UPDATE customers SET voice_failures=2, voice_failure_at=7 WHERE id='C1001'")
-    bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
+    with env.app.state.lock, env.app.state.store.tx():
+        bank.execute("UPDATE customers SET voice_failures=2, voice_failure_at=7 WHERE id='C1001'")
+        bank.execute("UPDATE cards SET status='frozen' WHERE card_id='CARD-1001-A'")
 
     def other_state():
         return (bank.execute("SELECT dob_failures, dob_failure_at, dob_locked_at, voice_failures, voice_failure_at, contact, dob_hash "

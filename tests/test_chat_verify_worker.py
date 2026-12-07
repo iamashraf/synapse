@@ -226,7 +226,8 @@ async def test_an_expired_code_is_reissued_once_through_the_date(r, caplog):
     await r.type("C1001")
     await r.type(DOB_TEXT)
     await r.asked(V.ASK_CODE)
-    r.app.state.bank.execute("UPDATE otp SET expires_at=0 WHERE call_id=?", (r.cid,))
+    with r.app.state.store.tx():
+        r.app.state.bank.execute("UPDATE otp SET expires_at=0 WHERE call_id=?", (r.cid,))
     await r.type("123456")
     await r.asked(V.CODE_DEAD)
     await r.type(DOB_TEXT)
@@ -342,7 +343,8 @@ async def test_a_page_verified_call_takes_the_next_message_as_plain_chat_not_as_
 
 @rig_test(lifetime=2)
 async def test_a_code_that_could_not_be_sent_ends_with_the_down_line_and_asks_for_no_code(r, caplog):
-    r.app.state.bank.execute("UPDATE customers SET contact='+44 20 7946 0000' WHERE id='C1001'")
+    with r.app.state.store.tx():
+        r.app.state.bank.execute("UPDATE customers SET contact='+44 20 7946 0000' WHERE id='C1001'")
     await r.type("C1001")
     await r.type(DOB_TEXT)
     assert await r.task == NOT_VERIFIED and ("agent", V.DOWN) in r.posts and ("agent", V.REFUSED) not in r.posts

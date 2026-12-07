@@ -329,7 +329,7 @@ def _agent_policy(doc, cat, sid, step, add, prompts, prompts_root) -> None:
     known = _known_agent(step.agent, cat)
     studio = step.agent in cat.agents and step.agent not in specialists.names() | {specialists.FRONT_DOOR}
     if not known:
-        add("unknown_agent", sid, f"agent {step.agent} is not the front door or a specialist")
+        add("unknown_agent", sid, f"agent {step.agent} is not the Welcome agent or a specialist")
     elif not studio and not _prompt_active(step.agent, prompts_root, prompts):
         add("agent_prompt_inactive", sid, f"agent {step.agent} has no usable active prompt")
     if studio:  # what its grants give it; call-state enforces the same set from the pinned definition
@@ -362,7 +362,7 @@ def _agent_policy(doc, cat, sid, step, add, prompts, prompts_root) -> None:
                 if dest is None or dest.type != "escalate":
                     add("handoff_human_target_wrong", sid, f"{event} must lead to an escalate step")
             elif not _known_agent(to, cat):
-                add("handoff_target_unknown", sid, f"{event}: {to} is not the front door or a specialist")
+                add("handoff_target_unknown", sid, f"{event}: {to} is not the Welcome agent or a specialist")
             elif to == step.agent:
                 add("handoff_to_self", sid, f"{event} hands off to the same agent")
             elif not isinstance(dest, AgentStep) or dest.agent != to:

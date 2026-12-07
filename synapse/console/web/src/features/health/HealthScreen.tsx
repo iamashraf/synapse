@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { isApiError } from '@/api';
-import { DroppedNote, EmptyState, ErrorState, ForbiddenState, Link, PageHeader, Panel, Pill, Segmented, Skeleton, SkeletonRows, StatTile, Table, formatDateTime, formatUsd, href, type Column } from '@/ui';
+import { agentLabel, DroppedNote, EmptyState, ErrorState, ForbiddenState, Link, PageHeader, Panel, Pill, Segmented, Skeleton, SkeletonRows, StatTile, Table, formatDateTime, formatUsd, href, type Column } from '@/ui';
 import { byVersion, summarise, type Summary, type VersionRow } from './aggregate';
 import { messages } from './messages';
 import { PERIODS, useFleetHealth, type FleetHealth, type Period, type WorstTurn } from './queries';
@@ -15,7 +15,7 @@ const percent = (v: number | null) => (v === null ? '-' : String(Math.round(v * 
 const options = PERIODS.map((d) => ({ value: String(d), label: messages.periodLabel(d) }));
 
 const Version = ({ agent, version }: { readonly agent: string | null; readonly version: string | null }) =>
-  agent === null ? <span className="muted">{messages.versions.noAgent}</span> : <><span className="mono hl-agent">{agent}</span>{version !== null && <span className="mono muted"> {version}</span>}</>;
+  agent === null ? <span className="muted">{messages.versions.noAgent}</span> : <><span className="mono hl-agent" title={agent}>{agentLabel(agent)}</span>{version !== null && <span className="mono muted"> {version}</span>}</>;
 
 interface Stat { readonly value: string; readonly note: ReactNode; readonly nil?: string }
 

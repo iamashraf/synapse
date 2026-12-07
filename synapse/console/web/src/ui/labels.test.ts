@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { flowStateLabel, isVerifiedTier, formatVersion, refusalLabel, shortSha, stepTypeLabel, tierLabel } from './labels';
+import { agentLabel, flowStateLabel, isVerifiedTier, formatVersion, refusalLabel, shortSha, stepTypeLabel, tierLabel } from './labels';
 
 describe('labels', () => {
+  it('shows front_door as Welcome and other agent ids as they are', () => {
+    expect(['front_door', 'lost_card'].map(agentLabel)).toEqual(['Welcome', 'lost_card']);
+  });
   it('cuts a sha to 8 characters', () => {
     expect(shortSha('0123456789abcdef')).toBe('01234567');
   });

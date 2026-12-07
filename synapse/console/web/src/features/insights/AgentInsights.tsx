@@ -1,6 +1,6 @@
 import { isApiError } from '@/api';
 import { useCan } from '@/auth';
-import { DroppedNote, EmptyState, ErrorState, ForbiddenState, Link, Pill, SkeletonRows, UntrustedText, formatVersion, href } from '@/ui';
+import { agentLabel, DroppedNote, EmptyState, ErrorState, ForbiddenState, Link, Pill, SkeletonRows, UntrustedText, formatVersion, href } from '@/ui';
 import { messages } from './messages';
 import { useMisses, usePromptDetail, type Misses, type PromptDetail } from './queries';
 import './insights.css';
@@ -127,7 +127,7 @@ export function AgentInsights({ agent }: { readonly agent: string }) {
       </>
     );
   } else if (isApiError(err) && err.forbidden) top = <ForbiddenState>{m.forbidden}</ForbiddenState>;
-  else if (isApiError(err) && err.status === 404) top = <EmptyState title={m.unknownAgent(agent)} />;
+  else if (isApiError(err) && err.status === 404) top = <EmptyState title={m.unknownAgent(agentLabel(agent))} />;
   else if (detail.isError) top = <ErrorState title={m.errorTitle} onRetry={() => { void detail.refetch(); }} reference={isApiError(err) ? err.ref : undefined}>{m.errorBody}</ErrorState>;
   else top = <SkeletonRows label={m.loading} />;
 

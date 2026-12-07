@@ -1,10 +1,10 @@
 import { Fragment, useId, useState, type ReactNode } from 'react';
 import { isApiError } from '@/api';
-import { Banner, Button, Dialog, DialogBody, DialogFooter, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, formatClock, formatVersion, type Column } from '@/ui';
+import { agentLabel, Banner, Button, Dialog, DialogBody, DialogFooter, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, formatClock, formatVersion, type Column } from '@/ui';
 import { explainMessages as m } from './explainMessages';
 import { useCallExplain, type CallExplain, type Decision, type ExplainTurn, type GraphNode, type Observed, type ObserverSummary, type PostCallReview, type StaffReview, type WorkerEvent } from './explainQueries';
 
-/** snake_case and kebab-case codes from the server, in plain words: front_door is "Front door". */
+/** snake_case and kebab-case codes from the server, in plain words: lost_card is "Lost card". */
 const plain = (code: string): string => {
   const text = code.replace(/[_-]/g, ' ').trim();
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -18,7 +18,7 @@ const refusedCount = (t: ExplainTurn) => t.decisions.filter((d) => d.outcome ===
 function promptText(t: ExplainTurn): string {
   const p = t.prompt;
   if (p?.agent == null) return m.noPrompt;
-  return p.version === null ? plain(p.agent) : `${plain(p.agent)} ${formatVersion(p.version)}`;
+  return p.version === null ? plain(agentLabel(p.agent)) : `${plain(agentLabel(p.agent))} ${formatVersion(p.version)}`;
 }
 
 function Section({ title, children }: { readonly title: string; readonly children: ReactNode }) {
@@ -277,7 +277,7 @@ function GraphSection({ nodes }: { readonly nodes: readonly GraphNode[] }) {
     { id: 'node', header: g.columns.node, cell: (n) => <span>{plain(n.step ?? n.node.replace(/__(enter|wait)$/, ''))}{n.event != null && <span className="sm muted"> ({plain(n.event)})</span>}</span> },
     { id: 'status', header: g.columns.status, cell: (n) => <Pill tone={n.status === 'failed' ? 'warning' : 'verified'}>{g.status[n.status ?? 'done'] ?? plain(n.status ?? 'done')}</Pill> },
     { id: 'by', header: g.columns.by, cell: (n) => (n.by == null ? '-' : n.by.who == null ? (g.by[n.by.kind] ?? plain(n.by.kind)) : g.byWho(g.by[n.by.kind] ?? plain(n.by.kind), n.by.who)) },
-    { id: 'prompt', header: g.columns.prompt, cell: (n) => <span className="mono">{n.prompt?.promptVersion == null ? dash(n.agent) : `${plain(n.prompt.promptId ?? n.agent ?? '')} ${formatVersion(n.prompt.promptVersion)}`}</span> },
+    { id: 'prompt', header: g.columns.prompt, cell: (n) => <span className="mono">{n.prompt?.promptVersion == null ? dash(n.agent == null ? n.agent : agentLabel(n.agent)) : `${plain(agentLabel(n.prompt.promptId ?? n.agent ?? ''))} ${formatVersion(n.prompt.promptVersion)}`}</span> },
     { id: 'model', header: g.columns.model, cell: (n) => <span className="mono">{dash(n.model)}</span> },
     { id: 'took', header: g.columns.took, align: 'end', cell: (n) => <span className="mono">{n.durationMs == null ? '-' : g.ms(n.durationMs)}</span> },
   ];

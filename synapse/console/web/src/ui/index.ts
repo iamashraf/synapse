@@ -16,7 +16,7 @@ export { PasswordRules } from './PasswordRules';
 export { IconButton } from './IconButton';
 export { IdText } from './IdText';
 export { navIcon, type IconName } from './icons';
-export { flowStateLabel, formatUsd, formatVersion, isVerifiedTier, refusalLabel, shortSha, stepTypeLabel, tierLabel } from './labels';
+export { agentLabel, flowStateLabel, formatUsd, formatVersion, isVerifiedTier, refusalLabel, shortSha, stepTypeLabel, tierLabel } from './labels';
 export { Menu, type MenuItem } from './Menu';
 export { NumberPad } from './NumberPad';
 export { PageHeader } from './PageHeader';

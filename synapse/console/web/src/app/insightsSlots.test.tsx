@@ -86,13 +86,13 @@ describe('Needs attention on Home', () => {
     shell(<OverviewScreen />);
     const table = await screen.findByRole('table', { name: 'Agents that need attention' });
     const rows = within(table).getAllByRole('row').slice(1);
-    expect(rows.map((r) => within(r).getAllByRole('cell')[0]?.textContent)).toEqual(['front_door', 'lost_card']);
+    expect(rows.map((r) => within(r).getAllByRole('cell')[0]?.textContent)).toEqual(['Welcome', 'lost_card']);
     const [first] = rows;
     if (!first) throw new Error('no row');
     expect(within(first).getByText('Marked to improve')).toBeTruthy();
     expect(within(first).getByText('Pending rollout')).toBeTruthy();
     expect(within(table).queryByText('citation_guard')).toBeNull();
-    expect(within(table).getByRole('link', { name: 'Open prompts for front_door' }).getAttribute('href')).toBe('/prompts/front_door');
+    expect(within(table).getByRole('link', { name: 'Open prompts for Welcome' }).getAttribute('href')).toBe('/prompts/front_door');
     expect(await screen.findByText('3 misses.')).toBeTruthy();
     expect(screen.getByText('Not in the documents')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Add a document for Fees' }).getAttribute('href')).toBe('/knowledge/documents?tag=fees');

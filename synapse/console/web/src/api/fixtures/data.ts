@@ -214,7 +214,7 @@ export const fixtureCatalogue: Catalogue = {
     { id: 'lost-card-agent', label: 'Lost-card agent', tools: ['block_card', 'order_replacement', 'read_card_status'], promptVersion: 'p-2026-11-01' },
     { id: 'hours-agent', label: 'Branch-hours agent', tools: [], promptVersion: null },
     // Hand-built from gatewayShapes/catalogue.json; the recording lacks verify_caller and order_replacement_card.
-    { id: 'front_door', label: 'Front door', tools: ['check_verification'], promptVersion: 'v005' },
+    { id: 'front_door', label: 'Welcome', tools: ['check_verification'], promptVersion: 'v005' },
     { id: 'lost_card', label: 'Lost card', tools: ['list_cards', 'recall_memory', 'request_freeze'], promptVersion: 'v005' },
   ],
   tools: [

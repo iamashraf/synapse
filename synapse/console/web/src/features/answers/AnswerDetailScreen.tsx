@@ -1,4 +1,4 @@
-import { EmptyState, formatDateTime, Icon, PageHeader, Panel, Pill, SkeletonRows, Table, UntrustedText, useParams, useRouter, type Column } from '@/ui';
+import { agentLabel, EmptyState, formatDateTime, Icon, PageHeader, Panel, Pill, SkeletonRows, Table, UntrustedText, useParams, useRouter, type Column } from '@/ui';
 import { useCan } from '@/auth';
 import { checkKeys, messages as m } from './messages';
 import { Outcome, ReviewPill, score } from './outcome';
@@ -46,7 +46,7 @@ function Detail({ a }: { readonly a: AnswerDetail }) {
           <dl className="an-kv">
             <dt>{m.detail.call}</dt><dd className="mono"><UntrustedText text={a.call_id} /></dd>
             <dt>{m.detail.trace}</dt><dd className="mono">{a.trace_id === null ? m.detail.noTrace : <UntrustedText text={a.trace_id} />}</dd>
-            <dt>{m.detail.agent}</dt><dd>{a.agent === null ? m.outcome.none : <UntrustedText text={a.agent} />}</dd>
+            <dt>{m.detail.agent}</dt><dd>{a.agent === null ? m.outcome.none : <UntrustedText text={agentLabel(a.agent)} />}</dd>
           </dl>
         </Panel>
       </div>

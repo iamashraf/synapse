@@ -314,7 +314,7 @@ def step_types() -> list[dict]:
 
 
 def _label(ident: str) -> str:
-    return ident.replace("_", " ").capitalize()
+    return specialists.LABELS.get(ident) or ident.replace("_", " ").capitalize()
 
 
 def _prompt_version(agent: str, prompts_root: Path) -> str | None:

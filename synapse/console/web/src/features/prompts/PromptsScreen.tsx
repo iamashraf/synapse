@@ -1,6 +1,6 @@
 import { isApiError } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
-import { Banner, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, formatVersion, href, type Column } from '@/ui';
+import { agentLabel, Banner, DroppedNote, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, formatVersion, href, type Column } from '@/ui';
 import { messages } from './messages';
 import { useAgents, type AgentRow } from './queries';
 import './prompts.css';
@@ -40,7 +40,7 @@ function AgentList() {
   const columns: readonly Column<AgentRow>[] = [
     {
       id: 'agent', header: m.columns.agent, sortValue: (a) => a.agent,
-      cell: (a) => <Link to={agentPath(a.agent)} className="mono prompts-nowrap" aria-label={m.open(a.agent)}>{a.agent}</Link>,
+      cell: (a) => <Link to={agentPath(a.agent)} className="mono prompts-nowrap" title={a.agent} aria-label={m.open(agentLabel(a.agent))}>{agentLabel(a.agent)}</Link>,
     },
     { id: 'active', header: m.columns.active, cell: (a) => (a.active === null ? <span className="muted">{messages.none}</span> : <span className="mono">{formatVersion(a.active)}</span>) },
     { id: 'running', header: m.columns.running, cell: (a) => (a.running === null ? <span className="muted">{m.unknown}</span> : <span className="mono">{formatVersion(a.running)}</span>) },

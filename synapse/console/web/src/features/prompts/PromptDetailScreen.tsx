@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { isApiError } from '@/api';
 import { StepUpProvider, roleName, rolesFor, useCan, useMe } from '@/auth';
-import { Banner, Button, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, formatVersion, useParams, type Column } from '@/ui';
+import { agentLabel, Banner, Button, EmptyState, ErrorState, ForbiddenNotice, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, formatVersion, useParams, type Column } from '@/ui';
 import { ReleaseDialog, type ReleaseKind } from './actions';
 import { messages } from './messages';
 import { AboutPanel, BeforeAfterPanel, DiffPanel, EvidencePanel, FeedbackPanel, GateChips, ReleasesPanel, when } from './panels';
@@ -24,7 +24,7 @@ function DetailBody({ agent }: { readonly agent: string }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [awaiting, setAwaiting] = useState<string | null>(null);
   const back = <Link to="/prompts">{messages.detail.back}</Link>;
-  const title = <span className="mono">{agent}</span>;
+  const title = <span className="mono" title={agent}>{agentLabel(agent)}</span>;
 
   if (!query.data) {
     const e = query.error;

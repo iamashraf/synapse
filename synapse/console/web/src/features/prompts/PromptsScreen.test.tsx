@@ -44,7 +44,7 @@ describe('prompts list', () => {
     expect(within(within(table).getByTestId('prompts-row-citation_guard')).getByText('Safety-critical')).toBeTruthy();
     expect(within(within(table).getByTestId('prompts-row-lost_card')).queryByText('Pending rollout')).toBeNull();
     expect(within(within(table).getByTestId('prompts-row-general_help')).getByText('Unknown')).toBeTruthy();
-    expect(within(front).getByRole('link', { name: 'Open front_door' }).getAttribute('href')).toBe('/prompts/front_door');
+    expect(within(front).getByRole('link', { name: 'Open Welcome' }).getAttribute('href')).toBe('/prompts/front_door');
   });
 
   it('says when call-state is not configured, and when the registry is read-only', async () => {
@@ -266,7 +266,7 @@ describe('the call page', () => {
 
   it('shows "Prompts used" to a supervisor', async () => {
     await open(`/wall/${id}`, 'supervisor');
-    expect((await screen.findByTestId('call-prompts')).textContent).toBe('front_door v6, lost_card v7');
+    expect((await screen.findByTestId('call-prompts')).textContent).toBe('Welcome v6, lost_card v7');
     expect(screen.getByText('Prompts used')).toBeTruthy();
   });
 

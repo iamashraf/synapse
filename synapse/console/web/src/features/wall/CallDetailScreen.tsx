@@ -1,3 +1,4 @@
+import { agentLabel } from '@/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isApiError, type CallDetail } from '@/api';
 import { isCallLiveStale, useCallLive, useLiveState } from '@/live';
@@ -130,7 +131,7 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel, prompts
         <Fact label={m.facts.line}>{call.line === null ? <span className="muted">{m.none}</span> : <UntrustedText text={call.line} />}</Fact>
         <Fact label={m.facts.flow}>{call.flow === null || call.version === null ? <span className="muted">{m.none}</span> : <span className="mono"><UntrustedText text={`${call.flow}@${call.version}`} /></span>}</Fact>
         <Fact label={m.facts.step}>{currentStep === null ? <span className="muted" data-testid={wallTestIds.detailStep}>{m.none}</span> : <span className="mono" data-testid={wallTestIds.detailStep}>{currentStep}</span>}</Fact>
-        <Fact label={m.facts.handledBy}>{call.agent === null ? <span className="muted">{m.noAgent}</span> : <Pill tone="ai"><UntrustedText text={call.agent} /></Pill>}</Fact>
+        <Fact label={m.facts.handledBy}>{call.agent === null ? <span className="muted">{m.noAgent}</span> : <Pill tone="ai"><UntrustedText text={agentLabel(call.agent)} /></Pill>}</Fact>
         <Fact label={call.channel === 'chat' ? m.chatLength : m.facts.time}>{started === null ? <span className="muted">{m.none}</span> : ended ? (end === null ? <span className="muted">{m.none}</span> : <Timer seconds={(end - started) / 1000} />) : <Timer since={started} frozen={frozen} />}</Fact>
         {!ended && <Fact label={m.facts.inStep}>{entered === null ? <span className="muted">{m.none}</span> : <Timer since={entered} frozen={frozen} />}</Fact>}
         {call.traceId !== null && <Trace label={m.facts.traceId} what={m.traceId} value={call.traceId} hint={call.traceRef === null} />}
@@ -153,7 +154,7 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel, prompts
             {entry.at !== null && timeMs(entry.at) !== null && <time className="mono xs muted" dateTime={entry.at}>{clock(entry.at)}</time>}
             <span className="detail-step mono" title={entry.step ?? undefined}>{entry.step ?? m.unknownStep}</span>
             <span className="xs muted">{entry.event}</span>
-            {index === currentIndex && call.agent !== null && <span className="xs"><UntrustedText text={call.agent} /></span>}
+            {index === currentIndex && call.agent !== null && <span className="xs"><UntrustedText text={agentLabel(call.agent)} /></span>}
           </li>
         ))}
       </ol>

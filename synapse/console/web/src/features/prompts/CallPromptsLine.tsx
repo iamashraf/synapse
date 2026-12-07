@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiQuery } from '@/api';
-import { formatVersion } from '@/ui';
+import { agentLabel, formatVersion } from '@/ui';
 import { messages } from './messages';
 import { promptsEndpoints } from './queries';
 
@@ -12,7 +12,7 @@ export function CallPromptsLine({ callId }: { readonly callId: string }) {
   return (
     <>
       <dt>{messages.call.label}</dt>
-      <dd className="mono" data-testid="call-prompts">{items.map((i) => `${i.agent} ${formatVersion(i.version)}`).join(', ')}</dd>
+      <dd className="mono" data-testid="call-prompts">{items.map((i) => `${agentLabel(i.agent)} ${formatVersion(i.version)}`).join(', ')}</dd>
     </>
   );
 }

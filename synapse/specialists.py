@@ -5,6 +5,7 @@ import os
 from dataclasses import dataclass, field
 
 FRONT_DOOR = "front_door"
+LABELS = {FRONT_DOOR: "Welcome"}  # display names only, the id never changes; matches agentLabel in the console
 READ_ONLY: frozenset[str] = frozenset({"list_cards", "get_balance", "list_transactions"})  # the only actions known not to change bank state; anything else is state-changing
 TIERS = ("unverified", "voice_verified", "strong_verified")
 

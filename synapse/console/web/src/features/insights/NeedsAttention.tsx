@@ -1,6 +1,6 @@
 import { isApiError } from '@/api';
 import { useCan } from '@/auth';
-import { DroppedNote, EmptyState, ErrorState, ForbiddenState, Link, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, UntrustedText, href, type Column } from '@/ui';
+import { agentLabel, DroppedNote, EmptyState, ErrorState, ForbiddenState, Link, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, UntrustedText, href, type Column } from '@/ui';
 import { MissesBody } from './AgentInsights';
 import { messages } from './messages';
 import { useInsightAgents, useMisses, type InsightAgent } from './queries';
@@ -17,8 +17,8 @@ export function NeedsAttention() {
   const rows = (agents.data?.agents ?? []).filter((a) => a.attention.length > 0);
   const columns: readonly Column<InsightAgent>[] = [
     { id: 'agent', header: m.columns.agent, cell: (r) => (canPrompts
-      ? <Link to={href('/prompts/:agent', { agent: r.agent })} aria-label={m.openAgent(r.agent)}><span className="mono">{r.agent}</span></Link>
-      : <span className="mono"><UntrustedText text={r.agent} /></span>) },
+      ? <Link to={href('/prompts/:agent', { agent: r.agent })} aria-label={m.openAgent(agentLabel(r.agent))}><span className="mono" title={r.agent}>{agentLabel(r.agent)}</span></Link>
+      : <span className="mono"><UntrustedText text={agentLabel(r.agent)} /></span>) },
     { id: 'why', header: m.columns.why, cell: (r) => <span className="ins-why">{r.attention.map((k) => <Pill key={k} tone={m.tone(k)}>{m.reason(k)}</Pill>)}</span> },
   ];
 

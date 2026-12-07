@@ -41,6 +41,9 @@ CHAT_INBOUND = """CREATE TABLE IF NOT EXISTS chat_inbound(
 EVENTS = """CREATE TABLE IF NOT EXISTS call_events(
     seq INTEGER PRIMARY KEY AUTOINCREMENT, call_id TEXT NOT NULL, trace_id TEXT, at TEXT NOT NULL, kind TEXT NOT NULL,
     data TEXT NOT NULL)"""
+# audit rows (JSONL and chain) a change produced, written in the change's own transaction and drained to the files after
+# COMMIT, oldest first (lock-design D5): a crash between the two no longer loses them; it can repeat the last batch once
+OUTBOX = """CREATE TABLE IF NOT EXISTS audit_outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, row TEXT NOT NULL)"""
 COLUMNS = ("id, room, state, customer_id, keypad_hash, worker_hash, record, pending, pending_handoff, dispatches, "
            "agent_seen, caller_seen, created_at, caller_sid, flow, transcript, trace_id, ended_reason, ended_at, "
            "client, caller_joined, voice_attempts, trace_span, channel, chat_consumed, connector_calls, guard_locked, last_message_at, keypad_misses, summary_off, tool_calls, start_fault")
@@ -230,6 +233,7 @@ class Store:
 
     def _tables(self) -> None:
         self.conn.execute(EVENTS)
+        self.conn.execute(OUTBOX)
         self.conn.execute(CHAT_INBOUND)
         self.conn.execute("CREATE INDEX IF NOT EXISTS chat_inbound_call ON chat_inbound(call_id, id)")
         self.conn.execute("CREATE INDEX IF NOT EXISTS call_events_call ON call_events(call_id, kind)")  # replaces and live rows read by call
@@ -337,6 +341,18 @@ class Store:
             with self.tx():
                 write()
         return seqs
+
+    def outbox_put(self, rows: list[tuple[str, str]]) -> None:
+        """(kind, row JSON) pairs, inside the caller's open transaction: they commit or roll back with the change."""
+        for kind, row in rows:
+            self.conn.execute("INSERT INTO audit_outbox(kind, row) VALUES(?,?)", (kind, row))
+
+    def outbox_rows(self) -> list[tuple[int, str, str]]:
+        return self.conn.execute("SELECT id, kind, row FROM audit_outbox ORDER BY id").fetchall()
+
+    def outbox_done(self, last_id: int) -> None:
+        with self.tx():
+            self.conn.execute("DELETE FROM audit_outbox WHERE id <= ?", (last_id,))
 
     def drop_partials(self, call_id: str, who: str | None = None, seg: str | None = None) -> None:
         """Delete a call's live partial rows: all, one speaker's, or one speaker's segment. Joins an open tx."""

@@ -223,11 +223,16 @@ def test_sigkill_mid_write_leaves_a_valid_database(tmp_path):
     assert len(s.load_calls()) >= 1
 
 
-def crash(tmp_path, stop):
+def audit_rows(tmp_path):
+    """The child's audit file and the restarted app's (make_app) together."""
+    return [json.loads(x) for p in (tmp_path / "state.db.audit", tmp_path / "audit.jsonl") if p.exists() for x in p.read_text().splitlines()]
+
+
+def crash(tmp_path, stop, **env):
     r = subprocess.run([sys.executable, str(ROOT / "tests" / "crash_child.py"), str(tmp_path / "state.db"), stop],
                        capture_output=True, text=True, timeout=60,
                        env={**os.environ, "PYTHONPATH": str(ROOT), "LIVEKIT_API_KEY": "k", "LIVEKIT_API_SECRET": "s" * 32,
-                            "FLOWS_ROOT": str(v002_flows(tmp_path))})
+                            "FLOWS_ROOT": str(v002_flows(tmp_path)), **env})
     assert r.returncode == 9, r.stderr
     lines = r.stdout.splitlines()
     return {**json.loads(lines[0]), "died": "mid-transaction" if "dying mid-transaction" in lines else ""}
@@ -260,7 +265,10 @@ def test_crash_between_bank_update_and_commit_leaves_the_card_active_and_the_fre
 
 def test_crash_after_commit_is_frozen_once_never_twice(tmp_path):
     call = crash(tmp_path, "post_commit")  # frozen and committed, the caller never heard
+    assert not [r for r in audit_rows(tmp_path) if r["action"] == "freeze_card"]  # died before the rows reached the file
     b = make_app(tmp_path)
+    # lock-design D5: the audit rows committed in the outbox with the freeze, so the restart writes them, once
+    assert [(r["outcome"]) for r in audit_rows(tmp_path) if r["action"] == "freeze_card"] == ["allowed"]
     assert status(b, "CARD-1001-A") == "frozen"
     r = record(b, call)
     assert r["pending"] == [] and r["done"] == ["froze debit card"]
@@ -600,3 +608,34 @@ def test_main_refuses_any_plain_credential_under_strict(monkeypatch):
     monkeypatch.setenv("SYNAPSE_REQUIRE_SECRET_FILES", "1")
     with pytest.raises(ValueError, match="LIVEKIT_API_SECRET"):
         main([])
+
+
+@pytest.mark.parametrize("stop, said", [("chain_torn", "dying mid chain row"), ("chain_no_head", "dying before the chain head")])
+def test_a_kill_inside_the_chain_attempt_row_leaves_a_verified_chain_and_no_freeze(tmp_path, monkeypatch, stop, said):
+    """The freeze's attempt row precedes every bank write: a kill while it is written leaves the card active, and the chain
+    reopens verified (a torn tail is cut back; a durable row the head had not reached is adopted), then records the retry."""
+    from synapse.audit.keys import KeyRing, keygen
+    from synapse.audit.verify import verify_dir
+    keys, chain = tmp_path / "keys", tmp_path / "chain"
+    keygen(keys)
+    secret = tmp_path / "lk-secret"
+    secret.write_text("s" * 32)
+    os.chmod(secret, 0o600)
+    env = {"AUDIT_DIR": str(chain), "AUDIT_KEY_DIR": str(keys)}
+    child = {k: v for k, v in os.environ.items() if k != "LIVEKIT_API_SECRET"}
+    r = subprocess.run([sys.executable, str(ROOT / "tests" / "crash_child.py"), str(tmp_path / "state.db"), stop],
+                       capture_output=True, text=True, timeout=60,
+                       env={**child, "PYTHONPATH": str(ROOT), "LIVEKIT_API_KEY": "k", "LIVEKIT_API_SECRET_FILE": str(secret),
+                            "FLOWS_ROOT": str(v002_flows(tmp_path)), **env})
+    assert r.returncode == 9 and said in r.stdout, r.stderr
+    call = json.loads(r.stdout.splitlines()[0])
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    b = make_app(tmp_path)
+    assert status(b, "CARD-1001-A") == "active" and record(b, call)["done"] == []
+    assert not list(chain.glob("*.broken"))  # reopened as one chain, never set aside
+    assert action(b, call, "confirm_freeze").status_code == 200 and action(b, call, "freeze_card").status_code == 200
+    assert status(b, "CARD-1001-A") == "frozen"
+    b.state.chain.close()
+    rep = verify_dir(chain, KeyRing(keys))
+    assert rep.ok, rep.error

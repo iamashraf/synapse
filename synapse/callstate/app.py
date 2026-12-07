@@ -1145,7 +1145,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     # a customer row read that a write follows (PIN, voice and DOB counters): locked on Postgres. Today K_WRITE already orders
     # every write; the row lock is what keeps these counters right once calls run in parallel (lock-design ladder rung 2)
     for_update = " FOR UPDATE" if store.backend == "postgres" else ""
-    suspect: dict[str, tuple[dict, list, int]] = {}  # call id -> (copy, audit rows, version) of a change whose COMMIT reply was lost
+    suspect: dict[str, tuple[dict, int]] = {}  # call id -> (copy, version) of a change whose COMMIT reply was lost
     deferred: list[dict] | None = None  # audit rows held until the write that they describe has committed
     moved: list[str] = []  # steps an action just moved its call to; the action's audit row takes it (under the lock)
     app.state.bank, app.state.calls, app.state.lock = bank, calls, lock  # exposed for tests
@@ -1225,6 +1225,30 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     audit_chain.write(r)
                 except Exception as e:
                     decider._degrade(e)
+
+    def outbox_of(rows):
+        """A change's audit rows as outbox entries: a JSONL row as it is, a chain row as its event."""
+        return [("legacy", json.dumps(r)) if isinstance(r, dict) else ("chain", r.model_dump_json()) for r in rows]
+
+    def drain():
+        """Write the committed audit rows to the JSONL file and the chain, oldest first, then delete them (lock-design D5).
+        One drainer: under the app lock. A failure leaves them for the next drain; a crash after the write and before the
+        delete writes that batch again once (rows repeat, never vanish)."""
+        with lock:
+            try:
+                pending = store.outbox_rows()
+            except DB_ERRORS as e:
+                log.error("audit outbox unreadable: %s", type(e).__name__)
+                return
+            if not pending:
+                return
+            try:
+                write_rows([json.loads(r) if k == "legacy" else AuditEvent.model_validate_json(r) for _, k, r in pending])
+                store.outbox_done(pending[-1][0])
+            except Exception as e:  # kept: the next change or the next start drains it again
+                log.error("audit outbox not drained: %s", type(e).__name__)
+
+    drain()  # a start after a crash: rows a committed change left behind
 
     def system(call, action, reason):
         """A chain row for a change no request made (a lapse). Held with the legacy rows until the write it describes commits."""
@@ -1835,7 +1859,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def resolve_suspect(call_id, before):
         """A change whose COMMIT reply was lost: its row's version says whether it landed. Landed: the cache takes its copy and
         its audit rows are written once. Not landed: both are dropped. The database still down: 503, and it stays held."""
-        work, rows, ver = suspect[call_id]
+        work, ver = suspect[call_id]
         try:
             now = store.ver_of(call_id)
         except DB_ERRORS:
@@ -1843,7 +1867,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         del suspect[call_id]
         if now == ver:
             calls[call_id], vers[call_id] = work, ver
-            write_rows(rows)
+            drain()  # its audit rows landed in the outbox with it
             log.warning("call %s: the change whose commit reply was lost had landed", call_id)
             return work
         log.warning("call %s: the change whose commit reply was lost had not landed", call_id)
@@ -1893,6 +1917,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                         store.save_call(work, ver)
                         if work["state"] == "ended" and before["state"] != "ended":
                             store.drop_partials(call_id)  # a live line with no final yet is gone with the call
+                    store.outbox_put(outbox_of(deferred))  # last in the transaction: the audit rows commit with the change
             except graphexec.GraphFault as e:  # the transaction rolled back, graph writes and all: nothing of the move stays
                 fault = e
             except StaleCall:
@@ -1900,7 +1925,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 set_outcome("refused", "state unavailable")
                 raise HTTPException(503, "state unavailable") from None
             except pgconn.CommitUnknown:  # the change may have landed: the next change of this call reads its version first
-                suspect[call_id] = (work, list(deferred or ()), ver)
+                suspect[call_id] = (work, ver)  # its audit rows sit in the outbox if it landed
                 log.error("call %s: the commit reply was lost; the call is held until its version tells", call_id)
                 set_outcome("refused", "state unavailable")
                 raise HTTPException(503, "state unavailable") from None
@@ -1908,13 +1933,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 set_outcome("refused", "state unavailable")
                 raise HTTPException(503, "state unavailable") from None
             finally:
-                rows, deferred = deferred, None
+                deferred = None
                 moved.clear()  # a step no row took must not ride on the next outside row
             if fault is not None:
                 graph_fault(before, fault)
                 raise HTTPException(503, "flow fault")
             calls[call_id], vers[call_id] = work, ver
-            write_rows(rows)
+            drain()  # the audit rows this change committed with it
             emit_node_spans(call_id, host)
             if refusal:
                 raise refusal

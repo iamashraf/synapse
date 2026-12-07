@@ -323,3 +323,48 @@ def test_the_deadline_watchdog_cuts_a_late_statement_while_its_guard_cannot_end(
     with wd.guard(object(), 0):
         assert done.wait(2)
     assert seen == [True]
+
+
+def test_a_reconnected_store_connection_refuses_statements_until_the_singleton_is_held_again():
+    """A blip drops W and the singleton; another process takes K_SINGLETON; W's reconnect must not write for this one."""
+    import threading
+    from types import SimpleNamespace
+
+    import psycopg
+    import pytest
+    from psycopg import pq
+
+    from synapse.callstate import pgconn
+
+    class Conn:
+        closed = False
+        info = SimpleNamespace(transaction_status=pq.TransactionStatus.IDLE)
+
+        def execute(self, sql, params=()):
+            ran.append(sql)
+            return SimpleNamespace(description=None, rowcount=1, statusmessage="SELECT 1")
+
+        def close(self):
+            self.closed = True
+    ran, opened, held = [], [], [True]
+
+    def connect():
+        opened.append(Conn())
+        return opened[-1]
+
+    def alive():
+        if held[0] is None:
+            raise pgconn.SecondProcess("taken")
+        return held[0]
+    w = pgconn.PgConn(connect, threading.RLock())
+    w.held = alive
+    w.execute("SELECT 1")
+    for lost in (False, None):  # the singleton is down, then another process holds it
+        opened[-1].closed, held[0] = True, lost
+        with pytest.raises(psycopg.OperationalError):
+            w.execute("UPDATE customers SET pin_fails = 0")
+        assert opened[-1].closed and ran == ["SELECT 1"]
+    held[0] = True
+    opened[-1].closed = True
+    w.execute("SELECT 2")
+    assert ran == ["SELECT 1", "SELECT 2"]

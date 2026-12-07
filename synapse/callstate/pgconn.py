@@ -198,6 +198,7 @@ class PgConn:
     BEGIN (IMMEDIATE or not) is the port of SQLite's write lock: BEGIN, then K_WRITE as the transaction's first statement. The
     only retry anywhere is reconnecting before a BEGIN or a bare statement, when no transaction is open and no handler code ran."""
     dialect = "postgres"
+    held = None  # Singleton.alive, set by the Store: a reconnected W runs nothing until this process holds K_SINGLETON again
     bare_writes = 0  # rule 3: INSERT, UPDATE or DELETE that ran outside a transaction, in this process
 
     def __init__(self, connect, lock, strict: bool = False):
@@ -213,7 +214,16 @@ class PgConn:
         if self._conn is None or self._conn.closed:
             if mine:  # unreachable: _settle frees a lost transaction; kept so a lost one never reconnects into "the same" tx
                 raise psycopg.OperationalError("connection lost inside a transaction")
-            self._conn = self._connect()
+            conn = self._connect()
+            try:
+                if self.held is not None and not self.held():
+                    raise psycopg.OperationalError("K_SINGLETON not held: no statement runs on a reconnected connection")
+            except BaseException as e:
+                conn.close()
+                if isinstance(e, SecondProcess):  # another process took the database; /healthz stops this one
+                    raise psycopg.OperationalError(str(e)) from e
+                raise
+            self._conn = conn
         return self._conn
 
     def _settle(self, mine: bool) -> None:

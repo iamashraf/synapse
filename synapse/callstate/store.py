@@ -199,6 +199,7 @@ class Store:
         if self.backend == "postgres":
             self.conn = pgconn.PgConn(pgconn.connect, self._tx, strict=os.environ.get("CALLSTATE_STRICT_TX") == "1")
             self._singleton = _take_singleton(self)  # before any DDL: a second process stops here (SecondProcess)
+            self.conn.held = self._singleton.alive
             with self.migrating(), self.tx():  # K_MIGRATE orders whole startups; K_WRITE makes this one atomic
                 for ddl in (*PG_FUNCTIONS, CALLS, *(f"ALTER TABLE calls ADD COLUMN {c} {d}" for c, d in ADDED_CALL_COLUMNS)):
                     self.conn.execute(ddl)

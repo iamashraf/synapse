@@ -49,6 +49,7 @@ CALLSTATE_ROUTES: dict[str, RouteSpec] = {
     "POST /calls/{call_id}/speaking": RouteSpec("call.transcript_live", _I),
     "POST /calls/{call_id}/partial": RouteSpec("call.transcript_live", _I),
     "PUT /calls/{call_id}/summary": RouteSpec("call.summary_write", _I),
+    "POST /calls/{call_id}/rating": RouteSpec("call.rating_write", _I),
     "PUT /calls/{call_id}/recall": RouteSpec("call.recall_write", _I),
     "GET /calls/{call_id}/chat/inbound": RouteSpec("call.chat_read", _I),
     "POST /calls/{call_id}/chat/inbound/ack": RouteSpec("call.chat_ack", _I),

@@ -157,3 +157,10 @@ def test_other_agents_keep_their_call():
     sdk = FakeSDK([text_reply("ok")])
     run_case(ClaudeClient(100_000, sdk=sdk), case(), "s", tool_schemas("lost_card"))
     assert "tool_choice" not in sdk.calls[0] and "thinking" not in sdk.calls[0]
+
+
+def test_reviewer_takes_a_bare_string_as_a_one_item_list():
+    from synapse.evals.harness import render_observer
+
+    out = {"summary": "s", "quality": 4, "went_well": "a", "went_badly": "b", "questions": []}
+    assert render_observer("ReviewOut", out) == "quality=4 well=1 badly=1 questions=0"

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from opentelemetry import trace
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from synapse.guard import mask_display, quote_untrusted
 from synapse.providers.legacy import LEGACY_MODEL
@@ -59,6 +59,11 @@ class ReviewOut(_Strict):
     went_well: list[str] = Field(max_length=5)
     went_badly: list[str] = Field(max_length=5)
     questions: list[ReviewQuestion] = Field(max_length=5)
+
+    @field_validator("went_well", "went_badly", mode="before")
+    @classmethod
+    def _one_item(cls, v: Any) -> Any:
+        return [v] if isinstance(v, str) else v  # haiku collapses a one-item list to its string
 
 
 @dataclass

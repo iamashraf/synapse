@@ -7,21 +7,15 @@ from functools import cache
 from pathlib import Path
 
 from synapse.flow.catalogue import Catalogue
-from synapse.studio.activeset import ActiveSet, Locked, builtin_activeset
-from synapse.studio.blocks.agent import AgentDef
-from synapse.studio.blocks.common import sha256_of
-from synapse.studio.seed import seed_bodies
+from synapse.studio.activeset import ActiveSet
+from synapse.studio.load_agent import seed_activeset
 
 SEED = Path(__file__).parent / "fixtures" / "seed"
 
 
 @cache
 def activeset() -> ActiveSet:
-    agents = {}
-    for name, body in seed_bodies(SEED).items():
-        a = AgentDef.model_validate(body)
-        agents[name] = (Locked(name, "v001", sha256_of(a)), a)
-    return replace(builtin_activeset(), agents=agents)
+    return seed_activeset(SEED)
 
 
 CATALOGUE: Catalogue = activeset().to_flow_catalogue()

@@ -16,6 +16,7 @@ from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_score
 from session_harness import harness
 
 from livekit.agents import llm
+from synapse.studio.load_agent import load_agent
 from synapse.guard import mask_display
 from synapse.knowledge import search
 from synapse.knowledge.answers import OLD_SEARCH, asks_for_human, is_routing
@@ -26,7 +27,7 @@ from synapse.knowledge.quote import format_passages
 from synapse.workers import knowledge
 from synapse.workers.base import INSTRUCTIONS_ID
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.knowledge import GeneralHelp, KnowledgeClient, KnowledgeUnavailable, ProductsLoans
+from synapse.workers.knowledge import KnowledgeClient, KnowledgeUnavailable, ProductsLoans
 from synapse.workers.lines import (ACK_LINE, ADVICE_DISCLOSURE, CONTINUE, ESCALATION_FAILED, ESCALATION_NOTED, HUMAN_OFFER,
                                    KNOWLEDGE_DOWN, REGULATED_OFFER, UNAVAILABLE, ESCALATION, knowledge_refusal)
 
@@ -202,12 +203,13 @@ def test_uncited_answer_replaced_by_refusal(tmp_path, placement):
 
 
 def test_service_settings_reach_the_model_call_and_the_citation_check(tmp_path, placement):
-    """The search answer's settings block: temperature goes to the model request; citation_required false lets a figure-free sentence through."""
+    """The search answer's settings block: temperature goes to the model request; citation_required false changes nothing,
+    citations are locked for every grounding agent."""
     h = kharness(tmp_path, knowledge={Q: {**SWIFT, "settings": {"temperature": 0.2, "citation_required": False}}},
                  responses=[say(Q, "Payments abroad go through the international desk.")])
     h.deps.sampling = True
     h.run(Q)
-    assert h.assistant_texts()[-1] == "Payments abroad go through the international desk."
+    assert h.assistant_texts()[-1] == knowledge_refusal() + " " + HUMAN_OFFER
     assert h.llm.extra_kwargs[-1] == {"extra_body": {"temperature": 0.2}}
     assert h.knowledge_log()[-1]["temperature"] == 0.2
 
@@ -217,7 +219,7 @@ def test_a_saved_temperature_is_not_sent_to_a_model_that_refuses_it(tmp_path, pl
     h = kharness(tmp_path, knowledge={Q: {**SWIFT, "settings": {"temperature": 0.2, "citation_required": False}}},
                  responses=[say(Q, "Payments abroad go through the international desk.")])
     h.run(Q)
-    assert h.assistant_texts()[-1] == "Payments abroad go through the international desk."
+    assert h.assistant_texts()[-1] == knowledge_refusal() + " " + HUMAN_OFFER
     assert not isinstance(h.llm.extra_kwargs[-1], dict)
     assert "temperature" not in h.knowledge_log()[-1]
 
@@ -372,7 +374,7 @@ def test_query_truncated_to_300_chars(tmp_path):
 
 
 def test_general_help_is_a_knowledge_agent(tmp_path, placement):
-    h = kharness(tmp_path, start=GeneralHelp, active="general_help", knowledge={Q: SWIFT},
+    h = kharness(tmp_path, start=load_agent("general_help"), active="general_help", knowledge={Q: SWIFT},
                  responses=[say(Q, "A SWIFT payment costs £15 [1].")])
     h.run(Q)
     assert h.assistant_texts()[-1].startswith("A SWIFT payment costs £15.") and h.knowledge_log()[-1]["agent"] == "general_help"
@@ -1033,7 +1035,7 @@ def test_the_search_filler_is_spoken_on_voice_and_never_in_chat(tmp_path, monkey
 def test_a_specialist_with_a_tag_sends_it_on_every_search_and_one_without_sends_none(tmp_path):
     class Cards(ProductsLoans):
         tags = ("cards",)
-    for start, want in ((Cards, ["cards"]), (ProductsLoans, ["accounts", "lending", "mortgages", "savings", "cards"]), (GeneralHelp, None)):
+    for start, want in ((Cards, ["cards"]), (ProductsLoans, ["accounts", "lending", "mortgages", "savings", "cards"]), (load_agent("general_help"), None)):
         h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[call(Q, "search_knowledge", query=Q), say(tool_out(SWIFT_P), "A SWIFT payment costs £15 [1].")], start=start)
         knowledge.PLACEMENT, was = "llm_node", knowledge.PLACEMENT
         try:

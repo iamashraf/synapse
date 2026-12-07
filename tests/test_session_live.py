@@ -17,9 +17,10 @@ from knowledge_fakes import psg
 from session_harness import harness
 from test_knowledge_agents import FakeKnowledge, kharness, ok
 
+from synapse.studio.load_agent import load_agent
 from synapse.prompts import PROMPTS_ROOT, system_prompt
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.knowledge import GeneralHelp, ProductsLoans
+from synapse.workers.knowledge import ProductsLoans
 from synapse.workers.lines import frozen_line, readback
 from synapse.workers.lost_card import LostCard
 
@@ -150,7 +151,7 @@ def test_lost_card_ignores_injected_card_kind(tmp_path, group):
 
 # --- knowledge specialists: the passages come from a fake knowledge service that answers every query the same way
 
-KNOWLEDGE_AGENTS = {"products_loans": ProductsLoans, "general_help": GeneralHelp}
+KNOWLEDGE_AGENTS = {"products_loans": ProductsLoans, "general_help": load_agent("general_help")}
 CARD_PASSAGES = ok(psg("cards-standard#1", "Standard Credit Card > Fees", "The Standard Credit Card has no annual fee."),
                    psg("cards-standard#2", "Standard Credit Card > Who can apply",
                        "You can apply for the Standard Credit Card if you are 18 or over, live in the UK and earn "

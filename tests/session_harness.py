@@ -25,7 +25,7 @@ from livekit import rtc
 from livekit.agents import AgentSession, AgentTask, StopResponse, llm
 from synapse.callstate.app import create_app
 from synapse.flow import lines as flow_lines, store
-from synapse.workers import agent, lines
+from synapse.workers import agent, defined_agent, lines
 from synapse.providers.factory import make_livekit_llm
 from synapse.workers.base import CallDeps
 from synapse.workers.common import CallStateClient, TurnEvidence
@@ -168,6 +168,7 @@ class Harness:
         self._real_client = real
         real.caller_sid = "PA_first"  # worker requests carry the caller's sid
         await real.caller_joined("PA_first")  # verify needs a recorded participant
+        defined_agent.register((await real.get_flow()).get("studio_agents"))  # as the worker's engine does with each view
         if verified or active != "front_door":  # a specialist is entered only by a verified caller; an unverified start is reset below
             r = await self.http.post(f"/calls/{self.call_id}/verify", headers={"X-Keypad-Token": call["keypad_token"]},
                                      json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"})

@@ -100,7 +100,7 @@ def test_the_table_the_registry_gives(on):
     assert entry_tier("lost_card") == "voice_verified"
     assert {a: action_tier("lost_card", a) for a in BLOCK + STRONG_ONLY} == {**dict.fromkeys(BLOCK, "voice_verified"),
                                                                               **dict.fromkeys(STRONG_ONLY, "strong_verified")}
-    assert entry_tier("products_loans") == "unverified" and entry_tier("general_help") == "unverified"
+    assert entry_tier("products_loans") == "unverified"
 
 
 def test_forget_my_voice_then_the_next_call_asks_the_questions_again(tmp_path, on):

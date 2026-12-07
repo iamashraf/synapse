@@ -24,7 +24,6 @@ SPECIALISTS: tuple[Specialist, ...] = (
                frozenset({"list_cards", "request_freeze", "confirm_freeze", "freeze_card", "get_balance", "list_transactions",
                          "request_dispute", "confirm_dispute", "open_dispute", "request_order_card", "confirm_order_card", "order_card"})),
     Specialist("products_loans", "products and loans", "synapse.workers.knowledge:ProductsLoans", "unverified", frozenset()),
-    Specialist("general_help", "general questions about the bank", "synapse.workers.knowledge:GeneralHelp", "unverified", frozenset()),
 )
 
 

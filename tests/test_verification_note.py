@@ -131,7 +131,7 @@ def test_start_up_loads_every_active_prompt_and_a_fault_stops_it_with_a_log_line
     loaded = []
     monkeypatch.setattr(prompts, "system_prompt", lambda name: loaded.append(name))
     common.load_prompts()
-    assert sorted(loaded) == ["front_door", "general_help", "lost_card", "products_loans"]
+    assert sorted(loaded) == ["front_door", "lost_card", "products_loans"]
 
     def unreadable(name):
         raise PermissionError(13, "registry.json")

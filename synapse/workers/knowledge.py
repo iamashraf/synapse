@@ -570,7 +570,7 @@ class Grounding:
         after_reply = goodbye or (self._below_floor and not self.sources.reply)
         check = KnowledgeCheck(self.sources.reply, refusal="" if after_reply else self._refusal_line(), partial=lines.PARTIAL_LINE,
                                disclosure=lines.ADVICE_DISCLOSURE, after_answer=after,
-                               citation_required=self._cfg.citation_required or self._below_floor)
+                               citation_required=True)  # locked for every grounding agent: the saved setting cannot turn it off
         self._model_calls += 1
         stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()], self._sampling())
         try:
@@ -637,7 +637,7 @@ class Grounding:
                 "passages": list(passages), "documents": list(documents), "failures": list(failures),
                 "model_calls": self._model_calls, "tokens": dict(self._tokens), "first_text_ms": first_ms, "total_ms": total_ms,
                 "gate_score": self._gate, "tags": sorted({t for p in shown for t in p.get("tags", ())}),
-                "top_k": self._cfg.top_k, "citation_required": self._cfg.citation_required, **self._sampling()}
+                "top_k": self._cfg.top_k, "citation_required": True, **self._sampling()}
         if escalation:
             line["escalation"] = escalation
         log.info(json.dumps(line))
@@ -727,8 +727,4 @@ PRODUCTS_LOANS_TAGS = ("accounts", "lending", "mortgages", "savings", "cards")
 class ProductsLoans(KnowledgeAgent):
     label = "products_loans"
     tags = PRODUCTS_LOANS_TAGS
-
-
-class GeneralHelp(KnowledgeAgent):
-    label = "general_help"
 

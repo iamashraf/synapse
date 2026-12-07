@@ -14,7 +14,7 @@ def test_registry_lists_lost_card():
                                                    "list_transactions", "request_dispute", "confirm_dispute", "open_dispute", "request_order_card",
                                                    "confirm_order_card", "order_card"}
     assert allowed_actions(FRONT_DOOR) == frozenset()
-    assert names() == {"lost_card", "products_loans", "general_help"}
+    assert names() == {"lost_card", "products_loans"}
     with pytest.raises(KeyError):
         get("nope")
 
@@ -54,7 +54,7 @@ def test_readback_speaks_each_known_kind():
 def test_registry_lists_the_knowledge_specialists():
     from synapse.workers.base import resolve
     from synapse.workers.knowledge import KnowledgeAgent
-    for name, menu in (("products_loans", "products and loans"), ("general_help", "general questions about the bank")):
+    for name, menu in (("products_loans", "products and loans"),):
         s = get(name)
         assert s.tier == "unverified" and s.actions == frozenset() and s.menu == menu
         assert allowed_actions(name) == frozenset() and issubclass(resolve(name), KnowledgeAgent)

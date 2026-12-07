@@ -19,7 +19,7 @@ from .auth import Subject, audit, require
 from .errors import ApiError
 
 SCOPES = ("general_help", "products_loans")
-CITATION_LOCKED = frozenset({"products_loans"})
+CITATION_LOCKED = frozenset(SCOPES)  # every scope is a grounding agent, and those always cite
 
 
 @dataclass(frozen=True)

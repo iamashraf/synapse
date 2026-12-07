@@ -30,7 +30,6 @@ from synapse.knowledge.check import AnswerOutcome, KnowledgeCheck
 from synapse.knowledge.citations import MARKER, strip_markers
 from synapse.knowledge.escalation import regulated_topic
 from synapse.knowledge import search
-from synapse.prompts import system_prompt
 from synapse.workers import lines
 from synapse.workers.closing import REFUSED as END_REFUSED
 from synapse.workers.common import guard_turn
@@ -144,7 +143,8 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
     refusal = lines.knowledge_refusal() + " " + lines.HUMAN_OFFER
     spoken = [lines.ADVICE_DISCLOSURE] if asks_for_advice(q.question) else []
     sources, low, block = Sources(), False, None
-    tags = AGENTS[r.agent].tags
+    worker = AGENTS[r.agent]()  # its prompt and tags are the ones a call would use
+    tags = worker.tags
     if worth_searching(q.question):
         found = search_fn(search_query(q.question), tags)
         low = found.get("low_confidence") is True
@@ -164,7 +164,7 @@ def _reply(client: ClaudeClient, q: Question, search_fn, today: date, r: AnswerR
     if r.below_floor:
         content.reverse()
     messages = [{"role": "user", "content": content}]
-    system, tools = system_prompt(r.agent).text, tool_schemas(r.agent)
+    system, tools = worker.instructions, tool_schemas(r.agent)
     raws, released, searches = [], [], 0
     r.visible = sources.reply
     for _ in range(MAX_ROUNDS):

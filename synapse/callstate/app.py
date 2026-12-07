@@ -751,10 +751,29 @@ def hop_target(flow: str, studio: "StudioSnapshot | None", flows: Flows):
     return (*active, {"agents": pins} if pins else None)
 
 
+def pinned_agents(call: dict) -> dict:
+    return ((call.get("flow") or {}).get("studio") or {}).get("agents") or {}
+
+
+def agent_ref(call: dict, name: str) -> str | None:
+    """The audit ref of an agent call-state knows (built-in or pinned on this call). Any other name is model input: no ref."""
+    return f"agent:{name}" if name in specialist_names() | {FRONT_DOOR} | pinned_agents(call).keys() else None
+
+
+def intent_of(call: dict, name: str) -> str:
+    """What the call is now about: the agent's menu."""
+    if name == FRONT_DOOR:
+        return ""
+    if name in specialist_names():
+        return get(name).menu
+    d = (pinned_agents(call).get(name) or {}).get("definition") or {}
+    return (d.get("routing") or {}).get("menu") or d.get("title") or name
+
+
 def agent_view(call: dict, studio: "StudioSnapshot | None") -> AgentView | None:
     """The call's pinned studio agents for the policy; None (built-ins only) for a call that pinned none. The kill switch
     and a disabled agent version apply at the next request (studiokill), read from the live snapshot."""
-    pinned = ((call.get("flow") or {}).get("studio") or {}).get("agents") or {}
+    pinned = pinned_agents(call)
     if not pinned:
         return None
     if studio is not None:
@@ -3038,7 +3057,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         subject = worker_subject(request, call_id, authorization, "call.handoff")
         customer = get_call(call_id)["customer_id"]
         # the slug of a known agent only: the body is model input and never goes into a row
-        ref = f"agent:{body.to}" if body.to in specialist_names() | {FRONT_DOOR} else None
+        ref = agent_ref(get_call(call_id), body.to)
         with recorded(request, subject, "call.handoff", call_id, customer, ref) as armed, escalate_after(call_id) as fire, \
                 mutate(call_id) as call:  # the check and the change are one step, so a refusal changes nothing and the hop count cannot race
             check_caller(call, x_caller_sid, chat_ok=True)
@@ -3076,7 +3095,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         subject = worker_subject(request, call_id, authorization, "call.joined")
         customer = get_call(call_id)["customer_id"]
         # an unknown name is never echoed into the row or the answer; none can be pending, so it is always refused
-        ref = f"agent:{body.agent}" if body.agent in specialist_names() | {FRONT_DOOR} else None
+        ref = agent_ref(get_call(call_id), body.agent)
         with recorded(request, subject, "call.joined", call_id, customer, ref) as armed, mutate(call_id) as call:
             check_caller(call, x_caller_sid, chat_ok=True)
             flow_expire(call)
@@ -3097,7 +3116,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             flow_move(call, f"handoff_{body.agent}", refuse_join)  # the position moves with the active agent
             rec = call["record"]
             rec.active, call["pending_handoff"] = body.agent, None
-            rec.intent = "" if body.agent == FRONT_DOOR else get(body.agent).menu if body.agent in specialist_names() else body.agent  # a studio agent: its name
+            rec.intent = intent_of(call, body.agent)
             call["pending"], rec.pending = None, []  # a freeze the previous agent asked for does not follow the call
             audit(call, "joined", "allowed", body.agent)
             return {**rec.model_dump(), "flow": flow_view(call)} if flow else rec.model_dump()

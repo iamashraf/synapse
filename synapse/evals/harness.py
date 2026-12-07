@@ -17,7 +17,8 @@ from synapse.guard import quote_untrusted
 from synapse.prompts import Prompt
 from synapse.workers.common import guard_turn
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.knowledge import GeneralHelp, ProductsLoans
+from synapse.studio.load_agent import load_agent
+from synapse.workers.knowledge import ProductsLoans
 from synapse.workers.lost_card import LostCard
 
 MAX_TOOL_ROUNDS = 3
@@ -26,7 +27,7 @@ NOT_RUN = "not run: token budget"
 _SENTENCE_END = re.compile(r"(?<![.!?])[.!?]++(?:\s|$)")
 
 AGENTS: dict[str, Callable[[], Agent]] = {"front_door": FrontDoor, "lost_card": LostCard, "products_loans": ProductsLoans,
-                                          "general_help": GeneralHelp}
+                                          "general_help": lambda: load_agent("general_help")()}
 
 
 class Outcome(StrEnum):

@@ -149,7 +149,8 @@ class EscalationStore:
 
     @_guard
     def queue_map(self) -> dict[str, str]:
-        return dict(self.conn.execute("SELECT agent_name, qid FROM queue_map").fetchall())
+        mapped = specialists.names() | {specialists.FRONT_DOOR}  # a row for an agent that is no longer built in stays unused
+        return {a: q for a, q in self.conn.execute("SELECT agent_name, qid FROM queue_map").fetchall() if a in mapped}
 
     @_guard
     def queue_for(self, agent_name: str) -> Queue:

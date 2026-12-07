@@ -38,7 +38,7 @@ def test_main_line_validates_and_is_published():
 def test_every_specialist_is_a_step_of_main_line():
     doc = store.read("main_line", "v004", FLOWS)
     agents = {s.agent for s in doc.steps.values() if isinstance(s, AgentStep)}
-    assert agents - {specialists.FRONT_DOOR} == specialists.names()
+    assert agents - {specialists.FRONT_DOOR} == specialists.names() | {"general_help"}  # general_help is a seed definition
 
 
 def test_handoff_to_each_specialist_allowed_on_main_line(tmp_path):

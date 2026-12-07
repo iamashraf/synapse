@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 from synapse.audit.keys import KeyRing
 from synapse.callstate.studiopin import PinError, pin_agents
@@ -21,6 +22,7 @@ from synapse.flow import lines, loader
 from synapse.flow.lines import Resolved
 from synapse.flow.validate import validate
 from synapse.guard.floor import FLOOR_SHA256
+from synapse.prompts.registry import PROMPTS_ROOT
 from synapse.studio import bundle
 from synapse.studio.activeset import ActiveSet
 from synapse.studio.catalogue import CATALOGUE_SHA
@@ -95,6 +97,15 @@ class StudioSnapshot:
         self._shadow_mutex = threading.Lock()
         if root is not None:
             self.check_reload(force=True)
+
+    @classmethod
+    def of(cls, aset: ActiveSet) -> "StudioSnapshot":
+        """An active set held in memory, with no lines: for the tools that run call-state in process (sim, red team,
+        preflight), where no studio publishes."""
+        snap = cls(None, None, prompts_root=PROMPTS_ROOT, audit=lambda *row: None)
+        held = SimpleNamespace(activeset=aset, disabled=frozenset(), manifest=SimpleNamespace(seq=0, active=()))
+        snap.index = Index(0, {}, {}, held, {})
+        return snap
 
     @classmethod
     def from_env(cls, env=os.environ, **kw) -> "StudioSnapshot":

@@ -58,13 +58,13 @@ describe('policies page', () => {
     expect((await p.findByRole('alert')).textContent).toMatch(/must be a whole number from 1 to 6/);
   });
 
-  it('locks citations on for the financial scope', async () => {
+  it('locks citations on for every scope', async () => {
     setFixtureUser('admin');
     renderApp('/policies');
     const p = await panel('Products and loans');
     expect((p.getByRole<HTMLSelectElement>('combobox', { name: 'Citations' })).disabled).toBe(true);
     expect(p.getByText(/Always required here/)).toBeTruthy();
-    expect(within(await screen.findByRole('region', { name: 'General help' })).getByRole('combobox', { name: 'Citations' }).hasAttribute('disabled')).toBe(false);
+    expect(within(await screen.findByRole('region', { name: 'General help' })).getByRole('combobox', { name: 'Citations' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('is not offered to a supervisor', async () => {

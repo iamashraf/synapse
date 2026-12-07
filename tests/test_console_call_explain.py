@@ -65,7 +65,7 @@ def test_each_agent_turn_gets_what_led_up_to_it(tmp_path):
     assert [d["action"] for d in second["decisions"]] == ["handoff", "guard_flag"]
     assert [d["action"] for d in after["decisions"]] == ["freeze_card"]  # an unknown action is dropped, never a 503
     assert first["prompt"] == {"agent": "front_door", "version": "v006", "sha256": "a" * 64, "flow": "lost_card_line@3",
-                               "released_by": None, "released_at": None, "approved_by": None}
+                               "released_by": None, "released_at": None, "approved_by": None, "released_how": None}
     assert second["prompt"]["version"] == "v007" and after["prompt"]["version"] == "v007"  # the newest pin carries forward
     assert second["decisions"][1]["rules"] == ["prompt_injection"] and second["decisions"][1]["policy_sha256"] == "c" * 64
     assert second["steps"] == [{"step": "lost_card", "event": "handoff", "at": "2026-12-01T10:00:12Z"}]
@@ -355,3 +355,13 @@ def test_the_prompt_pin_names_who_released_and_who_approved_that_version(tmp_pat
 def test_a_version_never_released_from_the_console_names_nobody(tmp_path):
     first = get(env_with(tmp_path))["turns"][0]
     assert first["prompt"]["released_by"] is None and first["prompt"]["approved_by"] is None
+
+
+def test_a_version_the_gate_or_a_seed_promoted_says_so_with_its_time_and_names_no_person(tmp_path):
+    from synapse.prompts.registry import load_registry, promoted_how
+    env = env_with(tmp_path)
+    agents = load_registry(env.prompts, "").agents
+    agent, version, (how, at) = next((a, k, h) for a, e in agents.items() for k in e.versions if (h := promoted_how(e, k)))
+    env.cs.explain_map[CALL] = {"items": [{**DECISIONS[0], "acting_agent": agent, "prompt_version": version}], "truncated": False}
+    first = get(env)["turns"][0]
+    assert (first["prompt"]["released_by"], first["prompt"]["released_how"], first["prompt"]["released_at"]) == (None, how, at)

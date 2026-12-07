@@ -228,6 +228,15 @@ describe('explain panel', () => {
       .toBe('request_freeze 0.30 s (card=card-2, confirmed=true, note=withheld) result: withheld; lookup_crm 1.10 s, 1 attempt outcome ok');
   });
 
+  it('says when the gate promoted the prompt version and that no person is recorded', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], prompt: { ...pin, released_by: null, released_at: null, approved_by: null, released_how: 'gate' } }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    expect(within(await screen.findByRole('dialog')).getByTestId('explain-release').textContent).toBe('Promoted by the gate checks, no person recorded');
+  });
+
   it('warns when call-state could not give the checks, and when cost is unavailable', async () => {
     answer(body({ decisions: 'unavailable', cost: null, memory: null }));
     renderWithProviders(<ExplainPanel callId={ID} />);

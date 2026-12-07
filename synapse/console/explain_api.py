@@ -23,6 +23,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
+from synapse.prompts.registry import load_registry, promoted_how
 from synapse.versioned import iso_z
 from synapse.workers import lines
 
@@ -83,6 +84,7 @@ class PromptPin(BaseModel):
     released_by: StaffId = None  # who released this version from the console (prompts.read viewers only)
     released_at: Stamp = None
     approved_by: StaffId = None  # the second person of a two-person release; None: one person released it
+    released_how: Literal["console", "gate", "seed"] | None = None  # gate and seed moves record no person
 
 
 Verdict = Literal["pass", "fail", "not_run"]
@@ -178,7 +180,7 @@ def _pin(row: dict) -> dict | None:
     return {"agent": row.get("acting_agent"), "version": row["prompt_version"], "sha256": row.get("prompt_sha256"), "flow": row.get("flow_version")}
 
 
-def releases(db: Path | None, pins: set[tuple[str, str]]) -> dict[tuple[str, str], dict]:
+def releases(db: Path | None, pins: set[tuple[str, str]], prompts_root: Path | None = None) -> dict[tuple[str, str], dict]:
     """(agent, version) -> who released that version from the console, when, and who approved a two-person release. Blocking.
     A version released outside the console (the CLI) has no row: nobody is named. A read failure names nobody."""
     out: dict[tuple[str, str], dict] = {}
@@ -194,9 +196,18 @@ def releases(db: Path | None, pins: set[tuple[str, str]]) -> dict[tuple[str, str
                 ids = [i for i in json.loads(row[1]) if type(i) is int]
                 approver = c.execute(f"SELECT approver FROM prompt_approvals WHERE kind='approve' AND id IN ({','.join('?' * len(ids))})",
                                      ids).fetchone() if ids else None
-                out[(agent, version)] = {"released_by": row[0], "released_at": iso_z(row[2]), "approved_by": approver[0] if approver else None}
+                out[(agent, version)] = {"released_by": row[0], "released_at": iso_z(row[2]), "approved_by": approver[0] if approver else None,
+                                         "released_how": "console"}
     except Exception as e:
         log.warning(json.dumps({"event": "explain_releases_unreadable", "error_type": type(e).__name__}))
+    if prompts_root is not None and (rest := pins - set(out)):
+        try:  # promoted outside the console: the registry says by the gate or a seed record, and when
+            agents = load_registry(prompts_root, "").agents
+            for agent, version in rest:
+                if agent in agents and (h := promoted_how(agents[agent], version)):
+                    out[(agent, version)] = {"released_how": h[0], "released_at": h[1]}
+        except (ValueError, OSError) as e:
+            log.warning(json.dumps({"event": "explain_registry_unreadable", "error_type": type(e).__name__}))
     return out
 
 
@@ -325,7 +336,8 @@ def _cost(call_id: str) -> dict | None:
         return None
 
 
-def build_router(calls: CallsConfig, watcher: Watcher, tools: ToolsConfig = ToolsConfig(), db: Path | None = None) -> APIRouter:
+def build_router(calls: CallsConfig, watcher: Watcher, tools: ToolsConfig = ToolsConfig(), db: Path | None = None,
+                 prompts_root: Path | None = None) -> APIRouter:
     r = APIRouter(prefix="/api")
     client = calls.client
 
@@ -337,7 +349,7 @@ def build_router(calls: CallsConfig, watcher: Watcher, tools: ToolsConfig = Tool
                                                        asyncio.to_thread(_cost, call_id))
         pins = {(r.get("acting_agent"), r["prompt_version"]) for r in (decisions or {}).get("items") or []
                 if isinstance(r, dict) and isinstance(r.get("acting_agent"), str) and isinstance(r.get("prompt_version"), str)}
-        rel = await asyncio.to_thread(releases, db, pins) if prompts else {}  # the release record is the Prompts screen's to show
+        rel = await asyncio.to_thread(releases, db, pins, prompts_root) if prompts else {}  # the release record is the Prompts screen's to show
         return {"call": call, "decisions": decisions, "worker": worker, "cost": cost, "releases": rel}
 
     @r.get("/calls/{call_id}/explain", response_model=CallExplain)

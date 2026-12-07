@@ -64,7 +64,8 @@ export const explainMessages = {
   },
   released: (by: string, at: string | null, approver: string | null) =>
     `Released by ${by}${at === null ? '' : ` on ${at}`}${approver === null ? '' : `, approved by ${approver}`}`,
-  notReleasedHere: 'Not released from the console',
+  promotedBy: { gate: (at: string | null) => (at === null ? 'Promoted by the gate checks, no person recorded' : `Promoted by the gate checks on ${at}, no person recorded`),
+    seed: (at: string | null) => (at === null ? 'Seed version, no person recorded' : `Seed version recorded on ${at}, no person recorded`) },
   promptHint: 'From the newest record the AI acted on at or before this reply.',
   flow: (flow: string) => `Flow ${flow}`,
   moved: (step: string, event: string | null) => (event === null ? `Moved to ${step}` : `Moved to ${step} (${event})`),

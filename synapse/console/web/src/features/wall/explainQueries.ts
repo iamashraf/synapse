@@ -17,6 +17,7 @@ const prompt = object({
   // who released this version from the console and who approved a two-person release; absent for viewers without prompts.read
   releasedBy: field('released_by', optional(nullable(str))), releasedAt: field('released_at', optional(nullable(str))),
   approvedBy: field('approved_by', optional(nullable(str))),
+  releasedHow: field('released_how', optional(nullable(literal('console', 'gate', 'seed')))),
 });
 const source = object({ document: str, headingPath: field('heading_path', str), effectiveDate: field('effective_date', nullable(str)) });
 const verdict = literal('pass', 'fail', 'not_run');

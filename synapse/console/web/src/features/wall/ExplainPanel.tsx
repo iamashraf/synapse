@@ -167,8 +167,10 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
             <span>{promptText(turn)}</span>
             {prompt.flow !== null && <span className="sm muted">{m.flow(prompt.flow)}</span>}
             {prompt.sha256 !== null && <span className="xs mono muted" title={prompt.sha256}>{prompt.sha256.slice(0, 12)}</span>}
-            {prompt.releasedBy !== undefined && (
-              <span className="sm" data-testid="explain-release">{prompt.releasedBy === null ? m.notReleasedHere : m.released(prompt.releasedBy, prompt.releasedAt == null ? null : formatClock(prompt.releasedAt), prompt.approvedBy ?? null)}</span>
+            {prompt.releasedBy != null ? (
+              <span className="sm" data-testid="explain-release">{m.released(prompt.releasedBy, prompt.releasedAt == null ? null : formatClock(prompt.releasedAt), prompt.approvedBy ?? null)}</span>
+            ) : (prompt.releasedHow === 'gate' || prompt.releasedHow === 'seed') && (
+              <span className="sm" data-testid="explain-release">{m.promotedBy[prompt.releasedHow](prompt.releasedAt == null ? null : formatClock(prompt.releasedAt))}</span>
             )}
             <span className="xs muted">{m.promptHint}</span>
           </div>

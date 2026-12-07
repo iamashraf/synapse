@@ -197,3 +197,17 @@ def test_safety_critical_rule(tmp_path, monkeypatch):
     table.unlink()
     assert sc("sentiment")
     assert json.dumps(prompts_api.CODES)
+
+
+def test_an_active_version_promoted_by_the_gate_or_a_seed_says_so(env):
+    reg = load_registry(env.prompts, "")
+    want = {}
+    for agent, e in reg.agents.items():
+        active = next((k for k, v in e.versions.items() if v.state == "active"), None)
+        t = next((t for t in reversed(e.transitions) if t.version == active and t.to_state == "active"), None)
+        if t is not None and (t.reason.startswith("gate promote") or t.reason.startswith("seed")):
+            want[agent] = (active, "gate" if t.reason.startswith("gate") else "seed")
+    assert want, "the fixture registry has a gate or seed promotion"
+    for agent, (version, how) in list(want.items())[:3]:
+        v = next(x for x in env.sup.get(f"{A}/{agent}").json()["versions"] if x["version"] == version)
+        assert v["changed_by"] == how

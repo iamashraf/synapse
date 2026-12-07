@@ -476,7 +476,7 @@ class Store:
         # in the -journal file until it is unlinked, and unlinking does not erase them. Copies (backups, disk) may remain.
         # Postgres has no equal: old row versions stay until VACUUM and WAL recycling (erasure-contract-note.md).
         self._secure_delete()
-        with self.tx():
+        with self._long_tx(), self.tx():
             if self.backend == "postgres":
                 self.conn.execute("SET LOCAL statement_timeout = '60s'")  # a batch rewrites up to 50 transcripts
             n["chat_inbound"] = self.conn.execute("DELETE FROM chat_inbound WHERE ts < ?" + inbound, (cutoff, *args)).rowcount
@@ -503,6 +503,23 @@ class Store:
                 if not valid_at(at) and data.get("text") and (data.get("channel") or chan) == "chat":
                     n["malformed"] += 1
         return n
+
+    @contextmanager
+    def _long_tx(self):
+        """The purge's 60 s transaction cap (lock-design 2.3). SET LOCAL does not move a running transaction's timer (measured on 18.4),
+        so the session value is raised before BEGIN and reset after, under the lock: no other transaction starts in between."""
+        if self.backend != "postgres":
+            yield
+            return
+        with self._tx:
+            self.conn.execute("SET transaction_timeout = '60s'")
+            try:
+                yield
+            finally:
+                try:
+                    self.conn.execute("RESET transaction_timeout")
+                except DB_ERRORS:  # the connection is gone: a new one starts with the 30 s default anyway
+                    pass
 
     def _secure_delete(self) -> None:
         if self.backend == "sqlite":

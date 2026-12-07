@@ -150,3 +150,11 @@ def test_nul_in_caller_text_neither_fails_the_write_nor_poisons_json_reads(world
                            "data": {"name": "risk\x00", "value": "low"}, "replaces": "name"}])  # json_extract over a \u0000 row
     assert store.latest_signals() == [("c1", "risk�", "low", "2026-12-06T00:00:01Z")]
     assert store.events_after(0)[0][0]["data"] == {"name": "risk\x00", "value": "low"}  # the JSON text keeps its escape
+
+
+def test_the_purge_transaction_gets_its_60_s_cap_and_nothing_after_it_does(world):
+    app, _, _ = world
+    store = app.state.store
+    with store._long_tx(), store.tx():
+        assert store.conn.execute("SHOW transaction_timeout").fetchone() == ("1min",)
+    assert store.conn.execute("SHOW transaction_timeout").fetchone() == ("30s",)

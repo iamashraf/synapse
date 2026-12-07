@@ -496,12 +496,7 @@ function Editor({ flow, version, graph, layout, sha, source, onDirtyChange, onSa
               <Strip
                 tone="warning"
                 icon="alert"
-                actions={
-                  <>
-                    <Button size="sm" onClick={() => { setEngineSeen(true); }}>{messages.editor.flowState.firstKey.keep}</Button>
-                    <Button size="sm" variant="quiet" onClick={undoAsk}>{messages.editor.flowState.firstKey.undo}</Button>
-                  </>
-                }
+                actions={<Button size="sm" onClick={() => { setEngineSeen(true); }}>{messages.editor.flowState.firstKey.keep}</Button>}
               >
                 <b>{messages.editor.flowState.firstKey.title}</b> {messages.editor.flowState.firstKey.body}
               </Strip>

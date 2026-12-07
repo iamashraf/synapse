@@ -58,7 +58,7 @@ export function SetWhen({ node, event, target, graph, disabled, issues, onPatch,
     window.setTimeout(() => { document.querySelector<HTMLElement>(`[data-path="${base}.when.${event}.${String(to)}"] [aria-label="${(to < from ? r.up : r.down)(to + 1)}"]`)?.focus(); }, 0);
   };
   const noKeys = keys.length === 0;
-  const declareOption = { value: NEW, label: r.declare, disabled: keys.length >= MAX_STATE_KEYS };
+  const declareOption = { value: NEW, label: keys.length >= MAX_STATE_KEYS ? r.declareFull(MAX_STATE_KEYS) : r.declare, disabled: keys.length >= MAX_STATE_KEYS };
   const closeDeclare = () => {
     const [path, label] = declaring === 'set' ? [`${base}.set.${event}`, r.setKey] : [`${base}.when.${event}.${String(declaring)}`, r.key(Number(declaring) + 1)];
     setDeclaring(null);

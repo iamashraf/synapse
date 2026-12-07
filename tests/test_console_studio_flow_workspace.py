@@ -201,3 +201,16 @@ def test_a_hand_save_round_trips_a_description_with_markup_and_never_gains_an_un
     assert got["graph"]["description"] == text and "<untrusted" not in json.dumps(got)
     assert env.send(a, "PUT", D, {"graph": got["graph"]}, headers={"If-Match": '"1"'}).status_code == 200
     assert store.get_draft("flow", "lost_card_line").body["description"] == text
+
+
+def test_the_check_resolves_call_targets_in_the_studio_and_flows_registry(ws):
+    pytest.importorskip("langgraph")
+    from test_flowdoc_v2 import data, doc, with_call
+    env, store, a = ws
+    check = lambda change: {i["code"] for i in env.send(a, "POST", "/api/studio/flow-check", {"graph": graph_view(doc(change))}).json()["issues"]}  # noqa: E731
+    assert check(with_call(target="ghost_line", carry=())) == {"call_unknown_flow"}
+    target = data() | {"flow": "kind_target"}
+    v = store.add_version("flow", "kind_target", target, parent=None, locks=None, compiled_sha256=None, actor="carol", editors=("carol",))
+    store.set_state("flow", "kind_target", v.version, "active", None)
+    env.clock.t += 120  # past the quiet check's catalogue cache
+    assert check(with_call(target="kind_target")) == set()

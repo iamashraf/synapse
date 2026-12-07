@@ -336,7 +336,7 @@ def _flows(ctx: ToolContext, a: _Named) -> dict:
     body = _flow_body(ctx, a.name)
     if body is None:
         raise StoreError("not_found", "flow")
-    _, issues = flow_block.check(body, ctx.studio.activeset())
+    _, issues = flow_block.check(body, ctx.studio.activeset(), flow_block.targets(ctx.store))
     out = {"body": body, "issues": [{"code": i.code, "path": i.path, "message": i.message} for i in issues]}
     if render_tool_result("flows.read", out).endswith(TRUNCATED):  # a cut body proposed back would drop its tail steps
         raise StoreError("limit", "flow too large to read whole")

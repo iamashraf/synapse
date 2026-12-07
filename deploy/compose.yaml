@@ -456,6 +456,7 @@ services:
       - ../.secrets/audit/studio:/run/audit-keys:ro
       - ../.secrets/studio/bundle-keys:/run/studio-bundle-keys:ro
       - ../.secrets/studio/token:/run/studio/token:ro
+      - ../flows:/app/flows:ro  # call targets: a studio flow's call step may name a flows/ flow (flow.store.call_targets)
     healthcheck:  # health needs the token too
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8804/healthz', headers={'Authorization': 'Bearer ' + open('/run/studio/token').read().strip()}), timeout=3)"]
       interval: 5s

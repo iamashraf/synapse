@@ -432,12 +432,15 @@ def lc_rollback(call):
 
 
 def flow_catalogue(call):
-    """What a studio flow may name right now: the active set's tools, agents and lines, as plain lists (the console builds the palette)."""
+    """What a studio flow may name right now: the active set's tools, agents and lines, as plain lists (the console builds the palette),
+    and the active flows a call step may name."""
     call.authorize()
     c = call.studio.activeset().to_flow_catalogue()
     return _reply({"tools": [{"name": t.name, "agents": sorted(t.agents), "call_actions": sorted(t.call_actions)}
                              for t in sorted(c.tools, key=lambda t: t.name)],
-                   "line_ids": sorted(c.line_ids), "runnable_actions": sorted(c.runnable_actions), "agents": sorted(c.agents)})
+                   "line_ids": sorted(c.line_ids), "runnable_actions": sorted(c.runnable_actions), "agents": sorted(c.agents),
+                   # the active flows' bodies: the console checks a call step's target and carried keys against them
+                   "flows": {v.name: v.body for v in call.studio.store.all_active() if v.kind == "flow"}})
 
 
 def lc_kill_put(call):

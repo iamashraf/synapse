@@ -3,8 +3,8 @@ import { apiQuery, arrayOf, field, literal, nullable, num, object, optional, str
 
 export const PAGE = 25;
 export const OUTCOMES = ['success', 'refused', 'error', 'attempt'] as const;
-export interface AuditFilter { readonly actor: string; readonly action: string; readonly resource: string; readonly outcome: string }
-export const NO_FILTER: AuditFilter = { actor: '', action: '', resource: '', outcome: '' };
+export interface AuditFilter { readonly actor: string; readonly action: string; readonly resource: string; readonly outcome: string; readonly callId: string }
+export const NO_FILTER: AuditFilter = { actor: '', action: '', resource: '', outcome: '', callId: '' };
 
 // actor_name: a staff user's name for a console actor id (absent from an older server)
 const row = object({ ts: nullable(str), actor: nullable(str), actorName: field('actor_name', optional(nullable(str))), action: nullable(str), resource: nullable(str), outcome: nullable(str), reason: nullable(str) });
@@ -18,6 +18,7 @@ export const verifyEndpoint: Endpoint<'/api/audit/verify', never, VerifyResult> 
 const list = (filter: AuditFilter, offset: number): Endpoint<'/api/audit', never, ReturnType<typeof page>> => {
   const q = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
   for (const k of ['actor', 'action', 'resource', 'outcome'] as const) if (filter[k] !== '') q.set(k, filter[k]);
+  if (filter.callId !== '') q.set('call_id', filter.callId.trim().toLowerCase());
   return { key: `audit-${q.toString()}`, method: 'GET', path: '/api/audit', parse: page, search: q.toString() };
 };
 

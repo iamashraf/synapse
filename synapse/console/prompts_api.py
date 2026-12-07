@@ -26,7 +26,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from synapse.prompts.registry import VersionEntry, check_names, gated_models, load_registry, raw_sha256, read_raw
+from synapse.prompts.registry import VersionEntry, check_names, gated_models, load_registry, promoted_how, raw_sha256, read_raw
 from synapse.prompts.states import change_state, promote_problem, rollback, status
 from synapse.studio.approval import ApprovalRow, required_signers, satisfied
 
@@ -225,7 +225,8 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
             problem = promote_problem(agent, k, root=root) if v.state == "candidate" else None
             versions.append({
                 "version": k, "state": v.state, "parent": v.parent, "replaced": v.replaced,
-                "created_at": _created(e, k, v), "changed_at": v.state_changed_at, "changed_by": last["actor"] if last else None,
+                "created_at": _created(e, k, v), "changed_at": v.state_changed_at,
+                "changed_by": last["actor"] if last else (h[0] if v.state == "active" and (h := promoted_how(e, k)) else None),
                 "run": v.run, "optimizer": v.optimizer, "optimizer_version": v.optimizer_version, "dataset_sha256": v.dataset_sha256,
                 "cost_usd": v.cost_usd, "token_count": v.token_count, "token_model": v.token_model, "scores": v.scores,
                 "models_passed": sorted(gated_models(v)), "frozen_change": bool(v.frozen_change),

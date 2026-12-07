@@ -248,6 +248,14 @@ def _validate(reg: Registry, root: Path, check: frozenset[str] | None) -> None:
             _check_active_gate(agent, entry, root)
 
 
+def promoted_how(entry: AgentEntry, version: str) -> tuple[str, str] | None:
+    """("gate" or "seed", when) for a version whose last move to active was a gate promote or a seed record: no person
+    is recorded for those. None for any other move (a console release has its own record)."""
+    t = next((t for t in reversed(entry.transitions) if t.version == version and t.to_state == "active"), None)
+    how = None if t is None else "gate" if t.reason.startswith("gate promote") else "seed" if t.reason.startswith("seed") else None
+    return (how, t.at) if how else None
+
+
 def load_registry(root: Path = PROMPTS_ROOT, agent: str | None = None) -> Registry:
     """The whole file's structure is validated. The active-hash check runs for `agent`, or for every agent when none
     is named, so one stale agent does not stop another from loading."""

@@ -17,31 +17,42 @@ the worker's with microseconds, which sort before the same second's `Z`), so the
 import asyncio
 import json
 import logging
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
+from synapse.prompts.registry import load_registry, promoted_how
+from synapse.versioned import iso_z
 from synapse.workers import lines
 
 from . import cost_api, masking
 from .auth import Subject, require
+from .authz import authorize
 from .calls_api import CallsConfig, Id, MemoryCounts, Name, PathItem, Source, Stamp, TurnTiming, Watcher
 from .cost_api import CostReport
 from .errors import ApiError
 from .masking import Masked, safe
+from .store import tx
 from .tools_api import ToolsConfig, _chain_iter, tail_rows
 
 log = logging.getLogger(__name__)
 
 EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "joined", "guard_flag",
                    "tool_refused", "request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card",
-                   "order_card", "take_over", "flow")
+                   "order_card", "take_over", "flow",
+                   "get_balance", "list_transactions", "list_cards", "open_dispute", "tool.connector_call", "tool.breaker",
+                   "coach", "intervention", "field_fix", "review", "review_claim", "review_decide", "escalation.raise",
+                   "escalation.cancel", "staff.escalation_accept", "staff.escalation_decline", "staff.escalation_transfer",
+                   "staff.escalation_hand_back", "staff.escalation_end_call", "staff.wrapup", "voice_leg", "chat_leg", "feedback")
 Action = Literal[EXPLAIN_ACTIONS]
 LenientSha = safe(r"[0-9a-f]{64}", lenient=True)
 FlowPin = safe(r"[A-Za-z0-9_.-]{1,64}@[A-Za-z0-9_.-]{1,32}", lenient=True)
 Rule = safe(r"[a-z][a-z0-9_]{0,63}")
-WORKER_ACTIONS = ("tools.call", "turn.model", "turn.output", "turn.context", "flow.graph")
+StaffId = safe(r"[a-z0-9._-]{1,64}", lenient=True)  # a console staff id (prompts_api._staff), never a name
+PolicyRule = safe(r"P[0-9A-Za-z-]{1,8}", lenient=True)  # the policy library's rule id (audit/row.py)
+WORKER_ACTIONS = ("tools.call", "turn.model", "turn.output", "turn.context", "flow.graph", "memory.save")
 WORKER_MAX = 200
 ENGINES = {"engine_direct": "direct", "engine_langgraph": "langgraph"}
 
@@ -62,6 +73,7 @@ class Decision(BaseModel):
     rules: list[Rule] = Field(default_factory=list, max_length=32)
     step: Name = None
     policy_sha256: LenientSha = None
+    rule: PolicyRule = None  # the policy rule that allowed or refused this act
 
 
 class PromptPin(BaseModel):
@@ -69,6 +81,10 @@ class PromptPin(BaseModel):
     version: Name = None
     sha256: LenientSha = None
     flow: FlowPin = None
+    released_by: StaffId = None  # who released this version from the console (prompts.read viewers only)
+    released_at: Stamp = None
+    approved_by: StaffId = None  # the second person of a two-person release; None: one person released it
+    released_how: Literal["console", "gate", "seed"] | None = None  # gate and seed moves record no person
 
 
 Verdict = Literal["pass", "fail", "not_run"]
@@ -218,6 +234,37 @@ def _pin(row: dict) -> dict | None:
     return {"agent": row.get("acting_agent"), "version": row["prompt_version"], "sha256": row.get("prompt_sha256"), "flow": row.get("flow_version")}
 
 
+def releases(db: Path | None, pins: set[tuple[str, str]], prompts_root: Path | None = None) -> dict[tuple[str, str], dict]:
+    """(agent, version) -> who released that version from the console, when, and who approved a two-person release. Blocking.
+    A version released outside the console (the CLI) has no row: nobody is named. A read failure names nobody."""
+    out: dict[tuple[str, str], dict] = {}
+    if db is None or not pins:
+        return out
+    try:
+        with tx(db) as c:
+            for agent, version in sorted(pins)[:20]:
+                row = c.execute("SELECT actor, approvals, at FROM prompt_releases WHERE agent=? AND to_version=? AND action='promote' "
+                                "ORDER BY id DESC LIMIT 1", (agent, version)).fetchone()
+                if row is None:
+                    continue
+                ids = [i for i in json.loads(row[1]) if type(i) is int]
+                approver = c.execute(f"SELECT approver FROM prompt_approvals WHERE kind='approve' AND id IN ({','.join('?' * len(ids))})",
+                                     ids).fetchone() if ids else None
+                out[(agent, version)] = {"released_by": row[0], "released_at": iso_z(row[2]), "approved_by": approver[0] if approver else None,
+                                         "released_how": "console"}
+    except Exception as e:
+        log.warning(json.dumps({"event": "explain_releases_unreadable", "error_type": type(e).__name__}))
+    if prompts_root is not None and (rest := pins - set(out)):
+        try:  # promoted outside the console: the registry says by the gate or a seed record, and when
+            agents = load_registry(prompts_root, "").agents
+            for agent, version in rest:
+                if agent in agents and (h := promoted_how(agents[agent], version)):
+                    out[(agent, version)] = {"released_how": h[0], "released_at": h[1]}
+        except (ValueError, OSError) as e:
+            log.warning(json.dumps({"event": "explain_registry_unreadable", "error_type": type(e).__name__}))
+    return out
+
+
 def _group(items: list[dict], ends: list[str]) -> list[list[dict]]:
     """items into len(ends) + 1 groups: the first answer at or after each item's time, else the last group."""
     out: list[list[dict]] = [[] for _ in range(len(ends) + 1)]
@@ -323,6 +370,8 @@ def assemble(call_id: str, src: dict) -> dict:
             continue
         for r in group:
             pin = _pin(r) if (r["action"], r.get("outcome")) == ("joined", "allowed") else _pin(r) or pin
+        if pin is not None:
+            pin = {**pin, **src.get("releases", {}).get((pin["agent"], pin["version"]), {})}
         turns.append({"seq": seq, "at": answers[i]["at"] if seq is not None else None, "prompt": pin, "steps": steps[i],
                       "decisions": group, "worker": done[i], "line": lines.line_id(answers[i].get("text")) if seq is not None else None,
                       "grounding": grounding.get(seq) if seq is not None else None,
@@ -342,23 +391,28 @@ def _cost(call_id: str) -> dict | None:
         return None
 
 
-def build_router(calls: CallsConfig, watcher: Watcher, tools: ToolsConfig = ToolsConfig()) -> APIRouter:
+def build_router(calls: CallsConfig, watcher: Watcher, tools: ToolsConfig = ToolsConfig(), db: Path | None = None,
+                 prompts_root: Path | None = None) -> APIRouter:
     r = APIRouter(prefix="/api")
     client = calls.client
 
-    async def fetch(call_id: str) -> dict | None:
+    async def fetch(call_id: str, prompts: bool = False) -> dict | None:
         call = await client.get_call(call_id)
         if call is None:
             return None
         decisions, worker, cost = await asyncio.gather(client.call_explain(call_id), asyncio.to_thread(worker_rows, tools, call_id),
                                                        asyncio.to_thread(_cost, call_id))
-        return {"call": call, "decisions": decisions, "worker": worker, "cost": cost}
+        pins = {(r.get("acting_agent"), r["prompt_version"]) for r in (decisions or {}).get("items") or []
+                if isinstance(r, dict) and isinstance(r.get("acting_agent"), str) and isinstance(r.get("prompt_version"), str)}
+        rel = await asyncio.to_thread(releases, db, pins, prompts_root) if prompts else {}  # the release record is the Prompts screen's to show
+        return {"call": call, "decisions": decisions, "worker": worker, "cost": cost, "releases": rel}
 
     @r.get("/calls/{call_id}/explain", response_model=CallExplain)
     async def call_explain(call_id: str, request: Request, who: Subject = Depends(require("calls.watch"))):
         """Per agent turn of one call: prompt pin, flow steps, decisions with reasons and guard rules, the worker's tool
         outcomes and faults, grounding, timings, and the flow engine that ran the call."""
         await watcher.trail_read(request, who, call_id)
-        return await watcher.read(call_id, request, who, fetch, assemble)
+        prompts = authorize(who.user, "prompts.read").allowed
+        return await watcher.read(call_id, request, who, lambda cid: fetch(cid, prompts), assemble)
 
     return r

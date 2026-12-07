@@ -3,11 +3,11 @@ import threading
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Path, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synapse.versioned import iso_z
 from synapse.callmemory import RECALL_ITEM_MAX, RECALL_ITEMS, SUMMARY_MAX
-from synapse.guard import cue_state, mask_partial, screen
+from synapse.guard import cue_state, mask_display, mask_partial, screen
 from synapse.specialists import tier_ok
 
 from .ctx import Ctx
@@ -51,6 +51,24 @@ Timed = Field(default_factory=list, max_length=8)  # TurnEvidence.MAX: the worke
 Tokens = Annotated[int, Field(ge=0, le=10_000_000, strict=True)]  # workers/common.py TOKENS_MAX
 
 
+class ToolRun(BaseModel):
+    """One tool run of the turn (workers/common.py _tool_run): its name, seconds and, for a connector tool, its attempts."""
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    s: Seconds
+    attempts: int | None = Field(None, ge=0, le=20, strict=True)
+    # names, flags and this call's handles only; anything else arrives as "withheld" (workers/common.py shown_args)
+    args: dict[Annotated[str, Field(pattern=r"^[a-z_]{1,32}$")], bool | Annotated[str, Field(pattern=r"^(?:(?:card|txn)-[0-9]{1,2}|withheld)$")]] | None = Field(None, max_length=8)
+    result: Annotated[str, Field(max_length=200), AfterValidator(mask_display)] | None = None  # a public tool's, masked again
+    outcome: str | None = Field(None, pattern=r"^[a-z_]{1,32}$")
+
+
+class MemorySource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: str = Field(pattern=r"^[a-z_]{1,20}$")
+    at: str | None = Field(None, pattern=r"^\d{4}-\d\d-\d\d$")  # the day the item was saved
+
+
 class Timings(BaseModel):
     """One agent turn's timings (workers/common.py turn_timings): numbers only, so nothing here needs masking."""
     model_config = ConfigDict(extra="forbid")
@@ -63,7 +81,12 @@ class Timings(BaseModel):
     input_tokens: Tokens | None = None
     cache_read_tokens: Tokens | None = None
     cache_creation_tokens: Tokens | None = None
+    output_tokens: Tokens | None = None  # the turn's model output
+    model: str | None = Field(None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}$")  # the voice model id (config, never text)
     cost_usd: Annotated[float, Field(ge=0, le=1000)] | None = None  # the voice model's cost of the turn (absent: unpriced)
+    tools: list[ToolRun] = Field(default_factory=list, max_length=8)
+    memory_sources: list[MemorySource] = Field(default_factory=list, max_length=8)  # each item memory gave the turn, never its text
+    memory_reads: dict[Annotated[str, Field(pattern=r"^[a-z_]{1,20}$")], Annotated[int, Field(ge=0, le=8, strict=True)]] | None = Field(None, max_length=8)
 
 
 class LineBody(BaseModel):

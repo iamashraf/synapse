@@ -26,7 +26,7 @@ from synapse.tls.clients import agent_transport, select_agent
 from synapse.providers.factory import make_async_sdk
 from synapse.providers.registry import span_tags
 from synapse import otel
-from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider, use_moments
+from synapse.tracing import AGENT_HEADER, CallSpanProcessor, flush, inject_headers, make_provider, use_free_models, use_moments
 from synapse.workers import lines
 from synapse.knowledge.settings import sampling_offered
 from synapse.workers.providers_wiring import check_providers, require_ok
@@ -100,6 +100,7 @@ async def _trace_headers(request: httpx.Request) -> None:
 
 _SERVICE_ROUTE = re.compile(r"[a-z_]{1,32}")
 _MEMORY_KIND = re.compile(r"[a-z_]{1,20}")
+_DAY = re.compile(r"\d{4}-\d\d-\d\d")
 
 
 class TurnEvidence:
@@ -122,16 +123,18 @@ class TurnEvidence:
     def reset(self) -> None:
         self.model_ttft: list[float] = []  # -1.0: the request produced no output
         self.model_cancelled = 0
-        self.model_tokens = [0, 0, 0]  # uncached input, cache read, cache creation
+        self.model_tokens = [0, 0, 0, 0]  # uncached input, cache read, cache creation, output
         self.cost: float | None = 0.0  # USD; None: one request was unpriced
         self.tts_ttfb: list[float] = []
         self.stt_seconds: list[float] = []
         self.tools: dict[str, list[float]] = {}
+        self.tool_runs: list[dict] = []  # each run in order: name, seconds and, for a connector tool, its attempts
         self.calls: dict[str, list[float]] = {}
         self.more = 0
         self.turn_ended_at: float | None = None
         self.end_of_turn: float | None = None
         self.memory_ids: list[str] = []  # "<kind>:<id>": opaque ids, never text
+        self.memory_sources: list[dict] = []  # each item read: its kind and the day it was saved, never text
 
     def attach(self, session) -> None:
         """Listen to the library's per-request metrics of the session's model, voice and transcription."""
@@ -150,7 +153,7 @@ class TurnEvidence:
                 before = self._cost()
                 self.ledger.record_llm_metrics("voice", ev, self.model)
                 cr, cc = max(0, ev.prompt_cached_tokens or 0), max(0, ev.cache_creation_tokens or 0)
-                for i, n in enumerate((max(0, (ev.prompt_tokens or 0) - cr - cc), cr, cc)):
+                for i, n in enumerate((max(0, (ev.prompt_tokens or 0) - cr - cc), cr, cc, max(0, getattr(ev, "completion_tokens", 0) or 0))):
                     self.model_tokens[i] += n
                 if before is not None and (now := self._cost()) is not None:
                     emit_span("turn.cost", {"synapse.cost.turn_usd": now - before, "synapse.cost.call_usd": now})
@@ -175,8 +178,15 @@ class TurnEvidence:
         else:
             self.more += 1
 
-    def tool(self, name: str, seconds: float) -> None:
+    def tool(self, name: str, seconds: float, attempts: int | None = None, args: dict | None = None, result=None,
+             outcome: str | None = None) -> None:
+        """One tool run. Its arguments and result pass the customer-data hiding here (shown_args, shown_result)."""
         self._add(self.tools.setdefault(name, []), seconds)
+        if len(self.tool_runs) < self.MAX:
+            self.tool_runs.append({"name": name, "s": round(float(seconds), 3), **({"attempts": attempts} if attempts is not None else {}),
+                                   **({"args": shown_args(args)} if args else {}),
+                                   **({"result": shown_result(name, result)} if result is not None else {}),
+                                   **({"outcome": outcome} if outcome else {})})
 
     def call(self, route: str, seconds: float) -> None:
         self._add(self.calls.setdefault(route if _SERVICE_ROUTE.fullmatch(route) else "other", []), seconds)
@@ -186,6 +196,8 @@ class TurnEvidence:
         kind = kind if _MEMORY_KIND.fullmatch(kind or "") else "other"
         ids = [f"{kind}:{i}"[:80] for x in items if (i := x.get("id")) is not None]
         self.memory_ids += ids[:self.MAX - len(self.memory_ids)]
+        days = [d[:10] if isinstance(d := x.get("ts"), str) and _DAY.match(d) else None for x in items if isinstance(x, dict)]
+        self.memory_sources += [{"kind": kind, "at": d} for d in days][:self.MAX - len(self.memory_sources)]
 
     def turn_ended(self, message=None) -> None:
         """The caller's turn was accepted: the first audio of its answer is timed from here. `message` is the turn's own."""
@@ -198,8 +210,10 @@ class TurnEvidence:
         started = (getattr(item, "metrics", None) or {}).get("started_speaking_at")
         out = {"model_requests": len(self.model_ttft) + self.more, "model_ttft": self.model_ttft,
                "model_cancelled": self.model_cancelled, "input_tokens": self.model_tokens[0],
-               "cache_read_tokens": self.model_tokens[1], "cache_creation_tokens": self.model_tokens[2], "tts_ttfb_s": self.tts_ttfb, "stt_s": self.stt_seconds,
-               "tool_s": self.tools, "call_s": self.calls, "memory_ids": self.memory_ids}
+               "cache_read_tokens": self.model_tokens[1], "cache_creation_tokens": self.model_tokens[2],
+               "output_tokens": self.model_tokens[3], "model": self.model, "tts_ttfb_s": self.tts_ttfb, "stt_s": self.stt_seconds,
+               "tool_s": self.tools, "tool_runs": self.tool_runs, "call_s": self.calls, "memory_ids": self.memory_ids,
+               "memory_sources": self.memory_sources}
         if isinstance(started, int | float) and self.turn_ended_at is not None:
             out["first_audio_s"] = round(started - self.turn_ended_at, 3)
         if self.end_of_turn is not None:
@@ -213,7 +227,38 @@ class TurnEvidence:
 TIMING_MAX_S = 86400.0  # call-state's bound on one timing
 TOKENS_MAX = 10_000_000  # call-state's bound on one turn's token count
 COST_MAX_USD = 1000.0  # call-state's bound on one turn's cost
-TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens")
+TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens", "output_tokens")
+NEWER_TIMING_KEYS = ("cost_usd", "tools", "output_tokens", "model", "memory_reads", "memory_sources")  # what an older call-state refuses: the line is sent again without them
+_TOOL_NAME = re.compile(r"[a-z][a-z0-9_-]{0,63}")
+HANDLE = re.compile(r"(?:card|txn)-[0-9]{1,2}")  # this call's own handles: never a bank id or a card number
+_ARG_KEY = re.compile(r"[a-z_]{1,32}")
+_CODE = re.compile(r"[a-z_]{1,32}")
+RESULT_MAX = 200
+WITHHELD = "withheld"
+
+
+def shown_args(args: dict) -> dict:
+    """A tool call's arguments as Explain may show them: the names, and a value only when it is a flag or this call's own
+    handle. Anything else the model typed (a reason, a query, a name) is withheld: it can be the caller's words."""
+    return {k: v if type(v) is bool or isinstance(v, str) and HANDLE.fullmatch(v) else WITHHELD
+            for k, v in list(args.items())[:8] if isinstance(k, str) and _ARG_KEY.fullmatch(k)}
+
+
+def shown_result(name: str, result) -> str:
+    """A public tool's result, masked and cut (as Langfuse gets it); every other tool's result is withheld."""
+    from synapse.tracing import public_tool
+    return mask_display(result if isinstance(result, str) else json.dumps(result, default=str))[:RESULT_MAX] if public_tool(name) else WITHHELD
+MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}")  # call-state's shape for the turn's model id
+ATTEMPTS_MAX = 20  # call-state's bound on one tool run's attempts
+
+
+def _tool_run(r) -> bool:
+    return isinstance(r, dict) and isinstance(r.get("name"), str) and bool(_TOOL_NAME.fullmatch(r["name"])) and _seconds(r.get("s")) \
+        and ("attempts" not in r or (type(r["attempts"]) is int and 0 <= r["attempts"] <= ATTEMPTS_MAX)) \
+        and ("args" not in r or isinstance(r["args"], dict) and len(r["args"]) <= 8 and all(
+            _ARG_KEY.fullmatch(k) and (type(v) is bool or v == WITHHELD or isinstance(v, str) and HANDLE.fullmatch(v)) for k, v in r["args"].items())) \
+        and ("result" not in r or isinstance(r["result"], str) and len(r["result"]) <= RESULT_MAX) \
+        and ("outcome" not in r or isinstance(r["outcome"], str) and bool(_CODE.fullmatch(r["outcome"])))
 
 
 def _seconds(v) -> bool:
@@ -229,8 +274,19 @@ def turn_timings(evidence: dict) -> dict:
     for key in ("first_audio_s", "end_of_turn_s"):
         if _seconds(gap := evidence.get(key)):
             out[key] = gap
+    if runs := [r for r in evidence.get("tool_runs") or [] if _tool_run(r)][:TurnEvidence.MAX]:
+        out["tools"] = runs
+    sources = [s for s in evidence.get("memory_sources") or [] if isinstance(s, dict) and _MEMORY_KIND.fullmatch(str(s.get("kind")))
+               and (s.get("at") is None or isinstance(s["at"], str) and _DAY.fullmatch(s["at"]))][:TurnEvidence.MAX]
+    if sources:
+        out["memory_sources"] = sources
+    kinds = [s["kind"] for s in sources] or [i.split(":", 1)[0] for i in evidence.get("memory_ids") or [] if isinstance(i, str)]
+    if reads := {k: kinds.count(k) for k in dict.fromkeys(kinds) if _MEMORY_KIND.fullmatch(k)}:  # counts by kind, never the ids
+        out["memory_reads"] = reads
     if evidence.get("model_requests"):
         out.update({k: v for k in TOKEN_KEYS if type(v := evidence.get(k)) is int and 0 <= v <= TOKENS_MAX})
+        if isinstance(model := evidence.get("model"), str) and MODEL_ID.fullmatch(model):
+            out["model"] = model
         if isinstance(cost := evidence.get("cost_usd"), float) and math.isfinite(cost) and 0 <= cost <= COST_MAX_USD:
             out["cost_usd"] = cost
     return out
@@ -421,7 +477,7 @@ class CallStateClient:
                 **({"grounding": grounding} if grounding else {}), **({"timings": timings} if timings else {})}
         live = {**({"seg": seg} if seg else {}), **({"truncated": True} if truncated else {}), **({"cue": True} if cue else {})}
         older = {**body, **({"grounding": {k: v for k, v in grounding.items() if k != "checks"}} if grounding and "checks" in grounding else {}),
-                 **({"timings": {k: v for k, v in timings.items() if k != "cost_usd"}} if timings and "cost_usd" in timings else {})}
+                 **({"timings": {k: v for k, v in timings.items() if k not in NEWER_TIMING_KEYS}} if timings and set(timings) & set(NEWER_TIMING_KEYS) else {})}
         try:
             r = await self._http.post(f"/calls/{self.call_id}/transcript", json={**body, **live}, headers=self._sid())
             if r.status_code == 422 and (live or older != body):
@@ -720,6 +776,7 @@ class MemoryClient:
         r.raise_for_status()
         pack = r.json()
         if self._evidence is not None:
+            self._evidence.memory("episode", pack.get("episodes", []))
             self._evidence.memory("fact", pack.get("facts", []))
         return pack
 
@@ -902,14 +959,18 @@ async def save_call_memory(session, memory, prefix: str = "", ledger: UsageLedge
         await memory.save("transcript", transcript)
     except Exception as e:
         log.warning("transcript not saved for call %s: %s", memory.call_id, type(e).__name__)
+        audit_rows(memory.call_id, "", [("memory.save", "error", "memory_transcript")])
         return
+    audit_rows(memory.call_id, "", [("memory.save", "success", "memory_transcript")])  # the call's Explain shows each write
     try:
         text = await summarise(session, transcript, memory.call_id, ledger)
         if text is None:
             return
         await memory.save("summary", text)
+        audit_rows(memory.call_id, "", [("memory.save", "success", "memory_summary")])
     except Exception as e:
         log.warning("summary not saved for call %s: %s", memory.call_id, type(e).__name__)
+        audit_rows(memory.call_id, "", [("memory.save", "error", "memory_summary")])
 
 
 SUMMARY_ASK = "in two sentences: what the caller needed and what was done"
@@ -1053,6 +1114,12 @@ def setup_tracing(proc) -> None:
     if provider is None:
         return
     provider.add_span_processor(CallSpanProcessor(lambda: job_call(get_job_context(required=False)), lambda agent: job_pins(proc, agent)))
+    try:
+        from synapse.providers.config import load_config
+        from synapse.providers.registry import Providers, free_models
+        use_free_models(free_models(Providers(load_config())))
+    except Exception as e:  # tracing never stops a worker: the local voice cost then shows blank in Langfuse
+        log.warning("free model prices not read: %s", type(e).__name__)
     otel.export_spans(provider)
     set_tracer_provider(provider, allow_pii=True)
     use_moments(provider)

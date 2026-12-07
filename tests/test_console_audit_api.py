@@ -333,3 +333,17 @@ def test_files_and_callstate_are_read_at_once(tmp_path, monkeypatch):
     e.cs.refusals = refusals
     j = e.sup.get("/api/audit").json()
     assert seen == [True] and j["refusals"] == "ok" and j["items"]
+
+
+def test_rows_filter_by_call_id_for_any_audit_reader_and_a_bad_id_is_refused(tmp_path):
+    e = plain(tmp_path, 2)
+    mine, other = "a" * 32, "b" * 32
+    with open(tmp_path / "audit.jsonl", "a") as f:
+        for cid in (mine, other, mine):
+            f.write(json.dumps({"ts": "2026-01-01T00:00:00Z", "actor": "worker", "action": "tools.call", "resource": "tool:lookup_crm",
+                                "outcome": "success", "reason": "tool_ok", "call_id": cid}) + "\n")
+    body = e.sup.get(f"/api/audit?call_id={mine}").json()
+    assert body["total"] == 2 and {i["call_id"] for i in body["items"]} == {mine}
+    masked = client(e, "superuser").get(f"/api/audit?call_id={mine}").json()
+    assert masked["total"] == 2 and mine not in json.dumps(masked)  # filtered on the stored id, still never shown to this role
+    assert e.sup.get("/api/audit?call_id=nothex").status_code == 422

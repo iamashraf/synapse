@@ -97,7 +97,7 @@ def groundings(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:
 
 
 TIMING_KEYS = ("stt_s", "llm_ttft_s", "tts_ttfb_s")
-TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens")
+TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens", "output_tokens")
 
 
 def turns(lines: list[dict]) -> list[dict]:
@@ -105,5 +105,7 @@ def turns(lines: list[dict]) -> list[dict]:
     Numbers only, never the line's text."""
     return [{"seq": l["seq"], "at": l["at"], "end_of_turn_s": l["timings"].get("end_of_turn_s"),
              "first_audio_s": l["timings"].get("first_audio_s"), "cost_usd": l["timings"].get("cost_usd"),
-             **{k: l["timings"].get(k, []) for k in TIMING_KEYS}, **{k: l["timings"].get(k) for k in TOKEN_KEYS}}
+             **{k: l["timings"].get(k, []) for k in TIMING_KEYS}, **{k: l["timings"].get(k) for k in TOKEN_KEYS},
+             "tools": l["timings"].get("tools", []), "model": l["timings"].get("model"),
+             "memory_reads": l["timings"].get("memory_reads"), "memory_sources": l["timings"].get("memory_sources", [])}
             for l in lines if l.get("timings")]

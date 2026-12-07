@@ -24,6 +24,7 @@ from opentelemetry.propagate import extract, inject
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
+from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 from opentelemetry.trace import Link, SpanKind, Status, StatusCode
 
 from synapse.guard import _CUE, _ITEM_RE, _RUN, RULE_IDS, _CueState, _weight, mask_digits, redact_keypad, redact_secrets
@@ -199,6 +200,11 @@ def set_public_connector_tools(names) -> None:
     _public_connectors = frozenset(names)  # replaced whole: the export thread reads either the old set or the new one
 
 
+def public_tool(name: str) -> bool:
+    """May this tool's result be shown (Langfuse, the console's Explain)? Only a data_class public tool's."""
+    return name in _public_tools()
+
+
 def _public_tools() -> frozenset[str]:
     """The built-in tools whose spec says public, and the public connector tools offered in this process.
     Imported on first use: call-state imports this module early, and the specs pull in the studio catalogue."""
@@ -360,6 +366,16 @@ log = logging.getLogger(__name__)
 # the one request the inner model makes stays the only generation.
 DELEGATING_LLM_SPAN = "llm_step_guard"
 _NOT_GENERATIONS = frozenset({"llm_node", "llm_request_run", "llm_fallback_adapter", DELEGATING_LLM_SPAN})
+_FREE_MODELS: frozenset[str] = frozenset()  # providers.registry.free_models: the voice generation of a local model costs 0
+ZERO_COST = '{"input": 0, "output": 0, "total": 0}'
+
+
+def use_free_models(models) -> None:
+    """Langfuse has no price row for a local model id, so its voice generation would show a blank cost, not 0."""
+    global _FREE_MODELS
+    _FREE_MODELS = frozenset(models)
+
+
 _GENERATION_ONLY = ("gen_ai.usage.", "gen_ai.response.", "gen_ai.request.", "gen_ai.provider.", "gen_ai.operation.", "gen_ai.output.")
 
 
@@ -389,6 +405,8 @@ class MaskingExporter(SpanExporter):
         if s.name in _NOT_GENERATIONS:
             attrs = {k: v for k, v in attrs.items() if not k.startswith(_GENERATION_ONLY)}
             attrs["langfuse.observation.type"] = "span"
+        elif s.name == "llm_request" and attrs.get("gen_ai.request.model") in _FREE_MODELS:
+            attrs.setdefault("langfuse.observation.cost_details", ZERO_COST)
         return ReadableSpan(name=s.name, context=s.context, parent=s.parent, resource=s.resource,
                             attributes=attrs, events=events, links=s.links, kind=s.kind,
                             status=_mask_status(s.status, call_id), start_time=s.start_time, end_time=s.end_time,
@@ -422,7 +440,8 @@ def make_provider(service: str, env: Mapping[str, str] = os.environ) -> TracerPr
     if not public or not secret:
         raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set")
     headers = exporter_headers(public, secret)
-    provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False)
+    # every span, whatever the parent or OTEL_TRACES_SAMPLER says: a call whose creation span is not sampled has no trace id
+    provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False, sampler=ALWAYS_ON)
     tls = tls_files(host, env, "LANGFUSE_HOST")
     exporter = OTLPSpanExporter(endpoint=f"{host.rstrip('/')}/api/public/otel/v1/traces", headers=headers, timeout=5, **tls)
     provider.add_span_processor(BatchSpanProcessor(

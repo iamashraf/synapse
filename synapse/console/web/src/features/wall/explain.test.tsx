@@ -132,6 +132,111 @@ describe('explain panel', () => {
     expect(within(joined).getByText('Allowed')).toBeTruthy();
   });
 
+  it('shows bank tool calls, connector gates and people\'s decisions with a calm badge for done', async () => {
+    const d = (action: string, outcome: string, reason: string | null) => ({ at: '2026-12-01T10:00:15Z', action, outcome, reason, rules: [], step: null, policy_sha256: null });
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], decisions: [d('get_balance', 'allowed', null), d('tool.connector_call', 'refused', 'not in step'),
+      d('staff.escalation_decline', 'ok', 'offer declined'), d('coach', 'allowed', 'coach note stored')] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Balance read')).toBeTruthy();
+    expect(within(dialog).getByText('Connector tool gate')).toBeTruthy();
+    expect(within(dialog).getByText('A person declined the call')).toBeTruthy();
+    expect(within(dialog).getByText('A supervisor coached the AI')).toBeTruthy();
+    expect(within(dialog).getByText('Done').className).toContain('tone-verified');
+  });
+
+  it('shows the policy rule of a tool call and each tool run with its latency and attempts', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], timing: { ...timing, tools: [{ name: 'get_balance', s: 0.21 }, { name: 'lookup_crm', s: 1.5, attempts: 2 }] },
+      decisions: [{ at: '2026-12-01T10:00:15Z', action: 'get_balance', outcome: 'allowed', reason: null, rules: [], step: null, policy_sha256: null, rule: 'P7' }] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('P7')).toBeTruthy();
+    expect(within(dialog).getByTestId('explain-tool-runs').textContent).toBe('get_balance 0.21 s; lookup_crm 1.50 s, 2 attempts');
+  });
+
+  it('shows the model and the input and output tokens of a reply', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], timing: { ...timing, model: 'claude-sonnet-4-5', input_tokens: 40, cache_read_tokens: 1900, cache_creation_tokens: null, output_tokens: 120 } }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByTestId('explain-model').textContent).toBe('claude-sonnet-4-5');
+    expect(within(dialog).getByTestId('explain-tokens').textContent).toBe('40 in (+1900 cached), 120 out');
+  });
+
+  it('shows what memory gave a reply by kind, and the hang-up memory writes after the last reply', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], timing: { ...timing, memory_reads: { fact: 2, summary: 1 }, memory_sources: [{ kind: 'fact', at: '2026-11-30' }, { kind: 'summary', at: null }] } },
+      { ...turns[2], worker: [{ at: '2026-12-01T10:01:00.100000Z', action: 'memory.save', outcome: 'success', reason: 'memory_summary', tool: null }] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    expect(within(await screen.findByRole('dialog')).getByTestId('explain-memory-sources').textContent).toBe(' (fact saved 2026-11-30, summary)');
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close' }));
+    fireEvent.click(within(row('after')).getByRole('button'));
+    expect(within(await screen.findByRole('dialog')).getByText('Memory saved')).toBeTruthy();
+  });
+
+  it('names who released and who approved the prompt version in use', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], prompt: { ...pin, released_by: 'adm-ann', released_at: null, approved_by: 'adm-bob' } }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    expect(within(await screen.findByRole('dialog')).getByTestId('explain-release').textContent).toBe('Released by adm-ann, approved by adm-bob');
+  });
+
+  it('lists the flow graph node runs with who decided, the prompt version and the model', async () => {
+    answer(body({ engine: 'langgraph', graph: [
+      { at: '2026-12-01T10:00:12Z', thread: ID, node: 'lost_card__enter', step: 'lost_card', event: 'handoff', status: 'done', duration_ms: 42,
+        agent: 'lost_card', by: { kind: 'assistant', who: null }, prompt: { prompt_id: 'lost_card', prompt_version: 'v009' }, model: 'claude-x', delta: {}, state: {} },
+      { at: '2026-12-01T10:00:30Z', thread: ID, node: 'review__wait', step: 'review', event: 'approve', status: 'done', by: { kind: 'staff', who: 'ann' }, delta: {}, state: {} },
+    ] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    const table = await screen.findByRole('table', { name: 'Flow graph node runs' });
+    expect(within(table).getByText('Lost card v9')).toBeTruthy();
+    expect(within(table).getByText('claude-x')).toBeTruthy();
+    expect(within(table).getByText('A person (ann)')).toBeTruthy();
+    expect(within(table).getByText('The AI')).toBeTruthy();
+    expect(within(table).getByText('42 ms')).toBeTruthy();
+  });
+
+  it('shows no graph section for a call on the direct engine', async () => {
+    answer(body());
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    expect(screen.queryByTestId('explain-graph')).toBeNull();
+  });
+
+  it('shows a tool run\'s arguments, outcome and result as the server hid them', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], timing: { ...timing, tools: [
+      { name: 'request_freeze', s: 0.3, args: { card: 'card-2', confirmed: true, note: 'withheld' }, result: 'withheld' },
+      { name: 'lookup_crm', s: 1.1, attempts: 1, outcome: 'ok' },
+    ] } }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    expect(within(await screen.findByRole('dialog')).getByTestId('explain-tool-runs').textContent)
+      .toBe('request_freeze 0.30 s (card=card-2, confirmed=true, note=withheld) result: withheld; lookup_crm 1.10 s, 1 attempt outcome ok');
+  });
+
+  it('says when the gate promoted the prompt version and that no person is recorded', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], prompt: { ...pin, released_by: null, released_at: null, approved_by: null, released_how: 'gate' } }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    expect(within(await screen.findByRole('dialog')).getByTestId('explain-release').textContent).toBe('Promoted by the gate checks, no person recorded');
+  });
+
   it('warns when call-state could not give the checks, and when cost is unavailable', async () => {
     answer(body({ decisions: 'unavailable', cost: null, memory: null }));
     renderWithProviders(<ExplainPanel callId={ID} />);

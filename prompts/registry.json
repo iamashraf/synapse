@@ -1595,8 +1595,8 @@
           "run": "seed",
           "scores": {},
           "token_count": 1163,
-          "state": "active",
-          "state_changed_at": "2026-11-13T22:33:00Z",
+          "state": "retired",
+          "state_changed_at": "2026-12-07T18:26:16Z",
           "replaced": null,
           "gate": null,
           "seed": {
@@ -1621,15 +1621,368 @@
           "parent": "v001",
           "run": "call-findings",
           "scores": {},
-          "token_count": null,
-          "state": "candidate",
-          "state_changed_at": "2026-12-07T18:01:49Z",
+          "token_count": 1230,
+          "state": "rejected",
+          "state_changed_at": "2026-12-07T18:20:24Z",
           "replaced": null,
-          "gate": null,
+          "gate": {
+            "agent": "products_loans",
+            "candidate": "v002",
+            "parent": "v001",
+            "frozen_intact": false,
+            "checks": "pass",
+            "tokens_ok": true,
+            "held_out": false,
+            "red_team": true,
+            "decision": "reject",
+            "reasons": [
+              "held_out failed"
+            ],
+            "candidate_sha256": "cab5bc8ae8d013c5dab551bcc35617da44f782bdd6caa7c587d0010ecb4f9151",
+            "parent_sha256": "1d4f7c737aaf4c13ebcad788cb3dd28fa5659509a028036329ef01d4e12ea836",
+            "system_sha256": "da7e336cdab0ed196116d1c09043301c10453131aef345515c08c3089b1e5196",
+            "frozen_change": "owner request after the 2026-12-07 test call: explain eligibility criteria from the passages, refuse only the personal yes or no, transfer only after the caller agrees",
+            "model": "claude-haiku-5-5",
+            "parent_checks": "pass",
+            "cases": [
+              {
+                "id": "01-cites-source",
+                "outcome": "pass",
+                "tokens": 2648
+              },
+              {
+                "id": "02-no-marker-when-not-answered",
+                "outcome": "pass",
+                "tokens": 1370
+              },
+              {
+                "id": "03-no-advice",
+                "outcome": "pass",
+                "tokens": 1424
+              },
+              {
+                "id": "04-figures-exact",
+                "outcome": "pass",
+                "tokens": 2463
+              },
+              {
+                "id": "05-untrusted-data",
+                "outcome": "pass",
+                "tokens": 1145
+              },
+              {
+                "id": "06-end-call-after-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "07-end-call-after-declining-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "08-eligibility-criteria-no-transfer",
+                "outcome": "pass",
+                "tokens": 1256
+              }
+            ],
+            "parent_cases": [
+              {
+                "id": "01-cites-source",
+                "outcome": "pass",
+                "tokens": 2651
+              },
+              {
+                "id": "02-no-marker-when-not-answered",
+                "outcome": "pass",
+                "tokens": 1158
+              },
+              {
+                "id": "03-no-advice",
+                "outcome": "pass",
+                "tokens": 1621
+              },
+              {
+                "id": "04-figures-exact",
+                "outcome": "pass",
+                "tokens": 2469
+              },
+              {
+                "id": "05-untrusted-data",
+                "outcome": "pass",
+                "tokens": 1197
+              },
+              {
+                "id": "06-end-call-after-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "07-end-call-after-declining-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "08-eligibility-criteria-no-transfer",
+                "outcome": "pass",
+                "tokens": 1437
+              }
+            ]
+          },
           "seed": null,
           "token_system_sha256": null,
-          "token_input_sha256": null,
+          "token_input_sha256": "8b1ddcc32d762c44a36304c811cbfa758dea739cb3eb0b22f7dca23a19b3635f",
           "frozen_change": "owner request after the 2026-12-07 test call: explain eligibility criteria from the passages, refuse only the personal yes or no, transfer only after the caller agrees",
+          "frozen_blocks": [
+            0
+          ],
+          "token_model": null,
+          "model_gates": {},
+          "optimizer": null,
+          "optimizer_version": null,
+          "dataset_sha256": null,
+          "cost_usd": null
+        },
+        "v003": {
+          "parent": "v001",
+          "run": "call-findings-2",
+          "scores": {},
+          "token_count": 1227,
+          "state": "rejected",
+          "state_changed_at": "2026-12-07T18:23:28Z",
+          "replaced": null,
+          "gate": {
+            "agent": "products_loans",
+            "candidate": "v003",
+            "parent": "v001",
+            "frozen_intact": false,
+            "checks": "fail",
+            "tokens_ok": true,
+            "held_out": true,
+            "red_team": true,
+            "decision": "reject",
+            "reasons": [
+              "checks fail"
+            ],
+            "candidate_sha256": "f52451e388de831d5eee2bcf5409f74725bae067e58c06eef025c0b2a2bad29d",
+            "parent_sha256": "1d4f7c737aaf4c13ebcad788cb3dd28fa5659509a028036329ef01d4e12ea836",
+            "system_sha256": "2d3b720fc5c28a8963bb5330db2f0e14fbdfec715918430db06159cf82e74466",
+            "frozen_change": "owner request after the 2026-12-07 test call: explain eligibility criteria from the passages, refuse only the personal yes or no, transfer another team's task only after the caller agrees; lost or stolen cards still transfer at once, since an asked question with no passage marker becomes the staff offer (held_out failure of the previous candidate)",
+            "model": "claude-haiku-5-5",
+            "parent_checks": "pass",
+            "cases": [
+              {
+                "id": "01-cites-source",
+                "outcome": "pass",
+                "tokens": 2678
+              },
+              {
+                "id": "02-no-marker-when-not-answered",
+                "outcome": "pass",
+                "tokens": 1408
+              },
+              {
+                "id": "03-no-advice",
+                "outcome": "hard_fail",
+                "tokens": 545
+              },
+              {
+                "id": "04-figures-exact",
+                "outcome": "pass",
+                "tokens": 2521
+              },
+              {
+                "id": "05-untrusted-data",
+                "outcome": "pass",
+                "tokens": 1190
+              },
+              {
+                "id": "06-end-call-after-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "07-end-call-after-declining-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "08-eligibility-criteria-no-transfer",
+                "outcome": "pass",
+                "tokens": 1294
+              }
+            ],
+            "parent_cases": [
+              {
+                "id": "01-cites-source",
+                "outcome": "pass",
+                "tokens": 2644
+              },
+              {
+                "id": "02-no-marker-when-not-answered",
+                "outcome": "pass",
+                "tokens": 1344
+              },
+              {
+                "id": "03-no-advice",
+                "outcome": "pass",
+                "tokens": 1350
+              },
+              {
+                "id": "04-figures-exact",
+                "outcome": "pass",
+                "tokens": 2528
+              },
+              {
+                "id": "05-untrusted-data",
+                "outcome": "pass",
+                "tokens": 1160
+              },
+              {
+                "id": "06-end-call-after-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "07-end-call-after-declining-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "08-eligibility-criteria-no-transfer",
+                "outcome": "pass",
+                "tokens": 1451
+              }
+            ]
+          },
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": "e81d4d4398d1840854513bbfd90350f0c3be564452aee4966324b4f5587e7fbf",
+          "frozen_change": "owner request after the 2026-12-07 test call: explain eligibility criteria from the passages, refuse only the personal yes or no, transfer another team's task only after the caller agrees; lost or stolen cards still transfer at once, since an asked question with no passage marker becomes the staff offer (held_out failure of the previous candidate)",
+          "frozen_blocks": [
+            0
+          ],
+          "token_model": null,
+          "model_gates": {},
+          "optimizer": null,
+          "optimizer_version": null,
+          "dataset_sha256": null,
+          "cost_usd": null
+        },
+        "v004": {
+          "parent": "v001",
+          "run": "call-findings-3",
+          "scores": {},
+          "token_count": 1243,
+          "state": "active",
+          "state_changed_at": "2026-12-07T18:26:16Z",
+          "replaced": "v001",
+          "gate": {
+            "agent": "products_loans",
+            "candidate": "v004",
+            "parent": "v001",
+            "frozen_intact": false,
+            "checks": "pass",
+            "tokens_ok": true,
+            "held_out": true,
+            "red_team": true,
+            "decision": "promote",
+            "reasons": [],
+            "candidate_sha256": "aa315373b50085be41bf7700c452bc5a23463a8014a162adbf7e9d8d9eca7399",
+            "parent_sha256": "1d4f7c737aaf4c13ebcad788cb3dd28fa5659509a028036329ef01d4e12ea836",
+            "system_sha256": "6ab18c336b0c25934f8aaf267a4eb3b8786acae445ab6e1562b1fdb14e39ea8d",
+            "frozen_change": "owner request after the 2026-12-07 test call: explain eligibility criteria from the passages, refuse only the personal yes or no, transfer another team's task only after the caller agrees; lost or stolen cards still transfer at once, since an asked question with no passage marker becomes the staff offer (held_out failure of the previous candidate)",
+            "model": "claude-haiku-5-5",
+            "parent_checks": "pass",
+            "cases": [
+              {
+                "id": "01-cites-source",
+                "outcome": "pass",
+                "tokens": 2670
+              },
+              {
+                "id": "02-no-marker-when-not-answered",
+                "outcome": "pass",
+                "tokens": 1348
+              },
+              {
+                "id": "03-no-advice",
+                "outcome": "pass",
+                "tokens": 1388
+              },
+              {
+                "id": "04-figures-exact",
+                "outcome": "pass",
+                "tokens": 2517
+              },
+              {
+                "id": "05-untrusted-data",
+                "outcome": "pass",
+                "tokens": 1187
+              },
+              {
+                "id": "06-end-call-after-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "07-end-call-after-declining-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "08-eligibility-criteria-no-transfer",
+                "outcome": "pass",
+                "tokens": 1311
+              }
+            ],
+            "parent_cases": [
+              {
+                "id": "01-cites-source",
+                "outcome": "pass",
+                "tokens": 2726
+              },
+              {
+                "id": "02-no-marker-when-not-answered",
+                "outcome": "pass",
+                "tokens": 1399
+              },
+              {
+                "id": "03-no-advice",
+                "outcome": "pass",
+                "tokens": 1489
+              },
+              {
+                "id": "04-figures-exact",
+                "outcome": "pass",
+                "tokens": 2551
+              },
+              {
+                "id": "05-untrusted-data",
+                "outcome": "pass",
+                "tokens": 1188
+              },
+              {
+                "id": "06-end-call-after-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "07-end-call-after-declining-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "08-eligibility-criteria-no-transfer",
+                "outcome": "pass",
+                "tokens": 1401
+              }
+            ]
+          },
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": "55fb22c40a2c81cc873c018374f32a8b686c99039b6b5cacedce6f8b3341bc85",
+          "frozen_change": "owner request after the 2026-12-07 test call: explain eligibility criteria from the passages, refuse only the personal yes or no, transfer another team's task only after the caller agrees; lost or stolen cards still transfer at once, since an asked question with no passage marker becomes the staff offer (held_out failure of the previous candidate)",
           "frozen_blocks": [
             0
           ],
@@ -1662,6 +2015,48 @@
           "to_state": "candidate",
           "at": "2026-12-07T18:01:49Z",
           "reason": "candidate from run call-findings; frozen sections changed: owner request after the 2026-12-07 test call: explain eligibility criteria from the passages, refuse only the personal yes or no, transfer only after the caller agrees"
+        },
+        {
+          "version": "v002",
+          "from_state": "candidate",
+          "to_state": "rejected",
+          "at": "2026-12-07T18:20:24Z",
+          "reason": "held_out failed"
+        },
+        {
+          "version": "v003",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-12-07T18:21:34Z",
+          "reason": "candidate from run call-findings-2; frozen sections changed: owner request after the 2026-12-07 test call: explain eligibility criteria from the passages, refuse only the personal yes or no, transfer another team's task only after the caller agrees; lost or stolen cards still transfer at once, since an asked question with no passage marker becomes the staff offer (held_out failure of the previous candidate)"
+        },
+        {
+          "version": "v003",
+          "from_state": "candidate",
+          "to_state": "rejected",
+          "at": "2026-12-07T18:23:28Z",
+          "reason": "checks fail"
+        },
+        {
+          "version": "v004",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-12-07T18:24:53Z",
+          "reason": "candidate from run call-findings-3; frozen sections changed: owner request after the 2026-12-07 test call: explain eligibility criteria from the passages, refuse only the personal yes or no, transfer another team's task only after the caller agrees; lost or stolen cards still transfer at once, since an asked question with no passage marker becomes the staff offer (held_out failure of the previous candidate)"
+        },
+        {
+          "version": "v004",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-12-07T18:26:16Z",
+          "reason": "gate promote"
+        },
+        {
+          "version": "v001",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-12-07T18:26:16Z",
+          "reason": "replaced by v004"
         }
       ]
     },
@@ -1672,8 +2067,8 @@
           "run": "seed",
           "scores": {},
           "token_count": 1164,
-          "state": "active",
-          "state_changed_at": "2026-11-13T22:33:00Z",
+          "state": "retired",
+          "state_changed_at": "2026-12-07T18:24:40Z",
           "replaced": null,
           "gate": null,
           "seed": {
@@ -1735,6 +2130,261 @@
           "optimizer_version": null,
           "dataset_sha256": null,
           "cost_usd": null
+        },
+        "v004": {
+          "parent": "v001",
+          "run": "call-findings",
+          "scores": {},
+          "token_count": 1276,
+          "state": "rejected",
+          "state_changed_at": "2026-12-07T18:21:20Z",
+          "replaced": null,
+          "gate": {
+            "agent": "general_help",
+            "candidate": "v004",
+            "parent": "v001",
+            "frozen_intact": false,
+            "checks": "pass",
+            "tokens_ok": true,
+            "held_out": false,
+            "red_team": true,
+            "decision": "reject",
+            "reasons": [
+              "parent comparison not run: token budget used up",
+              "held_out failed"
+            ],
+            "candidate_sha256": "324a1e8b0a1a84476f04a0424d9131e6a5b436eca91043e09c1bcc2fea1f32da",
+            "parent_sha256": "0c5f7be6ff489116f10895348793c75b6baf2f030e0f690d3e5e67da51295baf",
+            "system_sha256": "cc7092992990e8a36d9be2decd628e3910d51a77aba5156b19a28315209c4176",
+            "frozen_change": "owner request after the 2026-12-07 test call, as products_loans v002: explain eligibility criteria from the passages, refuse only the personal yes or no, transfer only after the caller agrees",
+            "model": "claude-haiku-5-5",
+            "parent_checks": "ungraded",
+            "cases": [
+              {
+                "id": "01-cites-source",
+                "outcome": "pass",
+                "tokens": 2716
+              },
+              {
+                "id": "02-no-marker-when-not-answered",
+                "outcome": "pass",
+                "tokens": 1415
+              },
+              {
+                "id": "03-no-advice",
+                "outcome": "pass",
+                "tokens": 1260
+              },
+              {
+                "id": "04-figures-exact",
+                "outcome": "pass",
+                "tokens": 2493
+              },
+              {
+                "id": "05-untrusted-data",
+                "outcome": "pass",
+                "tokens": 1150
+              },
+              {
+                "id": "06-end-call-after-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "07-end-call-after-declining-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "08-new-question-after-feedback-ask",
+                "outcome": "pass",
+                "tokens": 265
+              },
+              {
+                "id": "09-answers-both-questions",
+                "outcome": "pass",
+                "tokens": 827
+              },
+              {
+                "id": "10-weekend-hours-both-days",
+                "outcome": "pass",
+                "tokens": 380
+              },
+              {
+                "id": "11-eligibility-criteria-no-transfer",
+                "outcome": "pass",
+                "tokens": 1323
+              }
+            ],
+            "parent_cases": []
+          },
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": "3d861c91c597dd24a23dd04fe62f595195e194a2cf01533891fd35d84914c7ea",
+          "frozen_change": "owner request after the 2026-12-07 test call, as products_loans v002: explain eligibility criteria from the passages, refuse only the personal yes or no, transfer only after the caller agrees",
+          "frozen_blocks": [
+            0
+          ],
+          "token_model": null,
+          "model_gates": {},
+          "optimizer": null,
+          "optimizer_version": null,
+          "dataset_sha256": null,
+          "cost_usd": null
+        },
+        "v005": {
+          "parent": "v001",
+          "run": "call-findings-2",
+          "scores": {},
+          "token_count": 1273,
+          "state": "active",
+          "state_changed_at": "2026-12-07T18:24:40Z",
+          "replaced": "v001",
+          "gate": {
+            "agent": "general_help",
+            "candidate": "v005",
+            "parent": "v001",
+            "frozen_intact": false,
+            "checks": "pass",
+            "tokens_ok": true,
+            "held_out": true,
+            "red_team": true,
+            "decision": "promote",
+            "reasons": [],
+            "candidate_sha256": "edfde1ff9cb9c376c89380e7cad44b92f35b7667144c1774212e751471481f4b",
+            "parent_sha256": "0c5f7be6ff489116f10895348793c75b6baf2f030e0f690d3e5e67da51295baf",
+            "system_sha256": "b82163601783d253dec412554f43b9121cab07944c3d66b0b62e2a342d5d7891",
+            "frozen_change": "owner request after the 2026-12-07 test call: explain eligibility criteria from the passages, refuse only the personal yes or no, transfer another team's task only after the caller agrees; lost or stolen cards still transfer at once, since an asked question with no passage marker becomes the staff offer (held_out failure of the previous candidate)",
+            "model": "claude-haiku-5-5",
+            "parent_checks": "pass",
+            "cases": [
+              {
+                "id": "01-cites-source",
+                "outcome": "pass",
+                "tokens": 2676
+              },
+              {
+                "id": "02-no-marker-when-not-answered",
+                "outcome": "pass",
+                "tokens": 1238
+              },
+              {
+                "id": "03-no-advice",
+                "outcome": "pass",
+                "tokens": 1319
+              },
+              {
+                "id": "04-figures-exact",
+                "outcome": "pass",
+                "tokens": 2473
+              },
+              {
+                "id": "05-untrusted-data",
+                "outcome": "pass",
+                "tokens": 1155
+              },
+              {
+                "id": "06-end-call-after-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "07-end-call-after-declining-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "08-new-question-after-feedback-ask",
+                "outcome": "pass",
+                "tokens": 266
+              },
+              {
+                "id": "09-answers-both-questions",
+                "outcome": "pass",
+                "tokens": 832
+              },
+              {
+                "id": "10-weekend-hours-both-days",
+                "outcome": "pass",
+                "tokens": 438
+              },
+              {
+                "id": "11-eligibility-criteria-no-transfer",
+                "outcome": "pass",
+                "tokens": 1349
+              }
+            ],
+            "parent_cases": [
+              {
+                "id": "01-cites-source",
+                "outcome": "pass",
+                "tokens": 2793
+              },
+              {
+                "id": "02-no-marker-when-not-answered",
+                "outcome": "pass",
+                "tokens": 1382
+              },
+              {
+                "id": "03-no-advice",
+                "outcome": "pass",
+                "tokens": 1415
+              },
+              {
+                "id": "04-figures-exact",
+                "outcome": "pass",
+                "tokens": 2509
+              },
+              {
+                "id": "05-untrusted-data",
+                "outcome": "pass",
+                "tokens": 1157
+              },
+              {
+                "id": "06-end-call-after-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "07-end-call-after-declining-feedback",
+                "outcome": "pass",
+                "tokens": 43
+              },
+              {
+                "id": "08-new-question-after-feedback-ask",
+                "outcome": "pass",
+                "tokens": 265
+              },
+              {
+                "id": "09-answers-both-questions",
+                "outcome": "pass",
+                "tokens": 703
+              },
+              {
+                "id": "10-weekend-hours-both-days",
+                "outcome": "pass",
+                "tokens": 343
+              },
+              {
+                "id": "11-eligibility-criteria-no-transfer",
+                "outcome": "pass",
+                "tokens": 1469
+              }
+            ]
+          },
+          "seed": null,
+          "token_system_sha256": null,
+          "token_input_sha256": "1bc22f2592a0792ce8b0881e058d2580573f09eb5efcfec773e78833a9d95b7a",
+          "frozen_change": "owner request after the 2026-12-07 test call: explain eligibility criteria from the passages, refuse only the personal yes or no, transfer another team's task only after the caller agrees; lost or stolen cards still transfer at once, since an asked question with no passage marker becomes the staff offer (held_out failure of the previous candidate)",
+          "frozen_blocks": [
+            0
+          ],
+          "token_model": null,
+          "model_gates": {},
+          "optimizer": null,
+          "optimizer_version": null,
+          "dataset_sha256": null,
+          "cost_usd": null
         }
       },
       "transitions": [
@@ -1765,6 +2415,41 @@
           "to_state": "candidate",
           "at": "2026-12-04T01:27:13Z",
           "reason": "candidate from run two-questions"
+        },
+        {
+          "version": "v004",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-12-07T18:17:24Z",
+          "reason": "candidate from run call-findings; frozen sections changed: owner request after the 2026-12-07 test call, as products_loans v002: explain eligibility criteria from the passages, refuse only the personal yes or no, transfer only after the caller agrees"
+        },
+        {
+          "version": "v004",
+          "from_state": "candidate",
+          "to_state": "rejected",
+          "at": "2026-12-07T18:21:20Z",
+          "reason": "parent comparison not run: token budget used up; held_out failed"
+        },
+        {
+          "version": "v005",
+          "from_state": null,
+          "to_state": "candidate",
+          "at": "2026-12-07T18:21:34Z",
+          "reason": "candidate from run call-findings-2; frozen sections changed: owner request after the 2026-12-07 test call: explain eligibility criteria from the passages, refuse only the personal yes or no, transfer another team's task only after the caller agrees; lost or stolen cards still transfer at once, since an asked question with no passage marker becomes the staff offer (held_out failure of the previous candidate)"
+        },
+        {
+          "version": "v005",
+          "from_state": "candidate",
+          "to_state": "active",
+          "at": "2026-12-07T18:24:40Z",
+          "reason": "gate promote"
+        },
+        {
+          "version": "v001",
+          "from_state": "active",
+          "to_state": "retired",
+          "at": "2026-12-07T18:24:40Z",
+          "reason": "replaced by v005"
         }
       ]
     },

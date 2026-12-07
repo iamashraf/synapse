@@ -91,6 +91,22 @@ def test_a_built_in_tool_past_its_max_calls_is_refused_and_the_call_goes_to_a_pe
     assert raised == [(call["call_id"], "lost_card", "ai_flag", "cannot_help")]
 
 
+def test_a_built_in_tools_call_count_survives_a_restart(env):
+    """The per-call count is stored with the call: a restart never hands a capped call a fresh allowance."""
+    from synapse.tools.spec import builtin_specs
+    from test_callstate_flow_routes import restart
+    app, c, _, tmp = env
+    call = new(c)
+    to_lost_card(c, call)
+    cap = builtin_specs()["list_cards"].max_calls
+    for _ in range(cap):
+        assert c.post(url(call, "/action/list_cards"), json={"card": ""}, headers=w(call)).status_code == 200
+    app2, c2 = restart(tmp)
+    assert app2.state.calls[call["call_id"]]["tool_calls"] == {"list_cards": cap}
+    r = c2.post(url(call, "/action/list_cards"), json={"card": ""}, headers=w(call))
+    assert (r.status_code, r.json()["detail"]) == (403, "call cap reached")
+
+
 def test_forget_runs_only_on_the_callers_recorded_yes_once(tmp_path):
     from test_voice_callstate import keypad, make_env, record
     e = make_env(tmp_path, memory_delete=lambda customer_id: 0)

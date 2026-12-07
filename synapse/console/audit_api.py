@@ -81,13 +81,15 @@ async def _refusals(calls: CallsConfig) -> tuple[list[dict], str]:
 def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
     r = APIRouter(prefix="/api")
 
-    def local_rows(calls: bool) -> tuple[list[dict], str]:
-        """The file tail and the chain verify: blocking reads, run off the event loop."""
-        rows = [_clean(x, calls) for x in tail_rows(cfg.audit_files)]
+    def local_rows(calls: bool, call_id: str | None = None) -> tuple[list[dict], str]:
+        """The file tail and the chain verify: blocking reads, run off the event loop. `call_id` keeps one call's rows, matched
+        on the stored id before masking, so a viewer who sees ids masked can still narrow to a call whose id they hold."""
+        mine = (lambda x: x.get("call_id") == call_id) if call_id else (lambda x: True)
+        rows = [_clean(x, calls) for x in tail_rows(cfg.audit_files) if mine(x)]
         chain = "off"
         if cfg.audit_chain:
             try:
-                rows += [_clean({**i, "resource": res}, calls) for res, i in _chain_iter(*cfg.audit_chain)]
+                rows += [_clean({**i, "resource": res}, calls) for res, i in _chain_iter(*cfg.audit_chain) if mine(i)]
                 chain = "ok"
             except ApiError as e:
                 chain = "broken" if e.code == "audit_chain_broken" else "unreadable"
@@ -97,11 +99,13 @@ def build_router(cfg: ToolsConfig, calls: CallsConfig) -> APIRouter:
     async def audit_list(request: Request, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0, le=10000),
                    actor: str | None = Query(None, max_length=40), action: str | None = Query(None, max_length=80),
                    outcome: str | None = Query(None, max_length=20), resource: str | None = Query(None, max_length=80),
+                   call_id: str | None = Query(None, pattern=r"^[0-9a-f]{32}$"),
                    who: Subject = Depends(require("audit.read"))):
         """Newest first. `chain` says what happened to the tools chain: ok, off, broken or unreadable (its rows are left out unless ok).
         `refusals` says the same for call-state's refused verification attempts: ok, off or unavailable."""
-        (rows, chain), (more, refusals) = await asyncio.gather(asyncio.to_thread(local_rows, "calls.watch" in permissions(who.user.all_roles)), _refusals(calls))
-        rows += more
+        (rows, chain), (more, refusals) = await asyncio.gather(asyncio.to_thread(local_rows, "calls.watch" in permissions(who.user.all_roles), call_id),
+                                                               _refusals(calls))
+        rows += [] if call_id else more  # a refusal row names its call by a short hash only: it never matches a call id
         # staff names only, of users the viewer may see: a console row's actor is a user id or a staff id
         ctx = request.app.state.ctx
 

@@ -24,7 +24,7 @@ def _sent(role, **kw):
     return sent[0]
 
 
-@pytest.mark.parametrize("role,on", [("voice", True), ("observer", True), ("builder", True), ("eval.judge", True),
+@pytest.mark.parametrize("role,on", [("voice", True), ("observer", True), ("supervisor", True), ("builder", True), ("eval.judge", True),
                                      ("summariser", False), ("simcaller", False), ("optimiser", False)])
 def test_the_shipped_providers_file_caches_only_roles_with_a_repeated_prefix(role, on):
     kw = dict(system="s", tools=[{"name": "a"}, {"name": "b"}], messages=[{"role": "user", "content": "q"}])

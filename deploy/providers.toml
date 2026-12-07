@@ -18,6 +18,9 @@ forced_tool_via = "auto"
 caching = "static"
 retries = 0  # the caller owns the policy; a guard verdict must not wait on a backoff
 
+[roles.supervisor]  # its own role, not observer.supervisor: it does not inherit [roles.observer]
+caching = "static"
+
 [roles.summariser]
 timeout_s = 3.5
 retries = 1

@@ -72,7 +72,7 @@ echo "1/6 backup"
 cp -p "$SEED" "$BK/seed-callers-backup-$TS.env"
 chmod 600 "$BK/seed-callers-backup-$TS.env"
 if [ "$STORE" = postgres ]; then
-  "$ROOT/scripts/callstate_pg.sh" dump "$BK"
+  sh "$ROOT/scripts/callstate_pg.sh" dump "$BK"
 else
   run backup -v "$VOL":/state:ro -v "$BK":/backup "$IMG" python -c \
     "import sqlite3;s=sqlite3.connect('file:/state/state.db?mode=ro',uri=True);d=sqlite3.connect('/backup/state-backup-$TS.db');s.backup(d);d.close()"

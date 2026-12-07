@@ -53,6 +53,7 @@ def env_with_fakes(tmp_path, out="re-enrolled", rc=0, ps="", **extra) -> dict:
     # backup run makes the backup file the script then chmods
     fake(b, "podman", f'''echo "podman $*" >> "{log}"
 [ "$1" = ps ] && {{ [ "${{PS_RC:-0}}" = 0 ] || exit "$PS_RC"; printf '%s\\n' $PS_NAMES; exit 0; }}
+[ "$1" = inspect ] && {{ [ -n "${{CS_ENV:-}}" ] || exit 125; echo "$CS_ENV"; exit 0; }}
 for a in "$@"; do case "$a" in *"/backup/state-backup-"*) n="${{a#*/backup/}}"; n="${{n%%.db*}}.db"; : > "$BACKUP_DIR/$n" ;; esac; done
 case "$*" in *synapse-reseed-*|*synapse-wipe-*) exit 0 ;; esac
 printf '%s\\n' "$FAKE_OUT"; exit "$FAKE_RC"
@@ -256,7 +257,7 @@ def snapshot(root) -> dict:
 
 def refused_before_any_change(root, tmp_path, r, before):
     assert r.returncode == 1 and "nothing was changed" in r.stderr, r.stderr
-    assert [c for c in calls(tmp_path) if not c.startswith("podman ps")] == []  # no backup, reseed, re-enrol, consent or recreate
+    assert [c for c in calls(tmp_path) if not c.startswith(("podman ps", "podman inspect"))] == []  # no backup, reseed, re-enrol, consent or recreate
     assert snapshot(root) == before  # the seed file, the store and the key are byte for byte as they were
 
 
@@ -474,6 +475,15 @@ def test_a_backend_the_running_stack_does_not_use_changes_nothing(tmp_path, back
              STORE_BACKEND=backend if backend == "sqlite" else "postgres")
     assert r.returncode == 1 and "nothing was changed" in r.stderr
     assert (w / "results" / "stack" / "memory" / "memory.db").exists()
+
+
+def test_callstates_own_setting_wins_over_a_running_postgres(tmp_path):
+    root = demo_root(tmp_path)
+    stub_scripts(root, tmp_path)
+    pg_files(root, tmp_path)
+    before = snapshot(root)
+    env = env_with_fakes(tmp_path, ps=PG_PS, CS_ENV="STORE_BACKEND=sqlite")  # Postgres up, call-state not cut over
+    refused_before_any_change(root, tmp_path, reseed(root, env, STORE_BACKEND="postgres"), before)
 
 
 def test_wipe_on_postgres_runs_beside_its_server_dumps_first_and_drops_through_the_store(tmp_path):

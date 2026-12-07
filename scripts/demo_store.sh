@@ -10,8 +10,15 @@ PGMTLS=0
 # store_check "<running container names>": refuses, before any change, a shell whose backend is not the stack's. A SQLite run
 # against a stack that moved to Postgres would change a file nothing reads and report success.
 store_check() {
+  # call-state's own setting says which store it reads (also while stopped): its Postgres can be up while it is still on SQLite.
+  # Only with no call-state container does the Postgres container decide.
   running=sqlite
-  if printf '%s\n' "$1" | grep -qx 'synapse-callstate-postgres-1'; then running=postgres; fi
+  if env="$(command podman inspect synapse-callstate-1 --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null)"; then
+    if printf '%s\n' "$env" | grep -qx 'STORE_BACKEND=postgres'; then running=postgres; fi
+  elif printf '%s\n' "$1" | grep -qx 'synapse-callstate-postgres-1'; then running=postgres
+  fi
+  [ "$STORE" != postgres ] || printf '%s\n' "$1" | grep -qx 'synapse-callstate-postgres-1' \
+    || { echo "synapse-callstate-postgres-1 is not running, so nothing was changed" >&2; exit 1; }
   [ "$running" = "$STORE" ] || { echo "the running stack's store is $running but this shell has STORE_BACKEND=$STORE, so nothing was changed" >&2; exit 1; }
   [ "$STORE" = postgres ] || return 0
   if [ "${STACK_MTLS:-0}" = 1 ] || printf '%s\n' "$1" | grep -qx 'synapse-langfuse-tls-1'; then PGMTLS=1; fi

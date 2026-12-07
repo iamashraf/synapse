@@ -34,7 +34,7 @@ run() { n="$1"; shift; command podman run --rm --name "synapse-wipe-$n-$TS" --ne
 echo "1/3 backup to $BK"
 mkdir -p "$BK"
 if [ "$STORE" = postgres ]; then
-  "$ROOT/scripts/callstate_pg.sh" dump "$BK"
+  sh "$ROOT/scripts/callstate_pg.sh" dump "$BK"
 else
   run backup -v "$VOL":/state:ro -v "$BK":/backup "$IMG" python -c \
     "import os,sqlite3;p='/state/state.db'
@@ -55,4 +55,6 @@ fi
 rm -f "$MEM/memory.db" "$MEM/memory.db-wal" "$MEM/memory.db-shm"
 rm -rf "$MEM/mem0"
 
-echo "3/3 done: backup in $BK. Next: start the stack, then DEMO_RESEED_CONFIRM=1 scripts/demo_reseed.sh all"
+next="start the stack, then DEMO_RESEED_CONFIRM=1"
+[ "$STORE" = sqlite ] || next="start memory and call-state with its Postgres overlay (never stack.sh up: it starts SQLite), then STORE_BACKEND=postgres DEMO_RESEED_CONFIRM=1"
+echo "3/3 done: backup in $BK. Next: $next scripts/demo_reseed.sh all"

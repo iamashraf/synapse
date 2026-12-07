@@ -220,7 +220,9 @@ class _Sink:
 
     def append(self, call_id, kind, payload):
         at = iso_z(self.wall())
-        return self.store.add_events([{"call_id": call_id or "-", "trace_id": None, "at": at, "kind": kind, "data": payload}])[0]
+        trace = self.store.trace_of(call_id) if call_id else None  # the call's own trace: the queue's records join its story
+        return self.store.add_events([{"call_id": call_id or "-", "trace_id": trace[0] if trace else None, "at": at, "kind": kind,
+                                       "data": payload}])[0]
 
     def publish(self):
         pass
@@ -337,9 +339,10 @@ def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_ke
         except Exception as e:  # an audit row that fails its own checks is dropped, never written unchecked
             log.error("staff audit row dropped (%s): %s", action, type(e).__name__)
             return
+        trace = store.trace_of(ev.call_id) if ev.call_id else None  # a call's row carries its trace id, as app.audit's do
         write_rows([{"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": ev.call_id,
                      "customer_id": None, "action": ev.action, "outcome": outcome, "reason": ev.reason,
-                     "resource": ev.resource, **staff_of(request)}])
+                     "resource": ev.resource, **({"trace_id": trace[0]} if trace else {}), **staff_of(request)}])
 
     @contextmanager
     def logged(request, rec):

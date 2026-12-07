@@ -24,6 +24,7 @@ from opentelemetry.propagate import extract, inject
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
+from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 from opentelemetry.trace import Link, SpanKind, Status, StatusCode
 
 from synapse.guard import _CUE, _ITEM_RE, _RUN, RULE_IDS, _CueState, _weight, mask_digits, redact_keypad, redact_secrets
@@ -433,7 +434,8 @@ def make_provider(service: str, env: Mapping[str, str] = os.environ) -> TracerPr
     if not public or not secret:
         raise ValueError("LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY must be set")
     headers = exporter_headers(public, secret)
-    provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False)
+    # every span, whatever the parent or OTEL_TRACES_SAMPLER says: a call whose creation span is not sampled has no trace id
+    provider = TracerProvider(resource=Resource.create({"service.name": service}), shutdown_on_exit=False, sampler=ALWAYS_ON)
     tls = tls_files(host, env, "LANGFUSE_HOST")
     exporter = OTLPSpanExporter(endpoint=f"{host.rstrip('/')}/api/public/otel/v1/traces", headers=headers, timeout=5, **tls)
     provider.add_span_processor(BatchSpanProcessor(

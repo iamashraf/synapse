@@ -15,7 +15,7 @@ EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify"
                    "get_balance", "list_transactions", "list_cards", "open_dispute", "tool.connector_call", "tool.breaker",
                    "coach", "intervention", "field_fix", "review", "review_claim", "review_decide", "escalation.raise",
                    "escalation.cancel", "staff.escalation_accept", "staff.escalation_decline", "staff.escalation_transfer",
-                   "staff.escalation_hand_back", "staff.escalation_end_call", "staff.wrapup", "voice_leg", "feedback")
+                   "staff.escalation_hand_back", "staff.escalation_end_call", "staff.wrapup", "voice_leg", "chat_leg", "feedback")
 # of the flow rows only holds and the caller-away end: every move writes an `enter` row (the steps section shows moves), and
 # normal races (stale position, not_due) are not refusals the drawer should count
 FLOW_SHOWN = ("hold", "away")

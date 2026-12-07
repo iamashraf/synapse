@@ -27,7 +27,7 @@ def test_an_agent_that_hands_off_ends_its_span_with_its_name(tmp_path, exported)
     assert type(h.session.current_agent).__name__ == "LostCard"
     (span,) = [s for s in exported.get_finished_spans() if s.name == "invoke_agent front_door"]
     a = span.attributes
-    assert (a["gen_ai.operation.name"], a["gen_ai.agent.name"], a["langfuse.observation.type"]) == ("invoke_agent", "front_door", "agent")
+    assert (a["gen_ai.operation.name"], a["gen_ai.agent.name"]) == ("invoke_agent", "front_door")
     assert not any(k.startswith(("gen_ai.usage.", "gen_ai.request.")) for k in a)
 
 

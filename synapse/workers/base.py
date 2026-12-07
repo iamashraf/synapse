@@ -672,9 +672,9 @@ class SynapseAgent(Agent):
         await super().on_exit()
 
     async def on_enter(self) -> None:
-        # names and kinds only (allow-listed keys); no usage here: the model requests below are the priced generations
+        # names only (allow-listed keys); no usage here: the model requests below are the priced generations
         self._agent_span = tracer.start_span(f"invoke_agent {self.label}", attributes={
-            "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": self.label, "langfuse.observation.type": "agent"})
+            "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": self.label})
         deps: CallDeps = self.session.userdata
         from synapse.workers import connector_tools
         self._connectors = connector_tools.runtime(deps.call_id, deps.client)

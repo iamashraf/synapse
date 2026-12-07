@@ -39,7 +39,7 @@
   {"id": "notice", "text": "They are told they can keep holding, or carry on.", "caption": "Hold or carry on"},
   {"id": "carry-on", "text": "They choose to carry on.", "caption": "Carry on, please"},
   {"id": "back", "text": "The assistant is helping again.", "caption": "Back with the AI"},
-  {"id": "handler-ready", "text": "A voice call is waiting. Ready.", "caption": "Ready"},
+  {"id": "handler-ready", "text": "A voice call is waiting. The agent sets Ready.", "caption": "Ready"},
   {"id": "handler-accept", "text": "Accept.", "caption": "Accept"},
   {"id": "handler-join", "text": "Join the audio.", "caption": "Join audio"},
   {"id": "wall", "text": "The call is on the supervisor's Live wall. Open it.", "caption": "Live wall"},

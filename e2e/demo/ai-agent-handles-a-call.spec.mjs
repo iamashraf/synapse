@@ -310,7 +310,7 @@ test(`${ID} a graph call from chat to voice: tools, review, immediate freeze, ha
       await chapterCard(p2, n2, { num: ++ch, title: 'The next chat remembers', subtitle: 'The same customer, a fresh browser' }, { ms: 2400 });
       await k2.pickLine('line-2', LINE_LABEL);
       const live = await liveIds(apiCtx, CONSOLE);
-      await k2.ask('hello-2', 'Hello again.');
+      await k2.ask('hello-2', 'Hello again. I lost my debit card.'); // a bare hello does not start verification on the front door
       call2 = await newLiveCall(apiCtx, CONSOLE, live);
       saveCalls();
       await k2.verify({ id: 'id-2', dob: 'dob-2', code: 'code-2' });

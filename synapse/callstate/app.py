@@ -107,6 +107,7 @@ from synapse.tracing import CALL_AUTHED, emit_span, make_provider, set_call, set
 log = logging.getLogger("synapse.callstate")
 LOCK_WAIT_S = 10.0  # lock-design D6: the longest a request waits for the app lock at mutate entry and the gates
 MODEL_HEADER = "X-Synapse-Model"
+COST_HEADER, COST_USD = "X-Synapse-Cost", re.compile(r"[0-9]{1,4}(\.[0-9]{1,9})?")
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}")
 # closed list of refusals the worker may report: wire code -> (audit action, audit reason). verify_first is a hand-off the
 # worker answered "verify first" without asking call-state: a hand-off row, not a policy denial
@@ -1095,10 +1096,13 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         call.delta rows and node spans only. It grants nothing and is never stored anywhere else."""
         m = request.headers.get(MODEL_HEADER, "")
         token = graphexec.MODEL.set(m if MODEL_ID.fullmatch(m) else None)
+        k = request.headers.get(COST_HEADER, "")  # the call's spend so far: a label on the same rows, never a grant
+        cost = graphexec.COST.set(float(k) if COST_USD.fullmatch(k) and float(k) <= 1000 else None)
         try:
             return await call_next(request)
         finally:
             graphexec.MODEL.reset(token)
+            graphexec.COST.reset(cost)
 
     @app.middleware("http")
     async def only_known_hosts(request: Request, call_next):

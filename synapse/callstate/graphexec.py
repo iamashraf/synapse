@@ -81,6 +81,8 @@ class Host:
 HOST: contextvars.ContextVar[Host | None] = contextvars.ContextVar("graph_host", default=None)
 # the model id the calling worker runs its agents on (its X-Synapse-Model header, from an authenticated agent peer only)
 MODEL: contextvars.ContextVar[str | None] = contextvars.ContextVar("graph_model", default=None)
+# the call's model spend so far in USD, as the calling worker reports it (X-Synapse-Cost; 0 on a local model priced free)
+COST: contextvars.ContextVar[float | None] = contextvars.ContextVar("graph_cost", default=None)
 # who decided the move being made: set by a route where a person decides (a staff review); else taken from the event
 DECIDER: contextvars.ContextVar[dict | None] = contextvars.ContextVar("graph_decider", default=None)
 _BY_EVENT = {"approved": "staff", "edited": "staff", "rejected": "staff", "timeout": "clock", "yes": "caller",
@@ -153,11 +155,19 @@ def _prompt(host: Host, part: dict, agent: str | None) -> dict:
 
 def _record_rows(host: Host, part: dict, move, event: str) -> None:
     by = _by(event)
+    # the first agent row of a move takes the spend since the last report; the part keeps the last report across hops.
+    # No report (a lazy expiry on a GET, an older worker): the cost stays unknown, never 0
+    spent, seen = COST.get(), part.get("cost_seen", 0.0)
     for r in move.records:
         used = _prompt(host, part, r.agent)
+        cost = r.cost
+        if cost is None and r.agent is not None and spent is not None:
+            cost, seen = round(max(0.0, spent - seen), 6), max(seen, spent)
         _row(host, part, r.node, r.delta, step=r.step, status=r.status, ns=r.ns, lg_step=r.lg_step, started=r.started,
-             ended=r.ended, duration_ms=r.duration_ms, agent=r.agent, tool=r.tool, cost=r.cost, event=event, by=by, **used)
+             ended=r.ended, duration_ms=r.duration_ms, agent=r.agent, tool=r.tool, cost=cost, event=event, by=by, **used)
         p = used.get("prompt") or {}
+        if spent is not None:
+            part["cost_seen"] = seen
         host.spans.append(r.span_attributes() | ({"synapse.flow.model": used["model"]} if "model" in used else {}) | (
             {"synapse.prompt.id": p["prompt_id"], "synapse.prompt.version": p["prompt_version"],
              "synapse.prompt.sha": p["prompt_sha256"]} if "prompt_id" in p else {}))

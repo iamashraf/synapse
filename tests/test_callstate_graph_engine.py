@@ -321,6 +321,31 @@ def test_an_agent_steps_rows_and_spans_carry_the_prompt_pin_and_the_reported_mod
     c.get(url(call, "/flow"), headers=bad)  # an over-long label is dropped, never stored
 
 
+def test_an_agent_nodes_cost_is_the_model_spend_since_the_last_move_and_unknown_without_a_report(env):
+    """The worker reports the call's model spend so far (X-Synapse-Cost, USD; 0 on a local model, priced free). The first
+    agent row of a move takes what was spent since the previous report; a move with no report keeps cost unknown."""
+    boot, _, _ = env
+    c = boot()
+    call = new(c)
+    h = {**w(call), "X-Synapse-Cost": "0.0125"}
+    assert c.post(url(call, "/handoff"), json={"to": "lost_card"}, headers=h).status_code == 200  # no move: nothing taken
+    h["X-Synapse-Cost"] = "0.02"
+    assert c.post(url(call, "/joined?flow=true"), json={"agent": "lost_card"}, headers=h).status_code == 200
+    rows = deltas(call["call_id"])
+    front = next(r for r in rows if r["node"] == "front__wait" and r["event"] == "handoff_lost_card")
+    assert front["cost"] == pytest.approx(0.02)  # the turn that ended at this node spent it
+    assert [r["cost"] for r in rows if r.get("agent") == "lost_card"] == [0.0, 0.0]  # same move, nothing new spent
+    assert next(r for r in rows if r["node"] == "front__enter").get("cost") is None  # the start: nothing reported
+    h["X-Synapse-Cost"] = "0.05"
+    assert c.post(url(call, "/action/request_freeze?flow=true"), json={"card": "card-1"}, headers=h).status_code == 200
+    late = [r for r in deltas(call["call_id"]) if r.get("event") == "confirm_request_freeze" and r.get("agent") == "lost_card"]
+    assert [r["cost"] for r in late] == [pytest.approx(0.03)]
+    tl = graphexec.timeline(c.app.state.store.conn, call["call_id"])
+    assert any(t.get("cost") == pytest.approx(0.03) for t in tl)
+    for bad in ("-1", "nan", "1e9", "x"):  # a malformed or absurd report is dropped, never stored
+        assert c.get(url(call, "/flow"), headers={**w(call), "X-Synapse-Cost": bad}).status_code == 200
+
+
 def test_the_explain_timeline_folds_the_rows_into_the_state_after_each_node(env):
     boot, clk, _ = env
     c, call = handed_on(boot, clk)

@@ -306,6 +306,18 @@ def _timer(evidence: TurnEvidence | None):
     return done
 
 
+def _spend(evidence: TurnEvidence | None):
+    """A request hook: the call's model spend so far (X-Synapse-Cost, USD; 0 on a local model priced free). Call-state puts
+    what each move spent on the graph's agent node. An unpriced model sends nothing: unknown, never 0."""
+    async def add(request: httpx.Request) -> None:
+        if evidence is not None:
+            try:
+                request.headers["X-Synapse-Cost"] = f"{evidence.ledger.cost_usd():.6f}"
+            except KeyError:
+                pass
+    return add
+
+
 def _fence(owner):
     """A response hook: a 403 "bad token" means this worker's token was replaced, so it calls owner.on_fenced. Other 403s are left alone."""
     async def check(response: httpx.Response) -> None:
@@ -349,7 +361,7 @@ class CallStateClient:
         self._http = httpx.AsyncClient(
             base_url=base_url,
             headers={"Authorization": f"Bearer {worker_token}", AGENT_HEADER: agent},
-            event_hooks={"request": [_trace_headers, _timer_start], "response": [_timer(evidence), _fence(self)]},
+            event_hooks={"request": [_trace_headers, _timer_start, _spend(evidence)], "response": [_timer(evidence), _fence(self)]},
             transport=transport or agent_transport(base_url, agent),
             timeout=5.0,
         )

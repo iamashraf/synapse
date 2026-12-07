@@ -254,3 +254,27 @@ def test_every_fixed_line_has_a_name_in_both_wordings_and_fillers_and_the_model_
     assert lines.line_id(lines.MODEL_TROUBLE) == lines.line_id(lines.CHAT.MODEL_TROUBLE) == "model_trouble"
     assert lines.line_id(lines.transfer_line("lost_card")) == "transfer"
     assert lines.line_id(lines.FILLER[0]) is None and lines.line_id("Sure, I can help.") is None and lines.line_id(None) is None
+
+
+def test_every_call_state_request_reports_the_calls_model_spend_so_far():
+    """X-Synapse-Cost: the ledger's total in USD (0 on a local model, priced free); an unpriced model sends none."""
+    import asyncio
+    import httpx
+    from synapse.workers.common import CallStateClient
+    seen = []
+    ev = TurnEvidence()
+
+    def unpriced(agent=None):
+        raise KeyError("unpriced")
+
+    async def run():
+        client = CallStateClient("c1", "t", agent="lost_card", base_url="http://cs", evidence=ev,
+                                 transport=httpx.MockTransport(lambda r: seen.append(r.headers.get("X-Synapse-Cost")) or httpx.Response(200, json={})))
+        await client._call("GET", "flow")
+        ev.ledger.cost_usd = lambda agent=None: 0.0123456789
+        await client._call("GET", "flow")
+        ev.ledger.cost_usd = unpriced
+        await client._call("GET", "flow")
+        await client.aclose()
+    asyncio.run(run())
+    assert seen == ["0.000000", "0.012346", None]

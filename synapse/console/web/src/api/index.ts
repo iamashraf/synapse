@@ -20,6 +20,7 @@ export type {
   HandBackMood,
   HandBackTopic,
   DecideBody,
+  RejectReason,
   Heartbeat,
   AcceptResult,
   BindBody,

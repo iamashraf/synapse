@@ -69,11 +69,36 @@ describe('approvals screen', () => {
     expect(notice.textContent).toContain(m.done.approve);
   });
 
-  it('rejects', async () => {
+  it('rejects only once a reason is picked, and sends the reason and the trimmed note', async () => {
     await open([{ ...replacement, claimed_by: 'ava agent', lease_in: 28, version: 4 }]);
-    await user().click(within(card(/Order a replacement/)).getByRole('button', { name: m.reject }));
+    const c = card(/Order a replacement/);
+    await user().click(within(c).getByRole('button', { name: m.reject }));
+    expect(posts('/decide')).toEqual([]);
+    const confirm = within(c).getByRole('button', { name: m.rejectWith });
+    expect(confirm.getAttribute('aria-disabled')).toBe('true');
+    expect(within(c).getByRole('radiogroup', { name: m.reasonLegend })).toBeTruthy();
+    expect(within(c).getAllByRole('radio')).toHaveLength(3);
+    await user().click(within(c).getByRole('radio', { name: m.reasons.not_eligible }));
+    const note = within(c).getByRole('textbox', { name: m.noteLabel });
+    expect(note.getAttribute('maxlength')).toBe('200');
+    expect(within(c).getByText(m.noteHint)).toBeTruthy();
+    await user().type(note, '  card already replaced  ');
+    await user().click(confirm);
     await waitFor(() => { expect(screen.getByTestId('approvals-notice').textContent).toContain(m.done.reject); });
-    expect(posts('/decide')).toEqual([{ outcome: 'reject', version: 4 }]);
+    expect(posts('/decide')).toEqual([{ outcome: 'reject', version: 4, reason: 'not_eligible', note: 'card already replaced' }]);
+  });
+
+  it('leaves the note out when it is blank, and Back returns to the three actions without sending', async () => {
+    await open([{ ...replacement, claimed_by: 'ava agent', lease_in: 28, version: 4 }]);
+    const c = card(/Order a replacement/);
+    await user().click(within(c).getByRole('button', { name: m.reject }));
+    await user().click(within(c).getByRole('button', { name: m.back }));
+    expect(within(c).getByRole('button', { name: m.approve })).toBeTruthy();
+    await user().click(within(c).getByRole('button', { name: m.reject }));
+    await user().click(within(c).getByRole('radio', { name: m.reasons.team_will_call }));
+    await user().type(within(c).getByRole('textbox', { name: m.noteLabel }), '   ');
+    await user().click(within(c).getByRole('button', { name: m.rejectWith }));
+    await waitFor(() => { expect(posts('/decide')).toEqual([{ outcome: 'reject', version: 4, reason: 'team_will_call' }]); });
   });
 
   it('approves with another card picked from the options only', async () => {

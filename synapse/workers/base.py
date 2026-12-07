@@ -804,19 +804,21 @@ class SynapseAgent(Agent):
             route("refused", "route_verify_first")
             return self._verify_hint(target)
         try:
-            r = await client.request_handoff(target)
-            if "refused" in r:
+            # the record first: a handoff it cannot carry is refused before call-state counts a hop or holds a pending handoff
+            gaps = handoff_gaps(raw := await client.get_record())
+            r = {} if gaps else await client.request_handoff(target, why if why != "none" else None)
+            if gaps:  # a required field is never defaulted: a person instead
+                log.warning("call %s: handoff to %s refused, the record lacks %s", context.userdata.call_id, target, ",".join(gaps))
+                route("error", "route_record_invalid")
+                if await hand_to_person(context.userdata, context.session, "cannot_help", trigger="ai_flag"):
+                    line = None  # call-state's lines were said; nobody coming: the caller hears the transfer did not happen
+            elif "refused" in r:
                 if r["refused"].startswith("tier too low"):
                     self._claim = None
                     route("refused", "route_verify_first")
                     return self._verify_hint(target)
                 route("refused", "route_refused")
                 line = lines.refusal_line(r["refused"])
-            elif gaps := handoff_gaps(raw := await client.get_record()):  # a required field is never defaulted: a person instead
-                log.warning("call %s: handoff to %s refused, the record lacks %s", context.userdata.call_id, target, ",".join(gaps))
-                route("error", "route_record_invalid")
-                if await hand_to_person(context.userdata, context.session, "cannot_help", trigger="ai_flag"):
-                    line = None  # call-state's lines were said; nobody coming: the caller hears the transfer did not happen
             else:
                 record = {**CallMemory().model_dump(), **raw}  # only the optional fields (summary, recall) take defaults
                 if not context.speech_handle.interrupted:

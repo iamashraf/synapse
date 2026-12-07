@@ -555,6 +555,7 @@ class FeedbackBody(BaseModel):
 
 class HandoffBody(BaseModel):
     to: str = Field(max_length=40)
+    reason: Literal["caller_asked", "caller_need", "out_of_scope", "task_done", "other"] | None = None  # why the agent routed: a closed code
 
 
 class JoinedBody(BaseModel):
@@ -1171,7 +1172,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         chain_write = audit_chain.write
         audit_chain.write = lambda e: chain_write(e.model_copy(update={"customer": cref(e.customer)}) if e.customer else e)
 
-    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, staff=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None, evidence=None, rule=None):
+    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, staff=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None, evidence=None, rule=None, route_reason=None):
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": cref(call["customer_id"]), "action": action, "outcome": outcome, "reason": reason}
@@ -1204,6 +1205,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["turn"] = turn
         if evidence:  # the signal event seqs an observer intervention cited
             row["evidence"] = evidence
+        if route_reason:  # a handoff's closed route code (HandoffBody.reason), never model text
+            row["route_reason"] = route_reason
         if admitted_by:  # SYNAPSE_VOICE_AS_STRONG let a voice_verified caller past a strong_verified requirement
             row["admitted_by"] = admitted_by
         if suppressed:  # refusals folded into this row since the last one for the same client and reason
@@ -2979,7 +2982,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             d = decider.decide(request, subject, "call.handoff", Resource("call", call_id, attrs={"to": body.to}),
                                decider.ctx(call_facts(call, studio), hop_limit=hop_limit), call_id=call_id, customer=customer, resource_ref=ref)
             if not d.allow:
-                audit(call, "handoff", "refused", d.reason)  # the target is model input: never in the row
+                audit(call, "handoff", "refused", d.reason, route_reason=body.reason)  # the target is model input: never in the row
                 log.warning("handoff refused: %s (call %s)", d.reason, call_id[:8])  # the reason is a closed set; never the body
                 if d.reason == "hop limit reached":
                     fire.append((call["record"].active, "hop_limit", "hop_limit"))
@@ -2992,12 +2995,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             undo = abandon_undoably(call, "failed")  # a handoff ends a confirmation that is still waiting
             if reason := flow_handoff_refusal(flowstate.step_info(call.get("flow")), body.to):
                 undo()  # a refused handoff leaves the position where it was
-                audit(call, "handoff", "refused", reason)  # the target is model input: never in the row
+                audit(call, "handoff", "refused", reason, route_reason=body.reason)  # the target is model input: never in the row
                 log.warning("handoff refused: %s (call %s)", reason, call_id[:8])
                 raise HTTPException(403, reason)
             call["record"].hops += 1  # counted at the request, so repeated interrupted attempts reach the limit
             call["pending_handoff"], call["pending_at"] = body.to, clock()
-            audit(call, "handoff", "allowed", body.to,
+            audit(call, "handoff", "allowed", body.to, route_reason=body.reason,
                   admitted_by="voice_only" if body.to != FRONT_DOOR and admitted_by_flag(call["record"].tier, "handoff", (agent_view(call, None) or BUILTIN_AGENTS).entry_tier(body.to)) else None)
         return {"allowed": True}
 

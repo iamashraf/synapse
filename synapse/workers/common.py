@@ -626,8 +626,8 @@ class CallStateClient:
             return
         r.raise_for_status()
 
-    async def request_handoff(self, to):  # a refusal comes back as {"refused": reason}
-        r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to}, headers=self._sid())
+    async def request_handoff(self, to, reason=None):  # a refusal comes back as {"refused": reason}; `reason` a closed route code
+        r = await self._http.post(f"/calls/{self.call_id}/handoff", json={"to": to, **({"reason": reason} if reason else {})}, headers=self._sid())
         if r.status_code in (403, 409):
             return {"refused": r.json().get("detail", "refused")}
         r.raise_for_status()

@@ -23,9 +23,9 @@ def engineless(tmp_path):
     asked = []
     plain = h._real_client.request_handoff
 
-    async def spy(to):
+    async def spy(to, reason=None):
         asked.append(to)
-        return await plain(to)
+        return await plain(to, reason)
     h.deps.client.request_handoff = spy
     ctx = SimpleNamespace(userdata=h.deps, session=h.session, speech_handle=SimpleNamespace(interrupted=False))
     return h, ctx, asked

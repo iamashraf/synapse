@@ -203,8 +203,8 @@ def test_a_wrong_sid_in_the_runner_path_is_refused(tmp_path, monkeypatch):
         self.caller_sid = "someone-else"
         return out
 
-    async def spy(self, to):
-        answers.append(await orig_handoff(self, to))
+    async def spy(self, to, reason=None):
+        answers.append(await orig_handoff(self, to, reason))
         return answers[-1]
 
     monkeypatch.setattr(runner.CallStateClient, "caller_joined", joined_then_drift)

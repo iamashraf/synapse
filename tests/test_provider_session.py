@@ -32,7 +32,7 @@ def test_role_not_ok_means_transfer_speaks_the_fixed_line_and_calls_nothing(tmp_
         assert not h.deps.provider_report.ok("voice.lost_card") and h.deps.provider_report.ok("voice.front_door")
         calls = []
         real = h.deps.client.request_handoff
-        h.deps.client.request_handoff = lambda t: calls.append(t) or real(t)
+        h.deps.client.request_handoff = lambda t, reason=None: calls.append(t) or real(t, reason)
         h.run("I lost my card")
     assert lines.TRANSFER_NOT_POSSIBLE in [s.text for s in h.says] and calls == []
     assert not any(i.type == "agent_handoff" and i.new_agent_id == "lost_card" for i in h._items())

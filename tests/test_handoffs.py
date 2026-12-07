@@ -187,8 +187,8 @@ def withdraw_at_join(h):
     verification withdrawn right after the request is allowed: reset it then, before the join reads the tier."""
     real = h._real_client.request_handoff
 
-    async def request(to):
-        got = await real(to)
+    async def request(to, reason=None):
+        got = await real(to, reason)
         if got == {"allowed": True} and to != "front_door":
             await h._real_client.reset_verification()
         return got

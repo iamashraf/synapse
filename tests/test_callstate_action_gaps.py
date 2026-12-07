@@ -118,3 +118,22 @@ def test_forget_runs_only_on_the_callers_recorded_yes_once(tmp_path):
     assert e.c.post(f"/calls/{e.id}/forget/confirm", json={"scope": "everything"}, headers=e.auth).status_code == 200
     assert e.c.post(f"/calls/{e.id}/forget", headers=e.auth).json() == {"done": True}
     assert e.c.post(f"/calls/{e.id}/forget", headers=e.auth).status_code == 403  # spent: one yes, one forget
+
+
+@pytest.mark.parametrize("reason", ["caller_asked", "caller_need", "out_of_scope", "task_done", "other"])
+def test_a_handoff_carries_its_closed_reason_into_call_states_own_row(env, reason):
+    import json
+    app, c, _, tmp = env
+    call = new(c)
+    assert c.post(url(call, "/handoff"), json={"to": "lost_card", "reason": reason}, headers=w(call)).status_code == 200
+    rows = [json.loads(x) for x in (tmp / "audit.jsonl").read_text().splitlines()]
+    [row] = [r for r in rows if r["action"] == "handoff" and r["outcome"] == "allowed"]
+    assert row["route_reason"] == reason
+
+
+def test_a_handoff_reason_outside_the_closed_set_is_422_and_changes_nothing(env):
+    app, c, _, _ = env
+    call = new(c)
+    r = c.post(url(call, "/handoff"), json={"to": "lost_card", "reason": "because the model said so"}, headers=w(call))
+    assert r.status_code == 422 and app.state.calls[call["call_id"]]["pending_handoff"] is None
+    assert c.post(url(call, "/handoff"), json={"to": "lost_card"}, headers=w(call)).status_code == 200  # no reason: as before

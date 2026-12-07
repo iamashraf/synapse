@@ -50,3 +50,40 @@ def test_with_nobody_to_take_it_the_caller_hears_the_transfer_did_not_happen(tmp
     h = thin_record(tmp_path, monkeypatch, nobody)
     assert type(h.session.current_agent).__name__ == "FrontDoor"
     assert lines.TRANSFER_DID_NOT_HAPPEN in h.assistant_texts() and not h.deps.end_reason
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("engine", ["direct", "langgraph"])
+def test_a_handoff_the_record_check_refuses_never_moves_call_state(tmp_path, monkeypatch, engine):
+    """The record is checked before call-state is asked: a refused handoff leaves no pending handoff, no hop and no move in
+    call-state, on both worker flow engines."""
+    monkeypatch.setenv("FLOW_ENGINE", engine)
+    h = harness(tmp_path, responses=[call("I lost my card", "transfer", target="lost_card", reason="caller_need")], verified=True,
+                engine=True)
+    h.rows = []
+    monkeypatch.setattr(base, "audit_rows", lambda call_id, agent, rows: h.rows.extend(rows))
+    client = h.deps.client
+    real, asked = client.get_record, []
+
+    async def thin():
+        return {"tier": (await real())["tier"]}
+    client.get_record = thin
+    real_handoff = client.request_handoff
+
+    async def handoff(*a, **k):
+        asked.append(a)
+        return await real_handoff(*a, **k)
+    client.request_handoff = handoff
+
+    async def escalate(trigger, reason, attachment):
+        return {"mode": "waiting", "directives": [{"seq": 1, "key": "queued"}]}
+    client.escalate = escalate
+    before = h.app.state.calls[h.call_id]
+    hops, pos = before["record"].hops, (before.get("flow") or {}).get("pos")
+    h.run("I lost my card")
+    after = h.app.state.calls[h.call_id]
+    assert asked == [] and h.rows == [("route.caller_need", "error", "route_record_invalid")]
+    assert after["pending_handoff"] is None and after["record"].hops == hops and after["record"].active == "front_door"
+    assert (after.get("flow") or {}).get("pos") == pos

@@ -64,3 +64,6 @@ def test_asr_score_compares_letters_and_digits_only():
     from narration_asr import score
     assert score("The agent presses Ready.", "the agent presses ready") == 1.0
     assert score("The agent presses Ready.", "The agent press is ready.") < 0.97
+    assert score("Agent one goes Ready.", "Agent 1 goes ready.") == 1.0
+    assert score("Ten thousand dollars left their account, and they do not know why.", "$10,000 left their account and they do not know why.") == 1.0
+    assert score("Agent one goes Ready.", "Agent one goes steady.") < 0.95

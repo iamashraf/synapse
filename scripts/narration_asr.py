@@ -12,8 +12,15 @@ def norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]", "", s.lower())
 
 
+# whisper writes numbers as digits ("Agent 1", "$10,000") where the line spells them out: a second score leaves numbers out on both sides
+NUMBERS = re.compile(r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen"
+                     r"|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|dollars?)\b|[0-9$]")
+
+
 def score(text: str, heard: str) -> float:
-    return difflib.SequenceMatcher(None, norm(text), norm(heard)).ratio()
+    def ratio(a: str, b: str) -> float:
+        return difflib.SequenceMatcher(None, norm(a), norm(b)).ratio()
+    return max(ratio(text, heard), ratio(NUMBERS.sub("", text.lower()), NUMBERS.sub("", heard.lower())))
 
 
 if __name__ == "__main__":

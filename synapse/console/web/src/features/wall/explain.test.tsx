@@ -132,6 +132,22 @@ describe('explain panel', () => {
     expect(within(joined).getByText('Allowed')).toBeTruthy();
   });
 
+  it('shows bank tool calls, connector gates and people\'s decisions with a calm badge for done', async () => {
+    const d = (action: string, outcome: string, reason: string | null) => ({ at: '2026-12-01T10:00:15Z', action, outcome, reason, rules: [], step: null, policy_sha256: null });
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], decisions: [d('get_balance', 'allowed', null), d('tool.connector_call', 'refused', 'not in step'),
+      d('staff.escalation_decline', 'ok', 'offer declined'), d('coach', 'allowed', 'coach note stored')] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Balance read')).toBeTruthy();
+    expect(within(dialog).getByText('Connector tool gate')).toBeTruthy();
+    expect(within(dialog).getByText('A person declined the call')).toBeTruthy();
+    expect(within(dialog).getByText('A supervisor coached the AI')).toBeTruthy();
+    expect(within(dialog).getByText('Done').className).toContain('tone-verified');
+  });
+
   it('warns when call-state could not give the checks, and when cost is unavailable', async () => {
     answer(body({ decisions: 'unavailable', cost: null, memory: null }));
     renderWithProviders(<ExplainPanel callId={ID} />);

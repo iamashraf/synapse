@@ -66,3 +66,17 @@ def test_groundings_by_seq_masked_again():
     assert [g["seq"] for g in out] == [2] and out[0]["gate_score"] == 0.82 and out[0]["status"] == "answered"
     src = out[0]["sources"][0]
     assert "4821" not in src["document"] and src["effective_date"] == "2026-01-01" and src["heading_path"] == "Cards > Lost"
+
+
+def test_tool_calls_gates_and_human_decisions_show(tmp_path):
+    shown = [("get_balance", "allowed"), ("list_transactions", "refused"), ("list_cards", "allowed"), ("open_dispute", "allowed"),
+             ("tool.connector_call", "allowed"), ("tool.connector_call", "refused"), ("tool.breaker", "changed"),
+             ("coach", "allowed"), ("intervention", "allowed"), ("field_fix", "allowed"), ("review", "allowed"),
+             ("review_claim", "allowed"), ("review_decide", "allowed"), ("escalation.raise", "ok"), ("escalation.cancel", "ok"),
+             ("staff.escalation_accept", "ok"), ("staff.escalation_decline", "ok"), ("staff.escalation_transfer", "ok"),
+             ("staff.escalation_hand_back", "ok"), ("staff.escalation_end_call", "ok"), ("staff.wrapup", "ok"),
+             ("voice_leg", "allowed"), ("feedback", "allowed")]
+    p = rows(tmp_path, *[row(a, o, "x", rule="P7") for a, o in shown], row("staff.call_read", "ok"))
+    items = read_call_explain(p, "c1")["items"]
+    assert [(i["action"], i["outcome"]) for i in items] == shown
+    assert all(i["rule"] == "P7" for i in items)

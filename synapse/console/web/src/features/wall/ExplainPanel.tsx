@@ -38,7 +38,7 @@ const NotRecorded = () => <p className="sm muted">{m.notRecorded}</p>;
 function badge(d: Decision): { text: string; warn: boolean } | null {
   if (d.action === 'guard_flag') return { text: (d.reason === null ? undefined : m.guard[d.reason]) ?? m.guardOther, warn: true };
   if (d.outcome === null) return null;
-  return { text: m.outcomes[d.outcome] ?? plain(d.outcome), warn: d.outcome !== 'allowed' };
+  return { text: m.outcomes[d.outcome] ?? plain(d.outcome), warn: !['allowed', 'ok', 'changed'].includes(d.outcome) };
 }
 
 function DecisionItem({ d }: { readonly d: Decision }) {

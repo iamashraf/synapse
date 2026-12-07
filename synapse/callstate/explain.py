@@ -8,14 +8,18 @@ from pathlib import Path
 
 from synapse.callstate.actions import _utc_z
 
-# the verification checks, hand-offs, guard and worker refusals and card acts; the console's copy is pinned equal by a test
+# the verification checks, hand-offs, guard and worker refusals, card acts, bank reads, connector gates and people's decisions; the console's copy is pinned equal by a test
 EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "joined", "guard_flag",
                    "tool_refused", "request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card",
-                   "order_card", "take_over", "flow")
+                   "order_card", "take_over", "flow",
+                   "get_balance", "list_transactions", "list_cards", "open_dispute", "tool.connector_call", "tool.breaker",
+                   "coach", "intervention", "field_fix", "review", "review_claim", "review_decide", "escalation.raise",
+                   "escalation.cancel", "staff.escalation_accept", "staff.escalation_decline", "staff.escalation_transfer",
+                   "staff.escalation_hand_back", "staff.escalation_end_call", "staff.wrapup", "voice_leg", "feedback")
 # of the flow rows only holds and the caller-away end: every move writes an `enter` row (the steps section shows moves), and
 # normal races (stale position, not_due) are not refusals the drawer should count
 FLOW_SHOWN = ("hold", "away")
-FIELDS = ("action", "outcome", "reason", "rules", "policy_sha256", "step", "acting_agent", "prompt_version", "prompt_sha256", "flow_version")
+FIELDS = ("action", "outcome", "reason", "rule", "rules", "policy_sha256", "step", "acting_agent", "prompt_version", "prompt_sha256", "flow_version")
 
 
 def read_call_explain(path: Path, call_id: str, limit: int = 200) -> dict:

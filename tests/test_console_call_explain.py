@@ -313,3 +313,12 @@ def test_the_post_call_review_shows_masked(tmp_path):
 def test_a_live_call_has_no_reviewer_due_yet(tmp_path):
     body = observers(tmp_path, [], state="active")
     assert {x["observer"]: x["state"] for x in body["observers"]}["reviewer"] == "idle"
+
+
+def test_bank_tool_calls_and_staff_decisions_pass_through(tmp_path):
+    rows = [{"at": "2026-12-01T10:00:04Z", "action": "get_balance", "outcome": "allowed"},
+            {"at": "2026-12-01T10:00:04Z", "action": "tool.connector_call", "outcome": "refused", "reason": "not in step"},
+            {"at": "2026-12-01T10:00:04Z", "action": "staff.escalation_decline", "outcome": "ok", "reason": "offer declined"}]
+    first = get(env_with(tmp_path, decisions=rows))["turns"][0]
+    assert [(d["action"], d["outcome"]) for d in first["decisions"]] == [("get_balance", "allowed"), ("tool.connector_call", "refused"),
+                                                                       ("staff.escalation_decline", "ok")]

@@ -14,12 +14,12 @@ from synapse.memory.app import create_app as memory_app
 from synapse.policy.calls import action_refusal
 from synapse.specialists import MIN_TIER, SPECIALISTS, tier_ok
 
-STRICT = {a: (True, True) for a in ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card",
+STRICT = {a: (True, True) for a in ("get_balance", "list_transactions", "open_dispute", "request_dispute", "confirm_dispute", "request_order_card", "confirm_order_card",
                                     "order_card", "memory.recall", "card.last4", "handoff", "verify")}
 STRICT["tool.connector_call"] = (True, True)
 STRICT |= {a: (True, False) for a in ("voice.enrol", "forget_me", "forget_voiceprint", "memory.forget")}
 BLOCK = ("list_cards", "request_freeze", "confirm_freeze", "freeze_card")
-ENTRY_AND_BANK = ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card")
+ENTRY_AND_BANK = ("get_balance", "list_transactions", "open_dispute", "request_dispute", "confirm_dispute", "request_order_card", "confirm_order_card", "order_card")
 
 
 @pytest.fixture

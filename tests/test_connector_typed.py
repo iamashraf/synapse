@@ -457,7 +457,7 @@ def test_a_call_to_a_tool_whose_connector_fails_the_checklist_fetches_nothing(tm
 @pytest.mark.parametrize("body", [{"customer": {"tier": "gold", "name": "Bea", "visits": 4111111111111111}},
                                   {"customer": {"tier": "gold", "name": "Bea", "visits": 4111111111111111.0}}])
 def test_a_customer_data_number_field_is_masked_before_the_model(tmp_path, monkeypatch, body):
-    setup(tmp_path, monkeypatch, ("200 OK", json.dumps(body)), data_class="customer_data", min_tier="strong_verified",
+    setup(tmp_path, monkeypatch, ("200 OK", json.dumps(body)), path="/customers/{customer}/{cid}", data_class="customer_data", min_tier="strong_verified",
           result={"tier": {"path": "customer.tier", "type": "string"}, "visits": {"path": "customer.visits", "type": "number"}})
     out = call_and_report(connector_tools.from_env(client=OPEN))
     assert '"tier":"gold"' in out and "[number withheld]" in out and "4111" not in out
@@ -471,6 +471,6 @@ def test_a_public_number_field_still_reaches_the_model(tmp_path, monkeypatch):
 @pytest.mark.parametrize("body", [OK, json.dumps([{"card": 4111111111111111}]), json.dumps({"k": [1, 2]})])
 def test_a_customer_data_tool_with_no_declared_result_refuses_a_json_body(tmp_path, monkeypatch, body):
     """Keys, nested objects and arrays reach the model only through declared, typed fields."""
-    setup(tmp_path, monkeypatch, ("200 OK", body), result={}, data_class="customer_data", min_tier="strong_verified")
+    setup(tmp_path, monkeypatch, ("200 OK", body), result={}, path="/customers/{customer}/{cid}", data_class="customer_data", min_tier="strong_verified")
     out = call_and_report(connector_tools.from_env(client=OPEN))
     assert out == lines.TOOL_UNAVAILABLE and audit_rows(tmp_path)[-1]["reason"] == "tool_bad_shape"

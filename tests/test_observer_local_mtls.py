@@ -16,6 +16,8 @@ from synapse.callstate import __main__ as callstate_main
 from synapse.callstate.app import create_app
 from synapse.console.explain_api import observer_view
 from synapse.control import __main__ as observer_main
+from synapse.providers import registry as provider_registry
+from synapse.providers.capabilities import ProbeRecord
 from tests.tlsutil import NOW, LiveServer, make_pki, raw_ctx
 
 pytestmark = pytest.mark.slow  # live mTLS listeners
@@ -68,6 +70,9 @@ def stack(tmp_path, monkeypatch):
                              '[roles.supervisor]\nprovider = "t2"\n')
         monkeypatch.setenv("SYNAPSE_MODEL_PROFILE", "local")
         monkeypatch.setenv("SYNAPSE_PROVIDERS_FILE", str(providers))
+        # the fake server's probe result: the real one is a file under the repo's results/, absent on a clean checkout
+        monkeypatch.setattr(provider_registry, "read_probe", lambda name, entry, root: ProbeRecord(
+            name, entry.model, "", "", checks={"forced_tool": True}, passed=True))
 
         def call(method, port, path, client, **kw):
             with httpx.Client(verify=raw_ctx(live, client), timeout=10) as c:

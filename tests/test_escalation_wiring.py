@@ -28,7 +28,7 @@ def names(a):
 
 def test_default_agents_keep_exactly_their_old_tool_sets():
     assert names(FrontDoor()) == {"check_verification", "end_call", "forget_me", "transfer", "verify_caller"}
-    assert names(LostCard()) == {"end_call", "list_cards", "request_freeze", "recall_memory", "transfer", "check_balance", "list_transactions", "order_replacement_card"}
+    assert names(LostCard()) == {"end_call", "list_cards", "request_freeze", "recall_memory", "transfer", "check_balance", "list_transactions", "order_replacement_card", "open_dispute"}
 
 
 @pytest.mark.parametrize("name", sorted(specialists.names() | {specialists.FRONT_DOOR}))

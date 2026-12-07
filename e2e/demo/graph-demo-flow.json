@@ -1,42 +1,217 @@
 {
-  "schema": 2,
-  "flow": "demo_graph_flow",
-  "description": "Throwaway flow for the LangGraph demo: typed state, set, when, a confirm pause and a call to general_line. Bound to a phone number only during a take.",
-  "start": "front",
-  "state": {
-    "declines": {"type": "int", "default": 0, "reducer": "add"},
-    "frozen": {"type": "bool", "default": false, "reducer": "latch"}
+ "schema": 2,
+ "flow": "demo_graph_flow",
+ "description": "Throwaway flow for the LangGraph demos: typed state, set, when, a person's review, the caller's confirm and a call to general_line. Bound to a phone number only during a take.",
+ "start": "front",
+ "state": {
+  "declines": {
+   "type": "int",
+   "default": 0,
+   "reducer": "add"
   },
-  "nodes": [
-    {"id": "front", "type": "agent", "agent": "front_door", "entry_line": "GREETING", "tools": ["check_verification", "verify_caller"], "max_turns": 200, "timeout_s": 1800},
-    {"id": "lost_card", "type": "agent", "agent": "lost_card", "tools": ["list_cards", "request_freeze"], "max_turns": 200, "timeout_s": 1800},
-    {"id": "freeze_confirm", "type": "confirm", "action": "request_freeze", "timeout_s": 120,
-     "set": {"no": {"declines": 1}},
-     "when": {"no": [{"key": "declines", "eq": 2, "to": "human"}]}},
-    {"id": "freeze", "type": "action", "action": "freeze_card", "timeout_s": 30,
-     "set": {"ok": {"frozen": true}}},
-    {"id": "to_general", "type": "call", "flow": "general_line"},
-    {"id": "human", "type": "escalate", "queue": "general"},
-    {"id": "bye", "type": "end"}
-  ],
-  "edges": [
-    {"from": "front", "event": "handoff_lost_card", "to": "lost_card", "line": "TRANSFER_LINE"},
-    {"from": "front", "event": "handoff_human", "to": "human"},
-    {"from": "front", "event": "timeout", "to": "bye"},
-    {"from": "front", "event": "max_turns", "to": "bye"},
-    {"from": "lost_card", "event": "confirm_request_freeze", "to": "freeze_confirm", "line": "READBACK"},
-    {"from": "lost_card", "event": "handoff_front_door", "to": "front", "line": "BACK_AT_MENU"},
-    {"from": "lost_card", "event": "handoff_human", "to": "human"},
-    {"from": "lost_card", "event": "timeout", "to": "bye"},
-    {"from": "lost_card", "event": "max_turns", "to": "bye"},
-    {"from": "freeze_confirm", "event": "yes", "to": "freeze"},
-    {"from": "freeze_confirm", "event": "no", "to": "lost_card", "line": "FREEZE_NOT_CONFIRMED"},
-    {"from": "freeze_confirm", "event": "unclear", "to": "lost_card", "line": "FREEZE_NOT_CONFIRMED"},
-    {"from": "freeze_confirm", "event": "failed", "to": "lost_card", "line": "FREEZE_FAILED"},
-    {"from": "freeze_confirm", "event": "timeout", "to": "lost_card", "line": "FREEZE_NOT_CONFIRMED"},
-    {"from": "freeze", "event": "ok", "to": "to_general", "line": "FROZEN_LINE"},
-    {"from": "freeze", "event": "refused", "to": "lost_card", "line": "FREEZE_FAILED"},
-    {"from": "freeze", "event": "error", "to": "lost_card", "line": "FREEZE_UNKNOWN"},
-    {"from": "to_general", "event": "error", "to": "human"}
-  ]
+  "frozen": {
+   "type": "bool",
+   "default": false,
+   "reducer": "latch"
+  }
+ },
+ "nodes": [
+  {
+   "id": "front",
+   "type": "agent",
+   "agent": "front_door",
+   "entry_line": "GREETING",
+   "tools": [
+    "check_verification",
+    "verify_caller"
+   ],
+   "max_turns": 200,
+   "timeout_s": 1800
+  },
+  {
+   "id": "lost_card",
+   "type": "agent",
+   "agent": "lost_card",
+   "tools": [
+    "list_cards",
+    "request_freeze"
+   ],
+   "max_turns": 200,
+   "timeout_s": 1800
+  },
+  {
+   "id": "freeze_review",
+   "type": "review",
+   "action": "request_freeze",
+   "timeout_s": 120
+  },
+  {
+   "id": "freeze_confirm",
+   "type": "confirm",
+   "action": "request_freeze",
+   "timeout_s": 120,
+   "set": {
+    "no": {
+     "declines": 1
+    }
+   },
+   "when": {
+    "no": [
+     {
+      "key": "declines",
+      "eq": 2,
+      "to": "human"
+     }
+    ]
+   }
+  },
+  {
+   "id": "freeze",
+   "type": "action",
+   "action": "freeze_card",
+   "timeout_s": 30,
+   "set": {
+    "ok": {
+     "frozen": true
+    }
+   }
+  },
+  {
+   "id": "to_general",
+   "type": "call",
+   "flow": "general_line"
+  },
+  {
+   "id": "human",
+   "type": "escalate",
+   "queue": "general"
+  },
+  {
+   "id": "bye",
+   "type": "end"
+  }
+ ],
+ "edges": [
+  {
+   "from": "front",
+   "event": "handoff_lost_card",
+   "to": "lost_card",
+   "line": "TRANSFER_LINE"
+  },
+  {
+   "from": "front",
+   "event": "handoff_human",
+   "to": "human"
+  },
+  {
+   "from": "front",
+   "event": "timeout",
+   "to": "bye"
+  },
+  {
+   "from": "front",
+   "event": "max_turns",
+   "to": "bye"
+  },
+  {
+   "from": "lost_card",
+   "event": "confirm_request_freeze",
+   "to": "freeze_review"
+  },
+  {
+   "from": "lost_card",
+   "event": "handoff_front_door",
+   "to": "front",
+   "line": "BACK_AT_MENU"
+  },
+  {
+   "from": "lost_card",
+   "event": "handoff_human",
+   "to": "human"
+  },
+  {
+   "from": "lost_card",
+   "event": "timeout",
+   "to": "bye"
+  },
+  {
+   "from": "lost_card",
+   "event": "max_turns",
+   "to": "bye"
+  },
+  {
+   "from": "freeze_review",
+   "event": "approved",
+   "to": "freeze_confirm"
+  },
+  {
+   "from": "freeze_review",
+   "event": "edited",
+   "to": "freeze_confirm"
+  },
+  {
+   "from": "freeze_review",
+   "event": "rejected",
+   "to": "lost_card",
+   "line": "FREEZE_NOT_CONFIRMED"
+  },
+  {
+   "from": "freeze_review",
+   "event": "timeout",
+   "to": "lost_card",
+   "line": "FREEZE_NOT_CONFIRMED"
+  },
+  {
+   "from": "freeze_confirm",
+   "event": "yes",
+   "to": "freeze"
+  },
+  {
+   "from": "freeze_confirm",
+   "event": "no",
+   "to": "lost_card",
+   "line": "FREEZE_NOT_CONFIRMED"
+  },
+  {
+   "from": "freeze_confirm",
+   "event": "unclear",
+   "to": "lost_card",
+   "line": "FREEZE_NOT_CONFIRMED"
+  },
+  {
+   "from": "freeze_confirm",
+   "event": "failed",
+   "to": "lost_card",
+   "line": "FREEZE_FAILED"
+  },
+  {
+   "from": "freeze_confirm",
+   "event": "timeout",
+   "to": "lost_card",
+   "line": "FREEZE_NOT_CONFIRMED"
+  },
+  {
+   "from": "freeze",
+   "event": "ok",
+   "to": "to_general",
+   "line": "FROZEN_LINE"
+  },
+  {
+   "from": "freeze",
+   "event": "refused",
+   "to": "lost_card",
+   "line": "FREEZE_FAILED"
+  },
+  {
+   "from": "freeze",
+   "event": "error",
+   "to": "lost_card",
+   "line": "FREEZE_UNKNOWN"
+  },
+  {
+   "from": "to_general",
+   "event": "error",
+   "to": "human"
+  }
+ ]
 }

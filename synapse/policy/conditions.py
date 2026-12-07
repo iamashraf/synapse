@@ -97,10 +97,11 @@ def action_allowed(s: Subject, r: Resource, ctx: Context) -> str | None:
     return calls.action_refusal(c.record, r.attrs["name"], _view(c))
 
 
-CARDLESS = {"list_cards", "get_balance", "list_transactions", "open_dispute"}
+DISPUTE = {"request_dispute", "confirm_dispute", "open_dispute"}  # name a transaction ("txn-N"), never a card
+CARDLESS = {"list_cards", "get_balance", "list_transactions"} | DISPUTE
 
 
-OFF = {"open_dispute"}  # registry actions refused for every caller until they have a confirmation of their own
+OFF: set[str] = set()  # registry actions refused for every caller until they have a confirmation of their own
 
 
 @condition("action_available")
@@ -115,6 +116,12 @@ def card_known(s: Subject, r: Resource, ctx: Context) -> str | None:
     return "unknown card" if r.attrs["card_real"] is None else None
 
 
+@condition("txn_known")
+def txn_known(s: Subject, r: Resource, ctx: Context) -> str | None:
+    """A dispute names a transaction this call listed (its own handle map holds only the caller's own)."""
+    return "unknown transaction" if r.attrs["name"] in DISPUTE and r.attrs.get("txn_real") is None else None
+
+
 @condition("card_owned")
 def card_owned(s: Subject, r: Resource, ctx: Context) -> str | None:
     if r.attrs["name"] in CARDLESS:
@@ -123,26 +130,27 @@ def card_owned(s: Subject, r: Resource, ctx: Context) -> str | None:
     return None if owner is not None and owner == _call(ctx).customer_id else "card does not belong to caller"
 
 
-RUN_OF = {"confirm_freeze": "freeze_card", "confirm_order_card": "order_card"}
+RUN_OF = {"confirm_freeze": "freeze_card", "confirm_order_card": "order_card", "confirm_dispute": "open_dispute"}
+NO_PENDING = {"freeze_card": "no pending freeze for this card", "order_card": "no pending order for this card",
+              "open_dispute": "no pending dispute for this transaction"}
 
 
-def _pending_for(pending, card_real, run) -> bool:
-    """The call's one pending record is for this card and this action."""
-    return bool(pending) and pending["card_id"] == card_real and pending.get("action", "freeze_card") == run
+def _pending_for(pending, attrs, run) -> bool:
+    """The call's one pending record is for this card (a dispute: this transaction) and this action."""
+    key, ref = ("txn_id", attrs.get("txn_real")) if run == "open_dispute" else ("card_id", attrs["card_real"])
+    return bool(pending) and pending.get(key) == ref and pending.get("action", "freeze_card") == run
 
 
 @condition("pending_for_card")
 def pending_for_card(s: Subject, r: Resource, ctx: Context) -> str | None:
     run = RUN_OF[r.attrs["name"]]
-    if _pending_for(_call(ctx).pending, r.attrs["card_real"], run):
-        return None
-    return "no pending freeze for this card" if run == "freeze_card" else "no pending order for this card"
+    return None if _pending_for(_call(ctx).pending, r.attrs, run) else NO_PENDING[run]
 
 
 @condition("confirmed_in_window")
 def confirmed_in_window(s: Subject, r: Resource, ctx: Context) -> str | None:
     pending = _call(ctx).pending
-    ok = (_pending_for(pending, r.attrs["card_real"], r.attrs["name"]) and pending["confirmed_at"] is not None
+    ok = (_pending_for(pending, r.attrs, r.attrs["name"]) and pending["confirmed_at"] is not None
           and ctx.now - pending["confirmed_at"] <= ctx.limits["confirm_ttl"])
     return None if ok else "not confirmed"
 

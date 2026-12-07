@@ -579,7 +579,7 @@ def test_the_filled_routes_are_exactly_the_public_internal_and_action_ones():
         "POST /calls/{call_id}/joined": ("call.joined", ("internal",), False),
         **{f"POST /calls/{{call_id}}/action/{n}": (f"bank.{n}", ("internal",), False)
            for n in ("list_cards", "request_freeze", "confirm_freeze", "freeze_card", "get_balance", "list_transactions",
-                     "open_dispute", "request_order_card", "confirm_order_card", "order_card")},
+                     "request_dispute", "confirm_dispute", "open_dispute", "request_order_card", "confirm_order_card", "order_card")},
         **{f"GET /calls/{{call_id}}/{n}": (a, ("internal",), False)
            for n, a in (("flow", "call.flow_read"), ("flow/graph", "call.flow_graph_read"))},
         **{f"POST /calls/{{call_id}}/{n}": (a, ("internal",), False)
@@ -930,7 +930,7 @@ def test_freeze_flow_rows_are_decision_attempt_attempt_attempt_with_outcomes(env
     assert verify_dir(chain.log_dir, chain.keys).ok
 
 
-def test_order_rows_are_attempts_with_outcomes_and_open_dispute_is_one_deny(env):
+def test_order_rows_are_attempts_with_outcomes_and_an_unlisted_dispute_is_one_deny(env):
     c, chain = env
     call = verified_at_specialist(c)
     for n in ("request_order_card", "confirm_order_card", "order_card"):
@@ -942,8 +942,8 @@ def test_order_rows_are_attempts_with_outcomes_and_open_dispute_is_one_deny(env)
         ("bank.request_order_card", "attempt", "P6", "allow"), ("bank.request_order_card", "outcome", "P6", "ok"),
         ("bank.confirm_order_card", "attempt", "P7", "allow"), ("bank.confirm_order_card", "outcome", "P7", "ok"),
         ("bank.order_card", "attempt", "P7a", "allow"), ("bank.order_card", "outcome", "P7a", "ok"),
-        ("bank.order_card", "decision", "P7a", "deny"), ("bank.open_dispute", "decision", "P6", "deny")]
-    assert [r["reason"] for r in rows[-2:]] == ["not confirmed", "not available"]
+        ("bank.order_card", "decision", "P7a", "deny"), ("bank.open_dispute", "decision", "P7a", "deny")]
+    assert [r["reason"] for r in rows[-2:]] == ["not confirmed", "unknown transaction"]
     assert c.app.state.bank.execute("SELECT COUNT(*) FROM card_orders").fetchone()[0] == 1
     assert c.app.state.bank.execute("SELECT COUNT(*) FROM disputes").fetchone()[0] == 0
     assert verify_dir(chain.log_dir, chain.keys).ok
@@ -960,7 +960,7 @@ def test_order_rows_are_attempts_with_outcomes_and_open_dispute_is_one_deny(env)
     ("frozen", "request_freeze", "card-1", "already frozen", "P6"),
     ("verified", "confirm_order_card", "card-1", "no pending order for this card", "P7"),
     ("verified", "order_card", "card-1", "not confirmed", "P7a"),
-    ("verified", "open_dispute", "", "not available", "P6"),
+    ("verified", "open_dispute", "", "unknown transaction", "P7a"),
     ("ordered", "request_order_card", "card-1", "already ordered", "P6"),
     ("closed", "request_order_card", "card-1", "card not eligible", "P6"),
 ])

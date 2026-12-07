@@ -62,7 +62,7 @@ from synapse.guard.profile import RUNTIME as RUNTIME_GUARD
 from synapse.demo_secrets import DEMO_DOBS
 from synapse.voiceprint import EMBEDDING_DIM
 from synapse.policy.model import CallFacts, Resource
-from synapse.policy.conditions import CARDLESS
+from synapse.policy.conditions import CARDLESS, DISPUTE
 from synapse.policy.routes import CALLSTATE_ROUTES, ESCALATION_ROUTES, RouteSpec
 from synapse import interventions
 from synapse.policy import agent_identity
@@ -1567,7 +1567,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             return 409, "fix not allowed"
         if person_holds(call["id"]):
             return 409, "person on call"
-        if field is not None and field not in FIXABLE[p["action"]]:
+        if field is not None and field not in FIXABLE.get(p["action"], ()):
             return 422, "fix not allowed"
         if p.get("review"):
             return 409, "review open"
@@ -3015,7 +3015,9 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             cust = call["customer_id"]
             owner = bank.execute("SELECT customer_id FROM cards WHERE card_id=?", (real,)).fetchone() if real else None
             identity_gate(request, subject, action, call_id, call)
-            res = Resource("call", call_id, attrs={"name": name, "card_real": real, "card_owner": owner[0] if owner else None})
+            txn_real = (call.get("txns") or {}).get(body.txn) if name in DISPUTE else None  # this call's handle, never model text
+            res = Resource("call", call_id, attrs={"name": name, "card_real": real, "card_owner": owner[0] if owner else None,
+                                                   "txn_real": txn_real})
             # one decision, checked under the lock so an end cannot land after it; its attempt row precedes any bank write
             d = decider.decide(request, subject, action, res, decider.ctx(call_facts(call, studio), confirm_ttl=CONFIRM_TTL),
                                call_id=call_id, customer=customer, resource_ref=ref)
@@ -3023,7 +3025,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 # the decision and its row stand. The flow's refusal comes after the shared conditions (state, agent, tier, card)
                 # and before the confirmation conditions (P7/P7a), as it did before the policy library: a step that does
                 # not grant the action is "not in this step", not "no pending freeze" or "not confirmed"
-                if d.reason in ("no pending freeze for this card", "no pending order for this card", "not confirmed") and call.get("flow") is not None \
+                if d.reason in ("no pending freeze for this card", "no pending order for this card", "no pending dispute for this transaction", "not confirmed") and call.get("flow") is not None \
                         and (why := flow_refusal(flowstate.step_info(call["flow"]), name, FLOW_CATALOGUE)):
                     refuse(why)
                 refuse(d.reason)
@@ -3042,7 +3044,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     refuse("call cap reached")
             tool, rid = REVIEW_TOOL.get(name), (call.get("pending") or {}).get("review")
             if tool and name != REVIEWABLE[tool][0] and (rid or review_need(call, tool)) \
-                    and not hitl.usable(hitl.get(bank, rid) if rid else None, real):
+                    and not hitl.usable(hitl.get(bank, rid) if rid else None, txn_real if name in DISPUTE else real):
                 refuse("review pending")  # the yes and the run wait for a person's approval of this very card; never a default
             def shown(last4):  # a keypad factor: below strong_verified (a voice match) the caller sees it masked
                 return last4 if tier_ok(rec.tier, "card.last4") else "****"
@@ -3062,6 +3064,30 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 # the last 4 is a keypad factor: it is given only here, after verification, and never stored (rec holds kind and status)
                 result = {"cards": [{"card": handle_of[r[0]], "kind": r[1], "last4": shown(r[2]), "status": r[3], "ordered": r[0] in ordered}
                                     for r in rows if r[0] in handle_of]}
+            elif name in DISPUTE:  # as an order: one pending record, the yes recorded by worker code, then open_dispute runs once
+                if name != "confirm_dispute" and bank.execute("SELECT 1 FROM disputes WHERE txn_id=?", (txn_real,)).fetchone():
+                    refuse("already disputed")  # one dispute per transaction: a replay or a double submit writes nothing
+                if name == "request_dispute":
+                    flow_move(call, "confirm_open_dispute", refuse)
+                    cents, description, posted = bank.execute("SELECT amount_cents, description, posted FROM transactions WHERE txn_id=?",
+                                                              (txn_real,)).fetchone()
+                    call["pending"] = {"card_id": None, "txn_id": txn_real, "confirmed_at": None, "action": "open_dispute",
+                                       "reason": " ".join(mask_display(body.reason).split())[:200]}  # the caller's words, stored as data
+                    rec.set_pending("dispute a payment")
+                    result = {"txn": body.txn, "amount": f"{cents / 100:,.2f}", "description": description, "posted": posted}
+                    hold_for_review(call, tool, txn_real, result)
+                elif name == "confirm_dispute":
+                    flow_move(call, "yes", refuse)
+                    call["pending"]["confirmed_at"] = time.monotonic()
+                    result = {"confirmed": True}
+                else:  # on a confirmation worker code recorded for this transaction, once (P7a checked it)
+                    p, call["pending"] = call["pending"], None
+                    if rid:
+                        hitl.consume(bank, rid, time.time())
+                    bank.execute("INSERT INTO disputes(txn_id, customer_id, reason) VALUES(?,?,?)", (txn_real, cust, p["reason"]))
+                    rec.finish_pending("dispute a payment", "opened a dispute")
+                    result = {"txn": body.txn, "opened": True}
+                    flow_settle(call, name, "ok")
             else:
                 kind, last4, status = bank.execute("SELECT kind,last4,status FROM cards WHERE card_id=?", (real,)).fetchone()
                 if name == "request_freeze" and status == "frozen":
@@ -3213,7 +3239,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                    flow: bool = False):
         return run_action(call_id, "list_cards", body, authorization, request, x_caller_sid, flow)
 
-    for _name in ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card"):
+    for _name in ("get_balance", "list_transactions", "request_dispute", "confirm_dispute", "open_dispute", "request_order_card", "confirm_order_card", "order_card"):
         def _route(call_id: str, body: ActionBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header(""),
                    flow: bool = False, _name=_name):
             return run_action(call_id, _name, body, authorization, request, x_caller_sid, flow)

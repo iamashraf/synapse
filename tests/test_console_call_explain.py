@@ -389,3 +389,13 @@ def test_a_version_the_gate_or_a_seed_promoted_says_so_with_its_time_and_names_n
     env.cs.explain_map[CALL] = {"items": [{**DECISIONS[0], "acting_agent": agent, "prompt_version": version}], "truncated": False}
     first = get(env)["turns"][0]
     assert (first["prompt"]["released_by"], first["prompt"]["released_how"], first["prompt"]["released_at"]) == (None, how, at)
+
+
+def test_staff_review_decisions_carry_the_code_and_a_masked_note(tmp_path):
+    env = env_with(tmp_path)
+    env.cs.explain_map[CALL]["reviews"] = [
+        {"at": "2026-12-01T10:00:40Z", "tool": "open_dispute", "outcome": "rejected", "reason": "not_eligible",
+         "note": f"card {CARD} flagged", "extra": "dropped"},
+        {"at": "2026-12-01T10:00:41Z", "tool": "open_dispute", "outcome": "rejected", "reason": "made_up"}]
+    got = get(env)["reviews"]
+    assert len(got) == 1 and got[0]["reason"] == "not_eligible" and CARD not in got[0]["note"] and "extra" not in got[0]

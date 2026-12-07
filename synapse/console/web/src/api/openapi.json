@@ -700,6 +700,20 @@
             ],
             "title": "Engine"
           },
+          "graph": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GraphNode"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graph"
+          },
           "memory": {
             "anyOf": [
               {
@@ -733,6 +747,14 @@
                 "type": "null"
               }
             ]
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewFeedback"
+            },
+            "maxItems": 50,
+            "title": "Reviews",
+            "type": "array"
           },
           "turns": {
             "items": {
@@ -1433,6 +1455,18 @@
             ],
             "title": "Card"
           },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "outcome": {
             "enum": [
               "approve",
@@ -1441,6 +1475,22 @@
             ],
             "title": "Outcome",
             "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "checks_needed",
+                  "not_eligible",
+                  "team_will_call"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "version": {
             "minimum": 1.0,
@@ -1477,6 +1527,8 @@
               "order_card",
               "take_over",
               "flow",
+              "request_dispute",
+              "confirm_dispute",
               "get_balance",
               "list_transactions",
               "list_cards",
@@ -2187,6 +2239,307 @@
           "checks"
         ],
         "title": "GateOut",
+        "type": "object"
+      },
+      "GraphDecider": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "staff",
+              "clock",
+              "caller",
+              "escalation",
+              "call-state",
+              "assistant"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "who": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Who"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "GraphDecider",
+        "type": "object"
+      },
+      "GraphNode": {
+        "description": "One node run of the call's flow graph (call-state's call.delta row): ids, codes, numbers and the flow keys only.",
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphDecider"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "delta": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxProperties": 24,
+            "title": "Delta",
+            "type": "object"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
+          },
+          "flow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "node": {
+            "title": "Node",
+            "type": "string"
+          },
+          "partial": {
+            "default": false,
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphPrompt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxProperties": 24,
+            "title": "State",
+            "type": "object"
+          },
+          "status": {
+            "default": "done",
+            "enum": [
+              "done",
+              "waiting",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "thread": {
+            "title": "Thread",
+            "type": "string"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "thread",
+          "node"
+        ],
+        "title": "GraphNode",
+        "type": "object"
+      },
+      "GraphPrompt": {
+        "properties": {
+          "prompt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Id"
+          },
+          "prompt_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Sha256"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "studio_version_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studio Version Sha"
+          },
+          "system_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System Sha256"
+          }
+        },
+        "title": "GraphPrompt",
         "type": "object"
       },
       "GraphRef": {
@@ -3794,6 +4147,74 @@
           "status"
         ],
         "title": "ResolveOut",
+        "type": "object"
+      },
+      "ReviewFeedback": {
+        "description": "A reviewer's decision on a pending action, with the closed reason code and the reviewer's note (masked).",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "outcome": {
+            "enum": [
+              "approved",
+              "edited",
+              "rejected"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "checks_needed",
+                  "not_eligible",
+                  "team_will_call"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "ReviewFeedback",
         "type": "object"
       },
       "ReviewIn": {

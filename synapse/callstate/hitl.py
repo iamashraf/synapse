@@ -248,3 +248,14 @@ def open_fix(conn, call_id: str) -> dict | None:
 def usable(rev: dict | None, card_id: str | None) -> bool:
     """The gate: an approval (or an edit) not yet used, for the card the pending action names."""
     return rev is not None and rev["state"] in ("approved", "edited") and rev["consumed_at"] is None and rev["card_id"] == card_id
+
+
+def feedback(conn, call_id: str) -> list[dict]:
+    """The decided reviews of a call that carry a reviewer's reason or note, oldest first, for Explain."""
+    rows = conn.execute(f"SELECT {', '.join(_COLS)} FROM hitl_reviews WHERE call_id=? AND kind='action' AND state IN "
+                        "('approved','edited','rejected') ORDER BY decided_at", (call_id,)).fetchall()
+    out = []
+    for rev in map(_row, rows):
+        if fb := (rev["args"] or {}).get("feedback"):
+            out.append({"at": rev["decided_at"], "tool": rev["tool"], "outcome": rev["state"], **fb})
+    return out

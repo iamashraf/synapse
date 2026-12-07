@@ -12,7 +12,7 @@ from synapse.callstate.actions import _utc_z
 EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "joined", "guard_flag",
                    "tool_refused", "request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card",
                    "order_card", "take_over", "flow",
-                   "get_balance", "list_transactions", "list_cards", "open_dispute", "tool.connector_call", "tool.breaker",
+                   "request_dispute", "confirm_dispute", "get_balance", "list_transactions", "list_cards", "open_dispute", "tool.connector_call", "tool.breaker",
                    "coach", "intervention", "field_fix", "review", "review_claim", "review_decide", "escalation.raise",
                    "escalation.cancel", "staff.escalation_accept", "staff.escalation_decline", "staff.escalation_transfer",
                    "staff.escalation_hand_back", "staff.escalation_end_call", "staff.wrapup", "voice_leg", "chat_leg", "feedback")

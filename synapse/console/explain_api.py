@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 
 from synapse.prompts.registry import load_registry, promoted_how
 from synapse.versioned import iso_z
+from synapse.interventions import REJECT_REASONS
 from synapse.workers import lines
 
 from . import cost_api, masking
@@ -42,7 +43,7 @@ log = logging.getLogger(__name__)
 EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify", "verify", "voice_verify", "handoff", "joined", "guard_flag",
                    "tool_refused", "request_freeze", "confirm_freeze", "freeze_card", "request_order_card", "confirm_order_card",
                    "order_card", "take_over", "flow",
-                   "get_balance", "list_transactions", "list_cards", "open_dispute", "tool.connector_call", "tool.breaker",
+                   "request_dispute", "confirm_dispute", "get_balance", "list_transactions", "list_cards", "open_dispute", "tool.connector_call", "tool.breaker",
                    "coach", "intervention", "field_fix", "review", "review_claim", "review_decide", "escalation.raise",
                    "escalation.cancel", "staff.escalation_accept", "staff.escalation_decline", "staff.escalation_transfer",
                    "staff.escalation_hand_back", "staff.escalation_end_call", "staff.wrapup", "voice_leg", "chat_leg", "feedback")
@@ -74,6 +75,26 @@ class Decision(BaseModel):
     step: Name = None
     policy_sha256: LenientSha = None
     rule: PolicyRule = None  # the policy rule that allowed or refused this act
+
+
+class ReviewFeedback(BaseModel):
+    """A reviewer's decision on a pending action, with the closed reason code and the reviewer's note (masked)."""
+    at: Stamp = None
+    tool: Name = None
+    outcome: Literal["approved", "edited", "rejected"]
+    reason: Literal[REJECT_REASONS] | None = None
+    note: Masked | None = None
+
+
+def staff_reviews(rows, call_id: str) -> list[dict]:
+    """The review rows that validate; one that does not is dropped (and logged by class), never the whole drawer."""
+    out = []
+    for r in rows[:50] if isinstance(rows, list) else []:
+        try:
+            out.append(ReviewFeedback.model_validate(r, context={"call_id": call_id}).model_dump())
+        except (ValueError, TypeError) as e:
+            log.warning(json.dumps({"event": "staff_review_skipped", "error_type": type(e).__name__}))
+    return out
 
 
 class PromptPin(BaseModel):
@@ -223,6 +244,7 @@ class CallExplain(BaseModel):
     observers: list[ObserverSummary] | None = None
     review: PostCallReview | None = None
     graph: list[GraphNode] | None = None  # the graph engine's node records, oldest first; None on the machine
+    reviews: list[ReviewFeedback] = Field(default_factory=list, max_length=50)  # staff decisions with a reason or note
 
 
 masking.check_models([CallExplain])  # at import: a free-text field nobody marked stops the gateway from starting
@@ -380,7 +402,8 @@ def assemble(call_id: str, src: dict) -> dict:
     return CallExplain.model_validate({"call_id": call_id, "turns": turns, "decisions": state, "worker": worker["state"],
                                        "engine": worker["engine"], "memory": call.get("memory"), "cost": src["cost"],
                                        "observers": observers, "review": review,
-                                       "graph": graph_nodes((found or {}).get("graph"), call_id)},
+                                       "graph": graph_nodes((found or {}).get("graph"), call_id),
+                                       "reviews": staff_reviews((found or {}).get("reviews"), call_id)},
                                       context={"call_id": call_id}).model_dump()
 
 

@@ -40,11 +40,13 @@ async def held_for_review(context, r: dict, card: str, kind: str, last4: str):
     if getattr(deps, "fault", None) is not None:
         return None
     state = out.get("state")
+    if state == "approved" and "card" not in out:  # a review of a dispute names a transaction, not a card: read it back as asked
+        return card, kind, last4
     if state in ("approved", "edited") and out.get("card") and out.get("kind"):
         return out["card"], out["kind"], out.get("last4", last4)
     if state == "superseded":
         return None
-    context.session.say({"rejected": lines.review_rejected(), "cancelled": lines.review_cancelled()}.get(state, lines.review_timeout()))
+    context.session.say({"rejected": lines.review_rejected(out.get("reason")), "cancelled": lines.review_cancelled()}.get(state, lines.review_timeout()))
     return None
 
 
@@ -230,6 +232,93 @@ class LostCard(AccountTools, SynapseAgent):
                               "Do not repeat it.", reply_required=False)
         finally:
             # while the freeze lock is held, so the next request finds the agent step
+            if over is not None:
+                if engine is not None:
+                    await engine.confirm_over(over)
+                else:
+                    await confirm_over_without_engine(client, over)
+
+    @function_tool
+    @timed_tool
+    async def open_dispute(self, context: RunContext[CallDeps], txn: str, reason: str) -> str | ToolResult:
+        """Ask to open a dispute on one of the caller's transactions. The system reads it back to the caller, waits for their yes and opens it itself.
+
+        Args:
+            txn: the transaction handle from list_transactions, for example txn-2
+            reason: why the caller disputes it, in a few of their own words
+        """
+        if not self._claim_turn("action"):
+            raise StopResponse()
+        if ("dispute", txn) in self._asked:
+            raise StopResponse()
+        self._asked.add(("dispute", txn))
+        async with context.userdata.freeze_lock:  # one confirmation at a time per call: call-state holds one pending record
+            if self._dropped:
+                raise StopResponse()
+            return await self._dispute(context, txn, reason)
+
+    async def _dispute(self, context, txn: str, reason: str) -> str | ToolResult:
+        """As _order: call-state records the ask (and holds it for a review when a rule says so), the caller's yes is recorded
+        by code, then call-state opens the dispute once."""
+        client, engine = context.userdata.client, context.userdata.engine
+        fl = {} if engine is None else {"flow": True}
+
+        async def seen(call):
+            r = await call
+            if engine is not None and isinstance(r, dict) and r.get("flow"):
+                await engine.observed(r["flow"])
+            return r
+        try:
+            async with self.checking(context):
+                r = await seen(client.request_dispute(txn, reason, **fl))
+        except Exception as e:
+            await _release_confirm(client, engine)
+            bank_down(context, e)
+        if held_by_person(r):
+            raise StopResponse()
+        if "refused" in r:
+            return self._refusal(r)
+        if await held_for_review(context, r, txn, "", "") is None:
+            raise StopResponse()
+        over: str | None = "failed"  # what call-state is told if the confirmation ends without a dispute (None: it ran)
+        try:
+            try:
+                text = lines.dispute_readback(r["amount"], r["description"], r["posted"])
+                playing = None if engine is None else engine.entered_after(text)
+
+                async def run():
+                    try:
+                        return await seen(client.open_dispute(txn, **fl))
+                    except Exception as e:
+                        log.warning("call %s: dispute request failed: %s", context.userdata.call_id, type(e).__name__)
+                        return {"late": None}
+                outcome = await ConfirmedAction(text, lambda: seen(client.confirm_dispute(txn, **fl)), run,
+                                                decide=lambda t: answer(t, "", ""), ask_again=lines.action_ask_again(),
+                                                on_playing=playing)
+            except Exception as e:
+                log.warning("call %s: dispute confirmation failed: %s", context.userdata.call_id, type(e).__name__)
+                context.session.say(lines.action_failed())
+                raise StopResponse()
+            if outcome.result is None:
+                self._dropped = not outcome.decided
+                over = "no" if outcome.decided else "unclear"
+                if getattr(context.userdata, "mode", "active") == "passive":
+                    raise StopResponse()
+                context.session.say(lines.action_not_confirmed())
+                raise StopResponse()
+            if held_by_person(outcome.result):
+                raise StopResponse()
+            if outcome.result.get("late", "ran") is None:
+                context.session.say(lines.dispute_unknown())
+                raise StopResponse()
+            if "refused" in outcome.result:
+                context.session.say(lines.action_failed())
+                raise StopResponse()
+            over = None
+            context.session.say(lines.dispute_done())
+            return ToolResult("The dispute was opened and the system has already told the caller. Do not repeat it.",
+                              reply_required=False)
+        finally:
             if over is not None:
                 if engine is not None:
                     await engine.confirm_over(over)

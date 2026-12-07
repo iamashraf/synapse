@@ -27,15 +27,13 @@ def test_reads_refused_unverified(env):
     assert post(c, call, "get_balance").status_code == 403 and post(c, call, "list_transactions").status_code == 403
 
 
-def test_open_dispute_is_refused_for_every_caller(env):
+def test_open_dispute_with_no_ask_and_no_listed_transaction_writes_nothing(env):
     c, _, _ = env
     call = ready(c)
-    assert post(c, call, "open_dispute", txn="txn-2", reason="x").json()["detail"] == "not available"  # no list first
-    post(c, call, "list_transactions")
     for _ in range(5):
-        r = post(c, call, "open_dispute", txn="txn-2", reason="not mine")
-        assert r.status_code == 403 and r.json()["detail"] == "not available"
-    assert c.app.state.bank.execute("SELECT COUNT(*) FROM disputes").fetchone()[0] == 0
+        r = post(c, call, "open_dispute", txn="txn-2", reason="not mine")  # no list first: no handle, no ask, no yes
+        assert r.status_code == 403 and r.json()["detail"] == "unknown transaction"
+    assert c.app.state.bank.execute("SELECT COUNT(*) FROM disputes").fetchone()[0] == 0  # the full path: test_callstate_dispute
 
 
 def orders(c):

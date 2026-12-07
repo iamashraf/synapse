@@ -199,6 +199,11 @@ def set_public_connector_tools(names) -> None:
     _public_connectors = frozenset(names)  # replaced whole: the export thread reads either the old set or the new one
 
 
+def public_tool(name: str) -> bool:
+    """May this tool's result be shown (Langfuse, the console's Explain)? Only a data_class public tool's."""
+    return name in _public_tools()
+
+
 def _public_tools() -> frozenset[str]:
     """The built-in tools whose spec says public, and the public connector tools offered in this process.
     Imported on first use: call-state imports this module early, and the specs pull in the studio catalogue."""

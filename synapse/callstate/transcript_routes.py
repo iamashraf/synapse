@@ -3,11 +3,11 @@ import threading
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Path, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synapse.versioned import iso_z
 from synapse.callmemory import RECALL_ITEM_MAX, RECALL_ITEMS, SUMMARY_MAX
-from synapse.guard import cue_state, mask_partial, screen
+from synapse.guard import cue_state, mask_display, mask_partial, screen
 from synapse.specialists import tier_ok
 
 from .ctx import Ctx
@@ -57,6 +57,10 @@ class ToolRun(BaseModel):
     name: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     s: Seconds
     attempts: int | None = Field(None, ge=0, le=20, strict=True)
+    # names, flags and this call's handles only; anything else arrives as "withheld" (workers/common.py shown_args)
+    args: dict[Annotated[str, Field(pattern=r"^[a-z_]{1,32}$")], bool | Annotated[str, Field(pattern=r"^(?:(?:card|txn)-[0-9]{1,2}|withheld)$")]] | None = Field(None, max_length=8)
+    result: Annotated[str, Field(max_length=200), AfterValidator(mask_display)] | None = None  # a public tool's, masked again
+    outcome: str | None = Field(None, pattern=r"^[a-z_]{1,32}$")
 
 
 class Timings(BaseModel):

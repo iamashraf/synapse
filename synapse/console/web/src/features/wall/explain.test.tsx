@@ -215,6 +215,19 @@ describe('explain panel', () => {
     expect(screen.queryByTestId('explain-graph')).toBeNull();
   });
 
+  it('shows a tool run\'s arguments, outcome and result as the server hid them', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], timing: { ...timing, tools: [
+      { name: 'request_freeze', s: 0.3, args: { card: 'card-2', confirmed: true, note: 'withheld' }, result: 'withheld' },
+      { name: 'lookup_crm', s: 1.1, attempts: 1, outcome: 'ok' },
+    ] } }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    fireEvent.click(within(row('3')).getByRole('button'));
+    expect(within(await screen.findByRole('dialog')).getByTestId('explain-tool-runs').textContent)
+      .toBe('request_freeze 0.30 s (card=card-2, confirmed=true, note=withheld) result: withheld; lookup_crm 1.10 s, 1 attempt outcome ok');
+  });
+
   it('warns when call-state could not give the checks, and when cost is unavailable', async () => {
     answer(body({ decisions: 'unavailable', cost: null, memory: null }));
     renderWithProviders(<ExplainPanel callId={ID} />);

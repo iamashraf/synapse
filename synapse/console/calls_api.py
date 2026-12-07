@@ -49,6 +49,8 @@ LIVE_FRAMES = ("call.transcript", "call.transcript_cut", "call.transcript_partia
 LIVE_RECHECK = 10.0
 SEEN_MAX = 10_000
 Seq = Annotated[int, Field(strict=True, ge=0, le=SEQ_MAX)]
+ArgName = safe(r"[a-z_]{1,32}")
+ArgValue = safe(r"(?:card|txn)-[0-9]{1,2}|withheld")
 MemoryKind = safe(r"[a-z_]{1,20}")
 ModelId = safe(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}", lenient=True)  # a configured model id, never caller text
 LenientSeq = Annotated[int | None, BeforeValidator(lambda v: v if type(v) is int and 0 <= v <= SEQ_MAX else None)]
@@ -183,6 +185,9 @@ class ToolRun(BaseModel):
     name: Name
     s: Seconds
     attempts: int | None = Field(None, ge=0, le=20)
+    args: dict[ArgName, bool | ArgValue] | None = Field(None, max_length=8)  # names, flags and the call's handles; else "withheld"
+    result: Masked | None = None  # a public tool's result, masked again; "withheld" for every other tool
+    outcome: Name = None
 
 
 class TurnTiming(BaseModel):

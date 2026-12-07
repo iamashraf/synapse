@@ -171,7 +171,8 @@ class ConnectorRuntime:
             emit_span("tool.call", {"synapse.tool.name": name, "synapse.tool.kind": "connector", **span,
                                     "synapse.tool.latency_s": seconds}, call_id)
             if (ev := getattr(getattr(context, "userdata", None), "evidence", None)) is not None:  # the turn's Explain timing
-                ev.tool(name, seconds, span.get("synapse.tool.attempts"))
+                ev.tool(name, seconds, span.get("synapse.tool.attempts"), args=args if isinstance(args, dict) else None,
+                        outcome=span.get("synapse.tool.outcome"))
 
     async def _run(self, name: str, call_id: str, conn: Connector, args, context: RunContext | None, span: dict) -> str:
         spec = connector_spec(name, conn)

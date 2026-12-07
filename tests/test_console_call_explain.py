@@ -23,7 +23,8 @@ DECISIONS = [
 ]
 TIMING = {"seq": 3, "at": "2026-12-01T10:00:20Z", "end_of_turn_s": 0.6, "first_audio_s": 1.2, "stt_s": [0.3], "llm_ttft_s": [0.8],
           "tts_ttfb_s": [0.1], "input_tokens": 40, "cache_read_tokens": 1900, "cache_creation_tokens": None, "cost_usd": 0.0042,
-          "output_tokens": 120, "model": "claude-sonnet-4-5", "memory_reads": {"fact": 2}, "tools": [{"name": "lookup_crm", "s": 1.5, "attempts": 2}]}
+          "output_tokens": 120, "model": "claude-sonnet-4-5", "memory_reads": {"fact": 2}, "tools": [{"name": "lookup_crm", "s": 1.5, "attempts": 2, "args": {"cid": "withheld"}, "result": None,
+                                                  "outcome": "ok"}]}
 GROUNDING = {"seq": 3, "status": "answered", "gate_score": 0.82,
              "sources": [{"passage_id": "p-1", "document": "Card fees", "heading_path": "Cards > Lost", "effective_date": "2026-01-01"}]}
 

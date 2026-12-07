@@ -103,7 +103,10 @@ def from_transcript(lines: list[dict]) -> list[dict]:
             parts.append(f"model {t['model']}")
         if t.get("input_tokens") is not None:
             parts.append(f"{t['input_tokens']} in, {t.get('output_tokens', '?')} out")
-        parts += [f"tool {r['name']} {r['s']}s" + (f" x{r['attempts']}" if r.get("attempts") else "") for r in t.get("tools") or []]
+        parts += [f"tool {r['name']} {r['s']}s" + (f" x{r['attempts']}" if r.get("attempts") else "")
+                  + (f" ({', '.join(f'{k}={v}' for k, v in r['args'].items())})" if r.get("args") else "")
+                  + (f" {r['outcome']}" if r.get("outcome") else "") + (f" result {r['result'][:60]}" if r.get("result") else "")
+                  for r in t.get("tools") or []]
         if t.get("memory_reads"):
             parts.append("memory " + ", ".join(f"{n} {k}" for k, n in t["memory_reads"].items()))
         out.append(_entry(l.get("at"), "turn", f"line.{l.get('who')}", detail=f"seq {l.get('seq')} " + "; ".join(parts),

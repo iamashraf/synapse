@@ -176,10 +176,15 @@ class TurnEvidence:
         else:
             self.more += 1
 
-    def tool(self, name: str, seconds: float, attempts: int | None = None) -> None:
+    def tool(self, name: str, seconds: float, attempts: int | None = None, args: dict | None = None, result=None,
+             outcome: str | None = None) -> None:
+        """One tool run. Its arguments and result pass the customer-data hiding here (shown_args, shown_result)."""
         self._add(self.tools.setdefault(name, []), seconds)
         if len(self.tool_runs) < self.MAX:
-            self.tool_runs.append({"name": name, "s": round(float(seconds), 3), **({"attempts": attempts} if attempts is not None else {})})
+            self.tool_runs.append({"name": name, "s": round(float(seconds), 3), **({"attempts": attempts} if attempts is not None else {}),
+                                   **({"args": shown_args(args)} if args else {}),
+                                   **({"result": shown_result(name, result)} if result is not None else {}),
+                                   **({"outcome": outcome} if outcome else {})})
 
     def call(self, route: str, seconds: float) -> None:
         self._add(self.calls.setdefault(route if _SERVICE_ROUTE.fullmatch(route) else "other", []), seconds)
@@ -220,13 +225,35 @@ COST_MAX_USD = 1000.0  # call-state's bound on one turn's cost
 TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens", "output_tokens")
 NEWER_TIMING_KEYS = ("cost_usd", "tools", "output_tokens", "model", "memory_reads")  # what an older call-state refuses: the line is sent again without them
 _TOOL_NAME = re.compile(r"[a-z][a-z0-9_-]{0,63}")
+HANDLE = re.compile(r"(?:card|txn)-[0-9]{1,2}")  # this call's own handles: never a bank id or a card number
+_ARG_KEY = re.compile(r"[a-z_]{1,32}")
+_CODE = re.compile(r"[a-z_]{1,32}")
+RESULT_MAX = 200
+WITHHELD = "withheld"
+
+
+def shown_args(args: dict) -> dict:
+    """A tool call's arguments as Explain may show them: the names, and a value only when it is a flag or this call's own
+    handle. Anything else the model typed (a reason, a query, a name) is withheld: it can be the caller's words."""
+    return {k: v if type(v) is bool or isinstance(v, str) and HANDLE.fullmatch(v) else WITHHELD
+            for k, v in list(args.items())[:8] if isinstance(k, str) and _ARG_KEY.fullmatch(k)}
+
+
+def shown_result(name: str, result) -> str:
+    """A public tool's result, masked and cut (as Langfuse gets it); every other tool's result is withheld."""
+    from synapse.tracing import public_tool
+    return mask_display(result if isinstance(result, str) else json.dumps(result, default=str))[:RESULT_MAX] if public_tool(name) else WITHHELD
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}")  # call-state's shape for the turn's model id
 ATTEMPTS_MAX = 20  # call-state's bound on one tool run's attempts
 
 
 def _tool_run(r) -> bool:
     return isinstance(r, dict) and isinstance(r.get("name"), str) and bool(_TOOL_NAME.fullmatch(r["name"])) and _seconds(r.get("s")) \
-        and ("attempts" not in r or (type(r["attempts"]) is int and 0 <= r["attempts"] <= ATTEMPTS_MAX))
+        and ("attempts" not in r or (type(r["attempts"]) is int and 0 <= r["attempts"] <= ATTEMPTS_MAX)) \
+        and ("args" not in r or isinstance(r["args"], dict) and len(r["args"]) <= 8 and all(
+            _ARG_KEY.fullmatch(k) and (type(v) is bool or v == WITHHELD or isinstance(v, str) and HANDLE.fullmatch(v)) for k, v in r["args"].items())) \
+        and ("result" not in r or isinstance(r["result"], str) and len(r["result"]) <= RESULT_MAX) \
+        and ("outcome" not in r or isinstance(r["outcome"], str) and bool(_CODE.fullmatch(r["outcome"])))
 
 
 def _seconds(v) -> bool:

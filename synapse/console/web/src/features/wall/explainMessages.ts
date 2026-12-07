@@ -143,6 +143,9 @@ export const explainMessages = {
       `${String(input)} in${cached > 0 ? ` (+${String(cached)} cached)` : ''}, ${output === null ? 'output not recorded' : `${String(output)} out`}`,
     toolRun: (name: string, s: string, attempts: number | null | undefined) =>
       attempts == null ? `${name} ${s} s` : `${name} ${s} s, ${String(attempts)} ${attempts === 1 ? 'attempt' : 'attempts'}`,
+    toolArgs: (args: Readonly<Record<string, string | boolean>>) => Object.entries(args).map(([k, v]) => `${k}=${String(v)}`).join(', '),
+    toolOutcome: (outcome: string) => `outcome ${outcome}`,
+    toolResult: (result: string) => `result: ${result}`,
     seconds: (values: string) => `${values} s`,
   },
   memory: (facts: number, open: number) => `Memory gave ${count(facts, 'fact', 'facts')} and ${count(open, 'open item', 'open items')}.`,

@@ -203,13 +203,14 @@ def timed_tool(fn):
     ends. The signature is kept, as the library reads it. Timing never changes what a tool returns."""
     @functools.wraps(fn)
     async def run(self, *args, **kw):
-        started = time.perf_counter()
+        started, out = time.perf_counter(), None
         try:
-            return await fn(self, *args, **kw)
+            out = await fn(self, *args, **kw)
+            return out
         finally:
             try:
                 deps = args[0].userdata if args and hasattr(args[0], "userdata") else self.session.userdata
-                deps.evidence.tool(fn.__name__, time.perf_counter() - started)
+                deps.evidence.tool(fn.__name__, time.perf_counter() - started, args=kw, result=out)
             except Exception as e:
                 log.debug("tool %s: evidence not recorded: %s", fn.__name__, type(e).__name__)
     return run

@@ -52,7 +52,7 @@ def test_call_state_serves_the_tool_runs_on_the_turn_and_the_console_keeps_them(
     runs = [{"name": "lookup_crm", "s": 1.5, "attempts": 2}]
     got = turns([{"seq": 3, "at": "2026-12-01T10:00:20Z", "who": "agent", "timings": {"stt_s": [], "tools": runs}}])
     assert got[0]["tools"] == runs
-    assert TurnTiming.model_validate(got[0]).model_dump()["tools"] == runs
+    assert TurnTiming.model_validate(got[0]).model_dump()["tools"] == [{**runs[0], "args": None, "result": None, "outcome": None}]
 
 
 def test_a_connector_tool_run_lands_in_the_turns_evidence(tmp_path, monkeypatch):
@@ -134,3 +134,43 @@ def test_the_hang_up_memory_writes_are_audited_for_the_call(monkeypatch):
     assert [r[1:] for r in rows] == [("memory.save", "success", "memory_transcript"), ("memory.save", "success", "memory_summary"),
                                      ("memory.save", "success", "memory_transcript"), ("memory.save", "error", "memory_summary")]
     assert {r[0] for r in rows} == {"c" * 32}
+
+
+# ---------- tool arguments and results, under today's customer-data hiding
+
+def test_a_tool_run_shows_handles_and_flags_withholds_every_other_argument_and_customer_data_results():
+    from synapse.callstate.transcript_routes import Timings
+    from synapse.workers.common import TurnEvidence, turn_timings
+    ev = TurnEvidence()
+    ev.tool("request_freeze", 0.3, args={"card": "card-2", "confirmed": True, "note": "John Smith 4111"}, result='{"last4": "1111"}')
+    ev.tool("search_knowledge", 0.4, args={"query": "fees for John"}, result="Lost card fees: none for a first replacement.")
+    ev.tool("lookup_crm", 1.1, attempts=1, outcome="ok")
+    runs = turn_timings(ev.take(None))["tools"]
+    assert runs[0]["args"] == {"card": "card-2", "confirmed": True, "note": "withheld"} and runs[0]["result"] == "withheld"
+    assert runs[1]["args"] == {"query": "withheld"} and runs[1]["result"].startswith("Lost card fees")  # public: the knowledge text
+    assert runs[2]["outcome"] == "ok" and "result" not in runs[2]
+    assert "John" not in json.dumps(runs) and "4111" not in json.dumps(runs)
+    Timings.model_validate({"tools": runs})
+
+
+def test_timed_tool_records_the_arguments_and_result():
+    import asyncio
+    from types import SimpleNamespace
+    from synapse.workers.base import timed_tool
+    from synapse.workers.common import TurnEvidence
+    ev = TurnEvidence()
+
+    class A:
+        @timed_tool
+        async def list_cards(self, context, card="card-1"):
+            return "cards"
+    asyncio.run(A().list_cards(SimpleNamespace(userdata=SimpleNamespace(evidence=ev)), card="card-1"))
+    assert ev.tool_runs[0]["args"] == {"card": "card-1"} and ev.tool_runs[0]["result"] == "withheld"
+
+
+def test_the_console_masks_a_public_result_again_and_keeps_closed_arguments():
+    from synapse.console.calls_api import TurnTiming
+    t = TurnTiming.model_validate({"seq": 1, "stt_s": [], "llm_ttft_s": [], "tts_ttfb_s": [],
+                                   "tools": [{"name": "search_knowledge", "s": 0.4, "args": {"query": "withheld"}, "result": "call 4111111111111111"}]})
+    run = t.model_dump()["tools"][0]
+    assert run["args"] == {"query": "withheld"} and "4111111111111111" not in run["result"]

@@ -229,7 +229,12 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
               <><dt>{m.timings.memory}</dt><dd className="mono" data-testid="explain-memory-reads">{m.timings.memoryReads(timing.memoryReads)}</dd></>
             )}
             {timing.tools !== undefined && timing.tools.length > 0 && (
-              <><dt>{m.timings.tools}</dt><dd className="mono" data-testid="explain-tool-runs">{timing.tools.map((r) => m.timings.toolRun(r.name, r.s.toFixed(2), r.attempts)).join('; ')}</dd></>
+              <><dt>{m.timings.tools}</dt><dd className="mono" data-testid="explain-tool-runs">{timing.tools.map((r) => [
+                m.timings.toolRun(r.name, r.s.toFixed(2), r.attempts),
+                r.args == null || Object.keys(r.args).length === 0 ? null : `(${m.timings.toolArgs(r.args)})`,
+                r.outcome == null ? null : m.timings.toolOutcome(r.outcome),
+                r.result == null ? null : m.timings.toolResult(r.result),
+              ].filter((x) => x !== null).join(' ')).join('; ')}</dd></>
             )}
           </dl>
         )}

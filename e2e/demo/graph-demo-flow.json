@@ -1,7 +1,7 @@
 {
  "schema": 2,
  "flow": "demo_graph_flow",
- "description": "Throwaway flow for the LangGraph demos: typed state, set, when, a person's review, the caller's confirm and a call to general_line. Bound to a phone number only during a take.",
+ "description": "Throwaway flow for the LangGraph demos: typed state, set, when, a replacement order a person must approve, an immediate freeze, then a call to general_line. Bound to a phone number only during a take.",
  "start": "front",
  "state": {
   "declines": {
@@ -34,16 +34,11 @@
    "agent": "lost_card",
    "tools": [
     "list_cards",
-    "request_freeze"
+    "request_freeze",
+    "order_replacement_card"
    ],
    "max_turns": 200,
    "timeout_s": 1800
-  },
-  {
-   "id": "freeze_review",
-   "type": "review",
-   "action": "request_freeze",
-   "timeout_s": 120
   },
   {
    "id": "freeze_confirm",
@@ -75,6 +70,18 @@
      "frozen": true
     }
    }
+  },
+  {
+   "id": "order_review",
+   "type": "review",
+   "action": "order_replacement_card",
+   "timeout_s": 120
+  },
+  {
+   "id": "order_confirm",
+   "type": "confirm",
+   "action": "order_replacement_card",
+   "timeout_s": 120
   },
   {
    "id": "to_general",
@@ -116,7 +123,13 @@
   {
    "from": "lost_card",
    "event": "confirm_request_freeze",
-   "to": "freeze_review"
+   "to": "freeze_confirm",
+   "line": "READBACK"
+  },
+  {
+   "from": "lost_card",
+   "event": "confirm_order_replacement_card",
+   "to": "order_review"
   },
   {
    "from": "lost_card",
@@ -138,28 +151,6 @@
    "from": "lost_card",
    "event": "max_turns",
    "to": "bye"
-  },
-  {
-   "from": "freeze_review",
-   "event": "approved",
-   "to": "freeze_confirm"
-  },
-  {
-   "from": "freeze_review",
-   "event": "edited",
-   "to": "freeze_confirm"
-  },
-  {
-   "from": "freeze_review",
-   "event": "rejected",
-   "to": "lost_card",
-   "line": "FREEZE_NOT_CONFIRMED"
-  },
-  {
-   "from": "freeze_review",
-   "event": "timeout",
-   "to": "lost_card",
-   "line": "FREEZE_NOT_CONFIRMED"
   },
   {
    "from": "freeze_confirm",
@@ -207,6 +198,51 @@
    "event": "error",
    "to": "lost_card",
    "line": "FREEZE_UNKNOWN"
+  },
+  {
+   "from": "order_review",
+   "event": "approved",
+   "to": "order_confirm"
+  },
+  {
+   "from": "order_review",
+   "event": "edited",
+   "to": "order_confirm"
+  },
+  {
+   "from": "order_review",
+   "event": "rejected",
+   "to": "lost_card"
+  },
+  {
+   "from": "order_review",
+   "event": "timeout",
+   "to": "lost_card"
+  },
+  {
+   "from": "order_confirm",
+   "event": "yes",
+   "to": "lost_card"
+  },
+  {
+   "from": "order_confirm",
+   "event": "no",
+   "to": "lost_card"
+  },
+  {
+   "from": "order_confirm",
+   "event": "unclear",
+   "to": "lost_card"
+  },
+  {
+   "from": "order_confirm",
+   "event": "failed",
+   "to": "lost_card"
+  },
+  {
+   "from": "order_confirm",
+   "event": "timeout",
+   "to": "lost_card"
   },
   {
    "from": "to_general",

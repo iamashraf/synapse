@@ -26,7 +26,7 @@ def test_demo_flow_walk_covers_every_edge():
 def test_demo_flow_compiles_and_draws_routes_and_handoff():
     result = compile_check(DOC)
     assert result.errors == []
-    assert all(s in result.picture for s in ("declines=2", "to_general", "freeze_review"))
+    assert all(s in result.picture for s in ("declines=2", "to_general", "order_review", "order_confirm"))
 
 
 def test_demo_flow_round_trips_through_the_graph_view():

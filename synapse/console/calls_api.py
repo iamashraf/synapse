@@ -49,6 +49,7 @@ LIVE_FRAMES = ("call.transcript", "call.transcript_cut", "call.transcript_partia
 LIVE_RECHECK = 10.0
 SEEN_MAX = 10_000
 Seq = Annotated[int, Field(strict=True, ge=0, le=SEQ_MAX)]
+ModelId = safe(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}", lenient=True)  # a configured model id, never caller text
 LenientSeq = Annotated[int | None, BeforeValidator(lambda v: v if type(v) is int and 0 <= v <= SEQ_MAX else None)]
 LenientBool = Annotated[bool | None, BeforeValidator(lambda v: v if type(v) is bool else None)]
 Can = safe(r"[a-z]+\.[a-z]+")
@@ -195,6 +196,8 @@ class TurnTiming(BaseModel):
     input_tokens: Tokens | None = None
     cache_read_tokens: Tokens | None = None
     cache_creation_tokens: Tokens | None = None
+    output_tokens: Tokens | None = None
+    model: ModelId = None  # the voice model of the turn
     cost_usd: float | None = Field(None, ge=0, le=1000)
     tools: list[ToolRun] = Field(default_factory=list, max_length=8)  # each tool run of the turn: seconds and attempts
 

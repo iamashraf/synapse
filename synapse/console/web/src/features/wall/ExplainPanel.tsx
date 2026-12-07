@@ -217,6 +217,10 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
             {([[m.timings.endOfTurn, timing.endOfTurnS === null ? [] : [timing.endOfTurnS]], [m.timings.firstAudio, timing.firstAudioS === null ? [] : [timing.firstAudioS]], [m.timings.stt, timing.sttS], [m.timings.llm, timing.llmTtftS], [m.timings.tts, timing.ttsTtfbS]] as const).map(([label, values]) => (
               <Fragment key={label}><dt>{label}</dt><dd className="mono">{values.length === 0 ? '-' : m.timings.seconds(secs(values))}</dd></Fragment>
             ))}
+            {timing.model != null && <><dt>{m.timings.model}</dt><dd className="mono" data-testid="explain-model">{timing.model}</dd></>}
+            {timing.inputTokens != null && (
+              <><dt>{m.timings.tokens}</dt><dd className="mono" data-testid="explain-tokens">{m.timings.tokenCounts(timing.inputTokens, (timing.cacheReadTokens ?? 0) + (timing.cacheCreationTokens ?? 0), timing.outputTokens ?? null)}</dd></>
+            )}
             <dt>{m.timings.cost}</dt><dd className="mono">{timing.costUsd === undefined ? '-' : usd(timing.costUsd)}</dd>
             {timing.tools !== undefined && timing.tools.length > 0 && (
               <><dt>{m.timings.tools}</dt><dd className="mono" data-testid="explain-tool-runs">{timing.tools.map((r) => m.timings.toolRun(r.name, r.s.toFixed(2), r.attempts)).join('; ')}</dd></>

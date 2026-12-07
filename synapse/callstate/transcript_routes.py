@@ -71,6 +71,8 @@ class Timings(BaseModel):
     input_tokens: Tokens | None = None
     cache_read_tokens: Tokens | None = None
     cache_creation_tokens: Tokens | None = None
+    output_tokens: Tokens | None = None  # the turn's model output
+    model: str | None = Field(None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}$")  # the voice model id (config, never text)
     cost_usd: Annotated[float, Field(ge=0, le=1000)] | None = None  # the voice model's cost of the turn (absent: unpriced)
     tools: list[ToolRun] = Field(default_factory=list, max_length=8)
 

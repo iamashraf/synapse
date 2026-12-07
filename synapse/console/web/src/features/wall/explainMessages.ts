@@ -121,6 +121,10 @@ export const explainMessages = {
     tts: 'Voice first audio',
     cost: 'Voice model cost',
     tools: 'Tool runs',
+    model: 'Model',
+    tokens: 'Tokens',
+    tokenCounts: (input: number, cached: number, output: number | null) =>
+      `${String(input)} in${cached > 0 ? ` (+${String(cached)} cached)` : ''}, ${output === null ? 'output not recorded' : `${String(output)} out`}`,
     toolRun: (name: string, s: string, attempts: number | null | undefined) =>
       attempts == null ? `${name} ${s} s` : `${name} ${s} s, ${String(attempts)} ${attempts === 1 ? 'attempt' : 'attempts'}`,
     seconds: (values: string) => `${values} s`,

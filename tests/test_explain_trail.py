@@ -66,3 +66,29 @@ def test_a_connector_tool_run_lands_in_the_turns_evidence(tmp_path, monkeypatch)
     rt = connector_tools.from_env(client=None)
     asyncio.run(rt.call("not_registered", "c" * 32, {}, SimpleNamespace(userdata=SimpleNamespace(evidence=ev))))
     assert [r["name"] for r in ev.tool_runs] == ["not_registered"] and ev.tool_runs[0]["s"] >= 0
+
+
+# ---------- per-turn model and tokens: input and output, worker to the console
+
+def test_a_turn_carries_its_model_and_output_tokens():
+    from types import SimpleNamespace
+    from synapse.callstate.transcript_routes import Timings
+    from synapse.workers.common import TurnEvidence, turn_timings
+    ev = TurnEvidence()
+    ev.model = "claude-sonnet-4-5"
+    ev._metric(SimpleNamespace(type="llm_metrics", ttft=0.5, cancelled=False, prompt_tokens=1000, prompt_cached_tokens=200,
+                               cache_creation_tokens=0, completion_tokens=120))
+    out = turn_timings(ev.take(None))
+    assert out["input_tokens"] == 800 and out["output_tokens"] == 120 and out["model"] == "claude-sonnet-4-5"
+    Timings.model_validate(out)
+    assert "model" not in turn_timings({**ev.take(None), "model": "x y"})  # a shape call-state would refuse is left out
+
+
+def test_call_state_and_the_console_keep_model_and_output_tokens():
+    from synapse.callstate.transcript import turns
+    from synapse.console.calls_api import TurnTiming
+    got = turns([{"seq": 3, "at": "2026-12-01T10:00:20Z", "who": "agent",
+                  "timings": {"stt_s": [], "input_tokens": 9, "output_tokens": 40, "model": "ollama/qwen2.5:7b"}}])
+    assert got[0]["output_tokens"] == 40 and got[0]["model"] == "ollama/qwen2.5:7b"
+    dumped = TurnTiming.model_validate(got[0]).model_dump()
+    assert dumped["output_tokens"] == 40 and dumped["model"] == "ollama/qwen2.5:7b"

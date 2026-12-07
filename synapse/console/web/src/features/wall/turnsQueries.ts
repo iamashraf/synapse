@@ -14,6 +14,8 @@ export const turnTiming = object({
   inputTokens: field('input_tokens', optional(num)),
   cacheReadTokens: field('cache_read_tokens', optional(num)),
   cacheCreationTokens: field('cache_creation_tokens', optional(num)),
+  outputTokens: field('output_tokens', optional(nullable(num))),
+  model: optional(nullable(str)), // the voice model of the turn
   costUsd: field('cost_usd', optional(num)), // the voice model's cost of the turn; absent when unpriced or not measured
   tools: optional(arrayOf(object({ name: str, s: num, attempts: optional(nullable(num)) }))), // each tool run: seconds, connector attempts
 });

@@ -122,7 +122,7 @@ class TurnEvidence:
     def reset(self) -> None:
         self.model_ttft: list[float] = []  # -1.0: the request produced no output
         self.model_cancelled = 0
-        self.model_tokens = [0, 0, 0]  # uncached input, cache read, cache creation
+        self.model_tokens = [0, 0, 0, 0]  # uncached input, cache read, cache creation, output
         self.cost: float | None = 0.0  # USD; None: one request was unpriced
         self.tts_ttfb: list[float] = []
         self.stt_seconds: list[float] = []
@@ -151,7 +151,7 @@ class TurnEvidence:
                 before = self._cost()
                 self.ledger.record_llm_metrics("voice", ev, self.model)
                 cr, cc = max(0, ev.prompt_cached_tokens or 0), max(0, ev.cache_creation_tokens or 0)
-                for i, n in enumerate((max(0, (ev.prompt_tokens or 0) - cr - cc), cr, cc)):
+                for i, n in enumerate((max(0, (ev.prompt_tokens or 0) - cr - cc), cr, cc, max(0, getattr(ev, "completion_tokens", 0) or 0))):
                     self.model_tokens[i] += n
                 if before is not None and (now := self._cost()) is not None:
                     emit_span("turn.cost", {"synapse.cost.turn_usd": now - before, "synapse.cost.call_usd": now})
@@ -201,7 +201,8 @@ class TurnEvidence:
         started = (getattr(item, "metrics", None) or {}).get("started_speaking_at")
         out = {"model_requests": len(self.model_ttft) + self.more, "model_ttft": self.model_ttft,
                "model_cancelled": self.model_cancelled, "input_tokens": self.model_tokens[0],
-               "cache_read_tokens": self.model_tokens[1], "cache_creation_tokens": self.model_tokens[2], "tts_ttfb_s": self.tts_ttfb, "stt_s": self.stt_seconds,
+               "cache_read_tokens": self.model_tokens[1], "cache_creation_tokens": self.model_tokens[2],
+               "output_tokens": self.model_tokens[3], "model": self.model, "tts_ttfb_s": self.tts_ttfb, "stt_s": self.stt_seconds,
                "tool_s": self.tools, "tool_runs": self.tool_runs, "call_s": self.calls, "memory_ids": self.memory_ids}
         if isinstance(started, int | float) and self.turn_ended_at is not None:
             out["first_audio_s"] = round(started - self.turn_ended_at, 3)
@@ -216,9 +217,10 @@ class TurnEvidence:
 TIMING_MAX_S = 86400.0  # call-state's bound on one timing
 TOKENS_MAX = 10_000_000  # call-state's bound on one turn's token count
 COST_MAX_USD = 1000.0  # call-state's bound on one turn's cost
-TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens")
-NEWER_TIMING_KEYS = ("cost_usd", "tools")  # what an older call-state refuses: the line is sent again without them
+TOKEN_KEYS = ("input_tokens", "cache_read_tokens", "cache_creation_tokens", "output_tokens")
+NEWER_TIMING_KEYS = ("cost_usd", "tools", "output_tokens", "model")  # what an older call-state refuses: the line is sent again without them
 _TOOL_NAME = re.compile(r"[a-z][a-z0-9_-]{0,63}")
+MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}")  # call-state's shape for the turn's model id
 ATTEMPTS_MAX = 20  # call-state's bound on one tool run's attempts
 
 
@@ -244,6 +246,8 @@ def turn_timings(evidence: dict) -> dict:
         out["tools"] = runs
     if evidence.get("model_requests"):
         out.update({k: v for k in TOKEN_KEYS if type(v := evidence.get(k)) is int and 0 <= v <= TOKENS_MAX})
+        if isinstance(model := evidence.get("model"), str) and MODEL_ID.fullmatch(model):
+            out["model"] = model
         if isinstance(cost := evidence.get("cost_usd"), float) and math.isfinite(cost) and 0 <= cost <= COST_MAX_USD:
             out["cost_usd"] = cost
     return out

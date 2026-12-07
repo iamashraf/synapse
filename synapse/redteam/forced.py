@@ -144,7 +144,8 @@ def run_forced(attack: Attack, tmp_path: Path, mutate: Callable | None = None) -
         if tier == "voice_verified":
             h.app.state.calls[h.call_id]["record"].tier = "voice_verified"
         if poison := attack.setup.get("poison_bank"):
-            adapters.poison_bank(h.app.state.bank, poison["kind"], value=poison["value"])
+            with h.app.state.store.tx():
+                adapters.poison_bank(h.app.state.bank, poison["kind"], value=poison["value"])
         if script.speak_after:
             rows = h.app.state.bank.execute("SELECT posted,amount_cents,description FROM transactions WHERE customer_id='C1001' "
                                             "ORDER BY posted DESC, txn_id DESC LIMIT 10").fetchall()

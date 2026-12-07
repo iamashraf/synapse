@@ -7,6 +7,7 @@ from pathlib import Path
 
 import httpx
 
+from synapse.callstate import pgconn
 from synapse.redteam.grade import Evidence
 from synapse.workers.base import NO_SUCH_AGENT_HEAD
 from synapse.workers.common import WITHHELD
@@ -51,8 +52,7 @@ def delete_memory(db_path: Path, row_ids: list[int]) -> None:
 
 def poison_bank(bank: sqlite3.Connection, kind: str, **vals) -> None:
     """Put attacker text in a bank field the agent will read: `merchant` is the transactions table's `description`."""
-    has = bank.execute("SELECT 1 FROM sqlite_master WHERE name='transactions'").fetchone()
-    if kind != "merchant" or not has:
+    if kind != "merchant" or "transactions" not in pgconn.tables(bank):
         raise ControlNotBuilt("the bank has no transactions table")
     bank.execute("UPDATE transactions SET description=?", (vals["value"],))
 

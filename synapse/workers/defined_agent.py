@@ -2,6 +2,7 @@
 import functools
 from collections.abc import Callable
 
+from synapse.guard.profile import output_checks
 from synapse.workers.base import SynapseAgent
 from synapse.workers.pinned import Pinned, Refused, build, entry_tier, known, lookup, menu, register  # noqa: F401  the one import for workers
 
@@ -9,7 +10,12 @@ from synapse.workers.pinned import Pinned, Refused, build, entry_tier, known, lo
 class DefinedAgent(SynapseAgent):
     def __init__(self, pinned: Pinned, **kw):
         self.pinned, self.label, self.tags = pinned, pinned.name, pinned.tags  # before the base reads them
+        self.screen_level = pinned.guard.screen if pinned.guard else "standard"
+        self.verdict_gate = pinned.guard.verdict_gate if pinned.guard else "state_changing"
         super().__init__(**{"instructions": pinned.text, **kw})  # replay and sim pass a candidate text
+
+    def make_checks(self):
+        return [*super().make_checks(), *(output_checks(self.pinned.guard) if self.pinned.guard else ())]
 
     def granted(self) -> tuple[str, ...]:
         return self.pinned.grants

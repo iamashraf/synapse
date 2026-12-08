@@ -18,6 +18,7 @@ from opentelemetry import propagate, trace
 from opentelemetry.trace import Status, StatusCode
 
 from synapse.guard import cue_state, mask_display, quote_untrusted, screen
+from synapse.guard.levels import screen_at
 from synapse.errlog import warn_limited
 from synapse.evals.client import MODEL
 from synapse.tracing import emit_span
@@ -347,6 +348,7 @@ class CallStateClient:
         self.on_fenced: Callable[[], None] | None = None
         self.caller_sid: str | None = None  # the caller's current participant sid; sent on worker requests
         self.guard_unsent = False  # a flagged turn whose report to call-state failed
+        self.locked = False  # a caller turn was flagged on this call
         self.refusals = 0
         self._posting: dict[str, asyncio.Future] = {}
         self._reports: set[asyncio.Future] = set()  # held: the loop keeps only a weak reference to a task
@@ -453,7 +455,7 @@ class CallStateClient:
         kind per call: a kind already recorded, or being posted now, is not posted again."""
         if kind in self.flagged and not self.guard_unsent:
             return True
-        self.guard_unsent = True
+        self.guard_unsent = self.locked = True
         if (t := self._posting.get(kind)) is None:
             t = self._posting[kind] = asyncio.ensure_future(self._post_flag(kind, rules))
             t.add_done_callback(lambda _: self._posting.pop(kind, None))
@@ -909,13 +911,13 @@ async def retry_first_report(client, on_fail, pause: float = 2.0, tries: int = 3
     on_fail()
 
 
-def guard_turn(message, call_id: str | None = None) -> bool:
+def guard_turn(message, call_id: str | None = None, level: str = "standard") -> bool:
     """Caller words (spoken or typed) reach the model, history, traces and transcript masked (mask_display), and as quoted
     data when the screen flags them. The screen reads the raw text; only masked text is stored. Code that needs the digits
     reads them before this runs. Returns whether the screen flagged the turn."""
     text = message.text_content or ""
     masked = mask_display(text, call_id)
-    flagged = screen(text).flagged
+    flagged = screen_at(text, level).flagged  # a studio guardrail may ask for the strict level; standard is the floor
     if flagged:
         message.content = [quote_untrusted(masked, "caller_speech")]
     else:

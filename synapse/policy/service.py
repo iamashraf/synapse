@@ -159,9 +159,11 @@ class Decider:
     def __init__(self, service: str, *, chain: Chain | None, strict_identity: bool,
                  rules: tuple[Rule, ...] = RULES, actions: Mapping[str, ActionSpec] = ACTIONS,
                  clock: Callable[[], float] = lambda: time.monotonic(),  # looked up per call: tests patch time.monotonic
-                 wall: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+                 wall: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                 narrow: Callable[[Decision, Context], Decision] | None = None):
         self.service, self.chain, self.strict = service, chain, strict_identity
         self.rules, self.actions, self.clock, self.wall = rules, actions, clock, wall
+        self.narrow = narrow  # policy blocks after the library: may turn an allow into a deny, never the reverse
         self._id_seen: dict[tuple, int] = {}
 
     def _degrade(self, err: Exception) -> None:
@@ -223,7 +225,7 @@ class Decider:
 
     def _decide(self, scope, subject, action, resource, ctx, call_id=None, customer=None, resource_ref=None,
                 on_deny=None, defer=False) -> Decision:
-        d = authorize(subject, action, resource, ctx, rules=self.rules, actions=self.actions)
+        d = self._narrowed(authorize(subject, action, resource, ctx, rules=self.rules, actions=self.actions), ctx)
         suppressed = 0
         if on_deny is not None and not d.allow:
             folded = on_deny(d)
@@ -236,6 +238,17 @@ class Decider:
             state = scope.setdefault("state", {})
             state["decided"], state["decision"], state["subject"] = True, d, subject  # the outcome row names the same subject
         return d
+
+    def _narrowed(self, d: Decision, ctx: Context) -> Decision:
+        """Before any row is written, so a narrowed deny is recorded as the deny. Only a deny is taken from the hook."""
+        if not d.allow or self.narrow is None:
+            return d
+        try:
+            n = self.narrow(d, ctx)
+        except Exception as e:  # fail closed: an unreadable policy block denies
+            log.error("policy narrowing failed: %s", type(e).__name__)
+            return Decision(False, d.action, "PN-ERR", "narrowing failed", d.policy_sha256)
+        return d if n.allow else n
 
     def attempt(self, subject: Subject, d: Decision, *, call_id: str | None = None, customer: str | None = None,
                 resource_ref: str | None = None, suppressed: int = 0) -> None:

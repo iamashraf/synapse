@@ -40,6 +40,8 @@ class CallFacts:
     record: CallMemory
     guard_locked: bool  # required: a constructor that forgets it is a TypeError, which the engine denies (P-ERR)
     agents: Any = None  # an AgentView: the built-ins plus this call's pinned studio agents (None = built-ins only)
+    flow: str | None = None  # the pinned flow's name, for a policy block scoped to flows
+    calls_by_action: Mapping[str, int] = field(default_factory=dict)  # runs that went through, for a max_calls policy
 
 
 @dataclass(frozen=True)

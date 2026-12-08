@@ -58,5 +58,6 @@ class Ctx:
     clock: Callable[[], float] = time.monotonic  # for rate windows; create_app passes its injectable clock
     # call id -> True and one new escalation counted for the call's peer, or False at the per-peer hourly cap
     escalation_gate: Callable[[str], bool] | None = None
+    on_signal: Callable[[str, str, str], None] | None = None  # (call id, signal name, value), after the event is stored
     scores: Any = field(default_factory=DropSink)  # scores.ScoreSink: each observer signal, forwarded to Langfuse
     service: Any = None  # synapse.callstate.service_alerts.ServiceAlerts: the staff alerts' service checks; None: none shown

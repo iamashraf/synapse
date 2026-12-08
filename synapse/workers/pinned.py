@@ -8,7 +8,8 @@ factory the worker holds. Anything else refuses the agent."""
 import logging
 from dataclasses import dataclass
 
-from synapse.guard.floor import FLOOR_SHA256
+from synapse.guard.floor import FLOOR_SHA256, Profile
+from synapse.studio.blocks.guardrail import GuardrailDef, to_profile, validate_guardrail
 from synapse.studio import catalogue
 from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.blocks.tool import ToolDef
@@ -37,6 +38,7 @@ class Pinned:
     menu: str
     entry_tier: str  # call-state's, computed at pin time
     connectors: tuple[str, ...] = ()  # connector tool names it may be offered
+    guard: Profile | None = None  # the pinned guardrail; None adds nothing to the base checks
 
 
 def build(name: str, rec: dict) -> Pinned:
@@ -47,9 +49,12 @@ def build(name: str, rec: dict) -> Pinned:
         a = AgentDef.model_validate(rec["definition"])
         tools = {g: ToolDef.model_validate(b) for g, b in rec["tools"].items()}
         entry = rec["entry_tier"]
+        guard = GuardrailDef.model_validate(rec["guardrail"]) if rec.get("guardrail") is not None else None
     except (KeyError, TypeError, ValueError):
         raise Refused("body_invalid") from None
     if a.name != name or set(tools) != set(a.grants):
+        raise Refused("body_invalid")
+    if (guard.name if guard else None) != a.guardrail or (guard and validate_guardrail(guard)):
         raise Refused("body_invalid")
     if any(catalogue.get(td.impl) is None for td in tools.values()):
         raise Refused("factory_missing")
@@ -61,7 +66,7 @@ def build(name: str, rec: dict) -> Pinned:
         raise Refused("hash_mismatch")
     return Pinned(name=name, text=composed.text, grants=tuple(sorted({td.impl for td in tools.values()})),
                   tags=tuple(a.knowledge_tags), menu=a.routing.menu if a.routing else a.title, entry_tier=entry,
-                  connectors=tuple(a.connectors))
+                  connectors=tuple(a.connectors), guard=to_profile(guard) if guard else None)
 
 
 # One job per process: the registry holds only this call's pinned agents.

@@ -1300,3 +1300,37 @@ def test_a_follow_up_that_finds_passages_alone_is_searched_once(tmp_path):
                                                                      say(Q2, "Card use abroad costs 2.75% [2].")])
     h.run(Q); h.run(Q2)
     assert [c for c, _ in h.knowledge.calls] == [Q, Q2]
+
+
+def test_a_grounding_reply_runs_the_guardrail_checks_and_keeps_the_code_lines(tmp_path, placement, monkeypatch):
+    from synapse.guard.floor import FLOOR
+    from synapse.guard.profile import output_checks
+    from synapse.workers.output import MaskCheck
+    guard = dataclasses.replace(FLOOR, max_reply_sentences=1, extra_masks=frozenset({"email"}))
+    monkeypatch.setattr(DefinedAgent, "make_checks", lambda self: [MaskCheck(), *output_checks(guard)])
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "A SWIFT payment costs £15 [1]. A SWIFT payment costs £15 [1].")])
+    h.run(Q)
+    assert h.assistant_texts()[-1].strip() == "A SWIFT payment costs £15."
+
+
+def test_the_sentence_cap_never_drops_the_disclosure(tmp_path, placement, monkeypatch):
+    from synapse.guard.floor import FLOOR
+    from synapse.guard.profile import output_checks
+    guard = dataclasses.replace(FLOOR, max_reply_sentences=1)
+    monkeypatch.setattr(DefinedAgent, "make_checks", lambda self: output_checks(guard))
+    h = kharness(tmp_path, knowledge={QA: ok(SAVINGS_P)}, responses=[say(QA, "The Easy Access Saver pays 3.10% AER [1].")])
+    h.run(QA)
+    assert ADVICE_DISCLOSURE in " ".join(h.assistant_texts()[-2:])
+
+
+def test_a_blocked_topic_answer_is_recorded_as_refused(tmp_path, placement, monkeypatch):
+    from synapse.guard.floor import FLOOR
+    from synapse.guard.profile import output_checks
+    from synapse.guard.topics import REFUSAL_LINES
+    guard = dataclasses.replace(FLOOR, blocked_topics=frozenset({"investment_advice"}), refusal="cannot_advise")
+    monkeypatch.setattr(DefinedAgent, "make_checks", lambda self: output_checks(guard))
+    h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, "You should buy shares [1].")])
+    h.run(Q)
+    h.close()
+    assert h.knowledge_log()[-1]["status"] == "refused_in_code"
+    assert h.knowledge.records[-1]["spoken"] == REFUSAL_LINES["cannot_advise"]

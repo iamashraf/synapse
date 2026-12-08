@@ -102,7 +102,7 @@ def test_a_built_in_tools_call_count_survives_a_restart(env):
     for _ in range(cap):
         assert c.post(url(call, "/action/list_cards"), json={"card": ""}, headers=w(call)).status_code == 200
     app2, c2 = restart(tmp)
-    assert app2.state.calls[call["call_id"]]["tool_calls"] == {"list_cards": cap}
+    assert app2.state.calls[call["call_id"]]["tool_calls"] == {"list_cards": cap, "bank.list_cards": cap}  # per tool and per action (policy max_calls)
     r = c2.post(url(call, "/action/list_cards"), json={"card": ""}, headers=w(call))
     assert (r.status_code, r.json()["detail"]) == (403, "call cap reached")
 

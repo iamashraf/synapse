@@ -15,7 +15,8 @@ from synapse.studio.blocks.common import BlockIssue, Strict, Text, Tier, canonic
 
 LONDON = ZoneInfo("Europe/London")
 _HHMM = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
-_NARROWABLE = ("bank.", "memory.", "knowledge.")
+# memory.* and knowledge.* are decided by their own services, which never run narrow: a constraint on them would fail open
+_NARROWABLE = ("bank.",)
 _FIELDS = {"min_tier": {"tier"}, "max_calls": {"n"}, "deny": set(), "window": {"start", "end"}}
 
 
@@ -51,7 +52,7 @@ class NarrowFacts:
 
 _MSG = {
     "action_unknown": "action is not in the policy library",
-    "action_not_narrowable": "only bank, memory and knowledge actions can be narrowed",
+    "action_not_narrowable": "only bank actions can be narrowed",
     "field_missing_for_kind": "constraint is missing a field its kind needs",
     "field_not_for_kind": "constraint has a field its kind does not use",
     "window_bad": "window needs HH:MM start before end",

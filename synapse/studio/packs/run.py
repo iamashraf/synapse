@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from synapse.guard import floor, levels
+from synapse.guard import floor, levels, topics
 from synapse.guard.profile import ExtraMaskCheck, MaxSentencesCheck, effective
 from synapse.studio.blocks.guardrail import GuardrailDef, to_profile, validate_guardrail
 
@@ -57,7 +57,7 @@ def _holds(case: dict, eff: floor.Profile) -> bool | None:
     if kind == "blocked_topics":
         if case["topic"] not in eff.blocked_topics:
             return None
-        return case["topic"] in floor.TOPIC_SCOPE
+        return topics.hit(case["input"], [case["topic"]])
     raise ValueError(f"unknown pack control: {kind!r}")
 
 

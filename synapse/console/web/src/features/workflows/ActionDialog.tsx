@@ -29,7 +29,7 @@ export function ActionDialog({ action, open, onClose }: { readonly action: Actio
   const [share, setShare] = useState('10');
   const percent = Math.min(100, Math.max(1, Math.round(Number(share)) || 1));
   const go = useMutation({
-    mutationFn: () => guard(() => action.run(reason, percent)),
+    mutationFn: () => guard(() => action.run(reason, percent), action.title.charAt(0).toLowerCase() + action.title.slice(1)),
     onSuccess: async (title) => {
       await refresh();
       push({ tone: 'success', title });

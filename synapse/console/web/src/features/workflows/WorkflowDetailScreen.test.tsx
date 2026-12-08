@@ -20,16 +20,21 @@ const open = async (path = '/workflows/guardrail/strict_bank', user: FixtureUser
   await screen.findByTestId(`wf-version-v001`);
 };
 const posts = (tail: string) => fixtureControl.calls.filter((c) => c.method !== 'GET' && c.url.endsWith(tail));
+const row = (v: string) => within(screen.getByTestId(`wf-version-v00${v.slice(1)}`));
 const menu = async (user: UserEvent, v: string) => {
-  await user.click(within(screen.getByTestId(`wf-version-v00${v.slice(1)}`)).getByRole('button', { name: `Actions for ${v}` }));
-  return screen.findByRole('menu', { name: `Actions for ${v}` });
+  await user.click(row(v).getByRole('button', { name: `More actions for ${v}` }));
+  return screen.findByRole('menu', { name: `More actions for ${v}` });
 };
 const items = (m: HTMLElement) => within(m).getAllByRole('menuitem').map((i) => i.textContent);
+/** The step's button when it is the next one, else its More item. */
 const choose = async (user: UserEvent, v: string, label: string) => {
-  await user.click(within(await menu(user, v)).getByRole('menuitem', { name: label }));
+  await screen.findByTestId(`wf-version-v00${v.slice(1)}`);
+  if (label === 'Run gate' || label.startsWith('Promote')) await row(v).findByRole('button', { name: /^(Run gate|Promote)/ });
+  const next = row(v).queryByRole('button', { name: label });
+  await user.click(next ?? within(await menu(user, v)).getByRole('menuitem', { name: label }));
 };
 const stepUp = async (user: UserEvent) => {
-  const step = await screen.findByRole('dialog', { name: 'Confirm it is you' });
+  const step = await screen.findByRole('dialog', { name: /^Confirm it is you/ });
   await user.type(within(step).getByLabelText('Password'), 'fixture-pass');
   await user.click(within(step).getByRole('button', { name: 'Confirm' }));
 };
@@ -140,22 +145,48 @@ it('shows the env pills, the draft, the versions newest first and the live note'
 });
 
 describe('workflow detail: roles', () => {
-  it('gives a flow designer every step, enabled only where the state allows it', async () => {
+  it('shows the next step as a button and only the possible rest under More', async () => {
     const user = userEvent.setup();
     await open();
-    const m = await menu(user, 'v2');
-    expect(items(m)).toEqual(['Run gate', 'Promote to test', 'Promote to live', 'Roll back to this', 'Retire', 'Reject', 'Disable']);
-    const blocked = (label: string) => within(m).getByRole('menuitem', { name: label }).getAttribute('aria-disabled') === 'true';
-    expect([blocked('Run gate'), blocked('Promote to test'), blocked('Promote to live'), blocked('Retire'), blocked('Disable')]).toEqual([false, true, false, true, true]);
-    expect(within(m).getByText('Already in test')).toBeTruthy();
+    expect(await row('v2').findByRole('button', { name: 'Promote to live' })).toBeTruthy();
+    expect(items(await menu(user, 'v2'))).toEqual(['Run gate', 'Roll back to this', 'Reject']);
+    await user.keyboard('{Escape}');
+    expect(row('v1').queryByRole('button', { name: /^(Run gate|Promote)/ })).toBeNull();
+    expect(items(await menu(user, 'v1'))).toEqual(['Retire', 'Disable']);
+    await user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Publish' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Test draft' })).toBeTruthy();
+  });
+
+  it.each([
+    ['not run', undefined, null, 'Run gate'],
+    ['passed, not in test', 'passed', null, 'Promote to test'],
+    ['passed, in test', 'passed', 'v002', 'Promote to live'],
+    ['failed, in test', 'failed', 'v002', 'Run gate'],
+  ] as const)('picks the next step for a candidate: gate %s', async (_name, status, test, next) => {
+    resetWorkflowsFixture();
+    const o = fixtureControl.objects.find((x) => x.name === 'strict_bank');
+    const gate = o?.gates['v002'];
+    if (!o || !gate) throw new Error('fixture changed');
+    o.test = test;
+    if (status === undefined) delete o.gates['v002'];
+    else gate.status = status;
+    setTransport(async (r) => (await workflowsLayer(r)) ?? fixtureTransport(r));
+    setFixtureUser('admin');
+    renderApp('/workflows/guardrail/strict_bank');
+    await screen.findByTestId('wf-version-v002');
+    expect(await row('v2').findByRole('button', { name: next })).toBeTruthy();
+    expect(row('v2').getAllByRole('button', { name: /^(Run gate|Promote)/ })).toHaveLength(1);
   });
 
   it('gives a supervisor read, Reject and Disable only', async () => {
     const user = userEvent.setup();
     await open('/workflows/guardrail/strict_bank', 'supervisor');
-    expect(items(await menu(user, 'v1'))).toEqual(['Reject', 'Disable']);
+    expect(items(await menu(user, 'v1'))).toEqual(['Disable']);
+    await user.keyboard('{Escape}');
+    expect(items(await menu(user, 'v2'))).toEqual(['Reject']);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: /^(Run gate|Promote)/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Test draft' })).toBeNull();
   });
@@ -173,15 +204,22 @@ describe('workflow detail: roles', () => {
     const user = userEvent.setup();
     await open('/workflows/agent/card_helper');
     const impactCalls = () => fixtureControl.calls.filter((c) => c.url.includes('/impact'));
-    expect(within(await menu(user, 'v2')).getAllByText('Open the specialist impact first')).toHaveLength(2);  // split and go live
+    const live = await row('v2').findByRole('button', { name: 'Promote to live' });
+    expect(live.getAttribute('aria-disabled')).toBe('true');
+    expect(within(await menu(user, 'v2')).getByText('Open the specialist impact first')).toBeTruthy();  // split
     await user.keyboard('{Escape}');
     expect(impactCalls()).toEqual([]);
     const panel = screen.getByRole('region', { name: 'Specialist impact' });
     await user.click(within(panel).getByRole('button', { name: 'Show the flows that use this specialist' }));
     expect(await within(panel).findByText('main_line')).toBeTruthy();
     expect(impactCalls().map((c) => c.url)).toEqual(['/api/studio/blocks/agent/card_helper/impact?version=v002']);
-    const live = within(await menu(user, 'v2')).getByRole('menuitem', { name: 'Promote to live' });
-    expect(live.getAttribute('aria-disabled')).toBeNull();
+    expect(row('v2').getByRole('button', { name: 'Promote to live' }).getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('draws a studio flow in the Definition panel', async () => {
+    await open('/workflows/flow/lost_card');
+    const panel = screen.getByRole('region', { name: 'Definition' });
+    expect(await within(panel).findByRole('group', { name: 'Flow canvas' })).toBeTruthy();
   });
 });
 
@@ -223,7 +261,7 @@ describe('workflow detail: each step sends the right request', () => {
     const user = userEvent.setup();
     await open('/workflows/flow/lost_card');
     await choose(user, 'v1', 'Run gate');
-    const dialog = await screen.findByRole('dialog', { name: 'Run the gate on v1?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Run the gate on lost_card v1' });
     expect(within(dialog).getByText(/Model evals are not run/)).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Run gate' }));
     expect(await screen.findByText('Gate failed on v1.')).toBeTruthy();
@@ -234,7 +272,7 @@ describe('workflow detail: each step sends the right request', () => {
     const user = userEvent.setup();
     await open('/workflows/agent/card_helper');
     await choose(user, 'v2', 'Run gate');
-    const dialog = await screen.findByRole('dialog', { name: 'Run the gate on v2?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Run the gate on card_helper v2' });
     expect(within(dialog).getByText(/test scenarios run against the model/)).toBeTruthy();
     expect(within(dialog).queryByText(/Model evals are not run/)).toBeNull();
   });
@@ -243,9 +281,10 @@ describe('workflow detail: each step sends the right request', () => {
     const user = userEvent.setup();
     await open();
     await choose(user, 'v2', 'Promote to live');
-    const dialog = await screen.findByRole('dialog', { name: 'Promote v2 to live?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Promote strict_bank v2 to live' });
     expect(within(dialog).getByText(/v1 is retired/)).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Promote to live' }));
+    expect(await screen.findByRole('dialog', { name: 'Confirm it is you to promote strict_bank v2 to live' })).toBeTruthy();
     await stepUp(user);
     expect(await screen.findByText('v2 is live in the studio.')).toBeTruthy();
     const calls = posts('/versions/v002/promote/live');
@@ -259,7 +298,7 @@ describe('workflow detail: each step sends the right request', () => {
     const user = userEvent.setup();
     await open('/workflows/guardrail/strict_bank', 'admin', { fresh: true });
     await choose(user, 'v2', 'Roll back to this');
-    const dialog = await screen.findByRole('dialog', { name: 'Roll back to v2?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Roll back strict_bank to v2' });
     expect(within(dialog).getByText(/must|passes the gate/)).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Roll back to this' }));
     expect(await screen.findByText('Rolled back: v3 is a new candidate.')).toBeTruthy();
@@ -270,7 +309,7 @@ describe('workflow detail: each step sends the right request', () => {
     const user = userEvent.setup();
     await open('/workflows/guardrail/strict_bank', 'admin', { fresh: true });
     await choose(user, 'v1', 'Retire');
-    const dialog = await screen.findByRole('dialog', { name: 'Retire v1?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Retire strict_bank v1' });
     await pickOption(user, within(dialog).getByRole('combobox', { name: 'Reason' }), 'superseded');
     await user.click(within(dialog).getByRole('button', { name: 'Retire' }));
     expect(await screen.findByText('v1 is retired.')).toBeTruthy();
@@ -283,7 +322,7 @@ describe('workflow detail: each step sends the right request', () => {
     const user = userEvent.setup();
     await open('/workflows/guardrail/strict_bank', 'supervisor');
     await choose(user, 'v1', 'Disable');
-    const dialog = await screen.findByRole('dialog', { name: 'Disable v1?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Disable strict_bank v1' });
     await pickOption(user, within(dialog).getByRole('combobox', { name: 'Reason' }), 'incident');
     await user.click(within(dialog).getByRole('button', { name: 'Disable' }));
     await stepUp(user);
@@ -300,12 +339,12 @@ describe('workflow detail: each step sends the right request', () => {
       return answer ?? fixtureTransport(r);
     });
     await choose(user, 'v2', 'Promote to live');
-    const dialog = await screen.findByRole('dialog', { name: 'Promote v2 to live?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Promote strict_bank v2 to live' });
     await user.click(within(dialog).getByRole('button', { name: 'Promote to live' }));
     await stepUp(user);
     expect(await within(dialog).findByText('The password check did not hold. Try the step again.')).toBeTruthy();
     expect(posts('/versions/v002/promote/live')).toHaveLength(2);
-    expect(screen.queryByRole('dialog', { name: 'Confirm it is you' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /^Confirm it is you/ })).toBeNull();
   });
 });
 
@@ -316,16 +355,16 @@ describe('workflow detail: one flow designer, no second person', () => {
   it('needs no approval step: Promote to live is open once the gate and test pass', async () => {
     const user = userEvent.setup();
     await open(FREEZE);
-    const m = await menu(user, 'v1');
-    expect(items(m)).not.toContain('Approve');
-    expect(within(m).getByRole('menuitem', { name: 'Promote to live' }).getAttribute('aria-disabled')).toBeNull();
+    const live = await row('v1').findByRole('button', { name: 'Promote to live' });
+    expect(live.getAttribute('aria-disabled')).toBeNull();
+    expect(items(await menu(user, 'v1'))).not.toContain('Approve');
   });
 
   it('lets the flow designer reject (discard) a candidate with a reason code, after the password for that one request', async () => {
     const user = userEvent.setup();
     await open(FREEZE);
     await choose(user, 'v1', 'Reject');
-    const dialog = await screen.findByRole('dialog', { name: 'Reject v1?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Reject card_freeze v1' });
     await pickOption(user, within(dialog).getByRole('combobox', { name: 'Reason' }), 'wording');
     await user.click(within(dialog).getByRole('button', { name: 'Reject' }));
     await stepUp(user);
@@ -342,7 +381,7 @@ describe('workflow detail: one flow designer, no second person', () => {
     await user.click(within(screen.getByRole('region', { name: 'Specialist impact' })).getByRole('button'));
     await within(screen.getByRole('region', { name: 'Specialist impact' })).findByText(/flow/i);
     await choose(user, 'v2', 'Split traffic');
-    const dialog = await screen.findByRole('dialog', { name: 'Send a share of calls to v2?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Send a share of calls to card_helper v2' });
     const share = within(dialog).getByRole('spinbutton');
     await user.clear(share);
     await user.type(share, '25');
@@ -351,7 +390,7 @@ describe('workflow detail: one flow designer, no second person', () => {
     expect(await screen.findByText('v2 gets 25% of new calls.')).toBeTruthy();
     expect((await screen.findAllByText('Canary v2: 25%')).length).toBeGreaterThan(0);
     await choose(user, 'v2', 'Stop split');
-    await user.click(within(await screen.findByRole('dialog', { name: 'Stop sending calls to v2?' })).getByRole('button', { name: 'Stop split' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Stop sending calls to card_helper v2' })).getByRole('button', { name: 'Stop split' }));
     await stepUp(user);
     expect(await screen.findByText('v2 gets no calls now.')).toBeTruthy();
     await waitFor(() => { expect(screen.queryByText('Canary v2: 25%')).toBeNull(); });
@@ -362,12 +401,12 @@ describe('workflow detail: one flow designer, no second person', () => {
     const user = userEvent.setup();
     await open();
     await choose(user, 'v2', 'Promote to live');
-    await user.click(within(await screen.findByRole('dialog', { name: 'Promote v2 to live?' })).getByRole('button', { name: 'Promote to live' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Promote strict_bank v2 to live' })).getByRole('button', { name: 'Promote to live' }));
     await stepUp(user);
     expect(await screen.findByText('v2 is live in the studio.')).toBeTruthy();
     await choose(user, 'v2', 'Disable');
-    await user.click(within(await screen.findByRole('dialog', { name: 'Disable v2?' })).getByRole('button', { name: 'Disable' }));
-    expect(await screen.findByRole('dialog', { name: 'Confirm it is you' })).toBeTruthy();
+    await user.click(within(await screen.findByRole('dialog', { name: 'Disable strict_bank v2' })).getByRole('button', { name: 'Disable' }));
+    expect(await screen.findByRole('dialog', { name: /^Confirm it is you/ })).toBeTruthy();
   });
 });
 

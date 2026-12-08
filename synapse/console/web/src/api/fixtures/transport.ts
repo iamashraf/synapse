@@ -154,6 +154,11 @@ const routes: readonly Route[] = [
           went_well: ['Froze the card after the caller confirmed'], went_badly: ['The first code check failed without a clear retry prompt'],
           questions: [{ seq: 1, about: 'Whether to offer a second code before a hand-off' }], partial: false,
           model: 'claude-haiku-4-5', input_tokens: 1840, output_tokens: 212, cost_usd: 0.0029 },
+        graph: empty ? [] : [
+          { at: '2026-11-22T10:00:02Z', node: 'greet__enter', step: 'greet', event: 'start', status: 'done', duration_ms: 12, by: { kind: 'clock' } },
+          { at: '2026-11-22T10:00:20Z', node: 'lost_card__enter', step: 'lost_card', event: 'handoff', status: 'done', duration_ms: 840, by: { kind: 'assistant' }, model: 'claude-haiku-4-5', prompt: { prompt_id: 'lost_card', prompt_version: 'v007' } },
+          { at: '2026-11-22T10:00:31Z', node: 'help__wait', step: 'help', event: 'start', status: 'waiting', by: { kind: 'caller' } },
+        ],
         turns: empty ? [] : [
           turn(1, '2026-11-22T10:00:08Z', {
             observed: [{ observer: 'guard', seq: 1, status: 'ok' }, { observer: 'sentiment', seq: 1, status: 'ok' }],
@@ -161,7 +166,10 @@ const routes: readonly Route[] = [
             timing: { seq: 1, at: '2026-11-22T10:00:08Z', end_of_turn_s: 0.68, first_audio_s: 1.42, stt_s: [0.28], llm_ttft_s: [0.91], tts_ttfb_s: [0.11], cost_usd: 0.0012 },
           }),
           turn(3, '2026-11-22T10:00:31Z', {
-            prompt: { ...pin, agent: 'lost_card' },
+            prompt: { ...pin, agent: 'lost_card', released_by: 'Ada Admin', released_at: '2026-11-21T16:00:00Z' },
+            timing: { seq: 3, at: '2026-11-22T10:00:31Z', end_of_turn_s: 2.51, first_audio_s: 2.87, stt_s: [0.33], llm_ttft_s: [1.12, 0.74], tts_ttfb_s: [0.12],
+              model: 'claude-haiku-4-5', input_tokens: 96, cache_read_tokens: 5460, cache_creation_tokens: 210, output_tokens: 84, cost_usd: 0.0021,
+              memory_reads: { fact: 2 }, memory_sources: [{ kind: 'fact', at: '2026-11-20' }], tools: [{ name: 'card_status', s: 0.21, attempts: 1, outcome: 'ok' }] },
             observed: [{ observer: 'guard', seq: 2, status: 'ok' }, { observer: 'sentiment', seq: 2, status: 'timeout' }, { observer: 'quality', seq: 3, status: 'ok' }],
             steps: [{ step: 'lost_card', event: 'handoff', at: '2026-11-22T10:00:20Z' }],
             decisions: [{ at: '2026-11-22T10:00:20Z', action: 'handoff', outcome: 'allowed', reason: null, rules: [], step: 'lost_card', policy_sha256: null }],

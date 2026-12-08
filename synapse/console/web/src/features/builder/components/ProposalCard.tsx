@@ -13,6 +13,46 @@ const show = (value: unknown): string => {
   return text.length > CLIP ? `${text.slice(0, CLIP)}...` : text;
 };
 
+type Step = Readonly<Record<string, unknown>>;
+const isObject = (v: unknown): v is Step => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The steps a change at `steps` or `steps.<name>` holds, or null when the value is not made of steps. */
+function stepsOf(path: string, value: unknown): [string, Step][] | null {
+  const [root, name, deeper] = path.split('.');
+  if (root !== 'steps' || deeper !== undefined) return null;
+  const entries = name === undefined ? (isObject(value) ? Object.entries(value) : []) : [[name, value] as const];
+  return entries.length > 0 && entries.every((e): e is [string, Step] => isObject(e[1]) && typeof e[1]['type'] === 'string') ? entries : null;
+}
+
+const describe = (step: Step): string => {
+  const parts = [String(step['type'])];
+  for (const key of ['agent', 'tool', 'tools', 'action', 'queue', 'next'] as const) {
+    const v = step[key];
+    if (typeof v === 'string') parts.push(`${m.stepFields[key]} ${v}`);
+    else if (Array.isArray(v) && v.length > 0) parts.push(`${m.stepFields[key]} ${v.join(', ')}`);
+  }
+  const exits = isObject(step['on']) ? Object.entries(step['on']).map(([when, to]) => `${when} to ${String(to)}`) : [];
+  if (exits.length > 0) parts.push(`${m.stepFields.on} ${exits.join(', ')}`);
+  return parts.join(' · ');
+};
+
+function Value({ title, path, value }: { readonly title: string; readonly path: string; readonly value: unknown }) {
+  const steps = stepsOf(path, value);
+  if (steps === null) return <>{title}: <UntrustedText text={show(value)} /></>;
+  return (
+    <>
+      {title}:
+      <ul className="builder-steps">
+        {steps.map(([name, step]) => <li key={name}><UntrustedText text={`${name}: ${describe(step)}`} /></li>)}
+      </ul>
+      <details>
+        <summary>{m.showSource}</summary>
+        <pre className="builder-draft-body" tabIndex={0}><UntrustedText text={JSON.stringify(value, null, 2)} /></pre>
+      </details>
+    </>
+  );
+}
+
 function Change({ change, id, checked, onToggle, open }: { readonly change: ProposalChange; readonly id: string; readonly checked: boolean; readonly onToggle: () => void; readonly open: boolean }) {
   const label = change.path ?? change.id;
   const kind = change.op === 'remove' ? m.removed : change.before === undefined || change.before === null ? m.added : m.changed;
@@ -23,8 +63,8 @@ function Change({ change, id, checked, onToggle, open }: { readonly change: Prop
         <b>{kind}</b> <UntrustedText text={label} />
         {change.risk === 'R1' && <> <Pill tone="warning">{m.risk.raising}</Pill></>}
       </label>
-      {change.before !== undefined && change.before !== null && <div className="xs muted">{m.was}: <UntrustedText text={show(change.before)} /></div>}
-      {change.op !== 'remove' && change.after !== undefined && <div className="xs">{m.now}: <UntrustedText text={show(change.after)} /></div>}
+      {change.before !== undefined && change.before !== null && <div className="xs muted"><Value title={m.was} path={label} value={change.before} /></div>}
+      {change.op !== 'remove' && change.after !== undefined && <div className="xs"><Value title={m.now} path={label} value={change.after} /></div>}
     </li>
   );
 }

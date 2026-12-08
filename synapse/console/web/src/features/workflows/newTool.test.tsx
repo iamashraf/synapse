@@ -20,7 +20,8 @@ describe('a new tool', () => {
   it('shows only the chosen kind, with its own impl, and saves only that section', async () => {
     const user = userEvent.setup();
     renderApp('/workflows');
-    await user.click(await screen.findByRole('button', { name: 'New tool' }));
+    await user.click(await screen.findByRole('button', { name: 'New studio object' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Tool' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New tool' }));
     await user.type(dialog.getByLabelText('Id'), 'hours');
     await user.click(dialog.getByRole('button', { name: 'Create draft' }));
@@ -41,7 +42,8 @@ describe('a new tool', () => {
   it('is created from the form as an http tool and saved with no code', async () => {
     const user = userEvent.setup();
     renderApp('/workflows');
-    await user.click(await screen.findByRole('button', { name: 'New tool' }));
+    await user.click(await screen.findByRole('button', { name: 'New studio object' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Tool' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New tool' }));
     await user.type(dialog.getByLabelText('Id'), 'crm_profile');
     await user.click(dialog.getByRole('button', { name: 'Create draft' }));

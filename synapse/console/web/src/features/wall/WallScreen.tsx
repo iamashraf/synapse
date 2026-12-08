@@ -59,7 +59,7 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
       header: messages.columns.call,
       cell: (call) => (
         <span className={cx('row', 'wall-call', fresh.has(call.id) && 'wall-fresh')}>
-          <span className="mono wall-long trunc" title={call.id}>{call.id}</span>
+          <span className="mono" title={call.id}>{call.id.slice(0, 8)}</span>
           <span data-testid={wallTestIds.rowState} data-state={call.state} {...(call.state === 'ended' && { title: endedReasonText(call.endedReason, call.channel), 'data-reason': call.endedReason ?? '' })}>
             {call.state === 'ended' && <Pill tone="unverified" icon="phone-off">{messages.ended}</Pill>}
           </span>

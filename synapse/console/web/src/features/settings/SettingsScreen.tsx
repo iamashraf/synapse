@@ -24,7 +24,7 @@ export default function SettingsScreen({ theme, onThemeChange }: SettingsScreenP
   const canRoute = useCan()('routing.mode');
   const heading = useRef<HTMLHeadingElement>(null);
   return (
-    <div className="set-page">
+    <div className="set-page set-left">
       <PageHeader title={messages.title} headingRef={heading}>{messages.lead}</PageHeader>
       <Panel title={messages.passwordPanel} headingLevel={2}>
         <PasswordForm username={me.name} onChanged={() => { heading.current?.focus(); }} />

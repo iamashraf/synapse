@@ -28,12 +28,12 @@ describe('long-text fixtures', () => {
   it('wall: renders the long rows with the full text in the tooltips', async () => {
     const table = await openWall();
     const rows = table.getAllByTestId(wallTestIds.row);
-    const row = rows.find((r) => r.textContent.includes('long-text-1'));
+    const row = rows.find((r) => r.dataset['callId'] === 'long-text-1');
     if (!row) throw new Error('no long-text-1 row');
     expect(row.querySelector(`[title="${LONG_AGENT}"]`)).toBeTruthy();
     expect(row.querySelector(`[title^="${LONG_STEP}"]`)).toBeTruthy();
     expect(row.querySelector('[title="long-text-1"]')).toBeTruthy();
-    const de = rows.find((r) => r.textContent.includes('long-text-2'));
+    const de = rows.find((r) => r.dataset['callId'] === 'long-text-2');
     expect(de?.querySelector('[title="de-line"]')).toBeTruthy();
   });
 
@@ -53,11 +53,12 @@ describe('long-text fixtures', () => {
     expect(await navigator.clipboard.readText()).toBe('long-text-1');
   });
 
-  it('wall: the id, flow and agent cells truncate on one line, full text in the title', async () => {
+  it('wall: the id is short, flow and agent cells truncate on one line, full text in the title', async () => {
     const table = await openWall();
-    const row = table.getAllByTestId(wallTestIds.row).find((r) => r.textContent.includes('long-text-1'));
+    const row = table.getAllByTestId(wallTestIds.row).find((r) => r.dataset['callId'] === 'long-text-1');
     if (!row) throw new Error('no long-text-1 row');
-    for (const title of ['long-text-1', LONG_AGENT]) expect(row.querySelector(`[title="${title}"] .trunc, .trunc[title="${title}"]`)).toBeTruthy();
+    expect(row.querySelector('[title="long-text-1"]')?.textContent).toBe('long-tex');
+    expect(row.querySelector(`[title="${LONG_AGENT}"] .trunc`)).toBeTruthy();
     expect(row.querySelector('.wall-long.trunc[title*="@"]')).toBeTruthy();
   });
 

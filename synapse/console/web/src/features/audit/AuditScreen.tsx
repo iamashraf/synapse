@@ -10,12 +10,12 @@ import './AuditScreen.css';
 
 const dash = (v: string | null) => (v === null || v === '' ? '-' : v);
 const columns: readonly Column<AuditRow>[] = [
-  { id: 'ts', header: m.columns.ts, cell: (r) => <span className="mono audit-nowrap">{r.ts ?? m.unknownTime}</span> },
-  { id: 'actor', header: m.columns.actor, cell: (r) => (r.actorName ? <span>{r.actorName} <span className="mono hint">{dash(r.actor)}</span></span> : <span className="mono">{dash(r.actor)}</span>) }, // the id stays visible: a user may be named like a system actor
-  { id: 'action', header: m.columns.action, cell: (r) => <span className="mono">{dash(r.action)}</span> },
-  { id: 'resource', header: m.columns.resource, cell: (r) => <span className="mono">{dash(r.resource)}</span> },
-  { id: 'outcome', header: m.columns.outcome, cell: (r) => dash(r.outcome) },
-  { id: 'reason', header: m.columns.reason, cell: (r) => <span className="mono">{dash(r.reason)}</span> },
+  { id: 'ts', header: m.columns.ts, nowrap: true, cell: (r) => <span className="mono">{r.ts ?? m.unknownTime}</span> },
+  { id: 'actor', header: m.columns.actor, nowrap: true, cell: (r) => (r.actorName ? <span>{r.actorName} <span className="mono hint">{dash(r.actor)}</span></span> : <span className="mono">{dash(r.actor)}</span>) }, // the id stays visible: a user may be named like a system actor
+  { id: 'action', header: m.columns.action, nowrap: true, cell: (r) => <span className="mono">{dash(r.action)}</span> },
+  { id: 'resource', header: m.columns.resource, nowrap: true, cell: (r) => <span className="mono">{dash(r.resource)}</span> },
+  { id: 'outcome', header: m.columns.outcome, nowrap: true, cell: (r) => dash(r.outcome) },
+  { id: 'reason', header: m.columns.reason, nowrap: true, cell: (r) => <span className="mono">{dash(r.reason)}</span> },
 ];
 
 /** Admin and superuser: the console's audit rows and the tool-call chain, read only, newest first. */

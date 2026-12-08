@@ -45,7 +45,8 @@ const longTeam = async (page) => {
   await page.getByRole('button', { name: 'Create team' }).click();
   await page.getByText(`Team ${TEAM} created.`).waitFor();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Assign a team to demo-agent-3' }).click();
+  await page.getByRole('button', { name: 'Manage demo-agent-3' }).click();
+  await page.getByRole('menuitem', { name: 'Assign team...' }).click();
   await page.getByRole('combobox', { name: 'Team' }).click();
   await page.locator('[role="listbox"]:visible').getByRole('option', { name: TEAM }).click();
   await page.getByRole('button', { name: 'Move demo-agent-3' }).click();

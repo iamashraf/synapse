@@ -13,6 +13,7 @@
   font: var(--fw-medium) var(--fs-md) / 1 var(--font-sans);
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0; /* a row never squeezes a button below its label */
   transition: background var(--dur-1) var(--ease);
 }
 .btn:hover { background: var(--bg-hover); }
@@ -44,4 +45,13 @@
   animation: btn-spin var(--delay-spin) linear infinite;
 }
 @keyframes btn-spin { to { transform: rotate(360deg); } }
+/* Busy is not disabled: the button keeps its look, and the spinner says it is working. */
+.btn.loading[aria-disabled="true"] { border-style: solid; color: var(--text); background: var(--bg-surface); cursor: progress; }
+.btn.primary.loading[aria-disabled="true"] { background: var(--accent); border: var(--bw) solid var(--accent); color: var(--on-accent); }
+.btn.danger.loading[aria-disabled="true"] { border: var(--bw) solid var(--danger); color: var(--danger); }
+.btn.danger-solid.loading[aria-disabled="true"] { background: var(--danger); border: var(--bw) solid var(--danger); color: var(--text-inverse); }
+@media (max-width: 48rem) {
+  .btn, .btn.sm { min-height: var(--target-touch); }
+  .btn.icon { width: var(--target-touch); }
+}
 .btn-reason { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--text-2); }

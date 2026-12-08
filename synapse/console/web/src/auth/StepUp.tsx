@@ -5,6 +5,7 @@ import { Button, Dialog, DialogBody, DialogFooter, Field, Input } from '@/ui';
 
 const m = {
   title: 'Confirm it is you',
+  titleFor: (what: string) => `Confirm it is you to ${what}`,
   body: 'This step changes what is live. Enter your password again. It confirms this one step only.',
   password: 'Password',
   submit: 'Confirm',
@@ -27,7 +28,8 @@ export class StepUpCancelled extends Error {
   }
 }
 
-type Guard = <T>(action: () => Promise<T>) => Promise<T>;
+/** `what` names the step in the password dialog's title: "promote v2 to live". */
+type Guard = <T>(action: () => Promise<T>, what?: string) => Promise<T>;
 const GuardContext = createContext<Guard | null>(null);
 
 /**
@@ -41,7 +43,7 @@ export function useGuard(): Guard {
   return guard;
 }
 
-interface Pending { readonly challenge: string; readonly resolve: () => void; readonly reject: (error: unknown) => void }
+interface Pending { readonly challenge: string; readonly what: string | undefined; readonly resolve: () => void; readonly reject: (error: unknown) => void }
 
 const challengeOf = (error: unknown) => {
   const c = isApiError(error) && error.code === 'step_up_required' ? error.details?.['challenge'] : undefined;
@@ -50,13 +52,13 @@ const challengeOf = (error: unknown) => {
 
 export function StepUpProvider({ children }: { readonly children: ReactNode }) {
   const [pending, setPending] = useState<Pending | null>(null);
-  const guard = useCallback<Guard>(async (action) => {
+  const guard = useCallback<Guard>(async (action, what) => {
     try {
       return await action();
     } catch (error) {
       const challenge = challengeOf(error);
       if (challenge === undefined) throw error;
-      await new Promise<void>((resolve, reject) => { setPending({ challenge, resolve, reject }); });
+      await new Promise<void>((resolve, reject) => { setPending({ challenge, what, resolve, reject }); });
       return action();
     }
   }, []);
@@ -66,6 +68,7 @@ export function StepUpProvider({ children }: { readonly children: ReactNode }) {
       <StepUpDialog
         open={pending !== null}
         challenge={pending?.challenge ?? ''}
+        what={pending?.what}
         onDone={() => { pending?.resolve(); setPending(null); }}
         onCancel={() => { pending?.reject(new StepUpCancelled()); setPending(null); }}
       />
@@ -73,11 +76,11 @@ export function StepUpProvider({ children }: { readonly children: ReactNode }) {
   );
 }
 
-function StepUpDialog({ open, challenge, onDone, onCancel }: {
-  readonly open: boolean; readonly challenge: string; readonly onDone: () => void; readonly onCancel: () => void;
+function StepUpDialog({ open, challenge, what, onDone, onCancel }: {
+  readonly open: boolean; readonly challenge: string; readonly what: string | undefined; readonly onDone: () => void; readonly onCancel: () => void;
 }) {
   return (
-    <Dialog open={open} onClose={onCancel} title={m.title}>
+    <Dialog open={open} onClose={onCancel} title={what === undefined ? m.title : m.titleFor(what)}>
       <StepUpForm challenge={challenge} onDone={onDone} onCancel={onCancel} />
     </Dialog>
   );
@@ -93,7 +96,7 @@ function StepUpForm({ challenge, onDone, onCancel }: { readonly challenge: strin
     <form onSubmit={(event) => { event.preventDefault(); if (password !== '') check.mutate(); }}>
       <DialogBody>
         <p>{m.body}</p>
-        <Field label={m.password} {...(error === undefined ? {} : { error })}>
+        <Field label={m.password} {...(error === undefined ? (password === '' ? { hint: m.empty } : {}) : { error })}>
           {(control) => (
             <Input {...control} type="password" autoComplete="current-password" value={password} maxLength={256} autoFocus
               onChange={(event) => { setPassword(event.target.value); }} />
@@ -102,7 +105,7 @@ function StepUpForm({ challenge, onDone, onCancel }: { readonly challenge: strin
       </DialogBody>
       <DialogFooter>
         <Button onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary" loading={check.isPending} {...(password === '' ? { disabledReason: m.empty } : {})}>
+        <Button type="submit" variant="primary" loading={check.isPending} {...(password === '' ? { disabledReason: m.empty, reasonAs: 'tooltip' as const } : {})}>
           {check.isPending ? m.busy : m.submit}
         </Button>
       </DialogFooter>

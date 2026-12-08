@@ -13,7 +13,7 @@ const hitRate = (r: RoleCost) => (r.cacheRead + r.cacheCreation === 0 ? 'n/a' : 
 
 export function CostTable({ label, roles, showCalls, showHitRate }: { readonly label: string; readonly roles: readonly RoleCost[]; readonly showCalls?: boolean; readonly showHitRate?: boolean }) {
   const columns: Column<RoleCost>[] = [
-    { id: 'role', header: 'Role', cell: (r) => <span className="mono">{r.role}</span> },
+    { id: 'role', header: 'Role', nowrap: true, cell: (r) => <span className="mono">{r.role}</span> },
     ...(showCalls ? [{ id: 'calls', header: 'Calls', align: 'end' as const, cell: (r: RoleCost) => n.format(r.calls) }] : []),
     { id: 'requests', header: 'Requests', align: 'end', cell: (r) => n.format(r.requests) },
     { id: 'input', header: 'Input tokens', align: 'end', cell: (r) => n.format(r.input + r.cacheRead + r.cacheCreation) },

@@ -18,8 +18,7 @@ beforeEach(() => {
 const table = () => screen.findByRole('table', { name: 'Studio specialists' });
 const puts = () => fixtureControl.calls.filter((c) => c.method === 'PUT' && c.url.endsWith('/draft'));
 const act = async (user: UserEvent, label: string) => {
-  await user.click(await screen.findByRole('button', { name: 'Actions for v1' }));
-  await user.click(within(await screen.findByRole('menu', { name: 'Actions for v1' })).getByRole('menuitem', { name: label }));
+  await user.click(await within(screen.getByTestId('wf-version-v001')).findByRole('button', { name: label }));
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: label }));
 };
 

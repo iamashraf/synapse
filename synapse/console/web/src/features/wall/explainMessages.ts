@@ -44,6 +44,7 @@ export const explainMessages = {
   dialogTitle: (when: string) => `Reply at ${when}`,
   dialogAfterTitle: 'After the last reply',
   close: 'Close',
+  groups: { prompt: 'Prompt', steps: 'Steps and checks', model: 'Model and cost' },
   summary: (decisions: number, refused: number) =>
     decisions === 0 ? 'None' : refused === 0 ? count(decisions, 'check or action', 'checks and actions') : `${count(decisions, 'check or action', 'checks and actions')}, ${String(refused)} refused`,
   sections: {
@@ -79,7 +80,7 @@ export const explainMessages = {
     columns: { time: 'At', node: 'Node', status: 'Status', by: 'Decided by', prompt: 'Prompt', model: 'Model', took: 'Took' },
     by: { staff: 'A person', clock: 'The clock', caller: 'The caller', escalation: 'The escalation', 'call-state': 'Call-state', assistant: 'The AI' } as Readonly<Record<string, string>>,
     byWho: (kind: string, who: string) => `${kind} (${who})`,
-    status: { done: 'Done', waiting: 'Waiting', failed: 'Failed' } as Readonly<Record<string, string>>,
+    status: { done: 'Done', waiting: 'Waiting', failed: 'Failed', ended: 'Ended' } as Readonly<Record<string, string>>,
     ms: (n: number) => `${n.toFixed(0)} ms`,
   },
   released: (by: string, at: string | null, approver: string | null) =>

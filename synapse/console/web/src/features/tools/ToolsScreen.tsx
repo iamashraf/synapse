@@ -52,14 +52,14 @@ function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly 
   if (!query.data) return <SkeletonRows label={messages.loading} />;
   const tools = query.data.items;
   const custom = tools.filter((t) => !t.builtin);
-  const columns: readonly Column<Tool>[] = [
+  const allColumns: readonly Column<Tool>[] = [
     { id: 'tool', header: messages.columns.tool, cell: (t) => <span className="tools-nowrap"><b>{t.title}</b> <span className="mono">{t.name}</span></span>, sortValue: (t) => t.title },
-    { id: 'connector', header: messages.columns.connector, cell: (t) => (t.connector === null ? messages.noConnector : <span className="mono tools-nowrap">{t.connector}</span>) },
-    { id: 'state', header: messages.columns.state, cell: (t) => (t.builtin ? <Pill tone="verified">{messages.builtIn}</Pill> : <Pill tone={messages.stateTone[t.state]}>{messages.states[t.state]}</Pill>) },
-    { id: 'kind', header: messages.columns.kind, cell: (t) => (t.kind === null ? null : messages.kinds[t.kind] ?? t.kind) },
-    { id: 'sideEffect', header: messages.columns.sideEffect, cell: (t) => (t.side_effect === null ? null : messages.sideEffects[t.side_effect] ?? t.side_effect) },
+    { id: 'connector', header: messages.columns.connector, nowrap: true, cell: (t) => (t.connector === null ? messages.noConnector : <span className="mono tools-nowrap">{t.connector}</span>) },
+    { id: 'state', header: messages.columns.state, nowrap: true, cell: (t) => (t.builtin ? <Pill tone="verified">{messages.builtIn}</Pill> : <Pill tone={messages.stateTone[t.state]}>{messages.states[t.state]}</Pill>) },
+    { id: 'kind', header: messages.columns.kind, nowrap: true, cell: (t) => (t.kind === null ? null : messages.kinds[t.kind] ?? t.kind) },
+    { id: 'sideEffect', header: messages.columns.sideEffect, nowrap: true, cell: (t) => (t.side_effect === null ? null : messages.sideEffects[t.side_effect] ?? t.side_effect) },
     {
-      id: 'breaker', header: messages.columns.breaker,
+      id: 'breaker', header: messages.columns.breaker, nowrap: true,
       cell: (t) => (t.breaker === null ? messages.noBreaker : <Pill tone={messages.breakerTone[t.breaker] ?? 'unverified'}>{messages.breakers[t.breaker] ?? t.breaker}</Pill>),
     },
     {
@@ -89,6 +89,7 @@ function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly 
       )),
     },
   ];
+  const columns = custom.length > 0 ? allColumns : allColumns.filter((c) => c.id !== 'details' && c.id !== 'actions');
   const picked = tools.find((t) => t.name === selected);
   const chosen = dialog && tools.find((t) => t.name === dialog.name);
   return (
@@ -119,8 +120,8 @@ function StudioToolsPanel() {
   const rows = query.data.items.filter((o) => o.kind === 'tool' && o.backend !== undefined && o.backend !== 'builtin');
   const columns: readonly Column<(typeof rows)[number]>[] = [
     { id: 'tool', header: messages.columns.tool, cell: (o) => <span className="tools-nowrap"><b>{o.title ?? o.name}</b> <Link to={href('/workflows/:kind/:name', { kind: 'tool', name: o.name })} className="mono" aria-label={m.open(o.name)}>{o.name}</Link></span>, sortValue: (o) => o.title ?? o.name },
-    { id: 'kind', header: messages.columns.kind, cell: (o) => m.kinds[o.backend ?? ''] ?? o.backend },
-    { id: 'state', header: messages.columns.state, cell: (o) => (o.live ? <Pill tone={o.live.disabled ? 'warning' : 'verified'}>{o.live.disabled ? m.disabled : m.live(o.live.version)}</Pill> : <Pill tone="unverified">{m.notLive}</Pill>) },
+    { id: 'kind', header: messages.columns.kind, nowrap: true, cell: (o) => m.kinds[o.backend ?? ''] ?? o.backend },
+    { id: 'state', header: messages.columns.state, nowrap: true, cell: (o) => (o.live ? <Pill tone={o.live.disabled ? 'warning' : 'verified'}>{o.live.disabled ? m.disabled : m.live(o.live.version)}</Pill> : <Pill tone="unverified">{m.notLive}</Pill>) },
   ];
   return (
     <Panel title={m.title} body="flat">

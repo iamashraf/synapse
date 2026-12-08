@@ -15,9 +15,9 @@ const order = (rows: readonly ReviewRow[]): ReviewRow[] =>
 const ended = (iso: string) => (new Date(iso).toDateString() === new Date().toDateString() ? formatClock(iso).slice(0, 5) : formatDateTime(iso));
 
 const columns: readonly Column<ReviewRow>[] = [
-  { id: 'caller', header: m.list.columns.caller, cell: (r) => <span className="mono"><UntrustedText text={r.caller_label} /></span> },
-  { id: 'line', header: m.list.columns.line, cell: (r) => <UntrustedText text={r.line} /> },
-  { id: 'ended', header: m.list.columns.ended, cell: (r) => <span className="mono">{ended(r.ended_at)}</span> },
+  { id: 'caller', header: m.list.columns.caller, nowrap: true, cell: (r) => <span className="mono"><UntrustedText text={r.caller_label} /></span> },
+  { id: 'line', header: m.list.columns.line, nowrap: true, cell: (r) => <UntrustedText text={r.line} /> },
+  { id: 'ended', header: m.list.columns.ended, nowrap: true, cell: (r) => <span className="mono">{ended(r.ended_at)}</span> },
   {
     id: 'verdict',
     header: m.list.columns.verdict,

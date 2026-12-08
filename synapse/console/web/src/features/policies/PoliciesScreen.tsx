@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, request, type RetrievalBody, type RetrievalItem } from '@/api';
-import { Banner, Button, ErrorState, Field, Input, PageHeader, Panel, PanelErrorBoundary, SkeletonRows, useToast } from '@/ui';
+import { Banner, Button, ErrorState, Field, Input, PageHeader, Panel, PanelErrorBoundary, Select, SkeletonRows, useToast } from '@/ui';
 import { messages } from './messages';
 import { saveProblem, toBody, type Draft } from './problem';
 
@@ -43,6 +43,7 @@ function ScopePanel({ item, sampling }: { readonly item: RetrievalItem; readonly
     method: s.method, minScore: asText(s.minScore), answerCache: s.answerCache, cacheSimilarity: String(s.cacheSimilarity),
   });
   const [problem, setProblem] = useState<string | null>(null);
+  const cacheHint = useId();
   const name = m.scopeLabel(item.scope);
   const save = useMutation({
     mutationFn: (body: RetrievalBody) =>
@@ -77,17 +78,18 @@ function ScopePanel({ item, sampling }: { readonly item: RetrievalItem; readonly
       )}
       <Field label={m.fields.method.label} hint={m.fields.method.hint}>
         {(c) => (
-          <select {...c} className="input" value={draft.method} onChange={(e) => { set({ method: e.target.value as Draft['method'] }); }}>
-            {Object.entries(m.methods).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          <Select {...c} value={draft.method} options={Object.entries(m.methods).map(([value, label]) => ({ value, label }))} onValueChange={(v) => { set({ method: v as Draft['method'] }); }} />
         )}
       </Field>
       <Field label={m.fields.minScore.label} hint={m.fields.minScore.hint}>
         {(c) => <Input {...c} inputMode="decimal" value={draft.minScore} onChange={(e) => { set({ minScore: e.target.value }); }} />}
       </Field>
-      <Field label={m.fields.answerCache.label} hint={m.fields.answerCache.hint}>
-        {(c) => <input {...c} type="checkbox" checked={draft.answerCache} onChange={(e) => { set({ answerCache: e.target.checked }); }} />}
-      </Field>
+      <div className="field">
+        <label className="chk">
+          <input type="checkbox" aria-describedby={cacheHint} checked={draft.answerCache} onChange={(e) => { set({ answerCache: e.target.checked }); }} /> {m.fields.answerCache.label}
+        </label>
+        <span className="hint" id={cacheHint}>{m.fields.answerCache.hint}</span>
+      </div>
       <Field label={m.fields.cacheSimilarity.label} hint={m.fields.cacheSimilarity.hint}>
         {(c) => <Input {...c} inputMode="decimal" value={draft.cacheSimilarity} onChange={(e) => { set({ cacheSimilarity: e.target.value }); }} />}
       </Field>

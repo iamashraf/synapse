@@ -189,6 +189,19 @@ describe('phone numbers page', () => {
     await waitFor(() => { expect(button.getAttribute('aria-disabled')).not.toBe('true'); });
   });
 
+  it('keeps Change version usable while versions load, and says so only in the dialog', async () => {
+    setFixtureUser('admin');
+    scenarioFor(/\/api\/flows$/, 'hang');
+    renderApp('/lines');
+    const button = within(await rowOf('Main line')).getByRole('button', { name: /Change the version/ });
+    expect(button.getAttribute('aria-disabled')).toBeNull();
+    expect(screen.queryByText('Loading versions…')).toBeNull();
+    await userEvent.click(button);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('combobox')).toBeNull();
+    expect(within(dialog).getByRole('button', { name: /^Switch to/ }).getAttribute('aria-disabled')).toBe('true');
+  });
+
   it('keeps a flow and version the list no longer has as a labelled choice', async () => {
     setFixtureUser('admin');
     setTransport(async (req) => {

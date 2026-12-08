@@ -36,6 +36,21 @@ describe('Toast', () => {
     expect(screen.getByRole('alert').textContent).toContain('Failed.');
   });
 
+  it('shows one toast at a time: the newest replaces the last', async () => {
+    function Steps() {
+      const { push } = useToast();
+      return (
+        <button type="button" onClick={() => { push({ tone: 'success', title: 'Gate passed.' }); push({ tone: 'success', title: 'v1 is in test.' }); }}>
+          steps
+        </button>
+      );
+    }
+    render(<ToastProvider><Steps /></ToastProvider>);
+    await userEvent.click(screen.getByRole('button', { name: 'steps' }));
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toContain('v1 is in test.');
+  });
+
   it('auto-dismisses after 6 s', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(

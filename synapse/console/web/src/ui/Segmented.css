@@ -12,5 +12,6 @@
   cursor: pointer;
 }
 .seg button:last-child { border-right: 0; }
-.seg button[aria-pressed="true"], .seg button[role="tab"][aria-selected="true"] { background: var(--bg-selected); font-weight: var(--fw-semibold); box-shadow: inset 0 calc(-1 * var(--bw-2)) 0 var(--accent); }
+.seg button[aria-pressed="true"], .seg button[role="tab"][aria-selected="true"], .seg button[aria-checked="true"] { background: var(--bg-selected); font-weight: var(--fw-semibold); box-shadow: inset 0 calc(-1 * var(--bw-2)) 0 var(--accent); }
 .seg button:focus-visible { outline-offset: calc(-1 * var(--ring)); }
+@media (max-width: 48rem) { .seg button { min-height: var(--target-touch); } }

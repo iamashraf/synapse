@@ -31,6 +31,19 @@ const rowNow = (name: string) => {
   return row;
 };
 const buttonsIn = (row: HTMLElement) => within(row).queryAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
+const menuOf = async (name: string) => {
+  await userEvent.click(within(await rowOf(name)).getByRole('button', { name: `Manage ${name}` }));
+  return screen.findByRole('menu', { name: `Manage ${name}` });
+};
+const itemsOf = async (name: string) => {
+  const items = within(await menuOf(name)).getAllByRole('menuitem').map((i) => i.textContent);
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => { expect(screen.queryByRole('menu')).toBeNull(); });
+  return items;
+};
+const choose = async (name: string, item: string) => {
+  await userEvent.click(within(await menuOf(name)).getByRole('menuitem', { name: item }));
+};
 const dialogEl = () => screen.findByRole('dialog');
 const clipboard = { writeText: vi.fn<(text: string) => Promise<void>>() };
 
@@ -55,7 +68,8 @@ describe('users list by viewer', () => {
   it('admin sees only supervisors, with buttons only where the server allows them', async () => {
     renderApp('/users');
     await screen.findByRole('heading', { level: 1, name: 'Users' });
-    expect(buttonsIn(await rowOf('demo-agent-3'))).toEqual(['Disable demo-agent-3', 'Change roles of demo-agent-3', 'Assign a team to demo-agent-3']);
+    expect(buttonsIn(await rowOf('demo-agent-3'))).toEqual(['Manage demo-agent-3']);
+    expect(await itemsOf('demo-agent-3')).toEqual(['Change roles...', 'Assign team...', 'Disable...']);
     for (const hidden of ['demo-agent-6', 'demo-agent-7', 'demo-agent-8', 'demo-agent-9', 'demo-admin', 'demo-agent-1']) expect(within(await table()).queryByText(hidden)).toBeNull();
     expect(screen.getByRole('button', { name: 'Add user' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Teams' })).toBeTruthy();
@@ -85,8 +99,8 @@ describe('users list by viewer', () => {
     await rowOf('demo-agent-6');
     expect(within(await table()).queryByText('demo-agent-8')).toBeNull();
     expect(within(await table()).queryByText('demo-agent-3')).toBeNull();
-    expect(buttonsIn(await rowOf('demo-agent-9'))).toEqual(['Disable demo-agent-9', 'Assign a team to demo-agent-9']);
-    expect(buttonsIn(await rowOf('demo-agent-6'))).toEqual(['Disable demo-agent-6', 'Assign a team to demo-agent-6']);
+    expect(await itemsOf('demo-agent-9')).toEqual(['Assign team...', 'Disable...']);
+    expect(await itemsOf('demo-agent-6')).toEqual(['Assign team...', 'Disable...']);
     expect(screen.getByRole('button', { name: 'Add agent' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Teams' })).toBeNull();
   });
@@ -94,9 +108,9 @@ describe('users list by viewer', () => {
   it('shows a superuser the admins, and asks for the typed username before disabling one', async () => {
     setUsersFixtureViewer('superuser');
     renderApp('/users');
-    expect(buttonsIn(await rowOf('demo-agent-1'))).toContain('Disable demo-agent-1');
+    expect(await itemsOf('demo-agent-1')).toContain('Disable...');
     expect(buttonsIn(await rowOf('demo-agent-6'))).toEqual([]);
-    await userEvent.click(within(await rowOf('demo-agent-1')).getByRole('button', { name: 'Disable demo-agent-1' }));
+    await choose('demo-agent-1', 'Disable...');
     const dialog = await dialogEl();
     const confirm = within(dialog).getByRole('button', { name: 'Disable demo-agent-1' });
     expect(confirm.getAttribute('aria-disabled')).toBe('true');
@@ -289,7 +303,7 @@ describe('actions', () => {
   it('disable: plain confirm names the person, then the row shows Disabled and Enable', async () => {
     setFixtureUser('supervisor');
     renderApp('/users');
-    await userEvent.click(within(await rowOf('demo-agent-6')).getByRole('button', { name: 'Disable demo-agent-6' }));
+    await choose('demo-agent-6', 'Disable...');
     const dialog = await dialogEl();
     expect(within(dialog).queryByRole('textbox')).toBeNull();
     expect(within(dialog).getByText(/demo-agent-6 \(agt-0007\) cannot sign in/)).toBeTruthy();
@@ -301,14 +315,15 @@ describe('actions', () => {
   it('enable needs no confirm and toasts after the server answers', async () => {
     setFixtureUser('supervisor');
     renderApp('/users');
-    await userEvent.click(within(await rowOf('demo-agent-7')).getByRole('button', { name: 'Enable demo-agent-7' }));
+    await choose('demo-agent-7', 'Enable');
     expect(await screen.findByText('demo-agent-7 can sign in again.')).toBeTruthy();
-    await waitFor(() => { expect(buttonsIn(rowNow('demo-agent-7'))).toContain('Disable demo-agent-7'); });
+    await waitFor(() => { expect(within(rowNow('demo-agent-7')).getByText('Active')).toBeTruthy(); });
+    expect(await itemsOf('demo-agent-7')).toContain('Disable...');
   });
 
   it('change roles: the main role is fixed, lower roles toggle, and an agent has no Change roles', async () => {
     renderApp('/users');
-    await userEvent.click(within(await rowOf('demo-agent-4')).getByRole('button', { name: 'Change roles of demo-agent-4' }));
+    await choose('demo-agent-4', 'Change roles...');
     const dialog = await dialogEl();
     const main = within(dialog).getByRole('checkbox', { name: 'Supervisor (main role)' });
     expect((main as HTMLInputElement).checked).toBe(true);
@@ -322,7 +337,7 @@ describe('actions', () => {
   it('a supervisor assigns an agent of their team, and is offered only their own team', async () => {
     setFixtureUser('supervisor');
     renderApp('/users');
-    await userEvent.click(within(await rowOf('demo-agent-6')).getByRole('button', { name: 'Assign a team to demo-agent-6' }));
+    await choose('demo-agent-6', 'Assign team...');
     const dialog = await dialogEl();
     const select = await within(dialog).findByRole('combobox', { name: 'Team' });
     await userEvent.click(select);
@@ -337,7 +352,7 @@ describe('actions', () => {
 
   it('an admin assigns a supervisor to any team; teams can be created and a duplicate is refused on the field', async () => {
     renderApp('/users');
-    await userEvent.click(within(await rowOf('demo-agent-3')).getByRole('button', { name: 'Assign a team to demo-agent-3' }));
+    await choose('demo-agent-3', 'Assign team...');
     const dialog = await dialogEl();
     await pickOption(userEvent.setup(), await within(dialog).findByRole('combobox', { name: 'Team' }), '2');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Move demo-agent-3' }));
@@ -358,7 +373,7 @@ describe('mapped errors', () => {
   const disable = async () => {
     setFixtureUser('supervisor');
     renderApp('/users');
-    await userEvent.click(within(await rowOf('demo-agent-6')).getByRole('button', { name: 'Disable demo-agent-6' }));
+    await choose('demo-agent-6', 'Disable...');
     const dialog = await dialogEl();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Disable demo-agent-6' }));
     return dialog;
@@ -387,7 +402,7 @@ describe('mapped errors', () => {
     setFixtureUser('supervisor');
     setTransport(failing('POST', /enable/, 409, 'demo_posture'));
     renderApp('/users');
-    await userEvent.click(within(await rowOf('demo-agent-7')).getByRole('button', { name: 'Enable demo-agent-7' }));
+    await choose('demo-agent-7', 'Enable');
     expect(await screen.findByText(new RegExp(messages.problem.demoPosture))).toBeTruthy();
   });
 
@@ -405,6 +420,17 @@ describe('mapped errors', () => {
 });
 
 describe('detail and keyboard', () => {
+  it('the row menu works from the keyboard without opening the person behind it', async () => {
+    renderApp('/users');
+    const trigger = within(await rowOf('demo-agent-3')).getByRole('button', { name: 'Manage demo-agent-3' });
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    await screen.findByRole('menu');
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(window.location.pathname).toBe('/users');
+  });
+
   it('opens a person from the row with Enter, and arrow keys move between rows', async () => {
     renderApp('/users');
     const first = (await table()).querySelectorAll('tbody tr')[0] as HTMLElement;
@@ -419,7 +445,7 @@ describe('detail and keyboard', () => {
     renderApp('/users/sup-0001');
     expect(await screen.findByRole('heading', { level: 1, name: 'demo-agent-3' })).toBeTruthy();
     expect(screen.getByText('sup-0001')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Disable demo-agent-3' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Manage demo-agent-3' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Back to Users' })).toBeTruthy();
   });
 

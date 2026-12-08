@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, request, type FlowSummary, type Line } from '@/api';
-import { Banner, ConfirmDialog, Field, IdText, Input, Select, formatVersion, flowStateLabel, refusalLabel, useToast } from '@/ui';
+import { Banner, ConfirmDialog, Field, IdText, Input, Select, formatVersion, flowStateLabel, refusalLabel, SkeletonRows, useToast } from '@/ui';
 import { bindProblem, type BindProblem } from './bindProblem';
 import { messages } from './messages';
 
@@ -13,12 +13,15 @@ const target = (flow: string, version: string) => messages.runs(flow, formatVers
 interface Props {
   readonly open: boolean;
   readonly line: Line;
-  readonly flows: readonly FlowSummary[];
+  /** Undefined until the versions load: the dialog says so and cannot confirm. */
+  readonly flows: readonly FlowSummary[] | undefined;
+  readonly failed: boolean;
   readonly onClose: () => void;
 }
 
 /** Pick a flow and version for one phone number, read exactly what changes, then confirm. A rollback is a bind to an earlier version. */
-export function BindDialog({ open, line, flows, onClose }: Props) {
+export function BindDialog({ open, line, flows: loaded, failed, onClose }: Props) {
+  const flows = loaded ?? [];
   const client = useQueryClient();
   const { push } = useToast();
   const [flow, setFlow] = useState(line.flow);
@@ -83,33 +86,37 @@ export function BindDialog({ open, line, flows, onClose }: Props) {
           </Banner>
         )
       }
-      {...(numberBad ? { disabledReason: m.numberBad } : unchanged ? { disabledReason: m.sameChoice } : {})}
+      {...(loaded === undefined ? { disabledReason: failed ? messages.versionsUnavailable : messages.loadingVersions } : numberBad ? { disabledReason: m.numberBad } : unchanged ? { disabledReason: m.sameChoice } : {})}
       onConfirm={() => { bind.mutate(); }}
       onCancel={onClose}
     >
-      <Field label={m.flow}>
-        {(control) => (
-          <Select
-            {...control}
-            value={flow}
-            options={[...flows.map((f) => ({ value: f.name, label: f.name })), ...(flows.some((f) => f.name === line.flow) ? [] : [{ value: line.flow, label: `${line.flow} (${m.notListed})` }])]}
-            onValueChange={pickFlow}
-          />
-        )}
-      </Field>
-      <Field label={m.version}>
-        {(control) => (
-          <Select
-            {...control}
-            value={version}
-            options={[
-              ...versions.map((v) => ({ value: v.version, label: m.versionOption(formatVersion(v.version), flowStateLabel(v.state), flow === line.flow && v.version === line.version) })),
-              ...(flow === line.flow && !known ? [{ value: line.version, label: m.versionOption(formatVersion(line.version), m.notListed, true) }] : []),
-            ]}
-            onValueChange={(v) => { setVersion(v); setProblem(null); }}
-          />
-        )}
-      </Field>
+      {loaded === undefined ? !failed && <SkeletonRows label={messages.loadingVersions} /> : (
+        <>
+          <Field label={m.flow}>
+            {(control) => (
+              <Select
+                {...control}
+                value={flow}
+                options={[...flows.map((f) => ({ value: f.name, label: f.name })), ...(flows.some((f) => f.name === line.flow) ? [] : [{ value: line.flow, label: `${line.flow} (${m.notListed})` }])]}
+                onValueChange={pickFlow}
+              />
+            )}
+          </Field>
+          <Field label={m.version}>
+            {(control) => (
+              <Select
+                {...control}
+                value={version}
+                options={[
+                  ...versions.map((v) => ({ value: v.version, label: m.versionOption(formatVersion(v.version), flowStateLabel(v.state), flow === line.flow && v.version === line.version) })),
+                  ...(flow === line.flow && !known ? [{ value: line.version, label: m.versionOption(formatVersion(line.version), m.notListed, true) }] : []),
+                ]}
+                onValueChange={(v) => { setVersion(v); setProblem(null); }}
+              />
+            )}
+          </Field>
+        </>
+      )}
       <Field label={m.number} {...(numberBad ? { error: m.numberBad } : { hint: m.numberHint })}>
         {(control) => <Input {...control} value={number} onChange={(event) => { setNumber(event.target.value); setProblem(null); }} />}
       </Field>

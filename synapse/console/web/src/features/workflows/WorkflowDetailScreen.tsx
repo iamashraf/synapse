@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { isApiError, request } from '@/api';
 import { StepUpProvider, roleName, rolesFor, useCan, useMe } from '@/auth';
-import { EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, Tooltip, UntrustedText, formatVersion, href, shortSha, useParams, type Column, type MenuItem } from '@/ui';
+import { Button, EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, Tooltip, UntrustedText, formatVersion, useSlots, href, shortSha, useParams, type Column, type MenuItem } from '@/ui';
 import { ActionDialog, type Action } from './ActionDialog';
 import { Badges, EnvPills, GateBadge, LiveNote } from './Badges';
 import { ChangesPanel, GatePanel, HistoryPanel, ImpactPanel, ProposalNote } from './components/Panels';
@@ -28,6 +28,7 @@ function DetailBody({ kind, name }: { readonly kind: string; readonly name: stri
   const query = useBlock(kind, name);
   const me = useMe();
   const can = useCan();
+  const slots = useSlots();
   const [picked, setPicked] = useState<string | null>(null);
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<{ readonly action: Action; readonly open: boolean; readonly n: number } | null>(null);
@@ -54,13 +55,21 @@ function DetailBody({ kind, name }: { readonly kind: string; readonly name: stri
   return (
     <>
       <PageHeader back={back} title={<span className="mono">{name}</span>} status={<><Pill tone="unverified" icon="layers">{messages.kindLabel(kind)}</Pill><EnvPills test={d.test?.version ?? null} live={d.live?.version ?? null} canary={d.canary ?? undefined} /></>}>
-        {messages.intro}
+        {d.title != null && d.title !== '' && <><UntrustedText text={d.title} />. </>}
+        {messages.detail.about[kind]}
         {kind === 'flow' && can('studio.chat') && <> <Link to={href('/builder/flows/:name', { name })}>{messages.detail.editWithAssistant}</Link></>}
       </PageHeader>
       <div className="wf-stack">
         <LiveNote />
         {can('studio.build') && FORM_KINDS.includes(kind) && (
           <PanelErrorBoundary what="the definition"><DefinitionPanel key={`${kind}:${name}`} detail={d} onDirty={setUnsaved} /></PanelErrorBoundary>
+        )}
+        {kind === 'flow' && (
+          <Panel title={messages.definition.title} actions={selected && <span className="sm muted mono">{formatVersion(selected.version)}</span>}>
+            {selected && slots.studioFlow
+              ? slots.studioFlow(name, selected.version)
+              : <p className="muted">{messages.detail.noSteps}</p>}
+          </Panel>
         )}
         <div className="wf-grid">
           <PanelErrorBoundary what="the draft"><DraftCard key={d.draft?.rev ?? 0} detail={d} unsaved={unsaved} onPublished={setPicked} /></PanelErrorBoundary>
@@ -139,13 +148,14 @@ function GateCell({ kind, name, version }: { readonly kind: string; readonly nam
   return <GateBadge status={gate.data?.status ?? null} />;
 }
 
-/** The lifecycle steps for one version: hidden when the role lacks them, blocked with a reason when the state does not allow them. */
+/** One version's next step is a button, the rest are under More. A step the role or state can never allow is hidden; one that cannot run yet says why. */
 function RowActions({ detail, version: v, seen, onAction }: { readonly detail: Detail; readonly version: Version; readonly seen: ReadonlySet<string>; readonly onAction: (a: Action) => void }) {
   const can = useCan();
   const gate = useGate(detail.kind, detail.name, v.version);
   const { kind, name } = detail;
   const label = formatVersion(v.version);
   const params = { kind, name, v: v.version };
+  const object = `${name} ${label}`;
   const b = messages.blocked;
   const a = messages.actions;
   const c = messages.confirm;
@@ -157,60 +167,76 @@ function RowActions({ detail, version: v, seen, onAction }: { readonly detail: D
   const inTest = detail.test?.version === v.version;
   const liveNow = detail.live === null ? null : formatVersion(detail.live.version);
   const testNow = detail.test === null ? null : formatVersion(detail.test.version);
+  const nextLabel = !candidate || gate.isPending ? undefined : status !== 'passed' ? a.gate : !inTest ? a.promoteTest : a.promoteLive;
   const items: MenuItem[] = [];
   const add = (labelText: string, blocked: string | undefined, action: Action, danger = false) => {
     items.push({ label: labelText, blocked, danger, onSelect: () => { onAction(action); } });
   };
 
-  if (can('studio.build')) {
-    add(a.gate, candidate ? undefined : b.notCandidate, {
-      title: c.gate(label), consequence: c.gateBody(kind), confirmLabel: a.gate,
+  if (can('studio.build') && candidate) {
+    add(a.gate, undefined, {
+      title: c.gate(object), consequence: c.gateBody(kind), confirmLabel: a.gate,
       run: async () => done.gate(label, (await request(studioEndpoints.runGate, { params, body: { confirm: true } })).status === 'passed'),
     });
-    add(a.promoteTest, !candidate ? b.notCandidate : inTest ? b.inTest : gateWhy, {
-      title: c.promoteTest(label), consequence: c.promoteTestBody(label, testNow), confirmLabel: a.promoteTest,
-      run: async () => { await request(studioEndpoints.promoteTest, { params, headers: ifMatch(v.sha256) }); return done.promoteTest(label); },
-    });
+    if (!inTest) {
+      add(a.promoteTest, gateWhy, {
+        title: c.promoteTest(object), consequence: c.promoteTestBody(label, testNow), confirmLabel: a.promoteTest,
+        run: async () => { await request(studioEndpoints.promoteTest, { params, headers: ifMatch(v.sha256) }); return done.promoteTest(label); },
+      });
+    }
   }
   if (can('studio.promote')) {
     const headers = { ...ifMatch(v.sha256), ...key() };
-    const goLiveWhy = !candidate ? b.notCandidate : !inTest ? b.testFirst : gateWhy ?? (kind === 'agent' && !seen.has(v.version) ? b.impactFirst : undefined);
-    if (kind === 'agent') {
+    const goLiveWhy = !inTest ? b.testFirst : gateWhy ?? (kind === 'agent' && !seen.has(v.version) ? b.impactFirst : undefined);
+    if (kind === 'agent' && candidate) {
       add(a.split, goLiveWhy, {
-        title: c.split(label), consequence: c.splitBody(label, liveNow), confirmLabel: a.split, withShare: true,
+        title: c.split(object), consequence: c.splitBody(label, liveNow), confirmLabel: a.split, withShare: true,
         run: async (_reason, share) => { await request(studioEndpoints.promoteCanary, { params, body: { share }, headers: ifMatch(v.sha256) }); return done.split(label, share); },
       });
-      if (detail.canary?.version === v.version) {
-        add(a.stopSplit, undefined, {
-          title: c.stopSplit(label), consequence: c.stopSplitBody, confirmLabel: a.stopSplit,
-          run: async () => { await request(studioEndpoints.promoteCanary, { params, body: { share: 0 }, headers: ifMatch(v.sha256) }); return done.stopSplit(label); },
-        });
-      }
     }
-    add(a.promoteLive, goLiveWhy, {
-      title: c.promoteLive(label), consequence: c.promoteLiveBody(label, liveNow), confirmLabel: a.promoteLive,
-      run: async () => { await request(studioEndpoints.promoteLive, { params, headers }); return done.promoteLive(label); },
-    });
-    const rollbackHeaders = key();
-    add(a.rollback, isLive ? b.isLive : undefined, {
-      title: c.rollback(label), consequence: c.rollbackBody(label), confirmLabel: a.rollback,
-      run: async () => done.rollback(formatVersion((await request(studioEndpoints.rollback, { params: { kind, name }, body: { to: v.version }, headers: rollbackHeaders })).version)),
-    });
-    add(a.retire, isLive ? undefined : b.notLive, {
-      title: c.retire(label), consequence: c.retireBody(label), confirmLabel: a.retire, danger: true, withReason: true,
-      run: async (reason) => { await request(studioEndpoints.retire, { params, body: { reason_code: reason }, headers: ifMatch(v.sha256) }); return done.retire(label); },
-    }, true);
+    if (kind === 'agent' && detail.canary?.version === v.version) {
+      add(a.stopSplit, undefined, {
+        title: c.stopSplit(object), consequence: c.stopSplitBody, confirmLabel: a.stopSplit,
+        run: async () => { await request(studioEndpoints.promoteCanary, { params, body: { share: 0 }, headers: ifMatch(v.sha256) }); return done.stopSplit(label); },
+      });
+    }
+    if (candidate) {
+      add(a.promoteLive, goLiveWhy, {
+        title: c.promoteLive(object), consequence: c.promoteLiveBody(label, liveNow), confirmLabel: a.promoteLive,
+        run: async () => { await request(studioEndpoints.promoteLive, { params, headers }); return done.promoteLive(label); },
+      });
+    }
+    if (isLive) {
+      add(a.retire, undefined, {
+        title: c.retire(object), consequence: c.retireBody(label), confirmLabel: a.retire, danger: true, withReason: true,
+        run: async (reason) => { await request(studioEndpoints.retire, { params, body: { reason_code: reason }, headers: ifMatch(v.sha256) }); return done.retire(label); },
+      }, true);
+    } else {
+      const rollbackHeaders = key();
+      add(a.rollback, undefined, {
+        title: c.rollback(name, label), consequence: c.rollbackBody(label), confirmLabel: a.rollback,
+        run: async () => done.rollback(formatVersion((await request(studioEndpoints.rollback, { params: { kind, name }, body: { to: v.version }, headers: rollbackHeaders })).version)),
+      });
+    }
   }
-  if (can('studio.disable')) {
-    add(a.reject, candidate ? undefined : b.notCandidate, {
-      title: c.reject(label), consequence: c.rejectBody(label), confirmLabel: a.reject, danger: true, withReason: true,
+  if (can('studio.disable') && candidate) {
+    add(a.reject, undefined, {
+      title: c.reject(object), consequence: c.rejectBody(label), confirmLabel: a.reject, danger: true, withReason: true,
       run: async (reason) => { await request(studioEndpoints.reject, { params, body: { reason_code: reason }, headers: ifMatch(v.sha256) }); return done.reject(label); },
     }, true);
-    add(a.disable, !isLive ? b.notLive : v.disabled ? b.isDisabled : undefined, {
-      title: c.disable(label), consequence: c.disableBody(label), confirmLabel: a.disable, danger: true, withReason: true,
+  }
+  if (can('studio.disable') && isLive) {
+    add(a.disable, v.disabled ? b.isDisabled : undefined, {
+      title: c.disable(object), consequence: c.disableBody(label), confirmLabel: a.disable, danger: true, withReason: true,
       run: async (reason) => { await request(studioEndpoints.disable, { params, body: { reason_code: reason }, headers: ifMatch(v.sha256) }); return done.disable(label); },
     }, true);
   }
-  if (items.length === 0) return null;
-  return <Menu label={messages.versions.actions(label)} items={items} />;
+  const next = items.find((item) => item.label === nextLabel);
+  const rest = items.filter((item) => item !== next);
+  return (
+    <span className="wf-next">
+      {next && <Button onClick={next.onSelect} {...(next.blocked === undefined ? {} : { disabledReason: next.blocked, reasonAs: 'tooltip' as const })}>{next.label}</Button>}
+      {rest.length > 0 && <Menu text={messages.versions.moreText} label={messages.versions.moreActions(label)} items={rest} />}
+    </span>
+  );
 }

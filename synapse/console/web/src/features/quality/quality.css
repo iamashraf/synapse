@@ -1,5 +1,5 @@
 /* Quality list and review. Tokens only. */
-.q { display: grid; gap: var(--s-4); }
+.q { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
 .q-bar, .q-pills, .q-save { gap: var(--s-3); align-items: center; flex-wrap: wrap; }
 .q-cols { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr); align-items: start; }
 @media (min-width: 900px) { .q-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }

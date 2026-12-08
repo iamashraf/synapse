@@ -1,7 +1,8 @@
-import { Fragment, useId, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError } from '@/api';
-import { agentLabel, Banner, Button, Dialog, DialogBody, DialogFooter, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, formatClock, formatVersion, type Column } from '@/ui';
+import { agentLabel, Banner, Button, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, formatClock, formatVersion, type Column } from '@/ui';
 import { explainMessages as m } from './explainMessages';
 import { useCallExplain, type CallExplain, type Decision, type ExplainTurn, type GraphNode, type Observed, type ObserverSummary, type PostCallReview, type StaffReview, type WorkerEvent } from './explainQueries';
 
@@ -29,6 +30,15 @@ function Section({ title, children }: { readonly title: string; readonly childre
       <h4 id={id} className="sm">{title}</h4>
       {children}
     </section>
+  );
+}
+
+function Group({ title, children }: { readonly title: string; readonly children: ReactNode }) {
+  return (
+    <div className="explain-group">
+      <h3>{title}</h3>
+      {children}
+    </div>
   );
 }
 
@@ -177,6 +187,7 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
   const score = grounding?.gateScore == null ? null : grounding.gateScore.toFixed(2);
   return (
     <>
+      <Group title={m.groups.prompt}>
       {turn.seq !== null && (
         <Section title={m.sections.reply}>
           {turn.line === undefined ? <p className="sm">{m.modelReply}</p> : (
@@ -202,6 +213,8 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
           </div>
         )}
       </Section>
+      </Group>
+      <Group title={m.groups.steps}>
       <Section title={m.sections.steps}>
         {turn.steps.length === 0 ? <NotRecorded /> : (
           <ul className="detail-list">
@@ -242,49 +255,85 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
           </div>
         )}
       </Section>
-      <Section title={m.sections.timing}>
-        {timing === null ? <NotRecorded /> : (
+      </Group>
+      <div className="explain-group">
+        <Section title={m.sections.timing}>
+          {timing === null ? <NotRecorded /> : (
+            <table className="explain-timings">
+              <tbody>
+                {([[m.timings.endOfTurn, timing.endOfTurnS === null ? [] : [timing.endOfTurnS]], [m.timings.firstAudio, timing.firstAudioS === null ? [] : [timing.firstAudioS]], [m.timings.stt, timing.sttS], [m.timings.llm, timing.llmTtftS], [m.timings.tts, timing.ttsTtfbS]] as const).map(([label, values]) => (
+                  <tr key={label}><th scope="row">{label}</th><td className="mono">{values.length === 0 ? '-' : m.timings.seconds(secs(values))}</td></tr>
+                ))}
+                {timing.memoryReads != null && Object.keys(timing.memoryReads).length > 0 && (
+                  <tr><th scope="row">{m.timings.memory}</th><td className="mono" data-testid="explain-memory-reads">{m.timings.memoryReads(timing.memoryReads)}{(timing.memorySources ?? []).length > 0 && <span className="xs muted" data-testid="explain-memory-sources"> ({m.timings.memorySources(timing.memorySources ?? [])})</span>}</td></tr>
+                )}
+                {timing.tools !== undefined && timing.tools.length > 0 && (
+                  <tr><th scope="row">{m.timings.tools}</th><td className="mono" data-testid="explain-tool-runs">{timing.tools.map((r) => [
+                    m.timings.toolRun(r.name, r.s.toFixed(2), r.attempts),
+                    r.args == null || Object.keys(r.args).length === 0 ? null : `(${m.timings.toolArgs(r.args)})`,
+                    r.outcome == null ? null : m.timings.toolOutcome(r.outcome),
+                    r.result == null ? null : m.timings.toolResult(r.result),
+                  ].filter((x) => x !== null).join(' ')).join('; ')}</td></tr>
+                )}
+              </tbody>
+            </table>
+          )}
+        </Section>
+      </div>
+      <Group title={m.groups.model}>
+        {timing !== null && (
           <dl className="kv">
-            {([[m.timings.endOfTurn, timing.endOfTurnS === null ? [] : [timing.endOfTurnS]], [m.timings.firstAudio, timing.firstAudioS === null ? [] : [timing.firstAudioS]], [m.timings.stt, timing.sttS], [m.timings.llm, timing.llmTtftS], [m.timings.tts, timing.ttsTtfbS]] as const).map(([label, values]) => (
-              <Fragment key={label}><dt>{label}</dt><dd className="mono">{values.length === 0 ? '-' : m.timings.seconds(secs(values))}</dd></Fragment>
-            ))}
             {timing.model != null && <><dt>{m.timings.model}</dt><dd className="mono" data-testid="explain-model">{timing.model}</dd></>}
             {timing.inputTokens != null && (
               <><dt>{m.timings.tokens}</dt><dd className="mono" data-testid="explain-tokens">{m.timings.tokenCounts(timing.inputTokens, (timing.cacheReadTokens ?? 0) + (timing.cacheCreationTokens ?? 0), timing.outputTokens ?? null)}</dd></>
             )}
             <dt>{m.timings.cost}</dt><dd className="mono">{timing.costUsd === undefined ? '-' : usd(timing.costUsd)}</dd>
-            {timing.memoryReads != null && Object.keys(timing.memoryReads).length > 0 && (
-              <><dt>{m.timings.memory}</dt><dd className="mono" data-testid="explain-memory-reads">{m.timings.memoryReads(timing.memoryReads)}{(timing.memorySources ?? []).length > 0 && <span className="xs muted" data-testid="explain-memory-sources"> ({m.timings.memorySources(timing.memorySources ?? [])})</span>}</dd></>
-            )}
-            {timing.tools !== undefined && timing.tools.length > 0 && (
-              <><dt>{m.timings.tools}</dt><dd className="mono" data-testid="explain-tool-runs">{timing.tools.map((r) => [
-                m.timings.toolRun(r.name, r.s.toFixed(2), r.attempts),
-                r.args == null || Object.keys(r.args).length === 0 ? null : `(${m.timings.toolArgs(r.args)})`,
-                r.outcome == null ? null : m.timings.toolOutcome(r.outcome),
-                r.result == null ? null : m.timings.toolResult(r.result),
-              ].filter((x) => x !== null).join(' ')).join('; ')}</dd></>
-            )}
           </dl>
         )}
-      </Section>
-      <Section title={m.sections.call}>
-        <p className="sm">{call.memory === null ? m.noMemory : m.memory(call.memory.facts, call.memory.openItems)}</p>
-        <p className="sm" data-testid="explain-cost">
-          {call.cost === null ? m.costUnavailable : call.cost.totalUsd === null ? m.costUnpriced : m.cost(usd(call.cost.totalUsd))}
-        </p>
-      </Section>
+        <Section title={m.sections.call}>
+          <p className="sm">{call.memory === null ? m.noMemory : m.memory(call.memory.facts, call.memory.openItems)}</p>
+          <p className="sm" data-testid="explain-cost">
+            {call.cost === null ? m.costUnavailable : call.cost.totalUsd === null ? m.costUnpriced : m.cost(usd(call.cost.totalUsd))}
+          </p>
+        </Section>
+      </Group>
     </>
   );
 }
 
+/** DL 9.3 Drawer: non-modal on the right, Escape closes. The caller returns focus to the opener. */
+function Drawer({ title, focusKey, onClose, children }: { readonly title: string; readonly focusKey: string; readonly onClose: () => void; readonly children: ReactNode }) {
+  const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, [focusKey]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); };
+  }, [onClose]);
+  return createPortal(
+    <div role="dialog" aria-labelledby={id} className="explain-drawer">
+      <header>
+        <h2 id={id} ref={heading} tabIndex={-1}>{title}</h2>
+        <Button size="sm" onClick={onClose}>{m.close}</Button>
+      </header>
+      <div className="explain-drawer-body">{children}</div>
+    </div>,
+    document.body,
+  );
+}
+
 /** The graph engine's node runs, oldest first: who decided each move, and the prompt version and model a node ran on. */
-function GraphSection({ nodes }: { readonly nodes: readonly GraphNode[] }) {
+function GraphSection({ nodes, ended }: { readonly nodes: readonly GraphNode[]; readonly ended: boolean }) {
   const g = m.graph;
   const dash = (v: string | null | undefined) => v ?? '-';
   const columns: Column<GraphNode>[] = [
     { id: 'time', header: g.columns.time, cell: (n) => <span className="mono">{n.at === null ? m.unknownTime : formatClock(n.at)}</span> },
     { id: 'node', header: g.columns.node, cell: (n) => <span>{plain(n.step ?? n.node.replace(/__(enter|wait)$/, ''))}{n.event != null && <span className="sm muted"> ({plain(n.event)})</span>}</span> },
-    { id: 'status', header: g.columns.status, cell: (n) => <Pill tone={n.status === 'failed' ? 'warning' : 'verified'}>{g.status[n.status ?? 'done'] ?? plain(n.status ?? 'done')}</Pill> },
+    { id: 'status', header: g.columns.status, cell: (n) => {
+      const status = ended && n.status === 'waiting' ? 'ended' : n.status ?? 'done'; // nothing waits once the call is over
+      return <Pill tone={status === 'failed' ? 'warning' : status === 'ended' ? 'unverified' : 'verified'}>{g.status[status] ?? plain(status)}</Pill>;
+    } },
     { id: 'by', header: g.columns.by, cell: (n) => (n.by == null ? '-' : n.by.who == null ? (g.by[n.by.kind] ?? plain(n.by.kind)) : g.byWho(g.by[n.by.kind] ?? plain(n.by.kind), n.by.who)) },
     { id: 'prompt', header: g.columns.prompt, cell: (n) => <span className="mono">{n.prompt?.promptVersion == null ? dash(n.agent == null ? n.agent : agentLabel(n.agent)) : `${plain(agentLabel(n.prompt.promptId ?? n.agent ?? ''))} ${formatVersion(n.prompt.promptVersion)}`}</span> },
     { id: 'model', header: g.columns.model, cell: (n) => <span className="mono">{dash(n.model)}</span> },
@@ -361,7 +410,8 @@ export function ExplainPanel({ callId, live = false }: { readonly callId: string
   const q = useCallExplain(callId, live);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const open = q.data?.turns.find((t) => keyOf(t) === openKey) ?? null; // by key: a live refetch updates the open reply
-  const setOpen = (t: ExplainTurn | null) => { setOpenKey(t === null ? null : keyOf(t)); };
+  const opener = useRef<HTMLElement | null>(null);
+  const close = useCallback(() => { setOpenKey(null); opener.current?.focus(); }, []);
   const e = q.error;
   const columns: Column<ExplainTurn>[] = [
     { id: 'time', header: m.columns.time, cell: (t) => <span className="mono">{t.seq === null ? m.after : when(t)}</span> },
@@ -370,7 +420,7 @@ export function ExplainPanel({ callId, live = false }: { readonly callId: string
     {
       id: 'open', header: m.columns.open, align: 'end',
       cell: (t) => (
-        <Button size="sm" onClick={() => { setOpen(t); }} aria-label={t.seq === null ? m.whyAfterLabel : m.whyLabel(when(t))}>{m.why}</Button>
+        <Button size="sm" onClick={(e) => { opener.current = e.currentTarget; setOpenKey(keyOf(t)); }} aria-label={t.seq === null ? m.whyAfterLabel : m.whyLabel(when(t))}>{m.why}</Button>
       ),
     },
   ];
@@ -387,7 +437,7 @@ export function ExplainPanel({ callId, live = false }: { readonly callId: string
             {q.data.turns.length > 0 && <StorySection call={q.data} callId={callId} />}
             {q.data.observers !== undefined && <ObserversSection observers={q.data.observers} />}
             {q.data.review !== undefined && <ReviewSection review={q.data.review} />}
-            {q.data.graph != null && q.data.graph.length > 0 && <GraphSection nodes={q.data.graph} />}
+            {q.data.graph != null && q.data.graph.length > 0 && <GraphSection nodes={q.data.graph} ended={!live} />}
             {q.data.reviews !== undefined && q.data.reviews.length > 0 && <StaffReviewsSection reviews={q.data.reviews} />}
             {q.data.turns.length === 0 ? (
               <p className="sm muted" data-testid="call-explain-empty">{m.empty}</p>
@@ -400,14 +450,11 @@ export function ExplainPanel({ callId, live = false }: { readonly callId: string
                 rowAttrs={(t) => ({ 'data-testid': 'call-explain-row', 'data-seq': keyOf(t) })}
               />
             )}
-            <Dialog open={open !== null} onClose={() => { setOpen(null); }} title={open?.seq == null ? m.dialogAfterTitle : m.dialogTitle(when(open))}>
-              {open !== null && (
-                <>
-                  <DialogBody><TurnDetail turn={open} call={q.data} /></DialogBody>
-                  <DialogFooter><Button onClick={() => { setOpen(null); }}>{m.close}</Button></DialogFooter>
-                </>
-              )}
-            </Dialog>
+            {open !== null && (
+              <Drawer title={open.seq === null ? m.dialogAfterTitle : m.dialogTitle(when(open))} focusKey={keyOf(open)} onClose={close}>
+                <TurnDetail turn={open} call={q.data} />
+              </Drawer>
+            )}
           </>
         ) : q.isError ? (
           isApiError(e) && e.forbidden ? (

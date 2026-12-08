@@ -47,6 +47,8 @@ def router(ctx: Ctx) -> APIRouter:
                                "data": {"name": body.name, "value": body.value, "turn": body.turn, "reason": reason}}])
         # the Langfuse score targets call-state's own record of the call, never an id the observer sends
         ctx.scores.put(Score(call_id, body.turn, body.name, body.value, call.get("trace_id"), reason))
+        if ctx.on_signal:
+            ctx.on_signal(call_id, body.name, body.value)
         return {"seq": seq}
 
     return r

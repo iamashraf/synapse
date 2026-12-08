@@ -348,6 +348,7 @@ class CallStateClient:
         self.on_fenced: Callable[[], None] | None = None
         self.caller_sid: str | None = None  # the caller's current participant sid; sent on worker requests
         self.guard_unsent = False  # a flagged turn whose report to call-state failed
+        self.locked = False  # a caller turn was flagged on this call
         self.refusals = 0
         self._posting: dict[str, asyncio.Future] = {}
         self._reports: set[asyncio.Future] = set()  # held: the loop keeps only a weak reference to a task
@@ -455,7 +456,7 @@ class CallStateClient:
         kind per call: a kind already recorded, or being posted now, is not posted again."""
         if kind in self.flagged and not self.guard_unsent:
             return True
-        self.guard_unsent = True
+        self.guard_unsent = self.locked = True
         if (t := self._posting.get(kind)) is None:
             t = self._posting[kind] = asyncio.ensure_future(self._post_flag(kind, rules))
             t.add_done_callback(lambda _: self._posting.pop(kind, None))

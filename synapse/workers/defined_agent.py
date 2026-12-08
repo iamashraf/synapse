@@ -11,6 +11,7 @@ class DefinedAgent(SynapseAgent):
     def __init__(self, pinned: Pinned, **kw):
         self.pinned, self.label, self.tags = pinned, pinned.name, pinned.tags  # before the base reads them
         self.screen_level = pinned.guard.screen if pinned.guard else "standard"
+        self.verdict_gate = pinned.guard.verdict_gate if pinned.guard else "state_changing"
         super().__init__(**{"instructions": pinned.text, **kw})  # replay and sim pass a candidate text
 
     def make_checks(self):

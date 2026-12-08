@@ -58,7 +58,8 @@ from synapse.callmemory import CallMemory
 from synapse.guard import RULE_IDS as GUARD_RULE_IDS, cue_state
 from synapse.policy.rules import policy_sha256
 from synapse.guard.floor import Profile as GuardProfile
-from synapse.guard.profile import RUNTIME as RUNTIME_GUARD
+from synapse.guard.profile import RUNTIME as RUNTIME_GUARD, effective
+from synapse.studio.blocks.guardrail import GuardrailDef, to_profile
 from synapse.demo_secrets import DEMO_DOBS
 from synapse.voiceprint import EMBEDDING_DIM
 from synapse.policy.model import CallFacts, Resource
@@ -2977,6 +2978,34 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             escalating.discard(call_id)  # the mark is set, or the engine failed and the next flag retries
         return True
 
+    def guard_of(call) -> GuardProfile:
+        """The active agent's pinned guardrail over what call-state always runs with."""
+        g = (pinned_agents(call).get(call["record"].active) or {}).get("guardrail")
+        try:
+            return effective(guard_profile, to_profile(GuardrailDef.model_validate(g))) if g else guard_profile
+        except ValueError:  # an error here would roll back the lock being written: take the strictest gate instead
+            log.error("call %s: pinned guardrail unreadable", call["id"])
+            return replace(guard_profile, verdict_gate="every_turn")
+
+    def second_time(call_id, key, trigger) -> None:
+        """Count one `key` on the call; from the second, a guardrail that names `trigger` asks for a person."""
+        with mutate(call_id) as call:
+            if call["state"] == "ended" or trigger not in guard_of(call).escalate_on:
+                return
+            counts = call.setdefault("tool_calls", {})
+            counts[key] = counts.get(key, 0) + 1
+            twice = counts[key] >= 2
+        if twice and getattr(app.state, "escalation", None) is not None:
+            observer_asks_person(call_id)
+
+    def tool_refused(call_id, authorization, e: HTTPException) -> None:
+        if e.status_code == 403 and worker_token_ok(get_call(call_id), authorization):  # a stranger's request counts nothing
+            second_time(call_id, "refused", "tool_refused_twice")
+
+    def on_signal(call_id, name, value) -> None:
+        if name == "sentiment" and value != "calm":
+            second_time(call_id, "negative", "sentiment_negative_twice")
+
     def observer_asks_person(call_id) -> None:
         """An observer lock asks for a person as the worker's guard flag does (the route refuses a lock with no engine)."""
         agent = None
@@ -3019,7 +3048,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                     call["guard_locked"] = True
                     audit(call, "guard_flag", "allowed", "guard lock engaged", rules=rules, policy=policy_sha256())
                     verdict("lock")
-                if kind == "injection" and "prompt_injection" in guard_profile.escalate_on and eng is not None \
+                profile = guard_of(call)
+                if (kind == "injection" and "prompt_injection" in profile.escalate_on or profile.verdict_gate == "every_turn") and eng is not None \
                         and not call.get("guard_escalated") and call_id not in escalating:
                     agent = call["record"].active
                     escalating.add(call_id)  # claimed under the lock: a racing flag leaves the escalation to this one
@@ -3134,9 +3164,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         capped = []  # set when this request met its tool's per-call cap: the call then goes to a person
         try:
             return run_counted(call_id, name, body, authorization, request, caller_sid, flow, capped)
-        except HTTPException:
+        except HTTPException as e:
             if capped:
                 to_person(get_call(call_id), "call cap reached")
+            tool_refused(call_id, authorization, e)
             raise
 
     def run_counted(call_id, name, body, authorization, request, caller_sid, flow, capped):
@@ -3316,6 +3347,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         except HTTPException as e:
             if taken and e.status_code >= 500:  # the worker gets no grant and never reports: release the slot now
                 breaker.record(taken[0], call_id, False, cancelled=True, req=body.req)
+            tool_refused(call_id, authorization, e)
             raise
 
     def connector_gate(call_id, body, request, subject, action, customer, ref, x_caller_sid, taken):
@@ -3917,7 +3949,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
               directive_state=lambda cid, n: e.directive_state(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else None,
               take_directive=lambda cid, n: e.take_person_directive(cid, n) if (e := getattr(app.state, "escalation", None)) is not None else False,
               person_state=lambda cid: e.person_state(cid) if (e := getattr(app.state, "escalation", None)) is not None else None,
-              escalation_gate=lambda cid: limiter.admit_escalation(cid, clock()) is None, scores=scores, service=service)
+              escalation_gate=lambda cid: limiter.admit_escalation(cid, clock()) is None, scores=scores, service=service, on_signal=on_signal)
     # the staff token file is read once, here; a file created later gives 503 on the staff routes until restart
     app.state.ctx, app.state.chat_raw, app.state.service = ctx, chat_raw, service  # exposed for tests
     staff_check = staff_auth(ctx)  # the admin routes above look it up when called

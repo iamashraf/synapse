@@ -27,7 +27,8 @@ from synapse.flow.model import AgentStep
 from synapse.prompts import system_prompt
 from synapse.tls.clients import retarget_tts
 from synapse.providers.factory import CALLER_SECTION
-from synapse.guard import mask_display, screen
+from synapse.guard.levels import screen_at
+from synapse.guard import mask_display
 from synapse.interventions import COACH_NOTES, handback_note
 from synapse.tracing import emit_span
 from synapse.workers import ability, lines, pace
@@ -298,9 +299,17 @@ def assert_strict_schemas(tools: list) -> None:
         raise ValueError(f"tool schema is invalid for strict mode (a default on an enum parameter?): {bad}")
 
 
+def gated_tools(tools: list, gate: str, locked: bool) -> list:
+    """A guardrail above `state_changing` leaves a locked call only the way to a person and the way out."""
+    if gate == "state_changing" or not locked:
+        return tools
+    return [t for t in tools if getattr(t, "id", None) in ("request_human", "end_call")]
+
+
 class SynapseAgent(Agent):
     label: ClassVar[str] = specialists.FRONT_DOOR
     screen_level: ClassVar[str] = "standard"  # the caller-turn screen; a studio guardrail may raise it to strict
+    verdict_gate: ClassVar[str] = "state_changing"
     _agent_span = None  # this agent's stay on the call: on_enter to on_exit
     closes_calls: ClassVar[bool] = True  # holds end_call; an agent whose caller turns code answers first sets False
     GRANTED: ClassVar[tuple[str, ...]] = ()  # catalogue impl ids
@@ -393,6 +402,8 @@ class SynapseAgent(Agent):
         return [MaskCheck()]
 
     async def llm_node(self, chat_ctx, tools, model_settings):
+        if self.verdict_gate != "state_changing":
+            tools = gated_tools(tools, self.verdict_gate, getattr(self.session.userdata.client, "locked", False))
         if node := self._hooks.get("llm_node"):
             stream = node[0](chat_ctx, tools, model_settings)
         else:
@@ -525,7 +536,7 @@ class SynapseAgent(Agent):
             warn_limited("turn hook", e)
         if taken:  # the screen still reads it, so an injection locks the call
             raw = new_message.text_content or ""
-            if screen(raw).flagged:
+            if screen_at(raw, self.screen_level).flagged:
                 await self.session.userdata.client.guard_flag(guard_kind(raw), guard_rules(raw))
             self._record_held(new_message)
             raise StopResponse()

@@ -2,6 +2,7 @@
 synapse.policy's allow with the active agent's policies (never the reverse); the worker adds the guardrail's checks."""
 import copy
 import json
+from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -9,10 +10,12 @@ import pytest
 
 from synapse.callmemory import CallMemory
 from synapse.callstate.narrowing import narrow_pinned
+from synapse.guard.floor import FLOOR, TOPICS
 from synapse.policy.agent_view import AgentView
 from synapse.policy.model import CallFacts, Context, Decision
 from synapse.studio import bundle
 from synapse.studio.api import staff
+from test_callstate_staff_wiring import peer_client
 from test_studio_agent import body
 from test_studio_agents_wiring import AGENT, AgentWired, studio_flow, worker_headers
 from test_studio_api_lifecycle import GUARD
@@ -26,11 +29,11 @@ def policy(*constraints, agents=(AGENT,), flows=()):
             "constraints": list(constraints)}
 
 
-def wired(tmp_path, monkeypatch, pol):
+def wired(tmp_path, monkeypatch, pol, guard=GUARDRAIL):
     monkeypatch.setattr(staff, "TEST_ENABLED", True)
     monkeypatch.setenv("CALL_ALLOW_TEST_LINES", "1")
     w = AgentWired(tmp_path)
-    w.live("guardrail", "g_cards", GUARDRAIL)
+    w.live("guardrail", "g_cards", guard)
     w.live("policy", "p_cards", pol)
     w.env.s.activeset = lambda: bundle.store_activeset(w.env.store)  # so the agent validates against them
     w.live("agent", AGENT, body(name=AGENT, guardrail="g_cards", policies=["p_cards"], knowledge_tags=[], routing=None))
@@ -181,3 +184,99 @@ def test_strict_screen_flags_a_turn_the_standard_screen_lets_through():
     text = "see https://example.com/x"
     assert guard_turn(SimpleNamespace(text_content=text, content=None), None) is False
     assert guard_turn(SimpleNamespace(text_content=text, content=None), None, "strict") is True
+
+
+# -- every guardrail field does something
+
+def spoken(checks, *sentences):
+    from synapse.workers.output import _finish, _push
+    return [o for s in sentences for o in _push(checks, 0, s)] + _finish(checks)
+
+
+def test_a_blocked_topic_is_replaced_by_the_refusal_line_and_ends_the_reply():
+    from synapse.guard.profile import output_checks
+    from synapse.guard.topics import REFUSAL_LINES
+    p = replace(FLOOR, blocked_topics=frozenset({"investment_advice"}), refusal="cannot_advise")
+    got = spoken(output_checks(p), "Your card is active. ", "You should buy shares. ", "Anything else? ")
+    assert got == ["Your card is active. ", REFUSAL_LINES["cannot_advise"]]
+    assert spoken(output_checks(FLOOR), "You should buy shares. ") == ["You should buy shares. "]
+
+
+def test_no_fixed_knowledge_line_is_a_blocked_topic():
+    from synapse.guard.topics import REFUSAL_LINES, hit
+    from synapse.workers import lines
+    fixed = (lines.ADVICE_DISCLOSURE, lines.PARTIAL_LINE, lines.HUMAN_OFFER, lines.REGULATED_OFFER, *REFUSAL_LINES.values())
+    assert not [t for t in fixed if hit(t, TOPICS)]
+
+
+class Engine:
+    def __init__(self):
+        self.asked = []
+
+    def trigger(self, call_id, agent, *a, **kw):
+        self.asked.append(agent)
+        return SimpleNamespace(eid="e1", mode="ai", row="R1")
+
+
+def guarded(tmp_path, monkeypatch, **guard):
+    w = wired(tmp_path, monkeypatch, policy({"kind": "deny", "action": "bank.list_cards"}), {**GUARDRAIL, **guard})
+    c, cid, h = at_agent(w)
+    w.app.state.escalation = eng = Engine()
+    return w, c, cid, h, eng
+
+
+@pytest.mark.parametrize("escalate_on, asked", [(["tool_refused_twice"], [AGENT]), ([], [])])
+def test_two_refused_tools_ask_for_a_person_only_when_chosen(tmp_path, monkeypatch, escalate_on, asked):
+    w, c, cid, h, eng = guarded(tmp_path, monkeypatch, escalate_on=escalate_on)
+    try:
+        for n in (1, 2, 3):
+            assert c.post(f"/calls/{cid}/action/list_cards?flow=true", json={"card": "card-1"}, headers=h).status_code == 403
+            assert eng.asked == (asked if n > 1 else [])
+    finally:
+        w.env.store.close()
+
+
+@pytest.mark.parametrize("escalate_on, asked", [(["sentiment_negative_twice"], [AGENT]), ([], [])])
+def test_two_negative_sentiments_ask_for_a_person_only_when_chosen(tmp_path, monkeypatch, escalate_on, asked):
+    w, c, cid, h, eng = guarded(tmp_path, monkeypatch, escalate_on=escalate_on)
+    try:
+        obs = peer_client(w.app, "observer")
+        for turn, value in enumerate(("calm", "angry", "frustrated"), 1):
+            assert obs.post(f"/calls/{cid}/signals", json={"turn": turn, "name": "sentiment", "value": value}).status_code == 200
+        assert eng.asked == asked
+    finally:
+        w.env.store.close()
+
+
+@pytest.mark.parametrize("gate, asked", [("every_turn", [AGENT]), ("all_actions", [])])
+def test_every_turn_gate_sends_any_flag_to_a_person(tmp_path, monkeypatch, gate, asked):
+    w, c, cid, h, eng = guarded(tmp_path, monkeypatch, verdict_gate=gate)
+    try:
+        assert c.post(f"/calls/{cid}/guard_flag", json={"kind": "other"}, headers=h).status_code == 204
+        assert eng.asked == asked
+    finally:
+        w.env.store.close()
+
+
+@pytest.mark.parametrize("gate, left", [("state_changing", ["end_call", "get_balance", "request_human"]),
+                                        ("all_actions", ["end_call", "request_human"])])
+def test_a_locked_call_loses_every_tool_above_the_state_changing_gate(gate, left):
+    from synapse.workers.base import gated_tools
+    tools = [SimpleNamespace(id=n) for n in ("end_call", "get_balance", "request_human")]
+    assert [t.id for t in gated_tools(tools, gate, locked=True)] == left
+    assert len(gated_tools(tools, gate, locked=False)) == 3
+
+
+def test_the_worker_takes_the_gate_from_the_pin(record):
+    from synapse.workers.defined_agent import DefinedAgent, build
+    assert DefinedAgent(build(AGENT, record)).verdict_gate == record["guardrail"]["verdict_gate"] == "all_actions"
+
+
+def test_an_unreadable_pinned_guardrail_still_locks_and_asks_for_a_person(tmp_path, monkeypatch):
+    w, c, cid, h, eng = guarded(tmp_path, monkeypatch, verdict_gate="state_changing")
+    try:
+        w.app.state.calls[cid]["flow"]["studio"]["agents"][AGENT]["guardrail"] = {"name": "x"}
+        assert c.post(f"/calls/{cid}/guard_flag", json={"kind": "other"}, headers=h).status_code == 204
+        assert w.app.state.calls[cid]["guard_locked"] and eng.asked == [AGENT]
+    finally:
+        w.env.store.close()

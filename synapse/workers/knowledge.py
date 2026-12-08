@@ -20,6 +20,7 @@ from livekit.agents import RunContext, StopResponse, function_tool, llm
 from livekit.agents.telemetry import tracer
 from opentelemetry import trace
 
+from synapse.guard.profile import MaxSentencesCheck, TopicCheck
 from synapse.errlog import task_failed
 from synapse.knowledge.answers import (EMPTY_QUERY, MAX_SEARCHES_PER_REPLY, NO_PASSAGES, OLD_SEARCH, SEARCH_LIMIT, Sources, asks_about_past,
                                        asks_for_advice, asks_for_human, is_ack, is_farewell, is_routing, search_query, search_result_text, select_current, worth_searching)
@@ -37,7 +38,6 @@ from synapse.workers.human import speak_answer
 from synapse.workers.base import CallDeps, timed_tool
 from synapse.workers.closing import can_close, close, say_goodbye
 from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers, audit_rows, record_dropped
-from synapse.workers.output import MaskCheck
 
 log = logging.getLogger(__name__)
 TIMEOUT = 2.5
@@ -572,7 +572,10 @@ class Grounding:
                                disclosure=lines.ADVICE_DISCLOSURE, after_answer=after,
                                citation_required=True)  # locked for every grounding agent: the saved setting cannot turn it off
         self._model_calls += 1
-        stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()], self._sampling())
+        made = self.agent.make_checks()
+        # the sentence cap goes first, so it never drops a line the knowledge check adds (disclosure, offer, refusal)
+        cap = [c for c in made if isinstance(c, MaxSentencesCheck)]
+        stream = self._model_stream(ctx, tools, model_settings, [*cap, check, *(c for c in made if c not in cap)], self._sampling())
         try:
             async for chunk in stream:
                 self._first = self._first or time.monotonic()
@@ -593,6 +596,9 @@ class Grounding:
             self._record("refused_in_code", spoken=line)
         elif o.status != "tool_step":
             speech = _reply_speech()
+            if blocked := next((c.line for c in made if isinstance(c, TopicCheck) and c.fired), None):
+                self._record("refused_in_code", spoken=blocked)
+                return
             self._record(o.status, o.cited, o.documents, o.failures, spoken=o.spoken, shown=list(self.sources.reply.values()))
             if speech is not None and o.spoken.strip():
                 speech.add_done_callback(functools.partial(self._heard_or_told, self._open["answer_id"]))

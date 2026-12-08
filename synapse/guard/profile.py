@@ -2,7 +2,7 @@
 from dataclasses import replace
 from typing import Iterable
 
-from synapse.guard import masks
+from synapse.guard import masks, topics
 from synapse.guard.floor import FLOOR, GATE_ORDER, SCREEN_ORDER, Profile
 
 
@@ -54,11 +54,28 @@ class ExtraMaskCheck:
         return []
 
 
+class TopicCheck:
+    """Sentence check: the first sentence on a blocked topic becomes the refusal line, and the reply says no more."""
+
+    def __init__(self, blocked: Iterable[str], line: str):
+        self._blocked, self.line, self.fired = tuple(blocked), line, False
+
+    def push(self, sentence: str) -> list[str]:
+        if self.fired:
+            return []
+        self.fired = topics.hit(sentence, self._blocked)
+        return [self.line if self.fired else sentence]
+
+    def finish(self) -> list[str]:
+        return []
+
+
 def output_checks(profile: Profile) -> list:
     """The checks a guardrail adds to each spoken sentence, from its effective profile (never looser than the floor)."""
     eff = effective(FLOOR, profile)
-    return [ExtraMaskCheck(sorted(eff.extra_masks)), MaxSentencesCheck(eff.max_reply_sentences)]
+    return [ExtraMaskCheck(sorted(eff.extra_masks)), TopicCheck(eff.blocked_topics, topics.REFUSAL_LINES[eff.refusal]),
+            MaxSentencesCheck(eff.max_reply_sentences)]
 
 
 # What call-state runs with: the floor plus the escalations the platform always applies. Call-state consumes `escalate_on` of this.
-RUNTIME = effective(FLOOR, replace(FLOOR, escalate_on=frozenset({"prompt_injection"})))
+RUNTIME = effective(FLOOR, replace(FLOOR, escalate_on=frozenset({"prompt_injection", "caller_asks_for_person"})))  # request_human is always offered

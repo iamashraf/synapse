@@ -72,6 +72,7 @@ const turn = object({
   at: nullable(str),
   prompt: nullable(prompt),
   steps: arrayOf(step),
+  step: optional(nullable(str)), // the step the reply was written in; null when the path no longer reaches back to it
   decisions: arrayOf(decision),
   worker: arrayOf(workerEvent),
   line: optional(str), // the fixed line code said as this reply, by name; absent: the model's own words

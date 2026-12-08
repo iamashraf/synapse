@@ -1984,6 +1984,17 @@
             ],
             "title": "Seq"
           },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
           "steps": {
             "items": {
               "$ref": "#/components/schemas/PathItem"

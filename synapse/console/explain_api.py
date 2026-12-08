@@ -180,7 +180,8 @@ class ExplainTurn(BaseModel):
     seq: int | None
     at: Stamp = None
     prompt: PromptPin | None
-    steps: list[PathItem]
+    steps: list[PathItem]  # the moves that led up to this reply
+    step: Name = None  # the step the reply was written in: the last move at or before it; None when the path cap cut it
     decisions: list[Decision]
     worker: list[WorkerEvent]
     line: Name = None
@@ -449,7 +450,8 @@ def assemble(call_id: str, src: dict) -> dict:
     if call.get("tier") == "unverified":  # memory refuses an unverified caller's save by design (policy P8): not a fault
         said_by_worker = [w for w in said_by_worker if (w["action"], w.get("reason")) != ("memory.save", "memory_transcript")
                           or w.get("outcome") != "error"]
-    by_turn, steps, done = _group(rows, ends), _group(call.get("path") or [], ends), _group(said_by_worker, ends)
+    path = call.get("path") or []
+    by_turn, steps, done = _group(rows, ends), _group(path, ends), _group(said_by_worker, ends)
     graph = (found or {}).get("graph")
     nodes = _group([r for r in graph if _graph_pin(r)] if isinstance(graph, list) else [], ends)
     observers, covered, review, due = observer_view(call, found)
@@ -479,7 +481,10 @@ def assemble(call_id: str, src: dict) -> dict:
             pin = {"agent": by.get("agent"), "version": by.get("version"), "sha256": by.get("sha256"), "flow": (pin or {}).get("flow")}
         if pin is not None:
             pin = {**pin, **src.get("releases", {}).get((pin["agent"], pin["version"]), {})}
+        # no move before the reply (the path cap cut it): the step is unknown, never guessed
+        before = [p for p in path if isinstance(p.get("at"), str) and p["at"] <= answers[i]["at"]] if seq is not None else []
         turns.append({"seq": seq, "at": answers[i]["at"] if seq is not None else None, "prompt": pin, "steps": steps[i],
+                      "step": before[-1].get("step") if before else None,
                       "decisions": [_decision(r, grants) for r in group], "worker": done[i], "line": lines.line_id(answers[i].get("text")) if seq is not None else None,
                       "grounding": grounding.get(seq) if seq is not None else None,
                       "timing": timings.get(seq) if seq is not None else None, "observed": per_turn[i],

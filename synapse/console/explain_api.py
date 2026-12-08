@@ -445,7 +445,11 @@ def assemble(call_id: str, src: dict) -> dict:
                and type(t.get("seq")) is int and isinstance(t.get("at"), str)]
     ends = [t["at"] for t in answers]
     rows = [r for r in (found or {}).get("items") or [] if isinstance(r, dict) and r.get("action") in EXPLAIN_ACTIONS]
-    by_turn, steps, done = _group(rows, ends), _group(call.get("path") or [], ends), _group(worker["items"], ends)
+    said_by_worker = worker["items"]
+    if call.get("tier") == "unverified":  # memory refuses an unverified caller's save by design (policy P8): not a fault
+        said_by_worker = [w for w in said_by_worker if (w["action"], w.get("reason")) != ("memory.save", "memory_transcript")
+                          or w.get("outcome") != "error"]
+    by_turn, steps, done = _group(rows, ends), _group(call.get("path") or [], ends), _group(said_by_worker, ends)
     graph = (found or {}).get("graph")
     nodes = _group([r for r in graph if _graph_pin(r)] if isinstance(graph, list) else [], ends)
     observers, covered, review, due = observer_view(call, found)

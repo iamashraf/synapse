@@ -91,3 +91,12 @@ def test_studio_tool_rows_show_and_a_run_row_carries_how_the_run_went(tmp_path):
         ("tool.check", "allowed", "dr_one_hours"), ("tool.event", "failed", "dr_one_hours"),
         ("tool.write", "refused", "not in step"), ("tool.confirm", "allowed", "book_slot")]
     assert all("latency_ms" not in i and "tool_version" not in i for i in items)
+
+
+def test_an_unverified_callers_refused_memory_save_is_not_a_fault():
+    from synapse.console.explain_api import assemble
+    failed = {"at": "2026-12-01T10:00:09.000000Z", "action": "memory.save", "outcome": "error", "reason": "memory_transcript", "tool": None}
+    src = {"decisions": {"items": []}, "worker": {"state": "ok", "items": [failed], "engine": None}, "cost": None}
+    for tier, kept in (("unverified", 0), ("verified", 1)):
+        out = assemble("a" * 32, {**src, "call": {"state": "ended", "tier": tier}})
+        assert sum(len(t["worker"]) for t in out["turns"]) == kept, tier

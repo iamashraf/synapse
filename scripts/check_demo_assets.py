@@ -24,7 +24,7 @@ DEMO = ("demos/", "e2e/demo/")
 DEMO_MP4 = re.compile(r"demos/[^/]+/[^/]+-demo\.mp4")
 # demo folder -> cap in bytes, sized for Opus 64k audio plus the video at crf 30 / fps 10 (a demo whose spec runs longer gets its own row)
 DEFAULT_CAP = 4_000_000
-MP4_CAP: dict[str, int] = {}
+MP4_CAP: dict[str, int] = {"build-an-agent-and-explain-its-call": 7_000_000}  # four objects built on screen, then a call: about 4 minutes
 LOCK = ROOT / "demos" / "narration.lock.json"
 LU_TOL = 0.5
 TP_SLACK = 0.5  # dB over the lock's true peak the Opus encode may add (the mux re-encodes lower until the file is inside it)

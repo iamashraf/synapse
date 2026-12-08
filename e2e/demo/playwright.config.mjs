@@ -23,6 +23,8 @@ export default defineConfig({
         '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required',
         '--disable-features=WebRtcHideLocalIpsWithMdns,LocalNetworkAccessChecks',
         '--allow-loopback-in-peer-connection',
+        // DEMO_SPKI: base64 sha256 of the local CA's public key, for a recording browser on a machine whose keychain does not trust the current CA yet
+        ...(process.env.DEMO_SPKI ? [`--ignore-certificate-errors-spki-list=${process.env.DEMO_SPKI}`] : []),
         ...(CALLER_WAV ? [`--use-file-for-fake-audio-capture=${CALLER_WAV}${process.env.DEMO_WAV_LOOP ? '' : '%noloop'}`] : []),
       ],
     },

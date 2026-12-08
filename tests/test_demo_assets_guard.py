@@ -50,7 +50,7 @@ def test_mp4_cap_override_only_for_named_folders(monkeypatch):
 
 
 def test_cap_table_is_sized_for_opus_64k():
-    assert MP4_CAP == {}  # neither kept demo needs its own row
+    assert MP4_CAP == {"build-an-agent-and-explain-its-call": 7_000_000}
     assert DEFAULT_CAP == 4_000_000
 
 

@@ -4488,11 +4488,6 @@
       "SettingsIn": {
         "additionalProperties": false,
         "properties": {
-          "citation_required": {
-            "default": true,
-            "title": "Citation Required",
-            "type": "boolean"
-          },
           "temperature": {
             "anyOf": [
               {

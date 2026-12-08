@@ -762,6 +762,12 @@ def agent_ref(call: dict, name: str) -> str | None:
     return f"agent:{name}" if name in pinned_agents(call) else None
 
 
+def routing_queue(call: dict, name: str) -> str | None:
+    """The queue the agent's pinned definition names."""
+    d = (pinned_agents(call).get(name) or {}).get("definition") or {}
+    return (d.get("routing") or {}).get("queue")
+
+
 def intent_of(call: dict, name: str) -> str:
     """What the call is now about: the agent's menu."""
     if name == FRONT_DOOR:
@@ -4008,11 +4014,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         esc_router, app.state.escalation = staff_escalation.router(ctx, store=store, lock=lock, write_rows=write_rows, decider=decider,
                                                                     lk_key=lk_key, lk_secret=lk_secret, dispatcher=dispatcher,
                                                                     taken=taken_from_ai, fence=worker_fence,
+                                                                    queue_of=lambda cid, agent: routing_queue(calls.get(cid) or {}, agent),
                                                                     end_call=lambda cid: finish(get_call(cid), "end", "staff_end"))
         app.router.routes.extend(esc_router.routes)
         if demo_seed:  # the demo's second queue, so a transfer has somewhere to go; no agent maps to it
             with app.state.escalation.store.tx():
-                app.state.escalation.store.ensure_queue(Queue("specialists", "Specialists", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0))
+                app.state.escalation.store.ensure_queue(Queue("default", "Default", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0))
 
     if test_posture:
         @app.post("/test/reset_bank")

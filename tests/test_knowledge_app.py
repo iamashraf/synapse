@@ -95,7 +95,7 @@ def test_superseded_edition_is_labelled(tmp_path, monkeypatch):
 
 def test_unknown_question_not_in_context(client):
     assert post(client, "u", "what film is showing at the cinema tonight", "unverified").json() == {"status": "not_in_context", "gate_score": ANY, "passages": [], "low_confidence": False,
-                                                                                    "settings": {"citation_required": True}}
+                                                                                    "settings": {}}
 
 
 def test_punctuation_only_query_not_in_context(client):

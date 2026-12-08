@@ -698,7 +698,7 @@ def test_retrieval_seed_writes_valid_defaults_once_and_never_overwrites(tmp_path
     f = tmp_path / "knowledge_settings.json"
     subprocess.run([sys.executable, "-c", code], check=True)
     assert load_settings(f) == {"general_help": RetrievalSettings(), "products_loans": RetrievalSettings()}
-    assert json.loads(f.read_text())["general_help"] == {"top_k": 3, "temperature": None, "top_p": None, "citation_required": True}
+    assert json.loads(f.read_text())["general_help"] == {"top_k": 3, "temperature": None, "top_p": None}
     f.write_text('{"general_help": {"top_k": 5}}')
     subprocess.run([sys.executable, "-c", code], check=True)
     assert f.read_text() == '{"general_help": {"top_k": 5}}'

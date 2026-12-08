@@ -398,13 +398,11 @@ let stateChanges: Readonly<Record<string, FlowState>> = {};
 let rebound: Readonly<Record<string, Pick<Line, 'flow' | 'version' | 'boundAt' | 'by'> & { readonly number?: string | null }>> = {};
 export const resetFixtureDrafts = (): void => { savedDrafts = {}; stateChanges = {}; rebound = {}; retrievalSaved = {}; staleFired = new Set(); };
 
-const retrievalDefault: RetrievalBody = { top_k: 3, temperature: null, top_p: null, citation_required: true };
+const retrievalDefault: RetrievalBody = { top_k: 3, temperature: null, top_p: null };
 let retrievalSaved: Readonly<Record<string, RetrievalBody>> = {};
 /** The fixture's model is Claude, which refuses temperature and top-p (synapse/providers/capabilities.py). */
 export const RETRIEVAL_SAMPLING = false as boolean;
-export const RETRIEVAL_SCOPES: readonly { readonly scope: string; readonly citation_locked: boolean }[] = [
-  { scope: 'general_help', citation_locked: true }, { scope: 'products_loans', citation_locked: true },
-];
+export const RETRIEVAL_SCOPES: readonly { readonly scope: string }[] = [{ scope: 'general_help' }, { scope: 'products_loans' }];
 export const currentRetrieval = () => RETRIEVAL_SCOPES.map((s) => ({ ...s, settings: retrievalSaved[s.scope] ?? retrievalDefault }));
 export const fixtureSaveRetrieval = (scope: string, settings: RetrievalBody): void => { retrievalSaved = { ...retrievalSaved, [scope]: settings }; };
 const versionsOf = (name: string): readonly Stored[] =>

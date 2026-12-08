@@ -8,7 +8,7 @@ from synapse.console.retrieval_api import RetrievalConfig
 from synapse.knowledge.settings import load_settings
 
 URL = "/api/retrieval/settings"
-OK = {"top_k": 4, "temperature": 0.2, "top_p": None, "citation_required": True}
+OK = {"top_k": 4, "temperature": 0.2, "top_p": None}
 
 
 @pytest.fixture
@@ -32,8 +32,7 @@ def rows(env):
 def test_get_lists_both_knowledge_scopes_with_defaults(env):
     body = env.admin.get(URL).json()
     assert [i["scope"] for i in body["items"]] == ["general_help", "products_loans"]
-    assert body["items"][0]["settings"] == {"top_k": 3, "temperature": None, "top_p": None, "citation_required": True}
-    assert all(i["citation_locked"] is True for i in body["items"])
+    assert body["items"][0]["settings"] == {"top_k": 3, "temperature": None, "top_p": None}
     assert body["sampling"] is True
 
 
@@ -96,12 +95,16 @@ def test_unknown_scope_404(env):
     assert put(env.admin, "lost_card").status_code == 404
 
 
-def test_citation_cannot_be_switched_off_for_any_scope(env, tmp_path):
-    r = put(env.admin, "products_loans", citation_required=False)
-    assert r.status_code == 422 and r.json()["error"]["code"] == "citation_mandatory"
-    assert not (tmp_path / "knowledge_settings.json").exists()
-    assert rows(env)[-1] == ("retrieval.update", "scope:products_loans", "refused", "citation_mandatory")
-    assert put(env.admin, "general_help", citation_required=False).status_code == 422
+def test_a_new_agent_that_searches_knowledge_is_a_scope(tmp_path):
+    from dataclasses import replace
+    from seeded import CATALOGUE
+
+    async def cat(request, who):
+        return replace(CATALOGUE, tools=tuple(replace(x, agents=x.agents | {"mortgages"}) if x.searches else x
+                                              for x in CATALOGUE.tools))
+    e = Env(tmp_path, retrieval=RetrievalConfig(tmp_path / "k.json", catalogue=cat))
+    assert [i["scope"] for i in e.admin.get(URL).json()["items"]] == ["general_help", "mortgages", "products_loans"]
+    assert put(e.admin, "mortgages", temperature=None).status_code == 200
 
 
 def test_change_is_audited_attempt_then_success(env):
@@ -126,21 +129,9 @@ def test_bad_existing_file_refuses_to_overwrite(env, tmp_path):
     assert put(env.admin).status_code == 503 and "99" in p.read_text()
 
 
-def test_citation_check_comes_before_the_store_read(tmp_path):
-    e = Env(tmp_path, retrieval=RetrievalConfig(None))
-    r = put(e.admin, "products_loans", citation_required=False)
-    assert r.status_code == 422 and r.json()["error"]["code"] == "citation_mandatory"
-    assert rows(e)[-1] == ("retrieval.update", "scope:products_loans", "refused", "citation_mandatory")
-
-
-def test_refused_citation_off_is_422_and_written_by_the_real_audit_writer(tmp_path):
-    from console_fixtures import Clock
-    from synapse.console.audit import JsonlAudit
-    path = tmp_path / "real_audit.jsonl"
-    e = Env(tmp_path, retrieval=RetrievalConfig(tmp_path / "knowledge_settings.json"), audit=JsonlAudit(path, Clock()))
-    r = put(e.admin, "products_loans", citation_required=False)
-    assert r.status_code == 422 and r.json()["error"]["code"] == "citation_mandatory"
-    assert json.loads(path.read_text().splitlines()[-1])["reason"] == "citation_mandatory"
+def test_there_is_no_citation_switch_to_send(env, tmp_path):
+    assert put(env.admin, citation_required=False).status_code == 422
+    assert not (tmp_path / "knowledge_settings.json").exists()
 
 
 def test_every_reason_the_retrieval_route_audits_is_a_registered_code():
@@ -151,5 +142,5 @@ def test_every_reason_the_retrieval_route_audits_is_a_registered_code():
     calls = [n for n in ast.walk(ast.parse(inspect.getsource(retrieval_api)))
              if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "audit"]
     emitted = {n.args[5].value for n in calls}
-    assert len(calls) == 4 and emitted >= {"ok", "citation_mandatory", "sampling_unsupported"}
+    assert len(calls) == 3 and emitted >= {"ok", "sampling_unsupported"}
     assert emitted <= REASONS

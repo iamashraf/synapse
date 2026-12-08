@@ -107,7 +107,6 @@ export interface RetrievalBody {
   readonly top_k: number;
   readonly temperature: number | null;
   readonly top_p: number | null;
-  readonly citation_required: boolean;
 }
 
 export type Me = Infer<typeof parseMe>;

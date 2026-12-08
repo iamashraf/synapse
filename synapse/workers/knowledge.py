@@ -568,8 +568,7 @@ class Grounding:
         goodbye = new_reply and self._answering and not self._searches and self.session.userdata.closing == "answered"
         after_reply = goodbye or (self._below_floor and not self.sources.reply)
         check = KnowledgeCheck(self.sources.reply, refusal="" if after_reply else self._refusal_line(), partial=lines.PARTIAL_LINE,
-                               disclosure=lines.ADVICE_DISCLOSURE, after_answer=after,
-                               citation_required=True)  # locked for every grounding agent: the saved setting cannot turn it off
+                               disclosure=lines.ADVICE_DISCLOSURE, after_answer=after)
         self._model_calls += 1
         made = self.agent.make_checks()
         # the sentence cap goes first, so it never drops a line the knowledge check adds (disclosure, offer, refusal)

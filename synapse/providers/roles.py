@@ -1,10 +1,13 @@
 """The places the system calls a model, and what each one needs from the entry it is bound to."""
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 
 if TYPE_CHECKING:
     from synapse.providers.config import ProvidersConfig
+
+DEFINITIONS = Path(__file__).resolve().parents[2] / "seed" / "studio" / "agent"
 
 
 @dataclass(frozen=True)
@@ -42,8 +45,9 @@ def parent_role(name: str) -> str | None:
 
 
 def names() -> frozenset[str]:
-    """The agents that may have their own voice.<agent> entry and a prompt-registry gate."""
-    return frozenset()  # shortcut: none until roles come from the definitions (P2)
+    """The agents that may have their own voice.<agent> entry."""
+    # shortcut: the definitions shipped in the image; an agent built in the console uses `voice` until the config can read the bundle
+    return frozenset(p.stem for p in DEFINITIONS.glob("*.json"))
 
 
 def role_names_valid(name: str) -> bool:

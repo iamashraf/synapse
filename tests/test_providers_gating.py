@@ -62,13 +62,15 @@ def test_not_gated_message_names_the_exact_regate_command():
 
 def test_ungated_override_allows_only_the_named_agent_and_is_reported(caplog):
     caplog.set_level(logging.WARNING)
-    p = providers(roles={"voice": {"provider": "opus"}}, env={"SYNAPSE_UNGATED_AGENTS": "lost_card, nobody"})
-    report = p.startup_check(["voice"], agents=["front_door", "lost_card"])
-    assert report.ok("voice.lost_card") and not report.ok("voice.front_door")
-    assert "agent lost_card runs on an ungated model (override)" in caplog.text
-    assert "front_door runs on an ungated" not in caplog.text
+    roles = {"voice": {"provider": "opus"}}
+    assert not providers(roles=roles, env={"SYNAPSE_UNGATED_AGENTS": "nobody"}).startup_check([], agents=["front_door"]).ok("voice.front_door")
+    p = providers(roles=roles, env={"SYNAPSE_UNGATED_AGENTS": "front_door, nobody"})
+    report = p.startup_check(["voice"], agents=["front_door", "lost_card"])  # lost_card has no registry prompt: no prompt gate
+    assert report.ok("voice.front_door") and report.ok("voice.lost_card")
+    assert "agent front_door runs on an ungated model (override)" in caplog.text
+    assert "lost_card runs on an ungated" not in caplog.text
     rows = {r["role"]: r for r in p.public_status()}
-    assert "lost_card" in rows["voice"]["prompt"] and "UNGATED (override)" in rows["voice"]["prompt"]
+    assert "UNGATED (override)" in rows["voice"]["prompt"] and "lost_card" not in rows["voice"]["prompt"]
     assert rows["voice"]["prompt"].count("UNGATED (override)") == 1
 
 

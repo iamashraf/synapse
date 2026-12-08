@@ -1329,18 +1329,18 @@ def test_transfer_chain_rows_name_the_action_under_P4D(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("seed", ["1", None])
-def test_the_demo_seed_adds_the_specialists_queue_at_start(tmp_path, monkeypatch, seed):
+def test_the_demo_seed_adds_a_second_queue_at_start(tmp_path, monkeypatch, seed):
     db = str(tmp_path / "state.db")
     World(tmp_path, monkeypatch, state_db=db)  # an existing store: only general
     if seed:
         monkeypatch.setenv("SYNAPSE_DEMO_SEED", seed)
     w = World(tmp_path, monkeypatch, state_db=db)
     qs = {q.qid: q for q in w.app.state.escalation.store.queues()}
-    assert sorted(qs) == (["general", "specialists"] if seed else ["general"])
+    assert sorted(qs) == (["default", "general"] if seed else ["general"])
     if seed:
         from synapse.escalation.model import Queue
-        assert qs["specialists"] == Queue("specialists", "Specialists", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)
-        assert "specialists" not in w.app.state.escalation.store.queue_map().values()  # only a transfer reaches it
+        assert qs["default"] == Queue("default", "Default", (), 0, 20, 180, 30, 120, "always", "UTC", "", 0.0)
+        assert "default" not in w.app.state.escalation.store.queue_map().values()  # only a transfer reaches it
         World(tmp_path, monkeypatch, state_db=db)  # a second start adds nothing
 
 

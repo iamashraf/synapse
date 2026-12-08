@@ -1,4 +1,4 @@
-"""Two per-agent model roles for the tests of that machinery: no agent has its own entry until roles come from definitions (P2)."""
+"""Two per-agent model roles for the tests of that machinery: front_door gets the fixture registry's prompt, lost_card none."""
 import pytest
 from registry_fixture import VOICE_PROMPTS
 

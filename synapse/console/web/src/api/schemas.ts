@@ -257,10 +257,9 @@ export const parseRetrievalSettings = object({
   topK: field('top_k', num),
   temperature: nullable(num),
   topP: field('top_p', nullable(num)),
-  citationRequired: field('citation_required', bool),
 });
 export const parseRetrievalList = object({
-  items: arrayOf(object({ scope: str, settings: parseRetrievalSettings, citationLocked: field('citation_locked', bool) })),
+  items: arrayOf(object({ scope: str, settings: parseRetrievalSettings })),
   sampling: bool, // the model that answers accepts temperature and top-p; false: neither is offered
 });
 export const parseRetrievalSaved = object({ scope: str, settings: parseRetrievalSettings });

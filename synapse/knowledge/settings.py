@@ -18,7 +18,12 @@ class RetrievalSettings(BaseModel):
     top_k: int = Field(3, ge=1, le=6)   # 6: the answer record holds at most 6 passages
     temperature: float | None = Field(None, ge=0, le=1)   # None: the model's own default; sent only to a model that accepts it (sampling_offered)
     top_p: float | None = Field(None, gt=0, le=1)
-    citation_required: bool = True   # True: a reply with no valid [n] citation is replaced by the refusal
+
+    @model_validator(mode="before")
+    @classmethod
+    def _citation_is_not_a_setting(cls, data):
+        """Files written before citations were locked on still hold the key."""
+        return {k: v for k, v in data.items() if k != "citation_required"} if isinstance(data, dict) else data
 
     @model_validator(mode="after")
     def _one_sampler(self):

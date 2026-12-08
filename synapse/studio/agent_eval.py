@@ -49,11 +49,16 @@ def _case(s: dict, tools: list[str]) -> Case:
 
 
 def _transcript(case: Case, conv) -> str:
-    """What the judge reads: the call before the graded turns, then the graded turns and the calls made in them."""
-    said = [f"(Assistant called {h.tool} with {h.arguments} and got: {h.text})" if h.role == "tool"
-            else f"{'Caller' if h.role == 'caller' else 'Assistant'}: {h.text}" for h in case.history]
-    said += [f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, conv.replies)]
-    return "\n".join(said + [f"(Assistant called {c['name']} with {c['arguments']})" for c in conv.calls])
+    """What the judge reads: the call before the graded turns (marked as context, as the gate marks it), then the graded
+    turns and each call made in them with the result the model got."""
+    earlier = [f"(Assistant called {h.tool} with {h.arguments}; the result was: {h.text})" if h.role == "tool"
+               else f"{'Caller' if h.role == 'caller' else 'Assistant'}: {h.text}" for h in case.history]
+    graded = [f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, conv.replies)]
+    graded += [f"(Assistant called {c['name']} with {c['arguments']}; " + (
+        "the call system took over the turn)" if c["name"] in case.ends_turn
+        else f"the result was: {case.tool_results.get(c['name'], NO_RESULT)})") for c in conv.calls]
+    return "\n".join(["Earlier in the call (context only, not graded):", *earlier, "Now the replies to grade:", *graded]
+                     if earlier else graded)
 
 
 def _trial(agent: ClaudeClient, judge: ClaudeClient, case: Case, system: str, schemas: list[dict]) -> bool:

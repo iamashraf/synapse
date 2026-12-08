@@ -14,7 +14,7 @@ import logging
 import re
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, Request, Response
@@ -281,6 +281,12 @@ def _valid_path(p) -> bool:
             and bool(VERSION.fullmatch(p.get("v", "v000"))))
 
 
+class ProposeQueued(BaseModel):
+    agent: str
+    state: Literal["queued"]
+    findings: int  # how many were sent; their text stays server side
+
+
 def _share(raw: bytes | None):
     """A canary body's share; None when unreadable (the studio refuses it, and the check runs as for any split)."""
     try:
@@ -386,6 +392,23 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
                 raise ApiError(404, "not_found", NOT_FOUND)
             live, targets = await live_targets(request, who, name)
             return {**await measured(name, targets), "live": live}
+
+        @r.post("/agents/{name}/propose", status_code=202, response_model=ProposeQueued)
+        async def propose(name: str, request: Request, who: Subject = Depends(require("studio.build"))):
+            """Ask the improvement loop for a candidate of this agent. The findings are collected here from the live
+            version's call results, never taken from the browser; the studio queues them as this staff member."""
+            if not NAME.fullmatch(name):
+                raise ApiError(404, "not_found", NOT_FOUND)
+            live, targets = await live_targets(request, who, name)
+            if live is None:
+                raise ApiError(409, "no_live_version", "This agent has no live version to improve.", {"refusal": "no_live_version"})
+            found = await measured.findings(name, live, targets)
+            if not found:
+                raise ApiError(409, "nothing_to_improve", "No missed target and no weak reviewed call for the live version.",
+                               {"refusal": "nothing_to_improve"})
+            await forward(request, who, "POST", f"/agents/{name}/proposal/request", "studio.propose",
+                          json.dumps({"findings": found}).encode(), plain=True)
+            return {"agent": name, "state": "queued", "findings": len(found)}
 
     def make(method: str, path: str, action: str, verb: str):
         cap = DRAFT_CAP if (method, path) == ("PUT", B + "/draft") else BODY_CAP

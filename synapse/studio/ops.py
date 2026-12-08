@@ -44,6 +44,7 @@ _APPROVAL_REASON = {"self_approval": "self approval refused", "second_approver":
 
 
 PROPOSER = "improvement-loop"
+PROPOSAL_LEASE = timedelta(minutes=10)  # one rewrite is a single model call; a worker silent this long has died
 
 
 @dataclass(frozen=True)
@@ -265,6 +266,36 @@ class Studio:
         v = self._run("studio.submit", _ref("agent", name, None), base_sha, subject, go, "submitted")
         self.run_gate("agent", name, v.version, subject=subject)
         return v
+
+    def request_proposal(self, name: str, findings: list[str], *, subject: Actor) -> None:
+        """Queue call findings for the improvement loop (studio-assistant claims them). Refused for an agent with no usable
+        live version, while a request is open, or while the loop's last candidate waits for a person."""
+        _check("agent", name)
+
+        def go() -> None:
+            live, last = self.store.active_version("agent", name), self.store.latest_version("agent", name)
+            if live is None or live.disabled or (last.state == "candidate" and last.created_by == PROPOSER):
+                raise Refused("state")
+            lapsed = (self.store._clock() - PROPOSAL_LEASE).isoformat()
+            if not self.store.put_proposal_request(name, findings, subject.user, lapsed):
+                raise Refused("state")
+
+        self._run("studio.propose_request", _ref("agent", name, None), None, subject, go, "job queued")
+
+    def claim_proposal(self, *, subject: Actor) -> dict | None:
+        lapsed = (self.store._clock() - PROPOSAL_LEASE).isoformat()
+        got = self.store.claim_proposal_request(lapsed)
+        if got is None:
+            return None
+        self._run("studio.propose_request", _ref("agent", got[0], None), None, subject, lambda: None, "job claimed")
+        return {"name": got[0], "findings": got[1]}
+
+    def finish_proposal(self, name: str, ok: bool, *, subject: Actor) -> None:
+        def go() -> None:
+            if not self.store.finish_proposal_request(name, "done" if ok else "failed"):
+                raise Refused("state")
+
+        self._run("studio.propose_request", _ref("agent", name, None), None, subject, go, "job done" if ok else "job unavailable")
 
     def set_gate(self, kind: str, name: str, version: str, *, status: str, report_sha: str, report: dict,
                  subject: Actor) -> None:

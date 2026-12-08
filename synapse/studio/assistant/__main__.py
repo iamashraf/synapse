@@ -11,6 +11,7 @@ import httpx
 
 from synapse.prompts import PROMPTS_ROOT
 from synapse.prompts.render import render
+from synapse.loop import studio_agent
 from synapse.studio import agent_eval
 from synapse.providers.secrets import read_secret_file
 from synapse.studio.assistant.http import TIMEOUT, HttpPort, HttpQueue, Studio
@@ -59,7 +60,7 @@ def main(env=os.environ, *, stop: threading.Event | None = None) -> int:
     worker = AssistantWorker(HttpQueue(studio), port, model, prompt=_prompt(), limits=AssistantLimits.from_env(env),
                              clock=time.monotonic)
     log.info("studio-assistant: started (credential: %s)", model.credential_kind)
-    run(worker, stop, evals=lambda: agent_eval.work_once(studio))
+    run(worker, stop, evals=lambda: agent_eval.work_once(studio) or studio_agent.work_once(studio))
     return 0
 
 

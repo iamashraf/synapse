@@ -105,6 +105,8 @@ if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await i
 export const useBlocks = () => useQuery(apiQuery(studioEndpoints.blocks));
 export const useBlock = (kind: string, name: string) => useQuery(apiQuery(studioEndpoints.block, { params: { kind, name } }));
 const performanceEndpoint = ep<'/api/studio/performance/{name}', never, Performance>('studioPerformance', 'GET', '/api/studio/performance/{name}', performance);
+const proposeQueued = object({ agent: str, state: str, findings: num });
+export const proposeEndpoint = ep<'/api/studio/agents/{name}/propose', never, ReturnType<typeof proposeQueued>>('studioPropose', 'POST', '/api/studio/agents/{name}/propose', proposeQueued);
 export const usePerformance = (name: string) => useQuery({ ...apiQuery(performanceEndpoint, { params: { name } }), retry: false });
 export const useKill = () => useQuery(apiQuery(studioEndpoints.kill));
 export const useHistory = (kind: string, name: string) => useQuery(apiQuery(studioEndpoints.history, { params: { kind, name } }));

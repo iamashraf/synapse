@@ -1,6 +1,10 @@
-import { Panel, Pill, SkeletonRows, Table, formatVersion, type Column } from '@/ui';
+import { useMutation } from '@tanstack/react-query';
+import { request } from '@/api';
+import { useCan } from '@/auth';
+import { Button, Panel, Pill, SkeletonRows, Table, formatVersion, type Column } from '@/ui';
 import { messages } from '../messages';
-import { usePerformance, type Performance } from '../queries';
+import { Problem } from '../Problem';
+import { proposeEndpoint, usePerformance, type Performance } from '../queries';
 
 type Version = Performance['versions'][number];
 type Row = Version['measures'][number];
@@ -55,5 +59,20 @@ export function PerformancePanel({ name }: { readonly name: string }) {
       </div>
     );
   }
-  return <Panel title={m.title}>{body}</Panel>;
+  return <Panel title={m.title}>{body}<Propose name={name} live={q.data?.live ?? null} /></Panel>;
+}
+
+/** Ask the improvement loop for a candidate: the console collects the findings from the live version's calls. */
+function Propose({ name, live }: { readonly name: string; readonly live: string | null }) {
+  const can = useCan();
+  const go = useMutation({ mutationFn: () => request(proposeEndpoint, { params: { name } }) });
+  if (!can('studio.build') || live === null) return null;
+  return (
+    <div className="wf-card">
+      <p className="sm muted">{m.proposeHint}</p>
+      <Button size="sm" icon="sparkle" loading={go.isPending} onClick={() => { go.mutate(); }}>{m.propose}</Button>
+      {go.isSuccess && <p className="sm" role="status">{m.proposed(go.data.findings)}</p>}
+      <Problem error={go.error} />
+    </div>
+  );
 }

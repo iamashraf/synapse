@@ -152,8 +152,12 @@ def _schema_v10(db: sqlite3.Connection) -> None:
     db.executescript((Path(__file__).with_name("schema_v10.sql")).read_text())
 
 
+def _schema_v11(db: sqlite3.Connection) -> None:
+    db.executescript((Path(__file__).with_name("schema_v11.sql")).read_text())
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2, _schema_v3, _schema_v4, _schema_v5,
-                                                         _schema_v6, _schema_v7, _schema_v8, _schema_v9, _schema_v10]
+                                                         _schema_v6, _schema_v7, _schema_v8, _schema_v9, _schema_v10, _schema_v11]
 
 
 def _j(data) -> str | None:
@@ -502,6 +506,33 @@ class Store:
         with self._lock:
             return self._db.execute("SELECT name, version FROM gates WHERE kind='agent' AND (status='queued' OR "
                                     "(status='running' AND at < ?)) ORDER BY at, rowid", (lapsed,)).fetchall()
+
+    def put_proposal_request(self, name: str, findings: list[str], requested_by: str, lapsed: str) -> bool:
+        """Queue findings for `name`; False while one is queued, or running and not older than `lapsed`."""
+        _check("agent", name)
+        with self._lock:
+            open_ = self._db.execute("SELECT 1 FROM proposal_requests WHERE name=? AND (status='queued' OR "
+                                     "(status='running' AND at >= ?))", (name, lapsed)).fetchone()
+            if open_:
+                return False
+            self._db.execute("INSERT OR REPLACE INTO proposal_requests VALUES (?,?,?,'queued',?)",
+                             (name, json.dumps(findings), requested_by, self._now()))
+            return True
+
+    def claim_proposal_request(self, lapsed: str) -> tuple[str, list[str]] | None:
+        """The oldest queued request (or a running one older than `lapsed`), marked running in the same statement."""
+        with self._lock:
+            r = self._db.execute("UPDATE proposal_requests SET status='running', at=? WHERE name=(SELECT name FROM "
+                                 "proposal_requests WHERE status='queued' OR (status='running' AND at < ?) ORDER BY at LIMIT 1) "
+                                 "RETURNING name, findings", (self._now(), lapsed)).fetchone()
+        return (r[0], json.loads(r[1])) if r else None
+
+    def finish_proposal_request(self, name: str, status: str) -> bool:
+        """running -> done or failed; False when that request is not running."""
+        _check("agent", name)
+        with self._lock:
+            return self._db.execute("UPDATE proposal_requests SET status=?, at=? WHERE name=? AND status='running'",
+                                    (status, self._now(), name)).rowcount == 1
 
     def add_approval(self, kind: str, name: str, version: str, row: ApprovalRow) -> None:
         _check(kind, name, version)

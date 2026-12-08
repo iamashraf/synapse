@@ -262,6 +262,9 @@ export const messages = {
     calls: (n: number) => `${String(n)} calls`,
     notEnough: (n: number) => `Not enough calls: the first target is judged from ${String(n)}.`,
     from: (n: number) => `from ${String(n)} calls`,
+    propose: 'Propose improvement',
+    proposeHint: 'The studio assistant rewrites the prompt from the missed targets and the reviewer findings on recent calls.',
+    proposed: (n: number) => `Sent ${String(n)} findings. The candidate appears under Versions once its gate has run. It never releases itself.`,
     judge: (agree: number, n: number) => (n === 0 ? 'No call has both a review and a staff scorecard yet.'
       : `The reviewer agreed with staff on ${String(agree)} of ${String(n)} scored calls.`),
     names: {
@@ -276,6 +279,8 @@ export const messages = {
     conflict: 'This cannot be done now.',
     refusals: {
       missed_target: 'The live version misses a target that blocks the next release.',
+      nothing_to_improve: 'Nothing to improve yet: the live version misses no target and no reviewed call went badly.',
+      no_live_version: 'This agent has no live version to improve.',
       gate_missing: 'The gate has not run on this version. Run it first.',
       gate_failed: 'The gate failed on this version.',
       gate_stale: 'The gate result is stale: the studio set changed after it ran. Run the gate again.',

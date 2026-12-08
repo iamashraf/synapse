@@ -21,6 +21,8 @@ from .store import tx
 from .tools_api import ToolsConfig, _chain_iter, tail_rows
 
 log = logging.getLogger("synapse.console")
+REVIEWED_CALLS = 5  # the newest weak calls whose review is read for one proposal
+MAX_FINDINGS = 20  # the studio's cap on one request
 
 
 class MeasureRow(BaseModel):
@@ -83,8 +85,9 @@ class Reader:
     def __init__(self, calls: CallsConfig, tools: ToolsConfig, db: Path):
         self.calls, self.tools, self.db = calls, tools, db
 
-    async def __call__(self, agent: str, targets: list[dict]) -> dict:
-        """Raises 503 when the facts cannot be read: a release check must not pass on missing evidence."""
+    async def calls_for(self, agent: str) -> list[dict]:
+        """The window's calls `agent` spoke on, with their tool errors. Raises 503 when the facts cannot be read: a release
+        check must not pass on missing evidence."""
         try:
             if self.calls.client is None:
                 items = []
@@ -95,9 +98,39 @@ class Reader:
             log.warning(json.dumps({"event": "performance_unavailable", "error_type": type(e).__name__}))
             raise ApiError(503, "dependency_down", "The call records cannot be read right now.") from None
         first = (datetime.now(timezone.utc) - timedelta(days=measures.WINDOW_DAYS - 1)).date().isoformat()
-        calls = [{**c, "errors": errors.get(c["call_id"], [])} for c in items
-                 if c["day"] >= first and any(a["agent"] == agent for a in c.get("agents", []))]
+        return [{**c, "errors": errors.get(c["call_id"], [])} for c in items
+                if c["day"] >= first and any(a["agent"] == agent for a in c.get("agents", []))]
+
+    async def __call__(self, agent: str, targets: list[dict]) -> dict:
+        calls = await self.calls_for(agent)
         costs, _ = await asyncio.to_thread(_cost_by_call)
         return {"agent": agent, "window_days": measures.WINDOW_DAYS, "min_calls": measures.min_calls(targets),
                 "versions": measures.report(agent, calls, targets, costs),
                 "judge": await asyncio.to_thread(_agreement, self.db, calls)}
+
+    async def review(self, call_id: str) -> dict | None:
+        """One ended call's post-call review (call-state masks its text on write); None when it cannot be read."""
+        try:
+            found = await asyncio.wait_for(self.calls.client.call_explain(call_id), CALLS_TIMEOUT)
+        except (CallStateDown, TimeoutError, AttributeError, ApiError) as e:
+            log.warning(json.dumps({"event": "review_unavailable", "error_type": type(e).__name__}))
+            return None
+        review = ((found or {}).get("observers") or {}).get("review")
+        return review if isinstance(review, dict) and review.get("status") == "ok" else None
+
+    async def findings(self, agent: str, live: str, targets: list[dict]) -> list[str]:
+        """What the improvement loop is told about the live version: each missed target, and what the post-call reviewer
+        found on its newest weak calls (quality under measures.SUCCESS_QUALITY). Text only from call-state's masked review."""
+        seen = (await self(agent, targets))["versions"]
+        out = [f"Measure {m['id']} missed: {m['value']:.3g} against target {m['target']:g} over {x['calls']} calls."
+               for x in seen if x["version"] == live for m in x["measures"] if m["missed"]]
+        weak = [c for c in await self.calls_for(agent) if measures.succeeded(c) is False
+                and any(a["agent"] == agent and a["version"] == live for a in c.get("agents", []))]
+        for c in weak[:REVIEWED_CALLS]:  # newest first
+            if (r := await self.review(c["call_id"])) is None:
+                continue
+            said = [*(r.get("went_badly") or []), *(q.get("about", "") for q in r.get("questions") or [])] or [r.get("summary") or ""]
+            text = "; ".join(t for t in said if t)
+            if text:
+                out.append(f"Reviewer, quality {r.get('quality')} ({r.get('quality_by') or 'no reason'}): {text}"[:400])
+        return out[:MAX_FINDINGS]

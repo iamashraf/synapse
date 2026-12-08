@@ -3,11 +3,13 @@
 The worker is untrusted: a port call is refused unless it holds a running job for that session, and what it may write is narrowed here (no admin messages, no negative usage, one status)."""
 from dataclasses import asdict, is_dataclass
 
-from pydantic import Field
+from typing import Annotated
+
+from pydantic import Field, StringConstraints
 
 from synapse.audit.chain import AuditUnavailable
 from synapse.studio.api.errors import ApiError
-from synapse.studio.api.lifecycle import _studio
+from synapse.studio.api.lifecycle import _actor as _staff_actor, _studio
 from synapse.studio.assistant.store import ok_spend
 from synapse.studio.blocks.common import NAME, Strict
 from synapse.studio.jobs import KIND
@@ -34,6 +36,11 @@ class PortBody(Strict):
     args: list = []
 
 
+class ProposalRequestBody(Strict):
+    """Findings the console collected from call results (masked text); the model sees them quoted, as data."""
+    findings: list[Annotated[str, StringConstraints(min_length=1, max_length=400)]] = Field(min_length=1, max_length=20)
+
+
 class ProposalBody(Strict):
     base_sha: str
     prompt: dict
@@ -41,6 +48,7 @@ class ProposalBody(Strict):
 
 
 EVAL_KIND = "agent_eval"  # its queue is the gate table: a queued gate is a waiting job
+PROPOSAL_KIND = "agent_proposal"  # its queue is proposal_requests: one row per agent
 
 
 def _actor(call) -> Actor:
@@ -99,6 +107,9 @@ def claim(call):
     if call.body.kind == EVAL_KIND:
         job = _studio(lambda: call.studio.claim_eval(subject=_actor(call)))
         return Reply({"job": None if job is None else {"id": f"{EVAL_KIND}:{job['name']}:{job['version']}", **job}})
+    if call.body.kind == PROPOSAL_KIND:
+        job = _studio(lambda: call.studio.claim_proposal(subject=_actor(call)))
+        return Reply({"job": None if job is None else {"id": f"{PROPOSAL_KIND}:{job['name']}", **job}})
     if call.body.kind != KIND:
         raise ApiError(422, "bad_request")
     j = _guard(lambda: _turns(call).claim(call.body.kind, identity=call.subject.identity))
@@ -113,6 +124,11 @@ def report(call):
         name, _, version = ref.partition(":")
         _studio(lambda: call.studio.finish_eval(name, version, call.body.results or {}, subject=_actor(call)))
         return Reply({"id": call.path["jid"], "state": "done"})
+    if kind == PROPOSAL_KIND:
+        if call.body.status not in ("done", "failed") or not NAME.fullmatch(ref):
+            raise ApiError(422, "bad_request")
+        _studio(lambda: call.studio.finish_proposal(ref, call.body.status == "done", subject=_actor(call)))
+        return Reply({"id": call.path["jid"], "state": call.body.status})
     j = _guard(lambda: _turns(call).report(call.path["jid"], call.body.status, identity=call.subject.identity,
                                           attempt=call.body.attempt))
     return Reply(_view(j))
@@ -132,6 +148,17 @@ def proposal_base(call):
     if v is None or v.disabled:
         raise ApiError(404, "not_found")
     return Reply({"version": v.version, "sha256": v.sha256, "body": v.body})
+
+
+def proposal_request(call):
+    """A staff member asks the improvement loop for a candidate of this agent, with the console's findings."""
+    from synapse.studio.routes import Reply
+    call.authorize()
+    name = _agent(call)
+    if call.studio.store.active_version("agent", name) is None:
+        raise ApiError(404, "not_found")
+    _studio(lambda: call.studio.request_proposal(name, call.body.findings, subject=_staff_actor(call)))
+    return Reply({"agent": name, "state": "queued"}, 202)
 
 
 def proposal(call):
@@ -180,4 +207,5 @@ def port(call):
 
 
 HANDLERS = {"job_submit": submit, "job_status": status, "job_claim": claim, "job_report": report, "port_call": port,
-            "proposal_base": proposal_base, "proposal": proposal}
+            "proposal_base": proposal_base, "proposal": proposal,
+            "proposal_request": proposal_request}

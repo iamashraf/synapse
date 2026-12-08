@@ -38,7 +38,7 @@ YES = {
     "studio.activate": {"admin", "studio_designer"},
     "studio.retire": {"admin"}, "studio.disable": {"admin", "supervisor"}, "studio.rollback": {"admin", "studio_designer"},
     "studio.kill_switch": {"admin"}, "studio.bind": {"admin", "studio_designer"},
-    "studio.assistant_use": {"admin", "studio_designer"}, "studio.audit_read": {"admin", "auditor"},
+    "studio.assistant_use": {"admin", "studio_designer"}, "studio.propose": {"admin", "studio_designer"}, "studio.audit_read": {"admin", "auditor"},
     "studio.gate_report": set(), "studio.cosign": set(),
 }
 CELLS = [(a, r) for a in YES for r in ROLES]

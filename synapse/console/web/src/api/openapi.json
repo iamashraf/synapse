@@ -4220,6 +4220,30 @@
         "title": "PromptPin",
         "type": "object"
       },
+      "ProposeQueued": {
+        "properties": {
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "findings": {
+            "title": "Findings",
+            "type": "integer"
+          },
+          "state": {
+            "const": "queued",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "state",
+          "findings"
+        ],
+        "title": "ProposeQueued",
+        "type": "object"
+      },
       "PublishIn": {
         "additionalProperties": false,
         "properties": {
@@ -10511,6 +10535,46 @@
           }
         },
         "summary": "Voice Leg"
+      }
+    },
+    "/api/studio/agents/{name}/propose": {
+      "post": {
+        "description": "Ask the improvement loop for a candidate of this agent. The findings are collected here from the live\nversion's call results, never taken from the browser; the studio queues them as this staff member.",
+        "operationId": "propose_api_studio_agents__name__propose_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposeQueued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose"
       }
     },
     "/api/studio/blocks": {

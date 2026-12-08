@@ -4,8 +4,12 @@ to the studio, which stores it as a gated candidate. A person releases or reject
 The model sees and returns the prompt fields only. The studio builds the candidate from the live version, so grants, tier,
 guardrail and the frozen safety text (added by the composer) cannot be changed from here."""
 import json
+import logging
 
 from synapse.guard import quote_untrusted
+
+log = logging.getLogger("synapse.loop")
+KIND = "agent_proposal"  # the studio's queue of console requests (proposal_requests)
 
 MAX_TOKENS = 3000
 MAX_FINDINGS_CHARS = 6000
@@ -41,3 +45,25 @@ def run(studio, client, name: str, findings: list[str]) -> dict:
     base = studio.post(f"/agents/{name}/proposal/base", {})
     prompt, reason = rewrite(client, base["body"], findings)
     return studio.post(f"/agents/{name}/proposal", {"base_sha": base["sha256"], "prompt": prompt, "reason": reason[:400]})
+
+
+def _optimiser():
+    from synapse.evals.client import ClaudeClient
+    from synapse.loop.run import LOOP_BUDGET_TOKENS
+    return ClaudeClient(LOOP_BUDGET_TOKENS, role="optimiser")
+
+
+def work_once(studio, client=_optimiser) -> bool:
+    """Claim one console request (findings collected from call results), run it, report it. False when none waits.
+    A failed rewrite or a refused candidate is reported failed, so the next request is taken."""
+    job = studio.post("/jobs/claim", {"kind": KIND})["job"]
+    if job is None:
+        return False
+    try:
+        run(studio, client(), job["name"], job["findings"])
+        status = "done"
+    except Exception as e:  # noqa: BLE001 - any failure ends this request; the class only, its text can carry call data
+        log.warning("proposal for %s failed: %s", job["name"], type(e).__name__)
+        status = "failed"
+    studio.post(f"/jobs/{job['id']}/report", {"status": status})
+    return True

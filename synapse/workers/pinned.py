@@ -6,9 +6,11 @@ the definition and tool bodies are re-parsed with the worker's own models, the c
 the worker's, the composer must give the pinned prompt sha256, and every granted tool must be a catalogue impl, whose
 factory the worker holds. Anything else refuses the agent."""
 import logging
+import os
 from dataclasses import dataclass
 
 from synapse.guard.floor import FLOOR_SHA256
+from synapse.providers.gating import ungated_agents
 from synapse.studio import catalogue
 from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.blocks.tool import ToolDef
@@ -17,10 +19,11 @@ from synapse.studio.compose import compose_studio
 from synapse.studio.packs import PACKS_SHA256
 
 log = logging.getLogger(__name__)
+REQUIRE_EVAL_ENV = "SYNAPSE_REQUIRE_AGENT_EVAL"
 
 
 class Refused(Exception):
-    """code: stale_image, body_invalid, factory_missing, compose_failed, hash_mismatch."""
+    """code: ungated, stale_image, body_invalid, factory_missing, compose_failed, hash_mismatch."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -41,6 +44,9 @@ class Pinned:
 
 def build(name: str, rec: dict) -> Pinned:
     """The verified agent for one pinned record; Refused with the first failing check."""
+    if (rec.get("model_eval") == "not_passed" and os.environ.get(REQUIRE_EVAL_ENV) == "1"
+            and name not in ungated_agents(os.environ)):
+        raise Refused("ungated")
     if (rec.get("catalogue_sha256"), rec.get("floor_sha256"), rec.get("packs_sha256")) != (CATALOGUE_SHA, FLOOR_SHA256, PACKS_SHA256):
         raise Refused("stale_image")
     try:

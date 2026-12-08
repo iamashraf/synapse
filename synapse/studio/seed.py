@@ -25,19 +25,25 @@ def seed_bodies(root: Path = SEED_ROOT) -> dict[str, dict]:
     return {p.stem: AgentDef.model_validate_json(p.read_text()).model_dump(mode="json") for p in files}
 
 
-def release(studio: Studio, name: str, body: dict, actor: Actor = SEED_ACTOR) -> str | None:
+def release(studio: Studio, name: str, body: dict, actor: Actor = SEED_ACTOR, clients=None) -> str | None:
     """The version this run made live; None when the active version already holds this body."""
     store = studio.store
     cur = store.active_version("agent", name)
     if cur is not None and cur.sha256 == version_sha(body, cur.locks):
-        return None
+        g = store.get_gate("agent", name, cur.version)
+        if not studio.agent_eval or not body.get("scenarios") or (g and g.report.get("model_eval") == "passed"):
+            return None
     d = store.get_draft("agent", name)
     if d is None:
         d = store.create_draft("agent", name, body, actor=actor.user, reopen=cur is not None)
     else:
         d = store.put_draft("agent", name, body, expected_rev=d.rev, actor=actor.user)
     v = studio.submit("agent", name, expected_rev=d.rev, subject=actor)
-    if studio.run_gate("agent", name, v.version, subject=actor).status != "passed":
+    gate = studio.run_gate("agent", name, v.version, subject=actor)
+    if gate.status == "queued":  # no worker polls a shell seed: the eval runs here
+        _evaluate(studio, actor, clients)
+        gate = store.get_gate("agent", name, v.version)
+    if gate.status != "passed":
         raise RuntimeError(f"seed {name}: the gate failed")
     store.record_impact_seen("agent", name, v.version, actor.user)
     studio.promote_test("agent", name, v.version, sha=v.sha256, subject=actor)
@@ -45,8 +51,15 @@ def release(studio: Studio, name: str, body: dict, actor: Actor = SEED_ACTOR) ->
     return v.version
 
 
-def seed(studio: Studio, root: Path = SEED_ROOT, actor: Actor = SEED_ACTOR) -> dict[str, str | None]:
-    return {name: release(studio, name, body, actor) for name, body in seed_bodies(root).items()}
+def _evaluate(studio: Studio, actor: Actor, clients) -> None:
+    from synapse.studio import agent_eval  # lazy: it needs the worker's modules
+    while job := studio.claim_eval(subject=actor):
+        results = agent_eval.run_scenarios(job["name"], job["record"], **(clients or agent_eval._clients)())
+        studio.finish_eval(job["name"], job["version"], results, subject=actor)
+
+
+def seed(studio: Studio, root: Path = SEED_ROOT, actor: Actor = SEED_ACTOR, clients=None) -> dict[str, str | None]:
+    return {name: release(studio, name, body, actor, clients) for name, body in seed_bodies(root).items()}
 
 
 def main(env=os.environ) -> int:
@@ -57,7 +70,8 @@ def main(env=os.environ) -> int:
     publisher = make_publisher(store, env)
     studio = Studio(store, StudioAudit(_chain(env)), make_validators(store), lambda: frozenset(),
                     lambda: bundle.store_activeset(store), owner_os_user=env.get("STUDIO_OWNER_OS_USER") or None,
-                    on_change=publisher.run if publisher else None)
+                    on_change=publisher.run if publisher else None,
+                    agent_eval=env.get("STUDIO_AGENT_EVAL") == "1")
     for name, v in seed(studio).items():
         print(f"{name}: {v or 'unchanged'}")
     return 0

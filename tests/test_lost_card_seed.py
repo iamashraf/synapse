@@ -72,9 +72,9 @@ def test_the_pin_carries_the_connector_grants():
     assert build("lost_card", got["lost_card"]).connectors == ("lookup_crm",)
 
 
-def test_the_seed_holds_every_eval_item_but_the_injection_turn_the_schema_refuses():
+def test_the_seed_holds_every_eval_item():
     items = seeded.activeset().agents["lost_card"][1].scenarios
-    assert len(items) == 13 and len({s.id for s in items}) == 13
+    assert len(items) == 14 and len({s.id for s in items}) == 14
 
 
 @pytest.mark.parametrize("answer, card", [("Yes please", "frozen"), ("No", "active")])

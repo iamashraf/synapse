@@ -94,6 +94,7 @@ class Manifest:
     # The active versions ("kind/name/version") are named so the reader can tell them from a retired version
     # that an active flow still locks. Both lists are under the MAC.
     active: tuple[str, ...] = ()
+    evaluated: tuple[str, ...] = ()  # active agents whose gate has a passed model eval, by name; absent means none
 
 
 @dataclass(frozen=True)
@@ -193,6 +194,11 @@ def _write_file(p: Path, data: bytes) -> None:
         os.fsync(f.fileno())
 
 
+def _evaluated(store: Store, v) -> bool:
+    g = store.get_gate(v.kind, v.name, v.version)
+    return g is not None and g.version_sha == v.sha256 and g.report.get("model_eval") == "passed"
+
+
 def _snapshot(store: Store):
     """One transaction, so the sequence number and the content agree."""
     def go():
@@ -288,7 +294,8 @@ def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime,
     m = {"schema": SCHEMA, "seq": seq, "created_at": now.isoformat(), "kid": kid, "catalogue_sha256": CATALOGUE_SHA,
          "floor_sha256": FLOOR_SHA256, "packs_sha256": PACKS_SHA256, "kill_switch": kill, "disabled": list(disabled),
          "files": {p: hashlib.sha256(b).hexdigest() for p, b in files.items()}, "mac": "",
-         "active": sorted(f"{v.kind}/{v.name}/{v.version}" for v in active if v.kind != "binding")}
+         "active": sorted(f"{v.kind}/{v.name}/{v.version}" for v in active if v.kind != "binding"),
+         "evaluated": sorted(v.name for v in active if v.kind == "agent" and _evaluated(store, v))}
     m["mac"] = _mac(keys.key(kid), m)
 
     out_root.mkdir(parents=True, exist_ok=True)
@@ -340,7 +347,7 @@ def _retain(root: Path, current: str) -> None:
 
 
 def _manifest(m: dict) -> Manifest:
-    return Manifest(**{**m, "disabled": tuple(m["disabled"]), "active": tuple(m["active"]), "files": dict(m["files"])})
+    return Manifest(**{**m, "disabled": tuple(m["disabled"]), "active": tuple(m["active"]), "evaluated": tuple(m.get("evaluated", ())), "files": dict(m["files"])})
 
 
 def reconcile(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, lock_timeout: float = 10.0,
@@ -365,7 +372,8 @@ def store_activeset(store: Store) -> ActiveSet:
     data = {f"blocks/{k}/{n}/{v}.json": canonical_json(x.body) for (k, n, v), x in versions.items() if (k, n, v) in names}
     data["bindings.json"] = b"{}"
     m = Manifest(SCHEMA, 0, "", "", CATALOGUE_SHA, FLOOR_SHA256, PACKS_SHA256, False, (), {}, "",
-                 tuple(sorted("/".join(k) for k in names)))
+                 tuple(sorted("/".join(k) for k in names)),
+                 tuple(sorted(n for k, n, _ in names if k == "agent")))  # the studio's own view pins nothing for a call
     try:
         return _build(m, data, None, None).activeset
     except BundleError:
@@ -507,7 +515,7 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
                   agents={n: a for n, (_, a) in agents.items()}, tags=DOMAIN_TAGS, queues=None)
     keep("agent", lambda a: validate_agent(a, d))  # one pass: an agent names other agents only for intent overlap
     aset = ActiveSet(tools=tools, guardrails=pick["guardrail"], policies=pick["policy"], agents=pick["agent"],
-                     templates=pick["template"], catalogue_sha256=m.catalogue_sha256, floor_sha256=m.floor_sha256,
+                     templates=pick["template"], unevaluated=frozenset(pick["agent"]) - frozenset(m.evaluated), catalogue_sha256=m.catalogue_sha256, floor_sha256=m.floor_sha256,
                      packs_sha256=m.packs_sha256)
     cat = aset.to_flow_catalogue()
     keep("template", lambda t: validate_template(t, cat))

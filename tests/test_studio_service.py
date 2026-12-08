@@ -572,3 +572,12 @@ def test_the_http_queue_reports_the_attempt_it_claimed():
     q.claim("k", identity="x")
     q.report("j1", "said")
     assert sent[-1] == ("/jobs/j1/report", {"status": "said", "attempt": 3})
+
+
+def test_the_eval_job_kind_is_for_the_worker_only(env):
+    claim = lambda peer: env.machine("POST", "/jobs/claim", peer=peer, json={"kind": "agent_eval"})
+    assert claim("staff-gateway").status_code == 403
+    assert claim("studio-assistant").json() == {"job": None}
+    r = env.machine("POST", "/jobs/agent_eval:lost_card:v009/report", peer="studio-assistant",
+                    json={"status": "done", "results": {}})
+    assert r.status_code == 404, r.text

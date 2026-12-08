@@ -150,7 +150,9 @@ export const messages = {
   },
   confirm: {
     gate: (v: string) => `Run the gate on ${v}?`,
-    gateBody: 'The checks run in code against the current studio set. Model evals are not run. The result is recorded.',
+    gateBody: (kind: string) => (kind === 'agent'
+      ? 'The checks run in code against the current studio set, then its test scenarios run against the model. The result is recorded.'
+      : 'The checks run in code against the current studio set. Model evals are not run. The result is recorded.'),
     promoteTest: (v: string) => `Promote ${v} to test?`,
     promoteTestBody: (v: string, current: string | null) => `${v} becomes the test version${current === null ? '' : `, in place of ${current}`}. Live does not change.`,
     promoteLive: (v: string) => `Promote ${v} to live?`,

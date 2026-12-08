@@ -214,6 +214,15 @@ describe('workflow detail: each step sends the right request', () => {
     expect(posts('/versions/v001/gate').map((c) => c.body)).toEqual([{ confirm: true }]);
   });
 
+  it("says an agent's gate also runs its test scenarios against the model", async () => {
+    const user = userEvent.setup();
+    await open('/workflows/agent/card_helper');
+    await choose(user, 'v2', 'Run gate');
+    const dialog = await screen.findByRole('dialog', { name: 'Run the gate on v2?' });
+    expect(within(dialog).getByText(/test scenarios run against the model/)).toBeTruthy();
+    expect(within(dialog).queryByText(/Model evals are not run/)).toBeNull();
+  });
+
   it('promotes to live with If-Match on the sha, asks for the password, and retries once with the same key', async () => {
     const user = userEvent.setup();
     await open();

@@ -20,25 +20,30 @@ interface MenuProps {
   /** The trigger's accessible name, its tooltip and the menu's name. */
   readonly label: string;
   readonly icon?: IconName;
+  /** A visible label ("More"): the trigger becomes a labelled button with the icon after the text. */
+  readonly text?: string;
   readonly items: readonly MenuItem[];
 }
 
 /** An icon button that opens a menu of actions (arrows, Home, End, typeahead, Escape returns focus). Portaled, so it never clips inside a panel or the canvas. */
-export function Menu({ label, icon = 'chevron-down', items }: MenuProps) {
+export function Menu({ label, icon = 'chevron-down', text, items }: MenuProps) {
   const container = usePopupContainer();
   const id = useId();
+  // Destructive items go last, below a divider, so the first item (which takes focus) is never one of them.
+  const ordered = [...items.filter((item) => item.danger !== true), ...items.filter((item) => item.danger === true)];
+  const firstDanger = ordered.findIndex((item) => item.danger === true);
+  const trigger = text === undefined
+    ? <Base.Trigger className="btn icon quiet" aria-label={label}><Icon name={icon} /></Base.Trigger>
+    : <Base.Trigger className="btn" aria-label={label}>{text}<Icon name={icon} /></Base.Trigger>;
   return (
     <Base.Root>
-      <Tooltip text={label}>
-        <Base.Trigger className="btn icon quiet" aria-label={label}>
-          <Icon name={icon} />
-        </Base.Trigger>
-      </Tooltip>
+      {text === undefined ? <Tooltip text={label}>{trigger}</Tooltip> : trigger}
       <Base.Portal {...(container ? { container } : {})}>
         <Base.Positioner {...POSITIONER} align="end">
           <Base.Popup className="pop pop-menu" aria-label={label}>
-            {items.map((item, i) => (
+            {ordered.map((item, i) => (
               <Fragment key={item.label}>
+                {i === firstDanger && i > 0 && <div role="separator" className="pop-sep" />}
                 <Base.Item
                   className={cx('item', item.danger === true && 'danger')}
                   disabled={item.blocked !== undefined}

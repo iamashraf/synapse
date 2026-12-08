@@ -9,9 +9,10 @@ dialog {
 }
 dialog::backdrop { background: var(--scrim); }
 .modal { width: var(--dialog-w); }
-.modal > .body { padding: var(--s-4); }
-.modal > header, .modal > footer { padding: var(--s-3) var(--s-4); }
+/* A form around DialogBody and DialogFooter (submit on Enter) keeps the same padding and rules. */
+.modal > .body, .modal > form > .body { padding: var(--s-4); }
+.modal > header, .modal > footer, .modal > form > footer { padding: var(--s-3) var(--s-4); }
 .modal > header { display: flex; gap: var(--s-2); align-items: center; border-bottom: var(--bw) solid var(--line); }
-.modal > footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); border-top: var(--bw) solid var(--line); }
+.modal > footer, .modal > form > footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); border-top: var(--bw) solid var(--line); }
 .modal.danger-m > header { background: var(--danger-bg); color: var(--text); box-shadow: inset 0 var(--spine) 0 var(--danger); }
 .modal.danger-m > header .ic { color: var(--danger); }

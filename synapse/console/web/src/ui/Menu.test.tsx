@@ -78,4 +78,19 @@ describe('Menu', () => {
     expect(trigger.parentElement?.contains(menu)).toBe(false);
     expect(document.querySelectorAll('style:not([data-vite-dev-id])').length).toBe(0);
   });
+
+  it('puts destructive items last, below a divider, and a text label makes a labelled trigger', async () => {
+    const user = userEvent.setup();
+    render(
+      <PrimitivesProvider>
+        <Menu label="More actions for v2" text="More" items={[{ label: 'Retire', onSelect: vi.fn(), danger: true }, { label: 'Roll back to this', onSelect: vi.fn() }]} />
+      </PrimitivesProvider>,
+    );
+    const trigger = screen.getByRole('button', { name: 'More actions for v2' });
+    expect(trigger.textContent).toBe('More');
+    await openByKeyboard(user, trigger);
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Roll back to this', 'Retire']);
+    expect(focused()).toBe('Roll back to this');
+    expect(screen.getByRole('separator')).toBeTruthy();
+  });
 });

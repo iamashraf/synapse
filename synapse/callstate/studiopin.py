@@ -30,17 +30,20 @@ def pin_agents(locks: Mapping[str, dict], aset: ActiveSet) -> dict[str, dict]:
         lk, a = got
         tools = {g: aset.tools[g][1] for g in a.grants}
         need: dict[str, str] = {}
+        voiced: set[str] = set()  # block actions that follow the voice table: only these may lower the entry tier
         for td in tools.values():
             impl = catalogue.get(td.impl)
             for action in impl.call_actions:
                 # while the voice block is on, a block action takes the table's lower tier only where the tool block says so
                 block = tiers.voice_block() and action in tiers.BLOCK and td.config.voice_table
+                if block:
+                    voiced.add(action)
                 tier = tiers.min_tier(action) if block else tiers.action_tier(action, td.config.min_tier)
                 need[action] = tiers.stricter(tier, need.get(action, "unverified"))
         out[name] = {"version": lk.version, "sha256": lk.sha256, "definition": a.model_dump(mode="json"),
                      "tools": {g: td.model_dump(mode="json") for g, td in tools.items()},
                      "system_sha256": compose_studio(a, tools).system_sha256,
-                     "entry_tier": tiers.entry_tier(a.entry_tier, need), "action_tiers": dict(sorted(need.items())),
+                     "entry_tier": tiers.entry_tier(a.entry_tier, voiced), "action_tiers": dict(sorted(need.items())),
                      "catalogue_sha256": aset.catalogue_sha256, "floor_sha256": aset.floor_sha256,
                      "packs_sha256": aset.packs_sha256}
     return out

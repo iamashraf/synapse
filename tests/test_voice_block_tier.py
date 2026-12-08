@@ -280,3 +280,23 @@ def test_voice_table_is_refused_on_a_tool_with_no_block_action():
     from synapse.studio.blocks.tool import ToolConfig, ToolDef, validate_tool
     td = ToolDef(name="bal", impl="check_balance", title="Balance", config=ToolConfig(min_tier="strong_verified", max_calls=1, voice_table=True))
     assert [i.code for i in validate_tool(td)] == ["voice_table_not_allowed"]
+
+
+def _lost_card_entry(off: tuple[str, ...]) -> str:
+    """lost_card's pinned entry tier when the named tool blocks have voice_table off."""
+    from dataclasses import replace
+    from synapse.callstate.studiopin import pin_agents
+    aset = seeded.activeset()
+    tools = dict(aset.tools)
+    for g in off:
+        lock, td = tools[g]
+        tools[g] = (lock, td.model_copy(update={"config": td.config.model_copy(update={"voice_table": False})}))
+    aset = replace(aset, tools=tools)
+    lock = aset.agents["lost_card"][0]
+    return pin_agents({"agent:lost_card": {"version": lock.version, "sha256": lock.sha256}}, aset)["lost_card"]["entry_tier"]
+
+
+def test_entry_is_lowered_only_by_a_block_action_from_a_voice_table_tool(on):
+    assert _lost_card_entry(()) == "voice_verified"
+    assert _lost_card_entry(("request_freeze",)) == "voice_verified"  # list_cards still follows the table
+    assert _lost_card_entry(("list_cards", "request_freeze")) == "strong_verified"

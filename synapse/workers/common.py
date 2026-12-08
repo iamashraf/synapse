@@ -124,6 +124,7 @@ class TurnEvidence:
     def reset(self) -> None:
         self.model_ttft: list[float] = []  # -1.0: the request produced no output
         self.model_cancelled = 0
+        self.answered_by: str | None = None  # the model the turn's last request ran on: an agent may have its own
         self.model_tokens = [0, 0, 0, 0]  # uncached input, cache read, cache creation, output
         self.cost: float | None = 0.0  # USD; None: one request was unpriced
         self.tts_ttfb: list[float] = []
@@ -153,6 +154,7 @@ class TurnEvidence:
     def _metric(self, ev) -> None:
         kind = getattr(ev, "type", "")
         if kind == "llm_metrics":
+            self.answered_by = getattr(getattr(ev, "metadata", None), "model_name", None) or self.answered_by
             self.model_cancelled += bool(ev.cancelled)
             if hasattr(ev, "prompt_tokens"):
                 before = self._cost()
@@ -221,7 +223,7 @@ class TurnEvidence:
         out = {"model_requests": len(self.model_ttft) + self.more, "model_ttft": self.model_ttft,
                "model_cancelled": self.model_cancelled, "input_tokens": self.model_tokens[0],
                "cache_read_tokens": self.model_tokens[1], "cache_creation_tokens": self.model_tokens[2],
-               "output_tokens": self.model_tokens[3], "model": self.model, "tts_ttfb_s": self.tts_ttfb, "stt_s": self.stt_seconds,
+               "output_tokens": self.model_tokens[3], "model": self.answered_by or self.model, "tts_ttfb_s": self.tts_ttfb, "stt_s": self.stt_seconds,
                "tool_s": self.tools, "tool_runs": self._offsets(), "call_s": self.calls, "memory_ids": self.memory_ids,
                "memory_sources": self.memory_sources}
         if isinstance(started, int | float) and self.turn_ended_at is not None:

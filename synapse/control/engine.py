@@ -119,7 +119,7 @@ class Engine:
         try:
             obs = await coro
             u = obs.usage
-            self._ledger(job_call).record_counts("reviewer" if name == "reviewer" else "observer", u, model.model)
+            self._ledger(job_call).record_counts("reviewer" if name == "reviewer" else "observer", u, obs.model or model.model)
             span.set_attributes({"gen_ai.usage.input_tokens": u.input_tokens, "gen_ai.usage.output_tokens": u.output_tokens,
                                  "gen_ai.usage.cache_read_input_tokens": u.cache_read_tokens,
                                  "gen_ai.usage.cache_creation_input_tokens": u.cache_creation_tokens})

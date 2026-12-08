@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setTransport } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
+import { fixtureCallDetails, wireCallDetail } from '@/api/fixtures/data';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderWithProviders } from '@/test/helpers';
 import { ExplainPanel } from './ExplainPanel';
@@ -397,5 +398,23 @@ describe('call story', () => {
     const wrong = within(story).getByTestId('story-wrong');
     expect(within(wrong).getByText('The reply was cut off before the caller heard it all')).toBeTruthy();
     expect(within(wrong).getByText('Started and never finished: Escalation')).toBeTruthy();
+  });
+});
+
+describe('call story words', () => {
+  it('shows what the caller said and what the agent said, from the masked transcript', async () => {
+    const explain = body({ turns: [{ seq: 3, at: '2026-12-01T10:00:20Z', prompt: pin, steps: [], worker: [], line: null, grounding: null, decisions: [], timing: null, heard: [2] }] });
+    const [found] = fixtureCallDetails;
+    if (!found) throw new Error('no fixture call');
+    const detail = wireCallDetail({ ...found, transcript: [
+      { seq: 2, at: '2026-12-01T10:00:10Z', who: 'caller', text: 'I lost my card' },
+      { seq: 3, at: '2026-12-01T10:00:20Z', who: 'agent', text: 'I can freeze it' }] });
+    setTransport((input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      return Promise.resolve(new Response(JSON.stringify(url.includes('/explain') ? explain : detail), { status: 200, headers: { 'content-type': 'application/json' } }));
+    });
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    expect(await screen.findByText('Caller said: I lost my card')).toBeTruthy();
+    expect(screen.getByText('Lost card v7 said: I can freeze it')).toBeTruthy();
   });
 });

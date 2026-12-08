@@ -100,3 +100,15 @@ def test_the_shipped_observer_role_escalates_to_an_entry_that_accepts_the_forced
         to = reg.resolve(role, entry=esc)
         assert to.forced_tool_via == "auto" and to.thinking == "default"  # Sonnet refuses "disabled" with a 400
         assert reg.resolve(role).thinking == "disabled"
+
+
+def test_a_turn_records_the_model_the_agents_own_llm_ran_on():
+    ev = TurnEvidence()
+    ev._metric(SimpleNamespace(type="llm_metrics", cancelled=False, ttft=0.1, metadata=SimpleNamespace(model_name="claude-sonnet-5-5")))
+    assert ev.take(None)["model"] == "claude-sonnet-5-5"
+
+
+def test_a_stamp_without_a_version_does_not_hide_the_rows_version():
+    rows = {"items": [{"at": "2026-12-01T10:00:02Z", "action": "joined", "outcome": "allowed", "acting_agent": "x", "prompt_version": "v006"}]}
+    out = assemble(CALL, src([line(3, "agent")], decisions=rows, call={"actors": [{"seq": 3, "agent": "x"}]}))
+    assert out["turns"][0]["prompt"]["version"] == "v006" and out["gaps"] == []

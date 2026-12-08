@@ -469,7 +469,8 @@ def assemble(call_id: str, src: dict) -> dict:
             pin = _pin(r) if (r["action"], r.get("outcome")) == ("joined", "allowed") else _pin(r) or pin
         if nodes[i] and not any(_pin(r) or (r["action"], r.get("outcome")) == ("joined", "allowed") for r in group):
             pin = _graph_pin(nodes[i][-1])
-        if by := said.get(seq):
+        # a stamp without a version never hides a version the rows already hold for the same agent
+        if (by := said.get(seq)) and (by.get("version") or not pin or pin.get("agent") != by.get("agent")):
             pin = {"agent": by.get("agent"), "version": by.get("version"), "sha256": by.get("sha256"), "flow": (pin or {}).get("flow")}
         if pin is not None:
             pin = {**pin, **src.get("releases", {}).get((pin["agent"], pin["version"]), {})}

@@ -70,6 +70,22 @@ it('shows the env pills, the draft, the versions newest first and the live note'
     expect(within(evals).queryByText('Passed')).toBeNull();
   });
 
+  it('follows a gate still waiting on its model evals until it settles, with no reload', async () => {
+    resetWorkflowsFixture();
+    const gate = fixtureControl.objects.find((x) => x.name === 'strict_bank')?.gates['v002'];
+    if (!gate) throw new Error('fixture changed');
+    gate.status = 'queued';
+    gate.report = { model_eval: 'queued' };
+    setTransport(async (r) => (await workflowsLayer(r)) ?? fixtureTransport(r));
+    setFixtureUser('admin');
+    renderApp('/workflows/guardrail/strict_bank');
+    const panel = await screen.findByRole('region', { name: 'Gate result for v2' });
+    expect(await within(await within(panel).findByTestId('wf-model-evals')).findByText('Waiting')).toBeTruthy();
+    gate.status = 'passed';
+    gate.report = { model_eval: 'passed' };
+    expect(await within(panel).findByText('Passed', { selector: '[data-testid="wf-model-evals"] *' }, { timeout: 6000 })).toBeTruthy();
+  }, 10_000);
+
   it('shows why the loop proposed a version, and each eval scenario of its gate', async () => {
     resetWorkflowsFixture();
     const o = fixtureControl.objects.find((x) => x.name === 'strict_bank');

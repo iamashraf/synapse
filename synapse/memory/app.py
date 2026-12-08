@@ -430,7 +430,11 @@ def create_app(callstate: CallStateClient | None = None, db_path: str | None = N
 
     @app.delete("/calls/{call_id}/memory")
     def forget(call_id: str, authorization: str = Header(""), x_caller_sid: str = Header("")):
-        cust = verified_customer(call_id, authorization, x_caller_sid, strong="memory.forget")
+        st = verified_customer(call_id, authorization, x_caller_sid, strong="memory.forget", state=True)
+        if st.get("forget_ok") is not True:  # call-state says whether the active agent's pin grants forget_me
+            set_outcome("refused", "not granted")
+            raise HTTPException(403, "not granted")
+        cust = st["customer_id"]
         with lock:
             n = erase(cust, "forget_call")
             compact()

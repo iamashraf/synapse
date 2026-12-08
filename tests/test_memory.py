@@ -29,7 +29,8 @@ class FakeCallState:
         tok, state, cust = self.calls.get(call_id, (None, None, None))
         if token != tok:
             raise PermissionError
-        return {"state": state, "customer_id": cust, "tier": self.tiers.get(call_id, "strong_verified"), **self.extra}
+        return {"state": state, "customer_id": cust, "tier": self.tiers.get(call_id, "strong_verified"),
+                "forget_ok": True, **self.extra}
 
 
 class Clock:
@@ -111,6 +112,17 @@ def test_bare_token_is_refused(env):
 def test_bearer_token_is_accepted(env):
     c, _ = env
     assert c.get("/calls/a/memory", headers={"Authorization": "Bearer tok-a"}).status_code == 200
+
+
+@pytest.mark.parametrize("extra", [{"forget_ok": False}, {"forget_ok": None}, {"forget_ok": "yes"}])
+def test_forget_needs_call_state_to_say_the_active_agent_grants_forget_me(tmp_path, extra):
+    cs = FakeCallState()
+    c = TestClient(create_app(cs, str(tmp_path / "m.db"), retention_days=90, now=Clock()))
+    save(c, "a", "one")
+    cs.extra = extra
+    assert c.delete("/calls/a/memory", headers=auth("a")).status_code == 403
+    cs.extra = {}
+    assert len(recall(c, "a", "one").json()["entries"]) == 1
 
 
 def test_forget_deletes_all_for_customer_only(env):

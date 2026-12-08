@@ -138,7 +138,7 @@ def voiced(env):
 
 def test_matching_probe_sets_voice_verified(env):
     assert voice(env, "C1001", unit(0)).json() == {"verified": True}
-    assert record(env)["tier"] == "voice_verified" and state(env) == {"state": "verified", "tier": "voice_verified", "customer_id": "C1001",
+    assert record(env)["tier"] == "voice_verified" and state(env) == {"state": "verified", "tier": "voice_verified", "customer_id": "C1001", "forget_ok": True,
         "episode": {"intent": "", "done": [], "pending": [], "hops": 0}}
     assert audit(env)[-1]["action"] == "voice_verify" and audit(env)[-1]["outcome"] == "allowed"
 
@@ -571,13 +571,13 @@ def test_reset_keeps_attempt_count(env):
 def test_reset_refused_after_end(voiced):
     voiced.c.post(f"/calls/{voiced.id}/end", headers=voiced.auth)
     assert voiced.c.post(f"/calls/{voiced.id}/reset_verification", headers=voiced.auth).status_code == 409
-    assert state(voiced) == {"state": "ended", "tier": "voice_verified", "customer_id": "C1001",
+    assert state(voiced) == {"state": "ended", "tier": "voice_verified", "customer_id": "C1001", "forget_ok": True,
                             "episode": {"intent": "", "done": [], "pending": [], "hops": 0, "ended_reason": "closed"}}
 
 
 def test_hangup_keeps_customer_for_save_at_close(voiced):
     voiced.c.post(f"/calls/{voiced.id}/end", headers=voiced.auth)
-    assert state(voiced) == {"state": "ended", "tier": "voice_verified", "customer_id": "C1001",
+    assert state(voiced) == {"state": "ended", "tier": "voice_verified", "customer_id": "C1001", "forget_ok": True,
                             "episode": {"intent": "", "done": [], "pending": [], "hops": 0, "ended_reason": "closed"}}
 
 

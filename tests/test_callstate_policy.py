@@ -832,7 +832,7 @@ def test_ended_state_still_readable_for_the_summary_window(env):
     call = mk(c)
     verify(c, call)
     end(c, call, **{"X-Keypad-Token": call["keypad_token"]})
-    assert at(c, call, "state", "get").json() == {"state": "ended", "tier": "strong_verified", "customer_id": "C1001",
+    assert at(c, call, "state", "get").json() == {"state": "ended", "tier": "strong_verified", "customer_id": "C1001", "forget_ok": True,
                                                 "episode": {"intent": "", "done": [], "pending": [], "hops": 0, "ended_reason": "hangup"}}
     assert at(c, call, "record", "get").status_code == 200
     assert [r["decision"] for r in chain_rows(chain, action="call.read_state")] == ["allow"]

@@ -45,3 +45,11 @@ def test_the_keypad_verifies_while_lost_card_is_active(tmp_path):
     r = h.runner.run(h.http.post(f"/calls/{h.call_id}/verify", headers={"X-Keypad-Token": h.keypad_token},
                                  json={"customer_id": "C1001", "pin": "4821", "card_last4": "1111"}))
     assert r.status_code == 200 and h.app.state.calls[h.call_id]["record"].tier == "strong_verified"
+
+
+@pytest.mark.parametrize("active", ["front_door", "lost_card"])
+def test_the_state_tells_memory_whether_the_active_agent_grants_forget_me(tmp_path, active):
+    h = harness(tmp_path, responses=[], active=active, start=load_agent(active), verified=True)
+    h._real_client.set_agent(active)
+    state = h.runner.run(h._real_client.get_state())
+    assert state["customer_id"] == "C1001" and state.get("forget_ok") is (True if active == "front_door" else None)

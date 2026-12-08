@@ -81,7 +81,7 @@ def test_memory_forget_needs_strong_verified(tmp_path, monkeypatch, on):
 
     class Strong(FakeCallState):
         def get_state(self, *a, **k):
-            return {**super().get_state(*a, **k), "tier": "strong_verified"}
+            return {**super().get_state(*a, **k), "tier": "strong_verified", "forget_ok": True}
     c = TestClient(memory_app(Strong(), str(tmp_path / "m.db")))
     assert c.delete("/calls/a/memory", headers={"Authorization": "Bearer tok-a"}).status_code == 200
 

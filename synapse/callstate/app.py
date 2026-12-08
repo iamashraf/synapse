@@ -2940,6 +2940,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 out["voice_as_strong"] = True
             if call["customer_id"]:  # kept after hang-up so the summary can still be saved
                 out["customer_id"] = call["customer_id"]
+                if "forget_me" in (agent_view(call, studio) or NO_AGENTS).impls(call["record"].active):
+                    out["forget_ok"] = True  # the memory service forgets only for an active agent whose pin grants forget_me
                 # the memory service's episode row, from the record's code-written fields; present before the end too,
                 # since the worker's hang-up save can reach memory before the call is marked ended
                 rec = call["record"]

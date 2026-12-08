@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from livekit.agents import StopResponse
 
+from synapse.guard import mask_display
 from synapse.studio.blocks.tool import ToolDef
 from synapse.workers import confirm, human, lines, mcp_tools, pinned
 from synapse.workers import defined_agent as da
@@ -113,8 +114,21 @@ def mcp(monkeypatch):
 def test_a_read_masks_free_text_but_keeps_a_date(mcp):
     mcp({"ok": True, "result": {"status": "card 4111111111111111", "expected_date": "2026-12-10"}})
     out = run("delivery_track", Ctx(), {})
-    assert "2026-12-10" in out and "4111111111111111" not in out
+    assert "10 December 2026" in out and "4111111111111111" not in out
+    # in the form the masker keeps, so a transcript, handoff note or resumed history never withholds it
+    assert mask_display("Your card is due on 10 December 2026.") == "Your card is due on 10 December 2026."
     assert mcp.seen == [("delivery_track", {"version": "v001", "args": {}})]
+
+
+def test_a_read_keeps_times_and_timestamps_and_still_withholds_card_and_account_numbers(mcp):
+    from synapse.tracing import public_tool
+    mcp({"ok": True, "result": {"status": "Daily 06:00-22:00, Sat 9:30-13:00", "expected_date": "2026-12-08T07:08:34Z",
+                                "card": "4111-1111-1111-1111 and 4111 1111 1111 1111", "account": "ACC 12345678", "number": 4111111111111111}})
+    out = run("delivery_track", Ctx(), {})
+    assert "Daily 06:00-22:00, Sat 9:30-13:00" in out and "8 December 2026 07:08:34Z" in out
+    for raw in ("4111", "12345678"):
+        assert raw not in out
+    assert not public_tool("delivery_track")  # the trace export withholds a studio tool's result whatever this mask keeps
 
 
 def test_a_read_fault_is_a_fixed_line_with_a_person_offered(mcp):
@@ -157,12 +171,13 @@ def test_a_write_reads_back_the_owners_template_and_runs_on_the_pending_id(mcp, 
     fake = confirmed_as(monkeypatch, yes)
     mcp({"ok": True, "result": {"address": "1 New Street"}})
     ctx = Ctx()
-    out = run("delivery_change_address", ctx, {"address": "1 New Street"})
+    with pytest.raises(StopResponse):  # code says it is done; the model words nothing
+        run("delivery_change_address", ctx, {"address": "1 New Street"})
+    assert ctx.said == [lines.CHANGE_DONE]
     assert fake.readbacks == ["I'll send the card to 1 New Street. Shall I go ahead?"]
     assert ctx.client.tool_write.calls == [("delivery_change_address", "v003", {"address": "1 New Street"})]
     assert ctx.client.tool_confirm.calls == [("ab" * 8,)]
     assert mcp.seen == [("delivery_change_address", {"version": "v003", "args": {}, "pending": "ab" * 8})]  # never the model's words
-    assert "it is done" in out
 
 
 def test_no_yes_means_no_write(mcp, monkeypatch):
@@ -225,8 +240,8 @@ def test_two_writes_never_confirm_at_once(mcp, monkeypatch):
     tool = next(t for t in mcp_tools.make_tools(HOST, pinned.build(AGENT, http_pin()).http) if t.id == "delivery_change_address")
 
     async def both():
-        return await asyncio.gather(tool({"address": "1 A Road"}, ctx), tool({"address": "2 B Road"}, ctx))
-    asyncio.run(both())
+        return await asyncio.gather(tool({"address": "1 A Road"}, ctx), tool({"address": "2 B Road"}, ctx), return_exceptions=True)
+    assert [type(e) for e in asyncio.run(both())] == [StopResponse, StopResponse]
     assert [k for k, _ in order] == ["start", "end", "start", "end"]
 
 
@@ -239,3 +254,10 @@ def test_a_fault_during_the_write_says_nothing_over_the_handoff(mcp, monkeypatch
     with pytest.raises(StopResponse):
         run("delivery_change_address", ctx, {"address": "1 New Street"})
     assert ctx.said == []
+
+
+def test_a_delivery_date_said_month_first_is_kept_and_a_birth_date_is_not():
+    for said in ("It should reach you on December 10, 2026.", "It arrives December 10th 2026."):
+        assert mask_display(said) == said
+    for said in ("You were born on December 10, 2026.", "That was December 10, 1980.", "December 10, 2009 is on file."):
+        assert "[number withheld]" in mask_display(said)

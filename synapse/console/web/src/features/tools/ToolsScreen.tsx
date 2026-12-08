@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { isApiError, request, type Scenario } from '@/api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiQuery, isApiError, request, studioBlocks, type Scenario } from '@/api';
 import { Can, roleName, rolesFor, useMe } from '@/auth';
 import { isLiveStale, useLiveState } from '@/live';
-import { Banner, Button, ConfirmDialog, DroppedNote, EmptyState, ErrorState, Field, ForbiddenNotice, IdText, Input, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, UntrustedText, useToast, type Column } from '@/ui';
+import { Banner, Button, ConfirmDialog, DroppedNote, EmptyState, ErrorState, Field, ForbiddenNotice, IdText, Input, Link, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, UntrustedText, href, useToast, type Column } from '@/ui';
 import ToolDetail from './ToolDetail';
 import { messages } from './messages';
 import { STATES, toolsEndpoints, toolsKey, useConnectors, useTools, type Connector, type GroundResult, type Tool } from './queries';
@@ -22,6 +22,7 @@ export default function ToolsScreen({ scenario }: { readonly scenario?: Scenario
       <PageHeader title={messages.title}>{messages.intro}</PageHeader>
       <div className="tools-grid">
         <PanelErrorBoundary what="tools"><ToolsPanel log={log} {...(scenario === undefined ? {} : { scenario })} /></PanelErrorBoundary>
+        <Can action="studio.read"><PanelErrorBoundary what="studio tools"><StudioToolsPanel /></PanelErrorBoundary></Can>
         <Can action="tools.draft"><PanelErrorBoundary what="the ground check"><GroundPanel log={log} /></PanelErrorBoundary></Can>
         <PanelErrorBoundary what="connectors"><ConnectorsPanel log={log} /></PanelErrorBoundary>
         <Panel title={messages.trail.title}>
@@ -106,6 +107,26 @@ function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly 
         <MoveDialog key={dialog.n} open={dialog.open} tool={chosen} verb={dialog.verb} log={log} onClose={() => { setDialog((d) => d && { ...d, open: false }); }} />
       )}
     </>
+  );
+}
+
+/** Http, sql, system and MCP tools built in the studio. They move through Workflows, so each row links there. */
+function StudioToolsPanel() {
+  const query = useQuery(apiQuery(studioBlocks));
+  const m = messages.studio;
+  if (query.isError) return <ErrorState title={m.error} onRetry={() => { void query.refetch(); }} reference={isApiError(query.error) ? query.error.ref : undefined}>{messages.error.body}</ErrorState>;
+  if (!query.data) return <SkeletonRows label={m.loading} />;
+  const rows = query.data.items.filter((o) => o.kind === 'tool' && o.backend !== undefined && o.backend !== 'builtin');
+  const columns: readonly Column<(typeof rows)[number]>[] = [
+    { id: 'tool', header: messages.columns.tool, cell: (o) => <span className="tools-nowrap"><b>{o.title ?? o.name}</b> <Link to={href('/workflows/:kind/:name', { kind: 'tool', name: o.name })} className="mono" aria-label={m.open(o.name)}>{o.name}</Link></span>, sortValue: (o) => o.title ?? o.name },
+    { id: 'kind', header: messages.columns.kind, cell: (o) => m.kinds[o.backend ?? ''] ?? o.backend },
+    { id: 'state', header: messages.columns.state, cell: (o) => (o.live ? <Pill tone={o.live.disabled ? 'warning' : 'verified'}>{o.live.disabled ? m.disabled : m.live(o.live.version)}</Pill> : <Pill tone="unverified">{m.notLive}</Pill>) },
+  ];
+  return (
+    <Panel title={m.title} body="flat">
+      <p className="tools-note">{m.note}</p>
+      {rows.length === 0 ? <p>{m.empty}</p> : <Table label={m.tableLabel} columns={columns} rows={rows} getRowId={(o) => o.name} />}
+    </Panel>
   );
 }
 

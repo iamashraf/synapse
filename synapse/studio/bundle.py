@@ -94,7 +94,7 @@ class Manifest:
     # The active versions ("kind/name/version") are named so the reader can tell them from a retired version
     # that an active flow still locks. Both lists are under the MAC.
     active: tuple[str, ...] = ()
-    evaluated: tuple[str, ...] = ()  # active agents whose gate has a passed model eval, by name; absent means none
+    evaluated: tuple[str, ...] = ()  # agents with a passed model eval: active by name, superseded but flow-locked as name@version; absent means none
     # env (test, canary) -> agent name -> {version, share, calls, evaluated}; absent when nothing is staged
     staged: Mapping[str, dict] = field(default_factory=dict)
 
@@ -124,15 +124,17 @@ class VerifiedBundle:
     kill: bool = False
     dropped: Mapping[str, str] = field(default_factory=dict)  # "<kind>/<name>/<version>" or "binding/<line>" -> why it cannot serve
     staged: Mapping[tuple[str, str], tuple[Locked, AgentDef, dict]] = field(default_factory=dict)  # (env, agent name)
+    # (agent, version) -> (lock, definition): the valid agent files that are not active, for flows that still lock them
+    held: Mapping[tuple[str, str], tuple] = field(default_factory=dict)
 
 
 FlowCheck = Callable[[dict, ActiveSet], list]
 
 
 def locks_check(locks: dict, aset: ActiveSet) -> list:
-    """Every lock is of a block kind. The reader has already matched each lock's sha to a MAC'd file. Whether the locked
-    version is still the active one is decided per line (studiopin.pin_agents): a flow left on a superseded agent makes
-    its own line unavailable, never the whole bundle (one stale flow must not wedge every later publish)."""
+    """Every lock is of a block kind. The reader has already matched each lock's sha to a MAC'd file. Whether a locked
+    agent can still serve is decided per line (studiosnap), never for the whole bundle (one stale flow must not wedge every
+    later publish)."""
     return [key for key in locks if key.partition(":")[0] not in ("tool", "guardrail", "policy", "agent", "template")]
 
 
@@ -304,7 +306,10 @@ def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime,
          "floor_sha256": FLOOR_SHA256, "packs_sha256": PACKS_SHA256, "kill_switch": kill, "disabled": list(disabled),
          "files": {p: hashlib.sha256(b).hexdigest() for p, b in files.items()}, "mac": "",
          "active": sorted(f"{v.kind}/{v.name}/{v.version}" for v in active if v.kind != "binding"),
-         "evaluated": sorted(v.name for v in active if v.kind == "agent" and _evaluated(store, v)),
+         "evaluated": sorted([v.name for v in active if v.kind == "agent" and _evaluated(store, v)]
+                             # a superseded agent a flow still locks, as name@version
+                             + [f"{n}@{ver}" for (k, n, ver), v in versions.items()
+                                if k == "agent" and v.state == "retired" and _evaluated(store, v)]),
          **({"staged": staged} if staged else {})}
     m["mac"] = _mac(keys.key(kid), m)
 
@@ -537,6 +542,8 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
                 bad[key] = _why(issues)
             else:
                 staged[(env, n)] = (Locked(n, e["version"], shas[key]), models[key], e)
+    held = {(n, v): (Locked(n, v, shas[(k, n, v)]), a) for (k, n, v), a in models.items()
+            if k == "agent" and (k, n, v) not in active and not validate_agent(a, d)}
     cat = aset.to_flow_catalogue()
     keep("template", lambda t: validate_template(t, cat))
     aset = replace(aset, templates=pick["template"])
@@ -554,7 +561,7 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
             continue
         flows[(n, v)] = FlowEntry(doc, locks, version_sha(doc, locks))
     bindings = _bindings(bodies.get("bindings.json"), flows, dropped)
-    return VerifiedBundle(m, aset, flows, bindings, frozenset(m.disabled), dropped=dropped, staged=staged)
+    return VerifiedBundle(m, aset, flows, bindings, frozenset(m.disabled), dropped=dropped, staged=staged, held=held)
 
 
 def _flow_fault(doc, locks, shas, base: ActiveSet, aset: ActiveSet, vfb: FlowCheck, vl: FlowCheck) -> str | None:

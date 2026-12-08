@@ -141,7 +141,8 @@ def _summary(store, kind: str, name: str) -> dict:
             "test": {"version": t.version, "sha256": t.sha256} if t else None,
             "canary": {"version": canary[3], "share": canary[4]} if canary else None,
             "live": {"version": live.version, "sha256": live.sha256, "disabled": live.disabled, "regate": live.regate}
-            if live else None, "gate": g.status if g else None}
+            if live else None, "gate": g.status if g else None} | (
+        {"backend": body.get("backend", "builtin")} if kind == "tool" and isinstance(body, dict) else {})
 
 
 def _all_versions(store, kind: str, name: str) -> list:
@@ -227,7 +228,9 @@ def _version_or_404(call):
 
 def lc_version(call):
     call.authorize()
-    return _reply(_version_view(_version_or_404(call), body=True))
+    v = _version_or_404(call)
+    # `rollback`: the body of a version that went live and was replaced; the console never holds its release
+    return _reply(_version_view(v, body=True) | {"rollback": call.studio._is_rollback(v)})
 
 
 def lc_gate_get(call):
@@ -460,7 +463,8 @@ def flow_catalogue(call):
     and the active flows a call step may name."""
     call.authorize()
     c = call.studio.activeset().to_flow_catalogue()
-    return _reply({"tools": [{"name": t.name, "agents": sorted(t.agents), "call_actions": sorted(t.call_actions), "searches": t.searches}
+    return _reply({"tools": [{"name": t.name, "agents": sorted(t.agents), "call_actions": sorted(t.call_actions), "searches": t.searches,
+                              "writes": t.writes}
                              for t in sorted(c.tools, key=lambda t: t.name)],
                    "line_ids": sorted(c.line_ids), "runnable_actions": sorted(c.runnable_actions), "agents": sorted(c.agents),
                    # the active flows' bodies: the console checks a call step's target and carried keys against them

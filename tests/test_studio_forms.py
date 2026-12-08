@@ -60,3 +60,34 @@ def test_the_console_fixture_is_the_real_form_of_every_kind():
     path = Path(__file__).parents[1] / "synapse/console/web/src/features/workflows/blockForms.fixture.json"
     real = {k: forms.form(k, "new_" + k, builtin_activeset()) for k in forms.MODELS}
     assert json.loads(path.read_text()) == json.loads(json.dumps(real))
+
+
+def test_a_studio_tool_that_writes_is_shown_as_a_write_and_one_that_reads_as_a_read(tmp_path):
+    """A PUT http tool (delivery_change_address) is a write in the agent form's grant choices and in the flow palette."""
+    from dataclasses import replace
+    from synapse.console.flows_api import catalogue
+    from test_mcp_tools import MOVE, TRACK
+    a = builtin_activeset()
+    lock = next(iter(a.tools.values()))[0]
+    a = replace(a, tools={**a.tools, MOVE.name: (lock, MOVE), TRACK.name: (lock, TRACK)})
+    grants = {c["value"]: c for c in forms.form("agent", "x_one", a)["choices"]["grants"]}
+    assert grants[MOVE.name]["state_changing"] and not grants[TRACK.name]["state_changing"]
+    palette = {t["name"]: t for t in catalogue(tmp_path, a.to_flow_catalogue())["tools"]}
+    assert (palette[MOVE.name]["side_effect"], palette[TRACK.name]["side_effect"]) == ("write", "read")
+
+
+def test_the_starting_values_the_form_fills_in_pass_their_schema():
+    from synapse.studio.blocks.guardrail import KnowledgeAnswers
+    a = forms.form("agent", "x_one", builtin_activeset())["template"]
+    assert a["routing"] is None  # optional: a blank routing block fails its pattern and its phrase counts
+    body = {k: v for k, v in agent_body().items() if k != "routing"}
+    assert validate_agent(AgentDef.model_validate(body), builtin_activeset().directory()) == []
+    KnowledgeAnswers.model_validate(forms.form("guardrail", "x_one", builtin_activeset())["template"]["knowledge"])
+
+
+def test_the_block_list_says_a_tools_kind_so_the_tools_screen_can_list_studio_tools(env):  # noqa: F811
+    from test_mcp_tools import MOVE
+    assert env.draft("tool", MOVE.name, MOVE.model_dump(mode="json")).status_code == 201
+    assert env.draft().status_code == 201
+    got = {i["name"]: i for i in env.call("GET", B).json()["items"]}
+    assert got[MOVE.name]["backend"] == "http" and "backend" not in got["g_one"]

@@ -736,3 +736,31 @@ def test_a_missed_blocking_target_holds_the_next_agent_release(tmp_path, monkeyp
     assert (f"POST /blocks/agent/a_one/versions/v002/promote/{step}" in sent) is (status == 200)
     if step == "canary":  # stopping a split (share 0) is never held
         assert env.send(env.login("alice"), "POST", f"{A}/blocks/agent/a_one/versions/v002/promote/canary", {"share": 0}).status_code == 200
+
+
+@pytest.mark.parametrize("rollback, status", [(True, 200), (False, 409)])
+def test_a_missed_blocking_target_holds_a_new_candidate_but_never_a_rollback(tmp_path, monkeypatch, rollback, status):
+    from synapse.console import performance
+    seen = []
+
+    async def measured(self, agent, targets):
+        return {"versions": [{"version": "v004", "measures": [{"id": "tokens_per_call", "missed": True, "blocks": True}]}]}
+
+    def studio(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path))
+        tail = request.url.path.removeprefix("/internal/studio/v1/blocks/agent/a_one")
+        return httpx.Response(200, json={
+            "": {"live": {"version": "v004"}},
+            "/versions/v004": {"body": {"performance": {"measures": [{"id": "tokens_per_call", "blocks": True}]}}},
+            "/versions/v005": {"body": {"scenarios": []}, "rollback": rollback},
+            "/versions/v005/gate": {"report": {"scenarios": []}},
+        }.get(tail, {"ok": True}))
+
+    monkeypatch.setattr(performance.Reader, "__call__", measured)
+    env = Env(tmp_path, httpx.AsyncClient(base_url="http://studio:8804", transport=httpx.MockTransport(studio)))
+    alice = env.login("alice")
+    r = env.send(alice, "POST", f"{A}/blocks/agent/a_one/versions/v005/promote/live")
+    assert r.status_code == status, r.text
+    assert (("POST", "/internal/studio/v1/blocks/agent/a_one/versions/v005/promote/live") in seen) is rollback
+    if not rollback:
+        assert r.json()["error"]["code"] == "release_blocked"

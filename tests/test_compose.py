@@ -800,3 +800,25 @@ def test_clickhouse_system_logs_keep_seven_days():
         assert [c.tag for c in e] == ["ttl"] and e.find("ttl").text == "event_date + INTERVAL 7 DAY DELETE", e.tag
     assert "./langfuse-clickhouse-system-log-ttl.xml:/etc/clickhouse-server/config.d/synapse-system-log-ttl.xml:ro" in svc("langfuse-clickhouse")["volumes"]
     assert svc("langfuse-clickhouse")["volumes"][:2] == ["langfuse_clickhouse_data:/var/lib/clickhouse", "langfuse_clickhouse_logs:/var/log/clickhouse-server"]
+
+
+def test_stack_sh_remembers_the_mcp_and_ant_login_choices_and_refuses_mcp_without_mtls(tmp_path):
+    def run(cmd, **env):
+        base = {k: v for k, v in os.environ.items() if k not in ("STACK_MCP", "STUDIO_USE_ANT_LOGIN", "STACK_MTLS", "STACK_DEMO")}
+        base["STACK_DEMO"] = "1"
+        body = (f"set -eu\nOUT={tmp_path}\n{stack_fn('remember_choices')}\nremember_choices {cmd}\n"
+                'echo "${STACK_MCP-unset} ${STUDIO_USE_ANT_LOGIN-unset}"')
+        return subprocess.run(["sh", "-c", body], env={**base, **env}, capture_output=True, text=True)
+
+    assert run("up").stdout == "unset unset\n"
+    assert run("up", STACK_MCP="1", STUDIO_USE_ANT_LOGIN="1", STACK_MTLS="1").stdout == "1 1\n"
+    assert run("up", STACK_MTLS="1").stdout == "1 1\n"  # a recreate from a bare shell keeps both
+    gone = run("up")
+    assert gone.returncode == 1 and "STACK_MTLS=1" in gone.stderr  # never silently without the MCP server
+    assert run("status").returncode == 0
+    run("status", STACK_MCP="0")
+    assert run("up", STACK_MTLS="1").stdout == "1 1\n"  # a read-only command records nothing
+    assert run("up", STACK_MCP="0").stdout == "0 1\n" and run("up").stdout == "0 1\n"
+    assert run("up", STACK_MCP="yes").returncode == 1
+    bare = run("up", STACK_DEMO="0", STACK_MTLS="1")
+    assert bare.returncode == 1 and "STACK_DEMO=1" in bare.stderr

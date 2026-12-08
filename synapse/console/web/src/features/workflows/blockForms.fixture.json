@@ -766,7 +766,8 @@
    "blocked_topics": [],
    "escalate_on": [],
    "knowledge": {
-    "citations": "required"
+    "citations": "required",
+    "max_passages": 3
    }
   }
  },
@@ -1637,12 +1638,7 @@
    "limits": {
     "max_turns": 20
    },
-   "routing": {
-    "menu": "",
-    "intents_yes": [],
-    "intents_no": [],
-    "queue": ""
-   },
+   "routing": null,
    "voice": {
     "speed": 1.0
    },

@@ -147,6 +147,8 @@ _DOB = re.compile(rf"(?i)(?<![\w])\d{{1,2}}(?:st|nd|rd|th)?[\s,-]+(?:of[\s,-]+)?
 _DATE_YEAR = re.compile(r"20(?:1[1-9]|[2-9]\d)")
 _AFTER_MONTH = re.compile(rf"(?i)(?<![a-z]){_MONTH}\.?[ ]{{1,3}}$")
 _DAY_MONTH = re.compile(rf"(?i)(?<!\w)\d{{1,2}}(?:st|nd|rd|th)?(?:[ ,-]+of)?[ ,-]+{_MONTH}\.?[ ]{{1,3}}$")
+_MONTH_DAY = re.compile(rf"(?i)(?<![a-z]){_MONTH}\.?[ ]{{1,3}}\d{{1,2}}(?:st|nd|rd|th)?,?[ ]{{1,3}}$")
+_DAY_YEAR = re.compile(r"\d{1,2},? {1,3}(?P<y>20(?:1[1-9]|[2-9]\d))")
 _DATE_CONTEXT = re.compile(r"(?i)(?<![a-z])(?:effective|from|until|valid|expires|expiry|to|before|after|by|on|since)(?![a-z])")
 _BIRTH = re.compile(r"(?i)(?<![a-z])(?:born|birth|birthday|dob|date of birth)(?![a-z])")
 _CUED_ITEM = rf"(?:{_ITEM}|\b(?:hundred|thousand)\b)"
@@ -255,9 +257,12 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     def date_exempt(m, at):
         tail = m.string[max(0, at - 30):at]
         ctx, birth = facts[bisect_right(starts, at) - 1]
-        return not birth and bool(_DAY_MONTH.search(tail) or (_AFTER_MONTH.search(tail) and ctx is not None and ctx < at))
+        return not birth and bool(_DAY_MONTH.search(tail) or _MONTH_DAY.search(tail) or (_AFTER_MONTH.search(tail) and ctx is not None and ctx < at))
 
     def mask(m, n=min_digits):
+        # "December 10, 2026": the comma joins day and year into one run. Kept as "10 December 2026" is, outside a cue window.
+        if starts and n >= 4 and (md := _DAY_YEAR.fullmatch(m.group())) and date_exempt(m, m.start() + md.start("y")):
+            return m.group()
         if (starts and _DATE_YEAR.fullmatch(m.group()) and date_exempt(m, m.start())) or _pronoun_one(m):
             return m.group()
         return "[number withheld]" if sum(_weight(i.group()) for i in _ITEM_RE.finditer(m.group())) >= n else m.group()

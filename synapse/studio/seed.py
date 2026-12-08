@@ -82,7 +82,11 @@ def wait_gate(studio: Studio, name: str, version: str, *, timeout_s: float = EVA
 def _evaluate(studio: Studio, actor: Actor, clients) -> None:
     from synapse.studio import agent_eval  # lazy: it needs the worker's modules
     while job := studio.claim_eval(subject=actor):
-        results = agent_eval.run_scenarios(job["name"], job["record"], **(clients or agent_eval._clients)())
+        try:
+            results = agent_eval.run_scenarios(job["name"], job["record"], **(clients or agent_eval._clients)())
+        except Exception:
+            studio.finish_eval(job["name"], job["version"], None, subject=actor)
+            raise
         studio.finish_eval(job["name"], job["version"], results, subject=actor)
 
 

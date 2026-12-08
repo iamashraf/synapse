@@ -451,6 +451,9 @@ def test_one_admin_does_the_whole_lifecycle_over_http(env):
     assert env.promote("v003", "test").status_code == 200
     assert env.promote("v003", "live").json()["state"] == "active"
     assert env.store.get_version("guardrail", "g_one", "v001").state == "retired"
+    # v003 has the body of v001, which went live and was replaced: the console does not hold its release (missed targets)
+    assert env.call("GET", env.vpath("v003")).json()["rollback"] is True
+    assert env.call("GET", env.vpath("v002")).json()["rollback"] is False
     dis = env.call("POST", env.vpath("v003") + "/disable", json={"reason_code": "incident"}, headers={"if-match": env.sha("v003")})
     assert dis.status_code == 200 and dis.json()["disabled"] is True
     for on in (True, False):

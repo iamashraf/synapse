@@ -13,7 +13,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -57,6 +57,20 @@ class Index:
 log = logging.getLogger(__name__)
 
 
+def _as_locked(vb: bundle.VerifiedBundle, locks: dict) -> ActiveSet:
+    """The active set with each superseded agent a flow locks put back, so promoting an agent never takes a line down. A
+    retired agent with no successor is not put back, and a disabled version still stops its line."""
+    a = vb.activeset
+    agents, unevaluated = dict(a.agents), set(a.unevaluated)
+    for key, lock in locks.items():
+        kind, _, name = key.partition(":")
+        old = vb.held.get((name, lock.get("version"))) if kind == "agent" and name in agents else None
+        if old:
+            agents[name] = old
+            (unevaluated.discard if f"{name}@{lock['version']}" in vb.manifest.evaluated else unevaluated.add)(name)
+    return replace(a, agents=agents, unevaluated=frozenset(unevaluated))
+
+
 def index(vb: bundle.VerifiedBundle) -> Index:
     out, numbers, dropped = {}, {}, dict(vb.dropped)
     for line_id, rec in vb.bindings.items():
@@ -66,7 +80,7 @@ def index(vb: bundle.VerifiedBundle) -> Index:
         entry = vb.flows[(b.flow, b.version)]
         doc = loader.load_text(json.dumps(entry.document), fmt="json")
         try:
-            agents = pin_agents(entry.locks, vb.activeset)
+            agents = pin_agents(entry.locks, _as_locked(vb, entry.locks))
         except (PinError, KeyError, ValueError):  # a locked agent the bundle does not hold as active: the line is unavailable
             dropped[f"binding/{line_id}"] = "agent_unpinned"
             continue
@@ -290,7 +304,7 @@ class StudioSnapshot:
         if entry is None or f"flow/{flow}/{version}" in vb.disabled:
             return ("studio", None)
         try:
-            agents = pin_agents(entry.locks, vb.activeset)
+            agents = pin_agents(entry.locks, _as_locked(vb, entry.locks))
             doc = loader.load_text(json.dumps(entry.document), fmt="json")
         except (PinError, KeyError, ValueError):
             return ("studio", None)

@@ -429,11 +429,14 @@ class Studio:
             return {"name": name, "version": version, "record": record}
         return None
 
-    def finish_eval(self, name: str, version: str, results: dict[str, list[bool]], *, subject: Actor) -> None:
-        """Pass only when every scenario of the candidate has EVAL_TRIALS trials and all of them passed."""
+    def finish_eval(self, name: str, version: str, results: dict[str, list[bool]] | None, *, subject: Actor) -> None:
+        """Pass only when every scenario of the candidate has EVAL_TRIALS trials and all of them passed. No results: the
+        run itself broke, so the gate fails now and can be run again."""
         v, g = self._get("agent", name, version), self.store.get_gate("agent", name, version)
         if g is None or g.status != "running" or g.version_sha != v.sha256:
             raise Refused("state")
+        if results is None:
+            return self._put_report("agent", name, version, "failed", {**g.report, "model_eval": "error"}, subject)
         rows = [{"id": s["id"], "trials": len(got), "passes": sum(got), "pass3": len(got) == EVAL_TRIALS and all(got)}
                 for s in v.body["scenarios"] for got in [results.get(s["id"], [])]]
         status = "passed" if all(r["pass3"] for r in rows) else "failed"

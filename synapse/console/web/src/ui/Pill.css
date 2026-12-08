@@ -14,7 +14,7 @@
   background: var(--bg, var(--bg-sunken));
   color: var(--fg, var(--text-2));
 }
-.pill.wrap { overflow-wrap: anywhere; min-width: 0; flex-shrink: 1; }
+.pill.wrap { overflow-wrap: break-word; flex-shrink: 1; } /* shrinks to its longest word, never below it */
 /* In a table a cell takes its content's narrowest width: a pill keeps one line unless it opts in. */
 .tbl .pill:not(.wrap) { white-space: nowrap; }
 .pill.solid { background: var(--fg); color: var(--bg-surface); border-color: var(--fg); }

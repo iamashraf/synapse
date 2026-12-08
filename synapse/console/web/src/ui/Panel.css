@@ -1,7 +1,7 @@
-.panel { background: var(--bg-surface); border: var(--bw) solid var(--line); border-radius: var(--r-2); min-width: 0; overflow-wrap: anywhere; }
+.panel { background: var(--bg-surface); border: var(--bw) solid var(--line); border-radius: var(--r-2); min-width: 0; overflow-wrap: break-word; } /* break-word, not anywhere: a squeezed title or button never splits a short word */
 .panel.fill { display: flex; flex-direction: column; min-height: 0; }
 .panel.fill > .body { flex: 1; min-height: 0; overflow: auto; }
-.panel > header { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--pad); min-height: calc(var(--ctl-h) + var(--s-2)); border-bottom: var(--bw) solid var(--line); }
+.panel > header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--pad); min-height: calc(var(--ctl-h) + var(--s-2)); border-bottom: var(--bw) solid var(--line); }
 .panel > header > :where(h2, h3, h4) { font-size: var(--fs-md); line-height: var(--lh-md); }
 .panel > .body { padding: var(--pad); }
 .panel > .body.flat { padding: 0; }

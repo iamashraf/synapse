@@ -227,7 +227,9 @@ def _version_or_404(call):
 
 def lc_version(call):
     call.authorize()
-    return _reply(_version_view(_version_or_404(call), body=True))
+    v = _version_or_404(call)
+    # `rollback`: the body of a version that went live and was replaced; the console never holds its release
+    return _reply(_version_view(v, body=True) | {"rollback": call.studio._is_rollback(v)})
 
 
 def lc_gate_get(call):

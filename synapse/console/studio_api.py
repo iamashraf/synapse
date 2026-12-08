@@ -375,7 +375,10 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         missed = {m["id"] for x in seen if x["version"] == live for m in x["measures"] if m["missed"] and m["blocks"]}
         if not missed:
             return
-        body = (await studio_get(request, who, f"/blocks/agent/{name}/versions/{v}")).get("body") or {}
+        version = await studio_get(request, who, f"/blocks/agent/{name}/versions/{v}")
+        if version.get("rollback") is True:  # the way back from a bad live version is never blocked by that version
+            return
+        body = version.get("body") or {}
         report = (await studio_get(request, who, f"/blocks/agent/{name}/versions/{v}/gate")).get("report") or {}
         passed = {r["id"] for r in report.get("scenarios", []) if r.get("pass3")}
         tested = {m for sc in body.get("scenarios", []) if sc["id"] in passed for m in sc.get("measures", [])}

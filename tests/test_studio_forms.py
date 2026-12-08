@@ -74,3 +74,12 @@ def test_a_studio_tool_that_writes_is_shown_as_a_write_and_one_that_reads_as_a_r
     assert grants[MOVE.name]["state_changing"] and not grants[TRACK.name]["state_changing"]
     palette = {t["name"]: t for t in catalogue(tmp_path, a.to_flow_catalogue())["tools"]}
     assert (palette[MOVE.name]["side_effect"], palette[TRACK.name]["side_effect"]) == ("write", "read")
+
+
+def test_the_starting_values_the_form_fills_in_pass_their_schema():
+    from synapse.studio.blocks.guardrail import KnowledgeAnswers
+    a = forms.form("agent", "x_one", builtin_activeset())["template"]
+    assert a["routing"] is None  # optional: a blank routing block fails its pattern and its phrase counts
+    body = {k: v for k, v in agent_body().items() if k != "routing"}
+    assert validate_agent(AgentDef.model_validate(body), builtin_activeset().directory()) == []
+    KnowledgeAnswers.model_validate(forms.form("guardrail", "x_one", builtin_activeset())["template"]["knowledge"])

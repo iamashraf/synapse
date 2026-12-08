@@ -25,7 +25,7 @@ def _agent(name: str, a: ActiveSet) -> tuple[dict, dict]:
                "policies": _plain(a.policies), "model_role": _plain(agent_model_roles(name))}
     template = {"title": "", "purpose": "", "prompt": {"role": "", "style": "", "tool_notes": {}}, "grants": [],
                 "policies": [], "knowledge_tags": [], "entry_tier": tiers.TIERS[-1], "limits": {"max_turns": 20},
-                "routing": {"menu": "", "intents_yes": [], "intents_no": [], "queue": ""}, "voice": {"speed": 1.0}, "turn": {"min_delay_s": 0.4, "interruptions": True}, "model_role": "voice",
+                "routing": None, "voice": {"speed": 1.0}, "turn": {"min_delay_s": 0.4, "interruptions": True}, "model_role": "voice",
                 "scenarios": []}
     return choices, template
 
@@ -52,7 +52,7 @@ def form(kind: str, name: str, active: ActiveSet) -> dict | None:
     elif kind == "guardrail":
         choices = {"extra_masks": _plain(floor.MASK_LIBRARY), "blocked_topics": _plain(floor.TOPICS),
                    "refusal": _plain(floor.REFUSALS), "escalate_on": _plain(floor.ESCALATIONS)}
-        template = {"extra_masks": [], "blocked_topics": [], "escalate_on": [], "knowledge": {"citations": "required"}}
+        template = {"extra_masks": [], "blocked_topics": [], "escalate_on": [], "knowledge": {"citations": "required", "max_passages": 3}}
     elif kind == "policy":
         choices = {"constraints.action": _plain(x for x in policy.ACTIONS if x.startswith(policy._NARROWABLE)),
                    "scope.agents": _plain(active.agents)}

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
@@ -18,6 +18,8 @@ describe('the schema form on the real agent schema', () => {
   it('labels every field, locks the name and shows tools with their identity level and state change', () => {
     render(<Harness />);
     expect(screen.getByLabelText('Name').hasAttribute('readonly')).toBe(true);
+    expect(screen.queryByLabelText('Menu phrase')).toBeNull();  // routing is optional and starts off: a blank one would not validate
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Add handoff routing' }));
     for (const label of ['Title', 'Responsibility', 'What it does', 'How it speaks', 'Menu phrase', 'Handoff queue']) expect(screen.getByLabelText(label)).toBeTruthy();
     const tools = within(screen.getByRole('group', { name: 'Tools' }));
     expect(tools.getByRole('checkbox', { name: /Freeze a lost card/ })).toBeTruthy();
@@ -32,6 +34,7 @@ describe('the schema form on the real agent schema', () => {
     await user.type(screen.getByLabelText('Title'), 'Card coach');
     await user.click(screen.getByRole('checkbox', { name: /List the caller's cards/ }));
     await user.type(screen.getByLabelText("Note for list_cards"), 'Use it first.');
+    await user.click(screen.getByRole('checkbox', { name: 'Add handoff routing' }));
     await user.type(screen.getByLabelText('Phrases that belong here'), 'one{Enter}{Enter}two');
     await user.clear(screen.getByLabelText('Longest conversation, in turns'));
     await user.type(screen.getByLabelText('Longest conversation, in turns'), '12');

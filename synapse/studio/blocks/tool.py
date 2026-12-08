@@ -93,6 +93,9 @@ class SystemSpec(OpSpec):
     op: Literal["now"]
 
 
+SYSTEM_RESULTS = {"now": frozenset({"date", "time", "weekday"})}  # what each op gives (synapse.mcpserver.app.run_system)
+
+
 class McpSpec(OpSpec):
     """A tool on a configured third-party MCP server. It gets the checked arguments only, never the customer or the call."""
     server: Name  # mapped to a URL by the MCP server; an unknown name fails the call
@@ -197,6 +200,7 @@ _MSG = {
     "tier_below_data": "customer data and writes need a verified caller",
     "write_needs_read_back": "a write needs a read-back",
     "read_back_param_unknown": "read-back names a parameter that is not declared",
+    "result_unknown": "a result names a field the op does not give (now gives date, time and weekday)",
     "sql_invalid": "one SELECT, INSERT or UPDATE with only declared :params and :customer_id, no comments or ?",
 }
 
@@ -244,6 +248,8 @@ def _kind_issues(td: ToolDef) -> list[tuple[str, str]]:
         found.append(("param_invalid", f"{td.backend}.params"))
     if td.backend == "http" and set(re.findall(r"\{([a-z_]+)\}", h.path)) - {"customer_id", *names}:
         found.append(("path_param_unknown", "http.path"))
+    if td.backend == "system" and {r.name for r in h.result} - SYSTEM_RESULTS[h.op]:
+        found.append(("result_unknown", "system.result"))
     if td.backend == "sql" and _sql_bad(h):
         found.append(("sql_invalid", "sql.query"))
     if (h.writes or h.own) and not tier_at_least(td.config.min_tier, "voice_verified"):

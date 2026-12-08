@@ -77,6 +77,14 @@ def test_kinds_keep_the_tier_and_read_back_rules():
     assert spec_of(ToolDef.model_validate(SQL_READ)).own and not spec_of(ToolDef.model_validate(FX)).own
 
 
+def test_a_system_tool_may_name_only_results_its_op_gives():
+    from synapse.mcpserver.app import run_system
+    from synapse.studio.blocks.tool import SYSTEM_RESULTS
+    assert set(run_system(ToolDef.model_validate(NOW).system)) == SYSTEM_RESULTS["now"]
+    assert "result_unknown" not in codes(td(NOW, result=[{"name": "time", "type": "string"}]))
+    assert "result_unknown" in codes(td(NOW, result=[{"name": "now", "type": "string"}]))
+
+
 def test_existing_bodies_dump_as_before():
     from synapse.studio.blocks.tool import builtin_tooldefs
     assert set(next(iter(builtin_tooldefs().values())).model_dump()) == {"name", "impl", "title", "note", "config"}

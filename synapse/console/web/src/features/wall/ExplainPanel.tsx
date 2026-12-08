@@ -37,7 +37,7 @@ const NotRecorded = () => <p className="sm muted">{m.notRecorded}</p>;
 
 /** A studio tool row's reason is the tool's name; a refusal's reason is words with spaces. */
 const toolOf = (d: Decision): string | null =>
-  ['tool.check', 'tool.write', 'tool.confirm', 'tool.event'].includes(d.action) && d.reason !== null && /^[a-z][a-z0-9_]*$/.test(d.reason) ? d.reason : null;
+  ['tool.check', 'tool.write', 'tool.confirm', 'tool.event'].includes(d.action) && d.outcome !== 'refused' && d.reason !== null && /^[a-z][a-z0-9_]*$/.test(d.reason) ? d.reason : null;
 const actionName = (d: Decision): string => {
   const name = m.actions[d.action] ?? plain(d.action);
   const tool = toolOf(d);

@@ -174,6 +174,14 @@ describe('explain panel', () => {
     expect(within(dialog).getByText('Tool check')).toBeTruthy();
   });
 
+  it('shows a one-word refusal of a tool check as its reason, never as a tool name', async () => {
+    const turns = body().turns;
+    answer(body({ turns: [{ ...turns[1], worker: [], decisions: [{ at: '2026-12-01T10:00:15Z', action: 'tool.check', outcome: 'refused', reason: 'forbidden', rules: [], step: null, policy_sha256: null }] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    expect(within(screen.getByTestId('story-wrong')).getByText('Tool check was refused')).toBeTruthy();
+  });
+
   it('shows the model and the input and output tokens of a reply', async () => {
     const turns = body().turns;
     answer(body({ turns: [{ ...turns[1], timing: { ...timing, model: 'claude-sonnet-4-5', input_tokens: 40, cache_read_tokens: 1900, cache_creation_tokens: null, output_tokens: 120 } }] }));

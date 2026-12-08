@@ -75,6 +75,13 @@ class Decision(BaseModel):
     step: Name = None
     policy_sha256: LenientSha = None
     rule: PolicyRule = None  # the policy rule that allowed or refused this act
+    agent: Name = None  # who acted, its pinned version, the grant that gave it the action and the tier the grant needs
+    version: Name = None
+    sha256: LenientSha = None
+    grant: Name = None
+    tier: Name = None
+    route_reason: Name = None  # the edge a hand-off took
+    admitted_by: Name = None
 
 
 class ReviewFeedback(BaseModel):
@@ -128,7 +135,7 @@ class Grounding(BaseModel):
 LineObserver = Literal["guard", "sentiment", "quality"]
 LINE_OBSERVERS = ("guard", "sentiment", "quality")
 CoverageStatus = Literal["ok", "error", "timeout", "dropped", "spend_cap", "cap_unreadable", "no_prompt", "no_model", "off",
-                         "not_reported"]
+                         "not_reported", "ok_stronger"]
 ObserverState = Literal["ok", "partial", "not_running", "off", "no_prompt", "no_model", "spend_cap", "cap_unreadable", "failing",
                         "idle"]
 
@@ -179,6 +186,15 @@ class ExplainTurn(BaseModel):
     grounding: Grounding | None
     timing: TurnTiming | None
     observed: list[Observed] = Field(default_factory=list)
+    heard: list[int] = Field(default_factory=list)  # the caller lines this reply answered, by seq; the transcript has the words
+    cut: bool = False  # written, but the caller cut it off before it was all played
+
+
+class Gap(BaseModel):
+    """Something the story should hold and does not: an unclosed pair, a silent component or an agent with no version."""
+    code: Literal["open_pair", "missing", "unversioned"]
+    what: Name
+    seq: int | None = None
 
 
 Thread = safe(r"[0-9a-f]{32}(/[0-9]{1,2})?")
@@ -244,6 +260,7 @@ class CallExplain(BaseModel):
     cost: CostReport | None = None
     observers: list[ObserverSummary] | None = None
     review: PostCallReview | None = None
+    gaps: list[Gap] = Field(default_factory=list, max_length=50)
     graph: list[GraphNode] | None = None  # the graph engine's node records, oldest first; None on the machine
     reviews: list[ReviewFeedback] = Field(default_factory=list, max_length=50)  # staff decisions with a reason or note
 
@@ -328,13 +345,13 @@ def _summary(name: str, statuses: list[str], expected: int) -> dict:
         state = "idle"
     elif not reported:
         state = "not_running"
-    elif all(s == "ok" for s in statuses):
+    elif all(s in ("ok", "ok_stronger") for s in statuses):
         state = "ok"
     elif len(set(reported)) == 1 and reported[0] in ("off", "no_prompt", "no_model", "spend_cap", "cap_unreadable") \
             and len(reported) == len(statuses):
         state = reported[0]
     else:
-        state = "partial" if "ok" in reported else "failing"
+        state = "partial" if {"ok", "ok_stronger"} & set(reported) else "failing"
     return {"observer": name, "state": state, "expected": expected, "counts": counts}
 
 
@@ -380,6 +397,45 @@ def worker_rows(tools: ToolsConfig, call_id: str) -> dict:
     return {"state": state, "items": items[:WORKER_MAX], "engine": engine}
 
 
+# (the row that opens a pair, the rows that close it, its name)
+PAIRS = (("escalation.raise", ("escalation.cancel", "staff.escalation_accept", "staff.escalation_decline"), "escalation"),
+         ("request_freeze", ("confirm_freeze", "freeze_card"), "card_freeze"),
+         ("request_order_card", ("confirm_order_card", "order_card"), "card_order"),
+         ("request_dispute", ("confirm_dispute", "open_dispute"), "dispute"))
+
+
+def story_gaps(call: dict, rows: list[dict], turns: list[dict], observers: list[dict] | None) -> list[dict]:
+    """Pairs and expected components are judged once the call has ended; a missing version at any time."""
+    out = []
+    for t in turns:
+        p = t["prompt"]
+        if p and p.get("agent") and not p.get("version"):
+            out.append({"code": "unversioned", "what": p["agent"], "seq": t["seq"]})
+    out += [{"code": "unversioned", "what": r["acting_agent"]} for r in rows if r.get("acting_agent") and not r.get("prompt_version")]
+    if call.get("state") == "ended":
+        for opening, closing, what in PAIRS:
+            open_ = False
+            for r in rows:
+                if r["action"] == opening and r.get("outcome") != "refused":
+                    open_ = True
+                elif r["action"] in closing:
+                    open_ = False
+            if open_:
+                out.append({"code": "open_pair", "what": what})
+        out += [{"code": "open_pair", "what": "reply", "seq": t["seq"]} for t in call.get("transcript") or []
+                if t.get("who") == "agent" and t.get("final", True) is False]
+        if not any(t["seq"] is not None for t in turns):
+            out.append({"code": "missing", "what": "agent"})
+        out += [{"code": "missing", "what": o["observer"]} for o in observers or [] if o["state"] == "not_running"]
+    return list({(g["code"], g["what"], g.get("seq")): g for g in out}.values())[:50]
+
+
+def _decision(row: dict, grants: dict) -> dict:
+    agent = row.get("acting_agent")
+    found = (grants.get(agent) or {}).get(row["action"]) or {}
+    return {**row, "agent": agent, "version": row.get("prompt_version"), "sha256": row.get("prompt_sha256"), **found}
+
+
 def assemble(call_id: str, src: dict) -> dict:
     """The drawer's answer from {"call": call detail, "decisions": decision rows or None, "worker": worker_rows(),
     "cost": cost report or None}."""
@@ -399,6 +455,12 @@ def assemble(call_id: str, src: dict) -> dict:
     timings = {t.get("seq"): t for t in call.get("turns") or []}
     grounding = {g.get("seq"): {k: g.get(k) for k in ("status", "gate_score", "sources", "checks")} for g in call.get("grounding") or []}
     turns, pin = [], None
+    said = {a.get("seq"): a for a in call.get("actors") or []}  # what call-state stamped on each line: it wins over the rows
+    grants = (found or {}).get("grants") or {}
+    heard: list[list[int]] = [[] for _ in range(len(answers) + 1)]
+    for t in call.get("transcript") or []:
+        if t.get("who") == "caller" and t.get("final", True) is not False and type(t.get("seq")) is int:
+            heard[next((i for i, s in enumerate(seqs) if t["seq"] < s), len(seqs))].append(t["seq"])
     for i, group in enumerate(by_turn):
         seq = answers[i]["seq"] if i < len(answers) else None
         if seq is None and not group and not steps[i] and not done[i] and not per_turn[i]:
@@ -407,16 +469,20 @@ def assemble(call_id: str, src: dict) -> dict:
             pin = _pin(r) if (r["action"], r.get("outcome")) == ("joined", "allowed") else _pin(r) or pin
         if nodes[i] and not any(_pin(r) or (r["action"], r.get("outcome")) == ("joined", "allowed") for r in group):
             pin = _graph_pin(nodes[i][-1])
+        # a stamp without a version never hides a version the rows already hold for the same agent
+        if (by := said.get(seq)) and (by.get("version") or not pin or pin.get("agent") != by.get("agent")):
+            pin = {"agent": by.get("agent"), "version": by.get("version"), "sha256": by.get("sha256"), "flow": (pin or {}).get("flow")}
         if pin is not None:
             pin = {**pin, **src.get("releases", {}).get((pin["agent"], pin["version"]), {})}
         turns.append({"seq": seq, "at": answers[i]["at"] if seq is not None else None, "prompt": pin, "steps": steps[i],
-                      "decisions": group, "worker": done[i], "line": lines.line_id(answers[i].get("text")) if seq is not None else None,
+                      "decisions": [_decision(r, grants) for r in group], "worker": done[i], "line": lines.line_id(answers[i].get("text")) if seq is not None else None,
                       "grounding": grounding.get(seq) if seq is not None else None,
-                      "timing": timings.get(seq) if seq is not None else None, "observed": per_turn[i]})
+                      "timing": timings.get(seq) if seq is not None else None, "observed": per_turn[i],
+                      "heard": heard[i], "cut": seq is not None and bool(answers[i].get("truncated"))})
     state = "unavailable" if found is None else "truncated" if found.get("truncated") is True else "ok"
     return CallExplain.model_validate({"call_id": call_id, "turns": turns, "decisions": state, "worker": worker["state"],
                                        "engine": worker["engine"], "memory": call.get("memory"), "cost": src["cost"],
-                                       "observers": observers, "review": review,
+                                       "observers": observers, "review": review, "gaps": story_gaps(call, rows, turns, observers),
                                        "graph": graph_nodes((found or {}).get("graph"), call_id),
                                        "reviews": staff_reviews((found or {}).get("reviews"), call_id)},
                                       context={"call_id": call_id}).model_dump()
@@ -442,6 +508,7 @@ def build_router(calls: CallsConfig, watcher: Watcher, tools: ToolsConfig = Tool
                                                        asyncio.to_thread(_cost, call_id))
         pins = {(r.get("acting_agent"), r["prompt_version"]) for r in (decisions or {}).get("items") or []
                 if isinstance(r, dict) and isinstance(r.get("acting_agent"), str) and isinstance(r.get("prompt_version"), str)}
+        pins |= {(a["agent"], a["version"]) for a in call.get("actors") or [] if a.get("version")}
         graph = (decisions or {}).get("graph")
         pins |= {(p["agent"], p["version"]) for r in (graph if isinstance(graph, list) else []) if (p := _graph_pin(r))}
         rel = await asyncio.to_thread(releases, db, pins, prompts_root) if prompts else {}  # the release record is the Prompts screen's to show

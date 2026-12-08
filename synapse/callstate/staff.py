@@ -8,7 +8,7 @@ from synapse.callstate import hitl
 from synapse.callstate.ctx import Ctx
 from synapse.callstate.staff_auth import staff_auth
 from synapse.callstate.store import CHANNELS, END_REASONS
-from synapse.callstate.transcript import groundings, mask, turns, view
+from synapse.callstate.transcript import actors, grants_of, groundings, mask, turns, view
 from synapse.sqlsafe import ident
 
 PATH_LAST = 50
@@ -120,7 +120,8 @@ def router(ctx: Ctx) -> APIRouter:
         if ctx.call_explain is None:
             raise HTTPException(503, "not available")
         reviews = [{**r, "at": iso_z(r["at"])} for r in (hitl.feedback(ctx.store.conn, call_id) if ctx.store is not None else [])]
-        return {**ctx.call_explain(call_id), "reviews": reviews}
+        grants = grants_of(ctx.fresh(call_id))
+        return {**ctx.call_explain(call_id), "reviews": reviews, **({"grants": grants} if grants else {})}
 
     @r.get("/staff/refusals")
     def refusals(limit: int = Query(100, ge=1, le=500)):
@@ -147,6 +148,7 @@ def router(ctx: Ctx) -> APIRouter:
         secrets = [t for t in (call.get("worker_token"), call.get("keypad_token"), auth.token) if t]
         return {**_item(ctx, call), "transcript": view(call.get("transcript") or [], secrets),
                 "turns": turns(call.get("transcript") or []),  # per-turn timings, numbers only
+                "actors": actors(call.get("transcript") or []),  # per agent line: the agent and pinned version that said it
                 "grounding": groundings(call.get("transcript") or [], secrets),  # per agent line: what retrieval backed it, masked
                 "path": [{"step": t["step"], "event": t["event"], "at": iso_z(t["at"])} for t in _moves(call)[-PATH_LAST:]],
                 "graph_ref": {"flow": flow["name"], "version": flow["version"]} if flow else None,

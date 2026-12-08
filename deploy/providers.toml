@@ -16,6 +16,7 @@ forced_tool_via = "auto"
 
 [roles.observer]
 caching = "static"
+escalate = "claude-judge"  # a reply that fails validation is asked again of the stronger model; the call story shows it
 thinking = "disabled"  # one short forced-tool answer; dropped with the Anthropic entry, never sent by observer code
 retries = 0  # the caller owns the policy; a guard verdict must not wait on a backoff
 

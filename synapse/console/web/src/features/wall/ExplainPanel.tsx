@@ -1,5 +1,6 @@
 import { Fragment, useId, useState, type ReactNode } from 'react';
-import { isApiError } from '@/api';
+import { useQuery } from '@tanstack/react-query';
+import { apiQuery, endpoints, isApiError } from '@/api';
 import { agentLabel, Banner, Button, Dialog, DialogBody, DialogFooter, ErrorState, ForbiddenState, Panel, Pill, SkeletonRows, Table, formatClock, formatVersion, type Column } from '@/ui';
 import { explainMessages as m } from './explainMessages';
 import { useCallExplain, type CallExplain, type Decision, type ExplainTurn, type GraphNode, type Observed, type ObserverSummary, type PostCallReview, type StaffReview, type WorkerEvent } from './explainQueries';
@@ -79,8 +80,8 @@ function observerText(s: ObserverSummary): string {
   if (fixed !== undefined) return fixed;
   if (s.observer === 'reviewer' && s.state === 'ok') return o.reviewed;
   if (s.expected === 0) return o.nothingDue;
-  const missed = Object.entries(s.counts).filter(([k, n]) => k !== 'ok' && n > 0).map(([k, n]) => `${String(n)} ${statusText(k)}`).join(', ');
-  const seen = o.saw(s.counts['ok'] ?? 0, s.expected, missed);
+  const missed = Object.entries(s.counts).filter(([k, n]) => k !== 'ok' && k !== 'ok_stronger' && n > 0).map(([k, n]) => `${String(n)} ${statusText(k)}`).join(', ');
+  const seen = o.saw((s.counts['ok'] ?? 0) + (s.counts['ok_stronger'] ?? 0), s.expected, missed);
   return s.state === 'failing' ? o.failing(seen) : seen;
 }
 
@@ -110,7 +111,7 @@ function ObservedLines({ observed }: { readonly observed: readonly Observed[] })
   return (
     <ul className="detail-list">
       {rows.map(([name, lines]) => {
-        const missed = lines.filter((x) => x.status !== 'ok');
+        const missed = lines.filter((x) => x.status !== 'ok' && x.status !== 'ok_stronger');
         return (
           <li key={name} data-testid="explain-observed" data-observer={name} data-missed={missed.length > 0 ? 'true' : 'false'}>
             <span>{o.names[name]}</span>
@@ -289,6 +290,63 @@ function GraphSection({ nodes }: { readonly nodes: readonly GraphNode[] }) {
   );
 }
 
+const st = m.story;
+type Run = NonNullable<NonNullable<ExplainTurn['timing']>['tools']>[number];
+const overlaps = (a: Run, runs: readonly Run[]) => {
+  const from = a.from_s;
+  return from != null && runs.some((b) => b !== a && b.from_s != null && from < b.from_s + b.s && b.from_s < from + a.s);
+};
+
+/** Code-written lines, never a model's: what went wrong in the whole call. */
+function wrongs(call: CallExplain): string[] {
+  return [
+    ...call.turns.flatMap((t) => [
+      ...(t.cut === true ? [st.cut] : []),
+      ...t.decisions.filter((d) => d.outcome === 'refused').map((d) => st.refused(m.actions[d.action] ?? plain(d.action))),
+      ...t.worker.filter((w) => w.outcome !== 'success').map((w) => (w.outcome === 'refused' ? st.refused : st.failed)(w.tool ?? m.workerActions[w.action] ?? plain(w.action))),
+    ]),
+    ...(call.gaps ?? []).map((g) => st.gaps[g.code](plain(g.what))),
+  ];
+}
+
+/** One turn after another: heard, retrieved, did, decided, said. The words come from the masked transcript. */
+function StorySection({ call, callId }: { readonly call: CallExplain; readonly callId: string }) {
+  const detail = useQuery(apiQuery(endpoints.call, { params: { id: callId } }));
+  const words = new Map((detail.data?.transcript ?? []).map((l) => [l.seq, l.text]));
+  const text = (seq: number) => words.get(seq) ?? st.noText;
+  const wrong = wrongs(call);
+  return (
+    <section className="col" data-testid="call-story">
+      <h4 className="sm">{st.wrongTitle}</h4>
+      {wrong.length === 0 ? <p className="sm muted">{st.nothingWrong}</p> : (
+        <ul className="detail-list" data-testid="story-wrong">{wrong.map((w, i) => <li key={i}><Pill tone="warning">{w}</Pill></li>)}</ul>
+      )}
+      <h4 className="sm">{st.title}</h4>
+      <ol className="detail-list">
+        {call.turns.map((t, i) => {
+          const runs = t.timing?.tools ?? [];
+          const now = t.timing?.model ?? null;
+          const was = call.turns.slice(0, i).reverse().find((x) => x.timing?.model != null)?.timing?.model ?? null;
+          return (
+            <li key={keyOf(t)} className="col" data-testid="story-turn">
+              <span className="sm">{t.seq === null ? m.after : `${when(t)} ${promptText(t)}`}</span>
+              {(t.heard ?? []).map((seq) => <span key={seq} className="sm">{st.heard}: {text(seq)}</span>)}
+              {t.grounding !== null && <span className="sm muted">{t.grounding.sources.length > 0 ? st.retrieved(t.grounding.sources.map((s) => s.document).join(', ')) : st.nothingFound}</span>}
+              {runs.length > 0 && <span className="sm muted">{st.did(runs.map((r) => (overlaps(r, runs) ? `${r.name} (${st.parallel})` : r.name)).join(', '))}</span>}
+              {t.decisions.filter((d) => d.grant != null || d.rule != null || d.outcome === 'refused').map((d, i) => (
+                <span key={i} className="sm muted">{st.grant(m.actions[d.action] ?? plain(d.action), d.outcome ?? '-', d.grant ?? null, d.tier ?? null, d.rule ?? null, d.routeReason ?? null)}</span>
+              ))}
+              {was !== null && now !== null && was !== now && <Pill tone="warning">{st.switched(was, now)}</Pill>}
+              {(t.observed ?? []).filter((x) => x.status === 'ok_stronger').map((x) => <span key={`${x.observer}-${String(x.seq)}`} className="sm muted">{st.stronger(x.observer)}</span>)}
+              {t.seq !== null && <span className="sm">{st.said(promptText(t))}: {text(t.seq)}</span>}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
 /** Why the AI did what it did, one reply at a time, plus the memory, total cost and flow engine of the whole call. Shown with calls.watch. */
 export function ExplainPanel({ callId, live = false }: { readonly callId: string; readonly live?: boolean }) {
   const q = useCallExplain(callId, live);
@@ -317,6 +375,7 @@ export function ExplainPanel({ callId, live = false }: { readonly callId: string
             {q.data.worker === 'unavailable' && <p className="sm muted">{m.workerUnavailable}</p>}
             {q.data.worker === 'truncated' && <p className="sm muted">{m.workerTruncated}</p>}
             {q.data.engine !== undefined && <p className="sm muted" data-testid="explain-engine">{m.engine(m.engines[q.data.engine])}</p>}
+            {q.data.turns.length > 0 && <StorySection call={q.data} callId={callId} />}
             {q.data.observers !== undefined && <ObserversSection observers={q.data.observers} />}
             {q.data.review !== undefined && <ReviewSection review={q.data.review} />}
             {q.data.graph != null && q.data.graph.length > 0 && <GraphSection nodes={q.data.graph} />}

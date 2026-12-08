@@ -3,6 +3,7 @@ from collections.abc import Sequence
 
 from synapse.guard import mask_display, mask_output, redact_keypad, redact_secrets
 from synapse.knowledge.escalation import is_iso_date
+from synapse.studio import catalogue
 
 MAX_LINES = 200
 MAX_TEXT = 500
@@ -94,6 +95,30 @@ def view(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:
 def groundings(lines: list[dict], secrets: Sequence[str] = ()) -> list[dict]:
     """Each grounded agent line's retrieval evidence, oldest first: its seq, status, gate score and cited sources, masked again."""
     return [{"seq": l["seq"], **mask_grounding(l["grounding"], secrets)} for l in lines if l.get("grounding")]
+
+
+def actor_of(call: dict) -> dict | None:
+    """Who is speaking now: the active agent and, from the call's pin, its version. Not pinned: no version (a story gap).
+    shortcut: read when the line is stored, not when it was spoken; stamp in the worker if a hand-off ever overtakes a line."""
+    name = getattr(call.get("record"), "active", None)
+    if not isinstance(name, str):
+        return None
+    pin = (((call.get("flow") or {}).get("studio") or {}).get("agents") or {}).get(name)
+    return {"agent": name, **({"version": pin["version"], "sha256": pin["sha256"]} if pin else {})}
+
+
+def actors(lines: list[dict]) -> list[dict]:
+    return [{"seq": l["seq"], **l["by"]} for l in lines if l.get("by")]
+
+
+def grants_of(call: dict) -> dict:
+    """{agent: {call-state action: {grant, tier}}} of the call's pinned agents."""
+    out = {}
+    for name, pin in ((((call.get("flow") or {}).get("studio") or {}).get("agents")) or {}).items():
+        out[name] = {a: {"grant": g, "tier": (pin.get("action_tiers") or {}).get(a)}
+                     for g, body in (pin.get("tools") or {}).items() if (impl := catalogue.get(body.get("impl")))
+                     for a in impl.call_actions}
+    return out
 
 
 TIMING_KEYS = ("stt_s", "llm_ttft_s", "tts_ttfb_s")

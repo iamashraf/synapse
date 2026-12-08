@@ -19,7 +19,7 @@ EXPLAIN_ACTIONS = ("chat_verify_start", "otp_issued", "otp_verify", "dob_verify"
 # of the flow rows only holds and the caller-away end: every move writes an `enter` row (the steps section shows moves), and
 # normal races (stale position, not_due) are not refusals the drawer should count
 FLOW_SHOWN = ("hold", "away")
-FIELDS = ("action", "outcome", "reason", "rule", "rules", "policy_sha256", "step", "acting_agent", "prompt_version", "prompt_sha256", "flow_version")
+FIELDS = ("action", "outcome", "reason", "rule", "rules", "policy_sha256", "step", "acting_agent", "prompt_version", "prompt_sha256", "flow_version", "route_reason", "admitted_by")
 
 
 def read_call_explain(path: Path, call_id: str, limit: int = 200) -> dict:

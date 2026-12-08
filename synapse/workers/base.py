@@ -736,7 +736,8 @@ class SynapseAgent(Agent):
             await hook()
         # names only (allow-listed keys); no usage here: the model requests below are the priced generations
         self._agent_span = tracer.start_span(f"invoke_agent {self.label}", attributes={
-            "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": self.label})
+            "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": self.label,
+            **({"gen_ai.agent.version": self.pinned.version} if getattr(getattr(self, "pinned", None), "version", None) else {})})
         deps: CallDeps = self.session.userdata
         self._pace_session(self.session)
         from synapse.workers import connector_tools

@@ -1,6 +1,26 @@
 const count = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
 
 export const explainMessages = {
+  story: {
+    title: 'Call story',
+    wrongTitle: 'What went wrong',
+    nothingWrong: 'No errors, refusals, cut replies or gaps.',
+    said: (who: string) => `${who} said`,
+    heard: 'Caller said',
+    noText: 'the words are no longer stored',
+    did: (tools: string) => `Used ${tools}`,
+    parallel: 'in parallel',
+    retrieved: (docs: string) => `Retrieved ${docs}`,
+    nothingFound: 'Searched and found nothing to answer from',
+    switched: (from: string, to: string) => `Model changed from ${from} to ${to}`,
+    stronger: (observer: string) => `The ${observer} check was redone by the stronger model`,
+    grant: (action: string, outcome: string, grant: string | null, tier: string | null, rule: string | null, edge: string | null) =>
+      [`${action}: ${outcome}`, grant && `grant ${grant}`, tier && `needs ${tier}`, rule && `rule ${rule}`, edge && `edge ${edge}`].filter(Boolean).join(', '),
+    cut: 'The reply was cut off before the caller heard it all',
+    refused: (action: string) => `${action} was refused`,
+    failed: (action: string) => `${action} failed`,
+    gaps: { open_pair: (w: string) => `Started and never finished: ${w}`, missing: (w: string) => `Expected and silent: ${w}`, unversioned: (w: string) => `No version recorded for ${w}` },
+  },
   title: 'Explain',
   label: 'Turns to explain',
   loading: 'Loading what the AI did',

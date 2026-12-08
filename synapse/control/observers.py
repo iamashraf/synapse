@@ -105,6 +105,7 @@ class Observation:
     usage: Usage = field(default_factory=Usage)
     error: str | None = None
     seconds: float = 0.0
+    model: str | None = None  # set when the stronger model answered
 
 
 def _forced(tool: str) -> dict:
@@ -135,11 +136,13 @@ class ObserverModel:
                 "to": to.entry_name, "reason": obs.error}
         log.info(json.dumps(line))
         trace.get_current_span().set_attribute("synapse.llm_escalate", f"{line['from']}->{line['to']}")
-        again = await self._attempt(self._escalate, to.model, observer, system, user, schema, timeout, max_tokens)
+        # room for a model that thinks before it answers
+        again = await self._attempt(self._escalate, to.model, observer, system, user, schema, timeout, max_tokens + 1024)
         u, v = obs.usage, again.usage
         again.usage = Usage(u.input_tokens + v.input_tokens, u.output_tokens + v.output_tokens,
                             u.cache_read_tokens + v.cache_read_tokens, u.cache_creation_tokens + v.cache_creation_tokens)
         again.seconds += obs.seconds
+        again.model = to.model
         return again
 
     async def _attempt(self, sdk: Any, model: str, observer: str, system: str, user: str, schema: type[BaseModel],

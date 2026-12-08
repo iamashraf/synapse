@@ -35,7 +35,7 @@ STATUS_OF = {"SpendCap": "spend_cap", "CapUnreadable": "cap_unreadable", "Timeou
 
 
 def status_of(obs: Observation) -> str:
-    return "ok" if obs.output is not None else STATUS_OF.get(obs.error or "", "error")
+    return ("ok_stronger" if obs.model else "ok") if obs.output is not None else STATUS_OF.get(obs.error or "", "error")
 
 
 @dataclass
@@ -119,7 +119,7 @@ class Engine:
         try:
             obs = await coro
             u = obs.usage
-            self._ledger(job_call).record_counts("reviewer" if name == "reviewer" else "observer", u, model.model)
+            self._ledger(job_call).record_counts("reviewer" if name == "reviewer" else "observer", u, obs.model or model.model)
             span.set_attributes({"gen_ai.usage.input_tokens": u.input_tokens, "gen_ai.usage.output_tokens": u.output_tokens,
                                  "gen_ai.usage.cache_read_input_tokens": u.cache_read_tokens,
                                  "gen_ai.usage.cache_creation_input_tokens": u.cache_creation_tokens})
@@ -181,7 +181,7 @@ class Engine:
         await self.cs.post_verdict(job.call_id, job.turn, verdict, risk, reason)
         self._score(job, sc.GUARD_RISK, risk, trace_id, obs_id, reason)
         self._score(job, sc.GUARD_VERDICT, verdict, trace_id, obs_id)
-        return "ok"
+        return status_of(obs)
 
     async def _sentiment(self, job: TurnJob) -> str:
         obs, trace_id, obs_id = await self._run(job, "sentiment", "sentiment", lambda m: run_sentiment(
@@ -195,7 +195,7 @@ class Engine:
         async with lock:
             ivs = decide_mood(watch, job.turn, label)
         await self._propose(job, ivs, seq)
-        return "ok"
+        return status_of(obs)
 
     async def _quality(self, job: TurnJob) -> str:
         obs, trace_id, obs_id = await self._run(job, "quality", "quality", lambda m: run_quality(
@@ -208,7 +208,7 @@ class Engine:
         for name, value in ((sc.QUALITY_ON_POLICY, q.on_policy), (sc.QUALITY_GROUNDED, q.grounded),
                             (sc.QUALITY_PROGRESSED, q.progressed)):
             self._score(job, name, value, trace_id, obs_id, reason)
-        return "ok"
+        return status_of(obs)
 
     async def review(self, call_id: str) -> str:
         """The post-call review of an ended call: masked transcript and decision codes in, the review out to call-state
@@ -236,7 +236,7 @@ class Engine:
                 return status
             s = score_review(r)
             led = UsageLedger()
-            led.record_counts("reviewer", obs.usage, model.model)
+            led.record_counts("reviewer", obs.usage, obs.model or model.model)
             try:
                 cost = led.cost_usd()
             except KeyError:
@@ -245,7 +245,7 @@ class Engine:
                 "status": "ok", "summary": mask_display(r.summary)[:1200], "quality": s["quality"], "quality_by": s["quality_by"],
                 "went_well": [mask_display(t)[:400] for t in s["went_well"]], "went_badly": [mask_display(t)[:400] for t in s["went_badly"]],
                 "questions": [{"turn": q["turn"], "about": mask_display(q["about"])[:400]} for q in s["questions"]],
-                "partial": inp.get("decisions_state") != "ok", "model": model.model[:64],
+                "partial": inp.get("decisions_state") != "ok", "model": (obs.model or model.model)[:64],
                 "input_tokens": obs.usage.input_tokens, "output_tokens": obs.usage.output_tokens, "cost_usd": cost})
             self._score(job, sc.REVIEW_QUALITY, str(s["quality"]), trace_id, obs_id, f"{s['quality_by']}: {r.summary}")
             return status

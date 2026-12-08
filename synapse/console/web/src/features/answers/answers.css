@@ -1,5 +1,5 @@
 /* Answers list and detail. Tokens only. */
-.an { display: grid; gap: var(--s-4); }
+.an { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
 .an, .an .panel { overflow-wrap: anywhere; }
 .an-bar, .an-pills { gap: var(--s-3); align-items: center; flex-wrap: wrap; }
 .an-cols { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr); align-items: start; }

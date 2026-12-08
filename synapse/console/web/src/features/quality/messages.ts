@@ -13,7 +13,7 @@ export const messages = {
     tableLabel: 'Calls to review',
     newCalls: (n: number) => `${String(n)} new ${n === 1 ? 'call' : 'calls'}.`,
     show: 'Show',
-    columns: { caller: 'Caller', line: 'Line', ended: 'Ended', verdict: 'Status', review: 'Review' },
+    columns: { caller: 'Call', line: 'Line', ended: 'Ended', verdict: 'Status', review: 'Review' },
     flagged: 'Flagged',
     ok: 'OK',
     unreviewed: 'Unreviewed',

@@ -1,5 +1,5 @@
 /* Queue and agents. Tokens only. */
-.queue { display: grid; gap: var(--s-4); }
+.queue { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
 .queue-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s-3); }
 .queue-grid { display: grid; grid-template-columns: 3fr 2fr; gap: var(--s-4); align-items: start; }
 .queue-line { margin: 0; padding: var(--s-4) var(--s-3); color: var(--text-2); }
@@ -7,10 +7,11 @@
 .queue .untrusted { white-space: normal; }
 .queue .tbl tr:focus-visible { outline-offset: calc(-1 * var(--ring)); }
 
+@media (max-width: 1279px) { .queue-grid { grid-template-columns: minmax(0, 1fr); } }
+
 /* Narrow: summary 2 by 2, panels stack (waiting first), each row becomes a card. */
 @media (max-width: 600px) {
   .queue-stats { grid-template-columns: 1fr 1fr; }
-  .queue-grid { grid-template-columns: 1fr; }
   .queue .tbl thead { display: none; }
   .queue .tbl, .queue .tbl tbody { display: block; }
   .queue .tblwrap { overflow: visible; }

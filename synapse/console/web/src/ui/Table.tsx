@@ -9,6 +9,8 @@ export interface Column<Row> {
   readonly cell: (row: Row) => ReactNode;
   /** Numbers and times align to the end. */
   readonly align?: 'start' | 'end';
+  /** Short values (status words, ids, durations, dates) that must stay on one line; the table scrolls instead. */
+  readonly nowrap?: boolean;
   /** Present means the header sorts by this value. */
   readonly sortValue?: (row: Row) => string | number;
 }
@@ -121,7 +123,7 @@ export function Table<Row>({
                 <th
                   key={column.id}
                   scope="col"
-                  className={cx(column.align === 'end' && 'num')}
+                  className={cx(column.align === 'end' && 'num', column.nowrap && 'nowrap')}
                   aria-sort={sortable ? (active ? (active.direction === 'asc' ? 'ascending' : 'descending') : 'none') : undefined}
                 >
                   {sortable ? (
@@ -158,7 +160,7 @@ export function Table<Row>({
                 onClick={onActivate ? (event) => { onRowClick(event, row); } : undefined}
               >
                 {columns.map((column) => (
-                  <td key={column.id} className={cx(column.align === 'end' && 'num')}>
+                  <td key={column.id} className={cx(column.align === 'end' && 'num', column.nowrap && 'nowrap')}>
                     {column.cell(row)}
                   </td>
                 ))}

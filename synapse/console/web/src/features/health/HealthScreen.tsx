@@ -61,7 +61,7 @@ function SummaryStats({ d }: { readonly d: FleetHealth }) {
 }
 
 const versionColumns: readonly Column<VersionRow>[] = [
-  { id: 'agent', header: messages.versions.columns.agent, cell: (r) => <Version agent={r.agent} version={r.version} /> },
+  { id: 'agent', header: messages.versions.columns.agent, nowrap: true, cell: (r) => <Version agent={r.agent} version={r.version} /> },
   { id: 'calls', header: messages.versions.columns.calls, align: 'end', cell: (r) => n.format(r.calls) },
   {
     id: 'cost', header: messages.versions.columns.cost, align: 'end',
@@ -105,7 +105,7 @@ function Loaded({ d }: { readonly d: FleetHealth }) {
     <>
       <SummaryStats d={d} />
       <Panel title={messages.versions.title} headingLevel={2} body="flat" actions={<span className="sm muted">{messages.versions.hint}</span>}>
-        <div className="hl-versions"><Table label={messages.versions.table} columns={versionColumns} rows={byVersion(d.rows)} getRowId={(r) => r.key} /></div>
+        <div className="hl-versions"><Table label={messages.versions.table} columns={versionColumns} rows={byVersion(d.rows)} getRowId={(r) => r.key} stickyFirstColumn /></div>
       </Panel>
       <Panel title={messages.worst.title} headingLevel={2} body="flat" actions={<span className="sm muted">{messages.worst.hint}</span>}>
         <Table label={messages.worst.table} columns={worstColumns} rows={d.worstTurns} getRowId={(r) => `${r.callId}-${String(r.seq)}`} empty={<p className="sm muted hl-pad">{messages.worst.empty}</p>} />

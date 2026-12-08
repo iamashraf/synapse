@@ -3,8 +3,8 @@ import { isApiError } from '@/api';
 import { useQueryClient } from '@tanstack/react-query';
 import { isLiveStale, useLiveEvents, useLiveState } from '@/live';
 import {
-  DroppedNote, EmptyState, ErrorState, ForbiddenState, PageHeader, Panel, PanelErrorBoundary, Pill, Segmented, SkeletonRows, Table, Timer,
-  Link, StatTile, cx, formatDuration, href, presenceTone, formatClock, timeMs, useRouter, type Column, type Spine, type Tone,
+  DroppedNote, EmptyState, ErrorState, ForbiddenState, PageHeader, Panel, PanelErrorBoundary, Pill, Segmented, SkeletonRows, Table,
+  Link, StatTile, cx, formatDuration, formatDurationWords, useNow, href, presenceTone, formatClock, timeMs, useRouter, type Column, type Spine, type Tone,
 } from '@/ui';
 import type { IconName } from '@/ui';
 import { messages, presenceLabel, presenceOrder } from './messages';
@@ -27,7 +27,7 @@ type Measure = keyof typeof messages.metrics.labels;
 interface MetricDef { readonly id: Measure; readonly hour: boolean; readonly format: (w: MetricWindow) => string | null; readonly note?: (w: MetricWindow) => string | null }
 const m = messages.metrics;
 const metricDefs: readonly MetricDef[] = [
-  { id: 'service_level', hour: true, format: (w) => (w.service_level === null ? null : percent(w.service_level)) },
+  { id: 'service_level', hour: true, format: (w) => (w.service_level === null ? null : percent(w.service_level)), note: (w) => (w.service_level === 0 && w.asa_seconds === null ? m.noneAnswered : null) },
   { id: 'asa_seconds', hour: true, format: (w) => (w.asa_seconds === null ? null : clock(w.asa_seconds)) },
   { id: 'handle_seconds', hour: false, format: (w) => (w.handle_seconds === null ? null : clock(w.handle_seconds)) },
   { id: 'escalation_rate', hour: false, format: (w) => (w.escalation_rate === null ? null : percent(w.escalation_rate)) },
@@ -84,19 +84,23 @@ function Strip({ members }: { readonly members: readonly Member[] }) {
 function Body({ data, skew, frozen }: { readonly data: TeamPresence; readonly skew: number; readonly frozen: boolean }) {
   const { navigate } = useRouter();
   const [view, setView] = useState<'hour' | 'today'>('today');
+  const now = useNow();
+  // Frozen (stream down) holds the last shown age.
+  const [shownNow, setShownNow] = useState(now);
+  if (!frozen && shownNow !== now) setShownNow(now);
   const rows = [...data.members].sort((a, b) => presenceOrder.indexOf(a.presence) - presenceOrder.indexOf(b.presence));
   const columns: readonly Column<Member>[] = [
     { id: 'name', header: messages.agents.columns.name, cell: (a) => <b>{a.name}</b> },
-    { id: 'state', header: messages.agents.columns.state, cell: (a) => <PresencePill presence={a.presence} /> },
+    { id: 'state', header: messages.agents.columns.state, nowrap: true, cell: (a) => <PresencePill presence={a.presence} /> },
     {
-      id: 'since', header: messages.agents.columns.since, align: 'end',
+      id: 'since', header: messages.agents.columns.since, align: 'end', nowrap: true,
       cell: (a) => {
         const since = timeMs(a.since);
-        return since === null ? messages.none : <span aria-hidden="true"><Timer since={since} now={() => Date.now() + skew} frozen={frozen} /></span>;
+        return since === null ? messages.none : formatDurationWords((shownNow + skew - since) / 1000);
       },
     },
     {
-      id: 'call', header: messages.agents.columns.call,
+      id: 'call', header: messages.agents.columns.call, nowrap: true,
       cell: (a) => a.callId === null ? <span className="muted">{messages.none}</span> : (
         <Link to={href('/wall/:cid', { cid: a.callId })} tabIndex={-1} aria-label={messages.agents.openCallFor(a.name)}>{messages.agents.openCall}</Link>
       ),
@@ -105,9 +109,9 @@ function Body({ data, skew, frozen }: { readonly data: TeamPresence; readonly sk
   const queueColumns: readonly Column<TeamPresence['queues'][number]>[] = [
     { id: 'queue', header: messages.queues.columns.queue, cell: (q) => <b>{q.name}</b> },
     { id: 'waiting', header: messages.queues.columns.waiting, cell: (q) => String(q.waiting) },
-    { id: 'target', header: messages.queues.columns.target, cell: (q) => messages.queues.target(clock(q.target_seconds)) },
+    { id: 'target', header: messages.queues.columns.target, nowrap: true, cell: (q) => messages.queues.target(clock(q.target_seconds)) },
     {
-      id: 'oldest', header: messages.queues.columns.oldest,
+      id: 'oldest', header: messages.queues.columns.oldest, nowrap: true,
       cell: (q) => q.oldest_wait_seconds === null ? <span className="muted">{messages.queues.nobody}</span> : (
         <span className="row g2">
           <span className="mono">{clock(q.oldest_wait_seconds)}</span>

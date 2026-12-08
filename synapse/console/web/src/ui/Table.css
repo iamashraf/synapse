@@ -15,14 +15,17 @@
   white-space: nowrap;
 }
 .tbl th.num { text-align: right; }
-.tbl th button { all: unset; cursor: pointer; display: inline-flex; gap: var(--s-1); align-items: center; }
+.tbl th button { all: unset; min-height: var(--target-min); cursor: pointer; display: inline-flex; gap: var(--s-1); align-items: center; }
 .tbl th button:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
 .tbl td {
   height: var(--row-h); /* a table cell's height is already a minimum: it grows with wrapped text */
   padding: var(--s-1) var(--s-3);
   border-bottom: var(--bw) solid var(--line);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* not anywhere: a column is never narrower than its longest word, the wrapper scrolls instead */
 }
+.tbl td .untrusted { overflow-wrap: break-word; }
+/* Doubled class: screen rules such as `.queue .untrusted { white-space: normal }` must not undo it. */
+.tbl .nowrap.nowrap, .tbl .nowrap.nowrap .untrusted { white-space: nowrap; }
 /* Opt-in for tables that keep their cells on one line: prose (a title, a list of words) wraps between words and breaks inside
    a word only when the word is wider than --prose-cell-min, so a long untrusted title cannot push the table past its frame. */
 .tbl .tbl-prose { display: block; min-width: var(--prose-cell-min); white-space: normal; overflow-wrap: anywhere; }
@@ -40,3 +43,5 @@
 .tblwrap.sticky-first .tbl th:first-child { z-index: 2; }
 .tblwrap.sticky-first .tbl tbody tr:hover td:first-child { background: var(--bg-hover); }
 .tblwrap.sticky-first .tbl tr[aria-current="true"] td:first-child { background: var(--bg-selected); }
+.tblwrap.sticky-first .tbl th:first-child,
+.tblwrap.sticky-first .tbl td:first-child { min-width: var(--grid-sm); }

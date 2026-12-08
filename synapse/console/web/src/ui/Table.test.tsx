@@ -154,6 +154,12 @@ describe('Table', () => {
     });
   });
 
+  it('marks a nowrap column on its header and cells only', () => {
+    const marked = columns.map((c) => (c.id === 'name' ? { ...c, nowrap: true } : c));
+    const { container } = render(<Table label="T" columns={marked} rows={rows} getRowId={(r) => r.id} />);
+    expect(container.querySelectorAll('th.nowrap, td.nowrap')).toHaveLength(rows.length + 1);
+  });
+
   it('makes the first column sticky only when asked', () => {
     const { container, rerender } = render(<Table label="T" columns={columns} rows={rows} getRowId={(r) => r.id} />);
     expect(container.querySelector('.tblwrap')?.classList.contains('sticky-first')).toBe(false);

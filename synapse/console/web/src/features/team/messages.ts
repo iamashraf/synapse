@@ -49,6 +49,7 @@ export const messages = {
     todayOnlyNote: 'No hour value is defined',
     noData: (label: string) => `${label}, no data yet`,
     answered: (rate: string) => `Answered ${rate}`,
+    noneAnswered: 'No offered call was answered',
     median: (clock: string) => `median ${clock}`,
     labels: {
       service_level: 'Service level',

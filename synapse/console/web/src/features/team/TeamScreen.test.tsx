@@ -52,7 +52,7 @@ describe('team screen: summary and agents', () => {
     await open();
     const rows = await screen.findAllByTestId(teamTestIds.agent);
     expect(rows.map((r) => r.getAttribute('data-name')).slice(0, 4)).toEqual(['Sam', 'Lee', 'Joy', 'Raj']);
-    expect(within(at(rows, 0)).getByText('04:12')).toBeTruthy();
+    expect(within(at(rows, 0)).getByText('4 min')).toBeTruthy();
     expect(within(at(rows, 0)).getByRole('link', { name: 'Open call for Sam' }).getAttribute('href')).toBe('/wall/c_8f2a');
     expect(within(at(rows, 3)).queryByRole('link')).toBeNull();
   });
@@ -157,6 +157,14 @@ describe('team screen: metrics', () => {
     await user.click(screen.getByRole('button', { name: 'Hour' }));
     expect(within(tile('handle_seconds')).getByLabelText('Handle time, no data yet')).toBeTruthy();
     expect(screen.getByText('Sam')).toBeTruthy();
+  });
+
+  it('a 0% service level with nothing answered says why', async () => {
+    fixtureControl.payload = withMetrics({}, { service_level: 0, asa_seconds: null });
+    await open();
+    await screen.findAllByTestId(teamTestIds.agent);
+    expect(tile('service_level').textContent).toContain('0%');
+    expect(tile('service_level').textContent).toContain('No offered call was answered');
   });
 
   it('a real zero shows 0, not a dash', async () => {

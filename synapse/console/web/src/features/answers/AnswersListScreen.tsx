@@ -10,9 +10,10 @@ const filters: readonly ListFilter[] = ['review', 'all'];
 const when = (iso: string | null) => (iso === null ? '' : new Date(iso).toDateString() === new Date().toDateString() ? formatClock(iso).slice(0, 5) : formatDateTime(iso));
 
 const columns: readonly Column<AnswerRow>[] = [
-  { id: 'time', header: m.list.columns.time, cell: (r) => <span className="mono">{when(r.created_at)}</span> },
-  { id: 'question', header: m.list.columns.question, cell: (r) => <UntrustedText text={r.question} /> },
-  { id: 'outcome', header: m.list.columns.outcome, cell: (r) => <span className="row an-pills"><Outcome status={r.status} /><CachePill cache={r.cache} /></span> },
+  { id: 'time', header: m.list.columns.time, nowrap: true, cell: (r) => <span className="mono">{when(r.created_at)}</span> },
+  { id: 'question', header: m.list.columns.question, cell: (r) => <span className="tbl-prose"><UntrustedText text={r.question} /></span> },
+  { id: 'outcome', header: m.list.columns.outcome, cell: (r) => <Outcome status={r.status} /> },
+  { id: 'cache', header: m.list.columns.cache, nowrap: true, cell: (r) => <CachePill cache={r.cache} /> },
   { id: 'score', header: m.list.columns.score, cell: (r) => <span className="mono">{score(r.gate_score)}</span> },
   { id: 'cited', header: m.list.columns.cited, cell: (r) => <span className="mono">{r.cited.length}</span> },
   { id: 'review', header: m.list.columns.review, cell: (r) => <ReviewPill review={r.review} /> },

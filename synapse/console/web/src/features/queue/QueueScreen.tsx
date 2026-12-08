@@ -147,17 +147,19 @@ export default function QueueScreen() {
     {
       id: 'why',
       header: messages.columns.why,
+      nowrap: true,
       cell: (row) => {
         const known = messages.reasons[row.reason];
         // A mapped code is trusted copy; anything else is shown as the unknown-code fallback.
         return known ?? <>{messages.other} <UntrustedText text={row.reason} srLabel={messages.untrustedReason} /></>;
       },
     },
-    { id: 'line', header: messages.columns.line, cell: (row) => <UntrustedText text={row.queueName} srLabel="" /> },
+    { id: 'line', header: messages.columns.line, nowrap: true, cell: (row) => <UntrustedText text={row.queueName} srLabel="" /> },
     {
       id: 'waited',
       header: messages.columns.waited,
       align: 'end',
+      nowrap: true,
       cell: (row) => (
         <span>
           <Timer since={timeMs(row.since) ?? serverMs} now={() => serverAt(Date.now())} frozen={stale} />
@@ -165,7 +167,7 @@ export default function QueueScreen() {
         </span>
       ),
     },
-    { id: 'open', header: messages.columns.call, cell: (row) => callLink(row.callId, messages.openCall, 'queue-open') },
+    { id: 'open', header: messages.columns.call, nowrap: true, cell: (row) => callLink(row.callId, messages.openCall, 'queue-open') },
   ];
 
   const agentColumns: readonly Column<QueueAgent>[] = [
@@ -178,9 +180,10 @@ export default function QueueScreen() {
     {
       id: 'since',
       header: messages.columns.since,
+      nowrap: true,
       cell: (row) => formatDurationWords(waitedSeconds(row.since)),
     },
-    { id: 'call', header: messages.columns.call, cell: (row) => callLink(row.callId, messages.openCall, 'queue-open') },
+    { id: 'call', header: messages.columns.call, nowrap: true, cell: (row) => callLink(row.callId, messages.openCall, 'queue-open') },
   ];
 
   const longest = data?.waiting[0] ? formatDuration(waitedSeconds(data.waiting[0].since)) : messages.none;

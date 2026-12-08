@@ -46,10 +46,11 @@ timeout_s = 30.0
 retries = 2
 # Examples are in docs/model-providers.md. A key goes in a mode-600 file named by secret_file, never here.
 
-# Prompt caching ("static": system up to the caller section, and the last tool; never a message). Each prefix is
+# Prompt caching: every role on an entry with ephemeral caching is
+# marked, set here or not ("static": system up to the caller section, and the last tool; never a message). Each prefix is
 # tools + system, over the model's minimum (512 tokens on haiku-5-5), and repeats within 5 minutes. voice carries every
 # agent turn; observer repeats per caller turn; builder is the studio assistant; eval.judge the harness and judges. A prefix
-# under the minimum is not cached and costs nothing extra. Not set for summariser, simcaller, optimiser: unique prompts.
+# under the minimum is not cached and costs nothing extra. A request with no system and no tools has nothing to mark.
 # "history" (voice) also marks the last assistant message, so each request reads the call so far from the cache: input
 # cost grows with the call's length, not its square. The caller's words then sit in the provider cache for 5 minutes,
 # as they sit in the request. A compaction rewrites the history, so the request after it writes the cache once again.

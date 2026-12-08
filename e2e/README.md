@@ -113,10 +113,10 @@ It keeps the 20 newest run folders. `results/` is gitignored.
 
 1. Offline first: `.venv/bin/python -m pytest tests/test_flow_engine_parity.py tests/test_flow_engine_conformance.py tests/test_flow_engine_langgraph.py` and `node --test e2e/tests/parity.test.mjs`. A dry run (`node parity-live.mjs --engine direct`, no `--live`) uses a fake driver and spends nothing.
 2. Stack up with `scripts/stack.sh up --test`, host `ant` login valid, load1 at most 4, no other live run going (each call resets the bank).
-3. Direct pass: agent running with `FLOW_ENGINE=direct` (the compose default). `node parity-live.mjs --engine direct --live`.
+3. Direct pass: recreate the agent service with `FLOW_ENGINE=direct` (the compose default is `langgraph`). `node parity-live.mjs --engine direct --live`.
 4. Recreate the agent service with `FLOW_ENGINE=langgraph` (additive only: recreate `agent`, never down or prune the shared podman). The script refuses when the worker's env does not match `--engine`.
 5. Langgraph pass: `node parity-live.mjs --engine langgraph --live`. It reads the direct pass's spend from `results/parity/direct.json` (and refuses without it), so the 2 USD cap holds across both.
-6. `node parity-live.mjs --report results/parity/direct.json results/parity/langgraph.json` writes `results/parity/report-<time>.md`. Put the engine back to `direct` after.
+6. `node parity-live.mjs --report results/parity/direct.json results/parity/langgraph.json` writes `results/parity/report-<time>.md`. Put the engine back to `langgraph` after.
 
 A **mismatch** is a different flow step sequence or tool-call sequence, a hold (`via hold` in the worker log), or a turn with no reply. Wording is model text and is reported as a note only. Latency uses the W5 limit (langgraph median reply delay at most 50 ms over direct). A mismatch on a single scenario can be model variance: rerun that scenario before blaming an engine. Exit 0 pass, 1 mismatch, 2 setup error or inconclusive. Barge-in and the error path are not scripted live (a live caller cannot cut in at a chosen character, and the bank cannot be made to fail); they are covered offline.
 

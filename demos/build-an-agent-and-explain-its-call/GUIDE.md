@@ -5,8 +5,8 @@ Redo the demo by hand. Sign in to http://127.0.0.1:8900/ as `demo-admin-sup` (pa
 ## 1. Tool
 
 1. Workflows, New tool, enter an id, Create draft.
-2. Title `Branch hours lookup`, identity level `Not verified`, kind `mcp`. Untick `Add http call` and tick `Add mcp`: the kind list does not switch the sections.
-3. Server `sample`, tool `branch_hours`. Add param `branch` (enum: central, airport, harbour). Add results `branch` and `hours`.
+2. Title `Opening hours lookup`, identity level `Not verified`, kind `mcp`. The kind list opens the `Mcp` section.
+3. Server `sample`, tool `branch_hours`, untick `Write`. Add param `branch` (enum: central, airport, harbour). Add results `branch` and `hours`.
 4. Save draft, Test draft, Publish.
 5. Versions, Actions for v1: Run gate, Promote to test, Promote to live (asks for your password). If the gate stays "Waiting", reload.
 
@@ -42,8 +42,8 @@ export DEMO_OUT=$HOME/synapse-run/demo-out
 ID=build-an-agent-and-explain-its-call
 PKI_DIR=$PWD/.pki/live/agent-client scripts/demo_narration.sh $ID
 PKI_DIR=$PWD/.pki/live/agent-client DEMO_SET=branch-hours scripts/demo_caller_wavs.sh $DEMO_OUT/wav-branch-hours
-cd e2e && DEMO_CONFIRM=1 DEMO_SUFFIX=_b DEMO_NUMBER=+15550100189 DEMO_ROSTER=$PWD/../secrets/demo-roster.md DEMO_FLOWS_DIR=$PWD/../flows \
-  perl -e 'alarm 900; exec @ARGV' npx playwright test -c demo/playwright.config.mjs demo/$ID.spec.mjs
+cd e2e && DEMO_CONFIRM=1 DEMO_ROSTER=$PWD/../secrets/demo-roster.md DEMO_FLOWS_DIR=$PWD/../flows \
+  perl -e 'alarm 1800; exec @ARGV' npx playwright test -c demo/playwright.config.mjs demo/$ID.spec.mjs
 cd .. && node scripts/demo_split_seats.mjs $DEMO_OUT/$ID
 ```
 
@@ -55,4 +55,6 @@ export DEMO_SPKI=$(openssl x509 -in .pki/live/agent-client/ca.crt -pubkey -noout
 
 If a take stops at the call, copy `admin.webm` and `cues.json` into `$DEMO_OUT/$ID/keep/`, rerun with `DEMO_CALL_ONLY=1` and the same suffix and number, then copy `keep/admin.webm` back.
 
-`demo_split_seats.mjs` cuts the staff videos at each sync marker and runs the mux. Pick a new `DEMO_SUFFIX` and a free `DEMO_NUMBER` for every take.
+`demo_split_seats.mjs` cuts the staff videos at each sync marker and runs the mux. The spec's ids are `opening_times_tool`, `opening_times_helper`, `opening_times_flow` and `opening_times_line` on +15550100188. A studio id is never free again, so a later take sets `DEMO_SUFFIX` (letters, e.g. `_b`) and a free `DEMO_NUMBER`.
+
+Each narrated click starts at its line's `actAt` (seconds into the clip, in `narration.json`, set from the clip's word timings). After the take, check every cue in `cues.json`: `act - start` is at least `actAt`, and there is at least 0.8 s of quiet before the next line.

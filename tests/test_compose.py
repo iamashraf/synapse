@@ -462,7 +462,7 @@ def test_the_fake_model_switch_is_not_in_the_default_definition():
 
 def test_the_agent_carries_flow_engine_as_a_strict_setting_with_tracing_off():
     env = services()["agent"]["environment"]
-    assert env["FLOW_ENGINE"] == "${FLOW_ENGINE:-direct}"
+    assert env["FLOW_ENGINE"] == "${FLOW_ENGINE:-langgraph}"
     assert env["LANGSMITH_TRACING"] == "false" and env["LANGCHAIN_TRACING_V2"] == "false"
 
 

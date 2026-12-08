@@ -83,3 +83,31 @@ def test_the_studio_routes_show_a_timeout_and_withhold_a_pin():
     assert out["items"][0]["payload"]["say"] == "The flow times out after 1800 seconds."
     assert "4821" not in out["items"][1]["payload"]["text"]
     assert lc_mask({"body": {"description": "timeout 3600 seconds"}})["body"]["description"] == "timeout 3600 seconds"
+
+
+@pytest.mark.parametrize("text", [
+    "Daily 06:00-22:00", "Gives the airport branch hours: daily 06:00-22:00.", "Open 9:00-17:30", "09:00 - 17:30",
+    '{"hours": "Daily 06:00-22:00"}', "Mon-Fri 08:30-18:00, Sat 10:00-14:00", "00:00-23:59",
+])
+def test_a_range_of_clock_times_stays_readable(text):
+    assert mask_display(text, durations=True) == text
+
+
+@pytest.mark.parametrize("text", [
+    "48:21-99:99", "12:34-56:78", "24:00-25:00", "06:60-22:00", "0600-2200", "06:00-22:00-11:00", "06:00-22:0011",
+    "PIN 06:00-22:00", "my pin is 12:34-12:34", "card ending 06:00-22:00", "account 06:00-22:00", "born 06:00-22:00",
+    "code 06:00-22:00",
+])
+def test_anything_but_a_clean_clock_range_stays_withheld(text):
+    out = mask_display(text, durations=True)
+    assert W in out, out
+    assert not any(d in out for d in ("00-22", "34-56", "21-99", "00-25", "60-22", "0600", "4821", "34-12", "0011", "22:00-11")), out
+
+
+def test_a_number_beside_a_clock_range_is_still_withheld():
+    assert "4821" not in mask_display("Daily 06:00-22:00 4821", durations=True)
+    assert mask_display("4821, open 06:00-22:00", durations=True) == f"{W}, open 06:00-22:00"
+
+
+def test_the_default_masker_still_withholds_a_clock_range():
+    assert "00-22" not in mask_display("Daily 06:00-22:00")

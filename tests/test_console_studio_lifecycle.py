@@ -252,7 +252,12 @@ def test_the_draft_says_when_masking_changed_the_body_and_the_schema_is_not_rewr
     env.fake.reply = (200, {"rev": 1, "body": {"title": f"Card {CARD}"}}, {})
     r = alice.get(f"{G}/draft")
     assert r.json()["masked"] is True and "4111" not in r.text
-    schema = {"properties": {"name": {"pattern": "^[a-z][a-z_]{0,31}$", "maxLength": 32}}}
+    # opening hours in an agent's test scenario read as they are, so the form keeps its Save (a masked body has none)
+    hours = {"scenarios": [{"tool_results": {"hours": '{"branch":"airport","hours":"Daily 06:00-22:00"}'}}]}
+    env.fake.reply = (200, {"rev": 2, "body": hours}, {})
+    r = alice.get(f"{G}/draft")
+    assert "masked" not in r.json() and r.json()["body"] == hours
+    schema ={"properties": {"name": {"pattern": "^[a-z][a-z_]{0,31}$", "maxLength": 32}}}
     env.fake.reply = (200, {"schema": schema, "choices": {"grants": [{"value": "list_cards", "label": f"Card {CARD}"}]},
                             "template": {"name": "g_one"}}, {})
     r = alice.get(f"{G}/schema")

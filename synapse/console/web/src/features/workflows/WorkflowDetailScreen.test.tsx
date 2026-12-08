@@ -120,7 +120,8 @@ it('shows the env pills, the draft, the versions newest first and the live note'
   it('shows the server diff against live with its risk', async () => {
     await open();
     const panel = await screen.findByRole('region', { name: 'Changes in v2 against live v1' });
-    expect(await within(panel).findByText('max_reply_sentences')).toBeTruthy();
+    expect(await within(panel).findByText('Longest reply, in sentences')).toBeTruthy();
+    expect(within(panel).getByText(/Investment advice, Tax advice/)).toBeTruthy();
     expect(within(panel).getByText('Raises risk')).toBeTruthy();
     expect(fixtureControl.calls.some((c) => c.url.includes('/diff?from=v001&to=v002'))).toBe(true);
     expect(fixtureControl.calls.some((c) => c.url.includes('/diff?from=v001&to=draft'))).toBe(true);

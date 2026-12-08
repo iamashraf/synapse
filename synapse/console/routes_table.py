@@ -195,7 +195,7 @@ NAV = (
     ("agents", "Specialist agents", "Set up", "layers", "flows.draft", "/agents", None),
     ("flows", "Flows", "Set up", "flows", "flows.read", "/flows", None),
     ("lines", "Phone numbers", "Set up", "lines", "lines.read", "/lines", None),
-    ("policies", "Policies", "Set up", "policies", "retrieval.read", "/policies", None),
+    ("policies", "Answer search", "Set up", "policies", "retrieval.read", "/policies", None),
     ("tools", "Tools", "Set up", "sliders", "tools.read", "/tools", None),
     ("privacy", "Privacy", "People", "list", "erasure.run", "/admin/privacy", None),
     ("customers", "Customer locks", "People", "lock", "customers.unlock", "/customers/locks", None),

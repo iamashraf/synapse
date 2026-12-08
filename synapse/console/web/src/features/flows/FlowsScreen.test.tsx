@@ -50,7 +50,7 @@ describe('flows list', () => {
     const versions = within(history).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0]?.textContent);
     expect(versions).toEqual(['v3', 'v2', 'v1']);
     const full = fixtureFlowList.items[0]?.versions[1]?.sha256 ?? '';
-    const copy = within(history).getByRole('button', { name: 'Copy full SHA-256 of v2' });
+    const copy = within(history).getByRole('button', { name: 'Copy full fingerprint of v2' });
     expect(copy.textContent).toBe(full.slice(0, 8));
     expect(within(history).getByText(full)).toBeTruthy();
     const open = within(history).getByRole('link', { name: 'Open card-lost v2' });
@@ -64,7 +64,7 @@ describe('flows list', () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     renderApp('/flows');
     await userEvent.click(await cardLost());
-    await userEvent.click(await screen.findByRole('button', { name: 'Copy full SHA-256 of v2' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Copy full fingerprint of v2' }));
     expect(writeText).toHaveBeenCalledWith(fixtureFlowList.items[0]?.versions[1]?.sha256);
     expect(await screen.findByText('Copied.')).toBeTruthy();
   });

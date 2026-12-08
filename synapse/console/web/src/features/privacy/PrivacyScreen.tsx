@@ -41,10 +41,10 @@ export default function PrivacyScreen() {
           )}
       </Panel>
       <Panel title="Erase a customer" headingLevel={2}>
-        <Banner tone="danger" title="This cannot be undone.">The customer's memory, voiceprint and consent are deleted for good. The action is recorded in the audit log without the customer id.</Banner>
+        <Banner tone="warning" title="This cannot be undone.">The customer's memory, voiceprint and consent are deleted for good. The action is recorded in the audit log without the customer ID.</Banner>
         <form className="privacy-form" onSubmit={(e) => { e.preventDefault(); setOpen(true); }}>
-          <Field label="Customer id" hint="For example C1234">{(f) => <Input {...f} value={id} maxLength={5} autoComplete="off" onChange={(e) => { setId(e.target.value); }} />}</Field>
-          <div><Button type="submit" variant="danger-solid" {...(!c ? { disabledReason: 'The counts are loading. Review them first.' } : ID.test(id.trim()) ? {} : { disabledReason: 'Enter a customer id such as C1234' })}>Erase customer</Button></div>
+          <Field label="Customer ID" hint="For example C1234">{(f) => <Input {...f} value={id} maxLength={5} autoComplete="off" onChange={(e) => { setId(e.target.value); }} />}</Field>
+          <div><Button type="submit" variant="danger" {...(!c ? { disabledReason: 'The counts are loading. Review them first.' } : ID.test(id.trim()) ? {} : { disabledReason: 'Enter a customer ID such as C1234' })}>Erase customer</Button></div>
         </form>
         {result && (
           <div aria-live="polite">
@@ -61,7 +61,7 @@ export default function PrivacyScreen() {
         consequence="Memory, voiceprint and consent are deleted. This cannot be undone."
         confirmLabel="Erase for good"
         busy={erase.isPending}
-        {...(again.trim() === id.trim() ? {} : { disabledReason: 'Type the same customer id again to enable this.' })}
+        {...(again.trim() === id.trim() ? {} : { disabledReason: 'Type the same customer ID again to enable this.' })}
         problem={err && (
           <Banner tone="danger" title="The customer was not confirmed erased.">
             {isApiError(err) ? <UntrustedText text={err.message} srLabel="Server message: " /> : 'The request failed.'}{isApiError(err) && err.ref !== undefined && <> Reference <IdText value={err.ref} label="reference" copy /></>}
@@ -70,7 +70,7 @@ export default function PrivacyScreen() {
         onConfirm={() => { erase.mutate(); }}
         onCancel={close}
       >
-        <Field label="Type the customer id again" hint="It must match the id you entered.">{(f) => <Input {...f} value={again} maxLength={5} autoComplete="off" onChange={(e) => { setAgain(e.target.value); }} />}</Field>
+        <Field label="Type the customer ID again" hint="It must match the ID you entered.">{(f) => <Input {...f} value={again} maxLength={5} autoComplete="off" onChange={(e) => { setAgain(e.target.value); }} />}</Field>
       </ConfirmDialog>
     </div>
   );

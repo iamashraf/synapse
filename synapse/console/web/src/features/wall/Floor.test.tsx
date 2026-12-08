@@ -41,7 +41,7 @@ describe('the Floor', () => {
   it('counts the team by presence', async () => {
     await openFloor('supervisor');
     const counts = (await screen.findAllByTestId('floor-presence')).map((li) => li.textContent);
-    expect(counts).toEqual(['2On a call', '1Wrap-up', '2Ready', '1Not ready', '1Offline']);
+    expect(counts).toEqual(['2On a call', '1Wrapping up', '2Ready', '1Not ready', '1Offline']);
   });
 
   it.each(['admin+supervisor', 'agent+supervisor'] as const)('opens for %s too, since calls.watch decides', async (user) => {

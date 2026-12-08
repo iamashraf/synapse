@@ -54,7 +54,7 @@ export function AddDialog({ open, onClose, roles, onInvite }: Closing & { readon
   };
   const onField = problem !== null && (problem.kind === 'nameTaken' || problem.kind === 'invalidName');
   return (
-    <Dialog open={open} onClose={onClose} title={m.title(role)}>
+    <Dialog open={open} onClose={onClose} title={m.title}>
       <form onSubmit={submit} noValidate>
         <DialogBody>
           <Field label={m.username} hint={m.usernameHint} {...(onField ? { error: problem.body } : {})}>

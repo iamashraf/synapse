@@ -36,7 +36,8 @@ describe('call panel device facts', () => {
   it('says plainly when the browser gives no name, and never claims to hear the caller', () => {
     stubDevices(undefined);
     live(setup());
-    expect(screen.getAllByText('Name not available')).toHaveLength(2);
+    expect(screen.getByText('Allowed')).toBeInTheDocument();
+    expect(screen.queryByText('Speaker')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/Built-in microphone|Default speaker|hear you/);
   });
   it('shows muted truthfully', async () => {

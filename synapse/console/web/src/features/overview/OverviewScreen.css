@@ -1,3 +1,8 @@
-.ov-wide { grid-column: 1 / -1; }
+/* At most three cards in a row (four times 28% does not fit), and a short last row stretches, so no card sits beside a gap. */
+.ov-grid { display: flex; flex-wrap: wrap; gap: var(--gap); }
+.ov-grid > * { flex: 1 1 max(var(--grid-md), 28%); min-width: 0; }
+.ov-grid > .ov-wide { flex-basis: 100%; }
+/* Four cards and the wide audit panel: two and two, not three and one. */
+.ov-grid > :first-child:nth-last-child(5):not(.ov-wide), .ov-grid > :first-child:nth-last-child(5) ~ :not(.ov-wide) { flex-basis: max(var(--grid-md), 40%); }
 .ov-nowrap { white-space: nowrap; }
 .ov-wide .pill { margin-bottom: var(--s-3); }

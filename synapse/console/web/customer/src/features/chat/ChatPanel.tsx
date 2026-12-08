@@ -74,10 +74,14 @@ export function ChatPanel({ state, actions, down, phoneSlot }: { state: State; a
       <header>
         <h2 id="h-chat"><Icon name="chat" />{t('chat_h')}</h2>
         {down ? null : who}
-        <div className="row hd-row">
+        <div className={isActive(state) ? 'row hd-row' : 'row'}>
           <Btn small icon="phone" disabled={down || ended || onCall || state.call !== 'idle'} onClick={() => { void actions.startCall(); }}>{t('btn_tocall')}</Btn>
-          <Btn small icon="download" disabled={!isActive(state)} onClick={() => { void download(); }}>{t('menu_dl')}</Btn>
-          <Btn small icon="x" disabled={down || ended || !isActive(state)} onClick={() => { setEndq(true); }}>{t('menu_end')}</Btn>
+          {isActive(state) ? (
+            <>
+              <Btn small icon="download" onClick={() => { void download(); }}>{t('menu_dl')}</Btn>
+              <Btn small icon="x" disabled={down || ended} onClick={() => { setEndq(true); }}>{t('menu_end')}</Btn>
+            </>
+          ) : null}
         </div>
       </header>
       <Steps expect={state.expect} />

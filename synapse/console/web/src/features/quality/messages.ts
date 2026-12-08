@@ -8,7 +8,7 @@ export const messages = {
     filterLabel: 'Show calls',
     filters: { unreviewed: 'Unreviewed', reviewed: 'Reviewed', all: 'All' },
     count: (n: number) => `${String(n)} ${n === 1 ? 'call' : 'calls'}`,
-    note: 'No AI verdict exists yet. Your score is the record.',
+    note: 'Finished calls and the scores staff give them.',
     audit: 'Viewing this list is recorded in the audit log.',
     tableLabel: 'Calls to review',
     newCalls: (n: number) => `${String(n)} new ${n === 1 ? 'call' : 'calls'}.`,

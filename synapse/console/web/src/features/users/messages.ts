@@ -31,7 +31,7 @@ export const messages = {
   status: { active: 'Active', invited: 'Invited', expired: 'Invite expired', disabled: 'Disabled' },
   expiresIn: (words: string) => `expires in ${words}`,
   add: (roles: readonly string[]) => (roles.length === 1 ? `Add ${lower(roles[0] ?? 'agent')}` : 'Add user'),
-  teams: 'Teams',
+  teams: 'Manage teams',
   open: (name: string) => `Open ${name}`,
   action: {
     disable: 'Disable...',
@@ -42,13 +42,13 @@ export const messages = {
     manageLabel: (name: string) => `Manage ${name}`,
   },
   add_: {
-    title: (role: string) => `Add a ${lower(role)}`,
+    title: 'Add a user',
     username: 'Username',
     usernameHint: '3 to 32 characters: lower case letters, numbers, dot, underscore, hyphen.',
     roleLegend: 'Role',
-    willBe: (role: string) => `They will be a ${lower(role)}.`,
+    willBe: (role: string) => `They will be ${/^[aeiou]/i.test(role) ? 'an' : 'a'} ${lower(role)}.`,
     also: 'Also give them',
-    submit: 'Create user',
+    submit: 'Add user',
     cancel: 'Cancel',
   },
   invite: {

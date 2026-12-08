@@ -42,4 +42,4 @@
 .floor-attention li:last-child { border-bottom: 0; }
 .floor-attention .floor-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .floor-presence { display: flex; gap: var(--s-2); flex-wrap: wrap; list-style: none; margin: 0; padding: 0; }
-@media (max-width: 37.5rem) { .floor-tiles { grid-template-columns: 1fr; } .floor-presence li { flex: 1 1 calc(50% - var(--s-2)); } }
+@media (max-width: 37.5rem) { .floor-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .floor-presence li { flex: 1 1 calc(50% - var(--s-2)); } }

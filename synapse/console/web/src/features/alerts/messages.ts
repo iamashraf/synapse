@@ -54,9 +54,10 @@ export const messages = {
     action: 'Go to the live wall',
   },
   coach: {
+    fieldLabel: 'Coach the assistant',
     label: (caller: string) => `Coach the assistant, ${caller}`,
     codes: { apologise_then_answer: 'Apologise, then answer', calm_and_brief: 'Stay calm and brief', check_in: 'Check in gently' },
-    send: 'Send',
+    send: 'Send note',
     results: {
       sent: 'Sent. The assistant reads it on its next turn.',
       refused: 'Not sent. A note went in moments ago, the limit is reached, or a colleague or person is handling the call.',

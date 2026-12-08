@@ -96,23 +96,13 @@ describe('tools page: list', () => {
 });
 
 describe('tools page: lifecycle buttons', () => {
-  it('enables only the next legal step for each state (mutant: an illegal jump enabled)', async () => {
+  it('offers only the next legal step for each state (mutant: an illegal jump offered)', async () => {
     await open();
-    const cases: [string, string][] = [['Order status', 'Approve'], ['Refund lookup', 'Start trial'], ['Loyalty points', 'Make live']];
+    const cases: [string, string | null][] = [['Order status', 'Approve'], ['Refund lookup', 'Start trial'], ['Loyalty points', 'Make live'], ['Store hours', null]];
     for (const [title, legal] of cases) {
       const row = await rowOf(title);
-      for (const v of verbs) expect(disabled(buttonOf(row, v, title)), `${title} ${v}`).toBe(v !== legal);
+      for (const v of verbs) expect(within(row).queryByRole('button', { name: `${v} ${title}` }) !== null, `${title} ${v}`).toBe(v === legal);
     }
-    const active = await rowOf('Store hours');
-    for (const v of verbs) expect(disabled(buttonOf(active, v, 'Store hours'))).toBe(true);
-  });
-
-  it('a click on a disabled step does nothing', async () => {
-    await open();
-    const row = await rowOf('Order status');
-    await userEvent.click(buttonOf(row, 'Make live', 'Order status'));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(fixtureControl.calls.filter((c) => c.endsWith('/activate'))).toEqual([]);
   });
 
   it('asks first, says what changes, and calls exactly its own route', async () => {

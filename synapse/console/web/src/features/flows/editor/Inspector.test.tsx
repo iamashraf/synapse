@@ -103,7 +103,7 @@ describe('Inspector fields', () => {
 
   it('shows the tool note for a state-changing tool and the agent and tool pickers from the catalogue', () => {
     render(<Harness start={{ kind: 'node', id: 'block' }} />);
-    expect(within(panel()).getByText('This tool changes state. The guard check applies.')).toBeTruthy();
+    expect(within(panel()).getByText('Changes data. The guard check applies.')).toBeTruthy();
     expect(within(panel()).getByRole('combobox', { name: 'Tool' })).toBeTruthy();
   });
 
@@ -184,7 +184,7 @@ describe('Inspector typed editors', () => {
     const mine = within(p.getByRole('group', { name: "This agent's tools" }));
     expect(mine.getAllByRole('checkbox').map((c) => c.getAttribute('id') && document.querySelector(`label[for="${c.id}"]`)?.textContent)).toEqual(['List cards', 'Recall memory', 'Request freeze']);
     const row = mine.getByRole('checkbox', { name: 'Request freeze' }).closest<HTMLElement>('.flows-tool');
-    expect(row && within(row).getByText('changes state')).toBeTruthy();
+    expect(row && within(row).getByText('Changes data')).toBeTruthy();
     const other = within(p.getByRole('group', { name: 'Bank actions' }));
     expect(other.getByRole('checkbox', { name: 'Order replacement card' })).toBeTruthy();
     expect(p.getByText('4 of 12')).toBeTruthy();

@@ -22,7 +22,7 @@ const serve = (post: () => Promise<Response>, summary: () => Promise<Response> =
 const off = (el: HTMLElement) => el.getAttribute('aria-disabled') === 'true' || el.hasAttribute('disabled');
 const open = () => renderApp('/admin/privacy');
 const ask = async (id = 'C4821') => {
-  await userEvent.type(await screen.findByLabelText('Customer id'), id);
+  await userEvent.type(await screen.findByLabelText('Customer ID'), id);
   await userEvent.click(screen.getByRole('button', { name: 'Erase customer' }));
 };
 beforeEach(() => { setTransport(fixtureTransport); setFixtureUser('admin'); });
@@ -35,7 +35,7 @@ describe('privacy page', () => {
     expect(await screen.findByText('Enrolled')).toBeTruthy();
     const b = screen.getByRole('button', { name: 'Erase customer' });
     expect(off(b)).toBe(true);
-    await userEvent.type(screen.getByLabelText('Customer id'), 'C48');
+    await userEvent.type(screen.getByLabelText('Customer ID'), 'C48');
     expect(off(b)).toBe(true);
   });
 
@@ -47,19 +47,19 @@ describe('privacy page', () => {
     const go = within(dlg).getByRole('button', { name: 'Erase for good' });
     await userEvent.click(go);
     expect(posts).toEqual([]);
-    await userEvent.type(within(dlg).getByLabelText('Type the customer id again'), 'C4821');
+    await userEvent.type(within(dlg).getByLabelText('Type the customer ID again'), 'C4821');
     await userEvent.click(go);
     expect(await screen.findByText('Customer C**21 is erased.')).toBeTruthy();
     expect(JSON.parse(posts[0] as string)).toEqual({ customer_id: 'C4821', confirm: true, confirm_customer_id: 'C4821' });
     expect(document.body.textContent).not.toContain('C4821');
-    expect(screen.getByLabelText<HTMLInputElement>('Customer id').value).toBe('');
+    expect(screen.getByLabelText<HTMLInputElement>('Customer ID').value).toBe('');
   });
 
   it('shows what is left after a partial erase', async () => {
     serve(() => json({ done: false, remaining: ['voiceprint'], customer: 'C**21' }));
     open();
     await ask();
-    await userEvent.type(within(await screen.findByRole('dialog')).getByLabelText('Type the customer id again'), 'C4821');
+    await userEvent.type(within(await screen.findByRole('dialog')).getByLabelText('Type the customer ID again'), 'C4821');
     await userEvent.click(screen.getByRole('button', { name: 'Erase for good' }));
     expect(await screen.findByText('Only partly erased.')).toBeTruthy();
     expect(screen.getByText(/still to do: voiceprint/)).toBeTruthy();
@@ -69,7 +69,7 @@ describe('privacy page', () => {
     serve(() => json({ error: { code: 'dependency_down', message: 'The erasure service is not available right now. Nothing was confirmed.', ref: 'e-9' } }, 503));
     open();
     await ask();
-    await userEvent.type(within(await screen.findByRole('dialog')).getByLabelText('Type the customer id again'), 'C4821');
+    await userEvent.type(within(await screen.findByRole('dialog')).getByLabelText('Type the customer ID again'), 'C4821');
     await userEvent.click(screen.getByRole('button', { name: 'Erase for good' }));
     expect(await screen.findByText('The customer was not confirmed erased.')).toBeTruthy();
     expect(screen.queryByText('Erased.')).toBeNull();
@@ -82,7 +82,7 @@ describe('privacy page', () => {
     await ask();
     const dlg = await screen.findByRole('dialog');
     const go = within(dlg).getByRole('button', { name: 'Erase for good' });
-    await userEvent.type(within(dlg).getByLabelText('Type the customer id again'), 'C4822');
+    await userEvent.type(within(dlg).getByLabelText('Type the customer ID again'), 'C4822');
     await userEvent.click(go);
     expect(off(go)).toBe(true);
     expect(posts).toEqual([]);
@@ -92,7 +92,7 @@ describe('privacy page', () => {
     serve(() => json({}), () => json({ error: { code: 'x', message: 'x' } }, 503));
     open();
     await waitFor(() => { expect(screen.getByText('The counts are not available')).toBeTruthy(); });
-    await userEvent.type(screen.getByLabelText('Customer id'), 'C4821');
+    await userEvent.type(screen.getByLabelText('Customer ID'), 'C4821');
     expect(off(screen.getByRole('button', { name: 'Erase customer' }))).toBe(true);
   });
 
@@ -100,7 +100,7 @@ describe('privacy page', () => {
     serve(() => json({ error: { code: 'dependency_down', message: '<img src=x onerror=alert(1)>', ref: 'e-1' } }, 503));
     open();
     await ask();
-    await userEvent.type(within(await screen.findByRole('dialog')).getByLabelText('Type the customer id again'), 'C4821');
+    await userEvent.type(within(await screen.findByRole('dialog')).getByLabelText('Type the customer ID again'), 'C4821');
     await userEvent.click(screen.getByRole('button', { name: 'Erase for good' }));
     await screen.findByText('The customer was not confirmed erased.');
     expect(document.querySelector('img')).toBeNull();

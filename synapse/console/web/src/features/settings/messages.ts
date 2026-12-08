@@ -1,6 +1,7 @@
 export const messages = {
   title: 'Settings',
   lead: 'Your own password and how the console looks.',
+  leadRouting: 'Your own password, call routing for everyone, and how the console looks.',
   passwordPanel: 'Password',
   current: 'Current password',
   currentHint: 'The one-time password you just used to sign in.',

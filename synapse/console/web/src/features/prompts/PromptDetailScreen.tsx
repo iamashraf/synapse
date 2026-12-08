@@ -39,12 +39,12 @@ function DetailBody({ agent }: { readonly agent: string }) {
   return (
     <>
       <PageHeader back={back} title={title} status={<Flags pending={d.pendingRollout} />}>
-        {messages.intro}
+        {messages.detail.intro}
       </PageHeader>
       <div className="prompts-stack">
         <RolloutStrip detail={d} />
         <PanelErrorBoundary what="the versions">
-          <VersionsPanel versions={d.versions} selected={selected?.version} onSelect={(v) => { setPicked(v); }} />
+          <VersionsPanel versions={d.versions} running={d.running} selected={selected?.version} onSelect={(v) => { setPicked(v); }} />
         </PanelErrorBoundary>
         {selected && (
           <div className="prompts-grid" data-testid="prompts-selected">
@@ -80,8 +80,8 @@ function RolloutStrip({ detail: d }: { readonly detail: Detail }) {
   );
 }
 
-function VersionsPanel({ versions, selected, onSelect }: {
-  readonly versions: readonly Version[]; readonly selected: string | undefined; readonly onSelect: (v: string) => void;
+function VersionsPanel({ versions, running, selected, onSelect }: {
+  readonly versions: readonly Version[]; readonly running: string | null; readonly selected: string | undefined; readonly onSelect: (v: string) => void;
 }) {
   const m = messages.versions;
   const notRecorded = <span className="muted">{m.notRecorded}</span>;
@@ -91,7 +91,9 @@ function VersionsPanel({ versions, selected, onSelect }: {
       id: 'state', header: m.columns.state,
       cell: (v) => (
         <span className="prompts-chips">
-          <Pill tone={messages.stateTone[v.state] ?? 'unverified'}>{messages.states[v.state] ?? v.state}</Pill>
+          {v.version === running && v.state !== 'active'
+            ? <Pill tone="verified">{messages.serving}</Pill>
+            : <Pill tone={messages.stateTone[v.state] ?? 'unverified'}>{messages.states[v.state] ?? v.state}</Pill>}
         </span>
       ),
     },
@@ -133,7 +135,7 @@ function ReleaseActions({ detail: d, version: v }: { readonly detail: Detail; re
     const why = readOnly ?? (v.promote.ok ? undefined : (v.promote.reason ?? messages.problem.gate));
     button = (
       <Button size="sm" variant="primary" onClick={() => { show('promote'); }} {...(why === undefined ? {} : { disabledReason: why })}>
-        {p.label}
+        {p.label(formatVersion(v.version))}
       </Button>
     );
   } else if (v.state === 'active') {

@@ -12,3 +12,5 @@
 .cost-xaxis { grid-column: 2; display: flex; gap: var(--s-2); margin: 0; padding: var(--s-1) var(--s-2) 0; list-style: none; }
 .cost-xaxis li { flex: 1 1 0; min-width: 0; text-align: center; font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); white-space: nowrap; }
 .cost-xaxis li.last { color: var(--text); font-weight: var(--fw-semibold); }
+/* Under the Cost column: same end padding as a table cell. */
+.cost-total { text-align: end; padding-inline-end: var(--s-3); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }

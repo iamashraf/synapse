@@ -32,7 +32,7 @@ describe('policies page', () => {
   it('shows each scope with its values and saves a change', async () => {
     setFixtureUser('admin');
     renderApp('/policies');
-    await screen.findByRole('heading', { level: 1, name: 'Policies' });
+    await screen.findByRole('heading', { level: 1, name: 'Answer search' });
     const p = await panel('General help');
     await userEvent.clear(p.getByRole('textbox', { name: /Passages per answer/ }));
     await userEvent.type(p.getByRole('textbox', { name: /Passages per answer/ }), '5');

@@ -8,7 +8,7 @@ import { ErrorAlert } from '../../ui/ErrorAlert';
 import { Alert, Btn, Pill } from '../../ui/parts';
 import { Controls } from './Controls';
 import { Feedback } from './Feedback';
-import { LineChooser } from './LineChooser';
+import { LineChooser, lineName } from './LineChooser';
 import { clock } from './format';
 
 function DialField({ value, bad, onChange }: { value: string; bad: boolean; onChange: (v: string) => void }) {
@@ -57,8 +57,8 @@ function Devices({ mic, level, connected = false }: { mic: ReactNode; level?: st
   const names = useDeviceNames(connected);
   return (
     <dl className="dev">
-      <dt>{t('dev_mic')}</dt><dd>{mic === null ? (names.mic ?? t('dev_unknown')) : mic}</dd>
-      <dt>{t('dev_spk')}</dt><dd>{connected ? (names.spk ?? t('dev_unknown')) : t('dev_unknown')}</dd>
+      <dt>{t('dev_mic')}</dt><dd>{mic ?? names.mic ?? t('mic_ok')}</dd>
+      {names.spk ? <><dt>{t('dev_spk')}</dt><dd>{names.spk}</dd></> : null}
       {connected ? <><dt>{t('dev_conn')}</dt><dd>{t('conn_ok')}</dd></> : null}
       {level ? <><dt>{t('dev_level')}</dt><dd>{level}</dd></> : null}
     </dl>
@@ -74,7 +74,7 @@ export function CallPanel({ state, actions, lines, down }: { state: State; actio
     if (n !== '' && !DIALED.test(n)) { setDialBad(true); return; }
     void actions.startCall(n === '' ? undefined : n);
   };
-  const label = dial.trim() !== '' ? dial.trim() : lines.find((l) => l.key === state.line)?.label ?? t('call_h'); // a dialed call was placed to the number, not the line
+  const label = dial.trim() !== '' ? dial.trim() : lines.filter((l) => l.key === state.line).map(lineName)[0] ?? t('call_h'); // a dialed call was placed to the number, not the line
   const body = useRef<HTMLDivElement>(null);
   const first = useRef(true);
   useEffect(() => {

@@ -41,7 +41,7 @@
         "group": "Set up",
         "icon": "policies",
         "id": "policies",
-        "label": "Policies",
+        "label": "Answer search",
         "path": "/policies"
       },
       {
@@ -207,7 +207,7 @@
         "group": "Set up",
         "icon": "policies",
         "id": "policies",
-        "label": "Policies",
+        "label": "Answer search",
         "path": "/policies"
       },
       {
@@ -434,7 +434,7 @@
         "group": "Set up",
         "icon": "policies",
         "id": "policies",
-        "label": "Policies",
+        "label": "Answer search",
         "path": "/policies"
       },
       {
@@ -796,7 +796,7 @@
         "group": "Set up",
         "icon": "policies",
         "id": "policies",
-        "label": "Policies",
+        "label": "Answer search",
         "path": "/policies"
       },
       {
@@ -967,7 +967,7 @@
         "group": "Set up",
         "icon": "policies",
         "id": "policies",
-        "label": "Policies",
+        "label": "Answer search",
         "path": "/policies"
       },
       {

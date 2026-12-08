@@ -52,7 +52,7 @@ describe('cost overview', () => {
     answer({ roles: [role('voice', 0.5), role('summariser', 0.25)], total_usd: 0.75, unpriced: false, by_day: [] });
     renderWithProviders(<CostScreen />);
     expect(await screen.findByRole('table', { name: 'Cost by role' })).toBeTruthy();
-    expect(screen.getByTestId('cost-total').textContent).toContain('$0.7500');
+    expect(screen.getByTestId('cost-total').textContent).toContain('$0.75');
     expect(screen.getByRole('button', { name: 'Last 7 days' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByRole('group', { name: 'Cost per day, USD' })).toBeNull();
   });

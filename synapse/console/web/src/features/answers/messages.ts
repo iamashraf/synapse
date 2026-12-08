@@ -42,6 +42,7 @@ export const messages = {
   error: { title: 'Could not load answers.', body: 'Nothing was changed. Try again.' },
   detail: {
     back: 'Back to Answers',
+    title: 'Answer',
     loading: 'Loading the answer',
     notFound: { title: 'This answer is not available', body: 'It may be older than 90 days.' },
     audited: 'Audited',

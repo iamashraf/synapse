@@ -74,6 +74,7 @@ describe('prompt detail: what it shows', () => {
     const rows = within(screen.getByRole('table', { name: 'Versions' })).getAllByRole('row').slice(1);
     expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['prompts-version-v008', 'prompts-version-v007', 'prompts-version-v006', 'prompts-version-v005']);
     expect(within(screen.getByTestId('prompts-version-v007')).getByText('Registry active')).toBeTruthy();
+    expect(within(screen.getByTestId('prompts-version-v006')).getByText('Serving')).toBeTruthy();
     expect(within(screen.getByTestId('prompts-version-v008')).getByText('Held-out passed')).toBeTruthy();
     const panel = await about('v8');
     expect(within(panel).getByText('Passes on')).toBeTruthy();
@@ -144,10 +145,10 @@ describe('release', () => {
   it('promotes after a password check: 403 step_up_required, then the same request once more', async () => {
     const user = userEvent.setup();
     await openAgent('front_door');
-    await user.click(within(await about('v8')).getByRole('button', { name: 'Promote' }));
+    await user.click(within(await about('v8')).getByRole('button', { name: 'Promote v8 to registry active' }));
     const dialog = await screen.findByRole('dialog', { name: 'Promote v8?' });
     await giveReason(user, dialog);
-    await user.click(within(dialog).getByRole('button', { name: 'Promote' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Promote v8 to registry active' }));
     await stepUp(user);
     expect(await screen.findByText(/v8 is the registry's active version/)).toBeTruthy();
     const sent = posts('/versions/v008/promote');

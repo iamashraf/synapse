@@ -57,7 +57,8 @@ export function Inspector({ graph, catalogue, selection, select, issues, edit, r
   const { agentInsights } = useSlots();
   const readOnly = edit === undefined;
   const why = readOnly ? m.readOnly(reason ?? '') : undefined;
-  const note = why === undefined ? null : <p className="flows-inspector-reason" id={reasonId}><Icon name="lock" size="sm" /> {why}</p>;
+  // Screen readers only: the editor's pill and strip already show it, but the locked controls point here.
+  const note = why === undefined ? null : <p className="sr" id={reasonId}>{why}</p>;
   const keys = edgeIds(graph);
   const edge = selection.kind === 'edge' ? graph.edges[keys.indexOf(selection.id)] : undefined;
   const node = graph.nodes.find((n) => n.id === (selection.kind === 'node' ? selection.id : edge?.from));
@@ -73,7 +74,7 @@ export function Inspector({ graph, catalogue, selection, select, issues, edit, r
     const type = cat.stepTypes.find((t) => t.type === n.type);
     const mine = issues?.[n.id];
     const isStart = graph.start === n.id;
-    // "How it is doing" is for an agent step only, and only once it names an agent.
+    // The Results tab is for an agent step only, and only once it names an agent.
     const named = agentInsights !== undefined && n.type === 'agent' && typeof n['agent'] === 'string' && n['agent'] !== '' ? n['agent'] : undefined;
     const showing = shown === 'insights' && named === undefined ? 'parameters' : shown;
     return (

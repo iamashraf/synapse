@@ -172,7 +172,7 @@ export default function WallScreen() {
       <div className="sr" role="status" aria-live="polite" aria-label={messages.liveUpdates}>{announcement}</div>
       <Floor>
       <PanelErrorBoundary what="the live calls">
-        <Panel title={messages.panelTitle} headingLevel={2} body="flat" actions={shown ? <Badge count={shown.length} /> : undefined} footer={<span className="xs muted">{messages.hint}</span>}>
+        <Panel title={messages.panelTitle} headingLevel={2} body="flat" actions={shown ? <Badge count={shown.length} /> : undefined} footer={shown?.length ? <span className="xs muted">{messages.hint}</span> : undefined}>
         <div className="wall-wrap">
         {heldCount > 0 && (
           <div className="wall-chip">

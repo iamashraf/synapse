@@ -4,7 +4,7 @@ export const messages = {
   title: 'Tools',
   intro: 'Tools are what the AI can call during a call. A built-in tool moves one step at a time: draft, approved, trial on some calls, then live. Studio tools are released in Workflows.',
   tableLabel: 'Tools list',
-  columns: { tool: 'Tool', connector: 'Connector', state: 'State', kind: 'Kind', sideEffect: 'Side effect', breaker: 'Breaker', details: 'Details', actions: 'Move it forward' },
+  columns: { tool: 'Tool', connector: 'Connector', state: 'State', kind: 'Kind', sideEffect: 'Side effect', breaker: 'Breaker', details: 'Details', actions: 'Next step' },
   kinds: { lookup: 'Lookup', bank_action: 'Bank action', session: 'Session', memory: 'Memory', knowledge: 'Knowledge', connector: 'Connector', control: 'Control' } as Record<string, string>,
   sideEffects: { read: 'Reads', write: 'Changes data' } as Record<string, string>,
   /** A connector's circuit breaker in call-state: open means its calls are refused for now. Built-in tools have none. */
@@ -38,8 +38,6 @@ export const messages = {
     activate: { label: 'Make live', from: 'canary', to: 'active', effect: 'Every call that is allowed to use it can then call it.' },
   } as const,
   stepLabel: (label: string, title: string) => `${label} ${title}`,
-  already: 'Already done',
-  first: (from: string) => `Needs to be ${from} first`,
   dialog: {
     title: (label: string, title: string) => `${label} ${title}?`,
     consequence: (title: string, from: string, to: string, effect: string) => `${title} will move from ${from} to ${to}. ${effect} This is recorded in the audit log.`,

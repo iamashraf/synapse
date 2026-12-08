@@ -47,8 +47,8 @@ describe('the flow editor tab', () => {
   it('adds a third tab to an agent step that names an agent, and it works in a read-only view', async () => {
     as('admin');
     shell(<Harness g={graph('front_door')} node="front" tab="parameters" />);
-    expect(await tabNames()).toEqual(['Parameters', 'Connections', 'How it is doing']);
-    await userEvent.click(screen.getByRole('tab', { name: 'How it is doing' }));
+    expect(await tabNames()).toEqual(['Parameters', 'Connections', 'Results']);
+    await userEvent.click(screen.getByRole('tab', { name: 'Results' }));
     expect(await screen.findByText('Running version v6')).toBeTruthy();
     expect(screen.getByText('Calls').closest('dl')?.textContent).toContain('42');
   });

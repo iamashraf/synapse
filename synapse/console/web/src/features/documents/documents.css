@@ -22,3 +22,4 @@
 .dc-topic-list { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); }
 .dc-topic { display: inline-flex; align-items: center; gap: var(--s-2); }
 .dc-topic input { margin: 0; accent-color: var(--accent); }
+.dc-label { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text-2); margin-bottom: calc(-1 * var(--s-2)); }

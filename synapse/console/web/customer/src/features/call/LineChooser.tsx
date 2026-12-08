@@ -2,7 +2,10 @@ import { t, type MsgKey } from '../../messages';
 import type { LineInfo } from '../../transport/types';
 
 /** The hint under each line, from the catalogue. A line the catalogue does not know shows its label only. */
-const hint = (key: string): string => (`line_${key}` in { line_main: 1, line_lost_card: 1, line_product: 1, line_person: 1, line_chat_to_call: 1 } ? t(`line_${key}` as MsgKey) : '');
+const hint = (key: string): string => (`line_${key}` in { line_main: 1, line_lost_card: 1, line_product: 1, line_chat_to_call: 1 } ? t(`line_${key}` as MsgKey) : '');
+
+/** The catalogue calls the general line "Main line", which is staff wording. */
+export const lineName = (line: LineInfo): string => (line.key === 'main' ? t('line_main_name') : line.label);
 
 export function LineChooser({ lines, value, onChange }: { lines: readonly LineInfo[]; value: string; onChange: (key: string) => void }) {
   return (
@@ -13,7 +16,7 @@ export function LineChooser({ lines, value, onChange }: { lines: readonly LineIn
         <label key={line.key}>
           <input type="radio" name="line" value={line.key} checked={line.key === value} onChange={() => { onChange(line.key); }} />
           <span>
-            {line.label}
+            {lineName(line)}
             {hint(line.key) ? <small>{hint(line.key)}</small> : null}
           </span>
         </label>

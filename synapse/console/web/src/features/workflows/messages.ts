@@ -11,7 +11,7 @@ export const messages = {
   forbiddenWhat: 'the workflows page',
   error: { title: 'Could not load workflows.', body: 'The studio did not answer. Nothing was changed.' },
   // "agent" is a person in this product: the AI kind is a specialist, as on the Specialist agents page.
-  kinds: { tool: 'Tool', guardrail: 'Guardrail', policy: 'Policy', template: 'Template', agent: 'Specialist', flow: 'Flow', binding: 'Binding' } as Readonly<Record<string, string>>,
+  kinds: { tool: 'Tool', guardrail: 'Guardrail', policy: 'Policy', template: 'Template', agent: 'Specialist agent', flow: 'Flow', binding: 'Binding' } as Readonly<Record<string, string>>,
   kindLabel: (kind: string) => messages.kinds[kind] ?? kind,
   newTool: {
     create: 'New tool',

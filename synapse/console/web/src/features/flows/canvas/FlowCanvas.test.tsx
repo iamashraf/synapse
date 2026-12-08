@@ -160,7 +160,7 @@ describe('FlowCanvas', () => {
       const changing = all.filter((a) => a.classList.contains('is-state-changing'));
       expect(changing).toHaveLength(2);
       for (const a of changing) {
-        expect(within(a).getByText('changes state')).toBeTruthy();
+        expect(within(a).getByText('changes data')).toBeTruthy();
         expect(a.querySelector('.flows-canvas-attach-mark')).not.toBeNull();
       }
     });

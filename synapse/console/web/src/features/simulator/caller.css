@@ -40,3 +40,6 @@
 .otp.waiting { color: var(--text-3); font-size: var(--fs-sm); }
 .otp .code { font: var(--fw-semibold) var(--fs-h1) / 1 var(--font-mono); letter-spacing: var(--ls-mask); font-variant-numeric: tabular-nums; }
 @media (max-width: 48rem) { .verify input.in, .verify .btn, .verify summary { min-height: var(--target-touch); } }
+.caller-pretend .field { max-width: none; } /* as wide as the radio cards */
+.caller-wall { display: inline-flex; align-items: center; gap: var(--s-1); }
+@media (max-width: 48rem) { .caller-wall { min-height: var(--target-touch); } }

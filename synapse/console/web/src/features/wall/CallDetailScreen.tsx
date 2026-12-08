@@ -165,7 +165,7 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel, prompts
 
   const flow = (
     <Panel title={m.flowTitle}>
-      <p className="xs muted">{m.flowCaption}</p>
+      <p className="xs muted">{ended ? m.flowCaptionEnded : m.flowCaption}</p>
       {flowView && call.graphRef?.flow != null && call.graphRef.version != null ? (
         flowView({ flow: call.graphRef.flow, version: call.graphRef.version, source: call.graphRef.source ?? 'flows', currentStep, path: call.path.flatMap(({ step, event, at }) => (step === null || event === null || at === null ? [] : [{ step, event, at }])) })
       ) : (
@@ -199,27 +199,27 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel, prompts
         </div>
       )}
       {facts}
-      {costPanel?.(call.id)}
-      {actionsPanel?.(call.id, !ended)}
-      {monitorPanel?.(call.id, ended)}
       {narrow ? (
         <Tabs
           label={m.tabsLabel}
           tabs={[
-            { id: 'flow', label: m.flowTitle, content: flow },
-            { id: 'path', label: m.pathTitle, content: path },
             { id: 'transcript', label: m.transcriptTitle, content: transcript },
+            { id: 'path', label: m.pathTitle, content: path },
+            { id: 'flow', label: m.flowTitle, content: flow },
           ]}
         />
       ) : (
         <>
-          {flow}
           <div className="detail-cols">
             <div className="detail-aside">{path}</div>
             {transcript}
           </div>
+          {flow}
         </>
       )}
+      {!ended && monitorPanel?.(call.id, ended)}
+      {costPanel?.(call.id)}
+      {actionsPanel?.(call.id, !ended)}
     </>
   );
 }

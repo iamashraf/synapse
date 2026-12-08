@@ -31,7 +31,7 @@ export const auditMessages = {
   rowsHiddenTitle: 'Tool-call rows are hidden.',
   rowsHiddenBroken: 'The chain failed its integrity check.',
   rowsHiddenUnreadable: 'The chain could not be read.',
-  rowsPanel: 'Rows',
+  rowsPanel: 'Audit entries',
   filterLabel: 'Filter the audit log',
   filters: { actor: 'Actor', action: 'Action', resource: 'Resource', outcome: 'Outcome', callId: 'Call id' },
   callIdHint: '32 hex characters, from the call page',

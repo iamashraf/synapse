@@ -18,7 +18,7 @@ export const StateHeading = ({ children }: { readonly children: ReactNode }) => 
 function WallLink({ children }: { readonly children: ReactNode }) {
   const can = useCan();
   if (!can('calls.watch')) return null;
-  return <ExternalLink href="/wall" className="row"><Icon name="activity" />{children}<Icon name="arrow-up-right" size="sm" /> {messages.newTab}</ExternalLink>;
+  return <ExternalLink href="/wall" className="caller-wall"><Icon name="activity" /><span>{children} {messages.newTab}</span><Icon name="arrow-up-right" size="sm" /></ExternalLink>;
 }
 
 const personName = (name?: string) => (name ? <UntrustedText text={name} /> : undefined);
@@ -69,11 +69,13 @@ export function Ready({ lines, callers, onStart, canWall = false }: { readonly l
           {callers && (callers.length === 0 ? (
             <p className="sm"><Icon name="info" /> <span>{messages.card.unavailable}</span></p>
           ) : (
-            <Field label={m.pretend} hint={m.pretendHint}>
-              {(control) => (
-                <Select {...control} value={who} options={callers.map((c) => ({ value: c, label: c }))} onValueChange={setCustomer} />
-              )}
-            </Field>
+            <div className="caller-pretend">
+              <Field label={m.pretend} hint={m.pretendHint}>
+                {(control) => (
+                  <Select {...control} value={who} options={callers.map((c) => ({ value: c, label: c }))} onValueChange={setCustomer} />
+                )}
+              </Field>
+            </div>
           ))}
           <div className="row g3 wrap">
             <Button variant="primary" icon={channel === 'call' ? 'phone' : 'message'} onClick={() => { if (line) onStart(channel, line, who); }}>

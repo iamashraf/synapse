@@ -65,14 +65,13 @@ export default function AnswerDetailScreen() {
       {a ? (
         <PageHeader
           back={back}
-          title={m.list.title}
+          title={a.created_at === null ? m.detail.title : `${m.detail.title}, ${formatDateTime(a.created_at)}`}
           status={(
             <>
               <Outcome status={a.status} />
               <CachePill cache={a.cache} />
               <ReviewPill review={a.review} />
               <span className="sm mono">{m.list.columns.score} {score(a.gate_score)}</span>
-              {a.created_at !== null && <span className="sm mono">{formatDateTime(a.created_at)}</span>}
               <Pill tone="locked" icon="eye">{m.detail.audited}</Pill>
             </>
           )}

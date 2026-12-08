@@ -33,7 +33,7 @@ describe('workflows list', () => {
     expect(within(await rowOf('tool', 'order_status')).getByText('Not run')).toBeTruthy();
     expect(within(await rowOf('policy', 'refunds')).getByText('Disabled')).toBeTruthy();
     expect(within(await rowOf('template', 'greeting')).getByText('Needs a new gate')).toBeTruthy();
-    expect(within(await rowOf('agent', 'card_helper')).getByText('Specialist')).toBeTruthy();
+    expect(within(await rowOf('agent', 'card_helper')).getByText('Specialist agent')).toBeTruthy();
     expect(within(guard).getByRole('link', { name: 'Open strict_bank' }).getAttribute('href')).toBe('/workflows/guardrail/strict_bank');
   });
 

@@ -6,7 +6,7 @@ import { isLiveStale, useLiveState } from '@/live';
 import { Banner, Button, ConfirmDialog, DroppedNote, EmptyState, ErrorState, Field, ForbiddenNotice, IdText, Input, Link, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, UntrustedText, href, useToast, type Column } from '@/ui';
 import ToolDetail from './ToolDetail';
 import { messages } from './messages';
-import { STATES, toolsEndpoints, toolsKey, useConnectors, useTools, type Connector, type GroundResult, type Tool } from './queries';
+import { toolsEndpoints, toolsKey, useConnectors, useTools, type Connector, type GroundResult, type Tool } from './queries';
 import './ToolsScreen.css';
 
 type Verb = keyof typeof messages.verbs;
@@ -69,25 +69,19 @@ function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly 
     },
     {
       id: 'actions', header: messages.columns.actions,
-      cell: (t) => (t.builtin ? null : (
-        <Can action="tools.transition">
-          <div className="tools-steps">
-            {VERBS.map((verb) => {
-              const v = messages.verbs[verb];
-              const at = STATES.indexOf(t.state);
-              const here = STATES.indexOf(v.from);
-              const why = at !== here ? (at > here ? messages.already : messages.first(stateWord(v.from))) : undefined;
-              return (
-                <Button key={verb} size="sm" aria-label={messages.stepLabel(v.label, t.title)}
-                  {...(why === undefined ? {} : { disabledReason: why })}
-                  onClick={() => { setDialog((d) => ({ name: t.name, verb, open: true, n: (d?.n ?? 0) + 1 })); }}>
-                  {v.label}
-                </Button>
-              );
-            })}
-          </div>
-        </Can>
-      )),
+      cell: (t) => {
+        const verb = VERBS.find((x) => messages.verbs[x].from === t.state);
+        if (t.builtin || verb === undefined) return null;
+        const { label } = messages.verbs[verb];
+        return (
+          <Can action="tools.transition">
+            <Button size="sm" aria-label={messages.stepLabel(label, t.title)}
+              onClick={() => { setDialog((d) => ({ name: t.name, verb, open: true, n: (d?.n ?? 0) + 1 })); }}>
+              {label}
+            </Button>
+          </Can>
+        );
+      },
     },
   ];
   const columns = custom.length > 0 ? allColumns : allColumns.filter((c) => c.id !== 'details' && c.id !== 'actions');

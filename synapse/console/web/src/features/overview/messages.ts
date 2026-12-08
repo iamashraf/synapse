@@ -10,7 +10,7 @@ export const messages = {
   forbidden: (what: string) => `${what} needs a role you do not hold.`,
   flows: { title: 'Flows', empty: 'No flows yet', emptyBody: 'Draft a flow in the builder to start.', line: (live: number, drafts: number) => `${String(live)} published, ${String(drafts)} with a draft waiting` },
   lines: { title: 'Phone numbers', empty: 'No phone numbers yet', emptyBody: 'A number appears here once it is set up on the gateway.', line: (withNumber: number, test: number) => `${String(withNumber)} have a number, ${String(test)} take test calls only` },
-  agents: { title: 'Specialist agents', empty: 'No specialist agents', emptyBody: 'The catalogue lists none.', line: (tools: number) => `${String(tools)} tools in the catalogue` },
+  agents: { title: 'Specialist agents', empty: 'No specialist agents', emptyBody: 'The catalogue lists none.', line: (tools: number) => `Using ${String(tools)} ${tools === 1 ? 'tool' : 'tools'}` },
   cost: { title: 'LLM cost, last 7 days', line: 'Tokens priced from the price table.', unpriced: 'unpriced', unpricedLine: 'A model has no price, so there is no total.' },
   quality: { title: 'Quality', line: 'Of the latest 50 finished calls, not yet reviewed.', none: 'All of the latest 50 calls reviewed' },
   audit: {

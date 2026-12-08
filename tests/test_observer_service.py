@@ -231,7 +231,7 @@ ENDED = {"id": CID, "kind": "call.ended", "data": {"reason": "hangup"}}
 def test_call_end_waits_for_the_line_observers_then_reviews_then_logs_the_cost_once(tmp_path, caplog):
     import logging
     sdk = RoutedSDK(SentimentOut=Delay(0.1, sent()), ReviewOut=tool_reply("ReviewOut", {
-        "summary": "s", "quality": 3, "went_well": [], "went_badly": [], "questions": []}))
+        "summary": "s", "asked": "", "done": False, "declined_ok": False, "confirmed": False, "fault": ""}))
     eng, cs, _ = build(tmp_path, sdk)
     with caplog.at_level(logging.INFO, "synapse.control.engine"):
         run_poll(eng, [LINE, ENDED])

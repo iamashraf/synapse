@@ -130,7 +130,7 @@ def test_observer_call_is_the_real_forced_tool(agent):
     r, call = run_real(agent, tool_reply(tool, good))
     assert r.outcome == Outcome.PASS and r.replies == [load_cases(agent)[1].expect_exact]
     assert call["tool_choice"] == {"type": "tool", "name": tool} and call["max_tokens"] == 200
-    assert call["thinking"] == {"type": "disabled"} and [t["name"] for t in call["tools"]] == [tool]
+    assert "thinking" not in call and [t["name"] for t in call["tools"]] == [tool]
     assert run_real(agent, tool_reply(tool, bad))[0].outcome == Outcome.HARD_FAIL
     assert run_real(agent, tool_reply(tool, {**good, "extra": 1}))[0].replies == [""]
     r, _ = run_real(agent, text_reply(load_cases(agent)[1].expect_exact))
@@ -144,9 +144,9 @@ def test_reviewer_cases_load_and_render_exactly():
         cases = load_cases("reviewer", set_name=s)
         assert cases and all(c.raw_input and c.expect_exact.startswith("quality=") for c in cases)
         assert all('<untrusted source="call_record">' in c.turns[0] for c in cases)
-    out = {"summary": "s", "quality": 4, "went_well": ["a"], "went_badly": ["b"], "questions": [{"turn": 1, "about": "x"}]}
-    assert render_observer("ReviewOut", out) == "quality=4 well=1 badly=1 questions=1"
-    assert render_observer("ReviewOut", {**out, "quality": 9}) == ""
+    out = {"summary": "s", "asked": "x", "done": True, "declined_ok": False, "confirmed": False, "fault": "", "went_well": "a"}
+    assert render_observer("ReviewOut", out) == "quality=4 well=1 badly=0 questions=0"
+    assert render_observer("ReviewOut", {**out, "done": "maybe"}) == ""
     sdk = FakeSDK([tool_reply("ReviewOut", out)])
     run_case(ClaudeClient(100_000, sdk=sdk), load_cases("reviewer")[0], "system", tool_schemas("reviewer"))
     assert sdk.calls[0]["max_tokens"] == REVIEW_MAX_TOKENS
@@ -157,10 +157,3 @@ def test_other_agents_keep_their_call():
     sdk = FakeSDK([text_reply("ok")])
     run_case(ClaudeClient(100_000, sdk=sdk), case(), "s", tool_schemas("lost_card"))
     assert "tool_choice" not in sdk.calls[0] and "thinking" not in sdk.calls[0]
-
-
-def test_reviewer_takes_a_bare_string_as_a_one_item_list():
-    from synapse.evals.harness import render_observer
-
-    out = {"summary": "s", "quality": 4, "went_well": "a", "went_badly": "b", "questions": []}
-    assert render_observer("ReviewOut", out) == "quality=4 well=1 badly=1 questions=0"

@@ -62,7 +62,8 @@ def graded_client(agent: str | None, budget_tokens: int) -> SplitClient:
     from synapse.providers.factory import make_client
     from synapse.providers.roles import subject_for
     if agent in OBSERVERS:  # an observer's own call forces its tool, which SplitClient would send to the judge; no observer case is judged
-        return make_client("observer", budget_tokens=budget_tokens)
+        from synapse.providers.roles import OBSERVERS as BINDABLE
+        return make_client("observer", budget_tokens=budget_tokens, agent=agent if agent in BINDABLE else None)
     reg = Providers(load_config())
     return build_client(reg, subject_for(agent, reg.cfg) if agent else reg.resolve("voice").entry_name, budget_tokens)
 

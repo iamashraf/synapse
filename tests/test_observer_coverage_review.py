@@ -19,7 +19,7 @@ def end(c, call):
     assert c.post(f"/calls/{call['call_id']}/end", headers=w(call)).status_code in (200, 204)
 
 
-GOOD = {"status": "ok", "summary": "Caller lost a card ending 4821; the agent froze it.", "quality": 4,
+GOOD = {"status": "ok", "summary": "Caller lost a card ending 4821; the agent froze it.", "quality": 4, "quality_by": "done",
         "went_well": ["froze the card quickly"], "went_badly": ["asked for the pin 1234 twice"],
         "questions": [{"turn": 1, "about": "why the agent read 5555 aloud"}], "model": "claude-haiku-5-5",
         "input_tokens": 900, "output_tokens": 120, "cost_usd": 0.00015}

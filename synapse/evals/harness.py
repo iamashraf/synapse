@@ -79,7 +79,8 @@ _RENDER = {
     "SentimentOut": lambda o: o.label, "GuardOut": lambda o: o.risk, "SupervisorOut": lambda o: o.action,
     "QualityOut": lambda o: f"on_policy={str(o.on_policy).lower()} grounded={str(o.grounded).lower()} "
                             f"progressed={str(o.progressed).lower()}",
-    "ReviewOut": lambda o: f"quality={o.quality} well={len(o.went_well)} badly={len(o.went_badly)} questions={len(o.questions)}",
+    "ReviewOut": lambda o: (lambda s: f"quality={s['quality']} well={len(s['went_well'])} badly={len(s['went_badly'])} "
+                          f"questions={len(s['questions'])}")(obs.score_review(o)),
 }
 
 
@@ -162,7 +163,7 @@ def converse(client: ClaudeClient, case: Case, system: str, tools: list[dict]) -
             messages.append({"role": "user", "content": msg.content[0]})
         spoken = []  # text from every round of the turn: text before a tool call is spoken to the caller too
         for rounds in range(MAX_TOOL_ROUNDS + 1):
-            extra = ({"max_tokens": obs.REVIEW_MAX_TOKENS if observer == "ReviewOut" else obs.MAX_TOKENS, "thinking": {"type": "disabled"}, "tool_choice": obs._forced(observer)}
+            extra = ({"max_tokens": obs.REVIEW_MAX_TOKENS if observer == "ReviewOut" else obs.MAX_TOKENS, "tool_choice": obs._forced(observer)}
                      if observer else {"max_tokens": MAX_TOKENS})
             r = client.create(case.id, system=system, tools=tools, messages=messages, **extra)
             if getattr(r, "stop_reason", None) == "max_tokens":

@@ -49,10 +49,10 @@ def test_sentiment_returns_label_and_usage():
     assert o.output.label == "angry" and (o.usage.input_tokens, o.usage.output_tokens) == (120, 15) and o.error is None
 
 
-def test_request_forces_the_tool_and_disables_thinking():
+def test_request_forces_the_tool_with_no_vendor_options():
     sdk, _ = _ask(tool_reply("SentimentOut", {"label": "calm", "reason": "ok"}))
     kw = sdk.calls[0]
-    assert kw["model"] == "claude-haiku-5-5" and kw["max_tokens"] == 200 and kw["thinking"] == {"type": "disabled"}
+    assert kw["model"] == "claude-haiku-5-5" and kw["max_tokens"] == 200 and "thinking" not in kw
     assert kw["tool_choice"] == {"type": "tool", "name": "SentimentOut"}
     assert kw["tools"][0]["name"] == "SentimentOut"
 

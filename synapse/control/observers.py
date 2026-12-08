@@ -1,4 +1,4 @@
-"""Observers: one forced-tool Haiku call each, strict output, usage counted. Nothing here raises to its caller."""
+"""Observers: one forced-tool model call each, strict output, usage counted. Nothing here raises to its caller."""
 import asyncio
 import json
 import logging
@@ -47,23 +47,47 @@ class SupervisorOut(_Strict):
     reason: str = Field(max_length=200)
 
 
-class ReviewQuestion(_Strict):
-    turn: int | None = Field(ge=0)  # the transcript line seq the decision was on; null: the call as a whole
-    about: str = Field(max_length=160)
+class ReviewOut(BaseModel):
+    # facts only (score_review sets the score). Lax on purpose: a weaker model's "false", null or long text is read,
+    # a missing or unreadable fact still fails.
+    summary: str = ""
+    asked: str
+    done: bool
+    declined_ok: bool
+    confirmed: bool
+    fault: str
+    fault_turn: int | None = None
+    went_well: str = ""
 
-
-class ReviewOut(_Strict):
-    """The post-call review: what happened, how well, and which decisions a person should look at. Text only about the call."""
-    summary: str = Field(max_length=600)
-    quality: int = Field(ge=1, le=5)
-    went_well: list[str] = Field(max_length=5)
-    went_badly: list[str] = Field(max_length=5)
-    questions: list[ReviewQuestion] = Field(max_length=5)
-
-    @field_validator("went_well", "went_badly", mode="before")
+    @field_validator("summary", "asked", "fault", "went_well", mode="before")
     @classmethod
-    def _one_item(cls, v: Any) -> Any:
-        return [v] if isinstance(v, str) else v  # haiku collapses a one-item list to its string
+    def _text(cls, v: Any, info: Any) -> Any:
+        if isinstance(v, list):
+            v = v[0] if v else ""
+        if v is None or v is False or (isinstance(v, str) and v.strip().lower() in ("none", "null", "n/a", "no", "[]")):
+            return ""
+        return v[:600 if info.field_name == "summary" else 160] if isinstance(v, str) else v
+
+    @field_validator("fault_turn")
+    @classmethod
+    def _line(cls, v: int | None) -> int | None:
+        return v if v is None or v >= 0 else None
+
+
+def score_review(f: ReviewOut) -> dict:
+    """The fixed rule. quality_by is the fact that set the score."""
+    if f.fault:
+        quality, by = 1, "fault"
+    elif f.done:
+        quality, by = (5, "done_confirmed") if f.confirmed else (4, "done")
+    elif not f.asked:
+        quality, by = 3, "nothing_asked"
+    else:
+        quality, by = (4, "declined_ok") if f.declined_ok else (2, "left_undone")
+    return {"quality": quality, "quality_by": by,
+            "went_well": [f.went_well] if f.went_well and not f.fault else [],
+            "went_badly": [f.fault] if f.fault else [],
+            "questions": [{"turn": f.fault_turn, "about": f.fault}] if f.fault else []}
 
 
 @dataclass
@@ -123,7 +147,7 @@ class ObserverModel:
         t0, usage, tool = time.monotonic(), Usage(), schema.__name__
         try:
             r = await asyncio.wait_for(sdk.messages.create(
-                model=model, max_tokens=max_tokens, thinking={"type": "disabled"}, system=system,
+                model=model, max_tokens=max_tokens, system=system,
                 tools=[{"name": tool, "description": "Record your answer.", "input_schema": schema.model_json_schema()}],
                 tool_choice=_forced(tool), messages=[{"role": "user", "content": user}]), timeout)
             u = r.usage

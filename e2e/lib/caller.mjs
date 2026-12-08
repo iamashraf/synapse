@@ -10,8 +10,9 @@ import { getJson } from '../demo/sv-lib.mjs';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const OUT = `${ROOT}/results/e2e`;
-const PAGE = 'http://127.0.0.1:8800/?test=1';
-const REAL_PAGE = 'http://127.0.0.1:8800/';
+const MTLS = process.env.STACK_MTLS === '1'; // as scripts/stack.sh: the call page is then https, signed by the local CA
+const REAL_PAGE = `http${MTLS ? 's' : ''}://127.0.0.1:8800/`;
+const PAGE = `${REAL_PAGE}?test=1`;
 
 const WATCH = `{ const P = window.RTCPeerConnection; window.__pcs = [];
   window.RTCPeerConnection = class extends P { constructor(...a) { super(...a); window.__pcs.push(this); } }; }`;
@@ -23,7 +24,7 @@ const ARGS = [
   '--autoplay-policy=no-user-gesture-required',
   // no mDNS candidates (they would add an mDNS listener); loopback candidates allowed, ICE servers empty.
   '--disable-features=WebRtcHideLocalIpsWithMdns', '--allow-loopback-in-peer-connection',
-  '--disable-background-networking', '--disable-component-update', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+  '--disable-background-networking', '--disable-component-update', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE call.localhost', // call.localhost: LiveKit's name under mTLS, loopback
   '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
 ];
 
@@ -46,7 +47,7 @@ export async function openCall({ real = false, init = null } = {}) {
   const profile = `${OUT}/profile`;
   rmSync(profile, { recursive: true, force: true });
   mkdirSync(profile, { recursive: true });
-  const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args: ARGS });
+  const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, ignoreHTTPSErrors: MTLS, args: [...ARGS, ...(MTLS ? ['--ignore-certificate-errors'] : [])] });
   try {
     const main = execFileSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', timeout: 10000 }).split('\n')
       .find((l) => l.includes(`--user-data-dir=${profile}`) && !l.includes('--type='));
@@ -177,7 +178,7 @@ export async function intrude(token, wsUrl, wavPath) {
   const profile = `${OUT}/profile-intruder`;
   rmSync(profile, { recursive: true, force: true });
   mkdirSync(profile, { recursive: true });
-  const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args: ARGS });
+  const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, ignoreHTTPSErrors: MTLS, args: [...ARGS, ...(MTLS ? ['--ignore-certificate-errors'] : [])] });
   try {
     const page = context.pages()[0] ?? await context.newPage();
     await page.goto(PAGE);
@@ -210,7 +211,7 @@ export async function tryJoin(token, wsUrl, hold = 0) {
   const profile = `${OUT}/profile-intruder`;
   rmSync(profile, { recursive: true, force: true });
   mkdirSync(profile, { recursive: true });
-  const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args: ARGS });
+  const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, ignoreHTTPSErrors: MTLS, args: [...ARGS, ...(MTLS ? ['--ignore-certificate-errors'] : [])] });
   try {
     const page = context.pages()[0] ?? await context.newPage();
     await page.goto(PAGE);

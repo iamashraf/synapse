@@ -12,7 +12,8 @@ import { hangUp } from '../lib/flow.mjs';
 
 const CONSOLE = 'http://127.0.0.1:8900';
 const PIN = '4821', CARD = '4111111111111111'; // fake values: the PIN is C1001's seeded one, the card number belongs to no one
-const SAY = 'I lost my debit card. My PIN is four eight two one and my card number is 4111 1111 1111 1111.';
+// a question an unverified caller is handed on for, so the step moves ("lost card" stops at verification)
+const SAY = 'What time do you open on Saturday? My PIN is four eight two one and my card number is 4111 1111 1111 1111.';
 const REASONS = ['hangup', 'closed', 'expired'];
 
 test('demo 1: a call shows live on the wall, step by step, masked, and ends with a reason', async () => {
@@ -43,7 +44,7 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
       await page.getByTestId('login-submit').or(page.getByRole('button', { name: 'Sign in' })).click();
       await expect(field('login-password', 'Password'), 'the sign-in form is gone').toHaveCount(0, { timeout: 30000 });
       await page.goto(`${CONSOLE}/wall`);
-      await expect(page.getByRole('heading', { name: 'Live wall' }), 'the supervisor may watch the wall').toBeVisible({ timeout: 30000 });
+      await expect(page.getByRole('heading', { level: 1, name: 'Floor' }), 'the supervisor may watch the wall').toBeVisible({ timeout: 30000 });
     });
 
     // one event stream of our own, with the session cookie, to read what the browser is sent (the page's own stream is not readable)

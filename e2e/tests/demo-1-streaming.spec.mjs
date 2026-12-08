@@ -11,7 +11,7 @@ import { openCall, say, synth, waitQuiet } from '../lib/caller.mjs';
 import { hangUp } from '../lib/flow.mjs';
 
 const CONSOLE = 'http://127.0.0.1:8900';
-const LINES = ['Hello, can you hear me?', 'I would like to report a lost debit card.', 'Please tell me what you need from me.'];
+const LINES = ['Hello, can you hear me?', 'What time do you open on Saturday?', 'And what about on Sunday?'];
 const PAUSE_MS = 2000; // quiet time after the agent's reply, so the lines are spread over the call
 
 test('demo 1 streaming: the transcript reaches the open detail page line by line, not at the end', async () => {
@@ -37,7 +37,7 @@ test('demo 1 streaming: the transcript reaches the open detail page line by line
     await page.getByTestId('login-submit').or(page.getByRole('button', { name: 'Sign in' })).click();
     await expect(field('login-password', 'Password')).toHaveCount(0, { timeout: 30000 });
     await page.goto(`${CONSOLE}/wall`);
-    await expect(page.getByRole('heading', { name: 'Live wall' })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Floor' })).toBeVisible({ timeout: 30000 });
 
     const cookie = (await context.cookies(CONSOLE)).map((c) => `${c.name}=${c.value}`).join('; ');
     const res = await fetch(`${CONSOLE}/api/events`, { headers: { cookie }, signal: abort.signal });

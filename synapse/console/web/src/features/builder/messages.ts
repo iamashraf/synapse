@@ -64,6 +64,8 @@ export const messages = {
   added: 'Added',
   was: 'Was',
   now: 'Now',
+  showSource: 'Show source',
+  stepFields: { agent: 'agent', tool: 'tool', tools: 'tools', action: 'action', queue: 'queue', next: 'next', on: 'exits:' },
   walk: (covered: number, all: number) => `Walk-through: ${String(covered)} of ${String(all)} paths covered.`,
   typedNote: (paths: string) => `This removes or changes typed flow content (${paths}). Voice does not save it by itself: check it first.`,
   walkProblems: (n: number) => (n === 1 ? '1 problem found in the walk-through.' : `${String(n)} problems found in the walk-through.`),

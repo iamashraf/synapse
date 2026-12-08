@@ -11,6 +11,7 @@
 .builder-proposal header { flex-wrap: wrap; gap: var(--s-2); }
 .builder-proposal fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .builder-change { overflow-wrap: anywhere; }
+.builder-steps { margin: var(--s-1) 0; padding-left: var(--s-4); }
 
 .builder-voice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .builder-voice-status { display: flex; flex-direction: column; gap: var(--s-1); color: var(--text-2); }

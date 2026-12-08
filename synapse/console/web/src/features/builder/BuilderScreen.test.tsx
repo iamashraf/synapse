@@ -51,6 +51,24 @@ describe('builder chat', () => {
     expect(within(card).getByText(/1 problem found/)).toBeTruthy();
   });
 
+  it('lists the steps a proposal adds, one line each, with the JSON behind Show source', async () => {
+    await open();
+    await say('add steps');
+    const card = await screen.findByRole('article');
+    const lines = within(card).getAllByRole('listitem').slice(1).map((li) => li.textContent.replace('Untrusted text: ', ''));
+    expect(lines).toEqual([
+      'help: agent · agent branch_helper · tools search_knowledge · exits: handoff_human to person, done to bye, timeout to bye',
+      'check: call · tool lookup_hours · next help',
+      'person: escalate · queue general',
+      'bye: end',
+    ]);
+    const source = within(card).getByText('Show source').closest('details');
+    expect(source?.open).toBe(false);
+    await userEvent.click(within(card).getByText('Show source'));
+    expect(source?.open).toBe(true);
+    expect(source?.querySelector('pre')?.textContent).toContain('"tool": "lookup_hours"');
+  });
+
   it('refuses a message with a card number and says why', async () => {
     await open();
     await say('card 4111 1111 1111 1111');

@@ -44,6 +44,17 @@ export const fixtureDropsStateProposal: Proposal = {
   ] },
 };
 
+/** A new flow that adds the whole `steps` object, as a first proposal from the live assistant does. */
+export const fixtureStepsProposal: Proposal = {
+  id: 'p6', kind: 'flow', name: 'opening_hours_line', base_rev: null, risk: 'R0', class: 'R0', risk_raising: false, status: 'staged', issues: [],
+  diff: { changes: [{ id: 'c0', path: ['steps'], op: 'add', before: null, after: {
+    help: { type: 'agent', agent: 'branch_helper', tools: ['search_knowledge'], on: { handoff_human: 'person', done: 'bye', timeout: 'bye' } },
+    check: { type: 'call', tool: 'lookup_hours', next: 'help' },
+    person: { type: 'escalate', queue: 'general' },
+    bye: { type: 'end' },
+  } }] },
+};
+
 export type AssistantMode = 'ok' | 'down' | 'unconfigured' | 'forbidden';
 let mode: AssistantMode = 'ok';
 let session: { id: string; status: string; turns: number; tokens: number } | null = null;
@@ -136,6 +147,7 @@ export const assistantFixture = {
       ...(noChange ? [{ id: id + 1, role: 'tool' as const, text: 'draft.propose', code: 'no_change', ok: false }, ...(/recover/i.test(text) ? [{ id: id + 2, role: 'tool' as const, text: 'catalogue.read', ok: true }] : []), ...say('I could not stage that: it changes nothing.').map((x) => ({ ...x, id: id + 3 }))]
         : refused ?? say(`I drafted a change for: ${text}`))];
     if (/over the cap/i.test(text)) session = { ...session, status: 'limit' };
+    if (/add steps/i.test(text) && !proposals.some((p) => p.id === 'p6')) proposals = [...proposals, { ...fixtureStepsProposal }];
     if (refused === null && !proposals.some((p) => p.status === 'staged')) proposals = [...proposals, { ...fixtureProposal, id: proposals.some((p) => p.id === 'p1') ? `p1-${String(proposals.length)}` : 'p1' }];
     if (/invalid/i.test(text) && !proposals.some((p) => p.id === 'p2')) proposals = [...proposals, { ...fixtureInvalidProposal }];
     if (/validator/i.test(text) && !proposals.some((p) => p.id === 'p3')) proposals = [...proposals, { ...fixtureNoValidatorProposal }];

@@ -12,6 +12,7 @@ from synapse.delivery.app import create_app as delivery_app
 
 ROOT = Path(__file__).resolve().parent.parent
 NAMES = {**DEMO_CALLERS, **{cid: name for cid, name, _ in _PLAN}}
+CRM_NAMES = {**NAMES, "C2002": "Bo Demo"}  # the CRM names Bo without the bank's test label
 CARDS = {(c[1], c[0]) for c in SEED_CARDS} | {(cid, card) for cid, _, cards in _PLAN for card, _ in cards}
 
 
@@ -26,7 +27,7 @@ def delivery(tmp_path):
 
 
 def test_profile_for_every_demo_customer(crm):
-    for cid, name in NAMES.items():
+    for cid, name in CRM_NAMES.items():
         body = crm.get(f"/customers/{cid}/profile").json()
         assert set(body) == {"name", "segment", "preferred_channel"} and body["name"] == name
 

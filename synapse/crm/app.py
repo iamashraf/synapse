@@ -16,9 +16,9 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS past_calls(customer_id TEXT, date TEXT, reason TEXT, outcome TEXT)",
     "CREATE TABLE IF NOT EXISTS tickets(id INTEGER PRIMARY KEY, customer_id TEXT, topic TEXT, status TEXT, note TEXT, opened TEXT)",
 )
-CUSTOMERS = [  # the ids and names call-state seeds (callstate/app.py, callstate/demo_seed.py)
+CUSTOMERS = [  # the ids call-state seeds use (callstate/app.py, callstate/demo_seed.py)
     ("C1001", "Marta Lindqvist", "premier", "phone"), ("C1002", "Daniel Osei", "standard", "sms"),
-    ("C2001", "Ana Demo", "standard", "email"), ("C2002", "Bo Demo (DOB check fails)", "standard", "phone"),
+    ("C2001", "Ana Demo", "standard", "email"), ("C2002", "Bo Demo", "standard", "phone"),
     ("C2003", "Cy Demo", "premier", "sms"), ("C2004", "Dee Demo", "standard", "phone"),
     ("C2005", "Eli Demo", "student", "email"), ("C2006", "Fay Demo", "business", "phone"),
 ]

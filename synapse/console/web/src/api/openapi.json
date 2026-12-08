@@ -2698,6 +2698,17 @@
             ],
             "title": "Flow"
           },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
           "version": {
             "anyOf": [
               {

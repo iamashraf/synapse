@@ -105,7 +105,7 @@ def test_detail_shape_and_trace_ref(tmp_path):
     assert set(d) == DETAIL and d["trace_ref"] == "trace:" + TRACE and d["trace_id"] == TRACE
     assert d["transcript"][0].keys() == {"at", "who", "text", "flag", "seq", "truncated", "seg", "sources"} and d["transcript"][0]["flag"] is None
     assert d["path"][0] == {"step": "verify", "event": "caller_ready", "at": "2026-11-13T16:31:30Z"}
-    assert d["graph_ref"] == {"flow": "lost_card_line", "version": "v001"} and d["ended_reason"] == "hangup" and d["state"] == "ended"
+    assert d["graph_ref"] == {"flow": "lost_card_line", "version": "v001", "source": "flows"} and d["ended_reason"] == "hangup" and d["state"] == "ended"
     u = env.sup.get(f"/api/calls/{CALL2}").json()
     assert u["trace_id"] is None and u["trace_ref"] is None and u["ended_reason"] is None
 
@@ -262,6 +262,14 @@ def test_unsafe_safe_fields_come_back_null_never_verbatim(tmp_path, caplog):
     assert d["transcript"][0]["at"] is None and d["path"][0]["at"] is None
     assert "4821" not in json.dumps([lst, d])
     assert any("unsafe_field" in r.message and CALL in r.message and "4821" not in r.message for r in caplog.records)
+
+
+@pytest.mark.parametrize("source,shown", [("studio", "studio"), ("flows", "flows"), ("4821", None), (None, None)])
+def test_detail_says_where_the_graph_comes_from_from_a_closed_set(tmp_path, source, shown):
+    env = calls_env(tmp_path)
+    env.cs.start(CALL)
+    env.cs.calls[CALL]["graph_ref"] = {"flow": "dr_one_flow", "version": "v001", "source": source}
+    assert env.sup.get(f"/api/calls/{CALL}").json()["graph_ref"]["source"] == shown
 
 
 @pytest.mark.parametrize("text", SPOKEN)

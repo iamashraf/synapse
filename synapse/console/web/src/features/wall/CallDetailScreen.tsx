@@ -37,6 +37,8 @@ import './detail.css';
 export interface FlowViewProps {
   readonly flow: string;
   readonly version: string;
+  /** 'studio': a console-built flow, read from the studio; else a flows/ file. */
+  readonly source: 'flows' | 'studio';
   readonly currentStep: string | null;
   /** Only the entries that are whole; the flow view cannot mark a step the gateway nulled. */
   readonly path: readonly { readonly step: string; readonly event: string; readonly at: string }[];
@@ -165,7 +167,7 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel, prompts
     <Panel title={m.flowTitle}>
       <p className="xs muted">{m.flowCaption}</p>
       {flowView && call.graphRef?.flow != null && call.graphRef.version != null ? (
-        flowView({ flow: call.graphRef.flow, version: call.graphRef.version, currentStep, path: call.path.flatMap(({ step, event, at }) => (step === null || event === null || at === null ? [] : [{ step, event, at }])) })
+        flowView({ flow: call.graphRef.flow, version: call.graphRef.version, source: call.graphRef.source ?? 'flows', currentStep, path: call.path.flatMap(({ step, event, at }) => (step === null || event === null || at === null ? [] : [{ step, event, at }])) })
       ) : (
         <ol className="detail-list" aria-label={m.stepsLabel}>
           {[...new Set(call.path.flatMap((p) => (p.step === null ? [] : [p.step])))].map((step) => (

@@ -551,6 +551,7 @@ describe('call detail', () => {
     const last = seen.at(-1);
     expect(last?.flow).toBe('card-lost');
     expect(last?.version).toBe('v002');
+    expect(last?.source).toBe('flows');
     expect(last?.currentStep).toBe('assist');
     expect(last?.path.map((p) => p.step)).toEqual(['greet', 'ask_card', 'assist']);
     expect(screen.queryByRole('list', { name: 'Steps' })).toBeNull();

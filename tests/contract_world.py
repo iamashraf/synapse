@@ -97,7 +97,7 @@ CALL_ITEM = {"id": HEX32, "line": str, "flow": str, "version": str, "step": str,
              "trace_id": (HEX32, NONE), "can": CAN}
 CALL_DETAIL = {**CALL_ITEM, "trace_ref": (str, NONE), "ended_reason": (NONE, set(END_REASONS)),
                "transcript": [{"at": ISO, "who": {"caller", "agent", "system"}, "text": str}],
-               "path": [{"step": str, "event": str, "at": ISO}], "graph_ref": {"flow": str, "version": str}}
+               "path": [{"step": str, "event": str, "at": ISO}], "graph_ref": {"flow": str, "version": str, "source": str}}
 ME = {"user": {"id": str,  # v1.4: every id on the wire is a JSON string
  "name": str, "role": {"agent", "supervisor", "admin"}}, "permissions": [str], "csrf": str,
       "nav": [{"id": str, "label": str, "group": str, "path": str, "icon": str}], "live_updates": bool}

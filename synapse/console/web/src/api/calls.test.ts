@@ -239,7 +239,7 @@ describe('wall fixtures', () => {
     for (const call of fixtureCalls) {
       const found = fixtureCallDetails.find((c) => c.id === call.id);
       expect(found).toMatchObject(call);
-      expect(found?.graphRef).toEqual({ flow: call.flow, version: call.version });
+      expect(found?.graphRef).toEqual({ flow: call.flow, version: call.version, source: 'flows' });
     }
   });
 });

@@ -113,7 +113,8 @@ export const parseCallDetail = object({
   traceUrl: field('trace_url', optional(nullable(str))),
   transcript: arrayOf(object({ at: nullable(str), who: nullable(speaker), text: nullable(str), seq: lenientSeq, final: optional(bool), channel: optional(str), truncated: optional(bool), sources: citedSources, flag: optional(object({ kind: literal('injection'), reason: str })) })),
   path: arrayOf(object({ step: nullable(str), event: nullable(str), at: nullable(str) })),
-  graphRef: field('graph_ref', nullable(object({ flow: nullable(str), version: nullable(str) }))),
+  // source: where the version is read, flows/ or the studio (a call on a console-built line); absent from an older gateway
+  graphRef: field('graph_ref', nullable(object({ flow: nullable(str), version: nullable(str), source: optional(nullable(literal('flows', 'studio'))) }))),
   memory: optional(nullable(object({ facts: seqNum, openItems: field('open_items', seqNum) }))),
 });
 

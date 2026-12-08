@@ -151,7 +151,8 @@ def router(ctx: Ctx) -> APIRouter:
                 "actors": actors(call.get("transcript") or []),  # per agent line: the agent and pinned version that said it
                 "grounding": groundings(call.get("transcript") or [], secrets),  # per agent line: what retrieval backed it, masked
                 "path": [{"step": t["step"], "event": t["event"], "at": iso_z(t["at"])} for t in _moves(call)[-PATH_LAST:]],
-                "graph_ref": {"flow": flow["name"], "version": flow["version"]} if flow else None,
+                "graph_ref": {"flow": flow["name"], "version": flow["version"],  # a studio flow is read from the studio, not flows/
+                              "source": "studio" if flow.get("studio") else "flows"} if flow else None,
                 "memory": memory_counts(call["record"]),
                 "deadline_in": fv["deadline_in"] if fv else None, "ended_reason": ended_reason(call),
                 "ended_at": iso_z(call.get("ended_at")),

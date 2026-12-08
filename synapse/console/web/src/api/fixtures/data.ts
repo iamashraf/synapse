@@ -142,7 +142,7 @@ export const fixtureCallDetails: readonly CallDetail[] = wallCalls.map((w, index
   traceRef: w.traced === 'both' ? `trace-ref-fixture-${w.id}` : null,
   transcript: [...(w.transcript ?? [])],
   path: [...(w.path ?? [])],
-  graphRef: { flow: w.flow, version: w.version },
+  graphRef: { flow: w.flow, version: w.version, source: 'flows' },
 }));
 
 export const wireCall = ({ stepType, stepEnteredAt, startedAt, traceId, endedReason, endedAt, ...rest }: CallSummary) => ({

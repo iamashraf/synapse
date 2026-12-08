@@ -1,6 +1,8 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { seedFixtureFlowLive } from '@/api/fixtures/assistant';
 import { setFixtureUser } from '@/api/fixtures/control';
+import { lostCardV4 } from '@/api/fixtures/lostCardLine';
 import { renderWithProviders } from '@/test/helpers';
 import { FlowReadOnly } from './index';
 
@@ -32,6 +34,15 @@ describe('FlowReadOnly', () => {
     const canvas = await screen.findByRole('group', { name: 'Flow canvas' });
     expect(canvas.closest('.flows-canvas-frame')).not.toBeNull();
     expect(canvas.closest('.flows-canvas-frame')?.classList.contains('is-compact')).toBe(false);
+  });
+
+  it('reads a studio flow version from the studio, not flows/', async () => {
+    setFixtureUser('supervisor');
+    seedFixtureFlowLive('dr_one_flow', 'v001', lostCardV4);
+    renderWithProviders(<FlowReadOnly flow="dr_one_flow" version="v001" source="studio" currentStep="front" path={[]} />);
+    const canvas = await screen.findByRole('group', { name: 'Flow canvas' });
+    expect(await within(canvas).findByRole('button', { current: 'step' })).toBeTruthy();
+    expect(screen.queryByText('Could not load this flow version.')).toBeNull();
   });
 
   it('has a compact size', async () => {

@@ -4277,8 +4277,15 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     def person_on(call_id) -> bool:  # with ESCALATION_HUMANS only: an open escalation (queued, offered, connecting, live)
         return (eng := getattr(app.state, "escalation", None)) is not None and eng.mode(call_id) != "active"
 
+    def hand_over(call_id) -> bool:
+        """No assistant can come (every worker full or down): queue the call for a person, as any call error is."""
+        if (call := calls.get(call_id)) is None or call["state"] == "ended":
+            return False
+        to_person(call, "no agent")
+        return person_on(call_id)
+
     app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, on_error=watcher_error, clock=clock, starts=service.starts,
-                                     person=person_on)
+                                     person=person_on, hand_over=hand_over)
 
 
     sdk = os.environ.get("SDK_DIST")

@@ -179,6 +179,29 @@ def test_the_redispatch_limit_never_ends_a_call_a_person_has_or_is_coming_to(rig
     assert rig.ended() and rig.last() == ("end", "allowed", "no agent")
 
 
+@pytest.mark.parametrize("staffed", [True, False])
+def test_the_redispatch_limit_hands_the_call_to_a_person_instead_of_ending_it(rig, staffed):
+    # owner rule: call errors never end a call. Every worker full (or down) is such an error: the call is queued for a
+    # person. Only when nobody can take it (no one signed in) does it end as "no agent".
+    state, raised = {"mode": "active"}, []
+
+    def trigger(cid, agent, trig, reason, **kw):
+        raised.append((cid, trig, reason))
+        if staffed:
+            state["mode"] = "waiting"
+        return SimpleNamespace(eid="e1" if staffed else None)
+
+    rig.app.state.escalation = SimpleNamespace(mode=lambda cid: state["mode"], trigger=trigger, call_ended=lambda cid: None)
+    rig.lister.set(rig.cid, agent=False)
+    t = 0
+    for _ in range(4):
+        rig.tick(t); t += 10.1; rig.tick(t); t += 0.1
+    assert len(rig.d.calls) == 3 and raised and raised[0][1:] == ("ai_flag", "cannot_help")
+    assert rig.ended() is (not staffed)
+    if not staffed:
+        assert rig.last() == ("end", "allowed", "no agent")
+
+
 def test_caller_gone_ends_call_without_redispatch(rig):
     rig.lister.set(rig.cid); rig.tick(0)
     rig.lister.set(rig.cid, agent=True, caller=False); rig.tick(1)

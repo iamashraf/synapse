@@ -72,9 +72,11 @@ class _Seen:
 class AgentWatcher:
     def __init__(self, app_state, lister: RoomLister, redispatch: Callable[[str, bool], bool], end_call: Callable[[str, str], None],
                  *, on_error: Callable[[str, str], None] | None = None, clock=time.monotonic, interval=2.0, gone_grace=4.0, join_timeout=10.0, caller_gone_grace=15.0, limit=2,
-                 starts: AgentStarts | None = None, person: Callable[[str], bool] | None = None):
+                 starts: AgentStarts | None = None, person: Callable[[str], bool] | None = None,
+                 hand_over: Callable[[str], bool] | None = None):
         self.state, self.lister, self.redispatch, self.end_call = app_state, lister, redispatch, end_call
         self.person = person  # call id -> a person has the call or is coming to it (the escalation engine); None: never
+        self.hand_over = hand_over  # call id -> queued it for a person (True) or nobody can take it (False); None: never
         self.on_error = on_error
         self.clock, self.interval, self.gone_grace, self.join_timeout = clock, interval, gone_grace, join_timeout
         self.caller_gone_grace, self.limit = caller_gone_grace, limit
@@ -136,6 +138,10 @@ class AgentWatcher:
                 s.held = True
                 return
             if not s.held:
+                # every worker full or down is a call error: it goes to a person; it ends only when nobody can take it
+                if self.hand_over is not None and await asyncio.to_thread(self.hand_over, call["id"]):
+                    s.held = True
+                    return
                 await asyncio.to_thread(self.end_call, call["id"], "no agent")
                 return
             s.held, s.base = False, spent - self.limit + 1  # the person is done with it: one more assistant is tried first

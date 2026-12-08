@@ -64,6 +64,7 @@ services:
       ESCALATION_HUMANS: "1"  # the escalation routes (a caller can reach a person); off in the default stack
       CALL_ALLOWED_ORIGINS: "http://127.0.0.1:8800,http://localhost:8800,http://help.localhost:8901"  # the caller page's origin may create calls
       SYNAPSE_CHAT_VERIFY: "1"  # chat verification (B1): the caller page's /caller/chat/verify routes; demo layer only, the base stack leaves it off
+      CALL_ALLOW_TEST_LINES: "1"  # POST /calls {"test": true} reaches a test_only line (a studio test or canary version); demo layer only
       SYNAPSE_SIMULATOR: "1"  # the demo phone: the caller page's /caller/demo-phone route (and the console's staff one); demo layer only
       OTP_SENDER: demo_phone  # the one-time code goes to the demo phone, demo callers' contacts only; chat verify without a sender refuses to start
       TOOLS_EXPORT: /var/lib/synapse/tools-export/tools-export.json  # same file as the agent: the owner tier is looked up here; stale (over 2 minutes) means the strong_verified floor

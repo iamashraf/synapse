@@ -195,7 +195,10 @@ export const messages = {
     ok: 'Passed',
     failed: 'Failed',
     modelEvals: 'Model evals',
-    notRunPill: 'Not run',
+    evalsRan: 'Each scenario runs three times and must pass every time.',
+    evalNames: { not_run: 'Not run', queued: 'Waiting', passed: 'Passed', failed: 'Failed', unpinnable: 'Could not run' } as Readonly<Record<string, string>>,
+    evalTone: { passed: 'verified', failed: 'danger', unpinnable: 'danger' } as Readonly<Record<string, 'verified' | 'danger'>>,
+    trials: (passes: number, trials: number) => `${String(passes)} of ${String(trials)} passed`,
     modelEvalsNote: 'No model eval ran. A passed gate covers the code checks only.',
     stale: 'Stale: the studio set changed after this gate ran. Run it again before promoting.',
     ran: (at: string) => `Ran ${at}.`,
@@ -234,6 +237,11 @@ export const messages = {
     loadFailed: 'Could not load the specialist impact.',
     seen: 'Seen. You can promote this version to live.',
   },
+  proposal: {
+    title: (v: string) => `Why ${v} was proposed`,
+    noReason: 'No reason was given.',
+    decide: 'Compare the changes and the gate result below. To approve, promote it to test and then to live. To refuse it, choose Reject. It never releases itself.',
+  },
   history: {
     title: 'History',
     tableLabel: 'History',
@@ -243,7 +251,7 @@ export const messages = {
     more: 'Showing the first 100 steps.',
     ops: {
       submit: 'Published', gate: 'Gate run', promote_test: 'Promoted to test', promote_canary: 'Traffic split', activate: 'Promoted to live', supersede: 'Replaced',
-      rollback: 'Rolled back', retire: 'Retired', disable: 'Disabled', regate: 'Needs a new gate', reject: 'Rejected', approve: 'Approved',
+      rollback: 'Rolled back', retire: 'Retired', disable: 'Disabled', regate: 'Needs a new gate', reject: 'Rejected', approve: 'Approved', propose: 'Proposed by the improvement loop',
     } as Readonly<Record<string, string>>,
   },
   performance: {

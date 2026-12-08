@@ -43,6 +43,9 @@ _APPROVAL_REASON = {"self_approval": "self approval refused", "second_approver":
                     "fresh_stepup": "step-up required", "hash_mismatch": "stale hash"}
 
 
+PROPOSER = "improvement-loop"
+
+
 @dataclass(frozen=True)
 class Actor:
     user: str
@@ -233,6 +236,34 @@ class Studio:
         v = self.store.add_version(d.kind, d.name, d.body, parent=parent.version if parent else None, locks=locks,
                                    compiled_sha256=None, actor=subject.user, editors=d.editors)
         self.store.add_transition(d.kind, d.name, v.version, None, "candidate", op, subject.user, reason)
+        return v
+
+    def propose(self, name: str, *, base_sha: str, prompt: dict, reason: str, subject: Actor) -> Version:
+        """The live agent with new prompt fields, as a gated candidate. Everything else is copied from the live version
+        here, so a proposer cannot change it, and no draft is touched. It never releases."""
+        _check("agent", name)
+        reason = " ".join(mask_display(reason).split())[:200]
+
+        def go() -> Version:
+            live = self.store.active_version("agent", name)
+            if live is None or live.disabled:
+                raise Refused("state")
+            if live.sha256 != base_sha:
+                raise Refused("hash")
+            last = self.store.latest_version("agent", name)
+            # one open proposal at a time: a person decides it first
+            if prompt == live.body["prompt"] or (last.state == "candidate" and last.created_by == subject.user):
+                raise Refused("state")
+            body = {**live.body, "prompt": prompt}
+            if issues := self.check("agent", name, body, self.activeset()):
+                raise Refused("invalid", issues=tuple(issues))
+            v = self.store.add_version("agent", name, body, parent=live.version, locks=live.locks, compiled_sha256=None,
+                                       actor=subject.user, editors=(subject.user,))
+            self.store.add_transition("agent", name, v.version, None, "candidate", "propose", subject.user, reason)
+            return v
+
+        v = self._run("studio.submit", _ref("agent", name, None), base_sha, subject, go, "submitted")
+        self.run_gate("agent", name, v.version, subject=subject)
         return v
 
     def set_gate(self, kind: str, name: str, version: str, *, status: str, report_sha: str, report: dict,

@@ -25,7 +25,7 @@ interface FObject {
   body: Record<string, unknown>;
   draft: { rev: number; updated_by: string; updated_at: string; last_validation: { ok: boolean; issues: FIssue[] } | null } | null;
   versions: FVersion[]; test: string | null;
-  gates: Record<string, { status: string; checks: { id: string; ok: boolean }[]; at: string }>;
+  gates: Record<string, { status: string; checks: { id: string; ok: boolean }[]; at: string; report?: object }>;
   history: { seq: number; version: string; op: string; from: string | null; to: string; actor: string; reason: string | null; at: string }[];
   /** The draft has these problems: Test draft lists them and Publish refuses. */
   draftIssues: FIssue[];
@@ -243,7 +243,7 @@ const routes: readonly Route[] = [
   } },
   { method: 'GET', tail: /^\/versions\/(v\d{3})\/gate$/, needs: 'read', handle: versioned((o, v) => {
     const g = o.gates[v.version];
-    return g === undefined ? notFound() : reply(200, { version: v.version, status: g.status, version_sha: v.sha256, report_sha: shaOf(`${v.sha256}r`), report: { checks: g.checks, model_eval: 'not_run' }, at: g.at });
+    return g === undefined ? notFound() : reply(200, { version: v.version, status: g.status, version_sha: v.sha256, report_sha: shaOf(`${v.sha256}r`), report: { checks: g.checks, model_eval: 'not_run', ...g.report }, at: g.at });
   }) },
   { method: 'POST', tail: /^\/versions\/(v\d{3})\/gate$/, needs: 'build', handle: versioned((o, v, _r, body) => {
     if (body['confirm'] !== true) return failure(422, 'invalid_request');

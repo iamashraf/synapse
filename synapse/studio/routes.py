@@ -70,6 +70,10 @@ ROUTES: tuple[Route, ...] = (
     Route("POST", BASE + "/jobs/{jid}/report", "studio.job_work", "job_report", request=jobs_api.ReportBody, principal="machine"),
     Route("POST", BASE + "/assistant/port/{op}", "studio.job_work", "port_call", request=jobs_api.PortBody, principal="machine",
           body_cap=BODY_CAPS["document"]),
+    # the improvement loop (synapse/loop/studio_agent.py): read a live agent, propose new prompt fields as a candidate
+    Route("POST", BASE + "/agents/{name}/proposal/base", "studio.job_work", "proposal_base", principal="machine"),
+    Route("POST", BASE + "/agents/{name}/proposal", "studio.job_work", "proposal", request=jobs_api.ProposalBody,
+          principal="machine", body_cap=BODY_CAPS["small"]),
     # cosign only: the owner shell co-sign (scripts/studio.sh cosign). Handler in synapse/studio/api/review.py
     Route("POST", BASE + "/cosign", "studio.cosign", "cosign", request=review_api.CosignBody, principal="machine"),
     # the lifecycle. Handlers live in synapse/studio/api/lifecycle.py

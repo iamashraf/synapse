@@ -31,15 +31,34 @@ export function GatePanel({ kind, name, version }: { readonly kind: string; read
         <h4 className="wf-h">{g.modelEvals}</h4>
         <ul className="wf-checks" aria-label={g.modelEvals}>
           <li data-testid="wf-model-evals">
-            <Pill tone="warning" icon="minus">{report.modelEval === 'not_run' ? g.notRunPill : report.modelEval}</Pill>
-            <span>{g.modelEvalsNote}</span>
+            <Pill tone={g.evalTone[report.modelEval] ?? 'warning'} {...(report.modelEval === 'not_run' ? { icon: 'minus' as const } : {})}>{g.evalNames[report.modelEval] ?? report.modelEval}</Pill>
+            <span>{report.modelEval === 'not_run' ? g.modelEvalsNote : g.evalsRan}</span>
           </li>
+          {report.scenarios?.map((s) => (
+            <li key={s.id}>
+              <Pill tone={s.pass3 ? 'verified' : 'danger'}>{g.trials(s.passes, s.trials)}</Pill>
+              <span><UntrustedText text={s.id} /></span>
+            </li>
+          ))}
         </ul>
         <p className="sm muted">{g.ran(when(at))}</p>
       </div>
     );
   }
   return <Panel title={g.title(label)} actions={gate.data ? <GateBadge status={gate.data.status} /> : undefined}>{body}</Panel>;
+}
+
+/** Why the improvement loop proposed this version. Shows nothing for a version a person wrote. */
+export function ProposalNote({ kind, name, version }: { readonly kind: string; readonly name: string; readonly version: string }) {
+  const row = useHistory(kind, name).data?.items.find((r) => r.version === version && r.op === 'propose');
+  if (!row) return null;
+  const p = messages.proposal;
+  return (
+    <Panel title={p.title(formatVersion(version))}>
+      <p data-testid="wf-proposal"><UntrustedText text={row.reason ?? p.noReason} /></p>
+      <p className="sm muted">{p.decide}</p>
+    </Panel>
+  );
 }
 
 const json = (value: JsonValue | undefined) => (value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value));

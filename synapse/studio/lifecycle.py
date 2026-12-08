@@ -14,7 +14,7 @@ ALLOWED: Mapping[tuple[str, str], tuple[str, ...]] = {
 }
 R0_OPS = frozenset({"retire", "disable", "unbind"})
 OPS = (*(op for ops in ALLOWED.values() for op in ops), "disable", "bind", "rebind", "unbind",
-       "gate", "promote_test", "promote_canary", "rollback")  # history rows that move no state (rollback starts a candidate, as submit does)
+       "gate", "promote_test", "promote_canary", "rollback", "propose")  # history rows that move no state (rollback starts a candidate, as submit does)
 Risk = Literal["R0", "R1"]
 RISK_TABLE_PATH = Path(__file__).with_name("risk_table.json")
 _AGENT_FIELDS = ("grants", "knowledge_tags", "entry_tier", "guardrail", "policies")

@@ -4,7 +4,7 @@ import { StepUpProvider, roleName, rolesFor, useCan, useMe } from '@/auth';
 import { EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, Tooltip, UntrustedText, formatVersion, href, shortSha, useParams, type Column, type MenuItem } from '@/ui';
 import { ActionDialog, type Action } from './ActionDialog';
 import { Badges, EnvPills, GateBadge, LiveNote } from './Badges';
-import { ChangesPanel, GatePanel, HistoryPanel, ImpactPanel } from './components/Panels';
+import { ChangesPanel, GatePanel, HistoryPanel, ImpactPanel, ProposalNote } from './components/Panels';
 import { DefinitionPanel, FORM_KINDS } from './components/DefinitionPanel';
 import { DraftCard } from './components/DraftCard';
 import { PerformancePanel } from './components/PerformancePanel';
@@ -71,6 +71,7 @@ function DetailBody({ kind, name }: { readonly kind: string; readonly name: stri
         <PanelErrorBoundary what="the versions">
           <VersionsPanel detail={d} versions={versions} selected={selected?.version} onSelect={setPicked} seen={seen} onAction={open} />
         </PanelErrorBoundary>
+        {selected && <PanelErrorBoundary what="the proposal"><ProposalNote kind={kind} name={name} version={selected.version} /></PanelErrorBoundary>}
         {selected && (
           <div className="wf-grid" data-testid="wf-selected">
             <PanelErrorBoundary what="the gate result"><GatePanel kind={kind} name={name} version={selected.version} /></PanelErrorBoundary>

@@ -70,6 +70,25 @@ it('shows the env pills, the draft, the versions newest first and the live note'
     expect(within(evals).queryByText('Passed')).toBeNull();
   });
 
+  it('shows why the loop proposed a version, and each eval scenario of its gate', async () => {
+    resetWorkflowsFixture();
+    const o = fixtureControl.objects.find((x) => x.name === 'strict_bank');
+    const gate = o?.gates['v002'];
+    const why = o?.history.find((r) => r.version === 'v002' && r.op === 'submit');
+    if (!gate || !why) throw new Error('fixture changed');
+    gate.report = { model_eval: 'failed', scenarios: [{ id: 'stolen_card', trials: 3, passes: 2, pass3: false }] };
+    why.op = 'propose';
+    why.reason = 'Replies ran long.';
+    setTransport(async (r) => (await workflowsLayer(r)) ?? fixtureTransport(r));
+    setFixtureUser('admin');
+    renderApp('/workflows/guardrail/strict_bank');
+    expect((await screen.findByTestId('wf-proposal')).textContent).toContain('Replies ran long.');
+    const evals = await screen.findByRole('list', { name: 'Model evals' });
+    expect(within(evals).getByText('2 of 3 passed')).toBeTruthy();
+    expect(within(evals).getByText('stolen_card')).toBeTruthy();
+    expect(within(evals).queryByText(/No model eval ran/)).toBeNull();
+  });
+
   it('shows a failed gate check as failed', async () => {
     await open('/workflows/flow/lost_card');
     const panel = await screen.findByRole('region', { name: 'Gate result for v1' });

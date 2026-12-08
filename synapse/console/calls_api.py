@@ -189,6 +189,7 @@ class ToolRun(BaseModel):
     args: dict[ArgName, bool | ArgValue] | None = Field(None, max_length=8)  # names, flags and the call's handles; else "withheld"
     result: Masked | None = None  # a public tool's result, masked again; "withheld" for every other tool
     outcome: Name = None
+    from_s: Seconds | None = None
 
 
 class MemorySource(BaseModel):

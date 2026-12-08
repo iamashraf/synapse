@@ -42,7 +42,7 @@ def test_each_tool_run_of_a_turn_carries_its_latency_and_attempts_to_call_state(
     ev.tool("lookup_crm", 1.5, attempts=2)
     ev.tool("Bad Name", 0.1)  # never a shape call-state would refuse
     out = turn_timings(ev.take(None))
-    assert out["tools"] == [{"name": "get_balance", "s": 0.21}, {"name": "lookup_crm", "s": 1.5, "attempts": 2}]
+    assert [{k: v for k, v in r.items() if k != "from_s"} for r in out["tools"]] == [{"name": "get_balance", "s": 0.21}, {"name": "lookup_crm", "s": 1.5, "attempts": 2}]
     Timings.model_validate(out)
 
 
@@ -52,7 +52,7 @@ def test_call_state_serves_the_tool_runs_on_the_turn_and_the_console_keeps_them(
     runs = [{"name": "lookup_crm", "s": 1.5, "attempts": 2}]
     got = turns([{"seq": 3, "at": "2026-12-01T10:00:20Z", "who": "agent", "timings": {"stt_s": [], "tools": runs}}])
     assert got[0]["tools"] == runs
-    assert TurnTiming.model_validate(got[0]).model_dump()["tools"] == [{**runs[0], "args": None, "result": None, "outcome": None}]
+    assert TurnTiming.model_validate(got[0]).model_dump()["tools"] == [{**runs[0], "args": None, "result": None, "outcome": None, "from_s": None}]
 
 
 def test_a_connector_tool_run_lands_in_the_turns_evidence(tmp_path, monkeypatch):

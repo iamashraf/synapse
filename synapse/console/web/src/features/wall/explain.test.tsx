@@ -377,3 +377,25 @@ describe('explain panel', () => {
     expect(screen.getAllByTestId('call-explain-row')).toHaveLength(2);
   });
 });
+
+describe('call story', () => {
+  it('tells each turn with grants, parallel tools, a model switch and what went wrong', async () => {
+    const turn = (seq: number, model: string, rest: object) => ({ seq, at: '2026-12-01T10:00:20Z', prompt: pin, steps: [], worker: [], line: null, grounding: null, decisions: [],
+      timing: { ...timing, seq, model }, ...rest });
+    const tool = (name: string, from_s: number) => ({ name, s: 1, from_s });
+    answer(body({
+      gaps: [{ code: 'open_pair', what: 'escalation' }],
+      turns: [turn(1, 'small', {}), turn(3, 'big', { cut: true, heard: [2],
+        timing: { ...timing, model: 'big', tools: [tool('list_cards', 0), tool('get_balance', 0.5)] },
+        decisions: [{ at: null, action: 'request_freeze', outcome: 'refused', reason: null, rules: [], step: null, policy_sha256: null, grant: 'freeze', tier: 'strong_verified', rule: 'P12' }] })],
+    }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    const story = await screen.findByTestId('call-story');
+    expect(within(story).getByText('Used list_cards (in parallel), get_balance (in parallel)')).toBeTruthy();
+    expect(within(story).getByText('Model changed from small to big')).toBeTruthy();
+    expect(within(story).getByText(/grant freeze, needs strong_verified, rule P12/)).toBeTruthy();
+    const wrong = within(story).getByTestId('story-wrong');
+    expect(within(wrong).getByText('The reply was cut off before the caller heard it all')).toBeTruthy();
+    expect(within(wrong).getByText('Started and never finished: Escalation')).toBeTruthy();
+  });
+});

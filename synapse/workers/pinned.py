@@ -47,6 +47,7 @@ class Pinned:
     min_delay_s: float | None = None  # None: the worker's own endpointing delay
     interruptions: bool = True
     max_tool_steps: int = 3
+    version: str = ""  # the studio version, for the agent span
 
 
 def build(name: str, rec: dict) -> Pinned:
@@ -79,7 +80,8 @@ def build(name: str, rec: dict) -> Pinned:
                   tags=tuple(a.knowledge_tags), menu=a.routing.menu if a.routing else a.title, entry_tier=entry,
                   connectors=tuple(a.connectors), guard=to_profile(guard) if guard else None,
                   model_role=a.model_role, speed=a.voice.speed, min_delay_s=a.turn.min_delay_s,
-                  interruptions=a.turn.interruptions, max_tool_steps=a.limits.max_tool_steps)
+                  interruptions=a.turn.interruptions, max_tool_steps=a.limits.max_tool_steps,
+                  version=str(rec.get("version") or ""))
 
 
 # One job per process: the registry holds only this call's pinned agents.

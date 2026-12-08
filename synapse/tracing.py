@@ -103,7 +103,7 @@ def mask_text(text: str, bare: bool = True, dates: bool = False) -> str:
 PLAIN_KEYS = frozenset({
     AGENT_KEY, "langfuse.session.id", "langfuse.observation.type", "langfuse.observation.completion_start_time",
     "gen_ai.conversation.id", "gen_ai.operation.name", "gen_ai.request.model", "gen_ai.response.model", "gen_ai.response.id",
-    "gen_ai.response.time_to_first_chunk", "gen_ai.system", "gen_ai.provider.name", "gen_ai.agent.name", "gen_ai.token.type",
+    "gen_ai.response.time_to_first_chunk", "gen_ai.system", "gen_ai.provider.name", "gen_ai.agent.name", "gen_ai.agent.version", "gen_ai.token.type",
     "gen_ai.output.type", "gen_ai.tool.name", "gen_ai.tool.type", "gen_ai.tool.call.id", "exception.type", "error.type",
     "service.name",
     "lk.agent_name", "lk.parent_generation_id", "lk.generation_id", "lk.generation_count", "lk.speech_id", "lk.e2e_latency",

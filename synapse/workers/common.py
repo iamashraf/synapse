@@ -184,14 +184,19 @@ class TurnEvidence:
             self.more += 1
 
     def tool(self, name: str, seconds: float, attempts: int | None = None, args: dict | None = None, result=None,
-             outcome: str | None = None) -> None:
+             outcome: str | None = None, started: float | None = None) -> None:
         """One tool run. Its arguments and result pass the customer-data hiding here (shown_args, shown_result)."""
         self._add(self.tools.setdefault(name, []), seconds)
         if len(self.tool_runs) < self.MAX:
-            self.tool_runs.append({"name": name, "s": round(float(seconds), 3), **({"attempts": attempts} if attempts is not None else {}),
+            self.tool_runs.append({"_at": time.monotonic() - float(seconds) if started is None else started, "name": name, "s": round(float(seconds), 3), **({"attempts": attempts} if attempts is not None else {}),
                                    **({"args": shown_args(args)} if args else {}),
                                    **({"result": shown_result(name, result)} if result is not None else {}),
                                    **({"outcome": outcome} if outcome else {})})
+
+    def _offsets(self) -> list[dict]:
+        """The runs with each start as seconds after the turn's first one, so overlap (parallel calls) can be seen."""
+        first = min((r["_at"] for r in self.tool_runs), default=0.0)
+        return [{**{k: v for k, v in r.items() if k != "_at"}, "from_s": round(r["_at"] - first, 3)} for r in self.tool_runs]
 
     def call(self, route: str, seconds: float) -> None:
         self._add(self.calls.setdefault(route if _SERVICE_ROUTE.fullmatch(route) else "other", []), seconds)
@@ -217,7 +222,7 @@ class TurnEvidence:
                "model_cancelled": self.model_cancelled, "input_tokens": self.model_tokens[0],
                "cache_read_tokens": self.model_tokens[1], "cache_creation_tokens": self.model_tokens[2],
                "output_tokens": self.model_tokens[3], "model": self.model, "tts_ttfb_s": self.tts_ttfb, "stt_s": self.stt_seconds,
-               "tool_s": self.tools, "tool_runs": self.tool_runs, "call_s": self.calls, "memory_ids": self.memory_ids,
+               "tool_s": self.tools, "tool_runs": self._offsets(), "call_s": self.calls, "memory_ids": self.memory_ids,
                "memory_sources": self.memory_sources}
         if isinstance(started, int | float) and self.turn_ended_at is not None:
             out["first_audio_s"] = round(started - self.turn_ended_at, 3)
@@ -262,6 +267,7 @@ def _tool_run(r) -> bool:
         and ("attempts" not in r or (type(r["attempts"]) is int and 0 <= r["attempts"] <= ATTEMPTS_MAX)) \
         and ("args" not in r or isinstance(r["args"], dict) and len(r["args"]) <= 8 and all(
             _ARG_KEY.fullmatch(k) and (type(v) is bool or v == WITHHELD or isinstance(v, str) and HANDLE.fullmatch(v)) for k, v in r["args"].items())) \
+        and ("from_s" not in r or _seconds(r["from_s"])) \
         and ("result" not in r or isinstance(r["result"], str) and len(r["result"]) <= RESULT_MAX) \
         and ("outcome" not in r or isinstance(r["outcome"], str) and bool(_CODE.fullmatch(r["outcome"])))
 

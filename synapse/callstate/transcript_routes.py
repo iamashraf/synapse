@@ -11,7 +11,7 @@ from synapse.guard import cue_state, mask_display, mask_partial, screen
 from synapse.tiers import tier_ok
 
 from .ctx import Ctx
-from .transcript import MAX_TEXT, add_line, mark_truncated, mask, update_line
+from .transcript import MAX_TEXT, actor_of, add_line, mark_truncated, mask, update_line
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +61,7 @@ class ToolRun(BaseModel):
     args: dict[Annotated[str, Field(pattern=r"^[a-z_]{1,32}$")], bool | Annotated[str, Field(pattern=r"^(?:(?:card|txn)-[0-9]{1,2}|withheld)$")]] | None = Field(None, max_length=8)
     result: Annotated[str, Field(max_length=200), AfterValidator(mask_display)] | None = None  # a public tool's, masked again
     outcome: str | None = Field(None, pattern=r"^[a-z_]{1,32}$")
+    from_s: Seconds | None = None  # start, from the turn's first tool: overlapping runs were parallel
 
 
 class MemorySource(BaseModel):
@@ -200,6 +201,8 @@ def router(ctx: Ctx) -> APIRouter:
                             grounding=body.grounding.model_dump() if body.grounding else None,
                             timings=body.timings.model_dump(exclude_none=True) if body.timings else None,
                             seg=body.seg, truncated=body.truncated)
+            if line and body.who == "agent" and (by := actor_of(call)):
+                line["by"] = by
             if (line or body.seg) and ctx.store is not None:  # the same transaction: no moment shows the final and its partial together
                 ctx.store.drop_partials(call_id, body.who, body.seg)
             if line and (chan := "chat" if call.get("channel") == "chat" else body.channel if call.get("channel") == "chat+voice" else None):

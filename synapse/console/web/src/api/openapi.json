@@ -700,6 +700,14 @@
             ],
             "title": "Engine"
           },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/Gap"
+            },
+            "maxItems": 50,
+            "title": "Gaps",
+            "type": "array"
+          },
           "graph": {
             "anyOf": [
               {
@@ -1556,6 +1564,28 @@
             "title": "Action",
             "type": "string"
           },
+          "admitted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admitted By"
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
           "at": {
             "anyOf": [
               {
@@ -1566,6 +1596,17 @@
               }
             ],
             "title": "At"
+          },
+          "grant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant"
           },
           "outcome": {
             "anyOf": [
@@ -1600,6 +1641,17 @@
             ],
             "title": "Reason"
           },
+          "route_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Reason"
+          },
           "rule": {
             "anyOf": [
               {
@@ -1619,6 +1671,17 @@
             "title": "Rules",
             "type": "array"
           },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
           "step": {
             "anyOf": [
               {
@@ -1629,6 +1692,28 @@
               }
             ],
             "title": "Step"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -1827,6 +1912,11 @@
             ],
             "title": "At"
           },
+          "cut": {
+            "default": false,
+            "title": "Cut",
+            "type": "boolean"
+          },
           "decisions": {
             "items": {
               "$ref": "#/components/schemas/Decision"
@@ -1843,6 +1933,13 @@
                 "type": "null"
               }
             ]
+          },
+          "heard": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Heard",
+            "type": "array"
           },
           "line": {
             "anyOf": [
@@ -2217,6 +2314,48 @@
           "can"
         ],
         "title": "FlowOut",
+        "type": "object"
+      },
+      "Gap": {
+        "description": "Something the story should hold and does not: an unclosed pair, a silent component or an agent with no version.",
+        "properties": {
+          "code": {
+            "enum": [
+              "open_pair",
+              "missing",
+              "unversioned"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seq"
+          },
+          "what": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "What"
+          }
+        },
+        "required": [
+          "code",
+          "what"
+        ],
+        "title": "Gap",
         "type": "object"
       },
       "GateOut": {
@@ -3507,7 +3646,8 @@
               "no_prompt",
               "no_model",
               "off",
-              "not_reported"
+              "not_reported",
+              "ok_stronger"
             ],
             "title": "Status",
             "type": "string"
@@ -3539,7 +3679,8 @@
                 "no_prompt",
                 "no_model",
                 "off",
-                "not_reported"
+                "not_reported",
+                "ok_stronger"
               ]
             },
             "title": "Counts",
@@ -5049,6 +5190,19 @@
               }
             ],
             "title": "Attempts"
+          },
+          "from_s": {
+            "anyOf": [
+              {
+                "maximum": 86400.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From S"
           },
           "name": {
             "anyOf": [

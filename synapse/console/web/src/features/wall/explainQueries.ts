@@ -11,6 +11,8 @@ const decision = object({
   step: nullable(str),
   policySha256: field('policy_sha256', nullable(str)),
   rule: optional(nullable(str)), // the policy rule id that decided the act; absent from an older console
+  agent: optional(nullable(str)), version: optional(nullable(str)), grant: optional(nullable(str)), tier: optional(nullable(str)),
+  routeReason: field('route_reason', optional(nullable(str))), admittedBy: field('admitted_by', optional(nullable(str))),
 });
 const prompt = object({
   agent: nullable(str), version: nullable(str), sha256: nullable(str), flow: nullable(str),
@@ -32,7 +34,7 @@ const workerEvent = object({
   reason: nullable(str),
   tool: nullable(str),
 });
-const observedStatus = literal('ok', 'error', 'timeout', 'dropped', 'spend_cap', 'cap_unreadable', 'no_prompt', 'no_model', 'off', 'not_reported');
+const observedStatus = literal('ok', 'error', 'timeout', 'dropped', 'spend_cap', 'cap_unreadable', 'no_prompt', 'no_model', 'off', 'not_reported', 'ok_stronger');
 /** What one observer did with one line of the turn. */
 const observed = object({ observer: literal('guard', 'sentiment', 'quality'), seq: num, status: observedStatus });
 /** One observer over the whole call: counts of how each line it was due to judge (expected) went. */
@@ -76,7 +78,10 @@ const turn = object({
   grounding: nullable(grounding),
   timing: nullable(turnTiming),
   observed: optional(arrayOf(observed)),
+  heard: optional(arrayOf(num)), // the caller lines this reply answered, by seq
+  cut: optional(bool),
 });
+const gap = object({ code: literal('open_pair', 'missing', 'unversioned'), what: str, seq: optional(nullable(num)) });
 /** One node run of the call's flow graph (graph engine only): who decided the move, the prompt version and model it ran on. */
 const graphNode = object({
   at: nullable(str), node: str, step: optional(nullable(str)), event: optional(nullable(str)), status: optional(literal('done', 'waiting', 'failed')),
@@ -95,6 +100,7 @@ const callExplain = object({
   memory: nullable(object({ facts: num, openItems: field('open_items', num) })),
   observers: optional(arrayOf(observerSummary)), // absent: call-state too old to say, so nothing is shown
   review: optional(review),
+  gaps: optional(arrayOf(gap)),
   graph: optional(nullable(arrayOf(graphNode))), // absent or null: the call did not run on the graph engine
   reviews: optional(arrayOf(staffReview)), // absent: call-state too old to say
   cost: nullable(object({ roles: arrayOf(roleCost), totalUsd: field('total_usd', nullable(num)), unpriced: bool })),

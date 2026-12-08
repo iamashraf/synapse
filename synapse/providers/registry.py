@@ -159,6 +159,10 @@ class Providers:
             return next((getattr(b, attr) for b in bindings if attr in b.model_fields_set), default)
 
         rd = role_def(chain[0])
+        thinking = setting("thinking", "default")
+        # the role turns thinking off for its own small model; a stronger escalate model that cannot be told that thinks
+        if thinking == "disabled" and name == first("escalate") and not effective(e).thinking_disable:
+            thinking = "default"
         timeout = first("timeout_s") if first("timeout_s") is not None else (
             e.timeout_s if e.timeout_s is not None else rd.timeout_s)
         retries = first("retries") if first("retries") is not None else (
@@ -170,7 +174,7 @@ class Providers:
             connect_timeout_s=e.connect_timeout_s, retries=retries,
             max_tokens_param=e.max_tokens_param or ("max_completion_tokens" if e.kind == "openai" else "max_tokens"),
             price_spec=e.prices, fallback=tuple(next((b.fallback for b in bindings if b.fallback), ())),
-            thinking=setting("thinking", "default"), effort=setting("effort", None), caching=setting("caching", False),
+            thinking=thinking, effort=setting("effort", None), caching=setting("caching", False),
             reasoning_effort=e.reasoning_effort, forced_tool_via=e.forced_tool_via, escalate=first("escalate"))
 
     def accepts_sampling(self, role: str, agent: str | None = None) -> bool:
@@ -227,6 +231,8 @@ class Providers:
     def _setting_problem(self, role: str, name: str, e: ProviderEntry, caps: Capabilities) -> str | None:
         """thinking, effort and caching are applied or refused, never silently dropped."""
         r = self.resolve(role)
+        if name == r.escalate:
+            r = self.resolve(role, entry=name)  # what is sent to the escalate entry
         who = f"role {role}: entry {name} (model {e.model})"
         if (r.thinking != "default" or r.effort) and not e.kind.startswith("anthropic"):
             return f"{who} is not an Anthropic entry, so the role's thinking and effort settings cannot apply"

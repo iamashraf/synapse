@@ -23,7 +23,7 @@ export const turnTiming = object({
   memoryReads: field('memory_reads', optional(nullable(recordOf(num)))), // items memory gave the turn, by kind; never the items
   costUsd: field('cost_usd', optional(num)), // the voice model's cost of the turn; absent when unpriced or not measured
   // each tool run: seconds, connector attempts and outcome, arguments (names, flags and handles; else 'withheld'), a public tool's result
-  tools: optional(arrayOf(object({ name: str, s: num, attempts: optional(nullable(num)), args: optional(nullable(recordOf(argValue))), result: optional(nullable(str)), outcome: optional(nullable(str)) }))),
+  tools: optional(arrayOf(object({ name: str, s: num, attempts: optional(nullable(num)), args: optional(nullable(recordOf(argValue))), result: optional(nullable(str)), outcome: optional(nullable(str)), from_s: optional(nullable(num)) }))),
 });
 /** The worker compacted an agent's context (audit row turn.context): summarised, or cut when the summary failed. */
 const contextEvent = object({ at: nullable(str), kind: literal('compacted', 'truncated') });

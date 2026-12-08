@@ -62,8 +62,8 @@ class Env:
     def __init__(self, tmp_path):
         self.store, self.chain, self.stager, self.jobs = Store(tmp_path / "s.db"), Chain(), Stager(), Jobs()
         self.assistant = AssistantStore(self.store)
-        self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS}, lambda: frozenset(),
-                             builtin_activeset, owner_os_user="user", clock=lambda: NOW)
+        self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS},
+                             builtin_activeset, clock=lambda: NOW)
 
     def ctx(self, user="alice", role="admin") -> ToolContext:
         s = self.assistant.create_session(user, role)

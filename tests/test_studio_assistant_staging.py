@@ -60,8 +60,8 @@ class Env:
         self.clock = Clock()
         self.store, self.chain = Store(tmp_path / "s.db", clock=self.clock), Chain()
         self.assistant = AssistantStore(self.store, clock=self.clock)
-        self.studio = Studio(self.store, StudioAudit(self.chain), {k: validate for k in KINDS}, lambda: frozenset(),
-                             builtin_activeset, owner_os_user="user", clock=lambda: NOW)
+        self.studio = Studio(self.store, StudioAudit(self.chain), {k: validate for k in KINDS},
+                             builtin_activeset, clock=lambda: NOW)
         self.roles = {"alice": "admin", "bob": "admin"}
         self.staging = Staging(self.studio, self.assistant, self.chain, roles=self.roles.get)
 

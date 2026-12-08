@@ -52,8 +52,8 @@ def _seed_into(path: str) -> None:
     from synapse.studio.store import Store
     from test_studio_api_foundation import Chain
     store = Store(Path(path))
-    seed.seed(Studio(store, StudioAudit(Chain()), make_validators(store), lambda: frozenset(),
-                     lambda: bundle.store_activeset(store), owner_os_user=None), root=SEED)
+    seed.seed(Studio(store, StudioAudit(Chain()), make_validators(store),
+                     lambda: bundle.store_activeset(store)), root=SEED)
     store.close()
 
 

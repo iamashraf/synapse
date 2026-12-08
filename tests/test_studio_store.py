@@ -327,19 +327,6 @@ def test_v3_migration_adds_idempotency_to_a_database_made_by_v2(tmp_path, monkey
     assert s.idem_claim("u|POST /x", "k", "b" * 64, 200.0, since=150.0, pending_since=150.0) is None
 
 
-def test_had_history_counts_a_disabled_version_and_a_retired_one(st):
-    for _ in range(3):
-        add(st)
-    assert st.had_history("agent", "alpha", besides="v003") is False
-    st.set_state("agent", "alpha", "v001", "active", None)
-    st.set_disabled("agent", "alpha", "v001")
-    assert st.get_version("agent", "alpha", "v001").state == "active"
-    assert st.had_history("agent", "alpha", besides="v003") is True
-    assert st.had_history("agent", "alpha", besides="v001") is False
-    st.set_state("agent", "alpha", "v001", "retired", "old")
-    assert st.had_history("agent", "alpha", besides="v003") is True
-
-
 def test_v9_migration_adds_the_test_pointer_to_a_database_made_by_v8(tmp_path, monkeypatch):
     p = tmp_path / "s.db"
     with monkeypatch.context() as m:

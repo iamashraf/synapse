@@ -18,7 +18,7 @@ from synapse.guard import mask_display
 from synapse.studio import lifecycle
 from synapse.studio.activeset import ActiveSet, Locked
 from synapse.studio.agent_registry import frozen_complete
-from synapse.studio.approval import MODES, ApprovalRow, Channel, Requirement, required_signers, satisfied
+from synapse.studio.approval import ApprovalRow, Channel
 from synapse.studio.audit import StudioAudit
 from synapse.studio.blocks.common import BlockIssue, canonical_json, version_sha
 from synapse.studio.blocks.agent import AgentDef
@@ -27,20 +27,15 @@ from synapse.studio.compose import compose_studio
 from synapse.studio.store import Draft, Gate, RevConflict, Store, StoreError, Version, _check
 
 Validators = Mapping[str, Callable[[dict, ActiveSet], list[BlockIssue]]]
-PoolProvider = Callable[[], frozenset[str]]
 GATE_STATUSES = ("queued", "running", "failed", "passed")
 EVAL_TRIALS = 3
 EVAL_LEASE = timedelta(minutes=30)  # a run is minutes; a worker silent this long has died
 _CODE = re.compile(r"[a-z][a-z_]{0,39}")
-_NEVER_AUTHOR = ("guardrail", "tool", "policy")
 _SLOT = {"tool": "tools", "guardrail": "guardrails", "policy": "policies"}
 _RULE = "P-SYS"  # the API layer owns the per-route rule ids
 _REASON = {"hash": "stale hash", "gate_failed": "gate failed", "gate_stale": "stale hash", "revalidate": "validation failed",
-           "invalid": "validation failed", "lock_stale": "stale hash", "self_approval": "self approval refused",
+           "invalid": "validation failed", "lock_stale": "stale hash",
            "not_in_test": "not in test", "shared_impact_unseen": "impact not seen"}
-_APPROVAL_REASON = {"self_approval": "self approval refused", "second_approver": "second approver required",
-                    "second_signature": "second approver required", "shell_cosign": "cosign required",
-                    "fresh_stepup": "step-up required", "hash_mismatch": "stale hash"}
 
 
 PROPOSER = "improvement-loop"
@@ -56,18 +51,16 @@ class Actor:
 
 
 class Refused(Exception):
-    """code: state, hash, gate_missing, gate_failed, gate_stale, approval, shared_impact_unseen, not_in_test, revalidate, lock_stale,
-    invalid, self_approval, authors_unknown (a pre-v4 draft or version: copy it into a new draft first), not_permitted, lock_unresolved (a lock the bundle writer would refuse), in_use
-    (retire of a block an active agent uses; `issues` lists the agents). `missing` carries the approval codes; `issues` the block issues."""
+    """code: state, hash, gate_missing, gate_failed, gate_stale, shared_impact_unseen, not_in_test, revalidate, lock_stale,
+    invalid, authors_unknown (a pre-v4 draft: copy it into a new draft first), not_permitted, lock_unresolved (a lock the bundle writer would refuse), in_use
+    (retire of a block an active agent uses; `issues` lists the agents). `issues` carries the block issues."""
 
-    def __init__(self, code: str, *, missing: tuple[str, ...] = (), issues: tuple[BlockIssue, ...] = ()):
+    def __init__(self, code: str, *, issues: tuple[BlockIssue, ...] = ()):
         super().__init__(code)
-        self.code, self.missing, self.issues = code, missing, issues
+        self.code, self.issues = code, issues
 
     @property
     def reason(self) -> str:
-        if self.code == "approval":
-            return next((_APPROVAL_REASON[m] for m in self.missing if m in _APPROVAL_REASON), "not permitted")
         return _REASON.get(self.code, "not permitted")
 
 
@@ -82,14 +75,11 @@ def _ref(kind: str, name: str, version: str | None) -> str:
 
 
 class Studio:
-    def __init__(self, store: Store, audit: StudioAudit, validators: Validators, pool: PoolProvider,
-                 activeset: Callable[[], ActiveSet], *, owner_os_user: str | None, mode: str = "second_person",
+    def __init__(self, store: Store, audit: StudioAudit, validators: Validators, activeset: Callable[[], ActiveSet], *,
                  clock: Callable[[], float] = time.time, on_change: Callable[[], None] | None = None, agent_eval: bool = False):
         """on_change: run after every operation that committed (the bundle publisher). It must not raise."""
-        if mode not in MODES:
-            raise ValueError(f"unknown approval mode {mode!r}")
-        self.store, self.audit, self.validators, self.pool = store, audit, validators, pool
-        self.activeset, self.owner, self.mode, self.clock = activeset, owner_os_user, mode, clock
+        self.store, self.audit, self.validators = store, audit, validators
+        self.activeset, self.clock = activeset, clock
         self.on_change = on_change
         self.agent_eval = agent_eval  # an agent's gate waits for its model eval
 
@@ -145,8 +135,6 @@ class Studio:
     def _intact(self, v: Version) -> None:
         if version_sha(v.body, v.locks) != v.sha256:
             raise Refused("hash")
-        if not v.editors:  # pre-v4 row: its authors are unknown, so nobody can be shown to be someone else
-            raise Refused("authors_unknown")
 
     def _gate(self, v: Version):
         g = self.store.get_gate(v.kind, v.name, v.version)
@@ -160,42 +148,12 @@ class Studio:
             raise Refused("gate_stale")
         return g
 
-    def _parent(self, v: Version) -> Version | None:
-        """The active, enabled version. A retired or disabled one never counts: after a retire or a kill the next version
-        is not compared with it (see `_rule`)."""
-        cur = self.store.active_version(v.kind, v.name)
-        return None if cur is None or cur.disabled else cur
-
-    def _authors(self, v: Version) -> frozenset[str]:
-        return frozenset(v.editors) | {v.created_by}
-
     def _is_rollback(self, v: Version) -> bool:
         """Made by a rollback, with exactly the body of a version that was live and then replaced (not retired or killed)."""
         t = next((t for t in self.store.transitions(v.kind, v.name) if t.version == v.version and t.op == "rollback"), None)
         old = self.store.get_version(v.kind, v.name, t.reason.removeprefix("rollback from ")) if t and t.reason else None
         return bool(old and old.sha256 == v.sha256 and old.state == "retired" and old.retired_reason == "superseded"
                     and not old.disabled)
-
-    def _rule(self, v: Version):
-        parent = self._parent(v)
-        # re-activating after a retire or a kill: there is no live body to compare with, so it is high risk (else a
-        # disable or retire followed by a loosened version would skip the second person) and the approver is never an author
-        had_history = parent is None and self.store.had_history(v.kind, v.name, besides=v.version)
-        if self._is_rollback(v):  # back to the version this one replaced: it was approved once, so the step-up is the control
-            risk = lifecycle.risk_of_change("rollback")
-        elif had_history:
-            risk = lifecycle.risk_of_change(f"{v.kind}.after_disable")
-        else:
-            risk = lifecycle.risk_of(v.kind, parent.body if parent else None, v.body)
-        rule = required_signers(risk, v.created_by, frozenset(self.pool()) - self._authors(v), self.mode)
-        if v.kind in _NEVER_AUTHOR or had_history:  # the approver is never the author, at any risk class
-            rule = replace(rule, needs=tuple((c, "other" if w in ("author", "any") and c == "browser" else w) for c, w in rule.needs))
-        return rule
-
-    def _requirement(self, v: Version, gate) -> Requirement:
-        return satisfied(self._rule(v), self.store.approvals(v.kind, v.name, v.version), author=v.created_by,
-                         owner_os_user=self.owner, version_sha=v.sha256, gate_sha=gate.report_sha, now=self.clock(),
-                         authors=self._authors(v))
 
     def _move(self, v: Version, to: str, op: str, actor: str, reason: str | None) -> Version:
         if not lifecycle.can(v.state, to):
@@ -315,43 +273,17 @@ class Studio:
         self._version_run("studio.gate", kind, name, version, subject, go,
                           {"passed": "gate passed", "failed": "gate failed"}.get(status, "updated"))
 
-    def approve(self, kind: str, name: str, version: str, *, subject: Actor) -> Requirement:
-        def go(v: Version) -> Requirement:
+    def approve(self, kind: str, name: str, version: str, *, subject: Actor) -> None:
+        """An optional record that this person reviewed the candidate; nothing waits for it (no second person is needed)."""
+        def go(v: Version) -> None:
             self._expect(v, "candidate")
             if subject.channel != "browser":
                 raise Refused("not_permitted")
             self._intact(v)
             g = self._gate(v)
-            if subject.user in self._authors(v) and not any(n in (("browser", "author"), ("browser", "any"))
-                                                         for n in self._rule(v).needs):
-                raise Refused("self_approval")
             self.store.add_approval(kind, name, version, ApprovalRow(subject.user, "browser", "approve", self.clock(),
                                                                      subject.stepup_at, v.sha256, g.report_sha))
             self.store.add_transition(kind, name, version, "candidate", "candidate", "approve", subject.user, None)
-            return self._requirement(v, g)
-
-        return self._version_run("studio.approve", kind, name, version, subject, go, "approved")
-
-    def approval(self, v: Version, viewer: str) -> dict:
-        """What the release rule needs for this version and what it still lacks, from the rows as they are; `mine` is
-        whether the viewer is one of its authors (who may not be the second person). A read: nothing is written."""
-        rule, g = self._rule(v), self.store.get_gate(v.kind, v.name, v.version)
-        req = satisfied(rule, self.store.approvals(v.kind, v.name, v.version), author=v.created_by, owner_os_user=self.owner,
-                        version_sha=v.sha256, gate_sha=g.report_sha if g else None, now=self.clock(), authors=self._authors(v))
-        return {"needed": bool(rule.needs), "ok": req.ok, "missing": list(req.missing), "mine": viewer in self._authors(v)}
-
-    def cosign(self, kind: str, name: str, version: str, *, sha: str, subject: Actor) -> Requirement:
-        def go(v: Version) -> Requirement:
-            self._expect(v, "candidate")
-            if subject.channel != "shell" or self.owner is None or subject.user != self.owner:
-                raise Refused("not_permitted")
-            if sha != v.sha256:
-                raise Refused("hash")
-            self._intact(v)
-            g = self._gate(v)
-            self.store.add_approval(kind, name, version, ApprovalRow(subject.user, "shell", "approve", self.clock(),
-                                                                     None, v.sha256, g.report_sha))
-            return self._requirement(v, g)
 
         return self._version_run("studio.approve", kind, name, version, subject, go, "approved")
 
@@ -494,10 +426,10 @@ class Studio:
         return self._version_run("studio.activate", kind, name, version, subject, go, "activated")
 
     def _checks(self, v: Version, actor: str) -> None:
-        """Everything an activation must pass, in this order; raises Refused. The release rule (mode second_person):
-        a high-risk version also needs an approval by a second person, never an author; a low-risk one needs none."""
+        """Everything an activation must pass, in this order; raises Refused. No second person is needed: the one who
+        activates holds the permission and a fresh step-up (owner ruling 2026-12-08)."""
         self._intact(v)
-        g = self._gate(v)
+        self._gate(v)
         t = self.store.test_pointer(v.kind, v.name)
         if t is None or (t.version, t.sha256) != (v.version, v.sha256):
             raise Refused("not_in_test")
@@ -506,9 +438,6 @@ class Studio:
         if self.check(v.kind, v.name, v.body, self.activeset()) != []:
             raise Refused("revalidate")
         self._locks_current(v)
-        req = self._requirement(v, g)  # the people step last, before the supersede check writes regate rows
-        if not req.ok:
-            raise Refused("approval", missing=req.missing)
         self._supersede_check(v, actor)
 
     def _supersede_check(self, v: Version, actor: str, *, dry: bool = False) -> None:

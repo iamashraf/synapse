@@ -382,14 +382,6 @@ class Store:
                                  (kind, name)).fetchone()
         return _version(r) if r else None
 
-    def had_history(self, kind: str, name: str, *, besides: str) -> bool:
-        """True when a version other than `besides` was retired or disabled; no page limit."""
-        _check(kind, name, besides)
-        with self._lock:
-            return bool(self._db.execute(
-                "SELECT EXISTS(SELECT 1 FROM versions WHERE kind=? AND name=? AND version!=? AND (state='retired' OR disabled=1))",
-                (kind, name, besides)).fetchone()[0])
-
     def active_version(self, kind: str, name: str) -> Version | None:
         _check(kind, name)
         with self._lock:

@@ -17,8 +17,6 @@ const version = object({
   version: str, sha256: str, state: str, parent: optional(str),
   retiredReason: field('retired_reason', optional(str)), disabled: bool, regate: bool,
   createdBy: field('created_by', str), createdAt: field('created_at', str),
-  /** A candidate only: what the release rule needs. `mine`: the viewer wrote part of it, so cannot be the second person. */
-  approval: optional(object({ needed: bool, ok: bool, missing: arrayOf(str), mine: bool })),
 });
 const draft = object({
   rev: num, updatedBy: field('updated_by', str), updatedAt: field('updated_at', str),
@@ -85,7 +83,6 @@ export const studioEndpoints = {
   promoteTest: ep<`${typeof V}/promote/test`, never, Version>('studioPromoteTest', 'POST', `${V}/promote/test`, version),
   promoteCanary: ep<`${typeof V}/promote/canary`, { readonly share: number }, Version>('studioPromoteCanary', 'POST', `${V}/promote/canary`, version),
   promoteLive: ep<`${typeof V}/promote/live`, never, Version>('studioPromoteLive', 'POST', `${V}/promote/live`, version),
-  approve: ep<`${typeof V}/approve`, never, Version>('studioApprove', 'POST', `${V}/approve`, version),
   reject: ep<`${typeof V}/reject`, { readonly reason_code: Reason }, Version>('studioReject', 'POST', `${V}/reject`, version),
   rollback: ep<`${typeof B}/rollback`, { readonly to: string }, Version>('studioRollback', 'POST', `${B}/rollback`, version),
   retire: ep<`${typeof V}/retire`, { readonly reason_code: Reason }, Version>('studioRetire', 'POST', `${V}/retire`, version),

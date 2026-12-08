@@ -22,7 +22,6 @@ function DetailBody({ agent }: { readonly agent: string }) {
   const query = useAgent(agent);
   const me = useMe();
   const [picked, setPicked] = useState<string | null>(null);
-  const [awaiting, setAwaiting] = useState<string | null>(null);
   const back = <Link to="/prompts">{messages.detail.back}</Link>;
   const title = <span className="mono" title={agent}>{agentLabel(agent)}</span>;
 
@@ -39,25 +38,25 @@ function DetailBody({ agent }: { readonly agent: string }) {
   const selected = d.versions.find((v) => v.version === picked) ?? d.versions[0];
   return (
     <>
-      <PageHeader back={back} title={title} status={<Flags pending={d.pendingRollout} safety={d.versions.some((v) => v.safetyCritical)} />}>
+      <PageHeader back={back} title={title} status={<Flags pending={d.pendingRollout} />}>
         {messages.intro}
       </PageHeader>
       <div className="prompts-stack">
         <RolloutStrip detail={d} />
         <PanelErrorBoundary what="the versions">
-          <VersionsPanel versions={d.versions} selected={selected?.version} onSelect={(v) => { setPicked(v); setAwaiting(null); }} />
+          <VersionsPanel versions={d.versions} selected={selected?.version} onSelect={(v) => { setPicked(v); }} />
         </PanelErrorBoundary>
         {selected && (
           <div className="prompts-grid" data-testid="prompts-selected">
             <PanelErrorBoundary what="the version">
-              <AboutPanel version={selected} actions={<ReleaseActions detail={d} version={selected} onAwaiting={() => { setAwaiting(selected.version); }} />} />
+              <AboutPanel version={selected} actions={<ReleaseActions detail={d} version={selected} />} />
             </PanelErrorBoundary>
             <PanelErrorBoundary what="the evidence"><EvidencePanel version={selected} status={d.evidence} /></PanelErrorBoundary>
             <PanelErrorBoundary what="the feedback"><FeedbackPanel agent={d.agent} version={selected} /></PanelErrorBoundary>
           </div>
         )}
         {selected && <PanelErrorBoundary what="the before and after"><BeforeAfterPanel version={selected} /></PanelErrorBoundary>}
-        {selected && <ApprovalNote agent={d.agent} version={selected} justAsked={awaiting === selected.version} />}
+        {selected && <NoGateNote agent={d.agent} version={selected} />}
         {selected && <PanelErrorBoundary what="the comparison"><DiffPanel key={selected.version} agent={d.agent} versions={d.versions} selected={selected} /></PanelErrorBoundary>}
         <PanelErrorBoundary what="the release history"><ReleasesPanel releases={d.releases} /></PanelErrorBoundary>
       </div>
@@ -93,7 +92,6 @@ function VersionsPanel({ versions, selected, onSelect }: {
       cell: (v) => (
         <span className="prompts-chips">
           <Pill tone={messages.stateTone[v.state] ?? 'unverified'}>{messages.states[v.state] ?? v.state}</Pill>
-          {v.safetyCritical && <Pill tone="locked" icon="lock">{messages.safety}</Pill>}
         </span>
       ),
     },
@@ -123,7 +121,7 @@ function VersionsPanel({ versions, selected, onSelect }: {
 }
 
 /** The release buttons for one version: hidden without prompts.release, disabled with the reason when the state does not allow them. */
-function ReleaseActions({ detail: d, version: v, onAwaiting }: { readonly detail: Detail; readonly version: Version; readonly onAwaiting: () => void }) {
+function ReleaseActions({ detail: d, version: v }: { readonly detail: Detail; readonly version: Version }) {
   const can = useCan();
   const [dialog, setDialog] = useState<{ readonly kind: ReleaseKind; readonly open: boolean; readonly n: number } | null>(null);
   if (!can('prompts.release')) return null;
@@ -132,12 +130,10 @@ function ReleaseActions({ detail: d, version: v, onAwaiting }: { readonly detail
   const readOnly = d.writable ? undefined : messages.readOnly;
   let button = null;
   if (v.state === 'candidate' && v.promote !== null) {
-    const asked = v.approval !== null && v.approval.requestedBy.length > 0;
-    const kind: ReleaseKind = v.approval === null ? 'promote' : asked && !v.approval.mine ? 'approve' : 'request';
-    const why = readOnly ?? (!v.promote.ok ? (v.promote.reason ?? messages.problem.gate) : v.approval?.mine === true ? p.mineReason : undefined);
+    const why = readOnly ?? (v.promote.ok ? undefined : (v.promote.reason ?? messages.problem.gate));
     button = (
-      <Button size="sm" variant="primary" onClick={() => { show(kind); }} {...(why === undefined ? {} : { disabledReason: why })}>
-        {kind === 'approve' ? p.approve : kind === 'request' ? p.request : p.label}
+      <Button size="sm" variant="primary" onClick={() => { show('promote'); }} {...(why === undefined ? {} : { disabledReason: why })}>
+        {p.label}
       </Button>
     );
   } else if (v.state === 'active') {
@@ -148,27 +144,18 @@ function ReleaseActions({ detail: d, version: v, onAwaiting }: { readonly detail
   return (
     <>
       {button}
-      {dialog && <ReleaseDialog key={dialog.n} kind={dialog.kind} detail={d} version={v} open={dialog.open} onAwaiting={onAwaiting} onClose={() => { setDialog((x) => x && { ...x, open: false }); }} />}
+      {dialog && <ReleaseDialog key={dialog.n} kind={dialog.kind} detail={d} version={v} open={dialog.open} onClose={() => { setDialog((x) => x && { ...x, open: false }); }} />}
     </>
   );
 }
 
-/** Under the version: why a release is blocked (the gate command a person runs) and the second-person state. */
-function ApprovalNote({ agent, version: v, justAsked }: { readonly agent: string; readonly version: Version; readonly justAsked: boolean }) {
+/** Under the version: why a release is blocked, with the gate command a person runs. */
+function NoGateNote({ agent, version: v }: { readonly agent: string; readonly version: Version }) {
   const p = messages.promote;
-  const requested = v.approval?.requestedBy ?? [];
-  const noGate = v.state === 'candidate' && v.promote !== null && !v.promote.ok;
-  if (!noGate && requested.length === 0 && !justAsked) return null;
+  if (v.state !== 'candidate' || v.promote === null || v.promote.ok) return null;
   return (
-    <div className="prompts-stack" data-testid="prompts-approval">
-      {(justAsked || requested.length > 0) && (
-        <Banner tone="unverified" title={p.awaiting}>{requested.length > 0 ? p.requestedBy(requested.join(', ')) : null}</Banner>
-      )}
-      {noGate && (
-        <p className="prompts-note sm">
-          {v.promote?.reason} {p.noGateHint} <code className="mono prompts-cmd">{p.noGateCommand(agent, v.version)}</code>
-        </p>
-      )}
-    </div>
+    <p className="prompts-note sm" data-testid="prompts-no-gate">
+      {v.promote.reason} {p.noGateHint} <code className="mono prompts-cmd">{p.noGateCommand(agent, v.version)}</code>
+    </p>
   );
 }

@@ -9727,7 +9727,7 @@
     },
     "/api/prompts/{agent}/versions/{v}/promote": {
       "post": {
-        "description": "Make a candidate active. 403 step_up_required carries the challenge for this exact request. A safety-critical\nversion answers 202 awaiting_approval for the first admin; a second, different admin's promote releases it.",
+        "description": "Make a candidate active. 403 step_up_required carries the challenge for this exact request. One person releases:\nthere is no second approver (owner ruling 2026-12-08).",
         "operationId": "promote_api_prompts__agent__versions__v__promote_post",
         "parameters": [
           {
@@ -9767,9 +9767,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "202": {
-            "description": "Accepted"
           },
           "403": {
             "description": "Forbidden"

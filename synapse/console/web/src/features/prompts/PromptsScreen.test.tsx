@@ -41,7 +41,6 @@ describe('prompts list', () => {
     expect(within(front).getByText('v7')).toBeTruthy();
     expect(within(front).getByText('v6')).toBeTruthy();
     expect(within(front).getByText('Pending rollout')).toBeTruthy();
-    expect(within(within(table).getByTestId('prompts-row-citation_guard')).getByText('Safety-critical')).toBeTruthy();
     expect(within(within(table).getByTestId('prompts-row-lost_card')).queryByText('Pending rollout')).toBeNull();
     expect(within(within(table).getByTestId('prompts-row-general_help')).getByText('Unknown')).toBeTruthy();
     expect(within(front).getByRole('link', { name: 'Open Welcome' }).getAttribute('href')).toBe('/prompts/front_door');
@@ -157,38 +156,6 @@ describe('release', () => {
     expect(sent[1]?.body).toEqual(sent[0]?.body);
     expect(sent[1]?.headers['If-Match']).toBe(sent[0]?.headers['If-Match']);
     await waitFor(() => { expect(screen.getByTestId('prompts-strip').textContent).toBe('Registry active: v8 · Running in calls: v6'); });
-  });
-
-  it('asks a second person for a safety-critical version: the first gets 202 and "Waiting for a second person"', async () => {
-    const user = userEvent.setup();
-    resetPromptsFixture();
-    const guard = promptsFixture.agents.find((a) => a.agent === 'citation_guard');
-    const v2 = guard?.versions[1];
-    if (v2) v2.requests = [];
-    promptsFixture.stepUpFresh = true;
-    serve();
-    setFixtureUser('admin');
-    renderApp('/prompts/citation_guard');
-    await user.click(within(await about('v2')).getByRole('button', { name: 'Request release' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Request release of v2?' });
-    await giveReason(user, dialog);
-    await user.click(within(dialog).getByRole('button', { name: 'Request release' }));
-    const note = await screen.findByTestId('prompts-approval');
-    expect(within(note).getByText('Waiting for a second person')).toBeTruthy();
-    expect(await within(note).findByText(/requested by ari/)).toBeTruthy();
-    expect(within(await about('v2')).getByRole('button', { name: /Request release/ }).getAttribute('aria-disabled')).toBe('true');
-  });
-
-  it('offers "Approve and release" to an admin who did not request it', async () => {
-    const user = userEvent.setup();
-    await openAgent('citation_guard');
-    promptsFixture.stepUpFresh = true;
-    expect(screen.getByText(/requested by kit, waiting for a second person/)).toBeTruthy();
-    await user.click(within(await about('v2')).getByRole('button', { name: 'Approve and release' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Approve and release v2?' });
-    await giveReason(user, dialog);
-    await user.click(within(dialog).getByRole('button', { name: 'Approve and release' }));
-    expect(await screen.findByText(/v2 is the registry's active version/)).toBeTruthy();
   });
 
   it('rolls back the active version with a reason and the chosen outcome, If-Match the active sha', async () => {

@@ -24,8 +24,8 @@ CALLS = [f"call{i}" for i in range(200)]
 def env(tmp_path):
     keygen(tmp_path / "keys")
     store = Store(seeded.seeded_db(tmp_path / "studio.db"))
-    studio = Studio(store, StudioAudit(Chain()), make_validators(store), lambda: frozenset(),
-                    lambda: bundle.store_activeset(store), owner_os_user=None)
+    studio = Studio(store, StudioAudit(Chain()), make_validators(store),
+                    lambda: bundle.store_activeset(store))
 
     def snap():
         bundle.reconcile(store, tmp_path / "published", KeyRing(tmp_path / "keys"), now=datetime.now(UTC))

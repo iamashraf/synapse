@@ -41,7 +41,7 @@ export const messages = {
   done: (label: string, to: string) => ({ title: `${label} updated.`, body: `It now runs ${to}.` }),
   studioLines: {
     title: 'Studio lines',
-    intro: 'Lines the studio puts on a number for a studio flow. Each one is released through the studio gate: publish, gate, test, then live with your password, and a second admin\'s approval when the risk table asks for one.',
+    intro: 'Lines the studio puts on a number for a studio flow. Each one is released through the studio gate: publish, gate, test, then live with your password.',
     empty: 'No studio lines yet',
     columns: { name: 'Name', test: 'Test', live: 'Live' },
     open: (name: string) => `Open ${name} in Workflows`,

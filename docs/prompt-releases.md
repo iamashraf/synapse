@@ -75,15 +75,10 @@ A first version has no parent. The gate then checks the required frozen blocks a
 
 1. Gate it with `--record-only` (above) and commit `prompts/registry.json`.
 2. On the Prompts screen, open the agent and press Promote on the candidate. Give a reason, then re-enter your password.
-3. Only if a class is set to R1 in the table: the version waits for a second person. They press "Approve and release" and re-enter their own password.
+### Who releases
 
-### Who releases, and the second person
-
-A supervisor or an admin releases; both hold `prompts.release`. No prompt needs a second person by default: observers, new agents, guard and citation prompts and frozen-block changes all release on one person's
-fresh password and a passing stored gate. Rollback and the audit rows stay.
-
-`synapse/console/prompt_risk.json` holds the classes (`observer`, `new_agent`, `guard_or_citation`, `frozen_change`), all R0.
-Set one to R1 and a release of that class waits for a second person again. A missing key or an unreadable file counts as R1.
+A supervisor or an admin releases; both hold `prompts.release`. No release needs a second person: one person's fresh password
+and a passing stored gate release any prompt. The release row records who released it. Rollback and the audit rows stay.
 
 The button stays disabled with the reason when the stored gate no longer matches the files on disk.
 

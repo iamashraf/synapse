@@ -1,6 +1,6 @@
 """Lifecycle routes: create, test, publish, gate, promote to test and to live, roll back, retire, disable,
-kill switch, history, approve. One admin may do every step of a low-risk change; a high-risk one also needs a second
-admin's approval. Each handler asks the policy once, with the facts it read, before any change and before any 404:
+kill switch, history, approve. One admin may do every step of any change: no second approver (owner ruling 2026-12-08).
+Each handler asks the policy once, with the facts it read, before any change and before any 404:
 a caller who may not read gets 403, never a hint that a name exists."""
 import json
 
@@ -100,8 +100,7 @@ def _studio(fn):
             raise ApiError(403, "forbidden") from None
         if e.code == "invalid":
             raise ApiError(400, "validation_failed", e.issues) from None
-        refusal = e.missing[0] if e.code == "approval" and e.missing else e.code
-        raise ApiError(409, "state_conflict", e.issues, refusal=refusal) from None
+        raise ApiError(409, "state_conflict", e.issues, refusal=e.code) from None
     except RevConflict as e:
         raise ApiError(412, "stale_revision", current_rev=e.current_rev) from None
     except StoreError as e:
@@ -183,11 +182,9 @@ def lc_block(call):
         raise _none()
     vs = _all_versions(store, kind, name)
 
-    def view(v):  # a candidate also says what the release rule needs from this viewer
-        return _version_view(v) | ({"approval": call.studio.approval(v, call.subject.user)} if v.state == "candidate" else {})
     return _reply(_summary(store, kind, name) | {
         "draft": _draft_view(d) if d else None,
-        "versions": page_of(vs, call.page(), key=lambda v: v.version, render=view)})
+        "versions": page_of(vs, call.page(), key=lambda v: v.version, render=_version_view)})
 
 
 def lc_draft_get(call):
@@ -416,16 +413,16 @@ def lc_promote_canary(call):
 
 
 def lc_approve(call):
-    """A second person's approval of one candidate, bound to its sha (If-Match) and its gate report; needs a step-up."""
+    """An optional record that this person reviewed one candidate, bound to its sha (If-Match) and its gate report; needs a step-up."""
     v = _version_call(call)
     if require_if_match(call.request, kind="sha") != v.sha256:
         raise ApiError(412, "stale_hash")
     _studio(lambda: call.studio.approve(v.kind, v.name, v.version, subject=_actor(call)))
-    return _reply(_version_view(v) | {"approval": call.studio.approval(v, call.subject.user)})
+    return _reply(_version_view(v))
 
 
 def lc_reject(call):
-    """A second admin turns a candidate down, bound to its sha (If-Match) like approve; needs a step-up."""
+    """An admin, designer or supervisor turns a candidate down, bound to its sha (If-Match) like approve; needs a step-up."""
     v = _version_call(call, {"reason_code": call.body.reason_code})
     if require_if_match(call.request, kind="sha") != v.sha256:
         raise ApiError(412, "stale_hash")

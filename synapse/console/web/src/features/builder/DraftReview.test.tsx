@@ -30,7 +30,7 @@ describe('draft review', () => {
     expect(await within(review).findByText('Revision 4')).toBeTruthy();
     expect(within(review).getByText('Not checked yet')).toBeTruthy();
     expect(within(review).getByText(/freeze_card/)).toBeTruthy();
-    expect(within(review).getByText(/A change that raises risk also needs a second admin/)).toBeTruthy();
+    expect(within(review).getByText(/until it passes the gate and is promoted in Workflows/)).toBeTruthy();
   });
 
   it('submits the draft as a candidate with a click and says it is not live', { timeout: 15000 }, async () => {
@@ -38,10 +38,10 @@ describe('draft review', () => {
     setTransport((req) => { seen.push(`${req.method} ${req.url}`); return fixtureTransport(req); });
     const review = await reviewSaved();
     await within(review).findByText('Revision 4');
-    await userEvent.click(within(review).getByRole('button', { name: 'Submit for approval' }));
+    await userEvent.click(within(review).getByRole('button', { name: 'Submit as a candidate' }));
     expect(await within(review).findByText(/Submitted as candidate v001/)).toBeTruthy();
     expect(seen).toContain('POST /api/studio/drafts/flow/card-lost/submit');
     expect(seen.filter((s) => /approve|activate|publish/.test(s))).toEqual([]);
-    expect(within(review).queryByRole('button', { name: 'Submit for approval' })).toBeNull();
+    expect(within(review).queryByRole('button', { name: 'Submit as a candidate' })).toBeNull();
   });
 });

@@ -1,12 +1,10 @@
 """Prompts screen routes through the real app: reads, feedback, and the person-gated release (step-up, gate re-check,
-second person for safety-critical versions, rollback), audit rows and the registry transitions."""
-import json
+one person, rollback), audit rows and the registry transitions."""
 
 import pytest
 
 from console_fixtures import CALL, PW, calls_env
-from synapse.console import prompts_api
-from synapse.prompts.registry import VersionEntry, load_registry, raw_sha256
+from synapse.prompts.registry import load_registry, raw_sha256
 from synapse.prompts.states import record_gate
 from test_prompt_states import candidate, gate_for
 
@@ -108,20 +106,15 @@ def test_a_grant_for_one_body_does_not_pay_for_another(env):
     assert r.status_code == 403 and state(env, "v002") == "candidate"
 
 
-def test_safety_critical_needs_a_second_distinct_admin(env, monkeypatch):
-    monkeypatch.setattr(prompts_api, "safety_critical", lambda agent, v, first=False: agent == "lost_card")
+def test_one_admin_releases_any_version_with_no_second_person(env):
+    """Owner ruling 2026-12-08: no second approver; the release row still names who released it."""
     gated(env)
-    body = {"reason": "tighten refusal wording"}
-    r = stepped(env, env.admin, f"{V2}/promote", body, ifm(env))
-    assert r.status_code == 202 and r.json()["status"] == "awaiting_approval" and state(env, "v002") == "candidate"
-    assert stepped(env, env.admin, f"{V2}/promote", body, ifm(env)).status_code == 202
     v2 = env.admin.get(f"{A}/lost_card").json()["versions"][0]
-    assert v2["approval"]["needed"] and v2["approval"]["mine"] and len(v2["approval"]["requested_by"]) == 1
-    env.app.state.ctx.users.add_user("bob", PW, "admin")
-    bob = env.session("bob")
-    r = stepped(env, bob, f"{V2}/promote", {"reason": "checked the diff"}, ifm(env))
-    assert r.status_code == 200 and r.json()["status"] == "released" and state(env, "v002") == "active"
-    assert len(env.admin.get(f"{A}/lost_card").json()["releases"][0]["approvals"]) == 2
+    assert "approval" not in v2 and "safety_critical" not in v2
+    r = stepped(env, env.admin, f"{V2}/promote", {"reason": "tighten refusal wording"}, ifm(env))
+    assert r.status_code == 200 and r.json()["status"] == "released" and state(env, "v002") == "active", r.text
+    rel = env.admin.get(f"{A}/lost_card").json()["releases"][0]
+    assert rel["approvals"] == [] and rel["actor"]
 
 
 def test_supervisor_releases_alone_with_a_step_up(env):
@@ -130,8 +123,7 @@ def test_supervisor_releases_alone_with_a_step_up(env):
     assert r.status_code == 200 and r.json()["status"] == "released" and state(env, "v002") == "active"
 
 
-def test_rollback_retires_by_default_and_needs_step_up_only(env, monkeypatch):
-    monkeypatch.setattr(prompts_api, "safety_critical", lambda agent, v, first=False: True)
+def test_rollback_retires_by_default_and_needs_step_up_only(env):
     gated(env)
     from synapse.prompts.states import change_state
     change_state("lost_card", "v002", "active", "test", gate=gate_for(env.prompts), root=env.prompts)
@@ -177,26 +169,6 @@ def test_call_prompts_and_call_state_down(env):
     assert ("prompt_usage", CALL) in env.cs.requests
     env.cs.down = True
     assert env.sup.get(A).json()["evidence"] == "unavailable"
-
-
-def test_safety_critical_rule(tmp_path, monkeypatch):
-    base = dict(parent="v001", run="r", scores={}, token_count=None, state="candidate", state_changed_at="x", replaced=None, gate=None)
-
-    def sc(agent, first=False, **kw):
-        return prompts_api.safety_critical(agent, VersionEntry(**base, **kw), first=first)
-    assert not sc("citation_guard") and not sc("lost_card", frozen_change="x") and not sc("guardrail", frozen_change="x")
-    assert not any(sc(o) for o in ("sentiment", "guardrail", "quality", "supervisor")) and not sc("brand_new", first=True)
-    table = tmp_path / "risk.json"
-    monkeypatch.setattr(prompts_api, "RISK_TABLE_PATH", table)
-    table.write_text(json.dumps({"observer": "R1", "guard_or_citation": "R0", "frozen_change": "R1", "new_agent": "R0"}))
-    assert sc("sentiment") and not sc("citation_guard")
-    table.write_text(json.dumps({"observer": "R0"}))
-    assert not sc("sentiment") and sc("citation_guard") and sc("lost_card", frozen_change="x") and sc("n", first=True)
-    table.write_text("{broken")
-    assert sc("sentiment") and sc("citation_guard")
-    table.unlink()
-    assert sc("sentiment")
-    assert json.dumps(prompts_api.CODES)
 
 
 def test_an_active_version_promoted_by_the_gate_or_a_seed_says_so(env):

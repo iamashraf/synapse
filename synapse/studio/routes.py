@@ -22,7 +22,6 @@ from synapse.studio.api import lifecycle as lifecycle_api
 from synapse.studio.api.errors import ApiError, api_error_for_status, error_response, request_id_of
 from synapse.studio.api.idem import Idempotency
 from synapse.studio.api.page import PageParams, page_params
-from synapse.studio.api import review as review_api
 from synapse.studio.api.staff import StaffContext
 
 BASE = "/internal/studio/v1"
@@ -77,8 +76,6 @@ ROUTES: tuple[Route, ...] = (
     # a staff member queues call findings for the loop (console "propose improvement"); studio-assistant claims them
     Route("POST", BASE + "/agents/{name}/proposal/request", "studio.propose", "proposal_request",
           request=jobs_api.ProposalRequestBody, body_cap=BODY_CAPS["layout"]),
-    # cosign only: the owner shell co-sign (scripts/studio.sh cosign). Handler in synapse/studio/api/review.py
-    Route("POST", BASE + "/cosign", "studio.cosign", "cosign", request=review_api.CosignBody, principal="machine"),
     # the lifecycle. Handlers live in synapse/studio/api/lifecycle.py
     Route("GET", BASE + "/blocks", "studio.read", "lc_blocks"),
     Route("GET", BASE + "/blocks/{kind}/{name}", "studio.read", "lc_block"),
@@ -345,6 +342,5 @@ from synapse.studio.api import drafts as _drafts  # noqa: E402
 
 HANDLERS.update(_assistant.HANDLERS)
 HANDLERS.update(jobs_api.HANDLERS)
-HANDLERS.update(review_api.HANDLERS)
 HANDLERS.update(lifecycle_api.HANDLERS)
 HANDLERS.update(_drafts.HANDLERS)

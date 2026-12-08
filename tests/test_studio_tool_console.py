@@ -33,7 +33,6 @@ def go_live(env, kind, name, body):
     assert env.store.get_gate(kind, name, v).status == "passed", env.store.get_gate(kind, name, v).report
     if kind == "agent":
         assert env.call("GET", f"{B}/agent/{name}/impact?version={v}").status_code == 200
-    env.second_approval(v, kind, name)
     r = env.promote(v, "live", kind, name)
     assert r.status_code == 200, r.text
     return v

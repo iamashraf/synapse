@@ -131,8 +131,8 @@ class TokenPeer:
 
 def tls_policy() -> dict[str, frozenset[str]]:
     """Which peer may call which route, from the route table: staff routes only from the gateway, the queue and the worker's
-    routes only from studio-assistant, the shell co-sign only from owner-cli, health from any CA-issued identity."""
-    who = {"studio.job_work": {WORKER}, "studio.cosign": {"owner-cli"}, "health.read": {"*"}}
+    routes only from studio-assistant, health from any CA-issued identity."""
+    who = {"studio.job_work": {WORKER}, "health.read": {"*"}}
     return {f"{r.method} {r.path}": frozenset(who.get(r.action, {WORKER} if r.handler == "assistant_tool" else {"staff-gateway"}))
             for r in routes.ROUTES}
 
@@ -218,8 +218,8 @@ def build_service(env=os.environ, *, chain=None, staff: StaffContext | None = No
     assistant = AssistantStore(store)
     publisher = make_publisher(store, env)
     # the active studio agents and tools, so a flow can name a studio agent; built-ins only on a stored fault
-    studio = Studio(store, StudioAudit(chain), make_validators(store), lambda: frozenset(), lambda: bundle.store_activeset(store),
-                    owner_os_user=env.get("STUDIO_OWNER_OS_USER") or None, on_change=publisher.run if publisher else None,
+    studio = Studio(store, StudioAudit(chain), make_validators(store), lambda: bundle.store_activeset(store),
+                    on_change=publisher.run if publisher else None,
                     agent_eval=env.get("STUDIO_AGENT_EVAL") == "1")
     staging = Staging(studio, assistant, chain, roles=roles, checks=make_draft_checks(store))
     svc = AssistantServices(assistant, staging, LocalPort(studio, assistant, chain, staging, roles=roles),

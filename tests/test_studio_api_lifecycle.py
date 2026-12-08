@@ -32,8 +32,8 @@ LIFECYCLE = [r for r in R.ROUTES if r.handler.startswith("lc_")]
 class Env:
     def __init__(self, tmp_path, staff_ctx=None):
         self.store, self.chain, self.decisions = Store(tmp_path / "s.db"), Chain(), Chain()
-        self.s = Studio(self.store, StudioAudit(self.chain), make_validators(self.store), lambda: frozenset(),
-                        seeded_activeset, owner_os_user="user", clock=lambda: NOW)
+        self.s = Studio(self.store, StudioAudit(self.chain), make_validators(self.store),
+                        seeded_activeset, clock=lambda: NOW)
         decider = R.studio_decider(self.decisions, wall=lambda: datetime.fromtimestamp(NOW, timezone.utc))
         app = R.build_app(self.s, None, staff_ctx or staff.TestStaff(), decider=decider, ports={80: "internal"})
         self.http = TestClient(Peer(app), raise_server_exceptions=False)
@@ -69,17 +69,9 @@ class Env:
         v = self.publish(kind, name).json()["version"]
         for r in (self.gate(v, kind, name), self.promote(v, "test", kind, name)):
             assert r.status_code == 200, r.text
-        self.second_approval(v, kind, name)
         r = self.promote(v, "live", kind, name)
         assert r.status_code == 200, r.text
         return v
-
-    def second_approval(self, v, kind="guardrail", name="g_one"):
-        """A high-risk version gets the approval of a second admin (bea), as the release rule needs."""
-        found = self.store.get_version(kind, name, v)
-        if self.s.approval(found, "bea")["needed"]:
-            r = self.call("POST", self.vpath(v, kind, name) + "/approve", user="bea", headers={"if-match": f'"{found.sha256}"'})
-            assert r.status_code == 200, r.text
 
 
 @pytest.fixture
@@ -561,7 +553,7 @@ def test_gateway_staff_header_with_a_step_up_time_promotes_live(tmp_path):
 
 
 
-def test_a_loosened_guardrail_goes_live_only_after_a_second_admin_approves_it(env):
+def test_the_author_alone_takes_a_loosened_guardrail_live_and_may_record_an_approval(env):
     env.live()
     loose = GUARD | {"screen": "standard"}
     rev = env.store.get_draft("guardrail", "g_one").rev
@@ -569,19 +561,15 @@ def test_a_loosened_guardrail_goes_live_only_after_a_second_admin_approves_it(en
     v = env.publish().json()["version"]
     for r in (env.gate(v), env.promote(v, "test")):
         assert r.status_code == 200, r.text
-    assert shaped(env.promote(v, "live"), 409)["refusal"] == "second_approver"
     cand = next(x for x in env.call("GET", f"{B}/guardrail/g_one").json()["versions"]["items"] if x["version"] == v)
-    assert cand["approval"] == {"needed": True, "ok": False, "missing": ["second_approver"], "mine": True}
+    assert "approval" not in cand
 
-    def approve(user="bea", sha=None, **kw):
+    def approve(user="ann", sha=None, **kw):
         return env.call("POST", env.vpath(v) + "/approve", user=user, headers={"if-match": f'"{sha or env.sha(v)}"'}, **kw)
-    assert shaped(approve("ann"), 409)["refusal"] == "self_approval"
     assert shaped(approve(stepup=None), 403)["reason"] == "step-up required"
     shaped(approve(sha="0" * 64), 412, "stale_hash")
     shaped(approve(role="studio_designer"), 403)
-    assert env.store.approvals("guardrail", "g_one", v) == []
-    r = approve()
-    assert r.status_code == 200 and r.json()["approval"] == {"needed": True, "ok": True, "missing": [], "mine": False}
+    assert approve().status_code == 200 and [a.approver for a in env.store.approvals("guardrail", "g_one", v)] == ["ann"]
     assert env.promote(v, "live").status_code == 200
     assert env.store.active_version("guardrail", "g_one").version == v
 

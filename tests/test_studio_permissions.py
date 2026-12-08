@@ -39,7 +39,7 @@ YES = {
     "studio.retire": {"admin"}, "studio.disable": {"admin", "supervisor"}, "studio.rollback": {"admin", "studio_designer"},
     "studio.kill_switch": {"admin"}, "studio.bind": {"admin", "studio_designer"},
     "studio.assistant_use": {"admin", "studio_designer"}, "studio.propose": {"admin", "studio_designer"}, "studio.audit_read": {"admin", "auditor"},
-    "studio.gate_report": set(), "studio.cosign": set(),
+    "studio.gate_report": set(),
 }
 CELLS = [(a, r) for a in YES for r in ROLES]
 
@@ -49,7 +49,7 @@ def test_permission_cell(action, role):
     d = decide(staff(role, "ann" if action in ("studio.approve", "studio.reject") else "dee"), action)
     assert d.allow == (role in YES[action]), d
     if not d.allow:
-        assert d.rule_id == "P29" and d.reason == "role not allowed" if action not in ("studio.gate_report", "studio.cosign") \
+        assert d.rule_id == "P29" and d.reason == "role not allowed" if action != "studio.gate_report" \
             else d.reason == "identity not allowed"
 
 
@@ -93,8 +93,8 @@ def test_assistant_identity_not_on_any_staff_action_except_its_own():
     assert {a for a in pr.STUDIO_ACTIONS if machine("studio-assistant", a, user="dee").allow} == {"studio.read", "studio.assistant_use", "studio.job_work"}
 
 
-def test_owner_cli_only_cosign():
-    assert {a for a in pr.STUDIO_ACTIONS if machine("owner-cli", a).allow} == {"studio.cosign"}
+def test_owner_cli_has_no_studio_action_there_is_no_shell_co_sign():
+    assert {a for a in pr.STUDIO_ACTIONS if machine("owner-cli", a).allow} == set()
 
 
 def test_watcher_can_only_turn_the_kill_switch_on():

@@ -17,7 +17,7 @@ const evidenceStatus = literal('ok', 'off', 'unavailable');
 
 const agentRow = object({
   agent: str, active: nullable(str), running: nullable(str), pendingRollout: field('pending_rollout', nullable(bool)),
-  candidates: num, safetyCritical: field('safety_critical', bool),
+  candidates: num,
 });
 const agents = object({ agents: rowsOf(agentRow), dropped: field('agents', droppedOf(agentRow)), evidence: evidenceStatus, writable: bool });
 
@@ -33,13 +33,11 @@ const version = object({
   datasetSha256: field('dataset_sha256', nullable(str)), costUsd: field('cost_usd', nullable(num)),
   tokenCount: field('token_count', nullable(num)), tokenModel: field('token_model', nullable(str)),
   scores: recordOf(num), modelsPassed: field('models_passed', arrayOf(str)), frozenChange: field('frozen_change', bool),
-  safetyCritical: field('safety_critical', bool),
   gate: nullable(object({ decision: loose, checks: loose, heldOut: field('held_out', loose), redTeam: field('red_team', loose), tokensOk: field('tokens_ok', loose), model: loose,
     // the parent's run on the same checks; absent on a gate recorded before the comparison existed
     parentChecks: field('parent_checks', optional(loose)), cases: optional(arrayOf(gateCase)), parentCases: field('parent_cases', optional(arrayOf(gateCase))) })),
   sha256: str,
   promote: nullable(object({ ok: bool, reason: nullable(str) })),
-  approval: nullable(object({ needed: bool, requestedBy: field('requested_by', arrayOf(str)), mine: bool })),
   evidence: nullable(object({
     calls: count, refused: count, handoffs: count, guardFlags: field('guard_flags', count), toPerson: field('to_person', count),
     ended: optional(object({ hangup: count, closed: count, expired: count })),
@@ -59,10 +57,9 @@ const detail = object({
   versions: arrayOf(version), releases: arrayOf(release),
 });
 const diff = object({ from: str, to: str, lines: arrayOf(object({ op: literal('same', 'add', 'del'), text: str })), truncated: bool });
-/** 200 released, 202 awaiting_approval (a safety-critical version's first admin), 200 rolled_back. */
+/** 200 released, 200 rolled_back. */
 const release2xx = object({
   status: str, fromVersion: field('from_version', optional(str)), toVersion: field('to_version', optional(str)),
-  requestedBy: field('requested_by', optional(str)),
 });
 const callPrompts = object({ items: arrayOf(object({ agent: str, version: str })), status: evidenceStatus });
 

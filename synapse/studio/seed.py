@@ -166,9 +166,8 @@ def main(env=os.environ) -> int:
         probe.close()
     store = Store(Path(env.get("STUDIO_DB", "/data/studio.db")))
     publisher = make_publisher(store, env)
-    studio = Studio(store, StudioAudit(_chain(env)), make_validators(store), lambda: frozenset(),
-                    lambda: bundle.store_activeset(store), owner_os_user=env.get("STUDIO_OWNER_OS_USER") or None,
-                    on_change=publisher.run if publisher else None,
+    studio = Studio(store, StudioAudit(_chain(env)), make_validators(store),
+                    lambda: bundle.store_activeset(store), on_change=publisher.run if publisher else None,
                     agent_eval=env.get("STUDIO_AGENT_EVAL") == "1")
     _report(seed(studio))
     return 0

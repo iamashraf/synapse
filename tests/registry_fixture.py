@@ -39,12 +39,11 @@ def build_fixture_registry(root: Path) -> Path:
 
 @pytest.fixture(autouse=True)
 def _tightened_risk_table(tmp_path, monkeypatch):
-    """The shipped table is single-person (all R0). These tests cover the tightened path: the table an
-    operator gets by setting the caller-facing types back to R1."""
+    """The shipped table labels every change R0. These tests run with the caller-facing types labelled R1 ("Raises risk"),
+    which never asks for a second person."""
     from synapse.studio import lifecycle
-    t = {k: "R1" for k in ("agent.new", "agent.edit", "agent.after_disable", "tool.edit", "tool.after_disable", "guardrail.edit",
-                           "guardrail.after_disable", "policy.edit", "policy.after_disable", "binding.bind", "binding.rebind")}
-    t.update({k: "R0" for k in ("flow.new", "flow.edit", "flow.after_disable", "rollback")})
+    t = {k: "R1" for k in ("agent.new", "agent.edit", "tool.edit", "guardrail.edit", "policy.edit", "binding.bind", "binding.rebind")}
+    t.update({k: "R0" for k in ("flow.new", "flow.edit")})
     p = tmp_path / "tight_risk_table.json"
     p.write_text(json.dumps(t))
     monkeypatch.setattr(lifecycle, "RISK_TABLE_PATH", p)

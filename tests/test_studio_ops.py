@@ -17,8 +17,6 @@ from registry_fixture import _tightened_risk_table  # noqa: F401 (autouse fixtur
 NOW = 10_000.0
 ALICE = Actor("alice", "admin", "browser", NOW - 10)
 BOB = Actor("bob", "admin", "browser", NOW - 10)
-CAROL = Actor("carol", "admin", "browser", NOW - 10)
-OWNER = Actor("user", "admin", "shell", None)
 RUNNER = Actor("runner", "runner", "browser", None)
 BODY = {"title": "one"}
 
@@ -36,15 +34,14 @@ class Chain:
 
 
 class Env:
-    """A Studio over a real store with a stub chain, fake validators, a settable active set and a settable pool."""
+    """A Studio over a real store with a stub chain, fake validators and a settable active set."""
 
-    def __init__(self, tmp_path, mode="second_person"):
-        self.store, self.chain, self.pool = Store(tmp_path / "s.db"), Chain(), set()
+    def __init__(self, tmp_path):
+        self.store, self.chain = Store(tmp_path / "s.db"), Chain()
         self.active = builtin_activeset()
         self.issues = {}
         self.validators = {k: (lambda body, a, k=k: self.issues.get(k, [])) for k in KINDS}
-        self.s = Studio(self.store, StudioAudit(self.chain), self.validators, lambda: frozenset(self.pool),
-                        lambda: self.active, owner_os_user="user", mode=mode, clock=lambda: NOW)
+        self.s = Studio(self.store, StudioAudit(self.chain), self.validators, lambda: self.active, clock=lambda: NOW)
 
     def candidate(self, kind="template", name="t_one", body=BODY, *, locks=None, who=ALICE):
         d = self.store.get_draft(kind, name) or self.store.create_draft(kind, name, body, actor=who.user)
@@ -89,13 +86,7 @@ def act(env, v, who=ALICE):
     return lambda: env.s.activate(v.kind, v.name, v.version, sha=v.sha256, subject=who)
 
 
-SECOND = Actor("dora", "admin", "browser", NOW - 10)
-
-
 def go_live(env, v, who=ALICE):
-    """Activate; a high-risk version first gets the second person's approval the release rule needs."""
-    if env.s.approval(v, SECOND.user)["needed"] and not env.s.approval(v, SECOND.user)["ok"]:
-        env.s.approve(v.kind, v.name, v.version, subject=SECOND)
     return act(env, v, who)()
 
 
@@ -158,100 +149,9 @@ def test_approve_before_gate_refused(env):
     refused("gate_missing", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
 
 
-def test_self_approval_refused_and_audited_when_pool_nonempty(env):
-    env.pool = {"bob"}
-    v = env.candidate("agent", "a_one")
-    env.gate(v)
-    refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
-    assert env.store.approvals(v.kind, v.name, v.version) == []
-    last = env.chain.events[-1]
-    assert (last.kind, last.decision, last.reason) == ("outcome", "error", "self approval refused")
-
-
-@pytest.mark.parametrize("kind", ["guardrail", "tool", "policy"])
-def test_author_never_approves_a_guardrail_tool_or_policy_even_at_r0(env, kind):
-    v = env.candidate(kind, "g_one")
-    env.gate(v)
-    refused("self_approval", lambda: env.s.approve(kind, "g_one", v.version, subject=ALICE))
-    env.s.promote_test(kind, "g_one", v.version, sha=v.sha256, subject=ALICE)
-    assert go_live(env, v, ALICE).state == "active"
-
-
-@pytest.mark.parametrize("kind,body", [("guardrail", {"screen": "strict"}), ("template", BODY), ("agent", {"grants": []})])
-def test_after_a_retire_the_old_version_is_no_parent_and_the_author_never_approves(env, kind, body):
-    env.pool = {"alice", "bob", "carol"}
-    old = env.live(kind, "x_one", body)
-    env.s.retire(kind, "x_one", old.version, sha=old.sha256, reason_code="old", subject=ALICE)
-    assert env.s._parent(old) is None
-    v = env.candidate(kind, "x_one", body)
-    env.gate(v)
-    if kind == "agent":
-        env.store.record_impact_seen(kind, "x_one", v.version, "alice")
-    refused("self_approval", lambda: env.s.approve(kind, "x_one", v.version, subject=ALICE))
-    assert env.s._rule(v).needs[0] == ("browser", "other")
-
-
-def test_a_disabled_active_version_is_no_parent_either(env):
-    old = env.live("template", "t_one")
-    env.s.disable("template", "t_one", old.version, sha=old.sha256, reason_code="incident", subject=ALICE)
-    assert env.s._parent(env.candidate("template", "t_one", {"title": "two"})) is None
-
-
-def test_an_r1_agent_needs_a_second_person_and_the_author_cannot_be_it(env):
-    v = env.ready(env.candidate("agent", "a_one"))
-    e = refused("approval", act(env, v, ALICE))
-    assert e.missing == ("second_approver",) and env.store.get_version(v.kind, v.name, v.version).state == "candidate"
-    refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
-    assert env.s.approval(v, "alice") == {"needed": True, "ok": False, "missing": ["second_approver"], "mine": True}
-    env.s.approve(v.kind, v.name, v.version, subject=BOB)
-    assert env.s.approval(v, "bob") == {"needed": True, "ok": True, "missing": [], "mine": False}
-    assert act(env, v, ALICE)().state == "active"
-    assert [t.op for t in env.store.transitions("agent", "a_one")][-2:] == ["approve", "activate"]
-
-
 def test_an_r0_change_goes_live_with_one_admin_and_no_approval(env):
     v = env.ready(env.candidate())
-    assert env.s.approval(v, "alice") == {"needed": False, "ok": True, "missing": [], "mine": True}
     assert act(env, v, ALICE)().state == "active" and env.store.approvals(v.kind, v.name, v.version) == []
-
-
-def test_an_approval_holds_after_the_approvers_step_up_window_but_not_for_another_sha_or_gate(env):
-    v = env.ready(env.candidate("agent", "a_one"))
-    env.s.approve(v.kind, v.name, v.version, subject=BOB)
-    env.s.clock = lambda: NOW + 3600
-    assert env.s.approval(v, "alice")["ok"]
-    env.gate(v, score=2)
-    assert env.s.approval(v, "alice")["missing"] == ["second_approver", "hash_mismatch"]
-
-
-def test_an_approval_with_a_stale_step_up_does_not_count(env):
-    v = env.ready(env.candidate("agent", "a_one"))
-    env.s.approve(v.kind, v.name, v.version, subject=replace(BOB, stepup_at=NOW - 400))
-    assert env.s.approval(v, "alice")["missing"] == ["fresh_stepup"]
-
-
-def test_a_disable_then_a_new_version_is_high_risk_even_at_r0_by_diff(env):
-    old = env.live("template", "t_one")
-    env.s.disable("template", "t_one", old.version, sha=old.sha256, reason_code="incident", subject=ALICE)
-    v = env.ready(env.candidate("template", "t_one", {"title": "two"}))
-    assert refused("approval", act(env, v)).missing == ("second_approver",)
-
-
-def test_a_shell_cosign_is_recorded_but_is_not_the_second_person(env):
-    v = env.candidate("agent", "a_one")
-    env.gate(v)
-    env.s.cosign(v.kind, v.name, v.version, sha=v.sha256, subject=OWNER)
-    env.ready(v)
-    refused("approval", act(env, v))
-    assert [a.channel for a in env.store.approvals(v.kind, v.name, v.version)] == ["shell"]
-
-
-def test_two_person_mode_still_needs_two_others(tmp_path):
-    e = Env(tmp_path, mode="two_person")
-    e.pool = {"bob", "carol"}
-    v = e.ready(e.candidate("agent", "a_one", who=BOB), BOB)
-    refused("approval", act(e, v, BOB))
-    e.store.close()
 
 
 def test_agent_needs_the_promoter_to_have_read_the_impact_list(env):
@@ -428,15 +328,6 @@ def test_reject_code_must_be_a_code(env):
     assert env.store.get_version(v.kind, v.name, v.version).state == "candidate"
 
 
-def test_cosign_by_non_owner_refused(env):
-    v = env.candidate("agent", "a_one")
-    env.gate(v)
-    for who in (Actor("mallory", "admin", "shell", None), Actor("user", "admin", "browser", NOW - 1), ALICE):
-        refused("not_permitted", lambda who=who: env.s.cosign(v.kind, v.name, v.version, sha=v.sha256, subject=who))
-    refused("hash", lambda: env.s.cosign(v.kind, v.name, v.version, sha="0" * 64, subject=OWNER))
-    assert env.store.approvals(v.kind, v.name, v.version) == []
-
-
 def test_set_gate_report_sha_must_match_report(env):
     v = env.candidate()
     refused("hash", lambda: env.s.set_gate(v.kind, v.name, v.version, status="passed", report_sha="0" * 64,
@@ -464,16 +355,6 @@ def test_concurrent_activate_one_wins(env):
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert sorted(out) == ["ok", "state"] and env.store.meta_get("desired_seq") == "2"
-
-
-def test_every_editor_is_an_author_not_an_other_approver(env):
-    env.pool = {"alice", "bob", "carol"}
-    d = env.store.create_draft("guardrail", "g_one", BODY, actor="bob")
-    d = env.store.put_draft("guardrail", "g_one", {"title": "loosened"}, expected_rev=d.rev, actor="alice")
-    v = env.s.submit("guardrail", "g_one", expected_rev=d.rev, subject=BOB)
-    assert v.created_by == "bob" and set(v.editors) == {"alice", "bob"}
-    env.gate(v)
-    refused("self_approval", lambda: env.s.approve("guardrail", "g_one", v.version, subject=ALICE))
 
 
 TOOL = {"name": "t_one", "impl": "list_cards", "title": "one", "config": {"min_tier": "voice_verified", "max_calls": 1}}
@@ -510,41 +391,18 @@ def test_rollback_candidate_is_a_new_candidate_from_the_old_body_and_goes_the_no
     refused("gate_missing", act(env, v))
 
 
-def test_history_check_sees_a_retired_version_hidden_by_150_junk_candidates(env):
-    env.pool = {"alice", "bob"}
-    env.store.create_draft("template", "t_one", BODY, actor="alice")
-    for _ in range(150):
-        env.store.add_version("template", "t_one", BODY, parent=None, locks=None, compiled_sha256=None, actor="alice")
-    env.store.set_state("template", "t_one", "v150", "retired", "old")
-    v = env.candidate("template", "t_one", {"title": "two"})
-    assert env.s._rule(v).needs[0] == ("browser", "other")
-
-
 def _pre_v4(env, v):
     env.store._db.execute("UPDATE versions SET editors='[]' WHERE kind=? AND name=? AND version=?", (v.kind, v.name, v.version))
 
 
-def test_a_version_with_no_recorded_editors_cannot_be_approved_or_activated(env):
-    env.pool = {"bob", "carol"}
-    v = env.candidate()
-    _pre_v4(env, v)
-    env.gate(v)
-    refused("authors_unknown", lambda: env.s.approve(v.kind, v.name, v.version, subject=BOB))
-    refused("authors_unknown", act(env, v, CAROL))
-
-
-def test_a_pre_v4_draft_cannot_be_submitted_and_its_copy_keeps_the_original_author_out_of_approval(env):
-    env.pool = {"bob", "carol"}
+def test_a_pre_v4_draft_cannot_be_submitted_and_its_copy_records_every_editor(env):
     d = env.store.create_draft("guardrail", "g_one", {"screen": "lax"}, actor="alice")
     env.store._db.execute("UPDATE drafts SET editors='[]'")
     refused("authors_unknown", lambda: env.s.submit("guardrail", "g_one", expected_rev=d.rev, subject=BOB))
     d = env.store.put_draft("guardrail", "g_one", {"screen": "strict"}, expected_rev=d.rev, actor="bob")
     assert d.editors == ("alice", "bob")
     v = env.s.submit("guardrail", "g_one", expected_rev=d.rev, subject=BOB)
-    env.gate(v)
-    refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
-    refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=BOB))
-    env.s.approve(v.kind, v.name, v.version, subject=CAROL)
+    assert set(v.editors) == {"alice", "bob"}
 
 
 def test_rollback_candidate_from_a_pre_v4_version_carries_its_creator(env):
@@ -555,14 +413,11 @@ def test_rollback_candidate_from_a_pre_v4_version_carries_its_creator(env):
     assert v.editors == ("alice", "bob")
 
 
-def test_rollback_candidate_keeps_the_old_authors_so_they_cannot_approve_as_other(env):
-    env.pool = {"bob", "carol"}
+def test_rollback_candidate_keeps_the_old_authors(env):
     env.live("guardrail", "g_one", {"screen": "strict"})
     env.store._db.execute("UPDATE drafts SET editors='[]'")
     v = env.s.rollback_candidate("guardrail", "g_one", "v001", subject=BOB)
     assert "alice" in v.editors
-    env.gate(v)
-    refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
 
 
 def test_a_tier_raise_flags_the_dependent_template_and_flow_and_a_passed_gate_never_clears_it(env):
@@ -645,17 +500,14 @@ def test_a_flow_lock_that_is_not_a_dict_is_skipped_by_the_tier_cascade(env):
     assert env.store.get_version("flow", "f_one", flow.version).regate is False
 
 
-def test_rollback_candidate_keeps_every_old_editor_out_of_the_other_seat(env):
-    env.pool = {"bob", "carol", "dan"}
+def test_rollback_candidate_keeps_every_old_editor(env):
     env.store.create_draft("guardrail", "g_one", {"screen": "lax"}, actor="alice")
     d = env.store.put_draft("guardrail", "g_one", {"screen": "strict"}, expected_rev=1, actor="dan")
     old = env.s.submit("guardrail", "g_one", expected_rev=d.rev, subject=ALICE)
     assert set(old.editors) == {"alice", "dan"}
     env.store._db.execute("UPDATE drafts SET editors='[]'")
     v = env.s.rollback_candidate("guardrail", "g_one", old.version, subject=BOB)
-    env.gate(v)
-    refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=Actor("dan", "admin", "browser", NOW - 10)))
-    refused("self_approval", lambda: env.s.approve(v.kind, v.name, v.version, subject=ALICE))
+    assert {"alice", "dan"} <= set(v.editors)
 
 
 
@@ -726,7 +578,7 @@ def test_run_gate_supersede_dry_run_fails_in_use_and_flags_nothing(env):
     g = gate_run(env, env.candidate("tool", "t_one", {**TOOL, "title": "three"}))
     assert g.status == "passed" and checks(g)["supersede"] is True
     assert env.store.active_version("agent", "a_one").regate is False
-    assert [t.op for t in env.store.transitions("agent", "a_one")] == ["submit", "gate", "promote_test", "approve", "activate"]
+    assert [t.op for t in env.store.transitions("agent", "a_one")] == ["submit", "gate", "promote_test", "activate"]
     assert agent.regate is False
 
 
@@ -850,11 +702,10 @@ FLOW_BODY = {"title": "one", "start": "s1", "steps": []}
 
 def test_a_new_flow_goes_live_with_one_admin_and_no_approval(env):
     v = env.ready(env.candidate("flow", "f_one", FLOW_BODY, locks={}))
-    assert env.s.approval(v, "alice") == {"needed": False, "ok": True, "missing": [], "mine": True}
     assert act(env, v, ALICE)().state == "active" and env.store.approvals(v.kind, v.name, v.version) == []
 
 
-def test_a_flow_edit_and_a_flow_after_a_disable_need_one_admin_but_an_agent_after_a_disable_still_needs_two(env):
+def test_a_flow_edit_a_flow_after_a_disable_and_an_agent_after_a_disable_need_one_admin(env):
     env.store.create_draft("flow", "f_one", FLOW_BODY, actor="alice")
     first = env.ready(env.s.submit("flow", "f_one", expected_rev=1, locks={}, subject=ALICE))
     act(env, first)()
@@ -864,29 +715,23 @@ def test_a_flow_edit_and_a_flow_after_a_disable_need_one_admin_but_an_agent_afte
     env.s.disable("flow", "f_one", edit.version, sha=edit.sha256, reason_code="incident", subject=ALICE)
     env.store.put_draft("flow", "f_one", FLOW_BODY | {"title": "two"}, expected_rev=2, actor="alice")
     after = env.ready(env.s.submit("flow", "f_one", expected_rev=3, locks={}, subject=ALICE))
-    assert env.s.approval(after, "alice")["needed"] is False and act(env, after)().state == "active"
+    assert act(env, after)().state == "active"
     a = env.live("agent", "a_one", {"grants": []})
     env.s.disable("agent", "a_one", a.version, sha=a.sha256, reason_code="incident", subject=ALICE)
     v = env.ready(env.candidate("agent", "a_one", {"grants": [], "title": "x"}))
-    assert refused("approval", act(env, v)).missing == ("second_approver",)
+    assert act(env, v)().state == "active"
 
 
-def test_a_rollback_to_the_replaced_version_needs_no_second_person(env):
+def test_a_rollback_goes_live_with_the_one_who_asked_for_it(env):
     env.live("guardrail", "g_one", {"screen": "strict"})
     env.store.put_draft("guardrail", "g_one", {"screen": "standard"}, expected_rev=1, actor="alice")
-    loose = env.ready(env.candidate("guardrail", "g_one", {"screen": "standard"}))
-    assert refused("approval", act(env, loose)).missing == ("second_approver",)
-    go_live(env, loose)
+    go_live(env, env.ready(env.candidate("guardrail", "g_one", {"screen": "standard"})))
     back = env.ready(env.s.rollback_candidate("guardrail", "g_one", "v001", subject=ALICE))
-    assert env.s.approval(back, "alice")["needed"] is False
-    assert env.s.approval(back, "alice")["ok"] and env.store.approvals("guardrail", "g_one", back.version) == []
-
-
-def test_a_rollback_to_a_version_that_was_retired_not_replaced_still_needs_a_second_person(env):
+    assert act(env, back)().state == "active" and env.store.approvals("guardrail", "g_one", back.version) == []
     old = env.live("agent", "a_one", {"grants": []})
     env.s.retire("agent", "a_one", old.version, sha=old.sha256, reason_code="old", subject=ALICE)
-    back = env.ready(env.s.rollback_candidate("agent", "a_one", old.version, subject=ALICE))
-    assert refused("approval", act(env, back)).missing == ("second_approver",)
+    again = env.ready(env.s.rollback_candidate("agent", "a_one", old.version, subject=ALICE))
+    assert act(env, again)().state == "active"
 
 
 def test_a_forged_rollback_row_with_another_body_is_not_a_rollback(env):
@@ -909,7 +754,6 @@ def test_a_second_admin_rejects_a_candidate_with_a_masked_one_line_note(env):
     assert "4111 1111 1111 1111" not in t.reason and "\n" not in t.reason
     rows = env.store.approvals(v.kind, v.name, v.version)
     assert [(r.approver, r.decision) for r in rows] == [("bob", "reject")]
-    assert env.s.approval(v, "alice")["missing"] == ["rejected"]
     refused("state", act(env, v))
 
 
@@ -923,7 +767,6 @@ def _shipped(monkeypatch):
 def test_with_the_shipped_table_one_designer_publishes_any_type_with_no_second_person(env, monkeypatch, kind, name):
     _shipped(monkeypatch)
     v = env.ready(env.candidate(kind, name))
-    assert env.s.approval(v, "alice")["needed"] is False
     assert act(env, v, ALICE)().state == "active" and env.store.approvals(v.kind, v.name, v.version) == []
 
 
@@ -934,3 +777,23 @@ def test_a_failed_gate_blocks_going_live_even_with_the_shipped_single_person_tab
     env.gate(v, "failed")
     refused("gate_failed", act(env, v))
     assert env.store.get_version(v.kind, v.name, v.version).state == "candidate"
+
+
+def test_one_person_publishes_any_change_with_no_second_approver(env):
+    """Owner ruling 2026-12-08: no change needs a second person, even with every type set to R1 (this file's table), a
+    block re-published after a retire, or a tool, guardrail or policy. The author alone goes live after the gates."""
+    line = env.live("binding", "l_one", {"line": "l_one"})
+    env.s.retire("binding", "l_one", line.version, sha=line.sha256, reason_code="old", subject=ALICE)
+    again = env.ready(env.candidate("binding", "l_one", {"line": "l_one", "x": 1}))
+    assert act(env, again, ALICE)().state == "active"
+    for kind, name in (("agent", "a_one"), ("guardrail", "g_one"), ("tool", "t_one"), ("policy", "p_one")):
+        v = env.ready(env.candidate(kind, name))
+        assert act(env, v, ALICE)().state == "active", kind
+        assert env.store.approvals(kind, name, v.version) == []
+
+
+def test_the_author_may_record_an_approval_of_their_own_version(env):
+    v = env.ready(env.candidate("guardrail", "g_one"))
+    env.s.approve(v.kind, v.name, v.version, subject=ALICE)
+    assert [(r.approver, r.decision) for r in env.store.approvals(v.kind, v.name, v.version)] == [("alice", "approve")]
+    assert act(env, v, ALICE)().state == "active"

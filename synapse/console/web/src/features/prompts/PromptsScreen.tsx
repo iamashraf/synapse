@@ -18,12 +18,11 @@ export default function PromptsScreen() {
   );
 }
 
-export function Flags({ pending, safety }: { readonly pending: boolean | null; readonly safety: boolean }) {
-  if (pending !== true && !safety) return null;
+export function Flags({ pending }: { readonly pending: boolean | null }) {
+  if (pending !== true) return null;
   return (
     <span className="prompts-chips">
-      {pending === true && <Pill tone="warning" icon="clock">{messages.pending}</Pill>}
-      {safety && <Pill tone="locked" icon="lock">{messages.safety}</Pill>}
+      <Pill tone="warning" icon="clock">{messages.pending}</Pill>
     </span>
   );
 }
@@ -45,7 +44,7 @@ function AgentList() {
     { id: 'active', header: m.columns.active, cell: (a) => (a.active === null ? <span className="muted">{messages.none}</span> : <span className="mono">{formatVersion(a.active)}</span>) },
     { id: 'running', header: m.columns.running, cell: (a) => (a.running === null ? <span className="muted">{m.unknown}</span> : <span className="mono">{formatVersion(a.running)}</span>) },
     { id: 'candidates', header: m.columns.candidates, align: 'end', cell: (a) => <span className="num">{a.candidates}</span> },
-    { id: 'flags', header: m.columns.flags, cell: (a) => <Flags pending={a.pendingRollout} safety={a.safetyCritical} /> },
+    { id: 'flags', header: m.columns.flags, cell: (a) => <Flags pending={a.pendingRollout} /> },
   ];
   return (
     <div className="prompts-stack">

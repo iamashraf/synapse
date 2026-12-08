@@ -61,8 +61,7 @@ class Env:
         active = replace(builtin_activeset(), guardrails={"g_one": None}, policies={"p_one": None},
                          tags=frozenset({"cards"}))
         vs = {k: (lambda b, a: []) for k in KINDS} | {"agent": validate_agent_body}
-        self.studio = Studio(self.store, StudioAudit(self.chain), vs, lambda: frozenset(), lambda: active,
-                             owner_os_user="user", clock=lambda: 10_000.0)
+        self.studio = Studio(self.store, StudioAudit(self.chain), vs, lambda: active, clock=lambda: 10_000.0)
         self.staging = Staging(self.studio, self.assistant, self.chain, roles=lambda u: "admin")
         self.knowledge = knowledge
         self.ctx_ = None

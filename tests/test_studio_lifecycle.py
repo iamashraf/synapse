@@ -129,7 +129,7 @@ def test_a_broken_table_never_loosens(tmp_path, monkeypatch, text):
 def test_shipped_table_is_single_person_for_every_change_type():
     shipped = json.loads(lifecycle.Path(lifecycle.__file__).with_name("risk_table.json").read_text())
     shipped.pop("_help")
-    assert set(shipped.values()) == {"R0"} and len(shipped) == 15
+    assert set(shipped.values()) == {"R0"} and len(shipped) == 9
 
 
 def test_a_missing_key_still_fails_closed(tmp_path, monkeypatch):

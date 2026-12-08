@@ -1,18 +1,12 @@
 {
-  "_help": "Who must approve a change before it goes live. R0: the designer alone, with a fresh password step-up, after the automated test run and validation gates pass. R1: also one approval by a second admin who wrote none of it. Every shipped value is R0 (owner ruling 2026-11-29: no people-approval matrix). Edit a value to R1 to tighten a change type later; a missing key counts as R1.",
+  "_help": "The risk label of a change type, shown on the diff: R1 marks a change as raising risk. It is a label only: one person who holds the permission releases any change with a fresh password step-up after the test run and validation gates pass (owner ruling 2026-12-08: no second approver). A missing key counts as R1.",
   "agent.new": "R0",
   "agent.edit": "R0",
-  "agent.after_disable": "R0",
   "flow.new": "R0",
   "flow.edit": "R0",
-  "flow.after_disable": "R0",
   "tool.edit": "R0",
-  "tool.after_disable": "R0",
   "guardrail.edit": "R0",
-  "guardrail.after_disable": "R0",
   "policy.edit": "R0",
-  "policy.after_disable": "R0",
   "binding.bind": "R0",
-  "binding.rebind": "R0",
-  "rollback": "R0"
+  "binding.rebind": "R0"
 }

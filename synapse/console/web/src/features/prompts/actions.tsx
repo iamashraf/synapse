@@ -21,7 +21,6 @@ export function Problem({ error }: { readonly error: unknown }) {
     return <Banner tone="danger" title={m.stale} action={<Button size="sm" onClick={() => { void refresh(); }}>{m.reload}</Button>}>{ref}</Banner>;
   }
   const title = code === 'gate_refused' ? m.gate
-    : code === 'approval_missing' ? m.approval
     : code === 'rollback_refused' ? m.rollbackRefused
     : code === 'registry_read_only' ? m.readOnly
     : code === 'step_up_required' ? m.stepUp
@@ -31,16 +30,16 @@ export function Problem({ error }: { readonly error: unknown }) {
   return <Banner tone="danger" title={title}>{why} {ref}</Banner>;
 }
 
-export type ReleaseKind = 'promote' | 'request' | 'approve' | 'rollback';
+export type ReleaseKind = 'promote' | 'rollback';
 
 /**
  * The confirm step of a release: a short reason (and, for a rollback, what happens to the active version), then one
  * guarded request. Step-up may ask for the password and send the same request once more, so the body is fixed before
  * the guard runs: the grant binds its bytes. Keep it mounted with `open` false after closing, so focus goes back.
  */
-export function ReleaseDialog({ kind, detail, version, open, onClose, onAwaiting }: {
+export function ReleaseDialog({ kind, detail, version, open, onClose }: {
   readonly kind: ReleaseKind; readonly detail: Detail; readonly version: Version; readonly open: boolean;
-  readonly onClose: () => void; readonly onAwaiting: () => void;
+  readonly onClose: () => void;
 }) {
   const guard = useGuard();
   const refresh = useRefresh();
@@ -52,11 +51,8 @@ export function ReleaseDialog({ kind, detail, version, open, onClose, onAwaiting
   const p = messages.promote;
   const rb = messages.rollback;
   const to = detail.rollback.to === null ? '' : formatVersion(detail.rollback.to);
-  const requester = version.approval?.requestedBy.join(', ') ?? '';
   const text = kind === 'rollback'
     ? { title: rb.title(label), body: rb.body(label, to), confirm: rb.label }
-    : kind === 'request' ? { title: p.titleRequest(label), body: p.bodyRequest(label), confirm: p.request }
-    : kind === 'approve' ? { title: p.titleApprove(label), body: p.bodyApprove(label, requester), confirm: p.approve }
     : { title: p.title(label), body: p.body(label, detail.active === null ? null : formatVersion(detail.active)), confirm: p.label };
   const go = useMutation({
     mutationFn: () => {
@@ -69,8 +65,7 @@ export function ReleaseDialog({ kind, detail, version, open, onClose, onAwaiting
     },
     onSuccess: async (answer) => {
       await refresh();
-      if (answer.status === 'awaiting_approval') onAwaiting();
-      else push({ tone: 'success', title: kind === 'rollback' ? rb.done(formatVersion(answer.toVersion ?? to)) : p.released(label) });
+      push({ tone: 'success', title: kind === 'rollback' ? rb.done(formatVersion(answer.toVersion ?? to)) : p.released(label) });
       onClose();
     },
     onError: () => { void refresh(); },

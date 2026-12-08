@@ -16,8 +16,7 @@ OPS = ["studio.submit", "studio.gate", "studio.promote_test", "studio.activate"]
 @pytest.fixture
 def studio(tmp_path):
     store = Store(tmp_path / "studio.db")
-    s = Studio(store, StudioAudit(Chain()), make_validators(store), lambda: frozenset(), lambda: bundle.store_activeset(store),
-               owner_os_user=None)
+    s = Studio(store, StudioAudit(Chain()), make_validators(store), lambda: bundle.store_activeset(store))
     yield s
     store.close()
 

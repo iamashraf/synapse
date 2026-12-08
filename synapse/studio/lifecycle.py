@@ -62,7 +62,7 @@ def _guardrail_loosened(p: dict, b: dict) -> bool:
 
 def _table() -> dict[str, str]:
     """The risk class per change type (risk_table.json), read on each call so an edit applies without a restart. Anything
-    unreadable or not R0/R1 counts as R1: a broken table never loosens the rule."""
+    unreadable or not R0/R1 counts as R1. The class only labels a change on the diff ("Raises risk"); nobody else must approve it."""
     try:
         t = json.loads(RISK_TABLE_PATH.read_text())
     except (OSError, ValueError):

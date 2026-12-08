@@ -40,7 +40,7 @@ export function useAutoSave(sid: string) {
 export const useDraft = (kind: string, name: string) =>
   useQuery({ ...apiQuery(endpoints.assistantDraft, { params: { kind, name } }), retry: retryUnlessClient });
 
-/** Submit makes a candidate version only: approval and activation stay with the approver. */
+/** Submit makes a candidate version only: the gate, test and going live stay with the person who publishes it. */
 export function useSubmitDraft(kind: string, name: string) {
   const client = useQueryClient();
   return useMutation({

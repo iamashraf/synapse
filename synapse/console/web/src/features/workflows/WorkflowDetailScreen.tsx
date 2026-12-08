@@ -174,15 +174,7 @@ function RowActions({ detail, version: v, seen, onAction }: { readonly detail: D
   }
   if (can('studio.promote')) {
     const headers = { ...ifMatch(v.sha256), ...key() };
-    const approval = v.approval;
-    const needsApproval = approval?.needed === true && !approval.ok;
-    if (approval?.needed === true) {
-      add(a.approve, !candidate ? b.notCandidate : gateWhy ?? (approval.ok ? b.approved : approval.mine ? b.yours : undefined), {
-        title: c.approve(label), consequence: c.approveBody(label), confirmLabel: a.approve,
-        run: async () => { await request(studioEndpoints.approve, { params, headers: ifMatch(v.sha256) }); return done.approve(label); },
-      });
-    }
-    const goLiveWhy = !candidate ? b.notCandidate : !inTest ? b.testFirst : gateWhy ?? (kind === 'agent' && !seen.has(v.version) ? b.impactFirst : needsApproval ? b.approvalFirst : undefined);
+    const goLiveWhy = !candidate ? b.notCandidate : !inTest ? b.testFirst : gateWhy ?? (kind === 'agent' && !seen.has(v.version) ? b.impactFirst : undefined);
     if (kind === 'agent') {
       add(a.split, goLiveWhy, {
         title: c.split(label), consequence: c.splitBody(label, liveNow), confirmLabel: a.split, withShare: true,

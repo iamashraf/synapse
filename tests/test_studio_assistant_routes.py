@@ -53,8 +53,8 @@ class Env:
         self.assistant_roles = {"alice": "admin", "bob": "admin"}
         self.store = Store(tmp_path / "s.db", clock=self.clock)
         self.assistant = AssistantStore(self.store, clock=self.clock)
-        self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS}, lambda: frozenset(),
-                             builtin_activeset, owner_os_user="user", clock=lambda: NOW)
+        self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS},
+                             builtin_activeset, clock=lambda: NOW)
         self.staging = Staging(self.studio, self.assistant, self.chain, roles=lambda u: "admin")
         self.svc = svc = A.AssistantServices(self.assistant, self.staging, LocalPort(self.studio, self.assistant, self.chain, self.staging, roles=self.assistant_roles.get),
                                   self.turns, self.assistant_roles.get)

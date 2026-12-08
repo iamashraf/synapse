@@ -85,8 +85,8 @@ class Env:
     def __init__(self, tmp_path, user="alice"):
         self.store, self.chain, self.clock = Store(tmp_path / "s.db"), Chain(), Clock()
         self.assistant = AssistantStore(self.store)
-        self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS}, lambda: frozenset(),
-                             seeded_activeset, owner_os_user="user", clock=lambda: 10_000.0)
+        self.studio = Studio(self.store, StudioAudit(self.chain), {k: (lambda b, a: []) for k in KINDS},
+                             seeded_activeset, clock=lambda: 10_000.0)
         self.roles = {"alice": "admin"}
         self.staging = Staging(self.studio, self.assistant, self.chain, roles=self.roles.get)
         self.spy = Spy()
@@ -185,8 +185,7 @@ def ask_q(text="Which agent should it hand over to?", tokens=100):
 def _real_validators(env):
     from synapse.studio.service import make_validators
     from test_studio_activeset import full
-    env.studio = Studio(env.store, StudioAudit(env.chain), make_validators(env.store), lambda: frozenset(), full,
-                        owner_os_user="user", clock=lambda: 10_000.0)
+    env.studio = Studio(env.store, StudioAudit(env.chain), make_validators(env.store), full, clock=lambda: 10_000.0)
     env.staging = Staging(env.studio, env.assistant, env.chain, roles=env.roles.get)
     env.port = LocalPort(env.studio, env.assistant, env.chain, env.staging, roles=env.roles.get)
 

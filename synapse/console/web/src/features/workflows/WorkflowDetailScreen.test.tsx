@@ -333,12 +333,6 @@ describe('workflow detail: one flow designer, no second person', () => {
     expect(posts('/versions/v002/promote/canary').at(-1)?.body).toEqual({ share: 0 });
   });
 
-  it('shows no Approve step for a low-risk change', async () => {
-    const user = userEvent.setup();
-    await open();
-    expect(items(await menu(user, 'v2'))).not.toContain('Approve');
-  });
-
   it('asks for the password again for the next step: a grant pays for one request', async () => {
     const user = userEvent.setup();
     await open();
@@ -366,8 +360,6 @@ describe('the problem banner', () => {
     ['lock_stale', /no longer current/],
     ['revalidate', /no longer valid/],
     ['state', /not in the right state/],
-    ['second_approver', /needs an approval from someone who did not write it/],
-    ['self_approval', /you cannot approve it/],
     ['something_new', /does not know yet/],
   ] as const)('says %s in plain words', (refusal, text) => {
     show(conflict(refusal));

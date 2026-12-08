@@ -27,7 +27,6 @@ def live(no_tls_env, monkeypatch, pki, tmp_path):  # noqa: F811
     port = free_port()
     monkeypatch.setenv("STUDIO_PORT", str(port))
     monkeypatch.setenv("STUDIO_DB", str(tmp_path / "s.db"))
-    monkeypatch.setenv("STUDIO_OWNER_OS_USER", "user")
     app = build_service(chain=Chain(), port=port)
     ls = studio_main.build_listeners()
     with LiveServer(app, ls, tls_policy()):
@@ -54,17 +53,3 @@ def test_a_non_gateway_certificate_gets_no_staff_route(live):
     pki, port = live
     r = get(pki, port, "console-client", "/internal/studio/v1/assistant/status")
     assert r.status_code == 403, r.status_code
-
-
-def test_only_the_owner_cli_certificate_reaches_cosign(live):
-    pki, port = live
-    body = {"kind": "agent", "name": "a_one", "version": "v001", "sha": "d" * 64}
-
-    def post(client):
-        with httpx.Client(verify=raw_ctx(pki, client), timeout=10) as c:
-            return c.post(f"https://127.0.0.1:{port}/internal/studio/v1/cosign", json=body,
-                          extensions={"sni_hostname": "studio"})
-    r = post("owner-cli-client")
-    assert r.status_code == 404 and r.json()["error"]["code"] == "not_found", r.text
-    for client in ("studio-assistant-client", "console-client", "staff-gateway-client"):
-        assert post(client).status_code == 403, client

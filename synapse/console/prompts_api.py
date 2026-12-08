@@ -4,8 +4,8 @@ person-gated release: promote a candidate, roll back to the previous live versio
 Reads: supervisor and admin (prompts.read). Feedback: supervisor and admin (prompts.feedback). Release: supervisor and admin (prompts.release).
 A release spends a fresh password grant for that exact request (stepup.py; If-Match is the version file's sha256, so the
 grant binds the bytes). The gate is never a client claim: promote re-runs the registry's own check on the stored gate report
-(states.promote_problem, then change_state re-checks from disk). A version whose class is R1 in prompt_risk.json also needs a second admin who did not request it (studio/approval.py, mode second_person).
-Rollback re-activates the previous live version with a fresh password and no second person.
+(states.promote_problem, then change_state re-checks from disk). One person releases: no second approver (owner ruling 2026-12-08).
+Rollback re-activates the previous live version with a fresh password.
 
 Delivery is not changed here: agents load prompts/ from the app image, so a release is "pending rollout" until the image is
 rebuilt and the agents restarted. The running version comes from call-state's copy of the same image (/staff/prompts/usage).
@@ -23,12 +23,10 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from synapse.prompts.registry import VersionEntry, check_names, gated_models, load_registry, promoted_how, raw_sha256, read_raw
 from synapse.prompts.states import change_state, promote_problem, rollback, status
-from synapse.studio.approval import ApprovalRow, required_signers, satisfied
 
 from . import stepup
 from .auth import Subject, audit, audit_off, require
@@ -71,38 +69,6 @@ def one_line(text: str, cap: int) -> str:
     return mask_capped(" ".join(text.split()))[:cap]
 
 
-RISK_TABLE_PATH = Path(__file__).with_name("prompt_risk.json")
-
-
-def risk_of_class(cls: str) -> str:
-    """R0 or R1 for a class in prompt_risk.json, read on each call so an edit applies without a restart. A missing key,
-    a bad value or an unreadable file counts as R1: a broken table never loosens the rule."""
-    try:
-        v = json.loads(RISK_TABLE_PATH.read_text()).get(cls)
-    except (OSError, ValueError, AttributeError):
-        return "R1"
-    return v if v in ("R0", "R1") else "R1"
-
-
-def first_release(entry) -> bool:
-    """A brand-new agent: no version of it has ever been live."""
-    return not any(x.state in ("active", "retired") for x in entry.versions.values())
-
-
-def safety_critical(agent: str, v: VersionEntry, first: bool = False) -> bool:
-    """Needs a second admin when any class that applies to this version is R1 in the table. Classes: a recorded frozen-block
-    change; an observer prompt (signal-only: a workflow designer reviews its feedback); a caller-facing guard or citation
-    prompt (the optimizer's denylist minus the observers); the first release of a brand-new agent."""
-    from synapse.control.observers import OBSERVERS
-    from synapse.evals.gepa import denied
-    classes = ["frozen_change"] if v.frozen_change else []
-    if agent in OBSERVERS:
-        classes.append("observer")
-    elif denied(agent):
-        classes.append("guard_or_citation")
-    if first:
-        classes.append("new_agent")
-    return any(risk_of_class(c) == "R1" for c in classes)
 
 
 def gate_sha(gate: dict | None) -> str | None:
@@ -167,8 +133,7 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
             run = running_of(u, agent)
             out.append({"agent": agent, "active": active, "running": run,
                         "pending_rollout": None if run is None or active is None else run != active,
-                        "candidates": sum(v.state == "candidate" for v in e.versions.values()),
-                        "safety_critical": any(safety_critical(agent, v, first_release(e)) for v in e.versions.values())})
+                        "candidates": sum(v.state == "candidate" for v in e.versions.values())})
         return {"agents": out, "evidence": status, "writable": writable(root)}
 
     def feedback_rows(agent: str) -> list[dict]:
@@ -185,11 +150,6 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
         return [{"id": i, "action": a, "from_version": f, "to_version": t, "actor": who, "role": role, "reason": why,
                  "gate_sha": g, "approvals": json.loads(ap), "at": at} for i, a, f, t, who, role, why, g, ap, at in rows]
 
-    def approval_rows(agent: str, version: str) -> list[tuple]:
-        with tx(db) as c:
-            return c.execute("SELECT id, kind, version_sha, gate_sha, approver, at, stepup_at FROM prompt_approvals "
-                             "WHERE agent=? AND version=? ORDER BY id", (agent, version)).fetchall()
-
     def scorecards(call_ids: list[str]) -> dict:
         tally, scored = {"yes": 0, "partly": 0, "no": 0}, 0
         ids = [c for c in call_ids if isinstance(c, str) and CALL_ID.fullmatch(c)][:200]
@@ -202,14 +162,6 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
                     if item.get("score") in tally:
                         tally[item["score"]] += 1
         return {"scored_calls": scored, "items": tally}
-
-    def approval_view(agent: str, version: str, v: VersionEntry, who: Subject, first: bool) -> dict | None:
-        if v.state != "candidate" or not safety_critical(agent, v, first):
-            return None
-        sha, g = raw_sha256(agent, version, root), gate_sha(v.gate)
-        rows = [x for x in approval_rows(agent, version) if (x[2], x[3]) == (sha, g)]
-        return {"needed": True, "requested_by": sorted({x[4] for x in rows if x[1] == "request"}),
-                "mine": _staff(who.user) in {x[4] for x in rows if x[1] == "request"}}
 
     def detail_sync(agent: str, u: dict, who: Subject) -> dict:
         reg = registry(agent)
@@ -230,12 +182,10 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
                 "run": v.run, "optimizer": v.optimizer, "optimizer_version": v.optimizer_version, "dataset_sha256": v.dataset_sha256,
                 "cost_usd": v.cost_usd, "token_count": v.token_count, "token_model": v.token_model, "scores": v.scores,
                 "models_passed": sorted(gated_models(v)), "frozen_change": bool(v.frozen_change),
-                "safety_critical": safety_critical(agent, v, first_release(e)),
                 "gate": None if not v.gate else {x: v.gate.get(x) for x in ("decision", "checks", "held_out", "red_team", "tokens_ok", "model",
                                                                             "parent_checks", "cases", "parent_cases")},
                 "sha256": raw_sha256(agent, k, root),
                 "promote": None if v.state != "candidate" else {"ok": problem is None, "reason": problem},
-                "approval": approval_view(agent, k, v, who, first_release(e)),
                 "evidence": None if ev is None else {
                     **{x: ev.get(x) for x in ("calls", "refused", "handoffs", "guard_flags", "to_person", "ended")},
                     "examples": [x for x in ev.get("examples") or [] if isinstance(x, dict) and CALL_ID.fullmatch(str(x.get("call_id")))],
@@ -368,46 +318,24 @@ def build_router(root: Path, calls: CallsConfig, db: Path, clock) -> APIRouter:
                 raise ApiError(409, "gate_refused", "The recorded gate does not allow this release.", {"problem": problem})
             entry = registry(agent).agents[agent]
             ver, prev = entry.versions[v], next((k for k, x in entry.versions.items() if x.state == "active"), None)
-            gsha, approvals = gate_sha(ver.gate), []
-            if safety_critical(agent, ver, first_release(entry)):
-                rows = [x for x in approval_rows(agent, v) if (x[2], x[3]) == (sha, gsha)]
-                requests = [x for x in rows if x[1] == "request"]
-                if not requests or me in {x[4] for x in requests}:
-                    if not requests:
-                        with tx(db) as c:
-                            c.execute("INSERT INTO prompt_approvals(agent, version, kind, version_sha, gate_sha, approver, at, stepup_at) "
-                                      "VALUES(?,?,'request',?,?,?,?,?)", (agent, v, sha, gsha, me, now, now))
-                    outcome(request, who, "prompts.promote", res, "pending", "202")
-                    return {"status": "awaiting_approval", "needs": "second_admin", "requested_by": me}
-                with tx(db) as c:
-                    aid = c.execute("INSERT INTO prompt_approvals(agent, version, kind, version_sha, gate_sha, approver, at, stepup_at) "
-                                    "VALUES(?,?,'approve',?,?,?,?,?)", (agent, v, sha, gsha, me, now, now)).lastrowid
-                approves = [ApprovalRow(x[4], "browser", "approve", x[5], x[6], x[2], x[3]) for x in rows if x[1] == "approve"]
-                approves.append(ApprovalRow(me, "browser", "approve", now, now, sha, gsha))
-                req = satisfied(required_signers("R1", requests[0][4], frozenset(), "second_person"), approves,
-                                author=requests[0][4], owner_os_user=None, version_sha=sha, gate_sha=gsha, now=now,
-                                authors=frozenset(x[4] for x in requests))
-                if not req.ok:
-                    raise ApiError(409, "approval_missing", "The second-person rule is not met.", {"missing": list(req.missing)})
-                approvals = [requests[0][0], aid]
+            gsha = gate_sha(ver.gate)
             try:
-                change_state(agent, v, "active", f"console release by {me} ({who.user.role}): {reason}"
-                             + (f"; approvals {approvals}" if approvals else ""), gate=ver.gate, root=root)
+                change_state(agent, v, "active", f"console release by {me} ({who.user.role}): {reason}", gate=ver.gate, root=root)
             except ValueError as err:
                 raise ApiError(409, "gate_refused", "The registry refused the release.", {"problem": str(err)}) from None
             except OSError:
                 raise ApiError(503, "registry_read_only", "The prompt registry could not be written.") from None
-            rid = record(agent, "promote", prev, v, who, reason, gsha, approvals, now)
-        outcome(request, who, "prompts.promote", res, "success", "approved" if approvals else "ok")
+            rid = record(agent, "promote", prev, v, who, reason, gsha, [], now)
+        outcome(request, who, "prompts.promote", res, "success", "ok")
         return {"status": "released", "release_id": rid, "from_version": prev, "to_version": v, "pending_rollout": True}
 
-    @r.post("/prompts/{agent}/versions/{v}/promote", responses={202: {}, 403: {}, 409: {}, 412: {}, 428: {}, 503: {}})
+    @r.post("/prompts/{agent}/versions/{v}/promote", responses={403: {}, 409: {}, 412: {}, 428: {}, 503: {}})
     async def promote(agent: str, v: str, body: PromoteBody, request: Request, who: Subject = Depends(releaser)):
-        """Make a candidate active. 403 step_up_required carries the challenge for this exact request. A safety-critical
-        version answers 202 awaiting_approval for the first admin; a second, different admin's promote releases it."""
+        """Make a candidate active. 403 step_up_required carries the challenge for this exact request. One person releases:
+        there is no second approver (owner ruling 2026-12-08)."""
         sha, raw = await guarded(request, who, agent, v)
         out = await asyncio.to_thread(promote_sync, request, who, agent, v, sha, raw, body)
-        return JSONResponse(out, status_code=202 if out["status"] == "awaiting_approval" else 200)
+        return out
 
     def rollback_sync(request: Request, who: Subject, agent: str, v: str, sha: str, raw: bytes, body: RollbackBody) -> dict:
         res = f"prompt:{agent}/{v}"

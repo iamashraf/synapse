@@ -1,5 +1,5 @@
 """A flow the builder chat (typed or spoken: the same tools) makes reaches a caller: the model's draft.propose, the admin's
-accept, then the studio's one publish gate (publish, gate, test, second approval, live), a studio binding that puts it on a
+accept, then the studio's one publish gate (publish, gate, test, live), a studio binding that puts it on a
 number, the signed bundle, and call-state's verified copy serving that exact version on that number. The document is the
 typed schema-2 graph the graph engine compiles; call-state runs it on the graph engine with feat/tr-graphwire and Postgres.
 No model call: the test plays the model's tool calls."""
@@ -56,11 +56,10 @@ def built_by_chat(w) -> dict:
 
 
 def released(w, kind, name) -> str:
-    """The studio's publish gate on the saved draft: publish, gate, test, second approval, live."""
+    """The studio's publish gate on the saved draft: publish, gate, test, live."""
     v = w.env.publish(kind, name).json()["version"]
     for r in (w.env.gate(v, kind, name), w.env.promote(v, "test", kind, name)):
         assert r.status_code == 200, r.text
-    w.env.second_approval(v, kind, name)
     r = w.env.promote(v, "live", kind, name)
     assert r.status_code == 200, r.text
     return v

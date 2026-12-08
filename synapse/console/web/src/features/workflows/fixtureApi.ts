@@ -15,8 +15,6 @@ export type WorkflowsScenario = 'ok' | 'empty' | 'error' | 'forbidden' | 'slow' 
 interface FVersion {
   version: string; sha256: string; state: string; parent: string | null; retired_reason: string | null;
   disabled: boolean; regate: boolean; created_by: string; created_at: string;
-  /** A high-risk candidate: what the release rule still needs (synapse/studio/ops.py Studio.approval). */
-  approval?: { needed: boolean; ok: boolean; missing: string[]; mine: boolean };
 }
 interface FIssue { code: string; path: string; message: string }
 interface FObject {
@@ -267,13 +265,6 @@ const routes: readonly Route[] = [
     note(o, v.version, 'promote_canary', 'candidate', 'candidate', `share ${share}`);
     return reply(200, versionView(o, v));
   }) },
-  { method: 'POST', tail: /^\/versions\/(v\d{3})\/approve$/, needs: 'promote', stepUp: true, handle: shaChecked((o, v) => {
-    const why = gateRefusal(o, v) ?? (v.approval?.mine === true && v.approval.needed ? 'self_approval' : null);
-    if (why !== null) return refused(why);
-    if (v.approval) v.approval = { ...v.approval, ok: true, missing: [] };
-    note(o, v.version, 'approve', 'candidate', 'candidate');
-    return reply(200, versionView(o, v));
-  }) },
   { method: 'POST', tail: /^\/versions\/(v\d{3})\/reject$/, needs: 'promote', stepUp: true, handle: shaChecked((o, v, _r, body) => {
     if (!REASONS.some((x) => x === body['reason_code'])) return failure(403, 'forbidden', { reason: 'reason code not allowed' });
     v.state = 'rejected';
@@ -281,8 +272,7 @@ const routes: readonly Route[] = [
     return reply(200, versionView(o, v));
   }) },
   { method: 'POST', tail: /^\/versions\/(v\d{3})\/promote\/live$/, needs: 'promote', stepUp: true, handle: shaChecked((o, v) => {
-    const why = gateRefusal(o, v) ?? (o.test !== v.version ? 'not_in_test' : o.kind === 'agent' && !o.impactSeen.includes(v.version) ? 'shared_impact_unseen'
-      : v.approval?.ok === false ? (v.approval.missing[0] ?? 'second_approver') : null);
+    const why = gateRefusal(o, v) ?? (o.test !== v.version ? 'not_in_test' : o.kind === 'agent' && !o.impactSeen.includes(v.version) ? 'shared_impact_unseen' : null);
     if (why !== null) return refused(why);
     const current = o.versions.find((x) => x.state === 'active');
     if (current) {

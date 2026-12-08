@@ -502,8 +502,7 @@ def real_studio(tmp_path, activeset=seeded_activeset):
     clock.t = 1_764_324_000.0
     wall = lambda: datetime.fromtimestamp(clock(), timezone.utc)  # noqa: E731
     store = Store(tmp_path / "s.db", clock=wall)
-    s = Studio(store, StudioAudit(Chain()), make_validators(store), lambda: frozenset(), activeset,
-               owner_os_user="user", clock=clock)
+    s = Studio(store, StudioAudit(Chain()), make_validators(store), activeset, clock=clock)
     app = R.build_app(s, None, staff.GatewayStaff(), decider=R.studio_decider(Chain(), wall=wall), ports={8804: "internal"})
     client = httpx.AsyncClient(base_url="http://studio:8804", transport=httpx.ASGITransport(app=Peer(app)),
                                headers={"x-peer": "staff-gateway"})
@@ -566,7 +565,7 @@ def test_one_admin_takes_a_guardrail_from_draft_to_live_through_the_real_studio(
     store.close()
 
 
-def test_a_high_risk_change_needs_bob_to_approve_what_alice_wrote_through_the_real_studio(tmp_path):
+def test_alice_alone_takes_her_own_high_risk_change_live_through_the_real_studio(tmp_path):
     env, store, _, _ = real_studio(tmp_path)
     a, b = env.login("alice"), env.login("bob")
 
@@ -593,16 +592,10 @@ def test_a_high_risk_change_needs_bob_to_approve_what_alice_wrote_through_the_re
               env.send(b, "POST", f"{G}/versions/{v2}/promote/test", headers=h2)):
         assert r.status_code == 200, r.text
     live = f"{G}/versions/{v2}/promote/live"
-    assert err(stepped(env, a, "POST", live, headers=h2), 409, "conflict")["details"]["refusal"] == "second_approver"
-    mine = next(x for x in a.get(G).json()["versions"]["items"] if x["version"] == v2)["approval"]
-    assert mine == {"needed": True, "ok": False, "missing": ["second_approver"], "mine": True}
-    approve = f"{G}/versions/{v2}/approve"
-    assert err(stepped(env, a, "POST", approve, headers=h2), 409, "conflict")["details"]["refusal"] == "self_approval"
-    r = stepped(env, b, "POST", approve, headers=h2)
-    assert r.status_code == 200 and r.json()["approval"]["ok"] is True, r.text
     assert stepped(env, a, "POST", live, headers=h2).status_code == 200
-    assert store.active_version("guardrail", "g_one").version == v2
-    assert [(x.approver, x.channel) for x in store.approvals("guardrail", "g_one", v2)] == [("bob", "browser")]
+    assert store.active_version("guardrail", "g_one").version == v2 and store.approvals("guardrail", "g_one", v2) == []
+    t = [x for x in store.transitions("guardrail", "g_one") if x.version == v2 and x.op == "activate"]
+    assert [x.actor for x in t] == ["alice"]
     store.close()
 
 

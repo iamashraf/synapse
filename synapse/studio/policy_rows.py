@@ -28,7 +28,6 @@ STUDIO_RULES: tuple[Rule, ...] = (
     Rule("P53", F({"studio.gate_report"}), listeners=INTERNAL, identities=F({"studio-runner"})),
     _staff("P54", {"studio.approve"}, {A}, "stepup_fresh"),
     _staff("P54R", {"studio.reject"}, {A, D, S}, "stepup_fresh", "reason_code_valid"),  # the designer or a supervisor discards a candidate
-    Rule("P55", F({"studio.cosign"}), listeners=INTERNAL, identities=F({"owner-cli"})),
     _staff("P56", {"studio.activate"}, {A, D}, "stepup_fresh"),
     _staff("P57", {"studio.retire"}, {A}, "stepup_fresh", "reason_code_valid"),
     _staff("P57R", {"studio.rollback"}, {A, D}, "stepup_fresh"),
@@ -42,7 +41,7 @@ STUDIO_RULES: tuple[Rule, ...] = (
     Rule("P64W", F({"studio.job_work"}), listeners=INTERNAL, identities=F({"studio-assistant"})),
     _staff("P62", {"studio.audit_read"}, {A, U}),
 )
-_CHANGING = {"studio.draft", "studio.submit", "studio.gate_report", "studio.approve", "studio.reject", "studio.cosign",
+_CHANGING = {"studio.draft", "studio.submit", "studio.gate_report", "studio.approve", "studio.reject",
              "studio.activate", "studio.rollback", "studio.retire", "studio.disable", "studio.kill_switch", "studio.bind", "studio.job_work", "studio.propose"}
 STUDIO_ACTIONS: dict[str, ActionSpec] = {
     a: ActionSpec(state_changing=a in _CHANGING) for a in sorted({a for r in STUDIO_RULES for a in r.actions})}

@@ -111,7 +111,7 @@ class PromptPin(BaseModel):
     flow: FlowPin = None
     released_by: StaffId = None  # who released this version from the console (prompts.read viewers only)
     released_at: Stamp = None
-    approved_by: StaffId = None  # the second person of a two-person release; None: one person released it
+    approved_by: StaffId = None  # a second approver recorded before 2026-12-08, when releases needed one; None: one person released it
     released_how: Literal["console", "gate", "seed"] | None = None  # gate and seed moves record no person
 
 
@@ -285,7 +285,7 @@ def _graph_pin(row) -> dict | None:
 
 
 def releases(db: Path | None, pins: set[tuple[str, str]], prompts_root: Path | None = None) -> dict[tuple[str, str], dict]:
-    """(agent, version) -> who released that version from the console, when, and who approved a two-person release. Blocking.
+    """(agent, version) -> who released that version from the console, when, and who approved an older two-person release. Blocking.
     A version released outside the console (the CLI) has no row: nobody is named. A read failure names nobody."""
     out: dict[tuple[str, str], dict] = {}
     if db is None or not pins:

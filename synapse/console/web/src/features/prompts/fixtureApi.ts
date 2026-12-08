@@ -1,6 +1,6 @@
 /**
  * Fixture mode for the Prompts screens: a small prompt registry that follows synapse/console/prompts_api.py (If-Match on
- * the version sha, a one-request step-up, a second admin for a safety-critical version, release rows) and answers in its
+ * the version sha, a one-request step-up, release rows) and answers in its
  * shapes.
  */
 import type { FixtureLayer, TransportRequest } from '@/api';
@@ -14,11 +14,9 @@ interface FVersion {
   run: string; optimizer: string | null; optimizer_version: string | null; dataset_sha256: string | null; cost_usd: number | null;
   token_count: number | null; token_model: string | null; scores: Record<string, number>; models_passed: string[];
   frozen_change: boolean; gate: Record<string, unknown> | null; text: string[];
-  /** Staff ids that asked to release a safety-critical candidate. */
-  requests: string[];
   evidence: Record<string, unknown> | null;
 }
-interface FAgent { agent: string; running: string | null; safety: boolean; health: string; versions: FVersion[] }
+interface FAgent { agent: string; running: string | null; health: string; versions: FVersion[] }
 interface FRelease { id: number; agent: string; action: string; from_version: string | null; to_version: string; actor: string; role: string; reason: string; gate_sha: string | null; approvals: number[]; at: number }
 interface FFeedback { id: number; agent: string; version: string; call_id: string | null; code: string; note: string; score: number | null; improve: boolean; author: string; author_role: string; at: number }
 export interface FixtureCall { readonly method: string; readonly url: string; readonly headers: Readonly<Record<string, string>>; readonly body: unknown }
@@ -36,7 +34,7 @@ const ver = (n: number, state: string, extra: Partial<FVersion> = {}): FVersion 
   created_at: `2026-11-${String(10 + n)}T09:00:00Z`, changed_at: `2026-11-${String(10 + n)}T09:00:00Z`,
   run: `fixture-run-${String(n)}`, optimizer: 'gepa', optimizer_version: '0.4.1', dataset_sha256: shaOf(`data${String(n)}`), cost_usd: 1.25 * n,
   token_count: 1300 + n * 12, token_model: 'claude-haiku-5-5', scores: { held_out: 0.8 + n / 100 }, models_passed: ['claude-haiku-5-5'],
-  frozen_change: false, gate: pass, text: [...BASE, `Version ${String(n)} wording.`], requests: [], evidence: null, ...extra,
+  frozen_change: false, gate: pass, text: [...BASE, `Version ${String(n)} wording.`], evidence: null, ...extra,
 });
 const evidence = (calls: number, worst: string[]) => ({
   calls, refused: Math.round(calls / 10), handoffs: Math.round(calls / 5), guard_flags: 2, to_person: Math.round(calls / 6),
@@ -49,7 +47,7 @@ const CALL_B = 'b7e1d00d00000000000000000000000b';
 
 const seed = (): FAgent[] => [
   {
-    agent: 'front_door', running: 'v006', safety: false, health: 'ok',
+    agent: 'front_door', running: 'v006', health: 'ok',
     versions: [
       ver(5, 'retired'), ver(6, 'retired', { gate: oldGate, replaced: 'v005', evidence: evidence(42, [CALL_A, CALL_B]) }),
       ver(7, 'active', { replaced: 'v006', changed_at: '2026-11-28T23:40:08Z' }),
@@ -57,15 +55,15 @@ const seed = (): FAgent[] => [
     ],
   },
   {
-    agent: 'citation_guard', running: 'v001', safety: true, health: 'ok',
-    versions: [ver(1, 'active', { evidence: evidence(18, [CALL_B]) }), ver(2, 'candidate', { requests: ['kit'] })],
+    agent: 'citation_guard', running: 'v001', health: 'ok',
+    versions: [ver(1, 'active', { evidence: evidence(18, [CALL_B]) }), ver(2, 'candidate')],
   },
   {
-    agent: 'lost_card', running: 'v007', safety: false, health: 'ok',
+    agent: 'lost_card', running: 'v007', health: 'ok',
     versions: [ver(6, 'retired'), ver(7, 'active', { replaced: 'v006', evidence: evidence(25, [CALL_A]) }), ver(8, 'candidate', { gate: null, models_passed: [], optimizer: null, optimizer_version: null, dataset_sha256: null, cost_usd: null })],
   },
   {
-    agent: 'general_help', running: null, safety: false, health: 'stale: v001 file hash does not match the registry',
+    agent: 'general_help', running: null, health: 'stale: v001 file hash does not match the registry',
     versions: [ver(1, 'active', { optimizer: null, optimizer_version: null, dataset_sha256: null, cost_usd: null, scores: {} })],
   },
 ];
@@ -123,9 +121,8 @@ const versionView = (a: FAgent, v: FVersion) => ({
   changed_by: promptsFixture.releases.find((x) => x.agent === a.agent && [x.to_version, x.from_version].includes(v.version))?.actor ?? null,
   run: v.run, optimizer: v.optimizer, optimizer_version: v.optimizer_version, dataset_sha256: v.dataset_sha256, cost_usd: v.cost_usd,
   token_count: v.token_count, token_model: v.token_model, scores: v.scores, models_passed: v.models_passed, frozen_change: v.frozen_change,
-  safety_critical: a.safety || v.frozen_change, gate: v.gate, sha256: sha(a, v),
+  gate: v.gate, sha256: sha(a, v),
   promote: v.state === 'candidate' ? { ok: promoteProblem(v) === null, reason: promoteProblem(v) } : null,
-  approval: v.state === 'candidate' && a.safety ? { needed: true, requested_by: [...v.requests].sort(), mine: v.requests.includes(staff()) } : null,
   evidence: offline() ? null : v.evidence,
   feedback: promptsFixture.feedback.filter((f) => f.agent === a.agent && f.version === v.version).sort((x, y) => y.at - x.at),
 });
@@ -141,9 +138,9 @@ const detail = (a: FAgent) => {
     releases: promptsFixture.releases.filter((x) => x.agent === a.agent).sort((x, y) => y.id - x.id).map(({ agent: _agent, ...rest }) => rest),
   };
 };
-const record = (a: FAgent, action: string, from: string | null, to: string, reason: string, approvals: number[] = []) => {
+const record = (a: FAgent, action: string, from: string | null, to: string, reason: string) => {
   const id = promptsFixture.releases.length + 1;
-  promptsFixture.releases.push({ id, agent: a.agent, action, from_version: from, to_version: to, actor: staff(), role: me().role, reason, gate_sha: null, approvals, at: Math.floor(Date.now() / 1000) });
+  promptsFixture.releases.push({ id, agent: a.agent, action, from_version: from, to_version: to, actor: staff(), role: me().role, reason, gate_sha: null, approvals: [], at: Math.floor(Date.now() / 1000) });
   return id;
 };
 const reasonOk = (body: Record<string, unknown>) => typeof body['reason'] === 'string' && body['reason'].trim().length >= 3;
@@ -170,17 +167,9 @@ function release(a: FAgent, v: FVersion, r: TransportRequest, body: Record<strin
   const problem = v.state !== 'candidate' ? 'not a candidate' : promoteProblem(v);
   if (problem !== null) return failure(409, 'gate_refused', { problem });
   if (!steppedUp(r)) return failure(403, 'step_up_required', { challenge: challengeOf(r) });
-  let approvals: number[] = [];
-  if (a.safety) {
-    if (v.requests.length === 0 || v.requests.includes(staff())) {
-      if (!v.requests.includes(staff())) v.requests.push(staff());
-      return reply(202, { status: 'awaiting_approval', needs: 'second_admin', requested_by: staff() });
-    }
-    approvals = [1, 2];
-  }
   if (now) Object.assign(now, { state: 'retired', changed_at: new Date().toISOString() });
   Object.assign(v, { state: 'active', replaced: now?.version ?? null, changed_at: new Date().toISOString() });
-  const id = record(a, 'promote', now?.version ?? null, v.version, reason, approvals);
+  const id = record(a, 'promote', now?.version ?? null, v.version, reason);
   return reply(200, { status: 'released', release_id: id, from_version: now?.version ?? null, to_version: v.version, pending_rollout: true });
 }
 
@@ -213,7 +202,7 @@ async function prompts(r: TransportRequest): Promise<Response | undefined> {
     return reply(200, {
       agents: [...promptsFixture.agents].sort((x, y) => x.agent.localeCompare(y.agent)).map((a) => ({
         agent: a.agent, active: active(a)?.version ?? null, running: offline() ? null : a.running, pending_rollout: offline() ? null : pending(a),
-        candidates: a.versions.filter((v) => v.state === 'candidate').length, safety_critical: a.safety,
+        candidates: a.versions.filter((v) => v.state === 'candidate').length,
       })),
       evidence: evidenceStatus(), writable: writable(),
     });

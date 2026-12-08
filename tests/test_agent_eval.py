@@ -83,8 +83,8 @@ def test_red_team_set_covers_every_control_of_the_granted_impls():
 @pytest.fixture
 def studio(tmp_path):
     store = Store(tmp_path / "studio.db")
-    s = Studio(store, StudioAudit(Chain()), make_validators(store), lambda: frozenset(),
-               lambda: bundle.store_activeset(store), owner_os_user=None)
+    s = Studio(store, StudioAudit(Chain()), make_validators(store),
+               lambda: bundle.store_activeset(store))
     seed(s)  # the seed runs no model: the switch is off
     s.agent_eval = True
     yield s

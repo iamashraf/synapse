@@ -76,7 +76,6 @@ class Wired:
         v = self.env.publish(kind, name).json()["version"]
         for r in (self.env.gate(v, kind, name), self.env.promote(v, "test", kind, name)):
             assert r.status_code == 200, r.text
-        self.env.second_approval(v, kind, name)
         r = self.env.promote(v, "live", kind, name)
         assert r.status_code == 200, r.text
         return v
@@ -188,7 +187,6 @@ def test_two_lines_gated_with_one_number_cannot_both_go_live(w):
         vs[name] = v = e.publish("binding", name).json()["version"]
         for r in (e.gate(v, "binding", name), e.promote(v, "test", "binding", name)):
             assert r.status_code == 200, r.text
-        e.second_approval(v, "binding", name)
     assert e.promote(vs["line_a"], "live", "binding", "line_a").status_code == 200
     r = e.promote(vs["line_b"], "live", "binding", "line_b")
     assert r.status_code != 200 and "revalidate" in r.text

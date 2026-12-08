@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+from datetime import date
 
 import httpx
 from livekit.agents import RunContext, StopResponse, function_tool
@@ -87,7 +88,19 @@ def _masked(v):
         return {k: _masked(x) for k, x in v.items()}
     if isinstance(v, list):
         return [_masked(x) for x in v]
-    return mask_display(v) if isinstance(v, str) and not DATE.fullmatch(v) else v
+    if not isinstance(v, str):
+        return v
+    return _date(v) if DATE.fullmatch(v) else mask_display(v)
+
+
+def _date(v: str) -> str:
+    """An ISO date from 2011 on in the form the masker keeps ("10 December 2026"): quoted back as ISO, it is withheld.
+    Any other date (a birth year, no such day) passes as it came."""
+    try:
+        d = date.fromisoformat(v)
+    except ValueError:
+        return v
+    return f"{d.day} {d:%B %Y}" if 2011 <= d.year <= 2099 else v
 
 
 def _refused(out: dict) -> str | None:
@@ -181,8 +194,9 @@ async def _write(context: RunContext, name: str, version: str, td: ToolDef, args
     if held_by_person(result):
         raise StopResponse()
     if result.get("ok"):
-        return safe_tool_result(json.dumps(_masked(result.get("result")), ensure_ascii=False)) + \
-            " The caller confirmed this change and it is done. Tell them briefly."
+        # said by code, like every other end of a write: the model, asked to word it, called the change "already saved"
+        context.session.say(ln.CHANGE_DONE)
+        raise StopResponse()
     if result.get("outcome") == "unknown":
         await _to_person(context, ln.CHANGE_UNKNOWN)
     context.session.say(ln.CHANGE_FAILED)  # refused, confirm refused, the app said no, or never sent: nothing changed

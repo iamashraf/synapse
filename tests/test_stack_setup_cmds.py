@@ -176,7 +176,7 @@ def test_recreate_passes_the_ant_login_overlay_and_the_mtls_overlay_reaches_comp
     assert run(root, env, "recreate", "console", STACK_DEMO="1", STUDIO_USE_ANT_LOGIN="1").returncode == 0
     assert "compose.studio-ant-login.yaml" in log.read_text()
     log.unlink()
-    assert run(root, env, "recreate", "console", STACK_MTLS="1").returncode == 0
+    assert run(root, env, "recreate", "console", STACK_MTLS="1", STUDIO_USE_ANT_LOGIN="0").returncode == 0
     assert "-f " + str(root / "deploy/compose.mtls.yaml") in log.read_text()
 
 

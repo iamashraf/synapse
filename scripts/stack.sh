@@ -9,13 +9,30 @@ case "${STACK_MTLS-0}" in 0 | 1) ;; *) echo "STACK_MTLS must be unset, 0 or 1 (g
 # STACK_CONSOLE_TLS=1 (with STACK_MTLS=1 only) adds the console at https://console.localhost:8943; strict like STACK_MTLS
 case "${STACK_CONSOLE_TLS-0}" in 0 | 1) ;; *) echo "STACK_CONSOLE_TLS must be unset, 0 or 1 (got '$STACK_CONSOLE_TLS'); nothing started" >&2; exit 1 ;; esac
 if [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && [ "${STACK_MTLS:-0}" != 1 ]; then echo "STACK_CONSOLE_TLS=1 needs STACK_MTLS=1; nothing started" >&2; exit 1; fi
+# STACK_MCP and STUDIO_USE_ANT_LOGIN each add an overlay, so a recreate from a shell without them would silently drop it.
+# A value set in the shell is remembered ($OUT/choice.<name>) and used until it is set again; 0 drops it.
+OUT="$ROOT/results/stack"
+remember_choices() {
+  for k in STACK_MCP STUDIO_USE_ANT_LOGIN; do
+    f="$OUT/choice.$k"
+    eval "v=\${$k-}"
+    case "$v" in
+      "") if [ -f "$f" ]; then v="$(cat "$f")"; export "$k=$v"; echo "$k=$v (remembered in $f; set $k=0 to drop it)" >&2; fi ;;
+      0 | 1) case "${1-}" in "" | status | logs) ;; *) mkdir -p "$OUT"; echo "$v" > "$f" ;; esac ;;
+      *) echo "$k must be unset, 0 or 1 (got '$v'); nothing started" >&2; exit 1 ;;
+    esac
+  done
+  case "${1-}" in "" | status | logs | down) return 0 ;; esac
+  [ "${STACK_MCP:-0}" != 1 ] || [ "${STACK_MTLS:-0}" = 1 ] || { echo "STACK_MCP=1 needs STACK_MTLS=1 (or set STACK_MCP=0); nothing started" >&2; exit 1; }
+  [ "${STUDIO_USE_ANT_LOGIN:-0}" != 1 ] || [ "${STACK_DEMO:-0}" = 1 ] || { echo "STUDIO_USE_ANT_LOGIN=1 needs STACK_DEMO=1 (or set STUDIO_USE_ANT_LOGIN=0); nothing started" >&2; exit 1; }
+}
+remember_choices "${1-}"
 # SYNAPSE_MODEL_PROFILE=local: every model call goes to Ollama on this Mac (deploy/providers.local.toml, compose.local-models.yaml)
 case "${SYNAPSE_MODEL_PROFILE-cloud}" in cloud | local | "") ;; *) echo "SYNAPSE_MODEL_PROFILE must be unset, cloud or local; nothing started" >&2; exit 1 ;; esac
 if [ "${SYNAPSE_MODEL_PROFILE:-cloud}" = local ]; then
-  [ "${STUDIO_USE_ANT_LOGIN:-0}" = 1 ] && { echo "SYNAPSE_MODEL_PROFILE=local mounts no ant login: unset STUDIO_USE_ANT_LOGIN; nothing started" >&2; exit 1; }
+  [ "${STUDIO_USE_ANT_LOGIN:-0}" = 1 ] && { echo "SYNAPSE_MODEL_PROFILE=local mounts no ant login: set STUDIO_USE_ANT_LOGIN=0; nothing started" >&2; exit 1; }
   export SYNAPSE_MODEL_PROFILE  # the host's own provider check reads the local file too
 fi
-OUT="$ROOT/results/stack"
 ENV_FILE="$ROOT/.env"
 PIDFILE="$OUT/stt.pid"
 # The compose services are listed once, here. The call data folders "callstate memory" (mounted at /data; reset deletes

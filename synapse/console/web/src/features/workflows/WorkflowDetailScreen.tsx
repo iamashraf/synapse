@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { isApiError, request } from '@/api';
 import { StepUpProvider, roleName, rolesFor, useCan, useMe } from '@/auth';
-import { Button, EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, Tooltip, UntrustedText, formatVersion, href, shortSha, useParams, type Column, type MenuItem } from '@/ui';
-import { FlowReadOnly } from '@/features/flows/canvas';
+import { Button, EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, Table, Tooltip, UntrustedText, formatVersion, useSlots, href, shortSha, useParams, type Column, type MenuItem } from '@/ui';
 import { ActionDialog, type Action } from './ActionDialog';
 import { Badges, EnvPills, GateBadge, LiveNote } from './Badges';
 import { ChangesPanel, GatePanel, HistoryPanel, ImpactPanel, ProposalNote } from './components/Panels';
@@ -29,6 +28,7 @@ function DetailBody({ kind, name }: { readonly kind: string; readonly name: stri
   const query = useBlock(kind, name);
   const me = useMe();
   const can = useCan();
+  const slots = useSlots();
   const [picked, setPicked] = useState<string | null>(null);
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<{ readonly action: Action; readonly open: boolean; readonly n: number } | null>(null);
@@ -66,8 +66,8 @@ function DetailBody({ kind, name }: { readonly kind: string; readonly name: stri
         )}
         {kind === 'flow' && (
           <Panel title={messages.definition.title} actions={selected && <span className="sm muted mono">{formatVersion(selected.version)}</span>}>
-            {selected
-              ? <FlowReadOnly key={selected.version} flow={name} version={selected.version} source="studio" currentStep={null} path={[]} size="compact" />
+            {selected && slots.studioFlow
+              ? slots.studioFlow(name, selected.version)
               : <p className="muted">{messages.detail.noSteps}</p>}
           </Panel>
         )}

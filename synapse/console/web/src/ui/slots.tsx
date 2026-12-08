@@ -9,6 +9,8 @@ export interface Slots {
   readonly agentInsights?: (agent: string) => ReactNode;
   /** The Home "Needs attention" card. */
   readonly needsAttention?: ReactNode;
+  /** A studio flow version's steps, read only, on its Workflows page. */
+  readonly studioFlow?: (flow: string, version: string) => ReactNode;
 }
 
 const SlotsContext = createContext<Slots>({});

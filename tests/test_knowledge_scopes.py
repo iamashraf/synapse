@@ -106,7 +106,7 @@ def test_bad_scope_is_refused_at_load(tmp_path):
 
 def test_defaults_equal_todays_behaviour():
     s = RetrievalSettings()
-    assert (s.top_k, s.temperature, s.top_p, s.citation_required) == (search.TOP_K, None, None, True) and s.model_kwargs() == {}
+    assert (s.top_k, s.temperature, s.top_p) == (search.TOP_K, None, None) and s.model_kwargs() == {}
 
 
 @pytest.mark.parametrize("bad", [{"top_k": 0}, {"top_k": 7}, {"temperature": 1.5}, {"top_p": 0}, {"temperature": .2, "top_p": .9}, {"x": 1}])
@@ -138,11 +138,10 @@ def _post(c, agent):
 
 
 def test_service_applies_top_k_and_scope_per_agent(tmp_path, monkeypatch):
-    c = _client(tmp_path, monkeypatch, {"cards": RetrievalSettings(top_k=1, temperature=0.2, citation_required=False)})
+    c = _client(tmp_path, monkeypatch, {"cards": RetrievalSettings(top_k=1, temperature=0.2)})
     cards, loans = _post(c, "cards"), _post(c, "loans")
     assert len(cards["passages"]) == 1 and len(loans["passages"]) == 2
-    assert cards["settings"] == {"temperature": 0.2, "citation_required": False}
-    assert loans["settings"] == {"citation_required": True}
+    assert cards["settings"] == {"temperature": 0.2} and loans["settings"] == {}
     assert {p["passage_id"] for p in loans["passages"]} <= {"policy-shared#0", "loans-only#0"}
 
 
@@ -168,14 +167,12 @@ def run(text, **kw):
     return "".join(collect(checked_text(agen([text]), [c])))
 
 
-def test_citation_required_refuses_an_uncited_answer():
-    assert run("You can freeze a lost card in the app.", citation_required=True) == "REFUSAL"
+def test_an_uncited_answer_is_always_refused():
     assert run("You can freeze a lost card in the app.") == "REFUSAL"
 
 
-def test_citation_not_required_lets_figure_free_text_through_but_never_a_figure():
-    assert run("You can freeze a lost card in the app.", citation_required=False) == "You can freeze a lost card in the app."
-    assert run("A replacement costs £15.", citation_required=False) == "REFUSAL"
+def test_an_old_settings_file_that_turned_citations_off_still_loads():
+    assert RetrievalSettings(top_k=2, citation_required=False).model_dump() == {"top_k": 2, "temperature": None, "top_p": None}
 
 
 def _file_client(tmp_path, monkeypatch, body):

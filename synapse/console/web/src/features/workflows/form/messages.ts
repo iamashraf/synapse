@@ -5,7 +5,7 @@ export const formMessages = {
     'prompt.tool_notes': 'Notes on tools', grants: 'Tools', guardrail: 'Guardrail', policies: 'Policies', knowledge_tags: 'Knowledge tags',
     routing: 'Handoff routing', 'routing.menu': 'Menu phrase', 'routing.intents_yes': 'Phrases that belong here',
     'routing.intents_no': 'Phrases that do not belong here', 'routing.queue': 'Handoff queue', entry_tier: 'Identity level required',
-    'limits.max_turns': 'Longest conversation, in turns', 'voice.speed': 'Speaking speed', 'turn.min_delay_s': 'Pause before replying, in seconds',
+    'limits.max_turns': 'Longest conversation, in turns', 'limits.max_tool_steps': 'Tool steps per caller turn', 'voice.speed': 'Speaking speed', 'turn.min_delay_s': 'Pause before replying, in seconds',
     'turn.interruptions': 'The caller can interrupt', model_role: 'Model role', scenarios: 'Test scenarios',
     'scenarios.id': 'Scenario id', 'scenarios.turns': 'What the caller says', 'scenarios.expect': 'What should happen',
   } as Readonly<Record<string, string>>,

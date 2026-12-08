@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from livekit.agents import NOT_GIVEN, Agent, RunContext, StopResponse, function_tool, get_job_context, llm
 from livekit.agents.telemetry import tracer
+from livekit.agents.utils import is_given
 
 from synapse import tiers
 from synapse.entry_agent import FRONT_DOOR
@@ -304,18 +305,22 @@ class SynapseAgent(Agent):
     _agent_span = None  # this agent's stay on the call: on_enter to on_exit
     closes_calls: ClassVar[bool] = True  # holds end_call; an agent whose caller turns code answers first sets False
     GRANTED: ClassVar[tuple[str, ...]] = ()  # catalogue impl ids
+    min_delay_s: float | None = None  # endpointing; None: the worker's setting
+    max_tool_steps: int = 3
+    sampling: bool | None = None  # an agent with its own model: whether that one takes temperature; None: the call's
     _hooks: Mapping[str, list] = MappingProxyType({})  # hook name -> the granted abilities' callables, in grant order
 
     def __init__(self, *, chat_ctx: llm.ChatContext | None = None, by_handoff: bool = False,
                  instructions: str = "", previous: tuple[str, llm.ChatContext] | None = None,
                  rejoin: bool = False, tier: str | None = None, resumed: bool = False, step: AgentStep | None = None,
-                 humans: bool = False, edge_line: str | None = None):
+                 humans: bool = False, edge_line: str | None = None, **model_kw):
         """by_handoff: entered by a transfer, so on_enter commits it; `previous` (label, context) is where the session
         returns if that cannot be committed. rejoin: that return; call-state still holds this agent, so no join.
         tier: the caller's verification tier in call-state's record at the handoff.
         resumed: a replacement agent for a call whose agent was lost; chat_ctx holds the note built from the record.
         step: the flow step this agent serves; its tools are the step's list (plus `transfer` for a handoff edge).
         humans: add the request_human tool (a caller can ask for a person); off by default.
+        model_kw: this agent's own llm, tts or turn_handling, passed to the library.
         edge_line: the line id the flow puts on the handoff edge this agent was entered by (BACK_AT_MENU)."""
         humans = humans or (step is not None and "handoff_human" in step.on)  # a person edge needs the tool even with the flag off
         self._base_instructions = instructions + studio_teams(step)
@@ -329,7 +334,7 @@ class SynapseAgent(Agent):
             raise ValueError("two abilities give llm_node")
         fixed = [*([make_request_human_tool()] if humans else []), *([make_end_call_tool()] if self._closes else [])]
         super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label,
-                         tools=[*fixed, *(m.tool for m in made)])
+                         tools=[*fixed, *(m.tool for m in made)], **model_kw)
         # by name, whether granted or a class method: the tool list is in the model's cached prefix
         self._tools[len(fixed):] = sorted(self._tools[len(fixed):], key=lambda t: t.id)
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
@@ -348,6 +353,18 @@ class SynapseAgent(Agent):
 
     def granted(self) -> tuple[str, ...]:
         return self.GRANTED
+
+    def model(self):
+        """The model that answers for this agent: its own, else the session's."""
+        return self.llm if is_given(self.llm) else self.session.llm
+
+    def _pace_session(self, session) -> None:
+        """The session's tool cap and endpointing become this agent's. The library reads the cap from the session's options."""
+        session.options.max_tool_steps = self.max_tool_steps
+        digits = getattr(session.userdata, "digit_pace", None)
+        if digits is None or not digits.armed:  # armed: release() applies this agent's delay
+            s = pace.settings()
+            session.update_options(endpointing_opts={"min_delay": self.min_delay_s or s.endpoint_min, "max_delay": s.endpoint_max})
 
     def connector_grants(self) -> tuple[str, ...] | None:
         """The connector tools this agent may be offered; None is any the step lists."""
@@ -717,6 +734,7 @@ class SynapseAgent(Agent):
         self._agent_span = tracer.start_span(f"invoke_agent {self.label}", attributes={
             "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": self.label})
         deps: CallDeps = self.session.userdata
+        self._pace_session(self.session)
         from synapse.workers import connector_tools
         self._connectors = connector_tools.runtime(deps.call_id, deps.client)
         await self._offer_connector_tools(deps.call_id)
@@ -729,7 +747,7 @@ class SynapseAgent(Agent):
             if c is not None:
                 c.set_agent(self.label)
         if deps.client is not None and hasattr(deps.client, "set_model"):
-            deps.client.set_model(getattr(getattr(self.session, "llm", None), "model", None))
+            deps.client.set_model(getattr(self.model(), "model", None))
         if job := get_job_context(required=False):
             job.proc.userdata["synapse_agent"] = self.label
         if self._resumed:

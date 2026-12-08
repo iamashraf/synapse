@@ -1,13 +1,16 @@
 """KNOWLEDGE_SETTINGS reaches the real console entry: run_serve builds the app that answers /api/retrieval/settings."""
+from dataclasses import replace
+
 import pytest
 
 from console_fixtures import ORIGIN, PW
 from fastapi.testclient import TestClient
+from seeded import studio_catalogue
 from synapse.console import __main__ as cli
 from synapse.knowledge.settings import load_settings
 
 URL = "/api/retrieval/settings"
-BODY = {"top_k": 5, "temperature": None, "top_p": None, "citation_required": True}
+BODY = {"top_k": 5, "temperature": None, "top_p": None}
 
 
 def served_app(monkeypatch, tmp_path, settings):
@@ -18,6 +21,8 @@ def served_app(monkeypatch, tmp_path, settings):
     else:
         monkeypatch.setenv("KNOWLEDGE_SETTINGS", str(settings))
     monkeypatch.setattr(cli.serving, "serve", lambda app, *a, **k: got.append(app))
+    real = cli.retrieval_config
+    monkeypatch.setattr(cli, "retrieval_config", lambda: replace(real(), catalogue=studio_catalogue))  # no studio service here
     cli.run_serve()
     return got[0]
 

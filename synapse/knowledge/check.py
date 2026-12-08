@@ -27,8 +27,7 @@ class AnswerOutcome:
 
 class KnowledgeCheck:
     def __init__(self, visible: Mapping[int, dict], *, refusal: str, partial: str, disclosure: str,
-                 after_answer: str | None = None, citation_required: bool = True) -> None:
-        self.citation_required = citation_required   # False: a sentence with no figure may be released uncited
+                 after_answer: str | None = None) -> None:
         self.visible = visible  # read at check time, never copied or changed: tools add passages during the reply
         self.refusal, self.partial, self.disclosure, self.after_answer = refusal, partial, disclosure, after_answer
         self._held: str | None = None  # a sentence with no valid marker yet: one may follow the full stop
@@ -86,7 +85,7 @@ class KnowledgeCheck:
                 return [text + trailing]
             self._waiting.append(text + trailing)
             return []
-        if not passages and (self.citation_required or claims):   # figures are never released without a passage that holds them
+        if not passages:
             # dropped, never spoken; only a figure stops the reply. An answer with no cited sentence still ends in the refusal (finish)
             return self._fail("uncited", bool(claims))
         if not figures_supported(text, [p["text"] for p in passages]):

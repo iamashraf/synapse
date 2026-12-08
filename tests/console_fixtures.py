@@ -55,6 +55,8 @@ class Env:
         if not cfg.pop("fail_closed", False):
             cfg.setdefault("adopt", lambda flow, version: AdoptResult(True))
         self.events, self.audit = [], audit or Rows()
+        if retrieval is not None and retrieval.catalogue is None:
+            retrieval.catalogue = studio_catalogue
         cfg.setdefault("catalogue", studio_catalogue)
         self.cfg = FlowsConfig(root=self.root, prompts_root=self.prompts,
                                publish_event=lambda k, p: self.events.append((k, p)), **cfg)

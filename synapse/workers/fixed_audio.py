@@ -328,7 +328,7 @@ def choose_directory() -> None:
         os.environ[DIR_SETTING] = tempfile.mkdtemp(prefix="synapse-fixed-audio-")
 
 
-def cached_tts(voice: str = VOICE["voice"], **kw):
+def cached_tts(voice: str = VOICE["voice"], speed: float = SPEED, **kw):
     """The session's text-to-speech, in `voice`: the openai plugin's, replaying a fixed sentence's audio instead of asking the
     service again."""
     from livekit.agents import tts
@@ -359,4 +359,4 @@ def cached_tts(voice: str = VOICE["voice"], **kw):
 
     if kw.get("client") is None and kw.get("base_url"):
         kw["client"] = openai_client(kw["base_url"])
-    return CachedTTS(**{**VOICE, "voice": voice, "response_format": live_format}, sample_rate=SAMPLE_RATE, speed=SPEED, **kw)
+    return CachedTTS(**{**VOICE, "voice": voice, "response_format": live_format}, sample_rate=SAMPLE_RATE, speed=speed, **kw)

@@ -121,6 +121,10 @@ class Session:
 
     def __init__(self, deps):
         self.userdata, self.said, self.replies = deps, [], []
+        self.options = SimpleNamespace(max_tool_steps=3)
+
+    def update_options(self, **kw):
+        pass
 
     def say(self, text, **kw):
         self.said.append(text)

@@ -40,7 +40,8 @@ class Turn(Strict):
 
 
 class Limits(Strict):
-    max_turns: int = Field(ge=6, le=40)
+    max_turns: int = Field(ge=6, le=40)  # caller turns on one flow step; the step's own limit wins when smaller
+    max_tool_steps: int = Field(default=3, ge=1, le=8)  # tool rounds answering one caller turn; 3 is the library's
 
 
 class ScenarioTurn(Strict):

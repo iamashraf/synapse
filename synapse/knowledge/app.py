@@ -251,7 +251,7 @@ def response_body(result: search.SearchResult, query: str, count_tokens: Callabl
                          "effective_date": p.effective_date, "superseded_by": p.superseded_by, "tags": list(p.tags), "score": float(s),
                          "text": text, "tokens": count_tokens(text)})
     return {"status": result.status, "gate_score": result.gate_score, "passages": passages,
-            "settings": {**settings.model_kwargs(), "citation_required": settings.citation_required},
+            "settings": settings.model_kwargs(),
             "low_confidence": result.status == "ok" and result.gate_score < search.effective_threshold() + search.LOW_CONFIDENCE_MARGIN}
 
 

@@ -177,7 +177,9 @@ def _new_eid() -> str:
 class EscalationEngine:
     def __init__(self, store: EscalationStore, *, events, hooks: Hooks | None = None,
                  audit: Callable[[AuditEvent], None] | None = None, clock=time.time, lock=None,
-                 fence: Callable[[], None] | None = None):
+                 fence: Callable[[], None] | None = None,
+                 queue_of: Callable[[str, str], str | None] = lambda call_id, agent: None):
+        self.queue_of = queue_of
         """fence(): run under the lock before every move; it raises to refuse the move (a caller fenced out since its check)."""
         self.store, self.events, self.hooks = store, events, hooks or NoHooks()
         self.audit, self.clock, self.lock, self.fence = audit, clock, lock or threading.RLock(), fence
@@ -310,7 +312,7 @@ class EscalationEngine:
         if admit is not None and not admit():
             self.store.add_directive(call_id, None, "escalation_limit", now)
             return Moved(None, "refused", "cap", ev.priority, ("escalation_limit",), "active")
-        q = self.store.queue_for(agent_name)
+        q = self.store.queue_for(agent_name, self.queue_of(call_id, agent_name))
         fb = self.store.setting("skill_fallback_s")
         open_now = is_open(parse_hours(q.hours), q.tz, now)
         snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, 60 if fb is None else fb, open_now)
@@ -383,7 +385,7 @@ class EscalationEngine:
 
     def _take_from_ai(self, op, call_id, user, ai, now) -> Moved:
         agent_name, kind, attachment = ai
-        q = self.store.queue_for(agent_name)
+        q = self.store.queue_for(agent_name, self.queue_of(call_id, agent_name))
         fb = self.store.setting("skill_fallback_s")
         snap = Snapshot(q.ring_s, q.max_wait_s, q.sl_target_s, q.wrapup_s, q.skills, 60 if fb is None else fb, True)
         e = Escalation(eid=_new_eid(), call_id=call_id, kind=kind, qid=q.qid, state="live", priority="high",

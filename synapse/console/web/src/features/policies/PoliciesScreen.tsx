@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery, endpoints, request, type RetrievalBody, type RetrievalItem } from '@/api';
-import { Banner, Button, ErrorState, Field, Input, PageHeader, Panel, PanelErrorBoundary, Select, SkeletonRows, useToast } from '@/ui';
+import { Banner, Button, ErrorState, Field, Input, PageHeader, Panel, PanelErrorBoundary, SkeletonRows, useToast } from '@/ui';
 import { messages } from './messages';
 import { saveProblem, toBody, type Draft } from './problem';
 
@@ -25,6 +25,7 @@ function Scopes() {
     return (
       <>
         {query.data.items.map((item) => <ScopePanel key={item.scope} item={item} sampling={query.data.sampling} />)}
+        <p className="muted">{m.citations}</p>
         <p className="muted">{m.indexNote}</p>
       </>
     );
@@ -37,7 +38,7 @@ function ScopePanel({ item, sampling }: { readonly item: RetrievalItem; readonly
   const client = useQueryClient();
   const { push } = useToast();
   const s = item.settings;
-  const [draft, setDraft] = useState<Draft>({ topK: String(s.topK), temperature: asText(s.temperature), topP: asText(s.topP), citation: s.citationRequired });
+  const [draft, setDraft] = useState<Draft>({ topK: String(s.topK), temperature: asText(s.temperature), topP: asText(s.topP) });
   const [problem, setProblem] = useState<string | null>(null);
   const name = m.scopeLabel(item.scope);
   const save = useMutation({
@@ -71,11 +72,6 @@ function ScopePanel({ item, sampling }: { readonly item: RetrievalItem; readonly
           </Field>
         </>
       )}
-      <Field label={m.fields.citation.label} {...(item.citationLocked ? { hint: m.locked } : {})}>
-        {(c) => (
-          <Select {...c} disabled={item.citationLocked} value={draft.citation ? 'yes' : 'no'} options={[{ value: 'yes', label: m.fields.citation.required }, { value: 'no', label: m.fields.citation.optional }]} onValueChange={(v) => { set({ citation: v === 'yes' }); }} />
-        )}
-      </Field>
       <Button variant="primary" loading={save.isPending} aria-label={m.saveFor(name)} onClick={submit}>{m.save}</Button>
     </Panel>
   );

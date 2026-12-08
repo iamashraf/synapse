@@ -446,7 +446,7 @@ def flow_catalogue(call):
     and the active flows a call step may name."""
     call.authorize()
     c = call.studio.activeset().to_flow_catalogue()
-    return _reply({"tools": [{"name": t.name, "agents": sorted(t.agents), "call_actions": sorted(t.call_actions)}
+    return _reply({"tools": [{"name": t.name, "agents": sorted(t.agents), "call_actions": sorted(t.call_actions), "searches": t.searches}
                              for t in sorted(c.tools, key=lambda t: t.name)],
                    "line_ids": sorted(c.line_ids), "runnable_actions": sorted(c.runnable_actions), "agents": sorted(c.agents),
                    # the active flows' bodies: the console checks a call step's target and carried keys against them

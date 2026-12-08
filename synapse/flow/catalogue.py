@@ -15,6 +15,7 @@ class Tool:
     name: str
     agents: frozenset[str]  # the active agents that grant this tool (empty in DEFAULT)
     call_actions: frozenset[str]  # the call-state actions the tool runs
+    searches: bool = False  # it is the knowledge search: an agent granting it has retrieval settings
 
     @property
     def state_changing(self) -> bool:

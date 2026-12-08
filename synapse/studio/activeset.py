@@ -54,7 +54,7 @@ class ActiveSet:
         tools = []
         for name, (_, td) in self.tools.items():
             granting = frozenset(n for n, (_, a) in self.agents.items() if name in a.grants)
-            tools.append(Tool(name, granting, catalogue.get(td.impl).call_actions))
+            tools.append(Tool(name, granting, catalogue.get(td.impl).call_actions, searches=td.impl == "search_knowledge"))
         runnable = frozenset().union(*(catalogue.get(td.impl).call_actions for _, td in self.tools.values()
                                        if catalogue.get(td.impl).kind == "lookup")) & DEFAULT.runnable_actions
         # State-changing step actions (freeze_card): flow validate still demands a confirmed yes before the step,

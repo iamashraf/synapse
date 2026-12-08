@@ -227,7 +227,8 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
             app.include_router(build_flows_router(flows))
         tools_router = tools_api.build_router(tools or tools_api.ToolsConfig(), db, clock, calls.client)
         app.include_router(tools_router)
-        app.include_router(retrieval_api.build_router(retrieval or retrieval_api.RetrievalConfig()))
+        retrieval = retrieval or retrieval_api.RetrievalConfig()
+        app.include_router(retrieval_api.build_router(retrieval))
         if (tools or tools_api.ToolsConfig()).export:
             tools_router.publish()
             app.state.tools_publish = tools_router.publish
@@ -255,6 +256,8 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(lifecycle)
         if flows is not None and flows.catalogue is None:
             flows.catalogue = lifecycle.flow_catalogue
+        if retrieval.catalogue is None:
+            retrieval.catalogue = lifecycle.flow_catalogue
         app.include_router(transcribe_api.build_router(transcribe or transcribe_api.TranscribeConfig()))
     for r in routers:
         app.include_router(r)

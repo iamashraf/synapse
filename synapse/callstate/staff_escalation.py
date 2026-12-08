@@ -269,10 +269,10 @@ _KEYPAD_NOTE = {"id not verified": "Keypad misses: ID not verified", "account lo
 
 
 def router(ctx: Ctx, *, store, lock: threading.RLock, write_rows, decider, lk_key: str, lk_secret: str, dispatcher=None,
-           taken=None, end_call=None, fence=None) -> tuple[APIRouter, EscalationEngine]:
+           taken=None, end_call=None, fence=None, queue_of=lambda call_id, agent: None) -> tuple[APIRouter, EscalationEngine]:
     media = _Media(lk_key, lk_secret)
     eng = EscalationEngine(EscalationStore(store.conn), events=_Sink(store, ctx.wall), hooks=media, clock=lambda: ctx.wall(),
-                           lock=lock, fence=fence)
+                           lock=lock, fence=fence, queue_of=queue_of)
     auth = staff_auth(ctx)
     def revoke(room, identity):
         dispatcher.remove_participant(room, identity)  # start refuses when there is none, so this is always there

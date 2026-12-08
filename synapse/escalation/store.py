@@ -149,12 +149,14 @@ class EscalationStore:
 
     @_guard
     def queue_map(self) -> dict[str, str]:
-        mapped = {FRONT_DOOR}  # a row for another agent stays unused (P2: routing.queue)
+        mapped = {FRONT_DOOR}  # the default queue; an agent names its own in its definition (routing.queue)
         return {a: q for a, q in self.conn.execute("SELECT agent_name, qid FROM queue_map").fetchall() if a in mapped}
 
     @_guard
-    def queue_for(self, agent_name: str) -> Queue:
-        """The agent's queue; an agent the map does not name (none yet, or a studio agent) takes the Welcome agent's queue."""
+    def queue_for(self, agent_name: str, wanted: str | None = None) -> Queue:
+        """`wanted` is the definition's routing.queue; none, or one that does not exist, takes the default (Welcome) queue."""
+        if wanted and (r := self.conn.execute("SELECT * FROM queues WHERE qid = ?", (wanted,)).fetchone()):
+            return _queue(r)
         r = self.conn.execute("SELECT q.* FROM queues q JOIN queue_map m ON m.qid = q.qid WHERE m.agent_name IN (?, ?) "
                               "ORDER BY m.agent_name = ? DESC LIMIT 1", (agent_name, FRONT_DOOR, agent_name)).fetchone()
         if r is None:

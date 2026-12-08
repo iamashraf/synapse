@@ -99,7 +99,8 @@ class DigitPace:
                 a = None
             own = {k: v for k, v in (("min_delay", getattr(a, "min_endpointing_delay", NOT_GIVEN)),
                                      ("max_delay", getattr(a, "max_endpointing_delay", NOT_GIVEN))) if is_given(v)}
-            self._session.update_options(endpointing_opts={"min_delay": self._s.endpoint_min, "max_delay": self._s.endpoint_max, **own})
+            base = getattr(a, "min_delay_s", None) or self._s.endpoint_min
+            self._session.update_options(endpointing_opts={"min_delay": base, "max_delay": self._s.endpoint_max, **own})
 
     def turn(self, digits: bool) -> None:
         """A caller turn finished: digits keep or re-arm the pace; anything else ends it."""

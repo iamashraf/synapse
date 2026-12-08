@@ -1,4 +1,4 @@
-"""Per-scope retrieval settings for admins (top_k, temperature, top_p, citation_required).
+"""Per-scope retrieval settings for admins (top_k, temperature, top_p). A scope is an agent that grants search_knowledge.
 
 The settings file IS the store: the same JSON the knowledge service loads from KNOWLEDGE_SETTINGS at start, so the console
 validates with the service's own RetrievalSettings and a value the console accepts can never stop the service starting.
@@ -9,27 +9,31 @@ import json
 import os
 import tempfile
 from dataclasses import dataclass
+from collections.abc import Callable
 from pathlib import Path
 
+import anyio
 from fastapi import APIRouter, Depends, Request
-from pydantic import ConfigDict
+from pydantic import ConfigDict, model_validator
 
 from synapse.knowledge.settings import RetrievalSettings, load_settings
 from .auth import Subject, audit, require
 from .errors import ApiError
 
-SCOPES = ("general_help", "products_loans")
-CITATION_LOCKED = frozenset(SCOPES)  # every scope is a grounding agent, and those always cite
-
-
-@dataclass(frozen=True)
+@dataclass
 class RetrievalConfig:
     path: Path | None = None
     sampling: bool = False
+    catalogue: Callable | None = None  # async (request, who) -> the studio's flow catalogue; create_app wires it
 
 
 class SettingsIn(RetrievalSettings):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _citation_is_not_a_setting(cls, data):
+        return data  # the API refuses the key; only an old settings file may still hold it
 
 
 def build_router(cfg: RetrievalConfig) -> APIRouter:
@@ -43,20 +47,23 @@ def build_router(cfg: RetrievalConfig) -> APIRouter:
         except Exception:   # never overwrite a file the service itself would refuse
             raise ApiError(503, "retrieval_unavailable", "The settings file is unreadable.") from None
 
+    def scopes(request: Request, who: Subject) -> list[str]:
+        if cfg.catalogue is None:
+            raise ApiError(503, "not_configured", "The studio is not configured on this server.")
+        cat = anyio.from_thread.run(cfg.catalogue, request, who)
+        return sorted({a for t in cat.tools if t.searches for a in t.agents})
+
     @r.get("/retrieval/settings")
-    def list_settings(_: Subject = Depends(require("retrieval.read"))):
+    def list_settings(request: Request, who: Subject = Depends(require("retrieval.read"))):
         have = current()
-        return {"items": [{"scope": s, "settings": have.get(s, RetrievalSettings()).model_dump(), "citation_locked": s in CITATION_LOCKED}
-                          for s in SCOPES], "sampling": cfg.sampling}
+        return {"items": [{"scope": s, "settings": have.get(s, RetrievalSettings()).model_dump()} for s in scopes(request, who)],
+                "sampling": cfg.sampling}
 
     @r.put("/retrieval/settings/{scope}")
     def put_settings(scope: str, body: SettingsIn, request: Request, who: Subject = Depends(require("retrieval.write"))):
         ctx, res = request.app.state.ctx, f"scope:{scope}"
-        if scope not in SCOPES:
+        if scope not in scopes(request, who):
             raise ApiError(404, "not_found", "Nothing was found here.")
-        if scope in CITATION_LOCKED and not body.citation_required:
-            audit(ctx, who.user.id, "retrieval.update", res, "refused", "citation_mandatory")
-            raise ApiError(422, "citation_mandatory", "Answers for this scope must always carry a citation.")
         if not cfg.sampling and (body.temperature is not None or body.top_p is not None):
             audit(ctx, who.user.id, "retrieval.update", res, "refused", "sampling_unsupported")
             raise ApiError(422, "sampling_unsupported", "The model that answers knowledge questions does not accept temperature or "

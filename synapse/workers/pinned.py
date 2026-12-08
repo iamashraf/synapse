@@ -42,6 +42,11 @@ class Pinned:
     entry_tier: str  # call-state's, computed at pin time
     connectors: tuple[str, ...] = ()  # connector tool names it may be offered
     guard: Profile | None = None  # the pinned guardrail; None adds nothing to the base checks
+    model_role: str = "voice"
+    speed: float = 1.0
+    min_delay_s: float | None = None  # None: the worker's own endpointing delay
+    interruptions: bool = True
+    max_tool_steps: int = 3
 
 
 def build(name: str, rec: dict) -> Pinned:
@@ -72,7 +77,9 @@ def build(name: str, rec: dict) -> Pinned:
         raise Refused("hash_mismatch")
     return Pinned(name=name, text=composed.text, grants=tuple(sorted({td.impl for td in tools.values()})),
                   tags=tuple(a.knowledge_tags), menu=a.routing.menu if a.routing else a.title, entry_tier=entry,
-                  connectors=tuple(a.connectors), guard=to_profile(guard) if guard else None)
+                  connectors=tuple(a.connectors), guard=to_profile(guard) if guard else None,
+                  model_role=a.model_role, speed=a.voice.speed, min_delay_s=a.turn.min_delay_s,
+                  interruptions=a.turn.interruptions, max_tool_steps=a.limits.max_tool_steps)
 
 
 # One job per process: the registry holds only this call's pinned agents.

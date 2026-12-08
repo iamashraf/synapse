@@ -41,7 +41,7 @@ services:
       - -c
       - |
         import json
-        d = {"top_k": 3, "temperature": None, "top_p": None, "citation_required": True}
+        d = {"top_k": 3, "temperature": None, "top_p": None}
         try:
             with open("/data/retrieval/knowledge_settings.json", "x") as f:
                 json.dump({"general_help": d, "products_loans": d}, f)

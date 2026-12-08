@@ -12,7 +12,7 @@ from synapse.providers.capabilities import Capabilities, effective, probe_state,
 from synapse.prompts.registry import PROMPTS_ROOT
 from synapse.providers.config import (LOCAL_HOSTS, REPO_ROOT, ConfigError, Prices, ProviderEntry, ProvidersConfig,  # noqa: F401
                                       is_local_host)
-from synapse.providers.gating import gate_status, ungated_agents
+from synapse.providers.gating import gate_status, ungated_agents, has_prompt
 from synapse.providers.roles import ROLES, parent_role, role_def, role_names_valid
 from synapse.providers.secrets import SecretFileError, read_secret_file
 
@@ -265,6 +265,8 @@ class Providers:
         """The agent's active prompt must be gated for the model of each entry (the primary, then each fallback).
         SYNAPSE_UNGATED_AGENTS skips this for the agents it names; every start then logs a warning."""
         out = []
+        if not has_prompt(agent, self):
+            return out
         for label, name in entries:
             st = gate_status(agent, name, self)
             if st.gated:
@@ -330,6 +332,7 @@ class Providers:
             agents = [role[6:]]
         else:
             return None
+        agents = [a for a in agents if has_prompt(a, self)]
         off = ungated_agents(self.env)
         out = []
         for a in agents:

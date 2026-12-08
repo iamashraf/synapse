@@ -27,6 +27,14 @@ def ungated_agents(env) -> frozenset[str]:
     return frozenset(a.strip() for a in (env.get(UNGATED_ENV) or "").split(",") if a.strip())
 
 
+def has_prompt(agent: str, providers: "Providers") -> bool:
+    """A definition agent has no registry prompt: the studio's agent eval gates it. A broken registry still counts."""
+    try:
+        return agent in load_registry(providers.prompts_root, agent).agents
+    except ValueError:
+        return True
+
+
 def gate_status(agent: str, entry_name: str, providers: "Providers", root: Path | None = None) -> GateStatus:
     model = providers.cfg.providers[entry_name].model
     root = root or providers.prompts_root

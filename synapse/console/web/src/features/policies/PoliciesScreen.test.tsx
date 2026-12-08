@@ -6,7 +6,7 @@ import { renderApp } from '@/test/helpers';
 import { toBody } from './problem';
 
 const panel = async (name: string) => within(await screen.findByRole('region', { name }));
-const d = { topK: '3', temperature: '', topP: '', citation: true };
+const d = { topK: '3', temperature: '', topP: '' };
 
 describe('policy settings form checks', () => {
   it.each([
@@ -23,7 +23,7 @@ describe('policy settings form checks', () => {
     expect('body' in toBody({ ...d, topP: '1' }, true)).toBe(true);
   });
   it('sends neither sampler to a model that refuses them, even one an old file still holds', () => {
-    expect(toBody({ ...d, temperature: '0.3', topP: '0.9' }, false)).toEqual({ body: { top_k: 3, temperature: null, top_p: null, citation_required: true } });
+    expect(toBody({ ...d, temperature: '0.3', topP: '0.9' }, false)).toEqual({ body: { top_k: 3, temperature: null, top_p: null } });
   });
 });
 
@@ -58,13 +58,12 @@ describe('policies page', () => {
     expect((await p.findByRole('alert')).textContent).toMatch(/must be a whole number from 1 to 6/);
   });
 
-  it('locks citations on for every scope', async () => {
+  it('says citations are always required and offers no switch', async () => {
     setFixtureUser('admin');
     renderApp('/policies');
-    const p = await panel('Products and loans');
-    expect((p.getByRole<HTMLSelectElement>('combobox', { name: 'Citations' })).disabled).toBe(true);
-    expect(p.getByText(/Always required here/)).toBeTruthy();
-    expect(within(await screen.findByRole('region', { name: 'General help' })).getByRole('combobox', { name: 'Citations' }).hasAttribute('disabled')).toBe(true);
+    await panel('Products loans');
+    expect(screen.queryByRole('combobox', { name: 'Citations' })).toBeNull();
+    expect(screen.getByText(/Citations are always required/)).toBeTruthy();
   });
 
   it('is not offered to a supervisor', async () => {

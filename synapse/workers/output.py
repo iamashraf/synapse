@@ -65,6 +65,20 @@ class MaskCheck:
         return []
 
 
+class TeamNames:
+    """A team's internal id in the model's text is replaced by its display title."""
+
+    def __init__(self, titles: dict[str, str]) -> None:
+        self._titles = titles
+        self._ids = re.compile(r"\b(" + "|".join(map(re.escape, titles)) + r")\b")
+
+    def push(self, sentence: str) -> list[str]:
+        return [self._ids.sub(lambda m: self._titles[m[1]], sentence)]
+
+    def finish(self) -> list[str]:
+        return []
+
+
 class _CheckFailed(Exception):
     pass
 

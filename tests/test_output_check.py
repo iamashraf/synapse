@@ -12,7 +12,7 @@ from synapse.workers.defined_agent import DefinedAgent
 from synapse.workers import base, lines
 from synapse.workers.lines import FILTER_APOLOGY
 from session_harness import LostCard
-from synapse.workers.output import MAX_HOLD_CHARS, MaskCheck, SentenceBuffer, checked_text
+from synapse.workers.output import MAX_HOLD_CHARS, MaskCheck, SentenceBuffer, TeamNames, checked_text
 
 
 async def agen(items):
@@ -296,3 +296,12 @@ def test_tool_call_hook_runs_after_flush_and_its_text_is_released_before_the_too
 
 def test_checks_without_a_tool_call_method_are_unaffected():
     assert describe(collect(checked_text(agen(["Held ", tool_chunk("t")]), [Spy()]))) == ["text:Held ", "tool:t"]
+
+
+def test_the_caller_hears_a_team_title_never_its_id(monkeypatch):
+    from synapse.workers import pinned
+    monkeypatch.setattr(pinned, "_built", {n: ("sha", object()) for n in ("lost_card", "general_help")})
+    monkeypatch.setattr(pinned, "_titles", {"lost_card": "Cards", "general_help": "General help"})
+    check = TeamNames(pinned.team_titles())
+    assert check.push("Cards fall under our lost_card team, or general_help. ") == ["Cards fall under our Cards team, or General help. "]
+    assert check.push("You lost a card? ") == ["You lost a card? "] and check.finish() == []

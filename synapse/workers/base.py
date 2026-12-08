@@ -38,7 +38,7 @@ from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, 
                                     load_recall, recall_query, record_dropped)
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
 from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff
-from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
+from synapse.workers.output import MaskCheck, SentenceCheck, TeamNames, checked_text
 from synapse.workers.providers_wiring import provider_ok
 from synapse.workers.waiting import gate
 
@@ -418,7 +418,9 @@ class SynapseAgent(Agent):
 
     def make_checks(self) -> list[SentenceCheck]:
         """The checks on each sentence the model says, in order; new instances for every reply."""
-        return [MaskCheck()]
+        from synapse.workers import pinned
+        titles = pinned.team_titles()
+        return [MaskCheck(), *([TeamNames(titles)] if titles else ())]
 
     async def llm_node(self, chat_ctx, tools, model_settings):
         if self.verdict_gate != "state_changing":
@@ -842,6 +844,9 @@ class SynapseAgent(Agent):
     @timed_tool
     async def transfer(self, context: RunContext[CallDeps], target: str, reason: str = "") -> str | Agent:
         """Hand the caller to another team: a team name from your Tools section, or front_door for the main menu.
+
+        A team name is internal: never say it to the caller. Do not say you will transfer them before this tool answers, as it
+        can be refused. The system tells the caller when the transfer happens.
 
         Args:
             target: the team name, for example lost_card

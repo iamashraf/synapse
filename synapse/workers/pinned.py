@@ -84,6 +84,7 @@ def build(name: str, rec: dict) -> Pinned:
 
 # One job per process: the registry holds only this call's pinned agents.
 _built: dict[str, tuple[str, Pinned | Refused]] = {}
+_titles: dict[str, str] = {}
 
 
 def register(pinned: dict) -> None:
@@ -94,6 +95,7 @@ def register(pinned: dict) -> None:
             continue
         try:
             _built[name] = (sha, build(name, rec))
+            _titles[name] = rec["definition"]["title"]
         except Refused as e:
             log.warning("agent %s refused: %s", name, e.code)
             _built[name] = (sha, e)
@@ -113,6 +115,11 @@ def known(name: str) -> bool:
     """A pinned agent that verified: a transfer may name it."""
     found = _built.get(name)
     return found is not None and not isinstance(found[1], Refused)
+
+
+def team_titles() -> dict[str, str]:
+    """id -> display title of the pinned agents. Only ids with an underscore: a one-word id may be an ordinary word."""
+    return {n: t for n, t in _titles.items() if "_" in n and n in _built}
 
 
 def _verified(name: str) -> Pinned:

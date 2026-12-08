@@ -420,6 +420,21 @@ def test_resumed_transcript_without_a_checkpoint_keeps_the_marker():
     assert asyncio.run(full_transcript(M(), "B", True)) == f"{MARKER}\nB"
 
 
+@pytest.mark.parametrize("status", [403, 404])
+def test_no_checkpoint_in_memory_is_not_a_failed_read(caplog, status):
+    """D1: memory keeps checkpoints for verified callers only (403 for an unverified one) and 404 when none was written."""
+    class M:
+        call_id = "c1"
+
+        async def get_checkpoint(self):
+            req = httpx.Request("GET", "http://memory/calls/c1/checkpoint")
+            raise httpx.HTTPStatusError("no", request=req, response=httpx.Response(status, request=req))
+    with caplog.at_level("INFO", logger="synapse.workers.resume"):
+        assert asyncio.run(full_transcript(M(), "B", True)) == f"{MARKER}\nB"
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
+    assert "no checkpoint" in caplog.text
+
+
 def test_the_save_at_close_has_the_checkpoint_the_marker_and_its_own_lines(monkeypatch):
     ctx = fake_job_ctx(monkeypatch, record=RECORD, checkpoint_text="user: before the drop",
                        metadata={"call_id": "c1", "worker_token": "t", "resume": True})

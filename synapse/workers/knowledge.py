@@ -559,6 +559,11 @@ class Grounding:
             stored = self._stored(question)
             if stored is None:
                 self._reset_draft()
+            if question is None:  # no caller message at all (a resumed call): nothing to answer or check, so ask in code
+                self._started = True
+                self._record("ack", spoken=lines.ENTRY_ASK)
+                yield lines.ENTRY_ASK
+                return
             if stored is not None:
                 result = stored["result"]
             elif question and (PLACEMENT == "llm_node" or (self._by_handoff and not self._started)):

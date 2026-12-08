@@ -95,6 +95,10 @@ async def full_transcript(memory, own_lines: str, resumed: bool) -> str:
         return own_lines
     try:
         before = await memory.get_checkpoint()
+    except httpx.HTTPStatusError as e:  # memory keeps checkpoints for verified callers only (403), and 404 when none was written
+        level = logging.INFO if e.response.status_code in (403, 404) else logging.WARNING
+        log.log(level, "call %s: no checkpoint: HTTP %s", getattr(memory, "call_id", "?"), e.response.status_code)
+        before = None
     except Exception as e:
         log.warning("call %s: could not read the checkpoint: %s", getattr(memory, "call_id", "?"), type(e).__name__)
         before = None

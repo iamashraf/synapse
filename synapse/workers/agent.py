@@ -8,6 +8,7 @@ import threading
 from collections.abc import Mapping
 from contextlib import AsyncExitStack, suppress
 from functools import partial
+from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlparse
 
@@ -230,7 +231,7 @@ def build_session(vad, deps: CallDeps) -> AgentSession[CallDeps]:
 
 
 # The server's load: 1.0 while speech input or output is down, so no new call lands on a worker that cannot speak or hear.
-dependency_health = DependencyHealth(default_probes())
+dependency_health = DependencyHealth(default_probes(), cgroup=Path("/sys/fs/cgroup"))
 
 _frames: dict[str, list] = {}
 

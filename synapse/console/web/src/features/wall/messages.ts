@@ -28,7 +28,7 @@ export const messages = {
   channels: { voice: 'Call', chat: 'Chat', chatVoice: 'Chat and call', other: 'Other' },
   filterLabel: 'Filter calls by state',
   filters: { all: 'All', live: 'Live', ended: 'Ended' },
-  columns: { call: 'Call', channel: 'Type', line: 'Line', flow: 'Flow', step: 'Step', handledBy: 'Handled by', time: 'Time', inStep: 'In step', verification: 'Verification' },
+  columns: { call: 'Call', channel: 'Type', line: 'Line', flow: 'Flow', step: 'Step', handledBy: 'Handled by', time: 'Time', inStep: 'Time on step', verification: 'Verification' },
   inStepTitle: 'Time in the current step',
   endedTitle: 'How long the call ran',
   none: '-',

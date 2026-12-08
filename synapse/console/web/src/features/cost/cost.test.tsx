@@ -63,8 +63,9 @@ describe('cost overview', () => {
     const chart = await screen.findByRole('group', { name: 'Cost per day, USD' });
     const bars = within(chart).getAllByRole('img');
     expect(bars.map((b) => b.getAttribute('aria-label'))).toEqual(['Wed 11 Nov: $2.00', 'Thu 12 Nov: $6.00', 'Fri 13 Nov: $1.50']);
-    expect(bars[1]?.style.height).toBe('100%');
-    expect(bars[0]?.style.height).toBe(`${String((2 / 6) * 100)}%`);
+    const bar = (i: number) => bars[i]?.querySelector<HTMLElement>('.cost-bar');
+    expect(bar(1)?.style.height).toBe('100%');
+    expect(bar(0)?.style.height).toBe(`${String((2 / 6) * 100)}%`);
     expect(within(chart).getByText('$0.00')).toBeTruthy();
     expect(chart.textContent).toContain('$6.00');
     expect(chart.textContent).toContain('$1.50');
@@ -77,7 +78,7 @@ describe('cost overview', () => {
     const chart = await screen.findByRole('group', { name: 'Cost per day, USD' });
     const bars = within(chart).getAllByRole('img');
     expect(bars[1]?.getAttribute('aria-label')).toBe('Fri 13 Nov: unpriced');
-    expect(bars[1]?.style.height).toBe('0%');
+    expect(bars[1]?.querySelector<HTMLElement>('.cost-bar')?.style.height).toBe('0%');
     expect(chart.textContent).toContain('unpriced');
   });
 

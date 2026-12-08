@@ -53,12 +53,13 @@ describe('long-text fixtures', () => {
     expect(await navigator.clipboard.readText()).toBe('long-text-1');
   });
 
-  it('wall: the id is short, flow and agent cells truncate on one line, full text in the title', async () => {
+  it('wall: the id is short, the flow cell truncates on one line with the full text in the title, the agent shows whole', async () => {
     const table = await openWall();
     const row = table.getAllByTestId(wallTestIds.row).find((r) => r.dataset['callId'] === 'long-text-1');
     if (!row) throw new Error('no long-text-1 row');
     expect(row.querySelector('[title="long-text-1"]')?.textContent).toBe('long-tex');
-    expect(row.querySelector(`[title="${LONG_AGENT}"] .trunc`)).toBeTruthy();
+    expect(row.querySelector(`[title="${LONG_AGENT}"] .trunc`)).toBeNull();
+    expect(row.querySelector(`[title="${LONG_AGENT}"]`)?.textContent).toContain(LONG_AGENT.slice(0, 10));
     expect(row.querySelector('.wall-long.trunc[title*="@"]')).toBeTruthy();
   });
 

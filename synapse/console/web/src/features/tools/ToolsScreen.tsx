@@ -120,7 +120,7 @@ function StudioToolsPanel() {
   ];
   return (
     <Panel title={m.title} body="flat">
-      <p className="tools-note">{m.note}</p>
+      <p className="tools-note tools-pad">{m.note}</p>
       {rows.length === 0 ? <p>{m.empty}</p> : <Table label={m.tableLabel} columns={columns} rows={rows} getRowId={(o) => o.name} />}
     </Panel>
   );

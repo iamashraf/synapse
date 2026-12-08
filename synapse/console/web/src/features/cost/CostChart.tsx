@@ -33,9 +33,12 @@ export function CostChart({ days, label }: { readonly days: readonly DayCost[]; 
             const labelled = d.totalUsd === null || i === tallest || i === days.length - 1;
             return (
               <li key={d.day} className="cost-col">
-                {labelled && <span className="cost-value" aria-hidden="true">{d.totalUsd === null ? 'unpriced' : formatUsd(d.totalUsd)}</span>}
+                {/* the whole column is the target, so a short bar is still easy to point at or tap */}
                 <Tooltip text={text} side="top">
-                  <div className="cost-bar" tabIndex={0} role="img" aria-label={text} style={{ height: `${String(d.totalUsd === null ? 0 : (d.totalUsd / top) * 100)}%` }} />
+                  <div className="cost-hit" tabIndex={0} role="img" aria-label={text}>
+                    {labelled && <span className="cost-value" aria-hidden="true">{d.totalUsd === null ? 'unpriced' : formatUsd(d.totalUsd)}</span>}
+                    <div className="cost-bar" style={{ height: `${String(d.totalUsd === null ? 0 : (d.totalUsd / top) * 100)}%` }} />
+                  </div>
                 </Tooltip>
               </li>
             );

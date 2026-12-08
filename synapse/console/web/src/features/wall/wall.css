@@ -28,10 +28,9 @@
   .wall tbody tr:has(.wall-fresh) td { animation: none; background: var(--accent-bg); }
 }
 /* Cells never wrap, so every row keeps --row-h-compact: a column is as wide as its text and the table scrolls sideways.
-   The id, flow path and agent (long hex ids, long paths, free text) truncate with an ellipsis; the full text is in the title. */
+   The id and flow path (long hex ids, long paths) truncate with an ellipsis, the full text in the title; an agent name shows whole. */
 .wall .tbl th, .wall .tbl td { white-space: nowrap; }
 .wall .tbl .wall-long { display: block; max-width: 24ch; }
-.wall .tbl td .wall-agent .pill { max-width: 24ch; }
 
 /* Floor: the numbers, what needs a person, the calls, then the team. */
 .floor { display: grid; gap: var(--s-4); }

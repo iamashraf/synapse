@@ -15,7 +15,7 @@ export const messages = {
   builtIn: 'Built in',
   studio: {
     title: 'Studio tools',
-    note: 'Http, SQL, system and MCP tools built in Workflows. Open one to change or release it there.',
+    note: 'HTTP, SQL, system and MCP tools built in Workflows. Open one to change or release it there.',
     tableLabel: 'Studio tools list',
     kinds: { http: 'HTTP', sql: 'SQL', system: 'System', mcp: 'MCP' } as Record<string, string>,
     live: (version: string) => `Live ${version}`,

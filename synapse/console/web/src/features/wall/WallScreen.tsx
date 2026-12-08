@@ -82,7 +82,7 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
     {
       id: 'agent',
       header: messages.columns.handledBy,
-      cell: (call) => (call.agent === null ? dash : <span className="wall-agent" title={call.agent}><Pill tone="ai"><span className="trunc">{agentLabel(call.agent)}</span></Pill></span>),
+      cell: (call) => (call.agent === null ? dash : <span className="wall-agent" title={call.agent}><Pill tone="ai">{agentLabel(call.agent)}</Pill></span>),
     },
     {
       id: 'time',

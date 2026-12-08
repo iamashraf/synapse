@@ -91,8 +91,25 @@ def test_compose_keeps_the_apps_on_a_private_network():
 
 def test_only_the_mcp_server_joins_the_apps_network_and_it_serves_mtls():
     doc = yaml.safe_load((ROOT / "deploy/compose.mcp-apps.yaml").read_text())
-    assert {n for n, s in doc["services"].items() if "apps" in s.get("networks", [])} == {"crm", "delivery", "mcp"}
+    assert {n for n, s in doc["services"].items() if "apps" in s.get("networks", [])} == {"crm", "delivery", "mcp", "mcp-sample"}
     mcp = doc["services"]["mcp"]
     assert mcp["command"] == ["python", "-m", "synapse.mcpserver"] and "ports" not in mcp
     assert {"TLS_SERVER_DIR", "TLS_CLIENT_DIR"} <= set(mcp["environment"]) and mcp["environment"]["CALLSTATE_URL"].startswith("https://")
     assert doc["services"]["agent"]["environment"]["MCP_URL"] == "https://mcp:8822/mcp/"
+
+
+def test_the_server_reads_the_crm_file_read_only_and_names_the_sample_upstream():
+    doc = yaml.safe_load((ROOT / "deploy/compose.mcp-apps.yaml").read_text())
+    mcp, crm = doc["services"]["mcp"], doc["services"]["crm"]
+    assert "crm-data:/data" in crm["volumes"] and "crm-data:/data/crm:ro" in mcp["volumes"]  # a sql write tool fails: the file is ro
+    assert mcp["environment"]["MCP_SQL_CRM"] == "/data/crm/" + Path(crm["environment"]["CRM_DB"]).name
+    assert mcp["environment"]["MCP_UPSTREAMS"] == "sample=http://mcp-sample:8823/mcp/"
+    assert mcp["depends_on"]["mcp-sample"] == {"condition": "service_healthy"}
+
+
+def test_the_sample_upstream_is_least_privilege():
+    s = yaml.safe_load((ROOT / "deploy/compose.mcp-apps.yaml").read_text())["services"]["mcp-sample"]
+    assert s["command"] == ["python", "-m", "synapse.mcpserver.sample"] and s["networks"] == ["apps"]
+    assert s["read_only"] and s["cap_drop"] == ["ALL"] and s["security_opt"] == ["no-new-privileges"]
+    assert "ports" not in s and "volumes" not in s and "secrets" not in s
+    assert set(s["environment"]) == {"MCP_SAMPLE_HOST", "MCP_SAMPLE_PORT"}

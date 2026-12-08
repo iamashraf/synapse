@@ -1287,6 +1287,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["customer_class"] = customer_class
         if who := (PEER_AGENT.get() or {}).get("agent"):  # the certificate's identity (`agent`), never the X-Synapse-Agent claim
             row["agent"] = who
+            if via := PEER_AGENT.get().get("via"):  # the certificate that relayed it (`mcp`): a closed identity, never erased
+                row["via"] = via
             if (acting := getattr(call.get("record"), "active", None)) and isinstance(acting, str):  # the specialist active now; `agent` stays the certificate's name
                 row["acting_agent"] = acting
                 row.update(prompt_pin(acting, Path(prompts_root or PROMPTS_ROOT)) or defined_pin(call, acting))  # prompt id/version + hashes, never text

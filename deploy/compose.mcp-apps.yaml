@@ -2,6 +2,9 @@
 # does not pass this file. Layer it after compose.yaml and compose.mtls.yaml: the server is mTLS only. It is the one member
 # of `apps` besides the apps, so no agent, worker or model reaches them. Its certificate (identity `mcp`, DNS name `mcp`)
 # needs the rotated CA: see the deploy-mcp runbook.
+# Demo sources for the other tool kinds: sql tools may name `crm`, the CRM's own file on crm-data mounted read-only, so a
+# sql read answers and a sql write fails (writes go through the CRM's http routes); mcp tools may name `sample`, a fixed-data
+# upstream (synapse.mcpserver.sample: rate, branch_hours) on `apps` only, holding no secret.
 name: synapse
 
 x-app: &app
@@ -31,13 +34,17 @@ services:
       TLS_SERVER_DIR: /run/synapse/tls/server
       TLS_CLIENT_DIR: /run/synapse/tls/client
       SYNAPSE_REQUIRE_SECRET_FILES: "1"
+      MCP_SQL_CRM: /data/crm/crm.db
+      MCP_UPSTREAMS: sample=http://mcp-sample:8823/mcp/
     volumes:
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/mcp-server:/run/synapse/tls/server:ro
       - ${SYNAPSE_PKI_DIR:-../.pki}/live/mcp-client:/run/synapse/tls/client:ro
+      - crm-data:/data/crm:ro
     depends_on:
       callstate: {condition: service_healthy}
       crm: {condition: service_healthy}
       delivery: {condition: service_healthy}
+      mcp-sample: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:8822/healthz", "--server-name", "mcp"]
       interval: 5s
@@ -77,6 +84,18 @@ services:
       - delivery-data:/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8821/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mcp-sample:
+    <<: *app
+    command: ["python", "-m", "synapse.mcpserver.sample"]
+    environment:
+      MCP_SAMPLE_HOST: 0.0.0.0
+      MCP_SAMPLE_PORT: "8823"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8823/healthz', timeout=3)"]
       interval: 5s
       timeout: 5s
       retries: 5

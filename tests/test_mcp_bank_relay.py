@@ -9,6 +9,7 @@ from session_harness import lost_card_harness
 from synapse.policy import agent_identity
 from synapse.studio import catalogue
 from synapse.studio.blocks.tool import ToolDef, validate_tool
+from tests.peer import Peer
 
 
 @pytest.fixture
@@ -96,3 +97,25 @@ def test_a_new_tool_may_not_take_a_relayed_action_name(name):
     td = ToolDef.model_validate({"name": name, "impl": name, "backend": "http", "title": "x", "config": {"min_tier": "voice_verified", "max_calls": 2},
                                  "http": {"app": "crm", "method": "GET", "path": "/customers/{customer_id}/profile", "result": [{"name": "name", "type": "string"}]}})
     assert "name_is_other_impl" in [i.code for i in validate_tool(td)]
+
+
+PIN = ("action", "outcome", "agent", "acting_agent", "prompt_id", "prompt_version", "prompt_sha256", "flow_version")
+
+
+def test_a_relayed_bank_action_names_the_acting_agent_as_a_direct_run_does_and_records_the_relay(tmp_path, monkeypatch, relayed):
+    monkeypatch.delenv("MCP_URL")
+    monkeypatch.setenv("STATE_DB", str(tmp_path / "direct.db"))
+    direct = lost_card_harness(tmp_path / "direct")
+    direct._real_client._http._transport = httpx.ASGITransport(Peer(direct.app, "agent"))  # the worker's certificate, as in the stack
+    try:
+        answers(direct)
+        want = [r for r in direct.audit() if "agent" in r]
+    finally:
+        direct.close()
+    monkeypatch.setenv("MCP_URL", "http://mcp/mcp/")
+    answers(relayed)
+    got = [r for r in relayed.audit() if "agent" in r]
+    bank = [r for r in got if r["action"] in catalogue.RELAYED]
+    assert bank and all(r["agent"] == "agent" and r["acting_agent"] and r.get("prompt_version") for r in bank)
+    assert [tuple(r.get(k) for k in PIN) for r in got] == [tuple(r.get(k) for k in PIN) for r in want]
+    assert {r.get("via") for r in bank} == {"mcp"} and not any("via" in r for r in want)

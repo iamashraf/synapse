@@ -203,3 +203,41 @@ def test_an_upstream_write_with_no_usable_answer_is_unknown(env, monkeypatch):
     run = env.h.runner.run
     assert run(env.runner._other(spec, None, {"currency": "EUR"}, True)) == {"ok": False, "outcome": "unknown"}
     assert run(env.runner._other(spec, None, {"currency": "EUR"}, False)) == {"ok": False, "outcome": "failed"}
+
+
+class Sample(httpx.AsyncBaseTransport):
+    """The compose file's sample upstream, in process: a fresh app per request (its stateless manager runs once)."""
+
+    async def handle_async_request(self, request):
+        from synapse.mcpserver import sample
+        app = sample.create_app()
+        async with app.router.lifespan_context(app):
+            resp = await httpx.ASGITransport(app).handle_async_request(request)
+            content = await resp.aread()
+        return httpx.Response(resp.status_code, headers=resp.headers, content=content, request=request)
+
+
+def test_the_compose_demo_sources_answer_an_sql_and_an_mcp_tool(env):
+    import yaml
+    from pathlib import Path
+    from synapse.mcpserver.__main__ import sources
+    conf = yaml.safe_load((Path(__file__).resolve().parents[1] / "deploy/compose.mcp-apps.yaml").read_text())["services"]["mcp"]["environment"]
+    mount = "/data/crm"  # the crm-data volume in the mcp service; here, the test's seeded CRM file
+    env.runner.dbs, env.runner.upstreams = sources({**conf, "MCP_SQL_CRM": conf["MCP_SQL_CRM"].replace(mount, str(env.tmp))})
+    env.runner.upstream_transport = Sample()
+    env.rec["tools"]["fx_rate"] = {**FX, "mcp": {**FX["mcp"], "server": "sample"}}
+    assert env.run("crm_name_sql", {"version": "v001", "args": {}}) == {"ok": True, "result": {"name": "Marta Lindqvist", "segment": "premier"}}
+    assert env.run("fx_rate", {"version": "v001", "args": {"currency": "EUR"}}) == {"ok": True, "result": {"rate": "1.0850"}}
+    assert env.run("fx_rate", {"version": "v001", "args": {"currency": "XYZ"}}) == {"ok": False, "outcome": "failed"}
+
+
+def test_the_sample_upstream_serves_branch_hours():
+    import asyncio
+    from synapse.mcpserver.client import McpError, call_tool
+
+    async def ask(tool, args):
+        async with httpx.AsyncClient(transport=Sample()) as http:
+            return await call_tool("http://mcp-sample/mcp/", tool, args, http)
+    assert asyncio.run(ask("branch_hours", {"branch": "central"})) == {"branch": "central", "hours": "Mon-Fri 09:00-17:00, Sat 10:00-13:00"}
+    with pytest.raises(McpError):
+        asyncio.run(ask("transfer", {}))

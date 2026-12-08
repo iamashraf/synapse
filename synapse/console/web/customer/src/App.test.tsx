@@ -153,6 +153,14 @@ describe('dial a number', () => {
     expect(screen.getByText('+15550100123', { selector: '.n' })).toBeInTheDocument();
     expect(screen.queryByText('Main line', { selector: '.n' })).not.toBeInTheDocument();
   });
+  it("the chat tab's Call button calls the number dialed, not the line", async () => {
+    const { transport, user } = setup();
+    await screen.findAllByRole('radio');
+    await user.type(field(), '+15550100123');
+    await user.click(screen.getByRole('tab', { name: /Chat/ }));
+    await user.click(screen.getByRole('button', { name: 'Call instead' }));
+    expect(transport.start).toHaveBeenCalledExactlyOnceWith('call', 'main', '+15550100123');
+  });
   it('a chat with a malformed dialed number is refused without starting', async () => {
     const { transport, user } = setup();
     await screen.findAllByRole('radio');

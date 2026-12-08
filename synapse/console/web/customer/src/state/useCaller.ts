@@ -76,9 +76,11 @@ export function useCaller(transport: CallerTransport): { state: State; actions: 
       async startCall(toNumber) {
         const s = latest.current;
         dispatch({ type: 'call_requested' });
+        const n = toNumber ?? s.dial.trim(); // every Call button (the chat header's, a retry) calls the number dialed above
         if (isActive(s)) await switchTo('call');
-        else if (toNumber === undefined) await guard(transport.start('call', s.line), true);
-        else await startDialled('call', s.line, toNumber);
+        else if (n === '') await guard(transport.start('call', s.line), true);
+        else if (!DIALED.test(n)) dispatch({ type: 'failed', code: 'bad_request' });
+        else await startDialled('call', s.line, n);
       },
       async sendMessage(text) {
         const s = latest.current;

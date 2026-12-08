@@ -132,11 +132,20 @@ def room_options(call_id: str, channel: str = "voice") -> room_io.RoomOptions:
     """The only input is the audio of the caller whose token POST /calls made: no room text input (chat text arrives through
     the inbound-chat reader), no video, no other kind of participant, no pre-connect audio buffer. Chat calls get audio
     input and output too, but entrypoint starts them disabled. No room text output: the default streams raw, unmasked STT
-    and agent text to every subscriber in the room."""
+    and agent text to every subscriber in the room. Only a voice-only call closes when its caller leaves the room: a caller
+    with a chat goes on typing (call-state ends an abandoned chat)."""
     return room_io.RoomOptions(
         text_input=False, text_output=False,
         audio_input=room_io.AudioInputOptions(pre_connect_audio=False), video_input=False,
-        participant_identity=f"caller-{call_id}", participant_kinds=[rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD])
+        participant_identity=f"caller-{call_id}", participant_kinds=[rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD],
+        close_on_disconnect=channel == "voice")
+
+
+def stay_when_caller_leaves(session) -> None:
+    """A voice call that added a chat goes on when its caller leaves the room for the chat page."""
+    # shortcut: RoomIO has no public setter and start() hands it a copy of the options, so this sets RoomIO's own copy, which
+    # it reads on each disconnect; test_session_options checks it on the real SDK, re-check on an SDK upgrade
+    session.room_io._options.close_on_disconnect = False
 
 
 def switch_to_voice(session, deps: CallDeps, raw) -> None:
@@ -723,7 +732,14 @@ async def entrypoint(ctx: JobContext):
         for p in list(ctx.room.remote_participants.values()):
             staff_audio(p)
 
-    if channel != "voice":
+    reading = False
+
+    def read_chat() -> None:
+        nonlocal reading
+        if reading:
+            return
+        reading = True
+
         def post(who: str, text: str) -> bool:
             try:
                 transcript.put_nowait(QueuedLine(who, text[:TRANSCRIPT_CHARS], "chat"))
@@ -738,7 +754,22 @@ async def entrypoint(ctx: JobContext):
         reader = asyncio.create_task(ChatReader(client, session, post, cursor=consumed, gate=deps.chat_gate, on_ended=call_over).run())
         reader.add_done_callback(task_failed("chat reader"))
         background.add(reader)
-    watch_away(session, deps, staff)
+
+    if channel != "voice":
+        read_chat()
+    else:
+        def add_chat(*_) -> None:
+            """Continue in chat: call-state's chat leg (a client cannot write room metadata) makes the call chat+voice, once.
+            The same session, agent and verification go on; a rejoin to the room is still a new participant to call-state."""
+            if deps.channel != "voice" or channel_of(ctx.room.metadata) != "chat+voice":
+                return
+            deps.channel = "chat+voice"
+            stay_when_caller_leaves(session)
+            read_chat()
+        ctx.room.on("room_metadata_changed", add_chat)
+        add_chat()
+    watch_away(session, deps, staff,
+               in_room=lambda: any(p.identity == f"caller-{call_id}" for p in list(ctx.room.remote_participants.values())))
     release_faults(deps, session)
     relieve()
     if down:

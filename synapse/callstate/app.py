@@ -1260,6 +1260,12 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.state.chat_raw = chat_raw  # exposed for tests
     raw_lock = threading.Lock()
     chat_left: dict[str, float] = {}  # call id -> clock time its caller's last chat stream closed (chat_routes); memory only
+    chat_streams: dict[str, int] = {}  # call id -> its open caller chat streams (chat_routes); memory only
+
+    def chat_open(cid) -> bool:
+        """The caller's chat page is there: a stream open, or closed less than CHAT_GONE ago (a reload). Memory only, so after
+        a restart a page that does not reconnect counts as gone."""
+        return bool(chat_streams.get(cid)) or clock() - chat_left.get(cid, -math.inf) <= CHAT_GONE
 
     def cref(cid):
         """The opaque ref an audit row carries for a bank id; None when it has none, never the clear id. No cache: seed-callers
@@ -4108,7 +4114,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
               fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit, caller_gate=caller_gate,
-              wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock, lock=lock, chat_left=chat_left,
+              wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock, lock=lock, chat_left=chat_left, chat_streams=chat_streams,
               voice_status=voice_status if voice_enrol else None, call_actions=lambda cid: read_actions(audit_path, cid),
               call_refusals=lambda cid: read_call_refusals(audit_path, cid), call_explain=lambda cid: {**read_call_explain(audit_path, cid), "observers": observer_routes.read(store.conn, cid), "graph": graph_timeline(cid)}, refusals=lambda n: read_refusals(audit_path, n),
               prompt_usage=lambda cid=None: read_prompt_usage(audit_path, Path(prompts_root or PROMPTS_ROOT), lambda cid: (calls.get(cid) or store.get_ended(cid) or {}).get("ended_reason"), lambda c: bool(ctx.call_handlers(c)), cid),
@@ -4285,7 +4291,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         return person_on(call_id)
 
     app.state.watcher = AgentWatcher(app.state, lister, redispatch, end_call, on_error=watcher_error, clock=clock, starts=service.starts,
-                                     person=person_on, hand_over=hand_over)
+                                     person=person_on, hand_over=hand_over, chat_open=chat_open)
 
 
     sdk = os.environ.get("SDK_DIST")

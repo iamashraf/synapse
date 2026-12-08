@@ -15,11 +15,12 @@ from synapse.workers.human import fault_pending
 log = logging.getLogger(__name__)
 
 
-def watch_away(session, deps, staff=None) -> None:
+def watch_away(session, deps, staff=None, in_room=lambda: True) -> None:
+    """in_room: whether the caller is in the room now. A chat+voice caller who is not types on the chat page."""
     count, closing = 0, None
 
     def quiet() -> bool:
-        return (deps.channel == "chat" or deps.mode != "active" or bool(deps.expecting) or (staff is not None and staff.live)
+        return (deps.channel == "chat" or (deps.channel == "chat+voice" and not in_room()) or deps.mode != "active" or bool(deps.expecting) or (staff is not None and staff.live)
                 or isinstance(session.current_agent, AgentTask) or fault_pending(deps))
 
     @session.on("user_state_changed")

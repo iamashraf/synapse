@@ -385,3 +385,54 @@ def test_a_chat_whose_caller_stream_stays_gone_ends_as_caller_left(tmp_path, mon
     calls = app.state.calls
     assert (calls[gone]["state"], calls[gone]["ended_reason"]) == ("ended", "caller_left")
     assert all(calls[c]["state"] != "ended" for c in (back, never))
+
+
+def test_a_voice_call_continued_in_chat_outlives_the_caller_leaving_the_room_until_its_chat_page_is_gone(tmp_path, monkeypatch):
+    """Continue in chat: the caller adds the chat leg and leaves the room for the chat page. The watcher keeps the call while
+    the page's stream is open or closed less than CHAT_GONE ago, then ends it as caller_left. A voice-only call still ends
+    once its caller left the room."""
+    from test_callstate_messages import Clock
+    from test_watcher import FakeLister
+    from synapse.callstate import app as cs_app
+
+    class Dispatcher:
+        def dispatch(self, agent_name, room, metadata):
+            pass
+
+        def set_room_metadata(self, room, metadata):
+            pass
+    monkeypatch.setattr(chat_routes, "POLL_S", 0.01)
+    clk, lister = Clock(), FakeLister()
+    app = make_app(tmp_path, clock=clk, lister=lister, watch=False, dispatcher=Dispatcher())
+    chat, plain = new_call(app, "voice"), new_call(app, "voice")
+    cid, pid = chat["call_id"], plain["call_id"]
+    open_ = endpoint(app)
+    calls = app.state.calls
+
+    async def tick(dt):
+        clk.t += dt
+        await app.state.watcher.tick()
+
+    async def body():
+        for c in (cid, pid):
+            lister.set(c)  # caller and agent in the room
+        await tick(0)
+        r = await open_(cid, "")  # the page follows the call's transcript
+        await r.body_iterator.__anext__()
+        h = {"X-Keypad-Token": chat["keypad_token"]}
+        assert client(app).post(f"/calls/{cid}/chat-leg", headers=h).json() == {"channel": "chat+voice"}
+        for c in (cid, pid):
+            lister.set(c, caller=False)  # both callers left the room; one of them for the chat page
+        await tick(1)
+        await tick(20)
+        assert calls[pid]["state"] == "ended" and calls[cid]["state"] != "ended"
+        await tick(600)  # a chat stays as long as its page is open
+        assert calls[cid]["state"] != "ended"
+        await r.body_iterator.aclose()  # the tab closed
+        await tick(cs_app.CHAT_GONE - 1)
+        assert calls[cid]["state"] != "ended"
+        await tick(2)
+        await tick(20)
+
+    run(body())
+    assert (calls[cid]["state"], calls[cid]["ended_reason"]) == ("ended", "caller_left")

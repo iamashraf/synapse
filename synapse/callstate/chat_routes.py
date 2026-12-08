@@ -105,7 +105,7 @@ class AckBody(BaseModel):
 
 def router(ctx: Ctx) -> APIRouter:
     r = APIRouter()
-    open_streams: dict[str, int] = {}  # per call; chat_stream is async so only the event loop touches it
+    open_streams: dict[str, int] = {} if ctx.chat_streams is None else ctx.chat_streams  # per call; chat_stream is async so only the event loop touches it
 
     def with_raw(call_id, rows):
         """A row the caller typed as a secret carries `secret` (its kind) and `raw` while the memory slot lives (until ack, the

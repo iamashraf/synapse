@@ -317,6 +317,33 @@ def test_a_second_participant_is_not_linked_as_the_caller():
     asyncio.run(go())
 
 
+@pytest.mark.parametrize("chat", [False, True])
+def test_the_caller_leaving_closes_a_voice_session_but_not_once_a_chat_was_added(chat):
+    """On the real RoomIO: a voice caller leaving the room closes the session; after stay_when_caller_leaves (a chat was
+    added) it does not."""
+    async def go():
+        room = rtc.Room()
+        s = AgentSession(llm=__import__("fake_llm").FakeLLM())
+        opts = replace(room_options("x", "voice"), text_output=False, audio_output=False)
+        try:
+            await asyncio.wait_for(s.start(agent=Agent(instructions="x"), room=room, room_options=opts, **SESSION_START), 5)
+        except Exception:
+            pass
+        closed = []
+        s.on("close", closed.append)
+        caller = SimpleNamespace(identity="caller-x", sid="PA_x", kind=rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD, attributes={},
+                                 disconnect_reason=rtc.DisconnectReason.CLIENT_INITIATED)
+        s._room_io._on_participant_connected(caller)
+        if chat:
+            agent.stay_when_caller_leaves(s)
+        s._room_io._on_participant_disconnected(caller)
+        await asyncio.sleep(0.1)
+        got = bool(closed)
+        await s.aclose()
+        return got
+    assert asyncio.run(go()) is (not chat)
+
+
 
 class Spy:
     def __init__(self):

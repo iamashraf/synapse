@@ -92,9 +92,10 @@ def test_pin_holds_when_the_agent_is_promoted_again(w):
     r = start(c, line=LINE, test=True)
     w.live("agent", AGENT, agent_body(title="Card helper two"))
     w.tick()
-    # the flow still locks v001, which is no longer active: new calls are refused until the flow is published again
-    assert start(c, line=LINE, test=True).status_code == 503
-    assert w.snap.adopted()["dropped"][f"binding/{LINE}"] == "agent_unpinned"  # never silent: said with the other drops
+    # the flow still locks v001: the line keeps serving it until the flow is published again
+    held = pinned(w, start(c, line=LINE, test=True))["studio"]["agents"][AGENT]
+    assert (held["version"], held["model_eval"]) == ("v001", pinned(w, r)["studio"]["agents"][AGENT]["model_eval"])
+    assert f"binding/{LINE}" not in w.snap.adopted()["dropped"]
     first = pinned(w, r)["studio"]["agents"][AGENT]
     assert first["version"] == "v001" and first["definition"]["title"] == "Card replacement"  # the running call is untouched
     w.live_flow(studio_flow() | {"description": "relocked"})

@@ -24,5 +24,4 @@
 @media (max-width: 480px) {
   .appr-card { grid-template-columns: 1fr; grid-template-areas: "main" "clock" "actions"; }
   .appr-clock { align-items: flex-start; }
-  .appr-actions .btn { min-height: var(--target-min); }
 }

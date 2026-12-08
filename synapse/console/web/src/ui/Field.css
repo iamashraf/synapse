@@ -24,3 +24,4 @@
 .in[type="file"]::file-selector-button:hover { background: var(--bg-hover); }
 .hint { font-size: var(--fs-sm); color: var(--text-2); }
 .err { font-size: var(--fs-sm); color: var(--danger); display: flex; gap: var(--s-1); align-items: flex-start; }
+@media (max-width: 48rem) { .in { min-height: var(--target-touch); } }

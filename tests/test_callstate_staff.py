@@ -207,6 +207,13 @@ def test_a_studio_pinned_call_says_its_graph_comes_from_the_studio(tmp_path, mon
     assert c.get("/staff/calls/c1").json()["graph_ref"] == {"flow": "greet", "version": 3, "source": "studio"}
 
 
+def test_a_flows_file_that_pins_studio_agents_is_still_read_from_flows(tmp_path, monkeypatch):
+    call = mkcall("c1")
+    call["flow"]["studio"] = {"agents": {"helper": {"version": "v001"}}}
+    c, _ = ok(tmp_path, monkeypatch, [call])
+    assert c.get("/staff/calls/c1").json()["graph_ref"]["source"] == "flows"
+
+
 def test_list_limit_50(tmp_path, monkeypatch):
     c, _ = ok(tmp_path, monkeypatch, [mkcall(f"x{i}", n=i) for i in range(60)])
     assert len(c.get("/staff/calls").json()["items"]) == 50

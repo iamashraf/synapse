@@ -83,7 +83,7 @@ def test_detail_shows_step_path_graph_ref_and_no_end_reason(world):
     must(after, CALL_DETAIL, world.notes)
     assert (before["step"], after["step"]) == ("front", "lost_card")
     assert after["path"][-1]["event"] == "handoff_lost_card" and len(after["path"]) > len(before["path"])
-    assert after["graph_ref"] == {"flow": "lost_card_line", "version": "v001"}
+    assert after["graph_ref"] == {"flow": "lost_card_line", "version": "v001", "source": "flows"}
     assert after["ended_reason"] is None and isinstance(after["transcript"], list)
     assert all(set(p) == {"step", "event", "at"} for p in after["path"])
 

@@ -13,3 +13,15 @@
   transition: opacity var(--dur-1) var(--ease);
 }
 .tip-pop[data-starting-style], .tip-pop[data-ending-style] { opacity: 0; }
+/* Touch: a text trigger (an id, a hash, a title) is a 44 px target; padding and an equal negative margin cancel, so no text moves.
+   An inline span's box is about 1em tall (as for links in base.css); a block heading's is one line. */
+@media (max-width: 48rem) {
+  span[data-tip] {
+    padding: max(0rem, (var(--target-touch) - 1em) / 2) var(--s-2);
+    margin: min(0rem, (1em - var(--target-touch)) / 2) calc(-1 * var(--s-2));
+  }
+  h1[data-tip] {
+    padding: max(0rem, (var(--target-touch) - 1lh) / 2) var(--s-2);
+    margin: min(0rem, (1lh - var(--target-touch)) / 2) calc(-1 * var(--s-2));
+  }
+}

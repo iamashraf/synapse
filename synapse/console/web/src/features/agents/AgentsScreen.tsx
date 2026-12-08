@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError } from '@/api';
-import { EmptyState, ErrorState, ForbiddenState, Grid, IdText, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows } from '@/ui';
+import { EmptyState, ErrorState, ForbiddenState, Grid, IdText, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, formatVersion } from '@/ui';
 import { messages } from './messages';
 import { StudioAgents } from './StudioAgents';
 import './AgentsScreen.css';
@@ -22,7 +22,7 @@ export default function AgentsScreen() {
                 <p className="sm muted"><IdText value={a.id} label={messages.idLabel} /></p>
                 <dl className="ag-facts">
                   <dt className="sm muted">{messages.prompt}</dt>
-                  <dd className="mono">{a.promptVersion ?? messages.noPrompt}</dd>
+                  <dd className="mono">{a.promptVersion === null ? messages.noPrompt : formatVersion(a.promptVersion)}</dd>
                   <dt className="sm muted">{messages.tools}</dt>
                   <dd>
                     {a.tools.length === 0 ? <span className="muted">{messages.noTools}</span> : (

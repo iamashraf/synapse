@@ -9,6 +9,18 @@
   font-family: var(--font-sans);
 }
 .flows-canvas:focus { outline: none; }
+/* Card geometry is fixed in canvas units (constants.ts), so text must not outgrow the cards. FlowCanvas sets --canvas-u to
+   1 / the reader's text scale and multiplies the zoom by that scale: the sizes below are undone here and the zoom adds the
+   scale back to the whole canvas, which grows like a browser zoom. Values equal tokens.css (FlowCanvas.test checks). */
+.flows-canvas .react-flow__viewport {
+  --fs-xs: calc(.75rem * var(--canvas-u, 1)); --lh-xs: calc(1rem * var(--canvas-u, 1));
+  --fs-sm: calc(.8125rem * var(--canvas-u, 1)); --lh-sm: calc(1.125rem * var(--canvas-u, 1));
+  --s-1: calc(.25rem * var(--canvas-u, 1)); --s-2: calc(.5rem * var(--canvas-u, 1)); --s-3: calc(.75rem * var(--canvas-u, 1));
+  --s-5: calc(1.5rem * var(--canvas-u, 1)); --s-7: calc(3rem * var(--canvas-u, 1));
+  --r-1: calc(.25rem * var(--canvas-u, 1)); --r-2: calc(.375rem * var(--canvas-u, 1)); --r-3: calc(.625rem * var(--canvas-u, 1));
+  --icon-sm: calc(.75rem * var(--canvas-u, 1)); --icon: calc(1rem * var(--canvas-u, 1));
+  --count-h: calc(1.125rem * var(--canvas-u, 1)); --dot: calc(.5rem * var(--canvas-u, 1));
+}
 .flows-canvas .react-flow__node { padding: 0; border: 0; background: none; box-shadow: none; border-radius: 0; }
 .flows-canvas .react-flow__handle {
   width: var(--dot); height: var(--dot); min-width: 0; min-height: 0;
@@ -31,7 +43,7 @@
   cursor: pointer; text-align: left; pointer-events: all;
 }
 .flows-canvas-node:hover { background: var(--bg-hover); }
-.flows-canvas-icon { flex: none; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: var(--r-2); background: var(--bg); color: var(--fg); }
+.flows-canvas-icon { flex: none; display: grid; place-items: center; width: calc(1.75rem * var(--canvas-u, 1)); height: calc(1.75rem * var(--canvas-u, 1)); border-radius: var(--r-2); background: var(--bg); color: var(--fg); }
 .flows-canvas-text { min-width: 0; display: flex; flex-direction: column; }
 .flows-canvas-title { font-size: var(--fs-sm); line-height: var(--lh-xs); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flows-canvas-sub { font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -49,7 +61,7 @@
 .flows-canvas-node.is-path { border-color: var(--accent); }
 .flows-canvas-node.is-target { border-color: var(--accent); }
 /* Selected: accent border plus the halo. Current: a tinted fill, a thick accent ring and the "Now" tag (never colour alone). */
-.flows-canvas-node.is-selected { border-color: var(--accent); box-shadow: 0 0 0 var(--bw) var(--accent), 0 0 0 .3125rem color-mix(in srgb, var(--accent) 18%, transparent); }
+.flows-canvas-node.is-selected { border-color: var(--accent); box-shadow: 0 0 0 var(--bw) var(--accent), 0 0 0 calc(.3125rem * var(--canvas-u, 1)) color-mix(in srgb, var(--accent) 18%, transparent); }
 .flows-canvas-node:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
 .flows-canvas-node.is-current { background: var(--accent-bg); outline: var(--spine) solid var(--accent); outline-offset: var(--ring-offset); }
 .flows-canvas-now {
@@ -90,7 +102,7 @@
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
 }
 
-.flows-canvas-edge.react-flow__edge-path { stroke: var(--text-3); stroke-width: .09375rem; }
+.flows-canvas-edge.react-flow__edge-path { stroke: var(--text-3); stroke-width: calc(.09375rem * var(--canvas-u, 1)); }
 .flows-canvas-edge.is-fallback.react-flow__edge-path { stroke-dasharray: 5 4; }
 .flows-canvas-edge.is-selected.react-flow__edge-path { stroke: var(--accent); stroke-width: var(--bw-2); }
 .flows-canvas-edge.is-path.react-flow__edge-path { stroke: var(--accent); stroke-width: var(--spine); }

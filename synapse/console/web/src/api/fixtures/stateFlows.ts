@@ -33,6 +33,7 @@ export const cardStateV1: FlowGraph = {
       id: 'lost_card',
       type: 'agent',
       agent: 'lost-card-agent',
+      tools: ['block_card', 'read_card_status'],
       set: { timeout: { tries: 1 } },
       when: { timeout: [{ key: 'asked_twice', to: 'human' }, { key: 'card_kind', eq: 'credit', to: 'handover' }] },
     },

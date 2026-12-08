@@ -18,7 +18,7 @@
       },
       {
         "group": "Set up",
-        "icon": "layers",
+        "icon": "bot",
         "id": "agents",
         "label": "Specialist agents",
         "path": "/agents"
@@ -60,7 +60,7 @@
       },
       {
         "group": "Set up",
-        "icon": "list",
+        "icon": "file",
         "id": "documents",
         "label": "Documents",
         "path": "/knowledge/documents"
@@ -95,14 +95,14 @@
       },
       {
         "group": "People",
-        "icon": "list",
+        "icon": "eye-off",
         "id": "privacy",
         "label": "Privacy",
         "path": "/admin/privacy"
       },
       {
         "group": "People",
-        "icon": "users",
+        "icon": "key",
         "id": "users",
         "label": "Users",
         "path": "/users"
@@ -184,7 +184,7 @@
       },
       {
         "group": "Set up",
-        "icon": "layers",
+        "icon": "bot",
         "id": "agents",
         "label": "Specialist agents",
         "path": "/agents"
@@ -226,7 +226,7 @@
       },
       {
         "group": "Set up",
-        "icon": "list",
+        "icon": "file",
         "id": "documents",
         "label": "Documents",
         "path": "/knowledge/documents"
@@ -261,14 +261,14 @@
       },
       {
         "group": "People",
-        "icon": "list",
+        "icon": "eye-off",
         "id": "privacy",
         "label": "Privacy",
         "path": "/admin/privacy"
       },
       {
         "group": "People",
-        "icon": "users",
+        "icon": "key",
         "id": "users",
         "label": "Users",
         "path": "/users"
@@ -355,14 +355,14 @@
       },
       {
         "group": "Monitor",
-        "icon": "activity",
+        "icon": "timer",
         "id": "health",
         "label": "Health",
         "path": "/health"
       },
       {
         "group": "Monitor",
-        "icon": "overview",
+        "icon": "card",
         "id": "cost",
         "label": "LLM cost",
         "path": "/cost"
@@ -376,28 +376,28 @@
       },
       {
         "group": "Monitor",
-        "icon": "list",
+        "icon": "clock",
         "id": "queue",
         "label": "Queue and agents",
         "path": "/queue"
       },
       {
         "group": "Monitor",
-        "icon": "flag",
+        "icon": "alert",
         "id": "alerts",
         "label": "Alerts",
         "path": "/alerts"
       },
       {
         "group": "Monitor",
-        "icon": "quote",
+        "icon": "check",
         "id": "quality",
         "label": "Quality",
         "path": "/quality"
       },
       {
         "group": "Monitor",
-        "icon": "quote",
+        "icon": "message",
         "id": "answers",
         "label": "Answers",
         "path": "/knowledge/answers"
@@ -411,7 +411,7 @@
       },
       {
         "group": "Set up",
-        "icon": "layers",
+        "icon": "bot",
         "id": "agents",
         "label": "Specialist agents",
         "path": "/agents"
@@ -453,7 +453,7 @@
       },
       {
         "group": "Set up",
-        "icon": "list",
+        "icon": "file",
         "id": "documents",
         "label": "Documents",
         "path": "/knowledge/documents"
@@ -488,7 +488,7 @@
       },
       {
         "group": "People",
-        "icon": "list",
+        "icon": "eye-off",
         "id": "privacy",
         "label": "Privacy",
         "path": "/admin/privacy"
@@ -502,7 +502,7 @@
       },
       {
         "group": "People",
-        "icon": "users",
+        "icon": "key",
         "id": "users",
         "label": "Users",
         "path": "/users"
@@ -631,14 +631,14 @@
       },
       {
         "group": "Monitor",
-        "icon": "activity",
+        "icon": "timer",
         "id": "health",
         "label": "Health",
         "path": "/health"
       },
       {
         "group": "Monitor",
-        "icon": "overview",
+        "icon": "card",
         "id": "cost",
         "label": "LLM cost",
         "path": "/cost"
@@ -652,28 +652,28 @@
       },
       {
         "group": "Monitor",
-        "icon": "list",
+        "icon": "clock",
         "id": "queue",
         "label": "Queue and agents",
         "path": "/queue"
       },
       {
         "group": "Monitor",
-        "icon": "flag",
+        "icon": "alert",
         "id": "alerts",
         "label": "Alerts",
         "path": "/alerts"
       },
       {
         "group": "Monitor",
-        "icon": "quote",
+        "icon": "check",
         "id": "quality",
         "label": "Quality",
         "path": "/quality"
       },
       {
         "group": "Monitor",
-        "icon": "quote",
+        "icon": "message",
         "id": "answers",
         "label": "Answers",
         "path": "/knowledge/answers"
@@ -722,7 +722,7 @@
       },
       {
         "group": "People",
-        "icon": "users",
+        "icon": "key",
         "id": "users",
         "label": "Users",
         "path": "/users"
@@ -773,7 +773,7 @@
       },
       {
         "group": "Set up",
-        "icon": "layers",
+        "icon": "bot",
         "id": "agents",
         "label": "Specialist agents",
         "path": "/agents"
@@ -888,14 +888,14 @@
       },
       {
         "group": "Monitor",
-        "icon": "activity",
+        "icon": "timer",
         "id": "health",
         "label": "Health",
         "path": "/health"
       },
       {
         "group": "Monitor",
-        "icon": "overview",
+        "icon": "card",
         "id": "cost",
         "label": "LLM cost",
         "path": "/cost"
@@ -909,28 +909,28 @@
       },
       {
         "group": "Monitor",
-        "icon": "list",
+        "icon": "clock",
         "id": "queue",
         "label": "Queue and agents",
         "path": "/queue"
       },
       {
         "group": "Monitor",
-        "icon": "flag",
+        "icon": "alert",
         "id": "alerts",
         "label": "Alerts",
         "path": "/alerts"
       },
       {
         "group": "Monitor",
-        "icon": "quote",
+        "icon": "check",
         "id": "quality",
         "label": "Quality",
         "path": "/quality"
       },
       {
         "group": "Monitor",
-        "icon": "quote",
+        "icon": "message",
         "id": "answers",
         "label": "Answers",
         "path": "/knowledge/answers"
@@ -944,7 +944,7 @@
       },
       {
         "group": "Set up",
-        "icon": "layers",
+        "icon": "bot",
         "id": "agents",
         "label": "Specialist agents",
         "path": "/agents"
@@ -1021,7 +1021,7 @@
       },
       {
         "group": "People",
-        "icon": "users",
+        "icon": "key",
         "id": "users",
         "label": "Users",
         "path": "/users"
@@ -1089,7 +1089,7 @@
       },
       {
         "group": "Set up",
-        "icon": "layers",
+        "icon": "bot",
         "id": "agents",
         "label": "Specialist agents",
         "path": "/agents"
@@ -1131,14 +1131,14 @@
       },
       {
         "group": "People",
-        "icon": "list",
+        "icon": "eye-off",
         "id": "privacy",
         "label": "Privacy",
         "path": "/admin/privacy"
       },
       {
         "group": "People",
-        "icon": "users",
+        "icon": "key",
         "id": "users",
         "label": "Users",
         "path": "/users"
@@ -1201,14 +1201,14 @@
       },
       {
         "group": "Monitor",
-        "icon": "activity",
+        "icon": "timer",
         "id": "health",
         "label": "Health",
         "path": "/health"
       },
       {
         "group": "Monitor",
-        "icon": "overview",
+        "icon": "card",
         "id": "cost",
         "label": "LLM cost",
         "path": "/cost"
@@ -1222,28 +1222,28 @@
       },
       {
         "group": "Monitor",
-        "icon": "list",
+        "icon": "clock",
         "id": "queue",
         "label": "Queue and agents",
         "path": "/queue"
       },
       {
         "group": "Monitor",
-        "icon": "flag",
+        "icon": "alert",
         "id": "alerts",
         "label": "Alerts",
         "path": "/alerts"
       },
       {
         "group": "Monitor",
-        "icon": "quote",
+        "icon": "check",
         "id": "quality",
         "label": "Quality",
         "path": "/quality"
       },
       {
         "group": "Monitor",
-        "icon": "quote",
+        "icon": "message",
         "id": "answers",
         "label": "Answers",
         "path": "/knowledge/answers"
@@ -1292,7 +1292,7 @@
       },
       {
         "group": "People",
-        "icon": "users",
+        "icon": "key",
         "id": "users",
         "label": "Users",
         "path": "/users"

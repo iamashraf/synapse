@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { isApiError, type Permission } from '@/api';
 import { useCan } from '@/auth';
-import { EmptyState, ErrorState, ForbiddenState, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, StatTile, Table, UntrustedText, useSlots, formatDateTime, type Column, type Tone } from '@/ui';
+import { EmptyState, ErrorState, ForbiddenState, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, StatTile, Table, UntrustedText, useSlots, formatDateTime, formatUsd, type Column, type Tone } from '@/ui';
 import { messages } from './messages';
 import { useHealth, useOverviewAgents, useOverviewAudit, useOverviewCost, useOverviewFlows, useOverviewLines, useOverviewReviews, type OverviewAudit } from './queries';
 import './OverviewScreen.css';
@@ -41,7 +41,6 @@ function Card<T>({ title, to, page, q, empty = null, wide = false, children }: C
 
 const Stat = ({ value, label, note }: { readonly value: string; readonly label: string; readonly note: string }) => <StatTile value={value} label={label} change={note} />;
 
-const usd = (n: number) => `$${n.toFixed(2)}`;
 const chainTone: Record<OverviewAudit['chain'], Tone> = { ok: 'verified', off: 'unverified', broken: 'danger', unreadable: 'warning' };
 const dash = (v: string | null) => (v === null || v === '' ? '-' : v);
 const auditColumns: readonly Column<OverviewAudit['items'][number]>[] = [
@@ -95,7 +94,7 @@ export default function OverviewScreen() {
           <Card title={messages.cost.title} to="/cost" page="LLM cost" q={cost}>
             {(d) => (d.totalUsd === null || d.unpriced
               ? <Stat value={messages.cost.unpriced} label="" note={messages.cost.unpricedLine} />
-              : <Stat value={usd(d.totalUsd)} label="USD" note={messages.cost.line} />)}
+              : <Stat value={formatUsd(d.totalUsd)} label="USD" note={messages.cost.line} />)}
           </Card>
         )}
         {has('reviews.read') && (

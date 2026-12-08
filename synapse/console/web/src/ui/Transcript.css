@@ -4,7 +4,8 @@
 /* Calm by default: a plain neutral bar for the caller and system turns, --ai for the agent. The amber dashed style is kept for flagged turns. */
 .transcript-turn { padding: var(--s-2) var(--s-3); border-left: var(--spine) solid var(--text-3); }
 .transcript-turn.ai { border-left-color: var(--ai); }
-.transcript-turn header { display: flex; gap: var(--s-2); align-items: center; }
+.transcript-turn header { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
+.transcript-turn header :is(b, time) { white-space: nowrap; } /* large text wraps between the parts, never inside a speaker name */
 .transcript-sources { list-style: none; margin: var(--s-1) 0 0; padding: 0; }
 .transcript-new { position: sticky; bottom: 0; }
 /* In progress: a word tag, a dashed spine and a caret, so it is never marked by colour alone. */

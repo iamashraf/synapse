@@ -19,6 +19,7 @@ import {
   Timer,
   UntrustedText,
   cx,
+  formatVersion,
   isVerifiedTier,
   tierLabel,
   formatClock as clock,
@@ -68,7 +69,7 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
     },
     { id: 'channel', header: messages.columns.channel, cell: (call) => <ChannelPill channel={call.channel} /> },
     { id: 'line', header: messages.columns.line, cell: (call) => (call.line === null ? dash : <span title={call.line}>{call.line}</span>) },
-    { id: 'flow', header: messages.columns.flow, cell: (call) => (call.flow === null || call.version === null ? dash : <span className="mono wall-long trunc" title={`${call.flow}@${call.version}`}>{`${call.flow}@${call.version}`}</span>) },
+    { id: 'flow', header: messages.columns.flow, cell: (call) => (call.flow === null || call.version === null ? dash : <span className="mono wall-long trunc" title={`${call.flow}@${formatVersion(call.version)}`}>{`${call.flow}@${formatVersion(call.version)}`}</span>) },
     {
       id: 'step',
       header: messages.columns.step,

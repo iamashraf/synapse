@@ -1,6 +1,6 @@
 /** Every string the live wall shows. Call data is not here. */
 export const messages = {
-  title: 'Floor',
+  title: 'Live wall',
   tableLabel: 'Live calls',
   floor: {
     loading: 'Loading the floor numbers',

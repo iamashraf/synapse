@@ -123,7 +123,10 @@ h1, h2, h3 { overflow-wrap: anywhere; }
 /* Rail mode (a route with shell: 'rail'): icons only, and the screen gets the whole main area. Under 1024 px the drawer is unchanged. */
 @media (min-width: 64rem) {
   .app.is-rail { grid-template-columns: var(--nav-rail-w) minmax(0, 1fr); }
-  .app.is-rail .side { padding: var(--s-3) var(--s-2); overflow: visible; }
+  /* Scrolls like the full sidebar: a short window must still reach the last icon. The name tooltips are portaled, so nothing needs to overflow. */
+  .app.is-rail .side { padding: var(--s-3) var(--s-2); overflow-x: hidden; }
+  /* The group names are read out but not shown; a rule marks where each group starts. */
+  .app.is-rail .nav-group + .nav-group { margin-top: var(--s-2); padding-top: var(--s-2); border-top: var(--bw) solid var(--line); }
   .app.is-rail .side h4,
   .app.is-rail .nav > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .app.is-rail .nav { justify-content: center; padding: 0; }

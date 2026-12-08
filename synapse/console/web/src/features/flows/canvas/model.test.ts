@@ -183,6 +183,10 @@ describe('startWindow (fit)', () => {
   it('fits an empty scene without throwing', () => {
     expect(startWindow(box(0, 0), undefined, 904, 628).zoom).toBe(1);
   });
+  it('multiplies the ceiling and the floor by the text scale', () => {
+    expect(startWindow(box(200, 100), { x: 0, y: 0 }, 904, 628, undefined, 2).zoom).toBe(2);
+    expect(startWindow(box(2400, 1200), { x: 0, y: 0 }, 904, 628, undefined, 2)).toMatchObject({ zoom: 1.5, floored: true });
+  });
 });
 
 describe('lost_card_line v5', () => {

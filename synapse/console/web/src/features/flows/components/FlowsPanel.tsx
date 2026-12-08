@@ -28,7 +28,6 @@ export function FlowsPanel({ scenario }: { readonly scenario?: Scenario }) {
         </EmptyState>
       );
     }
-    const selected = flows.find((flow) => flow.name === open);
     const columns: readonly Column<FlowSummary>[] = [
       {
         id: 'name',
@@ -76,15 +75,23 @@ export function FlowsPanel({ scenario }: { readonly scenario?: Scenario }) {
       <div className="flows-stack">
         <PanelErrorBoundary what="the flows list">
           <Panel title={messages.listLabel} body="flat">
-            <Table label={messages.tableLabel} columns={columns} rows={flows} getRowId={(flow) => flow.name} {...(open === null ? {} : { selectedId: open })} stale={stale} />
+            <Table
+              label={messages.tableLabel}
+              columns={columns}
+              rows={flows}
+              getRowId={(flow) => flow.name}
+              {...(open === null ? {} : { selectedId: open })}
+              stale={stale}
+              // The history opens under its own row, not under the table.
+              detail={(flow) => (flow.name !== open ? undefined : (
+                <PanelErrorBoundary what="the version history">
+                  <VersionHistory flow={flow} id={historyId} />
+                </PanelErrorBoundary>
+              ))}
+            />
             <DroppedNote count={query.data.dropped} />
           </Panel>
         </PanelErrorBoundary>
-        {selected && (
-          <PanelErrorBoundary what="the version history">
-            <VersionHistory flow={selected} id={historyId} />
-          </PanelErrorBoundary>
-        )}
       </div>
     );
   }

@@ -44,7 +44,7 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
       await page.getByTestId('login-submit').or(page.getByRole('button', { name: 'Sign in' })).click();
       await expect(field('login-password', 'Password'), 'the sign-in form is gone').toHaveCount(0, { timeout: 30000 });
       await page.goto(`${CONSOLE}/wall`);
-      await expect(page.getByRole('heading', { level: 1, name: 'Floor' }), 'the supervisor may watch the wall').toBeVisible({ timeout: 30000 });
+      await expect(page.getByRole('heading', { level: 1, name: 'Live wall' }), 'the supervisor may watch the wall').toBeVisible({ timeout: 30000 });
     });
 
     // one event stream of our own, with the session cookie, to read what the browser is sent (the page's own stream is not readable)

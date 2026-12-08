@@ -1,5 +1,5 @@
 import { BaseEdge, Background, BackgroundVariant, ConnectionMode, EdgeLabelRenderer, Handle, MiniMap, Position, ReactFlow, useReactFlow, useStore, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Catalogue, FlowGraph, FlowLayout } from '@/api';
 import { Button, cx, Icon, IconButton, stepTypeLabel } from '@/ui';
@@ -307,10 +307,15 @@ interface ViewProps {
   /** Where the zoom controls go; none leaves them floating bottom left. */
   readonly zoomSlot: HTMLElement | null;
   readonly floor: number | undefined;
+  /** The reader's text scale: every zoom is times it, so larger text grows the whole canvas. */
+  readonly scale: number;
 }
 
+/** The reader's text size over the browser default (16 px): 2 at 200 percent; 1 when it cannot be read (tests). */
+const textScale = (): number => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
+
 /** Fit, zoom controls, the zoom readout and the overview map. Inside ReactFlow for its store. */
-function View({ bounds, start, selected, fits, fitted, zoomSlot, floor }: ViewProps) {
+function View({ bounds, start, selected, fits, fitted, zoomSlot, floor, scale }: ViewProps) {
   const flow = useReactFlow();
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
@@ -318,7 +323,7 @@ function View({ bounds, start, selected, fits, fitted, zoomSlot, floor }: ViewPr
   // The overview shows only when the scene does not fit at the current zoom.
   const over = bounds.w * zoom > width || bounds.h * zoom > height;
   const fit = () => {
-    const v = startWindow(bounds, start, width, height, floor);
+    const v = startWindow(bounds, start, width, height, floor, scale);
     void flow.setViewport({ x: v.x, y: v.y, zoom: v.zoom }, { duration: 0 });
     fitted.set(true);
   };
@@ -357,7 +362,7 @@ function View({ bounds, start, selected, fits, fitted, zoomSlot, floor }: ViewPr
   const controls = (
     <>
       <IconButton icon="minus" label={t.zoomOut} onClick={moved(() => flow.zoomOut({ duration: 0 }))} />
-      <span className="flows-canvas-zoom" aria-live="off">{t.zoomValue(Math.round(zoom * 100))}</span>
+      <span className="flows-canvas-zoom" aria-live="off">{t.zoomValue(Math.round((zoom / scale) * 100))}</span>
       <IconButton icon="plus" label={t.zoomIn} onClick={moved(() => flow.zoomIn({ duration: 0 }))} />
       <IconButton icon="fit" label={t.fit} onClick={fit} />
     </>
@@ -465,11 +470,13 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
   const selectedAt = selection.kind === 'node' ? model.nodes.find((n) => n.id === selection.id) : undefined;
   const tidy = onTidy && (() => { onTidy(); setFits((n) => n + 1); });
   const t = messages.canvas;
+  const scale = textScale();
   const hasTools = tools !== undefined || toolsEnd !== undefined || tidy !== undefined || onToggleReturns !== undefined;
   return (
     <div
       ref={root}
       className="flows-canvas"
+      style={{ '--canvas-u': 1 / scale } as CSSProperties}
       role="group"
       tabIndex={-1}
       aria-label={t.label}
@@ -532,14 +539,14 @@ export function FlowCanvas({ graph, layout, catalogue, readOnly, selection, onSe
         }}
         disableKeyboardA11y
         deleteKeyCode={null}
-        minZoom={0.3}
-        maxZoom={1.6}
+        minZoom={0.3 * scale}
+        maxZoom={1.6 * scale}
         elevateNodesOnSelect={false}
         // The owner chose to hide the xyflow attribution on 2026-11-13.
         proOptions={{ hideAttribution: true }}
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} />
-        <View bounds={scene.bounds} start={startAt} selected={selectedAt} fits={fits} fitted={fitted} zoomSlot={zoomSlot} floor={fitFloor} />
+        <View bounds={scene.bounds} start={startAt} selected={selectedAt} fits={fits} fitted={fitted} zoomSlot={zoomSlot} floor={fitFloor} scale={scale} />
       </ReactFlow>
       {model.nodes.length === 0 && (
         <div className="flows-canvas-empty">

@@ -166,4 +166,17 @@ describe('Table', () => {
     rerender(<Table label="T" columns={columns} rows={rows} getRowId={(r) => r.id} stickyFirstColumn />);
     expect(container.querySelector('.tblwrap')?.classList.contains('sticky-first')).toBe(true);
   });
+
+  it('shows a row\'s detail full width right under that row, and arrow keys skip it', async () => {
+    const user = userEvent.setup();
+    render(<Table label="T" columns={columns} rows={rows} getRowId={(r) => r.id} onActivate={vi.fn()} detail={(r) => (r.id === 'b' ? <p>History of Beta</p> : undefined)} />);
+    const all = screen.getAllByRole('row');
+    expect(all.map((r) => r.textContent)).toEqual(['NameSeconds', 'Beta30', 'History of Beta', 'Alpha90', 'Gamma60']);
+    expect(screen.getByText('History of Beta').closest('td')?.getAttribute('colspan')).toBe('2');
+    screen.getByText('Beta').closest('tr')?.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(all[3]);
+    await user.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(all[1]);
+  });
 });

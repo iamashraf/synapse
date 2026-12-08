@@ -33,6 +33,8 @@
    a word only when the word is wider than --prose-cell-min, so a long untrusted title cannot push the table past its frame. */
 .tbl .tbl-prose { display: block; min-width: var(--prose-cell-min); white-space: normal; overflow-wrap: anywhere; }
 .tbl tbody tr:hover td { background: var(--bg-hover); }
+/* A row's expanded detail sits under it, full width, on the sunken surface. */
+.tbl tr.tbl-detail > td, .tbl tbody tr.tbl-detail:hover > td { height: auto; padding: var(--s-3); background: var(--bg-sunken); }
 .tbl tr[aria-current="true"] td { background: var(--bg-selected); }
 .tbl tr:focus-visible { outline-offset: calc(-1 * var(--ring)); }
 .tbl tr.spine td:first-child { box-shadow: inset var(--spine) 0 0 var(--sp, transparent); }
@@ -51,4 +53,4 @@
 /* A phone: the sticky column leaves room to see that the row goes on. */
 @media (max-width: 48rem) { .tblwrap.sticky-first .tbl th:first-child, .tblwrap.sticky-first .tbl td:first-child { min-width: 0; max-width: 45vw; } }
 /* A row that opens something is a touch target. */
-@media (max-width: 48rem) { .tbl tr[tabindex] td { height: var(--target-touch); } }
+@media (max-width: 48rem) { .tbl tr[tabindex] td { height: var(--target-touch); } .tbl th button { min-height: var(--target-touch); } }

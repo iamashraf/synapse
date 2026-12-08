@@ -9,7 +9,7 @@
 .detail .kv { display: grid; grid-template-columns: var(--kv-label-w) minmax(0, 1fr); gap: var(--s-2) var(--s-3); margin: 0; align-items: center; }
 .detail .kv dt { color: var(--text-2); font-size: var(--fs-sm); }
 .detail .kv dd { margin: 0; }
-.detail-trace { gap: var(--s-2); align-items: center; flex-wrap: wrap; }
+.detail-trace { gap: var(--s-2); align-items: center; flex-wrap: wrap; min-width: 0; }
 .detail-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
 .detail-list li { display: flex; gap: var(--s-2); align-items: baseline; flex-wrap: wrap; }
 .detail-list li[aria-current="step"] { font-weight: var(--fw-semibold); border-left: var(--spine) solid var(--ai); padding-left: var(--s-2); }

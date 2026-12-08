@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import './Table.css';
@@ -59,6 +59,8 @@ interface TableProps<Row> {
   readonly stale?: boolean;
   /** Keeps the first column in view while the table scrolls sideways. Default false. */
   readonly stickyFirstColumn?: boolean;
+  /** A row's expanded detail, shown full width right under it; undefined keeps the row closed. */
+  readonly detail?: (row: Row) => ReactNode;
 }
 
 export function Table<Row>({
@@ -74,6 +76,7 @@ export function Table<Row>({
   rowAttrs,
   stale = false,
   stickyFirstColumn = false,
+  detail,
 }: TableProps<Row>) {
   // The row that holds the one tab stop: the last focused, else the selected, else the first.
   const [focusedId, setFocusedId] = useState<string>();
@@ -91,11 +94,13 @@ export function Table<Row>({
       return;
     }
     const rowEl = event.currentTarget;
+    // An open detail row is not a row stop.
+    const step = (el: Element | null | undefined, next: boolean): Element | null | undefined => (el?.classList.contains('tbl-detail') ? step(next ? el.nextElementSibling : el.previousElementSibling, next) : el);
     const target =
-      event.key === 'ArrowDown' ? rowEl.nextElementSibling
-      : event.key === 'ArrowUp' ? rowEl.previousElementSibling
+      event.key === 'ArrowDown' ? step(rowEl.nextElementSibling, true)
+      : event.key === 'ArrowUp' ? step(rowEl.previousElementSibling, false)
       : event.key === 'Home' ? rowEl.parentElement?.firstElementChild
-      : event.key === 'End' ? rowEl.parentElement?.lastElementChild
+      : event.key === 'End' ? step(rowEl.parentElement?.lastElementChild, false)
       : null;
     if (target instanceof HTMLElement) {
       event.preventDefault();
@@ -148,9 +153,10 @@ export function Table<Row>({
           {shown.map((row) => {
             const id = getRowId(row);
             const owner = spine?.(row);
+            const more = detail?.(row);
             return (
+              <Fragment key={id}>
               <tr
-                key={id}
                 {...rowAttrs?.(row)}
                 className={cx(owner && `spine spine-${owner}`)}
                 aria-current={id === selectedId ? 'true' : undefined}
@@ -165,6 +171,12 @@ export function Table<Row>({
                   </td>
                 ))}
               </tr>
+              {more !== undefined && (
+                <tr className="tbl-detail">
+                  <td colSpan={columns.length}>{more}</td>
+                </tr>
+              )}
+              </Fragment>
             );
           })}
         </tbody>

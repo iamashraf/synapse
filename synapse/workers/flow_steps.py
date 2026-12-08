@@ -157,10 +157,11 @@ class StepRealiser:
             await self._agent(view, session, False, post=False)
 
     async def entry(self, view: PositionView, session) -> None:
-        """The agent just entered: its entry line, said only when the call starts at this step."""
+        """The agent just entered: its entry line, said only when the call starts at this step. A start step with none
+        (the builder drafts flows without one) gets the greeting, as a call with no flow does: a call never opens in silence."""
         if view.effects_done:
             return
-        text = LINES.get(view.entry_line) if view.seq == 0 and view.entry_line else None
+        text = LINES.get(view.entry_line or "GREETING") if view.seq == 0 else None
         self.spawn(self.entered(view.step, session.say(text) if text else None))
 
     async def _end(self, view: PositionView, session) -> None:

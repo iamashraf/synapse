@@ -222,6 +222,9 @@ _ID_WORD = re.compile(r"(?i)(?<![a-z])(?:ending|ends|last|id|account|acct|ref|re
 # A duration for `durations=True`: a whole run of 4 or 5 digits that is a multiple of 60 (at most 1 in 60 of 4-digit factors could pass), followed by "sec(s)" or "second(s)".
 _DURATION = re.compile(r"\d{4,5}")
 _SECONDS = re.compile(r"[ -](?:secs?|seconds?)(?!\w)")
+# A range of two clock times for `durations=True` ("06:00-22:00", "9:00 - 17:30"). Only the run between them (the first
+# time's minutes to the second time's hour) is ever kept: each time alone is already readable. A third time joined on is not.
+_CLOCK_RANGE = re.compile(r"(?<![\d:-])(?:[01]?\d|2[0-3]):(?P<run>[0-5]\d ?- ?(?:[01]?\d|2[0-3])):[0-5]\d(?![\d:]| ?- ?\d)")
 
 
 def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool = False, years: bool = False,
@@ -238,7 +241,8 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     `dates` is set or the line talks about a birth.
     Not caught: digits split across two writes, digits with other words between them, and homophones ("for", "to").
     `years` keeps a plain year readable and `durations` keeps a whole-minute timeout in seconds readable, on a line that
-    names no secret, no birth and no "card"/"code" run. The cues are per line, so a year stays readable after a PIN cue on
+    names no secret, no birth and no "card"/"code" run; `durations` also keeps a range of two valid clock times
+    ("06:00-22:00", opening hours) on such a line. The cues are per line, so a year stays readable after a PIN cue on
     the previous line. Only for staff-facing document titles and previews and the console's studio routes, never for what
     a caller said. Do not pass them for anything else."""
     text = _normalise(text)
@@ -297,6 +301,7 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
     if not (years or durations):
         return _MARK_RUN.sub(joined(mask), text)
     near =[bool(_NEAR_CUE.search(line)) for line in text.split("\n")]
+    clock = {m.span("run") for m in _CLOCK_RANGE.finditer(text)} if durations else set()
 
     def year_or_mask(m):
         i, a, b = bisect_right(starts, m.start()) - 1, m.start(), m.end()
@@ -305,7 +310,7 @@ def redact_keypad(text: str, min_digits: int = 4, bare: bool = True, dates: bool
         year = years and _PLAIN_YEAR.fullmatch(m.group())
         duration = (durations and _DURATION.fullmatch(m.group()) and int(m.group()) % 60 == 0 and _SECONDS.match(text, b)
                     and (a == 0 or text[a - 1] not in "£$€#"))
-        return m.group() if clean and (year or duration) else mask(m)
+        return m.group() if clean and (year or duration or (a, b) in clock) else mask(m)
     return _MARK_RUN.sub(joined(year_or_mask), text)
 
 

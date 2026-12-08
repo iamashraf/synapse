@@ -200,6 +200,20 @@ def test_list_filters_and_order(tmp_path, monkeypatch):
     assert audits == []
 
 
+def test_a_studio_pinned_call_says_its_graph_comes_from_the_studio(tmp_path, monkeypatch):
+    call = mkcall("c1")
+    call["flow"]["studio"] = {"seq": 1, "version_sha": "b" * 64, "binding_version": "v001"}
+    c, _ = ok(tmp_path, monkeypatch, [call])
+    assert c.get("/staff/calls/c1").json()["graph_ref"] == {"flow": "greet", "version": 3, "source": "studio"}
+
+
+def test_a_flows_file_that_pins_studio_agents_is_still_read_from_flows(tmp_path, monkeypatch):
+    call = mkcall("c1")
+    call["flow"]["studio"] = {"agents": {"helper": {"version": "v001"}}}
+    c, _ = ok(tmp_path, monkeypatch, [call])
+    assert c.get("/staff/calls/c1").json()["graph_ref"]["source"] == "flows"
+
+
 def test_list_limit_50(tmp_path, monkeypatch):
     c, _ = ok(tmp_path, monkeypatch, [mkcall(f"x{i}", n=i) for i in range(60)])
     assert len(c.get("/staff/calls").json()["items"]) == 50
@@ -212,7 +226,7 @@ def test_item_shape_and_traceability(tmp_path, monkeypatch):
     assert (item["step"], item["step_type"], item["agent"], item["tier"], item["state"]) == ("s1", "agent", "billing", "strong_verified", "live")
     assert item["started_at"] == "2026-11-06T09:20:00Z" or item["started_at"].endswith("Z")
     assert item["step_entered_at"].endswith("Z") and item["trace_id"] == "a" * 32
-    assert [p["event"] for p in item["path"]] == ["start", "next"] and item["graph_ref"] == {"flow": "greet", "version": 3}
+    assert [p["event"] for p in item["path"]] == ["start", "next"] and item["graph_ref"] == {"flow": "greet", "version": 3, "source": "flows"}
     assert item["deadline_in"] == 12.5 and item["ended_reason"] is None
     assert [t["who"] for t in item["transcript"]] == ["caller", "agent"] and set(item["transcript"][0]) == {"seq", "at", "who", "text", "truncated", "final"}
     for i in c.get("/staff/calls?state=all").json()["items"]:

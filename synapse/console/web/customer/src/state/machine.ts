@@ -30,6 +30,8 @@ export interface State {
   readonly page: 'ok' | 'down' | 'expired';
   readonly tab: Channel;
   readonly line: string;
+  /** A dialed number for the next start (call or chat), memory only; '' uses the line. */
+  readonly dial: string;
   readonly ref: string | null;
   readonly mode: Channel | null;
   readonly done: boolean;
@@ -57,13 +59,14 @@ export interface State {
 }
 
 export const initial: State = {
-  page: 'ok', tab: 'call', line: 'main', ref: null, mode: null, done: false, tier: 'none', call: 'idle', ctx: false, muted: false,
+  page: 'ok', tab: 'call', line: 'main', dial: '', ref: null, mode: null, done: false, tier: 'none', call: 'idle', ctx: false, muted: false,
   seconds: 0, queue: null, agent: null, items: [], partials: [], speaking: {}, typing: false, expect: null, secretNote: null, chatEnded: false, endedBy: null, warn: false,
   error: null, feedback: 'open', forgot: false, voice: null,
 };
 
 export type UiAction =
   | { readonly type: 'line'; readonly key: string }
+  | { readonly type: 'dial'; readonly value: string }
   | { readonly type: 'tab'; readonly tab: Channel }
   | { readonly type: 'call_requested' }
   | { readonly type: 'muted'; readonly on: boolean }
@@ -76,6 +79,9 @@ export type UiAction =
   | { readonly type: 'feedback_sent' };
 
 export type Action = TransportEvent | UiAction;
+
+/** Same shape as the gateway's DIALED (synapse/customer/app.py): E.164-shaped. */
+export const DIALED = /^\+[1-9][0-9]{6,14}$/;
 
 export const isActive = (s: State): boolean => s.ref !== null && !s.done;
 
@@ -153,6 +159,8 @@ export function reduce(s: State, a: Action): State {
   switch (a.type) {
     case 'line':
       return { ...s, line: a.key };
+    case 'dial':
+      return { ...s, dial: a.value };
     case 'tab':
       return { ...s, tab: a.tab };
     case 'call_requested':
@@ -171,13 +179,13 @@ export function reduce(s: State, a: Action): State {
     case 'dismiss_queue':
       return { ...s, queue: null };
     case 'new_session':
-      return { ...initial, line: s.line, tab: s.tab, forgot: s.forgot };
+      return { ...initial, line: s.line, dial: s.dial, tab: s.tab, forgot: s.forgot };
     case 'voice_forgotten':
       return { ...s, forgot: true, voice: 'opted_out' };
     case 'feedback_sent':
       return s.done ? { ...s, feedback: 'sent' } : s;
     case 'started':
-      return isActive(s) ? s : { ...initial, line: s.line, forgot: s.forgot, ref: a.ref, mode: a.channel, tab: a.channel, call: a.channel === 'call' ? 'perm' : 'idle' };
+      return isActive(s) ? s : { ...initial, line: s.line, dial: s.dial, forgot: s.forgot, ref: a.ref, mode: a.channel, tab: a.channel, call: a.channel === 'call' ? 'perm' : 'idle' };
     case 'failed':
       if (a.code === 'expired') return s.done ? s : { ...initial, line: s.line, page: 'expired' };
       if (a.code === 'unavailable' && a.start === true) return { ...s, page: 'down', call: 'idle' };

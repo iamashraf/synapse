@@ -1,5 +1,6 @@
 /** Words for the definition form. A field with no entry here is labelled from its own name, so every kind still works. */
 export const formMessages = {
+  thisTool: (kind: string) => `This tool (${kind === 'system' ? kind : kind.toUpperCase()})`,
   fields: {
     title: 'Title', purpose: 'Responsibility', 'prompt': 'Prompt', 'prompt.role': 'What it does', 'prompt.style': 'How it speaks',
     'prompt.tool_notes': 'Notes on tools', grants: 'Tools', guardrail: 'Guardrail', policies: 'Policies', knowledge_tags: 'Knowledge tags',

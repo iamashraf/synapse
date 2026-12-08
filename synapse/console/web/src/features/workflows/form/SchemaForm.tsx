@@ -51,8 +51,25 @@ function check(schema: Schema, value: unknown, required: boolean): string | unde
 export function SchemaForm({ spec, value, issues, onChange }: {
   readonly spec: FormSpec; readonly value: Obj; readonly issues: readonly FieldIssue[]; readonly onChange: (value: Record<string, unknown>) => void;
 }) {
-  const ctx = { spec, issues, root: value };
-  return <div className="wf-form"><Properties ctx={ctx} node={spec.schema} path="" value={value} onChange={onChange} /></div>;
+  // a tool's `backend` names the one section its body may hold
+  const sections = spec.schema.properties ?? {};
+  const kinds = sections['backend']?.enum ?? [];
+  const kind = typeof value['backend'] === 'string' ? value['backend'] : 'builtin';
+  const name = typeof value['name'] === 'string' ? value['name'] : '';
+  const shown = { ...spec.schema, properties: Object.fromEntries(Object.entries(sections).filter(([k]) => !kinds.includes(k) || k === kind || value[k] != null)) };
+  // the studio offers "this tool" first when its template has a backend; its label and presence follow the kind here
+  const impls = (spec.choices['impl'] ?? []).filter((c) => spec.template['backend'] === undefined || c.value !== spec.template['name']);
+  const choices = kinds.length === 0 ? spec.choices : { ...spec.choices, impl: kind === 'builtin' ? impls : [{ value: name, label: m.thisTool(kind) }] };
+  const change = (next: Record<string, unknown>) => {
+    if (kinds.length === 0 || next['backend'] === value['backend']) { onChange(next); return; }
+    const to = typeof next['backend'] === 'string' ? next['backend'] : 'builtin';
+    // shortcut: what was typed in the old kind's section is dropped, keep it aside if people switch back and forth
+    const body = Object.fromEntries(Object.entries(next).filter(([k]) => !kinds.includes(k) && !(k === 'impl' && next['impl'] === name)));
+    const section = sections[to];
+    onChange({ ...body, ...(section === undefined ? {} : { [to]: blank(resolve(section, spec.schema).schema, spec.schema), impl: name }) });
+  };
+  const ctx = { spec: { ...spec, choices }, issues, root: value };
+  return <div className="wf-form"><Properties ctx={ctx} node={shown} path="" value={value} onChange={change} /></div>;
 }
 
 function Properties({ ctx, node, path, value, onChange }: {

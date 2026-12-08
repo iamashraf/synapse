@@ -70,6 +70,22 @@ it('shows the env pills, the draft, the versions newest first and the live note'
     expect(within(evals).queryByText('Passed')).toBeNull();
   });
 
+  it('follows a gate still waiting on its model evals until it settles, with no reload', async () => {
+    resetWorkflowsFixture();
+    const gate = fixtureControl.objects.find((x) => x.name === 'strict_bank')?.gates['v002'];
+    if (!gate) throw new Error('fixture changed');
+    gate.status = 'queued';
+    gate.report = { model_eval: 'queued' };
+    setTransport(async (r) => (await workflowsLayer(r)) ?? fixtureTransport(r));
+    setFixtureUser('admin');
+    renderApp('/workflows/guardrail/strict_bank');
+    const panel = await screen.findByRole('region', { name: 'Gate result for v2' });
+    expect(await within(await within(panel).findByTestId('wf-model-evals')).findByText('Waiting')).toBeTruthy();
+    gate.status = 'passed';
+    gate.report = { model_eval: 'passed' };
+    expect(await within(panel).findByText('Passed', { selector: '[data-testid="wf-model-evals"] *' }, { timeout: 6000 })).toBeTruthy();
+  }, 10_000);
+
   it('shows why the loop proposed a version, and each eval scenario of its gate', async () => {
     resetWorkflowsFixture();
     const o = fixtureControl.objects.find((x) => x.name === 'strict_bank');
@@ -212,6 +228,15 @@ describe('workflow detail: each step sends the right request', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Run gate' }));
     expect(await screen.findByText('Gate failed on v1.')).toBeTruthy();
     expect(posts('/versions/v001/gate').map((c) => c.body)).toEqual([{ confirm: true }]);
+  });
+
+  it("says an agent's gate also runs its test scenarios against the model", async () => {
+    const user = userEvent.setup();
+    await open('/workflows/agent/card_helper');
+    await choose(user, 'v2', 'Run gate');
+    const dialog = await screen.findByRole('dialog', { name: 'Run the gate on v2?' });
+    expect(within(dialog).getByText(/test scenarios run against the model/)).toBeTruthy();
+    expect(within(dialog).queryByText(/Model evals are not run/)).toBeNull();
   });
 
   it('promotes to live with If-Match on the sha, asks for the password, and retries once with the same key', async () => {

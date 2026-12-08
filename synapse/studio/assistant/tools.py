@@ -255,7 +255,7 @@ GUARDRAIL_EXAMPLE = {"name": "example_guard", "title": "Example guard", "screen"
 # A minimal flow the model can copy: one agent step that can hand the caller to a person (handoff_human -> escalate), then the
 # end. The agent is a placeholder: any name in flow.agents goes in an agent step as is, with no agent block.
 FLOW_EXAMPLE = {"schema": 1, "flow": "example_line", "description": "", "start": "help", "steps": {
-    "help": {"type": "agent", "agent": "general_help", "tools": [], "max_turns": 200, "timeout_s": 1800,
+    "help": {"type": "agent", "agent": "general_help", "tools": [], "entry_line": "GREETING", "max_turns": 200, "timeout_s": 1800,
              "on": {"timeout": "bye", "max_turns": "bye", "handoff_human": "person"}},
     "person": {"type": "escalate", "queue": "general"},
     "bye": {"type": "end"}}}

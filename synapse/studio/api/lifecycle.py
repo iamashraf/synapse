@@ -131,6 +131,8 @@ def _gate_view(g) -> dict:
 def _summary(store, kind: str, name: str) -> dict:
     d, latest, t, live = (store.get_draft(kind, name), store.latest_version(kind, name), store.test_pointer(kind, name),
                           store.active_version(kind, name))
+    if t and (tv := store.get_version(kind, name, t.version)) and tv.state == "retired":
+        t = None  # a retired version serves no test call (staged() skips it), so it is not shown as in test
     g = store.get_gate(kind, name, latest.version) if latest else None
     canary = next((r for r in store.staged() if r[:3] == ("canary", kind, name) and r[4]), None)
     body = (live or latest or d).body if (live or latest or d) else None

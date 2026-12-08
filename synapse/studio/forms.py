@@ -1,5 +1,7 @@
 """What the console's definition form is built from: the kind's JSON schema, the values the code tables allow, and a
 starting body. Flows (canvas) and bindings (Phone numbers) have their own editors."""
+from collections import Counter
+
 from synapse import tiers
 from synapse.guard import floor
 from synapse.providers.roles import agent_model_roles
@@ -19,7 +21,8 @@ def _plain(values) -> list[dict]:
 
 
 def _agent(name: str, a: ActiveSet) -> tuple[dict, dict]:
-    tools = [{"value": n, "label": td.title, "tier": td.config.min_tier, "state_changing": impl_of(td).state_changing or bool((h := spec_of(td)) and h.writes)}
+    titles = Counter(td.title for _, td in a.tools.values())
+    tools = [{"value": n, "label": td.title if titles[td.title] == 1 else f"{td.title} ({n})", "tier": td.config.min_tier, "state_changing": impl_of(td).state_changing or bool((h := spec_of(td)) and h.writes)}
              for n, (_, td) in sorted(a.tools.items())]
     choices = {"grants": tools, "knowledge_tags": _plain(a.tags), "guardrail": _plain(a.guardrails),
                "policies": _plain(a.policies), "model_role": _plain(agent_model_roles(name))}

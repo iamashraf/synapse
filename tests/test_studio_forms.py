@@ -76,6 +76,17 @@ def test_a_studio_tool_that_writes_is_shown_as_a_write_and_one_that_reads_as_a_r
     assert (palette[MOVE.name]["side_effect"], palette[TRACK.name]["side_effect"]) == ("write", "read")
 
 
+def test_grant_choices_with_the_same_title_say_their_id():
+    from dataclasses import replace
+    from synapse.console.studio_api import lc_mask
+    a = builtin_activeset()
+    lock, first = a.tools["list_cards"]
+    a = replace(a, tools={**a.tools, "vt_hours": (lock, first.model_copy(update={"name": "vt_hours"}))})
+    got = {c["value"]: c["label"] for c in lc_mask(forms.form("agent", "x_one", a)["choices"])["grants"]}
+    assert got["vt_hours"] == f"{first.title} (vt_hours)" and got["list_cards"] == f"{first.title} (list_cards)"
+    assert got["request_freeze"] == a.tools["request_freeze"][1].title
+
+
 def test_the_starting_values_the_form_fills_in_pass_their_schema():
     from synapse.studio.blocks.guardrail import KnowledgeAnswers
     a = forms.form("agent", "x_one", builtin_activeset())["template"]

@@ -42,6 +42,7 @@ Reason = safe(r"hangup|caller_left|goodbye|lapse|turn_limit|no_colleague|flow_en
 TraceId = safe(r"[0-9a-f]{32}", lenient=True)
 Sha = safe(r"[0-9a-f]{64}")
 Date = safe(r"\d{4}-\d\d-\d\d", lenient=True)
+GraphSource = safe(r"flows|studio", lenient=True)
 Chan = safe(r"(?=.{1,16}$)[a-z]+(\+[a-z]+)?", lenient=True)
 # 2**31-1, not 2**53-1: mask_value does not mask ints, and a 13-19 digit card number fits under 2**53 but not under this
 SEQ_MAX = 2 ** 31 - 1
@@ -127,6 +128,7 @@ class PathItem(BaseModel):
 class GraphRef(BaseModel):
     flow: Name = None
     version: Name = None
+    source: GraphSource = None  # where the console reads the version: flows/ or the studio
 
 
 class MemoryCounts(BaseModel):

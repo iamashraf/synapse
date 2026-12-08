@@ -332,6 +332,14 @@ def test_retire_over_http_writes_attempt_and_outcome(env):
         ("studio.retire", "attempt", "allow"), ("studio.retire", "outcome", "ok")]
 
 
+def test_a_retired_version_is_no_longer_reported_in_test(env):
+    """It stayed "Test v1" with every action that could clear it greyed out."""
+    _candidate_in(env, 3)
+    assert env.call("GET", f"{B}/guardrail/g_one").json()["test"]["version"] == "v001"
+    env.call("POST", env.vpath("v001") + "/retire", json={"reason_code": "manual"}, headers={"if-match": env.sha("v001")})
+    assert env.call("GET", f"{B}/guardrail/g_one").json()["test"] is None
+
+
 def test_the_impact_read_unlocks_an_agent_promotion_and_is_audited(env):
     v = env.store.add_version("agent", "a_one", {"x": 1}, parent=None, locks=None, compiled_sha256=None, actor="ann",
                               editors=("ann",))

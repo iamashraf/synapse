@@ -72,6 +72,13 @@ def test_detail_keys_are_exactly_the_parser_keys(env):
     assert set(d["timings"].values()) <= {0} and d["signals"] == [] and d["actions"] == []
 
 
+@pytest.mark.parametrize("base", ["http://localhost:3000", "https://traces.example"])
+def test_review_links_the_same_trace_as_the_call_page(env, monkeypatch, base):
+    monkeypatch.setenv("CONSOLE_TRACE_URL", base)
+    got = env.sup.get(f"/api/reviews/{CALL}").json()["trace_url"]
+    assert got and got == env.sup.get(f"/api/calls/{CALL}").json()["trace_url"]
+
+
 def test_review_lists_actions_in_seconds(env):
     env.cs.actions[CALL] = {"items": [{"at": "2026-11-13T16:31:34Z", "action": "freeze_card", "outcome": "done"}], "truncated": False}
     assert env.sup.get(f"/api/reviews/{CALL}").json()["actions"] == [{"tool": "freeze_card", "at": 34, "outcome": "done"}]

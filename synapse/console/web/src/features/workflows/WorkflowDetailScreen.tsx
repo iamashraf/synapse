@@ -164,7 +164,7 @@ function RowActions({ detail, version: v, seen, onAction }: { readonly detail: D
 
   if (can('studio.build')) {
     add(a.gate, candidate ? undefined : b.notCandidate, {
-      title: c.gate(label), consequence: c.gateBody, confirmLabel: a.gate,
+      title: c.gate(label), consequence: c.gateBody(kind), confirmLabel: a.gate,
       run: async () => done.gate(label, (await request(studioEndpoints.runGate, { params, body: { confirm: true } })).status === 'passed'),
     });
     add(a.promoteTest, !candidate ? b.notCandidate : inTest ? b.inTest : gateWhy, {

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { apiQuery, endpoints, isApiError, type FlowVersion } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
@@ -10,6 +10,8 @@ import type { PathStep } from './model';
 interface FlowReadOnlyProps {
   readonly flow: string;
   readonly version: string;
+  /** 'studio': a console-built flow, read through the studio's version route (it has no layout). */
+  readonly source?: 'flows' | 'studio';
   readonly currentStep: string | null;
   readonly path: readonly PathStep[];
   /** 'tall' (36rem, the default) or 'compact' (22rem) for a panel beside other content. */
@@ -30,10 +32,20 @@ export function FlowReadOnly(props: FlowReadOnlyProps) {
 /** Loads one flow version and shows the loading, forbidden and error states; `children` gets the data. */
 export function VersionData({ flow, version, children }: { readonly flow: string; readonly version: string; readonly children: (data: FlowVersion) => ReactNode }) {
   const query = useQuery(apiQuery(endpoints.flowVersion, { params: { name: flow, version } }));
+  return <Shown query={query}>{children}</Shown>;
+}
+
+/** A studio flow version: only the graph is drawn, laid out by the canvas. */
+function StudioVersionData({ flow, version, children }: { readonly flow: string; readonly version: string; readonly children: (data: Pick<FlowVersion, 'graph' | 'layout'>) => ReactNode }) {
+  const query = useQuery(apiQuery(endpoints.studioFlowVersion, { params: { name: flow, version } }));
+  return <Shown query={query} what="studio.read">{(data) => (data.graph === null ? <ErrorState title={messages.editor.error.title}>{messages.editor.error.body}</ErrorState> : children({ graph: data.graph, layout: null }))}</Shown>;
+}
+
+function Shown<T>({ query, what = 'flows.read', children }: { readonly query: UseQueryResult<T>; readonly what?: 'flows.read' | 'studio.read'; readonly children: (data: T) => ReactNode }) {
   if (query.data) return children(query.data);
   if (query.isError) {
     const error = query.error;
-    if (isApiError(error) && error.forbidden) return <FlowForbidden />;
+    if (isApiError(error) && error.forbidden) return <FlowForbidden what={what} />;
     return (
       <ErrorState
         title={messages.editor.error.title}
@@ -48,17 +60,18 @@ export function VersionData({ flow, version, children }: { readonly flow: string
 }
 
 /** Its own component so the session is read only when this shows. */
-function FlowForbidden() {
+function FlowForbidden({ what }: { readonly what: 'flows.read' | 'studio.read' }) {
   const me = useMe();
-  return <ForbiddenNotice what={messages.editor.forbiddenWhat} needed={rolesFor('flows.read')} yours={roleName(me.roles)} />;
+  return <ForbiddenNotice what={messages.editor.forbiddenWhat} needed={rolesFor(what)} yours={roleName(me.roles)} />;
 }
 
-function Loaded({ flow, version, currentStep, path, size = 'tall' }: FlowReadOnlyProps) {
+function Loaded({ flow, version, source = 'flows', currentStep, path, size = 'tall' }: FlowReadOnlyProps) {
   // The catalogue only names the steps. Without it the canvas shows step ids.
   const catalogue = useQuery(apiQuery(endpoints.catalogue)).data;
   const [selection, setSelection] = useState<CanvasSelection>(none);
+  const Data = source === 'studio' ? StudioVersionData : VersionData;
   return (
-    <VersionData flow={flow} version={version}>
+    <Data flow={flow} version={version}>
       {(data) => (
         <div className={`flows-canvas-frame${size === 'compact' ? ' is-compact' : ''}`}>
         <FlowCanvas
@@ -73,6 +86,6 @@ function Loaded({ flow, version, currentStep, path, size = 'tall' }: FlowReadOnl
         />
         </div>
       )}
-    </VersionData>
+    </Data>
   );
 }

@@ -108,9 +108,14 @@ export const usePerformance = (name: string) => useQuery({ ...apiQuery(performan
 export const useKill = () => useQuery(apiQuery(studioEndpoints.kill));
 export const useHistory = (kind: string, name: string) => useQuery(apiQuery(studioEndpoints.history, { params: { kind, name } }));
 
-/** A version with no gate run answers 404: that is "not run", not an error. */
+/** A version with no gate run answers 404: that is "not run", not an error. A gate still queued or running (its model
+ * evals run in the background) is read again until it settles, so the panel and the actions follow it without a reload. */
 export const useGate = (kind: string, name: string, v: string) =>
-  useQuery({ ...apiQuery(studioEndpoints.gate, { params: { kind, name, v } }), retry: false });
+  useQuery({
+    ...apiQuery(studioEndpoints.gate, { params: { kind, name, v } }), retry: false,
+    refetchInterval: (query) => (query.state.data?.status === 'queued' || query.state.data?.status === 'running' ? GATE_POLL_MS : false),
+  });
+const GATE_POLL_MS = 3000;
 
 // The query string is part of the endpoint here, so it goes in the key too (apiQuery keys by path params only).
 export const useDiff = (kind: string, name: string, from: string | null, to: string) => useQuery({

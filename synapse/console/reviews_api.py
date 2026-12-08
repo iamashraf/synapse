@@ -20,7 +20,7 @@ from . import masking, store
 from .auth import Subject, audit_off, require
 from .authz import authorize
 from .callstate_client import CallStateDown
-from .calls_api import ACTIONS, CALL_ID, ActionName, ActionOutcome, CallDetail, CallsConfig, Id, Name, Stamp, _cause, _down, _trace
+from .calls_api import ACTIONS, CALL_ID, ActionName, ActionOutcome, CallDetail, CallsConfig, Id, Name, Stamp, _cause, _down, _trace, trace_link
 from .errors import ApiError
 from .masking import Masked, mask_capped, safe
 
@@ -31,7 +31,7 @@ Result = Literal["yes", "partly", "no"]
 COMMENT_MAX = 500
 Label = safe(r"Call [0-9a-f]{8}")
 Reason = safe(r"own_call|role", lenient=True)
-Url = safe(r"https://[A-Za-z0-9./_-]{1,200}", lenient=True)
+Url = safe(r"https?://[^\s?#]+", lenient=True)
 Code = safe(r"[a-z][a-z0-9_]{0,39}")
 Person = safe(r".{1,64}", lenient=True, mask=True)
 
@@ -202,7 +202,7 @@ def build_router(calls: CallsConfig, db: Path, clock=time.time) -> APIRouter:
                 log.warning(json.dumps({"event": "reviews_actions_failed", "call_id": cid}))
         out = {"call_id": cid, "caller_label": f"Call {cid[-8:]}", "line": d["line"] or "unknown", "started_at": d["started_at"], "ended_at": d["ended_at"],
                "transcript": [{"at": _secs(d["started_at"], t["at"]), "who": t["who"], "text": t["text"]} for t in d["transcript"]],
-               "timings": {}, "signals": [], "actions": acts, "quality_verdict": None, "trace_url": None,
+               "timings": {}, "signals": [], "actions": acts, "quality_verdict": None, "trace_url": trace_link(who.user, d["trace_id"]),
                **saved_of(cid), "can_score": can, "can_score_reason": None if can else "role" if not role else "own_call"}
         return Review.model_validate(out).model_dump()
 

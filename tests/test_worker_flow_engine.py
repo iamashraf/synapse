@@ -1,6 +1,7 @@
 """The step realiser and the direct engine. The real call-state app in process (tests/session_harness.py),
 the scripted model (tests/fake_llm.py); no network, no model."""
 import asyncio
+import dataclasses
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -162,6 +163,25 @@ def test_entry_line_is_said_once_at_the_start_and_entered_is_posted_after_it(tmp
     h.runner.run(r.entry(pv("front"), h.session))
     settle(h)
     assert [s.text for s in h.says[n:]] == [lines.GREETING] and posts.entered == ["front"]
+
+
+def test_a_start_agent_step_without_an_entry_line_still_greets(tmp_path):
+    """A console-built flow (the builder drafts no entry_line) started in silence: the caller heard nothing."""
+    h = harness(tmp_path, start=lambda **k: FrontDoor(step=DOC.steps["front"], **k))
+    n = len(h.says)
+    posts = Posts()
+    h.runner.run(realiser(posts).entry(dataclasses.replace(pv("front"), entry_line=None), h.session))
+    settle(h)
+    assert [s.text for s in h.says[n:]] == [lines.GREETING] and posts.entered == ["front"]
+
+
+def test_a_later_agent_step_without_an_entry_line_says_nothing(tmp_path):
+    h = harness(tmp_path, start=lambda **k: FrontDoor(step=DOC.steps["front"], **k))
+    n = len(h.says)
+    posts = Posts()
+    h.runner.run(realiser(posts).entry(dataclasses.replace(pv("front", seq=3), entry_line=None), h.session))
+    settle(h)
+    assert len(h.says) == n and posts.entered == ["front"]
 
 
 def test_redispatch_with_effects_done_does_not_repeat_greeting(tmp_path):

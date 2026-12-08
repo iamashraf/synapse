@@ -102,10 +102,11 @@ def test_post_needs_origin_header_and_json(env, hdrs):
     assert r.status_code == 403 and r.json() == {"error": "forbidden"} and not env.seen
 
 
-def test_a_dialed_number_is_forwarded_as_to_number_and_never_echoed(env):
-    r = env.c.post("/customer/session", json={"to_number": "+15550100002", "channel": "call"}, headers=H)
+@pytest.mark.parametrize("channel,upstream", [("call", "voice"), ("chat", "chat")])
+def test_a_dialed_number_is_forwarded_as_to_number_and_never_echoed(env, channel, upstream):
+    r = env.c.post("/customer/session", json={"to_number": "+15550100002", "channel": channel}, headers=H)
     assert r.status_code == 200 and "5550100002" not in r.text and r.json()["line"] == "dialed"
-    assert json.loads(env.seen[0][3]) == {"to_number": "+15550100002", "channel": "voice"}
+    assert json.loads(env.seen[0][3]) == {"to_number": "+15550100002", "channel": upstream}
 
 
 def test_bad_dialed_numbers_and_a_line_with_a_number_never_reach_upstream(env):

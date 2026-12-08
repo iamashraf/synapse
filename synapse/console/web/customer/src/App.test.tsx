@@ -134,6 +134,25 @@ describe('dial a number', () => {
     await user.type(field(), '+15550100123');
     expect(field()).toHaveAttribute('aria-invalid', 'false');
   });
+  it('a chat started after dialing goes to the dialed number, not the line, and keeps it out of storage', async () => {
+    const { transport, user } = setup();
+    await screen.findAllByRole('radio');
+    await user.type(field(), '+15550100123');
+    await user.click(screen.getByRole('tab', { name: /Chat/ }));
+    await user.type(screen.getByRole('textbox', { name: /message/i }), 'hello');
+    await user.click(first(screen.getAllByRole('button', { name: 'Send' })));
+    expect(transport.start).toHaveBeenCalledExactlyOnceWith('chat', 'main', '+15550100123');
+    expect(stored(localStorage) + stored(sessionStorage)).not.toContain('5550100123');
+  });
+  it('a chat with a malformed dialed number is refused without starting', async () => {
+    const { transport, user } = setup();
+    await screen.findAllByRole('radio');
+    await user.type(field(), '+1555');
+    await user.click(screen.getByRole('tab', { name: /Chat/ }));
+    await user.type(screen.getByRole('textbox', { name: /message/i }), 'hello');
+    await user.click(first(screen.getAllByRole('button', { name: 'Send' })));
+    expect(transport.start).not.toHaveBeenCalled();
+  });
   it.each([undefined, '+15550100123'])('a call refused at the per-connection cap says so, never "too fast" (number %s)', async (num) => {
     const { transport, user } = setup();
     transport.start.mockRejectedValueOnce(new TransportError('too_many_calls'));

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { t } from '../../messages';
-import type { State } from '../../state/machine';
+import { DIALED, type State } from '../../state/machine';
 import type { Actions } from '../../state/useCaller';
 import type { LineInfo } from '../../transport/types';
 import { Icon } from '../../ui/Icon';
@@ -10,9 +10,6 @@ import { Controls } from './Controls';
 import { Feedback } from './Feedback';
 import { LineChooser } from './LineChooser';
 import { clock } from './format';
-
-/** Same shape as the gateway's DIALED (synapse/customer/app.py): E.164-shaped. */
-const DIALED = /^\+[1-9][0-9]{6,14}$/;
 
 function DialField({ value, bad, onChange }: { value: string; bad: boolean; onChange: (v: string) => void }) {
   return (
@@ -70,7 +67,7 @@ function Devices({ mic, level, connected = false }: { mic: ReactNode; level?: st
 
 export function CallPanel({ state, actions, lines, down }: { state: State; actions: Actions; lines: readonly LineInfo[]; down: boolean }) {
   const { call } = state;
-  const [dial, setDial] = useState(''); // component state only: never stored
+  const dial = state.dial; // page memory only (a chat start uses it too): never stored
   const [dialBad, setDialBad] = useState(false);
   const startDialled = () => {
     const n = dial.trim();
@@ -102,7 +99,7 @@ export function CallPanel({ state, actions, lines, down }: { state: State; actio
     content = (
       <>
         <LineChooser lines={lines} value={state.line} onChange={actions.chooseLine} />
-        <DialField value={dial} bad={dialBad} onChange={(v) => { setDial(v); setDialBad(false); }} />
+        <DialField value={dial} bad={dialBad} onChange={(v) => { actions.setDial(v); setDialBad(false); }} />
         <p className="hint">{t('call_hint')}</p>
         <Btn variant="primary" icon="phone" onClick={startDialled}>{t('call_btn')}</Btn>
         <Devices mic={t('mic_unasked')} />

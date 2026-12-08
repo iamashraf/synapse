@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { initial, isActive, reduce, type State } from './machine';
+import { DIALED, initial, isActive, reduce, type State } from './machine';
 import { TransportError, type CallerTransport, type Channel, type KeypadInput, type LineInfo, type SecretKind } from '../transport/types';
 
 export interface Actions {
   chooseLine: (key: string) => void;
+  setDial: (value: string) => void;
   setTab: (tab: Channel) => void;
   startCall: (toNumber?: string) => Promise<void>;
   /** Starts a chat session on the first message. Resolves true when the message was sent. */
@@ -57,27 +58,39 @@ export function useCaller(transport: CallerTransport): { state: State; actions: 
 
   const actions = useMemo<Actions>(() => {
     const switchTo = (to: Channel) => guard(transport.switchChannel(to)).then(() => undefined);
+    const startDialled = async (ch: Channel, line: string, toNumber: string): Promise<boolean> => {
+      try {
+        await transport.start(ch, line, toNumber);
+        return true;
+      } catch (error) {
+        // The gateway cannot tell an unknown number from an outage, so both read as "line not available", never the down page.
+        const code = error instanceof TransportError && (error.code === 'expired' || error.code === 'rate' || error.code === 'too_many_calls') ? error.code : 'bad_request';
+        dispatch({ type: 'failed', code });
+        return false;
+      }
+    };
     return {
       chooseLine: (key) => { dispatch({ type: 'line', key }); },
+      setDial: (value) => { dispatch({ type: 'dial', value }); },
       setTab: (tab) => { dispatch({ type: 'tab', tab }); },
       async startCall(toNumber) {
         const s = latest.current;
         dispatch({ type: 'call_requested' });
         if (isActive(s)) await switchTo('call');
         else if (toNumber === undefined) await guard(transport.start('call', s.line), true);
-        else {
-          try {
-            await transport.start('call', s.line, toNumber);
-          } catch (error) {
-            const code = error instanceof TransportError && (error.code === 'expired' || error.code === 'rate' || error.code === 'too_many_calls') ? error.code : 'bad_request';
-            dispatch({ type: 'failed', code });
-          }
-        }
+        else await startDialled('call', s.line, toNumber);
       },
       async sendMessage(text) {
         const s = latest.current;
         dispatch({ type: 'tab', tab: 'chat' });
-        if (!isActive(s) && !(await guard(transport.start('chat', s.line), true))) return false;
+        if (!isActive(s)) {
+          const n = s.dial.trim();
+          if (n !== '' && !DIALED.test(n)) {
+            dispatch({ type: 'failed', code: 'bad_request' });
+            return false;
+          }
+          if (!(await (n === '' ? guard(transport.start('chat', s.line), true) : startDialled('chat', s.line, n)))) return false;
+        }
         return guard(transport.send(text));
       },
       async submitSecret(kind, value) {

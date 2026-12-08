@@ -100,18 +100,22 @@ def _write(path: Path, data: dict) -> None:
 def serve(studio: Studio, folder: Path, stop: threading.Event, tick_s: float = 1.0) -> None:
     """The service's side: take one request at a time and release the seed on the service's own studio. A request is
     removed before it runs, so a restart never seeds again over later console edits."""
+    log = logging.getLogger("synapse.studio")
     while not stop.wait(tick_s):
         try:
-            rid = json.loads((folder / REQUEST).read_text())["id"]
+            text = (folder / REQUEST).read_text()
             (folder / REQUEST).unlink()
+            rid = json.loads(text)["id"]
+            try:
+                out = {"id": rid, "versions": seed(studio, wait=wait_gate)}
+            except Exception as e:  # noqa: BLE001  the command reports it
+                log.exception("seed request failed")
+                out = {"id": rid, "error": str(e)}
+            _write(folder / RESULT, out)
         except FileNotFoundError:
             continue
-        try:
-            out = {"id": rid, "versions": seed(studio, wait=wait_gate)}
-        except Exception as e:  # noqa: BLE001  the command reports it; the thread lives on
-            logging.getLogger("synapse.studio").exception("seed request failed")
-            out = {"id": rid, "error": str(e)}
-        _write(folder / RESULT, out)
+        except Exception:  # noqa: BLE001  a bad file or a full disk must not end the thread
+            log.exception("seed request unreadable or result not written")
 
 
 def request(folder: Path, *, pickup_s: float = PICKUP_S, poll_s: float = 0.2) -> int:

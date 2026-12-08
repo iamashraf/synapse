@@ -71,6 +71,13 @@ RULES: tuple[Rule, ...] = (
     # a registered connector tool: the owner file's tier (default strong_verified) must be met; the per-call cap is the route's
     Rule("P8T", F({"tool.connector_call"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
          conditions=("bound_to_call", "call_not_ended", "connector_tier", "guard_unlocked")),
+    # the MCP server asks before every http tool call; pin, step, tier, cap and customer are the route's own checks
+    Rule("P8M", F({"tool.check"}), listeners=INTERNAL, identities=F({"mcp"}), conditions=("call_not_ended", "guard_unlocked")),
+    # an http write asked for, then the caller's yes recorded by worker code; the tool's own checks are the route's
+    Rule("P8W", F({"tool.write", "tool.confirm"}), listeners=INTERNAL, identities=AGENT, audiences=CAP,
+         conditions=("bound_to_call", "call_not_ended", "guard_unlocked")),
+    # the MCP server's record of a tool call it ran: no end or lock condition, so an outcome is never lost to a later change
+    Rule("P8ME", F({"tool.event"}), listeners=INTERNAL, identities=F({"mcp"})),
     # its fetch's report for the breaker: no tier, end or lock condition, so a report is never lost to a later change of the call
     Rule("P8TR", F({"tool.connector_result"}), listeners=INTERNAL, identities=AGENT, audiences=CAP, conditions=("bound_to_call",)),
     Rule("P9", F({"memory.forget"}), listeners=INTERNAL, identities=AGENT, audiences=F({"memory"}), conditions=VERIFIED_CALLER),
@@ -123,7 +130,7 @@ RULES: tuple[Rule, ...] = (
 ) + ESCALATION_RULES
 
 _SAVES = {"call.create", "call.verify", "call.end", "call.closed", "call.handoff", "call.joined", "call.caller_joined",
-          "memory.save", "memory.forget", "tool.connector_call",
+          "memory.save", "memory.forget", "tool.connector_call", "tool.check", "tool.write", "tool.confirm", "tool.event",
           "escalation.raise", "escalation.cancel", "escalation.media", "presence.set", "presence.offline", "escalation.accept",
           "escalation.decline", "call.flag", "call.guard_flag", "routing.edit", "escalation.move",
           "call.flow_event", "call.flow_turn", "call.flow_entered", "call.flow_spoken", "call.flow_hold", "call.transcript_write", "call.summary_write", "call.rating_write", "call.recall_write", "call.chat_ack", "call.chat_expect", "call.voice_leg", "call.chat_send", "call.voice_forget", "call.caller_verify_start", "call.caller_verify_code",

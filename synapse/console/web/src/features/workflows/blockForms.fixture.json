@@ -2,6 +2,191 @@
  "tool": {
   "schema": {
    "$defs": {
+    "HttpSpec": {
+     "additionalProperties": false,
+     "description": "One named operation of one demo app. `{customer_id}` is filled by the server from call-state, never a param.",
+     "properties": {
+      "app": {
+       "enum": [
+        "crm",
+        "delivery"
+       ],
+       "title": "App",
+       "type": "string"
+      },
+      "method": {
+       "enum": [
+        "GET",
+        "POST",
+        "PUT"
+       ],
+       "title": "Method",
+       "type": "string"
+      },
+      "path": {
+       "maxLength": 120,
+       "pattern": "^(/([a-z0-9_-]+|\\{[a-z_]+\\}))+$",
+       "title": "Path",
+       "type": "string"
+      },
+      "params": {
+       "default": [],
+       "items": {
+        "$ref": "#/$defs/Param"
+       },
+       "maxItems": 6,
+       "title": "Params",
+       "type": "array"
+      },
+      "items": {
+       "anyOf": [
+        {
+         "maxLength": 32,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Items"
+      },
+      "result": {
+       "items": {
+        "$ref": "#/$defs/ResultField"
+       },
+       "maxItems": 8,
+       "minItems": 1,
+       "title": "Result",
+       "type": "array"
+      },
+      "read_back": {
+       "default": "",
+       "maxLength": 200,
+       "title": "Read Back",
+       "type": "string"
+      },
+      "timeout": {
+       "default": 2.0,
+       "maximum": 5.0,
+       "minimum": 0.5,
+       "title": "Timeout",
+       "type": "number"
+      }
+     },
+     "required": [
+      "app",
+      "method",
+      "path",
+      "result"
+     ],
+     "title": "HttpSpec",
+     "type": "object"
+    },
+    "Param": {
+     "additionalProperties": false,
+     "properties": {
+      "name": {
+       "maxLength": 32,
+       "title": "Name",
+       "type": "string"
+      },
+      "type": {
+       "enum": [
+        "string",
+        "integer",
+        "enum"
+       ],
+       "title": "Type",
+       "type": "string"
+      },
+      "pattern": {
+       "default": "",
+       "maxLength": 100,
+       "title": "Pattern",
+       "type": "string"
+      },
+      "max_length": {
+       "default": 100,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Max Length",
+       "type": "integer"
+      },
+      "minimum": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Minimum"
+      },
+      "maximum": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Maximum"
+      },
+      "choices": {
+       "default": [],
+       "items": {
+        "maxLength": 32,
+        "type": "string"
+       },
+       "maxItems": 16,
+       "title": "Choices",
+       "type": "array"
+      }
+     },
+     "required": [
+      "name",
+      "type"
+     ],
+     "title": "Param",
+     "type": "object"
+    },
+    "ResultField": {
+     "additionalProperties": false,
+     "properties": {
+      "name": {
+       "maxLength": 32,
+       "title": "Name",
+       "type": "string"
+      },
+      "type": {
+       "enum": [
+        "string",
+        "integer",
+        "boolean"
+       ],
+       "title": "Type",
+       "type": "string"
+      },
+      "max_length": {
+       "default": 100,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Max Length",
+       "type": "integer"
+      }
+     },
+     "required": [
+      "name",
+      "type"
+     ],
+     "title": "ResultField",
+     "type": "object"
+    },
     "ToolConfig": {
      "additionalProperties": false,
      "properties": {
@@ -69,6 +254,26 @@
     },
     "config": {
      "$ref": "#/$defs/ToolConfig"
+    },
+    "backend": {
+     "default": "builtin",
+     "enum": [
+      "builtin",
+      "http"
+     ],
+     "title": "Backend",
+     "type": "string"
+    },
+    "http": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/HttpSpec"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [

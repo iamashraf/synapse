@@ -4,7 +4,8 @@ synapse.workers.lines.
 The worker builds an agent only from the pinned record, delivered with the flow view. It never runs code from the bundle:
 the definition and tool bodies are re-parsed with the worker's own models, the catalogue, floor and pack hashes must equal
 the worker's, the composer must give the pinned prompt sha256, and every granted tool must be a catalogue impl, whose
-factory the worker holds. Anything else refuses the agent."""
+factory the worker holds, or an http tool with its pinned version, which runs through the MCP server. Anything else refuses
+the agent."""
 import logging
 import os
 from dataclasses import dataclass
@@ -14,7 +15,7 @@ from synapse.providers.gating import ungated_agents
 from synapse.studio.blocks.guardrail import GuardrailDef, to_profile, validate_guardrail
 from synapse.studio import catalogue
 from synapse.studio.blocks.agent import AgentDef
-from synapse.studio.blocks.tool import ToolDef
+from synapse.studio.blocks.tool import ToolDef, validate_tool
 from synapse.studio.catalogue import CATALOGUE_SHA
 from synapse.studio.compose import compose_studio
 from synapse.studio.packs import PACKS_SHA256
@@ -47,6 +48,7 @@ class Pinned:
     min_delay_s: float | None = None  # None: the worker's own endpointing delay
     interruptions: bool = True
     max_tool_steps: int = 3
+    http: tuple[tuple[str, str, ToolDef], ...] = ()  # (name, pinned version, body) of each http tool, by name
 
 
 def build(name: str, rec: dict) -> Pinned:
@@ -61,25 +63,28 @@ def build(name: str, rec: dict) -> Pinned:
         tools = {g: ToolDef.model_validate(b) for g, b in rec["tools"].items()}
         entry = rec["entry_tier"]
         guard = GuardrailDef.model_validate(rec["guardrail"]) if rec.get("guardrail") is not None else None
+        http = tuple((g, rec["tool_versions"][g], td) for g, td in sorted(tools.items()) if td.backend == "http")
     except (KeyError, TypeError, ValueError):
         raise Refused("body_invalid") from None
     if a.name != name or set(tools) != set(a.grants):
         raise Refused("body_invalid")
     if (guard.name if guard else None) != a.guardrail or (guard and validate_guardrail(guard)):
         raise Refused("body_invalid")
-    if any(catalogue.get(td.impl) is None for td in tools.values()):
+    if any(td.backend == "builtin" and catalogue.get(td.impl) is None for td in tools.values()):
         raise Refused("factory_missing")
+    if any(validate_tool(td) or not isinstance(v, str) for _, v, td in http):  # the MCP server would refuse it on every call
+        raise Refused("body_invalid")
     try:
         composed = compose_studio(a, tools)
     except (ValueError, KeyError):
         raise Refused("compose_failed") from None
     if composed.system_sha256 != rec.get("system_sha256"):
         raise Refused("hash_mismatch")
-    return Pinned(name=name, text=composed.text, grants=tuple(sorted({td.impl for td in tools.values()})),
+    return Pinned(name=name, text=composed.text, grants=tuple(sorted({td.impl for td in tools.values() if td.backend == "builtin"})),
                   tags=tuple(a.knowledge_tags), menu=a.routing.menu if a.routing else a.title, entry_tier=entry,
                   connectors=tuple(a.connectors), guard=to_profile(guard) if guard else None,
                   model_role=a.model_role, speed=a.voice.speed, min_delay_s=a.turn.min_delay_s,
-                  interruptions=a.turn.interruptions, max_tool_steps=a.limits.max_tool_steps)
+                  interruptions=a.turn.interruptions, max_tool_steps=a.limits.max_tool_steps, http=http)
 
 
 # One job per process: the registry holds only this call's pinned agents.

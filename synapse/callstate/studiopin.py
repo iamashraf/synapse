@@ -9,10 +9,10 @@ from collections.abc import Mapping
 from dataclasses import replace
 
 from synapse import tiers
-from synapse.studio import catalogue
 from synapse.studio.activeset import ActiveSet, Locked
 from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.blocks.common import sha256_of
+from synapse.studio.blocks.tool import impl_of
 from synapse.studio.compose import compose_studio
 
 
@@ -42,7 +42,7 @@ def pin_agents(locks: Mapping[str, dict], aset: ActiveSet) -> dict[str, dict]:
         need: dict[str, str] = {}
         voiced: set[str] = set()  # block actions that follow the voice table: only these may lower the entry tier
         for td in tools.values():
-            impl = catalogue.get(td.impl)
+            impl = impl_of(td)
             for action in impl.call_actions:
                 # while the voice block is on, a block action takes the table's lower tier only where the tool block says so
                 block = tiers.voice_block() and action in tiers.BLOCK and td.config.voice_table
@@ -55,6 +55,7 @@ def pin_agents(locks: Mapping[str, dict], aset: ActiveSet) -> dict[str, dict]:
                      # the bodies, not the names: a later bundle never changes a call in progress (KeyError: line dropped)
                      "guardrail": aset.guardrails[a.guardrail][1].model_dump(mode="json") if a.guardrail else None,
                      "policies": [aset.policies[p][1].model_dump(mode="json") for p in a.policies],
+                     "tool_versions": {g: aset.tools[g][0].version for g in a.grants},  # tool-check matches the worker's
                      "system_sha256": compose_studio(a, tools).system_sha256,
                      "entry_tier": tiers.entry_tier(a.entry_tier, voiced), "action_tiers": dict(sorted(need.items())),
                      "catalogue_sha256": aset.catalogue_sha256, "floor_sha256": aset.floor_sha256,

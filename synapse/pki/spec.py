@@ -68,6 +68,9 @@ IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (
     _spec("observer", client=True),
     # call-state's Postgres. A name under callstate: a CA permits only the names IDENTITIES had when it was made, and a new top-level name would fail every renew until the next CA
     _spec("callstate-postgres", ("db.callstate",), server=True),
+    # the MCP server. Last on purpose: a new top-level name is refused by a CA made before it, and renew stops at the first
+    # refusal, so every identity above still renews until the CA is rotated (deploy-mcp runbook)
+    _spec("mcp", ("mcp",), server=True, client=True),
 )}
 
 

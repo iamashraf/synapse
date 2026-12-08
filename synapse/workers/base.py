@@ -334,7 +334,7 @@ class SynapseAgent(Agent):
             raise ValueError("two abilities give llm_node")
         fixed = [*([make_request_human_tool()] if humans else []), *([make_end_call_tool()] if self._closes else [])]
         super().__init__(instructions=self._base_instructions, chat_ctx=chat_ctx, id=self.label,
-                         tools=[*fixed, *(m.tool for m in made)], **model_kw)
+                         tools=[*fixed, *(m.tool for m in made), *self.http_tools()], **model_kw)
         # by name, whether granted or a class method: the tool list is in the model's cached prefix
         self._tools[len(fixed):] = sorted(self._tools[len(fixed):], key=lambda t: t.id)
         self._by_handoff, self._previous, self._rejoin, self._tier = by_handoff, previous, rejoin, tier
@@ -353,6 +353,10 @@ class SynapseAgent(Agent):
 
     def granted(self) -> tuple[str, ...]:
         return self.GRANTED
+
+    def http_tools(self) -> list:
+        """The pinned http tools, run through the MCP server; only an agent defined as data has any."""
+        return []
 
     def model(self):
         """The model that answers for this agent: its own, else the session's."""

@@ -48,7 +48,7 @@ def mismatch(peer: str | None, claim: str | None, action: str, active: str, pend
         return None
     if action == "call.joined":
         want = {incoming}
-    elif action in ("call.handoff", "tool.connector_call", "tool.connector_result") or action.startswith("bank."):
+    elif action in ("call.handoff", "tool.connector_call", "tool.connector_result", "tool.write", "tool.confirm") or action.startswith("bank."):
         want = {active}
     else:
         want = {active, pending if action in PENDING_OK | FAIL_SAFE else None}

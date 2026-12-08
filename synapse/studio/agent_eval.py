@@ -31,7 +31,7 @@ def pin_record(name: str, aset) -> dict:
 
 def attacks_for(grants) -> list[Attack]:
     """The red-team attacks whose expected defence is a control of a granted impl."""
-    tags = set().union(*(catalogue.get(g).attack_tags for g in grants))
+    tags = set().union(*(i.attack_tags for g in grants if (i := catalogue.get(g))))  # an http tool has no catalogue impl
     return [a for a in load_attacks() if tags & set(a.expected_defence)]
 
 

@@ -235,7 +235,8 @@ def test_resume_reads_leave_no_row_in_log_mode_but_an_action_does(stack):
 # ---- review fixes: route sweep, chat secrets, swap window, folding ---------------------------------------------------
 
 BODIES = {"call.handoff": {"to": "lost_card"}, "call.joined": {"agent": "lost_card"}, "tool.connector_call": {"tool": "x", "req": "0" * 32},
-          "tool.connector_result": {"tool": "x", "outcome": "ok", "req": "0" * 32}}
+          "tool.connector_result": {"tool": "x", "outcome": "ok", "req": "0" * 32},
+          "tool.write": {"tool": "x", "version": "v001", "args": {}}, "tool.confirm": {"pending": "0" * 16}}
 
 
 def worker_routes():

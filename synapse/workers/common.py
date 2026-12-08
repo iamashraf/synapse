@@ -481,6 +481,14 @@ class CallStateClient:
         """Ask call-state to allow one connector tool call: {"ok": True} or {"refused": reason}. `req`: this logical call's id, which its report repeats."""
         return await self._action("connector_call", tool=tool, need=need, req=req)
 
+    async def tool_write(self, tool: str, version: str, args: dict) -> dict:
+        """Keep an http write the model asked for as the call's pending write: {"pending": id} or {"refused": reason}."""
+        return await self._action("tool_write", tool=tool, version=version, args=args)
+
+    async def tool_confirm(self, pending: str) -> dict:
+        """Worker code heard the caller's yes to the read-back: {"confirmed": True} or {"refused": reason}."""
+        return await self._action("tool_confirm", pending=pending)
+
     async def connector_result(self, tool: str, outcome: str, req: str) -> None:
         """Report one allowed connector fetch to call-state's breaker: "ok", "unavailable" for a transient fault, or "cancelled".
         A direct post, never through _action: an unsent guard flag or a new participant must not turn a report into a refusal.

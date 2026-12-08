@@ -3,7 +3,7 @@ import functools
 from collections.abc import Callable
 
 from synapse.guard.profile import output_checks
-from synapse.workers import providers_wiring
+from synapse.workers import mcp_tools, providers_wiring
 from synapse.workers.base import SynapseAgent
 from synapse.workers.pinned import Pinned, Refused, build, entry_tier, known, lookup, menu, register  # noqa: F401  the one import for workers
 
@@ -26,6 +26,9 @@ class DefinedAgent(SynapseAgent):
 
     def granted(self) -> tuple[str, ...]:
         return self.pinned.grants
+
+    def http_tools(self) -> list:
+        return mcp_tools.make_tools(self, self.pinned.http)
 
     def connector_grants(self) -> tuple[str, ...]:
         return self.pinned.connectors

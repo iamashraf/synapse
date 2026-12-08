@@ -181,13 +181,13 @@ def test_the_knowledge_agents_own_filler_follows_the_speech_settings(monkeypatch
     from synapse.workers import knowledge
     said = []
     stub = SimpleNamespace(session=SimpleNamespace(say=said.append, userdata=SimpleNamespace(filler_fired=0, lines=lines)), _fillers=0)
-    stub._filler = lambda step=0: knowledge.KnowledgeAgent._filler(stub, step)
-    stub._say_filler = lambda: knowledge.KnowledgeAgent._say_filler(stub)
+    stub._filler = lambda step=0: knowledge.Grounding._filler(stub, step)
+    stub._say_filler = lambda: knowledge.Grounding._say_filler(stub)
 
     async def go(delay):
         monkeypatch.setenv("SPEECH_FILLER_DELAY", delay)
         monkeypatch.setenv("SPEECH_FILLER_VARIANTS", "1")
-        t = asyncio.ensure_future(knowledge.KnowledgeAgent._filler_after_delay(stub))
+        t = asyncio.ensure_future(knowledge.Grounding._filler_after_delay(stub))
         await asyncio.sleep(0.45)
         t.cancel()
     asyncio.run(go("3.0"))

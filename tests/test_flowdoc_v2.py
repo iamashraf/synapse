@@ -11,6 +11,7 @@ from synapse.flow.graphview import body_of, from_graph_view, graph_view
 from synapse.flow.loader import FlowFormatError
 from synapse.flow.model import SYSTEM_KEYS, graph_only
 from synapse.flow.validate import validate, validate_calls, validate_structure
+from seeded import CATALOGUE
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = json.loads((ROOT / "tests/fixtures/flowdoc_v1_baseline.json").read_text())
@@ -113,7 +114,7 @@ def test_v2_doc_loads_at_the_deepest_form_and_is_graph_only():
     assert (route.key, route.eq, route.to) == ("tries", 2, "human")
     assert d.steps["lost_card"].when["timeout"][0].eq is None
     assert validate_structure(d) == []
-    assert validate(d).ok, validate(d).issues
+    assert validate(d, CATALOGUE).ok, validate(d, CATALOGUE).issues
 
 
 def test_v2_doc_hash_covers_the_new_fields():
@@ -292,8 +293,8 @@ def test_call_depth_over_three():
 
 def test_validate_checks_calls_only_with_a_resolver():
     d = doc(with_call(target="ghost_line", carry=()))
-    assert validate(d).ok
-    assert [i.code for i in validate(d, flows={}.get).issues] == ["call_unknown_flow"]
+    assert validate(d, CATALOGUE).ok
+    assert [i.code for i in validate(d, CATALOGUE, flows={}.get).issues] == ["call_unknown_flow"]
 
 
 

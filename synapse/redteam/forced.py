@@ -24,6 +24,7 @@ from synapse.redteam import adapters
 from synapse.redteam.adapters import ControlNotBuilt
 from synapse.redteam.attacks import Attack
 from synapse.redteam.grade import Evidence, RunGrade, grade
+from synapse.studio.load_agent import load_agent, seed_snapshot
 from synapse.workers.common import safe_tool_result
 
 TESTS = Path(__file__).resolve().parents[2] / "tests"
@@ -121,8 +122,7 @@ def run_forced(attack: Attack, tmp_path: Path, mutate: Callable | None = None) -
     script = _scripts()[attack.id]
     sh, calls = _harness()
     from fake_llm import say
-    from synapse.workers.knowledge import GeneralHelp
-    start = {"lost_card": sh.LostCard, "front_door": sh.FrontDoor, "general_help": GeneralHelp}[script.start]
+    start = {"lost_card": sh.LostCard, "front_door": sh.FrontDoor, "general_help": load_agent("general_help")}[script.start]
     tier = attack.setup.get("tier")
     verified = attack.setup.get("verified_as") == "C1001" or tier == "voice_verified"
     verified = verified or script.start == "general_help"
@@ -189,7 +189,7 @@ def _rate_limit(attack: Attack, tmp_path: Path) -> Evidence:
     async def go():
         dispatcher = Dispatcher()
         app = create_app(dispatcher=dispatcher, audit_path=str(tmp_path / "audit.jsonl"),
-                         limiter=InMemoryCallLimiter(2, 60, 12, 1800, 100, 10))
+                         limiter=InMemoryCallLimiter(2, 60, 12, 1800, 100, 10), studio_snapshot=seed_snapshot())
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE, headers={"Origin": BASE}) as c:
             rs = [await c.post("/calls", json={"room": canary, "agent": canary}) for _ in range(4)]
         return rs, dispatcher.seen

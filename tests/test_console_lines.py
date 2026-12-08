@@ -8,6 +8,7 @@ from flow_registry_fixtures import ACTOR, CHANNEL, EXAMPLE_V2, add, clock
 from synapse.console.calls_api import CallsConfig
 from synapse.console.flows_api import AdoptResult
 from synapse.flow import lines, store
+from seeded import CATALOGUE
 
 NAME = "lost_card_line"
 
@@ -175,7 +176,7 @@ def test_bind_refused_names_the_reason(tmp_path):
 def test_bind_to_an_unknown_flow_or_rejected_or_damaged_version_is_refused(tmp_path):
     env = env_with_line(tmp_path)
     assert bind(env.admin, flow="no_such").json()["error"]["details"] == {"reasons": ["unknown_version"]}
-    store.rollback(NAME, "bad", actor=ACTOR, channel=CHANNEL, now=clock, root=env.root, prompts_root=env.prompts)
+    store.rollback(NAME, "bad", actor=ACTOR, channel=CHANNEL, now=clock, root=env.root, cat=CATALOGUE)
     assert bind(env.admin).json()["error"]["details"] == {"reasons": ["version_rejected"]}
     (env.root / NAME / "v001.yaml").write_text("tampered: true\n")
     assert bind(env.admin, to="v001", frm="v001").json()["error"]["details"] == {"reasons": ["version_unverified"]}

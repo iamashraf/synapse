@@ -403,7 +403,7 @@ let retrievalSaved: Readonly<Record<string, RetrievalBody>> = {};
 /** The fixture's model is Claude, which refuses temperature and top-p (synapse/providers/capabilities.py). */
 export const RETRIEVAL_SAMPLING = false as boolean;
 export const RETRIEVAL_SCOPES: readonly { readonly scope: string; readonly citation_locked: boolean }[] = [
-  { scope: 'general_help', citation_locked: false }, { scope: 'products_loans', citation_locked: true },
+  { scope: 'general_help', citation_locked: true }, { scope: 'products_loans', citation_locked: true },
 ];
 export const currentRetrieval = () => RETRIEVAL_SCOPES.map((s) => ({ ...s, settings: retrievalSaved[s.scope] ?? retrievalDefault }));
 export const fixtureSaveRetrieval = (scope: string, settings: RetrievalBody): void => { retrievalSaved = { ...retrievalSaved, [scope]: settings }; };

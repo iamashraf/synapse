@@ -51,6 +51,14 @@ W = "agent"  # the worker's one certificate; the agent it acts as is the X-Synap
     (W, "products_loans", "call.closed", "lost_card", "products_loans", None, True),
     (W, "general_help", "escalation.raise", "lost_card", "products_loans", None, False),  # any other claim still refused
     (W, None, "call.closed", "lost_card", None, None, False),
+    # a studio-built agent has no certificate of its own: the claim alone names it, checked the same way
+    (W, "billing_helper", "bank.list_cards", "billing_helper", None, None, True),
+    (W, "lost_card", "bank.list_cards", "billing_helper", None, None, False),
+    (W, "billing_helper", "call.joined", "lost_card", "billing_helper", "billing_helper", True),
+    # no active agent yet: nothing acts, but a person is still reached
+    (W, "front_door", "bank.list_cards", None, None, None, False),
+    (W, "", "call.transcript_write", None, None, None, False),
+    (W, "front_door", "escalation.raise", None, None, None, True),
 ])
 def test_matrix(peer, claim, action, active, pending, incoming, ok):
     assert (ai.mismatch(peer, claim, action, active, pending, incoming=incoming) is None) is ok

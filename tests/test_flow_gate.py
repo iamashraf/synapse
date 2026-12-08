@@ -4,6 +4,7 @@ from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import add, roots
 from synapse.flow import gate, simulate, store
 from synapse.flow.store import FlowRegistryError
+from seeded import CATALOGUE, without
 
 
 @pytest.fixture
@@ -19,7 +20,7 @@ def codes(result):
 
 def test_gate_ok_for_example(rp):
     root, prompts = rp
-    result = gate.run("lost_card_line", "v001", root=root, prompts_root=prompts)
+    result = gate.run("lost_card_line", "v001", CATALOGUE, root=root)
     assert result.ok and result.issues == []
     assert result.walk.edges == result.walk.edges_covered == 12
 
@@ -28,31 +29,28 @@ def test_gate_fails_on_validation_issue(rp, monkeypatch):
     from synapse.studio import catalogue
     root, prompts = rp
     monkeypatch.setattr(catalogue, "READ_ONLY", catalogue.READ_ONLY | {"request_freeze", "confirm_freeze", "freeze_card"})
-    result = gate.run("lost_card_line", "v001", root=root, prompts_root=prompts)
+    result = gate.run("lost_card_line", "v001", CATALOGUE, root=root)
     assert not result.ok and "confirm_target_wrong" in codes(result)
     assert gate.reasons_for(result.issues) == ("validation_failed",)
 
 
-def test_gate_fails_when_agent_prompt_registry_broken(rp):
+def test_gate_fails_when_an_agent_is_not_active_in_the_studio(rp):
     root, prompts = rp
-    (prompts / "front_door" / "v001.md").write_text("changed after the seed was recorded")
-    result = gate.run("lost_card_line", "v001", root=root, prompts_root=prompts)
-    assert not result.ok and "prompt_registry_broken" in codes(result)
-    assert gate.reasons_for(result.issues) == ("prompt_not_active",)
+    result = gate.run("lost_card_line", "v001", without("lost_card"), root=root)
+    assert not result.ok and "unknown_agent" in codes(result)
+    assert gate.reasons_for(result.issues)[0] == "agent_not_active"
 
 
-def test_gate_returns_agent_prompt_versions(rp):
+def test_gate_returns_the_active_agents_it_names(rp):
     root, prompts = rp
-    result = gate.run("lost_card_line", "v001", root=root, prompts_root=prompts)
-    assert [(a["agent"], a["prompt_version"]) for a in result.agents] == [("front_door", "v001"), ("lost_card", "v001")]
-    assert all(len(a["system_sha256"]) == 64 for a in result.agents)
+    assert gate.run("lost_card_line", "v001", CATALOGUE, root=root).agents == ["front_door", "lost_card"]
 
 
 def test_gate_fails_when_edge_has_no_witness(rp, monkeypatch):
     root, prompts = rp
     real = simulate.walk
     monkeypatch.setattr(simulate, "walk", lambda d, c: simulate.WalkResult(real(d, c).edges, 10, []))
-    result = gate.run("lost_card_line", "v001", root=root, prompts_root=prompts)
+    result = gate.run("lost_card_line", "v001", CATALOGUE, root=root)
     assert not result.ok and "edge_not_covered" in codes(result)
     assert gate.reasons_for(result.issues) == ("walk_failed",)
 
@@ -63,17 +61,15 @@ def test_gate_fails_on_walk_issues(rp, monkeypatch):
     real = simulate.walk
     monkeypatch.setattr(simulate, "walk", lambda d, c: simulate.WalkResult(real(d, c).edges, real(d, c).edges,
                                                                           [Issue("edge_unreachable", "front", "x")]))
-    assert not gate.run("lost_card_line", "v001", root=root, prompts_root=prompts).ok
+    assert not gate.run("lost_card_line", "v001", CATALOGUE, root=root).ok
 
 
 def test_gate_recomputes_not_reads_stored_result(rp):
     root, prompts = rp
-    store.publish("lost_card_line", "v001", actor="t", channel="shell", approval=None, reason="r", root=root,
-                  prompts_root=prompts)
-    assert gate.run("lost_card_line", "v001", root=root, prompts_root=prompts).ok
-    (prompts / "lost_card" / "v001.md").unlink()
+    store.publish("lost_card_line", "v001", actor="t", channel="shell", approval=None, reason="r", root=root, cat=CATALOGUE)
+    assert gate.run("lost_card_line", "v001", CATALOGUE, root=root).ok
     assert store.read("lost_card_line", "v001", root).flow == "lost_card_line"
-    assert not gate.run("lost_card_line", "v001", root=root, prompts_root=prompts).ok
+    assert not gate.run("lost_card_line", "v001", without("lost_card"), root=root).ok
 
 
 def test_gate_refuses_a_file_that_changed(rp):
@@ -81,7 +77,7 @@ def test_gate_refuses_a_file_that_changed(rp):
     path = root / "lost_card_line" / "v001.yaml"
     path.write_text(path.read_text() + "# edited\n")
     with pytest.raises(FlowRegistryError):
-        gate.run("lost_card_line", "v001", root=root, prompts_root=prompts)
+        gate.run("lost_card_line", "v001", CATALOGUE, root=root)
 
 
 def test_gate_has_no_path_cap(tmp_path, monkeypatch):
@@ -92,5 +88,5 @@ def test_gate_has_no_path_cap(tmp_path, monkeypatch):
     root, prompts = roots(tmp_path)
     add(root, prompts, text)
     monkeypatch.setattr(simulate, "all_paths", lambda *a, **k: pytest.fail("the gate must not enumerate paths"))
-    result = gate.run("lost_card_line", "v001", root=root, prompts_root=prompts)
+    result = gate.run("lost_card_line", "v001", CATALOGUE, root=root)
     assert result.ok and result.walk.edges == 2 * n

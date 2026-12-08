@@ -1,0 +1,58 @@
+"""The seed agents are released through the studio's own ops, never written as rows: an empty studio gets all four live,
+and a second run changes nothing."""
+import pytest
+
+from synapse.studio import bundle, seed
+from synapse.studio.audit import StudioAudit
+from synapse.studio.ops import Studio
+from synapse.studio.service import make_validators
+from synapse.studio.store import Store
+from test_studio_api_foundation import Chain
+
+NAMES = {"front_door", "lost_card", "products_loans", "general_help"}
+OPS = ["studio.submit", "studio.gate", "studio.promote_test", "studio.activate"]
+
+
+@pytest.fixture
+def studio(tmp_path):
+    store = Store(tmp_path / "studio.db")
+    s = Studio(store, StudioAudit(Chain()), make_validators(store), lambda: frozenset(), lambda: bundle.store_activeset(store),
+               owner_os_user=None)
+    yield s
+    store.close()
+
+
+def audited(s) -> list[tuple[str, str]]:
+    """(action, ref) of each op the studio carried out, from its audit chain."""
+    return [(e.action, e.ref) for e in s.audit.chain.rows if e.kind == "outcome" and e.decision == "ok"]
+
+
+def test_an_empty_studio_gets_every_seed_agent_live_through_the_ops(studio):
+    out = seed.seed(studio)
+    assert set(out) == NAMES and all(v == "v001" for v in out.values())
+    for name in NAMES:
+        v = studio.store.active_version("agent", name)
+        assert v is not None and v.created_by == "seed"
+        assert studio.store.test_pointer("agent", name).version == v.version
+    a = bundle.store_activeset(studio.store)
+    assert set(a.agents) == NAMES
+
+
+def test_the_seed_never_writes_rows_directly(studio):
+    seed.seed(studio)
+    rows = audited(studio)
+    for name in NAMES:
+        mine = [action for action, ref in rows if ref and ref.split("@")[0] == f"block:{name}"]
+        assert [x for x in mine if x in OPS] == OPS, (name, mine)
+
+
+def test_a_second_run_changes_nothing(studio):
+    seed.seed(studio)
+    before = audited(studio)
+    assert seed.seed(studio) == {n: None for n in sorted(NAMES)}
+    assert audited(studio) == before
+
+
+def test_a_missing_seed_folder_is_an_error(tmp_path, studio):
+    with pytest.raises(FileNotFoundError):
+        seed.seed(studio, root=tmp_path)

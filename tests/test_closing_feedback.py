@@ -10,12 +10,13 @@ from test_idle_caller import idle, said, watched
 from test_knowledge_agents import ISA, ISA_P, _caplog, kharness, placement, say_then_call, tool_out, user_texts  # noqa: F401 (placement, _caplog: fixtures)
 
 from livekit.agents import AgentTask
+from synapse.studio.load_agent import load_agent
 from synapse.workers import agent, lines
 from synapse.workers.closing import REFUSED, is_feedback
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.human import StaffOnCall
-from synapse.workers.knowledge import FEEDBACK_ANSWER, GeneralHelp
-from synapse.workers.lost_card import LostCard
+from synapse.workers.knowledge import FEEDBACK_ANSWER
+from session_harness import LostCard
 
 DONE = "No, that's everything, thanks"
 
@@ -27,12 +28,12 @@ def switched_on(monkeypatch):
 
 def test_on_by_default(monkeypatch):
     monkeypatch.delenv("SYNAPSE_CLOSING_FEEDBACK")
-    assert all("end_call" in {t.id for t in a().tools} for a in (FrontDoor, LostCard, GeneralHelp))
+    assert all("end_call" in {t.id for t in a().tools} for a in (FrontDoor, LostCard, load_agent("general_help")))
 
 
 def test_switched_off_no_agent_holds_the_tool(monkeypatch):
     monkeypatch.setenv("SYNAPSE_CLOSING_FEEDBACK", "0")
-    assert not any("end_call" in {t.id for t in a().tools} for a in (FrontDoor, LostCard, GeneralHelp))
+    assert not any("end_call" in {t.id for t in a().tools} for a in (FrontDoor, LostCard, load_agent("general_help")))
 
 
 def settle(h):
@@ -150,7 +151,7 @@ FEEDBACK = ["It was quick and really helpful.", "it was helpful", "Yes very help
 @pytest.mark.parametrize("answer", FEEDBACK)
 def test_on_a_knowledge_agent_plain_feedback_says_goodbye_from_code_whatever_the_model_would_do(tmp_path, placement, answer):
     """Plain feedback such as "It was quick and really helpful." never reaches the model, so no search and no repeated answer."""
-    h = watched(kharness(tmp_path, start=GeneralHelp, active="general_help", knowledge={"opening hours": ISA},
+    h = watched(kharness(tmp_path, start=load_agent("general_help"), active="general_help", knowledge={"opening hours": ISA},
                          responses=[call(answer, "search_knowledge", query="opening hours"), say(tool_out(ISA_P), "Nine to one [1].")]))
     h.run("thanks, bye")
     h.run(answer)
@@ -253,7 +254,7 @@ def test_on_a_knowledge_agent_the_feedback_answer_said_then_end_call_says_goodby
 @pytest.mark.parametrize("tool,args", [("search_knowledge", {"query": "loans"}), ("transfer", {"agent": "products_loans"})])
 def test_on_a_knowledge_agent_a_new_request_after_the_ask_with_a_tool_does_not_end_the_call(tmp_path, placement, tool, args):
     q = "Glad you asked. Actually, what about loans?"
-    h = watched(kharness(tmp_path, start=GeneralHelp, active="general_help", responses=[say_then_call(q, "Sure. One moment.", tool, **args)]))
+    h = watched(kharness(tmp_path, start=load_agent("general_help"), active="general_help", responses=[say_then_call(q, "Sure. One moment.", tool, **args)]))
     h.run("thanks, bye")
     h.run(q)
     settle(h)

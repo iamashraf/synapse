@@ -14,7 +14,7 @@ from synapse.workers import agent, lines
 from synapse.workers.common import (WITHHELD, CallStateClient, format_memory, guard_turn, parse_metadata,
                                     report_caller_joined, safe_tool_result)
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 
 
 class FakeDispatcher:
@@ -564,12 +564,13 @@ def _recall(handler):
     import httpx
     from types import SimpleNamespace
     from synapse.workers.common import MemoryClient
-    from synapse.workers.lost_card import LostCard
+    from session_harness import LostCard
+    from synapse.workers.tools import memory as memory_tool
 
     memory = MemoryClient("c1", "tok", agent="lost_card", transport=httpx.MockTransport(handler))
     deps = SimpleNamespace(memory=memory, call_id="c1", lines=None, client=SimpleNamespace(guard_unsent=False))  # checking() reads context.session.userdata.lines
     ctx = SimpleNamespace(userdata=deps, session=SimpleNamespace(userdata=deps), with_filler=lambda *a, **k: contextlib.nullcontext())
-    return asyncio.run(LostCard.recall_memory._func(LostCard(), ctx, "bakery"))
+    return asyncio.run(memory_tool.recall_memory._func(LostCard(), ctx, "bakery"))
 
 
 def test_recall_for_an_unverified_caller_says_use_the_keypad():

@@ -269,7 +269,7 @@ def test_a_flow_part_that_cannot_be_read_is_unusable_and_logged(caplog):
 def test_bank_down_names_the_class_it_fell_on(caplog):
     from types import SimpleNamespace
     from livekit.agents import StopResponse
-    from synapse.workers.account_tools import bank_down
+    from synapse.workers.tools.account import bank_down
     said = []
     ctx = SimpleNamespace(userdata=SimpleNamespace(call_id="c1", lines=SimpleNamespace(BANK_DOWN="down")),
                           session=SimpleNamespace(say=said.append))

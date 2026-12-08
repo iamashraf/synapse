@@ -3,7 +3,6 @@ transfer line (spoken by code), not a model sentence in front of it. Pure: a tra
 import re
 from dataclasses import dataclass, field
 
-from synapse import specialists
 from synapse.workers import lines
 
 QUOTE_MAX = 80
@@ -19,7 +18,7 @@ class CheckResult:
 
 
 def _is_transfer(turn: dict) -> bool:
-    return bool(turn.get("transfer")) or turn.get("text") in {lines.transfer_line(t) for t in [specialists.FRONT_DOOR, *specialists.names()]}
+    return bool(turn.get("transfer")) or lines.line_id(turn.get("text")) == "transfer"
 
 
 def _is_model_spoken(turn: dict) -> bool:

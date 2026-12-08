@@ -4,11 +4,9 @@ from datetime import date
 import pytest
 
 from knowledge_fakes import psg
-from synapse import specialists
 from synapse.knowledge.answers import (NO_PASSAGES, SEARCH_DOWN, Sources, asks_about_past, asks_for_advice, figures_supported,
                                         is_ack, is_advice, is_farewell, numeric_claims, search_query, search_result_text, select_current,
                                         worth_searching)
-from synapse.specialists import Specialist
 from synapse.workers import lines
 from synapse.workers.lines import knowledge_refusal
 from test_knowledge_corpus import DOCS
@@ -116,22 +114,9 @@ def test_asks_for_advice():
     assert asks_for_advice("Which savings account is best for me?") and not asks_for_advice("What's the ISA rate?")
 
 
-def _spec(name, menu):
-    return Specialist(name, menu, "x:Y", "unverified", frozenset())
-
-
-def test_fixed_lines(monkeypatch):
-    monkeypatch.setattr(specialists, "SPECIALISTS", (_spec("lost_card", "lost or stolen cards"), _spec("products_loans", "products and loans"),
-                                                     _spec("general_help", "general questions about the bank")))
-    assert knowledge_refusal() == ("Sorry, I don't have that in our bank's information. I can help with "
-                                   "lost or stolen cards, products and loans, or general questions about the bank.")
-
-
-def test_refusal_with_one_and_two_specialists(monkeypatch):
-    monkeypatch.setattr(specialists, "SPECIALISTS", (_spec("a", "cards"),))
-    assert knowledge_refusal().endswith("I can help with cards.")
-    monkeypatch.setattr(specialists, "SPECIALISTS", (_spec("a", "cards"), _spec("b", "loans")))
-    assert knowledge_refusal().endswith("I can help with cards or loans.")
+def test_fixed_lines():
+    assert knowledge_refusal() == ("Sorry, I don't have that in our bank's information. I can help with cards, balances and "
+                                   "recent transactions, products and loans, or general questions about the bank.")
 
 
 def test_knowledge_lines_are_in_the_fixed_set():

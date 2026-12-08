@@ -19,6 +19,8 @@ python -m synapse.flow bind lost_card lost_card_line@v005 \
   --number +15550100003 --label "Lost or stolen card"
 ```
 
+`validate`, `add`, `publish` and `rollback` check the flow against the studio's live agents. Set `STUDIO_DB` to a readable copy of the studio store (`/data/studio.db` in the studio container); without it they refuse.
+
 `publish FLOW VERSION --reason TEXT` activates a version. `rollback FLOW --reason TEXT` makes the previous version active and rebinds every line that used the rolled-back one.
 
 ## In the console (unverified)

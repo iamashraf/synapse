@@ -253,11 +253,25 @@ def test_entrypoint_starts_with_room_options(monkeypatch):
     assert kw["record"] is False and kw["session_host"] is False and SESSION_START == {"record": False, "session_host": False}
 
 
-@pytest.mark.parametrize("active,started", [("lost_card", "agent:lost_card"), ("front_door", None), (None, None)])
-def test_a_fresh_session_starts_with_the_agent_call_state_holds(monkeypatch, active, started):
-    ctx = fake_job_ctx(monkeypatch, active=active)
+@pytest.mark.parametrize("active,started", [("lost_card", "agent:lost_card"), ("front_door", "agent:front_door"), (None, None)])
+def test_a_flow_whose_engine_did_not_start_begins_with_the_agent_call_state_holds(monkeypatch, active, started):
+    from synapse.workers.flow_steps import Holding
+
+    class NoEngine:
+        name, first_agent = "direct", None
+
+        async def start(self):
+            raise RuntimeError("no engine")
+
+        async def aclose(self):
+            pass
+    monkeypatch.setattr(agent, "make_engine", lambda *a, **k: NoEngine())
+    monkeypatch.setattr(agent, "reachable", lambda: asyncio.sleep(0, True))
+    monkeypatch.setattr(agent, "start_fault_handoff", lambda *a, **k: None)
+    ctx = fake_job_ctx(monkeypatch, active=active, flow={"step": "front"})
     asyncio.run(agent.entrypoint(ctx))
-    assert ctx.start_kwargs["agent"] == started
+    got = ctx.start_kwargs["agent"]
+    assert got == started if started else isinstance(got, Holding)  # no agent to start: on hold for a person
 
 
 def start_real_room_io(options, **kw):

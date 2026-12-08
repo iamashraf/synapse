@@ -18,7 +18,7 @@ ROLE_PERMISSIONS = {
                       "tools.transition", "retrieval.read", "sim.run", "studio.chat", "studio.read", "studio.build",
                       "studio.promote", "studio.disable", "studio.stepup"),
     "superuser": ("flows.read", "lines.read", "flows.draft", "flows.publish", "lines.bind", "users.manage",
-                  "users.read", "users.create", "users.disable", "audit.read", "erasure.run", "sim.run"),
+                  "users.read", "users.create", "users.disable", "audit.read", "erasure.run", "sim.run", "studio.read"),
 }
 INSIGHTS_ROLES = ("supervisor", "flow_designer", "admin", "superuser")
 ROLE_PERMISSIONS = {r: (*p, "insights.read") if r in INSIGHTS_ROLES else p for r, p in ROLE_PERMISSIONS.items()}

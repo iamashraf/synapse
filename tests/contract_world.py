@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 import httpx
 
 from flow_registry_fixtures import ACTOR, CHANNEL, add, publish, roots
+from seeded import studio_catalogue
 from synapse.callstate.store import END_REASONS
 from flow_registry_fixtures import clock as _flow_clock
 from synapse.callstate.app import create_app as callstate_app
@@ -356,7 +357,7 @@ def build_world(tmp_path, *, transport=None, clock=None, staff_secret=DEFAULT_ST
     client = httpx.AsyncClient(transport=transport, base_url=CS_ORIGIN, timeout=5,
                                headers={"Origin": CS_ORIGIN, "X-Staff-Token": staff_secret})
     gw = console_app(data_dir=tmp_path / "console", insecure_loopback_cookies=True, clock=clock,
-                     flows=FlowsConfig(root=root, prompts_root=prompts),
+                     flows=FlowsConfig(root=root, prompts_root=prompts, catalogue=studio_catalogue),
                      calls=CallsConfig(client=HttpCallState(CS_ORIGIN, client, staff_token=staff_secret), poll_interval=0.02, ping_interval=0.1, tick=0.05))
     w = World(root, prompts, disp, cs, gw, [])
     w.clock, w.staff_secret, w.staff_token_file, w.audit_path = clock, staff_secret, path, tmp_path / "audit.jsonl"

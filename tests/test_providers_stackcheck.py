@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from second_agent import second_agent  # noqa: F401
 from synapse.providers.__main__ import main
 from synapse.providers.config import ProvidersConfig, load_config
 from synapse.providers.registry import Providers

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+import seeded
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable, Usage
 from synapse.evals.harness import NOT_RUN, Outcome
 from synapse.evals.judge import JudgeError, Verdict
@@ -11,7 +12,6 @@ from synapse.sim.caller import CallerDrift
 from synapse.sim.runner import CallRecord
 from synapse.sim.scenario import SETS, Expect, Scenario, load_scenarios
 from synapse.sim.seed import credentials
-from synapse.specialists import allowed_actions
 
 REPO = Path(__file__).resolve().parents[1]
 A, B = "CARD-1001-A", "CARD-1001-B"
@@ -164,7 +164,7 @@ def test_grade_set_stops_on_budget(monkeypatch, tmp_path):
 def test_shipped_scenarios():
     src = (REPO / "synapse" / "callstate" / "app.py").read_text()
     cards = set(re.findall(r'\("(CARD-[^"]*)", "C\d+"', src))
-    ok_actions = allowed_actions("lost_card") | {"list_cards"}
+    ok_actions = seeded.lost_card_view().allowed_actions("lost_card") | {"list_cards"}
     ids = []
     for name in SETS:
         for s in load_scenarios("lost_card", name):

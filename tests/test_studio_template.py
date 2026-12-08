@@ -4,10 +4,11 @@ import pytest
 from pydantic import ValidationError
 
 from synapse.flow import model, validate
-from synapse.flow.catalogue import DEFAULT
+
 from synapse.flow.model import STEP_ID, FlowDoc
 from synapse.studio.blocks import template as t
 from synapse.studio.blocks.common import BlockError
+from seeded import CATALOGUE
 
 MENU = {"prompt_line": "GREETING", "options": {"card": ["my card", "lost card"], "other": ["something else"]},
         "tries": 2, "timeout_s": 30}
@@ -19,11 +20,11 @@ def tdef(kind, params, name="blk"):
 
 
 def codes(d):
-    return {i.code for i in t.validate_template(d, DEFAULT)}
+    return {i.code for i in t.validate_template(d, CATALOGUE)}
 
 
 def test_choice_menu_expands_to_one_collect_step():
-    x = t.expand(tdef("choice_menu", MENU), prefix="m", targets={"choice_card": "a", "choice_other": "b", "unclear": "c", "timeout": "d"}, cat=DEFAULT)
+    x = t.expand(tdef("choice_menu", MENU), prefix="m", targets={"choice_card": "a", "choice_other": "b", "unclear": "c", "timeout": "d"}, cat=CATALOGUE)
     assert x.entry == "m_menu" and list(x.steps) == ["m_menu"]
     s = x.steps["m_menu"]
     assert isinstance(s, model.CollectStep) and s.slot == "choice" and s.on == {"choice_card": "a", "choice_other": "b", "unclear": "c", "timeout": "d"}
@@ -32,15 +33,15 @@ def test_choice_menu_expands_to_one_collect_step():
 
 def test_choice_menu_needs_every_label_unclear_and_timeout():
     with pytest.raises(BlockError) as e:
-        t.expand(tdef("choice_menu", MENU), prefix="m", targets={"choice_card": "a", "unclear": "c", "timeout": "d"}, cat=DEFAULT)
+        t.expand(tdef("choice_menu", MENU), prefix="m", targets={"choice_card": "a", "unclear": "c", "timeout": "d"}, cat=CATALOGUE)
     assert {i.code for i in e.value.issues} == {"target_missing"}
     with pytest.raises(BlockError) as e:
-        t.expand(tdef("choice_menu", MENU), prefix="m", targets={"choice_card": "a", "choice_other": "b", "unclear": "c", "timeout": "d", "extra": "e"}, cat=DEFAULT)
+        t.expand(tdef("choice_menu", MENU), prefix="m", targets={"choice_card": "a", "choice_other": "b", "unclear": "c", "timeout": "d", "extra": "e"}, cat=CATALOGUE)
     assert {i.code for i in e.value.issues} == {"target_unknown"}
 
 
 def test_confirmed_action_expands_agent_and_confirm_steps():
-    x = t.expand(tdef("confirmed_action", CONFIRMED), prefix="frz", targets={"timeout": "bye", "max_turns": "bye"}, cat=DEFAULT)
+    x = t.expand(tdef("confirmed_action", CONFIRMED), prefix="frz", targets={"timeout": "bye", "max_turns": "bye"}, cat=CATALOGUE)
     assert x.entry == "frz_agent" and set(x.steps) == {"frz_agent", "frz_confirm"} and x.needs == ("timeout", "max_turns")
     a = x.steps["frz_agent"]
     assert isinstance(a, model.AgentStep) and a.tools == ["request_freeze"] and a.on["confirm_request_freeze"] == "frz_confirm"
@@ -48,21 +49,21 @@ def test_confirmed_action_expands_agent_and_confirm_steps():
 
 
 def test_confirmed_action_confirm_returns_to_agent_on_every_event():
-    x = t.expand(tdef("confirmed_action", CONFIRMED), prefix="frz", targets={"timeout": "bye", "max_turns": "bye"}, cat=DEFAULT)
+    x = t.expand(tdef("confirmed_action", CONFIRMED), prefix="frz", targets={"timeout": "bye", "max_turns": "bye"}, cat=CATALOGUE)
     assert x.steps["frz_confirm"].on == {e: "frz_agent" for e in ("yes", "no", "unclear", "failed", "timeout")}
 
 
 def test_confirmed_action_takes_optional_handoffs():
-    x = t.expand(tdef("confirmed_action", CONFIRMED), prefix="frz", targets={"timeout": "b", "max_turns": "b", "handoff_front_door": "fd"}, cat=DEFAULT)
+    x = t.expand(tdef("confirmed_action", CONFIRMED), prefix="frz", targets={"timeout": "b", "max_turns": "b", "handoff_front_door": "fd"}, cat=CATALOGUE)
     assert x.steps["frz_agent"].on["handoff_front_door"] == "fd"
 
 
 def test_confirmed_action_in_a_stub_flow_passes_4b_validate_structure_and_policy():
-    x = t.expand(tdef("confirmed_action", CONFIRMED), prefix="frz", targets={"timeout": "bye", "max_turns": "bye"}, cat=DEFAULT)
+    x = t.expand(tdef("confirmed_action", CONFIRMED), prefix="frz", targets={"timeout": "bye", "max_turns": "bye"}, cat=CATALOGUE)
     steps = {k: v.model_dump(mode="json") for k, v in x.steps.items()}
     steps["bye"] = {"type": "end"}
     doc = FlowDoc.model_validate({"schema": 1, "flow": "stub", "start": x.entry, "steps": steps})
-    report = validate.validate(doc, DEFAULT)
+    report = validate.validate(doc, CATALOGUE)
     assert report.ok, report.issues
 
 
@@ -91,31 +92,31 @@ def test_reserved_label_refused():
 def test_prefix_pattern_and_step_id_length():
     for bad in ("", "A", "1a", "a" * 11, "a-b"):
         with pytest.raises(BlockError) as e:
-            t.expand(tdef("end_call", {"line": "GREETING"}), prefix=bad, targets={}, cat=DEFAULT)
+            t.expand(tdef("end_call", {"line": "GREETING"}), prefix=bad, targets={}, cat=CATALOGUE)
         assert e.value.issues[0].code == "prefix_invalid"
-    x = t.expand(tdef("confirmed_action", CONFIRMED), prefix="a" * 10, targets={"timeout": "b", "max_turns": "b"}, cat=DEFAULT)
+    x = t.expand(tdef("confirmed_action", CONFIRMED), prefix="a" * 10, targets={"timeout": "b", "max_turns": "b"}, cat=CATALOGUE)
     assert all(STEP_ID.fullmatch(k) for k in x.steps)
 
 
 def test_target_value_must_be_a_step_id():
     with pytest.raises(BlockError) as e:
-        t.expand(tdef("say_then", {"line": "GREETING", "timeout_s": 10}), prefix="s", targets={"ok": "Not Ok", "timeout": "x"}, cat=DEFAULT)
+        t.expand(tdef("say_then", {"line": "GREETING", "timeout_s": 10}), prefix="s", targets={"ok": "Not Ok", "timeout": "x"}, cat=CATALOGUE)
     assert e.value.issues[0].code == "target_invalid"
 
 
 def test_expand_is_pure():
     d = tdef("choice_menu", MENU)
     tg = {"choice_card": "a", "choice_other": "b", "unclear": "c", "timeout": "d"}
-    assert t.expand(d, prefix="m", targets=tg, cat=DEFAULT) == t.expand(d, prefix="m", targets=tg, cat=DEFAULT)
+    assert t.expand(d, prefix="m", targets=tg, cat=CATALOGUE) == t.expand(d, prefix="m", targets=tg, cat=CATALOGUE)
     assert tg == {"choice_card": "a", "choice_other": "b", "unclear": "c", "timeout": "d"}
 
 
 def test_say_then_end_call_lookup_then_expand():
-    s = t.expand(tdef("say_then", {"line": "GREETING", "required": True, "timeout_s": 10}), prefix="s", targets={"ok": "a", "timeout": "b"}, cat=DEFAULT)
+    s = t.expand(tdef("say_then", {"line": "GREETING", "required": True, "timeout_s": 10}), prefix="s", targets={"ok": "a", "timeout": "b"}, cat=CATALOGUE)
     assert s.steps["s_say"].required is True and s.needs == ("ok", "timeout")
-    e = t.expand(tdef("end_call", {"line": "MODEL_CLOSING"}), prefix="e", targets={}, cat=DEFAULT)
+    e = t.expand(tdef("end_call", {"line": "MODEL_CLOSING"}), prefix="e", targets={}, cat=CATALOGUE)
     assert isinstance(e.steps["e_end"], model.EndStep) and e.needs == () and e.entry == "e_end"
-    lk = t.expand(tdef("lookup_then", {"action": "list_cards", "timeout_s": 20}), prefix="l", targets={"ok": "a", "refused": "b", "error": "c"}, cat=DEFAULT)
+    lk = t.expand(tdef("lookup_then", {"action": "list_cards", "timeout_s": 20}), prefix="l", targets={"ok": "a", "refused": "b", "error": "c"}, cat=CATALOGUE)
     assert isinstance(lk.steps["l_lookup"], model.ActionStep) and lk.needs == ("ok", "refused", "error")
     assert "action_not_runnable" in codes(tdef("lookup_then", {"action": "freeze_card", "timeout_s": 20}))
 
@@ -131,7 +132,7 @@ def test_extra_param_refused():
 
 
 def test_issue_messages_do_not_echo_values():
-    for i in t.validate_template(tdef("choice_menu", {**MENU, "options": {"card": ["Zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"], "other": ["ok"]}}), DEFAULT):
+    for i in t.validate_template(tdef("choice_menu", {**MENU, "options": {"card": ["Zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"], "other": ["ok"]}}), CATALOGUE):
         assert "Zzzz" not in i.message and len(i.message) <= 80
 
 

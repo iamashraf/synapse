@@ -13,6 +13,7 @@ from synapse.callstate.app import create_app
 from synapse.flow import lines, store
 from synapse.providers.config import ConfigError
 from test_callstate_staff_wiring import H, ORIGIN, STAFF, Clock, peer_client, w
+from seeded import CATALOGUE
 
 FLOW = """\
 schema: 1
@@ -55,8 +56,8 @@ class Room:
 
 def flows_with_dispute(tmp_path):
     root = committed_flows(tmp_path)
-    store.add_candidate("dispute_test_line", FLOW, fmt="yaml", actor=ACTOR, channel=CHANNEL, root=root)
-    store.publish("dispute_test_line", "v001", actor=ACTOR, channel=CHANNEL, approval=None, reason="ready", root=root)
+    store.add_candidate("dispute_test_line", FLOW, fmt="yaml", actor=ACTOR, channel=CHANNEL, root=root, cat=CATALOGUE)
+    store.publish("dispute_test_line", "v001", actor=ACTOR, channel=CHANNEL, approval=None, reason="ready", root=root, cat=CATALOGUE)
     lines.bind("dispute_test", "dispute_test_line", "v001", number=None, label="Dispute", exposure="public", approval=None,
                actor=ACTOR, channel=CHANNEL, root=root)
     return root

@@ -32,7 +32,7 @@ def test_a_handoff_call_state_allows_is_audited_as_handed(tmp_path, monkeypatch)
     h = routed(tmp_path, monkeypatch, [call("I lost my card", "transfer", target="lost_card", reason="caller_asked")],
                verified=True, stop_at_handoff=True)
     h.run("I lost my card")
-    assert type(h.session.current_agent).__name__ == "LostCard"
+    assert h.session.current_agent.label == "lost_card"
     assert h.rows == [("route.caller_asked", "success", "route_handed", "lost_card")]
 
 
@@ -57,7 +57,7 @@ def test_a_handoff_call_state_refuses_as_not_in_this_step_goes_to_a_person(tmp_p
     from pathlib import Path
 
     from synapse.flow import loader
-    from synapse.workers.lost_card import LostCard
+    from session_harness import LostCard
     doc = loader.load_file(Path(__file__).parent.parent / "flows" / "lost_card_line" / "v002.yaml")[0]
     h = routed(tmp_path, monkeypatch, [call("menu", "transfer", target="front_door", reason="task_done")],
                start=lambda **k: LostCard(step=doc.steps["lost_card"], **k), active="lost_card", verified=True)

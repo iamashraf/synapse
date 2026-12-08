@@ -1123,6 +1123,13 @@
         "path": "/simulator"
       },
       {
+        "group": "Set up",
+        "icon": "layers",
+        "id": "workflows",
+        "label": "Workflows",
+        "path": "/workflows"
+      },
+      {
         "group": "People",
         "icon": "list",
         "id": "privacy",
@@ -1144,6 +1151,7 @@
       "users.create",
       "users.disable",
       "audit.read",
+      "studio.read",
       "insights.read",
       "flows.draft",
       "flows.publish",

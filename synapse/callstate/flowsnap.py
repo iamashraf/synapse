@@ -13,7 +13,6 @@ from pathlib import Path
 from synapse.flow import lines, loader, store
 from synapse.flow.lock import TIMEOUT, LockTimeout, flow_lock
 from synapse.flow.lines import LineUnavailable, Resolved
-from synapse.prompts.registry import PROMPTS_ROOT
 
 FLOWS_LOCK_WAIT = 2.0  # seconds a new call waits for the flows lock before serving the old set
 RELOAD_WAIT = TIMEOUT  # the staff reload is the staff's own request: it may wait the full lock timeout
@@ -31,15 +30,15 @@ class Snapshot:
     active: dict[str, tuple[str, str, object]] = field(default_factory=dict)  # flow -> (version, sha256, doc): call targets
 
 
-def load(root: Path, prompts_root: Path = PROMPTS_ROOT) -> Snapshot | None:
+def load(root: Path) -> Snapshot | None:
     """Verify the whole of flows/ once: registry hashes, every active version, every bound line, the audit chain.
     None when anything fails. Reads under the shared flows lock, so a publish in progress is never half read."""
     try:
         with flow_lock(root, shared=True):
             head = store.verify_audit(root)
-            reg = store.load_registry(root, prompts_root=prompts_root)  # hash-checks every version, re-validates every active one
+            reg = store.load_registry(root)  # hash-checks every version, re-validates every active one
             ep = lines._read_entrypoints(root)
-            found = {k: (v.exposure, lines.resolve_line(k, test=True, root=root, prompts_root=prompts_root))
+            found = {k: (v.exposure, lines.resolve_line(k, test=True, root=root))
                      for k, v in ep.lines.items()}
             active = {}
             for flow, entry in reg.flows.items():
@@ -82,8 +81,8 @@ def _stamp(root: Path) -> tuple:
 
 
 class Flows:
-    def __init__(self, root: Path, prompts_root: Path, audit: Audit):
-        self.root, self.prompts_root, self._audit = root, prompts_root, audit
+    def __init__(self, root: Path, audit: Audit):
+        self.root, self._audit = root, audit
         self._mutex = threading.Lock()  # in-process: stamp, read, verify and adopt are one step, so an older set cannot overwrite a newer
         self._stamp = _stamp(root)
         self.snapshot, self._sha = self._attempt()
@@ -106,7 +105,7 @@ class Flows:
                     dest = copy / p.relative_to(self.root)
                     dest.parent.mkdir(exist_ok=True)
                     dest.write_bytes(data)
-            return load(copy, self.prompts_root), set_sha(copy)
+            return load(copy), set_sha(copy)
 
     def _reload(self, wait: float) -> bool:
         try:

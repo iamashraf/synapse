@@ -432,6 +432,21 @@ class CallStateClient:
         self._reports.add(t)
         t.add_done_callback(self._reports.discard)
 
+    async def rating(self, value: int | None) -> None:
+        """The caller's spoken rating, once per call: a number or None (unrated), never the words. Best effort."""
+        try:
+            r = await self._http.post(f"/calls/{self.call_id}/rating", headers=self._sid(), json={"rating": value})
+            if r.status_code != 204:
+                log.warning("call_id=%s event=rating_refused status=%d", self.call_id, r.status_code)
+        except Exception as e:
+            log.warning("call_id=%s event=rating_not_sent error=%s", self.call_id, type(e).__name__)
+
+    def rating_soon(self, value: int | None) -> None:
+        """rating in the background, so the post never holds the turn."""
+        t = asyncio.ensure_future(self.rating(value))
+        self._reports.add(t)
+        t.add_done_callback(self._reports.discard)
+
     async def guard_flag(self, kind: str = "other", rules: Sequence[str] = ()) -> bool:
         """Tell call-state a caller turn was flagged; the lock lives there. True when it is recorded. A failure leaves
         `guard_unsent`, which makes every tool of this process refuse until a later post lands: fail closed. One post per

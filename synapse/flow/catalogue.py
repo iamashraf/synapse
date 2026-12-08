@@ -1,6 +1,7 @@
 """What a flow may name: tools, fixed-line ids and runnable actions. Plain data, no worker import.
 
-A test checks the catalogue against the agent classes and the line texts, so it cannot drift from the code."""
+Which agent grants a tool is not here: it comes from the studio's active definitions (ActiveSet.to_flow_catalogue), so a
+flow validates against the agents a call would pin. A test checks the lines against the line texts."""
 from dataclasses import dataclass
 
 from synapse.studio import catalogue
@@ -12,7 +13,7 @@ RESERVED: frozenset[str] = frozenset({"transfer", "request_human", "end_call", "
 @dataclass(frozen=True)
 class Tool:
     name: str
-    agents: frozenset[str]  # the agents that implement this tool
+    agents: frozenset[str]  # the active agents that grant this tool (empty in DEFAULT)
     call_actions: frozenset[str]  # the call-state actions the tool runs
 
     @property
@@ -48,17 +49,17 @@ class Catalogue:
 
 DEFAULT = Catalogue(
     tools=(
-        Tool("check_verification", frozenset({"front_door"}), frozenset()),
-        Tool("verify_caller", frozenset({"front_door"}), frozenset()),  # runs the voice/DOB verification, no call action
-        Tool("forget_me", frozenset({"front_door"}), frozenset()),  # strong-tier gate and confirm are in the tool; deletes through the client
-        Tool("list_cards", frozenset({"lost_card"}), frozenset({"list_cards"})),
-        Tool("recall_memory", frozenset({"lost_card"}), frozenset()),
-        Tool("search_knowledge", frozenset({"products_loans", "general_help"}), frozenset()),  # calls the knowledge service
-        Tool("check_balance", frozenset({"lost_card"}), frozenset({"get_balance"})),
-        Tool("list_transactions", frozenset({"lost_card"}), frozenset({"list_transactions"})),
-        Tool("order_replacement_card", frozenset({"lost_card"}), frozenset({"request_order_card", "confirm_order_card", "order_card"})),
-        Tool("request_freeze", frozenset({"lost_card"}), frozenset({"request_freeze", "confirm_freeze", "freeze_card"})),
-        Tool("open_dispute", frozenset({"lost_card"}), frozenset({"request_dispute", "confirm_dispute", "open_dispute"})),
+        Tool("check_verification", frozenset(), frozenset()),
+        Tool("verify_caller", frozenset(), frozenset()),  # runs the voice/DOB verification, no call action
+        Tool("forget_me", frozenset(), frozenset()),  # strong-tier gate and confirm are in the tool; deletes through the client
+        Tool("list_cards", frozenset(), frozenset({"list_cards"})),
+        Tool("recall_memory", frozenset(), frozenset()),
+        Tool("search_knowledge", frozenset(), frozenset()),  # calls the knowledge service
+        Tool("check_balance", frozenset(), frozenset({"get_balance"})),
+        Tool("list_transactions", frozenset(), frozenset({"list_transactions"})),
+        Tool("order_replacement_card", frozenset(), frozenset({"request_order_card", "confirm_order_card", "order_card"})),
+        Tool("request_freeze", frozenset(), frozenset({"request_freeze", "confirm_freeze", "freeze_card"})),
+        Tool("open_dispute", frozenset(), frozenset({"request_dispute", "confirm_dispute", "open_dispute"})),
     ),
     line_ids=frozenset({"GREETING", "BACK_AT_MENU", "KEYPAD_ENTRY", "HOP_LIMIT", "TRANSFER_NOT_POSSIBLE",
                         "FREEZE_NOT_CONFIRMED", "MODEL_TROUBLE", "MODEL_CLOSING", "TRANSFER_DID_NOT_HAPPEN",

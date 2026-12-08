@@ -34,7 +34,7 @@ from synapse.tracing import AGENT_HEADER
 from synapse.workers import lines, pace
 from synapse.workers.escalation_lines import escalation_line
 from synapse.workers.human import speak_answer
-from synapse.workers.base import CallDeps, SynapseAgent, timed_tool
+from synapse.workers.base import CallDeps, timed_tool
 from synapse.workers.closing import can_close, close, say_goodbye
 from synapse.workers.common import VAD_PREFIX_PADDING, _trace_headers, audit_rows, record_dropped
 from synapse.workers.output import MaskCheck
@@ -201,10 +201,19 @@ def _is_no(text: str) -> bool:
     return " ".join(re.findall(r"[a-z]+", text.lower().replace("\u2019", "'"))) in _NO
 
 
-class KnowledgeAgent(SynapseAgent):
-    tags: tuple[str, ...] = ()   # knowledge domain tags: searches look only inside them; empty searches everything
-    def __init__(self, **kw):
-        super().__init__(**kw)
+class Grounding:
+    """One agent's grounding state: the search tool, and the hooks that look up, check and record every reply."""
+    # the host's, read through so a handoff or a new session is seen
+    session = property(lambda self: self.agent.session)
+    label = property(lambda self: self.agent.label)
+    tags = property(lambda self: self.agent.tags)
+    checking = property(lambda self: self.agent.checking)
+    _closes = property(lambda self: self.agent._closes)
+    _by_handoff = property(lambda self: self.agent._by_handoff)
+    _model_stream = property(lambda self: self.agent._model_stream)
+
+    def __init__(self, agent):
+        self.agent = agent
         if bad := [t for t in self.tags if t not in DOMAIN_TAGS]:
             raise ValueError(f"unknown tag: {bad!r}; allowed: {sorted(DOMAIN_TAGS)}")
         self.sources = Sources()
@@ -250,14 +259,12 @@ class KnowledgeAgent(SynapseAgent):
         if hasattr(model, "on"):
             model.on("metrics_collected", self._metric)
             self._metrics_from = model
-        await super().on_enter()
 
     async def on_exit(self) -> None:
         if self._metrics_from is not None:
             self._metrics_from.off("metrics_collected", self._metric)
             self._metrics_from = None
         await self.flush_answer()
-        await super().on_exit()
 
     def _take(self) -> dict | None:
         rec, self._open = self._open, None
@@ -444,16 +451,18 @@ class KnowledgeAgent(SynapseAgent):
         the same refusal."""
         return result == NOT_IN_CONTEXT and self._closes and can_close(self.session.userdata, self.session)
 
-    async def on_user_turn_completed(self, turn_ctx, new_message):
+    def turn_start(self, new_message) -> None:
         raw = new_message.text_content or ""
         self._began, self._first, self._asked = time.monotonic(), None, raw
         try:
             answering = self._closes and self.session.userdata.closing == "asked"  # read before the base hook marks it answered
         except RuntimeError:
             answering = False
-        await super().on_user_turn_completed(turn_ctx, new_message)
+        self._heard = raw, answering
+
+    async def before_turn(self, turn_ctx, new_message) -> None:
         try:
-            await self._turn(turn_ctx, new_message, raw, answering)
+            await self._turn(turn_ctx, new_message, *self._heard)
         except StopResponse:
             record_dropped(self.session, new_message)
             raise
@@ -560,7 +569,7 @@ class KnowledgeAgent(SynapseAgent):
         after_reply = goodbye or (self._below_floor and not self.sources.reply)
         check = KnowledgeCheck(self.sources.reply, refusal="" if after_reply else self._refusal_line(), partial=lines.PARTIAL_LINE,
                                disclosure=lines.ADVICE_DISCLOSURE, after_answer=after,
-                               citation_required=self._cfg.citation_required or self._below_floor)
+                               citation_required=True)  # locked for every grounding agent: the saved setting cannot turn it off
         self._model_calls += 1
         stream = self._model_stream(ctx, tools, model_settings, [check, MaskCheck()], self._sampling())
         try:
@@ -627,7 +636,7 @@ class KnowledgeAgent(SynapseAgent):
                 "passages": list(passages), "documents": list(documents), "failures": list(failures),
                 "model_calls": self._model_calls, "tokens": dict(self._tokens), "first_text_ms": first_ms, "total_ms": total_ms,
                 "gate_score": self._gate, "tags": sorted({t for p in shown for t in p.get("tags", ())}),
-                "top_k": self._cfg.top_k, "citation_required": self._cfg.citation_required, **self._sampling()}
+                "top_k": self._cfg.top_k, "citation_required": True, **self._sampling()}
         if escalation:
             line["escalation"] = escalation
         log.info(json.dumps(line))
@@ -704,16 +713,3 @@ class KnowledgeAgent(SynapseAgent):
             audited("success", "tool_ok")
         # the caller's words decide whether a past edition is shown, never the model's query
         return search_result_text(body, self.sources, asks_about_past(self._asked or self._question, date.today()))
-
-
-PRODUCTS_LOANS_TAGS = ("accounts", "lending", "mortgages", "savings", "cards")
-
-
-class ProductsLoans(KnowledgeAgent):
-    label = "products_loans"
-    tags = PRODUCTS_LOANS_TAGS
-
-
-class GeneralHelp(KnowledgeAgent):
-    label = "general_help"
-

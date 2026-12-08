@@ -197,12 +197,13 @@ def test_recall_memory_refuses_locally_when_the_flag_is_unsent_and_never_calls_m
     import asyncio
     import contextlib
     from types import SimpleNamespace
-    from synapse.workers.lost_card import LostCard
+    from session_harness import LostCard
+    from synapse.workers.tools import memory
 
     class Boom:
         async def recall(self, q):
             raise AssertionError("memory was called")
     deps = SimpleNamespace(memory=Boom(), call_id="c1", lines=None, client=SimpleNamespace(guard_unsent=True))
     ctx = SimpleNamespace(userdata=deps, session=SimpleNamespace(userdata=deps), with_filler=lambda *a, **k: contextlib.nullcontext())
-    out = asyncio.run(LostCard.recall_memory._func(LostCard(), ctx, "x"))
+    out = asyncio.run(memory.recall_memory._func(LostCard(), ctx, "x"))
     assert out.startswith("Refused: call locked")

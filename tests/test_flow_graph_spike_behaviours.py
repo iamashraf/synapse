@@ -13,10 +13,10 @@ from test_confirm import R1, R2, bank_actions, hear_while, in_task, speaking, tr
 from test_worker_flow import flow_now, flows_for, settle_posts
 
 from livekit.agents.voice.audio_recognition import _PreemptiveGenerationInfo
+from synapse.workers.defined_agent import DefinedAgent
 from synapse.workers import base, confirm, lines
 from synapse.workers.flow_langgraph import LangGraphEngine
 from synapse.workers.lines import FREEZE_NOT_CONFIRMED, readback, transfer_line
-from synapse.workers.lost_card import LostCard
 
 READBACK = readback("debit", "1111")
 
@@ -106,9 +106,9 @@ def test_transfer_moves_session_and_line_is_said_in_order(tmp_path):
                
                 responses=[call("I lost my debit card", "transfer", target="lost_card")])
     r = h.run("I lost my debit card")
-    r.expect.contains_agent_handoff(new_agent_type=LostCard)
+    r.expect.contains_agent_handoff(new_agent_type=DefinedAgent)
     settle_posts(h)
-    assert isinstance(h.session.current_agent, LostCard) and h.record()["active"] == "lost_card"
+    assert h.session.current_agent.label == "lost_card" and h.record()["active"] == "lost_card"
     assert h.assistant_texts()[:2] == [lines.GREETING, transfer_line("lost_card")]
     assert flow_now(h)["step"] == "lost_card" == h.engine.view.step
 

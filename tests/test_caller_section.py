@@ -10,7 +10,8 @@ from session_harness import harness
 from test_verification_note import system_text
 
 import synapse
-from synapse import specialists, tiers
+from session_harness import LostCard
+from synapse import tiers
 from synapse.providers.config import ConfigError, ProvidersConfig
 from synapse.providers.factory import CALLER_SECTION, _cached_system, _with_role_settings
 from synapse.providers.registry import Providers
@@ -29,12 +30,12 @@ def _all_subclasses(cls):
 
 
 def agent_classes():
-    """From the registry (specialists.SPECIALISTS), plus the front door."""
-    found = [FrontDoor] + [getattr(importlib.import_module(m), c) for m, c in (s.agent.split(":") for s in specialists.SPECIALISTS)]
+    """The front door: every other agent is a DefinedAgent."""
+    found = [FrontDoor]
     for m in pkgutil.walk_packages(synapse.__path__, "synapse."):
         if not m.name.endswith(".__main__"):
             importlib.import_module(m.name)
-    shipped = {c for c in _all_subclasses(SynapseAgent) if c.__module__.startswith("synapse.") and c.__name__ not in ("KnowledgeAgent", "StudioAgent")}
+    shipped = {c for c in _all_subclasses(SynapseAgent) if c.__module__.startswith("synapse.") and c.__name__ not in ("DefinedAgent",)}
     assert shipped <= set(found), f"agent classes missing from the registry: {shipped - set(found)}"
     return found
 
@@ -74,15 +75,10 @@ def test_what_reaches_the_api_marks_only_the_fixed_prefix_and_the_last_tool(tmp_
 
 
 def test_a_card_list_is_after_the_marker_for_the_agent_that_has_one(tmp_path):
-    h = harness(tmp_path, start=specialists_cls("lost_card"), active="lost_card", verified=True, responses=[say("hello", "Hi.")])
+    h = harness(tmp_path, start=LostCard, active="lost_card", verified=True, responses=[say("hello", "Hi.")])
     h.run("hello")
     fixed, caller = system_text(h.llm.requests[-1]).split(CALLER_SECTION, 1)
     assert "card-1: debit card ending 1111" in caller and "1111" not in fixed
-
-
-def specialists_cls(name):
-    m, c = specialists.get(name).agent.split(":")
-    return getattr(importlib.import_module(m), c)
 
 
 def test_caller_text_that_reproduces_the_marker_cannot_move_itself_into_the_cached_part(tmp_path):
@@ -159,7 +155,7 @@ def test_only_the_one_fixed_block_is_marked_whatever_the_input_carried():
     assert [b["text"] for b in out if "cache_control" in b] == ["b"]
 
 
-@pytest.mark.parametrize("cls", [FrontDoor, specialists_cls("lost_card")], ids=lambda c: c.label)
+@pytest.mark.parametrize("cls", [FrontDoor, LostCard], ids=lambda c: c.label)
 def test_unverified_instructions_have_no_marker_and_hold_no_caller_data(tmp_path, cls):
     h = harness(tmp_path, start=cls, active=cls.label, verified=False, responses=[say("hello", "Hi.")])
     h.run("hello")

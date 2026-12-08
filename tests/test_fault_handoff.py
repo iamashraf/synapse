@@ -247,11 +247,11 @@ def test_new_lines_are_fixed_lines():
 def test_a_faulted_calls_failed_transfer_in_the_worker_is_tried_again_not_ended(monkeypatch):
     """The worker's mode hook: a faulted call back with the assistant (a queue timeout, a lost connection, a hand-back) gets
     the retry line and one more attempt; the job is not ended."""
-    from session_harness import fake_job_ctx, run_shutdown
+    from session_harness import fake_job_ctx, run_shutdown, with_agent
     from synapse.workers import agent
     from synapse.workers.human import FaultHandoff
     monkeypatch.setenv("ESCALATION_HUMANS", "1")
-    ctx = fake_job_ctx(monkeypatch)
+    ctx = fake_job_ctx(monkeypatch, **with_agent(monkeypatch))
     box, built = [], agent.build_session
     monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
 
@@ -271,11 +271,11 @@ def test_a_faulted_calls_failed_transfer_in_the_worker_is_tried_again_not_ended(
 
 
 def test_a_hand_back_after_a_fault_clears_it_and_keeps_the_try_count(monkeypatch):
-    from session_harness import fake_job_ctx, run_shutdown
+    from session_harness import fake_job_ctx, run_shutdown, with_agent
     from synapse.workers import agent
     from synapse.workers.human import FaultHandoff
     monkeypatch.setenv("ESCALATION_HUMANS", "1")
-    ctx = fake_job_ctx(monkeypatch)
+    ctx = fake_job_ctx(monkeypatch, **with_agent(monkeypatch))
     box, built = [], agent.build_session
     monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
 
@@ -293,11 +293,11 @@ def test_a_hand_back_after_a_fault_clears_it_and_keeps_the_try_count(monkeypatch
 
 
 def test_a_hand_back_after_a_fault_resumes_the_flow_engine(monkeypatch):
-    from session_harness import fake_job_ctx, run_shutdown
+    from session_harness import fake_job_ctx, run_shutdown, with_agent
     from synapse.workers import agent
     from synapse.workers.human import FaultHandoff
     monkeypatch.setenv("ESCALATION_HUMANS", "1")
-    ctx = fake_job_ctx(monkeypatch)
+    ctx = fake_job_ctx(monkeypatch, **with_agent(monkeypatch))
     box, built = [], agent.build_session
     monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
     resumed = []

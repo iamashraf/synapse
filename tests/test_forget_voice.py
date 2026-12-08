@@ -108,7 +108,7 @@ def held_harness(tmp_path, mem, monkeypatch):
 async def test_a_held_forget_runs_only_after_a_person_approves_it(tmp_path, mem, monkeypatch, outcome):
     """The caller's yes opens the review; the caller holds (ReviewHold) until the person decides; an approval runs the forget
     then, a rejection says the fixed line and deletes nothing."""
-    from synapse.workers import front_door
+    from synapse.workers.tools import forget
     h, desk = held_harness(tmp_path, mem, monkeypatch)
     seen = []
 
@@ -118,7 +118,7 @@ async def test_a_held_forget_runs_only_after_a_person_approves_it(tmp_path, mem,
         a = desk.post(f"/staff/approvals/{rid}/claim", json={"version": a["version"]}).json()
         desk.post(f"/staff/approvals/{rid}/decide", json={"outcome": outcome, "version": a["version"]})
         return await client.review(rid)
-    monkeypatch.setattr(front_door, "ReviewHold", person_decides)
+    monkeypatch.setattr(forget, "ReviewHold", person_decides)
     note = llm.ChatMessage(role="system", content=[lines.verification_note("strong_verified"), lines.SYSTEM_LINES_NOTE])
     script = FakeLLM([call("forget my voice", "forget_me", scope="voice"), call(note.text_content, "forget_me", scope="voice")])
     r = await h.run(FrontDoor(), [ask_speech("forget my voice"), reply("yes please")], llm=script, settle=4.0)

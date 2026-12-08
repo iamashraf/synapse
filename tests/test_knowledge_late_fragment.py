@@ -17,7 +17,7 @@ from test_knowledge_agents import FakeEscalate, FakeKnowledge, ok
 from verify_harness import OneClockSTT, verify_harness
 from voice_session import STT_DELAY, Speech, run_voice_session
 
-from synapse.workers.knowledge import ProductsLoans
+from synapse.studio.load_agent import load_agent
 from synapse.workers.lines import ACK_LINE, ANSWER_LOST
 
 ELIG_P = psg("credit-card-standard#2", text="You can apply for the Standard Credit Card if you are 18 or over and earn £10,000 a year.",
@@ -72,7 +72,7 @@ def run(tmp_path, *, stt: list[FakeUserSpeech], vad: list[Speech], responses, mo
         h.deps.knowledge = fk.client(h.call_id, "products_loans")
         h.deps.client = FakeEscalate(h.real)
         try:
-            return await run_voice_session(ProductsLoans(), vad, llm=SlowLLM(responses, model_seconds), userdata=h.deps,
+            return await run_voice_session(load_agent("products_loans")(), vad, llm=SlowLLM(responses, model_seconds), userdata=h.deps,
                                            stt=OneClockSTT(fake_user_speeches=stt), settle=12.0, tts_seconds=1.0, can_pause=can_pause)
         finally:
             await h.http.aclose()

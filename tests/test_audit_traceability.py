@@ -4,6 +4,7 @@ import stat
 
 import pytest
 
+from synapse.callstate.app import defined_pin
 from synapse.callstate.app import create_app
 from synapse.guard import RULE_IDS, screen
 from synapse.prompts import registry
@@ -124,8 +125,8 @@ def test_acting_agent_and_prompt_pin_ride_on_worker_rows(tmp_path):
     assert c.post(f"/calls/{cid}/action/list_cards", json={}, headers=lc).status_code == 200
     got = rows(tmp_path / "audit.jsonl")
     joined = [x for x in got if x["action"] == "joined" and x["outcome"] == "allowed"][0]
-    pin = registry.prompt_pin("lost_card")
-    assert joined["agent"] == "agent" and joined["acting_agent"] == "lost_card"
+    pin = defined_pin(app.state.calls[cid], "lost_card")
+    assert pin["prompt"] == "lost_card/v001" and joined["agent"] == "agent" and joined["acting_agent"] == "lost_card"
     assert joined["prompt"] == pin["prompt"] and joined["prompt_sha256"] == pin["prompt_sha256"]
     assert joined["system_sha256"] == pin["system_sha256"]
     act = [x for x in got if x["action"] == "list_cards"]

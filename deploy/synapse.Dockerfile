@@ -24,6 +24,7 @@ COPY --exclude=console/web synapse/ synapse/
 COPY --from=web /web/dist synapse/console/web/dist
 COPY --from=web /web/dist-customer synapse/console/web/dist-customer
 COPY prompts/ prompts/
+COPY seed/ seed/
 # the model roles; the worker refuses to start without it (synapse/providers/config.py reads /app/deploy/providers.toml)
 COPY deploy/providers.toml deploy/providers.toml
 # prompts: states.py writes registry.json as 0600 (mkstemp); the non-root app user must be able to read them.

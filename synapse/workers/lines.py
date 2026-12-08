@@ -2,6 +2,7 @@
 model, not spoken."""
 import functools
 import hashlib
+import re
 import sys
 from types import SimpleNamespace
 
@@ -108,17 +109,19 @@ CARD_STATUSES = ("active", "frozen")
 CARD_KINDS = ("debit", "credit")  # code speaks only these
 
 
+_PUT_THROUGH = "Sure, I'll put you through to the team for "
+_PINNED_TRANSFER = re.compile(re.escape(_PUT_THROUGH) + r"[a-z][a-z, ]{2,59}\.")  # the menu shape a definition allows
+
+
 def transfer_line(target: str) -> str:
     if target == specialists.FRONT_DOOR:
         return "Sure, let me take you back to the main menu."
-    return f"Sure, I'll put you through to the team for {_menu(target)}."
+    return f"{_PUT_THROUGH}{_menu(target)}."
 
 
 def _menu(name: str) -> str:
-    if name in specialists.names():
-        return specialists.get(name).menu
-    from synapse.workers import studio_agent
-    return studio_agent.menu(name)
+    from synapse.workers import pinned
+    return pinned.menu(name)
 
 
 def voice_ok() -> str:
@@ -146,9 +149,10 @@ def refusal_line(reason: str) -> str:
 
 
 def verify_first(target: str) -> str:
-    """The tool text for a handoff refused on the tier; the level is the target's own tier in the registry, never
+    """The tool text for a handoff refused on the tier; the level is the target's own entry tier (registry or pin), never
     call-state's reason text and never the caller's words."""
-    level = "strong" if specialists.entry_tier(target) == "strong_verified" else "voice"
+    from synapse.workers import pinned
+    level = "strong" if pinned.entry_tier(target) == "strong_verified" else "voice"
     return f'Refused: the caller must verify first. Call verify_caller with level "{level}", then transfer again.'
 
 
@@ -279,9 +283,8 @@ def cards_note(cards: list[dict]) -> str:
 
 def knowledge_refusal() -> str:
     """The line for a question the bank's information does not answer."""
-    menus = [s.menu for s in specialists.SPECIALISTS]
-    joined = menus[0] if len(menus) == 1 else " or ".join(menus) if len(menus) == 2 else ", ".join(menus[:-1]) + ", or " + menus[-1]
-    return f"Sorry, I don't have that in our bank's information. I can help with {joined}."
+    return ("Sorry, I don't have that in our bank's information. I can help with cards, balances and recent transactions, "
+            "products and loans, or general questions about the bank.")
 
 
 def filler(step: int) -> str | None:
@@ -376,4 +379,6 @@ def _line_ids() -> dict[str, str]:
 
 def line_id(text: str | None) -> str | None:
     """The name of the fixed line `text` is word for word (model_trouble, tool_unavailable), else None."""
+    if isinstance(text, str) and _PINNED_TRANSFER.fullmatch(text):  # a pinned agent's menu is data, not in the fixed set
+        return "transfer"
     return _line_ids().get(text or "")

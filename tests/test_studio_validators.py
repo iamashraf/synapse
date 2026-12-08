@@ -5,10 +5,10 @@ import pytest
 
 from flow_fixtures import example_data
 from synapse.studio import service
-from synapse.studio.activeset import builtin_activeset
+from seeded import activeset as seeded_activeset  # the built-in tools and the seed agents
 from synapse.studio.store import Store
 
-ACTIVE = builtin_activeset()
+ACTIVE = seeded_activeset()
 BIND = {"line": "main", "flow": "lost_card_flow", "version": "v001", "number": None, "label": "Main line", "exposure": "public"}
 
 

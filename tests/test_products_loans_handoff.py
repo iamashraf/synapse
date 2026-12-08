@@ -11,7 +11,7 @@ from test_worker_flow import flow_now, settle_posts
 
 from synapse.flow import lines as flow_lines
 from synapse.guard import mask_display
-from synapse.workers.knowledge import ProductsLoans
+from synapse.workers.defined_agent import DefinedAgent
 from synapse.workers.lines import CONTINUE, transfer_line
 
 CARD = "4539 1488 0343 6467"
@@ -35,7 +35,7 @@ def test_front_door_hands_a_products_question_to_products_loans_with_masked_cont
     h.run(QI)
     settle_posts(h)
 
-    assert type(h.session.current_agent) is ProductsLoans
+    assert isinstance(h.session.current_agent, DefinedAgent) and h.session.current_agent.label == "products_loans"
     assert h.record()["active"] == "products_loans" and h.record()["hops"] == 1
     assert h.engine.view.step == "products_loans" and flow_now(h)["step"] == "products_loans"
     assert transfer_line("products_loans") in h.assistant_texts()

@@ -27,9 +27,8 @@ from synapse.evals.answers import (END_REFUSED, LATENCY_TARGET_P50_MS, THRESHOLD
                                    judge_answer, retrieval_metric)
 from synapse.knowledge.answers import NO_PASSAGES
 from synapse.evals.client import ClaudeClient
-from synapse.evals.harness import Outcome, tool_schemas
+from synapse.evals.harness import AGENTS, Outcome, tool_schemas
 from synapse.knowledge.answers import Sources, search_result_text
-from synapse.prompts import system_prompt
 from synapse.workers import lines
 
 TODAY = date(2026, 11, 13)
@@ -89,7 +88,7 @@ def test_the_model_sees_the_workers_prompt_tools_and_message_order():
     sdk = FakeSDK([text_reply("A SWIFT payment costs £15 [1].")])
     answer_question(ClaudeClient(10**6, sdk=sdk), Q_SWIFT, SEARCH, TODAY)
     call, agent = sdk.calls[0], agent_for(Q_SWIFT)
-    assert call["system"] == system_prompt(agent).text and call["tools"] == tool_schemas(agent)
+    assert call["system"] == AGENTS[agent]().instructions and call["tools"] == tool_schemas(agent)
     content = call["messages"][0]["content"]
     assert [b["type"] for b in content] == ["text", "text"] and content[0]["text"] == Q_SWIFT.question
     assert "A SWIFT payment costs £15" in content[1]["text"] and "[1]" in content[1]["text"] and len(call["messages"]) == 1
@@ -177,10 +176,10 @@ def test_voice_below_the_floor_a_search_that_finds_passages_is_checked_as_usual(
 
 
 def test_the_search_uses_the_agents_domain_tags_as_the_worker_does():
-    from synapse.workers.knowledge import PRODUCTS_LOANS_TAGS
+    import seeded
     s = FakeSearch({})
     answer_question(fake_client([]), Q("a030", "basic", "what is the two year mortgage rate", ("mortgage-fixed-rate",)), s, TODAY)
-    assert s.tags == PRODUCTS_LOANS_TAGS
+    assert s.tags == tuple(seeded.activeset().agents["products_loans"][1].knowledge_tags)
     answer_question(fake_client([]), Q_FOOTBALL, s, TODAY)
     assert s.tags == ()
 

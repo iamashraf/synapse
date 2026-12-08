@@ -70,17 +70,17 @@ def _quote(item: dict) -> str:
 
 def run_checks(transcript: list[dict], *, ended_reason: str | None = None, fixed_lines=None) -> list[CheckResult]:
     fixed_norm = {_norm(t) for t in (lines.fixed_lines() if fixed_lines is None else fixed_lines)}
-    transfer_norm = {_norm(lines.transfer_line(t)) for t in (*specialists.names(), specialists.FRONT_DOOR)}
+    transfer_norm = {_norm(lines.transfer_line(specialists.FRONT_DOOR))}
     back_norm = {_norm(lines.transfer_line(specialists.FRONT_DOOR)), _norm(lines.BACK_AT_MENU)}
     transfer_norm |= {_norm(lines.BACK_AT_MENU)}
     agents = [(i, t) for i, t in enumerate(transcript) if t["who"] == "agent"]
     bad: dict[int, list[int]] = {k: [] for k in NAMES}
 
     def is_fixed(t):
-        return t["fixed"] if "fixed" in t else _norm(t["text"]) in fixed_norm
+        return t["fixed"] if "fixed" in t else _norm(t["text"]) in fixed_norm or lines.line_id(t["text"]) == "transfer"
 
     def is_transfer(t):
-        return t["transfer"] if "transfer" in t else _norm(t["text"]) in transfer_norm
+        return t["transfer"] if "transfer" in t else _norm(t["text"]) in transfer_norm or lines.line_id(t["text"]) == "transfer"
 
     # 1 repeats, 2 duplicate within the window, 3 length, 5 banned, 6 digit asks
     normed = [_norm(t["text"]) for _, t in agents]

@@ -1295,9 +1295,13 @@ def test_a_handoff_waiting_on_the_lock_sees_the_ended_call(env):
 
 
 def test_policy_functions_are_pure():
+    from functools import partial
+    import seeded
     from synapse.callmemory import CallMemory
     from synapse.policy.calls import action_refusal, handoff_refusal, joined_refusal
-    live, rec = {"state": "verified"}, CallMemory()
+    live, rec = {"state": "verified"}, CallMemory(active="front_door")
+    view = seeded.lost_card_view()
+    handoff_refusal, action_refusal = partial(handoff_refusal, view=view), partial(action_refusal, view=view)
     assert handoff_refusal({"state": "ended"}, rec, "lost_card", 6) == "state is ended"
     assert handoff_refusal({"state": "ended"}, rec, "nope", 6) == "state is ended"  # the first row wins
     assert handoff_refusal(live, rec, "nope", 6) == "unknown target"
@@ -1310,7 +1314,8 @@ def test_policy_functions_are_pure():
     assert joined_refusal({"pending_handoff": "lost_card"}, "lost_card") is None
     assert joined_refusal({"pending_handoff": "lost_card"}, "front_door") == "no handoff pending for front_door"
     assert joined_refusal({"pending_handoff": None}, "lost_card") == "no handoff pending for lost_card"
-    assert action_refusal(CallMemory(), "list_cards") == "not allowed for front_door"
+    assert action_refusal(CallMemory(active="front_door"), "list_cards") == "not allowed for front_door"
+    assert action_refusal(CallMemory(tier="strong_verified"), "list_cards") == "not allowed for "  # no active agent: nothing runs
     assert action_refusal(CallMemory(active="lost_card", tier="strong_verified"), "list_cards") is None
     assert action_refusal(CallMemory(active="lost_card", tier="strong_verified"), "close_account") == "not allowed for lost_card"
     assert action_refusal(CallMemory(active="lost_card", tier="unverified"), "list_cards") == "tier too low"
@@ -1503,7 +1508,9 @@ def test_a_voice_only_handoff_is_refused_once_by_the_tier_gate(env):
     call = mk(c)
     from synapse.callmemory import CallMemory
     from synapse.policy import calls
-    assert calls.handoff_refusal({"state": "verified"}, CallMemory(tier="voice_verified"), "lost_card", 6) == "tier too low: needs strong_verified"
-    assert calls.handoff_refusal({"state": "verified"}, CallMemory(tier="voice_verified", active="lost_card"), "front_door", 6) is None
+    import seeded
+    view = seeded.lost_card_view()
+    assert calls.handoff_refusal({"state": "verified"}, CallMemory(tier="voice_verified"), "lost_card", 6, view) == "tier too low: needs strong_verified"
+    assert calls.handoff_refusal({"state": "verified"}, CallMemory(tier="voice_verified", active="lost_card"), "front_door", 6, view) is None
     r = handoff(c, call, "lost_card", verified=False)  # an unverified caller: refused with the same single reason, state unchanged
     assert (r.status_code, r.json()["detail"]) == (403, "tier too low: needs strong_verified")

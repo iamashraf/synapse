@@ -117,7 +117,7 @@ describe('flow fixtures', () => {
 
   it('publish: gate with the 3 ok checks the gateway names, publish_refused with reasons for the marked version, reject ok', async () => {
     const ok = await request(endpoints.publishVersion, { params: { name: 'card-lost', version: 'v003' }, body: { sha256: 'x' } });
-    expect(ok.gate?.checks.map((c) => c.name)).toEqual(['validation', 'prompts_active', 'walk']);
+    expect(ok.gate?.checks.map((c) => c.name)).toEqual(['validation', 'agents_active', 'walk']);
     expect(ok.gate?.checks.every((c) => c.ok)).toBe(true);
     const refused = await catchError(request(endpoints.publishVersion, { params: { name: 'dispute-intake', version: 'v002' }, body: { sha256: 'x' } }));
     expect(reasonsOf(refused)).toEqual(['validation_failed']);

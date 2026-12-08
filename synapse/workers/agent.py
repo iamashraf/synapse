@@ -24,7 +24,7 @@ from synapse.providers.secrets import check_secret_env, secret_from_env
 from synapse.usage import log_usage_summary
 from synapse.tls.clients import openai_client
 from synapse.tracing import emit_span, make_provider
-from synapse.workers import fixed_audio, lines, pace, studio_agent
+from synapse.workers import defined_agent, fixed_audio, lines, pace
 from synapse.workers.away import watch_away
 from synapse.workers.base import RECORD_WAIT, CallDeps, expect_input, resolve, settle_expect
 from synapse.workers.chat_inbound import ChatReader
@@ -37,11 +37,10 @@ from synapse.workers.faults import (DependencyHealth, default_probes, install_fa
                                     tts_down_wav)
 from synapse.workers.flow_engine import ENGINES, make_engine
 from synapse.workers.flow_steps import Holding, StepRealiser
-from synapse.workers.front_door import FrontDoor
 from synapse.livekit_grants import AGENT_PREFIX
 from synapse.workers.human import (StaffOnCall, end_call_no_colleague, escalate_without_session, fault_again, person_may_come,
                                    relay_staff_media, release_faults, staff_audio_identity, start_fault_handoff)
-from synapse.workers.knowledge import KnowledgeAgent, KnowledgeClient
+from synapse.workers.knowledge import KnowledgeClient
 from synapse.workers.live_transcript import CallerInterim, PartialPoster, install as install_live
 from synapse.workers.providers_wiring import check_providers, pinned_by, reachable
 from synapse.workers.compaction import Compactor
@@ -291,8 +290,8 @@ async def entrypoint(ctx: JobContext):
             agent = session.current_agent
         except (AttributeError, RuntimeError):
             return
-        if isinstance(agent, KnowledgeAgent):
-            await agent.flush_answer()
+        if grounding := getattr(agent, "grounding", None):
+            await grounding.flush_answer()
 
     def end_agent_span() -> None:
         with suppress(AttributeError, RuntimeError):
@@ -397,12 +396,14 @@ async def entrypoint(ctx: JobContext):
     record = None  # the call's record, read before anything else asks call-state for more than reads
     try:
         record = await (fetch_record(client) if meta.resume else asyncio.wait_for(client.get_record(), RECORD_WAIT))
-        for c in (client, memory, knowledge):  # call-state refuses a claim that is not the active agent (agent_identity)
-            c.set_agent(record["active"])
+        if record["active"]:  # call-state refuses a claim that is not the active agent (agent_identity)
+            for c in (client, memory, knowledge):
+                c.set_agent(record["active"])
     except Exception as e:
         log.warning("call %s: could not %s: %s", call_id, "resume" if meta.resume else "read the active agent", type(e).__name__)
         record = None
-    if await _has_flow(client):
+    has_flow = await _has_flow(client)
+    if has_flow:
         deps.engine = make_engine(os.environ.get("FLOW_ENGINE"), client=client, realiser=StepRealiser(client, humans=humans))
         try:
             await deps.engine.start()
@@ -415,9 +416,7 @@ async def entrypoint(ctx: JobContext):
             audit_rows(call_id, "", [("flow.engine", "success", f"engine_{deps.engine.name}")])
 
     kw = {"humans": True} if humans else {}
-    first = FrontDoor(**kw)
-    if deps.engine is not None:
-        first = deps.engine.first_agent or first
+    first = deps.engine.first_agent if deps.engine is not None else None  # None: no agent to start with, so a person
     consumed = 0  # last acked chat inbound id
     directive_after = 0  # the newest directive a worker took; the pump starts after it
     before = None  # a task: what the call said before the line dropped
@@ -444,9 +443,8 @@ async def entrypoint(ctx: JobContext):
             active, consumed = record["active"], int(record.get("chat_consumed") or 0)
             directive_after = int(record.get("directive_after") or 0)
             prior = record.get("summary") or ""
-            if active != specialists.FRONT_DOOR:
-                if deps.engine is None:
-                    first = resolve(active)(**kw)
+            if first is None and has_flow and active:  # a flow whose engine did not start: its first agent from the record
+                first = resolve(active)(**kw)
         except Exception as e:
             log.warning("call %s: could not read the active agent: %s", call_id, type(e).__name__)
 
@@ -623,7 +621,7 @@ async def entrypoint(ctx: JobContext):
             s = asyncio.create_task(settle_expect(deps))
             background.add(s)
             s.add_done_callback(background.discard)
-        if item.type == "agent_handoff" and (item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR} or studio_agent.known(item.new_agent_id)):
+        if item.type == "agent_handoff" and (item.new_agent_id in specialists.names() | {specialists.FRONT_DOOR} or defined_agent.known(item.new_agent_id)):
             emit_span("handoff", {"synapse.handoff.from": getattr(item, "old_agent_id", None) or "none", "synapse.handoff.to": item.new_agent_id}, call_id)
             t = asyncio.create_task(_set_attribute(ctx, item.new_agent_id))
             e = asyncio.create_task(expect_input(deps, ""))
@@ -632,7 +630,7 @@ async def entrypoint(ctx: JobContext):
             background.add(t)
             t.add_done_callback(background.discard)
 
-    down = meta.fault or not await reachable()  # either way: start on hold and hand the call to a person
+    down = meta.fault or first is None or not await reachable()  # any of them: start on hold and hand the call to a person
     if down and deps.engine is not None:
         await deps.engine.aclose()
         deps.engine = None

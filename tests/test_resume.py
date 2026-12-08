@@ -18,7 +18,7 @@ from synapse.workers.base import CallDeps
 from synapse.workers.common import CallStateClient, JobMeta, MemoryClient, parse_job_meta, report_closed, save_call_memory
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.lines import FAULT_HANDOFF, GREETING, RESUME_CONTINUE, RESUME_LINE
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 from synapse.workers.resume import (MARKER, RESUME_REASON, Checkpointer, ResumeFailed, fetch_record, full_transcript,
                                     resumed_agent)
 
@@ -51,7 +51,17 @@ def test_a_start_fault_in_the_job_meta_starts_the_worker_on_hold_for_a_person(mo
     ctx = run_entry(monkeypatch, metadata={"call_id": "c1", "worker_token": "t", "fault": True}, active="front_door")
     assert isinstance(ctx.start_kwargs["agent"], Holding) and handed == ["c1"]
     handed.clear()
-    ctx = run_entry(monkeypatch, metadata={"call_id": "c1", "worker_token": "t"}, active="front_door")
+
+    class NoEngine:  # a flow whose engine does not start: the record's active agent takes the call
+        name, first_agent = "direct", None
+
+        async def start(self):
+            raise RuntimeError("no engine")
+
+        async def aclose(self):
+            pass
+    monkeypatch.setattr(agent, "make_engine", lambda *a, **k: NoEngine())
+    ctx = run_entry(monkeypatch, metadata={"call_id": "c1", "worker_token": "t"}, active="front_door", flow={"step": "front"})
     assert not isinstance(ctx.start_kwargs["agent"], Holding) and handed == []
 
 
@@ -123,6 +133,22 @@ def test_an_unread_record_leaves_the_start_claim(monkeypatch):
     assert isinstance(ctx.start_kwargs["agent"], ResumeFailed) and seen == []
 
 
+def test_a_record_with_no_active_agent_leaves_the_start_claim(monkeypatch):
+    """An empty claim would be refused even on the routes that reach a person; the start claim is taken there."""
+    from synapse.workers import agent
+    monkeypatch.setattr(agent, "reachable", lambda: asyncio.sleep(0, True))
+    seen, flow_reads = claims_of(monkeypatch)
+    ctx = fake_job_ctx(monkeypatch, record={"active": None, "transcript_next_seq": 0}, metadata={"call_id": "c1", "worker_token": "t"})
+    watch_claims(ctx, seen, flow_reads)
+
+    async def go():
+        await agent.entrypoint(ctx)
+        await asyncio.sleep(0.01)
+        await run_shutdown(ctx)
+    asyncio.run(go())
+    assert ctx.session_started and seen == []
+
+
 @pytest.mark.parametrize("meta", ['{"call_id":"a"}', '[]', '{"call_id":"a","worker_token":"t","resume":"yes"}',
                                   '{"call_id":"","worker_token":"t"}', 'x', '{"call_id":"a","worker_token":""}',
                                   '{"call_id":"%s","worker_token":"t"}' % ("a" * 65), '{"call_id":"a","worker_token":"%s"}' % ("t" * 201),
@@ -151,7 +177,7 @@ def test_resumed_agent_knows_the_verified_tier_and_the_cards(tmp_path):
 
 
 def test_resume_picks_the_active_agent():
-    assert type(resumed_agent({**RECORD, "active": "lost_card"})) is LostCard
+    assert resumed_agent({**RECORD, "active": "lost_card"}).label == "lost_card"
     assert type(resumed_agent({**RECORD, "active": "front_door"})) is FrontDoor
 
 

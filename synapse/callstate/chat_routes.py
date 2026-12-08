@@ -128,7 +128,7 @@ def router(ctx: Ctx) -> APIRouter:
             if ctx.worker_call(call_id, authorization)["state"] == "ended":
                 raise HTTPException(409, "call ended")
         ctx.worker_call(call_id, authorization)
-        # an agent certificate that is not the active agent's (resume, swap window) gets the placeholder text, never the secret
+        # a worker claiming another agent than the active one (resume, swap window) gets the placeholder text, never the secret
         plain = request.scope.get("state", {}).get("redact_secrets")
         def locked():  # not between a secret row's insert and its raw slot (the message route holds the lock for both)
             with ctx.store._tx, ctx.raw_lock or contextlib.nullcontext():  # store lock first: the message route takes it (mutate) before raw_lock

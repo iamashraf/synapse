@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 import pytest
+import seeded
 from fastapi.testclient import TestClient
 from test_voice_callstate import yes, DOB, act, audit, dob, handoff, make_env, record, state, unit, voice
 from test_voice_callstate import staff_file  # noqa: F401
@@ -12,7 +13,6 @@ from synapse import specialists, tiers
 from synapse.callmemory import CallMemory
 from synapse.memory.app import create_app as memory_app
 from synapse.policy.calls import action_refusal
-from synapse.specialists import SPECIALISTS
 from synapse.tiers import MIN_TIER, tier_ok
 
 STRICT = {a: (True, True) for a in ("get_balance", "list_transactions", "open_dispute", "request_dispute", "confirm_dispute", "request_order_card", "confirm_order_card",
@@ -35,8 +35,7 @@ def flag(monkeypatch, on):
 def test_the_table_holds_exactly_the_strict_defaults():
     assert {k: (v[0] == "strong_verified", v[1]) for k, v in MIN_TIER.items() if k not in BLOCK} == STRICT
     assert all(MIN_TIER[a] == ("voice_verified", True) for a in BLOCK)
-    lost = next(s for s in SPECIALISTS if s.name == "lost_card")
-    assert set(BLOCK) <= lost.actions and set(ENTRY_AND_BANK + BLOCK) <= lost.actions
+    assert set(ENTRY_AND_BANK + BLOCK) <= seeded.lost_card_view().allowed_actions("lost_card")
 
 
 @pytest.mark.parametrize("on", [False, True])
@@ -55,9 +54,10 @@ def test_every_key_in_both_flag_states(monkeypatch, key, on):
 def test_policy_action_refusal_for_a_voice_caller(monkeypatch, action, block, on):
     flag(monkeypatch, on)
     monkeypatch.setenv("SYNAPSE_VOICE_ENROL", "1") if block else monkeypatch.delenv("SYNAPSE_VOICE_ENROL", raising=False)
-    refused = action_refusal(CallMemory(active="lost_card", tier="voice_verified"), action)
+    view = seeded.lost_card_view()
+    refused = action_refusal(CallMemory(active="lost_card", tier="voice_verified"), action, view)
     assert (refused is None) is (on or (block and action in BLOCK)), action
-    assert action_refusal(CallMemory(active="lost_card", tier="strong_verified"), action) is None
+    assert action_refusal(CallMemory(active="lost_card", tier="strong_verified"), action, view) is None
 
 
 class FakeCallState:

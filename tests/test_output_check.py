@@ -8,9 +8,10 @@ from fake_llm import say
 from session_harness import lost_card_harness
 
 from livekit.agents import FlushSentinel, llm
+from synapse.workers.defined_agent import DefinedAgent
 from synapse.workers import base, lines
 from synapse.workers.lines import FILTER_APOLOGY
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 from synapse.workers.output import MAX_HOLD_CHARS, MaskCheck, SentenceBuffer, checked_text
 
 
@@ -186,7 +187,7 @@ def test_a_failed_check_is_reported_once_and_a_clean_reply_never():
 
 
 def test_a_forced_check_error_is_counted_for_the_turn(tmp_path, monkeypatch):
-    monkeypatch.setattr(LostCard, "make_checks", lambda self: [MaskCheck(), Boom("x")])
+    monkeypatch.setattr(DefinedAgent, "make_checks", lambda self: [MaskCheck(), Boom("x")])
     h = lost_card_harness(tmp_path, responses=[say("hi", "Hello there.")])
     h.run("hi")
     assert h.deps.failures.take()["output_filtered"] == 1
@@ -227,7 +228,7 @@ def test_internal_id_never_spoken(tmp_path):
 
 
 def test_forced_check_error_speaks_fixed_apology(tmp_path, monkeypatch):
-    monkeypatch.setattr(LostCard, "make_checks", lambda self: [MaskCheck(), Boom("x")])
+    monkeypatch.setattr(DefinedAgent, "make_checks", lambda self: [MaskCheck(), Boom("x")])
     h = lost_card_harness(tmp_path, responses=[say("hi", "Hello there.")])
     h.run("hi")
     assert h.assistant_texts()[-1] == FILTER_APOLOGY
@@ -236,7 +237,7 @@ def test_forced_check_error_speaks_fixed_apology(tmp_path, monkeypatch):
 def test_fixed_trouble_line_is_not_checked(tmp_path, monkeypatch):
     """MODEL_TROUBLE is yielded by llm_node itself, outside the checks: a check that holds and replaces everything
     must not touch it."""
-    monkeypatch.setattr(LostCard, "make_checks", lambda self: [HoldAll("replaced")])
+    monkeypatch.setattr(DefinedAgent, "make_checks", lambda self: [HoldAll("replaced")])
     monkeypatch.setattr(base, "FIRST_TOKEN_DEADLINE", 0.0)
     monkeypatch.setattr(base, "HANDOFF_FIRST_TOKEN_DEADLINE", 0.0)
     h = lost_card_harness(tmp_path, responses=[say("hi", "Hello there.")])

@@ -12,7 +12,7 @@ from livekit.agents.telemetry import set_tracer_provider
 from livekit.agents.telemetry import tracer as lk_tracer
 from synapse.tracing import MaskingExporter, mask_text
 from synapse.guard import quote_untrusted
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 
 NUMBERS = ("40118823", "4011 8823", "4011-8823", "four zero one one eight eight two three",
            "four oh one one, eight eight two three")

@@ -281,6 +281,14 @@ def _valid_path(p) -> bool:
             and bool(VERSION.fullmatch(p.get("v", "v000"))))
 
 
+def _share(raw: bytes | None):
+    """A canary body's share; None when unreadable (the studio refuses it, and the check runs as for any split)."""
+    try:
+        return json.loads(raw or b"{}").get("share")
+    except (ValueError, AttributeError):
+        return None
+
+
 def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, flows_root: Path = FLOWS_ROOT,
                            measured: Reader | None = None) -> APIRouter:
     """The lifecycle routes, and the password step-up the studio policy asks for on live changes. `clock` is wall time:
@@ -351,7 +359,8 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
 
     async def release_check(request: Request, who: Subject) -> None:
         """A live version that misses a blocking target holds the next release, until the candidate passed a test of
-        each missed measure (a scenario that names it, 3 of 3). Rollback is not held."""
+        each missed measure (a scenario that names it, 3 of 3). A canary split is held the same way: it sends real calls.
+        Rollback is not held."""
         name, v = request.path_params["name"], request.path_params["v"]
         live, targets = await live_targets(request, who, name)
         if measured is None or not any(t["blocks"] for t in targets):
@@ -388,7 +397,8 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
             graphed = (method, path) == ("GET", V) and request.path_params["kind"] == "flow"
             bodied = method == "GET" and path in (V, B + "/draft")
             form = (method, path) == ("GET", B + "/schema")
-            if (method, path) == ("POST", V + "/promote/live") and request.path_params["kind"] == "agent":
+            if method == "POST" and request.path_params["kind"] == "agent" and (
+                    path == V + "/promote/live" or (path == V + "/promote/canary" and _share(raw) != 0)):  # share 0 stops a split
                 await release_check(request, who)
             status, data, etag = await forward(request, who, method, request.url.path.removeprefix("/api/studio"), verb, raw,
                                                plain=bodied or form)

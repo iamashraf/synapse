@@ -706,8 +706,9 @@ def test_a_flow_designer_alone_publishes_but_cannot_disable_or_kill_through_the_
     store.close()
 
 
+@pytest.mark.parametrize("step, body", [("live", None), ("canary", {"share": 10})])  # a canary sends real calls too
 @pytest.mark.parametrize("missed, tagged, status", [(True, False, 409), (True, True, 200), (False, False, 200)])
-def test_a_missed_blocking_target_holds_the_next_agent_release(tmp_path, monkeypatch, missed, tagged, status):
+def test_a_missed_blocking_target_holds_the_next_agent_release(tmp_path, monkeypatch, missed, tagged, status, step, body):
     from synapse.console import performance
 
     async def measured(self, name, targets):
@@ -730,6 +731,8 @@ def test_a_missed_blocking_target_holds_the_next_agent_release(tmp_path, monkeyp
         return httpx.Response(200, json={"ok": True})
 
     env = Env(tmp_path, httpx.AsyncClient(base_url="http://studio:8804", transport=httpx.MockTransport(studio)))
-    r = env.send(env.login("alice"), "POST", f"{A}/blocks/agent/a_one/versions/v002/promote/live")
+    r = env.send(env.login("alice"), "POST", f"{A}/blocks/agent/a_one/versions/v002/promote/{step}", body)
     assert r.status_code == status, r.text
-    assert ("POST /blocks/agent/a_one/versions/v002/promote/live" in sent) is (status == 200)
+    assert (f"POST /blocks/agent/a_one/versions/v002/promote/{step}" in sent) is (status == 200)
+    if step == "canary":  # stopping a split (share 0) is never held
+        assert env.send(env.login("alice"), "POST", f"{A}/blocks/agent/a_one/versions/v002/promote/canary", {"share": 0}).status_code == 200

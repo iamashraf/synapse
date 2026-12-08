@@ -303,11 +303,12 @@ def test_an_older_call_state_says_nothing_about_observers_rather_than_not_runnin
 
 
 def test_the_post_call_review_shows_masked(tmp_path):
-    review = {"status": "ok", "summary": f"card {CARD} frozen", "quality": 4, "went_well": ["quick"], "went_badly": [f"asked pin {PIN}"],
+    review = {"status": "ok", "summary": f"card {CARD} frozen", "quality": 4, "quality_by": "done", "went_well": ["quick"], "went_badly": [f"asked pin {PIN}"],
               "questions": [{"turn": 3, "about": "why freeze"}], "partial": False, "model": "claude-haiku-5-5",
               "input_tokens": 900, "output_tokens": 100, "cost_usd": 0.00014}
     body = observers(tmp_path, [], review)
     r = body["review"]
+    assert r["quality_by"] == "done"
     assert r["quality"] == 4 and r["questions"] == [{"seq": 3, "about": "why freeze"}] and r["cost_usd"] == 0.00014
     assert CARD not in json.dumps(r) and PIN not in json.dumps(r)
     assert {x["observer"]: x["state"] for x in body["observers"]}["reviewer"] == "ok"

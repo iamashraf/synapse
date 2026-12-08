@@ -204,6 +204,14 @@ export const explainMessages = {
   review: {
     title: 'Post-call review',
     quality: (n: number) => `Quality ${String(n)}/5`,
+    qualityBy: {
+      fault: 'the agent made a mistake',
+      done_confirmed: 'request done, caller needed nothing more',
+      done: 'request done',
+      nothing_asked: 'caller asked for nothing',
+      declined_ok: 'request rightly not done',
+      left_undone: 'request left undone',
+    } as Record<string, string>,
     wentWell: 'What went well',
     wentBadly: 'What went badly',
     questions: 'Decisions to question',

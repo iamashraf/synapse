@@ -157,6 +157,7 @@ class PostCallReview(BaseModel):
     status: Literal["ok", "error", "timeout", "spend_cap", "cap_unreadable", "no_prompt", "no_model", "off", "empty"]
     summary: Masked = ""
     quality: int | None = Field(None, ge=1, le=5)
+    quality_by: safe(r"[a-z_]{0,32}") = ""
     went_well: list[Masked] = Field(default_factory=list, max_length=5)
     went_badly: list[Masked] = Field(default_factory=list, max_length=5)
     questions: list[ReviewQuestion] = Field(default_factory=list, max_length=5)

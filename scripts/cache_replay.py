@@ -82,7 +82,7 @@ class SimCache:
 
 # Token sizes are estimates (chars / 3.5 over the real prompt and tool files).
 # Shapes: voice marks system-before-caller-section + last tool only (never a message);
-# observers mark system + the one tool; the summariser sets no breakpoint.
+# observers mark system + the one tool; the summariser's system is under the model's minimum, so nothing is cached.
 H = "claude-haiku-5-5"
 VOICE_PREFIX = {"front_door": 860, "lost_card": 1080, "products_loans": 578}
 OBSERVER_PREFIX = {"sentiment": 390, "guardrail": 450, "quality": 400}

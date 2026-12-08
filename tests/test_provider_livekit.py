@@ -234,7 +234,8 @@ def test_default_summary_client_kwargs_equal_todays_literal(monkeypatch):
     asyncio.run(save_call_memory(session, FakeMemory()))
     assert made == [{"timeout": 3.5, "max_retries": 1}] and saved == ["transcript", "summary"]
     assert sent[0]["model"] == "claude-haiku-5-5" and sent[0]["max_tokens"] == 200
-    assert sent[0]["thinking"] == {"type": "disabled"} and set(sent[0]) == {"model", "max_tokens", "thinking", "messages"}
+    assert sent[0]["thinking"] == {"type": "disabled"} and set(sent[0]) == {"model", "max_tokens", "thinking", "system", "messages"}
+    assert sent[0]["system"][-1]["cache_control"] == {"type": "ephemeral"} and "cache_control" not in str(sent[0]["messages"])
 
 
 def test_summary_is_not_made_when_the_summariser_role_is_refused(monkeypatch):

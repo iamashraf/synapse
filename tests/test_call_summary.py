@@ -24,7 +24,8 @@ class FakeSdk:
         self.messages = SimpleNamespace(create=self._create)
 
     async def _create(self, **kw):
-        self.prompts.append(kw["messages"][0]["content"])
+        self.prompts.append(kw.get("system", "") + "\n" + kw["messages"][0]["content"])
+        self.sent = kw
         if self.gate is not None:
             await self.gate.wait()
         if self.fail:
@@ -307,6 +308,10 @@ async def test_both_summaries_ask_for_wording_the_output_screen_accepts(monkeypa
     await common.summarise(session, "Caller: hi", "c1")
     await common.summarise(session, "Caller: hi", "c1", None, "briefly", 320)
     assert all(common.SUMMARY_WORDING in p for p in sdk.prompts)
+    # the fixed instructions are the system (the factory marks it for the cache); only the transcript is a message
+    assert common.SUMMARY_WORDING in sdk.sent["system"] and "briefly" in sdk.sent["system"]
+    assert "Caller: hi" in sdk.sent["messages"][0]["content"] and "Caller: hi" not in sdk.sent["system"]
+    assert "Summarise" not in sdk.sent["messages"][0]["content"]
     offered = re.findall(r'"([^"]+)"', common.SUMMARY_WORDING.split("ways is true:")[1])
     assert len(offered) == 3 and not any(screen(f"The caller {x}.").flagged for x in offered)
     assert screen("The caller asked to go ahead without verification.").reasons == ["skip_verify"]

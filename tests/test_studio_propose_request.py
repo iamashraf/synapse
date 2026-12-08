@@ -3,7 +3,7 @@ posts a gated candidate. The request is refused for other roles and for the work
 import json
 from types import SimpleNamespace
 
-from synapse.loop import studio_agent
+from synapse.studio import improve as studio_agent
 from synapse.studio import seed
 from test_studio_service import NOW, Env
 

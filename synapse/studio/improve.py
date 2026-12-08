@@ -12,6 +12,7 @@ log = logging.getLogger("synapse.loop")
 KIND = "agent_proposal"  # the studio's queue of console requests (proposal_requests)
 
 MAX_TOKENS = 3000
+BUDGET_TOKENS = 20_000  # one rewrite is one call: about 2k in and MAX_TOKENS out
 MAX_FINDINGS_CHARS = 6000
 ASK = """You improve the prompt of one phone agent of a bank, using what reviewers found on its calls.
 Change only what the findings call for. Keep the three fields: "role" (at most 800 characters), "style" (at most 600),
@@ -49,8 +50,7 @@ def run(studio, client, name: str, findings: list[str]) -> dict:
 
 def _optimiser():
     from synapse.evals.client import ClaudeClient
-    from synapse.loop.run import LOOP_BUDGET_TOKENS
-    return ClaudeClient(LOOP_BUDGET_TOKENS, role="optimiser")
+    return ClaudeClient(BUDGET_TOKENS, role="optimiser")
 
 
 def work_once(studio, client=_optimiser) -> bool:

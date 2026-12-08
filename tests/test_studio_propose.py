@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from synapse.loop import studio_agent
+from synapse.studio import improve as studio_agent
 from synapse.studio import seed
 from synapse.studio.ops import PROPOSER, Actor, Refused
 from test_studio_seed import studio  # noqa: F401

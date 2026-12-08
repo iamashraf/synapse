@@ -18,7 +18,7 @@ import httpx
 
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable
 from synapse.evals.regate import Refused, build_client
-from synapse.loop import studio_agent
+from synapse.studio import improve as studio_agent
 from synapse.loop.gitops import commit_change
 from synapse.loop.proposer import GepaProposer
 from synapse.loop.run import LOOP_BUDGET_TOKENS, LOOP_TIMEOUT_S, RESULTS, loop_run, new_run_id, watch

@@ -11,8 +11,7 @@ from synapse.control.observers import OBSERVERS, observer_prompts
 def test_the_committed_registry_has_an_active_prompt_for_every_observer():
     found, missing = observer_prompts()
     assert set(OBSERVERS) == {"sentiment", "guardrail", "quality", "supervisor", "reviewer"}
-    assert set(found) == {"sentiment", "guardrail", "quality", "supervisor"}
-    assert set(missing) == {"reviewer"}
+    assert set(found) == set(OBSERVERS) and not missing
 
 
 def test_a_missing_feed_idles_loudly_and_never_crash_loops(monkeypatch, caplog):

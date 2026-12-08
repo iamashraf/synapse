@@ -474,7 +474,7 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         if quiet and cached[1] is not None and clock() < cached[0]:
             return cached[1]
         _, c, _ = await forward(request, who, "GET", "/flow-catalogue", "studio.read", None, plain=True, quiet=quiet)
-        cat = Catalogue(tools=tuple(Tool(t["name"], frozenset(t["agents"]), frozenset(t["call_actions"]), t.get("searches", False)) for t in c["tools"]),
+        cat = Catalogue(tools=tuple(Tool(t["name"], frozenset(t["agents"]), frozenset(t["call_actions"]), t.get("searches", False), t.get("writes", False)) for t in c["tools"]),
                         line_ids=frozenset(c["line_ids"]), runnable_actions=frozenset(c["runnable_actions"]),
                         built=DEFAULT.built, agents=frozenset(c["agents"]))  # built lines are code, not studio data
         out = (cat, c.get("flows") or {})

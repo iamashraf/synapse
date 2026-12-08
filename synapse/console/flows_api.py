@@ -353,7 +353,7 @@ def _builtin_entries(cat: Catalogue) -> list[dict]:
     for t in cat.tools:
         s = specs.get(t.name)
         kind = s.kind if s else "bank_action" if t.state_changing else "lookup"
-        side = s.side_effect if s else "write" if t.state_changing else "read"
+        side = s.side_effect if s else "write" if t.state_changing or t.writes else "read"
         out.append({"name": t.name, "label": _label(t.name), "state_changing": t.state_changing, "kind": kind,
                     "side_effect": side, "state": "active"})
     return out

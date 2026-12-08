@@ -60,3 +60,17 @@ def test_the_console_fixture_is_the_real_form_of_every_kind():
     path = Path(__file__).parents[1] / "synapse/console/web/src/features/workflows/blockForms.fixture.json"
     real = {k: forms.form(k, "new_" + k, builtin_activeset()) for k in forms.MODELS}
     assert json.loads(path.read_text()) == json.loads(json.dumps(real))
+
+
+def test_a_studio_tool_that_writes_is_shown_as_a_write_and_one_that_reads_as_a_read(tmp_path):
+    """A PUT http tool (delivery_change_address) is a write in the agent form's grant choices and in the flow palette."""
+    from dataclasses import replace
+    from synapse.console.flows_api import catalogue
+    from test_mcp_tools import MOVE, TRACK
+    a = builtin_activeset()
+    lock = next(iter(a.tools.values()))[0]
+    a = replace(a, tools={**a.tools, MOVE.name: (lock, MOVE), TRACK.name: (lock, TRACK)})
+    grants = {c["value"]: c for c in forms.form("agent", "x_one", a)["choices"]["grants"]}
+    assert grants[MOVE.name]["state_changing"] and not grants[TRACK.name]["state_changing"]
+    palette = {t["name"]: t for t in catalogue(tmp_path, a.to_flow_catalogue())["tools"]}
+    assert (palette[MOVE.name]["side_effect"], palette[TRACK.name]["side_effect"]) == ("write", "read")

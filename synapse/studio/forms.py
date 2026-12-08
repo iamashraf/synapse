@@ -9,7 +9,7 @@ from synapse.studio.blocks import policy
 from synapse.studio.blocks.agent import AgentDef
 from synapse.studio.blocks.guardrail import GuardrailDef
 from synapse.studio.blocks.template import TemplateDef
-from synapse.studio.blocks.tool import ToolDef, impl_of
+from synapse.studio.blocks.tool import ToolDef, impl_of, spec_of
 
 MODELS = {"tool": ToolDef, "guardrail": GuardrailDef, "policy": policy.PolicyDef, "template": TemplateDef, "agent": AgentDef}
 
@@ -19,7 +19,7 @@ def _plain(values) -> list[dict]:
 
 
 def _agent(name: str, a: ActiveSet) -> tuple[dict, dict]:
-    tools = [{"value": n, "label": td.title, "tier": td.config.min_tier, "state_changing": impl_of(td).state_changing}
+    tools = [{"value": n, "label": td.title, "tier": td.config.min_tier, "state_changing": impl_of(td).state_changing or bool((h := spec_of(td)) and h.writes)}
              for n, (_, td) in sorted(a.tools.items())]
     choices = {"grants": tools, "knowledge_tags": _plain(a.tags), "guardrail": _plain(a.guardrails),
                "policies": _plain(a.policies), "model_role": _plain(agent_model_roles(name))}

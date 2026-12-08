@@ -16,6 +16,7 @@ class Tool:
     agents: frozenset[str]  # the active agents that grant this tool (empty in DEFAULT)
     call_actions: frozenset[str]  # the call-state actions the tool runs
     searches: bool = False  # it is the knowledge search: an agent granting it has retrieval settings
+    writes: bool = False  # a studio tool whose op changes data: shown as a write; the worker reads it back, so no flow confirm
 
     @property
     def state_changing(self) -> bool:

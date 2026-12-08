@@ -6,29 +6,6 @@
      "additionalProperties": false,
      "description": "One named operation of one demo app. `{customer_id}` is filled by the server from call-state, never a param.",
      "properties": {
-      "app": {
-       "enum": [
-        "crm",
-        "delivery"
-       ],
-       "title": "App",
-       "type": "string"
-      },
-      "method": {
-       "enum": [
-        "GET",
-        "POST",
-        "PUT"
-       ],
-       "title": "Method",
-       "type": "string"
-      },
-      "path": {
-       "maxLength": 120,
-       "pattern": "^(/([a-z0-9_-]+|\\{[a-z_]+\\}))+$",
-       "title": "Path",
-       "type": "string"
-      },
       "params": {
        "default": [],
        "items": {
@@ -72,15 +49,110 @@
        "minimum": 0.5,
        "title": "Timeout",
        "type": "number"
+      },
+      "app": {
+       "enum": [
+        "crm",
+        "delivery"
+       ],
+       "title": "App",
+       "type": "string"
+      },
+      "method": {
+       "enum": [
+        "GET",
+        "POST",
+        "PUT"
+       ],
+       "title": "Method",
+       "type": "string"
+      },
+      "path": {
+       "maxLength": 120,
+       "pattern": "^(/([a-z0-9_-]+|\\{[a-z_]+\\}))+$",
+       "title": "Path",
+       "type": "string"
       }
      },
      "required": [
+      "result",
       "app",
       "method",
-      "path",
-      "result"
+      "path"
      ],
      "title": "HttpSpec",
+     "type": "object"
+    },
+    "McpSpec": {
+     "additionalProperties": false,
+     "description": "A tool on a configured third-party MCP server. It gets the checked arguments only, never the customer or the call.",
+     "properties": {
+      "params": {
+       "default": [],
+       "items": {
+        "$ref": "#/$defs/Param"
+       },
+       "maxItems": 6,
+       "title": "Params",
+       "type": "array"
+      },
+      "items": {
+       "anyOf": [
+        {
+         "maxLength": 32,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Items"
+      },
+      "result": {
+       "items": {
+        "$ref": "#/$defs/ResultField"
+       },
+       "maxItems": 8,
+       "minItems": 1,
+       "title": "Result",
+       "type": "array"
+      },
+      "read_back": {
+       "default": "",
+       "maxLength": 200,
+       "title": "Read Back",
+       "type": "string"
+      },
+      "timeout": {
+       "default": 2.0,
+       "maximum": 5.0,
+       "minimum": 0.5,
+       "title": "Timeout",
+       "type": "number"
+      },
+      "server": {
+       "maxLength": 32,
+       "title": "Server",
+       "type": "string"
+      },
+      "tool": {
+       "maxLength": 32,
+       "title": "Tool",
+       "type": "string"
+      },
+      "write": {
+       "default": true,
+       "title": "Write",
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "result",
+      "server",
+      "tool"
+     ],
+     "title": "McpSpec",
      "type": "object"
     },
     "Param": {
@@ -187,6 +259,134 @@
      "title": "ResultField",
      "type": "object"
     },
+    "SqlSpec": {
+     "additionalProperties": false,
+     "description": "The owner's one named statement on a configured database: values only as bound `:name` parameters, `:customer_id`\nfrom call-state. The model never writes SQL; it only fills the declared params.",
+     "properties": {
+      "params": {
+       "default": [],
+       "items": {
+        "$ref": "#/$defs/Param"
+       },
+       "maxItems": 6,
+       "title": "Params",
+       "type": "array"
+      },
+      "items": {
+       "anyOf": [
+        {
+         "maxLength": 32,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Items"
+      },
+      "result": {
+       "items": {
+        "$ref": "#/$defs/ResultField"
+       },
+       "maxItems": 8,
+       "minItems": 1,
+       "title": "Result",
+       "type": "array"
+      },
+      "read_back": {
+       "default": "",
+       "maxLength": 200,
+       "title": "Read Back",
+       "type": "string"
+      },
+      "timeout": {
+       "default": 2.0,
+       "maximum": 5.0,
+       "minimum": 0.5,
+       "title": "Timeout",
+       "type": "number"
+      },
+      "db": {
+       "maxLength": 32,
+       "title": "Db",
+       "type": "string"
+      },
+      "query": {
+       "maxLength": 400,
+       "title": "Query",
+       "type": "string"
+      }
+     },
+     "required": [
+      "result",
+      "db",
+      "query"
+     ],
+     "title": "SqlSpec",
+     "type": "object"
+    },
+    "SystemSpec": {
+     "additionalProperties": false,
+     "description": "One op from the MCP server's closed list.",
+     "properties": {
+      "params": {
+       "default": [],
+       "items": {
+        "$ref": "#/$defs/Param"
+       },
+       "maxItems": 6,
+       "title": "Params",
+       "type": "array"
+      },
+      "items": {
+       "anyOf": [
+        {
+         "maxLength": 32,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Items"
+      },
+      "result": {
+       "items": {
+        "$ref": "#/$defs/ResultField"
+       },
+       "maxItems": 8,
+       "minItems": 1,
+       "title": "Result",
+       "type": "array"
+      },
+      "read_back": {
+       "default": "",
+       "maxLength": 200,
+       "title": "Read Back",
+       "type": "string"
+      },
+      "timeout": {
+       "default": 2.0,
+       "maximum": 5.0,
+       "minimum": 0.5,
+       "title": "Timeout",
+       "type": "number"
+      },
+      "op": {
+       "const": "now",
+       "title": "Op",
+       "type": "string"
+      }
+     },
+     "required": [
+      "result",
+      "op"
+     ],
+     "title": "SystemSpec",
+     "type": "object"
+    },
     "ToolConfig": {
      "additionalProperties": false,
      "properties": {
@@ -259,7 +459,10 @@
      "default": "builtin",
      "enum": [
       "builtin",
-      "http"
+      "http",
+      "sql",
+      "system",
+      "mcp"
      ],
      "title": "Backend",
      "type": "string"
@@ -268,6 +471,39 @@
      "anyOf": [
       {
        "$ref": "#/$defs/HttpSpec"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "sql": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/SqlSpec"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "system": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/SystemSpec"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "mcp": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/McpSpec"
       },
       {
        "type": "null"

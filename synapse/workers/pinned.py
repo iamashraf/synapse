@@ -4,8 +4,8 @@ synapse.workers.lines.
 The worker builds an agent only from the pinned record, delivered with the flow view. It never runs code from the bundle:
 the definition and tool bodies are re-parsed with the worker's own models, the catalogue, floor and pack hashes must equal
 the worker's, the composer must give the pinned prompt sha256, and every granted tool must be a catalogue impl, whose
-factory the worker holds, or an http tool with its pinned version, which runs through the MCP server. Anything else refuses
-the agent."""
+factory the worker holds, or a tool of another kind (http, sql, system, mcp) with its pinned version, which runs through
+the MCP server. Anything else refuses the agent."""
 import logging
 import os
 from dataclasses import dataclass
@@ -48,7 +48,7 @@ class Pinned:
     min_delay_s: float | None = None  # None: the worker's own endpointing delay
     interruptions: bool = True
     max_tool_steps: int = 3
-    http: tuple[tuple[str, str, ToolDef], ...] = ()  # (name, pinned version, body) of each http tool, by name
+    http: tuple[tuple[str, str, ToolDef], ...] = ()  # (name, pinned version, body) of each tool the MCP server runs, by name
     version: str = ""  # the studio version, for the agent span
 
 
@@ -64,7 +64,7 @@ def build(name: str, rec: dict) -> Pinned:
         tools = {g: ToolDef.model_validate(b) for g, b in rec["tools"].items()}
         entry = rec["entry_tier"]
         guard = GuardrailDef.model_validate(rec["guardrail"]) if rec.get("guardrail") is not None else None
-        http = tuple((g, rec["tool_versions"][g], td) for g, td in sorted(tools.items()) if td.backend == "http")
+        http = tuple((g, rec["tool_versions"][g], td) for g, td in sorted(tools.items()) if td.backend != "builtin")
     except (KeyError, TypeError, ValueError):
         raise Refused("body_invalid") from None
     if a.name != name or set(tools) != set(a.grants):

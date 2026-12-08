@@ -60,7 +60,7 @@ from synapse.policy.rules import policy_sha256
 from synapse.guard.floor import Profile as GuardProfile
 from synapse.guard.profile import RUNTIME as RUNTIME_GUARD, effective
 from synapse.studio.blocks.guardrail import GuardrailDef, to_profile
-from synapse.studio.blocks.tool import HttpSpec, check_args
+from synapse.studio.blocks.tool import KINDS, ToolDef, check_args, spec_of
 from synapse.demo_secrets import DEMO_DOBS
 from synapse.voiceprint import EMBEDDING_DIM
 from synapse.policy.model import CallFacts, Resource
@@ -3435,16 +3435,16 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         rec, view = call["record"], agent_view(call, studio)
         pin = pinned_agents(call).get(rec.active) or {}
         body = (pin.get("tools") or {}).get(tool) or {}
-        if body.get("backend") != "http" or rec.active in view.disabled:
+        if body.get("backend") not in KINDS or rec.active in view.disabled:
             refuse("not granted")
         if (pin.get("tool_versions") or {}).get(tool) != version:
             refuse("wrong version")
         if tool not in (flowstate.step_info(call.get("flow")) or {}).get("tools", ()):
             refuse("not in step")
-        config, spec = body["config"], body["http"]
+        config, spec = body["config"], spec_of(ToolDef.model_validate(body))
         if not meets_tier(rec.tier, config["min_tier"]):  # the owner's tier for this tool, never lowered by the voice demo switch
             refuse("tier too low")
-        own = "{customer_id}" in spec["path"]
+        own = spec.own
         if own and not (call["state"] == "verified" and call["customer_id"]):
             refuse("caller not verified")
         if call.get("tool_calls", {}).get(tool, 0) >= config["max_calls"]:
@@ -3476,8 +3476,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             refuse_while_held(call, action)
             refuse = refuser(call, action)
             body, own = http_tool(call, tool, version, refuse)
-            spec, args = body["http"], None
-            if spec["method"] != "GET":
+            spec, args = body[body["backend"]], None
+            if spec_of(ToolDef.model_validate(body)).writes:
                 w = call.get("tool_write") or {}
                 if not (pending and w.get("id") == pending and (w.get("tool"), w.get("version")) == (tool, version)
                         and w.get("confirmed_at") is not None and time.monotonic() - w["confirmed_at"] <= CONFIRM_TTL):
@@ -3486,7 +3486,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             used = call.setdefault("tool_calls", {})
             used[tool] = used.get(tool, 0) + 1
             audit(call, action, "allowed", tool, rule=d.rule_id)
-            return {"ok": True, "customer": call["customer_id"] if own else None, "pending": args, "spec": spec}
+            return {"ok": True, "customer": call["customer_id"] if own else None, "pending": args, "spec": spec, "backend": body["backend"]}
 
     @app.post("/calls/{call_id}/action/tool_write")
     def tool_write(call_id: str, body: ToolWriteBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
@@ -3521,8 +3521,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 audit(call, action, "allowed", w["tool"], rule=d.rule_id)
                 return {"confirmed": True}
             tool, _ = http_tool(call, body.tool, body.version, refuse)
-            spec = HttpSpec.model_validate(tool["http"])
-            if spec.method == "GET":
+            spec = spec_of(ToolDef.model_validate(tool))
+            if not spec.writes:
                 refuse("not available")
             if (args := check_args(spec, body.args)) is None:
                 refuse("bad arguments")

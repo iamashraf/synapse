@@ -37,19 +37,77 @@ class ResultField(Strict):
     max_length: int = Field(100, ge=1, le=200)
 
 
-class HttpSpec(Strict):
-    """One named operation of one demo app. `{customer_id}` is filled by the server from call-state, never a param."""
-    app: Literal["crm", "delivery"]
-    method: Literal["GET", "POST", "PUT"]
-    path: str = Field(max_length=120, pattern=r"^(/([a-z0-9_-]+|\{[a-z_]+\}))+$")
+class OpSpec(Strict):
+    """What every non-builtin kind shares: declared params, declared result fields, a read-back for a write, a timeout."""
     params: list[Param] = Field(default=[], max_length=6)
     items: Name | None = None  # the key holding a list of records; None: the answer is one record
     result: list[ResultField] = Field(min_length=1, max_length=8)
     read_back: str = Field("", max_length=200)
     timeout: float = Field(2.0, ge=0.5, le=5.0)
 
+    @property
+    def writes(self) -> bool:
+        return False
 
-def check_args(spec: HttpSpec, args) -> dict | None:
+    @property
+    def own(self) -> bool:
+        """Reads or changes the caller's own record: the customer id comes from call-state."""
+        return False
+
+
+class HttpSpec(OpSpec):
+    """One named operation of one demo app. `{customer_id}` is filled by the server from call-state, never a param."""
+    app: Literal["crm", "delivery"]
+    method: Literal["GET", "POST", "PUT"]
+    path: str = Field(max_length=120, pattern=r"^(/([a-z0-9_-]+|\{[a-z_]+\}))+$")
+
+    @property
+    def writes(self) -> bool:
+        return self.method != "GET"
+
+    @property
+    def own(self) -> bool:
+        return "{customer_id}" in self.path
+
+
+SQL_PARAM = re.compile(r":([a-z_][a-z0-9_]*)")
+
+
+class SqlSpec(OpSpec):
+    """The owner's one named statement on a configured database: values only as bound `:name` parameters, `:customer_id`
+    from call-state. The model never writes SQL; it only fills the declared params."""
+    db: Name  # mapped to a file by the MCP server; an unknown name fails the call
+    query: str = Field(max_length=400)
+
+    @property
+    def writes(self) -> bool:
+        return not self.query.lstrip().upper().startswith("SELECT")
+
+    @property
+    def own(self) -> bool:
+        return "customer_id" in SQL_PARAM.findall(self.query)
+
+
+class SystemSpec(OpSpec):
+    """One op from the MCP server's closed list."""
+    op: Literal["now"]
+
+
+class McpSpec(OpSpec):
+    """A tool on a configured third-party MCP server. It gets the checked arguments only, never the customer or the call."""
+    server: Name  # mapped to a URL by the MCP server; an unknown name fails the call
+    tool: Name
+    write: bool = True  # an upstream tool may change something: a read-back unless the owner says it only reads
+
+    @property
+    def writes(self) -> bool:
+        return self.write
+
+
+KINDS = ("http", "sql", "system", "mcp")
+
+
+def check_args(spec: OpSpec, args) -> dict | None:
     """The arguments if they are exactly the declared params, each within its type and bounds; None otherwise. The worker,
     call-state and the MCP server all run this one check."""
     if not isinstance(args, dict) or set(args) != {p.name for p in spec.params}:
@@ -65,7 +123,7 @@ def check_args(spec: HttpSpec, args) -> dict | None:
     return dict(args)
 
 
-def args_schema(spec: HttpSpec) -> dict:
+def args_schema(spec: OpSpec) -> dict:
     """The strict JSON schema the model is offered: every param required, nothing else accepted."""
     props = {}
     for p in spec.params:
@@ -79,7 +137,7 @@ def args_schema(spec: HttpSpec) -> dict:
     return {"type": "object", "properties": props, "required": [p.name for p in spec.params], "additionalProperties": False}
 
 
-def read_back(spec: HttpSpec, args: dict) -> str:
+def read_back(spec: OpSpec, args: dict) -> str:
     """The write's read-back, filled from the checked arguments: the owner's words, never the model's."""
     return re.sub(r"\{([^}]*)\}", lambda m: str(args[m[1]]), spec.read_back)
 
@@ -90,15 +148,25 @@ class ToolDef(Strict):
     title: Text(60)
     note: Text(300) = ""
     config: ToolConfig
-    backend: Literal["builtin", "http"] = "builtin"
+    backend: Literal["builtin", "http", "sql", "system", "mcp"] = "builtin"
     http: HttpSpec | None = None
+    sql: SqlSpec | None = None
+    system: SystemSpec | None = None
+    mcp: McpSpec | None = None
 
     @model_serializer(mode="wrap")
     def _dump(self, handler):
         d = handler(self)
-        if self.backend == "builtin" and self.http is None:  # a builtin body, and so its locked sha, is as before
-            del d["backend"], d["http"]
+        for k in KINDS:  # a body, and so its locked sha, holds only its own kind: builtin and http bodies are as before
+            if d[k] is None:
+                del d[k]
+        if self.backend == "builtin" and not set(KINDS) & set(d):
+            del d["backend"]
         return d
+
+
+def spec_of(td: "ToolDef") -> OpSpec | None:
+    return None if td.backend == "builtin" else getattr(td, td.backend)
 
 
 @dataclass(frozen=True)
@@ -121,7 +189,7 @@ _MSG = {
     "companion_missing": "a companion tool is not granted",
     "entry_tier_below_tool": "agent entry tier is below a state-changing tool's tier",
     "too_many_grants": "too many tools granted",
-    "http_body": "backend http needs an http body, and builtin takes none",
+    "http_body": "a backend needs its own body and no other; builtin takes none",
     "impl_not_name": "an http tool's impl is its own name",
     "customer_param": "the customer is filled by the server, not a parameter",
     "param_invalid": "parameter repeats, has a bad pattern or range, or is an enum with no choices",
@@ -129,6 +197,7 @@ _MSG = {
     "tier_below_data": "customer data and writes need a verified caller",
     "write_needs_read_back": "a write needs a read-back",
     "read_back_param_unknown": "read-back names a parameter that is not declared",
+    "sql_invalid": "one SELECT, INSERT or UPDATE with only declared :params and :customer_id, no comments or ?",
 }
 
 
@@ -152,36 +221,45 @@ def _bad_param(p: Param) -> bool:
     return (p.type == "enum") != bool(p.choices) or None not in (p.minimum, p.maximum) and p.minimum > p.maximum
 
 
-def _http_issues(td: ToolDef) -> list[tuple[str, str]]:
-    h, found = td.http, []
+def _sql_bad(spec: SqlSpec) -> bool:
+    q, used = spec.query, set(SQL_PARAM.findall(spec.query))
+    one = ";" not in q and "--" not in q and "/*" not in q and "?" not in q
+    verb = q.lstrip().split(None, 1)[0].upper() if q.strip() else ""
+    return not (one and verb in ("SELECT", "INSERT", "UPDATE") and "customer_id" in used
+                and used - {"customer_id"} == {p.name for p in spec.params})
+
+
+def _kind_issues(td: ToolDef) -> list[tuple[str, str]]:
+    h, found = spec_of(td), []
     if td.impl != td.name:
         found.append(("impl_not_name", "impl"))
-    if catalogue.get(td.name):
+    if catalogue.get(td.name) or td.name in catalogue.RELAYED:  # the MCP server relays that name to call-state
         found.append(("name_is_other_impl", "name"))
     if td.config.tags:
         found.append(("tags_not_allowed", "config.tags"))
     names = [p.name for p in h.params]
     if any("customer" in n for n in names):
-        found.append(("customer_param", "http.params"))
-    if len(set(names)) != len(names) or any(map(_bad_param, h.params)):
-        found.append(("param_invalid", "http.params"))
-    in_path = set(re.findall(r"\{([a-z_]+)\}", h.path))
-    if in_path - {"customer_id", *names}:
+        found.append(("customer_param", f"{td.backend}.params"))
+    if len(set(names)) != len(names) or any(map(_bad_param, h.params)) or (td.backend == "system" and names):
+        found.append(("param_invalid", f"{td.backend}.params"))
+    if td.backend == "http" and set(re.findall(r"\{([a-z_]+)\}", h.path)) - {"customer_id", *names}:
         found.append(("path_param_unknown", "http.path"))
-    if (h.method != "GET" or "customer_id" in in_path) and not tier_at_least(td.config.min_tier, "voice_verified"):
+    if td.backend == "sql" and _sql_bad(h):
+        found.append(("sql_invalid", "sql.query"))
+    if (h.writes or h.own) and not tier_at_least(td.config.min_tier, "voice_verified"):
         found.append(("tier_below_data", "config.min_tier"))
-    if h.method != "GET" and not h.read_back.strip():
-        found.append(("write_needs_read_back", "http.read_back"))
+    if h.writes and not h.read_back.strip():
+        found.append(("write_needs_read_back", f"{td.backend}.read_back"))
     if set(re.findall(r"\{([^}]*)\}", h.read_back)) - set(names):
-        found.append(("read_back_param_unknown", "http.read_back"))
+        found.append(("read_back_param_unknown", f"{td.backend}.read_back"))
     return found
 
 
 def validate_tool(td: ToolDef) -> list[BlockIssue]:
-    if (td.backend == "http") != (td.http is not None):
-        return _issues(("http_body", "http"))
-    if td.backend == "http":
-        return _issues(*_http_issues(td))
+    if any((td.backend == k) != (getattr(td, k) is not None) for k in KINDS):
+        return _issues(("http_body", td.backend))
+    if td.backend != "builtin":
+        return _issues(*_kind_issues(td))
     impl = catalogue.get(td.impl)
     if impl is None:
         return _issues(("impl_unknown", "impl"))

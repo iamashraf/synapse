@@ -361,7 +361,8 @@ def test_only_the_label_code_names_the_agent_header():
     named = {p.relative_to(root).as_posix() for p in root.rglob("*.py") if "x-synapse-agent" in (t := p.read_text().lower()) or "agent_header" in t}
     # call-state reads it for one purpose: the identity check of the agent a worker request claims (policy/agent_identity.py)
     assert named == {"tracing.py", "memory/app.py", "memory/extract.py", "workers/common.py", "workers/knowledge.py", "control/client.py",
-                     "callstate/app.py", "policy/agent_identity.py"}
+                     "callstate/app.py", "policy/agent_identity.py",
+                     "workers/mcp_tools.py", "mcpserver/app.py"}  # the bank relay passes it on to call-state untouched (MCP slice 6)
     memory = (root / "memory/app.py").read_text()
     assert memory.count("AGENT_HEADER") == 2 and "headers.get(AGENT_HEADER" not in memory  # import and the one outgoing call
 

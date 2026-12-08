@@ -1,4 +1,4 @@
-"""Http tools from the agent's pin, run through the MCP server (synapse.mcpserver). The model sees only the owner's title,
+"""Http, sql, system and third-party MCP tools from the agent's pin, run through the MCP server (synapse.mcpserver). The model sees only the owner's title,
 note and parameter schema; the server sees only the tool name, the pinned version and the checked arguments.
 
 A read goes straight to the server, which asks call-state first. A write is never run on the model's call: the worker
@@ -9,13 +9,13 @@ import json
 import logging
 import os
 import re
-from datetime import timedelta
 
 import httpx
 from livekit.agents import RunContext, StopResponse, function_tool
 
 from synapse.guard import mask_display
-from synapse.studio.blocks.tool import ToolDef, args_schema, check_args, read_back
+from synapse.mcpserver.client import call_tool
+from synapse.studio.blocks.tool import ToolDef, args_schema, check_args, read_back, spec_of
 from synapse.tls.clients import async_transport
 from synapse.workers.common import answer, safe_tool_result
 from synapse.workers.connector_tools import BAD_PARAMS, GATE_REASONS, REFUSED
@@ -25,10 +25,6 @@ CALL_HEADER = "X-Synapse-Call"
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")  # a date is not an account number: it passes the mask
 NO_RECORD = "The system has no record of this for the caller. Do not retry; tell the caller."
 _TRANSPORT = None  # one mTLS transport per process: it reloads renewed certificates itself
-
-
-class McpError(Exception):
-    pass
 
 
 class _Kept(httpx.AsyncBaseTransport):
@@ -44,27 +40,46 @@ class _Kept(httpx.AsyncBaseTransport):
         pass
 
 
-async def mcp_call(call_id: str, tool: str, arguments: dict, url: str | None = None, transport=None) -> dict:
+async def mcp_call(call_id: str, tool: str, arguments: dict, url: str | None = None, transport=None, headers=None) -> dict:
     """One tools/call on the MCP server: its structured answer. McpError or an httpx error when there is none.
     shortcut: a stateless session per call (initialize + call, two requests); keep one session per call if latency shows."""
-    from mcp import ClientSession, types
-    from mcp.client.streamable_http import streamable_http_client
     global _TRANSPORT
     url = url or os.environ.get("MCP_URL", "http://127.0.0.1:8822/mcp/")
     if transport is None:
         if _TRANSPORT is None:
             _TRANSPORT = _Kept(async_transport(url) or httpx.AsyncHTTPTransport())
         transport = _TRANSPORT
-    async with httpx.AsyncClient(headers={CALL_HEADER: call_id}, timeout=8.0, transport=transport) as http, \
-            streamable_http_client(url, http_client=http) as (r, w, _), \
-            ClientSession(r, w, read_timeout_seconds=timedelta(seconds=8)) as s:
-        await s.initialize()
-        # the request itself: ClientSession.call_tool would also fetch tools/list to check an output schema, and tools come from the pin
-        res = await s.send_request(types.ClientRequest(types.CallToolRequest(
-            params=types.CallToolRequestParams(name=tool, arguments=arguments))), types.CallToolResult)
-    if res.isError or not isinstance(res.structuredContent, dict):
-        raise McpError("no structured answer")
-    return res.structuredContent
+    async with httpx.AsyncClient(headers={**(headers or {}), CALL_HEADER: call_id}, timeout=8.0, transport=transport) as http:
+        return await call_tool(url, tool, arguments, http)
+
+
+class BankRelay(httpx.AsyncBaseTransport):
+    """The call-state client's transport when MCP_URL is set: a bank action (catalogue.RELAYED) goes through the MCP server,
+    which hands it to call-state's same route with this request's token, caller sid and agent claim; call-state's answer
+    comes back as it is. Every other request, and the client's hooks, are as before. No server: a transport error, as when
+    call-state is down."""
+    ACTION = re.compile(r"/calls/([A-Za-z0-9_-]{1,64})/action/([a-z_]+)")
+    FORWARD = ("authorization", "x-synapse-agent", "x-caller-sid", "x-synapse-cost", "x-synapse-model", "traceparent", "tracestate")
+
+    def __init__(self, inner: httpx.AsyncBaseTransport, url: str):
+        self.inner, self.url = inner, url
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        from synapse.studio.catalogue import RELAYED
+        m = self.ACTION.fullmatch(request.url.path)
+        if request.method != "POST" or m is None or m[2] not in RELAYED:
+            return await self.inner.handle_async_request(request)
+        args = {"version": "builtin", "body": json.loads(await request.aread() or b"{}"), "flow": request.url.params.get("flow") == "true"}
+        try:
+            out = await mcp_call(m[1], m[2], args, url=self.url, headers={k: v for k, v in request.headers.items() if k in self.FORWARD})
+        except Exception as e:
+            raise httpx.ConnectError(f"mcp server: {type(e).__name__}", request=request) from e
+        if out.get("ok") and isinstance(out.get("status"), int):
+            return httpx.Response(out["status"], json=out.get("body"), request=request)
+        return httpx.Response(503, json={"detail": str(out.get("outcome", "failed"))}, request=request)
+
+    async def aclose(self) -> None:
+        await self.inner.aclose()
 
 
 def _masked(v):
@@ -151,7 +166,7 @@ async def _write(context: RunContext, name: str, version: str, td: ToolDef, args
             log.warning("call %s: write %s lost: %s", deps.call_id, name, type(e).__name__)
             return {"ok": False, "outcome": "unknown"}
     try:
-        outcome = await ConfirmedAction(read_back(td.http, args), lambda: client.tool_confirm(pending), act,
+        outcome = await ConfirmedAction(read_back(spec_of(td), args), lambda: client.tool_confirm(pending), act,
                                         decide=lambda text: answer(text, "", ""), ask_again=ln.CHANGE_ASK_AGAIN, channel=deps.channel)
     except Exception as e:
         log.warning("call %s: write confirmation failed: %s", deps.call_id, type(e).__name__)
@@ -175,15 +190,15 @@ async def _write(context: RunContext, name: str, version: str, td: ToolDef, args
 
 
 def make_tools(host, http: tuple) -> list:
-    """One LiveKit tool per pinned http tool."""
+    """One LiveKit tool per pinned tool the MCP server runs."""
     out = []
     for name, version, td in http:
-        schema = {"name": name, "description": f"{td.title}. {td.note}".strip(" ."), "parameters": args_schema(td.http)}
+        schema = {"name": name, "description": f"{td.title}. {td.note}".strip(" ."), "parameters": args_schema(spec_of(td))}
 
         async def run(raw_arguments: dict, context: RunContext, name=name, version=version, td=td) -> str:
-            if (args := check_args(td.http, raw_arguments)) is None:
+            if (args := check_args(spec_of(td), raw_arguments)) is None:
                 return BAD_PARAMS
-            if td.http.method == "GET":
+            if not spec_of(td).writes:
                 return await run_read(host, context, name, version, args)
             return await run_write(host, context, name, version, td, args)
         out.append(function_tool(run, raw_schema=schema))

@@ -4,6 +4,7 @@ from synapse.tls import policies
 
 A, B, W, C = {"agent"}, {"browser"}, {"*"}, {"console"}
 
+BANK = {"agent", "mcp"}  # MCP slice 6: the server relays the bank actions with the worker's token
 CALLSTATE = {
     "POST /calls": B,
     "POST /calls/{call_id}/verify": B,
@@ -16,17 +17,17 @@ CALLSTATE = {
     "POST /calls/{call_id}/joined": A,
     "POST /calls/{call_id}/caller_joined": A,
     "POST /calls/{call_id}/closed": A,
-    "POST /calls/{call_id}/action/list_cards": A,
+    "POST /calls/{call_id}/action/list_cards": BANK,
     "POST /calls/{call_id}/action/connector_call": A,
     "POST /calls/{call_id}/action/connector_result": A,
     "GET /calls/{call_id}/tool-check": {"mcp"},
     "POST /calls/{call_id}/action/tool_write": A,
     "POST /calls/{call_id}/action/tool_confirm": A,
     "POST /calls/{call_id}/tool-event": {"mcp"},
-    "POST /calls/{call_id}/action/request_freeze": A,
-    "POST /calls/{call_id}/action/confirm_freeze": A,
-    "POST /calls/{call_id}/action/freeze_card": A,
-    **{f"POST /calls/{{call_id}}/action/{n}": A for n in ("get_balance", "list_transactions", "request_dispute", "confirm_dispute", "open_dispute", "request_order_card", "confirm_order_card", "order_card")},
+    "POST /calls/{call_id}/action/request_freeze": BANK,
+    "POST /calls/{call_id}/action/confirm_freeze": BANK,
+    "POST /calls/{call_id}/action/freeze_card": BANK,
+    **{f"POST /calls/{{call_id}}/action/{n}": BANK for n in ("get_balance", "list_transactions", "request_dispute", "confirm_dispute", "open_dispute", "request_order_card", "confirm_order_card", "order_card")},
     "GET /calls/{call_id}/flow": A,
     "GET /calls/{call_id}/flow/graph": A,
     "POST /calls/{call_id}/flow/event": A,

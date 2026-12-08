@@ -87,6 +87,12 @@ IMPLS: tuple[Impl, ...] = (
 READ_ONLY: frozenset[str] = F(a for i in IMPLS if i.kind == "lookup" for a in i.call_actions)
 
 
+# the bank tools that reach call-state through the MCP server (MCP spec section 7); the rest set identity, ground answers,
+# hold the caller's own memory or control the call, and stay in the worker
+MOVED = F({"list_cards", "check_balance", "list_transactions", "request_freeze", "order_replacement_card", "open_dispute"})
+RELAYED: frozenset[str] = F(a for i in IMPLS if i.id in MOVED for a in i.call_actions)
+
+
 def state_changing(action: str) -> bool:
     return action not in READ_ONLY
 

@@ -1,3 +1,5 @@
 .idtext { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; max-width: 100%; color: var(--text-2); font-family: var(--font-mono); }
 .idtext-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .idtext-value .untrusted { white-space: nowrap; }
+/* Touch: the value is a focus target for its tooltip; its hit area takes 44 px without moving the text. */
+@media (max-width: 48rem) { .idtext-value { padding: max(0rem, (var(--target-touch) - 1lh) / 2) var(--s-2); margin: min(0rem, (1lh - var(--target-touch)) / 2) calc(-1 * var(--s-2)); } }

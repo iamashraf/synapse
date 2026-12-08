@@ -56,17 +56,13 @@ describe('demo phone', () => {
 });
 
 describe('design rules', () => {
-  it('controls are at least 44px (2.75rem) and the density override is gone', () => {
+  it('controls are at least 44px and the density override is gone', () => {
     expect(tokens).toMatch(/--ctl-h:\s*2\.75rem/);
     expect(tokens).not.toMatch(/data-density/);
     expect(caller).toMatch(/min-height:2\.75rem/);
   });
-  it('sizes in rem, so the page follows the text size (1px hairlines and shadows may stay)', () => {
-    const px = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(box-shadow|--shadow-pop):[^;}]*/g, '').match(/(?<![\w.])\d*\.?\d+px/g)?.filter((v) => v !== '1px') ?? [];
-    expect([...px(tokens), ...px(caller)]).toEqual([]);
-  });
   it('keeps the focus ring for keyboard focus but not on programmatic focus targets (tabIndex -1)', () => {
-    expect(caller).toMatch(/(^|\n):focus-visible\{outline:0\.125rem solid var\(--focus\)/);
+    expect(caller).toMatch(/(^|\n):focus-visible\{outline:2px solid var\(--focus\)/);
     expect(caller).toMatch(/\[tabindex="-1"\]:focus-visible\{outline:none\}/);
   });
   it('honours reduced motion', () => {

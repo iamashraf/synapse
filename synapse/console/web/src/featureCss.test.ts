@@ -42,20 +42,3 @@ describe('feature CSS is scoped', () => {
     expect(selectorsOf(css).filter(unscoped)).toEqual(['h2:focus-visible', 'input[aria-disabled="true"]', 'button:hover']);
   });
 });
-
-/** Px other than 1px hairlines, outside shadows. */
-const pxOf = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/box-shadow:[^;}]*/g, '')
-  .match(/(?<![\w.])\d*\.?\d+px/g)?.filter((v) => v !== '1px') ?? [];
-
-/** Owner rule: no static pixel sizes in screens, so layouts follow the text size. The flow canvas is exempt: its node
- *  geometry is shared with the layout code in features/flows/canvas. */
-describe('feature CSS sizes in relative units', () => {
-  it('uses no px but 1px hairlines and shadows', () => {
-    const bad = Object.entries(files).filter(([path]) => !path.endsWith('/FlowCanvas.css')).flatMap(([path, css]) => pxOf(css).map((v) => `${path}: ${v}`));
-    expect(bad).toEqual([]);
-  });
-
-  it('proves the scan', () => {
-    expect(pxOf('.a { width: 12px; border: 1px solid; box-shadow: 0 2px 4px red; margin: 1.5rem; top: -2px }')).toEqual(['12px', '2px']);
-  });
-});

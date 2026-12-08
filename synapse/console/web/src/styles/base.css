@@ -16,6 +16,13 @@ h3 { font-size: var(--fs-h3); line-height: var(--lh-h3); font-weight: var(--fw-s
 h4 { font-size: var(--fs-sm); line-height: var(--lh-sm); font-weight: var(--fw-semibold); color: var(--text-2); }
 a { color: var(--accent); text-underline-offset: var(--ring-offset); }
 a:hover { color: var(--accent-strong); }
+/* Touch: a text link's hit area grows to the 44 px target (1em: an inline box is about one em tall, not one line). Padding and an equal negative margin cancel, so no text moves. */
+@media (max-width: 48rem) {
+  a:not(.btn, .nav, .skip) {
+    padding: max(0rem, (var(--target-touch) - 1em) / 2) var(--s-2);
+    margin: min(0rem, (1em - var(--target-touch)) / 2) calc(-1 * var(--s-2));
+  }
+}
 /* A disclosure is a target: at least 24 px tall, and only as wide as its label. */
 summary { width: fit-content; min-height: var(--target-min); line-height: var(--target-min); cursor: pointer; }
 code, .mono { font-family: var(--font-mono); font-size: .93em; }

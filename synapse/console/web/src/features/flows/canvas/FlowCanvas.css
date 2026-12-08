@@ -22,16 +22,16 @@
 .flows-canvas-step { position: relative; width: 100%; height: 100%; }
 
 .flows-canvas-node {
-  /* NODE_H in model.ts is the same height. */
+  /* Its height is NODE_H, set inline from constants.ts. */
   --bg: var(--unverified-bg); --fg: var(--unverified);
-  position: relative; box-sizing: border-box; width: 100%; height: 60px;
+  position: relative; box-sizing: border-box; width: 100%;
   display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2);
   background: var(--bg-surface); color: var(--text);
   border: var(--bw) solid var(--line-strong); border-radius: var(--r-3);
   cursor: pointer; text-align: left; pointer-events: all;
 }
 .flows-canvas-node:hover { background: var(--bg-hover); }
-.flows-canvas-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-2); background: var(--bg); color: var(--fg); }
+.flows-canvas-icon { flex: none; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: var(--r-2); background: var(--bg); color: var(--fg); }
 .flows-canvas-text { min-width: 0; display: flex; flex-direction: column; }
 .flows-canvas-title { font-size: var(--fs-sm); line-height: var(--lh-xs); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flows-canvas-sub { font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -49,7 +49,7 @@
 .flows-canvas-node.is-path { border-color: var(--accent); }
 .flows-canvas-node.is-target { border-color: var(--accent); }
 /* Selected: accent border plus the halo. Current: a tinted fill, a thick accent ring and the "Now" tag (never colour alone). */
-.flows-canvas-node.is-selected { border-color: var(--accent); box-shadow: 0 0 0 var(--bw) var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 18%, transparent); }
+.flows-canvas-node.is-selected { border-color: var(--accent); box-shadow: 0 0 0 var(--bw) var(--accent), 0 0 0 .3125rem color-mix(in srgb, var(--accent) 18%, transparent); }
 .flows-canvas-node:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
 .flows-canvas-node.is-current { background: var(--accent-bg); outline: var(--spine) solid var(--accent); outline-offset: var(--ring-offset); }
 .flows-canvas-now {
@@ -90,7 +90,7 @@
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
 }
 
-.flows-canvas-edge.react-flow__edge-path { stroke: var(--text-3); stroke-width: 1.5px; }
+.flows-canvas-edge.react-flow__edge-path { stroke: var(--text-3); stroke-width: .09375rem; }
 .flows-canvas-edge.is-fallback.react-flow__edge-path { stroke-dasharray: 5 4; }
 .flows-canvas-edge.is-selected.react-flow__edge-path { stroke: var(--accent); stroke-width: var(--bw-2); }
 .flows-canvas-edge.is-path.react-flow__edge-path { stroke: var(--accent); stroke-width: var(--spine); }

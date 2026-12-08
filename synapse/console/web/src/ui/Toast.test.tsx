@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
@@ -23,6 +23,14 @@ describe('Toast', () => {
     render(<ToastProvider><Pusher tone="success" /></ToastProvider>);
     await userEvent.click(screen.getByRole('button', { name: 'go' }));
     expect(screen.getByRole('region', { name: 'Notifications' }).textContent).toContain('Published.');
+  });
+
+  it('an error stays until its Dismiss button closes it', async () => {
+    render(<ToastProvider><Pusher tone="danger" /></ToastProvider>);
+    await userEvent.click(screen.getByRole('button', { name: 'go' }));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('is a status, and an error is an alert', () => {
@@ -103,6 +111,8 @@ describe('Toast', () => {
       </ToastProvider>,
     );
     await userEvent.click(screen.getByRole('button', { name: 'fail', hidden: true }));
+    // the rest of the page is inert under the modal: the toast lives inside the open dialog
+    await waitFor(() => { expect(screen.getByRole('dialog').contains(screen.getByRole('alert'))).toBe(true); });
     screen.getByRole('button', { name: 'ok' }).focus();
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();

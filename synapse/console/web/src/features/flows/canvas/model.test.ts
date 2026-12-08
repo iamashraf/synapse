@@ -93,9 +93,9 @@ describe('autoLayout', () => {
     expect(at['step_09']?.y).toBeGreaterThan((at['step_01']?.y ?? Infinity) + NODE_H);
   });
 
-  it('pins NODE_H to the card height in the CSS', () => {
+  it('takes the card height from NODE_H, not from the CSS', () => {
     expect(NODE_H).toBe(60);
-    expect(/\.flows-canvas-node \{[^}]*\bheight: (\d+)px/.exec(canvasCss)?.[1]).toBe(String(NODE_H));
+    expect(/\.flows-canvas-node \{[^}]*\bheight:/.exec(canvasCss)).toBeNull();
   });
 
   it('keeps the fixture layouts of card-lost left to right: x grows along every edge', () => {

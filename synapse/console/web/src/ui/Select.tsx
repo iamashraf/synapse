@@ -29,10 +29,12 @@ interface SelectProps {
 /** A select-only combobox (ARIA 1.2) on the shared popup surface. Takes a Field's control props, like Input. */
 export function Select({ options, value, onValueChange, disabled = false, ref, ...aria }: SelectProps) {
   const container = usePopupContainer();
-  const label = options.find((o) => o.value === value)?.label ?? value;
-  if (aria['aria-disabled'] === true) {
+  // Nothing to choose: the trigger says so and stays locked instead of opening an empty list.
+  const empty = options.length === 0;
+  const label = empty ? 'None available' : options.find((o) => o.value === value)?.label ?? value;
+  if (aria['aria-disabled'] === true || empty) {
     return (
-      <button type="button" role="combobox" aria-expanded="false" className="in sel" ref={ref} {...aria}>
+      <button type="button" role="combobox" aria-expanded="false" className="in sel" ref={ref} {...aria} aria-disabled="true">
         <span className="sel-val">{label}</span>
         <Icon name="lock" />
       </button>

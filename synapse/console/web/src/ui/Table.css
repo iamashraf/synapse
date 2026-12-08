@@ -24,6 +24,9 @@
   overflow-wrap: break-word; /* not anywhere: a column is never narrower than its longest word, the wrapper scrolls instead */
 }
 .tbl td .untrusted { overflow-wrap: break-word; }
+/* A cell sizes to its content's narrowest form: a row action or an identifier keeps one line (never "card-" / "lost"), the wrapper scrolls instead. */
+.tbl .btn, .tbl td .mono, .tbl td code { white-space: nowrap; }
+.tbl .tbl-prose :is(.mono, code) { white-space: normal; }
 /* Doubled class: screen rules such as `.queue .untrusted { white-space: normal }` must not undo it. */
 .tbl .nowrap.nowrap, .tbl .nowrap.nowrap .untrusted { white-space: nowrap; }
 /* Opt-in for tables that keep their cells on one line: prose (a title, a list of words) wraps between words and breaks inside
@@ -45,3 +48,7 @@
 .tblwrap.sticky-first .tbl tr[aria-current="true"] td:first-child { background: var(--bg-selected); }
 .tblwrap.sticky-first .tbl th:first-child,
 .tblwrap.sticky-first .tbl td:first-child { min-width: var(--grid-sm); }
+/* A phone: the sticky column leaves room to see that the row goes on. */
+@media (max-width: 48rem) { .tblwrap.sticky-first .tbl th:first-child, .tblwrap.sticky-first .tbl td:first-child { min-width: 0; max-width: 45vw; } }
+/* A row that opens something is a touch target. */
+@media (max-width: 48rem) { .tbl tr[tabindex] td { height: var(--target-touch); } }

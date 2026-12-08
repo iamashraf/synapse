@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { IconButton } from '@/ui';
 import { messages } from '../messages';
-import { cssToken } from './cssToken';
+import { cssToken as token } from './cssToken';
 import './Chrome.css';
 
 const STEP = 16;
@@ -9,10 +9,9 @@ const STEP = 16;
 /** The side panel: one at a time, right of the canvas. A separator on its left edge resizes it (drag, or Left and Right keys). */
 export function Dock({ label, onClose, children }: { readonly label: string; readonly onClose: () => void; readonly children: ReactNode }) {
   const root = useRef<HTMLElement>(null);
-  // the width tokens (--dock-w, --dock-min, --dock-max) are the source; the numbers only cover a page without styles
-  const min = cssToken('--dock-min', 280);
-  const max = cssToken('--dock-max', 480);
-  const [width, setWidth] = useState<number>(() => cssToken('--dock-w', 320));
+  const min = token('--dock-min', 280);
+  const max = token('--dock-max', 480);
+  const [width, setWidth] = useState<number>(() => token('--dock-w', 320));
   const set = (next: number) => { setWidth(Math.min(max, Math.max(min, Math.round(next)))); };
   const drag = (event: PointerEvent<HTMLDivElement>) => {
     if (event.buttons !== 1 || root.current === null) return;

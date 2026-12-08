@@ -161,6 +161,7 @@ function StepNode({ data, selected }: NodeProps<Node<NodeData>>) {
     <div className="flows-canvas-step">
       <div
         className={cx('flows-canvas-node', `flows-canvas-kind-${data.group}`, diffClass(data.diff), selected && 'is-selected', data.current && 'is-current', data.visited && 'is-path', data.target && 'is-target', issue && `has-${issue}`)}
+        style={{ height: NODE_H }} // canvas geometry: the layout code places edges and handles by this height
         tabIndex={data.tabStop ? 0 : -1}
         role="button"
         aria-label={data.diff && data.diff !== 'same' ? t.diff.label(t.nodeLabel(data.label, stepTypeLabel(data.type)), diffWord[data.diff]) : t.nodeLabel(data.label, stepTypeLabel(data.type))}

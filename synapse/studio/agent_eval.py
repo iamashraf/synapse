@@ -54,6 +54,9 @@ def _transcript(case: Case, conv) -> str:
     earlier = [f"(Assistant called {h.tool} with {h.arguments}; the result was: {h.text})" if h.role == "tool"
                else f"{'Caller' if h.role == 'caller' else 'Assistant'}: {h.text}" for h in case.history]
     graded = [f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, conv.replies)]
+    if "search_knowledge" in case.tool_results and case.system_extra and "Passages for this call" in case.system_extra:
+        # the worker searches before the model speaks (prefetch), so the search shows here, not as a call
+        graded.insert(0, f"(The knowledge search ran for this call and gave the assistant: {case.tool_results['search_knowledge']})")
     graded += [f"(Assistant called {c['name']} with {c['arguments']}; " + (
         "the call system took over the turn)" if c["name"] in case.ends_turn
         else f"the result was: {case.tool_results.get(c['name'], NO_RESULT)})") for c in conv.calls]

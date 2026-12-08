@@ -47,6 +47,7 @@ ROUTES = [
     ("POST", f"{G}/versions/v001/gate", {"confirm": True}, "studio.build"),
     ("GET", f"{G}/versions/v001/gate", None, "studio.read"),
     ("POST", f"{G}/versions/v001/promote/test", None, "studio.build"),
+    ("POST", f"{G}/versions/v001/promote/canary", {"share": 10}, "studio.promote"),
     ("POST", f"{G}/versions/v001/promote/live", None, "studio.promote"),
     ("POST", f"{G}/versions/v001/approve", None, "studio.promote"),
     ("POST", f"{G}/versions/v001/reject", {"reason_code": "wording"}, "studio.disable"),
@@ -122,7 +123,7 @@ def err(r, status, code):
 def test_the_console_routes_mirror_the_studio_lifecycle_rows_one_to_one():
     console = {(m, "/internal/studio/v1" + p) for m, p, _, _ in studio_api.LIFECYCLE}
     studio = {(r.method, r.path) for r in R.ROUTES if r.handler.startswith("lc_")}
-    assert console == studio and len(ROUTES) == len(studio) == 23
+    assert console == studio and len(ROUTES) == len(studio) == 24
 
 
 def test_the_console_checks_names_and_kinds_as_the_studio_does():

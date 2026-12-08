@@ -303,7 +303,9 @@ class Studio:
             g = self.store.get_gate(kind, name, version)
             self.store.add_approval(kind, name, version, ApprovalRow(subject.user, subject.channel, "reject", self.clock(),
                                                                      subject.stepup_at, v.sha256, g.report_sha if g else None))
-            return self._move(v, "rejected", "reject", subject.user, reason)
+            out = self._move(v, "rejected", "reject", subject.user, reason)
+            self.store.meta_incr("desired_seq")  # a rejected version leaves test and canary
+            return out
 
         return self._version_run("studio.reject", kind, name, version, subject, go, "rejected")
 
@@ -371,9 +373,30 @@ class Studio:
             self._gate(v)
             self.store.set_test_pointer(kind, name, version, v.sha256, actor=subject.user)
             self.store.add_transition(kind, name, version, "candidate", "candidate", "promote_test", subject.user, None)
+            self.store.meta_incr("desired_seq")  # call-state reads the pointer from the bundle
             return v
 
         return self._version_run("studio.promote_test", kind, name, version, subject, go, "promoted to test")
+
+    def promote_canary(self, kind: str, name: str, version: str, *, sha: str, share: int, subject: Actor,
+                       calls: list[str] = ()) -> Version:
+        """Split real calls between live and this agent candidate. It reaches callers, so it passes what going live
+        passes. A share of 0 with no listed call stops the split, whatever the gate says by now."""
+        def go(v: Version) -> Version:
+            self._expect(v, "candidate")
+            if kind != "agent":
+                raise Refused("state")  # only an agent version is picked per call
+            if sha != v.sha256:
+                raise Refused("hash")
+            if share or calls:
+                self._checks(v, subject.user)
+            self.store.set_canary(kind, name, version, v.sha256, share=share, calls=list(calls), actor=subject.user)
+            self.store.add_transition(kind, name, version, "candidate", "candidate", "promote_canary", subject.user,
+                                      f"share {share}")
+            self.store.meta_incr("desired_seq")
+            return v
+
+        return self._version_run("studio.promote_canary", kind, name, version, subject, go, "updated")
 
     def activate(self, kind: str, name: str, version: str, *, sha: str, subject: Actor) -> Version:
         """Promote to live. The version must be the one in test, with its gate still fresh."""

@@ -105,7 +105,7 @@ def concrete(path):
 
 def test_every_lifecycle_route_is_a_staff_route_from_the_gateway_only():
     pol = tls_policy()
-    assert len(LIFECYCLE) == 23
+    assert len(LIFECYCLE) == 24
     for r in LIFECYCLE:
         assert r.principal == "staff" and pol[f"{r.method} {r.path}"] == frozenset({"staff-gateway"})
 
@@ -136,7 +136,7 @@ DENIED = [(r, role) for r in LIFECYCLE for role in ROLES if role not in ALLOWED[
 
 BODIES = {"lc_draft_put": {"body": GUARD}, "lc_gate_run": {"confirm": True}, "lc_rollback": {"to": "v001"},
           "lc_reject": {"reason_code": "manual"}, "lc_retire": {"reason_code": "manual"}, "lc_disable": {"reason_code": "manual"},
-          "lc_kill_put": {"on": True, "reason_code": "manual"}}
+          "lc_kill_put": {"on": True, "reason_code": "manual"}, "lc_promote_canary": {"share": 10}}
 
 
 @pytest.mark.parametrize("route,role", DENIED, ids=[f"{r.method} {r.path} {role}" for r, role in DENIED])

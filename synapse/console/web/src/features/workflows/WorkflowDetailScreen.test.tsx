@@ -138,7 +138,7 @@ describe('workflow detail: roles', () => {
     const user = userEvent.setup();
     await open('/workflows/agent/card_helper');
     const impactCalls = () => fixtureControl.calls.filter((c) => c.url.includes('/impact'));
-    expect(within(await menu(user, 'v2')).getByText('Open the specialist impact first')).toBeTruthy();
+    expect(within(await menu(user, 'v2')).getAllByText('Open the specialist impact first')).toHaveLength(2);  // split and go live
     await user.keyboard('{Escape}');
     expect(impactCalls()).toEqual([]);
     const panel = screen.getByRole('region', { name: 'Specialist impact' });
@@ -290,6 +290,28 @@ describe('workflow detail: one flow designer, no second person', () => {
     expect(calls.map((c) => c.body)).toEqual([{ reason_code: 'wording' }, { reason_code: 'wording' }]);
     expect(calls.map((c) => c.headers['If-Match'])).toEqual([`"${sha(1)}"`, `"${sha(1)}"`]);
     await waitFor(() => { expect(within(screen.getByTestId('wf-version-v001')).getByText('Rejected')).toBeTruthy(); });
+  });
+
+  it('splits traffic on an agent in test, shows the share, and stops it', async () => {
+    const user = userEvent.setup();
+    await open('/workflows/agent/card_helper');
+    await user.click(within(screen.getByRole('region', { name: 'Specialist impact' })).getByRole('button'));
+    await within(screen.getByRole('region', { name: 'Specialist impact' })).findByText(/flow/i);
+    await choose(user, 'v2', 'Split traffic');
+    const dialog = await screen.findByRole('dialog', { name: 'Send a share of calls to v2?' });
+    const share = within(dialog).getByRole('spinbutton');
+    await user.clear(share);
+    await user.type(share, '25');
+    await user.click(within(dialog).getByRole('button', { name: 'Split traffic' }));
+    await stepUp(user);
+    expect(await screen.findByText('v2 gets 25% of new calls.')).toBeTruthy();
+    expect((await screen.findAllByText('Canary v2: 25%')).length).toBeGreaterThan(0);
+    await choose(user, 'v2', 'Stop split');
+    await user.click(within(await screen.findByRole('dialog', { name: 'Stop sending calls to v2?' })).getByRole('button', { name: 'Stop split' }));
+    await stepUp(user);
+    expect(await screen.findByText('v2 gets no calls now.')).toBeTruthy();
+    await waitFor(() => { expect(screen.queryByText('Canary v2: 25%')).toBeNull(); });
+    expect(posts('/versions/v002/promote/canary').at(-1)?.body).toEqual({ share: 0 });
   });
 
   it('shows no Approve step for a low-risk change', async () => {

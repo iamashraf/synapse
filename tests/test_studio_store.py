@@ -364,7 +364,7 @@ def test_test_pointer_moves_and_is_test_only(st):
     st.set_test_pointer("agent", "alpha", "v002", "b" * 64, actor="u2")
     assert st.test_pointer("agent", "alpha").version == "v002"
     with pytest.raises(sqlite3.IntegrityError):
-        st._db.execute("INSERT INTO studio_env VALUES ('agent','alpha','live','v001','a','u','t')")
+        st._db.execute("INSERT INTO studio_env (kind, name, env, version, sha256, promoted_by, at) VALUES ('agent','alpha','live','v001','a','u','t')")
     with pytest.raises(sqlite3.IntegrityError):
         st.set_test_pointer("agent", "alpha", "v009", "a" * 64, actor="u1")
 
@@ -389,3 +389,18 @@ def test_objects_lists_every_kind_and_name_with_a_draft_or_a_version(st):
     assert st.objects() == [("agent", "alpha"), ("agent", "beta"), ("tool", "zed")]
     add(st, "alpha")
     assert st.latest_version("agent", "alpha").version == "v002" and st.latest_version("tool", "zed") is None
+
+
+def test_v10_migration_keeps_the_test_pointer(tmp_path, monkeypatch):
+    p = tmp_path / "s.db"
+    with monkeypatch.context() as m:
+        m.setattr(store_mod, "MIGRATIONS", store_mod.MIGRATIONS[:9])
+        s = Store(p)
+        add(s, "one")
+        s._db.execute("INSERT INTO studio_env VALUES ('agent','one','test','v001',?,'u1','t')", ("a" * 64,))
+        s.close()
+    s = Store(p)
+    t = s.test_pointer("agent", "one")
+    assert (t.version, t.sha256, t.promoted_by) == ("v001", "a" * 64, "u1")
+    assert tuple(s._db.execute("SELECT share, calls FROM studio_env").fetchone()) == (0, "[]")
+    s.close()

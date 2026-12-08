@@ -148,8 +148,12 @@ def _schema_v9(db: sqlite3.Connection) -> None:
     db.executescript((Path(__file__).with_name("schema_v9.sql")).read_text())
 
 
+def _schema_v10(db: sqlite3.Connection) -> None:
+    db.executescript((Path(__file__).with_name("schema_v10.sql")).read_text())
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_schema_v1, _schema_v2, _schema_v3, _schema_v4, _schema_v5,
-                                                         _schema_v6, _schema_v7, _schema_v8, _schema_v9]
+                                                         _schema_v6, _schema_v7, _schema_v8, _schema_v9, _schema_v10]
 
 
 def _j(data) -> str | None:
@@ -532,7 +536,7 @@ class Store:
     def set_test_pointer(self, kind: str, name: str, version: str, sha256: str, *, actor: str) -> None:
         _check(kind, name, version)
         with self._lock:
-            self._db.execute("INSERT INTO studio_env VALUES (?,?,'test',?,?,?,?) ON CONFLICT(kind, name, env) DO UPDATE SET "
+            self._db.execute("INSERT INTO studio_env (kind, name, env, version, sha256, promoted_by, at) VALUES (?,?,'test',?,?,?,?) ON CONFLICT(kind, name, env) DO UPDATE SET "
                              "version=excluded.version, sha256=excluded.sha256, promoted_by=excluded.promoted_by, "
                              "at=excluded.at", (kind, name, version, sha256, actor, self._now()))
 
@@ -542,6 +546,21 @@ class Store:
             r = self._db.execute("SELECT version, sha256, promoted_by, at FROM studio_env WHERE kind=? AND name=? AND env='test'",
                                  (kind, name)).fetchone()
         return TestPointer(*r) if r else None
+
+    def set_canary(self, kind: str, name: str, version: str, sha256: str, *, share: int, calls: list[str], actor: str) -> None:
+        _check(kind, name, version)
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO studio_env VALUES (?,?,'canary',?,?,?,?,?,?)",
+                             (kind, name, version, sha256, actor, self._now(), share, json.dumps(calls)))
+
+    def staged(self) -> list[tuple[str, str, str, str, int, list[str]]]:
+        """(env, kind, name, version, share, calls) of each pointer at a version still waiting to go live. A version that
+        went live, was rejected or was disabled is staged nowhere."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT e.env, e.kind, e.name, e.version, e.share, e.calls FROM studio_env e JOIN versions v USING "
+                "(kind, name, version) WHERE v.state='candidate' AND v.disabled=0 ORDER BY e.env, e.kind, e.name").fetchall()
+        return [(*r[:5], json.loads(r[5])) for r in rows]
 
     def objects(self) -> list[tuple[str, str]]:
         """Every (kind, name) with a draft or a version, sorted."""

@@ -10421,6 +10421,22 @@
         "summary": "Studio Post Blocks Kind Name Versions V Gate"
       }
     },
+    "/api/studio/blocks/{kind}/{name}/versions/{v}/promote/canary": {
+      "post": {
+        "operationId": "studio_post_blocks_kind_name_versions_v_promote_canary_api_studio_blocks__kind___name__versions__v__promote_canary_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Post Blocks Kind Name Versions V Promote Canary"
+      }
+    },
     "/api/studio/blocks/{kind}/{name}/versions/{v}/promote/live": {
       "post": {
         "operationId": "studio_post_blocks_kind_name_versions_v_promote_live_api_studio_blocks__kind___name__versions__v__promote_live_post",

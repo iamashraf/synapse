@@ -1334,3 +1334,15 @@ def test_a_blocked_topic_answer_is_recorded_as_refused(tmp_path, placement, monk
     h.close()
     assert h.knowledge_log()[-1]["status"] == "refused_in_code"
     assert h.knowledge.records[-1]["spoken"] == REFUSAL_LINES["cannot_advise"]
+
+
+def test_a_resumed_knowledge_agent_asks_and_never_answers_a_question_nobody_asked(tmp_path):
+    """D1: the resume turn has no caller message, so it is not an answer to check; the model is not called and no refusal or offer follows."""
+    from synapse.workers.lines import RESUME_CONTINUE, RESUME_LINE
+    from synapse.callmemory import CallMemory
+    from synapse.workers.resume import resumed_agent
+    record = CallMemory(intent="overdraft fees", facts={}, done=[], pending=[], tier="unverified", active="products_loans", hops=1,
+                        summary="").model_dump()
+    h = kharness(tmp_path, knowledge={}, start=lambda **_: resumed_agent(record), responses=[say(RESUME_CONTINUE, "I don't have that.")])
+    assert h.assistant_texts()[:2] == [RESUME_LINE, ENTRY_ASK]
+    assert h.knowledge.calls == [] and h.knowledge_log()[-1]["status"] == "ack" and h.escalations() == []

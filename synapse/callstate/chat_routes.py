@@ -176,6 +176,8 @@ def router(ctx: Ctx) -> APIRouter:
             if held and held.pop():
                 if open_streams[call_id] <= 1:
                     del open_streams[call_id]
+                    if ctx.chat_left is not None:
+                        ctx.chat_left[call_id] = ctx.clock()
                 else:
                     open_streams[call_id] -= 1
         return release
@@ -195,6 +197,8 @@ def router(ctx: Ctx) -> APIRouter:
         if open_streams.get(call_id, 0) >= MAX_STREAMS:
             raise HTTPException(429, "too many open streams")
         open_streams[call_id] = open_streams.get(call_id, 0) + 1
+        if ctx.chat_left is not None:
+            ctx.chat_left.pop(call_id, None)
         release = slot(call_id)
         return _Released(release, counted(call_id, after, release), media_type="text/event-stream",
                          headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

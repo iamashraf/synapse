@@ -97,12 +97,29 @@ def default_probes() -> dict[str, Callable[[], None]]:
             "tts": _get("TTS_URL", lambda b: f"{b.removesuffix('/v1')}/healthz")}
 
 
+def memory_load(cgroup: Path | None) -> float:
+    """The container's working set (memory.current less inactive page cache) as a share of memory.max; 0.0 with no limit
+    or no cgroup v2 files. Each call's job process holds its own models, so past the limit the kernel kills live calls."""
+    if cgroup is None:
+        return 0.0
+    try:
+        limit = (cgroup / "memory.max").read_text().strip()
+        if limit == "max":
+            return 0.0
+        stat = dict(line.split() for line in (cgroup / "memory.stat").read_text().splitlines() if line.count(" ") == 1)
+        return max(0, int((cgroup / "memory.current").read_text()) - int(stat.get("inactive_file", 0))) / int(limit)
+    except (OSError, ValueError):
+        return 0.0
+
+
 class DependencyHealth:
     """Probes the services the worker depends on. A probe raises on failure. A dependency is down after `failures`
-    probes in a row fail; the worker then reports full load and takes no new call until it answers again."""
+    probes in a row fail; the worker then reports full load and takes no new call until it answers again. Otherwise the
+    load is the container's memory share (`cgroup`), so a full worker takes no new call instead of having live ones killed."""
 
-    def __init__(self, probes: Mapping[str, Callable[[], None]], *, interval: float = 5.0, failures: int = 2):
-        self.probes, self.interval, self.failures = probes, interval, failures
+    def __init__(self, probes: Mapping[str, Callable[[], None]], *, interval: float = 5.0, failures: int = 2,
+                 cgroup: Path | None = None):
+        self.probes, self.interval, self.failures, self.cgroup = probes, interval, failures, cgroup
         self._misses = dict.fromkeys(probes, 0)
 
     def probe_once(self) -> None:
@@ -122,7 +139,7 @@ class DependencyHealth:
         return all(n < self.failures for n in self._misses.values())
 
     def load(self) -> float:
-        return 0.0 if self.healthy else 1.0
+        return memory_load(self.cgroup) if self.healthy else 1.0
 
     def start(self) -> None:
         def loop() -> None:

@@ -244,6 +244,37 @@ def test_default_probes_use_the_real_paths(monkeypatch):
     assert seen == [("http://stt:8000/v1/models", 2.0), ("http://tts:8001/healthz", 2.0)]
 
 
+def cgroup(tmp_path, current, limit, inactive_file=0):
+    (tmp_path / "memory.current").write_text(f"{current}\n")
+    (tmp_path / "memory.max").write_text(f"{limit}\n")
+    (tmp_path / "memory.stat").write_text(f"anon {current}\ninactive_file {inactive_file}\nactive_file 0\n")
+    return tmp_path
+
+
+def test_memory_near_the_container_limit_reports_load_so_no_new_call_is_taken(tmp_path):
+    """D1: jobs were taken until the cgroup OOM killer took two live calls; the load is the working set's share of the limit."""
+    h = DependencyHealth({"stt": ok}, cgroup=cgroup(tmp_path, 1_800, 2_000))
+    h.probe_once()
+    assert h.load() == pytest.approx(0.9) and h.load() > agent.server._load_threshold
+
+
+def test_page_cache_does_not_count_as_memory_load(tmp_path):
+    h = DependencyHealth({"stt": ok}, cgroup=cgroup(tmp_path, 1_800, 2_000, inactive_file=1_400))
+    assert h.load() == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize("limit", ["max", None])
+def test_no_memory_limit_or_no_cgroup_is_no_memory_load(tmp_path, limit):
+    h = DependencyHealth({"stt": ok}, cgroup=cgroup(tmp_path, 1_800, limit) if limit else tmp_path / "absent")
+    assert h.load() == 0.0
+
+
+def test_a_dependency_down_is_full_load_whatever_the_memory(tmp_path):
+    h = DependencyHealth({"stt": fail_always}, failures=1, cgroup=cgroup(tmp_path, 100, 2_000))
+    h.probe_once()
+    assert h.load() == 1.0
+
+
 def test_agent_server_uses_dependency_load():
     assert isinstance(agent.server, AgentServer)
     assert agent.server._load_threshold == 0.7 and agent.server._load_fnc == agent.dependency_health.load

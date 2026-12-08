@@ -169,6 +169,7 @@ CHAT_LINES = {"rate": "Please wait a moment before sending another message.",
               "not_chat": "This call does not take chat messages."}
 CHAT_HELD = {"id": "[customer ID withheld]", "dob": "[date of birth withheld]", "code": "[code withheld]"}  # what is stored for a secret
 CHAT_EXPECT_TTL = 360.0  # seconds an ask (and the raw text it took) lives
+CHAT_GONE = 120.0  # seconds a chat lives once its caller's last stream closed (tab closed without End chat); a reload is back in seconds
 CHAT_STATUS = {"rate": 429, "session_cap": 429, "too_long": 413, "pin_or_card": 422}
 
 
@@ -1237,6 +1238,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
     app.state.finish = lambda *a: finish(*a)  # exposed for tests
     app.state.chat_raw = chat_raw  # exposed for tests
     raw_lock = threading.Lock()
+    chat_left: dict[str, float] = {}  # call id -> clock time its caller's last chat stream closed (chat_routes); memory only
 
     def cref(cid):
         """The opaque ref an audit row carries for a bank id; None when it has none, never the clear id. No cache: seed-callers
@@ -2073,6 +2075,14 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             if call["state"] != "ended" and call.get("channel") == "chat" and now - call.get("chat_ok", now) > CHAT_IDLE:
                 finish(call, "idle", "expired")
                 call_ended(call["id"])
+        for cid, left in list(chat_left.items()):  # a chat whose caller's page is gone: its agent job is freed, not held to CHAT_IDLE
+            call = calls.get(cid)
+            if call is None or call["state"] == "ended":
+                chat_left.pop(cid, None)
+            elif call.get("channel") == "chat" and now - left > CHAT_GONE:
+                chat_left.pop(cid, None)
+                finish(call, "caller_gone", "caller_left")
+                call_ended(cid)
 
     @app.get("/healthz")
     def healthz():
@@ -3946,7 +3956,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         log.warning("staff routes are served without TLS: loopback and the shared staff token are the only protection")
     ctx = Ctx(store=store, mutate=mutate, worker_call=worker_call, fresh=fresh,
               fresh_all=fresh_all, flow_view=flow_view, audit=staff_audit, caller_gate=caller_gate,
-              wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock, lock=lock,
+              wall=lambda: time.time(), gate=worker_gate, check_caller=check_caller, clock=clock, chat_raw=chat_raw, raw_lock=raw_lock, lock=lock, chat_left=chat_left,
               voice_status=voice_status if voice_enrol else None, call_actions=lambda cid: read_actions(audit_path, cid),
               call_refusals=lambda cid: read_call_refusals(audit_path, cid), call_explain=lambda cid: {**read_call_explain(audit_path, cid), "observers": observer_routes.read(store.conn, cid), "graph": graph_timeline(cid)}, refusals=lambda n: read_refusals(audit_path, n),
               prompt_usage=lambda cid=None: read_prompt_usage(audit_path, Path(prompts_root or PROMPTS_ROOT), lambda cid: (calls.get(cid) or store.get_ended(cid) or {}).get("ended_reason"), lambda c: bool(ctx.call_handlers(c)), cid),

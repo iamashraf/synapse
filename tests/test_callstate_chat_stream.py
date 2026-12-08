@@ -353,3 +353,35 @@ def test_a_transfer_shows_queued_again_and_an_unknown_call_has_no_person_state(t
     eng.transfer("ann", eid, "spec")
     assert eng.person_state(cid) == "queued"
     assert eng.person_state("f" * 32) is None
+
+
+def test_a_chat_whose_caller_stream_stays_gone_ends_as_caller_left(tmp_path, monkeypatch):
+    """D1: a browser closed without End chat kept its chat, and the agent job holding about 300 MB, live for CHAT_IDLE.
+    A reconnect inside the grace keeps the chat; a chat that never opened a stream (an API client) is left to CHAT_IDLE."""
+    from test_callstate_messages import Clock
+    from synapse.callstate import app as cs_app
+    monkeypatch.setattr(chat_routes, "POLL_S", 0.01)
+    clk = Clock()
+    app = make_app(tmp_path, clock=clk)
+    gone, back, never = (new_call(app)["call_id"] for _ in range(3))
+    open_ = endpoint(app)
+
+    async def opened(cid):
+        r = await open_(cid, "")
+        await r.body_iterator.__anext__()
+        return r
+
+    async def body():
+        g, b = [await opened(c) for c in (gone, back)]
+        await g.body_iterator.aclose()  # the tab closed
+        await b.body_iterator.aclose()  # a reload: back inside the grace
+        clk.t += cs_app.CHAT_GONE - 1
+        b = await opened(back)
+        clk.t += 2
+        app.state.ctx.fresh_all()  # the staff list reaps, as a new call does
+        await b.body_iterator.aclose()
+
+    run(body())
+    calls = app.state.calls
+    assert (calls[gone]["state"], calls[gone]["ended_reason"]) == ("ended", "caller_left")
+    assert all(calls[c]["state"] != "ended" for c in (back, never))

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from session_harness import fake_job_ctx, run_shutdown
 
+from synapse.studio.load_agent import load_agent
 from synapse.workers import agent
 from synapse.workers import verify as verify_mod
 from synapse.workers.base import CallDeps, expect_input, settle_expect
@@ -81,6 +82,7 @@ def _job(monkeypatch):
 
 
 def test_a_handoff_clears_the_ask(monkeypatch):
+    load_agent("lost_card")  # a call pins the whole team
     ctx, attrs, box = _job(monkeypatch)
 
     async def go():

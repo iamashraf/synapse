@@ -243,8 +243,8 @@ def test_a_line_without_the_person_edge_still_queues_and_stays_locked(tmp_path, 
 def test_the_agent_turn_posts_the_class_of_the_flag(monkeypatch, text, kind):
     from types import SimpleNamespace
     from livekit.agents import llm
-    from synapse.workers.base import resolve
-    agent = resolve("front_door")()
+    from synapse.studio.load_agent import load_agent
+    agent = load_agent("front_door")()
     sent = []
 
     async def gf(k="other", rules=()):

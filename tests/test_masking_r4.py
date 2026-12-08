@@ -6,7 +6,7 @@ import pytest
 from livekit.agents import llm
 
 from synapse.guard import cue_state, mask_display
-from synapse.workers.base import resolve
+from synapse.studio.load_agent import load_agent
 from test_callstate_store import client, make_app
 from tests.test_callstate_chat_inbound import chat_call
 from tests.test_callstate_staff_wiring import build, new, w
@@ -23,7 +23,7 @@ def clean():
 
 def test_the_agent_turn_hook_passes_the_call_id_into_the_cue_state(monkeypatch):
     """A mutant: base.py guard_turn(new_message) without the call id. Driven through on_user_turn_completed."""
-    agent = resolve("front_door")()
+    agent = load_agent("front_door")()
     deps = SimpleNamespace(call_id="c1", mode="active", digit_pace=None, evidence=SimpleNamespace(turn_ended=lambda _message: None), engine=None,
                            client=SimpleNamespace())
     monkeypatch.setattr(type(agent), "session", property(lambda self: SimpleNamespace(userdata=deps)))
@@ -97,7 +97,7 @@ def test_chat_inbound_uses_the_cue_state(tmp_path):
 
 
 def test_the_turn_hook_without_a_session_masks_without_cue_state():
-    agent = resolve("front_door")()
+    agent = load_agent("front_door")()
     msg = llm.ChatMessage(role="user", content=["my pin is 4821"])
     asyncio.run(agent.on_user_turn_completed(llm.ChatContext(), msg))
     assert "4821" not in msg.content[0]

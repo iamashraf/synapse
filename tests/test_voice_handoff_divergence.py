@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from session_harness import harness
 
 from synapse.flow import lines as flow_lines, store
+from synapse.studio.load_agent import load_agent
 from synapse.workers.base import SynapseAgent
 
 
@@ -33,6 +34,7 @@ def engineless(tmp_path):
 
 def test_engineless_transfer_the_pinned_step_does_not_list_is_refused_by_the_worker_without_a_service_call(tmp_path):
     h, ctx, asked = engineless(tmp_path)
+    load_agent("lost_card")  # an unloaded target is refused as unknown, before the step check
     assert h.runner.run(h.session.current_agent.transfer(ctx, "lost_card")) == "No such agent at this step. The teams you can transfer to here: products_loans."
     assert asked == []
 

@@ -19,6 +19,12 @@ from synapse.studio.load_agent import load_agent
 KINDS = ("none", "direct", "langgraph")
 
 
+@pytest.fixture(autouse=True)
+def targets():
+    load_agent("lost_card")  # a call pins the whole team; the harness's start agent registers only itself
+    load_agent("products_loans")
+
+
 def live_main_line(tmp_path) -> Path:
     """flows/ with `main` bound to main_line@v004, the live binding: its front step has verify_caller (v001 has not)."""
     root = tmp_path / "flows"

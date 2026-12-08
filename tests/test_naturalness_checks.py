@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from synapse.evals import naturalness as n
+from synapse.studio.load_agent import load_agent
 from synapse.workers import lines
 
 FIX = Path(__file__).parent / "fixtures" / "naturalness"
@@ -81,6 +82,7 @@ def test_transfer_marker_wins_over_text():
 
 
 def test_transfer_by_text_and_one_per_three_turns():
+    load_agent("lost_card")  # the check knows the transfer lines of loaded agents only
     t = lines.transfer_line("lost_card")
     tr = [A(0, "One."), A(1, t), A(2, "Two."), A(3, "Three."), A(4, "Over to you.", transfer=True), A(5, "Four.")]
     assert n.passed_all(n.run_checks(tr))

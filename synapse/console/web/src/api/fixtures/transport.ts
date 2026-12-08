@@ -276,7 +276,7 @@ const routes: readonly Route[] = [
       return failure(422, 'invalid_request', 'The request has the wrong shape.');
     }
     if (!RETRIEVAL_SAMPLING && (t !== null || p !== null)) return failure(422, 'sampling_unsupported', 'The model that answers knowledge questions does not accept temperature or top-p. Leave both empty.');
-    const settings = { top_k: k, temperature: t, top_p: p };
+    const settings = { top_k: k, temperature: t, top_p: p, method: b.method ?? 'fused', min_score: b.min_score ?? null, answer_cache: b.answer_cache ?? true, cache_similarity: b.cache_similarity ?? 0.95 };
     fixtureSaveRetrieval(scope.scope, settings);
     return { status: 200, body: { scope: scope.scope, settings } };
   }, 'retrieval.write'),

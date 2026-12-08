@@ -257,6 +257,10 @@ export const parseRetrievalSettings = object({
   topK: field('top_k', num),
   temperature: nullable(num),
   topP: field('top_p', nullable(num)),
+  method: literal('fused', 'vector', 'keyword'),
+  minScore: field('min_score', nullable(num)),
+  answerCache: field('answer_cache', bool),
+  cacheSimilarity: field('cache_similarity', num),
 });
 export const parseRetrievalList = object({
   items: arrayOf(object({ scope: str, settings: parseRetrievalSettings })),

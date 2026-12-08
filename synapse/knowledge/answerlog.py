@@ -65,6 +65,8 @@ class AnswerRecord(BaseModel):
     tags: Annotated[list[Literal[tuple(sorted(DOMAIN_TAGS))]], Field(max_length=10)] = []   # domain tags of the passages shown
     low_confidence: bool = False   # a search was thin (the service's flag, whose threshold is configurable): stored at write time
     searched_tags: Annotated[list[Literal[tuple(sorted(DOMAIN_TAGS))]], Field(max_length=10)] = []   # the agent's search tags: a refusal shows no passages, so `tags` is empty
+    cache: Literal["hit", "miss"] | None = None   # None: the turn could not use the answer cache
+    cache_key: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")] | None = None   # set only on a miss that may be stored
     created_at: str
 
     @field_validator("created_at")

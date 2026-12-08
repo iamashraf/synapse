@@ -251,7 +251,10 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(demo_api.build_router(calls))
         app.include_router(sim_api.build_router(sim or sim_api.SimConfig(client=None)))
         app.include_router(studio_api.build_router(studio))
-        app.include_router(studio_api.build_lifecycle_router(studio, clock, flows.root if flows is not None else FlowsConfig.root))
+        lifecycle = studio_api.build_lifecycle_router(studio, clock, flows.root if flows is not None else FlowsConfig.root)
+        app.include_router(lifecycle)
+        if flows is not None and flows.catalogue is None:
+            flows.catalogue = lifecycle.flow_catalogue
         app.include_router(transcribe_api.build_router(transcribe or transcribe_api.TranscribeConfig()))
     for r in routers:
         app.include_router(r)

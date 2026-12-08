@@ -1,11 +1,12 @@
 import { screen, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '@/api';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { fixtureTransport } from '@/api/fixtures/transport';
 import { renderApp } from '@/test/helpers';
 import { fixtureControl, resetWorkflowsFixture, workflowsLayer } from './fixtureApi';
+import { messages as m } from './messages';
 
 beforeEach(() => {
   resetWorkflowsFixture();
@@ -82,4 +83,32 @@ describe('studio specialists', () => {
     await act(user, 'Promote to live');
     expect((await screen.findAllByText('Live v1')).length).toBeGreaterThan(0);
   }, 30000);
+
+  it('asks before unsaved edits are left behind', async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const reloads = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    renderApp('/agents');
+    await table();
+    await user.click(screen.getByRole('button', { name: 'New agent' }));
+    await user.type(within(await screen.findByRole('dialog')).getByLabelText('Id'), 'card_coach');
+    await user.click(screen.getByRole('button', { name: 'Create draft' }));
+    const title = await screen.findByLabelText('Title');
+    expect(reloads()).toBe(true);
+
+    await user.type(title, 'Card coach');
+    expect(reloads()).toBe(false);
+    const back = screen.getByRole('link', { name: m.detail.back });
+    await user.click(back);
+    expect(window.location.pathname).toBe('/workflows/agent/card_coach');
+    window.history.back();
+    await vi.waitFor(() => { expect(confirm).toHaveBeenCalledTimes(2); });
+    expect(window.location.pathname).toBe('/workflows/agent/card_coach');
+
+    confirm.mockReturnValue(true);
+    await user.click(back);
+    expect(window.location.pathname).toBe('/workflows');
+    expect(reloads()).toBe(true);
+    confirm.mockRestore();
+  });
 });

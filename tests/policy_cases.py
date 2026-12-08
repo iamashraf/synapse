@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
 
+import seeded
 from synapse.callmemory import CallMemory
 from synapse.policy.model import CallFacts, Context, Resource, Subject
 
@@ -34,7 +35,8 @@ ORDER_UNCONFIRMED = {**PENDING_UNCONFIRMED, "action": "order_card"}
 
 def facts(state="verified", customer="C1001", pending_handoff=None, pending=None, active="lost_card",
           tier="strong_verified", hops=0, guard_locked=False) -> CallFacts:
-    return CallFacts(state, customer, pending_handoff, pending, dict(HANDLES), CallMemory(active=active, tier=tier, hops=hops), guard_locked)
+    return CallFacts(state, customer, pending_handoff, pending, dict(HANDLES), CallMemory(active=active, tier=tier, hops=hops), guard_locked,
+                     agents=seeded.lost_card_view())
 
 
 def ctx(call: CallFacts | None = None, now: float = NOW) -> Context:

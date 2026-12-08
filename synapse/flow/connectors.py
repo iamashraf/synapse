@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
-from synapse.flow.catalogue import DEFAULT, Catalogue
+from synapse.flow.catalogue import Catalogue
 
 log = logging.getLogger(__name__)
 
@@ -30,7 +30,7 @@ def registered_names(path: str | Path) -> frozenset[str]:
     return frozenset(exported(path))
 
 
-def publish_catalogue(base: Catalogue = DEFAULT, env: Mapping = os.environ, *, required: bool = True) -> Catalogue:
+def publish_catalogue(base: Catalogue, env: Mapping = os.environ, *, required: bool = True) -> Catalogue:
     """An unreadable export always raises: a publish never falls back to load mode. With TOOLS_EXPORT unset no connector
     tool can exist, so `required` gives publish mode with nothing registered, and not required gives load mode."""
     path = env.get("TOOLS_EXPORT")

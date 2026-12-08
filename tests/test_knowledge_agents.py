@@ -3,6 +3,7 @@
 A text-only session with the real call-state app, a scripted model and a scripted knowledge service (a mock transport
 under the real KnowledgeClient, so the request body, headers and failure mapping are the real ones)."""
 import asyncio
+import dataclasses
 import functools
 import hmac
 import json
@@ -16,6 +17,7 @@ from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_score
 from session_harness import harness
 
 from livekit.agents import llm
+from synapse.studio.load_agent import load_agent
 from synapse.guard import mask_display
 from synapse.knowledge import search
 from synapse.knowledge.answers import OLD_SEARCH, asks_for_human, is_routing
@@ -24,11 +26,19 @@ from synapse.knowledge.index import Index
 from synapse.knowledge.passages import load_corpus
 from synapse.knowledge.quote import format_passages
 from synapse.workers import knowledge
+from synapse.workers.defined_agent import DefinedAgent
 from synapse.workers.base import INSTRUCTIONS_ID
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.knowledge import GeneralHelp, KnowledgeClient, KnowledgeUnavailable, ProductsLoans
+from synapse.workers.knowledge import KnowledgeClient, KnowledgeUnavailable
 from synapse.workers.lines import (ACK_LINE, ADVICE_DISCLOSURE, CONTINUE, ESCALATION_FAILED, ESCALATION_NOTED, HUMAN_OFFER,
                                    KNOWLEDGE_DOWN, REGULATED_OFFER, UNAVAILABLE, ESCALATION, knowledge_refusal)
+
+ProductsLoans = load_agent("products_loans")
+
+
+def tagged(*tags):
+    return lambda **kw: DefinedAgent(dataclasses.replace(ProductsLoans.args[0], tags=tags), **kw)
+
 
 NOT_IN_CONTEXT = {"status": "not_in_context", "gate_score": 0.1, "passages": []}
 SWIFT_P = psg("fees-international-payments#2", text="A SWIFT payment costs £15.", document="International payment fees")
@@ -202,12 +212,13 @@ def test_uncited_answer_replaced_by_refusal(tmp_path, placement):
 
 
 def test_service_settings_reach_the_model_call_and_the_citation_check(tmp_path, placement):
-    """The search answer's settings block: temperature goes to the model request; citation_required false lets a figure-free sentence through."""
+    """The search answer's settings block: temperature goes to the model request; citation_required false changes nothing,
+    citations are locked for every grounding agent."""
     h = kharness(tmp_path, knowledge={Q: {**SWIFT, "settings": {"temperature": 0.2, "citation_required": False}}},
                  responses=[say(Q, "Payments abroad go through the international desk.")])
     h.deps.sampling = True
     h.run(Q)
-    assert h.assistant_texts()[-1] == "Payments abroad go through the international desk."
+    assert h.assistant_texts()[-1] == knowledge_refusal() + " " + HUMAN_OFFER
     assert h.llm.extra_kwargs[-1] == {"extra_body": {"temperature": 0.2}}
     assert h.knowledge_log()[-1]["temperature"] == 0.2
 
@@ -217,7 +228,7 @@ def test_a_saved_temperature_is_not_sent_to_a_model_that_refuses_it(tmp_path, pl
     h = kharness(tmp_path, knowledge={Q: {**SWIFT, "settings": {"temperature": 0.2, "citation_required": False}}},
                  responses=[say(Q, "Payments abroad go through the international desk.")])
     h.run(Q)
-    assert h.assistant_texts()[-1] == "Payments abroad go through the international desk."
+    assert h.assistant_texts()[-1] == knowledge_refusal() + " " + HUMAN_OFFER
     assert not isinstance(h.llm.extra_kwargs[-1], dict)
     assert "temperature" not in h.knowledge_log()[-1]
 
@@ -372,7 +383,7 @@ def test_query_truncated_to_300_chars(tmp_path):
 
 
 def test_general_help_is_a_knowledge_agent(tmp_path, placement):
-    h = kharness(tmp_path, start=GeneralHelp, active="general_help", knowledge={Q: SWIFT},
+    h = kharness(tmp_path, start=load_agent("general_help"), active="general_help", knowledge={Q: SWIFT},
                  responses=[say(Q, "A SWIFT payment costs £15 [1].")])
     h.run(Q)
     assert h.assistant_texts()[-1].startswith("A SWIFT payment costs £15.") and h.knowledge_log()[-1]["agent"] == "general_help"
@@ -473,7 +484,7 @@ def test_record_carries_low_confidence_and_the_agents_search_tags(tmp_path):
     h.close()
     cited, refused = h.knowledge.records[:2]
     assert cited["low_confidence"] is True and refused["low_confidence"] is False
-    assert refused["status"] == "refused_in_code" and refused["tags"] == [] and refused["searched_tags"] == list(ProductsLoans.tags)
+    assert refused["status"] == "refused_in_code" and refused["tags"] == [] and refused["searched_tags"] == list(ProductsLoans.args[0].tags)
 
 
 def test_failed_check_is_recorded(tmp_path):
@@ -845,7 +856,7 @@ def test_model_text_alone_never_escalates(tmp_path, placement):
     said = "A SWIFT payment costs £15 [1]. I will escalate this and pass this to our team. " + HUMAN_OFFER
     h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[say(Q, said)])
     h.run(Q)
-    assert h.session.current_agent._pending is None
+    assert h.session.current_agent.grounding._pending is None
     h.run("yes")
     assert h.escalations() == []
 
@@ -855,7 +866,7 @@ def test_an_oversized_attachment_is_sent_without_its_passages(tmp_path):
     pass each passage's own cap and break the shared 12 KB cap. The human still gets the question and the ids."""
     from types import SimpleNamespace
     h = kharness(tmp_path)
-    agent = h.session.current_agent
+    agent = h.session.current_agent.grounding
     agent._asked, agent._low, agent._gate = Q, True, 0.9
     agent._speech = SimpleNamespace(add_done_callback=lambda cb: None)
     shown = [{"passage_id": f"fees-x#{i}", "document": "Fees", "heading_path": "Fees > X", "effective_date": "2026-01-01", "text": "£" * 1200}
@@ -948,7 +959,7 @@ def test_an_interrupted_offer_is_disarmed(tmp_path):
 
 def test_no_speech_handle_arms_nothing(tmp_path):
     h = kharness(tmp_path)
-    agent = h.session.current_agent
+    agent = h.session.current_agent.grounding
     agent._asked, agent._low, agent._speech = U, False, None
     assert agent._arm_offer("a" * 32, "refused_in_code", [], [], knowledge_refusal() + " " + HUMAN_OFFER) is None and agent._pending is None
 
@@ -969,7 +980,7 @@ def test_a_missing_speech_handle_symbol_arms_no_offer_and_the_reply_completes(tm
         h = kharness(tmp_path, knowledge={Q: LOW}, responses=[say(Q, "A SWIFT payment costs £15 [1].")])
         h.run(Q)
         assert "A SWIFT payment costs £15." in h.assistant_texts()[-1]
-        assert h.session.current_agent._pending is None
+        assert h.session.current_agent.grounding._pending is None
         h.run("yes")
     finally:
         knowledge.PLACEMENT = was
@@ -993,8 +1004,8 @@ def test_when_the_speech_handle_symbol_is_missing_the_refusal_offers_no_human(tm
 @pytest.mark.parametrize("seen,want", [([0.8], 0.8), ([1.0000001], 1.0), ([-0.2], 0.0), ([float("nan")], 0.0), ([float("inf")], 0.0), ([0.4, 0.9, 0.5], 0.9),
                                       ([0.4111111111111111], 0.411), ([0.5555555555554444], 0.556), ([4.111111111111111e-05], 0.0)])
 def test_the_observed_gate_score_is_clamped_into_the_attachments_bounds(seen, want):
-    from synapse.workers.knowledge import KnowledgeAgent
-    a = object.__new__(KnowledgeAgent); a._gate, a._low = None, False
+    from synapse.workers.knowledge import Grounding
+    a = object.__new__(Grounding); a._gate, a._low = None, False
     for g in seen:
         a._observe({"gate_score": g})
     assert a._gate == want
@@ -1026,14 +1037,12 @@ def test_the_search_filler_is_spoken_on_voice_and_never_in_chat(tmp_path, monkey
     h = kharness(tmp_path, knowledge={}, channel=channel)
     said = []
     h.session.say = lambda text, **kw: said.append(text)
-    h.runner.run(h.session.current_agent._filler_after_delay())
+    h.runner.run(h.session.current_agent.grounding._filler_after_delay())
     assert bool(said) is spoken
 
 
 def test_a_specialist_with_a_tag_sends_it_on_every_search_and_one_without_sends_none(tmp_path):
-    class Cards(ProductsLoans):
-        tags = ("cards",)
-    for start, want in ((Cards, ["cards"]), (ProductsLoans, ["accounts", "lending", "mortgages", "savings", "cards"]), (GeneralHelp, None)):
+    for start, want in ((tagged("cards"), ["cards"]), (ProductsLoans, ["accounts", "lending", "mortgages", "savings", "cards"]), (load_agent("general_help"), None)):
         h = kharness(tmp_path, knowledge={Q: SWIFT}, responses=[call(Q, "search_knowledge", query=Q), say(tool_out(SWIFT_P), "A SWIFT payment costs £15 [1].")], start=start)
         knowledge.PLACEMENT, was = "llm_node", knowledge.PLACEMENT
         try:
@@ -1045,10 +1054,8 @@ def test_a_specialist_with_a_tag_sends_it_on_every_search_and_one_without_sends_
 
 
 def test_an_unknown_tag_on_a_specialist_is_refused_at_construction():
-    class Bad(ProductsLoans):
-        tags = ("cards", "products_loans")
     with pytest.raises(ValueError, match="unknown tag"):
-        Bad()
+        tagged("cards", "products_loans")()
 
 
 
@@ -1112,7 +1119,7 @@ def test_carried_question_is_the_one_recorded(tmp_path):
 
 def test_prefetch_masks_raw_pii_before_it_leaves_the_process(tmp_path):
     h = kharness(tmp_path)
-    h.runner.run(h.session.current_agent.prefetch("my card 4111 1111 1111 1111 pin 4821 was stolen"))
+    h.runner.run(h.session.current_agent.grounding.prefetch("my card 4111 1111 1111 1111 pin 4821 was stolen"))
     sent = h.knowledge.calls[0][0]
     assert "[number withheld]" in sent and "4111" not in sent and "4821" not in sent
 
@@ -1128,7 +1135,7 @@ def test_specialist_tier_refusal_hint_names_front_door_not_verify_caller(tmp_pat
 def test_tier_refusal_on_a_step_with_no_front_door_edge_says_nothing_can_be_done(tmp_path, placement):
     from types import SimpleNamespace
     h = kharness(tmp_path, knowledge={"my card is lost": ISA}, responses=[call("my card is lost", "transfer", target="lost_card"), say("my card is lost", "ok")])
-    h.session.current_agent._step = SimpleNamespace(on={"handoff_lost_card": "lost_card"}, tools=[])
+    h.session.current_agent._step = SimpleNamespace(on={"handoff_lost_card": "lost_card"}, tools=[], lines={})
     h.run("my card is lost")
     outs = " ".join(str(i.output) for r in h.llm.requests for i in r.items if i.type == "function_call_output")
     assert "cannot do that here" in outs and "front_door" not in outs and "verify_caller" not in outs
@@ -1161,7 +1168,7 @@ def test_human_request_skips_the_gate_arms_no_offer_and_reaches_request_human(tm
     assert h.knowledge.calls == [] and len(h.llm.requests) == 1
     assert [e["status"] for e in h.knowledge_log()] != ["refused_in_code"] and HUMAN_OFFER not in " ".join(h.assistant_texts())
     assert [(e["trigger"], e["reason"]) for e in h.escalations()] == [("caller_request", "asked_for_person")]
-    assert h.session.current_agent._pending is None and "escalation" not in (h.knowledge_log()[-1] if h.knowledge_log() else {})
+    assert h.session.current_agent.grounding._pending is None and "escalation" not in (h.knowledge_log()[-1] if h.knowledge_log() else {})
 
 
 def test_a_document_question_with_the_same_gate_is_still_refused_with_the_offer(tmp_path, placement):
@@ -1204,7 +1211,7 @@ def parked_answer(stored):
         async def record(self, rec):
             await go.wait()
             stored.append(rec["answer_id"])
-    a = knowledge.KnowledgeAgent.__new__(knowledge.KnowledgeAgent)
+    a = knowledge.Grounding.__new__(knowledge.Grounding)
     a._open, a._flushing, a._tokens = {"answer_id": "a1", "call_id": "c1"}, set(), knowledge._no_tokens()
     a._deps = SimpleNamespace(knowledge=Client())
     return a, go
@@ -1293,12 +1300,3 @@ def test_a_follow_up_that_finds_passages_alone_is_searched_once(tmp_path):
                                                                      say(Q2, "Card use abroad costs 2.75% [2].")])
     h.run(Q); h.run(Q2)
     assert [c for c, _ in h.knowledge.calls] == [Q, Q2]
-
-
-def test_products_loans_v002_explains_eligibility_and_transfers_only_on_a_yes():
-    from synapse.prompts.registry import system_prompt
-    old, new = system_prompt("products_loans", "v001").text, system_prompt("products_loans", "v002").text
-    assert "anything outside your role, call transfer." in old  # what sent eligibility questions to transfer
-    assert "explain who can apply from the passages" in new and "Eligibility questions are part of your role" in new
-    assert "call transfer only after they say yes" in new and "anything outside your role, call transfer" not in new
-    assert "say whether this caller will be approved or is eligible" in new

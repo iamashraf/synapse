@@ -19,6 +19,7 @@ from synapse.prompts.registry import PROMPTS_ROOT
 from synapse.studio import bundle
 from synapse.studio.api import staff
 from synapse.studio.service import Publisher, make_publisher
+from seeded import seeded_db
 from test_studio_api_lifecycle import Env
 
 ORIGIN = "http://127.0.0.1:8800"
@@ -40,7 +41,9 @@ class Wired:
     def __init__(self, tmp_path):
         self.tmp, self.pub, self.keys = tmp_path, tmp_path / "published", tmp_path / "bundle-keys"
         keygen(self.keys)
+        seeded_db(tmp_path / "s.db")  # the studio holds the seed agents the flows name
         self.env = Env(tmp_path)
+        self.env.s.activeset = lambda: bundle.store_activeset(self.env.store)  # as build_service wires it
         self.publisher = Publisher(self.env.store, self.pub, bundle.KeyRing(self.keys))
         self.env.s.on_change = self.publisher.run
         self.flows, self.prompts = roots(tmp_path)
@@ -137,7 +140,7 @@ def test_shell_lines_unchanged_beside_the_studio(w):
     w.live_binding()
     c = w.callstate()
     f = pinned(w, start(c))
-    assert (f["line"], f["name"]) == ("main", "lost_card_line") and "studio" not in f
+    assert (f["line"], f["name"]) == ("main", "lost_card_line") and "seq" not in f.get("studio", {})  # a flows/ line
 
 
 def test_a_studio_binding_cannot_take_a_shell_line(w):
@@ -145,7 +148,7 @@ def test_a_studio_binding_cannot_take_a_shell_line(w):
     w.live_binding(binding(line="main", exposure="public"), name="main")
     c = w.callstate()
     f = pinned(w, start(c))
-    assert f["name"] == "lost_card_line" and "studio" not in f
+    assert f["name"] == "lost_card_line" and "seq" not in f.get("studio", {})
     assert ("studio_store", "shadowed", "line/main line_id") in w.rows  # flows/ keeps it, and says so
     assert w.snap.adopted()["shadowed"] == {"main": "line_id"}
 

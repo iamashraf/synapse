@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
+from second_agent import second_agent  # noqa: F401
 from synapse.prompts.registry import gated_models, load_registry
 from synapse.providers.__main__ import main
 from synapse.providers.config import ProvidersConfig, load_config
@@ -45,13 +46,12 @@ def test_an_agent_with_no_active_version_is_not_gated_rather_than_an_error(monke
     assert not s.gated and "no active prompt version" in s.message
 
 
-def test_switching_lost_card_to_another_model_makes_it_not_gated_and_the_role_refused():
-    p = providers(roles={"voice.lost_card": {"provider": "opus"}})
-    report = p.startup_check(["voice"], agents=["front_door", "lost_card"])
-    assert report.ok("voice.front_door")
-    assert report.reasons("voice.lost_card") == [
-        f"lost_card: active prompt {active('lost_card')} is NOT GATED FOR MODEL claude-opus-5-5 (provider opus). "
-        "Run: python -m synapse.evals.regate lost_card --provider opus"]
+def test_switching_an_agent_to_another_model_makes_it_not_gated_and_the_role_refused():
+    p = providers(roles={"voice.front_door": {"provider": "opus"}})
+    report = p.startup_check(["voice"], agents=["front_door"])
+    assert report.reasons("voice.front_door") == [
+        f"front_door: active prompt {active('front_door')} is NOT GATED FOR MODEL claude-opus-5-5 (provider opus). "
+        "Run: python -m synapse.evals.regate front_door --provider opus"]
 
 
 def test_not_gated_message_names_the_exact_regate_command():
@@ -88,20 +88,19 @@ def test_ungated_override_cannot_come_from_the_config_file_or_compose():
 
 def test_fallback_entry_must_be_gated_for_the_agent():
     p = providers(roles={"voice": {"provider": "claude", "fallback": ["opus"]}})
-    report = p.startup_check(["voice"], agents=["lost_card"])
-    (why,) = report.reasons("voice.lost_card")
-    assert why.startswith("fallback opus: lost_card: active prompt") and "NOT GATED FOR MODEL claude-opus-5-5" in why
+    report = p.startup_check(["voice"], agents=["front_door"])
+    (why,) = report.reasons("voice.front_door")
+    assert why.startswith("fallback opus: front_door: active prompt") and "NOT GATED FOR MODEL claude-opus-5-5" in why
     with pytest.raises(RoleUnavailable):
         pw.check_providers(p)
 
 
 def test_status_shows_not_gated_for_model(capsys):
-    p = providers(roles={"voice.lost_card": {"provider": "opus"}})
+    p = providers(roles={"voice.front_door": {"provider": "opus"}})
     assert main(["status"], providers=p) == 0
     out = capsys.readouterr().out
-    lost = next(line for line in out.splitlines() if line.startswith("voice.lost_card"))
-    assert f"prompt: {active('lost_card')} NOT GATED FOR claude-opus-5-5" in lost
-    assert f"front_door {active('front_door')} gated" in next(line for line in out.splitlines() if line.startswith("voice "))
+    lost = next(line for line in out.splitlines() if line.startswith("voice.front_door"))
+    assert f"prompt: {active('front_door')} NOT GATED FOR claude-opus-5-5" in lost
 
 
 def test_a_stale_registry_is_not_gated(tmp_path):

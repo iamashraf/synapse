@@ -3,7 +3,7 @@ import os
 from dataclasses import dataclass
 from datetime import timedelta
 
-from synapse.specialists import FRONT_DOOR, SPECIALISTS
+from synapse.specialists import FRONT_DOOR
 
 TRUST_DOMAIN = "synapse.internal"
 CA_LIFETIME = timedelta(days=90)
@@ -40,7 +40,9 @@ def _spec(name: str, dns: tuple[str, ...] = (), *, ip: bool = False, server: boo
 
 
 # one client identity per AI agent (dashes: identity names allow no underscore): front_door -> agent-front-door
-AGENT_IDENTITIES = tuple("agent-" + n.replace("_", "-") for n in (FRONT_DOOR, *(s.name for s in SPECIALISTS)))
+# shortcut: a seed agent keeps its certificate, so identities-on calls still reach it; the one
+# worker identity (agents-as-data P1) removes this list.
+AGENT_IDENTITIES = tuple("agent-" + n.replace("_", "-") for n in (FRONT_DOOR, "lost_card", "products_loans", "general_help"))
 AGENTS = frozenset({"agent", *AGENT_IDENTITIES})
 
 IDENTITIES: dict[str, IdentitySpec] = {s.name: s for s in (

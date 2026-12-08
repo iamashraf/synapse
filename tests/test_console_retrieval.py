@@ -33,7 +33,7 @@ def test_get_lists_both_knowledge_scopes_with_defaults(env):
     body = env.admin.get(URL).json()
     assert [i["scope"] for i in body["items"]] == ["general_help", "products_loans"]
     assert body["items"][0]["settings"] == {"top_k": 3, "temperature": None, "top_p": None, "citation_required": True}
-    assert body["items"][1]["citation_locked"] is True and body["items"][0]["citation_locked"] is False
+    assert all(i["citation_locked"] is True for i in body["items"])
     assert body["sampling"] is True
 
 
@@ -96,12 +96,12 @@ def test_unknown_scope_404(env):
     assert put(env.admin, "lost_card").status_code == 404
 
 
-def test_citation_cannot_be_switched_off_for_the_financial_scope(env, tmp_path):
+def test_citation_cannot_be_switched_off_for_any_scope(env, tmp_path):
     r = put(env.admin, "products_loans", citation_required=False)
     assert r.status_code == 422 and r.json()["error"]["code"] == "citation_mandatory"
     assert not (tmp_path / "knowledge_settings.json").exists()
     assert rows(env)[-1] == ("retrieval.update", "scope:products_loans", "refused", "citation_mandatory")
-    assert put(env.admin, "general_help", citation_required=False).status_code == 200
+    assert put(env.admin, "general_help", citation_required=False).status_code == 422
 
 
 def test_change_is_audited_attempt_then_success(env):

@@ -149,12 +149,14 @@ class EscalationStore:
 
     @_guard
     def queue_map(self) -> dict[str, str]:
-        return dict(self.conn.execute("SELECT agent_name, qid FROM queue_map").fetchall())
+        mapped = specialists.names() | {specialists.FRONT_DOOR}  # a row for an agent that is no longer built in stays unused
+        return {a: q for a, q in self.conn.execute("SELECT agent_name, qid FROM queue_map").fetchall() if a in mapped}
 
     @_guard
     def queue_for(self, agent_name: str) -> Queue:
-        r = self.conn.execute("SELECT q.* FROM queues q JOIN queue_map m ON m.qid = q.qid WHERE m.agent_name = ?",
-                              (agent_name,)).fetchone()
+        """The agent's queue; an agent the map does not name (none yet, or a studio agent) takes the Welcome agent's queue."""
+        r = self.conn.execute("SELECT q.* FROM queues q JOIN queue_map m ON m.qid = q.qid WHERE m.agent_name IN (?, ?) "
+                              "ORDER BY m.agent_name = ? DESC LIMIT 1", (agent_name, specialists.FRONT_DOOR, agent_name)).fetchone()
         if r is None:
             raise EscalationUnavailable("no queue for agent")
         return _queue(r)

@@ -52,6 +52,7 @@ export {
   RouterProvider,
   href,
   matchPath,
+  useLeaveWarning,
   useParams,
   useRouter,
   type RouteParams,

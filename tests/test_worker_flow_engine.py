@@ -17,7 +17,7 @@ from synapse.workers.human import StaffOnCall
 from synapse.workers.flow_engine import PositionView
 from synapse.workers.flow_steps import LINES, StepRealiser
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 
 ROOT = Path(__file__).parent.parent / "flows" / "lost_card_line"
 DOCS = {v: loader.load_file(ROOT / f"{v}.yaml")[0] for v in ("v001", "v002")}
@@ -97,7 +97,7 @@ def test_position_on_another_agent_builds_that_agent_once_with_its_step(tmp_path
     r = realiser()
     enter(h, r, pv("lost_card", effects_done=True, seq=2))
     agent = h.session.current_agent
-    assert isinstance(agent, LostCard) and agent._step == DOC.steps["lost_card"]
+    assert agent.label == "lost_card" and agent._step == DOC.steps["lost_card"]
     assert {t.id for t in agent.tools} == {"end_call", "list_cards", "request_freeze", "recall_memory", "transfer", "step_refused"}
 
 
@@ -105,7 +105,7 @@ def test_first_step_builds_the_session_start_agent(tmp_path):
     h = harness(tmp_path)
     r = realiser()
     h.runner.run(r.enter(pv("lost_card", seq=2), h.session, first=True))
-    assert isinstance(r.first_agent, LostCard) and r.first_agent._step == DOC.steps["lost_card"]
+    assert r.first_agent.label == "lost_card" and r.first_agent._step == DOC.steps["lost_card"]
 
 
 def test_running_confirmation_is_not_replaced(tmp_path):
@@ -745,7 +745,7 @@ def test_a_hand_back_resumes_the_flow_from_call_states_position(clock):
         await e.resume()
         await tick()
         assert not e._stopped and (e.view.step, e.view.seq) == ("lost_card", 3) and clock.delays[-1] == 90.0
-        assert isinstance(e.session.agent, LostCard)
+        assert e.session.agent.label == "lost_card"
         await e.deliver("timeout")
         assert ("event", "timeout", "lost_card", 3) in c.calls
         await e.aclose()

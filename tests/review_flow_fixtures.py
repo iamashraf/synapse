@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from synapse.flow import lines, store
+from seeded import CATALOGUE
 
 REVIEW_FLOW = """schema: 1
 flow: replace_card_line
@@ -51,9 +52,9 @@ def review_flows(tmp: Path) -> Path:
     if not root.exists():
         shutil.copytree(store.FLOWS_ROOT, root)
         ch = store.add_candidate("replace_card_line", REVIEW_FLOW, fmt="yaml", actor="tester", channel="shell", now=_now, root=root,
-                                version="v900")
+                                version="v900", cat=CATALOGUE)
         store.publish("replace_card_line", ch.version, actor="tester", channel="shell", approval=None, reason="review test",
-                      now=_now, root=root)
+                      now=_now, root=root, cat=CATALOGUE)
         lines.bind("main", "replace_card_line", ch.version, number=None, label="Main line", exposure="public", approval=None,
                    actor="tester", channel="shell", root=root)
     return root

@@ -2,11 +2,12 @@
 import pytest
 from test_knowledge_documents import GOOD, b64, build
 
+import seeded
 from synapse.knowledge import docstore
 from synapse.knowledge.docstore import DocStore
-from synapse.workers.knowledge import PRODUCTS_LOANS_TAGS
 
 Q = "outbound wire forty two pounds"
+PRODUCTS_LOANS_TAGS = tuple(seeded.activeset().agents["products_loans"][1].knowledge_tags)
 
 
 @pytest.fixture

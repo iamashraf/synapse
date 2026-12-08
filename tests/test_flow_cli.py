@@ -7,6 +7,7 @@ from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import EXAMPLE_V2, roots
 from synapse.flow import __main__ as cli
 from synapse.flow import store
+from seeded import CATALOGUE, without
 
 
 @pytest.fixture
@@ -19,7 +20,7 @@ def env(tmp_path):
 
 
 def run(env, *argv):
-    return cli.main(list(argv), root=env[0], prompts_root=env[1])
+    return cli.main(list(argv), root=env[0], cat=CATALOGUE)
 
 
 def released(env):
@@ -54,9 +55,14 @@ def test_cli_publish_records_os_user_and_channel(env, monkeypatch):
 
 def test_cli_publish_refusal_exits_one_with_the_reason(env, capsys):
     run(env, "add", "lost_card_line", str(env[2]))
-    (env[1] / "lost_card" / "v001.md").unlink()
-    assert run(env, "publish", "lost_card_line", "v001", "--reason", "go") == 1
-    assert "prompt_not_active" in capsys.readouterr().err
+    assert cli.main(["publish", "lost_card_line", "v001", "--reason", "go"], root=env[0], cat=without("lost_card")) == 1
+    assert "agent_not_active" in capsys.readouterr().err
+
+
+def test_cli_without_a_studio_store_refuses(env, monkeypatch, capsys):
+    monkeypatch.delenv("STUDIO_DB", raising=False)
+    assert cli.main(["add", "lost_card_line", str(env[2])], root=env[0]) == 1
+    assert "STUDIO_DB" in capsys.readouterr().err
 
 
 def test_cli_bind_parses_name_at_version(env):

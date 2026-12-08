@@ -26,7 +26,7 @@ const ADMIN = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'line
 // Mirrors the server's flow_designer entry: builds, tests and publishes; no users, no erasure, no calls.
 const FLOW_DESIGNER = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'tools.read', 'tools.draft', 'tools.transition', 'retrieval.read', 'sim.run', 'studio.chat', 'studio.read', 'studio.build', 'studio.promote', 'studio.disable', 'studio.stepup'] as const;
 // Mirrors the server's superuser entry (routes_table.py ROLE_PERMISSIONS): setup and people, no calls and no tools.
-const SUPERUSER = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.manage', 'users.read', 'users.create', 'users.disable', 'audit.read', 'erasure.run'] as const;
+const SUPERUSER = ['flows.read', 'lines.read', 'flows.draft', 'flows.publish', 'lines.bind', 'users.manage', 'users.read', 'users.create', 'users.disable', 'audit.read', 'erasure.run', 'studio.read'] as const;
 // insights.read: attached by role name so a new role's own list is untouched (routes_table.py INSIGHTS_ROLES).
 const INSIGHTS = 'insights.read';
 const rolePermissions: Readonly<Record<Role, readonly string[]>> = {

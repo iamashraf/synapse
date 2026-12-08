@@ -8,7 +8,7 @@ from pathlib import Path
 
 from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import head_flows
-from livekit.agents import llm
+import seeded
 from synapse import specialists
 from synapse.studio import catalogue
 from synapse.flow import gate, lines, loader, simulate, store
@@ -19,8 +19,9 @@ from synapse.workers import lines as worker_lines
 from synapse.workers.base import resolve
 from synapse.workers.common import CallStateClient
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.knowledge import GeneralHelp, ProductsLoans
-from synapse.workers.lost_card import LostCard
+from synapse.studio.load_agent import load_agent
+from session_harness import LostCard
+from seeded import CATALOGUE
 
 FLOWS = head_flows()
 AGENT_CLASSES = {"front_door": FrontDoor, "lost_card": LostCard}
@@ -70,7 +71,7 @@ def test_audit_chain_verifies():
 
 def test_gate_passes_on_committed_data():
     for version in ("v001", "v002"):
-        result = gate.run("lost_card_line", version, root=FLOWS)
+        result = gate.run("lost_card_line", version, CATALOGUE, root=FLOWS)
         assert result.ok, (version, result.issues)
         assert result.walk.edges == result.walk.edges_covered
 
@@ -82,29 +83,29 @@ def test_every_edge_of_the_flow_has_a_witness_path():
 
 
 
-AGENT_CLASSES |= {"products_loans": ProductsLoans, "general_help": GeneralHelp}
+AGENT_CLASSES |= {"products_loans": load_agent("products_loans"), "general_help": load_agent("general_help")}
 
 
 def tool_names(cls) -> set[str]:
-    return {t.info.name for t in llm.find_function_tools(cls)} - {"transfer"}
+    return set(cls().granted())
 
 
 def test_catalogue_tools_equal_agent_tools():
     doc = store.read("main_line", "v004", FLOWS)
     for agent, cls in AGENT_CLASSES.items():
-        in_catalogue = {t.name for t in DEFAULT.tools if agent in t.agents}
+        in_catalogue = {t.name for t in CATALOGUE.tools if agent in t.agents}
         granted = {t for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == agent for t in s.tools}
         assert tool_names(cls) == in_catalogue == granted | ({"open_dispute"} if agent == "lost_card" else set()), agent  # main_line grants no dispute
 
 
-def test_handoffs_equal_specialist_registry():
+def test_handoffs_equal_the_seed_definitions():
     doc = store.read("main_line", "v004", FLOWS)
     front = next(s for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == specialists.FRONT_DOOR)
-    assert {e.removeprefix("handoff_") for e in front.on if e.startswith("handoff_")} == specialists.names()
-    for name in specialists.names():
+    teams = {e.removeprefix("handoff_") for e in front.on if e.startswith("handoff_")}
+    assert teams == {"lost_card", "products_loans", "general_help"}
+    for name in teams:
         step = next(s for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == name)
         assert f"handoff_{specialists.FRONT_DOOR}" in step.on
-        assert AGENT_CLASSES[name] is resolve(name)
 
 
 def test_every_catalogue_line_id_resolves_in_lines_module():
@@ -120,9 +121,10 @@ def test_every_catalogue_line_id_resolves_in_lines_module():
 
 
 def test_catalogue_call_actions_equal_policy():
-    for agent in (specialists.FRONT_DOOR, *specialists.names()):
-        from_tools = frozenset().union(*(t.call_actions for t in DEFAULT.tools if agent in t.agents))
-        assert from_tools == specialists.allowed_actions(agent), agent
+    view = seeded.lost_card_view()
+    for agent in (specialists.FRONT_DOOR, "lost_card"):
+        from_tools = frozenset().union(*(t.call_actions for t in CATALOGUE.tools if agent in t.agents))
+        assert from_tools == view.allowed_actions(agent), agent
 
 
 def test_state_changing_set_matches_catalogue():
@@ -139,7 +141,7 @@ def test_the_flow_grants_no_action_that_policy_would_refuse_to_its_agent():
         if isinstance(step, AgentStep):
             for tool in step.tools:
                 for action in DEFAULT.tool(tool).call_actions:
-                    assert action in specialists.allowed_actions(step.agent), (step.agent, action)
+                    assert action in seeded.lost_card_view().allowed_actions(step.agent), (step.agent, action)
 
 
 def test_hop_limit_not_in_document():
@@ -201,7 +203,7 @@ def test_v001_stays_servable_and_unchanged():
 def test_v005_lets_the_lost_card_step_order_a_replacement_after_the_freeze():
     from synapse.flow.validate import validate
     doc = loader.load_text((FLOWS / "lost_card_line" / "v005.yaml").read_text(), fmt="yaml")
-    assert validate(doc).ok
+    assert validate(doc, CATALOGUE).ok
     step = doc.steps["lost_card"]
     assert {"request_freeze", "order_replacement_card"} <= set(step.tools)
     assert doc.steps[step.on["confirm_order_replacement_card"]].action == "order_replacement_card"

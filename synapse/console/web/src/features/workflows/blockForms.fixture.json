@@ -668,7 +668,7 @@
      "additionalProperties": false,
      "properties": {
       "id": {
-       "maxLength": 32,
+       "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
        "title": "Id",
        "type": "string"
       },
@@ -686,6 +686,16 @@
        "maxLength": 200,
        "title": "Expect",
        "type": "string"
+      },
+      "passages": {
+       "default": [],
+       "items": {
+        "pattern": "^[^\\x00-\\x1f]{1,600}$",
+        "type": "string"
+       },
+       "maxItems": 6,
+       "title": "Passages",
+       "type": "array"
       }
      },
      "required": [
@@ -761,6 +771,16 @@
      },
      "maxItems": 8,
      "title": "Grants",
+     "type": "array"
+    },
+    "connectors": {
+     "default": [],
+     "items": {
+      "maxLength": 32,
+      "type": "string"
+     },
+     "maxItems": 8,
+     "title": "Connectors",
      "type": "array"
     },
     "guardrail": {

@@ -153,8 +153,8 @@ def test_result_numbers_each_passage_and_says_to_cite_each_fact():
 
 def test_worker_prompt_has_explicit_cite_rule():
     from synapse.prompts.registry import system_prompt
-    for agent in ("products_loans", "general_help"):
-        t = system_prompt(agent).text
+    from synapse.studio.load_agent import load_agent
+    for t in (load_agent("products_loans")().instructions, load_agent("general_help")().instructions):
         assert "Every sentence that states a fact ends with the number of the passage it comes from in square brackets" in t
 
 

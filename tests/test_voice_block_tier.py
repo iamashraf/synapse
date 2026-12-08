@@ -1,11 +1,11 @@
 """7e ruling (spec C2/R1): with voice enrolment on, an enrolled voice match is enough for the lost-card BLOCK step only
 (entry to lost_card, list_cards, request/confirm/freeze). Everything else stays strong_verified."""
 import pytest
+import seeded
 from test_voice_callstate import yes, DOB, act, dob, handoff, keypad, make_env, record, second_call, state, unit, voice
 from test_voice_callstate import staff_file  # noqa: F401
 
 from synapse.callstate.voiceprints import VoicePrints
-from synapse.specialists import SPECIALISTS, action_tier, entry_tier
 
 STRONG_ONLY = ("get_balance", "list_transactions", "open_dispute", "request_order_card", "confirm_order_card", "order_card")
 BLOCK = ("list_cards", "request_freeze", "confirm_freeze", "freeze_card")
@@ -82,7 +82,8 @@ def test_flag_off_nothing_changes_voice_alone_is_refused_everything(tmp_path, mo
     assert voice(env, "C1001", unit(0)).json() == {"verified": True}
     r = handoff(env, "lost_card")
     assert r.status_code == 403 and "tier too low: needs strong_verified" in r.json()["detail"]
-    assert entry_tier("lost_card") == "strong_verified" and all(action_tier("lost_card", a) == "strong_verified" for a in BLOCK + STRONG_ONLY)
+    view = seeded.lost_card_view()
+    assert view.entry_tier("lost_card") == "strong_verified" and all(view.action_tier("lost_card", a) == "strong_verified" for a in BLOCK + STRONG_ONLY)
 
 
 def test_an_unenrolled_caller_and_a_voice_below_the_threshold_are_still_asked(tmp_path, on):
@@ -94,13 +95,12 @@ def test_an_unenrolled_caller_and_a_voice_below_the_threshold_are_still_asked(tm
     assert handoff(env, "lost_card").status_code == 403 and record(env)["tier"] == "unverified"
 
 
-def test_the_table_the_registry_gives(on):
-    lost = next(s for s in SPECIALISTS if s.name == "lost_card")
-    assert lost.tier == "strong_verified" and set(BLOCK) <= lost.actions  # the strong default is untouched
-    assert entry_tier("lost_card") == "voice_verified"
-    assert {a: action_tier("lost_card", a) for a in BLOCK + STRONG_ONLY} == {**dict.fromkeys(BLOCK, "voice_verified"),
+def test_the_tiers_the_pin_gives(on):
+    view = seeded.lost_card_view()
+    assert seeded.activeset().agents["lost_card"][1].entry_tier == "strong_verified"  # the strong default is untouched
+    assert view.entry_tier("lost_card") == "voice_verified"
+    assert {a: view.action_tier("lost_card", a) for a in BLOCK + STRONG_ONLY} == {**dict.fromkeys(BLOCK, "voice_verified"),
                                                                               **dict.fromkeys(STRONG_ONLY, "strong_verified")}
-    assert entry_tier("products_loans") == "unverified" and entry_tier("general_help") == "unverified"
 
 
 def test_forget_my_voice_then_the_next_call_asks_the_questions_again(tmp_path, on):
@@ -212,11 +212,11 @@ def test_the_consent_of_another_customer_grants_no_voice_authority(tmp_path, on)
 
 @pytest.mark.parametrize("junk", ["0", "true", "yes", "", "01", "True"])
 def test_junk_flag_values_stay_off(monkeypatch, junk):
-    from synapse import specialists, tiers
+    from synapse import tiers
     monkeypatch.setenv("SYNAPSE_VOICE_ENROL", junk)
     monkeypatch.setenv("SYNAPSE_VOICE_AS_STRONG", junk)
     assert not tiers.voice_block() and not tiers.voice_as_strong()
-    assert specialists.entry_tier("lost_card") == "strong_verified" and not tiers.tier_ok("voice_verified", "get_balance")
+    assert seeded.lost_card_view().entry_tier("lost_card") == "strong_verified" and not tiers.tier_ok("voice_verified", "get_balance")
     assert tiers.min_tier("list_cards") == "strong_verified"
 
 

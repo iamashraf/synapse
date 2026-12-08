@@ -7,6 +7,7 @@ from flow_registry_fixtures import ACTOR, CHANNEL, EXAMPLE_V2, add, clock, publi
 from synapse.studio import catalogue
 from synapse.flow import lock, store
 from synapse.flow.store import AuditChainError, FlowRegistryError, PublishRefused
+from seeded import CATALOGUE, without
 
 
 @pytest.fixture
@@ -42,8 +43,7 @@ def test_add_invalid_flow_refused_and_nothing_written(rp):
 def test_add_wrong_flow_name_refused(rp):
     root, prompts = rp
     with pytest.raises(PublishRefused) as e:
-        store.add_candidate("other_line", EXAMPLE, fmt="yaml", actor=ACTOR, channel=CHANNEL, now=clock, root=root,
-                            prompts_root=prompts)
+        store.add_candidate("other_line", EXAMPLE, fmt="yaml", actor=ACTOR, channel=CHANNEL, now=clock, root=root, cat=CATALOGUE)
     assert e.value.reason == "flow_name_mismatch" and not root.exists()
 
 
@@ -75,16 +75,16 @@ def test_publish_moves_states(rp):
     assert states(root) == {"v001": "retired", "v002": "active"}
     assert registry(root)["v002"]["replaced"] == "v001"
     assert registry(root)["v002"]["gate"]["ok"] is True
-    assert registry(root)["v002"]["gate"]["agents"][0]["prompt_version"] == "v001"
+    assert registry(root)["v002"]["gate"]["agents"] == ["front_door", "lost_card"]
 
 
 def test_publish_needs_gate_ok(rp):
     root, prompts = rp
     add(root, prompts)
-    (prompts / "lost_card" / "v001.md").unlink()
     with pytest.raises(PublishRefused) as e:
-        publish(root, prompts, "v001")
-    assert e.value.reasons[0] == "prompt_not_active"
+        store.publish("lost_card_line", "v001", actor=ACTOR, channel=CHANNEL, approval=None, reason="ready", root=root,
+                      cat=without("lost_card"))
+    assert e.value.reasons[0] == "agent_not_active"
     assert states(root) == {"v001": "candidate"}
 
 
@@ -160,20 +160,11 @@ def test_load_refuses_tampered_active_file(rp):
     root, prompts = rp
     add(root, prompts)
     publish(root, prompts, "v001")
-    store.load_registry(root, prompts_root=prompts)
+    store.load_registry(root)
     path = root / "lost_card_line" / "v001.yaml"
     path.write_text(path.read_text().replace("max_turns: 200", "max_turns: 199", 1))
     with pytest.raises(FlowRegistryError):
-        store.load_registry(root, prompts_root=prompts)
-
-
-def test_load_refuses_active_flow_that_no_longer_validates(rp):
-    root, prompts = rp
-    add(root, prompts)
-    publish(root, prompts, "v001")
-    (prompts / "lost_card" / "v001.md").unlink()
-    with pytest.raises(FlowRegistryError):
-        store.load_registry(root, prompts_root=prompts)
+        store.load_registry(root)
 
 
 def test_exactly_one_active(rp):
@@ -247,8 +238,7 @@ def fake_lines(root, **pins):
 
 
 def do_rollback(root, prompts, rebind):
-    return store.rollback("lost_card_line", "bad release", actor=ACTOR, channel=CHANNEL, now=clock, root=root,
-                          prompts_root=prompts, rebind=rebind)
+    return store.rollback("lost_card_line", "bad release", actor=ACTOR, channel=CHANNEL, now=clock, root=root, rebind=rebind, cat=CATALOGUE)
 
 
 def test_rollback_restores_previous(rp):
@@ -256,7 +246,7 @@ def test_rollback_restores_previous(rp):
     two_published(root, prompts)
     do_rollback(root, prompts, None)
     assert states(root) == {"v001": "active", "v002": "rejected"}
-    store.load_registry(root, prompts_root=prompts)
+    store.load_registry(root)
 
 
 def test_rollback_rebinds_pinned_lines(rp):

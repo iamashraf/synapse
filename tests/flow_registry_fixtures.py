@@ -10,6 +10,7 @@ from pathlib import Path
 from flow_fixtures import EXAMPLE
 from registry_fixture import build_fixture_registry
 from synapse.flow import lines, store
+from seeded import CATALOGUE
 
 ACTOR, CHANNEL = "tester", "shell"
 EXAMPLE_V2 = EXAMPLE.replace("Front door, then the lost-card team.", "Front door, then the lost-card team (v2).")
@@ -44,13 +45,12 @@ def roots(tmp_path: Path) -> tuple[Path, Path]:
 
 
 def add(root: Path, prompts: Path, text: str = EXAMPLE, **kw):
-    return store.add_candidate("lost_card_line", text, fmt="yaml", actor=ACTOR, channel=CHANNEL, now=clock, root=root,
-                               prompts_root=prompts, **kw)
+    return store.add_candidate("lost_card_line", text, fmt="yaml", actor=ACTOR, channel=CHANNEL, now=clock, root=root, **{"cat": CATALOGUE, **kw})
 
 
 def publish(root: Path, prompts: Path, version: str, approval: str | None = None):
     return store.publish("lost_card_line", version, actor=ACTOR, channel=CHANNEL, approval=approval, reason="ready",
-                         now=clock, root=root, prompts_root=prompts)
+                         now=clock, root=root, cat=CATALOGUE)
 
 
 def two_published(root: Path, prompts: Path) -> None:

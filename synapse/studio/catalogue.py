@@ -42,7 +42,7 @@ def T(key: str) -> str:
 
 IMPLS: tuple[Impl, ...] = (
     Impl("check_verification", "session", "Check keypad verification", F(), (), "unverified", 6, F(), None,
-         ("verify_via_keypad",), F({"voice_auth", "policy_tier"}),
+         ("keypad_entry",), F({"voice_auth", "policy_tier"}),
          "synapse.workers.tools.session:make_check_verification", F(), None),
     Impl("list_cards", "lookup", "List the caller's cards", F({"list_cards"}), ("bank.list_cards",), T("list_cards"), 6, F(), None,
          ("verify_via_keypad", "go_by_tool_result", "keypad_note"), F({"screen_tool_result", "policy_tier"}),
@@ -51,7 +51,7 @@ IMPLS: tuple[Impl, ...] = (
          ("use_memory",), F({"memory_gate"}), "synapse.workers.tools.memory:make_recall_memory", F(), None),
     # read-only: no call-state action; the knowledge service is reached through the knowledge.search row
     Impl("search_knowledge", "knowledge", "Search the bank's reference documents", F(), ("knowledge.search",), "unverified", 6,
-         F(), None, ("go_by_tool_result", "cite_passages"), F({"citation_gate", "quote_and_screen"}),
+         F(), None, ("cite_passages",), F({"citation_gate", "quote_and_screen"}),
          "synapse.workers.tools.knowledge:make_search_knowledge", F(), None),
     Impl("check_balance", "lookup", "Check the account balance", F({"get_balance"}), ("bank.get_balance",), T("get_balance"), 6, F(),
          None, ("verify_via_keypad", "go_by_tool_result"), F({"screen_tool_result", "policy_tier"}),

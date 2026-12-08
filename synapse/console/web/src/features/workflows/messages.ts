@@ -76,6 +76,7 @@ export const messages = {
     loadFailed: 'Could not read the definition.',
     save: 'Save draft',
     unsaved: 'Unsaved changes.',
+    leave: 'Leave this page? Your unsaved changes will be lost.',
     nothingToSave: 'There are no changes to save.',
     saved: 'Draft saved.',
     savedBody: 'Test it, then publish it.',

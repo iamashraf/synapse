@@ -2,7 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { apiQuery, request, saveDraft, studioForm, type Body } from '@/api';
 import { useGuard } from '@/auth';
-import { Banner, Button, ErrorState, Panel, SkeletonRows, useToast } from '@/ui';
+import { Banner, Button, ErrorState, Panel, SkeletonRows, useLeaveWarning, useToast } from '@/ui';
 import { SchemaForm } from '../form/SchemaForm';
 import { prune, type FormSpec } from '../form/schema';
 import { messages } from '../messages';
@@ -54,12 +54,12 @@ function Editor({ detail, spec, body, rev, masked, onDirty }: Props & {
   const refresh = useRefresh();
   const { push } = useToast();
   const [state, setState] = useState(() => ({ rev, base: body, value: body }));
-  // shortcut: unsaved edits are lost when the person leaves the page, add a leave warning if that bites
   const dirty = JSON.stringify(state.value) !== JSON.stringify(state.base);
   const moved = state.rev !== rev;
   const load = () => { setState({ rev, base: body, value: body }); };
   if (moved && !dirty) load();
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+  useLeaveWarning(dirty ? m.leave : null);
   const save = useMutation({
     mutationFn: () => guard(() => request(saveDraft, {
       params: { kind, name }, body: { body: prune(state.value) },

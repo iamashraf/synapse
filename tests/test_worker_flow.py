@@ -19,7 +19,7 @@ from synapse.workers.base import STEP_REFUSED, STEP_REFUSED_TOOL
 from synapse.workers.common import CallStateClient
 from synapse.workers.flow_engine import FlowRefused, PositionView, StepGuardLLM, make_engine
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 
 DOC, _ = loader.load_file(Path(__file__).parent.parent / "flows" / "lost_card_line" / "v002.yaml")
 V001, _ = loader.load_file(Path(__file__).parent.parent / "flows" / "lost_card_line" / "v001.yaml")
@@ -364,7 +364,7 @@ def test_handoff_moves_position_and_engine_observes_it(tmp_path):
     h.run("x")
     settle_posts(h)
     agent = h.session.current_agent
-    assert isinstance(agent, LostCard) and agent._step == LOST  # the agent the transfer tool built: no second one
+    assert agent.label == "lost_card" and agent._step == LOST  # the agent the transfer tool built: no second one
     assert [i for i in h._items() if i.type == "agent_handoff" and i.old_agent_id is not None].__len__() == 1
     pos = flow_now(h)
     assert (pos["step"], h.engine.view.step, h.engine.view.seq) == ("lost_card", "lost_card", pos["seq"])
@@ -385,7 +385,7 @@ def test_flow_true_responses_feed_observed_for_the_freeze(tmp_path, version):
     # v001: the yes returns to lost_card; v002: the yes moves to the freeze action step and its ok moves back
     assert events(h)[-3:] == (["confirm_request_freeze", "yes", "ok"] if version == "v002" else ["handoff_lost_card", "confirm_request_freeze", "yes"])
     assert not {"no", "unclear", "failed"} & set(events(h))  # nothing is posted by the worker after a yes
-    assert isinstance(h.session.current_agent, LostCard)
+    assert h.session.current_agent.label == "lost_card"
 
 
 def test_confirm_no_is_posted_once_and_the_position_goes_back(tmp_path):
@@ -445,15 +445,21 @@ def entry_with(monkeypatch, flow, engine=None, **kw):
     return ctx, made, decks
 
 
-def test_no_flow_call_uses_legacy_path(monkeypatch):
-    ctx, made, decks = entry_with(monkeypatch, None)
+@pytest.mark.parametrize("active", ["front_door", "", None])
+def test_a_call_with_no_flow_goes_to_a_person(monkeypatch, active):
+    """No flow: no agent is started, whatever the record names; the call waits on hold for a person."""
+    from synapse.workers.flow_steps import Holding
+    ctx, made, decks = entry_with(monkeypatch, None, active=active)
     monkeypatch.setattr(worker_agent, "make_engine", lambda *a, **k: pytest.fail("an engine was built"))
+    monkeypatch.setattr(worker_agent, "reachable", lambda: asyncio.sleep(0, True))
+    handed = []
+    monkeypatch.setattr(worker_agent, "start_fault_handoff", lambda deps, session, said=False: handed.append(deps.call_id))
 
     async def go():
         await worker_agent.entrypoint(ctx)
         await run_shutdown(ctx)
     asyncio.run(go())
-    assert decks[0].engine is None and ctx.session_started
+    assert decks[0].engine is None and isinstance(ctx.start_kwargs["agent"], Holding) and handed == ["c1"]
 
 
 def test_flow_call_builds_the_engine_binds_the_session_and_starts_with_its_agent(monkeypatch):

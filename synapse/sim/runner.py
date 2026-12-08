@@ -22,7 +22,9 @@ from synapse.sim.caller import SimCaller
 from synapse.sim.llm import BudgetedLLM
 from synapse.sim.scenario import Hangup, Keypad, Scenario
 from synapse.sim.seed import credentials
+from synapse.studio.load_agent import seed_snapshot
 from synapse.workers.agent import LLM_CONN
+from synapse.workers import defined_agent
 from synapse.workers.base import CallDeps, resolve
 from synapse.workers.common import CallStateClient, TurnEvidence
 
@@ -114,7 +116,7 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
     audit_path = audit_dir / f"{scenario.id}-{secrets.token_hex(4)}.jsonl"
     os.close(os.open(audit_path, os.O_CREAT | os.O_WRONLY, 0o600))
     app = create_app(dispatcher=NoDispatch(), audit_path=str(audit_path),
-                     state_db=str(audit_path.with_suffix(".db")),
+                     state_db=str(audit_path.with_suffix(".db")), studio_snapshot=seed_snapshot(),
                      store_backend="sqlite")  # a throwaway bank per call, never the service's Postgres
     transport = httpx.ASGITransport(app=app)
     http = httpx.AsyncClient(transport=transport, base_url=BASE, headers={"Origin": BASE})
@@ -130,6 +132,7 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
                                   transport=transport, evidence=evidence)
             csc.caller_sid = "sim-participant-" + secrets.token_hex(4)
             await csc.caller_joined(csc.caller_sid)
+            defined_agent.register((await csc.get_flow()).get("studio_agents"))  # as the worker's engine does with each view
             steps = list(scenario.steps)
             while steps and isinstance(steps[0], Keypad):
                 await _keypad(http, call_id, keypad, steps.pop(0))
@@ -147,7 +150,7 @@ async def run_call(client: ClaudeClient, scenario: Scenario, raw: str | None, au
             session = AgentSession(llm=model, conn_options=SessionConnectOptions(llm_conn_options=LLM_CONN), userdata=deps)
             tool_calls: list[str] = []
             session.on("function_tools_executed", lambda ev: tool_calls.extend(c.name for c in ev.function_calls))
-            await session.start(agent=resolve(scenario.agent)(instructions=instructions))
+            await session.start(agent=resolve(scenario.agent)(**({} if instructions is None else {"instructions": instructions})))
             await _settle(session)
             transcript = [("agent", t) for t in _assistant_texts(session)]
             replies: list[str] = []

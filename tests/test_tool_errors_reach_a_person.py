@@ -5,7 +5,7 @@ from fake_llm import call
 from session_harness import Down, lost_card_harness
 
 from synapse.workers import lines
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 
 
 @pytest.mark.parametrize("tool,args", [("list_cards", {}), ("check_balance", {}), ("list_transactions", {}),

@@ -10,6 +10,8 @@ from fake_llm import FakeLLM, call
 from livekit.agents import llm as lk_llm
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS
 from livekit.plugins import anthropic as lk_anthropic
+from registry_fixture import FIXTURE_PROMPTS
+from synapse.prompts.render import render
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable
 from synapse.prompts import system_prompt
 from synapse.sim import runner
@@ -17,7 +19,7 @@ from synapse.sim.llm import BudgetedLLM
 from synapse.sim.scenario import Scenario
 from synapse.workers import lines
 from synapse.workers.lines import GREETING, readback
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 
 REPO = Path(__file__).resolve().parents[1]
 DEBIT = "CARD-1001-A"
@@ -43,16 +45,17 @@ def run(tmp_path, sc, responses=(), llm=None, client=None):
 
 def test_instructions_override():
     assert LostCard(instructions="X").instructions == "X"
-    assert LostCard().instructions == system_prompt("lost_card").text
+    assert LostCard().instructions == LostCard().pinned.text
 
 
 def test_compose_prompt_matches_the_registry_for_the_same_text():
-    raw = (REPO / "prompts" / "lost_card" / "v001.md").read_text()
-    assert runner.compose_prompt("lost_card", raw) == system_prompt("lost_card", "v001").text
+    raw = (FIXTURE_PROMPTS / "lost_card" / "v001.md").read_text()
+    composed = runner.compose_prompt("lost_card", raw, FIXTURE_PROMPTS)
+    assert composed.startswith("## How to speak") and composed.endswith(render(raw))
 
 
 def test_a_raw_version_text_is_what_the_agent_gets(tmp_path):
-    raw = (REPO / "prompts" / "lost_card" / "v001.md").read_text()
+    raw = (FIXTURE_PROMPTS / "lost_card" / "v001.md").read_text()
     client = ClaudeClient(100_000, sdk=FakeSDK([]))
     fake = FakeLLM(freezer())
     asyncio.run(runner.run_call(client, scenario(FREEZE[:2]), raw + "\nMARKER-LINE", tmp_path, llm_factory=lambda: fake))

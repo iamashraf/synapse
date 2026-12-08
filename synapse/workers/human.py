@@ -180,7 +180,7 @@ async def ask_for_person(deps, session, reason: str) -> None:
     def apply(answer):
         return speak_answer(deps, session, answer, only)
     gone = False
-    attach = getattr(session.current_agent, "escalation_attachment", None)  # the caller's question, when the agent holds one
+    attach = getattr(getattr(session.current_agent, "grounding", None), "escalation_attachment", None)  # the caller's question, when the agent holds one
     try:
         gone = apply(await deps.client.escalate("caller_request", reason, attach() if attach else None))
     except Exception as e:

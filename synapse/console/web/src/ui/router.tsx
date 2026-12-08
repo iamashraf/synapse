@@ -9,6 +9,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ComponentProps,
   type MouseEvent,
@@ -53,11 +54,38 @@ interface RouterApi {
 const RouterContext = createContext<RouterApi | null>(null);
 const ParamsContext = createContext<{ readonly pattern: string; readonly params: Record<string, string> } | null>(null);
 
+// shortcut: one warning at a time, make it a set if two forms can be open on one page
+let leaveWarning: string | null = null;
+const mayLeave = (from: string, to: string) => from === to || leaveWarning === null || window.confirm(leaveWarning);
+
+/** While `message` is set, leaving the page (link, back button, reload, close) asks first. */
+export function useLeaveWarning(message: string | null) {
+  useEffect(() => {
+    if (message === null) return;
+    leaveWarning = message;
+    const onUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      leaveWarning = null;
+      window.removeEventListener('beforeunload', onUnload);
+    };
+  }, [message]);
+}
+
 export function RouterProvider({ children }: { readonly children: ReactNode }) {
   const [path, setPath] = useState(() => window.location.pathname);
 
+  const shown = useRef(path);
+  useEffect(() => {
+    shown.current = path;
+  }, [path]);
+
   useEffect(() => {
     const onPop = () => {
+      // the URL has already moved, so staying means putting it back
+      if (!mayLeave(shown.current, window.location.pathname)) window.history.pushState(null, '', shown.current);
       setPath(window.location.pathname);
     };
     window.addEventListener('popstate', onPop);
@@ -67,6 +95,7 @@ export function RouterProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const navigate = useCallback((to: string, options?: { readonly replace?: boolean }) => {
+    if (!mayLeave(window.location.pathname, new URL(to, window.location.href).pathname)) return;
     if (options?.replace) window.history.replaceState(null, '', to);
     else window.history.pushState(null, '', to);
     setPath(window.location.pathname);

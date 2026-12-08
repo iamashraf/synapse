@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from livekit.agents import CloseReason
-from session_harness import fake_job_ctx, run_shutdown
+from session_harness import fake_job_ctx, run_shutdown, with_agent
 from synapse.callstate.app import create_app
 from synapse.callstate.store import END_REASONS, WORKER_END_REASONS
 from synapse.workers import agent, lines
@@ -188,7 +188,7 @@ def test_only_the_console_identity_reaches_the_route(cs):
 
 def _lost(monkeypatch, *, then):
     monkeypatch.setenv("ESCALATION_HUMANS", "1")
-    ctx = fake_job_ctx(monkeypatch)
+    ctx = fake_job_ctx(monkeypatch, **with_agent(monkeypatch))
     box, built = [], agent.build_session
     monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
 
@@ -227,7 +227,7 @@ NOBODY = {"eid": "e1", "mode": "active", "directives": [{"seq": 1, "key": "nobod
 
 def _error_close(monkeypatch, answer, *, then=lambda deps: None, escalate_with=None, **kw):
     monkeypatch.setenv("ESCALATION_HUMANS", "1")
-    ctx = fake_job_ctx(monkeypatch, **kw)
+    ctx = fake_job_ctx(monkeypatch, **{**with_agent(monkeypatch), **kw})
     box, built = [], agent.build_session
     monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
     asked = []
@@ -346,7 +346,7 @@ def test_a_chat_whose_session_failed_is_told_and_ended_when_nobody_can_come_afte
 
 def test_a_chat_the_assistant_ended_while_a_person_had_it_ends_with_its_reason_at_the_hand_back(monkeypatch):
     monkeypatch.setenv("ESCALATION_HUMANS", "1")
-    ctx = fake_job_ctx(monkeypatch, metadata=CHAT)
+    ctx = fake_job_ctx(monkeypatch, metadata=CHAT, **with_agent(monkeypatch))
     box, built = [], agent.build_session
     monkeypatch.setattr(agent, "build_session", lambda vad, deps: (box.append(deps), built(vad, deps))[1])
 
@@ -369,7 +369,7 @@ def test_a_chat_the_assistant_ended_while_a_person_had_it_ends_with_its_reason_a
 
 def test_a_chat_whose_session_failed_without_humans_is_told_and_ended(monkeypatch):
     monkeypatch.delenv("ESCALATION_HUMANS", raising=False)
-    ctx = fake_job_ctx(monkeypatch, metadata=CHAT)
+    ctx = fake_job_ctx(monkeypatch, metadata=CHAT, **with_agent(monkeypatch))
 
     async def go():
         await agent.entrypoint(ctx)

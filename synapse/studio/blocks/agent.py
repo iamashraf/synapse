@@ -5,7 +5,6 @@ from typing import Annotated, Mapping, Set
 
 from pydantic import Field, StringConstraints
 
-from synapse import specialists
 from synapse.flow.model import Name, Phrase
 from synapse.providers.roles import agent_model_roles
 from synapse.studio import catalogue
@@ -45,9 +44,12 @@ class Limits(Strict):
 
 
 class Scenario(Strict):
-    id: Name
+    id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
     turns: list[Text(200)] = Field(min_length=1, max_length=3)
     expect: Text(200)
+    # what a knowledge search returns while this scenario runs. Test data only, never composed into a prompt, so it is not
+    # text-screened: a phone number or a poisoned passage is what some scenarios test. One line each.
+    passages: list[Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,600}$")]] = Field(default=[], max_length=6)
 
 
 class AgentDef(Strict):
@@ -56,6 +58,8 @@ class AgentDef(Strict):
     purpose: Text(240)
     prompt: AgentPrompt
     grants: list[Name] = Field(max_length=8)
+    # connector tools by registry name; the worker offers one only when the flow step lists it too
+    connectors: list[Name] = Field(default=[], max_length=8)
     guardrail: Name | None = None
     policies: list[Name] = Field(default=[], max_length=4)
     knowledge_tags: list[Name] = Field(default=[], max_length=8)
@@ -118,7 +122,7 @@ def validate_agent(a: AgentDef, d: Directory) -> list[BlockIssue]:
 
 def _checks(a: AgentDef, d: Directory) -> list[tuple[str, str]]:
     f: list[tuple[str, str]] = []
-    if a.name in (specialists.FRONT_DOOR, *specialists.names(), *RESERVED, *catalogue.ALL_TOOL_NAMES, *d.tools, *d.guardrails, *d.policies):
+    if a.name in (*RESERVED, *catalogue.ALL_TOOL_NAMES, *d.tools, *d.guardrails, *d.policies):
         f.append(("name_reserved", "name"))
     f += [("tool_note_not_granted", f"prompt.tool_notes.{k}") for k in a.prompt.tool_notes if k not in a.grants]
     if a.guardrail is not None and a.guardrail not in d.guardrails:

@@ -376,14 +376,6 @@ def test_a_registry_file_from_before_frozen_changes_still_loads(reg):
     assert json.loads((reg / "registry.json").read_text())["agents"]["lost_card"]["versions"]["v002"]["frozen_change"] is None
 
 
-def test_lost_card_v002_keeps_every_other_frozen_block():
-    from synapse.prompts.render import frozen_sections
-    old, new = (frozen_sections(read_raw("lost_card", v)) for v in ("v001", "v002"))
-    assert len(old) == len(new) and [i for i, (a, b) in enumerate(zip(old, new)) if a != b] == [1]
-    assert "freeze_card" not in new[1] and "request_freeze" in new[1]
-
-
-
 def test_committed_registry_loads_unchanged_and_active_versions_are_gated_for_the_legacy_model():
     from synapse.prompts.registry import LEGACY_MODEL, gated_models
     raw = json.loads((Path(__file__).resolve().parents[1] / "prompts" / "registry.json").read_text())

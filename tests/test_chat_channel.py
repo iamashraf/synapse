@@ -486,7 +486,7 @@ def _ending_chat_job(monkeypatch, hold_post=False):
     (its real _take and _flushing). The long-poll parks until `ended` is set, then answers 409. hold_post: the record's
     post waits for `release`."""
     from synapse.workers import agent
-    from synapse.workers.knowledge import KnowledgeAgent, _no_tokens
+    from synapse.workers.knowledge import Grounding, _no_tokens
     from tests.session_harness import fake_job_ctx
     ctx = fake_job_ctx(monkeypatch)
     ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": "chat"})
@@ -504,10 +504,10 @@ def _ending_chat_job(monkeypatch, hold_post=False):
                 await ctx.release.wait()
             ctx.stored.append(rec["answer_id"])
             ctx.events.append("answer record")
-    ka = KnowledgeAgent.__new__(KnowledgeAgent)
+    ka = Grounding.__new__(Grounding)
     ka._open, ka._flushing, ka._tokens = {"answer_id": "a1", "call_id": "c1"}, set(), _no_tokens()
     ka._deps = SimpleNamespace(knowledge=Knowledge())
-    ctx.knowledge_agent = ka
+    ctx.knowledge_agent = SimpleNamespace(grounding=ka)
     shutdown = ctx.shutdown
     ctx.shutdown = lambda reason="": ctx.events.append(f"shutdown: {reason}") or shutdown(reason)
     return ctx
@@ -549,7 +549,7 @@ def test_room_gone_while_the_early_flush_posts_still_stores_the_record_once(monk
         ctx.session.current_agent = ctx.knowledge_agent
         ctx.ended.set()
         await asyncio.sleep(0.2)
-        assert ctx.knowledge_agent._open is None and ctx.stored == []
+        assert ctx.knowledge_agent.grounding._open is None and ctx.stored == []
         shutting = asyncio.create_task(run_shutdown(ctx))
         await asyncio.sleep(0.2)
         ctx.release.set()

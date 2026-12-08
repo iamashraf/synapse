@@ -12,8 +12,8 @@ from test_worker_flow import flow_now, settle_posts
 from synapse.flow import lines as flow_lines, store
 from synapse.workers.base import NO_SUCH_AGENT_HEAD
 from synapse.workers.escalation_lines import ESCALATION, UNAVAILABLE
-from synapse.workers.knowledge import GeneralHelp
 from synapse.workers.lines import CONTINUE, REGULATED_OFFER, transfer_line
+from seeded import CATALOGUE
 
 QM = "What are your mortgage rates?"
 MORTGAGE = ok(psg("mortgage-fixed-rate#2", text="A 2 year fix up to 75% LTV is 4.49%.", document="Fixed Rate Mortgage"))
@@ -35,8 +35,8 @@ def general_line(tmp_path):
         v002 = root / "general_line" / "v002.yaml"
         text = v002.read_text()
         v002.unlink()
-        store.add_candidate("general_line", text, fmt="yaml", actor="tester", channel="shell", root=root)
-        store.publish("general_line", "v002", actor="tester", channel="shell", approval=None, reason="test", root=root)
+        store.add_candidate("general_line", text, fmt="yaml", actor="tester", channel="shell", root=root, cat=CATALOGUE)
+        store.publish("general_line", "v002", actor="tester", channel="shell", approval=None, reason="test", root=root, cat=CATALOGUE)
     flow_lines.bind("main", "general_line", "v002", number=None, label="Main line", exposure="public", approval=None,
                     actor="tester", channel="shell", root=root)
     return root
@@ -56,7 +56,7 @@ def test_a_voice_mortgage_rate_question_on_the_general_line_reaches_general_help
     assert refused == "No such agent at this step. The teams you can transfer to here: general_help."
     said = h.assistant_texts()
     assert not any(t in said for t in (ESCALATION["nobody"], ESCALATION["queued"], UNAVAILABLE, REGULATED_OFFER))
-    assert type(h.session.current_agent) is GeneralHelp and flow_now(h)["step"] == "help"
+    assert h.session.current_agent.label == "general_help" and flow_now(h)["step"] == "help"
     assert transfer_line("general_help") in said
     assert [q for q, _ in fk.calls] == [QM]
     assert said[-1].startswith("A 2 year fix up to 75% LTV is 4.49%.")
@@ -74,7 +74,7 @@ def test_a_regulated_question_sent_on_by_the_refusal_still_gets_the_human_offer(
     h.deps.knowledge = FakeKnowledge({asked: MORTGAGE}).client(h.call_id, "front_door")
     h.run(asked)
     settle_posts(h)
-    assert type(h.session.current_agent) is GeneralHelp
+    assert h.session.current_agent.label == "general_help"
     assert REGULATED_OFFER in " ".join(h.assistant_texts())
 
 

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from fake_openai_server import FakeOpenAI, Status
+from second_agent import second_agent  # noqa: F401
 from synapse.providers.config import ConfigError, ProvidersConfig, load_config
 from synapse.providers.registry import Providers, RoleUnavailable
 from synapse.workers import providers_wiring as pw

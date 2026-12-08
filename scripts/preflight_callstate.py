@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script
 from synapse.callstate.app import create_app  # noqa: E402
 from synapse.serving import serve  # noqa: E402
+from synapse.studio.load_agent import seed_snapshot  # noqa: E402
 
 
 class FakeDispatcher:
@@ -27,5 +28,6 @@ class FakeDispatcher:
 if __name__ == "__main__":
     flows = os.environ.get("FLOWS_ROOT")
     app = create_app(dispatcher=FakeDispatcher(os.environ["HANDOFF_FILE"]), state_db=os.environ["STATE_DB"],
-                     audit_path=os.environ["AUDIT_LOG"], flows_root=Path(flows) if flows else None)
+                     audit_path=os.environ["AUDIT_LOG"], flows_root=Path(flows) if flows else None,
+                     studio_snapshot=None if os.environ.get("STUDIO_PUBLISHED") else seed_snapshot())
     serve(app, host="127.0.0.1", port=int(os.environ["CALLSTATE_PORT"]))

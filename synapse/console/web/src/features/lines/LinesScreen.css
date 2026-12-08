@@ -2,3 +2,6 @@
 /* "lost_card_line v6": the cell's wrap-anywhere would break the flow id mid-word; normal wrapping breaks only at the space. */
 .lines-runs { overflow-wrap: normal; }
 .lines-studio-intro { margin: 0; padding: var(--s-2) var(--s-4); }
+.lines-takes { align-self: flex-start; }
+/* the long reason shares the button row instead of wrapping under it */
+.modal:has(.lines-takes) > footer .btn-reason { order: -1; flex: 1; }

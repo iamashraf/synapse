@@ -82,7 +82,7 @@ export function StudioBindDialog({ open, objects, onClose }: Props) {
       </Field>
       <div className="col g1">
         <span className="sm" id={exposureLabel}>{m.takes}</span>
-        <RadioGroup labelledBy={exposureLabel} value={exposure} options={[{ value: 'test_only', label: messages.takes.test }, { value: 'public', label: messages.takes.callers }]} onChange={setExposure} />
+        <RadioGroup className="lines-takes" labelledBy={exposureLabel} value={exposure} options={[{ value: 'test_only', label: messages.takes.test }, { value: 'public', label: messages.takes.callers }]} onChange={setExposure} />
       </div>
     </ConfirmDialog>
   );

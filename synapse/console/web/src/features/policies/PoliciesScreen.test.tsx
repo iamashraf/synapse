@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { setFixtureUser } from '@/api/fixtures/control';
 import { renderApp } from '@/test/helpers';
 import { toBody } from './problem';
+import { pickOption } from '@/test/pick';
 
 const panel = async (name: string) => within(await screen.findByRole('region', { name }));
 const d = { topK: '3', temperature: '', topP: '', method: 'fused' as const, minScore: '', answerCache: true, cacheSimilarity: '0.95' };
@@ -38,6 +39,17 @@ describe('policies page', () => {
     await userEvent.click(p.getByRole('button', { name: 'Save settings for General help' }));
     expect(await screen.findByText('General help settings saved.')).toBeTruthy();
     await waitFor(async () => { expect((await panel('General help')).getByRole<HTMLInputElement>('textbox', { name: /Passages per answer/ }).value).toBe('5'); });
+  });
+
+  it('picks the ranking from the house listbox and keeps it after saving', async () => {
+    setFixtureUser('admin');
+    renderApp('/policies');
+    const p = await panel('General help');
+    await pickOption(userEvent.setup(), p.getByRole('combobox', { name: 'Ranking' }), 'keyword');
+    expect(p.getByRole('checkbox', { name: 'Reuse answers to public questions' })).toBeTruthy();
+    await userEvent.click(p.getByRole('button', { name: 'Save settings for General help' }));
+    expect(await screen.findByText('General help settings saved.')).toBeTruthy();
+    await waitFor(async () => { expect((await panel('General help')).getByRole('combobox', { name: 'Ranking' }).textContent).toContain('Keyword only'); });
   });
 
   it('does not offer temperature or top-p when the model refuses them', async () => {

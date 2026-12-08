@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isApiError, request } from '@/api';
 import { useCan, useMe } from '@/auth';
-import { Button, useToast } from '@/ui';
+import { Button, Menu, useToast, type MenuItem } from '@/ui';
 import { AddDialog, ConfirmUserDialog, InviteDialog, RolesDialog, TeamDialog, TeamsDialog, rolesBelow, type InviteView } from './dialogs';
 import { messages, problemFor } from './messages';
 import { ROLE_ORDER, usersEndpoints, usersKey, type Invited, type UserItem } from './queries';
@@ -15,7 +15,7 @@ const CREATES: Readonly<Record<string, readonly string[]>> = { superuser: ['admi
 
 export const topRole = (roles: readonly string[]): string => ROLE_ORDER[Math.max(...roles.map((r) => ROLE_ORDER.indexOf(r as (typeof ROLE_ORDER)[number])))] ?? 'agent';
 
-/** One place for every user action: its dialogs, the one-time invite, and per-row buttons from the server's `can` list. */
+/** One place for every user action: its dialogs, the one-time invite, and a per-row menu from the server's `can` list. */
 export function useUserActions() {
   const me = useMe();
   const can = useCan();
@@ -53,14 +53,20 @@ export function useUserActions() {
 
   const a = messages.action;
   const rowActions = (user: UserItem): ReactNode => {
-    const buttons: ReactNode[] = [];
+    const items: MenuItem[] = [];
     const allowed = (action: UserItem['can'][number]) => user.can.includes(action);
     const live = user.status !== 'disabled';
-    if (live && allowed('disable') && can('users.disable')) buttons.push(<Button key="disable" size="sm" variant="danger" aria-label={a.disableLabel(user.name)} onClick={() => { open('disable', user); }}>{a.disable}</Button>);
-    if (!live && allowed('enable') && can('users.disable')) buttons.push(<Button key="enable" size="sm" aria-label={a.enableLabel(user.name)} onClick={() => { quick.mutate({ user, kind: 'enable' }); }}>{a.enable}</Button>);
-    if (live && user.can.length > 0 && can('users.create') && rolesBelow(user.role).length > 0) buttons.push(<Button key="roles" size="sm" aria-label={a.rolesLabel(user.name)} onClick={() => { open('roles', user); }}>{a.roles}</Button>);
-    if (user.can.length > 0 && can('teams.assign')) buttons.push(<Button key="team" size="sm" aria-label={a.teamLabel(user.name)} onClick={() => { open('team', user); }}>{a.team}</Button>);
-    return buttons.length === 0 ? null : <span className="users-actions">{buttons}</span>;
+    if (live && allowed('disable') && can('users.disable')) items.push({ label: a.disable, danger: true, onSelect: () => { open('disable', user); } });
+    if (!live && allowed('enable') && can('users.disable')) items.push({ label: a.enable, onSelect: () => { quick.mutate({ user, kind: 'enable' }); } });
+    if (live && user.can.length > 0 && can('users.create') && rolesBelow(user.role).length > 0) items.push({ label: a.roles, onSelect: () => { open('roles', user); } });
+    if (user.can.length > 0 && can('teams.assign')) items.push({ label: a.team, onSelect: () => { open('team', user); } });
+    if (items.length === 0) return null;
+    // The menu is portaled but its events still bubble through React to the table row, which would open the person.
+    return (
+      <span onClick={(e) => { e.stopPropagation(); }} onKeyDown={(e) => { e.stopPropagation(); }}>
+        <Menu text={a.manage} label={a.manageLabel(user.name)} items={items} />
+      </span>
+    );
   };
 
   const element = (

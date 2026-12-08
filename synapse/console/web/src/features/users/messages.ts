@@ -38,10 +38,8 @@ export const messages = {
     enable: 'Enable',
     roles: 'Change roles...',
     team: 'Assign team...',
-    disableLabel: (name: string) => `Disable ${name}`,
-    enableLabel: (name: string) => `Enable ${name}`,
-    rolesLabel: (name: string) => `Change roles of ${name}`,
-    teamLabel: (name: string) => `Assign a team to ${name}`,
+    manage: 'Manage',
+    manageLabel: (name: string) => `Manage ${name}`,
   },
   add_: {
     title: (role: string) => `Add a ${lower(role)}`,

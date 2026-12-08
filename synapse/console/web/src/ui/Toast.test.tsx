@@ -25,6 +25,14 @@ describe('Toast', () => {
     expect(screen.getByRole('region', { name: 'Notifications' }).textContent).toContain('Published.');
   });
 
+  it('an error stays until its Dismiss button closes it', async () => {
+    render(<ToastProvider><Pusher tone="danger" /></ToastProvider>);
+    await userEvent.click(screen.getByRole('button', { name: 'go' }));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('is a status, and an error is an alert', () => {
     render(
       <>

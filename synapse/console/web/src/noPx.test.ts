@@ -20,7 +20,7 @@ const KNOWN: Readonly<Record<string, number>> = {
   '/src/features/alerts/AlertsScreen.css': 1,
   '/src/features/answers/answers.css': 2,
   '/src/features/approvals/approvals.css': 4,
-  '/src/features/builder/workspace/workspace.css': 5,
+  '/src/features/builder/workspace/workspace.css': 3,
   '/src/features/desk/desk.css': 3,
   '/src/features/documents/documents.css': 1,
   '/src/features/flows/FlowEditorScreen.css': 3,
@@ -38,7 +38,7 @@ const KNOWN: Readonly<Record<string, number>> = {
 };
 
 const KEEP = /^\s*(?:--shadow[\w-]*|box-shadow|text-shadow|border(?!-radius)[\w-]*|outline[\w-]*|--bw[\w-]*|--spine|--ring[\w-]*|--attach-label-w)\s*:/;
-const PX = /(?<![\w.-])(\d*\.?\d+)px\b/g;
+const PX = /(?<![\w.-])-?(\d*\.?\d+)px\b/g;
 
 /** The px lengths in a source, comments and allowed declarations removed. */
 function staticPx(source: string): string[] {
@@ -56,7 +56,7 @@ describe('no static px', () => {
   });
 
   it('catches px sizes and lets hairlines and shadows through', () => {
-    for (const bad of ['width: 24px', 'padding:2px 8px', '@media (max-width: 767.98px) {', 'const q = "(min-width: 900px)"']) expect(staticPx(bad), bad).not.toEqual([]);
+    for (const bad of ['width: 24px', 'padding:2px 8px', '@media (max-width: 767.98px) {', 'top:-80px', 'const q = "(min-width: 900px)"']) expect(staticPx(bad), bad).not.toEqual([]);
     for (const fine of ['border: 1px solid var(--line)', 'border-left:3px solid red', 'outline: 2px solid', 'box-shadow: 0 8px 24px x', '--shadow-pop: 0 8px 24px x', '--bw-2: 2px', 'width: 1px', 'width: 1.5rem', '/* 44 px */']) {
       expect(staticPx(fine), fine).toEqual([]);
     }

@@ -24,6 +24,8 @@
   overflow-wrap: break-word; /* not anywhere: a column is never narrower than its longest word, the wrapper scrolls instead */
 }
 .tbl td .untrusted { overflow-wrap: break-word; }
+/* A cell sizes to its content's narrowest form: a row action keeps one line, the wrapper scrolls instead. */
+.tbl .btn { white-space: nowrap; }
 /* Doubled class: screen rules such as `.queue .untrusted { white-space: normal }` must not undo it. */
 .tbl .nowrap.nowrap, .tbl .nowrap.nowrap .untrusted { white-space: nowrap; }
 /* Opt-in for tables that keep their cells on one line: prose (a title, a list of words) wraps between words and breaks inside

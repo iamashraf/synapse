@@ -1,4 +1,4 @@
-.seg { display: inline-flex; border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); overflow: hidden; }
+.seg { display: inline-flex; max-width: 100%; border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); overflow-x: auto; scrollbar-width: thin; } /* more options than room: the row scrolls, never past the page */
 .seg button {
   min-height: calc(var(--ctl-h) - var(--bw-2));
   min-width: var(--target-min);

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
+import { IconButton } from './IconButton';
 import type { IconName } from './icons';
 import './Toast.css';
 
@@ -25,14 +26,15 @@ interface ToastItem extends ToastInput {
 
 const AUTO_DISMISS_MS = 6000;
 
-/** One toast. Errors are an alert and stay until dismissed; the rest are a polite status. */
-export function Toast({ tone, title, body }: ToastInput) {
+/** One toast. Errors are an alert and stay until dismissed; the rest are a polite status. Dismiss closes it by pointer; Escape by keyboard. */
+export function Toast({ tone, title, body, onDismiss }: ToastInput & { readonly onDismiss?: () => void }) {
   return (
     <div className="toast" role={tone === 'danger' ? 'alert' : 'status'}>
       <Icon name={toastIcon[tone]} />
-      <span>
+      <span className="grow">
         <b>{title}</b> {body}
       </span>
+      {onDismiss && <IconButton icon="x" label="Dismiss" onClick={onDismiss} />}
     </div>
   );
 }
@@ -88,7 +90,7 @@ export function ToastProvider({ children }: { readonly children: ReactNode }) {
       {children}
       <div className="toasts" role="region" aria-label="Notifications">
         {items.map(({ id, ...toast }) => (
-          <Toast key={id} {...toast} />
+          <Toast key={id} {...toast} onDismiss={() => { dismiss(id); }} />
         ))}
       </div>
     </ToastContext>

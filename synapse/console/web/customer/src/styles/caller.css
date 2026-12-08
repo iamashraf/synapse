@@ -4,6 +4,8 @@ html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg-app);color:var(--text);font:400 var(--fs-lg)/var(--lh-lg) var(--font-sans);font-variant-numeric:tabular-nums}
 h1,h2,h3,p,ol,ul,fieldset{margin:0;padding:0}
 a{color:var(--accent)}
+/* touch: a text link's hit area grows to 44 px; padding and an equal negative margin cancel, so no text moves */
+@media (max-width:48rem){a:not(.skip,.btn){padding:max(0rem,(var(--ctl-h) - 1lh) / 2) var(--s-2);margin:min(0rem,(1lh - var(--ctl-h)) / 2) calc(-1 * var(--s-2))}}
 ol,ul{list-style:none}
 button,input,textarea,select{font:inherit;color:inherit}
 .mono{font-family:var(--font-mono);font-size:.93em}
@@ -13,7 +15,7 @@ button,input,textarea,select{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 /* Programmatic focus targets (tabIndex -1, like the call body) take focus for screen readers only: no ring on load. */
 [tabindex="-1"]:focus-visible{outline:none}
-.skip{position:absolute;left:var(--s-4);top:-80px;background:var(--bg-surface);padding:var(--s-2) var(--s-3);border:1px solid var(--line-strong);border-radius:var(--r-1);z-index:9}
+.skip{position:absolute;left:var(--s-4);top:-5rem;background:var(--bg-surface);padding:var(--s-2) var(--s-3);border:1px solid var(--line-strong);border-radius:var(--r-1);z-index:9}
 .skip:focus{top:var(--s-2)}
 /* header */
 .hd{background:var(--bg-surface);border-bottom:1px solid var(--line)}
@@ -54,8 +56,8 @@ button,input,textarea,select{font:inherit;color:inherit}
 .btn.sm{min-height:2rem;padding:0 var(--s-3);font-size:var(--fs-sm)}
 .row{display:flex;gap:var(--s-2);flex-wrap:wrap;align-items:center}
 /* tabs (mobile only) */
-.tabs{display:flex;margin-top:var(--s-4);border-bottom:1px solid var(--line)}
-.tabs button{flex:1;min-height:2.75rem;background:none;border:0;border-bottom:2px solid transparent;font-weight:500;color:var(--text-2);cursor:pointer;display:flex;gap:var(--s-2);align-items:center;justify-content:center}
+.tabs{display:flex;flex-wrap:wrap;margin-top:var(--s-4);border-bottom:1px solid var(--line)}
+.tabs button{flex:1 1 0;white-space:nowrap;min-height:2.75rem;background:none;border:0;border-bottom:2px solid transparent;font-weight:500;color:var(--text-2);cursor:pointer;display:flex;gap:var(--s-2);align-items:center;justify-content:center}
 .tabs button[aria-selected=true]{color:var(--accent);border-bottom-color:var(--accent)}
 /* panels */
 .panels{margin-top:var(--s-4);display:grid;gap:var(--s-4);grid-template-columns:minmax(0,1fr)}
@@ -170,6 +172,8 @@ dialog .df{padding:var(--s-3) var(--s-4) var(--s-4);display:flex;gap:var(--s-2);
   .wrap{display:flex;flex-direction:column}
   .strip{order:9}
 }
+/* touch: small buttons and suggestion chips take the 44 px target too */
+@media (max-width:48rem){.btn.sm,.chips .btn{min-height:var(--ctl-h)}}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition-duration:1ms!important}
   .typing i{opacity:.6}
@@ -200,7 +204,7 @@ fieldset.lines{border:0;padding:0}
 .dial{display:flex;flex-direction:column;gap:var(--s-1);margin-top:var(--s-3)}
 .dial label{font-weight:600}
 .dial input{min-width:0;width:100%}
-.dial small{color:var(--text-2);font-size:var(--fs-sm)}
+.dial small{color:var(--text-2);font-size:var(--fs-sm);line-height:var(--lh-sm)}
 .dial input[aria-invalid=true]{border-color:var(--danger)}
 /* live transcript: a line still being spoken has a word tag, a dashed bubble edge and a caret, never colour alone */
 .lt{position:relative;display:flex;flex-direction:column}

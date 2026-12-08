@@ -43,10 +43,10 @@
 .builder-ws .flows-strip { flex-wrap: wrap; box-shadow: var(--shadow-pop); }
 .builder-ws .flows-strip .grow { flex-basis: 100%; }
 
-@media (max-width: 1439.98px) {
+@media (max-width: 89.99rem) {
   .builder-ws-main { min-width: 0; }
 }
-@media (max-width: 1023.98px) {
+@media (max-width: 63.99rem) {
   .builder-ws { flex-direction: column; height: auto; overflow: visible; }
   .builder-ws .flows-stage-canvas { height: max(24rem, 60vh); }
   .builder-ws-side { width: auto; max-width: 720px; border-left: 0; }

@@ -7,7 +7,7 @@ export const messages = {
   idHint: 'Like C1234',
   checkTitle: 'Check a customer',
   check: 'Check',
-  checkReason: 'Enter an ID like C1234 to check.',
+  checkReason: 'Enter a customer ID to check.',
   checking: 'Checking the locks',
   resultTitle: 'Locks for',
   sameShape: 'An ID we do not know looks the same as an ID that is not locked.',

@@ -25,7 +25,23 @@ const humanise = (key: string) => {
   const words = (key.split('.').pop() ?? key).replace(/_/g, ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
-const labelOf = (path: string) => m.fields[keyOf(path)] ?? humanise(keyOf(path));
+const CONNECTIONS = new Set(['http', 'sql', 'system', 'mcp']);
+/** `http.params.name` is also looked up as `params.name`: the four connection kinds share their field words. */
+const inConnection = (key: string) => (CONNECTIONS.has(key.split('.')[0] ?? '') ? key.split('.').slice(1).join('.') : undefined);
+const labelOf = (path: string) => {
+  const key = keyOf(path);
+  const inner = inConnection(key);
+  return m.fields[key] ?? (inner === undefined ? undefined : m.connection[inner]) ?? humanise(key);
+};
+/** A fixed value in words: `state_changing` reads "Actions that change data"; codes like GET stay as they are. */
+const valueLabel = (key: string, value: string) => {
+  const words = m.values[key] ?? m.values[inConnection(key) ?? ''] ?? m.values[key.split('.').pop() ?? ''];
+  return words?.[value] ?? (/^[a-z][a-z0-9_]*$/.test(value) ? humanise(value) : value);
+};
+const hintOf = (key: string): string | undefined => {
+  const inner = inConnection(key);
+  return m.hints[key] ?? (inner === undefined ? undefined : m.connectionHints[inner]);
+};
 /** The server's problems for one field; a list also takes the problems of its entries. */
 const serverProblem = (ctx: Ctx, path: string, deep = false) => {
   const hit = ctx.issues.filter((i) => {
@@ -69,8 +85,32 @@ export function SchemaForm({ spec, value, issues, onChange }: {
     onChange({ ...body, ...(section === undefined ? {} : { [to]: blank(resolve(section, spec.schema).schema, spec.schema), impl: name }) });
   };
   const ctx = { spec: { ...spec, choices }, issues, root: value };
-  return <div className="wf-form"><Properties ctx={ctx} node={shown} path="" value={value} onChange={change} /></div>;
+  const formId = useId();
+  const sectionId = (title: string) => `${formId}-${title.toLowerCase().replace(/\W+/g, '-')}`;
+  const keys = Object.keys(shown.properties);
+  const placed = new Set(m.sections.flatMap(([, ks]) => ks));
+  const groups = [...m.sections, [m.more, keys.filter((k) => !placed.has(k))] as const]
+    .map(([title, ks]) => [title, keys.filter((k) => ks.includes(k))] as const)
+    .filter(([, ks]) => ks.length > 0);
+  return (
+    <div className="wf-form">
+      {groups.length > 2 && (
+        <nav className="wf-index" aria-label={m.jumpTo}>
+          {groups.map(([title]) => (
+            <Button key={title} variant="quiet" size="sm" onClick={() => { document.getElementById(sectionId(title))?.scrollIntoView({ block: 'start' }); }}>{title}</Button>
+          ))}
+        </nav>
+      )}
+      {groups.map(([title, ks]) => (
+        <section key={title} className="wf-section" id={sectionId(title)}>
+          <h4>{title}</h4>
+          <Properties ctx={ctx} node={{ ...shown, properties: Object.fromEntries(ks.map((k) => [k, shown.properties[k] ?? {}])) }} path="" value={value} onChange={change} />
+        </section>
+      ))}
+    </div>
+  );
 }
+
 
 function Properties({ ctx, node, path, value, onChange }: {
   readonly ctx: Ctx; readonly node: Schema; readonly path: string; readonly value: Obj; readonly onChange: (value: Record<string, unknown>) => void;
@@ -107,7 +147,7 @@ function Node(props: NodeProps) {
   if (schema.properties !== undefined) {
     const on = typeof value === 'object' && value !== null;
     return (
-      <Group legend={label} hint={m.hints[key]} problem={serverProblem(ctx, path)}>
+      <Group legend={label} hint={hintOf(key)} problem={serverProblem(ctx, path)}>
         {optional && (
           <label className="wf-tick">
             <input type="checkbox" checked={on} onChange={(e) => { onChange(e.target.checked ? blank(schema, ctx.spec.schema) : null); }} />
@@ -126,7 +166,7 @@ function Node(props: NodeProps) {
     const map = (value ?? {}) as Obj;
     const item = typeof schema.additionalProperties === 'object' ? schema.additionalProperties : {};
     return (
-      <Group legend={label} hint={m.hints[key]} problem={serverProblem(ctx, path)}>
+      <Group legend={label} hint={hintOf(key)} problem={serverProblem(ctx, path)}>
                 {keys.map((k) => (
           <Field key={k} label={m.noteFor(k)} {...problemProp(serverProblem(ctx, `${path}.${k}`))}>
             {(c) => <Input {...c} value={typeof map[k] === 'string' ? map[k] : ''} maxLength={item.maxLength} onChange={(e) => { onChange({ ...map, [k]: e.target.value }); }} />}
@@ -144,14 +184,16 @@ function Node(props: NodeProps) {
     );
   }
   const fixed = schema.const !== undefined ? [schema.const] : schema.enum;
-  const options = choices ?? fixed?.map((v): Choice => ({ value: v, ...(v === 'unverified' || isVerifiedTier(v) ? { label: tierLabel(v) } : {}) }));
+  const options = choices ?? fixed?.map((v): Choice => ({ value: v, label: v === 'unverified' || isVerifiedTier(v) ? tierLabel(v) : valueLabel(key, v) }));
   if (options !== undefined) {
     const NONE = '';
+    // a tool with no backend is built in, so that is what the kind shows
+    const unset = key === 'backend' ? 'builtin' : NONE;
     return (
-      <Field label={label} {...hintProp(m.hints[key])} {...problemProp(serverProblem(ctx, path))}>
+      <Field label={label} {...hintProp(hintOf(key))} {...problemProp(serverProblem(ctx, path))}>
         {(c) => (
-          <Select {...c} value={typeof value === 'string' ? value : NONE}
-            options={[...(required && typeof value === 'string' ? [] : [{ value: NONE, label: required ? m.choose : m.none }]), ...options.map((o) => ({ value: o.value, label: o.label ?? o.value }))]}
+          <Select {...c} value={typeof value === 'string' ? value : unset}
+            options={[...((required && typeof value === 'string') || unset !== NONE ? [] : [{ value: NONE, label: required ? m.choose : m.none }]), ...options.map((o) => ({ value: o.value, label: o.label ?? o.value }))]}
             onValueChange={(v) => { onChange(v === NONE ? (optional ? null : undefined) : v); }} />
         )}
       </Field>
@@ -170,7 +212,7 @@ function ScalarNode({ ctx, node: schema, path, value, required, onChange }: Node
   const number = schema.type === 'number' || schema.type === 'integer';
   const shown = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   const error = serverProblem(ctx, path) ?? (left ? check(schema, value, required) : undefined);
-  const hint = m.hints[key] ?? (number ? m.between(schema.minimum, schema.maximum) : schema.maxLength !== undefined && schema.maxLength > 100 ? m.upTo(schema.maxLength) : undefined);
+  const hint = hintOf(key) ?? (number ? m.between(schema.minimum, schema.maximum) : schema.maxLength !== undefined && schema.maxLength > 100 ? m.upTo(schema.maxLength) : undefined);
   const set = (text: string) => {
     if (number) onChange(text === '' ? undefined : Number(text));
     // one line: the studio refuses control characters
@@ -193,14 +235,14 @@ function ListNode({ ctx, node: schema, path, value, onChange }: NodeProps) {
   const key = keyOf(path);
   const label = labelOf(path);
   const item = resolve(schema.items ?? {}, ctx.spec.schema).schema;
-  const choices = ctx.spec.choices[key] ?? item.enum?.map((v): Choice => ({ value: v }));
+  const choices = ctx.spec.choices[key] ?? item.enum?.map((v): Choice => ({ value: v, label: valueLabel(key, v) }));
   const count = m.between(schema.minItems, schema.maxItems);
 
   if (choices !== undefined) {
     // a value that is no longer offered stays visible, so it can be removed
     const gone = (list as string[]).filter((v) => !choices.some((c) => c.value === v)).map((v): Choice => ({ value: v }));
     return (
-      <Group legend={label} hint={m.hints[key] ?? count} problem={serverProblem(ctx, path, true)}>
+      <Group legend={label} hint={hintOf(key) ?? count} problem={serverProblem(ctx, path, true)}>
         {choices.length + gone.length === 0 && <p className="hint">{m.noChoices}</p>}
         <div className="wf-picks">
           {[...choices, ...gone].map((c) => (
@@ -227,7 +269,7 @@ function ListNode({ ctx, node: schema, path, value, onChange }: NodeProps) {
     );
   }
   return (
-    <Group legend={label} hint={m.hints[key] ?? count} problem={serverProblem(ctx, path)}>
+    <Group legend={label} hint={hintOf(key) ?? count} problem={serverProblem(ctx, path)}>
       {list.map((entry, i) => (
         <Group key={i} legend={m.entry(label, i + 1)} problem={serverProblem(ctx, `${path}.${String(i)}`)}>
           <Properties ctx={ctx} node={item} path={`${path}.${String(i)}`} value={entry as Obj}

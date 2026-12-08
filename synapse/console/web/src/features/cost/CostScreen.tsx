@@ -31,7 +31,7 @@ export default function CostScreen() {
           ) : (
             <>
               <CostTable label="Cost by role" roles={q.data.roles} showCalls showHitRate />
-              <p className="sm" data-testid="cost-total">Total: {usd(q.data.totalUsd)}{q.data.unpriced && ' (a model has no price, so no total)'}</p>
+              <p className="sm cost-total" data-testid="cost-total">Total: {usd(q.data.totalUsd)}{q.data.unpriced && ' (a model has no price, so no total)'}</p>
             </>
           )
         ) : q.isError ? (

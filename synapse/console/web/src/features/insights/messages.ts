@@ -5,7 +5,7 @@ const word = (map: Readonly<Record<string, string>>, key: string) => map[key] ??
 
 /** Every visible string of the insights panels. Closed lists from the server show as words; an unknown one shows as sent. */
 export const messages = {
-  tab: 'How it is doing',
+  tab: 'Results',
   /** The knowledge service's closed topic list (synapse/console/documents_api.py TAGS), as words. */
   topic: (tag: string) => word({ accounts: 'Accounts', cards: 'Cards', fees: 'Fees', international: 'International', lending: 'Lending', mortgages: 'Mortgages', offers: 'Offers', payments: 'Payments', savings: 'Savings', service: 'Service' }, tag),
   loading: 'Loading how this agent is doing',

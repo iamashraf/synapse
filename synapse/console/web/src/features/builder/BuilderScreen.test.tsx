@@ -77,8 +77,8 @@ describe('builder chat', () => {
 
   it('says in the page that chat activates nothing, before any chat is open', async () => {
     renderApp('/builder');
-    expect(await screen.findByText(/Nothing is activated by chat/)).toBeTruthy();
-    expect(screen.getByText(/Tools and Flows approval steps/)).toBeTruthy();
+    expect(await screen.findByText(/Nothing goes live from chat/)).toBeTruthy();
+    expect(screen.getByText(/still goes through its approval steps/)).toBeTruthy();
   });
 
   it('saves a draft on Accept and says it is not published', async () => {

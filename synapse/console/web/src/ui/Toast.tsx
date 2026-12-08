@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
+import { IconButton } from './IconButton';
 import type { IconName } from './icons';
 import './Toast.css';
 
@@ -25,14 +27,15 @@ interface ToastItem extends ToastInput {
 
 const AUTO_DISMISS_MS = 6000;
 
-/** One toast. Errors are an alert and stay until dismissed; the rest are a polite status. */
-export function Toast({ tone, title, body }: ToastInput) {
+/** One toast. Errors are an alert and stay until dismissed; the rest are a polite status. Dismiss closes it by pointer; Escape by keyboard. */
+export function Toast({ tone, title, body, onDismiss }: ToastInput & { readonly onDismiss?: () => void }) {
   return (
     <div className="toast" role={tone === 'danger' ? 'alert' : 'status'}>
       <Icon name={toastIcon[tone]} />
-      <span>
+      <span className="grow">
         <b>{title}</b> {body}
       </span>
+      {onDismiss && <IconButton icon="x" label="Dismiss" onClick={onDismiss} />}
     </div>
   );
 }
@@ -68,29 +71,33 @@ export function ToastProvider({ children }: { readonly children: ReactNode }) {
     [dismiss],
   );
 
-  // Escape dismisses the newest toast.
+  // A modal dialog makes the rest of the page inert, top layer included: toasts move into the open dialog.
+  const [host, setHost] = useState<Element | null>(null);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      // A dialog that handled Escape has prevented it: do not also clear a toast.
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      setItems((current) => current.slice(0, -1));
-    };
+    // Escape dismisses the toast. A dialog that handled Escape has prevented it: do not also clear a toast.
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) setItems([]); };
+    const pick = () => { setHost(document.querySelector('dialog[open]')); };
+    const watch = new MutationObserver(pick);
+    // childList too: a dialog that unmounts while open must hand its toasts back to the page.
+    watch.observe(document.body, { subtree: true, childList: true, attributeFilter: ['open'] });
+    pick();
     document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-    };
+    return () => { watch.disconnect(); document.removeEventListener('keydown', onKey); };
   }, []);
 
   const api = useMemo(() => ({ push }), [push]);
+  const region = (
+    <div className="toasts" role="region" aria-label="Notifications">
+      {items.map(({ id, ...toast }) => (
+        <Toast key={id} {...toast} onDismiss={() => { dismiss(id); }} />
+      ))}
+    </div>
+  );
 
   return (
     <ToastContext value={api}>
       {children}
-      <div className="toasts" role="region" aria-label="Notifications">
-        {items.map(({ id, ...toast }) => (
-          <Toast key={id} {...toast} />
-        ))}
-      </div>
+      {host ? createPortal(region, host) : region}
     </ToastContext>
   );
 }

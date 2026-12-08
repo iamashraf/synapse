@@ -4,8 +4,8 @@ export const presenceOrder: readonly Presence[] = ['on_call', 'wrap_up', 'ready'
 
 export const presenceLabel: Readonly<Record<Presence, string>> = {
   ready: 'Ready',
-  on_call: 'On call',
-  wrap_up: 'Wrap-up',
+  on_call: 'On a call',
+  wrap_up: 'Wrapping up',
   not_ready: 'Not ready',
   offline: 'Offline',
 };
@@ -17,14 +17,15 @@ export const messages = {
   updated: (time: string) => `Updated ${time} · Refreshes every 10 seconds`,
   lastFresh: (time: string) => `Last fresh ${time}`,
   stale: 'Stale',
-  summaryLabel: 'Agents by state',
+  summaryLabel: 'Agents by status',
   summarySentence: (parts: readonly string[]) => parts.join(', '),
   agents: {
     title: 'Agents',
     hint: 'Arrow keys move between rows, Enter opens the call',
     table: 'Agents',
-    columns: { name: 'Agent', state: 'State', since: 'Time in state', call: 'Call' },
+    columns: { name: 'Agent', state: 'Status', since: 'Time in status', call: 'Call' },
     openCall: 'Open call',
+    none: 'None',
     openCallFor: (name: string) => `Open call for ${name}`,
     empty: { title: 'No agents are signed in.', body: 'Calls go to the AI until someone sets Ready.' },
   },

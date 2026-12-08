@@ -48,12 +48,11 @@ describe('web/gateway seams', () => {
     expect([...icons].filter((icon) => navIcon(icon) === undefined)).toEqual([]);
   });
 
-  it('Tools and Settings, side by side in the admin nav, do not share a glyph', () => {
-    const admin = (navByRoles as Record<string, { nav: { id: string; icon: string }[] }>)['admin']?.nav ?? [];
-    const glyph = (id: string) => navIcon(admin.find((n) => n.id === id)?.icon ?? '');
-    expect(glyph('tools')).toBeDefined();
-    expect(glyph('settings')).toBeDefined();
-    expect(glyph('tools')).not.toBe(glyph('settings'));
+  it('no two nav entries share a glyph, so the icon rail tells them apart', () => {
+    const roles = Object.values(navByRoles as Record<string, { nav: { id: string; icon: string }[] }>);
+    const byId = new Map(roles.flatMap((r) => r.nav.map((n) => [n.id, navIcon(n.icon)] as const)));
+    const glyphs = [...byId.values()];
+    expect(glyphs.filter((g, i) => glyphs.indexOf(g) !== i)).toEqual([]);
   });
 
   it('every nav path the server returns resolves to a route', () => {

@@ -5,9 +5,10 @@
 .team-dim .panel, .team-dim .stat.framed { background: var(--bg-sunken); }
 .team .team-body > * { min-width: 0; }
 .team-strip { display: flex; gap: var(--s-2); flex-wrap: wrap; list-style: none; margin: 0; padding: 0; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--s-3); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(12.5rem, 1fr)); gap: var(--s-3); }
 .team .tbl a { min-height: var(--target-min); display: inline-flex; align-items: center; }
-@media (max-width: 600px) {
+@media (max-width: 48rem) { .team .tbl a { min-height: var(--target-touch); } }
+@media (max-width: 37.5rem) {
   .team-strip li { flex: 1 1 calc(50% - var(--s-2)); }
   .tiles { grid-template-columns: 1fr; }
   .team .seg { width: 100%; }

@@ -3,14 +3,14 @@ import { useMutation } from '@tanstack/react-query';
 import { isApiError, request } from '@/api';
 import { rolesFor, roleName, useMe } from '@/auth';
 import { isLiveStale, useLiveState } from '@/live';
-import { Banner, Button, EmptyState, ErrorState, Field, ForbiddenNotice, Input, PageHeader, Panel, Select, SkeletonRows, Table, type Column } from '@/ui';
+import { Banner, Button, EmptyState, ErrorState, Field, ForbiddenNotice, formatDateTime, Input, PageHeader, Panel, Select, SkeletonRows, Table, timeMs, type Column } from '@/ui';
 import { NO_FILTER, OUTCOMES, PAGE, useAudit, verifyEndpoint, type AuditFilter, type AuditRow } from './queries';
 import { auditMessages as m } from './messages';
 import './AuditScreen.css';
 
 const dash = (v: string | null) => (v === null || v === '' ? '-' : v);
 const columns: readonly Column<AuditRow>[] = [
-  { id: 'ts', header: m.columns.ts, nowrap: true, cell: (r) => <span className="mono">{r.ts ?? m.unknownTime}</span> },
+  { id: 'ts', header: m.columns.ts, nowrap: true, cell: (r) => <span className="mono" title={r.ts ?? undefined}>{r.ts !== null && timeMs(r.ts) !== null ? formatDateTime(r.ts) : r.ts ?? m.unknownTime}</span> },
   { id: 'actor', header: m.columns.actor, nowrap: true, cell: (r) => (r.actorName ? <span>{r.actorName} <span className="mono hint">{dash(r.actor)}</span></span> : <span className="mono">{dash(r.actor)}</span>) }, // the id stays visible: a user may be named like a system actor
   { id: 'action', header: m.columns.action, nowrap: true, cell: (r) => <span className="mono">{dash(r.action)}</span> },
   { id: 'resource', header: m.columns.resource, nowrap: true, cell: (r) => <span className="mono">{dash(r.resource)}</span> },
@@ -44,11 +44,11 @@ export default function AuditScreen() {
     body = (
       <>
         <Table label={m.title} columns={columns} rows={q.data.items} getRowId={(r) => `${r.ts}-${dash(r.action)}-${dash(r.resource)}-${dash(r.actor)}-${String(q.data.items.indexOf(r))}`} stale={stale} />
-        <div className="audit-pager">
+        {(total > PAGE || offset > 0) && <div className="audit-pager">
           <Button size="sm" {...(offset === 0 ? { disabledReason: m.firstPage } : {})} onClick={() => { setOffset(Math.max(0, offset - PAGE)); }}>{m.previous}</Button>
           <span aria-live="polite">{m.range(offset + 1, offset + q.data.items.length, total)}</span>
           <Button size="sm" {...(offset + PAGE >= total ? { disabledReason: m.lastPage } : {})} onClick={() => { setOffset(offset + PAGE); }}>{m.next}</Button>
-        </div>
+        </div>}
       </>
     );
   }

@@ -66,7 +66,7 @@ describe('flow editing', () => {
     await open('admin', '/flows/card-lost?version=v001');
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Undo, Ctrl+Z' }).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull();
-    expect(screen.getAllByText('Edit by opening the latest version').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Edit by opening the latest version.').length).toBeGreaterThan(0);
     expect(screen.getByText('Read only', { selector: '.pill' })).toBeTruthy();
   });
 

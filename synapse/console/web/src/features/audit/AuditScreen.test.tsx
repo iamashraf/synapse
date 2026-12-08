@@ -106,11 +106,11 @@ describe('audit page', () => {
     expect(seen.some((u) => u.includes('actor=worker') && u.includes('offset=25'))).toBe(false);
   });
 
-  it('disables Next on the last page', async () => {
+  it('shows no pager when there is one page', async () => {
     serve(() => json({ items: [row(1)], total: 1, limit: 25, offset: 0, chain: 'ok', refusals: 'ok' }));
     open();
-    await screen.findByText('Rows 1 to 1 of 1');
-    expect(screen.getByRole('button', { name: /Next page/ }).getAttribute('aria-disabled')).toBe('true');
+    await screen.findByRole('table', { name: 'Audit log' });
+    expect(screen.queryByRole('button', { name: /Next page/ })).toBeNull();
   });
 
   it('reports a verified chain, and a broken one, from the Verify chain button', async () => {

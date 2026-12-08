@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { isApiError } from '@/api';
 import { roleName, rolesFor, useMe } from '@/auth';
-import { bpWide, cssToken, FlowEditable, Strip, type EditorShell } from '@/features/flows/editor';
+import { bpToken, bpWide, FlowEditable, Strip, type EditorShell } from '@/features/flows/editor';
 import { Banner, Button, ConfirmDialog, EmptyState, ErrorState, ForbiddenNotice, Icon, Link, Pill, SkeletonRows, TabBar, useParams, useRouter, useToast } from '@/ui';
 import { DraftReview } from '../components/DraftReview';
 import { messages as chat } from '../messages';
@@ -13,7 +13,7 @@ import { WorkspaceChat } from './WorkspaceChat';
 import './workspace.css';
 
 type Layout = 'wide' | 'mid' | 'narrow';
-const readLayout = (): Layout => (window.innerWidth >= bpWide() ? 'wide' : window.innerWidth >= cssToken('--bp-mid', 1024) ? 'mid' : 'narrow');
+const readLayout = (): Layout => (window.innerWidth >= bpWide() ? 'wide' : window.innerWidth >= bpToken('--bp-mid', 1024) ? 'mid' : 'narrow');
 function useLayout(): Layout {
   const [layout, setLayout] = useState(readLayout);
   useEffect(() => {

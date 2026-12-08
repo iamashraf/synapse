@@ -28,18 +28,17 @@
   .wall tbody tr:has(.wall-fresh) td { animation: none; background: var(--accent-bg); }
 }
 /* Cells never wrap, so every row keeps --row-h-compact: a column is as wide as its text and the table scrolls sideways.
-   The id, flow path and agent (long hex ids, long paths, free text) truncate with an ellipsis; the full text is in the title. */
+   The id and flow path (long hex ids, long paths) truncate with an ellipsis, the full text in the title; an agent name shows whole. */
 .wall .tbl th, .wall .tbl td { white-space: nowrap; }
 .wall .tbl .wall-long { display: block; max-width: 24ch; }
-.wall .tbl td .wall-agent .pill { max-width: 24ch; }
 
 /* Floor: the numbers, what needs a person, the calls, then the team. */
 .floor { display: grid; gap: var(--s-4); }
 .floor > * { min-width: 0; }
-.floor-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--s-3); }
+.floor-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(11.25rem, 1fr)); gap: var(--s-3); }
 .floor-attention { list-style: none; margin: 0; padding: 0; }
 .floor-attention li { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); }
 .floor-attention li:last-child { border-bottom: 0; }
 .floor-attention .floor-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .floor-presence { display: flex; gap: var(--s-2); flex-wrap: wrap; list-style: none; margin: 0; padding: 0; }
-@media (max-width: 600px) { .floor-tiles { grid-template-columns: 1fr; } .floor-presence li { flex: 1 1 calc(50% - var(--s-2)); } }
+@media (max-width: 37.5rem) { .floor-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .floor-presence li { flex: 1 1 calc(50% - var(--s-2)); } }

@@ -60,7 +60,7 @@ async function createUser(name: string) {
   await userEvent.click(await screen.findByRole('button', { name: 'Add user' }));
   const dialog = await dialogEl();
   await userEvent.type(within(dialog).getByLabelText('Username'), name);
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Add user' }));
   return screen.findByRole('dialog', { name: `Invite for ${name}` });
 }
 
@@ -72,7 +72,7 @@ describe('users list by viewer', () => {
     expect(await itemsOf('demo-agent-3')).toEqual(['Change roles...', 'Assign team...', 'Disable...']);
     for (const hidden of ['demo-agent-6', 'demo-agent-7', 'demo-agent-8', 'demo-agent-9', 'demo-admin', 'demo-agent-1']) expect(within(await table()).queryByText(hidden)).toBeNull();
     expect(screen.getByRole('button', { name: 'Add user' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Teams' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Manage teams' })).toBeTruthy();
   });
 
   it('shows Active, Invited with time left, Invite expired with the time, and Disabled in words', async () => {
@@ -102,7 +102,7 @@ describe('users list by viewer', () => {
     expect(await itemsOf('demo-agent-9')).toEqual(['Assign team...', 'Disable...']);
     expect(await itemsOf('demo-agent-6')).toEqual(['Assign team...', 'Disable...']);
     expect(screen.getByRole('button', { name: 'Add agent' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Teams' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Manage teams' })).toBeNull();
   });
 
   it('shows a superuser the admins, and asks for the typed username before disabling one', async () => {
@@ -195,7 +195,7 @@ describe('invite: shown once, never kept', () => {
     const view = renderApp('/users', { queryClient: client });
     await userEvent.click(await screen.findByRole('button', { name: 'Add user' }));
     await userEvent.type(within(await dialogEl()).getByLabelText('Username'), 'demo-agent-10');
-    await userEvent.click(within(await dialogEl()).getByRole('button', { name: 'Create user' }));
+    await userEvent.click(within(await dialogEl()).getByRole('button', { name: 'Add user' }));
     await screen.findByText(FAKE_CODE);
     const caches = () => JSON.stringify([client.getQueryCache().getAll().map((q) => q.state.data), client.getMutationCache().getAll().map((m) => [m.state.data, m.state.variables])]);
     expect(caches()).not.toContain('ABCD');
@@ -250,7 +250,7 @@ describe('actions', () => {
     const dialog = await dialogEl();
     expect(within(dialog).getByRole('radio', { name: 'Supervisor' }).getAttribute('aria-checked')).toBe('true');
     await userEvent.type(within(dialog).getByLabelText('Username'), 'demo-agent-3');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add user' }));
     expect(await within(dialog).findByText(messages.problem.nameTaken)).toBeTruthy();
     expect(within(dialog).getByLabelText('Username').getAttribute('aria-invalid')).toBe('true');
   });
@@ -262,12 +262,12 @@ describe('actions', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Add user' }));
     const dialog = await dialogEl();
     await userEvent.type(within(dialog).getByLabelText('Username'), 'X');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add user' }));
     expect(await within(dialog).findByText(messages.problem.invalidName)).toBeTruthy();
     await userEvent.clear(within(dialog).getByLabelText('Username'));
     await userEvent.type(within(dialog).getByLabelText('Username'), 'demo-agent-10');
     await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Agent' }));
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add user' }));
     await screen.findByRole('dialog', { name: 'Invite for demo-agent-10' });
     expect(JSON.parse(sent.at(-1) ?? '{}')).toEqual({ name: 'demo-agent-10', roles: ['supervisor', 'agent'] });
   });
@@ -283,7 +283,7 @@ describe('actions', () => {
     expect(within(dialog).queryByRole('radio', { name: /admin|superuser/i })).toBeNull();
     await userEvent.click(within(group).getByRole('radio', { name: 'Flow designer' }));
     await userEvent.type(within(dialog).getByLabelText('Username'), 'demo-designer');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add user' }));
     await screen.findByRole('dialog', { name: 'Invite for demo-designer' });
     expect(JSON.parse(sent.at(-1) ?? '{}')).toEqual({ name: 'demo-designer', roles: ['flow_designer'] });
   });
@@ -295,7 +295,7 @@ describe('actions', () => {
     const dialog = await dialogEl();
     expect(within(dialog).queryByRole('checkbox')).toBeNull();
     await userEvent.type(within(dialog).getByLabelText('Username'), 'z.new');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Create user' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add user' }));
     await screen.findByRole('dialog', { name: 'Invite for z.new' });
     expect(within(await rowOf('z.new')).getByText('North')).toBeTruthy();
   });
@@ -358,7 +358,7 @@ describe('actions', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Move demo-agent-3' }));
     expect(await screen.findByText('demo-agent-3 is in South.')).toBeTruthy();
     await waitFor(() => { expect(within(rowNow('demo-agent-3')).getByText('South')).toBeTruthy(); });
-    await userEvent.click(screen.getByRole('button', { name: 'Teams' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Manage teams' }));
     const teams = await dialogEl();
     await userEvent.type(within(teams).getByLabelText('New team name'), 'East');
     await userEvent.click(within(teams).getByRole('button', { name: 'Create team' }));

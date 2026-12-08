@@ -17,7 +17,7 @@ const rowOf = async (title: string) => {
   return row;
 };
 const await_row = () => { const r = within(screen.getByRole('table', { name: 'Tools list' })).getAllByRole('row').find((x) => within(x).queryByText('Order status')); if (!r) throw new Error('no row'); return r; };
-const verbs = ['Approve', 'Start canary', 'Activate'];
+const verbs = ['Approve', 'Start trial', 'Make live'];
 const buttonOf = (row: HTMLElement, verb: string, title: string) => within(row).getByRole('button', { name: `${verb} ${title}` });
 const disabled = (b: HTMLElement) => b.getAttribute('aria-disabled') === 'true';
 const asPermissions = (permissions: string[]) => { fixtureControl.permissions = permissions; };
@@ -96,23 +96,13 @@ describe('tools page: list', () => {
 });
 
 describe('tools page: lifecycle buttons', () => {
-  it('enables only the next legal step for each state (mutant: an illegal jump enabled)', async () => {
+  it('offers only the next legal step for each state (mutant: an illegal jump offered)', async () => {
     await open();
-    const cases: [string, string][] = [['Order status', 'Approve'], ['Refund lookup', 'Start canary'], ['Loyalty points', 'Activate']];
+    const cases: [string, string | null][] = [['Order status', 'Approve'], ['Refund lookup', 'Start trial'], ['Loyalty points', 'Make live'], ['Store hours', null]];
     for (const [title, legal] of cases) {
       const row = await rowOf(title);
-      for (const v of verbs) expect(disabled(buttonOf(row, v, title)), `${title} ${v}`).toBe(v !== legal);
+      for (const v of verbs) expect(within(row).queryByRole('button', { name: `${v} ${title}` }) !== null, `${title} ${v}`).toBe(v === legal);
     }
-    const active = await rowOf('Store hours');
-    for (const v of verbs) expect(disabled(buttonOf(active, v, 'Store hours'))).toBe(true);
-  });
-
-  it('a click on a disabled step does nothing', async () => {
-    await open();
-    const row = await rowOf('Order status');
-    await userEvent.click(buttonOf(row, 'Activate', 'Order status'));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(fixtureControl.calls.filter((c) => c.endsWith('/activate'))).toEqual([]);
   });
 
   it('asks first, says what changes, and calls exactly its own route', async () => {
@@ -129,12 +119,12 @@ describe('tools page: lifecycle buttons', () => {
 
   it('each verb calls its own route', async () => {
     await open();
-    await userEvent.click(buttonOf(await rowOf('Refund lookup'), 'Start canary', 'Refund lookup'));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Start canary Refund lookup' }));
-    await screen.findByText('Refund lookup is now canary.');
-    await userEvent.click(buttonOf(await rowOf('Loyalty points'), 'Activate', 'Loyalty points'));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Activate Loyalty points' }));
-    await screen.findByText('Loyalty points is now active.');
+    await userEvent.click(buttonOf(await rowOf('Refund lookup'), 'Start trial', 'Refund lookup'));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Start trial Refund lookup' }));
+    await screen.findByText('Refund lookup is now on trial.');
+    await userEvent.click(buttonOf(await rowOf('Loyalty points'), 'Make live', 'Loyalty points'));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Make live Loyalty points' }));
+    await screen.findByText('Loyalty points is now live.');
     expect(fixtureControl.calls).toEqual(['POST /api/tools/refund_lookup/canary', 'POST /api/tools/loyalty_points/activate']);
   });
 
@@ -189,7 +179,7 @@ describe('tools page: lifecycle buttons', () => {
     setFixtureUser('supervisor');
     renderApp('/tools');
     await screen.findByText(/The tools page needs a flow designer or an administrator/);
-    expect(screen.queryByRole('button', { name: /^Activate / })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Make live / })).toBeNull();
     expect(screen.queryByRole('table', { name: 'Tools list' })).toBeNull();
   });
 });
@@ -208,7 +198,7 @@ describe('tools page: ground check', () => {
     await run('order_status', 'allow all');
     const result = await screen.findByRole('status', { name: 'Ground check result' });
     expect(within(result).getByText('Passed')).toBeTruthy();
-    expect(within(result).getByText(/Nothing was activated/)).toBeTruthy();
+    expect(within(result).getByText(/Nothing was made live/)).toBeTruthy();
     expect(fixtureControl.calls).toEqual(['POST /api/ground-check']);
     expect(within(await rowOf('Order status')).getByText('Draft')).toBeTruthy();
     expect(screen.queryByText(/is now active/)).toBeNull();
@@ -221,7 +211,7 @@ describe('tools page: ground check', () => {
     expect(within(result).getByText('Failed')).toBeTruthy();
     expect(within(result).getByText(/policy denies this tool/)).toBeTruthy();
     expect(within(result).getByText('deny tool order_status')).toBeTruthy();
-    expect(within(result).getByText(/Nothing was activated/)).toBeTruthy();
+    expect(within(result).getByText(/Nothing was made live/)).toBeTruthy();
   });
 
   it('shows an error if the check could not run', async () => {

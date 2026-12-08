@@ -179,7 +179,7 @@ describe('navigation drawer', () => {
 
 describe('theme and storage', () => {
   it('under 768 px the density and theme controls live in the profile menu, not the top bar', async () => {
-    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({ matches: query.includes('767.98'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }) as unknown as MediaQueryList);
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({ matches: query.includes('47.99rem'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }) as unknown as MediaQueryList);
     renderApp('/desk');
     const top = await screen.findByRole('banner');
     expect(within(top).queryByRole('button', { name: 'Switch to dark theme' })).toBeNull();

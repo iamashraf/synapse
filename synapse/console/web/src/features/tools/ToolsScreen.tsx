@@ -6,11 +6,12 @@ import { isLiveStale, useLiveState } from '@/live';
 import { Banner, Button, ConfirmDialog, DroppedNote, EmptyState, ErrorState, Field, ForbiddenNotice, IdText, Input, Link, PageHeader, Panel, PanelErrorBoundary, Pill, Select, SkeletonRows, Table, UntrustedText, href, useToast, type Column } from '@/ui';
 import ToolDetail from './ToolDetail';
 import { messages } from './messages';
-import { STATES, toolsEndpoints, toolsKey, useConnectors, useTools, type Connector, type GroundResult, type Tool } from './queries';
+import { toolsEndpoints, toolsKey, useConnectors, useTools, type Connector, type GroundResult, type Tool } from './queries';
 import './ToolsScreen.css';
 
 type Verb = keyof typeof messages.verbs;
 const VERBS = Object.keys(messages.verbs) as Verb[];
+const stateWord = (state: keyof typeof messages.states) => messages.states[state].toLowerCase();
 interface Entry { readonly id: number; readonly text: string }
 
 /** `scenario` is for tests and the fixture demo only; the route renders it with none. */
@@ -68,25 +69,19 @@ function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly 
     },
     {
       id: 'actions', header: messages.columns.actions,
-      cell: (t) => (t.builtin ? null : (
-        <Can action="tools.transition">
-          <div className="tools-steps">
-            {VERBS.map((verb) => {
-              const v = messages.verbs[verb];
-              const at = STATES.indexOf(t.state);
-              const here = STATES.indexOf(v.from);
-              const why = at !== here ? (at > here ? messages.already : messages.first(v.from)) : undefined;
-              return (
-                <Button key={verb} size="sm" aria-label={messages.stepLabel(v.label, t.title)}
-                  {...(why === undefined ? {} : { disabledReason: why })}
-                  onClick={() => { setDialog((d) => ({ name: t.name, verb, open: true, n: (d?.n ?? 0) + 1 })); }}>
-                  {v.label}
-                </Button>
-              );
-            })}
-          </div>
-        </Can>
-      )),
+      cell: (t) => {
+        const verb = VERBS.find((x) => messages.verbs[x].from === t.state);
+        if (t.builtin || verb === undefined) return null;
+        const { label } = messages.verbs[verb];
+        return (
+          <Can action="tools.transition">
+            <Button size="sm" aria-label={messages.stepLabel(label, t.title)}
+              onClick={() => { setDialog((d) => ({ name: t.name, verb, open: true, n: (d?.n ?? 0) + 1 })); }}>
+              {label}
+            </Button>
+          </Can>
+        );
+      },
     },
   ];
   const columns = custom.length > 0 ? allColumns : allColumns.filter((c) => c.id !== 'details' && c.id !== 'actions');
@@ -125,7 +120,7 @@ function StudioToolsPanel() {
   ];
   return (
     <Panel title={m.title} body="flat">
-      <p className="tools-note">{m.note}</p>
+      <p className="tools-note tools-pad">{m.note}</p>
       {rows.length === 0 ? <p>{m.empty}</p> : <Table label={m.tableLabel} columns={columns} rows={rows} getRowId={(o) => o.name} />}
     </Panel>
   );
@@ -141,8 +136,8 @@ function MoveDialog({ open, tool, verb, log, onClose }: { readonly open: boolean
     mutationFn: () => request(toolsEndpoints[verb], { params: { name: tool.name } }),
     onSuccess: async () => {
       await refresh();
-      push({ tone: 'success', ...messages.done(tool.title, v.to) });
-      log(messages.trail.row(tool.title, messages.trail.moved(v.to)));
+      push({ tone: 'success', ...messages.done(tool.title, stateWord(v.to)) });
+      log(messages.trail.row(tool.title, messages.trail.moved(stateWord(v.to))));
       onClose();
     },
     onError: (error) => {
@@ -160,7 +155,7 @@ function MoveDialog({ open, tool, verb, log, onClose }: { readonly open: boolean
     <ConfirmDialog
       open={open}
       title={m.title(v.label, tool.title)}
-      consequence={m.consequence(tool.title, v.from, v.to, v.effect)}
+      consequence={m.consequence(tool.title, stateWord(v.from), stateWord(v.to), v.effect)}
       confirmLabel={messages.stepLabel(v.label, tool.title)}
       busy={move.isPending}
       problem={problem && (

@@ -121,7 +121,8 @@ it('shows the env pills, the draft, the versions newest first and the live note'
   it('shows the server diff against live with its risk', async () => {
     await open();
     const panel = await screen.findByRole('region', { name: 'Changes in v2 against live v1' });
-    expect(await within(panel).findByText('max_reply_sentences')).toBeTruthy();
+    expect(await within(panel).findByText('Longest reply, in sentences')).toBeTruthy();
+    expect(within(panel).getByText(/Investment advice, Tax advice/)).toBeTruthy();
     expect(within(panel).getByText('Raises risk')).toBeTruthy();
     expect(fixtureControl.calls.some((c) => c.url.includes('/diff?from=v001&to=v002'))).toBe(true);
     expect(fixtureControl.calls.some((c) => c.url.includes('/diff?from=v001&to=draft'))).toBe(true);
@@ -396,12 +397,12 @@ describe('workflow detail: one flow designer, no second person', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Split traffic' }));
     await stepUp(user);
     expect(await screen.findByText('v2 gets 25% of new calls.')).toBeTruthy();
-    expect((await screen.findAllByText('Canary v2: 25%')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Trial v2: 25%')).length).toBeGreaterThan(0);
     await choose(user, 'v2', 'Stop split');
     await user.click(within(await screen.findByRole('dialog', { name: 'Stop sending calls to card_helper v2' })).getByRole('button', { name: 'Stop split' }));
     await stepUp(user);
     expect(await screen.findByText('v2 gets no calls now.')).toBeTruthy();
-    await waitFor(() => { expect(screen.queryByText('Canary v2: 25%')).toBeNull(); });
+    await waitFor(() => { expect(screen.queryByText('Trial v2: 25%')).toBeNull(); });
     expect(posts('/versions/v002/promote/canary').at(-1)?.body).toEqual({ share: 0 });
   });
 

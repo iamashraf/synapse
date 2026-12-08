@@ -19,7 +19,7 @@ interface ShellSlots {
 }
 
 /** Under 768 px the density and theme controls move from the top bar into the profile menu, so the bar keeps one row. */
-const phoneQuery = '(max-width: 767.98px)';
+const phoneQuery = '(max-width: 47.99rem)';
 function usePhone(): boolean {
   const [phone, setPhone] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(phoneQuery).matches);
   useEffect(() => {

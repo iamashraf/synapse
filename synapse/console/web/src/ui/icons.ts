@@ -68,6 +68,7 @@ export const iconPaths = {
   'quote': 'M6 8h5v5H8a2 2 0 0 0 0 4M14 8h5v5h-3a2 2 0 0 0 0 4',
   'trash': 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',
   'layers': 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
+  'key': 'M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8M11 12l8-8M16 7l2 2M14 9l2 2',
 } as const;
 
 export type IconName = keyof typeof iconPaths;

@@ -9,7 +9,7 @@
 .wf-note { display: flex; align-items: center; gap: var(--s-1); margin: 0; color: var(--text-2); }
 .wf-kill { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .wf-kill > p { margin: 0; max-inline-size: var(--field-max); }
-.wf-next { display: inline-flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
+.wf-next { display: flex; justify-content: flex-end; align-items: center; gap: var(--s-2); white-space: nowrap; } /* More lines up in every row */
 /* The kind filter sits by the title, New at the far end. */
 .wf-objects > .panel > header > .right { flex: 1; justify-content: space-between; }
 .wf-filter { display: inline-flex; align-items: center; gap: var(--s-2); white-space: nowrap; }

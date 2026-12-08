@@ -162,6 +162,38 @@ describe('LiveProvider', () => {
     expect(screen.getByText('Live updates stopped.')).toBeTruthy();
   });
 
+  it('stops with the reason when the server refuses another tab (429), and Try again clears it', async () => {
+    const probe = vi.fn(() => Promise.resolve(429));
+    render(
+      <QueryClientProvider client={testQueryClient()}>
+        <LiveProvider enabled createSource={factory} probe={probe} random={() => 0.5}>
+          <LiveBanner />
+        </LiveProvider>
+      </QueryClientProvider>,
+    );
+    latest().emit('error');
+    await act(async () => { await Promise.resolve(); });
+    expect(probe).toHaveBeenCalledWith('/api/events');
+    expect(screen.getByRole('status').textContent).toContain('Live updates are off in this tab.');
+    expect(screen.getByRole('status').textContent).toContain('Close one, then try again.');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByRole('status').textContent).toContain('Live updates paused.');
+  });
+
+  it('keeps retrying when the probe sees anything but 429', async () => {
+    const probe = vi.fn(() => Promise.resolve(503));
+    render(
+      <QueryClientProvider client={testQueryClient()}>
+        <LiveProvider enabled createSource={factory} probe={probe} random={() => 0.5}>
+          <LiveBanner />
+        </LiveProvider>
+      </QueryClientProvider>,
+    );
+    latest().emit('error');
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole('status').textContent).toContain('Reconnecting (attempt 1).');
+  });
+
   it('closes its source when it unmounts', () => {
     const { unmount } = renderLive(null);
     const source = latest();

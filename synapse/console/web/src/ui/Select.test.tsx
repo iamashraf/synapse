@@ -48,6 +48,13 @@ describe('Select', () => {
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('with no options says None available and stays locked', () => {
+    render(<PrimitivesProvider><Select aria-label="Line" options={[]} value="" onValueChange={() => undefined} /></PrimitivesProvider>);
+    const trigger = screen.getByRole('combobox', { name: 'Line' });
+    expect(trigger.textContent).toContain('None available');
+    expect(trigger.getAttribute('aria-disabled')).toBe('true');
+  });
+
   it('shows the label of an empty-string value, not a placeholder', () => {
     render(<Harness initial="" />);
     expect(trigger().textContent).toContain('None');

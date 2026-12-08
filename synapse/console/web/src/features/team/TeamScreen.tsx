@@ -96,12 +96,12 @@ function Body({ data, skew, frozen }: { readonly data: TeamPresence; readonly sk
       id: 'since', header: messages.agents.columns.since, align: 'end', nowrap: true,
       cell: (a) => {
         const since = timeMs(a.since);
-        return since === null ? messages.none : formatDurationWords((shownNow + skew - since) / 1000);
+        return since === null ? messages.agents.none : formatDurationWords((shownNow + skew - since) / 1000);
       },
     },
     {
       id: 'call', header: messages.agents.columns.call, nowrap: true,
-      cell: (a) => a.callId === null ? <span className="muted">{messages.none}</span> : (
+      cell: (a) => a.callId === null ? <span className="muted">{messages.agents.none}</span> : (
         <Link to={href('/wall/:cid', { cid: a.callId })} tabIndex={-1} aria-label={messages.agents.openCallFor(a.name)}>{messages.agents.openCall}</Link>
       ),
     },

@@ -61,8 +61,8 @@ describe('health screen', () => {
     renderWithProviders(<HealthScreen />);
     expect(await screen.findByRole('table', { name: 'Agents and prompt versions' })).toBeTruthy();
     expect(stat('Calls').textContent).toContain('15');
-    expect(stat('Spend').textContent).toContain('$0.75');
-    expect(stat('Spend').textContent).toContain('No call over the $0.05 budget');
+    expect(stat('Spend on agent calls').textContent).toContain('$0.75');
+    expect(stat('Spend on agent calls').textContent).toContain('No call over the $0.05 budget');
     expect(stat('First audio, p95').textContent).toContain('6.2');
     const worst = screen.getByRole('table', { name: 'Worst turns' });
     expect(within(worst).getByRole('link', { name: 'Open call c2041 at turn 4' }).getAttribute('href')).toBe('/wall/c2041');
@@ -73,7 +73,7 @@ describe('health screen', () => {
     answer(body({ rows: [row({ budget_breaches: 2 })] }));
     renderWithProviders(<HealthScreen />);
     await screen.findByRole('table', { name: 'Agents and prompt versions' });
-    expect(stat('Spend').textContent).toContain('2 calls over the $0.05 budget');
+    expect(stat('Spend on agent calls').textContent).toContain('2 calls over the $0.05 budget');
     expect(within(screen.getByRole('table', { name: 'Agents and prompt versions' })).getByText('2 over budget')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Cost by day' }).getAttribute('href')).toBe('/cost');
     expect(document.body.textContent).not.toMatch(/a day|daily budget/i);
@@ -83,7 +83,7 @@ describe('health screen', () => {
     answer(body({ rows: [row({ cost_usd: null })] }));
     renderWithProviders(<HealthScreen />);
     const table = await screen.findByRole('table', { name: 'Agents and prompt versions' });
-    expect(stat('Spend').textContent).toContain('No priced call');
+    expect(stat('Spend on agent calls').textContent).toContain('No priced call');
     expect(within(table).getByTitle('No usage line or no price for these calls').textContent).toBe('-');
     expect(document.body.textContent).not.toMatch(/\$0(\.0+)?\b(?!\.)/);
   });
@@ -93,7 +93,7 @@ describe('health screen', () => {
     renderWithProviders(<HealthScreen />);
     await screen.findByRole('group', { name: 'Fleet summary' });
     expect(stat('Calls').textContent).toContain('Call history is not reachable');
-    expect(stat('Spend').textContent).toContain('Cost tracking is off');
+    expect(stat('Spend on agent calls').textContent).toContain('Cost tracking is off');
     expect(stat('Missed deadlines').textContent).toContain('The deadline log could not be read');
     expect(stat('First audio, p95').textContent).toContain('Call history is not reachable');
     expect(within(screen.getByRole('group', { name: 'Fleet summary' })).getAllByRole('img', { name: /not available/ })).toHaveLength(4);

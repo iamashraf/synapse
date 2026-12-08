@@ -4,7 +4,8 @@
 /* Calm by default: a plain neutral bar for the caller and system turns, --ai for the agent. The amber dashed style is kept for flagged turns. */
 .transcript-turn { padding: var(--s-2) var(--s-3); border-left: var(--spine) solid var(--text-3); }
 .transcript-turn.ai { border-left-color: var(--ai); }
-.transcript-turn header { display: flex; gap: var(--s-2); align-items: center; }
+.transcript-turn header { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
+.transcript-turn header :is(b, time) { white-space: nowrap; } /* large text wraps between the parts, never inside a speaker name */
 .transcript-sources { list-style: none; margin: var(--s-1) 0 0; padding: 0; }
 .transcript-new { position: sticky; bottom: 0; }
 /* In progress: a word tag, a dashed spine and a caret, so it is never marked by colour alone. */
@@ -13,10 +14,10 @@
 .transcript-tag { display: inline-flex; align-items: center; height: var(--pill-h); padding: 0 var(--s-2); border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-2); background: var(--bg-sunken); }
 .transcript-held { color: var(--text-3); }
 /* The keyframe ends visible, so under reduced motion the caret stays shown and still. */
-.transcript-caret { display: inline-block; width: .5em; height: 1.05em; vertical-align: -.15em; margin-left: 2px; background: currentColor; opacity: .55; animation: transcript-blink var(--delay-blink) steps(1) infinite; }
+.transcript-caret { display: inline-block; width: .5em; height: 1.05em; vertical-align: -.15em; margin-left: .125rem; background: currentColor; opacity: .55; animation: transcript-blink var(--delay-blink) steps(1) infinite; }
 @keyframes transcript-blink { 50% { opacity: 0; } }
 .transcript-listening { display: flex; align-items: center; gap: var(--s-2); color: var(--text-2); font-size: var(--fs-sm); line-height: var(--lh-sm); }
 .transcript-cut { display: flex; align-items: center; gap: var(--s-1); margin-top: var(--s-1); color: var(--text-2); }
-.transcript-cut-bar { width: 16px; height: var(--bw-2); background: currentColor; }
+.transcript-cut-bar { width: 1rem; height: var(--bw-2); background: currentColor; }
 .transcript-log.stale { opacity: .6; }
 .transcript-paused { display: flex; align-items: center; gap: var(--s-2); margin: 0 0 var(--s-2); color: var(--text-2); }

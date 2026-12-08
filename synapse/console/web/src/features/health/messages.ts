@@ -7,7 +7,7 @@ export const messages = {
   loading: 'Loading health',
   stats: {
     calls: 'Calls',
-    spend: 'Spend',
+    spend: 'Spend on agent calls',
     firstAudio: 'First audio, p95',
     deadlines: 'Missed deadlines',
     window: (days: number) => (days === 1 ? 'Last day' : `Last ${String(days)} days`),

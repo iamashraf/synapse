@@ -37,7 +37,7 @@ test('demo 1 streaming: the transcript reaches the open detail page line by line
     await page.getByTestId('login-submit').or(page.getByRole('button', { name: 'Sign in' })).click();
     await expect(field('login-password', 'Password')).toHaveCount(0, { timeout: 30000 });
     await page.goto(`${CONSOLE}/wall`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Floor' })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Live wall' })).toBeVisible({ timeout: 30000 });
 
     const cookie = (await context.cookies(CONSOLE)).map((c) => `${c.name}=${c.value}`).join('; ');
     const res = await fetch(`${CONSOLE}/api/events`, { headers: { cookie }, signal: abort.signal });

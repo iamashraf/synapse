@@ -10,6 +10,7 @@
   color: var(--text);
   font: inherit;
 }
+textarea.in { padding: var(--s-2) var(--s-3); resize: vertical; }
 .in::placeholder { color: var(--text-3); }
 .in[aria-invalid="true"] { border-color: var(--danger); box-shadow: inset var(--spine) 0 0 var(--danger); }
 .in:disabled { border-style: dashed; color: var(--text-3); }

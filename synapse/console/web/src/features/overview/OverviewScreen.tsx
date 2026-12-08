@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { isApiError, type Permission } from '@/api';
 import { useCan } from '@/auth';
-import { EmptyState, ErrorState, ForbiddenState, Grid, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, StatTile, Table, UntrustedText, useSlots, formatDateTime, type Column, type Tone } from '@/ui';
+import { EmptyState, ErrorState, ForbiddenState, Link, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows, StatTile, Table, UntrustedText, useSlots, formatDateTime, formatUsd, type Column, type Tone } from '@/ui';
 import { messages } from './messages';
 import { useHealth, useOverviewAgents, useOverviewAudit, useOverviewCost, useOverviewFlows, useOverviewLines, useOverviewReviews, type OverviewAudit } from './queries';
 import './OverviewScreen.css';
@@ -41,7 +41,6 @@ function Card<T>({ title, to, page, q, empty = null, wide = false, children }: C
 
 const Stat = ({ value, label, note }: { readonly value: string; readonly label: string; readonly note: string }) => <StatTile value={value} label={label} change={note} />;
 
-const usd = (n: number) => `$${n.toFixed(2)}`;
 const chainTone: Record<OverviewAudit['chain'], Tone> = { ok: 'verified', off: 'unverified', broken: 'danger', unreadable: 'warning' };
 const dash = (v: string | null) => (v === null || v === '' ? '-' : v);
 const auditColumns: readonly Column<OverviewAudit['items'][number]>[] = [
@@ -71,7 +70,7 @@ export default function OverviewScreen() {
   return (
     <div className="col g4">
       <PageHeader title={messages.title} actions={healthPill}>{messages.intro}</PageHeader>
-      <Grid min="md">
+      <div className="ov-grid">
         {has('flows.read') && (
           <Card title={messages.flows.title} to="/flows" page="flows" q={flows} empty={flows.data?.items.length === 0 ? { title: messages.flows.empty, body: messages.flows.emptyBody } : null}>
             {(d) => {
@@ -88,14 +87,14 @@ export default function OverviewScreen() {
         )}
         {has('flows.read') && (
           <Card title={messages.agents.title} to="/agents" page="specialist agents" q={agents} empty={agents.data?.agents.length === 0 ? { title: messages.agents.empty, body: messages.agents.emptyBody } : null}>
-            {(d) => <Stat value={String(d.agents.length)} label={d.agents.length === 1 ? 'agent' : 'agents'} note={messages.agents.line(d.tools.length)} />}
+            {(d) => <Stat value={String(d.agents.length)} label={d.agents.length === 1 ? 'agent' : 'agents'} note={messages.agents.line(new Set(d.agents.flatMap((a) => a.tools)).size)} />}
           </Card>
         )}
         {has('cost.read') && (
           <Card title={messages.cost.title} to="/cost" page="LLM cost" q={cost}>
             {(d) => (d.totalUsd === null || d.unpriced
               ? <Stat value={messages.cost.unpriced} label="" note={messages.cost.unpricedLine} />
-              : <Stat value={usd(d.totalUsd)} label="USD" note={messages.cost.line} />)}
+              : <Stat value={formatUsd(d.totalUsd)} label="USD" note={messages.cost.line} />)}
           </Card>
         )}
         {has('reviews.read') && (
@@ -114,7 +113,7 @@ export default function OverviewScreen() {
             )}
           </Card>
         )}
-      </Grid>
+      </div>
     </div>
   );
 }

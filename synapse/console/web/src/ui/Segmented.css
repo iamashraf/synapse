@@ -1,4 +1,4 @@
-.seg { display: inline-flex; border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); overflow: hidden; }
+.seg { display: inline-flex; max-width: 100%; border: var(--bw) solid var(--line-strong); border-radius: var(--r-1); overflow-x: auto; scrollbar-width: thin; } /* more options than room: the row scrolls, never past the page */
 .seg button {
   min-height: calc(var(--ctl-h) - var(--bw-2));
   min-width: var(--target-min);
@@ -9,9 +9,10 @@
   color: var(--text);
   font: inherit;
   white-space: nowrap;
+  flex-shrink: 0; /* the row scrolls; a segment never squeezes below its label */
   cursor: pointer;
 }
 .seg button:last-child { border-right: 0; }
 .seg button[aria-pressed="true"], .seg button[role="tab"][aria-selected="true"], .seg button[aria-checked="true"] { background: var(--bg-selected); font-weight: var(--fw-semibold); box-shadow: inset 0 calc(-1 * var(--bw-2)) 0 var(--accent); }
 .seg button:focus-visible { outline-offset: calc(-1 * var(--ring)); }
-@media (max-width: 48rem) { .seg button { min-height: var(--target-touch); } }
+@media (max-width: 48rem) { .seg button { min-height: var(--target-touch); min-width: var(--target-touch); } }

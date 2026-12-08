@@ -81,12 +81,12 @@ describe('live wall', () => {
 
   it('renders the fixture calls with the contract columns and the page header', async () => {
     await openWall();
-    expect(screen.getByRole('heading', { level: 1, name: 'Floor' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Live wall' })).toBeTruthy();
     const tbl = table();
-    expect(within(tbl).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Call', 'Type', 'Line', 'Flow', 'Step', 'Handled by', 'Time', 'In step', 'Verification']);
+    expect(within(tbl).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Call', 'Type', 'Line', 'Flow', 'Step', 'Handled by', 'Time', 'Time on step', 'Verification']);
     expect(rowIds()).toEqual(fixtureCalls.map((c) => c.id));
     const first = within(tbl).getAllByRole('row')[1];
-    expect(first?.textContent).toContain('card-lost@v002');
+    expect(first?.textContent).toContain('card-lost@v2');
     expect(first?.textContent).toContain('lost-card-agent');
     expect(first?.textContent).toContain('Verified');
     expect(within(tbl).getAllByText('Not verified').length).toBeGreaterThan(0);
@@ -116,7 +116,7 @@ describe('live wall', () => {
     expect(row?.textContent).toContain('-');
     expect(row?.textContent).not.toContain('NaN');
     expect(table().textContent).not.toContain('NaN');
-    await userEvent.click(within(table()).getByRole('columnheader', { name: /In step/ }));
+    await userEvent.click(within(table()).getByRole('columnheader', { name: /Time on step/ }));
     expect(table().textContent).not.toContain('NaN');
   });
 

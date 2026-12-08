@@ -2,11 +2,11 @@
 .q { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
 .q-bar, .q-pills, .q-save { gap: var(--s-3); align-items: center; flex-wrap: wrap; }
 .q-cols { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr); align-items: start; }
-@media (min-width: 900px) { .q-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@media (min-width: 56.25rem) { .q-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .q-aside { display: grid; gap: var(--s-4); min-width: 0; }
 .q, .q .panel { overflow-wrap: anywhere; }
 /* A flagged row gets a warning spine on its first cell. The pill says it in words too. */
-.q tr[data-verdict="flagged"] td:first-child { box-shadow: inset 3px 0 0 var(--warning-bd); }
+.q tr[data-verdict="flagged"] td:first-child { box-shadow: inset var(--spine) 0 0 var(--warning-bd); }
 .q-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-3); align-items: center; padding-block: var(--s-2); border-bottom: var(--bw) solid var(--line); }
 .q-item > .q-comment, .q-item > .q-note { grid-column: 1 / -1; }
 .q-comment { min-height: calc(var(--ctl-h) * 1.5); font: inherit; resize: vertical; }

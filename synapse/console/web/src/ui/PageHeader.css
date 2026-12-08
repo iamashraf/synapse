@@ -1,7 +1,9 @@
 /* Screens stack their blocks --s-4 apart; this margin adds --s-2 so the header sits --s-5 above its content. */
 .page-h { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-4); margin-bottom: var(--s-2); }
-.page-h > * { min-width: 0; overflow-wrap: anywhere; }
+.page-h > * { min-width: 0; overflow-wrap: break-word; }
 .page-h-back { margin-bottom: var(--s-1); }
+/* Touch: a short back link ("Wall") still spans the 44 px target. */
+@media (max-width: 48rem) { .page-h-back a { display: inline-block; min-width: var(--target-touch); } }
 .page-h-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
 .page-h-title h1 { margin: 0; }
 .page-h-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }

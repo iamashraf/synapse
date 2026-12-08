@@ -9,7 +9,7 @@
 .users-kv dd, .users-invite .kv dd { margin: 0; }
 .users .tbl td { white-space: nowrap; }
 .users .tbl td:last-child { text-align: right; }
-@media (max-width: 640px) {
+@media (max-width: 40rem) {
   .users .tbl td { white-space: normal; }
   .users .tbl th:nth-child(1), .users .tbl td:nth-child(1),
   .users .tbl th:nth-child(3), .users .tbl td:nth-child(3),

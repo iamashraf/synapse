@@ -22,7 +22,7 @@ const quiet = () => (['log', 'info', 'warn', 'error', 'debug'] as const).map((m)
 describe('first visit and the call', () => {
   it('lists the lines, needs none chosen beyond the default, and starts one call with the chosen line', async () => {
     const { transport, user, emit } = setup();
-    expect(await screen.findAllByRole('radio', { name: /line|card|person|chat|product/i })).toHaveLength(5);
+    expect(await screen.findAllByRole('radio', { name: /service|line|card|person|chat|product/i })).toHaveLength(5);
     expect(screen.getByRole('status', { name: 'Verification status' })).toHaveTextContent('Not yet verified');
     await user.click(screen.getByRole('radio', { name: /Lost or stolen card/ }));
     await user.click(screen.getByRole('button', { name: 'Call us' }));
@@ -151,7 +151,7 @@ describe('dial a number', () => {
     await user.click(screen.getByRole('button', { name: 'Call us' }));
     emit({ type: 'started', ref: 'ab12cd34', channel: 'call' }, { type: 'call', state: 'connecting' });
     expect(screen.getByText('+15550100123', { selector: '.n' })).toBeInTheDocument();
-    expect(screen.queryByText('Main line', { selector: '.n' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Customer service', { selector: '.n' })).not.toBeInTheDocument();
   });
   it("the chat tab's Call button calls the number dialed, not the line", async () => {
     const { transport, user } = setup();
@@ -449,7 +449,7 @@ describe('PIN keypad', () => {
   const expectWrong = async () => {
     const alert = await within(padOf()).findByRole('alert');
     expect(alert).toHaveTextContent('That PIN did not match');
-    expect(alert).toHaveTextContent('That PIN or card number did not match. Try again, or ask to speak to a person.');
+    expect(alert).toHaveTextContent('That PIN or card number did not match. Try again, or ask to talk to a person.');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(document.getElementById(padOf().getAttribute('aria-describedby') ?? '')?.contains(alert)).toBe(true);
     expect(screen.getByLabelText('Customer ID')).toHaveFocus();

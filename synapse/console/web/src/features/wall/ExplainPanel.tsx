@@ -23,11 +23,11 @@ function promptText(t: ExplainTurn): string {
   return p.version === null ? plain(agentLabel(p.agent)) : `${plain(agentLabel(p.agent))} ${formatVersion(p.version)}`;
 }
 
-function Section({ title, children }: { readonly title: string; readonly children: ReactNode }) {
+function Section({ title, level: Heading = 'h4', children }: { readonly title: string; readonly level?: 'h3' | 'h4'; readonly children: ReactNode }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="col">
-      <h4 id={id} className="sm">{title}</h4>
+      <Heading id={id} {...(Heading === 'h4' ? { className: 'sm' } : {})}>{title}</Heading>
       {children}
     </section>
   );
@@ -257,7 +257,7 @@ function TurnDetail({ turn, call }: { readonly turn: ExplainTurn; readonly call:
       </Section>
       </Group>
       <div className="explain-group">
-        <Section title={m.sections.timing}>
+        <Section title={m.sections.timing} level="h3">
           {timing === null ? <NotRecorded /> : (
             <table className="explain-timings">
               <tbody>

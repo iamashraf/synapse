@@ -19,6 +19,7 @@ export const messages = {
   pending: 'Pending rollout',
   states: { candidate: 'Awaiting release', active: 'Registry active', retired: 'Retired', rejected: 'Rejected' } as Readonly<Record<string, string>>,
   stateTone: { candidate: 'unverified', active: 'verified', retired: 'locked', rejected: 'danger' } as Readonly<Record<string, Tone>>,
+  serving: 'Serving',
   none: 'None',
   list: {
     title: 'Specialists',
@@ -31,6 +32,7 @@ export const messages = {
   },
   detail: {
     back: 'All prompts',
+    intro: 'Every version of this prompt, what calls run now, and what it takes to release the next one.',
     loading: 'Loading the prompt',
     notFound: 'No such prompt agent',
     strip: (active: string, running: string) => `Registry active: ${active} · Running in calls: ${running}`,
@@ -128,7 +130,7 @@ export const messages = {
     wrong_refusal: 'Wrong refusal', good_example: 'Good example', other: 'Other',
   } satisfies Readonly<Record<Code, string>> as Readonly<Record<string, string>>,
   promote: {
-    label: 'Promote',
+    label: (v: string) => `Promote ${v} to registry active`,
     noGateHint: 'A person records the gate first:',
     noGateCommand: (agent: string, v: string) => `python -m synapse.evals.promote ${agent} ${v} --held-out pass --red-team pass --record-only`,
     title: (v: string) => `Promote ${v}?`,

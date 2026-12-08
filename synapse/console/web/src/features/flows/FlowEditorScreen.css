@@ -1,7 +1,7 @@
-.flows-editor { --ctl-h: 28px; --row-h: 28px; display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.flows-editor { --ctl-h: 1.75rem; --row-h: 1.75rem; display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .flows-editor-back { display: inline-flex; align-items: center; gap: var(--s-1); font-size: var(--fs-sm); }
 .flows-editor-back .ic { transform: scaleX(-1); }
 .flows-editor-sha { color: var(--text-2); font-size: var(--fs-sm); }
 .flows-editor-saved { color: var(--text-2); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .flows-editor-stage { background: var(--bg-app); }
-@media (max-width: 1023.98px) { .flows-editor { height: auto; } .flows-editor-stage { min-height: 24rem; } }
+@media (max-width: 63.9988rem) { .flows-editor { height: auto; } .flows-editor-stage { min-height: 24rem; } }

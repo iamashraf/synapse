@@ -71,6 +71,7 @@ function Upload() {
         <Field label={m.upload.file} hint={m.upload.fileHint} {...(problem === null ? {} : { error: problem })}>
           {(f) => <Input {...f} key={key} type="file" accept=".pdf,.docx,.md,.txt" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setProblem(null); setDone(null); upload.reset(); }} />}
         </Field>
+        <span className="dc-label" aria-hidden="true">{m.upload.audience}</span>
         <Segmented label={m.upload.audience} value={audience} options={(['verified', 'public'] as const).map((a) => ({ value: a, label: m.upload.audiences[a] }))} onChange={setAudience} />
         <fieldset className="dc-topics" aria-describedby="dc-topics-hint">
           <legend>{m.upload.topics}</legend>
@@ -103,10 +104,13 @@ export default function DocumentsListScreen() {
   const can = useCan();
   const query = useDocumentList();
   const rows = query.data?.documents;
+  const upload = can('document.approve') && <Upload />;
+  // An "add a document for this topic" link arrives with ?tag=: then the form is what the reader came for.
+  const fromTag = new URLSearchParams(window.location.search).has('tag');
   return (
     <div className="dc">
       <PageHeader title={m.list.title}>{m.list.note}</PageHeader>
-      {can('document.approve') && <Upload />}
+      {fromTag && upload}
       <div className="row dc-bar">{rows && <span className="sm">{m.list.count(rows.length)}</span>}</div>
       {query.isError && <Problem error={query.error} onRetry={() => { void query.refetch(); }} />}
       {rows ? (
@@ -122,6 +126,7 @@ export default function DocumentsListScreen() {
           <DroppedNote count={query.data?.dropped} />
         </div>
       ) : query.isError ? null : <SkeletonRows label={m.list.loading} />}
+      {!fromTag && upload}
     </div>
   );
 }

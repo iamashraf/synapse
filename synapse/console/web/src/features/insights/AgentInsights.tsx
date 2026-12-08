@@ -108,7 +108,7 @@ function PromptLine({ d }: { readonly d: Detail }) {
   );
 }
 
-/** The "How it is doing" tab for one agent step. Read only: every action is a link to the screen that already gates it. */
+/** The "Results" tab for one agent step. Read only: every action is a link to the screen that already gates it. */
 export function AgentInsights({ agent }: { readonly agent: string }) {
   const can = useCan();
   const detail = usePromptDetail(agent);

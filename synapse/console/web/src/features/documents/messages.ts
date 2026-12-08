@@ -6,7 +6,7 @@ export const messages = {
     count: (n: number) => `${String(n)} ${n === 1 ? 'document' : 'documents'}`,
     columns: { name: 'Name', title: 'Title', audience: 'Audience', topics: 'Topics', status: 'Status', size: 'Size', date: 'Effective' },
     loading: 'Loading documents',
-    empty: { title: 'No documents yet', body: 'Upload a document above.' },
+    empty: { title: 'No documents yet', body: 'Upload a document to start.' },
   },
   upload: {
     title: 'Upload a document',

@@ -53,7 +53,7 @@ export function ReleaseDialog({ kind, detail, version, open, onClose }: {
   const to = detail.rollback.to === null ? '' : formatVersion(detail.rollback.to);
   const text = kind === 'rollback'
     ? { title: rb.title(label), body: rb.body(label, to), confirm: rb.label }
-    : { title: p.title(label), body: p.body(label, detail.active === null ? null : formatVersion(detail.active)), confirm: p.label };
+    : { title: p.title(label), body: p.body(label, detail.active === null ? null : formatVersion(detail.active)), confirm: p.label(label) };
   const go = useMutation({
     mutationFn: () => {
       const params = { agent: detail.agent, v: version.version };

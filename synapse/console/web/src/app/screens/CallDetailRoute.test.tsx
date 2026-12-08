@@ -48,12 +48,11 @@ describe('call detail route', () => {
     expect(await screen.findByRole('button', { name: /^Hand back to AI/ }, { timeout: 4000 })).toBeTruthy();
   });
 
-  it('an ended call refuses the take-over with the one fixed line (fixture)', async () => {
+  it('an ended call offers no take-over (fixture)', async () => {
     setFixtureUser('supervisor');
     renderApp('/wall/g8c4');
-    const button = await screen.findByRole('button', { name: /^Take over/ }, { timeout: 4000 });
-    await userEvent.click(button);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect((await screen.findAllByText('Call ended', {}, { timeout: 4000 })).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /^Take over/ })).toBeNull();
   });
 
   it('a supervisor sees the correction panel on a live call, and none on an ended one (fixture)', async () => {
@@ -62,7 +61,7 @@ describe('call detail route', () => {
     expect(await screen.findByRole('group', { name: 'Use this card instead' }, { timeout: 4000 })).toBeTruthy();
     view.unmount();
     renderApp('/wall/g8c4');
-    await screen.findByRole('button', { name: /^Take over/ }, { timeout: 4000 });
+    await screen.findAllByText('Call ended', {}, { timeout: 4000 });
     expect(screen.queryByTestId('call-correction')).toBeNull();
   });
 });

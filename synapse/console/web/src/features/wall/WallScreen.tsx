@@ -19,6 +19,7 @@ import {
   Timer,
   UntrustedText,
   cx,
+  formatVersion,
   isVerifiedTier,
   tierLabel,
   formatClock as clock,
@@ -68,7 +69,7 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
     },
     { id: 'channel', header: messages.columns.channel, cell: (call) => <ChannelPill channel={call.channel} /> },
     { id: 'line', header: messages.columns.line, cell: (call) => (call.line === null ? dash : <span title={call.line}>{call.line}</span>) },
-    { id: 'flow', header: messages.columns.flow, cell: (call) => (call.flow === null || call.version === null ? dash : <span className="mono wall-long trunc" title={`${call.flow}@${call.version}`}>{`${call.flow}@${call.version}`}</span>) },
+    { id: 'flow', header: messages.columns.flow, cell: (call) => (call.flow === null || call.version === null ? dash : <span className="mono wall-long trunc" title={`${call.flow}@${formatVersion(call.version)}`}>{`${call.flow}@${formatVersion(call.version)}`}</span>) },
     {
       id: 'step',
       header: messages.columns.step,
@@ -82,7 +83,7 @@ function columns(fresh: ReadonlySet<string>, stale: boolean): readonly Column<Ca
     {
       id: 'agent',
       header: messages.columns.handledBy,
-      cell: (call) => (call.agent === null ? dash : <span className="wall-agent" title={call.agent}><Pill tone="ai"><span className="trunc">{agentLabel(call.agent)}</span></Pill></span>),
+      cell: (call) => (call.agent === null ? dash : <span className="wall-agent" title={call.agent}><Pill tone="ai">{agentLabel(call.agent)}</Pill></span>),
     },
     {
       id: 'time',
@@ -172,7 +173,7 @@ export default function WallScreen() {
       <div className="sr" role="status" aria-live="polite" aria-label={messages.liveUpdates}>{announcement}</div>
       <Floor>
       <PanelErrorBoundary what="the live calls">
-        <Panel title={messages.panelTitle} headingLevel={2} body="flat" actions={shown ? <Badge count={shown.length} /> : undefined} footer={<span className="xs muted">{messages.hint}</span>}>
+        <Panel title={messages.panelTitle} headingLevel={2} body="flat" actions={shown ? <Badge count={shown.length} /> : undefined} footer={shown?.length ? <span className="xs muted">{messages.hint}</span> : undefined}>
         <div className="wall-wrap">
         {heldCount > 0 && (
           <div className="wall-chip">

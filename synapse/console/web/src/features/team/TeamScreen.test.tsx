@@ -18,7 +18,7 @@ const at = <T,>(list: readonly T[], i: number): T => {
   if (found === undefined) throw new Error(`no item ${String(i)}`);
   return found;
 };
-const strip = () => screen.getByRole('list', { name: 'Agents by state' });
+const strip = () => screen.getByRole('list', { name: 'Agents by status' });
 const tile = (name: string) => {
   const el = screen.getAllByTestId(teamTestIds.tile).find((t) => t.getAttribute('data-measure') === name);
   if (!el) throw new Error(`no tile ${name}`);
@@ -42,7 +42,7 @@ describe('team screen: summary and agents', () => {
     await open();
     await screen.findAllByTestId(teamTestIds.agent);
     expect(within(strip()).getByText('Ready').closest('li')?.textContent).toContain('0');
-    expect(within(strip()).getByText('On call').closest('li')?.textContent).toContain('3');
+    expect(within(strip()).getByText('On a call').closest('li')?.textContent).toContain('3');
     const total = within(strip()).getAllByRole('listitem').reduce((sum, li) => sum + Number(li.querySelector('.stat-v')?.textContent), 0);
     expect(total).toBe(wire.members.length - 2);
     expect(screen.getByRole('status', { name: 'Team summary' }).textContent).toContain('Ready 0');
@@ -294,7 +294,7 @@ describe('team stale styling', () => {
   it('uses the shared presence tone for on call', async () => {
     await open();
     await screen.findAllByTestId(teamTestIds.agent);
-    expect(within(strip()).getByText('On call').closest('.pill')?.className).toContain('tone-human');
+    expect(within(strip()).getByText('On a call').closest('.pill')?.className).toContain('tone-human');
   });
 });
 

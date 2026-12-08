@@ -93,9 +93,9 @@ describe('autoLayout', () => {
     expect(at['step_09']?.y).toBeGreaterThan((at['step_01']?.y ?? Infinity) + NODE_H);
   });
 
-  it('pins NODE_H to the card height in the CSS', () => {
+  it('takes the card height from NODE_H, not from the CSS', () => {
     expect(NODE_H).toBe(60);
-    expect(/\.flows-canvas-node \{[^}]*\bheight: (\d+)px/.exec(canvasCss)?.[1]).toBe(String(NODE_H));
+    expect(/\.flows-canvas-node \{[^}]*\bheight:/.exec(canvasCss)).toBeNull();
   });
 
   it('keeps the fixture layouts of card-lost left to right: x grows along every edge', () => {
@@ -182,6 +182,10 @@ describe('startWindow (fit)', () => {
   });
   it('fits an empty scene without throwing', () => {
     expect(startWindow(box(0, 0), undefined, 904, 628).zoom).toBe(1);
+  });
+  it('multiplies the ceiling and the floor by the text scale', () => {
+    expect(startWindow(box(200, 100), { x: 0, y: 0 }, 904, 628, undefined, 2).zoom).toBe(2);
+    expect(startWindow(box(2400, 1200), { x: 0, y: 0 }, 904, 628, undefined, 2)).toMatchObject({ zoom: 1.5, floored: true });
   });
 });
 

@@ -1,5 +1,5 @@
 export const messages = {
-  title: 'Policies',
+  title: 'Answer search',
   intro: 'How each knowledge specialist searches the policies and writes its answers. A saved change applies to the next question, with no restart.',
   scopeLabel: (scope: string) => (scope.charAt(0).toUpperCase() + scope.slice(1)).replaceAll('_', ' '),
   fields: {
@@ -17,9 +17,9 @@ export const messages = {
   saveFor: (scope: string) => `Save settings for ${scope}`,
   saved: (scope: string) => `${scope} settings saved.`,
   indexNote: 'The index type (flat, exact search by default) is one switch for the whole knowledge service, not a setting here.',
-  loading: 'Loading policy settings',
-  error: { title: 'Could not load the policy settings.', body: 'The console API did not answer. Your data is unchanged.' },
-  forbiddenWhat: 'the policies page',
+  loading: 'Loading answer search settings',
+  error: { title: 'Could not load the answer search settings.', body: 'The console API did not answer. Your data is unchanged.' },
+  forbiddenWhat: 'the answer search page',
   problem: {
     topK: 'Passages per answer must be a whole number from 1 to 6.',
     temperature: 'Temperature must be a number from 0 to 1.',

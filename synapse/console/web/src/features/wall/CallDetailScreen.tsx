@@ -11,6 +11,7 @@ import {
   IconButton,
   Panel,
   PanelErrorBoundary,
+  IdText,
   Pill,
   SkeletonRows,
   Tabs,
@@ -19,6 +20,7 @@ import {
   PageHeader,
   UntrustedText,
   cx,
+  formatVersion,
   isVerifiedTier,
   tierLabel,
   formatClock as clock,
@@ -58,7 +60,7 @@ interface CallDetailScreenProps {
 }
 
 /** Below this width the three panels share one tab strip. */
-const narrowQuery = '(max-width: 1100px)';
+const narrowQuery = '(max-width: 68.75rem)';
 function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(narrowQuery).matches);
   useEffect(() => {
@@ -91,7 +93,7 @@ function Trace({ label, what, value, hint }: { readonly label: string; readonly 
     <>
       <dt>{label}</dt>
       <dd className="row detail-trace">
-        <span className="mono">{value}</span>
+        <IdText value={value} label={what} />
         <Copy what={what} text={value} />
         {hint && <span className="xs muted detail-hint">{m.traceHint}</span>}
       </dd>
@@ -131,7 +133,7 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel, prompts
         <Fact label={m.facts.channel}><ChannelPill channel={call.channel} /></Fact>
         {call.memory != null && <Fact label={m.facts.memory}>{m.memoryLine(call.memory.facts, call.memory.openItems)}</Fact>}
         <Fact label={m.facts.line}>{call.line === null ? <span className="muted">{m.none}</span> : <UntrustedText text={call.line} />}</Fact>
-        <Fact label={m.facts.flow}>{call.flow === null || call.version === null ? <span className="muted">{m.none}</span> : <span className="mono"><UntrustedText text={`${call.flow}@${call.version}`} /></span>}</Fact>
+        <Fact label={m.facts.flow}>{call.flow === null || call.version === null ? <span className="muted">{m.none}</span> : <span className="mono"><UntrustedText text={`${call.flow}@${formatVersion(call.version)}`} /></span>}</Fact>
         <Fact label={m.facts.step}>{currentStep === null ? <span className="muted" data-testid={wallTestIds.detailStep}>{m.none}</span> : <span className="mono" data-testid={wallTestIds.detailStep}>{currentStep}</span>}</Fact>
         <Fact label={m.facts.handledBy}>{call.agent === null ? <span className="muted">{m.noAgent}</span> : <Pill tone="ai"><UntrustedText text={agentLabel(call.agent)} /></Pill>}</Fact>
         <Fact label={call.channel === 'chat' ? m.chatLength : m.facts.time}>{started === null ? <span className="muted">{m.none}</span> : ended ? (end === null ? <span className="muted">{m.none}</span> : <Timer seconds={(end - started) / 1000} />) : <Timer since={started} frozen={frozen} />}</Fact>
@@ -165,7 +167,7 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel, prompts
 
   const flow = (
     <Panel title={m.flowTitle}>
-      <p className="xs muted">{m.flowCaption}</p>
+      <p className="xs muted">{ended ? m.flowCaptionEnded : m.flowCaption}</p>
       {flowView && call.graphRef?.flow != null && call.graphRef.version != null ? (
         flowView({ flow: call.graphRef.flow, version: call.graphRef.version, source: call.graphRef.source ?? 'flows', currentStep, path: call.path.flatMap(({ step, event, at }) => (step === null || event === null || at === null ? [] : [{ step, event, at }])) })
       ) : (
@@ -199,27 +201,27 @@ function Detail({ call, flowView, costPanel, actionsPanel, monitorPanel, prompts
         </div>
       )}
       {facts}
-      {costPanel?.(call.id)}
-      {actionsPanel?.(call.id, !ended)}
-      {monitorPanel?.(call.id, ended)}
       {narrow ? (
         <Tabs
           label={m.tabsLabel}
           tabs={[
-            { id: 'flow', label: m.flowTitle, content: flow },
-            { id: 'path', label: m.pathTitle, content: path },
             { id: 'transcript', label: m.transcriptTitle, content: transcript },
+            { id: 'path', label: m.pathTitle, content: path },
+            { id: 'flow', label: m.flowTitle, content: flow },
           ]}
         />
       ) : (
         <>
-          {flow}
           <div className="detail-cols">
             <div className="detail-aside">{path}</div>
             {transcript}
           </div>
+          {flow}
         </>
       )}
+      {!ended && monitorPanel?.(call.id, ended)}
+      {costPanel?.(call.id)}
+      {actionsPanel?.(call.id, !ended)}
     </>
   );
 }

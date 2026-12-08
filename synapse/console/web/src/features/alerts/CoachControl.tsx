@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { endpoints, isApiError, request, type CoachCode } from '@/api';
-import { Button, Icon, Select, cx } from '@/ui';
+import { Button, Field, Icon, Select, cx } from '@/ui';
 import { messages } from './messages';
 
 type Result = 'sent' | 'refused' | 'failed';
@@ -24,8 +24,12 @@ export function CoachControl({ callId, caller }: { readonly callId: string; read
 
   return (
     <div className="alerts-coach">
-      <Select aria-label={m.label(caller)} value={code} options={codeOptions}
-        onValueChange={(next) => { setCode(next as CoachCode); setResult(undefined); }} />
+      <Field label={m.fieldLabel}>
+        {(control) => (
+          <Select {...control} aria-label={m.label(caller)} value={code} options={codeOptions}
+            onValueChange={(next) => { setCode(next as CoachCode); setResult(undefined); }} />
+        )}
+      </Field>
       <Button size="sm" loading={busy} onClick={send}>{m.send}</Button>
       <span className={cx('xs alerts-coach-note', result === 'sent' && 'ok')} role="status">
         {result !== undefined && <><Icon name={result === 'sent' ? 'check' : 'alert'} size="sm" /> {m.results[result]}</>}

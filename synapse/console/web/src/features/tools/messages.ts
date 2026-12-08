@@ -2,9 +2,9 @@ import type { ToolState } from './queries';
 
 export const messages = {
   title: 'Tools',
-  intro: 'Tools are what the AI can call during a call. A tool moves one step at a time: draft, approved, canary, active.',
+  intro: 'Tools are what the AI can call during a call. A built-in tool moves one step at a time: draft, approved, trial on some calls, then live. Studio tools are released in Workflows.',
   tableLabel: 'Tools list',
-  columns: { tool: 'Tool', connector: 'Connector', state: 'State', kind: 'Kind', sideEffect: 'Side effect', breaker: 'Breaker', details: 'Details', actions: 'Move it forward' },
+  columns: { tool: 'Tool', connector: 'Connector', state: 'State', kind: 'Kind', sideEffect: 'Side effect', breaker: 'Breaker', details: 'Details', actions: 'Next step' },
   kinds: { lookup: 'Lookup', bank_action: 'Bank action', session: 'Session', memory: 'Memory', knowledge: 'Knowledge', connector: 'Connector', control: 'Control' } as Record<string, string>,
   sideEffects: { read: 'Reads', write: 'Changes data' } as Record<string, string>,
   /** A connector's circuit breaker in call-state: open means its calls are refused for now. Built-in tools have none. */
@@ -15,7 +15,7 @@ export const messages = {
   builtIn: 'Built in',
   studio: {
     title: 'Studio tools',
-    note: 'Http, SQL, system and MCP tools built in Workflows. Open one to change or release it there.',
+    note: 'HTTP, SQL, system and MCP tools built in Workflows. Open one to change or release it there.',
     tableLabel: 'Studio tools list',
     kinds: { http: 'HTTP', sql: 'SQL', system: 'System', mcp: 'MCP' } as Record<string, string>,
     live: (version: string) => `Live ${version}`,
@@ -30,16 +30,14 @@ export const messages = {
   empty: { title: 'No custom tools yet', body: 'Built-in tools are always active. Custom tools appear here once they are drafted.', again: 'Check again' },
   error: { title: 'Could not load tools.', body: 'The console API did not answer. Nothing was changed.', retry: 'Try again' },
   forbiddenWhat: 'the tools page',
-  states: { draft: 'Draft', approved: 'Approved', canary: 'Canary', active: 'Active' } satisfies Record<ToolState, string>,
+  states: { draft: 'Draft', approved: 'Approved', canary: 'On trial', active: 'Live' } satisfies Record<ToolState, string>,
   stateTone: { draft: 'unverified', approved: 'ai', canary: 'warning', active: 'verified' } as const satisfies Record<ToolState, string>,
   verbs: {
-    approve: { label: 'Approve', from: 'draft', to: 'approved', effect: 'It can then go to canary. Callers still cannot use it.' },
-    canary: { label: 'Start canary', from: 'approved', to: 'canary', effect: 'It is tried on a limited share of calls first.' },
-    activate: { label: 'Activate', from: 'canary', to: 'active', effect: 'Every call that is allowed to use it can then call it.' },
+    approve: { label: 'Approve', from: 'draft', to: 'approved', effect: 'It can then go on trial. Callers still cannot use it.' },
+    canary: { label: 'Start trial', from: 'approved', to: 'canary', effect: 'It is tried on a limited share of calls first.' },
+    activate: { label: 'Make live', from: 'canary', to: 'active', effect: 'Every call that is allowed to use it can then call it.' },
   } as const,
   stepLabel: (label: string, title: string) => `${label} ${title}`,
-  already: 'Already done',
-  first: (from: string) => `Needs ${from} first`,
   dialog: {
     title: (label: string, title: string) => `${label} ${title}?`,
     consequence: (title: string, from: string, to: string, effect: string) => `${title} will move from ${from} to ${to}. ${effect} This is recorded in the audit log.`,
@@ -56,7 +54,7 @@ export const messages = {
   },
   ground: {
     title: 'Ground check',
-    intro: 'Read a proposed tool or agent against policy text. It only reads: it never approves, starts a canary or activates anything.',
+    intro: 'Read a proposed tool or agent against policy text. It only reads: it never approves a tool, starts a trial or makes anything live.',
     kind: 'Kind', tool: 'Tool', agent: 'Agent', name: 'Name',
     connector: 'Connector', connectorHint: 'Leave empty to use the tool\'s own connector.',
     tools: 'Granted tools', toolsHint: 'Names, separated by commas. For an agent.',
@@ -64,7 +62,7 @@ export const messages = {
     run: 'Run ground check',
     result: 'Ground check result',
     pass: 'Passed', fail: 'Failed',
-    noEffect: 'Nothing was activated. A pass is not an approval.',
+    noEffect: 'Nothing was made live. A pass is not an approval.',
     noReasons: 'No rule or connector problem was found.',
     codes: { connector_unregistered: 'the connector is not registered by the owner', denied_tool: 'the policy denies this tool', denied_connector: 'the policy denies this connector' } as Record<string, string>,
     unknownCode: 'the check refused it',
@@ -93,9 +91,9 @@ export const messages = {
     close: 'Close details',
   },
   canary: {
-    title: 'Canary allow-list',
+    title: 'Trial allow-list',
     loading: 'Loading the allow-list',
-    intro: 'While a tool is in canary, only this share of calls, plus the listed call ids, can use it.',
+    intro: 'While a tool is on trial, only this share of calls, plus the listed call ids, can use it.',
     current: (share: number, n: number) => `${String(share)}% of calls, ${String(n)} listed call ids.`,
     share: 'Share of calls (percent)', shareHint: 'A whole number from 0 to 100.', badShare: 'Enter a whole number from 0 to 100.',
     calls: 'Allowed call ids', callsHint: 'One per line, up to 50. 1 to 64 characters, no spaces.', badCalls: 'Use up to 50 ids of 1 to 64 characters without spaces.',

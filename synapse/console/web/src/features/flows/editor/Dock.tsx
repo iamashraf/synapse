@@ -1,11 +1,10 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { IconButton } from '@/ui';
 import { messages } from '../messages';
+import { cssToken as token } from './cssToken';
 import './Chrome.css';
 
 const STEP = 16;
-/** The width tokens (--dock-w, --dock-min, --dock-max) are the source; the numbers only cover a page without styles. */
-const token = (name: string, fallback: number) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || fallback;
 
 /** The side panel: one at a time, right of the canvas. A separator on its left edge resizes it (drag, or Left and Right keys). */
 export function Dock({ label, onClose, children }: { readonly label: string; readonly onClose: () => void; readonly children: ReactNode }) {

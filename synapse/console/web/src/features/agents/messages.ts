@@ -1,6 +1,6 @@
 export const messages = {
   title: 'Specialist agents',
-  builtIn: 'Built-in specialists',
+  builtIn: 'Active specialists (built-in and live)',
   studio: {
     title: 'Your specialists',
     tableLabel: 'Studio specialists',

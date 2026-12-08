@@ -12,6 +12,15 @@ export type SourceFactory = (url: string) => EventSourceLike;
 
 const defaultFactory: SourceFactory = (url) => new EventSource(url);
 
+/** HTTP status of a stream request. EventSource hides it, so after a failure one plain request asks; the body is dropped at once. */
+export type StatusProbe = (url: string) => Promise<number | undefined>;
+
+const fetchStatus: StatusProbe = (url) => {
+  const abort = new AbortController();
+  // the body is dropped at once: a 200 would hold a stream slot open
+  return fetch(url, { signal: abort.signal }).then((r) => { abort.abort(); return r.status; }, () => undefined);
+};
+
 export type LiveStatus =
   /** No stream for this user (auditors and knowledge reviewers), or not signed in. */
   | 'off'
@@ -27,6 +36,8 @@ export interface LiveState {
   readonly attempt: number;
   /** When an event or a connection last arrived (epoch ms). */
   readonly lastFreshAt: number | undefined;
+  /** Why the stream stopped early: the server refused it because this sign-in has its most streams open (429). */
+  readonly reason?: 'too_many_tabs' | undefined;
 }
 
 type Handler = (event: LiveEvent) => void;
@@ -68,6 +79,8 @@ interface LiveProviderProps {
   readonly createSource?: SourceFactory;
   readonly now?: () => number;
   readonly random?: () => number;
+  /** Defaults to a real request only with the real EventSource. */
+  readonly probe?: StatusProbe;
   readonly children: ReactNode;
 }
 
@@ -82,6 +95,7 @@ export function LiveProvider({
   createSource = defaultFactory,
   now = Date.now,
   random = Math.random,
+  probe = createSource === defaultFactory ? fetchStatus : undefined,
   children,
 }: LiveProviderProps) {
   const queryClient = useQueryClient();
@@ -121,6 +135,15 @@ export function LiveProvider({
         }
         touch({ status: 'reconnecting', attempt });
         timer = setTimeout(connect, backoffMs(attempt, random));
+        // Once per failure streak: a refusal for too many tabs will not clear by retrying, so stop and say why.
+        if (attempt === 1 && probe) {
+          void probe(url).then((status) => {
+            if (status !== 429 || stopped || attempt === 0) return; // attempt 0: a later try got through
+            clearTimeout(timer);
+            source?.close();
+            touch({ status: 'stopped', attempt, reason: 'too_many_tabs' });
+          });
+        }
       });
       for (const type of liveEventTypes) {
         opened.addEventListener(type, (message) => {
@@ -142,6 +165,7 @@ export function LiveProvider({
       clearTimeout(timer);
       source?.close();
       attempt = 0;
+      touch({ reason: undefined });
       connect(true);
     };
     connect();
@@ -150,7 +174,7 @@ export function LiveProvider({
       clearTimeout(timer);
       source?.close();
     };
-  }, [enabled, url, createSource, now, random, queryClient]);
+  }, [enabled, url, createSource, now, random, probe, queryClient]);
 
   const api = useMemo<LiveApi>(
     () => ({

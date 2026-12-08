@@ -2,6 +2,7 @@ import type { JsonValue } from '@/api';
 import { Banner, Button, ErrorState, Panel, Pill, SkeletonRows, Table, UntrustedText, formatVersion, type Column } from '@/ui';
 import { GateBadge } from '../Badges';
 import { when } from '../format';
+import { formMessages } from '../form/messages';
 import { messages } from '../messages';
 import { notFound, useDiff, useGate, useHistory, useImpact, type Diff, type HistoryRow } from '../queries';
 
@@ -61,7 +62,11 @@ export function ProposalNote({ kind, name, version }: { readonly kind: string; r
   );
 }
 
-const json = (value: JsonValue | undefined) => (value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value));
+const words = (id: string) => { const s = id.replace(/[._]/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
+const isWords = (value: JsonValue): value is string => typeof value === 'string' && /^[a-z0-9]+(_[a-z0-9]+)*$/.test(value);
+const fieldLabel = (path: string) => formMessages.fields[path] ?? words(path);
+const json = (value: JsonValue | undefined) => (value === undefined ? '' : typeof value === 'string' ? value
+  : Array.isArray(value) && value.every(isWords) ? value.map(words).join(', ') : JSON.stringify(value));
 
 function ChangeList({ diff }: { readonly diff: Diff }) {
   const c = messages.changes;
@@ -73,7 +78,7 @@ function ChangeList({ diff }: { readonly diff: Diff }) {
         const fresh = !gone && (change.before === undefined || change.before === null);
         return (
           <li key={`${change.path ?? ''}-${String(i)}`} className="wf-change">
-            <span className="wf-change-head"><b>{gone ? c.removed : fresh ? c.added : c.changed}</b> <code className="xs">{change.path ?? ''}</code></span>
+            <span className="wf-change-head"><b>{gone ? c.removed : fresh ? c.added : c.changed}</b> <span>{fieldLabel(change.path ?? '')}</span></span>
             {!fresh && <span className="sm muted">{c.was}: <UntrustedText text={json(change.before)} /></span>}
             {!gone && <span className="sm">{c.now}: <UntrustedText text={json(change.after)} /></span>}
           </li>
@@ -89,9 +94,9 @@ export function ChangesPanel({ kind, name, live, to, hasDraft }: {
 }) {
   const c = messages.changes;
   const diff = useDiff(kind, name, hasDraft ? live : null, to);
-  const title = live === null ? c.heading : to === 'draft' ? c.titleDraft(formatVersion(live)) : c.title(formatVersion(to), formatVersion(live));
+  const title = live === null || live === to ? c.heading : to === 'draft' ? c.titleDraft(formatVersion(live)) : c.title(formatVersion(to), formatVersion(live));
   let body;
-  if (!hasDraft) body = <p className="muted">{messages.draft.none}</p>;
+  if (!hasDraft) body = <p className="muted">{c.noDraft}</p>;
   else if (live === null) body = <p className="muted">{c.noLive}</p>;
   else if (live === to) body = <p className="muted">{c.same}</p>;
   else if (diff.isError) body = <ErrorState title={c.loadFailed} onRetry={() => { void diff.refetch(); }} />;

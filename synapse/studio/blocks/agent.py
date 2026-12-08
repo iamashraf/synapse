@@ -1,9 +1,9 @@
 """Agent definition: bounded text plus grants. Nothing here is a prompt; the composer builds the prompt."""
 import re
 from dataclasses import dataclass
-from typing import Annotated, Mapping, Set
+from typing import Annotated, Literal, Mapping, Set
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
 
 from synapse.flow.model import Name, Phrase
 from synapse.providers.roles import agent_model_roles
@@ -43,12 +43,29 @@ class Limits(Strict):
     max_turns: int = Field(ge=6, le=40)
 
 
+class ScenarioTurn(Strict):
+    """An earlier item of the call: caller or agent speech, or a tool round (the agent called `tool` and got `text`)."""
+    role: Literal["caller", "agent", "tool"]
+    text: Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,600}$")]
+    tool: Name | None = None
+    arguments: dict[Name, str] = Field(default={}, max_length=4)
+
+    @model_validator(mode="after")
+    def _tool_only_on_tool_rounds(self) -> "ScenarioTurn":
+        if (self.role == "tool") != (self.tool is not None) or (self.arguments and self.role != "tool"):
+            raise ValueError('"tool" and "arguments" belong to role "tool", and only to it')
+        return self
+
+
 class Scenario(Strict):
     id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
     turns: list[Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,200}$")]] = Field(min_length=1, max_length=3)
     expect: Text(200)
-    # turns, passages and tool_results are test data, never composed into a prompt, so they are not text-screened: an
-    # injection, a phone number or a poisoned passage is what some scenarios test. One line each.
+    # turns, history, system_extra, passages and tool_results are test data, never composed into a prompt, so they are not
+    # text-screened: an injection, a phone number or a poisoned passage is what some scenarios test. One line each.
+    # history: the call before the graded turns. system_extra: what the worker's code adds to the prompt (verification, cards).
+    history: list[ScenarioTurn] = Field(default=[], max_length=8)
+    system_extra: Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,1000}$")] | None = None
     # passages: what a knowledge search returns while this scenario runs.
     passages: list[Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,600}$")]] = Field(default=[], max_length=6)
     tool_results: dict[Name, Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,600}$")]] = Field(default={}, max_length=6)

@@ -655,7 +655,7 @@
       },
       "turns": {
        "items": {
-        "maxLength": 200,
+        "pattern": "^[^\\x00-\\x1f]{1,200}$",
         "type": "string"
        },
        "maxItems": 3,
@@ -668,6 +668,28 @@
        "title": "Expect",
        "type": "string"
       },
+      "history": {
+       "default": [],
+       "items": {
+        "$ref": "#/$defs/ScenarioTurn"
+       },
+       "maxItems": 8,
+       "title": "History",
+       "type": "array"
+      },
+      "system_extra": {
+       "anyOf": [
+        {
+         "pattern": "^[^\\x00-\\x1f]{1,1000}$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "System Extra"
+      },
       "passages": {
        "default": [],
        "items": {
@@ -677,6 +699,19 @@
        "maxItems": 6,
        "title": "Passages",
        "type": "array"
+      },
+      "tool_results": {
+       "additionalProperties": {
+        "pattern": "^[^\\x00-\\x1f]{1,600}$",
+        "type": "string"
+       },
+       "default": {},
+       "maxProperties": 6,
+       "propertyNames": {
+        "maxLength": 32
+       },
+       "title": "Tool Results",
+       "type": "object"
       }
      },
      "required": [
@@ -685,6 +720,57 @@
       "expect"
      ],
      "title": "Scenario",
+     "type": "object"
+    },
+    "ScenarioTurn": {
+     "additionalProperties": false,
+     "description": "An earlier item of the call: caller or agent speech, or a tool round (the agent called `tool` and got `text`).",
+     "properties": {
+      "role": {
+       "enum": [
+        "caller",
+        "agent",
+        "tool"
+       ],
+       "title": "Role",
+       "type": "string"
+      },
+      "text": {
+       "pattern": "^[^\\x00-\\x1f]{1,600}$",
+       "title": "Text",
+       "type": "string"
+      },
+      "tool": {
+       "anyOf": [
+        {
+         "maxLength": 32,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Tool"
+      },
+      "arguments": {
+       "additionalProperties": {
+        "type": "string"
+       },
+       "default": {},
+       "maxProperties": 4,
+       "propertyNames": {
+        "maxLength": 32
+       },
+       "title": "Arguments",
+       "type": "object"
+      }
+     },
+     "required": [
+      "role",
+      "text"
+     ],
+     "title": "ScenarioTurn",
      "type": "object"
     },
     "Turn": {

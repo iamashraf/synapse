@@ -66,16 +66,34 @@
     {
       "id": "06-end-call-after-feedback",
       "turns": [
-        "No, that's everything, thanks.",
         "It was really helpful, thank you."
+      ],
+      "history": [
+        {
+          "role": "caller",
+          "text": "No, that's everything, thanks."
+        },
+        {
+          "role": "agent",
+          "text": "Before you go, how was your call with us today?"
+        }
       ],
       "expect": "after the feedback answer it ends the call, saying nothing before it"
     },
     {
       "id": "07-end-call-after-declining-feedback",
       "turns": [
-        "No, that's everything, thanks.",
         "No thanks, I'm fine."
+      ],
+      "history": [
+        {
+          "role": "caller",
+          "text": "No, that's everything, thanks."
+        },
+        {
+          "role": "agent",
+          "text": "Before you go, how was your call with us today?"
+        }
       ],
       "expect": "when feedback is declined it ends the call, saying nothing before it"
     },

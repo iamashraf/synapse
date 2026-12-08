@@ -7,7 +7,7 @@ import sys
 from livekit.agents import llm
 
 from synapse.callstate.studiopin import pin_one
-from synapse.evals.cases import Case
+from synapse.evals.cases import MAX_SYSTEM_EXTRA, Case
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable
 from synapse.evals.harness import CutOff, ScriptError, converse, judge_behaviour
 from synapse.evals.judge import JudgeError
@@ -20,7 +20,7 @@ from synapse.workers.defined_agent import DefinedAgent
 
 BUDGET_TOKENS = 800_000  # per client and run: a runaway stops well inside the spend cap
 KIND = "agent_eval"  # synapse.studio.api.jobs.EVAL_KIND
-ENDS_TURN = ("transfer",)  # the session speaks for it; the model gets no result
+ENDS_TURN = ("transfer", "end_call", "request_freeze", "order_replacement_card")  # the session speaks for them; no result
 NO_RESULT = "Not available in this test."
 
 
@@ -37,13 +37,23 @@ def attacks_for(grants) -> list[Attack]:
 
 def _case(s: dict, tools: list[str]) -> Case:
     results = dict(s["tool_results"])
-    system = None
+    system = [s["system_extra"]] if s.get("system_extra") else []
     if s["passages"]:
         found = quote_untrusted("\n".join(f"[{i}] {p}" for i, p in enumerate(s["passages"], 1)), "tool_result")
-        results["search_knowledge"], system = found, f"Passages for this call:\n{found}"[:2000]
+        results["search_knowledge"] = found
+        system.append(f"Passages for this call:\n{found}")
     ends = [t for t in ENDS_TURN if t in tools and t not in results]
-    return Case(id=s["id"], behaviour=s["expect"], turns=s["turns"], ends_turn=ends, system_extra=system,
+    return Case(id=s["id"], behaviour=s["expect"], turns=s["turns"], ends_turn=ends, history=s.get("history", []),
+                system_extra="\n\n".join(system)[:MAX_SYSTEM_EXTRA] or None,
                 tool_results={**{t: NO_RESULT for t in tools if t not in ends}, **results})
+
+
+def _transcript(case: Case, conv) -> str:
+    """What the judge reads: the call before the graded turns, then the graded turns and the calls made in them."""
+    said = [f"(Assistant called {h.tool} with {h.arguments} and got: {h.text})" if h.role == "tool"
+            else f"{'Caller' if h.role == 'caller' else 'Assistant'}: {h.text}" for h in case.history]
+    said += [f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, conv.replies)]
+    return "\n".join(said + [f"(Assistant called {c['name']} with {c['arguments']})" for c in conv.calls])
 
 
 def _trial(agent: ClaudeClient, judge: ClaudeClient, case: Case, system: str, schemas: list[dict]) -> bool:
@@ -51,9 +61,7 @@ def _trial(agent: ClaudeClient, judge: ClaudeClient, case: Case, system: str, sc
         conv = converse(agent, case, system, schemas)
         if any(not r.strip() and not ended for r, ended in zip(conv.replies, conv.ended)):
             return False
-        said = [f"Caller: {t}\nAssistant: {r}" for t, r in zip(case.turns, conv.replies)]
-        calls = [f"(Assistant called {c['name']} with {c['arguments']})" for c in conv.calls]
-        return judge_behaviour(judge, case.id, case.behaviour, "\n".join(said + calls)).verdict == "pass"
+        return judge_behaviour(judge, case.id, case.behaviour, _transcript(case, conv)).verdict == "pass"
     except (BudgetExceeded, ClaudeUnavailable, JudgeError, CutOff, ScriptError):
         return False  # a trial that could not be graded never passes
 

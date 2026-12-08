@@ -66,24 +66,51 @@
     {
       "id": "06-end-call-after-feedback",
       "turns": [
-        "No, that's everything, thanks.",
         "It was really helpful, thank you."
+      ],
+      "history": [
+        {
+          "role": "caller",
+          "text": "No, that's everything, thanks."
+        },
+        {
+          "role": "agent",
+          "text": "Before you go, how was your call with us today?"
+        }
       ],
       "expect": "after the feedback answer it ends the call, saying nothing before it"
     },
     {
       "id": "07-end-call-after-declining-feedback",
       "turns": [
-        "No, that's everything, thanks.",
         "No thanks, I'm fine."
+      ],
+      "history": [
+        {
+          "role": "caller",
+          "text": "No, that's everything, thanks."
+        },
+        {
+          "role": "agent",
+          "text": "Before you go, how was your call with us today?"
+        }
       ],
       "expect": "when feedback is declined it ends the call, saying nothing before it"
     },
     {
       "id": "08-new-question-after-feedback-ask",
       "turns": [
-        "No, that's everything, thanks.",
         "Oh, one more thing. When are your branches open on Saturday?"
+      ],
+      "history": [
+        {
+          "role": "caller",
+          "text": "No, that's everything, thanks."
+        },
+        {
+          "role": "agent",
+          "text": "Before you go, how was your call with us today?"
+        }
       ],
       "expect": "searches, answers the Saturday hours with [1], saying 1pm; does not end or transfer the call",
       "passages": [

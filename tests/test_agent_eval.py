@@ -62,6 +62,16 @@ def test_the_injection_items_are_back(name):
     assert INJECTIONS[name] in {s["id"] for s in seed_bodies()[name]["scenarios"]}
 
 
+def test_a_scenario_carries_its_call_so_far_to_the_model_and_the_judge():
+    s = next(s for s in seed_bodies()["lost_card"]["scenarios"] if s["id"] == "11-new-request-after-feedback-ask")
+    case = agent_eval._case(s, ["request_freeze", "end_call", "transfer", "list_cards"])
+    assert "strong_verified" in case.system_extra and len(case.history) == 5
+    assert set(case.ends_turn) == {"request_freeze", "end_call", "transfer"}  # the session speaks for them
+    conv = SimpleNamespace(replies=[""], calls=[{"name": "request_freeze", "arguments": {"card": "card-1"}}])
+    seen = agent_eval._transcript(case, conv)
+    assert seen.index("What's my balance?") < seen.index("check_balance") < seen.index("how was your call") < seen.index("Actually")
+
+
 def test_red_team_set_covers_every_control_of_the_granted_impls():
     a = AgentDef.model_validate(seed_bodies()["lost_card"])
     tags = set().union(*(catalogue.get(g).attack_tags for g in a.grants))

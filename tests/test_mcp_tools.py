@@ -65,7 +65,7 @@ class Ctx:
         self.client = SimpleNamespace(
             tool_write=self._async(write or {"pending": "ab" * 8}),
             tool_confirm=self._async({"confirmed": True}))
-        self.userdata = SimpleNamespace(call_id="c1", lines=lines, client=self.client, channel="voice")
+        self.userdata = SimpleNamespace(call_id="c1", lines=lines, client=self.client, channel="voice", freeze_lock=asyncio.Lock(), fault=None)
         self.session = SimpleNamespace(say=self.said.append, current_agent=SimpleNamespace(tools=[SimpleNamespace(id="request_human")]))
 
     @staticmethod
@@ -199,3 +199,33 @@ def test_a_write_call_state_refuses_is_never_read_back(mcp, monkeypatch):
     fake = confirmed_as(monkeypatch, None)
     out = run("delivery_change_address", Ctx(write={"refused": "tier too low"}), {"address": "1 New Street"})
     assert out.startswith("Refused: the caller is not verified enough") and fake.readbacks == []
+
+
+def test_two_writes_never_confirm_at_once(mcp, monkeypatch):
+    order = []
+
+    async def yes(task):
+        order.append(("start", task.readback))
+        await asyncio.sleep(0.01)
+        order.append(("end", task.readback))
+        return ActionOutcome(True, await task.act(), True)
+    confirmed_as(monkeypatch, yes)
+    mcp({"ok": True, "result": {"address": "x"}})
+    ctx = Ctx()
+    tool = next(t for t in mcp_tools.make_tools(HOST, pinned.build(AGENT, http_pin()).http) if t.id == "delivery_change_address")
+
+    async def both():
+        return await asyncio.gather(tool({"address": "1 A Road"}, ctx), tool({"address": "2 B Road"}, ctx))
+    asyncio.run(both())
+    assert [k for k, _ in order] == ["start", "end", "start", "end"]
+
+
+def test_a_fault_during_the_write_says_nothing_over_the_handoff(mcp, monkeypatch):
+    async def faulted(task):
+        return ActionOutcome(False, None)
+    confirmed_as(monkeypatch, faulted)
+    ctx = Ctx()
+    ctx.userdata.fault = object()
+    with pytest.raises(StopResponse):
+        run("delivery_change_address", ctx, {"address": "1 New Street"})
+    assert ctx.said == []

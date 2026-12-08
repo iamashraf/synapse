@@ -120,11 +120,12 @@ class Runner:
             return {"ok": False, "outcome": "rate_limited"}
         in_path = set(re.findall(r"\{([a-z_]+)\}", spec.path))
         url = self.apps[spec.app] + fill(spec.path, grant.get("customer"), args)
-        body = {k: v for k, v in args.items() if k not in in_path} if write else None
+        rest = {k: v for k, v in args.items() if k not in in_path}  # a write's body, a read's query
         for attempt in range(1 if write else 2):  # a read retries once; a write never does
             last = attempt == (0 if write else 1)
             try:
-                resp = await self.app_http.request(spec.method, url, json=body, timeout=spec.timeout)
+                resp = await self.app_http.request(spec.method, url, json=rest if write else None,
+                                                   params=None if write else rest, timeout=spec.timeout)
             except httpx.ConnectError:  # nothing was sent
                 if last:
                     return {"ok": False, "outcome": "unavailable"}

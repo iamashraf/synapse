@@ -121,13 +121,19 @@ async def run_read(host, context: RunContext, name: str, version: str, args: dic
 
 
 async def run_write(host, context: RunContext, name: str, version: str, td: ToolDef, args: dict) -> str:
+    deps = context.userdata
+    if not host._claim_turn("action"):
+        raise StopResponse()
+    async with deps.freeze_lock:  # one confirmation at a time per call, shared with the bank actions: call-state keeps one pending write
+        return await _write(context, name, version, td, args)
+
+
+async def _write(context: RunContext, name: str, version: str, td: ToolDef, args: dict) -> str:
     from synapse.workers.confirm import ConfirmedAction
     from synapse.workers.tools.account import bank_down
     from synapse.workers.tools.freeze import held_by_person
     deps = context.userdata
     ln, client = deps.lines, deps.client
-    if not host._claim_turn("action"):
-        raise StopResponse()
     try:
         r = await client.tool_write(name, version, args)
     except Exception as e:
@@ -152,6 +158,8 @@ async def run_write(host, context: RunContext, name: str, version: str, td: Tool
         context.session.say(ln.CHANGE_FAILED)
         raise StopResponse()
     result = outcome.result
+    if result is None and getattr(deps, "fault", None) is not None:  # a person is taking the call: nothing is said over them
+        raise StopResponse()
     if result is None:
         context.session.say(ln.CHANGE_NOT_CONFIRMED)
         raise StopResponse()

@@ -156,3 +156,49 @@ def test_the_route_policy_covers_every_route_and_only_agents_reach_tools():
     from synapse.tls.asgi import check_policy
     check_policy(create_app(Runner(httpx.AsyncClient(), {}, httpx.AsyncClient())), policies.MCP)
     assert policies.MCP["MOUNT /mcp"] == frozenset({"agent"})
+
+
+PAST = {"name": "crm_past_calls", "impl": "crm_past_calls", "backend": "http", "title": "Past calls", "config": {"min_tier": "voice_verified", "max_calls": 3},
+        "http": {"app": "crm", "method": "GET", "path": "/customers/{customer_id}/past-calls", "items": "calls",
+                 "result": [{"name": "date", "type": "string"}, {"name": "reason", "type": "string"}, {"name": "outcome", "type": "string"}]}}
+TICKETS = {"name": "crm_tickets", "impl": "crm_tickets", "backend": "http", "title": "Tickets", "config": {"min_tier": "voice_verified", "max_calls": 3},
+           "http": {"app": "crm", "method": "GET", "path": "/customers/{customer_id}/tickets", "items": "tickets",
+                    "result": [{"name": "id", "type": "integer"}, {"name": "topic", "type": "string"}, {"name": "status", "type": "string"}]}}
+OPEN = {"name": "crm_open_ticket", "impl": "crm_open_ticket", "backend": "http", "title": "Open a ticket", "config": {"min_tier": "voice_verified", "max_calls": 2},
+        "http": {"app": "crm", "method": "POST", "path": "/customers/{customer_id}/tickets",
+                 "params": [{"name": "topic", "type": "enum", "choices": ["card", "delivery", "payment", "account", "other"]},
+                            {"name": "note", "type": "string", "max_length": 100}],
+                 "result": [{"name": "id", "type": "integer"}, {"name": "topic", "type": "string"}, {"name": "status", "type": "string"}],
+                 "read_back": "I'll open a {topic} ticket: {note}. Shall I go ahead?"}}
+
+
+def test_every_spec_operation_runs_against_the_real_apps(env, monkeypatch):
+    from synapse.studio.blocks.tool import ToolDef, validate_tool
+    for t in (PROFILE, TRACK, ADDRESS, PAST, TICKETS, OPEN):
+        assert validate_tool(ToolDef.model_validate(t)) == [], t["name"]
+    for t in (PAST, TICKETS, OPEN):
+        env.rec["tools"][t["name"]] = t
+        env.rec["tool_versions"][t["name"]] = "v001"
+    real = flowstate.step_info
+    monkeypatch.setattr(flowstate, "step_info", lambda p: {**real(p), "type": "agent", "tools": ["crm_past_calls", "crm_tickets", "crm_open_ticket"]})
+    calls = env.run("crm_past_calls", {"version": "v001", "args": {}})["result"]["calls"]
+    assert len(calls) == 5 and set(calls[0]) == {"date", "reason", "outcome"}
+    assert env.run("crm_tickets", {"version": "v001", "args": {}})["result"]["tickets"][0] == {"id": 2, "topic": "delivery", "status": "open"}
+    run = env.h.runner.run
+    pending = run(env.client.tool_write("crm_open_ticket", "v001", {"topic": "card", "note": "lost again"}))["pending"]
+    run(env.client.tool_confirm(pending))
+    out = env.run("crm_open_ticket", {"version": "v001", "args": {}, "pending": pending})
+    assert out["ok"] and out["result"]["topic"] == "card" and out["result"]["status"] == "open"
+
+
+def test_a_read_param_not_in_the_path_goes_as_the_query(env):
+    seen = []
+
+    class Spy(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            seen.append(str(request.url))
+            return httpx.Response(200, json={"name": "x", "segment": "y"})
+    env.rec["tools"]["crm_profile"] = {**PROFILE, "http": {**PROFILE["http"], "params": [{"name": "since", "type": "string", "pattern": "[0-9-]{10}"}]}}
+    env.flaky.apps["crm"] = Spy()
+    assert env.run("crm_profile", {"version": "v001", "args": {"since": "2026-11-01"}})["ok"]
+    assert seen == ["http://crm/customers/C1001/profile?since=2026-11-01"]

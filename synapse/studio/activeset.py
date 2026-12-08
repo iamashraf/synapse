@@ -12,7 +12,7 @@ from synapse.studio.blocks.common import canonical_json, sha256_of
 from synapse.studio.blocks.guardrail import GuardrailDef
 from synapse.studio.blocks.policy import PolicyDef
 from synapse.studio.blocks.template import TemplateDef
-from synapse.studio.blocks.tool import ToolDef, builtin_tooldefs
+from synapse.studio.blocks.tool import ToolDef, builtin_tooldefs, impl_of
 from synapse.studio.packs import PACKS_SHA256
 
 
@@ -54,12 +54,12 @@ class ActiveSet:
         tools = []
         for name, (_, td) in self.tools.items():
             granting = frozenset(n for n, (_, a) in self.agents.items() if name in a.grants)
-            tools.append(Tool(name, granting, catalogue.get(td.impl).call_actions, searches=td.impl == "search_knowledge"))
-        runnable = frozenset().union(*(catalogue.get(td.impl).call_actions for _, td in self.tools.values()
-                                       if catalogue.get(td.impl).kind == "lookup")) & DEFAULT.runnable_actions
+            tools.append(Tool(name, granting, impl_of(td).call_actions, searches=td.impl == "search_knowledge"))
+        runnable = frozenset().union(*(impl_of(td).call_actions for _, td in self.tools.values()
+                                       if impl_of(td).kind == "lookup")) & DEFAULT.runnable_actions
         # State-changing step actions (freeze_card): flow validate still demands a confirmed yes before the step,
         # and call-state still applies the tier and confirmed_in_window rules when it runs
-        present = frozenset().union(*(catalogue.get(td.impl).call_actions for _, td in self.tools.values()))
+        present = frozenset().union(*(impl_of(td).call_actions for _, td in self.tools.values()))
         runnable |= DEFAULT.runnable_actions & present
         return Catalogue(tools=tuple(tools), line_ids=DEFAULT.line_ids, runnable_actions=runnable, built=DEFAULT.built,
                          agents=frozenset(self.agents))

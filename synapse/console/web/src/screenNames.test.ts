@@ -22,7 +22,7 @@ it('an outcome row gives its event select the whole first line; the raw key and 
 });
 
 it('the breadcrumb at phone width takes its own width, so the top bar wraps its end onto a new row instead of cutting the trail to a letter', () => {
-  const phone = /@media \(max-width: 767\.98px\) \{([\s\S]*?)\n\}/.exec(shellCss)?.[1] ?? '';
+  const phone = /@media \(max-width: 47\.99rem\) \{([\s\S]*?)\n\}/.exec(shellCss)?.[1] ?? '';
   expect(phone).toMatch(/\.crumb\s*\{[^}]*flex:\s*1 1 auto/);
   expect(shellCss).toMatch(/\.crumb\s*\{[^}]*min-width:\s*0;[^}]*white-space:\s*nowrap;[^}]*text-overflow:\s*ellipsis/);
 });

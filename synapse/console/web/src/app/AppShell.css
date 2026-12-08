@@ -92,13 +92,13 @@ h1, h2, h3 { overflow-wrap: anywhere; }
 
 .main { grid-column: 2; grid-row: 3; padding: var(--s-4) var(--page-pad-x) var(--s-6); min-width: 0; min-height: 0; overflow: auto; }
 .main:focus { outline: none; }
-@media (min-width: 1900px) {
+@media (min-width: 118.75rem) {
   .main { padding-left: var(--page-pad-wide); padding-right: var(--page-pad-wide); }
 }
 
 .menu-btn, .scrim { display: none; }
 
-@media (max-width: 1023.98px) {
+@media (max-width: 63.99rem) {
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
   .top { grid-column: 1; flex-wrap: wrap; min-height: var(--topbar-h); padding-top: var(--s-1); padding-bottom: var(--s-1); }
   .menu-btn { display: inline-flex; }
@@ -113,14 +113,14 @@ h1, h2, h3 { overflow-wrap: anywhere; }
   .tip-pop.tip-rail { display: none; }
   .scrim { display: block; position: fixed; inset: 0; z-index: var(--z-overlay); background: var(--scrim); }
 }
-@media (max-width: 767.98px) {
+@media (max-width: 47.99rem) {
   .brand { width: auto; }
   .crumb { flex: 1 1 auto; min-width: 0; } /* its own width first: the top-end wraps to the next row rather than squeeze the trail */
   .top-end, .top-end .row { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 }
 
 /* Rail mode (a route with shell: 'rail'): icons only, and the screen gets the whole main area. Under 1024 px the drawer is unchanged. */
-@media (min-width: 1024px) {
+@media (min-width: 64rem) {
   .app.is-rail { grid-template-columns: var(--nav-rail-w) minmax(0, 1fr); }
   .app.is-rail .side { padding: var(--s-3) var(--s-2); overflow: visible; }
   .app.is-rail .side h4,

@@ -57,9 +57,9 @@ describe('demo phone', () => {
 
 describe('design rules', () => {
   it('controls are at least 44px and the density override is gone', () => {
-    expect(tokens).toMatch(/--ctl-h:\s*44px/);
+    expect(tokens).toMatch(/--ctl-h:\s*2\.75rem/);
     expect(tokens).not.toMatch(/data-density/);
-    expect(caller).toMatch(/min-height:44px/);
+    expect(caller).toMatch(/min-height:2\.75rem/);
   });
   it('keeps the focus ring for keyboard focus but not on programmatic focus targets (tabIndex -1)', () => {
     expect(caller).toMatch(/(^|\n):focus-visible\{outline:2px solid var\(--focus\)/);

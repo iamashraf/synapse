@@ -36,19 +36,19 @@
   /* type */
   --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --fs-xs: 12px;  --lh-xs: 16px;
-  --fs-sm: 13px;  --lh-sm: 18px;
-  --fs-md: 14px;  --lh-md: 20px;
-  --fs-lg: 15px;  --lh-lg: 22px;
-  --fs-h3: 16px;  --lh-h3: 24px;
-  --fs-h2: 20px;  --lh-h2: 28px;
-  --fs-h1: 26px;  --lh-h1: 32px;
+  --fs-xs: .75rem;  --lh-xs: 1rem;
+  --fs-sm: .8125rem;  --lh-sm: 1.125rem;
+  --fs-md: .875rem;  --lh-md: 1.25rem;
+  --fs-lg: .9375rem;  --lh-lg: 1.375rem;
+  --fs-h3: 1rem;  --lh-h3: 1.5rem;
+  --fs-h2: 1.25rem;  --lh-h2: 1.75rem;
+  --fs-h1: 1.625rem;  --lh-h1: 2rem;
   /* space: 4 px base */
-  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px;
+  --s-1: .25rem; --s-2: .5rem; --s-3: .75rem; --s-4: 1rem; --s-5: 1.5rem; --s-6: 2rem; --s-7: 3rem;
   /* shape */
-  --r-1: 4px; --r-2: 6px; --r-pill: 999px;
+  --r-1: .25rem; --r-2: .375rem; --r-pill: 999rem;
   /* density: comfortable */
-  --row-h: 36px; --ctl-h: 44px; --pad: 16px; --gap: 12px;
+  --row-h: 2.25rem; --ctl-h: 2.75rem; --pad: 1rem; --gap: .75rem;
   /* motion */
   --dur-1: 120ms; --dur-2: 200ms; --dur-3: 320ms;
   --ease: cubic-bezier(.2,.0,0,1);

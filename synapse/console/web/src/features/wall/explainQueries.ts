@@ -47,6 +47,7 @@ const review = object({
   status: literal('ok', 'error', 'timeout', 'spend_cap', 'cap_unreadable', 'no_prompt', 'no_model', 'off', 'empty'),
   summary: optional(str),
   quality: optional(num),
+  qualityBy: field('quality_by', optional(str)),
   wentWell: field('went_well', optional(arrayOf(str))),
   wentBadly: field('went_badly', optional(arrayOf(str))),
   questions: optional(arrayOf(object({ seq: nullable(num), about: str }))),

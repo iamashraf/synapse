@@ -150,7 +150,7 @@ const routes: readonly Route[] = [
           { observer: 'quality', state: 'ok', expected: 1, counts: { ok: 1 } },
           { observer: 'reviewer', state: 'ok', expected: 1, counts: { ok: 1 } },
         ],
-        review: { status: 'ok', summary: 'The caller reported a lost card; it was frozen after a one-time code check.', quality: 4,
+        review: { status: 'ok', summary: 'The caller reported a lost card; it was frozen after a one-time code check.', quality: 4, quality_by: 'done',
           went_well: ['Froze the card after the caller confirmed'], went_badly: ['The first code check failed without a clear retry prompt'],
           questions: [{ seq: 1, about: 'Whether to offer a second code before a hand-off' }], partial: false,
           model: 'claude-haiku-4-5', input_tokens: 1840, output_tokens: 212, cost_usd: 0.0029 },

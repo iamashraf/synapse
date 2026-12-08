@@ -325,6 +325,16 @@ describe('explain panel', () => {
       expect(within(dialog).queryByRole('region', { name: 'Observers on this reply' })).toBeNull();
     });
 
+    it.each([
+      ['fault', 'the agent made a mistake'], ['done_confirmed', 'request done, caller needed nothing more'], ['done', 'request done'],
+      ['nothing_asked', 'caller asked for nothing'], ['declined_ok', 'request rightly not done'], ['left_undone', 'request left undone'],
+      ['some_new_rule', 'Some new rule'],
+    ])('says in plain words what set the score: %s', async (by, words) => {
+      answer(body({ observers: [], review: { status: 'ok', quality: 2, quality_by: by } }));
+      renderWithProviders(<ExplainPanel callId={ID} />);
+      expect((await screen.findByTestId('explain-review-quality')).textContent).toBe(`Quality 2/5: ${words}`);
+    });
+
     it('shows the review with its score, lists, a question on a line, the partial note and its own cost', async () => {
       answer(body({ observers: [], review: {
         status: 'ok', summary: 'Card frozen after a code check.', quality: 3, went_well: ['Clear read back'], went_badly: ['Slow first reply'],

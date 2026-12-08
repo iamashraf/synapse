@@ -134,7 +134,7 @@ function ReviewSection({ review }: { readonly review: PostCallReview }) {
         {review.status !== 'ok' && <p className="sm muted">{r.status[review.status] ?? plain(review.status)}</p>}
         {review.partial === true && <p className="sm" data-testid="explain-review-partial">{r.partial}</p>}
         {review.summary !== undefined && review.summary !== '' && <p>{review.summary}</p>}
-        {review.quality !== undefined && <span data-testid="explain-review-quality">{r.quality(review.quality)}</span>}
+        {review.quality !== undefined && <span data-testid="explain-review-quality">{r.quality(review.quality)}{review.qualityBy ? `: ${r.qualityBy[review.qualityBy] ?? plain(review.qualityBy)}` : ''}</span>}
         {list(r.wentWell, review.wentWell)}
         {list(r.wentBadly, review.wentBadly)}
         {list(r.questions, review.questions?.map((q) => r.question(q.seq, q.about)))}

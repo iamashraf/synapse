@@ -2,6 +2,7 @@
 graded by the judge. The studio queues it from the gate; the studio-assistant container runs it, since it can reach a model.
 
 `python -m synapse.studio.agent_eval <seed agent>` runs one seed by hand (paid)."""
+import logging
 import sys
 
 from livekit.agents import llm
@@ -18,6 +19,7 @@ from synapse.studio.ops import EVAL_TRIALS as TRIALS
 from synapse.workers import pinned
 from synapse.workers.defined_agent import DefinedAgent
 
+log = logging.getLogger(__name__)
 BUDGET_TOKENS = 800_000  # per client and run: a runaway stops well inside the spend cap
 KIND = "agent_eval"  # synapse.studio.api.jobs.EVAL_KIND
 ENDS_TURN = ("transfer", "end_call", "request_freeze", "order_replacement_card")  # the session speaks for them; no result
@@ -96,8 +98,12 @@ def work_once(studio, clients=_clients) -> bool:
     job = studio.post("/jobs/claim", {"kind": KIND})["job"]
     if job is None:
         return False
-    results = run_scenarios(job["name"], job["record"], **clients())
-    studio.post(f"/jobs/{job['id']}/report", {"status": "done", "results": results})
+    try:
+        report = {"status": "done", "results": run_scenarios(job["name"], job["record"], **clients())}
+    except Exception as e:  # noqa: BLE001 - whatever broke, the gate must not sit `running` until its lease lapses
+        log.warning("agent eval %s failed: %s", job["name"], type(e).__name__)  # the class only, never request data
+        report = {"status": "failed"}
+    studio.post(f"/jobs/{job['id']}/report", report)
     return True
 
 

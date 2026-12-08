@@ -3277,6 +3277,25 @@
         "title": "IssueOut",
         "type": "object"
       },
+      "JudgeAgreement": {
+        "description": "Advisory: the reviewer's pass or fail against the staff scorecard's, on calls that have both.",
+        "properties": {
+          "agree": {
+            "title": "Agree",
+            "type": "integer"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agree",
+          "n"
+        ],
+        "title": "JudgeAgreement",
+        "type": "object"
+      },
       "KeypadBody": {
         "additionalProperties": false,
         "properties": {
@@ -3485,6 +3504,58 @@
           "dob_locked"
         ],
         "title": "LocksOut",
+        "type": "object"
+      },
+      "MeasureRow": {
+        "properties": {
+          "blocks": {
+            "title": "Blocks",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "missed": {
+            "title": "Missed",
+            "type": "boolean"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "value",
+          "target",
+          "blocks",
+          "missed"
+        ],
+        "title": "MeasureRow",
         "type": "object"
       },
       "Member": {
@@ -3783,6 +3854,53 @@
           }
         },
         "title": "PathItem",
+        "type": "object"
+      },
+      "Performance": {
+        "properties": {
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "judge": {
+            "$ref": "#/components/schemas/JudgeAgreement"
+          },
+          "live": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live"
+          },
+          "min_calls": {
+            "title": "Min Calls",
+            "type": "integer"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/VersionPerformance"
+            },
+            "title": "Versions",
+            "type": "array"
+          },
+          "window_days": {
+            "title": "Window Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent",
+          "live",
+          "window_days",
+          "min_calls",
+          "versions",
+          "judge"
+        ],
+        "title": "Performance",
         "type": "object"
       },
       "Pinned": {
@@ -6076,6 +6194,49 @@
           "by"
         ],
         "title": "VersionOut",
+        "type": "object"
+      },
+      "VersionPerformance": {
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_per_success_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Per Success Usd"
+          },
+          "enough": {
+            "title": "Enough",
+            "type": "boolean"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/MeasureRow"
+            },
+            "title": "Measures",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "calls",
+          "enough",
+          "cost_per_success_usd",
+          "measures"
+        ],
+        "title": "VersionPerformance",
         "type": "object"
       },
       "Waiting": {
@@ -11088,6 +11249,45 @@
           }
         },
         "summary": "Studio Put Kill Switch"
+      }
+    },
+    "/api/studio/performance/{name}": {
+      "get": {
+        "operationId": "performance_api_studio_performance__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Performance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Performance"
       }
     },
     "/api/studio/stepup": {

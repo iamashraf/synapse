@@ -190,3 +190,31 @@ def test_a_manifest_with_no_evaluated_list_verifies_and_counts_nothing_as_evalua
     got = bundle.read_bundle(tmp_path / "pub", keys, expect=bundle.Expected(catalogue.CATALOGUE_SHA, FLOOR_SHA256, PACKS_SHA256),
                              validate_flow_body=lambda *a: [], verify_locks=lambda *a: [])
     assert got.activeset.unevaluated == set(got.activeset.agents)
+
+
+def test_a_performance_only_change_reuses_the_live_eval(studio):
+    clients = lambda: {"agent": ClaudeClient(10**9, Fake(), role="voice"), "judge": ClaudeClient(10**9, Fake())}
+    seed(studio, clients=clients)
+
+    def gate_of(performance, **more):
+        body = {**seed_bodies()["lost_card"], "performance": performance, **more}
+        d = studio.store.get_draft("agent", "lost_card")
+        if d is None:
+            d = studio.store.create_draft("agent", "lost_card", body, actor="alice", reopen=True)
+        else:
+            d = studio.store.put_draft("agent", "lost_card", body, expected_rev=d.rev, actor="alice")
+        v = studio.submit("agent", "lost_card", expected_rev=d.rev, subject=ALICE)
+        return studio.run_gate("agent", "lost_card", v.version, subject=ALICE)
+
+    g = gate_of({"measures": [{"id": "loop_rate", "target": 0, "blocks": True}]})
+    assert (g.status, g.report["model_eval"]) == ("passed", "passed") and g.report["scenarios"]
+    assert gate_of({"criteria": "The card is blocked."}).status == "passed"
+    untagged = [{**s, "measures": []} for s in seed_bodies()["lost_card"]["scenarios"]]
+    assert gate_of(None, scenarios=untagged, title=seed_bodies()["lost_card"]["title"]).status == "passed"
+    tagged = [{**untagged[0], "measures": ["loop_rate"]}, *untagged[1:]]
+    assert gate_of(None, scenarios=tagged).status == "queued"
+
+
+def test_success_criteria_reach_the_judge_whole():
+    s = {**seed_bodies()["lost_card"]["scenarios"][0], "expect": "e" * 200}
+    assert agent_eval._case(s, [], "x" * 400).behaviour.endswith("x" * 400)

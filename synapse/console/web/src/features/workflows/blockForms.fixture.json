@@ -834,6 +834,28 @@
      "title": "Limits",
      "type": "object"
     },
+    "Performance": {
+     "additionalProperties": false,
+     "properties": {
+      "criteria": {
+       "default": "",
+       "maxLength": 400,
+       "title": "Criteria",
+       "type": "string"
+      },
+      "measures": {
+       "default": [],
+       "items": {
+        "$ref": "#/$defs/Target"
+       },
+       "maxItems": 10,
+       "title": "Measures",
+       "type": "array"
+      }
+     },
+     "title": "Performance",
+     "type": "object"
+    },
     "Routing": {
      "additionalProperties": false,
      "properties": {
@@ -944,6 +966,27 @@
        },
        "title": "Tool Results",
        "type": "object"
+      },
+      "measures": {
+       "default": [],
+       "items": {
+        "enum": [
+         "task_success",
+         "output_quality",
+         "tool_failure",
+         "recovery_rate",
+         "loop_rate",
+         "human_escalation",
+         "guardrail_violations",
+         "latency_p95",
+         "tokens_per_call",
+         "cost_per_call"
+        ],
+        "type": "string"
+       },
+       "maxItems": 4,
+       "title": "Measures",
+       "type": "array"
       }
      },
      "required": [
@@ -1003,6 +1046,44 @@
       "text"
      ],
      "title": "ScenarioTurn",
+     "type": "object"
+    },
+    "Target": {
+     "additionalProperties": false,
+     "properties": {
+      "id": {
+       "enum": [
+        "task_success",
+        "output_quality",
+        "tool_failure",
+        "recovery_rate",
+        "loop_rate",
+        "human_escalation",
+        "guardrail_violations",
+        "latency_p95",
+        "tokens_per_call",
+        "cost_per_call"
+       ],
+       "title": "Id",
+       "type": "string"
+      },
+      "target": {
+       "maximum": 1000000,
+       "minimum": 0,
+       "title": "Target",
+       "type": "number"
+      },
+      "blocks": {
+       "default": false,
+       "title": "Blocks",
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "id",
+      "target"
+     ],
+     "title": "Target",
      "type": "object"
     },
     "Turn": {
@@ -1156,6 +1237,17 @@
      "maxItems": 30,
      "title": "Scenarios",
      "type": "array"
+    },
+    "performance": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Performance"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [

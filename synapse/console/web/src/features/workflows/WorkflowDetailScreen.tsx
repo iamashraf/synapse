@@ -7,6 +7,7 @@ import { Badges, EnvPills, GateBadge, LiveNote } from './Badges';
 import { ChangesPanel, GatePanel, HistoryPanel, ImpactPanel } from './components/Panels';
 import { DefinitionPanel, FORM_KINDS } from './components/DefinitionPanel';
 import { DraftCard } from './components/DraftCard';
+import { PerformancePanel } from './components/PerformancePanel';
 import { when } from './format';
 import { messages } from './messages';
 import { ifMatch, notFound, studioEndpoints, useBlock, useGate, type Detail, type Version } from './queries';
@@ -84,6 +85,7 @@ function DetailBody({ kind, name }: { readonly kind: string; readonly name: stri
             )}
           </div>
         )}
+        {kind === 'agent' && <PanelErrorBoundary what="the performance"><PerformancePanel name={name} /></PanelErrorBoundary>}
         <PanelErrorBoundary what="the history"><HistoryPanel kind={kind} name={name} /></PanelErrorBoundary>
       </div>
       {dialog && <ActionDialog key={dialog.n} action={dialog.action} open={dialog.open} onClose={() => { setDialog((x) => x && { ...x, open: false }); }} />}

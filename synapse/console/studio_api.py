@@ -31,6 +31,7 @@ from synapse.prompts.registry import PROMPTS_ROOT
 from . import stepup as grants
 from .auth import BAD_LOGIN, DEVICE_COOKIE, Subject, _guarded, _read_login, audit, audit_off, require
 from .errors import ApiError
+from .performance import Performance, Reader
 from .flows_api import catalogue as flow_palette, publish_check
 from .throttle import RateLimit
 
@@ -275,7 +276,8 @@ def _valid_path(p) -> bool:
             and bool(VERSION.fullmatch(p.get("v", "v000"))))
 
 
-def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, flows_root: Path = FLOWS_ROOT) -> APIRouter:
+def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, flows_root: Path = FLOWS_ROOT,
+                           measured: Reader | None = None) -> APIRouter:
     """The lifecycle routes, and the password step-up the studio policy asks for on live changes. `clock` is wall time:
     the studio compares the step-up stamp with its own wall clock."""
     r = APIRouter(prefix="/api/studio")
@@ -330,6 +332,47 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
         etag = res.headers.get("etag", "")
         return res.status_code, data, etag if ETAG.fullmatch(etag) else None
 
+    async def studio_get(request: Request, who: Subject, tail: str) -> dict:
+        return (await forward(request, who, "GET", tail, "studio.read", None, plain=True, quiet=True))[1]
+
+    async def live_targets(request: Request, who: Subject, name: str) -> tuple[str | None, list[dict]]:
+        """The live version of an agent and the targets it was released with."""
+        block = await studio_get(request, who, f"/blocks/agent/{name}")
+        version = (block.get("live") or {}).get("version")
+        if not version or not VERSION.fullmatch(version):
+            return None, []
+        body = (await studio_get(request, who, f"/blocks/agent/{name}/versions/{version}")).get("body") or {}
+        return version, (body.get("performance") or {}).get("measures") or []
+
+    async def release_check(request: Request, who: Subject) -> None:
+        """A live version that misses a blocking target holds the next release, until the candidate passed a test of
+        each missed measure (a scenario that names it, 3 of 3). Rollback is not held."""
+        name, v = request.path_params["name"], request.path_params["v"]
+        live, targets = await live_targets(request, who, name)
+        if measured is None or not any(t["blocks"] for t in targets):
+            return
+        seen = (await measured(name, targets))["versions"]
+        missed = {m["id"] for x in seen if x["version"] == live for m in x["measures"] if m["missed"] and m["blocks"]}
+        if not missed:
+            return
+        body = (await studio_get(request, who, f"/blocks/agent/{name}/versions/{v}")).get("body") or {}
+        report = (await studio_get(request, who, f"/blocks/agent/{name}/versions/{v}/gate")).get("report") or {}
+        passed = {r["id"] for r in report.get("scenarios", []) if r.get("pass3")}
+        tested = {m for sc in body.get("scenarios", []) if sc["id"] in passed for m in sc.get("measures", [])}
+        if held := sorted(missed - tested):
+            raise ApiError(409, "release_blocked", "The live version misses a target that blocks the next release.",
+                           {"refusal": "missed_target", "issues": [
+                               {"code": "missed_target", "path": m,
+                                "message": "Name it on a test scenario of this version and pass the test."} for m in held]})
+
+    if measured is not None:
+        @r.get("/performance/{name}", response_model=Performance)
+        async def performance(name: str, request: Request, who: Subject = Depends(require("studio.read"))):
+            if not NAME.fullmatch(name):
+                raise ApiError(404, "not_found", NOT_FOUND)
+            live, targets = await live_targets(request, who, name)
+            return {**await measured(name, targets), "live": live}
+
     def make(method: str, path: str, action: str, verb: str):
         cap = DRAFT_CAP if (method, path) == ("PUT", B + "/draft") else BODY_CAP
 
@@ -340,6 +383,8 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
             graphed = (method, path) == ("GET", V) and request.path_params["kind"] == "flow"
             bodied = method == "GET" and path in (V, B + "/draft")
             form = (method, path) == ("GET", B + "/schema")
+            if (method, path) == ("POST", V + "/promote/live") and request.path_params["kind"] == "agent":
+                await release_check(request, who)
             status, data, etag = await forward(request, who, method, request.url.path.removeprefix("/api/studio"), verb, raw,
                                                plain=bodied or form)
             if form:  # the schema is code (its patterns hold digits); only the choices carry staff-written titles

@@ -34,7 +34,7 @@ export const messages = {
     title: 'Agents and prompt versions',
     table: 'Agents and prompt versions',
     hint: 'Rates are the share of calls with the event. First audio is the highest day in the period.',
-    columns: { agent: 'Agent and version', calls: 'Calls', cost: 'Cost (USD)', firstAudio: 'First audio p50 / p95 (s)', refusal: 'Refusal %', guard: 'Guard hit %', deadline: 'Deadline %', handoff: 'Hand-off %', trend: 'p95 by day' },
+    columns: { agent: 'Agent and version', calls: 'Calls', cost: 'Cost (USD)', firstAudio: 'First audio p50 / p95 (s)', refusal: 'Refusal %', guard: 'Guard hit %', deadline: 'Deadline %', handoff: 'Agent handoffs %', trend: 'p95 by day' },
     noAgent: 'No agent recorded',
     unpriced: 'unpriced',
     unpricedReason: 'No usage line or no price for these calls',

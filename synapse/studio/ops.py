@@ -328,8 +328,22 @@ class Studio:
         report = {"checks": [{"id": i, "ok": ok} for i, ok in found], "model_eval": "queued" if queue else "not_run",
                   "catalogue_sha256": a.catalogue_sha256, "floor_sha256": a.floor_sha256, "packs_sha256": a.packs_sha256,
                   "version_sha": v.sha256}
+        if queue and (rows := self._parent_scenarios(v)) is not None:
+            queue, report = False, {**report, "model_eval": "passed", "scenarios": rows}
         self._put_report(kind, name, version, "queued" if queue else "passed" if passed else "failed", report, subject)
         return self.store.get_gate(kind, name, version)
+
+    def _parent_scenarios(self, v: Version) -> list | None:
+        """The live version's passed eval rows, when this one differs from it only in `performance`: the model sees nothing
+        new, so nothing is paid for twice. New success criteria are judged from the next real eval."""
+        def behaviour(body: dict) -> dict:  # normalised: a form's `performance: null` or empty tags are no change
+            return AgentDef.model_validate(body).model_dump(mode="json", exclude={"performance"})
+
+        cur = self.store.active_version("agent", v.name)
+        g = cur and self.store.get_gate("agent", v.name, cur.version)
+        if not g or g.report.get("model_eval") != "passed" or cur.locks != v.locks or behaviour(cur.body) != behaviour(v.body):
+            return None
+        return g.report.get("scenarios")
 
     def _put_report(self, kind: str, name: str, version: str, status: str, report: dict, subject: Actor) -> None:
         self.set_gate(kind, name, version, status=status, report_sha=hashlib.sha256(canonical_json(report)).hexdigest(),

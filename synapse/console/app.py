@@ -28,6 +28,7 @@ from .store import init
 from .throttle import RateLimit, Throttle
 from .users import Users
 from . import agent_api, answers_api, prompts_api, audit_api, bootstrap, cost_api, customers_api, demo_api, documents_api, erasure_api, health_api, monitor_api, retrieval_api, sim_api, reviews_api, studio_api, tools_api, transcribe_api, users_api
+from . import performance
 from .errors import ApiError
 from synapse.prompts.registry import PROMPTS_ROOT
 from . import explain_api
@@ -252,7 +253,8 @@ def create_app(*, web_dir: Path | None = None, routers: Sequence[APIRouter] = ()
         app.include_router(demo_api.build_router(calls))
         app.include_router(sim_api.build_router(sim or sim_api.SimConfig(client=None)))
         app.include_router(studio_api.build_router(studio))
-        lifecycle = studio_api.build_lifecycle_router(studio, clock, flows.root if flows is not None else FlowsConfig.root)
+        lifecycle = studio_api.build_lifecycle_router(studio, clock, flows.root if flows is not None else FlowsConfig.root,
+                                                      performance.Reader(calls, tools or tools_api.ToolsConfig(), db))
         app.include_router(lifecycle)
         if flows is not None and flows.catalogue is None:
             flows.catalogue = lifecycle.flow_catalogue

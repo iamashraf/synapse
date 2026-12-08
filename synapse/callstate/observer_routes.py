@@ -53,6 +53,12 @@ def read(conn, call_id: str) -> dict:
     return {"coverage": cov, "review": None if row is None else {"status": row[0], **json.loads(row[1])}}
 
 
+def observed(store, call_id: str) -> tuple[dict[int, str], int | None]:
+    """For the measures: the quality verdict per judged line, and the post-call review's quality."""
+    row = store.conn.execute("SELECT data FROM observer_reviews WHERE call_id=? AND status='ok'", (call_id,)).fetchone()
+    return store.quality_of(call_id), None if row is None else json.loads(row[0]).get("quality")
+
+
 class _Closed(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

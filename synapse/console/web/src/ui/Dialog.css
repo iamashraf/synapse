@@ -9,10 +9,16 @@ dialog {
 }
 dialog::backdrop { background: var(--scrim); }
 .modal { width: var(--dialog-w); }
+/* A short window: header and footer stay, the body scrolls. */
+.modal[open] { display: flex; flex-direction: column; max-height: calc(100dvh - 2 * var(--s-4)); }
+.modal > form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.modal > .body, .modal > form > .body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 /* A form around DialogBody and DialogFooter (submit on Enter) keeps the same padding and rules. */
 .modal > .body, .modal > form > .body { padding: var(--s-4); }
 .modal > header, .modal > footer, .modal > form > footer { padding: var(--s-3) var(--s-4); }
 .modal > header { display: flex; gap: var(--s-2); align-items: center; border-bottom: var(--bw) solid var(--line); }
-.modal > footer, .modal > form > footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); border-top: var(--bw) solid var(--line); }
+.modal > footer, .modal > form > footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s-2); border-top: var(--bw) solid var(--line); }
+/* A blocked action's reason takes its own row above the buttons, at every width. */
+.modal > footer .btn-reason, .modal > form > footer .btn-reason { order: -1; flex: 1 0 100%; }
 .modal.danger-m > header { background: var(--danger-bg); color: var(--text); box-shadow: inset 0 var(--spine) 0 var(--danger); }
 .modal.danger-m > header .ic { color: var(--danger); }

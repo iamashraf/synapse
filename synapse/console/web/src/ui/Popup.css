@@ -40,7 +40,7 @@
 .pop-sep { height: var(--bw); margin: var(--s-1) 0; background: var(--line); }
 @media (max-width: 48rem) { .item { min-height: var(--target-touch); } }
 /* A Popover holds content, not a list: room to breathe, never wider than the screen. */
-.pop-panel { width: var(--pop-panel-w); max-width: calc(100vw - 2 * var(--s-2)); max-height: var(--available-height, 100vh); padding: var(--s-3); }
+.pop-panel { width: var(--pop-panel-w); max-width: calc(100vw - 2 * var(--s-2)); max-height: var(--available-height, 100vh); padding: var(--s-3) var(--s-4); }
 /* Autocomplete: groups with a sentence-case label, and the inline list (a search inside a dialog or flyout). */
 .pop-group { display: flex; flex-direction: column; }
 .pop-group-label { margin: var(--s-2) var(--s-2) var(--s-1); font-size: var(--fs-xs); line-height: var(--lh-xs); font-weight: var(--fw-medium); color: var(--text-3); }

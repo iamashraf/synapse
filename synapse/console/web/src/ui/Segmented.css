@@ -9,6 +9,7 @@
   color: var(--text);
   font: inherit;
   white-space: nowrap;
+  flex-shrink: 0; /* the row scrolls; a segment never squeezes below its label */
   cursor: pointer;
 }
 .seg button:last-child { border-right: 0; }

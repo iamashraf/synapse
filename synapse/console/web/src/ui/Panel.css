@@ -6,3 +6,4 @@
 .panel > .body { padding: var(--pad); }
 .panel > .body.flat { padding: 0; }
 .panel > footer { padding: var(--s-2) var(--pad); border-top: var(--bw) solid var(--line); display: flex; gap: var(--s-2); align-items: center; }
+.panel .body.flat .dropped { padding: var(--s-2) var(--pad); } /* under a table, it lines up with the header */

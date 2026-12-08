@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
@@ -111,6 +111,8 @@ describe('Toast', () => {
       </ToastProvider>,
     );
     await userEvent.click(screen.getByRole('button', { name: 'fail', hidden: true }));
+    // the rest of the page is inert under the modal: the toast lives inside the open dialog
+    await waitFor(() => { expect(screen.getByRole('dialog').contains(screen.getByRole('alert'))).toBe(true); });
     screen.getByRole('button', { name: 'ok' }).focus();
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();

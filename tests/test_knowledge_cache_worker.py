@@ -4,6 +4,7 @@ from test_knowledge_agents import Q, SWIFT, SWIFT_P, FakeKnowledge, kharness
 
 from synapse.workers.base import INSTRUCTIONS_ID
 from synapse.workers.knowledge import cacheable
+from synapse.workers.lines import CONTINUE
 
 CACHED = {**SWIFT, "cached": {"spoken": "A SWIFT payment costs £15.", "cited": [SWIFT_P["passage_id"]]}}
 
@@ -58,3 +59,21 @@ def test_a_handoff_note_with_no_caller_data_keeps_the_answer_cacheable_and_any_c
                    {"pending": ["order card"]}, {"summary": "The caller Priya asked about her card."}):
         c = handed(**record)
         assert not cacheable(c, len(c.items) - 1, "base", "base", Q), record
+        c.add_message(role="system", content=[CONTINUE])  # the handoff's reply instruction does not clear caller data
+        assert not cacheable(c, len(c.items) - 2, "base", "base", Q), record
+
+
+def test_a_question_asked_before_a_handoff_is_served_from_the_cache_after_it(tmp_path):
+    """front_door hands an unverified caller to general_help; the reply the handoff asks for (generate_reply with
+    lines.CONTINUE, a system message the library adds to the request) is still a clean first question."""
+    from seed_agents import FrontDoor
+    from fake_llm import call
+    from synapse.studio.load_agent import load_agent
+    h = kharness(tmp_path, knowledge=FakeKnowledge({Q: CACHED}), start=FrontDoor, active="front_door",
+                 responses=[call(Q, "transfer", target="general_help")])
+    h.deps.knowledge = h.knowledge.client(h.call_id, "front_door")
+    h.run(Q)
+    h.run("thank you")
+    h.close()
+    r = next(r for r in h.knowledge.records if r["agent"] == "general_help")
+    assert (r["cache"], r["status"], r["spoken"], r["model_calls"]) == ("hit", "cited", "A SWIFT payment costs £15.", 0)

@@ -206,7 +206,7 @@ def _is_no(text: str) -> bool:
 
 def cacheable(ctx: llm.ChatContext, at: int, instructions: str, base: str, question: str) -> bool:
     """Whether this turn's answer can be the same for every caller: instructions with no caller section, the caller's first
-    question, no system note about this call (a handoff note with no caller data is none), no tool result, and no topic whose answer depends on the caller or the day."""
+    question, no system note about this call (a handoff note with no caller data and the handoff's CONTINUE are none), no tool result, and no topic whose answer depends on the caller or the day."""
     if instructions != base or asks_for_advice(question) or regulated_topic(question) or asks_about_past(question, date.today()):
         return False
     for i, item in enumerate(ctx.items):
@@ -216,8 +216,9 @@ def cacheable(ctx: llm.ChatContext, at: int, instructions: str, base: str, quest
         elif item.type == "message" and i != at and not item.id.startswith(BLOCK_ID):
             if item.role == "user" and not is_routing(item.text_content or ""):
                 return False
+            # lines.CONTINUE: the fixed text generate_reply adds after a handoff, never caller data
             if item.role == "system" and item.id != INSTRUCTIONS_ID and not item.extra.get("step_goal") \
-                    and item.extra.get("no_caller_data") is not True:
+                    and item.extra.get("no_caller_data") is not True and item.text_content != lines.CONTINUE:
                 return False
     return True
 

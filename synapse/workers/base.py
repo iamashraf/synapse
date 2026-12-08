@@ -242,11 +242,11 @@ def timed_tool(fn):
             seconds = time.perf_counter() - started
             try:
                 deps = args[0].userdata if args and hasattr(args[0], "userdata") else self.session.userdata
+                deps.evidence.tool(fn.__name__, seconds, args=kw, result=out)
                 spec = builtin_specs().get(fn.__name__)
                 emit_span("tool.call", {"synapse.tool.name": fn.__name__, "synapse.tool.outcome": outcome,
                                         "synapse.tool.latency_s": round(seconds, 3),
-                                        **({"synapse.tool.kind": spec.kind} if spec else {})}, deps.call_id)
-                deps.evidence.tool(fn.__name__, seconds, args=kw, result=out)
+                                        **({"synapse.tool.kind": spec.kind} if spec else {})}, getattr(deps, "call_id", ""))
             except Exception as e:
                 log.debug("tool %s: evidence not recorded: %s", fn.__name__, type(e).__name__)
     return run

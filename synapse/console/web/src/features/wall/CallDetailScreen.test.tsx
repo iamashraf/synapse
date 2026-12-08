@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { setTransport, type Transport } from '@/api';
 import { fixtureTransport } from '@/api/fixtures/transport';
@@ -37,11 +37,23 @@ async function open(cid: string, role: 'supervisor' | 'agent' = 'supervisor') {
 const turns = () => within(screen.getByRole('log')).getAllByRole('listitem');
 
 describe('call detail', () => {
+  it('titles a call with no line name by its short id', async () => {
+    setTransport(async (...args) => {
+      const res = await fixtureTransport(...args);
+      const body = (await res.clone().json()) as { id?: string };
+      return body.id === 'long-text-1' ? new Response(JSON.stringify({ ...body, line: null }), res) : res;
+    });
+    onTestFinished(() => { setTransport(fixtureTransport); });
+    await open('long-text-1');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Call long-tex');
+  });
+
   it('renders the card-lost@v002 call: header, path, transcript', async () => {
     await open('a210');
     expect(screen.getByRole('link', { name: /Wall/ })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Call a210');
-    expect(screen.getAllByRole('heading').filter((h) => h.textContent.startsWith('Call a210'))).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/^main, \d{2}:\d{2}$/);
+    expect(screen.getByTitle('a210').textContent).toBe('a210');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getAllByText('Use these to find this call in the trace viewer.')).toHaveLength(1);
     expect(screen.getByText('card-lost@v002')).toBeTruthy();
     expect(screen.getAllByText('lost-card-agent').length).toBeGreaterThan(0);

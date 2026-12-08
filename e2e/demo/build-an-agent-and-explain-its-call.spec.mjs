@@ -63,9 +63,11 @@ test(`${ID} build an agent and a tool as data, call it, explain the call`, async
     await n.show(id, target, async () => { await clearPointer(page); await action(); }, { actAt: 1100, hold: 500, ...o });
   };
   const row = page.getByTestId('wf-version-v001');
+  // the version's next step is a button in its row; any other step sits under More
+  const step = (label) => btn(label, row).or(btn('More actions for v1', row)).first();
   const menuClick = async (label) => {
-    await btn('Actions for v1', row).click();
-    await page.getByRole('menuitem', { name: label }).click();
+    if (await btn(label, row).isVisible()) await btn(label, row).click();
+    else { await btn('More actions for v1', row).click(); await page.getByRole('menuitem', { name: label }).click(); }
     await page.getByRole('dialog').getByRole('button', { name: label, exact: true }).click();
   };
   const stepUp = async () => {
@@ -85,9 +87,9 @@ test(`${ID} build an agent and a tool as data, call it, explain the call`, async
   };
   const toLive = async (ids = []) => {
     const [t, l] = ids;
-    await act(t, btn('Actions for v1', row), () => menuClick('Promote to test'));
+    await act(t, step('Promote to test'), () => menuClick('Promote to test'));
     await expect(row.getByText('Test v1')).toBeVisible();
-    await act(l, btn('Actions for v1', row), async () => {
+    await act(l, step('Promote to live'), async () => {
       await menuClick('Promote to live');
       const d = page.getByRole('dialog', { name: 'Confirm it is you' });
       await expect(d.or(row.getByText('Live v1')).first()).toBeVisible();
@@ -106,7 +108,7 @@ test(`${ID} build an agent and a tool as data, call it, explain the call`, async
     await expect(row).toBeVisible();
   };
   const release = async (ids = []) => { // gate, test, live for v1 of the open object
-    await act(ids[0], btn('Actions for v1', row), () => menuClick('Run gate'));
+    await act(ids[0], step('Run gate'), () => menuClick('Run gate'));
     await gatePassed();
     await toLive(ids.slice(1));
   };
@@ -118,8 +120,9 @@ test(`${ID} build an agent and a tool as data, call it, explain the call`, async
       await seat('build');
       await n.say('intro');
       await chapter('Build a tool');
-      await act('tool-new', btn('New tool'), async () => {
-        await btn('New tool').click();
+      await act('tool-new', btn('New studio object'), async () => {
+        await btn('New studio object').click();
+        await page.getByRole('menuitem', { name: 'Tool' }).click();
         await box('Id').pressSequentially(TOOL, { delay: 40 });
         await page.waitForTimeout(400);
         await btn('Create draft').click();
@@ -196,7 +199,7 @@ test(`${ID} build an agent and a tool as data, call it, explain the call`, async
         await testAndPublish();
         await row.scrollIntoViewIfNeeded();
       });
-      await act('agent-gate', btn('Actions for v1', row), () => menuClick('Run gate'));
+      await act('agent-gate', step('Run gate'), () => menuClick('Run gate'));
       await page.waitForTimeout(1000);
 
       // ---- seat 2: the gate result, promotion, the builder chat
@@ -343,7 +346,7 @@ test(`${ID} build an agent and a tool as data, call it, explain the call`, async
     await n.point('ex-check', checks.filter({ hasText: 'Tool check' }));
     await n.point('ex-run', checks.filter({ hasText: 'Tool run' }));
     await n.point('ex-timing', part('Timings'));
-    await n.point('ex-cost', together(part('Timings').getByText('Model', { exact: true }), part('Timings').locator('dd').last()));
+    await n.point('ex-cost', together(d.getByText('Model', { exact: true }), d.getByTestId('explain-cost')));
     await n.say('outro');
     await page.waitForTimeout(1500);
     console.log(`call ${callId}; objects ${TOOL} ${AGENT} ${FLOW} ${LINE} ${NUMBER}`);

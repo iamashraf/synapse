@@ -83,7 +83,12 @@ describe('explain panel', () => {
     expect(within(section('Timings')).getByText('Turn decision to first audio').nextSibling?.textContent).toBe('1.20 s');
     expect(within(section('Timings')).getByText('-')).toBeTruthy();
     expect(within(section('For the whole call')).getByText('Memory gave 2 facts and 1 open item.')).toBeTruthy();
-    expect(within(section('Timings')).getByText('Voice model cost').nextSibling?.textContent).toBe('$0.00210');
+    expect(within(dialog).getByText('Voice model cost').nextSibling?.textContent).toBe('$0.00210');
+    for (const name of ['Prompt', 'Steps and checks', 'Model and cost']) expect(within(dialog).getByRole('heading', { level: 3, name })).toBeTruthy();
+    expect(dialog.getAttribute('aria-modal')).toBeNull();
+    const head = dialog.querySelector('header');
+    if (!head) throw new Error('no drawer header');
+    expect(within(head).getByRole('button', { name: 'Close' })).toBeTruthy();
     expect(within(section('The reply')).getByTestId('explain-line').textContent).toBe('A fixed line: Model trouble');
     const [fault, tool] = within(section('Agent worker')).getAllByTestId('explain-worker');
     if (!fault || !tool) throw new Error('two worker rows expected');
@@ -437,5 +442,19 @@ describe('call story words', () => {
     renderWithProviders(<ExplainPanel callId={ID} />);
     expect(await screen.findByText('Caller said: I lost my card')).toBeTruthy();
     expect(screen.getByText('Lost card v7 said: I can freeze it')).toBeTruthy();
+  });
+});
+
+describe('flow graph runs after the call', () => {
+  const graph = [{ at: '2026-12-01T10:00:20Z', node: 'help__wait', step: 'help', status: 'waiting' }];
+  it('reads Waiting while the call is live and Ended once it is over', async () => {
+    answer(body({ graph }));
+    const first = renderWithProviders(<ExplainPanel callId={ID} live />);
+    expect(within(await screen.findByTestId('explain-graph')).getByText('Waiting')).toBeTruthy();
+    first.unmount();
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    const table = await screen.findByTestId('explain-graph');
+    expect(within(table).getByText('Ended')).toBeTruthy();
+    expect(within(table).queryByText('Waiting')).toBeNull();
   });
 });

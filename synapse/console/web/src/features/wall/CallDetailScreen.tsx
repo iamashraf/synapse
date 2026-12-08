@@ -233,16 +233,19 @@ export default function CallDetailScreen({ flowView, costPanel, actionsPanel, mo
   const errorCode = isApiError(error) ? error.code : undefined;
   const errorText = errorCode === 'dependency_down' ? m.down : errorCode === 'not_configured' ? m.notConfigured : m.error;
   const heading = useRef<HTMLHeadingElement>(null);
+  const shortId = cid.slice(0, 8);
+  const line = query.data?.line ?? null;
+  const startedAt = query.data?.startedAt ?? null;
   // The route changed under the user: land on the page title, not on a vanished row.
   useEffect(() => { heading.current?.focus(); }, [cid]);
 
   return (
     <div data-testid={wallTestIds.detail} className={cx('detail', live.status === 'reconnecting' && 'stale')}>
       <PageHeader
-        title={<>{m.heading} <span className="mono">{cid}</span></>}
+        title={line === null ? `${m.heading} ${shortId}` : startedAt === null || timeMs(startedAt) === null ? line : `${line}, ${clock(startedAt).slice(0, 5)}`}
         headingRef={heading}
         back={<a href="/wall" onClick={(event) => { event.preventDefault(); navigate('/wall'); }}>{m.back}</a>}
-        status={<Copy what={m.callId} text={cid} />}
+        status={<span className="row detail-trace"><span className="mono muted" title={cid}>{shortId}</span><Copy what={m.callId} text={cid} /></span>}
       />
       <PanelErrorBoundary what="the call">
         {query.data ? (

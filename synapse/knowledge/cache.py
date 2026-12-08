@@ -15,7 +15,9 @@ MAX_ENTRIES = 256   # shortcut: in memory, oldest dropped first and a linear sca
 _SELF = re.compile(r"\b(i am|i'?m|my name|this is|it'?s me|speaking|called)\b|\d", re.I)
 _PRIVATE = re.compile(r"[\[@]")
 _STARTERS = frozenset("a an and as at but by call for from here if in it its no not of on once our please so that the their there these "
-                      "they this to we when with yes you your i".split())
+                      "they this to we when with yes you your i "
+                      # a follow-up question's first word; never "will" or "may", which are names
+                      "are is do does did can could would should what how which who where why have has".split())
 
 
 def storable(question: str, spoken: str, passages: Sequence) -> bool:
@@ -25,8 +27,8 @@ def storable(question: str, spoken: str, passages: Sequence) -> bool:
         return False
     texts = [f"{p.heading_path}\n{p.text}" for p in passages]
     known = set(re.findall(r"[a-z]+", " ".join(texts).lower())) | _STARTERS
-    # a capitalised word that no cited passage holds may be a name
-    return figures_supported(spoken, texts) and all(w.lower() in known for w in re.findall(r"\b[A-Z][a-z]*", spoken))
+    # a capitalised word (whole, so "US" is one word) that no cited passage holds may be a name
+    return figures_supported(spoken, texts) and all(w.lower() in known for w in re.findall(r"\b[A-Z][A-Za-z]*", spoken))
 
 
 class AnswerCache:

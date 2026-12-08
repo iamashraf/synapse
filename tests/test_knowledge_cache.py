@@ -89,6 +89,8 @@ def test_a_verified_caller_neither_fills_nor_reads_the_cache(env):
     dict(question="I am Priya and I lost my card what does it cost"),
     dict(question="what does card 8812 cost to replace"),
     dict(spoken="Sorry Priya, a replacement card costs five pounds."),        # a name no passage holds
+    dict(spoken="Sorry PRIYA, a replacement card costs five pounds."),
+    dict(spoken="Will, a replacement card costs five pounds."),
     dict(spoken="Your balance is 4,210 pounds."),                             # a figure no passage holds
 ])
 def test_customer_data_is_never_stored(env, over):
@@ -145,3 +147,15 @@ def test_the_backend_is_pluggable(env, monkeypatch):
     assert load_backend("test_knowledge_cache:factory")[0] is index
     with pytest.raises(ValueError):
         load_backend("nonsense")
+
+
+def test_a_follow_up_question_or_a_word_in_capitals_the_passage_holds_is_stored():
+    from types import SimpleNamespace
+    from synapse.knowledge.cache import storable
+    p = [SimpleNamespace(heading_path="Fees > SWIFT", text="An urgent SWIFT payment costs £30 in US dollars or euros.")]
+    q = "How much does a SWIFT payment cost?"
+    for spoken in ("An urgent SWIFT payment costs £30. Are you asking about sending or receiving money?",
+                   "An urgent SWIFT payment costs £30. Do you want to know about receiving one too?",
+                   "An urgent SWIFT payment costs £30, in US dollars or euros."):
+        assert storable(q, spoken, p), spoken
+    assert not storable(q, "An urgent SWIFT payment costs £30 in UK pounds.", p)

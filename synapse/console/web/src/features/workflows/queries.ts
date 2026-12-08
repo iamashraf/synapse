@@ -24,7 +24,7 @@ const draft = object({
   rev: num, updatedBy: field('updated_by', str), updatedAt: field('updated_at', str),
   lastValidation: field('last_validation', optional(object({ ok: bool, issues: arrayOf(issue) }))),
 });
-const detail = object({ ...studioSummaryFields, draft: nullable(draft), versions: object({ items: arrayOf(version), next: nullable(str) }) });
+const detail = object({ ...studioSummaryFields, canary: optional(object({ version: str, share: num })), draft: nullable(draft), versions: object({ items: arrayOf(version), next: nullable(str) }) });
 const gate = object({
   version: str, status: str, at: str,
   report: object({ checks: arrayOf(object({ id: str, ok: bool })), modelEval: field('model_eval', str) }),
@@ -74,6 +74,7 @@ export const studioEndpoints = {
   gate: ep<`${typeof V}/gate`, never, Gate>('studioGate', 'GET', `${V}/gate`, gate),
   runGate: ep<`${typeof V}/gate`, { readonly confirm: true }, Gate>('studioRunGate', 'POST', `${V}/gate`, gate),
   promoteTest: ep<`${typeof V}/promote/test`, never, Version>('studioPromoteTest', 'POST', `${V}/promote/test`, version),
+  promoteCanary: ep<`${typeof V}/promote/canary`, { readonly share: number }, Version>('studioPromoteCanary', 'POST', `${V}/promote/canary`, version),
   promoteLive: ep<`${typeof V}/promote/live`, never, Version>('studioPromoteLive', 'POST', `${V}/promote/live`, version),
   approve: ep<`${typeof V}/approve`, never, Version>('studioApprove', 'POST', `${V}/approve`, version),
   reject: ep<`${typeof V}/reject`, { readonly reason_code: Reason }, Version>('studioReject', 'POST', `${V}/reject`, version),

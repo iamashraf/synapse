@@ -95,6 +95,8 @@ class Manifest:
     # that an active flow still locks. Both lists are under the MAC.
     active: tuple[str, ...] = ()
     evaluated: tuple[str, ...] = ()  # active agents whose gate has a passed model eval, by name; absent means none
+    # env (test, canary) -> agent name -> {version, share, calls, evaluated}; absent when nothing is staged
+    staged: Mapping[str, dict] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -121,6 +123,7 @@ class VerifiedBundle:
     generation: int = 0
     kill: bool = False
     dropped: Mapping[str, str] = field(default_factory=dict)  # "<kind>/<name>/<version>" or "binding/<line>" -> why it cannot serve
+    staged: Mapping[tuple[str, str], tuple[Locked, AgentDef, dict]] = field(default_factory=dict)  # (env, agent name)
 
 
 FlowCheck = Callable[[dict, ActiveSet], list]
@@ -227,7 +230,13 @@ def _snapshot(store: Store):
                 if bound is not None and bound.state in ("active", "retired"):  # a line may stay on a retired version
                     blocks.setdefault(("flow", bound.name, bound.version), bound)
         disabled = tuple(f"{k}/{n}/{v}" for k, n, v in store.disabled_versions())
-        return seq, active, blocks, disabled, store.meta_get("kill_switch") == "1", bindings
+        staged: dict[str, dict] = {}
+        for env, kind, name, ver, share, calls in store.staged():
+            if kind != "agent":
+                continue
+            v = blocks[(kind, name, ver)] = store.get_version(kind, name, ver)
+            staged.setdefault(env, {})[name] = {"version": ver, "share": share, "calls": calls, "evaluated": _evaluated(store, v)}
+        return seq, active, blocks, disabled, store.meta_get("kill_switch") == "1", bindings, staged
 
     return store.transaction(go)
 
@@ -281,7 +290,7 @@ def write_bundle(store: Store, out_root: Path, keys: KeyRing, *, now: datetime, 
 
 def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime,
              check: tuple[FlowCheck, FlowCheck] | None = None) -> Manifest:
-    seq, active, versions, disabled, kill, bindings = _snapshot(store)
+    seq, active, versions, disabled, kill, bindings, staged = _snapshot(store)
     _write_kill(out_root, keys, kill, seq)  # first: a failed bundle build must not lose a kill
     files: dict[str, bytes] = {"bindings.json": canonical_json(bindings)}
     for (kind, name, ver), v in versions.items():
@@ -295,7 +304,8 @@ def _publish(store: Store, out_root: Path, keys: KeyRing, now: datetime,
          "floor_sha256": FLOOR_SHA256, "packs_sha256": PACKS_SHA256, "kill_switch": kill, "disabled": list(disabled),
          "files": {p: hashlib.sha256(b).hexdigest() for p, b in files.items()}, "mac": "",
          "active": sorted(f"{v.kind}/{v.name}/{v.version}" for v in active if v.kind != "binding"),
-         "evaluated": sorted(v.name for v in active if v.kind == "agent" and _evaluated(store, v))}
+         "evaluated": sorted(v.name for v in active if v.kind == "agent" and _evaluated(store, v)),
+         **({"staged": staged} if staged else {})}
     m["mac"] = _mac(keys.key(kid), m)
 
     out_root.mkdir(parents=True, exist_ok=True)
@@ -367,7 +377,7 @@ def store_activeset(store: Store) -> ActiveSet:
     """The studio's own view of what is active, built by the same models and checks the reader uses (so a flow the studio
     validates against its agents is checked the same way in call-state). A block that fails its own check is left out, as
     the reader leaves it out; built-ins only on a bundle-wide fault."""
-    _, active, versions, _, _, _ = _snapshot(store)
+    _, active, versions, _, _, _, _ = _snapshot(store)
     names = {(v.kind, v.name, v.version) for v in active if v.kind not in ("flow", "binding")}
     data = {f"blocks/{k}/{n}/{v}.json": canonical_json(x.body) for (k, n, v), x in versions.items() if (k, n, v) in names}
     data["bindings.json"] = b"{}"
@@ -517,6 +527,16 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
     aset = ActiveSet(tools=tools, guardrails=pick["guardrail"], policies=pick["policy"], agents=pick["agent"],
                      templates=pick["template"], unevaluated=frozenset(pick["agent"]) - frozenset(m.evaluated), catalogue_sha256=m.catalogue_sha256, floor_sha256=m.floor_sha256,
                      packs_sha256=m.packs_sha256)
+    staged = {}
+    for env, entries in m.staged.items():
+        for n, e in entries.items():
+            key = ("agent", n, e["version"])
+            if key not in models:
+                bad.setdefault(key, "body_invalid")
+            elif (issues := validate_agent(models[key], d)):
+                bad[key] = _why(issues)
+            else:
+                staged[(env, n)] = (Locked(n, e["version"], shas[key]), models[key], e)
     cat = aset.to_flow_catalogue()
     keep("template", lambda t: validate_template(t, cat))
     aset = replace(aset, templates=pick["template"])
@@ -534,7 +554,7 @@ def _build(m: Manifest, data: dict[str, bytes], vfb: FlowCheck | None, vl: FlowC
             continue
         flows[(n, v)] = FlowEntry(doc, locks, version_sha(doc, locks))
     bindings = _bindings(bodies.get("bindings.json"), flows, dropped)
-    return VerifiedBundle(m, aset, flows, bindings, frozenset(m.disabled), dropped=dropped)
+    return VerifiedBundle(m, aset, flows, bindings, frozenset(m.disabled), dropped=dropped, staged=staged)
 
 
 def _flow_fault(doc, locks, shas, base: ActiveSet, aset: ActiveSet, vfb: FlowCheck, vl: FlowCheck) -> str | None:

@@ -6,6 +6,7 @@ MAC, every file hash, the image hashes and every body before anything is used. A
 serving and is audited once per change; a failure whose verified manifest or KILL record says kill drops the studio lines
 at once. With no studio configured, no bundle yet or no verified bundle, every studio query answers "not a studio line" and
 call-state serves flows/ alone: a studio fault can never take a flows/ line down."""
+import hashlib
 import json
 import logging
 import os
@@ -17,7 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from synapse.audit.keys import KeyRing
-from synapse.callstate.studiopin import PinError, pin_agents
+from synapse.callstate.studiopin import PinError, pin_agents, pin_one
 from synapse.flow import lines, loader
 from synapse.flow.lines import Resolved
 from synapse.flow.validate import validate
@@ -103,7 +104,7 @@ class StudioSnapshot:
         """An active set held in memory, with no lines: for the tools that run call-state in process (sim, red team,
         preflight), where no studio publishes."""
         snap = cls(None, None, prompts_root=PROMPTS_ROOT, audit=lambda *row: None)
-        held = SimpleNamespace(activeset=aset, disabled=frozenset(), manifest=SimpleNamespace(seq=0, active=()))
+        held = SimpleNamespace(activeset=aset, disabled=frozenset(), staged={}, manifest=SimpleNamespace(seq=0, active=()))
         snap.index = Index(0, {}, {}, held, {})
         return snap
 
@@ -239,6 +240,30 @@ class StudioSnapshot:
         a, off = idx.bundle.activeset, idx.bundle.disabled
         locks = {f"agent:{n}": {"version": a.agents[n][0].version, "sha256": a.agents[n][0].sha256} for n in names if n in a.agents}
         return {n: r for n, r in pin_agents(locks, a).items() if f"agent/{n}/{r['version']}" not in off}
+
+    def stage(self, pins: dict[str, dict] | None, call_id: str, test: bool) -> dict[str, dict] | None:
+        """The pins of one call with each staged agent swapped in: the test version on a test call, else the canary
+        version for its share of calls and for the call ids it lists. The same call and agent always answer the same.
+        A staged version that cannot be pinned leaves the live one."""
+        idx = self.index
+        if idx is None or self.kill or not pins:
+            return pins
+        vb, out = idx.bundle, dict(pins)
+        for name in pins:
+            found = vb.staged.get(("test" if test else "canary", name))
+            if found is None:
+                continue
+            lock, defn, e = found
+            if not test and call_id not in e["calls"]:
+                if int(hashlib.sha256(f"{call_id}/{name}".encode()).hexdigest()[:8], 16) % 100 >= e["share"]:
+                    continue
+            if f"agent/{name}/{lock.version}" in vb.disabled:
+                continue
+            try:
+                out[name] = pin_one(name, lock.version, defn, vb.activeset) | {"model_eval": "passed" if e["evaluated"] else "not_passed"}
+            except (PinError, KeyError, ValueError):
+                log.warning("staged agent %s %s cannot be pinned: the live version serves", name, lock.version)
+        return out
 
     def disabled_agents(self, pinned: dict) -> frozenset[str]:
         """The pinned studio agents that must not act now: all of them under the kill switch, else those whose pinned

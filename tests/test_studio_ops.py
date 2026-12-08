@@ -359,9 +359,9 @@ def test_kill_switch_toggles_meta_and_bumps_desired_seq(env):
     assert [e.reason for e in env.chain.events if e.kind == "outcome"] == ["kill switch on", "kill switch off"]
 
 
-def test_activate_bumps_desired_seq_and_writes_transitions(env):
+def test_activate_bumps_desired_seq_and_writes_transitions(env):  # promote_test bumps too: it publishes the pointer
     v = env.live()
-    assert env.store.meta_get("desired_seq") == "1"
+    assert env.store.meta_get("desired_seq") == "2"
     assert [(t.from_state, t.to_state, t.op) for t in env.store.transitions(v.kind, v.name)] == [
         (None, "candidate", "submit"), ("candidate", "candidate", "gate"), ("candidate", "candidate", "promote_test"),
         ("candidate", "active", "activate")]
@@ -396,7 +396,7 @@ def test_operation_refused_when_audit_unavailable_changes_nothing(env):
     with pytest.raises(StudioUnavailable):
         env.s.kill_switch(True, reason_code="x", subject=ALICE)
     assert env.store.get_version(v.kind, v.name, v.version).state == "candidate"
-    assert env.store.meta_get("kill_switch") is None and env.store.meta_get("desired_seq") is None
+    assert env.store.meta_get("kill_switch") is None and env.store.meta_get("desired_seq") == "1"  # from the setup's promote_test
 
 
 def test_flow_activation_needs_locked_blocks_unchanged(env):
@@ -463,7 +463,7 @@ def test_concurrent_activate_one_wins(env):
     ts = [threading.Thread(target=go) for _ in range(2)]
     [t.start() for t in ts]
     [t.join() for t in ts]
-    assert sorted(out) == ["ok", "state"] and env.store.meta_get("desired_seq") == "1"
+    assert sorted(out) == ["ok", "state"] and env.store.meta_get("desired_seq") == "2"
 
 
 def test_every_editor_is_an_author_not_an_other_approver(env):

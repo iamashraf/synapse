@@ -32,6 +32,7 @@ interface FObject {
   /** The gate fails its validate (or walk) check on this object. */
   failGate: boolean;
   impactSeen: string[];
+  canary?: { version: string; share: number } | null;
 }
 export interface FixtureCall { readonly method: string; readonly url: string; readonly headers: Readonly<Record<string, string>>; readonly body: unknown }
 
@@ -153,6 +154,7 @@ const summary = (o: FObject) => {
     kind: o.kind, name: o.name, title: typeof o.body['title'] === 'string' ? o.body['title'] : null, draft_rev: o.draft?.rev ?? null,
     latest: latest ? { version: latest.version, state: latest.state } : null,
     test: test ? { version: test.version, sha256: test.sha256 } : null,
+    canary: o.canary ?? null,
     live: live ? { version: live.version, sha256: live.sha256, disabled: live.disabled, regate: live.regate } : null,
     gate: latest ? (o.gates[latest.version]?.status ?? null) : null,
   };
@@ -257,6 +259,13 @@ const routes: readonly Route[] = [
     o.test = v.version;
     note(o, v.version, 'promote_test', 'candidate', 'candidate');
     return reply(200, { ...versionView(o, v), test: { version: v.version, sha256: v.sha256 } });
+  }) },
+  { method: 'POST', tail: /^\/versions\/(v\d{3})\/promote\/canary$/, needs: 'promote', stepUp: true, handle: shaChecked((o, v, _r, body) => {
+    const share = Number(body['share']);
+    if (share > 0 && o.test !== v.version) return refused('not_in_test');
+    o.canary = share > 0 ? { version: v.version, share } : null;
+    note(o, v.version, 'promote_canary', 'candidate', 'candidate', `share ${share}`);
+    return reply(200, versionView(o, v));
   }) },
   { method: 'POST', tail: /^\/versions\/(v\d{3})\/approve$/, needs: 'promote', stepUp: true, handle: shaChecked((o, v) => {
     const why = gateRefusal(o, v) ?? (v.approval?.mine === true && v.approval.needed ? 'self_approval' : null);

@@ -1423,7 +1423,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
 
     def graph_host(call_id):
         return graphexec.Host(call_id, graphexec.PgBinder(store.conn), graphs, lambda flow: hop_target(flow, studio, flows),
-                              lambda agent: prompt_pin(agent, Path(prompts_root or PROMPTS_ROOT)))
+                              lambda agent: prompt_pin(agent, Path(prompts_root or PROMPTS_ROOT)),
+                              stage=lambda pins, test: studio.stage(pins, call_id, test))
 
     def hosting(call_id):
         """The graph engine's context for one transaction of one call; nothing while FLOW_EXEC is not graph."""
@@ -2196,7 +2197,10 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         try:
             if resolved.source == "shell":  # a flows/ line pins its agents from the bundle too: one pin path
                 resolved = pin_file_flow(resolved, studio)
+            resolved = replace(resolved, agents=studio.stage(resolved.agents, cid, test))  # test and canary versions
             flow = flowstate.new(resolved, clock(), time.time())
+            if test:
+                flow["test"] = True  # a handoff to another flow stages the same way
             if not flowstate.verified(flow):  # the pin is checked again, whatever the snapshot says
                 raise LineUnavailable("flow does not validate")
             # the engine is pinned for the life of the call; a graph-only flow never runs without its state

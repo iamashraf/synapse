@@ -88,6 +88,8 @@ ROUTES: tuple[Route, ...] = (
           request=lifecycle_api.ConfirmBody),
     Route("GET", BASE + "/blocks/{kind}/{name}/versions/{v}/gate", "studio.read", "lc_gate_get"),
     Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/promote/test", "studio.submit", "lc_promote_test"),
+    Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/promote/canary", "studio.activate", "lc_promote_canary",
+          request=lifecycle_api.CanaryBody),
     Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/promote/live", "studio.activate", "lc_promote_live",
           idempotent=True),
     Route("POST", BASE + "/blocks/{kind}/{name}/versions/{v}/approve", "studio.approve", "lc_approve"),

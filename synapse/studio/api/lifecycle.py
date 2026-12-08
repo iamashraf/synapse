@@ -33,6 +33,11 @@ class RollbackBody(Strict):
     to: str = Field(pattern=f"^{VERSION.pattern}$")
 
 
+class CanaryBody(Strict):
+    share: int = Field(ge=0, le=100)  # percent of real calls; 0 stops the split
+    calls: list[str] = Field(default_factory=list, max_length=20)  # call ids that always get this version
+
+
 class ReasonBody(Strict):
     reason_code: str = Field(max_length=40)  # the policy holds the list (reason_code_valid)
 
@@ -128,11 +133,13 @@ def _summary(store, kind: str, name: str) -> dict:
     d, latest, t, live = (store.get_draft(kind, name), store.latest_version(kind, name), store.test_pointer(kind, name),
                           store.active_version(kind, name))
     g = store.get_gate(kind, name, latest.version) if latest else None
+    canary = next((r for r in store.staged() if r[:3] == ("canary", kind, name) and r[4]), None)
     body = (live or latest or d).body if (live or latest or d) else None
     title = body.get("title") if isinstance(body, dict) else None
     return {"kind": kind, "name": name, "title": title if isinstance(title, str) else None, "draft_rev": d.rev if d else None,
             "latest": {"version": latest.version, "state": latest.state} if latest else None,
             "test": {"version": t.version, "sha256": t.sha256} if t else None,
+            "canary": {"version": canary[3], "share": canary[4]} if canary else None,
             "live": {"version": live.version, "sha256": live.sha256, "disabled": live.disabled, "regate": live.regate}
             if live else None, "gate": g.status if g else None}
 
@@ -398,6 +405,13 @@ def lc_promote_live(call):
         lambda: call.studio.activate(v.kind, v.name, v.version, sha=sha, subject=_actor(call))))))
 
 
+def lc_promote_canary(call):
+    v = _version_call(call)
+    sha = require_if_match(call.request, kind="sha")
+    return _reply(_version_view(_studio(lambda: call.studio.promote_canary(
+        v.kind, v.name, v.version, sha=sha, share=call.body.share, calls=call.body.calls, subject=_actor(call)))))
+
+
 def lc_approve(call):
     """A second person's approval of one candidate, bound to its sha (If-Match) and its gate report; needs a step-up."""
     v = _version_call(call)
@@ -462,5 +476,5 @@ def lc_kill_put(call):
 
 HANDLERS = {f.__name__: f for f in (
     lc_blocks, lc_block, lc_form, lc_draft_get, lc_draft_put, lc_draft_test, lc_publish, lc_versions, lc_version, lc_diff,
-    lc_gate_run, lc_gate_get, lc_promote_test, lc_promote_live, lc_approve, lc_reject, lc_rollback, lc_retire, lc_disable, lc_impact,
+    lc_gate_run, lc_gate_get, lc_promote_test, lc_promote_canary, lc_promote_live, lc_approve, lc_reject, lc_rollback, lc_retire, lc_disable, lc_impact,
     lc_history, lc_kill_get, lc_kill_put, flow_catalogue)}

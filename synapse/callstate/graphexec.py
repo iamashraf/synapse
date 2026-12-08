@@ -76,6 +76,7 @@ class Host:
     pin: Callable[[str], dict | None] = lambda agent: None  # agent -> the prompt pin it runs on (prompts.registry.prompt_pin)
     rows: list = field(default_factory=list)
     spans: list = field(default_factory=list)
+    stage: Callable[[dict, bool], dict] | None = None  # (pins, test call) -> the pins with test or canary versions
 
 
 HOST: contextvars.ContextVar[Host | None] = contextvars.ContextVar("graph_host", default=None)
@@ -265,6 +266,8 @@ def _hop(host: Host, part: dict, step, values: dict, now: float, wall: float, au
     hop = {"flow": part["name"], "version": part["version"], "step": part["pos"]["step"], "thread": lg["thread"]}
     part.update(name=step.flow, version=version, sha256=sha, doc=json.loads(loader.canonical(target)))
     if pin is not None:  # the target's own agents (and, for a studio target, its version), as a line pins them at start
+        if host.stage and pin.get("agents"):
+            pin = {**pin, "agents": host.stage(pin["agents"], bool(part.get("test")))}
         part["studio"] = pin
     else:  # no agent pinned (built-ins only): the pins belonged to the flow that handed off
         part.pop("studio", None)

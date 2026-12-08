@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { ConfirmDialog, Field, Select, useToast } from '@/ui';
+import { ConfirmDialog, Field, Input, Select, useToast } from '@/ui';
 import { messages } from './messages';
 import { Problem } from './Problem';
 import { REASONS, useRefresh, type Reason } from './queries';
@@ -13,8 +13,10 @@ export interface Action {
   readonly danger?: boolean;
   /** Retire, disable and the kill switch record a reason code. */
   readonly withReason?: boolean;
+  /** A traffic split asks for the percent of calls. */
+  readonly withShare?: boolean;
   /** Sends the request and returns the toast that says what happened. */
-  readonly run: (reason: Reason) => Promise<string>;
+  readonly run: (reason: Reason, share: number) => Promise<string>;
 }
 
 /** The confirm step of a studio action: it names the version and the environment, runs once (step-up may retry it once), then refreshes every studio read. */
@@ -24,8 +26,10 @@ export function ActionDialog({ action, open, onClose }: { readonly action: Actio
   const refresh = useRefresh();
   const { push } = useToast();
   const [reason, setReason] = useState<Reason>('manual');
+  const [share, setShare] = useState('10');
+  const percent = Math.min(100, Math.max(1, Math.round(Number(share)) || 1));
   const go = useMutation({
-    mutationFn: () => guard(() => action.run(reason)),
+    mutationFn: () => guard(() => action.run(reason, percent)),
     onSuccess: async (title) => {
       await refresh();
       push({ tone: 'success', title });
@@ -45,6 +49,11 @@ export function ActionDialog({ action, open, onClose }: { readonly action: Actio
       onConfirm={() => { go.mutate(); }}
       onCancel={onClose}
     >
+      {action.withShare === true && (
+        <Field label={messages.share.label} hint={messages.share.hint}>
+          {(control) => <Input {...control} type="number" min={1} max={100} value={share} onChange={(e) => { setShare(e.target.value); }} />}
+        </Field>
+      )}
       {action.withReason === true && (
         <Field label={messages.reason.label} hint={messages.reason.hint}>
           {(control) => (

@@ -52,7 +52,7 @@ function DetailBody({ kind, name }: { readonly kind: string; readonly name: stri
   const open = (action: Action) => { setDialog((x) => ({ action, open: true, n: (x?.n ?? 0) + 1 })); };
   return (
     <>
-      <PageHeader back={back} title={<span className="mono">{name}</span>} status={<><Pill tone="unverified" icon="layers">{messages.kindLabel(kind)}</Pill><EnvPills test={d.test?.version ?? null} live={d.live?.version ?? null} /></>}>
+      <PageHeader back={back} title={<span className="mono">{name}</span>} status={<><Pill tone="unverified" icon="layers">{messages.kindLabel(kind)}</Pill><EnvPills test={d.test?.version ?? null} live={d.live?.version ?? null} canary={d.canary ?? undefined} /></>}>
         {messages.intro}
         {kind === 'flow' && can('studio.chat') && <> <Link to={href('/builder/flows/:name', { name })}>{messages.detail.editWithAssistant}</Link></>}
       </PageHeader>
@@ -108,7 +108,7 @@ function VersionsPanel({ detail, versions, selected, onSelect, seen, onAction }:
         </span>
       ),
     },
-    { id: 'envs', header: m.columns.envs, cell: (v) => <EnvPills test={detail.test?.version ?? null} live={detail.live?.version ?? null} only={v.version} /> },
+    { id: 'envs', header: m.columns.envs, cell: (v) => <EnvPills test={detail.test?.version ?? null} live={detail.live?.version ?? null} canary={detail.canary ?? undefined} only={v.version} /> },
     { id: 'gate', header: m.columns.gate, cell: (v) => <GateCell kind={detail.kind} name={detail.name} version={v.version} /> },
     { id: 'by', header: m.columns.by, cell: (v) => <span className="wf-nowrap"><UntrustedText text={v.createdBy} /></span> },
     { id: 'at', header: m.columns.at, cell: (v) => <span className="wf-nowrap">{when(v.createdAt)}</span> },
@@ -179,7 +179,20 @@ function RowActions({ detail, version: v, seen, onAction }: { readonly detail: D
         run: async () => { await request(studioEndpoints.approve, { params, headers: ifMatch(v.sha256) }); return done.approve(label); },
       });
     }
-    add(a.promoteLive, !candidate ? b.notCandidate : !inTest ? b.testFirst : gateWhy ?? (kind === 'agent' && !seen.has(v.version) ? b.impactFirst : needsApproval ? b.approvalFirst : undefined), {
+    const goLiveWhy = !candidate ? b.notCandidate : !inTest ? b.testFirst : gateWhy ?? (kind === 'agent' && !seen.has(v.version) ? b.impactFirst : needsApproval ? b.approvalFirst : undefined);
+    if (kind === 'agent') {
+      add(a.split, goLiveWhy, {
+        title: c.split(label), consequence: c.splitBody(label, liveNow), confirmLabel: a.split, withShare: true,
+        run: async (_reason, share) => { await request(studioEndpoints.promoteCanary, { params, body: { share }, headers: ifMatch(v.sha256) }); return done.split(label, share); },
+      });
+      if (detail.canary?.version === v.version) {
+        add(a.stopSplit, undefined, {
+          title: c.stopSplit(label), consequence: c.stopSplitBody, confirmLabel: a.stopSplit,
+          run: async () => { await request(studioEndpoints.promoteCanary, { params, body: { share: 0 }, headers: ifMatch(v.sha256) }); return done.stopSplit(label); },
+        });
+      }
+    }
+    add(a.promoteLive, goLiveWhy, {
       title: c.promoteLive(label), consequence: c.promoteLiveBody(label, liveNow), confirmLabel: a.promoteLive,
       run: async () => { await request(studioEndpoints.promoteLive, { params, headers }); return done.promoteLive(label); },
     });

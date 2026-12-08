@@ -245,6 +245,7 @@ V = B + "/versions/{v}"
 LIFECYCLE = (
     ("GET", "/blocks", "studio.read", "studio.read"),
     ("GET", B, "studio.read", "studio.read"),
+    ("GET", B + "/schema", "studio.read", "studio.read"),
     ("GET", B + "/draft", "studio.read", "studio.read"),
     ("PUT", B + "/draft", "studio.build", "studio.draft_save"),
     ("POST", B + "/draft/test", "studio.build", "studio.draft_test"),
@@ -336,9 +337,17 @@ def build_lifecycle_router(client: httpx.AsyncClient | None, clock=time.time, fl
                 raise ApiError(404, "not_found", NOT_FOUND)
             raw = await read_body(request, cap) if method != "GET" else None
             graphed = (method, path) == ("GET", V) and request.path_params["kind"] == "flow"
-            status, data, etag = await forward(request, who, method, request.url.path.removeprefix("/api/studio"), verb, raw, plain=graphed)
-            if graphed:
-                data = {**lc_mask(data), "graph": graph_of(data.get("body"))}
+            bodied = method == "GET" and path in (V, B + "/draft")
+            form = (method, path) == ("GET", B + "/schema")
+            status, data, etag = await forward(request, who, method, request.url.path.removeprefix("/api/studio"), verb, raw,
+                                               plain=bodied or form)
+            if form:  # the schema is code (its patterns hold digits); only the choices carry staff-written titles
+                data = {**data, "choices": lc_mask(data.get("choices"))}
+            elif bodied:
+                shown = lc_mask(data)
+                # `masked`: an editor must not save this body back, or the marks would replace the stored text
+                data = shown | ({"masked": True} if shown.get("body") != data.get("body") else {}) | (
+                    {"graph": graph_of(data.get("body"))} if graphed else {})
             return Response(json.dumps(data), status, media_type="application/json", headers={"ETag": etag} if etag else None)
         endpoint.__name__ = "studio_" + re.sub(r"[^a-z]+", "_", f"{method} {path}".lower()).strip("_")
         return endpoint

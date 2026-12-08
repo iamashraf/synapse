@@ -10311,6 +10311,22 @@
         "summary": "Studio Post Blocks Kind Name Rollback"
       }
     },
+    "/api/studio/blocks/{kind}/{name}/schema": {
+      "get": {
+        "operationId": "studio_get_blocks_kind_name_schema_api_studio_blocks__kind___name__schema_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Studio Get Blocks Kind Name Schema"
+      }
+    },
     "/api/studio/blocks/{kind}/{name}/versions": {
       "get": {
         "operationId": "studio_get_blocks_kind_name_versions_api_studio_blocks__kind___name__versions_get",

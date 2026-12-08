@@ -105,7 +105,7 @@ def concrete(path):
 
 def test_every_lifecycle_route_is_a_staff_route_from_the_gateway_only():
     pol = tls_policy()
-    assert len(LIFECYCLE) == 22
+    assert len(LIFECYCLE) == 23
     for r in LIFECYCLE:
         assert r.principal == "staff" and pol[f"{r.method} {r.path}"] == frozenset({"staff-gateway"})
 

@@ -1,0 +1,239 @@
+import { useId, useState } from 'react';
+import { Button, Field, Input, Pill, Select, isVerifiedTier, tierLabel } from '@/ui';
+import { formMessages as m } from './messages';
+import { blank, normalise, resolve, type Choice, type FieldIssue, type FormSpec, type Schema } from './schema';
+import './form.css';
+
+interface Ctx {
+  readonly spec: FormSpec;
+  readonly issues: readonly FieldIssue[];
+  readonly root: Readonly<Record<string, unknown>>;
+}
+interface NodeProps {
+  readonly ctx: Ctx;
+  readonly node: Schema;
+  /** The place in the body, `a.0.b`: server problems point here. */
+  readonly path: string;
+  readonly value: unknown;
+  readonly required: boolean;
+  readonly onChange: (value: unknown) => void;
+}
+type Obj = Readonly<Record<string, unknown>>;
+
+const keyOf = (path: string) => path.split('.').filter((p) => !/^\d+$/.test(p)).join('.');
+const humanise = (key: string) => {
+  const words = (key.split('.').pop() ?? key).replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+const labelOf = (path: string) => m.fields[keyOf(path)] ?? humanise(keyOf(path));
+/** The server's problems for one field; a list also takes the problems of its entries. */
+const serverProblem = (ctx: Ctx, path: string, deep = false) => {
+  const hit = ctx.issues.filter((i) => {
+    // a grant problem names the tool, not a field
+    const at = i.code?.startsWith('grant_') === true ? 'grants' : normalise(i.path ?? '');
+    return at === path || (deep && at.startsWith(`${path}.`));
+  });
+  return hit.length === 0 ? undefined : [...new Set(hit.map((i) => i.message ?? i.code ?? ''))].join('; ');
+};
+
+function check(schema: Schema, value: unknown, required: boolean): string | undefined {
+  if (value === undefined || value === null || value === '') return required && schema.type !== 'boolean' && (schema.type !== 'string' || schema.pattern !== undefined || schema.maxLength !== undefined) ? m.required : undefined;
+  if (typeof value === 'string') {
+    if (schema.maxLength !== undefined && value.length > schema.maxLength) return m.tooLong(schema.maxLength);
+    if (schema.pattern !== undefined && !new RegExp(schema.pattern).test(value)) return m.pattern;
+  }
+  if (typeof value === 'number' && ((schema.minimum !== undefined && value < schema.minimum) || (schema.maximum !== undefined && value > schema.maximum))) {
+    return m.range(schema.minimum, schema.maximum);
+  }
+  return undefined;
+}
+
+export function SchemaForm({ spec, value, issues, onChange }: {
+  readonly spec: FormSpec; readonly value: Obj; readonly issues: readonly FieldIssue[]; readonly onChange: (value: Record<string, unknown>) => void;
+}) {
+  const ctx = { spec, issues, root: value };
+  return <div className="wf-form"><Properties ctx={ctx} node={spec.schema} path="" value={value} onChange={onChange} /></div>;
+}
+
+function Properties({ ctx, node, path, value, onChange }: {
+  readonly ctx: Ctx; readonly node: Schema; readonly path: string; readonly value: Obj; readonly onChange: (value: Record<string, unknown>) => void;
+}) {
+  return Object.entries(node.properties ?? {}).map(([key, child]) => (
+    <Node key={key} ctx={ctx} node={child} path={path === '' ? key : `${path}.${key}`} value={value[key]}
+      required={node.required?.includes(key) === true}
+      onChange={(v) => {
+        onChange(v === undefined ? Object.fromEntries(Object.entries(value).filter(([k]) => k !== key)) : { ...value, [key]: v });
+      }} />
+  ));
+}
+
+function Group({ legend, hint, problem, children }: { readonly legend: string; readonly hint?: string | undefined; readonly problem?: string | undefined; readonly children: React.ReactNode }) {
+  const id = useId();
+  return (
+    <fieldset className="wf-group" aria-describedby={[hint && `${id}-h`, problem && `${id}-e`].filter(Boolean).join(' ') || undefined}>
+      <legend>{legend}</legend>
+      {hint !== undefined && hint !== '' && <p className="hint" id={`${id}-h`}>{hint}</p>}
+      {problem !== undefined && <p className="err" id={`${id}-e`}>{problem}</p>}
+      {children}
+    </fieldset>
+  );
+}
+
+function Node(props: NodeProps) {
+  const { ctx, path, value, onChange } = props;
+  const { schema, optional } = resolve(props.node, ctx.spec.schema);
+  const required = props.required && !optional;
+  const key = keyOf(path);
+  const label = labelOf(path);
+  const choices = ctx.spec.choices[key];
+
+  if (schema.properties !== undefined) {
+    const on = typeof value === 'object' && value !== null;
+    return (
+      <Group legend={label} hint={m.hints[key]} problem={serverProblem(ctx, path)}>
+        {optional && (
+          <label className="wf-tick">
+            <input type="checkbox" checked={on} onChange={(e) => { onChange(e.target.checked ? blank(schema, ctx.spec.schema) : null); }} />
+            <span>{m.include(label)}</span>
+          </label>
+        )}
+        {(!optional || on) && <Properties ctx={ctx} node={schema} path={path} value={on ? value as Obj : {}} onChange={onChange} />}
+      </Group>
+    );
+  }
+  if (schema.type === 'array') return <ListNode {...props} node={schema} />;
+  if (schema.type === 'object') {
+    const from = m.keysFrom[key];
+    if (from === undefined) return <JsonNode {...props} />;
+    const keys = (ctx.root[from] ?? []) as readonly string[];
+    const map = (value ?? {}) as Obj;
+    const item = typeof schema.additionalProperties === 'object' ? schema.additionalProperties : {};
+    return (
+      <Group legend={label} hint={m.hints[key]} problem={serverProblem(ctx, path)}>
+                {keys.map((k) => (
+          <Field key={k} label={m.noteFor(k)} {...problemProp(serverProblem(ctx, `${path}.${k}`))}>
+            {(c) => <Input {...c} value={typeof map[k] === 'string' ? map[k] : ''} maxLength={item.maxLength} onChange={(e) => { onChange({ ...map, [k]: e.target.value }); }} />}
+          </Field>
+        ))}
+      </Group>
+    );
+  }
+  if (schema.type === 'boolean') {
+    return (
+      <label className="wf-tick">
+        <input type="checkbox" checked={value === true} onChange={(e) => { onChange(e.target.checked); }} />
+        <span>{label}</span>
+      </label>
+    );
+  }
+  const fixed = schema.const !== undefined ? [schema.const] : schema.enum;
+  const options = choices ?? fixed?.map((v): Choice => ({ value: v, ...(v === 'unverified' || isVerifiedTier(v) ? { label: tierLabel(v) } : {}) }));
+  if (options !== undefined) {
+    const NONE = '';
+    return (
+      <Field label={label} {...hintProp(m.hints[key])} {...problemProp(serverProblem(ctx, path))}>
+        {(c) => (
+          <Select {...c} value={typeof value === 'string' ? value : NONE}
+            options={[...(required && typeof value === 'string' ? [] : [{ value: NONE, label: required ? m.choose : m.none }]), ...options.map((o) => ({ value: o.value, label: o.label ?? o.value }))]}
+            onValueChange={(v) => { onChange(v === NONE ? (optional ? null : undefined) : v); }} />
+        )}
+      </Field>
+    );
+  }
+  return <ScalarNode {...props} node={schema} required={required} />;
+}
+
+const hintProp = (hint: string | undefined) => (hint === undefined || hint === '' ? {} : { hint });
+const problemProp = (error: string | undefined) => (error === undefined ? {} : { error });
+
+function ScalarNode({ ctx, node: schema, path, value, required, onChange }: NodeProps) {
+  const [left, setLeft] = useState(false);
+  const key = keyOf(path);
+  const number = schema.type === 'number' || schema.type === 'integer';
+  const shown = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+  const error = serverProblem(ctx, path) ?? (left ? check(schema, value, required) : undefined);
+  const hint = m.hints[key] ?? (number ? m.between(schema.minimum, schema.maximum) : schema.maxLength !== undefined && schema.maxLength > 100 ? m.upTo(schema.maxLength) : undefined);
+  const set = (text: string) => {
+    if (number) onChange(text === '' ? undefined : Number(text));
+    // one line: the studio refuses control characters
+    else onChange(text.replace(/[\r\n]+/g, ' '));
+  };
+  const long = !number && (schema.maxLength ?? 0) > 100;
+  return (
+    <Field label={labelOf(path)} {...hintProp(hint)} {...problemProp(error)}>
+      {(c) => long
+        ? <textarea {...c} className="in wf-area" rows={3} value={shown} maxLength={schema.maxLength} onBlur={() => { setLeft(true); }} onChange={(e) => { set(e.target.value); }} />
+        : <Input {...c} value={shown} readOnly={path === 'name'} required={required && path !== 'name'}
+            {...(number ? { type: 'number', min: schema.minimum, max: schema.maximum, step: schema.type === 'integer' ? 1 : 0.05 } : { maxLength: schema.maxLength })}
+            onBlur={() => { setLeft(true); }} onChange={(e) => { set(e.target.value); }} />}
+    </Field>
+  );
+}
+
+function ListNode({ ctx, node: schema, path, value, onChange }: NodeProps) {
+  const list = Array.isArray(value) ? value as unknown[] : [];
+  const key = keyOf(path);
+  const label = labelOf(path);
+  const item = resolve(schema.items ?? {}, ctx.spec.schema).schema;
+  const choices = ctx.spec.choices[key] ?? item.enum?.map((v): Choice => ({ value: v }));
+  const count = m.between(schema.minItems, schema.maxItems);
+
+  if (choices !== undefined) {
+    // a value that is no longer offered stays visible, so it can be removed
+    const gone = (list as string[]).filter((v) => !choices.some((c) => c.value === v)).map((v): Choice => ({ value: v }));
+    return (
+      <Group legend={label} hint={m.hints[key] ?? count} problem={serverProblem(ctx, path, true)}>
+        {choices.length + gone.length === 0 && <p className="hint">{m.noChoices}</p>}
+        <div className="wf-picks">
+          {[...choices, ...gone].map((c) => (
+            <label key={c.value} className="wf-tick">
+              <input type="checkbox" checked={list.includes(c.value)}
+                onChange={(e) => { onChange(e.target.checked ? [...list, c.value] : list.filter((v) => v !== c.value)); }} />
+              <span className="wf-pick">
+                <span>{c.label ?? c.value}</span>
+                {c.tier !== undefined && <span className="xs muted">{tierLabel(c.tier)}</span>}
+                {c.state_changing === true && <Pill tone="warning">{m.changesData}</Pill>}
+              </span>
+            </label>
+          ))}
+        </div>
+      </Group>
+    );
+  }
+  if (item.type === 'string') {
+    return (
+      <Field label={label} hint={`${m.onePerLine} ${count}`.trim()} {...problemProp(serverProblem(ctx, path, true))}>
+        {(c) => <textarea {...c} className="in wf-area" rows={Math.max(3, Math.min(list.length + 1, 12))} value={list.join('\n')}
+          onChange={(e) => { onChange(e.target.value === '' ? [] : e.target.value.split('\n')); }} />}
+      </Field>
+    );
+  }
+  return (
+    <Group legend={label} hint={m.hints[key] ?? count} problem={serverProblem(ctx, path)}>
+      {list.map((entry, i) => (
+        <Group key={i} legend={m.entry(label, i + 1)} problem={serverProblem(ctx, `${path}.${String(i)}`)}>
+          <Properties ctx={ctx} node={item} path={`${path}.${String(i)}`} value={entry as Obj}
+            onChange={(v) => { onChange(list.map((x, j) => (j === i ? v : x))); }} />
+          <div><Button onClick={() => { onChange(list.filter((_, j) => j !== i)); }}>{m.remove(label, i + 1)}</Button></div>
+        </Group>
+      ))}
+      {list.length < (schema.maxItems ?? Infinity) && (
+        <div><Button icon="plus" onClick={() => { onChange([...list, blank(item, ctx.spec.schema)]); }}>{m.add(label)}</Button></div>
+      )}
+    </Group>
+  );
+}
+
+/** Anything the form has no control for: edited as JSON, so no kind is ever stuck. */
+function JsonNode({ ctx, path, value, onChange }: NodeProps) {
+  const [text, setText] = useState(() => JSON.stringify(value ?? {}, null, 2));
+  const [bad, setBad] = useState(false);
+  return (
+    <Field label={labelOf(path)} {...problemProp(bad ? m.badJson : serverProblem(ctx, path, true))}>
+      {(c) => <textarea {...c} className="in wf-area mono" rows={6} value={text} onChange={(e) => {
+        setText(e.target.value);
+        try { onChange(JSON.parse(e.target.value) as unknown); setBad(false); } catch { setBad(true); }
+      }} />}
+    </Field>
+  );
+}

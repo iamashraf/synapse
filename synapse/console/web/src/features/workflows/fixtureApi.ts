@@ -8,6 +8,7 @@ import type { FixtureLayer, TransportRequest } from '@/api';
 import { getFixtureUser } from '@/api/fixtures/control';
 import { fixtureUsers } from '@/api/fixtures/data';
 import { fixtureStepUps } from '@/api/fixtures/stepUp';
+import blockForms from './blockForms.fixture.json';
 import { REASONS } from './queries';
 
 export type WorkflowsScenario = 'ok' | 'empty' | 'error' | 'forbidden' | 'slow' | 'kill_on';
@@ -20,6 +21,8 @@ interface FVersion {
 interface FIssue { code: string; path: string; message: string }
 interface FObject {
   kind: string; name: string;
+  /** The definition: the draft's, and what every version is shown with. */
+  body: Record<string, unknown>;
   draft: { rev: number; updated_by: string; updated_at: string; last_validation: { ok: boolean; issues: FIssue[] } | null } | null;
   versions: FVersion[]; test: string | null;
   gates: Record<string, { status: string; checks: { id: string; ok: boolean }[]; at: string }>;
@@ -32,6 +35,7 @@ interface FObject {
 }
 export interface FixtureCall { readonly method: string; readonly url: string; readonly headers: Readonly<Record<string, string>>; readonly body: unknown }
 
+const agentForm = blockForms.agent;
 const AT = '2026-11-27T09:30:00Z';
 const ME = 'ari';
 /** 64 hex characters from a seed, so a sha is stable across reloads. */
@@ -44,7 +48,12 @@ const passed = (ids: readonly string[]) => ({ status: 'passed', checks: ids.map(
 const row = (seq: number, version: string, op: string, from: string | null, to: string, reason: string | null = null) =>
   ({ seq, version, op, from, to, actor: ME, reason, at: AT });
 const obj = (o: Partial<FObject> & Pick<FObject, 'kind' | 'name'>): FObject =>
-  ({ draft: null, versions: [], test: null, gates: {}, history: [], draftIssues: [], failGate: false, impactSeen: [], ...o });
+  ({ body: { name: o.name }, draft: null, versions: [], test: null, gates: {}, history: [], draftIssues: [], failGate: false, impactSeen: [], ...o });
+
+const agentBody = (name: string, title: string, grants: string[] = []) => ({
+  ...agentForm.template, name, title, grants, purpose: 'Help callers with their cards.',
+  prompt: { role: 'You help callers with their cards.', style: 'Short and plain.', tool_notes: {} },
+});
 
 const seed = (): FObject[] => [
   obj({
@@ -65,7 +74,7 @@ const seed = (): FObject[] => [
     history: [row(1, 'v001', 'submit', null, 'candidate'), row(2, 'v001', 'gate', 'candidate', 'candidate')],
   }),
   obj({
-    kind: 'agent', name: 'card_helper', test: 'v002',
+    kind: 'agent', name: 'card_helper', test: 'v002', body: agentBody('card_helper', 'Card helper', ['list_cards']),
     versions: [ver('card_helper', 1, 'active'), ver('card_helper', 2, 'candidate')],
     gates: { v001: passed(['validate', 'frozen', 'locks']), v002: passed(['validate', 'frozen', 'locks']) },
     history: [row(1, 'v001', 'activate', 'candidate', 'active'), row(2, 'v002', 'submit', null, 'candidate'), row(3, 'v002', 'promote_test', 'candidate', 'candidate')],
@@ -141,7 +150,7 @@ const summary = (o: FObject) => {
   const live = o.versions.find((v) => v.state === 'active');
   const test = o.versions.find((v) => v.version === o.test);
   return {
-    kind: o.kind, name: o.name, draft_rev: o.draft?.rev ?? null,
+    kind: o.kind, name: o.name, title: typeof o.body['title'] === 'string' ? o.body['title'] : null, draft_rev: o.draft?.rev ?? null,
     latest: latest ? { version: latest.version, state: latest.state } : null,
     test: test ? { version: test.version, sha256: test.sha256 } : null,
     live: live ? { version: live.version, sha256: live.sha256, disabled: live.disabled, regate: live.regate } : null,
@@ -157,6 +166,14 @@ const CHECKS: Readonly<Record<string, readonly string[]>> = {
   flow: ['validate', 'walk', 'locks'], agent: ['validate', 'frozen', 'locks'], tool: ['validate', 'locks', 'supersede'],
   guardrail: ['validate', 'locks', 'supersede'], policy: ['validate', 'locks', 'supersede'],
 };
+
+/** The seeded problems, plus the one rule the demo needs: a specialist has a title. */
+const problems = (o: FObject): FIssue[] => (o.kind === 'agent' && o.body['title'] === ''
+  ? [...o.draftIssues, { code: 'schema', path: 'title', message: 'A title is needed.' }] : o.draftIssues);
+
+const formOf = (kind: string, name: string) => (kind === 'agent'
+  ? { ...agentForm, template: { ...agentForm.template, name }, choices: { ...agentForm.choices, model_role: [{ value: 'voice' }, { value: `voice.${name}` }] } }
+  : { ...blockForms[kind as keyof typeof blockForms], template: { ...blockForms[kind as keyof typeof blockForms].template, name } });
 
 type Handler = (o: FObject, r: TransportRequest, body: Record<string, unknown>, v: FVersion | undefined) => Response;
 const NEEDS = { read: 'studio.read', build: 'studio.build', promote: 'studio.promote', disable: 'studio.disable' } as const;
@@ -174,8 +191,29 @@ const gateRefusal = (o: FObject, v: FVersion) => {
   return g === undefined ? 'gate_missing' : g.status !== 'passed' ? 'gate_failed' : null;
 };
 
+const versionedBody: Handler = (o, _r, _body, v) => (v === undefined ? notFound() : reply(200, { ...versionView(o, v), body: o.body }));
+
+/** GET schema and PUT draft also answer for an object that does not exist yet. */
+function authoring(r: TransportRequest, kind: string, name: string, tail: string, body: Record<string, unknown>): Response | undefined {
+  if (tail === '/schema' && r.method === 'GET') return can(NEEDS.read) ? reply(200, formOf(kind, name)) : failure(403, 'forbidden');
+  if (tail !== '/draft' || r.method !== 'PUT') return undefined;
+  if (!can(NEEDS.build)) return failure(403, 'forbidden');
+  let o = fixtureControl.objects.find((x) => x.kind === kind && x.name === name);
+  const rev = o?.draft?.rev;
+  if (rev === undefined ? r.headers['If-None-Match'] !== '*' : tag(r.headers) !== String(rev)) return stale(rev ?? 0);
+  if (!o) {
+    o = obj({ kind, name });
+    fixtureControl.objects.push(o);
+  }
+  o.body = body['body'] as Record<string, unknown>;
+  o.draft = { rev: (rev ?? 0) + 1, updated_by: ME, updated_at: new Date().toISOString(), last_validation: null };
+  return reply(rev === undefined ? 201 : 200, { kind, name, rev: o.draft.rev });
+}
+
 const routes: readonly Route[] = [
   { method: 'GET', tail: /^$/, needs: 'read', handle: (o) => reply(200, { ...summary(o), draft: o.draft, versions: { items: o.versions.map((v) => versionView(o, v)), next: null } }) },
+  { method: 'GET', tail: /^\/draft$/, needs: 'read', handle: (o) => (o.draft === null ? notFound() : reply(200, { rev: o.draft.rev, body: o.body })) },
+  { method: 'GET', tail: /^\/versions\/(v\d{3})$/, needs: 'read', handle: versionedBody },
   { method: 'GET', tail: /^\/history$/, needs: 'read', handle: (o) => reply(200, { items: o.history, next: null }) },
   { method: 'GET', tail: /^\/diff$/, needs: 'read', handle: (o, r) => {
     const query = new URLSearchParams(r.url.split('?')[1] ?? '');
@@ -187,14 +225,15 @@ const routes: readonly Route[] = [
   } },
   { method: 'POST', tail: /^\/draft\/test$/, needs: 'build', handle: (o) => {
     if (o.draft === null) return notFound();
-    o.draft.last_validation = { ok: o.draftIssues.length === 0, issues: o.draftIssues };
-    const walk = o.kind === 'flow' && o.draftIssues.length === 0 ? { walk: { edges: 6, edges_covered: 6, issues: [] } } : {};
-    return reply(200, { ok: o.draftIssues.length === 0, issues: o.draftIssues, rev: o.draft.rev, ...walk });
+    const issues = problems(o);
+    o.draft.last_validation = { ok: issues.length === 0, issues };
+    const walk = o.kind === 'flow' && issues.length === 0 ? { walk: { edges: 6, edges_covered: 6, issues: [] } } : {};
+    return reply(200, { ok: issues.length === 0, issues, rev: o.draft.rev, ...walk });
   } },
   { method: 'POST', tail: /^\/publish$/, needs: 'build', handle: (o, r) => {
     if (o.draft === null) return notFound();
     if (tag(r.headers) !== String(o.draft.rev)) return stale(o.draft.rev);
-    if (o.draftIssues.length > 0) return failure(400, 'invalid', { studio_code: 'validation_failed', issues: o.draftIssues });
+    if (problems(o).length > 0) return failure(400, 'invalid', { studio_code: 'validation_failed', issues: problems(o) });
     const v = ver(o.name, o.versions.length + 1, 'candidate', { version: nextVersion(o), created_at: new Date().toISOString() });
     o.versions.push(v);
     note(o, v.version, 'submit', null, 'candidate');
@@ -312,6 +351,8 @@ async function studio(r: TransportRequest): Promise<Response | undefined> {
   const block = /^\/api\/studio\/blocks\/([a-z]+)\/([a-z_]+)(.*)$/.exec(path);
   if (!block) return notFound();
   const tail = block[3] ?? '';
+  const authored = authoring(r, block[1] ?? '', block[2] ?? '', tail, body);
+  if (authored) return authored;
   const found = routes.map((route) => ({ route, match: route.tail.exec(tail) })).find((x) => x.match !== null && x.route.method === r.method);
   if (!found?.match) return notFound();
   if (!can(NEEDS[found.route.needs])) return failure(403, 'forbidden');

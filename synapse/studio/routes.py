@@ -75,6 +75,7 @@ ROUTES: tuple[Route, ...] = (
     # the lifecycle. Handlers live in synapse/studio/api/lifecycle.py
     Route("GET", BASE + "/blocks", "studio.read", "lc_blocks"),
     Route("GET", BASE + "/blocks/{kind}/{name}", "studio.read", "lc_block"),
+    Route("GET", BASE + "/blocks/{kind}/{name}/schema", "studio.read", "lc_form"),
     Route("GET", BASE + "/blocks/{kind}/{name}/draft", "studio.read", "lc_draft_get"),
     Route("PUT", BASE + "/blocks/{kind}/{name}/draft", "studio.draft", "lc_draft_put", request=lifecycle_api.DraftBody,
           body_cap=BODY_CAPS["document"]),

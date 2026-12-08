@@ -5,6 +5,7 @@ import { EmptyState, ErrorState, ForbiddenNotice, Link, Menu, PageHeader, Panel,
 import { ActionDialog, type Action } from './ActionDialog';
 import { Badges, EnvPills, GateBadge, LiveNote } from './Badges';
 import { ChangesPanel, GatePanel, HistoryPanel, ImpactPanel } from './components/Panels';
+import { DefinitionPanel, FORM_KINDS } from './components/DefinitionPanel';
 import { DraftCard } from './components/DraftCard';
 import { when } from './format';
 import { messages } from './messages';
@@ -29,6 +30,7 @@ function DetailBody({ kind, name }: { readonly kind: string; readonly name: stri
   const [picked, setPicked] = useState<string | null>(null);
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<{ readonly action: Action; readonly open: boolean; readonly n: number } | null>(null);
+  const [unsaved, setUnsaved] = useState(false);
   const back = <Link to="/workflows">{messages.detail.back}</Link>;
 
   let body;
@@ -56,8 +58,11 @@ function DetailBody({ kind, name }: { readonly kind: string; readonly name: stri
       </PageHeader>
       <div className="wf-stack">
         <LiveNote />
+        {can('studio.build') && FORM_KINDS.includes(kind) && (
+          <PanelErrorBoundary what="the definition"><DefinitionPanel key={`${kind}:${name}`} detail={d} onDirty={setUnsaved} /></PanelErrorBoundary>
+        )}
         <div className="wf-grid">
-          <PanelErrorBoundary what="the draft"><DraftCard detail={d} onPublished={setPicked} /></PanelErrorBoundary>
+          <PanelErrorBoundary what="the draft"><DraftCard key={d.draft?.rev ?? 0} detail={d} unsaved={unsaved} onPublished={setPicked} /></PanelErrorBoundary>
           <PanelErrorBoundary what="the draft changes">
             <ChangesPanel kind={kind} name={name} live={d.live?.version ?? null} to="draft" hasDraft={d.draft !== null} />
           </PanelErrorBoundary>

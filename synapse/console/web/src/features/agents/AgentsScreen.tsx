@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiQuery, endpoints, isApiError } from '@/api';
 import { EmptyState, ErrorState, ForbiddenState, Grid, IdText, PageHeader, Panel, PanelErrorBoundary, Pill, SkeletonRows } from '@/ui';
 import { messages } from './messages';
+import { StudioAgents } from './StudioAgents';
 import './AgentsScreen.css';
 
 /** Read-only roster of the specialist agents the flows can hand a step to. The catalogue has no role text or model tier, so none is shown. */
@@ -17,7 +18,7 @@ export default function AgentsScreen() {
         <div className="ag-grid"><Grid min="md">
           {q.data.agents.map((a) => (
             <PanelErrorBoundary key={a.id} what={a.label}>
-              <Panel title={a.label} headingLevel={2}>
+              <Panel title={a.label} headingLevel={3}>
                 <p className="sm muted"><IdText value={a.id} label={messages.idLabel} /></p>
                 <dl className="ag-facts">
                   <dt className="sm muted">{messages.prompt}</dt>
@@ -47,6 +48,8 @@ export default function AgentsScreen() {
   return (
     <div className="col g4">
       <PageHeader title={messages.title}>{messages.intro}</PageHeader>
+      <PanelErrorBoundary what="the studio specialists"><StudioAgents /></PanelErrorBoundary>
+      <h2 className="ag-h">{messages.builtIn}</h2>
       {body}
     </div>
   );

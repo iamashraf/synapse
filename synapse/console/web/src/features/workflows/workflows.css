@@ -20,3 +20,6 @@
 .wf-change-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2); }
 .wf-issues { margin: var(--s-2) 0 0; padding-left: var(--s-5); }
 .wf-pad { margin: 0; padding: var(--pad); }
+.wf-plain { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+/* The form is long: Save stays in reach at the bottom of the view. */
+.wf-save { display: flex; align-items: center; gap: var(--s-3); position: sticky; inset-block-end: calc(-1 * var(--s-6)); background: var(--bg-surface); border-top: var(--bw) solid var(--line); padding-block: var(--s-3); }

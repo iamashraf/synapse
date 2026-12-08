@@ -493,6 +493,12 @@ class Store:
                                  (kind, name, version)).fetchone()
         return Gate(*r[:6], json.loads(r[6]), *r[7:]) if r else None
 
+    def waiting_agent_gates(self, lapsed: str) -> list[tuple[str, str]]:
+        """Agent gates queued for a model eval, and running ones older than `lapsed`, oldest first."""
+        with self._lock:
+            return self._db.execute("SELECT name, version FROM gates WHERE kind='agent' AND (status='queued' OR "
+                                    "(status='running' AND at < ?)) ORDER BY at, rowid", (lapsed,)).fetchall()
+
     def add_approval(self, kind: str, name: str, version: str, row: ApprovalRow) -> None:
         _check(kind, name, version)
         with self._lock:

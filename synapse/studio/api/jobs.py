@@ -5,9 +5,11 @@ from dataclasses import asdict, is_dataclass
 
 from synapse.audit.chain import AuditUnavailable
 from synapse.studio.api.errors import ApiError
+from synapse.studio.api.lifecycle import _studio
 from synapse.studio.assistant.store import ok_spend
 from synapse.studio.blocks.common import Strict
 from synapse.studio.jobs import KIND
+from synapse.studio.ops import Actor
 from synapse.studio.store import StoreError
 
 
@@ -23,10 +25,18 @@ class ClaimBody(Strict):
 class ReportBody(Strict):
     status: str
     attempt: int | None = None
+    results: dict[str, list[bool]] | None = None  # an agent eval: scenario id to each trial's pass
 
 
 class PortBody(Strict):
     args: list = []
+
+
+EVAL_KIND = "agent_eval"  # its queue is the gate table: a queued gate is a waiting job
+
+
+def _actor(call) -> Actor:
+    return Actor(call.subject.identity, "assistant", "browser", None)  # "shell" would audit as owner-cli
 
 
 def _turns(call):
@@ -78,6 +88,9 @@ def status(call):
 def claim(call):
     from synapse.studio.routes import Reply
     call.authorize()
+    if call.body.kind == EVAL_KIND:
+        job = _studio(lambda: call.studio.claim_eval(subject=_actor(call)))
+        return Reply({"job": None if job is None else {"id": f"{EVAL_KIND}:{job['name']}:{job['version']}", **job}})
     if call.body.kind != KIND:
         raise ApiError(422, "bad_request")
     j = _guard(lambda: _turns(call).claim(call.body.kind, identity=call.subject.identity))
@@ -87,6 +100,11 @@ def claim(call):
 def report(call):
     from synapse.studio.routes import Reply
     call.authorize()
+    kind, _, ref = call.path["jid"].partition(":")
+    if kind == EVAL_KIND:
+        name, _, version = ref.partition(":")
+        _studio(lambda: call.studio.finish_eval(name, version, call.body.results or {}, subject=_actor(call)))
+        return Reply({"id": call.path["jid"], "state": "done"})
     j = _guard(lambda: _turns(call).report(call.path["jid"], call.body.status, identity=call.subject.identity,
                                           attempt=call.body.attempt))
     return Reply(_view(j))

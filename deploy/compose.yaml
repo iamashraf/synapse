@@ -416,6 +416,7 @@ services:
       SPEECH_MIN_SENTENCE_LEN: ${SPEECH_MIN_SENTENCE_LEN:-}
       SPEECH_FIRST_CHUNK_CHARS: ${SPEECH_FIRST_CHUNK_CHARS:-0}  # 20-200 cuts a reply's first chunk near that many chars; 0 is off
       CONTEXT_HISTORY_BUDGET: ${CONTEXT_HISTORY_BUDGET:-4000}  # history tokens before a long call is compacted (600 or more)
+      SYNAPSE_REQUIRE_AGENT_EVAL: ${STUDIO_AGENT_EVAL:-0}  # 1: refuse a live definition whose model eval has not passed
       FLOW_ENGINE: ${FLOW_ENGINE:-langgraph}  # direct or langgraph; an empty value is refused at start, so the default is spelled out
       # langsmith ships with langgraph; its tracing stays off (tests/test_langgraph_guards.py)
       LANGSMITH_TRACING: "false"
@@ -453,6 +454,7 @@ services:
       STUDIO_GATEWAY_TOKEN_FILE: /run/secrets/studio_gateway_token  # the console's bearer (staff-gateway); mounted here and in console only
       AUDIT_DIR: /audit
       AUDIT_KEY_DIR: /run/audit-keys
+      STUDIO_AGENT_EVAL: ${STUDIO_AGENT_EVAL:-0}  # 1: an agent's gate waits for its model eval (profile studio-assistant runs it)
       STUDIO_PUBLISHED: /published  # the signed bundle call-state reads: written after every change and every 5 s
       STUDIO_BUNDLE_KEY_DIR: /run/studio-bundle-keys  # its own MAC ring, never the audit key: the reader holds this one
       ASSISTANT_DAILY_TOKENS_PER_ADMIN: ${ASSISTANT_DAILY_TOKENS_PER_ADMIN:-200000}  # the caps the route shows; studio-assistant enforces them

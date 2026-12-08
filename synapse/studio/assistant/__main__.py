@@ -11,6 +11,7 @@ import httpx
 
 from synapse.prompts import PROMPTS_ROOT
 from synapse.prompts.render import render
+from synapse.studio import agent_eval
 from synapse.providers.secrets import read_secret_file
 from synapse.studio.assistant.http import TIMEOUT, HttpPort, HttpQueue, Studio
 from synapse.studio.assistant.limits import AssistantLimits
@@ -33,12 +34,12 @@ def build_studio(env=os.environ) -> Studio:
     return Studio(httpx.Client(base_url=url, headers=headers, timeout=TIMEOUT, transport=sync_transport(url)))
 
 
-def run(worker: AssistantWorker, stop: threading.Event, *, tick_s: float = TICK_S, backoff_s: float = BACKOFF_S) -> None:
+def run(worker: AssistantWorker, stop: threading.Event, *, evals=lambda: False, tick_s: float = TICK_S, backoff_s: float = BACKOFF_S) -> None:
     """One heartbeat and one claim per tick. A failed tick (the studio is down) waits longer and tries again."""
     while not stop.is_set():
         wait = tick_s
         try:
-            if worker.run_once():
+            if worker.run_once() or evals():  # a chat turn goes first
                 continue
         except Exception as e:  # noqa: BLE001
             log.warning("tick failed: %s", type(e).__name__)  # the class only: an exception text can carry request data
@@ -58,7 +59,7 @@ def main(env=os.environ, *, stop: threading.Event | None = None) -> int:
     worker = AssistantWorker(HttpQueue(studio), port, model, prompt=_prompt(), limits=AssistantLimits.from_env(env),
                              clock=time.monotonic)
     log.info("studio-assistant: started (credential: %s)", model.credential_kind)
-    run(worker, stop)
+    run(worker, stop, evals=lambda: agent_eval.work_once(studio))
     return 0
 
 

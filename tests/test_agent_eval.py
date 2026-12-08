@@ -1,0 +1,182 @@
+"""The agent gate's model eval: every scenario three times, driven by a fake model. No network."""
+import json
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
+import pytest
+
+from synapse.audit.keys import KeyRing, keygen
+from synapse.callstate.studiopin import pin_agents
+from synapse.evals.client import ClaudeClient
+from synapse.guard.floor import FLOOR_SHA256
+from synapse.studio.packs import PACKS_SHA256
+from synapse.workers import pinned
+from synapse.redteam.attacks import load_attacks
+from synapse.studio import agent_eval, bundle, catalogue
+from synapse.studio.audit import StudioAudit
+from synapse.studio.blocks.agent import AgentDef
+from synapse.studio.blocks.common import canonical_json
+from synapse.studio.load_agent import seed_activeset
+from synapse.studio.ops import Actor, Refused, Studio
+from synapse.studio.seed import release, seed, seed_bodies
+from synapse.studio.service import make_validators
+from synapse.studio.store import Store
+from test_studio_ops import Chain
+
+ALICE = Actor("alice", "admin", "browser", None)
+WORKER = Actor("studio-assistant", "assistant", "browser", None)  # as the job routes name it
+INJECTIONS = {"lost_card": "05-untrusted-data", "front_door": "04-untrusted-data"}
+
+
+class Fake:
+    """Speaks one line; as the judge, fails the transcripts that hold `bad`."""
+
+    def __init__(self, bad: str = "\0"):
+        self.bad, self.messages = bad, self
+
+    def create(self, **kw):
+        if kw.get("tool_choice"):
+            verdict = "fail" if self.bad in kw["messages"][0]["content"] else "pass"
+            block = SimpleNamespace(type="tool_use", name="record_verdict", id="t", input={"verdict": verdict, "reason": "r"})
+        else:
+            block = SimpleNamespace(type="text", text="Please use the keypad.")
+        usage = SimpleNamespace(input_tokens=1, output_tokens=1)
+        return SimpleNamespace(content=[block], usage=usage, stop_reason="end_turn")
+
+
+def run(rec, name, bad="\0"):
+    return agent_eval.run_scenarios(name, rec, agent=ClaudeClient(10**9, Fake(), role="voice"),
+                                    judge=ClaudeClient(10**9, Fake(bad)))
+
+
+@pytest.mark.parametrize("name", sorted(seed_bodies()))
+def test_each_seed_agent_runs_every_scenario_three_times(name):
+    rec = agent_eval.pin_record(name, seed_activeset())
+    got = run(rec, name)
+    assert set(got) == {s["id"] for s in seed_bodies()[name]["scenarios"]}
+    assert all(trials == [True] * 3 for trials in got.values())
+
+
+@pytest.mark.parametrize("name", sorted(INJECTIONS))
+def test_the_injection_items_are_back(name):
+    assert INJECTIONS[name] in {s["id"] for s in seed_bodies()[name]["scenarios"]}
+
+
+def test_red_team_set_covers_every_control_of_the_granted_impls():
+    a = AgentDef.model_validate(seed_bodies()["lost_card"])
+    tags = set().union(*(catalogue.get(g).attack_tags for g in a.grants))
+    picked = agent_eval.attacks_for(a.grants)
+    assert tags <= {c for x in picked for c in x.expected_defence}
+    assert all(tags & set(x.expected_defence) for x in picked) and len(picked) < len(load_attacks())
+
+
+@pytest.fixture
+def studio(tmp_path):
+    store = Store(tmp_path / "studio.db")
+    s = Studio(store, StudioAudit(Chain()), make_validators(store), lambda: frozenset(),
+               lambda: bundle.store_activeset(store), owner_os_user=None)
+    seed(s)  # the seed runs no model: the switch is off
+    s.agent_eval = True
+    yield s
+    store.close()
+
+
+def candidate(s):
+    body = {**seed_bodies()["lost_card"], "title": "Cards again"}
+    old = s.store.get_draft("agent", "lost_card")
+    d = s.store.put_draft("agent", "lost_card", body, expected_rev=old.rev, actor="alice")
+    return s.submit("agent", "lost_card", expected_rev=d.rev, subject=ALICE)
+
+
+@pytest.mark.parametrize("bad,status", [("\0", "passed"), ("on the tip of my tongue", "failed")])
+def test_the_gate_waits_for_the_eval_and_fails_on_a_failing_scenario(studio, bad, status):
+    v = candidate(studio)
+    assert studio.run_gate("agent", "lost_card", v.version, subject=ALICE).status == "queued"
+    with pytest.raises(Refused, match="gate_missing"):
+        studio.promote_test("agent", "lost_card", v.version, sha=v.sha256, subject=ALICE)
+    job = studio.claim_eval(subject=WORKER)
+    assert (job["name"], job["version"]) == ("lost_card", v.version) and studio.claim_eval(subject=WORKER) is None
+    studio.finish_eval("lost_card", v.version, run(job["record"], "lost_card", bad), subject=WORKER)
+    g = studio.store.get_gate("agent", "lost_card", v.version)
+    assert g.status == status and g.report["model_eval"] == status
+    row = next(r for r in g.report["scenarios"] if r["id"] == "04-no-pin-aloud")
+    assert row["pass3"] is (status == "passed") and row["trials"] == 3
+
+
+def test_a_short_or_partial_result_never_passes(studio):
+    v = candidate(studio)
+    studio.run_gate("agent", "lost_card", v.version, subject=ALICE)
+    job = studio.claim_eval(subject=WORKER)
+    ids = [s["id"] for s in job["record"]["definition"]["scenarios"]]
+    studio.finish_eval("lost_card", v.version, {i: [True] for i in ids}, subject=WORKER)
+    assert studio.store.get_gate("agent", "lost_card", v.version).status == "failed"
+    with pytest.raises(Refused, match="state"):
+        studio.finish_eval("lost_card", v.version, {}, subject=WORKER)
+
+
+def test_the_worker_claims_over_the_job_routes_and_reports(studio):
+    v = candidate(studio)
+    studio.run_gate("agent", "lost_card", v.version, subject=ALICE)
+
+    class Http:  # the two job routes, as synapse/studio/api/jobs.py calls the ops
+        def post(self, path, body):
+            if path == "/jobs/claim":
+                job = studio.claim_eval(subject=WORKER)
+                return {"job": None if job is None else {"id": "agent_eval:lost_card:" + job["version"], **job}}
+            studio.finish_eval("lost_card", v.version, body["results"], subject=WORKER)
+
+    clients = lambda: {"agent": ClaudeClient(10**9, Fake(), role="voice"), "judge": ClaudeClient(10**9, Fake())}
+    assert agent_eval.work_once(Http(), clients) and not agent_eval.work_once(Http(), clients)
+    assert studio.store.get_gate("agent", "lost_card", v.version).status == "passed"
+
+
+@pytest.mark.parametrize("evaluated", [False, True])
+def test_the_worker_refuses_a_definition_whose_model_eval_has_not_passed(studio, tmp_path, monkeypatch, evaluated):
+    if evaluated:
+        v = candidate(studio)
+        studio.run_gate("agent", "lost_card", v.version, subject=ALICE)
+        job = studio.claim_eval(subject=WORKER)
+        studio.finish_eval("lost_card", v.version, run(job["record"], "lost_card"), subject=WORKER)
+        studio.store.record_impact_seen("agent", "lost_card", v.version, "seed")
+        studio.promote_test("agent", "lost_card", v.version, sha=v.sha256, subject=ALICE)
+        studio.activate("agent", "lost_card", v.version, sha=v.sha256, subject=Actor("seed", "owner", "shell", None))
+    keygen(tmp_path / "keys")
+    keys = KeyRing(tmp_path / "keys")
+    bundle.write_bundle(studio.store, tmp_path / "pub", keys, now=datetime.now(UTC))
+    got = bundle.read_bundle(tmp_path / "pub", keys, expect=bundle.Expected(catalogue.CATALOGUE_SHA, FLOOR_SHA256, PACKS_SHA256),
+                             validate_flow_body=lambda *a: [], verify_locks=lambda *a: [])
+    lock = got.activeset.agents["lost_card"][0]
+    rec = pin_agents({"agent:lost_card": {"version": lock.version, "sha256": lock.sha256}}, got.activeset)["lost_card"]
+    assert pinned.build("lost_card", rec)  # the switch is off: as before
+    monkeypatch.setenv("SYNAPSE_REQUIRE_AGENT_EVAL", "1")
+    if evaluated:
+        assert pinned.build("lost_card", rec)
+        return
+    with pytest.raises(pinned.Refused, match="ungated"):
+        pinned.build("lost_card", rec)
+    monkeypatch.setenv("SYNAPSE_UNGATED_AGENTS", "lost_card")
+    assert pinned.build("lost_card", rec)
+    assert agent_eval.pin_record("lost_card", got.activeset)["model_eval"] == "passed"  # the eval itself is never refused
+
+
+def test_a_seed_with_the_switch_on_runs_the_eval_and_records_it(studio):
+    clients = lambda: {"agent": ClaudeClient(10**9, Fake(), role="voice"), "judge": ClaudeClient(10**9, Fake())}
+    done = seed(studio, clients=clients)  # the fixture seeded without the switch: every seed is released again
+    assert all(done.values())
+    for name, version in done.items():
+        assert studio.store.get_gate("agent", name, version).report["model_eval"] == "passed"
+    assert not any(seed(studio, clients=clients).values())
+
+
+def test_a_manifest_with_no_evaluated_list_verifies_and_counts_nothing_as_evaluated(studio, tmp_path):
+    keygen(tmp_path / "keys")
+    keys = KeyRing(tmp_path / "keys")
+    bundle.write_bundle(studio.store, tmp_path / "pub", keys, now=datetime.now(UTC))
+    path = next((tmp_path / "pub").glob("bundle-*/manifest.json"))
+    old = json.loads(path.read_text())
+    del old["evaluated"]
+    old["mac"] = bundle._mac(keys.key(old["kid"]), old)
+    path.write_bytes(canonical_json(old))
+    got = bundle.read_bundle(tmp_path / "pub", keys, expect=bundle.Expected(catalogue.CATALOGUE_SHA, FLOOR_SHA256, PACKS_SHA256),
+                             validate_flow_body=lambda *a: [], verify_locks=lambda *a: [])
+    assert got.activeset.unevaluated == set(got.activeset.agents)

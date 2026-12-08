@@ -35,6 +35,7 @@ class ActiveSet:
     packs_sha256: str
     # Knowledge tags are not blocks: the closed set in code validates an agent's references.
     tags: frozenset[str] = field(default=DOMAIN_TAGS)
+    unevaluated: frozenset[str] = frozenset()  # agents live without a passed model eval
 
     @property
     def sha256(self) -> str:

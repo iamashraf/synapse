@@ -45,11 +45,13 @@ class Limits(Strict):
 
 class Scenario(Strict):
     id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
-    turns: list[Text(200)] = Field(min_length=1, max_length=3)
+    turns: list[Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,200}$")]] = Field(min_length=1, max_length=3)
     expect: Text(200)
-    # what a knowledge search returns while this scenario runs. Test data only, never composed into a prompt, so it is not
-    # text-screened: a phone number or a poisoned passage is what some scenarios test. One line each.
+    # turns, passages and tool_results are test data, never composed into a prompt, so they are not text-screened: an
+    # injection, a phone number or a poisoned passage is what some scenarios test. One line each.
+    # passages: what a knowledge search returns while this scenario runs.
     passages: list[Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,600}$")]] = Field(default=[], max_length=6)
+    tool_results: dict[Name, Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,600}$")]] = Field(default={}, max_length=6)
 
 
 class AgentDef(Strict):
@@ -113,7 +115,7 @@ def validate_agent(a: AgentDef, d: Directory) -> list[BlockIssue]:
     granted = frozenset(td.impl for n in a.grants if (td := d.tools.get(n)))
     texts = [("title", a.title), ("purpose", a.purpose), ("prompt.role", a.prompt.role), ("prompt.style", a.prompt.style),
              *((f"prompt.tool_notes.{k}", v) for k, v in a.prompt.tool_notes.items()),
-             *((f"scenarios[{i}]", t) for i, s in enumerate(a.scenarios) for t in (*s.turns, s.expect))]
+             *((f"scenarios[{i}]", t) for i, s in enumerate(a.scenarios) for t in (s.expect,))]
     for path, text in texts:
         for i in check_text(text, path, allowed_tools=granted, max_len=len(text)):
             found.append(BlockIssue("tool_name_in_text_not_granted" if i.code == "unknown_tool_name" else i.code, i.path, i.message))

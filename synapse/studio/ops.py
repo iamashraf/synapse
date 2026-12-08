@@ -6,9 +6,11 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from typing import Any
 
 from synapse.audit.row import SubjectRef
+from synapse.callstate.studiopin import PinError, pin_one
 from synapse.flow import simulate
 from synapse.flow.loader import FlowFormatError, load_text
 from synapse.tiers import TIERS
@@ -27,6 +29,8 @@ from synapse.studio.store import Draft, Gate, RevConflict, Store, StoreError, Ve
 Validators = Mapping[str, Callable[[dict, ActiveSet], list[BlockIssue]]]
 PoolProvider = Callable[[], frozenset[str]]
 GATE_STATUSES = ("queued", "running", "failed", "passed")
+EVAL_TRIALS = 3
+EVAL_LEASE = timedelta(minutes=30)  # a run is minutes; a worker silent this long has died
 _CODE = re.compile(r"[a-z][a-z_]{0,39}")
 _NEVER_AUTHOR = ("guardrail", "tool", "policy")
 _SLOT = {"tool": "tools", "guardrail": "guardrails", "policy": "policies"}
@@ -76,13 +80,14 @@ def _ref(kind: str, name: str, version: str | None) -> str:
 class Studio:
     def __init__(self, store: Store, audit: StudioAudit, validators: Validators, pool: PoolProvider,
                  activeset: Callable[[], ActiveSet], *, owner_os_user: str | None, mode: str = "second_person",
-                 clock: Callable[[], float] = time.time, on_change: Callable[[], None] | None = None):
+                 clock: Callable[[], float] = time.time, on_change: Callable[[], None] | None = None, agent_eval: bool = False):
         """on_change: run after every operation that committed (the bundle publisher). It must not raise."""
         if mode not in MODES:
             raise ValueError(f"unknown approval mode {mode!r}")
         self.store, self.audit, self.validators, self.pool = store, audit, validators, pool
         self.activeset, self.owner, self.mode, self.clock = activeset, owner_os_user, mode, clock
         self.on_change = on_change
+        self.agent_eval = agent_eval  # an agent's gate waits for its model eval
 
     def check(self, kind: str, name: str, body: dict, active: ActiveSet) -> list[BlockIssue] | None:
         """The kind's validator (None: no validator, so fail closed). A binding is named by its line: a body naming another line
@@ -304,7 +309,8 @@ class Studio:
 
     def run_gate(self, kind: str, name: str, version: str, *, subject: Actor) -> Gate:
         """The deterministic gate: code only, no model, no network. Every check runs against the active set of now; the
-        report is bound to that set's hashes, so a later change makes it stale. The model tier is recorded not_run."""
+        report is bound to that set's hashes, so a later change makes it stale. With `agent_eval` on, an agent with
+        scenarios that passes the checks is left queued: finish_eval decides. Else the model tier is recorded not_run."""
         v = self._get(kind, name, version)
         a = self.activeset()
         found = [("validate", self.check(kind, name, v.body, a) == [])]
@@ -315,12 +321,45 @@ class Studio:
         found.append(("locks", _passes(lambda: self._locks_current(v))))
         if kind in _SLOT:
             found.append(("supersede", _passes(lambda: self._supersede_check(v, subject.user, dry=True))))
-        report = {"checks": [{"id": i, "ok": ok} for i, ok in found], "model_eval": "not_run",
+        passed = all(ok for _, ok in found)
+        queue = self.agent_eval and kind == "agent" and passed and bool(v.body.get("scenarios"))
+        report = {"checks": [{"id": i, "ok": ok} for i, ok in found], "model_eval": "queued" if queue else "not_run",
                   "catalogue_sha256": a.catalogue_sha256, "floor_sha256": a.floor_sha256, "packs_sha256": a.packs_sha256,
                   "version_sha": v.sha256}
-        self.set_gate(kind, name, version, status="passed" if all(ok for _, ok in found) else "failed",
-                      report_sha=hashlib.sha256(canonical_json(report)).hexdigest(), report=report, subject=subject)
+        self._put_report(kind, name, version, "queued" if queue else "passed" if passed else "failed", report, subject)
         return self.store.get_gate(kind, name, version)
+
+    def _put_report(self, kind: str, name: str, version: str, status: str, report: dict, subject: Actor) -> None:
+        self.set_gate(kind, name, version, status=status, report_sha=hashlib.sha256(canonical_json(report)).hexdigest(),
+                      report=report, subject=subject)
+
+    def claim_eval(self, *, subject: Actor) -> dict | None:
+        """The oldest waiting model eval, marked running, with the candidate pinned as a call would pin it."""
+        # shortcut: select then mark, not atomic; one eval worker. Use a claiming UPDATE before running two.
+        lapsed = (self.store._clock() - EVAL_LEASE).isoformat()
+        for name, version in self.store.waiting_agent_gates(lapsed):
+            v = self.store.get_version("agent", name, version)
+            if v is None or v.state != "candidate":
+                continue
+            report = self.store.get_gate("agent", name, version).report
+            try:
+                record = pin_one(name, version, AgentDef.model_validate(v.body), self.activeset())
+            except (PinError, KeyError, ValueError):
+                self._put_report("agent", name, version, "failed", {**report, "model_eval": "unpinnable"}, subject)
+                continue
+            self._put_report("agent", name, version, "running", report, subject)
+            return {"name": name, "version": version, "record": record}
+        return None
+
+    def finish_eval(self, name: str, version: str, results: dict[str, list[bool]], *, subject: Actor) -> None:
+        """Pass only when every scenario of the candidate has EVAL_TRIALS trials and all of them passed."""
+        v, g = self._get("agent", name, version), self.store.get_gate("agent", name, version)
+        if g is None or g.status != "running" or g.version_sha != v.sha256:
+            raise Refused("state")
+        rows = [{"id": s["id"], "trials": len(got), "passes": sum(got), "pass3": len(got) == EVAL_TRIALS and all(got)}
+                for s in v.body["scenarios"] for got in [results.get(s["id"], [])]]
+        status = "passed" if all(r["pass3"] for r in rows) else "failed"
+        self._put_report("agent", name, version, status, {**g.report, "model_eval": status, "scenarios": rows}, subject)
 
     def promote_test(self, kind: str, name: str, version: str, *, sha: str, subject: Actor) -> Version:
         """Point the test environment at this candidate: its gate passed for this sha and is still fresh."""

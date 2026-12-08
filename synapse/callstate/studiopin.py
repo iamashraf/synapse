@@ -6,15 +6,25 @@ the composer makes from them, the call-state actions its grants allow and the ti
 call with the flow, so a later bundle never changes a call in progress. Call-state's policy reads only this record for a
 studio agent (AgentView); the worker rebuilds the prompt and must get the same sha256 or it refuses the agent."""
 from collections.abc import Mapping
+from dataclasses import replace
 
 from synapse import tiers
 from synapse.studio import catalogue
-from synapse.studio.activeset import ActiveSet
+from synapse.studio.activeset import ActiveSet, Locked
+from synapse.studio.blocks.agent import AgentDef
+from synapse.studio.blocks.common import sha256_of
 from synapse.studio.compose import compose_studio
 
 
 class PinError(Exception):
     pass
+
+
+def pin_one(name: str, version: str, a: AgentDef, aset: ActiveSet) -> dict:
+    """The record of one definition against `aset`, live or not: how a candidate is evaluated."""
+    lock = Locked(name, version, sha256_of(a))
+    aset = replace(aset, agents={**aset.agents, name: (lock, a)}, unevaluated=aset.unevaluated - {name})
+    return pin_agents({f"agent:{name}": {"version": version, "sha256": lock.sha256}}, aset)[name]
 
 
 def pin_agents(locks: Mapping[str, dict], aset: ActiveSet) -> dict[str, dict]:
@@ -48,5 +58,6 @@ def pin_agents(locks: Mapping[str, dict], aset: ActiveSet) -> dict[str, dict]:
                      "system_sha256": compose_studio(a, tools).system_sha256,
                      "entry_tier": tiers.entry_tier(a.entry_tier, voiced), "action_tiers": dict(sorted(need.items())),
                      "catalogue_sha256": aset.catalogue_sha256, "floor_sha256": aset.floor_sha256,
-                     "packs_sha256": aset.packs_sha256}
+                     "packs_sha256": aset.packs_sha256,
+                     "model_eval": "not_passed" if name in aset.unevaluated else "passed"}
     return out

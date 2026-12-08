@@ -15,6 +15,7 @@ import httpx
 from livekit.agents import RunContext, StopResponse, function_tool
 
 from synapse.guard import mask_display
+from synapse.guard.patterns import NUMBER
 from synapse.mcpserver.client import call_tool
 from synapse.studio.blocks.tool import ToolDef, args_schema, check_args, read_back, spec_of
 from synapse.tls.clients import async_transport
@@ -24,6 +25,9 @@ from synapse.workers.connector_tools import BAD_PARAMS, GATE_REASONS, REFUSED
 log = logging.getLogger(__name__)
 CALL_HEADER = "X-Synapse-Call"
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")  # a date is not an account number: it passes the mask
+TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})?")
+CLOCK = re.compile(r"(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?![\d:])")
+KEPT = re.compile(f"({TIMESTAMP.pattern}|{CLOCK.pattern})")
 NO_RECORD = "The system has no record of this for the caller. Do not retry; tell the caller."
 _TRANSPORT = None  # one mTLS transport per process: it reloads renewed certificates itself
 
@@ -88,9 +92,15 @@ def _masked(v):
         return {k: _masked(x) for k, x in v.items()}
     if isinstance(v, list):
         return [_masked(x) for x in v]
+    if isinstance(v, int) and not isinstance(v, bool):
+        return "[number withheld]" if NUMBER.fullmatch(str(v)) else v  # a card or account number held as a JSON number
     if not isinstance(v, str):
         return v
-    return _date(v) if DATE.fullmatch(v) else mask_display(v)
+    if DATE.fullmatch(v):
+        return _date(v)
+    # a time or an ISO timestamp is kept whole; only the text between them is masked, so "06:00-22:00" is not one number
+    return "".join(_date(p[:10]) + " " + p[11:] if TIMESTAMP.fullmatch(p) else p if CLOCK.fullmatch(p) else mask_display(p)
+                   for p in KEPT.split(v) if p)
 
 
 def _date(v: str) -> str:

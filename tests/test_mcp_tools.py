@@ -120,6 +120,17 @@ def test_a_read_masks_free_text_but_keeps_a_date(mcp):
     assert mcp.seen == [("delivery_track", {"version": "v001", "args": {}})]
 
 
+def test_a_read_keeps_times_and_timestamps_and_still_withholds_card_and_account_numbers(mcp):
+    from synapse.tracing import public_tool
+    mcp({"ok": True, "result": {"status": "Daily 06:00-22:00, Sat 9:30-13:00", "expected_date": "2026-12-08T07:08:34Z",
+                                "card": "4111-1111-1111-1111 and 4111 1111 1111 1111", "account": "ACC 12345678", "number": 4111111111111111}})
+    out = run("delivery_track", Ctx(), {})
+    assert "Daily 06:00-22:00, Sat 9:30-13:00" in out and "8 December 2026 07:08:34Z" in out
+    for raw in ("4111", "12345678"):
+        assert raw not in out
+    assert not public_tool("delivery_track")  # the trace export withholds a studio tool's result whatever this mask keeps
+
+
 def test_a_read_fault_is_a_fixed_line_with_a_person_offered(mcp):
     mcp(OSError("down"))
     ctx = Ctx()

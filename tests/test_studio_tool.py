@@ -120,4 +120,4 @@ def test_nine_grants_refused():
 
 def test_model_description_not_in_tooldef():
     assert set(t.ToolDef.model_fields) == {"name", "impl", "title", "note", "config"}
-    assert set(t.ToolConfig.model_fields) == {"min_tier", "max_calls", "tags"}
+    assert set(t.ToolConfig.model_fields) == {"min_tier", "max_calls", "tags", "voice_table"}

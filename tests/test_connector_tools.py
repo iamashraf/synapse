@@ -15,6 +15,7 @@ from fake_llm import call, say
 from dataclasses import replace
 from session_harness import harness, lost_card_harness
 from session_harness import LostCard
+from connector_grant import every_connector_granted  # noqa: F401
 from synapse.studio.load_agent import load_agent
 from synapse.workers.defined_agent import DefinedAgent
 from synapse.workers.lines import CONTINUE

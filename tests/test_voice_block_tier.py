@@ -249,3 +249,34 @@ def test_staff_views_show_the_true_tier_with_the_demo_switch_on(tmp_path, monkey
     assert env.c.get(f"/staff/calls/{env.id}/state", headers=STAFF).json()["tier"] == "voice_verified"
     assert env.c.get(f"/staff/calls/{env.id}", headers=STAFF).json()["tier"] == "voice_verified"
     assert {i["tier"] for i in env.c.get("/staff/calls", headers=STAFF).json()["items"] if i["id"] == env.id} == {"voice_verified"}
+
+
+def _freeze_tiers(config=None) -> dict:
+    """The block actions' pinned tiers when lost_card grants a request_freeze tool block with this config."""
+    from dataclasses import replace
+    from synapse.callstate.studiopin import pin_agents
+    from synapse.studio.blocks.tool import ToolConfig, ToolDef
+    aset = seeded.activeset()
+    if config:
+        lock, td = aset.tools["request_freeze"]
+        td = ToolDef(name=td.name, impl=td.impl, title=td.title, config=ToolConfig(**config))
+        aset = replace(aset, tools={**aset.tools, "request_freeze": (lock, td)})
+    lock = aset.agents["lost_card"][0]
+    pin = pin_agents({"agent:lost_card": {"version": lock.version, "sha256": lock.sha256}}, aset)["lost_card"]
+    return {a: pin["action_tiers"][a] for a in ("request_freeze", "confirm_freeze", "freeze_card")}
+
+
+def test_an_explicit_strong_tool_holds_with_the_voice_block_on(on):
+    """A tool block that does not say it follows the voice table keeps its own tier, even when it equals the impl's floor."""
+    assert set(_freeze_tiers({"min_tier": "strong_verified", "max_calls": 2}).values()) == {"strong_verified"}
+
+
+def test_only_the_explicit_voice_table_setting_lowers_a_freeze(on):
+    assert set(_freeze_tiers().values()) == {"voice_verified"}  # the built-in tool, as before
+    assert set(_freeze_tiers({"min_tier": "strong_verified", "max_calls": 2, "voice_table": True}).values()) == {"voice_verified"}
+
+
+def test_voice_table_is_refused_on_a_tool_with_no_block_action():
+    from synapse.studio.blocks.tool import ToolConfig, ToolDef, validate_tool
+    td = ToolDef(name="bal", impl="check_balance", title="Balance", config=ToolConfig(min_tier="strong_verified", max_calls=1, voice_table=True))
+    assert [i.code for i in validate_tool(td)] == ["voice_table_not_allowed"]

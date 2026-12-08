@@ -10,6 +10,7 @@ from fake_llm import call, say
 from session_harness import harness, lost_card_harness
 
 from console_fixtures import PW, Env
+from connector_grant import every_connector_granted  # noqa: F401
 from synapse.console.audit import JsonlAudit
 from synapse.console.tools_api import ToolsConfig, load_connectors
 from synapse.egress.proxy import Policy, open_servers

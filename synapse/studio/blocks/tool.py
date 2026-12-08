@@ -5,6 +5,7 @@ from typing import Annotated, Mapping, Sequence
 from pydantic import Field, StringConstraints
 
 from synapse.flow.model import Name
+from synapse import tiers
 from synapse.studio import catalogue
 from synapse.studio.blocks.common import NAME, BlockIssue, Strict, Text, Tier, tier_at_least
 
@@ -15,6 +16,8 @@ class ToolConfig(Strict):
     min_tier: Tier
     max_calls: int = Field(ge=1, le=20)
     tags: list[Annotated[str, StringConstraints(pattern=NAME.pattern)]] = Field(default=[], max_length=8)
+    # let the tool's block actions take the voice table's lower tier while the voice block is on; off keeps min_tier
+    voice_table: bool = False
 
 
 class ToolDef(Strict):
@@ -37,6 +40,7 @@ _MSG = {
     "tier_below_impl": "tier is below the impl's own tier",
     "cap_above_impl": "call cap is above the impl's own cap",
     "tags_not_allowed": "this impl takes no tags",
+    "voice_table_not_allowed": "this impl runs no card block action",
     "name_is_other_impl": "name is the id of a different impl",
     "duplicate_tags": "tags repeat an entry",
     "tool_unknown": "granted tool is not defined",
@@ -62,6 +66,8 @@ def validate_tool(td: ToolDef) -> list[BlockIssue]:
         found.append(("cap_above_impl", "config.max_calls"))
     if td.config.tags and "tags" not in impl.params:
         found.append(("tags_not_allowed", "config.tags"))
+    if td.config.voice_table and not impl.call_actions & set(tiers.BLOCK):
+        found.append(("voice_table_not_allowed", "config.voice_table"))
     if len(set(td.config.tags)) != len(td.config.tags):
         found.append(("duplicate_tags", "config.tags"))
     if td.name != impl.id and catalogue.get(td.name):
@@ -70,7 +76,8 @@ def validate_tool(td: ToolDef) -> list[BlockIssue]:
 
 
 def builtin_tooldefs() -> dict[str, ToolDef]:
-    return {i.id: ToolDef(name=i.id, impl=i.id, title=i.title, config=ToolConfig(min_tier=i.min_tier, max_calls=i.max_calls))
+    return {i.id: ToolDef(name=i.id, impl=i.id, title=i.title, config=ToolConfig(min_tier=i.min_tier, max_calls=i.max_calls,
+                                                                    voice_table=bool(i.call_actions & set(tiers.BLOCK))))
             for i in catalogue.IMPLS}
 
 

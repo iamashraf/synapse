@@ -33,8 +33,8 @@ def pin_agents(locks: Mapping[str, dict], aset: ActiveSet) -> dict[str, dict]:
         for td in tools.values():
             impl = catalogue.get(td.impl)
             for action in impl.call_actions:
-                # while the voice block is on, a block action keeps the table's lower tier unless the tool block raised its own
-                block = tiers.voice_block() and action in tiers.BLOCK and td.config.min_tier == impl.min_tier
+                # while the voice block is on, a block action takes the table's lower tier only where the tool block says so
+                block = tiers.voice_block() and action in tiers.BLOCK and td.config.voice_table
                 tier = tiers.min_tier(action) if block else tiers.action_tier(action, td.config.min_tier)
                 need[action] = tiers.stricter(tier, need.get(action, "unverified"))
         out[name] = {"version": lk.version, "sha256": lk.sha256, "definition": a.model_dump(mode="json"),

@@ -19,6 +19,10 @@ class AgentView:
         """The catalogue impls the agent's pinned tools run."""
         return frozenset(t["impl"] for t in self.studio[agent]["tools"].values()) if agent in self.names() else frozenset()
 
+    def connectors(self, agent: str) -> frozenset[str]:
+        """The connector tools the agent's pinned definition lists."""
+        return frozenset(self.studio[agent]["definition"].get("connectors", ())) if agent in self.names() else frozenset()
+
     def entry_tier(self, agent: str) -> str:
         return self.studio[agent]["entry_tier"]
 

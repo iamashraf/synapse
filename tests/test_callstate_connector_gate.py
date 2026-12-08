@@ -22,9 +22,16 @@ def refusals(h):
     return [r for r in h.audit() if r["action"] == "tool.connector_call" and r["outcome"] == "refused"]
 
 
+def grant(h, connectors):
+    """What the active agent's pinned definition lists (no seed lists a connector)."""
+    call(h)["flow"]["studio"]["agents"][call(h)["record"].active]["definition"]["connectors"] = connectors
+
+
 def on_flow(tmp_path, monkeypatch):
     active_crm(tmp_path / "a", monkeypatch)  # registered and active: only the flow gate is left to refuse
-    return lost_card_harness(tmp_path / "h", flows_root=connector_flows(tmp_path))
+    h = lost_card_harness(tmp_path / "h", flows_root=connector_flows(tmp_path))
+    grant(h, [TOOL])
+    return h
 
 
 def test_a_call_with_no_flow_is_refused_and_the_cap_is_not_spent(tmp_path, monkeypatch):
@@ -75,6 +82,7 @@ def test_on_the_flow_engine_a_listed_tool_is_offered_allowed_and_fetched(tmp_pat
     result = safe_tool_result(mask_display(BODY))
     h = harness(tmp_path / "h", engine=True, verified=True, flows_root=connector_flows(tmp_path),
                 responses=[asks("who", TOOL), say(result, "gold")])
+    grant(h, [TOOL])
     h.run("who")
     assert TOOL in h.fake.tools[0] and h.tool_outputs() == [result] and w.hits == ["/customers/C1001"]
     assert audit_rows(tmp_path / "a")[-1]["reason"] == "tool_ok"
@@ -148,3 +156,10 @@ def test_a_gate_whose_change_does_not_commit_frees_its_grant_and_probe_slot(tmp_
     assert br._keys[key].probe is None and not br._grants
     monkeypatch.setattr(h.app.state.store, "save_call", real)
     assert gate(h) == {"ok": True, "customer": "C1001"} and br._keys[key].probe is not None  # the slot was free for the next gate
+
+
+def test_a_listed_tool_the_active_definition_does_not_grant_is_refused_and_not_counted(tmp_path, monkeypatch):
+    h = on_flow(tmp_path, monkeypatch)
+    grant(h, [])  # the step lists it, the pinned definition does not
+    assert gate(h) == {"refused": "not granted"}
+    assert refusals(h)[-1]["reason"] == "not granted" and call(h).get("connector_calls", 0) == 0

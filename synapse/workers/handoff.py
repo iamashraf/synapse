@@ -88,6 +88,9 @@ def handoff_note(record: dict, reason: str, notes=lines) -> llm.ChatMessage:
         lines.SYSTEM_LINES_NOTE,
     ])])
     note.extra["tier"] = record["tier"]  # the next caller turn compares with it
+    # nothing about the caller: the knowledge answer cache may still store this turn's answer (workers/knowledge.cacheable)
+    note.extra["no_caller_data"] = record["tier"] == "unverified" and not (
+        record["facts"] or record["done"] or record["pending"] or record["summary"])
     return note
 
 

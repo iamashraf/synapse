@@ -218,8 +218,10 @@ class Runner:
                 # the checked arguments only: never the customer, the call id or this server's credentials
                 async with httpx.AsyncClient(timeout=spec.timeout, transport=self.upstream_transport) as http:
                     data = await asyncio.wait_for(call_tool(self.upstreams[spec.server], spec.tool, args, http, spec.timeout), spec.timeout)
-        except (sqlite3.Error, McpError):  # the statement or the upstream said no: nothing ran
+        except sqlite3.Error:  # the statement failed before its commit: nothing changed
             return {"ok": False, "outcome": "failed"}
+        except McpError:  # an error or an answer of the wrong shape: an upstream write may still have run
+            return {"ok": False, "outcome": "unknown" if write else "failed"}
         except httpx.ConnectError:
             return {"ok": False, "outcome": "unavailable"}
         except (TimeoutError, httpx.HTTPError):

@@ -189,3 +189,17 @@ def test_an_unconfigured_upstream_or_db_is_a_failed_call(env):
     env.runner.dbs.clear()
     assert env.run("fx_rate", {"version": "v001", "args": {"currency": "EUR"}}) == {"ok": False, "outcome": "failed"}
     assert env.run("crm_name_sql", {"version": "v001", "args": {}}) == {"ok": False, "outcome": "failed"}
+
+
+def test_an_upstream_write_with_no_usable_answer_is_unknown(env, monkeypatch):
+    from synapse.mcpserver import app as server
+    from synapse.mcpserver.client import McpError
+    from synapse.studio.blocks.tool import McpSpec
+
+    async def broken(*a, **kw):
+        raise McpError("no structured answer")
+    monkeypatch.setattr(server, "call_tool", broken)
+    spec = McpSpec.model_validate({**FX["mcp"], "write": True, "read_back": "Shall I?"})
+    run = env.h.runner.run
+    assert run(env.runner._other(spec, None, {"currency": "EUR"}, True)) == {"ok": False, "outcome": "unknown"}
+    assert run(env.runner._other(spec, None, {"currency": "EUR"}, False)) == {"ok": False, "outcome": "failed"}

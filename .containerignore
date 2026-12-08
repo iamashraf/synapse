@@ -5,5 +5,6 @@ synapse/console/web/dist
 synapse/console/web/dist-customer
 !deploy
 !prompts
+!seed
 !scripts/verify_manifest.py
 **/__pycache__

@@ -62,6 +62,16 @@ def test_each_mutant_is_caught():
         assert problems(*args), name
 
 
+def test_every_copy_source_is_let_into_the_context():
+    """.containerignore is deny-all, so a COPY source with no `!top-level` rule fails the build (seed/ did on the aad deploy)."""
+    allowed = {l[1:].split("/")[0] for l in (ROOT / ".containerignore").read_text().splitlines() if l.startswith("!")}
+    df = (ROOT / "deploy/synapse.Dockerfile").read_text()
+    sources = [s for l in df.splitlines() if l.startswith("COPY ") and "--from=" not in l
+               for s in l.split()[1:-1] if not s.startswith("--")]
+    missing = [s for s in sources if s.split("/")[0] not in allowed]
+    assert sources and not missing, f"not let in by .containerignore: {missing}"
+
+
 def test_demo_build_passes_the_demo_phone_arg():
     sh = (ROOT / "scripts/build_images.sh").read_text()
     assert '"${STACK_DEMO:-0}" = 1' in sh and "--build-arg VITE_DEMO_PHONE=1" in sh

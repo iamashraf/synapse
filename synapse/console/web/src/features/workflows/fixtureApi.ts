@@ -173,7 +173,7 @@ const problems = (o: FObject): FIssue[] => (o.kind === 'agent' && o.body['title'
 
 const formOf = (kind: string, name: string) => (kind === 'agent'
   ? { ...agentForm, template: { ...agentForm.template, name }, choices: { ...agentForm.choices, model_role: [{ value: 'voice' }, { value: `voice.${name}` }] } }
-  : { ...blockForms[kind as keyof typeof blockForms], template: { ...blockForms[kind as keyof typeof blockForms].template, name } });
+  : { ...blockForms[kind as keyof typeof blockForms], template: { ...blockForms[kind as keyof typeof blockForms].template, name, ...(kind === 'tool' ? { impl: name } : {}) } });
 
 type Handler = (o: FObject, r: TransportRequest, body: Record<string, unknown>, v: FVersion | undefined) => Response;
 const NEEDS = { read: 'studio.read', build: 'studio.build', promote: 'studio.promote', disable: 'studio.disable' } as const;

@@ -524,6 +524,10 @@ class Studio:
         refs = lambda a: a.body.get(field) if isinstance(a.body.get(field), list) else [a.body.get(field)]  # noqa: E731
         return [a.name for a in self.store.all_active() if field and a.kind == "agent" and name in refs(a)]
 
+    def _unused(self, kind: str, name: str) -> None:
+        if users := self._users(kind, name):
+            raise Refused("in_use", issues=tuple(BlockIssue("in_use", f"agent:{n}", "an active agent uses this block") for n in users))
+
     def retire(self, kind: str, name: str, version: str, *, sha: str, reason_code: str, subject: Actor) -> Version:
         _reason_code(reason_code)
 
@@ -531,8 +535,7 @@ class Studio:
             self._expect(v, "active")
             if sha != v.sha256:
                 raise Refused("hash")
-            if users := self._users(kind, name):
-                raise Refused("in_use", issues=tuple(BlockIssue("in_use", f"agent:{n}", "an active agent uses this block") for n in users))
+            self._unused(kind, name)
             out = self._move(v, "retired", "retire", subject.user, "retired")
             self.store.meta_incr("desired_seq")
             return out
@@ -546,6 +549,8 @@ class Studio:
             self._expect(v, "active")
             if sha != v.sha256:
                 raise Refused("hash")
+            if kind == "tool":  # in an emergency the kill switch stops it; other kinds may be disabled while in use
+                self._unused(kind, name)
             self.store.add_transition(kind, name, version, "active", "active", "disable", subject.user, reason_code)
             out = self.store.set_disabled(kind, name, version)
             self.store.meta_incr("desired_seq")

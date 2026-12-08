@@ -13,6 +13,16 @@ export const messages = {
   // "agent" is a person in this product: the AI kind is a specialist, as on the Specialist agents page.
   kinds: { tool: 'Tool', guardrail: 'Guardrail', policy: 'Policy', template: 'Template', agent: 'Specialist', flow: 'Flow', binding: 'Binding' } as Readonly<Record<string, string>>,
   kindLabel: (kind: string) => messages.kinds[kind] ?? kind,
+  newTool: {
+    create: 'New tool',
+    nameLabel: 'Id',
+    nameHint: 'Lowercase letters and underscores, for example crm_profile. It cannot change later.',
+    nameBad: 'Use lowercase letters and underscores, starting with a letter, at most 32.',
+    nameTaken: 'That id is already used.',
+    confirm: 'Create draft',
+    cancel: 'Cancel',
+    failed: 'The draft was not created. Check the id and try again.',
+  },
   list: {
     title: 'Objects',
     tableLabel: 'Studio objects',

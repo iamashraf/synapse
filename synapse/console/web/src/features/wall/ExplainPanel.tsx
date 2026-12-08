@@ -35,6 +35,14 @@ function Section({ title, children }: { readonly title: string; readonly childre
 const CHECKS = ['citation', 'figures', 'advice', 'currency'] as const;
 const NotRecorded = () => <p className="sm muted">{m.notRecorded}</p>;
 
+/** A studio tool row's reason is the tool's name; a refusal's reason is words with spaces. */
+const toolOf = (d: Decision): string | null =>
+  ['tool.check', 'tool.write', 'tool.confirm', 'tool.event'].includes(d.action) && d.reason !== null && /^[a-z][a-z0-9_]*$/.test(d.reason) ? d.reason : null;
+const actionName = (d: Decision): string => {
+  const name = m.actions[d.action] ?? plain(d.action);
+  const tool = toolOf(d);
+  return tool === null ? name : `${name} (${tool})`;
+};
 /** The badge: a guard row by its reason, never "Allowed"; a refusal, a hold and the guard in the warning tone. */
 function badge(d: Decision): { text: string; warn: boolean } | null {
   if (d.action === 'guard_flag') return { text: (d.reason === null ? undefined : m.guard[d.reason]) ?? m.guardOther, warn: true };
@@ -50,7 +58,7 @@ function DecisionItem({ d }: { readonly d: Decision }) {
       <span>{m.actions[d.action] ?? plain(d.action)}</span>
       {b !== null && <Pill tone={b.warn ? 'warning' : 'verified'}>{b.text}</Pill>}
       {d.step !== null && <span className="sm muted">{m.moved(plain(d.step), null)}</span>}
-      {d.reason !== null && <span className="sm">{m.reason}: {plain(d.reason)}</span>}
+      {toolOf(d) !== null ? <span className="sm mono">{m.tool(toolOf(d) ?? '')}</span> : d.reason !== null && <span className="sm">{m.reason}: {plain(d.reason)}</span>}
       {d.rules.length > 0 && <span className="sm">{m.rules}: {d.rules.map(plain).join(', ')}</span>}
       {d.rule != null && <span className="xs muted">{m.rule} <span className="mono">{d.rule}</span></span>}
       {d.policySha256 !== null && <span className="xs muted">{m.policy} <span className="mono" title={d.policySha256}>{d.policySha256.slice(0, 12)}</span></span>}
@@ -302,7 +310,8 @@ function wrongs(call: CallExplain): string[] {
   return [
     ...call.turns.flatMap((t) => [
       ...(t.cut === true ? [st.cut] : []),
-      ...t.decisions.filter((d) => d.outcome === 'refused').map((d) => st.refused(m.actions[d.action] ?? plain(d.action))),
+      ...t.decisions.filter((d) => d.outcome === 'refused').map((d) => st.refused(actionName(d))),
+      ...t.decisions.filter((d) => d.action === 'tool.event' && d.outcome !== 'ok' && d.outcome !== 'refused').map((d) => st.failed(actionName(d))),
       ...t.worker.filter((w) => w.outcome !== 'success').map((w) => (w.outcome === 'refused' ? st.refused : st.failed)(w.tool ?? m.workerActions[w.action] ?? plain(w.action))),
     ]),
     ...(call.gaps ?? []).map((g) => st.gaps[g.code](plain(g.what))),
@@ -334,7 +343,7 @@ function StorySection({ call, callId }: { readonly call: CallExplain; readonly c
               {t.grounding !== null && <span className="sm muted">{t.grounding.sources.length > 0 ? st.retrieved(t.grounding.sources.map((s) => s.document).join(', ')) : st.nothingFound}</span>}
               {runs.length > 0 && <span className="sm muted">{st.did(runs.map((r) => (overlaps(r, runs) ? `${r.name} (${st.parallel})` : r.name)).join(', '))}</span>}
               {t.decisions.filter((d) => d.grant != null || d.rule != null || d.outcome === 'refused').map((d, i) => (
-                <span key={i} className="sm muted">{st.grant(m.actions[d.action] ?? plain(d.action), d.outcome ?? '-', d.grant ?? null, d.tier ?? null, d.rule ?? null, d.routeReason ?? null)}</span>
+                <span key={i} className="sm muted">{st.grant(actionName(d), d.outcome ?? '-', d.grant ?? null, d.tier ?? null, d.rule ?? null, d.routeReason ?? null)}</span>
               ))}
               {was !== null && now !== null && was !== now && <Pill tone="warning">{st.switched(was, now)}</Pill>}
               {(t.observed ?? []).filter((x) => x.status === 'ok_stronger').map((x) => <span key={`${x.observer}-${String(x.seq)}`} className="sm muted">{st.stronger(x.observer)}</span>)}

@@ -161,6 +161,19 @@ describe('explain panel', () => {
     expect(within(dialog).getByTestId('explain-tool-runs').textContent).toBe('get_balance 0.21 s; lookup_crm 1.50 s, 2 attempts');
   });
 
+  it('names a studio tool, and reports a run that failed as what went wrong', async () => {
+    const turns = body().turns;
+    const d = (action: string, outcome: string, rule: string) => ({ at: '2026-12-01T10:00:15Z', action, outcome, reason: 'dr_one_hours', rules: [], step: null, policy_sha256: null, rule });
+    answer(body({ turns: [{ ...turns[1], worker: [], decisions: [d('tool.check', 'allowed', 'P8M'), d('tool.event', 'failed', 'P8ME')] }] }));
+    renderWithProviders(<ExplainPanel callId={ID} />);
+    await screen.findByRole('table', { name: 'Turns to explain' });
+    expect(within(screen.getByTestId('story-wrong')).getByText('Tool run (dr_one_hours) failed')).toBeTruthy();
+    fireEvent.click(within(row('3')).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getAllByText('Tool dr_one_hours')).toHaveLength(2);
+    expect(within(dialog).getByText('Tool check')).toBeTruthy();
+  });
+
   it('shows the model and the input and output tokens of a reply', async () => {
     const turns = body().turns;
     answer(body({ turns: [{ ...turns[1], timing: { ...timing, model: 'claude-sonnet-4-5', input_tokens: 40, cache_read_tokens: 1900, cache_creation_tokens: null, output_tokens: 120 } }] }));

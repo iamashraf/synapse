@@ -80,3 +80,14 @@ def test_tool_calls_gates_and_human_decisions_show(tmp_path):
     items = read_call_explain(p, "c1")["items"]
     assert [(i["action"], i["outcome"]) for i in items] == shown
     assert all(i["rule"] == "P7" for i in items)
+
+
+def test_studio_tool_rows_show_and_a_run_row_carries_how_the_run_went(tmp_path):
+    p = rows(tmp_path, row("tool.check", "allowed", "dr_one_hours", rule="P8M"),
+             row("tool.event", "allowed", "dr_one_hours", rule="P8ME", tool_version="v001", tool_outcome="failed", latency_ms=62),
+             row("tool.write", "refused", "not in step", rule="P8W"), row("tool.confirm", "allowed", "book_slot", rule="P8W"))
+    items = read_call_explain(p, "c1")["items"]
+    assert [(i["action"], i["outcome"], i["reason"]) for i in items] == [
+        ("tool.check", "allowed", "dr_one_hours"), ("tool.event", "failed", "dr_one_hours"),
+        ("tool.write", "refused", "not in step"), ("tool.confirm", "allowed", "book_slot")]
+    assert all("latency_ms" not in i and "tool_version" not in i for i in items)

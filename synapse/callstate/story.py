@@ -26,7 +26,8 @@ from pathlib import Path
 from synapse.guard import mask_display
 
 TOOLS = ("get_balance", "list_transactions", "list_cards", "open_dispute", "request_freeze", "confirm_freeze", "freeze_card",
-         "request_order_card", "confirm_order_card", "order_card", "tool.connector_call")
+         "request_order_card", "confirm_order_card", "order_card", "tool.connector_call",
+         "tool.check", "tool.write", "tool.confirm")
 CHECKS = ("verify", "voice_verify", "otp_verify", "dob_verify")
 
 

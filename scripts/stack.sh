@@ -179,6 +179,8 @@ report() {
     done
   done
   if stt_pid >/dev/null && stt_healthy; then printf '%-11s %s\n' whisper "running healthy 8711/tcp=127.0.0.1:8711"
+  elif [ "${STACK_MTLS:-0}" != 1 ] && stt_pid >/dev/null; then
+    printf '%-11s %s\n' whisper "running unhealthy - (no answer over http; a mTLS stack needs STACK_MTLS=1)"; ok=1
   else printf '%-11s %s\n' whisper "stopped - -"; ok=1; fi
   return "$ok"
 }

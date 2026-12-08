@@ -3,13 +3,15 @@
 The worker is untrusted: a port call is refused unless it holds a running job for that session, and what it may write is narrowed here (no admin messages, no negative usage, one status)."""
 from dataclasses import asdict, is_dataclass
 
+from pydantic import Field
+
 from synapse.audit.chain import AuditUnavailable
 from synapse.studio.api.errors import ApiError
 from synapse.studio.api.lifecycle import _studio
 from synapse.studio.assistant.store import ok_spend
-from synapse.studio.blocks.common import Strict
+from synapse.studio.blocks.common import NAME, Strict
 from synapse.studio.jobs import KIND
-from synapse.studio.ops import Actor
+from synapse.studio.ops import PROPOSER, Actor
 from synapse.studio.store import StoreError
 
 
@@ -30,6 +32,12 @@ class ReportBody(Strict):
 
 class PortBody(Strict):
     args: list = []
+
+
+class ProposalBody(Strict):
+    base_sha: str
+    prompt: dict
+    reason: str = Field(max_length=400)
 
 
 EVAL_KIND = "agent_eval"  # its queue is the gate table: a queued gate is a waiting job
@@ -110,6 +118,31 @@ def report(call):
     return Reply(_view(j))
 
 
+def _agent(call) -> str:
+    if not NAME.fullmatch(call.path["name"]):
+        raise ApiError(404, "not_found")
+    return call.path["name"]
+
+
+def proposal_base(call):
+    """The live definition the improvement loop rewrites."""
+    from synapse.studio.routes import Reply
+    call.authorize()
+    v = call.studio.store.active_version("agent", _agent(call))
+    if v is None or v.disabled:
+        raise ApiError(404, "not_found")
+    return Reply({"version": v.version, "sha256": v.sha256, "body": v.body})
+
+
+def proposal(call):
+    from synapse.studio.routes import Reply
+    call.authorize()
+    name, b = _agent(call), call.body
+    actor = Actor(PROPOSER, "assistant", "browser", None)
+    v = _studio(lambda: call.studio.propose(name, base_sha=b.base_sha, prompt=b.prompt, reason=b.reason, subject=actor))
+    return Reply({"version": v.version, "state": v.state, "gate": call.studio.store.get_gate("agent", name, v.version).status}, 201)
+
+
 # op -> (positional parameter names). Session ops carry the session id first and need a running job for it.
 _OPS = {"session": 1, "history": 1, "add_message": 3, "add_usage": 3, "daily_tokens": 1, "set_status": 2, "staged_since": 2,
         "answered_since": 2, "heartbeat": 0, "spend": 0, "add_spend": 1}
@@ -146,4 +179,5 @@ def port(call):
     return Reply({"result": asdict(out) if is_dataclass(out) else out})
 
 
-HANDLERS = {"job_submit": submit, "job_status": status, "job_claim": claim, "job_report": report, "port_call": port}
+HANDLERS = {"job_submit": submit, "job_status": status, "job_claim": claim, "job_report": report, "port_call": port,
+            "proposal_base": proposal_base, "proposal": proposal}

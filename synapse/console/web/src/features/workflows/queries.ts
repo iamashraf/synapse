@@ -27,7 +27,7 @@ const draft = object({
 const detail = object({ ...studioSummaryFields, draft: nullable(draft), versions: object({ items: arrayOf(version), next: nullable(str) }) });
 const gate = object({
   version: str, status: str, at: str,
-  report: object({ checks: arrayOf(object({ id: str, ok: bool })), modelEval: field('model_eval', str) }),
+  report: object({ checks: arrayOf(object({ id: str, ok: bool })), modelEval: field('model_eval', str), scenarios: optional(arrayOf(object({ id: str, trials: num, passes: num, pass3: bool }))) }),
   stale: optional(bool),
 });
 const walk = object({ edges: num, edgesCovered: field('edges_covered', num), issues: arrayOf(str) });

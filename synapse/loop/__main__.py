@@ -1,16 +1,24 @@
 """python -m synapse.loop run --agent A [--budget N] [--root DIR] [--commit] [--rebaseline]
    python -m synapse.loop watch --agent A [--root DIR]
+   python -m synapse.loop propose --agent A --findings FILE [--budget N]
+
+`propose` is for a studio agent (run it where studio-assistant runs): FILE holds one call finding per line, and the
+studio stores the rewrite as a gated candidate that a person releases or rejects in the console.
 
 Prints the report path and the decision. `run` stops at candidate: a person promotes with synapse.evals.promote.
 The judge is another providers entry than the agent under test (refused otherwise), and the rewrite runs on the
 optimiser role. Exit 0 finished, 2 stopped on budget, ungraded or refused, 3 timed out."""
 import argparse
+import os
 import signal
 import sys
 from pathlib import Path
 
-from synapse.evals.client import BudgetExceeded, ClaudeClient
+import httpx
+
+from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable
 from synapse.evals.regate import Refused, build_client
+from synapse.loop import studio_agent
 from synapse.loop.gitops import commit_change
 from synapse.loop.proposer import GepaProposer
 from synapse.loop.run import LOOP_BUDGET_TOKENS, LOOP_TIMEOUT_S, RESULTS, loop_run, new_run_id, watch
@@ -18,6 +26,7 @@ from synapse.prompts.registry import PROMPTS_ROOT, load_registry
 from synapse.providers.config import ConfigError, load_config
 from synapse.providers.registry import Providers
 from synapse.providers.roles import subject_for
+from synapse.studio.assistant.__main__ import build_studio
 
 
 class LoopTimeout(Exception):
@@ -34,6 +43,20 @@ def _client(agent: str, budget: int):
     return build_client(reg, subject_for(agent, reg.cfg), budget)
 
 
+def _propose(a) -> int:
+    findings = [line.strip() for line in a.findings.read_text().splitlines() if line.strip()]
+    if not findings:
+        print("refused: no findings", file=sys.stderr)
+        return 2
+    try:
+        out = studio_agent.run(build_studio(os.environ), ClaudeClient(a.budget, role="optimiser"), a.agent, findings)
+    except (httpx.HTTPError, ValueError, BudgetExceeded, ClaudeUnavailable, ConfigError) as e:
+        print(f"refused: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+    print(f"{a.agent} {out['version']}: {out['state']}, gate {out['gate']}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="synapse.loop")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -45,7 +68,13 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--budget", type=int, default=LOOP_BUDGET_TOKENS)
             p.add_argument("--commit", action="store_true")
             p.add_argument("--rebaseline", action="store_true")
+    p = sub.add_parser("propose")
+    p.add_argument("--agent", required=True)
+    p.add_argument("--findings", type=Path, required=True)
+    p.add_argument("--budget", type=int, default=LOOP_BUDGET_TOKENS)
     a = ap.parse_args(argv)
+    if a.cmd == "propose":
+        return _propose(a)
     signal.signal(signal.SIGALRM, _on_alarm)
     try:
         signal.alarm(LOOP_TIMEOUT_S)

@@ -170,6 +170,8 @@ QUERY = {"from": re.compile(r"v[0-9]{3}|draft"), "to": re.compile(r"v[0-9]{3}|dr
 SAFE = {"sha256": SHA, "version_sha": SHA, "report_sha": SHA, "catalogue_sha256": SHA, "floor_sha256": SHA,
         "packs_sha256": SHA, "created_at": ISO, "updated_at": ISO, "at": ISO, "next": QUERY["after"]}
 STAFF_TEXT = ("body", "changes")
+# an eval row's scenario id: words after at most two leading digits, so no number run or key passes as one
+SCENARIO_ID = re.compile(r"(?=.{1,64}$)([0-9]{2}-)?[a-z]{1,15}([_-][a-z]{1,15})*")
 ETAG = re.compile(r'"[0-9]{1,9}"')
 NOT_FOUND = "Nothing was found here."
 STUDIO_ERRORS = {
@@ -196,6 +198,9 @@ def lc_mask(v: Any, key: str | None = None) -> Any:
     if isinstance(v, dict):
         return {k: mask(x) if k in STAFF_TEXT else lc_mask(x, k) for k, x in v.items()}
     if isinstance(v, list):
+        if key == "scenarios":  # a gate report's rows; a body's scenarios are under STAFF_TEXT and never get here
+            return [{**lc_mask(x), "id": x["id"]} if isinstance(x, dict) and SCENARIO_ID.fullmatch(str(x.get("id", "")))
+                    else lc_mask(x) for x in v]
         return [lc_mask(x, key) for x in v]
     return v
 

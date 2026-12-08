@@ -45,10 +45,10 @@ def _serial() -> int:
 
 
 def permitted_subtrees() -> list[x509.GeneralName]:
-    """Exactly the names the identities need, derived from the spec: their DNS names, their IPs (as /32 or /128) and the SPIFFE trust domain."""
+    """Exactly the names the identities need, derived from the spec: their DNS names and their IPs (as /32 or /128).
+    No URI subtree: LiveKit's Rust client (webpki) then rejects our URI-SAN leaves (NameConstraintViolation); the issuer checks the trust domain."""
     out: list[x509.GeneralName] = [x509.DNSName(d) for d in sorted({d for s in IDENTITIES.values() for d in s.dns})]
     out += [x509.IPAddress(ipaddress.ip_network(a)) for a in sorted({a for s in IDENTITIES.values() for a in s.ip})]
-    out.append(x509.UniformResourceIdentifier(TRUST_DOMAIN))
     return out
 
 
@@ -153,7 +153,7 @@ class LocalCA:
             raise ValueError("this CA certificate has no name constraints; rotate with new-ca") from None
         dns = [n.value for n in nc if isinstance(n, x509.DNSName)]
         nets = [n.value for n in nc if isinstance(n, x509.IPAddress)]
-        hosts = [n.value for n in nc if isinstance(n, x509.UniformResourceIdentifier)]
+        hosts = [n.value for n in nc if isinstance(n, x509.UniformResourceIdentifier)] or [TRUST_DOMAIN]
         for d in spec.dns:
             if "*" in d or not any(d == p or d.endswith("." + p) for p in dns):
                 raise ValueError(f"{d!r} is outside the CA's name constraints; refusing to issue for {spec.name!r}")
@@ -161,7 +161,7 @@ class LocalCA:
             if not any(ipaddress.ip_address(a) in n for n in nets):
                 raise ValueError(f"{a!r} is outside the CA's name constraints; refusing to issue for {spec.name!r}")
         host = urlsplit(spiffe_id(spec.name)).hostname or ""
-        if hosts and not any(host == h or host.endswith("." + h) for h in hosts):
+        if not any(host == h or host.endswith("." + h) for h in hosts):
             raise ValueError(f"URI host {host!r} is outside the CA's name constraints; refusing to issue for {spec.name!r}")
 
     def _sign(self, spec: IdentitySpec, role: Role, now: datetime) -> Issued:

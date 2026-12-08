@@ -411,8 +411,8 @@ def test_permitted_list_is_exactly_the_spec(ca):
     got = nc.value.permitted_subtrees
     assert {n.value for n in got if isinstance(n, x509.DNSName)} == want_dns
     assert {n.value for n in got if isinstance(n, x509.IPAddress)} == want_ip
-    assert [n.value for n in got if isinstance(n, x509.UniformResourceIdentifier)] == ["synapse.internal"]
-    assert len(got) == len(want_dns) + len(want_ip) + 1
+    assert not [n for n in got if isinstance(n, x509.UniformResourceIdentifier)]  # a URI subtree breaks LiveKit's Rust TLS client
+    assert len(got) == len(want_dns) + len(want_ip)
     assert nc.critical and not nc.value.excluded_subtrees
     assert not any(d.startswith("*") or d in ("", ".") or d.count(".") == 0 and d in ("localhost", "internal", "com") for d in want_dns)
 

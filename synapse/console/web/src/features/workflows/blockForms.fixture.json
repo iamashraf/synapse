@@ -29,6 +29,11 @@
        "maxItems": 8,
        "title": "Tags",
        "type": "array"
+      },
+      "voice_table": {
+       "default": false,
+       "title": "Voice Table",
+       "type": "boolean"
       }
      },
      "required": [
@@ -486,30 +491,6 @@
     },
     {
      "value": "bank.request_order_card"
-    },
-    {
-     "value": "knowledge.answers_read"
-    },
-    {
-     "value": "knowledge.answers_review"
-    },
-    {
-     "value": "knowledge.documents_read"
-    },
-    {
-     "value": "knowledge.documents_write"
-    },
-    {
-     "value": "knowledge.search"
-    },
-    {
-     "value": "memory.forget"
-    },
-    {
-     "value": "memory.recall"
-    },
-    {
-     "value": "memory.save"
     }
    ],
    "scope.agents": []

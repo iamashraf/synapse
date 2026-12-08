@@ -247,14 +247,18 @@ export const agentText = (s, since, who = null) =>
   linesOf(s).filter(([t, w]) => t > since && w !== 'caller' && (!who || w === who)).map(([, , x]) => x).join(' ');
 export const callerText = (s, since) => [...new Set(linesOf(s).filter(([t, w]) => t > since && w === 'caller').map(([, , x]) => x))].join(' ');
 
-// Asks the stack's text-to-speech (inside its container, so no port is published) for the caller's line as a wav.
+// Asks the stack's text-to-speech for the caller's line as a wav, from inside an agent container (so no port is published):
+// the agent already has the TTS URL and, under mTLS, the client certificate TTS requires.
 // A different voice from the agents' af_heart and am_liam (fixed_audio.VOICES). Returns the wav path under results/e2e/wav/.
 export function synth(text) {
-  const code = 'import json,sys,urllib.request as u\n'
+  const code = 'import json,os,ssl,sys,urllib.request as u\n'
+    + 'url=os.environ.get("TTS_URL","http://tts:8712/v1");x=None\n'
+    + 'if url.startswith("https"):\n'
+    + ' x=ssl.create_default_context(cafile="/run/synapse/tls/client/ca.crt");x.load_cert_chain("/run/synapse/tls/client/tls.crt","/run/synapse/tls/client/tls.key")\n'
     + 'b=json.dumps({"model":"kokoro","input":sys.argv[1],"voice":"am_echo","response_format":"wav"}).encode()\n'
-    + 'r=u.urlopen(u.Request("http://127.0.0.1:8712/v1/audio/speech",b,{"content-type":"application/json","X-Synapse-Priority":"warm"}),timeout=60)\n'
+    + 'r=u.urlopen(u.Request(url+"/audio/speech",b,{"content-type":"application/json","X-Synapse-Priority":"warm"}),timeout=60,context=x)\n'
     + 'sys.stdout.buffer.write(r.read())';
-  const wav = execFileSync('podman', ['exec', 'synapse-tts-1', 'python', '-c', code, text], { timeout: 90000, maxBuffer: 64 << 20 });
+  const wav = execFileSync('podman', ['exec', 'synapse-agent-1', 'python', '-c', code, text], { timeout: 90000, maxBuffer: 64 << 20 });
   if (wav.subarray(0, 4).toString() !== 'RIFF') throw new Error(`text-to-speech returned no wav for "${text}"`);
   mkdirSync(`${OUT}/wav`, { recursive: true });
   const path = `${OUT}/wav/${text.replace(/\W+/g, '-').replace(/^-|-$/g, '').toLowerCase()}.wav`;

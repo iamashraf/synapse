@@ -18,9 +18,9 @@ test('demo 1 streaming: the transcript reaches the open detail page line by line
   test.setTimeout(8 * 60 * 1000);
   const name = `demo1s-${randomBytes(4).toString('hex')}`, password = randomBytes(18).toString('base64url'); // never printed
   const container = 'synapse-console-1';
-  const added = execFileSync('python3', [`${import.meta.dirname}/../lib/add-user.py`, container, name, 'admin'],
+  const added = execFileSync('python3', [`${import.meta.dirname}/../lib/add-user.py`, container, name, 'supervisor'],
     { env: { ...process.env, DEMO_PASSWORD: password }, encoding: 'utf8', timeout: 90000 }).trim();
-  expect(added, 'the admin is made by the local command').toBe('exit=0');
+  expect(added, 'the supervisor is made by the local command').toBe('exit=0');
 
   const wavs = LINES.map((t) => synth(t));
   const browser = await chromium.launch({ channel: 'chromium', args: ['--mute-audio'] });

@@ -1,4 +1,5 @@
 """In-memory passage index: SQLite FTS5 keyword search and brute-force cosine vectors, both behind an audience filter."""
+import hashlib
 import re
 import sqlite3
 import threading
@@ -100,6 +101,22 @@ class Index:
 
     def __len__(self) -> int:
         return len(self._passages)
+
+    @property
+    def passages(self) -> list[Passage]:
+        return self._passages
+
+    @property
+    def version(self) -> str:
+        h = hashlib.sha256()
+        for p in self._passages:
+            h.update(f"{p.passage_id}\0{p.audience}\0{p.scope}\0{passage_text(p)}\0".encode())
+        return h.hexdigest()
+
+    def search(self, query: str, tier: str, tag=None, scope: str = SHARED, top_k: int = 3, method: str | None = None,
+               min_score: float | None = None):
+        from synapse.knowledge import search   # it imports this module
+        return search.search(self, query, tier, tag, scope, top_k, method, min_score)
 
     def embed_query(self, query: str, instruct: bool = True) -> np.ndarray:
         if self._embedder is None:

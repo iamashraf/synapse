@@ -38,7 +38,10 @@ function ScopePanel({ item, sampling }: { readonly item: RetrievalItem; readonly
   const client = useQueryClient();
   const { push } = useToast();
   const s = item.settings;
-  const [draft, setDraft] = useState<Draft>({ topK: String(s.topK), temperature: asText(s.temperature), topP: asText(s.topP) });
+  const [draft, setDraft] = useState<Draft>({
+    topK: String(s.topK), temperature: asText(s.temperature), topP: asText(s.topP),
+    method: s.method, minScore: asText(s.minScore), answerCache: s.answerCache, cacheSimilarity: String(s.cacheSimilarity),
+  });
   const [problem, setProblem] = useState<string | null>(null);
   const name = m.scopeLabel(item.scope);
   const save = useMutation({
@@ -72,6 +75,22 @@ function ScopePanel({ item, sampling }: { readonly item: RetrievalItem; readonly
           </Field>
         </>
       )}
+      <Field label={m.fields.method.label} hint={m.fields.method.hint}>
+        {(c) => (
+          <select {...c} className="input" value={draft.method} onChange={(e) => { set({ method: e.target.value as Draft['method'] }); }}>
+            {Object.entries(m.methods).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        )}
+      </Field>
+      <Field label={m.fields.minScore.label} hint={m.fields.minScore.hint}>
+        {(c) => <Input {...c} inputMode="decimal" value={draft.minScore} onChange={(e) => { set({ minScore: e.target.value }); }} />}
+      </Field>
+      <Field label={m.fields.answerCache.label} hint={m.fields.answerCache.hint}>
+        {(c) => <input {...c} type="checkbox" checked={draft.answerCache} onChange={(e) => { set({ answerCache: e.target.checked }); }} />}
+      </Field>
+      <Field label={m.fields.cacheSimilarity.label} hint={m.fields.cacheSimilarity.hint}>
+        {(c) => <Input {...c} inputMode="decimal" value={draft.cacheSimilarity} onChange={(e) => { set({ cacheSimilarity: e.target.value }); }} />}
+      </Field>
       <Button variant="primary" loading={save.isPending} aria-label={m.saveFor(name)} onClick={submit}>{m.save}</Button>
     </Panel>
   );

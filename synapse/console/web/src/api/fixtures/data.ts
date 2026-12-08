@@ -398,7 +398,7 @@ let stateChanges: Readonly<Record<string, FlowState>> = {};
 let rebound: Readonly<Record<string, Pick<Line, 'flow' | 'version' | 'boundAt' | 'by'> & { readonly number?: string | null }>> = {};
 export const resetFixtureDrafts = (): void => { savedDrafts = {}; stateChanges = {}; rebound = {}; retrievalSaved = {}; staleFired = new Set(); };
 
-const retrievalDefault: RetrievalBody = { top_k: 3, temperature: null, top_p: null };
+const retrievalDefault: RetrievalBody = { top_k: 3, temperature: null, top_p: null, method: 'fused', min_score: null, answer_cache: true, cache_similarity: 0.95 };
 let retrievalSaved: Readonly<Record<string, RetrievalBody>> = {};
 /** The fixture's model is Claude, which refuses temperature and top-p (synapse/providers/capabilities.py). */
 export const RETRIEVAL_SAMPLING = false as boolean;

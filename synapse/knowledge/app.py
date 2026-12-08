@@ -28,6 +28,8 @@ from synapse.guard import mask_display
 from synapse.knowledge import search
 from synapse.knowledge.docstore import MAX_UPLOAD, DocRefused, DocStore
 from synapse.knowledge.answerlog import MISS_REASONS, AnswerLog, AnswerRecord
+from synapse.knowledge.backend import KnowledgeBackend, load_backend
+from synapse.knowledge.cache import AnswerCache, storable
 from synapse.knowledge.index import Index
 from synapse.knowledge.passages import DOMAIN_TAGS, SCOPE, SHARED, load_corpus
 from synapse.knowledge.settings import RetrievalSettings, load_settings
@@ -112,6 +114,7 @@ class SearchBody(BaseModel):
     tier: Literal["unverified", "verified"]
     tag: Literal[tuple(sorted(DOMAIN_TAGS))] | None = None   # a topic tag for a near-miss question; an unknown one is a 422
     tags: list[Literal[tuple(sorted(DOMAIN_TAGS))]] | None = Field(None, min_length=1, max_length=len(DOMAIN_TAGS))   # a set: a passage with any one of them matches
+    cache_key: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")] | None = None   # the agent version: ask for a cached answer
 
 
 class UploadBody(BaseModel):
@@ -252,14 +255,14 @@ def response_body(result: search.SearchResult, query: str, count_tokens: Callabl
                          "text": text, "tokens": count_tokens(text)})
     return {"status": result.status, "gate_score": result.gate_score, "passages": passages,
             "settings": settings.model_kwargs(),
-            "low_confidence": result.status == "ok" and result.gate_score < search.effective_threshold() + search.LOW_CONFIDENCE_MARGIN}
+            "low_confidence": result.status == "ok" and result.gate_score < max(search.effective_threshold(), settings.min_score or 0.0) + search.LOW_CONFIDENCE_MARGIN}
 
 
 def answer_view(a: dict, full: bool) -> dict:
     """What the console may read of an answer record: masked again on the way out, no token counts, no reviewer name or note."""
     out = {"answer_id": a["answer_id"], "call_id": a["call_id"], "created_at": a["created_at"], "agent": a["agent"],
            "question": mask_display(a["question"]), "status": a["status"], "gate_score": a.get("gate_score"), "cited": a["cited"],
-           "tags": a.get("tags", []), "review": None if a["review"] is None else {k: a["review"][k] for k in ("verdict", "reviewed_at")}}
+           "tags": a.get("tags", []), "cache": a.get("cache"), "review": None if a["review"] is None else {k: a["review"][k] for k in ("verdict", "reviewed_at")}}
     if full:
         out |= {"trace_id": a.get("trace_id"), "spoken": mask_display(a["spoken"]), "failures": [mask_display(f) for f in a["failures"]],
                 "checks": a["checks"], "passages": [{k: p.get(k) for k in ("passage_id", "n", "document", "tags")} for p in a["passages"]]}
@@ -274,6 +277,8 @@ def _dirs() -> tuple[Path, Path, Path, Path]:
 
 
 def _build_index() -> tuple[Index, Callable[[str], int], Callable[[], Index]]:
+    if (spec := os.environ.get("KNOWLEDGE_BACKEND")):
+        return load_backend(spec)
     docs, _, approved, _ = _dirs()   # never drafts, never withdrawn
     from synapse.knowledge import embed   # a missing model file stops startup
     if search.needs_embedder():
@@ -300,7 +305,7 @@ def _file_sig(path: str | None) -> tuple[int, int] | None:
     return (st.st_mtime_ns, st.st_size) if st else None
 
 
-def create_app(index: Index | None = None, callstate: CallStateClient | None = None,
+def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient | None = None,
                count_tokens: Callable[[str], int] | None = None, answer_log: AnswerLog | None = None,
                settings: dict[str, RetrievalSettings] | None = None, read_token: str | None = None, write_token: str | None = None,
                docstore: DocStore | None = None, rebuild: Callable[[], Index] | None = None) -> FastAPI:
@@ -336,6 +341,24 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
     answer_log = answer_log or AnswerLog(Path(os.environ.get("KNOWLEDGE_DB", "results/knowledge/answers.db")))
     answer_log.purge()
     last_purge = time.monotonic()
+    cache = AnswerCache()
+
+    def cache_key(scope: str, version_key: str, tags, content: str) -> tuple:
+        return scope, version_key, tuple(sorted(tags or ())), content
+
+    def remember(body: AnswerRecord, state: str) -> None:
+        """Store a clean public answer. Every condition is checked here too: the worker's mark alone is not enough."""
+        live = index
+        if not (body.cache_key and body.cache == "miss" and body.status == "cited" and not body.failures and not body.low_confidence
+                and body.cited and state in ("unverified", "ended") and current_settings().get(body.agent, RetrievalSettings()).answer_cache):
+            return
+        public = {p.passage_id: p for p in live.passages if p.audience == "public"}
+        shown = {str(p.get("passage_id")) for p in body.passages} | set(body.cited)
+        if not shown <= public.keys() or not storable(body.question, body.spoken, [public[i] for i in body.cited]):
+            return
+        cache.put(cache_key(body.agent, body.cache_key, body.searched_tags, live.version), live.embed_query(body.question),
+                  body.spoken, body.cited, body.answer_id)
+
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(RouteBodyLimit)
     app.add_middleware(ReadGate, token=read_token_from_env() if read_token is None else read_token)
@@ -380,13 +403,25 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         try:
             scope = x_synapse_agent if SCOPE.fullmatch(x_synapse_agent) else SHARED   # the agent label names the scope; any other value sees shared only
             cfg = current_settings().get(scope, RetrievalSettings())
-            result = search.search(index, body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg.top_k)
+            live = index
+            result = live.search(body.query, _tier(body.tier, str(state.get("state"))), tuple(body.tags) if body.tags else body.tag, scope, cfg.top_k,
+                                 cfg.method, cfg.min_score)
         except Exception as e:
             log.warning("call_id=%s search failed: %s", body.call_id, type(e).__name__)
             done(body.call_id, "search_error", started)
             return JSONResponse({"detail": "search unavailable"}, status_code=503)
         done(body.call_id, result.status, started, result.gate_score, [p.passage_id for p, _ in result.passages], ",".join(body.tags) if body.tags else body.tag, scope, cfg.top_k)
-        return response_body(result, body.query, count_tokens, settings=cfg)
+        out = response_body(result, body.query, count_tokens, settings=cfg)
+        if body.cache_key and cfg.answer_cache and state.get("state") == "unverified" and result.status == "ok" and not out["low_confidence"] and not body.tag:
+            try:
+                hit = cache.get(cache_key(scope, body.cache_key, body.tags, live.version), live.embed_query(body.query), cfg.cache_similarity)
+            except Exception as e:   # the cache never fails a search
+                log.warning("call_id=%s answer cache failed: %s", body.call_id, type(e).__name__)
+                hit = None
+            if hit and set(hit["cited"]) <= {p.passage_id for p, _ in result.passages}:
+                out["cached"] = hit
+            log.info("call_id=%s answer_cache=%s", body.call_id, "hit" if "cached" in out else "miss")
+        return out
 
     @app.post("/answers")
     def store_answer(body: AnswerRecord, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
@@ -395,7 +430,7 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         try:
             if not token or len(token) > MAX_TOKEN:
                 raise PermissionError
-            callstate.get_state(body.call_id, token, x_caller_sid)
+            state = callstate.get_state(body.call_id, token, x_caller_sid)
         except PermissionError:
             return JSONResponse({"detail": "forbidden"}, status_code=403)
         except Exception as e:
@@ -413,6 +448,11 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         except Exception:
             log.warning("call_id=%s answer record not stored", body.call_id)
             return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
+        if stored:
+            try:
+                remember(body, str(state.get("state")))
+            except Exception as e:
+                log.warning("call_id=%s answer not cached: %s", body.call_id, type(e).__name__)
         return {"stored": stored}
 
     @app.get("/answers")
@@ -462,6 +502,8 @@ def create_app(index: Index | None = None, callstate: CallStateClient | None = N
         except Exception as e:
             log.warning("answer review failed: %s", type(e).__name__)
             return JSONResponse({"detail": "answer log unavailable"}, status_code=503)
+        if body.verdict == "incorrect":
+            cache.drop(answer_id)
         log.info("answer review answer_id=%s verdict=%s", answer_id, body.verdict)
         return {"answer_id": answer_id, "review": {"verdict": body.verdict, "reviewed_at": reviewed_at}}
 

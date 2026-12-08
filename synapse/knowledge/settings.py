@@ -5,6 +5,7 @@ Every value is validated on load, so a bad file stops startup instead of changin
 import json
 import os
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -18,6 +19,10 @@ class RetrievalSettings(BaseModel):
     top_k: int = Field(3, ge=1, le=6)   # 6: the answer record holds at most 6 passages
     temperature: float | None = Field(None, ge=0, le=1)   # None: the model's own default; sent only to a model that accepts it (sampling_offered)
     top_p: float | None = Field(None, gt=0, le=1)
+    method: Literal["fused", "vector", "keyword"] = "fused"   # how passages are ranked; the refusal gate is the same for all
+    min_score: float | None = Field(None, ge=0, le=1)   # raises the refusal gate; below the service's floor it changes nothing
+    answer_cache: bool = True   # public knowledge answers only (synapse/knowledge/cache.py)
+    cache_similarity: float = Field(0.95, ge=0.9, le=1)
 
     @model_validator(mode="before")
     @classmethod

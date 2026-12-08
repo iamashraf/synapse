@@ -1,4 +1,4 @@
-import { isApiError } from '@/api';
+import { isApiError, type RetrievalBody } from '@/api';
 import { messages } from './messages';
 
 const p = messages.problem;
@@ -13,11 +13,14 @@ export function saveProblem(error: unknown): string {
   return p.other;
 }
 
-export interface Draft { readonly topK: string; readonly temperature: string; readonly topP: string }
+export interface Draft {
+  readonly topK: string; readonly temperature: string; readonly topP: string;
+  readonly method: RetrievalBody['method']; readonly minScore: string; readonly answerCache: boolean; readonly cacheSimilarity: string;
+}
 
 /** The wire body for a draft, or the first problem with it. Mirrors the server's bounds; the server still decides.
  *  Without `sampling` (the model refuses temperature and top-p) both go as null, so an old saved value is cleared. */
-export function toBody(d: Draft, sampling: boolean): { readonly body: { top_k: number; temperature: number | null; top_p: number | null } } | { readonly problem: string } {
+export function toBody(d: Draft, sampling: boolean): { readonly body: RetrievalBody } | { readonly problem: string } {
   const k = d.topK.trim() === '' ? NaN : Number(d.topK);
   const opt = (s: string) => (!sampling || s.trim() === '' ? null : Number(s));
   const t = opt(d.temperature);
@@ -26,5 +29,9 @@ export function toBody(d: Draft, sampling: boolean): { readonly body: { top_k: n
   if (t !== null && !(t >= 0 && t <= 1)) return { problem: p.temperature };
   if (tp !== null && !(tp > 0 && tp <= 1)) return { problem: p.topP };
   if (t !== null && tp !== null) return { problem: p.both };
-  return { body: { top_k: k, temperature: t, top_p: tp } };
+  const min = d.minScore.trim() === '' ? null : Number(d.minScore);
+  const sim = d.cacheSimilarity.trim() === '' ? NaN : Number(d.cacheSimilarity);
+  if (min !== null && !(min >= 0 && min <= 1)) return { problem: p.minScore };
+  if (!(sim >= 0.9 && sim <= 1)) return { problem: p.cacheSimilarity };
+  return { body: { top_k: k, temperature: t, top_p: tp, method: d.method, min_score: min, answer_cache: d.answerCache, cache_similarity: sim } };
 }

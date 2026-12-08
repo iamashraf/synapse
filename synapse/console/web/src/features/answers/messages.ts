@@ -16,6 +16,7 @@ export const messages = {
       all: { title: 'No answers yet', body: 'Answers the knowledge agent gives appear here.' },
     },
   },
+  cache: { hit: 'Cache hit', miss: 'Cache miss' },
   outcome: { grounded: 'Grounded', refused: 'Refused', none: 'none' },
   review: { correct: 'Correct', incorrect: 'Incorrect', unreviewed: 'Unreviewed' },
   panel: {

@@ -4488,6 +4488,41 @@
       "SettingsIn": {
         "additionalProperties": false,
         "properties": {
+          "answer_cache": {
+            "default": true,
+            "title": "Answer Cache",
+            "type": "boolean"
+          },
+          "cache_similarity": {
+            "default": 0.95,
+            "maximum": 1.0,
+            "minimum": 0.9,
+            "title": "Cache Similarity",
+            "type": "number"
+          },
+          "method": {
+            "default": "fused",
+            "enum": [
+              "fused",
+              "vector",
+              "keyword"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "min_score": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Score"
+          },
           "temperature": {
             "anyOf": [
               {

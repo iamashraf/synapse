@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { DroppedNote, EmptyState, formatClock, formatDateTime, href, Icon, PageHeader, Segmented, SkeletonRows, Table, UntrustedText, useRouter, type Column } from '@/ui';
 import { messages as m } from './messages';
-import { isRefused, Outcome, ReviewPill, score } from './outcome';
+import { CachePill, isRefused, Outcome, ReviewPill, score } from './outcome';
 import { Problem } from './Problem';
 import { useAnswerList, type AnswerRow, type ListFilter } from './queries';
 import './answers.css';
@@ -12,7 +12,7 @@ const when = (iso: string | null) => (iso === null ? '' : new Date(iso).toDateSt
 const columns: readonly Column<AnswerRow>[] = [
   { id: 'time', header: m.list.columns.time, cell: (r) => <span className="mono">{when(r.created_at)}</span> },
   { id: 'question', header: m.list.columns.question, cell: (r) => <UntrustedText text={r.question} /> },
-  { id: 'outcome', header: m.list.columns.outcome, cell: (r) => <Outcome status={r.status} /> },
+  { id: 'outcome', header: m.list.columns.outcome, cell: (r) => <span className="row an-pills"><Outcome status={r.status} /><CachePill cache={r.cache} /></span> },
   { id: 'score', header: m.list.columns.score, cell: (r) => <span className="mono">{score(r.gate_score)}</span> },
   { id: 'cited', header: m.list.columns.cited, cell: (r) => <span className="mono">{r.cited.length}</span> },
   { id: 'review', header: m.list.columns.review, cell: (r) => <ReviewPill review={r.review} /> },

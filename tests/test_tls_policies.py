@@ -20,6 +20,9 @@ CALLSTATE = {
     "POST /calls/{call_id}/action/connector_call": A,
     "POST /calls/{call_id}/action/connector_result": A,
     "GET /calls/{call_id}/tool-check": {"mcp"},
+    "POST /calls/{call_id}/action/tool_write": A,
+    "POST /calls/{call_id}/action/tool_confirm": A,
+    "POST /calls/{call_id}/tool-event": {"mcp"},
     "POST /calls/{call_id}/action/request_freeze": A,
     "POST /calls/{call_id}/action/confirm_freeze": A,
     "POST /calls/{call_id}/action/freeze_card": A,
@@ -130,15 +133,16 @@ KNOWLEDGE = {"POST /search": A, "POST /answers": A, "GET /answers": C, "GET /ans
              "POST /documents/{doc_id}/withdraw": C, "GET /healthz": W}
 TTS = {"POST /v1/audio/speech": A, "GET /v1/models": A, "GET /healthz": W}
 STT = {"POST /v1/audio/transcriptions": {"agent", "console"}, "GET /v1/models": {"agent", "ops"}}
+MCP = {"MOUNT /mcp": A, "GET /healthz": W}
 
 
-WIDENED = ("CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS")
+WIDENED = ("CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "MCP")
 
 
 def test_every_policy_table_is_pinned_whole():
     tables = {k for k, v in vars(policies).items() if k.isupper() and isinstance(v, dict)}
-    assert tables == {"CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "STT"}
-    for name, pinned in (("CALLSTATE", CALLSTATE), ("MEMORY", MEMORY), ("KNOWLEDGE", KNOWLEDGE), ("TTS", TTS), ("STT", STT)):
+    assert tables == {"CALLSTATE", "MEMORY", "KNOWLEDGE", "TTS", "STT", "MCP"}
+    for name, pinned in (("CALLSTATE", CALLSTATE), ("MEMORY", MEMORY), ("KNOWLEDGE", KNOWLEDGE), ("TTS", TTS), ("STT", STT), ("MCP", MCP)):
         want = {k: frozenset(v) for k, v in pinned.items()}
         if name in WIDENED:
             want = {k: frozenset(v - {"agent"} | AGENTS) if "agent" in v else v for k, v in want.items()}

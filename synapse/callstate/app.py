@@ -60,6 +60,7 @@ from synapse.policy.rules import policy_sha256
 from synapse.guard.floor import Profile as GuardProfile
 from synapse.guard.profile import RUNTIME as RUNTIME_GUARD, effective
 from synapse.studio.blocks.guardrail import GuardrailDef, to_profile
+from synapse.studio.blocks.tool import HttpSpec, check_args
 from synapse.demo_secrets import DEMO_DOBS
 from synapse.voiceprint import EMBEDDING_DIM
 from synapse.policy.model import CallFacts, Resource
@@ -703,6 +704,26 @@ class ResultBody(BaseModel):
     req: str = Field(pattern=REQ)
 
 
+class ToolWriteBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tool: str = Field(max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
+    version: str = Field(max_length=16)
+    args: dict[str, str | int] = Field(max_length=6)  # checked against the pinned tool's params (check_args)
+
+
+class ToolConfirmBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pending: str = Field(pattern=r"^[0-9a-f]{16}$")
+
+
+class ToolEventBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tool: str = Field(max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
+    version: str = Field(max_length=16, pattern=r"^[a-z0-9]+$")
+    outcome: Literal["ok", "refused", "bad_params", "rate_limited", "failed", "unavailable", "unknown"]
+    latency_ms: int = Field(ge=0, le=600_000)
+
+
 class ConnectorBody(BaseModel):
     tool: str = Field(max_length=64, pattern=r"^[a-z][a-z0-9_]*$")  # the registered tool's name
     need: str = Field("", max_length=32)  # accepted for old workers, ignored: the tier comes from owner_need()
@@ -1248,7 +1269,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
         chain_write = audit_chain.write
         audit_chain.write = lambda e: chain_write(e.model_copy(update={"customer": cref(e.customer)}) if e.customer else e)
 
-    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, staff=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None, evidence=None, rule=None, route_reason=None):
+    def audit(call, action, outcome, reason="", card_id=None, suppressed=0, size=None, actor=None, staff=None, admitted_by=None, customer_class=None, rules=None, policy=None, turn=None, evidence=None, rule=None, route_reason=None, fields=None):
         set_outcome(outcome, reason)
         row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "call_id": call["id"],
                "customer_id": cref(call["customer_id"]), "action": action, "outcome": outcome, "reason": reason}
@@ -1281,6 +1302,8 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["turn"] = turn
         if evidence:  # the signal event seqs an observer intervention cited
             row["evidence"] = evidence
+        if fields:  # closed values only (an http tool's version, outcome code and latency), never an argument or a result
+            row.update(fields)
         if route_reason:  # a handoff's closed route code (HandoffBody.reason), never model text
             row["route_reason"] = route_reason
         if admitted_by:  # SYNAPSE_VOICE_AS_STRONG let a voice_verified caller past a strong_verified requirement
@@ -3401,10 +3424,41 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             # a customer_data connector reads the verified caller's own record: call-state names whose, never the model
             return {"ok": True, **({"customer": call["customer_id"]} if owner_class(body.tool) == "customer_data" else {})}
 
+    def http_tool(call, tool, version, refuse) -> tuple[dict, bool]:
+        """The pinned body of an http tool this call may run now, and whether it reads the caller's own record: the same checks
+        when a write is asked for and when the MCP server asks before running any tool."""
+        flow_expire(call)
+        rec, view = call["record"], agent_view(call, studio)
+        pin = pinned_agents(call).get(rec.active) or {}
+        body = (pin.get("tools") or {}).get(tool) or {}
+        if body.get("backend") != "http" or rec.active in view.disabled:
+            refuse("not granted")
+        if (pin.get("tool_versions") or {}).get(tool) != version:
+            refuse("wrong version")
+        if tool not in (flowstate.step_info(call.get("flow")) or {}).get("tools", ()):
+            refuse("not in step")
+        config, spec = body["config"], body["http"]
+        if not meets_tier(rec.tier, config["min_tier"]):  # the owner's tier for this tool, never lowered by the voice demo switch
+            refuse("tier too low")
+        own = "{customer_id}" in spec["path"]
+        if own and not (call["state"] == "verified" and call["customer_id"]):
+            refuse("caller not verified")
+        if call.get("tool_calls", {}).get(tool, 0) >= config["max_calls"]:
+            refuse("call cap reached")
+        return body, own
+
+    def refuser(call, action):
+        def refuse(reason):
+            audit(call, action, "refused", reason)
+            raise HTTPException(403, reason)
+        return refuse
+
     @app.get("/calls/{call_id}/tool-check")
-    def tool_check(call_id: str, request: Request, tool: str = Query(max_length=64), version: str = Query(max_length=16)):
-        """The MCP server's question before it runs an http tool. Everything is judged on what call-state holds; the customer
-        id is the verified caller's, never an argument."""
+    def tool_check(call_id: str, request: Request, tool: str = Query(max_length=64), version: str = Query(max_length=16),
+                   pending: str = Query("", max_length=32)):
+        """The MCP server's question before it runs an http tool, once per tool call (a read's retry does not ask again).
+        Everything is judged on what call-state holds; the customer id is the verified caller's, never an argument. A write
+        runs only the arguments the caller confirmed, and only once."""
         action = "tool.check"
         customer = get_call(call_id)["customer_id"]
         subject = subject_of(request, None, call_id)
@@ -3416,35 +3470,78 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
                 raise HTTPException(403, d.reason)
             armed.on = True
             refuse_while_held(call, action)
-
-            def refuse(reason):
-                audit(call, action, "refused", reason)
-                raise HTTPException(403, reason)
-
-            flow_expire(call)
-            rec, view = call["record"], agent_view(call, studio)
-            pin = pinned_agents(call).get(rec.active) or {}
-            body = (pin.get("tools") or {}).get(tool) or {}
-            if body.get("backend") != "http" or rec.active in view.disabled:
-                refuse("not granted")
-            if (pin.get("tool_versions") or {}).get(tool) != version:
-                refuse("wrong version")
-            if tool not in (flowstate.step_info(call.get("flow")) or {}).get("tools", ()):
-                refuse("not in step")
-            config, spec = body["config"], body["http"]
-            if not tier_ok(rec.tier, "tool.connector_call", config["min_tier"]):
-                refuse("tier too low")
-            own = "{customer_id}" in spec["path"]
-            if own and not (call["state"] == "verified" and call["customer_id"]):
-                refuse("caller not verified")
+            refuse = refuser(call, action)
+            body, own = http_tool(call, tool, version, refuse)
+            spec, args = body["http"], None
+            if spec["method"] != "GET":
+                w = call.get("tool_write") or {}
+                if not (pending and w.get("id") == pending and (w.get("tool"), w.get("version")) == (tool, version)
+                        and w.get("confirmed_at") is not None and time.monotonic() - w["confirmed_at"] <= CONFIRM_TTL):
+                    refuse("not confirmed")
+                call["tool_write"], args = None, w["args"]  # single use: a replay finds nothing
             used = call.setdefault("tool_calls", {})
-            if used.get(tool, 0) >= config["max_calls"]:
-                refuse("call cap reached")
-            if spec["method"] != "GET":  # shortcut: no pending write exists yet, so every write is refused until slice 4
-                refuse("not confirmed")
             used[tool] = used.get(tool, 0) + 1
             audit(call, action, "allowed", tool, rule=d.rule_id)
-            return {"ok": True, "customer": call["customer_id"] if own else None, "pending": None}
+            return {"ok": True, "customer": call["customer_id"] if own else None, "pending": args, "spec": spec}
+
+    @app.post("/calls/{call_id}/action/tool_write")
+    def tool_write(call_id: str, body: ToolWriteBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
+        """The worker asks for an http write the model called: the tool's checks run now, so the caller is never read back a
+        write that will be refused, and the checked arguments are kept as the call's one pending write. Nothing changes yet."""
+        return tool_write_step(call_id, "tool.write", body, request, authorization, x_caller_sid)
+
+    @app.post("/calls/{call_id}/action/tool_confirm")
+    def tool_confirm(call_id: str, body: ToolConfirmBody, request: Request, authorization: str = Header(""), x_caller_sid: str = Header("")):
+        """Worker code heard the caller's yes to the read-back: the pending write may run, once, within the confirm window."""
+        return tool_write_step(call_id, "tool.confirm", body, request, authorization, x_caller_sid)
+
+    def tool_write_step(call_id, action, body, request, authorization, x_caller_sid):
+        subject = worker_subject(request, call_id, authorization, action)
+        customer = get_call(call_id)["customer_id"]
+        with recorded(request, subject, action, call_id, customer) as armed, mutate(call_id) as call:
+            check_caller(call, x_caller_sid, chat_ok=True)
+            identity_gate(request, subject, action, call_id, call)
+            d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call, studio)),
+                               call_id=call_id, customer=customer)
+            if not d.allow:
+                audit(call, action, "refused", d.reason, rule=d.rule_id)
+                raise HTTPException(403, d.reason)
+            armed.on = True
+            refuse_while_held(call, action)
+            refuse = refuser(call, action)
+            if action == "tool.confirm":
+                w = call.get("tool_write")
+                if not w or w["id"] != body.pending or w["confirmed_at"] is not None:
+                    refuse("no pending write")
+                w["confirmed_at"] = time.monotonic()
+                audit(call, action, "allowed", w["tool"], rule=d.rule_id)
+                return {"confirmed": True}
+            tool, _ = http_tool(call, body.tool, body.version, refuse)
+            spec = HttpSpec.model_validate(tool["http"])
+            if spec.method == "GET":
+                refuse("not available")
+            if (args := check_args(spec, body.args)) is None:
+                refuse("bad arguments")
+            call["tool_write"] = {"id": secrets.token_hex(8), "tool": body.tool, "version": body.version, "args": args,
+                                  "confirmed_at": None}  # replaces any earlier one: a new ask drops an unconfirmed write
+            audit(call, action, "allowed", body.tool, rule=d.rule_id)
+            return {"pending": call["tool_write"]["id"]}
+
+    @app.post("/calls/{call_id}/tool-event")
+    def tool_event(call_id: str, body: ToolEventBody, request: Request):
+        """The MCP server's record of one tool call for the call story: tool, version, outcome and latency, never a value."""
+        action = "tool.event"
+        customer = get_call(call_id)["customer_id"]
+        subject = subject_of(request, None, call_id)
+        with mutate(call_id) as call:
+            d = decider.decide(request, subject, action, Resource("call", call_id), decider.ctx(call_facts(call, studio)),
+                               call_id=call_id, customer=customer)
+            if not d.allow:
+                audit(call, action, "refused", d.reason, rule=d.rule_id)
+                raise HTTPException(403, d.reason)
+            audit(call, action, "allowed", body.tool, rule=d.rule_id,
+                  fields={"tool_version": body.version, "tool_outcome": body.outcome, "latency_ms": body.latency_ms})
+        return Response(status_code=204)
 
     @app.post("/calls/{call_id}/action/connector_result")
     def connector_result(call_id: str, body: ResultBody, request: Request, authorization: str = Header("")):

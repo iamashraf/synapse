@@ -49,6 +49,41 @@ class HttpSpec(Strict):
     timeout: float = Field(2.0, ge=0.5, le=5.0)
 
 
+def check_args(spec: HttpSpec, args) -> dict | None:
+    """The arguments if they are exactly the declared params, each within its type and bounds; None otherwise. The worker,
+    call-state and the MCP server all run this one check."""
+    if not isinstance(args, dict) or set(args) != {p.name for p in spec.params}:
+        return None
+    for p in spec.params:
+        v = args[p.name]
+        if p.type == "integer":
+            if type(v) is not int or (p.minimum is not None and v < p.minimum) or (p.maximum is not None and v > p.maximum):
+                return None
+        elif (not isinstance(v, str) or not v.strip() or len(v) > p.max_length or (p.type == "enum" and v not in p.choices)
+              or (p.pattern and not re.fullmatch(p.pattern, v))):
+            return None
+    return dict(args)
+
+
+def args_schema(spec: HttpSpec) -> dict:
+    """The strict JSON schema the model is offered: every param required, nothing else accepted."""
+    props = {}
+    for p in spec.params:
+        if p.type == "integer":
+            props[p.name] = {"type": "integer", **({"minimum": p.minimum} if p.minimum is not None else {}),
+                             **({"maximum": p.maximum} if p.maximum is not None else {})}
+        elif p.type == "enum":
+            props[p.name] = {"type": "string", "enum": list(p.choices)}
+        else:
+            props[p.name] = {"type": "string", "maxLength": p.max_length, **({"pattern": f"^(?:{p.pattern})$"} if p.pattern else {})}
+    return {"type": "object", "properties": props, "required": [p.name for p in spec.params], "additionalProperties": False}
+
+
+def read_back(spec: HttpSpec, args: dict) -> str:
+    """The write's read-back, filled from the checked arguments: the owner's words, never the model's."""
+    return re.sub(r"\{([^}]*)\}", lambda m: str(args[m[1]]), spec.read_back)
+
+
 class ToolDef(Strict):
     name: Name
     impl: Name

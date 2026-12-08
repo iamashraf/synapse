@@ -1,5 +1,7 @@
-# The two demo apps behind the MCP server (CRM, card delivery). Not part of the default stack yet: scripts/stack.sh does
-# not pass this file. The MCP server will be the only other member of the `apps` network.
+# The MCP server and the two demo apps behind it (CRM, card delivery). Not part of the default stack yet: scripts/stack.sh
+# does not pass this file. Layer it after compose.yaml and compose.mtls.yaml: the server is mTLS only. It is the one member
+# of `apps` besides the apps, so no agent, worker or model reaches them. Its certificate (identity `mcp`, DNS name `mcp`)
+# needs the rotated CA: see the deploy-mcp runbook.
 name: synapse
 
 x-app: &app
@@ -15,6 +17,38 @@ x-app: &app
   networks: [apps]
 
 services:
+  mcp:
+    <<: *app
+    networks: [offline, apps]
+    command: ["python", "-m", "synapse.mcpserver"]
+    environment:
+      TLS_RELOAD_SECONDS: "30"
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8822"
+      CALLSTATE_URL: https://callstate:8803
+      MCP_CRM_URL: http://crm:8820
+      MCP_DELIVERY_URL: http://delivery:8821
+      TLS_SERVER_DIR: /run/synapse/tls/server
+      TLS_CLIENT_DIR: /run/synapse/tls/client
+      SYNAPSE_REQUIRE_SECRET_FILES: "1"
+    volumes:
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/mcp-server:/run/synapse/tls/server:ro
+      - ${SYNAPSE_PKI_DIR:-../.pki}/live/mcp-client:/run/synapse/tls/client:ro
+    depends_on:
+      callstate: {condition: service_healthy}
+      crm: {condition: service_healthy}
+      delivery: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-m", "synapse.tls.probe", "https://127.0.0.1:8822/healthz", "--server-name", "mcp"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # the worker reaches its http tools only through the MCP server
+  agent:
+    environment:
+      MCP_URL: https://mcp:8822/mcp/
+
   crm:
     <<: *app
     command: ["python", "-m", "synapse.crm"]

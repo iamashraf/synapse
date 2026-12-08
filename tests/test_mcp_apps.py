@@ -87,3 +87,12 @@ def test_compose_keeps_the_apps_on_a_private_network():
         service = doc["services"][name]
         assert service["networks"] == ["apps"] and "ports" not in service
         assert service["command"] == ["python", "-m", f"synapse.{name}"]
+
+
+def test_only_the_mcp_server_joins_the_apps_network_and_it_serves_mtls():
+    doc = yaml.safe_load((ROOT / "deploy/compose.mcp-apps.yaml").read_text())
+    assert {n for n, s in doc["services"].items() if "apps" in s.get("networks", [])} == {"crm", "delivery", "mcp"}
+    mcp = doc["services"]["mcp"]
+    assert mcp["command"] == ["python", "-m", "synapse.mcpserver"] and "ports" not in mcp
+    assert {"TLS_SERVER_DIR", "TLS_CLIENT_DIR"} <= set(mcp["environment"]) and mcp["environment"]["CALLSTATE_URL"].startswith("https://")
+    assert doc["services"]["agent"]["environment"]["MCP_URL"] == "https://mcp:8822/mcp/"

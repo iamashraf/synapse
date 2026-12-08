@@ -35,7 +35,10 @@ CALLSTATE = _table({
     "POST /calls/{call_id}/action/list_cards": AGENTS,
     "POST /calls/{call_id}/action/connector_call": AGENTS,
     "POST /calls/{call_id}/action/connector_result": AGENTS,
-    "GET /calls/{call_id}/tool-check": {"mcp"},  # the MCP server only (its certificate comes with the server, slice 3)
+    "GET /calls/{call_id}/tool-check": {"mcp"},  # the MCP server only
+    "POST /calls/{call_id}/action/tool_write": AGENTS,
+    "POST /calls/{call_id}/action/tool_confirm": AGENTS,
+    "POST /calls/{call_id}/tool-event": {"mcp"},
     "POST /calls/{call_id}/action/request_freeze": AGENTS,
     "POST /calls/{call_id}/action/confirm_freeze": AGENTS,
     "POST /calls/{call_id}/action/freeze_card": AGENTS,
@@ -159,6 +162,11 @@ KNOWLEDGE = _table({
 TTS = _table({
     "POST /v1/audio/speech": AGENTS,
     "GET /v1/models": AGENTS,
+    "GET /healthz": {"*"},
+})
+
+MCP = _table({
+    "MOUNT /mcp": AGENTS,
     "GET /healthz": {"*"},
 })
 

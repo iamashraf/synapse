@@ -64,6 +64,8 @@ compose() {
   [ "${STACK_DEMO:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo-mtls.yaml" "$@"  # last: restores the https values the demo file replaces
   [ "${STACK_DEMO:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.demo.yaml" "$@"
   [ "${STACK_MTLS:-0}" = 1 ] && [ "${STACK_CONSOLE_TLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.console-tls.yaml" "$@"
+  # STACK_MCP=1 (with STACK_MTLS=1): the MCP server and its two demo apps; after compose.mtls.yaml, whose https values it needs
+  [ "${STACK_MCP:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.mcp-apps.yaml" "$@"
   [ "${STACK_MTLS:-0}" = 1 ] && set -- -f "$ROOT/deploy/compose.mtls.yaml" "$@"
   # the test posture (`up --test`) only: mounts call-state's bank-reset token; a recreate or plain up runs without it
   [ "${SYNAPSE_TEST_POSTURE:-}" = 1 ] && set -- -f "$ROOT/deploy/compose.test.yaml" "$@"
@@ -897,6 +899,7 @@ recreate() {
   layered=""
   for f in compose.yaml \
     $([ "${STACK_MTLS:-0}" = 1 ] && echo compose.mtls.yaml) \
+    $([ "${STACK_MCP:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && echo compose.mcp-apps.yaml) \
     $([ "${STACK_DEMO:-0}" = 1 ] && echo compose.demo.yaml) \
     $([ "${STACK_DEMO:-0}" = 1 ] && [ "${STACK_MTLS:-0}" = 1 ] && echo compose.demo-mtls.yaml) \
     $([ "${STACK_DEMO:-0}" = 1 ] && [ "${STUDIO_USE_ANT_LOGIN:-0}" = 1 ] && echo compose.studio-ant-login.yaml) \

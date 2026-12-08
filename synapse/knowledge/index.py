@@ -1,4 +1,5 @@
 """In-memory passage index: SQLite FTS5 keyword search and brute-force cosine vectors, both behind an audience filter."""
+import functools
 import hashlib
 import re
 import sqlite3
@@ -106,7 +107,7 @@ class Index:
     def passages(self) -> list[Passage]:
         return self._passages
 
-    @property
+    @functools.cached_property   # an index is replaced on a change, never edited
     def version(self) -> str:
         h = hashlib.sha256()
         for p in self._passages:

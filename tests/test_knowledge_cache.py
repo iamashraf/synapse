@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from knowledge_fakes import FakeEmbedder, count_words, drop_floor_for_fake_scores, write
 from test_answerlog import rec
 
+from synapse.guard import mask_display
 from synapse.knowledge import search
 from synapse.knowledge.answerlog import AnswerLog
 from synapse.knowledge.app import create_app
@@ -82,7 +83,9 @@ def test_a_verified_caller_neither_fills_nor_reads_the_cache(env):
 @pytest.mark.parametrize("over", [
     dict(cache_key=None),                                                     # the worker saw caller data or a tool result
     dict(status="partial"), dict(failures=["figures"]), dict(low_confidence=True),
-    dict(question="my card 4111 1111 1111 1111 is lost what does it cost"),
+    dict(question=mask_display("my card 4111 1111 1111 1111 is lost what does it cost")),   # as the worker posts it
+    dict(question=mask_display("customer C1001 lost a card what does it cost")),
+    dict(question="priya@example.com lost a card what does it cost"),
     dict(question="I am Priya and I lost my card what does it cost"),
     dict(question="what does card 8812 cost to replace"),
     dict(spoken="Sorry Priya, a replacement card costs five pounds."),        # a name no passage holds
@@ -93,6 +96,15 @@ def test_customer_data_is_never_stored(env, over):
     pid = public_id(client)
     store(client, pid, **over)
     assert "cached" not in ask(client, query=over.get("question", Q))
+
+
+def test_a_verified_callers_answer_posted_after_hang_up_is_not_stored(env):
+    client, calls, _ = env
+    pid = public_id(client)
+    calls.state = "ended"
+    store(client, pid)
+    calls.state = "unverified"
+    assert "cached" not in ask(client)
 
 
 def test_a_non_public_passage_is_never_stored(env):

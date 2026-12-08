@@ -172,7 +172,7 @@ def test_an_uncited_answer_is_always_refused():
 
 
 def test_an_old_settings_file_that_turned_citations_off_still_loads():
-    assert RetrievalSettings(top_k=2, citation_required=False).model_dump() == {"top_k": 2, "temperature": None, "top_p": None}
+    assert RetrievalSettings(top_k=2, citation_required=False).model_dump() == {"top_k": 2, "temperature": None, "top_p": None, "method": "fused", "min_score": None, "answer_cache": True, "cache_similarity": 0.95}
 
 
 def _file_client(tmp_path, monkeypatch, body):

@@ -13,13 +13,15 @@ from synapse.knowledge.answers import figures_supported
 
 MAX_ENTRIES = 256   # shortcut: in memory, oldest dropped first and a linear scan; a shared store when there is more than one replica
 _SELF = re.compile(r"\b(i am|i'?m|my name|this is|it'?s me|speaking|called)\b|\d", re.I)
+_PRIVATE = re.compile(r"[\[@]")
 _STARTERS = frozenset("a an and as at but by call for from here if in it its no not of on once our please so that the their there these "
                       "they this to we when with yes you your i".split())
 
 
 def storable(question: str, spoken: str, passages: Sequence) -> bool:
     """A second line behind the worker's check: the caller's own words must not carry a name or number into the answer."""
-    if not passages or mask_display(question) != question or mask_display(spoken) != spoken or _SELF.search(question):
+    # the worker masks before it posts, so a placeholder ("[number withheld]", "[customer]") means the caller said something private
+    if not passages or _PRIVATE.search(question + " " + spoken) or mask_display(spoken) != spoken or _SELF.search(question):
         return False
     texts = [f"{p.heading_path}\n{p.text}" for p in passages]
     known = set(re.findall(r"[a-z]+", " ".join(texts).lower())) | _STARTERS

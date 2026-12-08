@@ -8,7 +8,7 @@ from synapse.console.retrieval_api import RetrievalConfig
 from synapse.knowledge.settings import load_settings
 
 URL = "/api/retrieval/settings"
-OK = {"top_k": 4, "temperature": 0.2, "top_p": None}
+OK = {"top_k": 4, "temperature": 0.2, "top_p": None, "method": "fused", "min_score": None, "answer_cache": True, "cache_similarity": 0.95}
 
 
 @pytest.fixture
@@ -32,7 +32,7 @@ def rows(env):
 def test_get_lists_both_knowledge_scopes_with_defaults(env):
     body = env.admin.get(URL).json()
     assert [i["scope"] for i in body["items"]] == ["general_help", "products_loans"]
-    assert body["items"][0]["settings"] == {"top_k": 3, "temperature": None, "top_p": None}
+    assert body["items"][0]["settings"] == {"top_k": 3, "temperature": None, "top_p": None, "method": "fused", "min_score": None, "answer_cache": True, "cache_similarity": 0.95}
     assert body["sampling"] is True
 
 

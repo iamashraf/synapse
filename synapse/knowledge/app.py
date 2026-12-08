@@ -350,7 +350,7 @@ def create_app(index: KnowledgeBackend | None = None, callstate: CallStateClient
         """Store a clean public answer. Every condition is checked here too: the worker's mark alone is not enough."""
         live = index
         if not (body.cache_key and body.cache == "miss" and body.status == "cited" and not body.failures and not body.low_confidence
-                and body.cited and state in ("unverified", "ended") and current_settings().get(body.agent, RetrievalSettings()).answer_cache):
+                and body.cited and state == "unverified" and current_settings().get(body.agent, RetrievalSettings()).answer_cache):
             return
         public = {p.passage_id: p for p in live.passages if p.audience == "public"}
         shown = {str(p.get("passage_id")) for p in body.passages} | set(body.cited)

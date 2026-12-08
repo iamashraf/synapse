@@ -227,6 +227,7 @@ def build_service(env=os.environ, *, chain=None, staff: StaffContext | None = No
     app = routes.build_app(studio, None, staff, decider=routes.studio_decider(chain), ports={port: "internal"},
                            assistant=svc)
     app.state.publisher = publisher
+    app.state.studio = studio
     return app
 
 

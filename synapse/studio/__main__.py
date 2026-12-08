@@ -1,9 +1,11 @@
 import logging
 import os
 import threading
+from pathlib import Path
 
 from synapse.serving import serve
 from synapse.providers.secrets import check_secret_env
+from synapse.studio import seed
 from synapse.studio.service import build_service, tls_policy, with_token
 from synapse.tls import switch
 from synapse.tls.asgi import Listener
@@ -25,6 +27,8 @@ def main() -> None:
     app = build_service(port=PORT)
     if app.state.publisher is not None:
         threading.Thread(target=app.state.publisher.loop, args=(threading.Event(),), name="bundle-publisher", daemon=True).start()
+    data = Path(os.environ.get("STUDIO_DB", "/data/studio.db")).parent
+    threading.Thread(target=seed.serve, args=(app.state.studio, data, threading.Event()), name="seed", daemon=True).start()
     if listeners := build_listeners():
         serve_tls(app, listeners, tls_policy())
     else:

@@ -31,6 +31,9 @@ export function Dialog({ open, onClose, title, tone = 'default', children }: Dia
     if (open && !dialog.open) {
       opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       dialog.showModal();
+      // A scrolling body is itself focusable and would take the first focus: give it to the first control inside.
+      const first = document.activeElement?.matches('.body') === true ? document.activeElement.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') : null;
+      first?.focus();
     } else if (!open && dialog.open) {
       dialog.close();
       opener.current?.focus();

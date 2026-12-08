@@ -1,6 +1,6 @@
 /** Every visible string of the flows feature, in one place. */
 export const messages = {
-  title: 'Call flows',
+  title: 'Flows',
   intro: 'Each flow is a set of numbered versions. Open a version to see its steps.',
   listLabel: 'Call flows',
   studio: {

@@ -91,7 +91,7 @@ export function ChangesPanel({ kind, name, live, to, hasDraft }: {
   const diff = useDiff(kind, name, hasDraft ? live : null, to);
   const title = live === null ? c.heading : to === 'draft' ? c.titleDraft(formatVersion(live)) : c.title(formatVersion(to), formatVersion(live));
   let body;
-  if (!hasDraft) body = <p className="muted">{messages.draft.none}</p>;
+  if (!hasDraft) body = <p className="muted">{c.noDraft}</p>;
   else if (live === null) body = <p className="muted">{c.noLive}</p>;
   else if (live === to) body = <p className="muted">{c.same}</p>;
   else if (diff.isError) body = <ErrorState title={c.loadFailed} onRetry={() => { void diff.refetch(); }} />;

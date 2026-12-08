@@ -218,6 +218,7 @@ export const messages = {
     title: (v: string, live: string) => `Changes in ${v} against live ${live}`,
     titleDraft: (live: string) => `Changes in the draft against live ${live}`,
     heading: 'Changes against live',
+    noDraft: 'There is no draft to compare.',
     noLive: 'Nothing is live yet, so there is nothing to compare with.',
     same: 'This is the live version.',
     none: 'No changes.',

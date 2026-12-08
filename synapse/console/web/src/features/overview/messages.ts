@@ -8,7 +8,7 @@ export const messages = {
   errorTitle: (what: string) => `${what} is not available`,
   errorBody: 'The console API did not answer. Nothing was changed.',
   forbidden: (what: string) => `${what} needs a role you do not hold.`,
-  flows: { title: 'Flows', empty: 'No flows yet', emptyBody: 'Draft a flow in the builder to start.', line: (live: number, drafts: number) => `${String(live)} published, ${String(drafts)} waiting as drafts` },
+  flows: { title: 'Flows', empty: 'No flows yet', emptyBody: 'Draft a flow in the builder to start.', line: (live: number, drafts: number) => `${String(live)} published, ${String(drafts)} with a draft waiting` },
   lines: { title: 'Phone numbers', empty: 'No phone numbers yet', emptyBody: 'A number appears here once it is set up on the gateway.', line: (withNumber: number, test: number) => `${String(withNumber)} have a number, ${String(test)} take test calls only` },
   agents: { title: 'Specialist agents', empty: 'No specialist agents', emptyBody: 'The catalogue lists none.', line: (tools: number) => `${String(tools)} tools in the catalogue` },
   cost: { title: 'LLM cost, last 7 days', line: 'Tokens priced from the price table.', unpriced: 'unpriced', unpricedLine: 'A model has no price, so there is no total.' },

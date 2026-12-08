@@ -30,12 +30,14 @@ class MeasureRow(BaseModel):
     target: float | None
     blocks: bool
     missed: bool
+    min_calls: int  # calls this target is judged from
+    enough: bool
 
 
 class VersionPerformance(BaseModel):
     version: str
     calls: int
-    enough: bool  # under the minimum, no target counts as missed
+    enough: bool  # calls reach the smallest target minimum
     cost_per_success_usd: float | None
     measures: list[MeasureRow]
 
@@ -96,6 +98,6 @@ class Reader:
         calls = [{**c, "errors": errors.get(c["call_id"], [])} for c in items
                  if c["day"] >= first and any(a["agent"] == agent for a in c.get("agents", []))]
         costs, _ = await asyncio.to_thread(_cost_by_call)
-        return {"agent": agent, "window_days": measures.WINDOW_DAYS, "min_calls": measures.MIN_CALLS,
+        return {"agent": agent, "window_days": measures.WINDOW_DAYS, "min_calls": measures.min_calls(targets),
                 "versions": measures.report(agent, calls, targets, costs),
                 "judge": await asyncio.to_thread(_agreement, self.db, calls)}

@@ -3512,6 +3512,10 @@
             "title": "Blocks",
             "type": "boolean"
           },
+          "enough": {
+            "title": "Enough",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -3519,6 +3523,10 @@
           "kind": {
             "title": "Kind",
             "type": "string"
+          },
+          "min_calls": {
+            "title": "Min Calls",
+            "type": "integer"
           },
           "missed": {
             "title": "Missed",
@@ -3553,7 +3561,9 @@
           "value",
           "target",
           "blocks",
-          "missed"
+          "missed",
+          "min_calls",
+          "enough"
         ],
         "title": "MeasureRow",
         "type": "object"

@@ -260,7 +260,8 @@ export const messages = {
     unavailable: 'The call records cannot be read right now.',
     empty: (days: number) => `No calls for this agent in the last ${String(days)} days.`,
     calls: (n: number) => `${String(n)} calls`,
-    notEnough: (n: number) => `Not enough calls: targets are judged from ${String(n)}.`,
+    notEnough: (n: number) => `Not enough calls: the first target is judged from ${String(n)}.`,
+    from: (n: number) => `from ${String(n)} calls`,
     judge: (agree: number, n: number) => (n === 0 ? 'No call has both a review and a staff scorecard yet.'
       : `The reviewer agreed with staff on ${String(agree)} of ${String(n)} scored calls.`),
     names: {

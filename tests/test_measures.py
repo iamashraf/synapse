@@ -55,6 +55,23 @@ def test_a_target_is_missed_only_with_enough_calls(tmp_path):
     assert not missed(measures.MIN_CALLS - 1) and missed(measures.MIN_CALLS)
 
 
+def test_a_target_sets_its_own_minimum_calls(tmp_path):
+    """A demo shows the release hold with a few calls: the minimum is per measure, 20 when unset."""
+    c = _call(tmp_path)
+    want = [{"id": "latency_p95", "target": 3.0, "blocks": True, "min_calls": 3}]
+    row = lambda n: next(m for m in measures.report("lost_card", [c] * n, want, {})[0]["measures"] if m["id"] == "latency_p95")  # noqa: E731
+    assert not row(2)["missed"] and row(3)["missed"] and (row(3)["min_calls"], row(3)["enough"]) == (3, True)
+    assert measures.report("lost_card", [c] * 3, want, {})[0]["enough"]  # the version has enough for its smallest minimum
+    unset = next(m for m in measures.report("lost_card", [c] * 3, [], {})[0]["measures"] if m["id"] == "latency_p95")
+    assert (unset["min_calls"], unset["enough"]) == (measures.MIN_CALLS, False)
+    assert measures.min_calls(want) == 3 and measures.min_calls([]) == measures.MIN_CALLS
+    assert Target(id="loop_rate", target=0).min_calls == measures.MIN_CALLS
+    assert "min_calls" not in Target(id="loop_rate", target=0).model_dump()  # the default keeps an existing definition's sha
+    assert Target(id="loop_rate", target=0, min_calls=5).model_dump()["min_calls"] == 5
+    with pytest.raises(ValidationError):
+        Target(id="loop_rate", target=0, min_calls=0)
+
+
 def test_judged_measures_cannot_block_and_a_measure_is_listed_once():
     for mid, (kind, _, _) in measures.CATALOGUE.items():
         if kind == "judged":

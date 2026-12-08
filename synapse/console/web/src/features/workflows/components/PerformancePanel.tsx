@@ -28,7 +28,7 @@ export function PerformancePanel({ name }: { readonly name: string }) {
       { id: 'measure', header: m.measure, cell: (r) => <>{m.names[r.id] ?? r.id}{r.kind === 'judged' && <span className="xs muted"> {m.advisory}</span>}</> },
       {
         id: 'target', header: m.target, align: 'end',
-        cell: (r) => (r.target === null ? m.none : <>{show(r.id, r.target)}{r.blocks && <span className="xs muted"> {m.blocks}</span>}</>),
+        cell: (r) => (r.target === null ? m.none : <>{show(r.id, r.target)}{r.blocks && <span className="xs muted"> {m.blocks}</span>}<span className="xs muted"> {m.from(r.minCalls)}</span></>),
       },
       ...versions.map((v): Column<Row> => ({
         id: v.version, align: 'end',

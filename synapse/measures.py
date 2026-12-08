@@ -5,7 +5,7 @@ A call is what call-state's health feed holds (callstate/health_calls.py): `agen
 import math
 
 WINDOW_DAYS = 7
-MIN_CALLS = 20
+MIN_CALLS = 20  # a target's default minimum; Target.min_calls sets its own
 SUCCESS_QUALITY = 4  # the post-call reviewer's 1 to 5
 
 
@@ -56,6 +56,11 @@ CATALOGUE = {
 }
 
 
+def min_calls(targets: list[dict]) -> int:
+    """The fewest calls any target is judged from (each sets its own, MIN_CALLS when unset)."""
+    return min((t.get("min_calls", MIN_CALLS) for t in targets), default=MIN_CALLS)
+
+
 def report(agent: str, calls: list[dict], targets: list[dict], costs: dict[str, float | None]) -> list[dict]:
     """One row per version of `agent` seen in `calls`. `costs`: the usage ledger's total per call, observers included."""
     versions: dict[str, list[tuple]] = {}
@@ -69,11 +74,12 @@ def report(agent: str, calls: list[dict], targets: list[dict], costs: dict[str, 
         rows = []
         for mid, (kind, way, score) in CATALOGUE.items():
             value, t = score(cs), want.get(mid)
-            missed = bool(t and value is not None and len(cs) >= MIN_CALLS
+            least = (t or {}).get("min_calls", MIN_CALLS)
+            missed = bool(t and value is not None and len(cs) >= least
                           and (value < t["target"] if way == "min" else value > t["target"]))
             rows.append({"id": mid, "kind": kind, "value": value, "target": t and t["target"],
-                         "blocks": bool(t and t["blocks"]), "missed": missed})
+                         "blocks": bool(t and t["blocks"]), "missed": missed, "min_calls": least, "enough": len(cs) >= least})
         won = [costs[c["call_id"]] for c, _ in cs if succeeded(c) and costs.get(c["call_id"]) is not None]
-        out.append({"version": version, "calls": len(cs), "enough": len(cs) >= MIN_CALLS,
+        out.append({"version": version, "calls": len(cs), "enough": len(cs) >= min_calls(targets),
                     "cost_per_success_usd": _mean(won), "measures": rows})
     return out

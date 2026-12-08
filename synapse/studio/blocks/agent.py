@@ -6,7 +6,7 @@ from typing import Annotated, Literal, Mapping, Set
 from pydantic import Field, StringConstraints, model_validator
 
 from synapse.flow.model import Name, Phrase
-from synapse.measures import CATALOGUE
+from synapse.measures import CATALOGUE, MIN_CALLS
 from synapse.providers.roles import agent_model_roles
 from synapse.studio import catalogue
 from synapse.studio.blocks.common import BlockIssue, Strict, Text, Tier, check_text, tier_at_least
@@ -52,6 +52,9 @@ class Target(Strict):
     id: MeasureId
     target: float = Field(ge=0, le=1_000_000)  # a share is 0 to 1; latency in seconds; tokens and USD per call
     blocks: bool = False  # a miss on the live version holds the next release
+    # calls a version needs before this target can be missed; the default is left out so an existing definition keeps its sha
+    min_calls: int = Field(default=MIN_CALLS, ge=1, le=10_000, exclude_if=lambda v: v == MIN_CALLS, title="Minimum calls",
+                           description="Calls a version needs before this target can be missed.")
 
     @model_validator(mode="after")
     def _judged_is_advisory(self) -> "Target":

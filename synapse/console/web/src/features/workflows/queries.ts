@@ -47,7 +47,7 @@ const performance = object({
   judge: object({ agree: num, n: num }),
   versions: arrayOf(object({
     version: str, calls: num, enough: bool, costPerSuccess: field('cost_per_success_usd', nullable(num)),
-    measures: arrayOf(object({ id: str, kind: str, value: nullable(num), target: nullable(num), blocks: bool, missed: bool })),
+    measures: arrayOf(object({ id: str, kind: str, value: nullable(num), target: nullable(num), blocks: bool, missed: bool, minCalls: field('min_calls', num), enough: bool })),
   })),
 });
 export type Performance = ReturnType<typeof performance>;

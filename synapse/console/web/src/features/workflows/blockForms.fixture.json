@@ -1313,6 +1313,14 @@
        "default": false,
        "title": "Blocks",
        "type": "boolean"
+      },
+      "min_calls": {
+       "default": 20,
+       "description": "Calls a version needs before this target can be missed.",
+       "maximum": 10000,
+       "minimum": 1,
+       "title": "Minimum calls",
+       "type": "integer"
       }
      },
      "required": [

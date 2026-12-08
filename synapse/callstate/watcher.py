@@ -73,8 +73,9 @@ class AgentWatcher:
     def __init__(self, app_state, lister: RoomLister, redispatch: Callable[[str, bool], bool], end_call: Callable[[str, str], None],
                  *, on_error: Callable[[str, str], None] | None = None, clock=time.monotonic, interval=2.0, gone_grace=4.0, join_timeout=10.0, caller_gone_grace=15.0, limit=2,
                  starts: AgentStarts | None = None, person: Callable[[str], bool] | None = None,
-                 hand_over: Callable[[str], bool] | None = None):
+                 hand_over: Callable[[str], bool] | None = None, chat_open: Callable[[str], bool] | None = None):
         self.state, self.lister, self.redispatch, self.end_call = app_state, lister, redispatch, end_call
+        self.chat_open = chat_open  # call id -> its caller's chat page is there (call-state's chat streams); None: never
         self.person = person  # call id -> a person has the call or is coming to it (the escalation engine); None: never
         self.hand_over = hand_over  # call id -> queued it for a person (True) or nobody can take it (False); None: never
         self.on_error = on_error
@@ -118,8 +119,12 @@ class AgentWatcher:
         if agent:
             s.agent_seen, s.agent_missing, s.awaiting = True, None, False
         if caller:
-            s.caller_seen, s.caller_missing = True, None
-        if s.caller_seen and not caller:
+            s.caller_seen = True
+        # a chat+voice caller who left the room for the chat page is still on the call: the chat page's own rule ends it
+        on_chat = not caller and call.get("channel") == "chat+voice" and self.chat_open is not None and self.chat_open(call["id"])
+        if caller or on_chat:
+            s.caller_missing = None
+        elif s.caller_seen:
             s.caller_missing = now if s.caller_missing is None else s.caller_missing
             if now - s.caller_missing >= self.caller_gone_grace:
                 await asyncio.to_thread(self.end_call, call["id"], "caller left")

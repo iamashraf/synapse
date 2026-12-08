@@ -46,8 +46,10 @@ def test_chat_lines_differ_and_are_written():
 def test_room_options_chat_has_no_room_text_input_and_audio_io_that_entrypoint_starts_off():
     o = room_options("c1", "chat")
     assert o.get_text_input_options() is None and o.get_audio_input_options() is not None
-    assert room_options("c1") == room_options("c1", "voice") == room_options("c1", "chat+voice")
+    assert room_options("c1") == room_options("c1", "voice")
     assert room_options("c1").get_text_input_options() is None
+    # a chat caller leaving the room (or never in it) is not the end of the call: only a voice-only call closes on it
+    assert [room_options("c1", c).close_on_disconnect for c in ("voice", "chat", "chat+voice")] == [True, False, False]
 
 
 def test_confirm_endpointing_only_for_audio():
@@ -101,8 +103,37 @@ def test_entrypoint_starts_the_session_with_no_room_text_input(monkeypatch, chan
     assert _entry(monkeypatch, channel).start_kwargs["room_options"].get_text_input_options() is None
 
 
-def test_voice_call_registers_no_switch_listener(monkeypatch):
-    assert "room_metadata_changed" not in _entry(monkeypatch, "voice").room_handlers
+def test_voice_call_continued_in_chat_starts_the_reader_once_and_outlives_its_caller_leaving_the_room(monkeypatch):
+    """Continue in chat: call-state's chat leg sets the room to chat+voice and the caller leaves the room for the chat page.
+    The same job starts reading the chat (from the call's own cursor) and no longer closes when the caller leaves."""
+    from synapse.workers import agent
+    from tests.session_harness import fake_job_ctx
+    readers = []
+
+    class Rec:
+        def __init__(self, *a, **kw):
+            readers.append(kw["cursor"])
+
+        async def run(self):
+            pass
+    monkeypatch.setattr(agent, "ChatReader", Rec)
+    ctx = fake_job_ctx(monkeypatch, consumed=3, active="front_door")
+    ctx.job.metadata = json.dumps({"call_id": "c1", "worker_token": "t", "channel": "voice"})
+
+    async def go():
+        await agent.entrypoint(ctx)
+        opts = SimpleNamespace(close_on_disconnect=True)
+        ctx.session.room_io = SimpleNamespace(_options=opts)  # RoomIO's own copy of the options (stay_when_caller_leaves)
+        assert readers == [] and ctx.start_kwargs["room_options"].close_on_disconnect is True
+        for raw in ("", "not json", '{"channel":"chat"}', '{"channel":"voice"}'):  # only chat+voice adds the chat
+            ctx.set_room_metadata(raw)
+        assert readers == [] and opts.close_on_disconnect is True
+        ctx.set_room_metadata('{"channel":"chat+voice"}')
+        ctx.set_room_metadata('{"channel":"chat+voice"}')
+        await asyncio.sleep(0.01)
+        assert readers == [3] and opts.close_on_disconnect is False
+        assert ctx.shutdown_reason is None
+    asyncio.run(go())
 
 
 def _deps(channel):

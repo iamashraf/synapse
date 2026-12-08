@@ -99,6 +99,17 @@ def test_no_prompt_on_a_chat(tmp_path):
     assert h.aways and lines.STILL_THERE not in said(h) and lines.LAPSE not in said(h) and not h.closed
 
 
+@pytest.mark.parametrize("in_room", [True, False])
+def test_a_chat_plus_voice_caller_who_left_the_room_for_the_chat_gets_no_prompt(tmp_path, in_room):
+    """Continue in chat: the caller types on the chat page, so the room's silence is not an idle caller. On voice it still is."""
+    h = harness(tmp_path, channel="chat+voice")
+    watch_away(h.session, h.deps, in_room=lambda: in_room)
+    h.aways = []
+    h.session.on("user_state_changed", lambda ev: ev.new_state == "away" and h.aways.append(ev))
+    idle(h)
+    assert h.aways and (lines.STILL_THERE in said(h)) is in_room
+
+
 @pytest.mark.parametrize("state", ["passive", "waiting", "pin", "staff", "fault"])
 def test_no_prompt_while_a_person_has_the_call_or_the_caller_is_busy(tmp_path, state):
     staff = StaffOnCall()
@@ -146,4 +157,4 @@ def test_the_worker_attaches_the_watcher_to_every_call():
     import inspect
 
     from synapse.workers import agent
-    assert "watch_away(session, deps, staff)" in inspect.getsource(agent.entrypoint)
+    assert "watch_away(session, deps, staff," in inspect.getsource(agent.entrypoint)

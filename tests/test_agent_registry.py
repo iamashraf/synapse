@@ -164,8 +164,6 @@ def test_happy_path_candidate_to_active(reg, monkeypatch):
     assert BODY.split("\n\n")[1] in text
     assert all(f in text for f in REQUIRED_FROZEN)
     assert status(reg)["billing"] == "ok"
-    monkeypatch.setattr(specialists, "SPECIALISTS", (*specialists.SPECIALISTS,
-                                                     replace(specialists.SPECIALISTS[0], name="billing", actions=frozenset())))
     doc = mutate(lambda d: d["steps"]["front"].update(agent="billing", tools=[]))
     assert "agent_prompt_inactive" not in {i.code for i in validate_policy(doc, CATALOGUE)}
 

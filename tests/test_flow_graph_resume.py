@@ -13,7 +13,7 @@ from test_worker_flow_steps import FakeClient as StepsClient, FakeSession as Ste
 from synapse.workers.flow_graph import graph_target
 from synapse.workers.flow_langgraph import LangGraphEngine
 from synapse.workers.flow_steps import StepRealiser
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 
 
 class HoldEngine(StubEngine):

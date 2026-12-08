@@ -107,8 +107,8 @@ def test_every_request_of_a_call_reads_what_the_one_before_it_cached(tmp_path):
 
 
 def test_a_verified_callers_section_is_the_same_on_every_request_so_the_history_stays_cached(tmp_path):
-    from test_caller_section import specialists_cls
-    h = harness(tmp_path, start=specialists_cls("lost_card"), active="lost_card", verified=True,
+    from session_harness import LostCard
+    h = harness(tmp_path, start=LostCard, active="lost_card", verified=True,
                 responses=[say("hello", "Hi."), say("my card", "Which card?"), say("the debit one", "Got it.")])
     for line in ("hello", "my card", "the debit one"):
         h.run(line)

@@ -9,13 +9,13 @@ from synapse.workers.pinned import Pinned, Refused, build, entry_tier, known, lo
 class DefinedAgent(SynapseAgent):
     def __init__(self, pinned: Pinned, **kw):
         self.pinned, self.label, self.tags = pinned, pinned.name, pinned.tags  # before the base reads them
-        super().__init__(instructions=pinned.text, **kw)
+        super().__init__(**{"instructions": pinned.text, **kw})  # replay and sim pass a candidate text
 
     def granted(self) -> tuple[str, ...]:
         return self.pinned.grants
 
-    async def _offer_connector_tools(self, call_id, turn_ctx=None) -> None:
-        """None: a connector needs a grant from both the step and the agent, and a defined agent has none."""
+    def connector_grants(self) -> tuple[str, ...]:
+        return self.pinned.connectors
 
 
 def maker(name: str) -> Callable[..., DefinedAgent] | None:

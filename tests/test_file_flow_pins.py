@@ -25,16 +25,16 @@ def test_a_file_flow_naming_lost_card_pins_the_seeded_definition_at_start(w):
 
 
 def test_record_active_is_the_flows_start_agent(w):
+    w.publisher.run()
     c = w.callstate()
     r = start(c, line="main")
     call = w.app.state.calls[r.json()["call_id"]]
     assert call["record"].active == call["flow"]["doc"]["steps"][call["flow"]["pos"]["step"]]["agent"] == "front_door"
 
 
-def test_with_no_bundle_a_built_in_is_still_served_and_nothing_is_pinned(w):
+def test_with_no_bundle_a_line_naming_a_defined_agent_starts_with_no_flow_for_a_person(w):
     c = w.callstate()
-    f = pinned(w, start(c, line="main"))
-    assert "studio" not in f
+    assert pinned(w, start(c, line="main")) is None
 
 
 def test_a_file_flow_naming_an_agent_nobody_defines_starts_with_no_flow_for_a_person(w, monkeypatch):

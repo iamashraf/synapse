@@ -21,9 +21,10 @@ from pathlib import Path
 from livekit.agents import llm
 from livekit.agents.metrics import LLMMetrics
 
+from synapse.specialists import FRONT_DOOR
+from synapse.studio.seed import seed_bodies
 from synapse.callstate.refusals import GUARD_LOCK
 from synapse.callstate.transcript import mask
-from synapse import specialists
 from synapse.evals.client import BudgetExceeded, ClaudeClient, ClaudeUnavailable
 from synapse.sim import runner as sim_runner
 from synapse.sim.scenario import Expect, Keypad, Say, Scenario
@@ -71,8 +72,9 @@ def source_from(call: dict, agent: str | None = None) -> Source:
     agent = agent or call.get("agent")
     if not agent:
         raise ValueError("the record names no agent: pass one")
-    if agent not in specialists.names():
-        raise ValueError(f"replay runs a specialist ({', '.join(sorted(specialists.names()))}), not {agent!r}")
+    specialists = sorted(set(seed_bodies()) - {FRONT_DOOR})
+    if agent not in specialists:
+        raise ValueError(f"replay runs a specialist ({', '.join(specialists)}), not {agent!r}")
     turns, cut = [], []
     for line in call.get("transcript") or []:
         if line.get("who") != "caller" or not line.get("final", True):

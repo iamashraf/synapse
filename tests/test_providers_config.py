@@ -1,5 +1,6 @@
 import pytest
 
+from second_agent import second_agent  # noqa: F401
 from synapse.providers.config import ConfigError, load_config
 from synapse.providers.roles import ROLES, parent_role, role_names_valid, subject_for
 

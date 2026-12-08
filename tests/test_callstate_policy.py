@@ -1089,7 +1089,7 @@ def test_confirm_window_uses_the_clock_the_existing_tests_patch_and_allows_the_b
 
 
 def test_the_model_has_no_tool_for_confirm_freeze():
-    from synapse.workers.lost_card import LostCard
+    from session_harness import LostCard
     assert "confirm_freeze" not in {t.id for t in LostCard().tools}
 
 

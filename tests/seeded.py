@@ -33,6 +33,14 @@ def without(*names: str) -> Catalogue:
                    tools=tuple(replace(t, agents=t.agents - gone) for t in CATALOGUE.tools))
 
 
+def lost_card_view():
+    """call-state's policy view of a call that pinned the lost_card seed. Built per use: the tiers read the voice switch."""
+    from synapse.callstate.studiopin import pin_agents
+    from synapse.policy.agent_view import AgentView
+    lock = activeset().agents["lost_card"][0]
+    return AgentView(pin_agents({"agent:lost_card": {"version": lock.version, "sha256": lock.sha256}}, activeset()))
+
+
 _template: list[Path] = []
 
 

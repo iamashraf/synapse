@@ -170,7 +170,7 @@ def test_the_supervisor_may_disable_only(env):
 
 
 def test_builtin_names_cannot_be_drafted(env):
-    for kind, name in (("agent", "lost_card"), ("tool", "list_cards")):
+    for kind, name in (("agent", "front_door"), ("tool", "list_cards")):
         r = env.call("PUT", f"{B}/{kind}/{name}/draft", json={"body": {}}, headers={"if-none-match": "*"})
         assert shaped(r, 403)["reason"] == "not a built-in edit"
 

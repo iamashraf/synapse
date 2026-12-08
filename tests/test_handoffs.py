@@ -9,6 +9,7 @@ from session_harness import Boom, Down, fake_job_ctx, harness, lost_card_harness
 
 from livekit.agents import llm
 from livekit.agents.utils import is_given
+from synapse.workers.defined_agent import DefinedAgent
 from synapse.guard import quote_untrusted
 from synapse.prompts import system_prompt
 from synapse.specialists import SPECIALISTS
@@ -20,7 +21,7 @@ from synapse.workers.front_door import FrontDoor
 from synapse.workers.handoff import handoff_context
 from synapse.workers.lines import (CONTINUE, GREETING, HOP_LIMIT, KEYPAD_ENTRY, TRANSFER_DID_NOT_HAPPEN, TRANSFER_NOT_POSSIBLE, readback,
                                  transfer_line)
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 
 EMPTY = {"intent": "", "facts": {}, "done": [], "pending": [], "tier": "unverified", "active": "front_door", "hops": 0,
          "summary": ""}
@@ -83,7 +84,7 @@ def test_flush_runs_and_the_call_is_reported_closed_when_the_save_raises(monkeyp
 def test_front_door_hands_off_to_lost_card(tmp_path):
     h = harness(tmp_path, verified=True, responses=[call("I lost my debit card", "transfer", target="lost_card")])
     r = h.run("I lost my debit card")
-    r.expect.contains_agent_handoff(new_agent_type=LostCard)
+    r.expect.contains_agent_handoff(new_agent_type=DefinedAgent)
     assert h.record()["active"] == "lost_card" and h.record()["hops"] == 1
     assert transfer_line("lost_card") in h.assistant_texts()
 
@@ -165,7 +166,7 @@ def test_a_fault_in_any_speech_after_the_join_leaves_the_caller_with_the_new_age
     if step == "reply":
         h.session.generate_reply = failing_reply
     h.run("x")
-    assert type(h.session.current_agent) is LostCard and h.record()["active"] == "lost_card"
+    assert h.session.current_agent.label == "lost_card" and h.record()["active"] == "lost_card"
     assert h.assistant_texts()[-1] == lines.ENTRY_FAILED and TRANSFER_DID_NOT_HAPPEN not in h.assistant_texts()
 
 
@@ -179,7 +180,7 @@ def test_a_fault_in_the_fallback_line_too_leaves_the_session_standing(tmp_path):
         return real(text, *a, **kw)
     h.session.say = failing
     h.run("x")
-    assert type(h.session.current_agent) is LostCard and h.record()["active"] == "lost_card"
+    assert h.session.current_agent.label == "lost_card" and h.record()["active"] == "lost_card"
 
 
 def withdraw_at_join(h):
@@ -413,7 +414,7 @@ def test_agents_share_one_speech_pipeline():
 
 
 def test_instructions_default_to_the_system_prompt_and_can_be_overridden():
-    assert LostCard().instructions == system_prompt("lost_card").text and LostCard(instructions="X").instructions == "X"
+    assert LostCard().instructions == LostCard().pinned.text and LostCard(instructions="X").instructions == "X"
 
 
 def test_a_handoff_refused_because_another_is_pending_gets_the_fixed_line_and_no_model_reply(tmp_path):
@@ -461,7 +462,7 @@ def test_a_join_refused_after_the_pending_handoff_lapsed_is_requested_again_and_
     lapse_pending(h, 1)
     h.run("x")
     agree(h, "lost_card")
-    assert type(h.session.current_agent) is LostCard and h.record()["hops"] == 2
+    assert h.session.current_agent.label == "lost_card" and h.record()["hops"] == 2
     assert len(h.llm.requests) == 2
 
 
@@ -482,7 +483,7 @@ def test_a_join_refused_twice_on_the_way_back_stays_with_the_specialist(tmp_path
     lapse_pending(h, 2)
     h.run("back")
     agree(h, "lost_card")
-    assert type(h.session.current_agent) is LostCard and label() == "lost_card"
+    assert h.session.current_agent.label == "lost_card" and label() == "lost_card"
     assert h.assistant_texts()[-1] == TRANSFER_DID_NOT_HAPPEN and len(h.llm.requests) == 1
 
 
@@ -499,7 +500,7 @@ def test_a_join_committed_in_call_state_whose_answer_was_lost_counts_as_joined(t
     h.deps.client.mark_joined = lost_answer
     h.run("x")
     agree(h, "lost_card")
-    assert type(h.session.current_agent) is LostCard and h.record()["hops"] == 1
+    assert h.session.current_agent.label == "lost_card" and h.record()["hops"] == 1
 
 
 def test_a_join_that_cannot_reach_call_state_goes_back_and_says_so(tmp_path):
@@ -611,7 +612,7 @@ def test_an_unknown_target_is_still_told_to_the_model(tmp_path):
 def test_the_handoff_item_id_is_the_label_not_the_class_name():
     class Oddly(SynapseAgent):
         label = "lost_card"
-    assert Oddly().id == "lost_card" and FrontDoor().id == "front_door" and LostCard().id == "lost_card"
+    assert Oddly(instructions="x").id == "lost_card" and FrontDoor().id == "front_door" and LostCard().id == "lost_card"
 
 
 def test_label_header_and_tools_follow_a_handoff_and_a_hand_back(tmp_path, monkeypatch):
@@ -663,4 +664,4 @@ def test_a_record_read_refused_for_a_stale_sid_goes_to_a_person_not_a_new_agent(
     h.deps.client.request_handoff = then_a_new_participant
     h.run("back")
     assert TRANSFER_DID_NOT_HAPPEN in h.assistant_texts()
-    assert type(h.session.current_agent).__name__ == "LostCard" and not h.deps.end_reason
+    assert h.session.current_agent.label == "lost_card" and not h.deps.end_reason

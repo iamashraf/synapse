@@ -15,7 +15,7 @@ from synapse.workers import confirm, lines
 from synapse.workers.common import safe_tool_result, save_call_memory
 from synapse.workers.confirm import ConfirmedAction
 from synapse.workers.lines import FREEZE_FAILED, FREEZE_NOT_CONFIRMED, readback
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 
 READBACK = readback("debit", "1111")
 FROZEN_LINE = lines.frozen_line("debit", "1111")  # said by code once the bank has frozen the card; the model says nothing
@@ -40,7 +40,7 @@ def in_task(h) -> bool:
 
 def consistent(h):
     """After any outcome the session is back on the lost-card agent, which call-state still holds as active."""
-    assert isinstance(h.session.current_agent, LostCard) and h.record()["active"] == "lost_card"
+    assert h.session.current_agent.label == "lost_card" and h.record()["active"] == "lost_card"
 
 
 def test_spoken_yes_unlocks_freeze(tmp_path):

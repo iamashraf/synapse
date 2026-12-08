@@ -12,13 +12,13 @@ import pytest
 from fastapi.testclient import TestClient
 from peer import Peer
 
+import seeded
 from synapse.pki.spec import AGENTS
 from synapse.callstate.app import (MAX_VOICE_ATTEMPTS, MAX_VOICE_FAILURES, _dob_hash, create_app)
 from synapse.callstate import customer_refs as refs
 from synapse.callstate.limits import InMemoryCallLimiter
 from synapse.callstate.voiceprints import VoicePrints
 from synapse.demo_secrets import DEMO_DOBS, dob_patterns, scan
-from synapse.specialists import SPECIALISTS
 from synapse.tiers import meets_tier
 from synapse.voiceprint import EMBEDDING_DIM
 
@@ -654,14 +654,13 @@ def test_voice_alone_tier_vs_bank_actions(voiced):
            "confirm_freeze": act(voiced, "confirm_freeze", "card-1").status_code,
            "freeze_card": act(voiced, "freeze_card", "card-1").status_code}
     assert got == {"list_cards": 403, "request_freeze": 403, "confirm_freeze": 403, "freeze_card": 403}
-    tiers = {s.name: s.tier for s in SPECIALISTS}
-    assert tiers["lost_card"] == "strong_verified"
-    assert "voice_verified" not in tiers.values()  # no specialist is reachable on a voice match alone
+    assert seeded.lost_card_view().entry_tier("lost_card") == "strong_verified"
 
 
 def test_voice_alone_cannot_change_bank_state():
     """Owner requirement: a voice match alone cannot reach a tier that allows a bank action."""
-    exposed = {a for s in SPECIALISTS if meets_tier("voice_verified", s.tier) for a in s.actions} & BANK_STATE_CHANGING
+    view = seeded.lost_card_view()
+    exposed = {a for a in view.allowed_actions("lost_card") if meets_tier("voice_verified", view.action_tier("lost_card", a))} & BANK_STATE_CHANGING
     assert not exposed, f"voice_verified alone can run: {sorted(exposed)}"
 
 

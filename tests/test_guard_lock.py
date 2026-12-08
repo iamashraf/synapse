@@ -197,7 +197,7 @@ def test_recall_memory_refuses_locally_when_the_flag_is_unsent_and_never_calls_m
     import asyncio
     import contextlib
     from types import SimpleNamespace
-    from synapse.workers.lost_card import LostCard
+    from session_harness import LostCard
     from synapse.workers.tools import memory
 
     class Boom:

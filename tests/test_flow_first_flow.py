@@ -8,6 +8,7 @@ from pathlib import Path
 
 from flow_fixtures import EXAMPLE
 from flow_registry_fixtures import head_flows
+import seeded
 from synapse import specialists
 from synapse.studio import catalogue
 from synapse.flow import gate, lines, loader, simulate, store
@@ -19,7 +20,7 @@ from synapse.workers.base import resolve
 from synapse.workers.common import CallStateClient
 from synapse.workers.front_door import FrontDoor
 from synapse.studio.load_agent import load_agent
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 from seeded import CATALOGUE
 
 FLOWS = head_flows()
@@ -97,14 +98,14 @@ def test_catalogue_tools_equal_agent_tools():
         assert tool_names(cls) == in_catalogue == granted | ({"open_dispute"} if agent == "lost_card" else set()), agent  # main_line grants no dispute
 
 
-def test_handoffs_equal_specialist_registry():
+def test_handoffs_equal_the_seed_definitions():
     doc = store.read("main_line", "v004", FLOWS)
     front = next(s for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == specialists.FRONT_DOOR)
-    assert {e.removeprefix("handoff_") for e in front.on if e.startswith("handoff_")} == specialists.names() | {"products_loans", "general_help"}  # seed definitions
-    for name in specialists.names():
+    teams = {e.removeprefix("handoff_") for e in front.on if e.startswith("handoff_")}
+    assert teams == {"lost_card", "products_loans", "general_help"}
+    for name in teams:
         step = next(s for s in doc.steps.values() if isinstance(s, AgentStep) and s.agent == name)
         assert f"handoff_{specialists.FRONT_DOOR}" in step.on
-        assert AGENT_CLASSES[name] is resolve(name)
 
 
 def test_every_catalogue_line_id_resolves_in_lines_module():
@@ -120,9 +121,10 @@ def test_every_catalogue_line_id_resolves_in_lines_module():
 
 
 def test_catalogue_call_actions_equal_policy():
-    for agent in (specialists.FRONT_DOOR, *specialists.names()):
+    view = seeded.lost_card_view()
+    for agent in (specialists.FRONT_DOOR, "lost_card"):
         from_tools = frozenset().union(*(t.call_actions for t in CATALOGUE.tools if agent in t.agents))
-        assert from_tools == specialists.allowed_actions(agent), agent
+        assert from_tools == view.allowed_actions(agent), agent
 
 
 def test_state_changing_set_matches_catalogue():
@@ -139,7 +141,7 @@ def test_the_flow_grants_no_action_that_policy_would_refuse_to_its_agent():
         if isinstance(step, AgentStep):
             for tool in step.tools:
                 for action in DEFAULT.tool(tool).call_actions:
-                    assert action in specialists.allowed_actions(step.agent), (step.agent, action)
+                    assert action in seeded.lost_card_view().allowed_actions(step.agent), (step.agent, action)
 
 
 def test_hop_limit_not_in_document():

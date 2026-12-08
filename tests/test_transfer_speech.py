@@ -1,9 +1,11 @@
 """The speak-before-transfer check on hand-written transcripts."""
 from synapse import specialists
+from synapse.studio.load_agent import load_agent
 from synapse.evals.transfer_speech import check_no_speech_before_transfer as check
 from synapse.workers import lines
 
-TEAM = sorted(specialists.names())[0]
+TEAM = "lost_card"
+load_agent(TEAM)  # its transfer line is built from the pinned routing menu
 XFER = lines.transfer_line(TEAM)
 
 

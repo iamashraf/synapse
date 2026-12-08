@@ -24,7 +24,7 @@ def test_an_agent_that_hands_off_ends_its_span_with_its_name(tmp_path, exported)
     h = harness(tmp_path, responses=[call("I lost my card", "transfer", target="lost_card", reason="caller_need")],
                 verified=True, stop_at_handoff=True)
     h.run("I lost my card")
-    assert type(h.session.current_agent).__name__ == "LostCard"
+    assert h.session.current_agent.label == "lost_card"
     (span,) = [s for s in exported.get_finished_spans() if s.name == "invoke_agent front_door"]
     a = span.attributes
     assert (a["gen_ai.operation.name"], a["gen_ai.agent.name"]) == ("invoke_agent", "front_door")

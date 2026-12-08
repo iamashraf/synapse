@@ -9,6 +9,7 @@ import pytest
 from livekit.agents import llm
 from livekit.agents.types import APIConnectOptions
 
+from second_agent import second_agent  # noqa: F401
 from synapse.providers.config import ConfigError, ProvidersConfig
 from synapse.providers.factory import make_async_sdk, make_livekit_llm, make_sdk
 from synapse.providers.registry import Providers

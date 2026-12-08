@@ -6,7 +6,9 @@ from types import SimpleNamespace
 import pytest
 from livekit.agents import StopResponse
 
-from synapse.workers import lost_card, lines
+from session_harness import LostCard
+from synapse.workers.defined_agent import DefinedAgent
+from synapse.workers import lines
 from synapse.workers.tools import account, dispute, order
 from synapse.workers.confirm import ActionOutcome
 
@@ -63,7 +65,7 @@ def ctx(client):
 
 @pytest.fixture
 def agent():
-    a = lost_card.LostCard.__new__(lost_card.LostCard)
+    a = DefinedAgent.__new__(DefinedAgent)
     a._claim = None
     a._asked, a._dropped, a._told, a._cards = set(), False, False, None
     return a
@@ -100,7 +102,7 @@ def test_balance_and_transactions(agent):
 
 
 def test_the_model_is_offered_open_dispute_but_not_its_confirm_or_run(agent):
-    offered = {t.id for t in lost_card.LostCard().tools}
+    offered = {t.id for t in LostCard().tools}
     assert "open_dispute" in offered and "request_dispute" not in offered and "confirm_dispute" not in offered
 
 

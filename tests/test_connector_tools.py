@@ -12,8 +12,11 @@ from livekit.agents.llm import ChatMessage
 
 from console_fixtures import PW, Env
 from fake_llm import call, say
+from dataclasses import replace
 from session_harness import harness, lost_card_harness
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
+from synapse.studio.load_agent import load_agent
+from synapse.workers.defined_agent import DefinedAgent
 from synapse.workers.lines import CONTINUE
 from synapse.workers.base import STEP_REFUSED
 from synapse.audit.keys import keygen
@@ -161,9 +164,14 @@ def connector_flows(tmp_path):
     return root
 
 
+def granted(**k):
+    """lost_card with lookup_crm in its definition's connectors."""
+    return DefinedAgent(replace(load_agent("lost_card").args[0], connectors=("lookup_crm",)), **k)
+
+
 def listed(**k):
     """The lost-card agent on a flow step that lists lookup_crm: a connector tool is offered only there."""
-    return LostCard(step=_lost_step("lookup_crm"), **k)
+    return granted(step=_lost_step("lookup_crm"), **k)
 
 
 def test_default_stack_offers_nothing(monkeypatch):
@@ -907,7 +915,7 @@ def _lost_step(*extra):
 
 def test_an_active_connector_tool_is_not_offered_on_a_flow_step_that_does_not_list_it(tmp_path, monkeypatch):
     # a tool is used only where it is configured: active in the registry is not enough
-    from synapse.workers.lost_card import LostCard
+    from session_harness import LostCard
     w = active_crm(tmp_path / "a", monkeypatch)
     h = lost_card_harness(tmp_path / "h", start=lambda **k: LostCard(step=_lost_step(), **k), responses=[say("who", "done")])
     h.run("who")
@@ -924,7 +932,7 @@ def test_a_call_with_no_step_gets_no_connector_tools(tmp_path, monkeypatch):
 
 def test_a_connector_tool_a_flow_step_lists_is_offered_only_while_the_registry_allows_it(tmp_path, monkeypatch):
     # the step's list and the registry are two gates: listed and active is offered and runs; listed but canary (not allow-listed) is not
-    from synapse.workers.lost_card import LostCard
+    from session_harness import LostCard
     w = active_crm(tmp_path / "a", monkeypatch)
     h = lost_card_harness(tmp_path / "h", start=listed, flows_root=connector_flows(tmp_path / "h"),
                           responses=[call("who", "lookup_crm"), say("x", "done")])

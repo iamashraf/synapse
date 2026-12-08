@@ -770,6 +770,13 @@ def intent_of(call: dict, name: str) -> str:
     return (d.get("routing") or {}).get("menu") or d.get("title") or name
 
 
+def defined_pin(call: dict, name: str) -> dict:
+    """The audit's prompt fields for an agent pinned from the studio; empty when the call pinned none of that name."""
+    p = pinned_agents(call).get(name)
+    return {} if p is None else {"prompt_id": name, "prompt_version": p["version"], "prompt": f"{name}/{p['version']}",
+                                 "prompt_sha256": p["sha256"], "system_sha256": p["system_sha256"]}
+
+
 def agent_view(call: dict, studio: "StudioSnapshot | None") -> AgentView | None:
     """The call's pinned studio agents for the policy; None (built-ins only) for a call that pinned none. The kill switch
     and a disabled agent version apply at the next request (studiokill), read from the live snapshot."""
@@ -1255,7 +1262,7 @@ def create_app(dispatcher: Dispatcher | None = None, audit_path: str | None = No
             row["agent"] = who
             if (acting := getattr(call.get("record"), "active", None)) and isinstance(acting, str):  # the specialist active now; `agent` stays the certificate's name
                 row["acting_agent"] = acting
-                row.update(prompt_pin(acting, Path(prompts_root or PROMPTS_ROOT)) or {})  # prompt id/version + hashes, never text
+                row.update(prompt_pin(acting, Path(prompts_root or PROMPTS_ROOT)) or defined_pin(call, acting))  # prompt id/version + hashes, never text
                 if (fl := call.get("flow")) and fl.get("name"):
                     row["flow_version"] = f"{fl['name']}@{fl['version']}"
         if rules:  # the guard's closed rule ids that fired (never the caller's text)

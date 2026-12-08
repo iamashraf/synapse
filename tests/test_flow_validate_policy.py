@@ -20,10 +20,8 @@ def issues(doc, cat=CATALOGUE, **kw):
 
 
 @pytest.fixture
-def money(monkeypatch):
-    """A catalogue with one more runnable, state-changing action, and a policy that lets lost_card run it."""
-    monkeypatch.setattr(specialists, "SPECIALISTS", (replace(
-        specialists.SPECIALISTS[0], actions=specialists.SPECIALISTS[0].actions | {"move_money"}),))
+def money():
+    """A catalogue with one more runnable, state-changing action that lost_card may run."""
     return Catalogue(tools=CATALOGUE.tools + (Tool("move_money", frozenset({"lost_card"}), frozenset({"move_money"})),),
                      line_ids=CATALOGUE.line_ids, runnable_actions=CATALOGUE.runnable_actions | {"move_money"}, agents=CATALOGUE.agents)
 

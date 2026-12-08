@@ -30,10 +30,19 @@ from synapse.providers.factory import make_livekit_llm
 from synapse.workers.base import CallDeps
 from synapse.workers.common import CallStateClient, TurnEvidence
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.lost_card import LostCard
+from synapse.studio.load_agent import load_agent
 from synapse.workers.providers_wiring import check_roles, pinned_by
 
 BASE = "http://127.0.0.1:8800"
+
+
+def LostCard(**kw):
+    """The lost_card seed, pinned and verified as a call would."""
+    return load_agent("lost_card")(**kw)
+
+
+LostCard.label = "lost_card"
+
 _main_line_root: Path | None = None
 
 

@@ -348,6 +348,10 @@ class SynapseAgent(Agent):
     def granted(self) -> tuple[str, ...]:
         return self.GRANTED
 
+    def connector_grants(self) -> tuple[str, ...] | None:
+        """The connector tools this agent may be offered; None is any the step lists."""
+        return None
+
     def _step_tools(self, step: AgentStep) -> list:
         keep = set(step.tools) | ({"transfer"} if any(e.startswith("handoff_") and e != "handoff_human" for e in step.on) else set()) | ({"request_human"} if self._humans else set()) | ({"end_call"} if self._closes else set())
         return [t for t in self._all_tools if t.id in keep] + [t for t in self._connector_tools if t.id in step.tools] + [step_refused]
@@ -355,8 +359,11 @@ class SynapseAgent(Agent):
     async def _offer_connector_tools(self, call_id: str, turn_ctx: llm.ChatContext | None = None) -> None:
         """Offer the connector tools the registry allows this call now, each turn. The tool list is in the model's cached
         prefix, so the tools change only when the offered names do."""
+        may = self.connector_grants()
+        if may == ():
+            return
         from synapse.workers import connector_tools
-        now = connector_tools.offered(self._connectors, call_id)
+        now = [t for t in connector_tools.offered(self._connectors, call_id) if may is None or t.id in may]
         if [t.id for t in now] == [t.id for t in self._connector_tools]:
             return
         self._connector_tools = now

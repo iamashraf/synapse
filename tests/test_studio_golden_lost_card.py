@@ -1,10 +1,9 @@
+from pathlib import Path
+
 from test_studio_agent import body
 
-from synapse import specialists
-from synapse.prompts.registry import read_raw
 from synapse.prompts.render import frozen_sections
 from synapse.studio import activeset as A
-from synapse.studio import catalogue
 from synapse.studio.blocks.agent import AgentDef, validate_agent
 from synapse.studio.compose import compose_studio
 
@@ -19,20 +18,13 @@ LOST_CARD = AgentDef(**body(
         "intents_no": ["open an account", "check balance", "change address"], "queue": "cards_q"},
     entry_tier="strong_verified"))
 SET = A.builtin_activeset()
-
-
-def test_lost_card_definition_equals_registry_row():
-    row = specialists.get("lost_card")
-    impls = [catalogue.get(SET.tools[g][1].impl) for g in LOST_CARD.grants]
-    granted = frozenset().union(*(i.call_actions for i in impls))
-    assert granted == specialists.allowed_actions("lost_card")
-    assert LOST_CARD.entry_tier == row.tier and LOST_CARD.routing.menu == row.menu
+V005 = Path(__file__).parent / "fixtures" / "lost_card_v005.md"  # the last hand-written prompt's frozen text
 
 
 def test_lost_card_composed_text_contains_every_v005_frozen_section():
     composed = compose_studio(LOST_CARD, {n: td for n, (_, td) in SET.tools.items()})
     mine = frozen_sections(composed.raw)
-    assert all(s in mine for s in frozen_sections(read_raw("lost_card", "v005")))
+    assert all(s in mine for s in frozen_sections(V005.read_text()))
 
 
 def test_lost_card_definition_validates_with_no_issue():

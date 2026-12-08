@@ -53,7 +53,7 @@ def test_a_normal_call_routes_after_verifying_and_shows_the_verify_first_refusal
     assert type(h.session.current_agent).__name__ == "FrontDoor"
     h.verify()  # the keypad
     h.run("done")
-    assert type(h.session.current_agent).__name__ == "LostCard"
+    assert h.session.current_agent.label == "lost_card"
     assert [r["action"] for r in refused(h)] == ["handoff"]
     assert [(r["outcome"], r["reason"]) for r in h.audit() if r.get("action") == "handoff"] == [("refused", "verify first"), ("allowed", "lost_card")]
 

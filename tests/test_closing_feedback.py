@@ -16,7 +16,7 @@ from synapse.workers.closing import REFUSED, is_feedback
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.human import StaffOnCall
 from synapse.workers.knowledge import FEEDBACK_ANSWER
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 
 DONE = "No, that's everything, thanks"
 

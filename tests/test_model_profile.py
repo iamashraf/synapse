@@ -11,6 +11,7 @@ import pytest
 
 from fake_claude import AsyncFakeSDK, FakeSDK, text_reply, tool_reply
 from fake_openai_server import FakeOpenAI, Text
+from second_agent import second_agent  # noqa: F401
 from synapse.control.observers import ObserverModel, SentimentOut
 from synapse.control.service import CappedModel
 from synapse.control.spend import DaySpend

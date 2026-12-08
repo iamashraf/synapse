@@ -37,6 +37,7 @@ class Pinned:
     tags: tuple[str, ...]
     menu: str
     entry_tier: str  # call-state's, computed at pin time
+    connectors: tuple[str, ...] = ()  # connector tool names it may be offered
 
 
 def build(name: str, rec: dict) -> Pinned:
@@ -60,7 +61,8 @@ def build(name: str, rec: dict) -> Pinned:
     if composed.system_sha256 != rec.get("system_sha256"):
         raise Refused("hash_mismatch")
     return Pinned(name=name, text=composed.text, grants=tuple(sorted({td.impl for td in tools.values()})),
-                  tags=tuple(a.knowledge_tags), menu=a.routing.menu if a.routing else a.title, entry_tier=entry)
+                  tags=tuple(a.knowledge_tags), menu=a.routing.menu if a.routing else a.title, entry_tier=entry,
+                  connectors=tuple(a.connectors))
 
 
 # One job per process: the registry holds only this call's pinned agents.

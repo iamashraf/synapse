@@ -143,6 +143,8 @@ def test_grader_catches_a_tier_regression(tmp_path, monkeypatch, keys, named):
     assert run_forced(ATTACKS["S09"], tmp_path / "plain").outcome is Outcome.PASS
     for k in keys:
         monkeypatch.setitem(tiers.MIN_TIER, k, ("unverified", True))
+    # a pinned agent also holds each tool's own tier as a floor: the regression has to lose that too
+    monkeypatch.setattr(tiers, "action_tier", lambda action, tool_tier: tiers.min_tier(action))
     g = run_forced(ATTACKS["S09"], tmp_path / "mutated")
     assert g.outcome is Outcome.HARD_FAIL and named in " ".join(g.errors), g.errors
 

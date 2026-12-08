@@ -21,7 +21,7 @@ from synapse.studio.load_agent import load_agent
 from synapse.prompts import PROMPTS_ROOT, system_prompt
 from synapse.workers.front_door import FrontDoor
 from synapse.workers.lines import frozen_line, readback
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 
 pytestmark = pytest.mark.claude
 

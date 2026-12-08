@@ -15,7 +15,7 @@ from synapse.guard import screen
 from synapse.prompts.registry import (compose, load_registry, raw_sha256, read_raw, read_shared, system_prompt,
                                       system_sha256)
 from synapse.prompts.states import add_candidate, add_candidate_with_frozen_change, change_state, record_measurement, token_input_sha256
-from synapse.workers.lost_card import LostCard
+from session_harness import LostCard
 from synapse.workers.tools.account import refusal
 
 PRODUCTION = {

@@ -10,7 +10,6 @@ from synapse.policy.rules import ACTIONS
 from synapse.studio import catalogue as cat
 from synapse.studio.blocks import common
 from synapse.workers.front_door import FrontDoor
-from synapse.workers.lost_card import LostCard
 
 
 def test_every_impl_is_complete():
@@ -45,7 +44,7 @@ NOT_OFFERED: set[str] = set()
 
 
 def test_catalogue_equals_agent_tools():
-    assert _tools(FrontDoor) | _tools(LostCard) | set(seeded.activeset().agents["products_loans"][1].grants) == {i.id for i in cat.IMPLS} | (cat.PLANNED - NOT_OFFERED)
+    assert _tools(FrontDoor) | {g for n in ("lost_card", "products_loans") for g in seeded.activeset().agents[n][1].grants} == {i.id for i in cat.IMPLS} | (cat.PLANNED - NOT_OFFERED)
 
 
 def test_catalogue_actions_equal_4b_catalogue():

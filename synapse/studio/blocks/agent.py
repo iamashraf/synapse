@@ -58,6 +58,8 @@ class AgentDef(Strict):
     purpose: Text(240)
     prompt: AgentPrompt
     grants: list[Name] = Field(max_length=8)
+    # connector tools by registry name; the worker offers one only when the flow step lists it too
+    connectors: list[Name] = Field(default=[], max_length=8)
     guardrail: Name | None = None
     policies: list[Name] = Field(default=[], max_length=4)
     knowledge_tags: list[Name] = Field(default=[], max_length=8)

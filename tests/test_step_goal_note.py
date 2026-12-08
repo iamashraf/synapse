@@ -97,7 +97,7 @@ def test_a_move_to_a_step_without_a_goal_leaves_no_goal_in_effect(tmp_path):
 
 
 def test_an_agent_built_from_another_agents_context_drops_its_goal(tmp_path):
-    from synapse.workers.lost_card import LostCard
+    from session_harness import LostCard
     h = harness(tmp_path, engine=True, flows_root=goal_flows(tmp_path, lost=""), verified=True, responses=[say("hi", "Hello.")])
     h.run("hi")
     step = h.engine.agent_step("lost_card")
@@ -106,4 +106,4 @@ def test_an_agent_built_from_another_agents_context_drops_its_goal(tmp_path):
         h.session.update_agent(LostCard(step=step, chat_ctx=h.session.current_agent.chat_ctx.copy()))
         await asyncio.sleep(0.1)
     h.runner.run(swap())
-    assert isinstance(h.session.current_agent, LostCard) and goal_notes(h) == []
+    assert h.session.current_agent.label == "lost_card" and goal_notes(h) == []

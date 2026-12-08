@@ -381,7 +381,7 @@ def test_request_human_from_lost_card_line_reaches_the_desk(tmp_path, monkeypatc
 
 
 def test_every_flow_agent_step_gets_request_human_when_the_flag_is_on():
-    from synapse.workers.lost_card import LostCard
+    from session_harness import LostCard
     d = load_file(__import__("pathlib").Path("flows/lost_card_line/v002.yaml"))[0]
     for cls, sid in ((FrontDoor, "front"), (LostCard, "lost_card")):
         assert "request_human" in {t.id for t in cls(step=d.steps[sid], humans=True)._step_tools(d.steps[sid])}

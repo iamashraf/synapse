@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from second_agent import second_agent  # noqa: F401
 from synapse.providers.__main__ import main
 from synapse.providers.capabilities import config_hash, effective
 from synapse.providers.config import ProvidersConfig, load_config
@@ -47,8 +48,8 @@ def write_probe(root, name, entry_cfg, **checks):
 
 def test_default_config_every_role_ok_with_the_login():
     p = Providers(load_config(), env={})
-    report = p.startup_check(p.all_roles(), agents=["front_door", "lost_card"])
-    assert report.failed() == {} and report.ok("voice.lost_card") and report.ok("eval.judge")
+    report = p.startup_check([r for r in p.all_roles() if r != "voice.lost_card"], agents=["front_door"])
+    assert report.failed() == {} and report.ok("voice.front_door") and report.ok("eval.judge")
 
 
 @pytest.mark.parametrize("var", ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"])

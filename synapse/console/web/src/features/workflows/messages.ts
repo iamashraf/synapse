@@ -226,11 +226,27 @@ export const messages = {
       rollback: 'Rolled back', retire: 'Retired', disable: 'Disabled', regate: 'Needs a new gate', reject: 'Rejected', approve: 'Approved',
     } as Readonly<Record<string, string>>,
   },
+  performance: {
+    title: 'Performance', measure: 'Measure', target: 'Target', live: '(live)', blocks: 'blocks release',
+    advisory: '(judged, advice only)', missed: 'Missed', none: '-', costPerSuccess: 'Cost per successful call',
+    unavailable: 'The call records cannot be read right now.',
+    empty: (days: number) => `No calls for this agent in the last ${String(days)} days.`,
+    calls: (n: number) => `${String(n)} calls`,
+    notEnough: (n: number) => `Not enough calls: targets are judged from ${String(n)}.`,
+    judge: (agree: number, n: number) => (n === 0 ? 'No call has both a review and a staff scorecard yet.'
+      : `The reviewer agreed with staff on ${String(agree)} of ${String(n)} scored calls.`),
+    names: {
+      task_success: 'Task success', output_quality: 'Output quality', tool_failure: 'Tool failure', recovery_rate: 'Recovery',
+      loop_rate: 'Loop', human_escalation: 'Human escalation', guardrail_violations: 'Guardrail violations',
+      latency_p95: 'First audio p95', tokens_per_call: 'Tokens per call', cost_per_call: 'Cost per call',
+    } as Readonly<Record<string, string>>,
+  },
   problem: {
     stale: { title: 'Someone changed this.', body: 'Reload to see the latest, then try again.' },
     reload: 'Reload',
     conflict: 'This cannot be done now.',
     refusals: {
+      missed_target: 'The live version misses a target that blocks the next release.',
       gate_missing: 'The gate has not run on this version. Run it first.',
       gate_failed: 'The gate failed on this version.',
       gate_stale: 'The gate result is stale: the studio set changed after it ran. Run the gate again.',

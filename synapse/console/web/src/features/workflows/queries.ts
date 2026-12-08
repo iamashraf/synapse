@@ -42,6 +42,15 @@ const history = object({
   next: nullable(str),
 });
 const impact = object({ agent: str, flows: arrayOf(object({ name: str, version: str, state: str })) });
+const performance = object({
+  live: nullable(str), windowDays: field('window_days', num), minCalls: field('min_calls', num),
+  judge: object({ agree: num, n: num }),
+  versions: arrayOf(object({
+    version: str, calls: num, enough: bool, costPerSuccess: field('cost_per_success_usd', nullable(num)),
+    measures: arrayOf(object({ id: str, kind: str, value: nullable(num), target: nullable(num), blocks: bool, missed: bool })),
+  })),
+});
+export type Performance = ReturnType<typeof performance>;
 const kill = object({ on: bool, reasonCode: field('reason_code', text) });
 
 /** `masked`: the gateway hid some text, so this body must not be saved back. */
@@ -94,6 +103,8 @@ if (import.meta.env.VITE_FIXTURES === '1') addFixtureLayer(async (r) => (await i
 
 export const useBlocks = () => useQuery(apiQuery(studioEndpoints.blocks));
 export const useBlock = (kind: string, name: string) => useQuery(apiQuery(studioEndpoints.block, { params: { kind, name } }));
+const performanceEndpoint = ep<'/api/studio/performance/{name}', never, Performance>('studioPerformance', 'GET', '/api/studio/performance/{name}', performance);
+export const usePerformance = (name: string) => useQuery({ ...apiQuery(performanceEndpoint, { params: { name } }), retry: false });
 export const useKill = () => useQuery(apiQuery(studioEndpoints.kill));
 export const useHistory = (kind: string, name: string) => useQuery(apiQuery(studioEndpoints.history, { params: { kind, name } }));
 

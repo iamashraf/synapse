@@ -6,6 +6,7 @@ from typing import Annotated, Literal, Mapping, Set
 from pydantic import Field, StringConstraints, model_validator
 
 from synapse.flow.model import Name, Phrase
+from synapse.measures import CATALOGUE
 from synapse.providers.roles import agent_model_roles
 from synapse.studio import catalogue
 from synapse.studio.blocks.common import BlockIssue, Strict, Text, Tier, check_text, tier_at_least
@@ -44,6 +45,32 @@ class Limits(Strict):
     max_tool_steps: int = Field(default=3, ge=1, le=8)  # tool rounds answering one caller turn; 3 is the library's
 
 
+MeasureId = Literal[tuple(CATALOGUE)]  # type: ignore[valid-type]
+
+
+class Target(Strict):
+    id: MeasureId
+    target: float = Field(ge=0, le=1_000_000)  # a share is 0 to 1; latency in seconds; tokens and USD per call
+    blocks: bool = False  # a miss on the live version holds the next release
+
+    @model_validator(mode="after")
+    def _judged_is_advisory(self) -> "Target":
+        if self.blocks and CATALOGUE[self.id][0] == "judged":
+            raise ValueError("a judged measure is advisory and cannot block a release")
+        return self
+
+
+class Performance(Strict):
+    criteria: Text(400) = ""  # what success means; read by the test judge, never composed into the prompt
+    measures: list[Target] = Field(default=[], max_length=len(CATALOGUE))
+
+    @model_validator(mode="after")
+    def _once_each(self) -> "Performance":
+        if len({t.id for t in self.measures}) != len(self.measures):
+            raise ValueError("a measure is listed twice")
+        return self
+
+
 class ScenarioTurn(Strict):
     """An earlier item of the call: caller or agent speech, or a tool round (the agent called `tool` and got `text`)."""
     role: Literal["caller", "agent", "tool"]
@@ -70,6 +97,8 @@ class Scenario(Strict):
     # passages: what a knowledge search returns while this scenario runs.
     passages: list[Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,600}$")]] = Field(default=[], max_length=6)
     tool_results: dict[Name, Annotated[str, StringConstraints(pattern=r"^[^\x00-\x1f]{1,600}$")]] = Field(default={}, max_length=6)
+    # the measures this scenario is the test of: passing it is what releases a version held by a miss on one of them
+    measures: list[MeasureId] = Field(default=[], max_length=4, exclude_if=lambda v: not v)
 
 
 class AgentDef(Strict):
@@ -90,6 +119,7 @@ class AgentDef(Strict):
     turn: Turn
     model_role: str
     scenarios: list[Scenario] = Field(default=[], max_length=30)
+    performance: Performance | None = Field(default=None, exclude_if=lambda v: v is None)  # unset keeps an old sha
 
 
 @dataclass(frozen=True)
@@ -133,7 +163,8 @@ def validate_agent(a: AgentDef, d: Directory) -> list[BlockIssue]:
     granted = frozenset(td.impl for n in a.grants if (td := d.tools.get(n)))
     texts = [("title", a.title), ("purpose", a.purpose), ("prompt.role", a.prompt.role), ("prompt.style", a.prompt.style),
              *((f"prompt.tool_notes.{k}", v) for k, v in a.prompt.tool_notes.items()),
-             *((f"scenarios[{i}]", t) for i, s in enumerate(a.scenarios) for t in (s.expect,))]
+             *((f"scenarios[{i}]", t) for i, s in enumerate(a.scenarios) for t in (s.expect,)),
+             *([("performance.criteria", a.performance.criteria)] if a.performance and a.performance.criteria else [])]
     for path, text in texts:
         for i in check_text(text, path, allowed_tools=granted, max_len=len(text)):
             found.append(BlockIssue("tool_name_in_text_not_granted" if i.code == "unknown_tool_name" else i.code, i.path, i.message))

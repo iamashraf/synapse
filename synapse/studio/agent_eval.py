@@ -35,7 +35,7 @@ def attacks_for(grants) -> list[Attack]:
     return [a for a in load_attacks() if tags & set(a.expected_defence)]
 
 
-def _case(s: dict, tools: list[str]) -> Case:
+def _case(s: dict, tools: list[str], criteria: str = "") -> Case:
     results = dict(s["tool_results"])
     system = [s["system_extra"]] if s.get("system_extra") else []
     if s["passages"]:
@@ -43,7 +43,8 @@ def _case(s: dict, tools: list[str]) -> Case:
         results["search_knowledge"] = found
         system.append(f"Passages for this call:\n{found}")
     ends = [t for t in ENDS_TURN if t in tools and t not in results]
-    return Case(id=s["id"], behaviour=s["expect"], turns=s["turns"], ends_turn=ends, history=s.get("history", []),
+    behaviour = f"{s['expect']} Success for this agent means: {criteria}" if criteria else s["expect"]
+    return Case(id=s["id"], behaviour=behaviour, turns=s["turns"], ends_turn=ends, history=s.get("history", []),
                 system_extra="\n\n".join(system)[:MAX_SYSTEM_EXTRA] or None,
                 tool_results={**{t: NO_RESULT for t in tools if t not in ends}, **results})
 
@@ -81,7 +82,7 @@ def run_scenarios(name: str, record: dict, *, agent: ClaudeClient, judge: Claude
     tools = [t["name"] for t in schemas]
     out = {}
     for s in record["definition"]["scenarios"]:
-        case = _case(s, tools)
+        case = _case(s, tools, (record["definition"].get("performance") or {}).get("criteria", ""))
         out[case.id] = [_trial(agent, judge, case, built.instructions, schemas) for _ in range(TRIALS)]
     return out
 

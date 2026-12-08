@@ -703,3 +703,32 @@ def test_a_flow_designer_alone_publishes_but_cannot_disable_or_kill_through_the_
     err(stepped(env, d, "POST", f"{G}/versions/{v}/disable", {"reason_code": "incident"}, headers=h), 403, "forbidden")
     err(stepped(env, d, "PUT", f"{A}/kill-switch", {"on": True, "reason_code": "incident"}), 403, "forbidden")
     store.close()
+
+
+@pytest.mark.parametrize("missed, tagged, status", [(True, False, 409), (True, True, 200), (False, False, 200)])
+def test_a_missed_blocking_target_holds_the_next_agent_release(tmp_path, monkeypatch, missed, tagged, status):
+    from synapse.console import performance
+
+    async def measured(self, name, targets):
+        return {"versions": [{"version": "v001", "measures": [{"id": "loop_rate", "missed": missed, "blocks": True}]}]}
+
+    monkeypatch.setattr(performance.Reader, "__call__", measured)
+    sent = []
+
+    def studio(request):
+        path = request.url.path.removeprefix(studio_api.LC_BASE)
+        sent.append(f"{request.method} {path}")
+        if path == "/blocks/agent/a_one":
+            return httpx.Response(200, json={"live": {"version": "v001"}})
+        if path.endswith("/v001"):
+            return httpx.Response(200, json={"body": {"performance": {"measures": [{"id": "loop_rate", "target": 0, "blocks": True}]}}})
+        if path.endswith("/v002"):
+            return httpx.Response(200, json={"body": {"scenarios": [{"id": "s", "measures": ["loop_rate"] if tagged else []}]}})
+        if path.endswith("/gate"):
+            return httpx.Response(200, json={"report": {"scenarios": [{"id": "s", "pass3": True}]}})
+        return httpx.Response(200, json={"ok": True})
+
+    env = Env(tmp_path, httpx.AsyncClient(base_url="http://studio:8804", transport=httpx.MockTransport(studio)))
+    r = env.send(env.login("alice"), "POST", f"{A}/blocks/agent/a_one/versions/v002/promote/live")
+    assert r.status_code == status, r.text
+    assert ("POST /blocks/agent/a_one/versions/v002/promote/live" in sent) is (status == 200)

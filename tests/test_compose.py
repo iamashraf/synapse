@@ -661,14 +661,14 @@ def test_mutant_overlay_applied_when_demo_is_off_changes_the_limits(tmp_path):
     assert always != stack_fn("compose") and effective_limits(tmp_path, "0", always) == EFFECTIVE_DEMO
 
 
-def test_usage_summary_volume_is_shared_console_reads_only_agent_writes():
+def test_usage_summary_volume_is_shared_console_reads_only_agent_and_observer_write():
     demo = yaml.safe_load((ROOT / "deploy" / "compose.demo.yaml").read_text())
     assert "usage_summary" in demo["volumes"] and "USAGE_SUMMARY_FILE" not in (ROOT / "deploy" / "compose.yaml").read_text()
     mounts = {n: [v for v in s.get("volumes", []) if v.startswith("usage_summary:")] for n, s in demo["services"].items()}
     assert mounts["console"] == ["usage_summary:/data/usage:ro"]
-    assert mounts["agent"] == ["usage_summary:/data/usage"]
-    assert {n for n, m in mounts.items() if m} == {"console", "agent"}
-    paths = {demo["services"][n]["environment"]["USAGE_SUMMARY_FILE"] for n in ("console", "agent")}
+    assert mounts["agent"] == mounts["observer"] == ["usage_summary:/data/usage"]
+    assert {n for n, m in mounts.items() if m} == {"console", "agent", "observer"}
+    paths = {demo["services"][n]["environment"]["USAGE_SUMMARY_FILE"] for n in ("console", "agent", "observer")}
     assert paths == {"/data/usage/usage.jsonl"}
     assert "/data/usage" in (ROOT / "deploy" / "synapse.Dockerfile").read_text()
 

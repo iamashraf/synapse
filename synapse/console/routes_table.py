@@ -136,6 +136,7 @@ ROUTES = (
     ("GET", "/api/studio/blocks/{kind}/{name}/versions/{v}/gate", "studio.read"),
     ("POST", "/api/studio/blocks/{kind}/{name}/versions/{v}/promote/test", "studio.build"),
     ("POST", "/api/studio/blocks/{kind}/{name}/versions/{v}/promote/live", "studio.promote"),
+    ("GET", "/api/studio/performance/{name}", "studio.read"),
     ("POST", "/api/studio/blocks/{kind}/{name}/versions/{v}/approve", "studio.promote"),
     ("POST", "/api/studio/blocks/{kind}/{name}/versions/{v}/reject", "studio.disable"),
     ("POST", "/api/studio/blocks/{kind}/{name}/rollback", "studio.promote"),

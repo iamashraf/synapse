@@ -370,6 +370,11 @@ class Store:
             "SELECT at, kind, data FROM call_events WHERE call_id=? AND kind IN ('call.transcript_partial', 'call.speaking') ORDER BY seq",
             (call_id,))]
 
+    def quality_of(self, call_id: str) -> dict[int, str]:
+        """Transcript line seq to the quality observer's newest verdict on it, for the agent measures."""
+        rows = self.conn.execute("SELECT data FROM call_events WHERE call_id=? AND kind='call.signal' ORDER BY seq", (call_id,))
+        return {d["turn"]: d["value"] for d in (json.loads(r[0]) for r in rows.fetchall()) if d.get("name") == "quality"}
+
     def events_after(self, seq: int, limit: int = 200) -> tuple[list[dict], int, bool]:
         limit = max(1, min(limit, 1000))
         # the graph engine's per-node rows are read through Explain (graphexec.timeline), never by the staff feed's readers

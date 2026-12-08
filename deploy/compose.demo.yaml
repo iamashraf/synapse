@@ -1,10 +1,14 @@
 # the cost routes: the agent worker appends one line per call (token counts and ids only, rotated at 5 MB) and the console reads it.
-# Demo file only: the default stack is unchanged. No control service exists in the compose stack, so there is no control writer.
+# Demo file only: the default stack is unchanged. The observer appends its own line per call (service "control").
 x-usage: &usage-env
   USAGE_SUMMARY_FILE: /data/usage/usage.jsonl
 
 # demo stack only: docker/podman compose -f compose.yaml -f compose.demo.yaml (STACK_DEMO=1 in scripts/stack.sh); adds the caller page service `customer`
 services:
+  observer:
+    environment: *usage-env
+    volumes:
+      - usage_summary:/data/usage  # writer
   console:
     environment:
       <<: *usage-env

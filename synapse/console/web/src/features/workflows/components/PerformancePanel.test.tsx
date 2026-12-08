@@ -6,7 +6,7 @@ import { renderWithProviders } from '@/test/helpers';
 import { PerformancePanel } from './PerformancePanel';
 
 let allowed = true;
-vi.mock('@/auth', async (real) => ({ ...(await real<typeof import('@/auth')>()), useCan: () => () => allowed }));
+vi.mock(import('@/auth'), async (real) => ({ ...(await real()), useCan: () => () => allowed }));
 const json = (status: number, body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
 
 const row = (id: string, kind: string, value: number | null, extra = {}) => ({ id, kind, value, target: null, blocks: false, missed: false, min_calls: 20, enough: true, ...extra });

@@ -21,7 +21,9 @@ for (const s of seats) {
   if (s === other) { args.push('--seat', `${s}=${dir}/${other}.webm,${dir}/call-audio.webm`); continue; }
   const part = `${dir}/${s}.part.webm`;
   const m = markers[mine.indexOf(s)];
-  const cut = run('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(Math.max(0, m.at - 0.05)), '-i', `${dir}/${m.video}.webm`,
+  // a part ends at the next seat's marker in the same video: re-encoding to the end of a long video made every part as long as the rest of it
+  const next = markers.find((x) => x.video === m.video && x.at > m.at);
+  const cut = run('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(Math.max(0, m.at - 0.05)), ...(next ? ['-t', String(next.at - m.at + 0.05)] : []), '-i', `${dir}/${m.video}.webm`,
     '-c:v', 'libvpx', '-b:v', '3M', '-deadline', 'realtime', '-cpu-used', '4', '-an', part]);
   if (cut.status !== 0) throw new Error(cut.stderr);
   args.push('--seat', `${s}=${part}`);

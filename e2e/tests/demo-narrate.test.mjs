@@ -161,6 +161,20 @@ test('show: actAt delays the action until the name is spoken, and gap sets the q
   assert.equal(waits.at(-1), 0, 'gap 0');
 }));
 
+test('show: actAt defaults to the line\'s actAt in seconds; the result is awaited and the cue logs act and acted', () => withEnv(true, async () => {
+  const waits = [], seen = [];
+  const page = { evaluate: async () => 1000, waitForTimeout: async (ms) => { waits.push(ms); }, viewportSize: () => ({ width: 1280, height: 720 }) };
+  const target = { scrollIntoViewIfNeeded: async () => {}, boundingBox: async () => ({ x: 10, y: 10, width: 100, height: 30 }) };
+  const n = narrator(page, [{ id: 'a', text: 'x', actAt: 2.5 }], { dir: '/nowhere', durations: { a: 0.1 }, tailMs: 0 });
+  await n.marker();
+  let when = -1;
+  await n.show('a', target, async () => { when = waits.length; }, { result: { waitFor: async (o) => seen.push(o.state) }, gap: 0, hold: 0 });
+  assert.ok(waits.slice(0, when).some((ms) => ms > 2000 && ms <= 2500), 'waited for the line\'s actAt before acting');
+  assert.deepEqual(seen, ['visible']);
+  const cue = n.log.cues[0];
+  assert.ok(cue.act >= cue.start && cue.acted >= cue.act);
+}));
+
 test('captionTop moves the caption to the other edge only when it overlaps the lit cut-out', () => {
   const vp = { width: 1280, height: 720 }, cap = { x: 500, y: 12, width: 280, height: 42 };
   assert.equal(captionTop(cap, { x: 100, y: 300, width: 200, height: 100 }, vp), null);

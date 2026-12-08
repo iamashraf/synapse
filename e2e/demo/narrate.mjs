@@ -149,17 +149,24 @@ export function narrator(target, lines, opts = {}) {
       if (opts.captions !== false) await caption(page, '', opts.captionPos);
     },
     write: () => writeCueLog(dir, log),
-    // pad: px of the cut-out around the target (default 8, or 16 for a small one); actAt: the action waits until this many ms after the line began (say the name, then click); gap: quiet after the beat (default GAP_MS)
-    async show(id, target, action, { hold = 1200, glide = 700, gap = opts.gap ?? GAP_MS, actAt = 0, pad } = {}) {
+    // pad: px of the cut-out around the target (default 8, or 16 for a small one); gap: quiet after the beat (default GAP_MS)
+    // actAt: the action waits until this many ms after the line began (say the name, then click); default the line's own actAt (seconds, narration.json), else 0
+    // result: a locator the action must make visible. hold starts once the line has ended AND the action and its result are done.
+    // The cue logs act (action start) and acted (result seen), epoch ms, for the after-take check.
+    async show(id, target, action, { hold = 1200, glide = 700, gap = opts.gap ?? GAP_MS, actAt, result, pad } = {}) {
       const s = await this.say(id, { wait: false });
+      const cue = log.cues.at(-1);
       await pointAt(page, target, { glide, pad });
       if (action) {
-        const early = actAt - (Date.now() - s.start);
+        const early = (actAt ?? (byId.get(id).actAt ?? 0) * 1000) - (Date.now() - s.start);
         if (early > 0) await page.waitForTimeout(early);
+        cue.act = Date.now();
         await clickRipple(page); await action();
+        if (result) await result.waitFor({ state: 'visible' });
+        cue.acted = Date.now();
       }
-      await page.waitForTimeout(hold);
       await s.done();
+      await page.waitForTimeout(hold);
       await clearPointer(page);
       await page.waitForTimeout(gap);
     },

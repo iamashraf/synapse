@@ -1,6 +1,6 @@
 // Demo 1 acceptance: a real call shown live on the supervisor wall. Needs the stack up with the `console` service in the test
 // posture (scripts/stack.sh up --test). Run alone: `npx playwright test --project=demo1`.
-// Steps: an admin is made by the local command and logs in; a caller starts a call on line `main`; the wall row appears; the
+// Steps: a supervisor is made by the local command and logs in; a caller starts a call on line `main`; the wall row appears; the
 // step changes as the caller speaks; a masked transcript line appears; the call ends with a reason. A planted PIN, full card
 // number and the call's tokens must appear in no API response and no event.
 import { test, expect, chromium } from '@playwright/test';
@@ -12,16 +12,17 @@ import { hangUp } from '../lib/flow.mjs';
 
 const CONSOLE = 'http://127.0.0.1:8900';
 const PIN = '4821', CARD = '4111111111111111'; // fake values: the PIN is C1001's seeded one, the card number belongs to no one
-const SAY = 'I lost my debit card. My PIN is four eight two one and my card number is 4111 1111 1111 1111.';
+// a question an unverified caller is handed on for, so the step moves ("lost card" stops at verification)
+const SAY = 'What time do you open on Saturday? My PIN is four eight two one and my card number is 4111 1111 1111 1111.';
 const REASONS = ['hangup', 'closed', 'expired'];
 
 test('demo 1: a call shows live on the wall, step by step, masked, and ends with a reason', async () => {
   test.setTimeout(8 * 60 * 1000);
   const name = `demo1-${randomBytes(4).toString('hex')}`, password = randomBytes(18).toString('base64url'); // never printed
   const container = 'synapse-console-1';
-  const added = execFileSync('python3', [`${import.meta.dirname}/../lib/add-user.py`, container, name, 'admin'],
+  const added = execFileSync('python3', [`${import.meta.dirname}/../lib/add-user.py`, container, name, 'supervisor'],
     { env: { ...process.env, DEMO_PASSWORD: password }, encoding: 'utf8', timeout: 90000 }).trim();
-  expect(added, 'the admin is made by the local command').toBe('exit=0');
+  expect(added, 'the supervisor is made by the local command').toBe('exit=0');
 
   const browser = await chromium.launch({ channel: 'chromium', args: ['--mute-audio'] });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } }); // below ~1100 px the call detail hides Path and Transcript behind tabs
@@ -43,7 +44,7 @@ test('demo 1: a call shows live on the wall, step by step, masked, and ends with
       await page.getByTestId('login-submit').or(page.getByRole('button', { name: 'Sign in' })).click();
       await expect(field('login-password', 'Password'), 'the sign-in form is gone').toHaveCount(0, { timeout: 30000 });
       await page.goto(`${CONSOLE}/wall`);
-      await expect(page.getByRole('heading', { name: 'Live wall' }), 'the admin may watch the wall').toBeVisible({ timeout: 30000 });
+      await expect(page.getByRole('heading', { level: 1, name: 'Floor' }), 'the supervisor may watch the wall').toBeVisible({ timeout: 30000 });
     });
 
     // one event stream of our own, with the session cookie, to read what the browser is sent (the page's own stream is not readable)

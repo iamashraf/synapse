@@ -1,11 +1,14 @@
 """Trace-completeness canary: a scripted call, run through the real emitters with no monkeypatched global tracer, must export
 every demo-moment span with its call id and nothing that carries what was said. scripts/check_trace_completeness.py is the
 same check against a live Langfuse."""
+import asyncio
+import contextlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from livekit.agents import StopResponse
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -14,6 +17,7 @@ import synapse.tracing as tracing
 from synapse.memory import extract
 from synapse.tracing import CallSpanProcessor, MaskingExporter, emit_span, use_moments
 from synapse.workers import flow_direct, lines
+from synapse.workers.base import timed_tool
 from synapse.workers.common import TurnEvidence, job_pins
 from test_escalation_engine import CALL, Env, Hooks
 
@@ -143,3 +147,24 @@ def test_a_free_local_voice_model_request_is_priced_at_zero_not_blank():
     local, cloud = (dict(s.attributes) for s in mem.get_finished_spans())
     assert local["langfuse.observation.cost_details"] == '{"input": 0, "output": 0, "total": 0}'
     assert "langfuse.observation.cost_details" not in cloud
+
+
+def test_a_builtin_tool_emits_a_tool_call_span(exported):
+    async def list_cards(host, context):
+        return "4929 secret"
+
+    async def request_freeze(host, context):
+        raise StopResponse()
+
+    async def check_balance(host, context):
+        raise RuntimeError(SECRET)
+
+    ctx = SimpleNamespace(userdata=SimpleNamespace(call_id=CALL, evidence=TurnEvidence()))
+    for fn in (list_cards, request_freeze, check_balance):
+        with contextlib.suppress(StopResponse, RuntimeError):
+            asyncio.run(timed_tool(fn)(None, ctx))
+    got = [dict(s.attributes) for s in exported.get_finished_spans() if s.name == "tool.call"]
+    assert [(g["synapse.tool.name"], g["synapse.tool.kind"], g["synapse.tool.outcome"]) for g in got] == [
+        ("list_cards", "lookup", "ok"), ("request_freeze", "bank_action", "ok"), ("check_balance", "lookup", "error")]
+    assert all(g["langfuse.session.id"] == CALL and g["synapse.tool.latency_s"] >= 0 for g in got)
+    assert "4929" not in str(got) and "4821" not in str(got)

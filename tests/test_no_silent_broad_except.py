@@ -71,7 +71,7 @@ def _findings(path: Path, rel: str) -> list[str]:
 
 
 def _scan(*dirs: str) -> list[str]:
-    return [f for d in dirs for p in sorted((ROOT / d).rglob("*.py")) for f in _findings(p, str(p.relative_to(ROOT)))]
+    return [f for d in dirs for p in sorted((ROOT / d).rglob("*.py")) if "node_modules" not in p.parts for f in _findings(p, str(p.relative_to(ROOT)))]
 
 
 def test_no_silent_broad_handler_in_synapse_or_scripts():
@@ -96,3 +96,10 @@ def test_the_scan_sees_each_defect(tmp_path):
         "try: a()\nexcept Exception as e: raise RuntimeError('x') from e\n"
         "try: a()\nexcept Exception: start_fault_handoff(d, s)\n")
     assert sorted(int(x.split(" ", 1)[0].split(":")[1]) for x in _findings(f, "x.py")) == [3, 10, 17, 21, 23, 24]
+
+
+def test_the_scan_skips_installed_packages(tmp_path, monkeypatch):
+    (tmp_path / "synapse" / "web" / "node_modules" / "p").mkdir(parents=True)
+    (tmp_path / "synapse" / "web" / "node_modules" / "p" / "x.py").write_text("try: a()\nexcept Exception: pass\n")
+    monkeypatch.setitem(_scan.__globals__, "ROOT", tmp_path)
+    assert _scan("synapse") == []

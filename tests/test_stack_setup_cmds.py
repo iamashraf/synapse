@@ -512,3 +512,16 @@ def test_voice_enrol_set_on_a_recreate_reaches_compose_and_callstate_reads_it_fr
     services = yaml.safe_load((REPO / "deploy" / "compose.yaml").read_text())["services"]
     assert services["callstate"]["environment"]["SYNAPSE_VOICE_ENROL"] == "${SYNAPSE_VOICE_ENROL:-}"
     assert [n for n, d in services.items() if "SYNAPSE_VOICE_ENROL" in str(d.get("environment", {}))] == ["callstate"]
+
+
+def test_status_without_stack_mtls_says_why_a_live_whisper_does_not_answer(tmp_path):
+    root, env, _ = make_root(tmp_path)
+    for name, body in (("ps", "echo 'python -m synapse.tls.serve_stt'"), ("curl", "exit 1")):
+        stub = tmp_path / "bin" / name
+        stub.write_text(f"#!/bin/sh\n{body}\n")
+        stub.chmod(0o755)
+    (root / "results" / "stack").mkdir(parents=True)
+    (root / "results" / "stack" / "stt.pid").write_text("123")
+    r = run(root, env, "status")
+    (line,) = [x for x in r.stdout.splitlines() if x.startswith("whisper")]
+    assert r.returncode == 1 and "running unhealthy" in line and "STACK_MTLS=1" in line

@@ -10,8 +10,9 @@ import { getJson } from '../demo/sv-lib.mjs';
 
 export const ROOT = resolve(import.meta.dirname, '../..');
 export const OUT = `${ROOT}/results/e2e`;
-const PAGE = 'http://127.0.0.1:8800/?test=1';
-const REAL_PAGE = 'http://127.0.0.1:8800/';
+const MTLS = process.env.STACK_MTLS === '1'; // as scripts/stack.sh: the call page is then https, signed by the local CA
+const REAL_PAGE = `http${MTLS ? 's' : ''}://127.0.0.1:8800/`;
+const PAGE = `${REAL_PAGE}?test=1`;
 
 const WATCH = `{ const P = window.RTCPeerConnection; window.__pcs = [];
   window.RTCPeerConnection = class extends P { constructor(...a) { super(...a); window.__pcs.push(this); } }; }`;
@@ -23,7 +24,7 @@ const ARGS = [
   '--autoplay-policy=no-user-gesture-required',
   // no mDNS candidates (they would add an mDNS listener); loopback candidates allowed, ICE servers empty.
   '--disable-features=WebRtcHideLocalIpsWithMdns', '--allow-loopback-in-peer-connection',
-  '--disable-background-networking', '--disable-component-update', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+  '--disable-background-networking', '--disable-component-update', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE call.localhost', // call.localhost: LiveKit's name under mTLS, loopback
   '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
 ];
 
@@ -46,7 +47,7 @@ export async function openCall({ real = false, init = null } = {}) {
   const profile = `${OUT}/profile`;
   rmSync(profile, { recursive: true, force: true });
   mkdirSync(profile, { recursive: true });
-  const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args: ARGS });
+  const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, ignoreHTTPSErrors: MTLS, args: [...ARGS, ...(MTLS ? ['--ignore-certificate-errors'] : [])] });
   try {
     const main = execFileSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', timeout: 10000 }).split('\n')
       .find((l) => l.includes(`--user-data-dir=${profile}`) && !l.includes('--type='));
@@ -177,7 +178,7 @@ export async function intrude(token, wsUrl, wavPath) {
   const profile = `${OUT}/profile-intruder`;
   rmSync(profile, { recursive: true, force: true });
   mkdirSync(profile, { recursive: true });
-  const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args: ARGS });
+  const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, ignoreHTTPSErrors: MTLS, args: [...ARGS, ...(MTLS ? ['--ignore-certificate-errors'] : [])] });
   try {
     const page = context.pages()[0] ?? await context.newPage();
     await page.goto(PAGE);
@@ -210,7 +211,7 @@ export async function tryJoin(token, wsUrl, hold = 0) {
   const profile = `${OUT}/profile-intruder`;
   rmSync(profile, { recursive: true, force: true });
   mkdirSync(profile, { recursive: true });
-  const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, args: ARGS });
+  const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, ignoreHTTPSErrors: MTLS, args: [...ARGS, ...(MTLS ? ['--ignore-certificate-errors'] : [])] });
   try {
     const page = context.pages()[0] ?? await context.newPage();
     await page.goto(PAGE);
@@ -247,14 +248,18 @@ export const agentText = (s, since, who = null) =>
   linesOf(s).filter(([t, w]) => t > since && w !== 'caller' && (!who || w === who)).map(([, , x]) => x).join(' ');
 export const callerText = (s, since) => [...new Set(linesOf(s).filter(([t, w]) => t > since && w === 'caller').map(([, , x]) => x))].join(' ');
 
-// Asks the stack's text-to-speech (inside its container, so no port is published) for the caller's line as a wav.
+// Asks the stack's text-to-speech for the caller's line as a wav, from inside an agent container (so no port is published):
+// the agent already has the TTS URL and, under mTLS, the client certificate TTS requires.
 // A different voice from the agents' af_heart and am_liam (fixed_audio.VOICES). Returns the wav path under results/e2e/wav/.
 export function synth(text) {
-  const code = 'import json,sys,urllib.request as u\n'
+  const code = 'import json,os,ssl,sys,urllib.request as u\n'
+    + 'url=os.environ.get("TTS_URL","http://tts:8712/v1");x=None\n'
+    + 'if url.startswith("https"):\n'
+    + ' x=ssl.create_default_context(cafile="/run/synapse/tls/client/ca.crt");x.load_cert_chain("/run/synapse/tls/client/tls.crt","/run/synapse/tls/client/tls.key")\n'
     + 'b=json.dumps({"model":"kokoro","input":sys.argv[1],"voice":"am_echo","response_format":"wav"}).encode()\n'
-    + 'r=u.urlopen(u.Request("http://127.0.0.1:8712/v1/audio/speech",b,{"content-type":"application/json","X-Synapse-Priority":"warm"}),timeout=60)\n'
+    + 'r=u.urlopen(u.Request(url+"/audio/speech",b,{"content-type":"application/json","X-Synapse-Priority":"warm"}),timeout=60,context=x)\n'
     + 'sys.stdout.buffer.write(r.read())';
-  const wav = execFileSync('podman', ['exec', 'synapse-tts-1', 'python', '-c', code, text], { timeout: 90000, maxBuffer: 64 << 20 });
+  const wav = execFileSync('podman', ['exec', 'synapse-agent-1', 'python', '-c', code, text], { timeout: 90000, maxBuffer: 64 << 20 });
   if (wav.subarray(0, 4).toString() !== 'RIFF') throw new Error(`text-to-speech returned no wav for "${text}"`);
   mkdirSync(`${OUT}/wav`, { recursive: true });
   const path = `${OUT}/wav/${text.replace(/\W+/g, '-').replace(/^-|-$/g, '').toLowerCase()}.wav`;

@@ -29,6 +29,7 @@ from synapse.providers.factory import CALLER_SECTION
 from synapse.guard.levels import screen_at
 from synapse.guard import mask_display
 from synapse.interventions import COACH_NOTES, handback_note
+from synapse.tools.spec import builtin_specs
 from synapse.tracing import emit_span
 from synapse.workers import ability, lines, pace
 from synapse.workers.backchannel import hold_backchannels
@@ -37,7 +38,7 @@ from synapse.workers.common import (CallStateClient, LlmFailures, MemoryClient, 
                                     load_recall, recall_query, record_dropped)
 from synapse.workers.handoff import handoff_context, handoff_gaps, handoff_reason, recall_note
 from synapse.workers.human import fault_line, fault_turn, hand_to_person, make_request_human_tool, start_fault_handoff
-from synapse.workers.output import MaskCheck, SentenceCheck, checked_text
+from synapse.workers.output import MaskCheck, SentenceCheck, TeamNames, checked_text
 from synapse.workers.providers_wiring import provider_ok
 from synapse.workers.waiting import gate
 
@@ -225,17 +226,27 @@ def watch_keypad(deps: CallDeps, agent: "SynapseAgent") -> None:
 
 def timed_tool(fn):
     """Put under @function_tool: the tool body's time goes into the turn's evidence under the tool's name, whatever way it
-    ends. The signature is kept, as the library reads it. Timing never changes what a tool returns."""
+    ends, and into a tool.call span. The signature is kept, as the library reads it. Neither changes what a tool returns."""
     @functools.wraps(fn)
     async def run(self, *args, **kw):
-        started, out = time.perf_counter(), None
+        started, out, outcome = time.perf_counter(), None, "ok"
         try:
             out = await fn(self, *args, **kw)
             return out
+        except StopResponse:
+            raise
+        except BaseException:
+            outcome = "error"
+            raise
         finally:
+            seconds = time.perf_counter() - started
             try:
                 deps = args[0].userdata if args and hasattr(args[0], "userdata") else self.session.userdata
-                deps.evidence.tool(fn.__name__, time.perf_counter() - started, args=kw, result=out)
+                deps.evidence.tool(fn.__name__, seconds, args=kw, result=out)
+                spec = builtin_specs().get(fn.__name__)
+                emit_span("tool.call", {"synapse.tool.name": fn.__name__, "synapse.tool.outcome": outcome,
+                                        "synapse.tool.latency_s": round(seconds, 3),
+                                        **({"synapse.tool.kind": spec.kind} if spec else {})}, getattr(deps, "call_id", ""))
             except Exception as e:
                 log.debug("tool %s: evidence not recorded: %s", fn.__name__, type(e).__name__)
     return run
@@ -411,7 +422,9 @@ class SynapseAgent(Agent):
 
     def make_checks(self) -> list[SentenceCheck]:
         """The checks on each sentence the model says, in order; new instances for every reply."""
-        return [MaskCheck()]
+        from synapse.workers import pinned
+        titles = pinned.team_titles()
+        return [MaskCheck(), *([TeamNames(titles)] if titles else ())]
 
     async def llm_node(self, chat_ctx, tools, model_settings):
         if self.verdict_gate != "state_changing":
@@ -836,6 +849,9 @@ class SynapseAgent(Agent):
     @timed_tool
     async def transfer(self, context: RunContext[CallDeps], target: str, reason: str = "") -> str | Agent:
         """Hand the caller to another team: a team name from your Tools section, or front_door for the main menu.
+
+        A team name is internal: never say it to the caller. Do not say you will transfer them before this tool answers, as it
+        can be refused. The system tells the caller when the transfer happens.
 
         Args:
             target: the team name, for example lost_card

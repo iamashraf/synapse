@@ -25,6 +25,13 @@ ID = "a" * 32  # a call id: a 32-hex run that mask_display would rewrite if it w
 
 
 @pytest.fixture(autouse=True)
+def no_dotenv(monkeypatch, tmp_path):
+    # the checkout's own .env may say postgres; a test that wants a persisted choice passes its own file
+    real = remask.on_postgres
+    monkeypatch.setattr(remask, "on_postgres", lambda env_file=None: real(env_file or tmp_path / "no.env"))
+
+
+@pytest.fixture(autouse=True)
 def no_live_services(monkeypatch):
     # the dev machine may really run call-state on 8800; tests that need a live service pass service_urls
     monkeypatch.setattr(remask, "service_urls_default", lambda: [])

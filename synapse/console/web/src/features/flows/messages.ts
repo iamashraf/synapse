@@ -382,7 +382,7 @@ export const messages = {
     error: { title: 'Could not load this flow version.', body: 'The console API did not answer. Your data is unchanged.' },
     forbiddenWhat: 'this flow',
     notFound: (version: string) => `There is no version ${version} of this flow.`,
-    readOnly: { notLatest: 'Edit by opening the latest version', openLatest: (version: string) => `Open latest (${version})`, noPermission: (needed: string) => `View only. Editing flows needs ${needed}.`, strip: 'You can look, not change.' },
+    readOnly: { notLatest: 'Edit by opening the latest version.', openLatest: (version: string) => `Open latest (${version})`, noPermission: (needed: string) => `View only. Editing flows needs ${needed}.`, strip: 'You can look, not change.' },
     bar: {
       label: 'Flow',
       flows: 'Flows',

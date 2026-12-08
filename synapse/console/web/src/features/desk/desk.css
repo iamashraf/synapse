@@ -7,9 +7,9 @@
 .desk-offer-cols { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; }
 .desk-offer-cols > :only-child { grid-column: 1 / -1; }
 .desk-offer-live h3 { margin: 0; }
-@media (max-width: 1100px) { .desk-offer-cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 68.75rem) { .desk-offer-cols { grid-template-columns: minmax(0, 1fr); } }
 .desk .row { flex-wrap: wrap; }
-@media (max-width: 600px) {
+@media (max-width: 37.5rem) {
   .desk .page-h { flex-wrap: wrap; }
 }
 .tq-list { margin: 0; }
@@ -25,6 +25,6 @@
 .desk-hb-topics legend { padding: 0; margin-bottom: var(--s-1); }
 .desk-hb-option { display: flex; align-items: center; gap: var(--s-2); min-height: var(--target-min); }
 .desk-hb-option input { margin: 0; accent-color: var(--accent); }
-@media (max-width: 480px) {
+@media (max-width: 30rem) {
   .desk-hb-lists { grid-template-columns: 1fr; }
 }

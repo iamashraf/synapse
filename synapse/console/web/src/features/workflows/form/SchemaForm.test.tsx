@@ -64,26 +64,36 @@ describe('the schema form on the real agent schema', () => {
   it('renders the real tool, guardrail, policy and template schemas', async () => {
     const user = userEvent.setup();
     const first = render(<Harness form={kind('tool')} />);
-    expect(screen.getByRole('combobox', { name: 'Impl' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Code it runs' })).toBeTruthy();
     first.unmount();
     const guard = render(<Harness form={kind('guardrail')} />);
-    expect(screen.getByRole('group', { name: 'Extra masks' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Extra details to hide' })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Citations' })).toBeTruthy();
     guard.unmount();
     const policy = render(<Harness form={kind('policy')} />);
-    await user.click(screen.getByRole('button', { name: 'Add constraint' }));
+    await user.click(screen.getByRole('button', { name: 'Add condition' }));
     expect(screen.getByRole('combobox', { name: 'Action' })).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: 'Tier' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Identity level' })).toBeTruthy();
     policy.unmount();
     render(<Harness form={kind('template')} />);
-    expect(screen.getByLabelText('Params').tagName).toBe('TEXTAREA');
+    expect(screen.getByLabelText('Values').tagName).toBe('TEXTAREA');
+  });
+
+  it('groups the fields into titled sections with an index, in plain words', () => {
+    render(<Harness form={kind('tool')} />);
+    const index = screen.getByRole('navigation', { name: 'Sections' });
+    expect(within(index).getAllByRole('button').map((b) => b.textContent)).toEqual(['Basics', 'Who can use it', 'Connection']);
+    const headings = screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent);
+    expect(headings).toEqual(['Basics', 'Who can use it', 'Connection']);
+    expect(screen.getByRole('textbox', { name: 'Staff note' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Access' })).toBeTruthy();
   });
 
   it('falls back to JSON for a free-form object, so any kind can be edited', async () => {
     const user = userEvent.setup();
     const any: FormSpec = { schema: { type: 'object', properties: { params: { type: 'object', additionalProperties: true } }, required: ['params'] }, choices: {}, template: { params: {} } };
     render(<Harness form={any} />);
-    const box = screen.getByLabelText('Params');
+    const box = screen.getByLabelText('Values');
     await user.clear(box);
     await user.type(box, '{{"line":"BYE"}');
     expect(latest).toEqual({ params: { line: 'BYE' } });

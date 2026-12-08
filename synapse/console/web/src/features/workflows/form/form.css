@@ -8,3 +8,7 @@
 .wf-tick { display: flex; align-items: flex-start; gap: var(--s-2); min-block-size: var(--s-6); }
 .wf-tick > input { margin: 0; margin-block-start: .2em; flex: none; }
 .wf-pick { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2); }
+.wf-index { display: flex; flex-wrap: wrap; gap: var(--s-1); padding-block-end: var(--s-2); border-block-end: var(--bw) solid var(--line); }
+.wf-section { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; scroll-margin-block-start: var(--s-4); }
+.wf-section > h4 { margin: 0; font-size: var(--fs-h3); line-height: var(--lh-h3); font-weight: var(--fw-semibold); }
+.wf-section + .wf-section { padding-block-start: var(--s-5); }

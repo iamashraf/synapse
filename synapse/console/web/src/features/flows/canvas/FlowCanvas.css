@@ -86,7 +86,7 @@
 .flows-canvas-attach-mark .ic { width: var(--icon-sm); height: var(--icon-sm); }
 .flows-canvas-attach-label {
   position: absolute; top: calc(100% + var(--s-1)); left: 50%; transform: translateX(-50%); width: var(--attach-label-w); /* at 12 px Plex a 7-letter word fits, so names break between words */
-  font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); text-align: center; overflow-wrap: anywhere;
+  font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--text-2); text-align: center; hyphens: auto; overflow-wrap: anywhere; /* a long word breaks at a hyphen, not at a random letter */
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
 }
 

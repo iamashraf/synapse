@@ -5,7 +5,7 @@ import { liveMessages } from './messages';
 
 /** The Disconnected state: shown while the stream is down (retrying) or has given up (stopped). */
 export function LiveBanner() {
-  const { status, attempt, lastFreshAt } = useLiveState();
+  const { status, attempt, lastFreshAt, reason } = useLiveState();
   const retry = useLiveRetry();
   if (status !== 'reconnecting' && status !== 'stopped') return null;
   const since = lastFreshAt !== undefined && <> Showing data from {localClock(lastFreshAt)}.</>;
@@ -13,10 +13,10 @@ export function LiveBanner() {
     return (
       <Banner
         tone="warning"
-        title={liveMessages.stoppedTitle}
+        title={reason === 'too_many_tabs' ? liveMessages.busyTitle : liveMessages.stoppedTitle}
         action={<Button onClick={retry}>{liveMessages.retry}</Button>}
       >
-        {liveMessages.stoppedBody}
+        {reason === 'too_many_tabs' ? liveMessages.busyBody : liveMessages.stoppedBody}
         {since}
       </Banner>
     );

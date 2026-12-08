@@ -18,7 +18,7 @@
 .detail .kv dd, .detail-list li, .detail-step { min-width: 0; }
 .detail .kv .pill { white-space: normal; height: auto; min-height: var(--pill-h); padding-block: var(--s-1); }
 /* "Why this reply" drawer (DL 9.3). Portaled to body, so it does not inherit .detail rules. */
-.explain-drawer { position: fixed; inset: 0 0 0 auto; z-index: var(--z-overlay); width: min(420px, 100vw); display: flex; flex-direction: column; background: var(--bg-surface); border-left: 1px solid var(--line); box-shadow: var(--shadow-pop); overflow-wrap: anywhere; }
+.explain-drawer { position: fixed; inset: 0 0 0 auto; z-index: var(--z-overlay); width: min(26.25rem, 100vw); display: flex; flex-direction: column; background: var(--bg-surface); border-left: 1px solid var(--line); box-shadow: var(--shadow-pop); overflow-wrap: anywhere; }
 .explain-drawer header { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); }
 .explain-drawer h2, .explain-drawer h3, .explain-drawer h4, .explain-drawer p { margin: 0; }
 .explain-drawer-body { overflow-y: auto; padding: var(--s-4); display: grid; gap: var(--s-4); align-content: start; }
@@ -32,6 +32,6 @@
 .explain-drawer .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-2) var(--s-3); margin: 0; }
 .explain-drawer .kv dt { color: var(--text-2); font-size: var(--fs-sm); }
 .explain-drawer .kv dd { margin: 0; }
-@media (min-width: 768px) { .explain-drawer { top: var(--topbar-h); } } /* the shell's top bar stays usable */
+@media (min-width: 48rem) { .explain-drawer { top: var(--topbar-h); } } /* the shell's top bar stays usable */
 /* The page makes room, so the drawer sits next to the transcript and the Why buttons stay reachable. */
-@media (min-width: 1280px) { body:has(.explain-drawer) .detail { padding-right: 420px; } }
+@media (min-width: 80rem) { body:has(.explain-drawer) .detail { padding-right: 26.25rem; } }

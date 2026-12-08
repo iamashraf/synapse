@@ -58,7 +58,7 @@ interface CallDetailScreenProps {
 }
 
 /** Below this width the three panels share one tab strip. */
-const narrowQuery = '(max-width: 1100px)';
+const narrowQuery = '(max-width: 68.75rem)';
 function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(narrowQuery).matches);
   useEffect(() => {

@@ -26,12 +26,12 @@ describe('a new tool', () => {
     await user.type(dialog.getByLabelText('Id'), 'hours');
     await user.click(dialog.getByRole('button', { name: 'Create draft' }));
     await user.type(await screen.findByLabelText('Title'), 'Hours');
-    expect(screen.queryByRole('group', { name: 'Mcp' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'MCP tool' })).toBeNull();
     await user.click(screen.getByRole('combobox', { name: 'Kind of tool' }));
-    await user.click(await screen.findByRole('option', { name: 'mcp' }));
-    expect(screen.getByRole('group', { name: 'Mcp' })).toBeTruthy();
+    await user.click(await screen.findByRole('option', { name: 'MCP tool' }));
+    expect(screen.getByRole('group', { name: 'MCP tool' })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'HTTP call' })).toBeNull();
-    expect(screen.getByRole('combobox', { name: 'Impl' }).textContent).toContain('This tool (MCP)');
+    expect(screen.getByRole('combobox', { name: 'Code it runs' }).textContent).toContain('This tool (MCP)');
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
     await screen.findByText('Draft saved.');
     const body = (puts()[1]?.body as { body: Record<string, unknown> }).body;
@@ -50,7 +50,7 @@ describe('a new tool', () => {
     await user.type(await screen.findByLabelText('Title'), 'Customer profile');
     expect(window.location.pathname).toBe('/workflows/tool/crm_profile');
     await user.type(screen.getByLabelText('Path'), '/customers/1');
-    const items = screen.getByLabelText('List key');
+    const items = screen.getByLabelText('Key that holds the list');
     await user.type(items, 'x');
     await user.clear(items);
     await user.click(screen.getByRole('button', { name: 'Add result field' }));

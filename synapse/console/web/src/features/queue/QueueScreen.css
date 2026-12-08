@@ -4,13 +4,14 @@
 .queue-grid { display: grid; grid-template-columns: 3fr 2fr; gap: var(--s-4); align-items: start; }
 .queue-line { margin: 0; padding: var(--s-4) var(--s-3); color: var(--text-2); }
 .queue-open { display: inline-flex; align-items: center; min-height: var(--target-min); padding: 0 var(--s-1); }
+@media (max-width: 48rem) { .queue-open { min-height: var(--target-touch); } }
 .queue .untrusted { white-space: normal; }
 .queue .tbl tr:focus-visible { outline-offset: calc(-1 * var(--ring)); }
 
-@media (max-width: 1279px) { .queue-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 79.9375rem) { .queue-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* Narrow: summary 2 by 2, panels stack (waiting first), each row becomes a card. */
-@media (max-width: 600px) {
+@media (max-width: 37.5rem) {
   .queue-stats { grid-template-columns: 1fr 1fr; }
   .queue .tbl thead { display: none; }
   .queue .tbl, .queue .tbl tbody { display: block; }

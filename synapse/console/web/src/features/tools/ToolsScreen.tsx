@@ -11,6 +11,7 @@ import './ToolsScreen.css';
 
 type Verb = keyof typeof messages.verbs;
 const VERBS = Object.keys(messages.verbs) as Verb[];
+const stateWord = (state: keyof typeof messages.states) => messages.states[state].toLowerCase();
 interface Entry { readonly id: number; readonly text: string }
 
 /** `scenario` is for tests and the fixture demo only; the route renders it with none. */
@@ -75,7 +76,7 @@ function ToolsPanel({ scenario, log }: { readonly scenario?: Scenario; readonly 
               const v = messages.verbs[verb];
               const at = STATES.indexOf(t.state);
               const here = STATES.indexOf(v.from);
-              const why = at !== here ? (at > here ? messages.already : messages.first(v.from)) : undefined;
+              const why = at !== here ? (at > here ? messages.already : messages.first(stateWord(v.from))) : undefined;
               return (
                 <Button key={verb} size="sm" aria-label={messages.stepLabel(v.label, t.title)}
                   {...(why === undefined ? {} : { disabledReason: why })}
@@ -141,8 +142,8 @@ function MoveDialog({ open, tool, verb, log, onClose }: { readonly open: boolean
     mutationFn: () => request(toolsEndpoints[verb], { params: { name: tool.name } }),
     onSuccess: async () => {
       await refresh();
-      push({ tone: 'success', ...messages.done(tool.title, v.to) });
-      log(messages.trail.row(tool.title, messages.trail.moved(v.to)));
+      push({ tone: 'success', ...messages.done(tool.title, stateWord(v.to)) });
+      log(messages.trail.row(tool.title, messages.trail.moved(stateWord(v.to))));
       onClose();
     },
     onError: (error) => {
@@ -160,7 +161,7 @@ function MoveDialog({ open, tool, verb, log, onClose }: { readonly open: boolean
     <ConfirmDialog
       open={open}
       title={m.title(v.label, tool.title)}
-      consequence={m.consequence(tool.title, v.from, v.to, v.effect)}
+      consequence={m.consequence(tool.title, stateWord(v.from), stateWord(v.to), v.effect)}
       confirmLabel={messages.stepLabel(v.label, tool.title)}
       busy={move.isPending}
       problem={problem && (

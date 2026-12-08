@@ -388,12 +388,12 @@ describe('workflow detail: one flow designer, no second person', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Split traffic' }));
     await stepUp(user);
     expect(await screen.findByText('v2 gets 25% of new calls.')).toBeTruthy();
-    expect((await screen.findAllByText('Canary v2: 25%')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Trial v2: 25%')).length).toBeGreaterThan(0);
     await choose(user, 'v2', 'Stop split');
     await user.click(within(await screen.findByRole('dialog', { name: 'Stop sending calls to card_helper v2' })).getByRole('button', { name: 'Stop split' }));
     await stepUp(user);
     expect(await screen.findByText('v2 gets no calls now.')).toBeTruthy();
-    await waitFor(() => { expect(screen.queryByText('Canary v2: 25%')).toBeNull(); });
+    await waitFor(() => { expect(screen.queryByText('Trial v2: 25%')).toBeNull(); });
     expect(posts('/versions/v002/promote/canary').at(-1)?.body).toEqual({ share: 0 });
   });
 

@@ -1,7 +1,7 @@
 export const messages = {
   title: 'Builder chat',
   intro: 'Describe an agent, flow, tool or guardrail in plain words. The assistant proposes it as a stored draft for you to review.',
-  nothingActive: 'Nothing is activated by chat. A draft goes through the Tools and Flows approval steps before anyone can use it.',
+  nothingActive: 'Nothing goes live from chat. A draft still goes through its approval steps before anyone can use it.',
   forbiddenWhat: 'the builder chat',
   flowsLink: 'Pick a flow to edit with its canvas and chat',
   signedOut: 'Your session ended. Sign in again to use the builder chat.',

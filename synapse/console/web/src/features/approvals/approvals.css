@@ -1,4 +1,4 @@
-.appr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); max-width: 960px; }
+.appr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); max-width: 60rem; }
 .appr-card {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main clock" "actions actions";
   gap: var(--s-3); padding: var(--s-3) var(--s-4); border: var(--bw) solid var(--line); border-radius: var(--r-2); background: var(--bg-surface);
@@ -16,12 +16,12 @@
 .appr-actions { grid-area: actions; padding-top: var(--s-3); border-top: var(--bw) solid var(--line); }
 .appr-pick { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--s-1); }
 .appr-pick legend { padding: 0; margin-bottom: var(--s-1); color: var(--text-2); }
-.appr-reject { gap: var(--s-2); max-width: 560px; }
+.appr-reject { gap: var(--s-2); max-width: 35rem; }
 .appr-label { color: var(--text-2); }
 .appr-note { resize: vertical; }
 .appr-option { display: inline-flex; align-items: center; gap: var(--s-2); min-height: var(--target-min); }
-.appr-notice:not(:empty) { margin-bottom: var(--s-3); max-width: 960px; }
-@media (max-width: 480px) {
+.appr-notice:not(:empty) { margin-bottom: var(--s-3); max-width: 60rem; }
+@media (max-width: 30rem) {
   .appr-card { grid-template-columns: 1fr; grid-template-areas: "main" "clock" "actions"; }
   .appr-clock { align-items: flex-start; }
 }

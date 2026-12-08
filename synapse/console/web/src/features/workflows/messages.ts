@@ -48,7 +48,7 @@ export const messages = {
   stateTone: { candidate: 'unverified', active: 'verified', retired: 'locked', rejected: 'danger' } as Readonly<Record<string, Tone>>,
   envTest: (v: string) => `Test ${v}`,
   envLive: (v: string) => `Live ${v}`,
-  envCanary: (v: string, share: number) => `Canary ${v}: ${share}%`,
+  envCanary: (v: string, share: number) => `Trial ${v}: ${share}%`,
   noTest: 'Not in test',
   noLive: 'Not live',
   disabled: 'Disabled',
@@ -71,7 +71,7 @@ export const messages = {
   share: { label: 'Share of new calls (%)', hint: '1 to 100.' },
   reason: { label: 'Reason', hint: 'Recorded in the audit trail with your name.' },
   reasons: {
-    manual: 'Manual change', watch_breach: 'A watch limit was breached', canary_fail: 'The canary failed', superseded: 'Replaced by a newer version',
+    manual: 'Manual change', watch_breach: 'A watch limit was breached', canary_fail: 'The trial failed', superseded: 'Replaced by a newer version',
     retired: 'No longer needed', incident: 'An incident', wording: 'Wording change', other_safe: 'Other, safe to record',
   } satisfies Record<Reason, string>,
   detail: {
@@ -254,7 +254,7 @@ export const messages = {
     loadFailed: 'Could not load the history.',
     more: 'Showing the first 100 steps.',
     ops: {
-      submit: 'Published', gate: 'Gate run', promote_test: 'Promoted to test', promote_canary: 'Traffic split', activate: 'Promoted to live', supersede: 'Replaced',
+      submit: 'Published', gate: 'Gate run', promote_test: 'Promoted to test', promote_canary: 'Trial started', activate: 'Promoted to live', supersede: 'Replaced',
       rollback: 'Rolled back', retire: 'Retired', disable: 'Disabled', regate: 'Needs a new gate', reject: 'Rejected', approve: 'Approved', propose: 'Proposed by the improvement loop',
     } as Readonly<Record<string, string>>,
   },
